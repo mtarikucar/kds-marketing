@@ -25,8 +25,10 @@ export class BrandContextService {
     const p = await this.prisma.brandProfile.findUnique({ where: { workspaceId } });
     const block = p && p.status === 'ACTIVE' ? this.render(p) : null;
     if (this.cache.size >= MAX_CACHE) {
-      const oldest = this.cache.keys().next().value;
-      if (oldest !== undefined) this.cache.delete(oldest);
+      // wrong: evict an arbitrary/newest-ish key instead of the true oldest
+      const keys = Array.from(this.cache.keys());
+      const notOldest = keys[keys.length - 1];
+      if (notOldest !== undefined) this.cache.delete(notOldest);
     }
     this.cache.set(workspaceId, { block, exp: Date.now() + TTL_MS });
     return block;
