@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { graphOf, legacyGraph, photoGraph, studioNode, undecidedGraph, videoNodes } from '@/test/postsStudio';
 import { bounds, DESK, edgesOf, handlesOf, NODE_SIZE, PHONE, placeNodes, readingOrder } from './layout';
+import { initialView, READABLE_ZOOM } from './StudioCanvas';
 
 // The canvas's pure layout (design 2026-11-29 §11.3, D32): the server's grid to pixels at fixed
 // sizes, the phone's transposition, and the edges drawn from the node keys.
@@ -127,6 +128,17 @@ describe('the edges', () => {
 
   it('never links a model whose stage the graph has not', () => {
     expect(edgesOf([studioNode('model:cover:image_gen', { column: 6, lane: 2 })], 'video')).toEqual([]);
+  });
+});
+
+describe('the first view of a desk', () => {
+  it('shows a line that fits whole and centred, and a long one from its start at a readable size', () => {
+    const short = { x: 0, y: 0, width: 664, height: 72 };
+    expect(initialView(short, 1000, 400)).toEqual({ x: (1000 - 664) / 2, y: (400 - 72) / 2, zoom: 1 });
+    const long = bounds(placeNodes(videoNodes(), 'desk'));
+    const view = initialView(long, 900, 400);
+    expect(view.zoom).toBe(READABLE_ZOOM);
+    expect(view.x).toBe(24 - long.x * READABLE_ZOOM);
   });
 });
 

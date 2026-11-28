@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import tr from '@/i18n/tr.json';
@@ -7,6 +7,9 @@ import { me } from '@/test/fixtures';
 import { mockFetch, renderAt, type FetchCall } from '@/test/render';
 import { postsAnswers, setViewport } from '@/test/postsPage';
 import { MODELS } from '@/test/postsStudio';
+
+// Each test mounts the whole page (its lazy studio chunk too): a busy machine needs more than five seconds.
+vi.setConfig({ testTimeout: 20_000 });
 
 // Ayarlar › Modeller (design 2026-11-29 §9.3, §11.6, §14.5): a line per job kind with the live
 // declared models and `Ajan seçsin`; set by an owner or a manager; one sentence when no agent

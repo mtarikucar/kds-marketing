@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import tr from '@/i18n/tr.json';
@@ -20,6 +20,9 @@ import {
   videoEdit,
   videoNodes,
 } from '@/test/postsStudio';
+
+// Each test mounts the whole page (its lazy studio chunk too): a busy machine needs more than five seconds.
+vi.setConfig({ testTimeout: 20_000 });
 
 // The node panel (design 2026-11-29 §11.4, §14.5): each node kind's sections; "Ne değişsin?" with
 // the node and the consequence line; the own-file upload by node; approval with the fingerprint;

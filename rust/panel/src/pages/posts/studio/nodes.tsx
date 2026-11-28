@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import type { Node, NodeProps } from '@xyflow/react';
+import { Handle, type Node, type NodeProps, type Position } from '@xyflow/react';
 import { Loader2, Lock } from 'lucide-react';
 import type { StudioNode } from '@/api/postsStudio';
 import { cn } from '@/components/ui';
@@ -19,7 +19,20 @@ export interface FlowNodeData extends Record<string, unknown> {
   selected: boolean;
   /** A model chosen but not used yet (§9.6: dashed). */
   planned: boolean;
+  /** Where the edges meet it (`layout.ts`), drawn as invisible handles the browser measures. */
+  handles: { id: string; type: 'source' | 'target'; position: Position }[];
   onOpen: (id: string) => void;
+}
+
+/** The node's edge ends: invisible, never connectable, measured by React Flow in a browser. */
+function Ends({ data }: { data: FlowNodeData }) {
+  return (
+    <>
+        {data.handles.map((h) => (
+          <Handle key={h.id} id={h.id} type={h.type} position={h.position} isConnectable={false} className="!pointer-events-none !min-h-0 !min-w-0 !border-0 !bg-transparent" style={{ opacity: 0, width: 1, height: 1 }} />
+        ))}
+    </>
+  );
 }
 
 export type FlowNode = Node<FlowNodeData, 'stage' | 'model' | 'publish'>;
@@ -60,40 +73,46 @@ const button = 'nodrag nopan flex h-full w-full flex-col justify-center gap-1 ov
 
 function StageNodeView({ id, data }: NodeProps<FlowNode>) {
   return (
-    <button
-      type="button"
-      data-node={id}
-      data-status={data.node.status}
-      aria-label={`${data.name}: ${data.pill}`}
-      aria-current={data.selected || undefined}
-      onClick={() => data.onOpen(id)}
-      className={cn(button, 'rounded-xl border bg-surface shadow-sm', frame(data.node), data.selected && 'outline outline-2 outline-offset-2 outline-primary')}
-    >
-      <span className="truncate text-[15px] font-semibold leading-5">{data.name}</span>
-      <Pill data={data} />
-      {data.sub && <span className="truncate text-xs text-muted-foreground">{data.sub}</span>}
-    </button>
+    <>
+      <Ends data={data} />
+      <button
+        type="button"
+        data-node={id}
+        data-status={data.node.status}
+        aria-label={`${data.name}: ${data.pill}`}
+        aria-current={data.selected || undefined}
+        onClick={() => data.onOpen(id)}
+        className={cn(button, 'rounded-xl border bg-surface shadow-sm', frame(data.node), data.selected && 'outline outline-2 outline-offset-2 outline-primary')}
+      >
+        <span className="truncate text-[15px] font-semibold leading-5">{data.name}</span>
+        <Pill data={data} />
+        {data.sub && <span className="truncate text-xs text-muted-foreground">{data.sub}</span>}
+      </button>
+    </>
   );
 }
 
 function ModelNodeView({ id, data }: NodeProps<FlowNode>) {
   return (
-    <button
-      type="button"
-      data-node={id}
-      aria-label={`${data.name}: ${data.sub ?? ''}`}
-      aria-current={data.selected || undefined}
-      onClick={() => data.onOpen(id)}
-      className={cn(
-        button,
-        'items-center rounded-full border bg-surface text-center text-[13px] leading-[18px]',
-        data.planned ? 'border-dashed border-border-strong' : 'border-border-strong',
-        data.selected && 'outline outline-2 outline-offset-2 outline-primary',
-      )}
-    >
-      <span className="max-w-full truncate font-semibold">{data.name}</span>
-      {data.sub && <span className="max-w-full truncate text-muted-foreground">{data.sub}</span>}
-    </button>
+    <>
+      <Ends data={data} />
+      <button
+        type="button"
+        data-node={id}
+        aria-label={`${data.name}: ${data.sub ?? ''}`}
+        aria-current={data.selected || undefined}
+        onClick={() => data.onOpen(id)}
+        className={cn(
+          button,
+          'items-center rounded-full border bg-surface text-center text-[13px] leading-[18px]',
+          data.planned ? 'border-dashed border-border-strong' : 'border-border-strong',
+          data.selected && 'outline outline-2 outline-offset-2 outline-primary',
+        )}
+      >
+        <span className="max-w-full truncate font-semibold">{data.name}</span>
+        {data.sub && <span className="max-w-full truncate text-muted-foreground">{data.sub}</span>}
+      </button>
+    </>
   );
 }
 

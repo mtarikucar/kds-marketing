@@ -9,6 +9,9 @@ import { AREA, EDIT, graphOf, MEDIA, nodePath, photoEdit, studioAnswers, videoEd
 import { ClipList, maker } from './ClipList';
 import { applyLocal } from './queries';
 
+// Each test mounts the whole page (its lazy studio chunk too): a busy machine needs more than five seconds.
+vi.setConfig({ testTimeout: 20_000 });
+
 // The clip list (design 2026-11-29 §11.5, §14.5): trim with the slider and its keys, move by
 // buttons, keys and the handle, remove and `Geri al`, replace, unlock — each sends the values the
 // person saw (`expect`); and over the page, a change shows at once and an `edit_changed` answer

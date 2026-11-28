@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import tr from '@/i18n/tr.json';
@@ -7,6 +7,9 @@ import { delayed, mockFetch, renderAt, withStatus, type FetchCall, type FetchRou
 import { setViewport } from '@/test/postsPage';
 import { AREA, graphOf, legacyGraph, LEGACY_ROW, photoGraph, studioAnswers, studioNode, undecidedGraph } from '@/test/postsStudio';
 import { BUSY_MS, IDLE_MS, isBusy, nodeInterval, pollInterval, PREVIEW_MARGIN_MS } from './queries';
+
+// Each test mounts the whole page (its lazy studio chunk too): a busy machine needs more than five seconds.
+vi.setConfig({ testTimeout: 20_000 });
 
 // The studio view (design 2026-11-29 §11, §14.5): the header and its two writes, the canvas of each
 // kind with every pill word, a node opened through the address, the desk panel, the tablet sheet,

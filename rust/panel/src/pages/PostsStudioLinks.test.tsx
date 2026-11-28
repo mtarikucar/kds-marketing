@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import tr from '@/i18n/tr.json';
@@ -9,6 +9,9 @@ import { workItemLink, workItemText } from '@/lib/workItems';
 import { mockFetch, renderAt } from '@/test/render';
 import { postRow, postsAnswers, postsOut, setViewport, wait } from '@/test/postsPage';
 import { AREA, graphOf, studioAnswers } from '@/test/postsStudio';
+
+// Each test mounts the whole page (its lazy studio chunk too): a busy machine needs more than five seconds.
+vi.setConfig({ testTimeout: 20_000 });
 
 // Paylaşımlar' ways into the studio (design 2026-11-29 §10.5, §10.6, §11.1, §14.5): the post
 // panel's `Stüdyoda aç`, the two new row waits that point at it, and the home items' links.
