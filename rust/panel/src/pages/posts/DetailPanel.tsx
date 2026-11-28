@@ -1,11 +1,13 @@
 import { useTranslation } from 'react-i18next';
-import { ExternalLink, Info } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Clapperboard, ExternalLink, Info } from 'lucide-react';
 import { isApiError } from '@/api/client';
 import type { BrakeState, PostDetail, PostRow, Sibling } from '@/api/postsPage';
 import { RunNowButton } from '@/components/AgentWakeLine';
 import { Button, Callout, cn, Skeleton } from '@/components/ui';
 import { useNeedWake, useNow } from '@/lib/wake';
 import { RowActionBar } from './actions';
+import { studioHref } from './location';
 import { PostMedia } from './PostMedia';
 import { ChannelBadge } from './PostsTable';
 import { categoryTitle, channelAndTime, formatName, formatWords, platformName, STATUS_TONE, statusLine, statusWord, subStateLine, waitSentence, whenWords } from './words';
@@ -186,6 +188,8 @@ export function DetailPanel({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  // Inside the studio the post is a node of it already: no way back in to say.
+  const inStudio = !!useSearchParams()[0].get('studio');
   if (markedGone || isGone(detail, detailError)) return <GonePanel onClose={onClose} />;
   const ai = row.ai_illustration || !!detail?.materials.some((c) => c.ai_generated);
   const before = row.kind === 'content';
@@ -198,6 +202,14 @@ export function DetailPanel({
       <div className="space-y-1">
         <h2 className="line-clamp-2 text-[17px] font-bold leading-snug">{row.title}</h2>
         <p className="text-[13px] text-muted-foreground">{facts}</p>
+        {row.actions.studio && !inStudio && (
+          <Button size="sm" variant="outline" className="mt-1.5" asChild>
+            <Link to={studioHref(row.actions.studio.project_id)}>
+              <Clapperboard aria-hidden="true" className="h-4 w-4" />
+              {t('postsPage.actions.studio')}
+            </Link>
+          </Button>
+        )}
       </div>
       {ai && (
         <p className="flex items-center gap-2 text-xs text-primary">

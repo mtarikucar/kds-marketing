@@ -18,6 +18,7 @@ import * as studio from '@/api/studio';
 import { Button, ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogTitle, toast } from '@/components/ui';
 import { MaterialsError } from '../materials/MaterialsShared';
 import { StudioError } from '../StudioShared';
+import { studioHref } from './location';
 import { PickTime } from './PickTime';
 import { usePostsMutation, useInvalidatePosts, useUndoFailed } from './queries';
 import { addFiles, PickFiles } from './SpecialDays';
@@ -309,6 +310,13 @@ function useRowActs({ row, onAccounts, onTiktok, onGone }: ActionContext) {
     case 'pick_time':
       primary = a.pick_time ? btn('pick', t('postsPage.actions.pickTime'), () => setDialog({ kind: 'pick' }), { primary: true }) : null;
       break;
+    // The studio's waits (design 2026-11-29 §10.6): the step or the conflict is decided there.
+    case 'step_approval':
+    case 'edit_conflict': {
+      const area = a.studio?.project_id ?? row.area_id;
+      primary = area ? link('studio', t('postsPage.actions.studio'), studioHref(area, wait.code === 'step_approval' ? wait.facts.node ?? undefined : undefined)) : null;
+      break;
+    }
   }
 
   // Then Onayla or TikTok ekranında onayla when not the primary, Düzenleme iste, İptal (§2.7 item 3).

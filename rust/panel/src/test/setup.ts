@@ -49,6 +49,18 @@ if (!proto.hasPointerCapture) {
 if (!proto.scrollIntoView) {
   proto.scrollIntoView = () => {};
 }
+// React Flow reads the viewport's zoom through DOMMatrixReadOnly (design 2026-11-29 §11.3); jsdom
+// has none. The studio's nodes come with fixed sizes, so nothing else needs measuring.
+if (!(globalThis as { DOMMatrixReadOnly?: unknown }).DOMMatrixReadOnly) {
+  class TestDOMMatrixReadOnly {
+    m22: number;
+    constructor(transform?: string) {
+      const scale = transform?.match(/scale\(([0-9.]+)\)/)?.[1];
+      this.m22 = scale !== undefined ? Number(scale) : 1;
+    }
+  }
+  (globalThis as unknown as { DOMMatrixReadOnly: typeof TestDOMMatrixReadOnly }).DOMMatrixReadOnly = TestDOMMatrixReadOnly;
+}
 
 // The data router builds a `Request` with jsdom's AbortSignal on every navigation, which Node's
 // own `Request` refuses ("Expected signal to be an instance of AbortSignal"). Browsers have one

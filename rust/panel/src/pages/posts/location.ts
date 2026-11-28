@@ -13,6 +13,10 @@ export interface PostsPlace {
   version?: string;
   content?: string;
   need?: string;
+  /** The studio of an area, drawn in place of the table (design 2026-11-29 §11.1). */
+  studio?: string;
+  /** The studio's selected node (§2.5), with `studio` only. */
+  node?: string;
   tiktok?: string;
   files?: boolean;
   queue?: boolean;
@@ -29,7 +33,7 @@ export interface PostsPlace {
   day?: string;
 }
 
-export type SettingsSection = 'rules' | 'days' | 'files';
+export type SettingsSection = 'rules' | 'days' | 'files' | 'models';
 
 /** `day={key}:{year}` as its key and year; `undefined` when it is not that shape. */
 export function dayPlace(day: string | undefined): { key: string; year: number } | undefined {
@@ -38,7 +42,7 @@ export function dayPlace(day: string | undefined): { key: string; year: number }
   const year = Number(day.slice(at + 1));
   return Number.isInteger(year) && year > 2000 ? { key: day.slice(0, at), year } : undefined;
 }
-export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['rules', 'days', 'files'];
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['rules', 'days', 'files', 'models'];
 const DAYS = [7, 30, 90] as const;
 const FILTERS: readonly PostsFilter[] = ['you', ...STAGE_KEYS];
 
@@ -53,6 +57,8 @@ export function readPlace(params: URLSearchParams): PostsPlace {
     version: params.get('version') || undefined,
     content: params.get('content') || undefined,
     need: params.get('need') || undefined,
+    studio: params.get('studio') || undefined,
+    node: (params.get('studio') && params.get('node')) || undefined,
     tiktok: params.get('tiktok') || undefined,
     files: params.get('files') === '1' || undefined,
     queue: params.get('queue') === '1' || undefined,
@@ -80,6 +86,8 @@ export function placeSearch(place: PostsPlace): string {
   put('version', place.version);
   put('content', place.content);
   put('need', place.need);
+  put('studio', place.studio);
+  if (place.studio) put('node', place.node);
   put('tiktok', place.tiktok);
   put('files', place.files);
   if (place.files) {
@@ -127,10 +135,14 @@ export function withRow(place: PostsPlace, id: string | undefined): PostsPlace {
   return next;
 }
 
-/** No drawer, dialog or file open over the page. */
+/** No drawer, dialog or file open over the page; the studio and its node stay. */
 export const closedPlace = (place: PostsPlace): PostsPlace => ({
   f: place.f, slot: place.slot, version: place.version, content: place.content, need: place.need,
+  studio: place.studio, node: place.node,
 });
+
+/** The studio of `area`, `node` selected when given (design 2026-11-29 §11.1). */
+export const studioHref = (area: string, node?: string) => placeHref({ studio: area, node });
 
 /** The page's location and a way to move it; a move is a new history entry unless `replace`. */
 export function usePostsPlace() {

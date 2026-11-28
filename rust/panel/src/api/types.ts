@@ -863,6 +863,9 @@ export type WorkKind =
   | { kind: 'content_area'; project_id: Uuid; expected_revision: number; redo_note: string | null }
   | { kind: 'content_material_request'; project_id: Uuid; request_id: Uuid }
   | { kind: 'content_area_held'; project_id: Uuid }
+  // The studio's two person items (design 2026-11-29 §10.5): a guided step to approve, a lost change.
+  | { kind: 'content_step_approval'; project_id: Uuid; node: string }
+  | { kind: 'content_edit_conflict'; project_id: Uuid; edit_id: Uuid }
   | { kind: 'studio_material_analysis'; material_id: Uuid; expected_revision: number; unfiled?: boolean }
   | { kind: 'studio_material_production'; production_id: Uuid; expected_revision: number }
   /** Until the server drops them (design 2026-11-19 §5.2): both now open Bilgi bankası. */

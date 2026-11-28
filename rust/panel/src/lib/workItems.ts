@@ -57,6 +57,11 @@ export function workItemLink(item: WorkItem, tiktokWaiting = false): string | nu
     case 'content_material_request':
     case 'content_area_held':
       return `/posts?content=${encodeURIComponent(item.project_id)}`;
+    // The studio's items open it at their node (design 2026-11-29 §10.5); a lost change is on the canvas.
+    case 'content_step_approval':
+      return `/posts?studio=${encodeURIComponent(item.project_id)}&node=${encodeURIComponent(item.node)}`;
+    case 'content_edit_conflict':
+      return `/posts?studio=${encodeURIComponent(item.project_id)}`;
     case 'studio_material_analysis':
       return `/posts?files=1&queue=1&file=${encodeURIComponent(item.material_id)}`;
     case 'studio_material_production':

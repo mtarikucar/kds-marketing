@@ -821,7 +821,9 @@
       "knowledge_empty": "The agents do not know you yet: the knowledge base is empty.",
       "knowledge_proposal": "A suggestion of the agent waits for you in the knowledge base.",
       "knowledge_note": "A note waits for an agent to add it to the knowledge base.",
-      "knowledge_derive": "A change in the knowledge base waits for an agent."
+      "knowledge_derive": "A change in the knowledge base waits for an agent.",
+      "content_step_approval": "A step of a content waits for your approval",
+      "content_edit_conflict": "An edit has a change that waits for your decision"
     },
     "workspaceDetails": "Workspace details & permissions",
     "continueWorking": "Continue working",
@@ -4734,7 +4736,8 @@
       "dismiss": "Let it go",
       "done": "I finished it",
       "pickTime": "Pick a time",
-      "pickMyself": "Let me pick the time"
+      "pickMyself": "Let me pick the time",
+      "studio": "Open in the studio"
     },
     "days": {
       "region": "Special days",
@@ -4904,6 +4907,15 @@
       "need_photo": {
         "status": "Waiting for a photo",
         "sentence": "{{request}}"
+      },
+      "step_approval": {
+        "status": "Waiting for your approval",
+        "sentence": "{{node}} is waiting for your approval.",
+        "plain": "A step is waiting for your approval."
+      },
+      "edit_conflict": {
+        "status": "Waiting for your decision",
+        "sentence": "The agent rewrote the edit; one of your changes lost its place."
       }
     },
     "reasons": {
@@ -5019,8 +5031,338 @@
       "days": "Special days",
       "files": "File use",
       "brake": "Stop all posting",
-      "brakeHelp": "While it is on nothing goes out; switching it off lets the agent give the waiting posts a time again."
+      "brakeHelp": "While it is on nothing goes out; switching it off lets the agent give the waiting posts a time again.",
+      "models": "Models"
     }
+  },
+  "postsStudio": {
+    "title": "Studio",
+    "back": "Posts",
+    "where": "You are here",
+    "mode": {
+      "label": "How it runs",
+      "auto": "Automatic",
+      "guided": "I’ll lead"
+    },
+    "kind": {
+      "label": "Kind",
+      "video": "Video",
+      "photo": "Photo"
+    },
+    "aspects": {
+      "label": "Format",
+      "change": "Change the formats",
+      "last": "At least one format stays."
+    },
+    "aspect": {
+      "9x16": "Vertical 9:16",
+      "16x9": "Horizontal 16:9",
+      "1x1": "Square 1:1",
+      "4x5": "Vertical 4:5"
+    },
+    "total": "Total {{amount}}",
+    "approx": "about {{amount}}",
+    "canvas": {
+      "label": "Production line",
+      "list": "Steps",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "fit": "Show all",
+      "node": "{{node}}: {{status}}"
+    },
+    "node": {
+      "source": "Raw footage",
+      "sourcePhoto": "Photos",
+      "idea": "Idea",
+      "script": "Script",
+      "material": "Material",
+      "edit": "Edit",
+      "voice": "Voice and captions",
+      "cover": "Cover",
+      "image": "Picture",
+      "text": "Text",
+      "versions": "Formats",
+      "publish": "Post",
+      "undecided": "What follows",
+      "model": "Model"
+    },
+    "status": {
+      "done_agent": "Agent · done",
+      "done_person": "You made it · locked",
+      "done_person_edited": "You changed it · locked",
+      "person_turn": "Your turn",
+      "agent_working": "Agent at work",
+      "waiting": "Waiting",
+      "stale": "Out of date",
+      "blocked": "Stuck",
+      "braked": "Stopped",
+      "skipped": "Not needed"
+    },
+    "why": {
+      "previous": "Starts once {{node}} is done.",
+      "kind_undecided": "The rest shows once the agent picks the kind.",
+      "starts_at": "Starts {{at}}.",
+      "agent_now": "The agent starts now.",
+      "agent_settle": "The agent is called at {{at}}.",
+      "agent_next": "The agent starts on its next run ({{at}}).",
+      "agent_nextUnknown": "The agent starts on its next run.",
+      "agent_late": "The agent was expected at {{at}} and is late.",
+      "awaits_person_elsewhere": "{{node}} is waiting for your approval.",
+      "step_approval": "Waiting for your approval.",
+      "edit_conflict": "The agent rewrote the edit; one of your changes lost its place.",
+      "no_account_for_aspect": "No connected account posts {{aspect}}.",
+      "braked": "All posts are stopped.",
+      "upstream_changed": "{{node}} changed; the agent looks at this again.",
+      "render_stale": "The edit changed; the agent prepares this format again."
+    },
+    "panel": {
+      "label": "Selected step",
+      "back": "Studio",
+      "close": "Close",
+      "loadError": "The step could not be loaded.",
+      "openFile": "Open the file",
+      "approval": "Comes to you for approval",
+      "noAccounts": "No connected account.",
+      "youAdded": "You added"
+    },
+    "ask": {
+      "label": "What should change?",
+      "placeholder": "E.g. make the opening shorter",
+      "send": "Send",
+      "sent": "Your request went to the agent",
+      "sentWait": "Your request went to the agent · {{wait}}",
+      "tooLong": "At most {{n}} characters."
+    },
+    "upload": {
+      "edit": "Upload my own edit",
+      "photo": "Upload my own photo",
+      "file": "Add a file",
+      "done": "Your file was added.",
+      "refused": "This file is not taken."
+    },
+    "approve": "Approve this step",
+    "approved": "You approved it.",
+    "proposal": {
+      "lead": "The agent suggests:",
+      "apply": "Apply",
+      "dismiss": "Leave it"
+    },
+    "conflict": {
+      "lead": "This change of yours lost its place",
+      "keep": "Keep",
+      "drop": "Drop"
+    },
+    "clip": {
+      "list": "Clips",
+      "agent": "Agent",
+      "trimmed": "You trimmed",
+      "moved": "You moved",
+      "replaced": "You replaced",
+      "removed": "Removed",
+      "remove": "Remove",
+      "undo": "Undo",
+      "replace": "Replace",
+      "unlock": "Unlock",
+      "frame": "Framing",
+      "n": "Clip {{n}}",
+      "up": "Move up",
+      "down": "Move down",
+      "drag": "Drag to move",
+      "more": "More",
+      "head": "Start",
+      "tail": "End",
+      "range": "Start and end",
+      "pick": "File to put in its place",
+      "noChoice": "No other file."
+    },
+    "captions": {
+      "label": "Captions",
+      "cue": "Caption {{n}}",
+      "voice": "Narration text",
+      "music": "Music · {{label}}"
+    },
+    "preview": {
+      "label": "Preview",
+      "final": "Final",
+      "draft": "Preview",
+      "play": "Play",
+      "pause": "Pause",
+      "position": "Position",
+      "aspect": "Format shown",
+      "empty": "Nothing to show.",
+      "cover": "Use this frame as the cover"
+    },
+    "crop": {
+      "label": "{{aspect}} framing",
+      "agent": "Agent framed",
+      "person": "You framed"
+    },
+    "candidates": {
+      "label": "Candidates",
+      "count_one": "{{count}} candidate",
+      "count_other": "{{count}} candidates",
+      "person": "Your photo",
+      "original": "Raw",
+      "agent": "Agent",
+      "agentModel": "Agent · {{model}}",
+      "youPicked": "You picked",
+      "agentPicked": "Agent picked",
+      "ai": "Made with AI"
+    },
+    "items": {
+      "label": "Pictures",
+      "item": "Picture {{n}}"
+    },
+    "formats": "Formats",
+    "step": {
+      "edit": "Edit",
+      "save": "Save",
+      "cancel": "Cancel",
+      "output": "In short",
+      "text": "Text",
+      "edited": "You changed it",
+      "unlock": "Give it back to the agent",
+      "s1": "Goal",
+      "s2": "Audience",
+      "s3": "Platform and kind",
+      "s4": "Topic",
+      "s5": "Idea and approach",
+      "s6": "Main message",
+      "s7": "Title and opening",
+      "s8": "Script",
+      "s9": "Material",
+      "s10": "Editing and design",
+      "s11": "Adapting",
+      "s12": "Post text",
+      "s13": "Final check",
+      "s14": "Handover"
+    },
+    "history": {
+      "title": "How it was made",
+      "total": "Total",
+      "node": "This step",
+      "you": "You",
+      "agent": "Agent",
+      "system": "Jeeta",
+      "empty": "Nothing done yet.",
+      "deviation": "The agent used another model",
+      "step_report": "{{step}} · {{text}}",
+      "step_edit": "changed {{step}}",
+      "step_edit_them": "changed {{step}}",
+      "run": {
+        "running": "At work",
+        "done": "Done",
+        "failed": "Could not do it",
+        "skipped": "Not needed"
+      },
+      "plan": "Edit written for the {{n}}. time · {{duration}}",
+      "planShort": "Edit written for the {{n}}. time",
+      "edit": {
+        "trim": "trimmed clip {{n}}",
+        "trim_them": "trimmed clip {{n}}",
+        "move": "moved clip {{n}}",
+        "move_them": "moved clip {{n}}",
+        "remove": "removed clip {{n}}",
+        "remove_them": "removed clip {{n}}",
+        "restore": "brought back clip {{n}}",
+        "restore_them": "brought back clip {{n}}",
+        "replace": "replaced clip {{n}}",
+        "replace_them": "replaced clip {{n}}",
+        "pick": "picked a candidate for picture {{n}}",
+        "pick_them": "picked a candidate for picture {{n}}",
+        "caption_edit": "changed the text",
+        "caption_edit_them": "changed the text",
+        "frame_set": "changed the {{aspect}} framing",
+        "frame_set_them": "changed the {{aspect}} framing",
+        "cover_set": "changed the cover",
+        "cover_set_them": "changed the cover",
+        "lock": "locked it",
+        "lock_them": "locked it",
+        "unlock": "unlocked it",
+        "unlock_them": "unlocked it",
+        "proposal_accept": "applied the agent’s suggestion",
+        "proposal_accept_them": "applied the agent’s suggestion",
+        "proposal_dismiss": "left the agent’s suggestion",
+        "proposal_dismiss_them": "left the agent’s suggestion",
+        "conflict_keep": "kept a change",
+        "conflict_keep_them": "kept a change",
+        "conflict_drop": "dropped a change",
+        "conflict_drop_them": "dropped a change",
+        "agent": "changed the edit",
+        "propose": "suggested a change"
+      },
+      "request": "Request: {{note}}",
+      "requestAnswered": "Request answered: {{note}}",
+      "requestEdited": "Changed by hand; the agent redoes what follows",
+      "approval": "approved it",
+      "approval_them": "approved it",
+      "file_one": "added {{count}} file",
+      "file_other": "added {{count}} files",
+      "file_them_one": "added {{count}} file",
+      "file_them_other": "added {{count}} files",
+      "proposal": {
+        "open": "Suggestion: {{reason}}",
+        "accepted": "Suggestion applied: {{reason}}",
+        "dismissed": "Suggestion left: {{reason}}",
+        "superseded": "Suggestion no longer applies: {{reason}}"
+      },
+      "conflict": {
+        "open": "A change lost its place: {{label}}",
+        "kept": "Kept: {{label}}",
+        "dropped": "Dropped: {{label}}"
+      },
+      "other": "A change"
+    },
+    "models": {
+      "title": "Models",
+      "agentSide": "Models belong to the agent.",
+      "forThis": "For this content",
+      "default": "Default: {{label}}",
+      "defaultNone": "Default: the agent picks",
+      "useDefault": "Use the default",
+      "agentPicks": "Let the agent pick",
+      "none": "Your agents have not told you their models yet.",
+      "toSettings": "Model settings",
+      "used": "Used: {{label}}",
+      "planned": "To be used: {{label}}",
+      "unavailable": "{{label}} is no longer available",
+      "price": "{{amount}} / {{unit}}",
+      "option": "{{label}} · {{provider}}",
+      "optionPrice": "{{label}} · {{provider}} · {{price}}",
+      "readOnly": "An owner or a manager picks the defaults.",
+      "unit": {
+        "second": "second",
+        "image": "image",
+        "request": "request",
+        "minute": "minute",
+        "1k_chars": "1,000 characters",
+        "1m_tokens": "1 million tokens"
+      },
+      "kind": {
+        "text": "Text",
+        "transcription": "Transcription",
+        "video_gen": "Video generation",
+        "image_gen": "Image generation",
+        "image_edit": "Image editing",
+        "voice": "Narration",
+        "music": "Music"
+      },
+      "deviation": "The agent used another model"
+    },
+    "refusals": {
+      "edit_changed": "It changed meanwhile; showing the latest.",
+      "step_changed": "This step changed meanwhile; showing the latest.",
+      "node_changed": "This step changed meanwhile; have another look.",
+      "node_not_complete": "This step is not finished yet.",
+      "edit_missing": "You can change it once the agent writes the edit.",
+      "area_archived": "This content is no longer listed.",
+      "node_unknown": "This step is gone.",
+      "field": "This value was not taken."
+    },
+    "loading": "Loading the studio",
+    "error": "The studio could not be loaded.",
+    "gone": "This content is no longer listed.",
+    "close": "Close"
   },
   "email": {
     "title": "Email settings",
