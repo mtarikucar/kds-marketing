@@ -37,6 +37,12 @@ export default defineConfig({
         // files and a panel release re-downloads only its own chunk.
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
+          // The studio's canvas (design 2026-11-29 §11.3): React Flow and what only it pulls in,
+          // loaded with the studio alone, so the table never fetches it. `with-selector` is the part
+          // of `use-sync-external-store` only zustand uses; its shim stays with the rest. The clip
+          // list's slider is the studio's alone too.
+          if (/[\\/]node_modules[\\/](@xyflow[\\/]|d3-[a-z]+[\\/]|zustand[\\/]|classcat[\\/]|@radix-ui[\\/]react-slider[\\/])/.test(id)) return 'canvas';
+          if (/use-sync-external-store[\\/](shim[\\/]with-selector|cjs[\\/]use-sync-external-store-shim[\\/]with-selector|cjs[\\/]use-sync-external-store-shim-with-selector|with-selector)/.test(id)) return 'canvas';
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'react';
           if (/react-router|@remix-run/.test(id)) return 'router';
           if (id.includes('@tanstack')) return 'tanstack';
