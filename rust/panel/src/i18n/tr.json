@@ -5068,7 +5068,9 @@
       "zoomIn": "Yakınlaştır",
       "zoomOut": "Uzaklaştır",
       "fit": "Hepsini göster",
-      "node": "{{node}}: {{status}}"
+      "node": "{{node}}: {{status}}",
+      "role": "adım",
+      "help": "Bir adımı açmak için üzerine gel ve Enter'a bas."
     },
     "node": {
       "source": "Ham çekim",
@@ -5186,7 +5188,7 @@
       "final": "Son hâli",
       "draft": "Önizleme",
       "play": "Oynat",
-      "pause": "Duraklat",
+      "pause": "Durdur",
       "position": "Konum",
       "aspect": "Önizlenen biçim",
       "empty": "Gösterilecek bir şey yok.",

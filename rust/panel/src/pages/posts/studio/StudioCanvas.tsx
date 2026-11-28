@@ -93,6 +93,8 @@ export function StudioCanvas({ nodes, kind, selected, onSelect, orientation, row
       handles: p.handles.map((h) => ({ ...h, position: POSITION[h.position] })),
       draggable: false,
       connectable: false,
+      // The node's own button names it; the wrapper only says what kind of thing it is.
+      domAttributes: { 'aria-roledescription': t('postsStudio.canvas.role') },
       data: {
         node: p.node,
         name: nodeName(t, p.node, kind, row),
@@ -115,6 +117,8 @@ export function StudioCanvas({ nodes, kind, selected, onSelect, orientation, row
     type: e.dashed ? 'straight' : 'step',
     focusable: false,
     selectable: false,
+    // Decoration: the hidden list under the canvas reads the line in order.
+    domAttributes: { 'aria-hidden': 'true' },
     style: { stroke: 'var(--muted-foreground)', strokeWidth: 1.5, ...(e.dashed ? { strokeDasharray: '6 6' } : {}) },
     ...(e.dashed ? {} : { markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--muted-foreground)', width: 14, height: 14 } }),
   })), [nodes, kind]);
@@ -150,6 +154,11 @@ export function StudioCanvas({ nodes, kind, selected, onSelect, orientation, row
             zoomOnDoubleClick={false}
             panOnScroll={false}
             preventScrolling={!phone}
+            ariaLabelConfig={{
+              'node.a11yDescription.default': t('postsStudio.canvas.help'),
+              'node.a11yDescription.keyboardDisabled': t('postsStudio.canvas.help'),
+              'edge.a11yDescription.default': t('postsStudio.canvas.help'),
+            }}
             className="rounded-2xl border border-border bg-background"
           >
             {!phone && <ZoomButtons />}

@@ -49,6 +49,16 @@ if (!proto.hasPointerCapture) {
 if (!proto.scrollIntoView) {
   proto.scrollIntoView = () => {};
 }
+// jsdom plays no media: the studio's preview starts, pauses and seeks its videos (tests spy on these).
+const media = HTMLMediaElement.prototype as unknown as Record<string, unknown>;
+media.play = function play() { return Promise.resolve(); };
+media.pause = function pause() {};
+media.load = function load() {};
+Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+  configurable: true,
+  get(this: { _currentTime?: number }) { return this._currentTime ?? 0; },
+  set(this: { _currentTime?: number }, value: number) { this._currentTime = value; },
+});
 // React Flow reads the viewport's zoom through DOMMatrixReadOnly (design 2026-11-29 §11.3); jsdom
 // has none. The studio's nodes come with fixed sizes, so nothing else needs measuring.
 if (!(globalThis as { DOMMatrixReadOnly?: unknown }).DOMMatrixReadOnly) {

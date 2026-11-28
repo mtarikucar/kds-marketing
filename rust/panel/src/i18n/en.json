@@ -5068,7 +5068,9 @@
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out",
       "fit": "Show all",
-      "node": "{{node}}: {{status}}"
+      "node": "{{node}}: {{status}}",
+      "role": "step",
+      "help": "To open a step, move to it and press Enter."
     },
     "node": {
       "source": "Raw footage",

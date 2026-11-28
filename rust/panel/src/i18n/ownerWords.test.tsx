@@ -10,6 +10,27 @@ import { mockFetch, renderAt, type FetchRoutes } from '@/test/render';
 import { COMPOSER_STOP_CODES, ROW_STATUSES, type PostRow, type Wait, type WaitCode } from '@/api/postsPage';
 import { FINDING_CODES } from '@/pages/materials/MaterialsShared';
 import { INSTAGRAM, TIKTOK, postRow, postsAnswers, postsOut, setViewport, wait } from '@/test/postsPage';
+import type { TFunction } from 'i18next';
+import i18n from '@/i18n/config';
+import { ApiError } from '@/api/client';
+import { BLOCKED_CODES, EDIT_OPS, NODE_STATUSES, PERSON_CODES, STALE_CODES, WAITING_CODES, type StudioNodeOut } from '@/api/postsStudio';
+import { waitSentence } from '@/pages/posts/words';
+import { historyText, nodeNameById, refusalText, statusWord, stepName, whySentence } from '@/pages/posts/studio/words';
+import {
+  everyHistory,
+  graphOf,
+  IDEA_STEPS,
+  legacyGraph,
+  MODELS,
+  nodeOut,
+  photoEdit,
+  photoGraph,
+  SCRIPT_STEPS,
+  studioAnswers,
+  studioNode,
+  undecidedGraph,
+  videoEdit,
+} from '@/test/postsStudio';
 
 // The owner reads no internal word (design 2026-11-19 §1.2 G6, §8.5): the pages are mounted over
 // fixtures that hold every kind of thing they can show, and their visible text (Turkish) is
@@ -290,4 +311,88 @@ describe('the owner’s words on Paylaşımlar', () => {
     }
     expect(seen.flatMap(offences)).toEqual([]);
   }, 120_000);
+});
+
+// --- The studio (design 2026-11-29 §11.9, D35) ---------------------------------------------------
+
+describe('the owner’s words in the studio', () => {
+  it('holds no internal word ("sürüm" included) on the canvas of each kind and in every node’s panel', async () => {
+    const user = userEvent.setup();
+    setViewport('desk');
+    const seen: string[] = [];
+    const graphs = [graphOf({ consequence: legacyGraph().consequence }), photoGraph(), undecidedGraph(), legacyGraph()];
+    for (const graph of graphs) {
+      const nodes: Record<string, StudioNodeOut> = {};
+      for (const node of graph.nodes) {
+        nodes[node.id] = nodeOut(node, {
+          edit: graph.kind === 'photo' ? photoEdit() : ['edit', 'voice', 'cover', 'versions'].includes(node.key) && !graph.legacy ? videoEdit() : null,
+          steps: node.key === 'script' ? SCRIPT_STEPS : node.key === 'idea' ? IDEA_STEPS : [],
+          history: everyHistory(),
+          requests: [{ id: 'r1', kind: 'note', note: 'Girişi kısalt', by_name: 'Ada Sahip', at: new Date().toISOString(), answered_at: null }],
+          model: node.key === 'model'
+            ? { job_kind: 'video_gen', stage: 'material', used: { key: 'kil-1', label: 'Kil-1', provider: 'Örnek Video', deviation: true }, choice: { model_id: 'md1', key: 'kil-1', label: 'Kil-1', by: 'production', unavailable: true }, production: 'md1' }
+            : null,
+        });
+      }
+      mockFetch(studioAnswers(graph, nodes));
+      const { router, unmount } = renderAt(`/posts?studio=${graph.project_id}`);
+      const canvas = await screen.findByRole('region', { name: tr.postsStudio.canvas.label }, { timeout: 10_000 });
+      await within(canvas).findAllByRole('button');
+      seen.push(visibleText());
+      for (const node of graph.nodes) {
+        await router.navigate(`/posts?studio=${graph.project_id}&node=${encodeURIComponent(node.id)}`);
+        const panel = await screen.findByRole('complementary', { name: tr.postsStudio.panel.label }, { timeout: 10_000 });
+        if (node.row_id) {
+          await within(panel).findByRole('heading', { name: 'Çarkta bir kupanın doğuşu' }, { timeout: 10_000 });
+        } else {
+          // This node's own panel, not the one before it still on its way out.
+          const own = await waitFor(() => {
+            const el = panel.querySelector<HTMLElement>(`[data-panel-node="${node.id}"]`);
+            if (!el) throw new Error(`no panel for ${node.id}`);
+            return el;
+          }, { timeout: 10_000 });
+          if (node.key === 'model') await within(own).findByText(tr.postsStudio.models.agentSide, {}, { timeout: 10_000 });
+          else if (node.key !== 'publish') await within(own).findByRole('heading', { name: tr.postsStudio.history.title }, { timeout: 10_000 });
+        }
+        seen.push(visibleText());
+      }
+      // The kind and formats popover.
+      await user.click(screen.getByRole('button', { name: tr.postsStudio.aspects.change }));
+      await screen.findByRole('group', { name: tr.postsStudio.aspects.label });
+      seen.push([visibleText(), document.body.textContent ?? ''].join('\n').toLocaleLowerCase('tr'));
+      await user.keyboard('{Escape}');
+      unmount();
+    }
+    const all = seen.join('\n');
+    for (const text of [tr.postsStudio.history.title, tr.postsStudio.ask.label, tr.postsStudio.proposal.lead, tr.postsStudio.conflict.lead, tr.postsStudio.models.agentSide]) {
+      expect(all).toContain(text.toLocaleLowerCase('tr'));
+    }
+    expect(seen.flatMap(offences)).toEqual([]);
+  }, 120_000);
+
+  it('says every status, reason, history line, refusal and model word without one', () => {
+    const t = i18n.t.bind(i18n) as TFunction;
+    const words: string[] = [];
+    for (const status of NODE_STATUSES) {
+      words.push(statusWord(t, studioNode('edit', { status })));
+      words.push(statusWord(t, studioNode('edit', { status, by: [{ kind: 'person', name: 'Ada Sahip' }] })));
+    }
+    for (const code of [...WAITING_CODES, ...BLOCKED_CODES, ...PERSON_CODES, ...STALE_CODES]) {
+      const why = { code, facts: { node: 'edit', aspect: '16x9' as const, request: 'Kupanın altını göster', account: 'alfa.atolye', kind: 'instagram', reason: 'auth' as const, found: ['face' as const] }, until: new Date(Date.now() + 3600_000).toISOString() };
+      words.push(whySentence(t, why, 'video', 'tr', (c, w) => waitSentence(t, { code: c, since: '', facts: w.facts }, null, null, 'tr')) ?? '');
+    }
+    for (const item of everyHistory()) words.push(historyText(t, item, true, 'tr'), historyText(t, item, false, 'tr'));
+    for (const op of EDIT_OPS) words.push(historyText(t, { at: '', who: { kind: 'person', name: 'Ada' }, code: 'edit', facts: { op, index: 2, aspect: '9x16' }, model: null, cost: null }, true, 'tr'));
+    for (const reason of ['edit_changed', 'step_changed', 'node_changed', 'node_not_complete', 'edit_missing', 'area_archived', 'field_locked', 'edit_conflict_open']) {
+      words.push(refusalText(t, new ApiError('CONFLICT', 'x', { reason }, 409)));
+    }
+    words.push(refusalText(t, new ApiError('VALIDATION', 'x', { reason: 'node_unknown' }, 422)));
+    for (const kind of MODELS.kinds) words.push(t(`postsStudio.models.kind.${kind}`));
+    for (let step = 1; step <= 14; step += 1) words.push(stepName(t, step));
+    for (const id of ['source', 'idea', 'script', 'material', 'edit', 'voice', 'cover', 'image', 'text', 'versions:9x16', 'versions:reel', 'model:edit:text', 'undecided']) words.push(nodeNameById(t, id));
+    words.push(...Object.values(tr.postsStudio.preview), ...Object.values(tr.postsStudio.candidates));
+    const text = words.join('\n').toLocaleLowerCase('tr');
+    expect(text).not.toContain('sürüm');
+    expect(offences(text)).toEqual([]);
+  });
 });
