@@ -97,6 +97,12 @@ deny = [
   { crate = "elevenlabs" }, { crate = "elevenlabs-rs" }, { crate = "deepgram" }, { crate = "whisper-rs" }, { crate = "openai-whisper" },
   { crate = "candle-core" }, { crate = "candle-transformers" }, { crate = "ort" }, { crate = "llama-cpp-2" }, { crate = "llama_cpp" }, { crate = "mistralrs" },
   { crate = "google-generative-ai-rs" }, { crate = "gemini-rs" }, { crate = "ollama-rs" }, { crate = "aws-sdk-bedrockruntime" }, { crate = "azure_openai" },
+  # Video, codecs and vision: never on the server (design 2026-11-29 P1, G6). The agent edits,
+  # renders and analyses footage on its side; the server reads a file's head alone
+  # (`jt_studio::media_head`, pure). Pinned by jt_archtest `no_crate_renders_video_or_calls_a_model`.
+  { crate = "ffmpeg-next" }, { crate = "ffmpeg-sys-next" }, { crate = "ffmpeg-sys" }, { crate = "ffmpeg-the-third" }, { crate = "ffmpeg-sidecar" },
+  { crate = "rsmpeg" }, { crate = "video-rs" }, { crate = "gstreamer" }, { crate = "gstreamer-video" }, { crate = "opencv" },
+  { crate = "openh264" }, { crate = "x264" }, { crate = "rav1e" }, { crate = "dav1d" },
 ]
 
 [sources]

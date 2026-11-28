@@ -2,8 +2,10 @@
 //! top-level boxes are walked to `moov`, whose `mvhd` names a creation time, a timescale and a
 //! duration in it. A fragmented video's `mvhd` names no duration (zero, or all ones for
 //! "unknown"); its `mvex/mehd` then names the whole fragment duration in the same timescale.
-//! Nothing else is read, and nothing is trusted: a box running past its parent, or shorter than
-//! its own header, ends the walk.
+//! For the studio's head reader (`media_head`, design 2026-11-29 §5.4) also its video track's
+//! size as it shows (`moov/trak/tkhd`, its matrix turning a 90° or 270° rotation into swapped
+//! sides) and whether `moov` comes before `mdat`. Nothing else is read, and nothing is trusted: a
+//! box running past its parent, or shorter than its own header, ends the walk.
 
 /// The duration in milliseconds, or `None` when it cannot be read.
 pub(crate) fn duration_ms(bytes: &[u8]) -> Option<u64> {
@@ -83,7 +85,7 @@ pub(crate) fn box_size(head: &[u8], left: u64) -> Option<(u64, u64)> {
 }
 
 /// The payload of the first box of type `kind` among the boxes `bytes` holds.
-fn find<'a>(mut bytes: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
+pub(crate) fn find<'a>(mut bytes: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
     while bytes.len() >= 8 {
         let (size, header) = box_size(bytes, bytes.len() as u64)?;
         let (size, header) = (usize::try_from(size).ok()?, usize::try_from(header).ok()?);
@@ -91,6 +93,91 @@ fn find<'a>(mut bytes: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
             return Some(&bytes[header..size]);
         }
         bytes = &bytes[size..];
+    }
+    None
+}
+
+/// The payloads of every box of type `kind` among the boxes `bytes` holds, in order, the walk
+/// ending at the first box that runs past them.
+fn all<'a>(mut bytes: &'a [u8], kind: &[u8; 4]) -> Vec<&'a [u8]> {
+    let mut out = Vec::new();
+    while bytes.len() >= 8 {
+        let Some((size, header)) = box_size(bytes, bytes.len() as u64) else {
+            break;
+        };
+        let (Ok(size), Ok(header)) = (usize::try_from(size), usize::try_from(header)) else {
+            break;
+        };
+        if &bytes[4..8] == kind {
+            out.push(&bytes[header..size]);
+        }
+        bytes = &bytes[size..];
+    }
+    out
+}
+
+/// The size a video shows at, from a `moov` box's payload (its header left out): its first
+/// video track's (`hdlr` `vide`; else the first track with both sides) `tkhd` width and height,
+/// swapped when the track's matrix turns it by 90° or 270°.
+pub(crate) fn moov_video_size(moov: &[u8]) -> Option<(u32, u32)> {
+    let tracks = all(moov, b"trak");
+    let video = |trak: &[u8]| {
+        find(trak, b"mdia")
+            .and_then(|m| find(m, b"hdlr"))
+            .and_then(|h| h.get(8..12))
+            == Some(b"vide".as_slice())
+    };
+    tracks
+        .iter()
+        .copied()
+        .filter(|t| video(t))
+        .chain(tracks.iter().copied())
+        .find_map(|t| find(t, b"tkhd").and_then(tkhd_size))
+}
+
+/// A `tkhd` payload's width and height (16.16 fixed point, the fraction dropped), swapped when
+/// its matrix's `a` and `d` are zero and `b` and `c` are not (a quarter turn); `None` when a side
+/// is zero or the box is short.
+fn tkhd_size(tkhd: &[u8]) -> Option<(u32, u32)> {
+    // version(1) flags(3), then the times, the track id and the duration (20 or 32 bytes),
+    // reserved, layer, group, volume and reserved (16), the 3×3 matrix (36), width and height.
+    let matrix = match *tkhd.first()? {
+        0 => 40,
+        1 => 52,
+        _ => return None,
+    };
+    let (w, h) = (
+        be32(tkhd, matrix + 36)? >> 16,
+        be32(tkhd, matrix + 40)? >> 16,
+    );
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let (a, b, c, d) = (
+        be32(tkhd, matrix)?,
+        be32(tkhd, matrix + 4)?,
+        be32(tkhd, matrix + 12)?,
+        be32(tkhd, matrix + 16)?,
+    );
+    Some(if a == 0 && d == 0 && b != 0 && c != 0 {
+        (h, w)
+    } else {
+        (w, h)
+    })
+}
+
+/// Whether a file's `moov` comes before its `mdat` ("fast start", spec 2026-11-03 M-D60), from
+/// its first bytes: the top-level box headers are walked until one of the two shows, a box that
+/// runs past `bytes` read by its header alone. `None` when neither shows.
+pub(crate) fn moov_first(mut bytes: &[u8]) -> Option<bool> {
+    while bytes.len() >= 8 {
+        match &bytes[4..8] {
+            b"moov" => return Some(true),
+            b"mdat" => return Some(false),
+            _ => {}
+        }
+        let (size, _) = box_size(bytes, bytes.len() as u64)?;
+        bytes = &bytes[usize::try_from(size).ok()?..];
     }
     None
 }
