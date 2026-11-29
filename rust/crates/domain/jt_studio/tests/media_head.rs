@@ -165,6 +165,50 @@ fn a_fragmented_mp4_and_one_whose_moov_comes_last() {
     );
 }
 
+/// A box of 64-bit size (`1`, then the size after the type), one of size `0` (it runs to the end
+/// of its parent) and one whose size is under its own header (8 bytes), at the top of the file.
+#[test]
+fn every_form_of_a_box_size_is_walked() {
+    let large = |kind: &[u8; 4], payload: &[u8]| {
+        let mut out = 1u32.to_be_bytes().to_vec();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(&((payload.len() + 16) as u64).to_be_bytes());
+        out.extend_from_slice(payload);
+        out
+    };
+    let to_end = |kind: &[u8; 4], payload: &[u8]| {
+        let mut out = 0u32.to_be_bytes().to_vec();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(payload);
+        out
+    };
+    let track = || moov(&[mvhd(15_000), trak(tkhd(0, 1920, 1080, IDENTITY), b"vide")]);
+    // A 64-bit box before `moov` is stepped over by its 64-bit size.
+    let file = [ftyp(), large(b"free", &[0u8; 40]), track(), mdat(8)].concat();
+    let head = media_head::mp4(&file);
+    assert_eq!(
+        (head.width, head.duration_ms, head.fast_start),
+        (Some(1920), Some(15_000), Some(true))
+    );
+    // A 64-bit `mdat` first: the video is not fast start, and its `moov` after it still reads.
+    let file = [ftyp(), large(b"mdat", &[0u8; 40]), track()].concat();
+    let head = media_head::mp4(&file);
+    assert_eq!((head.width, head.fast_start), (Some(1920), Some(false)));
+    // An `mdat` of size 0 runs to the end: after `moov` it is fast start; first, it hides
+    // everything after it.
+    let file = [ftyp(), track(), to_end(b"mdat", &[0u8; 32])].concat();
+    let head = media_head::mp4(&file);
+    assert_eq!((head.width, head.fast_start), (Some(1920), Some(true)));
+    let file = [ftyp(), to_end(b"mdat", &[0u8; 32]), track()].concat();
+    let head = media_head::mp4(&file);
+    assert_eq!((head.width, head.fast_start), (None, Some(false)));
+    // A size under the header's 8 bytes ends the walk: nothing after it is read.
+    let mut short = 4u32.to_be_bytes().to_vec();
+    short.extend_from_slice(b"free");
+    let file = [ftyp(), short, track(), mdat(8)].concat();
+    assert_eq!(media_head::mp4(&file), MediaHead::default());
+}
+
 #[test]
 fn a_truncated_head_reads_as_unknown() {
     let plain = video(tkhd(0, 1920, 1080, IDENTITY));
