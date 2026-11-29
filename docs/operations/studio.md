@@ -25,7 +25,9 @@ one.
    render is missing or stale) or `deliver`.
 3. Report the 14 steps as before with `jeeta.content.area_progress`; at step 3 send `kind`
    (`video` or `photo`) and `aspects` (`9x16`, `16x9`, `1x1`, `4x5`) unless the person chose them
-   (`aspects_by_person`, `kind_by: person`).
+   (`aspects_by_person`, `kind_by: person`). Once you wrote a plan, its formats hold: change them
+   with a new plan (a step 3 naming others is kept aside, `locked: ["aspects"]`). Until the kind
+   is known the production stops at `idea` and `next` stays there: report it at step 3.
 4. Video: write the edit with `jeeta.content.edit_plan`; photos: the same tool with candidates,
    picks and crops. Fix single fields with `jeeta.content.edit_command`.
 5. Render each format yourself, store the file with `jeeta.studio.file_upload` and register it
@@ -128,8 +130,8 @@ ffmpeg -i c1.mp4 -i c2.mp4 -filter_complex \
   -movflags +faststart cut-9x16.mp4
 ```
 
-A proxy for the person's preview: H.264/AAC, fast start, short side 540 px, at most 25 MB per
-minute, the source's length (within 100 ms):
+A proxy for the person's preview: H.264/AAC, fast start, short side at most 540 px, at most
+25 MiB per minute of its length, the source's length (within 100 ms):
 
 ```text
 ffmpeg -i source.mov -vf "scale=-2:540" -c:v libx264 -crf 28 -c:a aac -b:a 96k \
@@ -158,8 +160,9 @@ refuses, `CONFLICT render_mismatch` with a `cause`:
 |---|---|
 | `type` | a cut or proxy is `video/mp4`; a still or cover `image/jpeg` or `image/png` |
 | `aspect` | width over height is not within 1 % of the format's, rotation applied, or the head names no size: render at the sizes of section 6 |
-| `resolution` | the short side is under 720 px |
+| `resolution` | the short side is under 720 px (a proxy's over 540 px), or a proxy's head names no size |
 | `duration` | a cut's length is off its revision's by more than 250 ms or 1 % (a proxy's off its source's by more than 100 ms) |
+| `size` | a proxy is over 25 MiB per minute of its length: encode it smaller (`-crf 28`) |
 | `not_fast_start` | the `moov` box comes after `mdat`: add `-movflags +faststart` |
 
 Also refused: `render_revision_unknown` (no such revision), `aspect_not_in_production`,
@@ -169,8 +172,12 @@ current revision). The same request key replays; the same bytes again answer the
 (`reused`).
 
 The material is a composition of the edit's materials: its origin, binding, share permission and
-people come from them, and any generation model your runs declared for the production makes it
-AI-generated. Erasing a source takes the render with it.
+people come from them. It is AI-generated when a source is, or when a done run of this attempt
+declared a generation model (`video_gen`, `image_gen`, `image_edit`, `voice`, `music`) for what it
+shows: a run whose outputs are its sources, or a run at `edit`, `voice`, `cover` or `image` on
+that node's fields as they now are. Erasing a source takes the render with it. A cover image
+(`cover`) may be registered while the edit chooses no cover: it stands for the cut; a stale one is
+never a reason to render the cut again (`stale_aspects` names formats only).
 
 ## 8. Recording runs and costs
 
@@ -182,7 +189,15 @@ prompt?, params?, summary?, error_code?}`.
 - `cost` is what you paid, in minor units of its currency, `basis` `declared` (as charged) or
   `estimated`. It is shown to the person as yours and never becomes Jeeta's budget spend.
 - A long job: send `running`, then the same `run_id` with `done`, `failed` (with `error_code`) or
-  `skipped`, under a new `request_key`. A finished run never changes again.
+  `skipped`, under a new `request_key`. The finish keeps what you sent at the start (model, job
+  kind, cost, inputs, outputs, prompt, settings, summary) for what it leaves out; any connection
+  of your key may finish it, and the person's state never holds a finish. A finished run never
+  changes again.
+- `job_kind` is one the model does; name it when the model does several (`VALIDATION job_kind`).
+  Only a `done` run answers the person's request at its node: `skipped` completes the node and
+  answers nothing.
+- Every input is checked before anything is read: no control character in a request key, no NUL
+  in the prompt or `params`, and numbers in `params` between 10^-9 and 10^15 (or 0).
 - `summary` is one line in the workspace's language; for a stale node, a `done` run whose summary
   says why it still fits confirms it.
 - Request keys are the workspace's: use a fresh, unique one (a UUID) per call.
@@ -191,7 +206,10 @@ prompt?, params?, summary?, error_code?}`.
 
 Declare the generation models you can call yourself with `jeeta.content.models_declare {models:
 [{key, label, provider, kinds, price?, note?}]}` at your first run and whenever they change; it
-replaces your list (one you leave out is retired), and an empty list says you have none. `kinds`
+replaces your list (one you leave out is retired), and an empty list says you have none. It is
+optional: an agent that calls no model sends an empty list once (the `studio_models_declare`
+item then goes away), and nothing else waits on it. Declaring the same list again changes
+nothing. `kinds`
 are `text`, `transcription`, `video_gen`, `image_gen`, `image_edit`, `voice`, `music`. Use the
 effective model of each job kind (`models` in `studio_get`: the production's choice, else the
 workspace's default). When you must use another, use it and record it: the run says so to the

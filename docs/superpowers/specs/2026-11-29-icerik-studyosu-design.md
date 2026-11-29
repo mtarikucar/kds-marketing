@@ -170,9 +170,10 @@ agent writes the first plan, after which the production is a studio production.
   `feed_post`, `carousel` or `story` with image sources; otherwise `undecided`, drawn as `source →
   idea → ?` where `?` is a node `waiting` with the reason `kind_undecided` (D45).
 - **Aspects** (`Aspect`: `9x16`, `16x9`, `1x1`, `4x5`; panel `Dikey 9:16`, `Yatay 16:9`, `Kare 1:1`,
-  `Dikey 4:5`): the person's (`AreaHints.aspects`) when set, else the agent's (`AreaStudio.aspects`,
-  given with step 3 or in a plan); one to four, distinct. A person's choice is the agent's to
-  follow: a plan or step 3 report naming others keeps the person's and answers `locked: ["aspects"]`.
+  `Dikey 4:5`): the person's (`AreaHints.aspects`) when set, else the agent's: its plan's (the
+  base's) once it wrote one, else those given with step 3 (`AreaStudio.aspects`); one to four,
+  distinct. A person's choice is the agent's to follow: a plan or step 3 report naming others keeps
+  the person's and answers `locked: ["aspects"]`; so does a step 3 naming others than the plan's.
 - **Format and aspect** (checked at delivery, D43): `story`, `reel`, `tiktok_video` take `9x16`;
   `feed_post` and `carousel` take `1x1`, `4x5`, `16x9`. Where an aspect has no connected account that
   publishes a format it fits (`jt_studio::supported_formats`), its publish node is `blocked`
@@ -522,7 +523,10 @@ summary be cleared once, `redacted_at` stamped (`StudioRunRepo::redact_runs`). E
 stays refused, and nothing is deleted. 0059 tightens both: a redacted run keeps no prompt,
 `params` or summary (a table check), its redaction is never undone, and a run redacted while it
 ran is finished without them (the repositories drop the agent's three fields); the log's
-redaction must keep every command's op, target, item and field and a plan's clip ids.
+redaction changes the texts and nothing else: the trigger lets it through only when the new
+commands are exactly `studio_log_redacted(old)`, the database's own copy of `redact_commands`
+(every string at a key `text`, `label`, `licence` or `reason` emptied, and a text command's
+string `value` and `expect`), so no time, material, crop, id or field moves with it.
 
 The live document: `EditDocument::redact` takes every text out of it (the base's labels, licence
 and music label emptied; captions', overlays' and narration's texts replaced by `…`, so it stays
@@ -594,17 +598,24 @@ restrictive share permission (none when a source has none, for a person to decid
   material (`reused: true`), other bytes already a material refuse `duplicate_material_file`, as
   `post_render` does. The binding, people and share come from the sources as `post_render` derives
   them (so sources of two olays, or a real genel source never freed, refuse as they do there). The
-  generation runs that make a render AI-generated are the production's done runs at `material`,
-  `edit`, `voice`, `cover` or `image` of a generation job kind (every attempt: the runs keep no
-  attempt), a run at `material` only when its outputs are among the render's sources; a proxy
-  takes its source's origin alone.
+  generation runs that make a render AI-generated, as PR 2 reads the rule above: the done runs of
+  a generation job kind at `material`, `edit`, `voice`, `cover` or `image` begun in the current
+  attempt (after the production's last delivery; every run before its first), whose outputs are
+  among the render's sources or, at a document node, whose revision (`outputs.edit_revision`, else
+  `inputs.edit_revision`) is no older than the agent's last change of that node's fields (the
+  render shows those fields as the run worked on them: a render is never registered stale). A
+  proxy takes its source's origin alone. A run names its job kind whenever its model does
+  several, and one its model does (§8.1), so no generation run is missed for want of one.
 
 ### 5.3 Freshness
 
 A render's fingerprint is that of its render key at its `edit_revision` (read from the log row,
 which keeps one fingerprint per key, `Merged::fingerprints`). The keys are the `renders` keys: a
 video's `{aspect}` (the cut) hashes the merged items with that aspect's crop, the captions, the
-overlays of the aspect, the voice text, the music marker and the cover; its `cover:{aspect}` the
+overlays of the aspect, the voice text, the music marker and the cover; its `cover:{aspect}` (every
+video format has one, a cover chosen or not: a cover image registered while none is chosen
+stands for the cut and is fresh until one is; a stale cover image never makes its format's cut
+due, so `stale_aspects` leaves cover keys out) the
 cover and, for a frame, that clip's source, in, out and crop; a photo's `{aspect}:{item}` (a
 still) the item's picked image, its crop for the aspect and the aspect's overlays, and its
 `{aspect}` the whole set in order. The render is **fresh** while the two are equal: a trim stales
@@ -627,7 +638,8 @@ read in `sources`.
 ### 5.5 Proxies
 
 For a source the browser may not play well (HEVC, a large or not fast-start file), the agent may
-upload a proxy: H.264/AAC MP4, fast start, short side 540 px, ≤ 25 MB per minute, the same duration
+upload a proxy: H.264/AAC MP4, fast start, short side at most 540 px, at most 25 MiB per minute of
+its length (both checked from its head and size: `render_mismatch` `resolution`, `size`), the same duration
 as its source (± 100 ms). A proxy is a composition of its one source (`studio_proxy`) and is never a
 post medium: delivery, `studio.posts_propose` and `studio.piece_submit` refuse it
 (`CONFLICT proxy_not_postable`; an earlier build cannot tell, and an agent has no reason to deliver
@@ -832,10 +844,19 @@ edit_revision?}, prompt? (≤ 2000), params? (an object ≤ 4 KiB: seed, duratio
 summary? (≤ 240, the maker's words), error_code?, request_key, started_at, finished_at?, revision}`.
 The agent writes them with `jeeta.content.run_record` (§10.1): once with `status: running` (the node
 reads `agent_working`, the sub-node lights) and once more with the same `run_id` to finish it, or
-once already finished. A finished run never changes again (a trigger refuses it). A model named must
-be one the caller's key declared (`CONFLICT model_not_declared`); a model other than the effective
-choice is recorded with `deviation: true` and said in the history (`Ajan başka bir model kullandı`),
-never refused (D30).
+once already finished. A finish keeps what the start recorded and the finish leaves out (model, job
+kind, cost, inputs, outputs, prompt, `params`, summary); it is the work of the agent's key, so a
+later connection of the same key (a new client version) finishes it; and it only records how work
+already begun ended, so the person's state (§10.3) never holds it, as it holds a new run. A
+finished run never changes again (a trigger refuses it). The input is checked whole before
+anything is read (`VALIDATION`, never a store's refusal): a request key with a control character,
+a revision past 2^63, a NUL in the prompt or `params`, a number in `params` the database would
+print long (beyond 10^15 or under 10^-9). A model named must
+be one the caller's key declared (`CONFLICT model_not_declared`), and the run's job kind one the
+model does, named when it does several (`VALIDATION job_kind` `not_of_model`, `required`); a model
+other than the effective choice is recorded with `deviation: true` and said in the history (`Ajan
+başka bir model kullandı`), never refused (D30). Only a `done` run answers a request (§7.2): a
+`skipped` one completes its node and answers nothing.
 
 ### 8.2 The node's history
 
@@ -893,7 +914,10 @@ version), `{id, api_key_id, key (the agent's own id of the model, [A-Za-z0-9._:/
 request | minute | 1k_chars | 1m_tokens}, note (≤ 200), status: live | retired, declared_at,
 updated_at}`. `jeeta.content.models_declare {models: [...] (≤ 50)}` replaces the caller key's list
 (a model left out is retired, never deleted: runs keep naming it); an empty list is a valid answer
-("I have none") and is remembered (`studio_model_settings.data.declared[api_key_id] = at`). A
+("I have none") and is remembered (`studio_model_settings.data.declared[api_key_id] = at`); a
+declaration that changes nothing (the same models as they stand, by a key that declared before)
+writes nothing, so the settings' `revision`, which `content.models_default_set` names, moves only
+when something moved. A
 revoked key's models read as unavailable. No credential, address or provider key is taken: the
 schema has no field for one and the description says never to send one (P1).
 
@@ -1036,11 +1060,23 @@ As PR 2 builds them:
   `VALIDATION {field: kind, reason: kind_fixed}`; a step-3 report naming another is kept aside and
   answered `locked: ["kind"]`. The agent's own step-3 kind follows its first plan.
 - **The person's formats** win in a plan too: the base takes `hints.aspects`, and the answer says
-  `locked: ["aspects"]`.
+  `locked: ["aspects"]`. **A plan's formats** win over step 3 after it: the renders are keyed by
+  the base's formats, so a step-3 report naming others once a base exists is kept aside and
+  answered `locked: ["aspects"]` (the agent changes its formats with a plan); the formats read
+  are the person's, else the base's, else step 3's.
+- **Steps and nodes.** A step's report is judged by, and answers the requests at, real node ids:
+  steps 11–14 of a video (13–14 of a photo) are every format's branch (`versions:{aspect}`), the
+  first of them judged by the gates; a step past a legacy production's nodes is its last node's.
 - **Runs.** A run's `request_key` is kept on the row, unique in the workspace (a key another
   agent used is `CONFLICT`): use a fresh one per call; the finish takes one of its own. A finish
   names the run's node and aspect (`VALIDATION node not_the_run`). `aspect` is given exactly for
-  `versions`. A model's job kind is the one sent, else its only one.
+  `versions`. A model's job kind is the one sent, else its only one; a model of several kinds
+  needs it (`VALIDATION job_kind required`), one it does not do is `not_of_model`. A finish is
+  the key's, keeps what the start recorded, and is never held by the gates (§8.1).
+- **Archived.** A plan, a render or a run of an archived area is `CONFLICT area_archived`, as a
+  command is.
+- **Replays.** Every studio tool's key is checked again once the workspace's studio lock is held:
+  of two calls racing with one key, the second answers the first's answer.
 - **Answers.** `edit_command` answers the whole `edit` view (as `studio_get`'s), so `{edit_id,
   revision, base_number}` are in it; `area_progress` answers `{project, locked?, requests?,
   released?}` (each left out when empty); `area_claim` adds `studio`.
@@ -1067,12 +1103,19 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
   | stale | render_due | deliver}, requests: [{id, node?, kind, note?}], stale: [node ids],
   renders_due: [aspect], edit: {edit_id, revision, base_number}?, models}` (present for every area once
   PR 2 is deployed; `kind: undecided` before step 3). `next` is the first that holds: the earliest
-  unanswered request's node; the first incomplete node the person did not do; the first stale node;
-  an aspect whose render is missing or stale; `deliver`.
+  unanswered request's node; the first incomplete node the person did not do; `idea` while the kind
+  is undecided (what follows it is not drawn yet, so nothing is delivered); the first stale node;
+  an aspect whose render is missing or stale; `deliver`. The list reads what the summaries share
+  once per call (the material listing, the brand, the models and their settings); a production no
+  studio write touched (no studio record) is summarised with no read at all, a studio one reads
+  its document and runs; a summary that cannot be made leaves `studio` out of its item, never the
+  item or the list (§14.1).
 - New agent item `studio_models_declare` (priority 3, cleared by `content.models_declare`): for an
   agent key holding `content.work` while the content module is installed and the key never declared,
-  hint "Declare the generation models you can call (jeeta.content.models_declare); send an empty list
-  if you have none."
+  hint "Optional, once: if you call generation models (video, image, voice, music), list them with
+  jeeta.content.models_declare so the person can choose defaults; if you call none, send an empty
+  list. Nothing else waits on it." Nothing else waits on it indeed: no use case refuses a key that
+  never declared (only a run naming a model needs that model declared).
 - New person items (priority 2, a person holding `content.manage`, cleared by the panel's own
   writes): `content_step_approval {project_id, node}` and `content_edit_conflict {project_id,
   edit_id}`. Home links them to `/posts?studio={area}&node={node}`.
@@ -1340,8 +1383,9 @@ the five tables. It is never a rollback step for binaries (§13.4).
 Migration `0059_content_studio_redaction` (PR 2, 0058 being deployed and frozen; the tables are
 still empty): the check `studio_runs_redacted_rule` (`redacted_at is null or` prompt, `params` and
 summary all null); `studio_runs_finished_fixed` refusing a redaction undone on any row;
-`studio_edit_log_immutable` letting the redaction through only with every command's op, target,
-item and field and a plan's clip ids unchanged (`jsonb_path_query_array` compared); and
+`studio_edit_log_immutable` letting the redaction through only when the new commands equal
+`studio_log_redacted(old)`, the database's copy of `jt_studio::edit::redact_commands` (two
+functions, `studio_log_redacted` and `studio_log_redacted_value`, which the down drops); and
 `studio_edits_data_rule` at `octet_length(data::text) <= 786432`, the text of a base of 128 KiB and
 a person's layer of 128 KiB of canonical JSON with the rest (`MAX_STORED_EDIT_BYTES` 320 KiB in the
 domain, 384 KiB at the port). Its down refuses while a stored document is past 0058's bound and
@@ -1386,7 +1430,7 @@ owner or manager. No `CAPABILITY_EXEMPT` entry.
 | After | Rollback by | What stays or is lost |
 |---|---|---|
 | PR 1 | 0058's down first, then revert: the binary before PR 1 (`e3db95ef`) refuses to start on a database with migration 58 applied, so reverting the binary alone leaves it down; the down only while PR 2 never ran (it refuses once a person's work is in the tables) | nothing reachable used the tables |
-| PR 2 + PR 3 | revert to PR 1's binaries (0058 stays) | edit documents, runs and models stay, unread; renders stay compositions (unknown role) and keep every cascade; the new wake reasons are dropped on read; `video/quicktime` sources stay as materials an older build refuses to publish (its `limit` refuses the type) *(assumption: the older build only reads such a material, it never re-validates it)* |
+| PR 2 + PR 3 | stop and fence the release; in one transaction run `0059_content_studio_redaction.down.sql` and delete migration 59's row from `_sqlx_migrations` (0058 stays); then start PR 1's binaries (`docs/operations/deployment.md`, "Content studio 0059"). PR 1's migrator refuses a database with a migration it does not know (`VersionMissing`), so with 0059 applied PR 1 does not start: the down first. The down refuses while a stored document is larger than 0058's bound (262144 bytes of text): export `studio_edits` and decide with the owner first | edit documents, runs and models stay, unread; renders stay compositions (unknown role) and keep every cascade; the new wake reasons are dropped on read; `video/quicktime` sources stay as materials an older build refuses to publish (its `limit` refuses the type) *(assumption: the older build only reads such a material, it never re-validates it)*; a guided completion's `done` is dropped by PR 1's next write of the area, which lets the agent go on |
 | PR 4 + PR 5 | revert to PR 3's binaries | the area fields are kept by PR 1's `unknown` maps; guided gates and locks are not enforced by the older binary (it reads them as unknown); standing node requests read as whole-content redos (`note`), which errs safe |
 | PR 5 alone | revert (panel only) | none; the server answers as before |
 
