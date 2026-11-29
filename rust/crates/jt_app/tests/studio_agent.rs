@@ -2997,7 +2997,8 @@ async fn a_person_s_own_cut_is_the_format_s_render() {
     let g = graph(&w, r.p).await;
     let branch = node(&g, "versions:9x16");
     assert_eq!(branch["locked"], true);
-    assert_eq!(branch["status"], "done_person");
+    // Its file waits for its share there.
+    assert_eq!(branch["status"], "blocked");
     // The branch is the person's: the agent's cut is refused by the approval, and once a
     // request reaches the branch, by the person's render.
     let rev = get(&w, &r.a, r.p).await.edit.unwrap().revision;
