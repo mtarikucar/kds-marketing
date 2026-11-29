@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import '@/i18n/config';
-import { actionCodes, useHomeCopy } from './copy';
+import { actionCodes, phrasesTr, secondPersonTr, useHomeCopy, youPhrasesTr } from './copy';
 
 /** Where the use cases write their ledger entries. */
 const USE_CASES = resolve(__dirname, '../../../../crates/jt_app/src');
@@ -52,5 +52,21 @@ describe('the home log’s wording of ledger actions', () => {
     expect(copy.action('inbox.reply.result')).toBe(words());
     expect(copy.action('strategy.approve')).not.toBeNull();
     expect(copy.action('no.such_action')).toBeNull();
+  });
+
+  it('says the person’s own action to them: "Sen bir modül ekledin"', () => {
+    const copy = renderHook(() => useHomeCopy()).result.current;
+    expect(copy.action('modules.installed', {}, true)).toBe('bir modül ekledin');
+    expect(copy.action('modules.installed')).toBe('bir modül ekledi');
+    // Every phrase in the past tense takes the second person; one of two clauses has its own
+    // words, so another's clause ("kurallar izin vermedi") stays theirs.
+    for (const phrase of phrasesTr) {
+      const own = secondPersonTr(phrase);
+      if (phrase.includes(',')) expect(youPhrasesTr, phrase).toContain(phrase);
+      else if (/(dı|di|du|dü|tı|ti|tu|tü)$/u.test(phrase)) expect(own).toBe(`${phrase}n`);
+      else expect(own).toBe(phrase);
+    }
+    expect(youPhrasesTr.filter(phrase => !phrasesTr.includes(phrase))).toEqual([]);
+    expect(secondPersonTr('bir mesaj göndermek istedi, kurallar izin vermedi')).toBe('bir mesaj göndermek istedin, kurallar izin vermedi');
   });
 });

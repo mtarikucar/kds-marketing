@@ -79,7 +79,9 @@ export function WorkFeed({ copy, pending, log, logAvailable, actorName, moduleNa
         : <ol className="flex flex-col" aria-label={copy('tabLog')}>
           {log.map(row => {
             const module = ledgerModule(row.entry.action);
-            const phrase = copy.action(row.entry.action, row.entry.payload);
+            const actor = row.entry.actor;
+            const you = actor.kind === 'human' && actor.user_id === session.data?.user_id;
+            const phrase = copy.action(row.entry.action, row.entry.payload, you);
             return <li key={row.id} className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-2 border-b border-border/60 py-1.5 text-xs last:border-0">
               <time dateTime={row.entry.at} className="tabular-nums text-muted-foreground">{clock(row.entry.at, language)}</time>
               <span className="min-w-0">
