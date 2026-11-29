@@ -7,9 +7,6 @@ import {
   modelsList,
   studioGraph,
   studioNode,
-  studioSet,
-  type StudioSetBody,
-  type StudioSetOut,
   type EditCommand,
   type EditItem,
   type EditTarget,
@@ -135,46 +132,6 @@ export function useStudioWrite<T, R>(fn: (value: T) => Promise<R>, onSuccess?: (
       if (isChanged(err) || (err as { code?: string }).code === 'CONFLICT') await refresh();
     },
   });
-}
-
-/** A plain `CONFLICT`: the area's revision moved (every agent report moves it), nothing else. */
-const movedOn = (err: unknown) => isApiError(err) && err.code === 'CONFLICT' && !err.details.reason;
-
-/**
- * `content.studio_set` of `change` at `revision`, sent once more when the area only moved on
- * meanwhile: the graph is read again and, when what the person changes still stands as they saw it
- * (`stillSeen`), the change goes again at the new revision (`revisionOf` the fresh graph);
- * otherwise the refusal stands and the new state shows.
- */
-export async function studioSetFresh(
-  client: QueryClient,
-  workspace: string | undefined,
-  projectId: string,
-  revision: number,
-  change: Omit<StudioSetBody, 'expected_revision'>,
-  stillSeen: (fresh: StudioGraph) => boolean | Promise<boolean>,
-  revisionOf: (fresh: StudioGraph) => number = (g) => g.revision,
-): Promise<StudioSetOut> {
-  try {
-    return await studioSet(projectId, { expected_revision: revision, ...change });
-  } catch (err) {
-    if (!movedOn(err)) throw err;
-    const fresh = await client.fetchQuery({ queryKey: graphKey(workspace, projectId), queryFn: () => studioGraph(projectId), staleTime: 0 });
-    if (!(await stillSeen(fresh))) throw err;
-    return studioSet(projectId, { expected_revision: revisionOf(fresh), ...change });
-  }
-}
-
-/** `studioSetFresh` with this page's client and workspace. */
-export function useStudioSetFresh() {
-  const client = useQueryClient();
-  const workspace = useWorkspace();
-  return {
-    client,
-    workspace,
-    set: (projectId: string, revision: number, change: Omit<StudioSetBody, 'expected_revision'>, stillSeen: (fresh: StudioGraph) => boolean | Promise<boolean>, revisionOf?: (fresh: StudioGraph) => number) =>
-      studioSetFresh(client, workspace, projectId, revision, change, stillSeen, revisionOf),
-  };
 }
 
 // --- The edit document's commands, shown at once (§4.6, §11.5) ---------------------------------

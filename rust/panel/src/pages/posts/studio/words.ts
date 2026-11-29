@@ -154,7 +154,14 @@ const platformWord = (kind: string) => PLATFORMS[kind] ?? kind;
  */
 export function statusWord(t: TFunction, node: Pick<StudioNode, 'status' | 'by' | 'why'>): string {
   if (node.status === 'done_person') {
-    return node.by.some((w) => w.kind === 'agent') ? t('postsStudio.status.done_person_edited') : t('postsStudio.status.done_person');
+    const edited = node.by.some((w) => w.kind === 'agent');
+    // The viewer is "you"; a colleague is named (`Who.you`, never guessed from a name).
+    const person = node.by.find((w) => w.kind === 'person');
+    if (person && !person.you) {
+      const name = person.name || t('postsStudio.history.someone');
+      return edited ? t('postsStudio.status.done_other_edited', { name }) : t('postsStudio.status.done_other', { name });
+    }
+    return edited ? t('postsStudio.status.done_person_edited') : t('postsStudio.status.done_person');
   }
   if (node.status === 'blocked' && node.why?.code === 'braked') return t('postsStudio.status.braked');
   return t(`postsStudio.status.${node.status}`);
@@ -236,11 +243,11 @@ export function stepName(t: TFunction, step: number): string {
   return step >= 1 && step <= 14 ? t(`postsStudio.step.s${step as 1}`) : String(step);
 }
 
-/** Who did a history item: `Sen` for the viewer, a colleague by name, the agent, Jeeta. */
-export function whoWord(t: TFunction, item: HistoryItem, me: string | null | undefined): string {
+/** Who did a history item: `Sen` for the viewer (`who.you`), a colleague by name, the agent, Jeeta. */
+export function whoWord(t: TFunction, item: HistoryItem): string {
   if (item.who.kind === 'agent') return t('postsStudio.history.agent');
   if (item.who.kind === 'system') return t('postsStudio.history.system');
-  return me && item.who.name === me ? t('postsStudio.history.you') : item.who.name || t('postsStudio.history.you');
+  return item.who.you ? t('postsStudio.history.you') : item.who.name || t('postsStudio.history.someone');
 }
 
 /** What a history item says (§8.2), from its code and facts; the maker's own words where it has them. */
@@ -312,6 +319,7 @@ export function historyText(t: TFunction, item: HistoryItem, mine: boolean, lang
 /** The `CONFLICT` reasons a person meets in the studio, each said in their words (§10.3, §10.7). */
 const CONFLICT_REASONS = [
   'edit_changed',
+  'studio_changed',
   'override_would_conflict',
   'edit_from_later_release',
   'field_locked',
@@ -349,6 +357,7 @@ export function refusalText(t: TFunction, err: unknown): string {
     }
     if (err.code === 'VALIDATION') {
       if (err.details.field === 'item' && reason === 'required') return t('postsStudio.refusals.item_required');
+      if (err.details.field === 'item' && reason === 'not_for_node') return t('postsStudio.refusals.item_not_for_node');
       if ((INVALID_REASONS as readonly string[]).includes(reason)) return t(`postsStudio.refusals.${reason as 'node_unknown'}`);
       return uploadErrorText(t, err) ?? t('postsStudio.refusals.field');
     }
@@ -360,7 +369,7 @@ export function refusalText(t: TFunction, err: unknown): string {
 export function isChanged(err: unknown): boolean {
   if (!isApiError(err) || err.code !== 'CONFLICT') return false;
   const reason = String(err.details.reason ?? '');
-  return !reason || ['edit_changed', 'step_changed', 'node_changed', 'settings_changed'].includes(reason);
+  return !reason || ['edit_changed', 'studio_changed', 'step_changed', 'node_changed', 'settings_changed'].includes(reason);
 }
 
 /** An upload that could not go, in the person's words (§5.6.5); `null` when it is not one of those. */

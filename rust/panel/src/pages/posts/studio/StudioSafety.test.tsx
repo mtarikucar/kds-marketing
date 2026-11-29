@@ -239,8 +239,8 @@ describe('what the person did is never lost or shown wrong', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <History cost={[]} total={[]} items={[
-          { at: '2026-11-29T10:00:00+03:00', who: { kind: 'agent', name: 'İçerik ajanı' }, code: 'run', facts: { summary: 'önce', status: 'done', tool: 'x', deviation: false, count: 1 }, model: null, cost: null },
-          { at: '2026-11-29T08:00:00Z', who: { kind: 'agent', name: 'İçerik ajanı' }, code: 'run', facts: { summary: 'sonra', status: 'done', tool: 'x', deviation: false, count: 1 }, model: null, cost: null },
+          { at: '2026-11-29T10:00:00+03:00', who: { kind: 'agent', name: 'İçerik ajanı', you: false }, code: 'run', facts: { summary: 'önce', status: 'done', tool: 'x', deviation: false, count: 1 }, model: null, cost: null },
+          { at: '2026-11-29T08:00:00Z', who: { kind: 'agent', name: 'İçerik ajanı', you: false }, code: 'run', facts: { summary: 'sonra', status: 'done', tool: 'x', deviation: false, count: 1 }, model: null, cost: null },
         ] as never} />
       </QueryClientProvider>,
     );
@@ -290,20 +290,24 @@ describe('the header’s choices', () => {
     expect(screen.queryByRole('group', { name: S.kind.label })).not.toBeInTheDocument();
   });
 
-  it('go again when only the area moved on meanwhile, never over a choice that changed', async () => {
+  it('a setting changed meanwhile: read again and shown as it stands, the person deciding again, never sent again for them', async () => {
     const user = userEvent.setup();
-    const extra = inTurn({}, `PUT ${STUDIO}`, [withStatus(409, { code: 'CONFLICT', message: 'revision', details: {} }), { revision: 11, dropped: { requests: [], nodes: [] } }]);
-    inTurn(extra, `GET ${STUDIO}`, [graphOf(), graphOf({ revision: 10 })]);
+    const extra = inTurn({}, `PUT ${STUDIO}`, [withStatus(409, { code: 'CONFLICT', message: 'x', details: { reason: 'studio_changed', revision: 10, settings: ['mode'] } })]);
+    inTurn(extra, `GET ${STUDIO}`, [graphOf(), graphOf({ revision: 10, mode: 'guided' })]);
     const { calls } = open(`/posts?studio=${AREA}`, graphOf(), {}, extra);
     await user.click(await screen.findByRole('button', { name: S.mode.guided }, { timeout: 5000 }));
-    await waitFor(() => expect(sentAll(calls, 'PUT', STUDIO).map((c) => (c.body as { expected_revision: number }).expected_revision)).toEqual([9, 10]));
+    expect(await screen.findByText(S.refusals.studio_changed)).toBeInTheDocument();
+    // The mode as it stands now, read again; nothing sent a second time.
+    await waitFor(() => expect(screen.getByRole('button', { name: S.mode.guided })).toHaveAttribute('aria-pressed', 'true'));
+    expect(sentAll(calls, 'PUT', STUDIO)).toHaveLength(1);
+  });
 
-    const again = inTurn({}, `PUT ${STUDIO}`, [withStatus(409, { code: 'CONFLICT', message: 'revision', details: {} })]);
-    inTurn(again, `GET ${STUDIO}`, [graphOf(), graphOf({ revision: 10, mode: 'guided' })]);
-    const second = open(`/posts?studio=${AREA}`, graphOf(), {}, again);
-    await user.click(await screen.findAllByRole('button', { name: S.mode.guided }, { timeout: 5000 }).then((b) => b.at(-1)!));
-    await waitFor(() => expect(sentAll(second.calls, 'GET', STUDIO).length).toBeGreaterThan(1));
-    expect(sentAll(second.calls, 'PUT', STUDIO)).toHaveLength(1);
+  it('names a colleague’s own work, and says “you” only for the viewer', async () => {
+    const nodes = videoNodes().map((n) => (n.id === 'script' ? { ...n, by: [{ kind: 'person' as const, name: 'Bora Usta', you: false }] } : n));
+    open(`/posts?studio=${AREA}`, graphOf({ nodes }));
+    const canvas = await screen.findByTestId('studio-canvas', {}, { timeout: 5000 });
+    expect(await within(canvas).findByRole('button', { name: `Senaryo: ${S.status.done_other.replace('{{name}}', 'Bora Usta')}` })).toBeInTheDocument();
+    expect(within(canvas).getByRole('button', { name: `Ham çekim: ${S.status.done_person}` })).toBeInTheDocument();
   });
 
   it('say what a format taken away dropped with it', async () => {

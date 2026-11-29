@@ -5108,7 +5108,9 @@
       "stale": "Out of date",
       "blocked": "Stuck",
       "braked": "Stopped",
-      "skipped": "Not needed"
+      "skipped": "Not needed",
+      "done_other": "{{name}} made it · locked",
+      "done_other_edited": "{{name}} changed it · locked"
     },
     "why": {
       "previous": "Starts once {{node}} is done.",
@@ -5328,7 +5330,8 @@
         "kept": "Kept: {{label}}",
         "dropped": "Dropped: {{label}}"
       },
-      "other": "A change"
+      "other": "A change",
+      "someone": "A member"
     },
     "models": {
       "title": "Models",
@@ -5371,9 +5374,9 @@
       "step_changed": "This step changed meanwhile; showing the latest.",
       "node_changed": "This step changed meanwhile; have another look.",
       "node_not_complete": "This step is not finished yet.",
-      "edit_missing": "You can change it once the agent writes the edit.",
-      "area_archived": "This content is no longer listed.",
-      "node_unknown": "This step is gone.",
+      "edit_missing": "You can do this once the agent writes the edit.",
+      "area_archived": "This content is archived and can no longer be changed.",
+      "node_unknown": "This step is gone; reload the page.",
       "field": "This value was not taken.",
       "override_would_conflict_one": "This would break another change of yours; undo or change that one first.",
       "override_would_conflict_other": "This would break {{count}} other changes of yours; undo or change those first.",
@@ -5386,14 +5389,16 @@
       "not_keepable": "This change no longer fits the new edit; it can only be dropped.",
       "kind_fixed": "This content's kind was set when the edit was written; it no longer changes.",
       "model_unknown": "This model can no longer be chosen.",
-      "one_file": "This takes one file.",
-      "not_for_node": "This step does not take this kind of file.",
+      "one_file": "This takes one file; pick one.",
+      "not_for_node": "This step does not take this kind of file; pick another.",
       "item_required": "Pick the picture first.",
-      "item_unknown": "This picture is gone.",
+      "item_unknown": "This picture is gone; pick another.",
       "source_only": "This video goes to the raw footage only.",
       "file_not_media": "This file is not a picture or a video.",
-      "not_uploadable": "This step takes no file.",
-      "duplicate": "The same file was picked twice."
+      "not_uploadable": "This step takes no file; add it to the raw footage.",
+      "duplicate": "The same file was picked twice.",
+      "studio_changed": "This setting changed meanwhile; here is how it stands now. Choose again if you like.",
+      "item_not_for_node": "This step takes no picture choice; add the file again."
     },
     "loading": "Loading the studio",
     "error": "The studio could not be loaded.",
@@ -5408,7 +5413,7 @@
       "and": " and "
     },
     "reload": {
-      "line": "There is a new version of the panel.",
+      "line": "The panel was updated; reload the page.",
       "button": "Reload"
     },
     "noAccess": "You do not have access to this content.",

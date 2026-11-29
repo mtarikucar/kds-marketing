@@ -5108,7 +5108,9 @@
       "stale": "Güncel değil",
       "blocked": "Takıldı",
       "braked": "Durduruldu",
-      "skipped": "Gerek yok"
+      "skipped": "Gerek yok",
+      "done_other": "{{name}} yaptı · kilitli",
+      "done_other_edited": "{{name}} düzeltti · kilitli"
     },
     "why": {
       "previous": "{{node}} bitince başlar.",
@@ -5328,7 +5330,8 @@
         "kept": "Korundu: {{label}}",
         "dropped": "Bırakıldı: {{label}}"
       },
-      "other": "Bir değişiklik"
+      "other": "Bir değişiklik",
+      "someone": "Bir üye"
     },
     "models": {
       "title": "Modeller",
@@ -5371,9 +5374,9 @@
       "step_changed": "Bu adım bu arada değişti; son hâlini gösteriyorum.",
       "node_changed": "Bu adım bu arada değişti; yeniden bak.",
       "node_not_complete": "Bu adım henüz bitmedi.",
-      "edit_missing": "Ajan kurguyu yazınca değiştirebilirsin.",
-      "area_archived": "Bu içerik artık listede değil.",
-      "node_unknown": "Bu adım artık yok.",
+      "edit_missing": "Ajan kurguyu yazınca bunu yapabilirsin.",
+      "area_archived": "Bu içerik arşivlendi; artık değiştirilemez.",
+      "node_unknown": "Bu adım artık yok; sayfayı yenile.",
       "field": "Bu değer alınmadı.",
       "override_would_conflict_one": "Bu değişiklik, yaptığın başka bir değişikliği bozardı; önce onu geri al ya da değiştir.",
       "override_would_conflict_other": "Bu değişiklik, yaptığın {{count}} başka değişikliği bozardı; önce onları geri al ya da değiştir.",
@@ -5386,14 +5389,16 @@
       "not_keepable": "Bu değişiklik yeni kurguya sığmıyor; ancak bırakılabilir.",
       "kind_fixed": "Bu içeriğin türü kurgu yazılınca belli oldu; artık değişmez.",
       "model_unknown": "Bu model artık seçilemiyor.",
-      "one_file": "Buraya tek dosya konur.",
-      "not_for_node": "Bu adım bu türde dosya almaz.",
+      "one_file": "Buraya tek dosya konur; birini seç.",
+      "not_for_node": "Bu adım bu türde dosya almaz; başka bir dosya seç.",
       "item_required": "Önce görseli seç.",
-      "item_unknown": "Bu görsel artık yok.",
+      "item_unknown": "Bu görsel artık yok; başka birini seç.",
       "source_only": "Bu video yalnızca ham çekime eklenir.",
       "file_not_media": "Bu dosya bir görsel ya da video değil.",
-      "not_uploadable": "Bu adıma dosya eklenmez.",
-      "duplicate": "Aynı dosya iki kez seçildi."
+      "not_uploadable": "Bu adıma dosya eklenmez; dosyayı Ham çekim'e ekle.",
+      "duplicate": "Aynı dosya iki kez seçildi.",
+      "studio_changed": "Bu ayar bu arada değişti; şimdiki hâli bu. İstersen yeniden seç.",
+      "item_not_for_node": "Bu adımda görsel seçilmez; dosyayı yeniden ekle."
     },
     "loading": "Stüdyo yükleniyor",
     "error": "Stüdyo yüklenemedi.",
@@ -5408,7 +5413,7 @@
       "and": " ve "
     },
     "reload": {
-      "line": "Panelin yeni bir sürümü var.",
+      "line": "Panel yenilendi; sayfayı yenile.",
       "button": "Yenile"
     },
     "noAccess": "Bu içeriği görme iznin yok.",

@@ -41,7 +41,7 @@ export function studioNode(id: string, patch: Partial<StudioNode> = {}): StudioN
     lane: 0,
     status: 'done_agent',
     why: null,
-    by: [{ kind: 'agent', name: 'İçerik ajanı' }],
+    by: [{ kind: 'agent', name: 'İçerik ajanı', you: false }],
     locked: false,
     approved: null,
     line: null,
@@ -61,9 +61,9 @@ const upload = (node: string) => ({ upload: { project_id: AREA, node_id: node } 
 /** The video production (§2.1): every stage, two formats, a stage's two models, one of each status. */
 export function videoNodes(): StudioNode[] {
   return [
-    studioNode('source', { column: 0, status: 'done_person', by: [{ kind: 'person', name: 'Ada Sahip' }], locked: true, counts: { items: null, candidates: null, duration_ms: null, sources: 3 }, actions: { ...ask, ...upload('source') } }),
+    studioNode('source', { column: 0, status: 'done_person', by: [{ kind: 'person', name: 'Ada Sahip', you: true }], locked: true, counts: { items: null, candidates: null, duration_ms: null, sources: 3 }, actions: { ...ask, ...upload('source') } }),
     studioNode('idea', { column: 1, line: 'Kupanın fırından çıktığı an', actions: { ...ask, approve: { fingerprint: 'fp-idea' }, edit_text: { steps: [1, 2, 3, 4, 5, 6] } } }),
-    studioNode('script', { column: 2, status: 'done_person', by: [{ kind: 'agent', name: 'İçerik ajanı' }, { kind: 'person', name: 'Ada Sahip' }], locked: true, actions: { ...ask, edit_text: { steps: [7, 8] } } }),
+    studioNode('script', { column: 2, status: 'done_person', by: [{ kind: 'agent', name: 'İçerik ajanı', you: false }, { kind: 'person', name: 'Ada Sahip', you: true }], locked: true, actions: { ...ask, edit_text: { steps: [7, 8] } } }),
     studioNode('material', { column: 3, cost: [{ amount_minor: 1360, currency: 'TRY', estimated: false }], actions: { ...ask, approve: { fingerprint: 'fp-material' }, ...upload('material') } }),
     studioNode('edit', { column: 4, status: 'person_turn', why: { code: 'edit_conflict', facts: { edit_id: EDIT, count: 1 }, until: null }, cost: [{ amount_minor: 410, currency: 'TRY', estimated: false }], counts: { items: 3, candidates: null, duration_ms: 15_000, sources: null }, actions: { ...ask, ...commands, approve: { fingerprint: 'fp-edit' } } }),
     studioNode('voice', { column: 5, status: 'agent_working', actions: { ...ask, ...commands } }),
@@ -191,7 +191,7 @@ export function legacyGuidedGraph(): StudioGraph {
     total: [],
     nodes: [
       studioNode('source', { column: 0, status: 'skipped', by: [], actions: { ...ask, ...upload('source') } }),
-      studioNode('idea', { column: 1, status: 'done_person', locked: true, by: [{ kind: 'person', name: 'Ada Sahip' }], actions: { ...ask, edit_text: { steps: [1, 2, 3, 4, 5, 6] } } }),
+      studioNode('idea', { column: 1, status: 'done_person', locked: true, by: [{ kind: 'person', name: 'Ada Sahip', you: true }], actions: { ...ask, edit_text: { steps: [1, 2, 3, 4, 5, 6] } } }),
       studioNode('script', { column: 2, status: 'person_turn', why: { code: 'step_approval', facts: { node: 'script' }, until: null }, actions: { ...ask, ...approve('script'), edit_text: { steps: [7, 8] } } }),
       studioNode('material', { column: 3, status: 'waiting', why: null, by: [], actions: { ...ask, ...upload('material') } }),
       studioNode('edit', { column: 4, status: 'waiting', why: { code: 'previous', facts: { node: 'material' }, until: null }, by: [], actions: { ...ask } }),
@@ -361,8 +361,8 @@ export function photoEdit(patch: Partial<EditView> = {}): EditView {
   });
 }
 
-const PERSON = { kind: 'person' as const, name: 'Ada Sahip' };
-const AGENT = { kind: 'agent' as const, name: 'İçerik ajanı' };
+const PERSON = { kind: 'person' as const, name: 'Ada Sahip', you: true };
+const AGENT = { kind: 'agent' as const, name: 'İçerik ajanı', you: false };
 
 /** One history line of every code (§8.2), with the facts `graph::history` writes. */
 export function everyHistory(): HistoryItem[] {
@@ -382,7 +382,7 @@ export function everyHistory(): HistoryItem[] {
     { at: at(10.5), who: PERSON, code: 'file', facts: { summary: null, status: 'done', tool: 'upload', deviation: false, count: 2 }, model: null, cost: null },
     { at: at(11), who: AGENT, code: 'proposal', facts: { reason: '3. klibi başa al.', state: 'open' }, model: null, cost: null },
     { at: at(12), who: PERSON, code: 'conflict', facts: { label: 'Çarkın yakın çekimi', state: 'open' }, model: null, cost: null },
-    { at: at(13), who: { kind: 'person', name: 'Bora Usta' }, code: 'edit', facts: { op: 'frame_set', index: 1, aspect: '16x9', kind: 'video' }, model: null, cost: null },
+    { at: at(13), who: { kind: 'person', name: 'Bora Usta', you: false }, code: 'edit', facts: { op: 'frame_set', index: 1, aspect: '16x9', kind: 'video' }, model: null, cost: null },
     { at: at(14), who: AGENT, code: 'edit', facts: { op: 'propose', index: 2, aspect: null, kind: 'video' }, model: null, cost: null },
   ];
 }

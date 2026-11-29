@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Clapperboard, Image as ImageIcon } from 'lucide-react';
 import { isApiError } from '@/api/client';
 import type { BrakeState, PostRow } from '@/api/postsPage';
-import { ASPECTS, type Aspect, type StudioGraph, type StudioKind, type StudioMode, type StudioSetOut } from '@/api/postsStudio';
+import { ASPECTS, studioSet, type Aspect, type StudioGraph, type StudioKind, type StudioMode, type StudioSetOut } from '@/api/postsStudio';
 import {
   Button,
   Callout,
@@ -25,7 +25,7 @@ import { placeHref, type PostsPlace } from '../location';
 import { useMedia } from '../queries';
 import { NodePanel } from './NodePanel';
 import { StudioCanvas } from './StudioCanvas';
-import { useStudioGraph, useStudioSetFresh, useStudioWrite } from './queries';
+import { useStudioGraph, useStudioWrite } from './queries';
 import { aspectName, consequenceLines, droppedLine, moneyWords, nodeName } from './words';
 
 // The studio (design 2026-11-29 §11): one production of Paylaşımlar drawn as its pipeline, in
@@ -50,10 +50,10 @@ const chip = 'inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3
 /** `Otomatik` / `Ben yöneteyim` (§7.5): a person with `content.manage` switches it at once. */
 function ModeSwitch({ graph, allowed }: { graph: StudioGraph; allowed: boolean }) {
   const { t } = useTranslation();
-  const fresh = useStudioSetFresh();
-  // An agent's report in between moves the area: sent again when the mode is still as seen.
+  // A setting changed meanwhile (`studio_changed`): the page reads again, shows how it stands, and
+  // the person decides again; never sent again on their behalf.
   const set = useStudioWrite(
-    (mode: StudioMode) => fresh.set(graph.project_id, graph.revision, { mode }, (g) => g.mode === graph.mode),
+    (mode: StudioMode) => studioSet(graph.project_id, { expected_revision: graph.revision, mode }),
     undefined,
     { projectId: graph.project_id },
   );
@@ -89,12 +89,10 @@ function KindAndAspects({ graph, allowed }: { graph: StudioGraph; allowed: boole
     const line = droppedLine(t, out.dropped, graph.kind);
     if (line) toast.message(line);
   };
-  const fresh = useStudioSetFresh();
   const [confirming, setConfirming] = useState<Change | null>(null);
   const scope = { projectId: graph.project_id, delivered: graph.delivered };
-  const sameAspects = (g: StudioGraph) => g.aspects.length === graph.aspects.length && g.aspects.every((a, i) => a === graph.aspects[i]);
-  const setKind = useStudioWrite((kind: StudioKind) => fresh.set(graph.project_id, graph.revision, { kind }, (g) => g.kind === graph.kind), sayDropped, scope);
-  const setAspects = useStudioWrite((aspects: Aspect[]) => fresh.set(graph.project_id, graph.revision, { aspects }, sameAspects), sayDropped, scope);
+  const setKind = useStudioWrite((kind: StudioKind) => studioSet(graph.project_id, { expected_revision: graph.revision, kind }), sayDropped, scope);
+  const setAspects = useStudioWrite((aspects: Aspect[]) => studioSet(graph.project_id, { expected_revision: graph.revision, aspects }), sayDropped, scope);
   const Icon = graph.kind === 'photo' ? ImageIcon : Clapperboard;
   const summary = (
     <>

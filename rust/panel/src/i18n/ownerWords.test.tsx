@@ -375,15 +375,16 @@ describe('the owner’s words in the studio', () => {
     const words: string[] = [];
     for (const status of NODE_STATUSES) {
       words.push(statusWord(t, studioNode('edit', { status })));
-      words.push(statusWord(t, studioNode('edit', { status, by: [{ kind: 'person', name: 'Ada Sahip' }] })));
+      words.push(statusWord(t, studioNode('edit', { status, by: [{ kind: 'person', name: 'Ada Sahip', you: true }] })));
+      words.push(statusWord(t, studioNode('edit', { status, by: [{ kind: 'person', name: 'Bora Usta', you: false }, { kind: 'agent', name: 'İçerik ajanı', you: false }] })));
     }
     for (const code of [...WAITING_CODES, ...BLOCKED_CODES, ...PERSON_CODES, ...STALE_CODES]) {
       const why = { code, facts: { node: 'edit', aspect: '16x9' as const, request: 'Kupanın altını göster', account: 'alfa.atolye', kind: 'instagram', reason: 'auth' as const, found: ['face' as const] }, until: new Date(Date.now() + 3600_000).toISOString() };
       words.push(whySentence(t, why, 'video', 'tr', (c, w) => waitSentence(t, { code: c, since: '', facts: w.facts }, null, null, 'tr')) ?? '');
     }
     for (const item of everyHistory()) words.push(historyText(t, item, true, 'tr'), historyText(t, item, false, 'tr'));
-    for (const op of EDIT_OPS) words.push(historyText(t, { at: '', who: { kind: 'person', name: 'Ada' }, code: 'edit', facts: { op, index: 2, aspect: '9x16' }, model: null, cost: null }, true, 'tr'));
-    for (const reason of ['edit_changed', 'step_changed', 'node_changed', 'node_not_complete', 'edit_missing', 'area_archived', 'field_locked', 'edit_conflict_open']) {
+    for (const op of EDIT_OPS) words.push(historyText(t, { at: '', who: { kind: 'person', name: 'Ada', you: true }, code: 'edit', facts: { op, index: 2, aspect: '9x16' }, model: null, cost: null }, true, 'tr'));
+    for (const reason of ['edit_changed', 'studio_changed', 'step_changed', 'node_changed', 'node_not_complete', 'edit_missing', 'area_archived', 'field_locked', 'edit_conflict_open']) {
       words.push(refusalText(t, new ApiError('CONFLICT', 'x', { reason }, 409)));
     }
     words.push(refusalText(t, new ApiError('VALIDATION', 'x', { reason: 'node_unknown' }, 422)));

@@ -117,6 +117,8 @@ export interface Why {
 export interface Who {
   kind: 'agent' | 'person' | 'system';
   name: string;
+  /** This person is the signed-in viewer: said as "you", never guessed from a name. */
+  you: boolean;
 }
 
 /** `graph::Money` (§8.3): minor units of `currency`; `estimated` when any part was. */
@@ -635,7 +637,9 @@ export interface StudioSetOut {
 }
 /**
  * `content.studio_set`. Refusals: `VALIDATION aspects invalid`, `kind kind_fixed`,
- * `models model_unknown`; the area's revision moved: a plain `CONFLICT`.
+ * `models model_unknown`; a setting the call touches changed after `expected_revision`:
+ * `CONFLICT studio_changed {revision, settings}` (an agent's report that changes none of them
+ * never refuses it).
  */
 export const studioSet = (projectId: Uuid, body: StudioSetBody) =>
   request<StudioSetOut>('PUT', `${areas}/${seg(projectId)}/studio`, { body });
