@@ -347,6 +347,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
             content_type: v.content_type,
             slot_id: None,
             cancelled: None,
+            unknown: Default::default(),
         })
         .collect();
     let held = held_versions(d, r.as_mut(), ctx, frame.id, &p, &versions, &assigned).await?;

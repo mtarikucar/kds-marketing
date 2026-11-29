@@ -461,6 +461,7 @@ async fn opening_validation_and_system_key_idempotence() {
     let hints = AreaHints {
         formats: vec![jt_studio::PostFormat::FeedPost],
         capability_ids: vec![w.f.slot.capability_id],
+        ..AreaHints::default()
     };
     let (p, opened) = content::open_by_system(
         r.as_mut(),

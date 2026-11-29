@@ -33,6 +33,8 @@ fn project(ws: jt_tenancy::WorkspaceId) -> ProductionProject {
         refused: 0,
         refusal: None,
         state: None,
+        studio: None,
+        unknown: Default::default(),
         created_at: FIXED_NOW,
         updated_at: FIXED_NOW,
     }
@@ -404,6 +406,9 @@ async fn mirrored_area_columns_follow_the_stored_document() {
         by: user,
         at: FIXED_NOW,
         withdrawn: vec![jt_studio::SlotId::new_v7()],
+        node: None,
+        items: vec![],
+        unknown: Default::default(),
     });
     let mut r = uow.tenant(ws).await.unwrap();
     r.studio_projects()

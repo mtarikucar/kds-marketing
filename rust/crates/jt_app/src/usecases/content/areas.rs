@@ -182,6 +182,10 @@ pub async fn area_progress(d: &Deps, ctx: &Ctx, i: ProgressInput) -> Result<Area
         at: ctx.now,
         output,
         material_ids: i.material_ids,
+        text: None,
+        edited: None,
+        proposal: None,
+        unknown: Default::default(),
     });
     let project = projects::save(r.as_mut(), ctx, p, "content.area.progress").await?;
     r.commit().await?;
@@ -271,6 +275,9 @@ pub async fn area_redo(
         by,
         at: ctx.now,
         withdrawn,
+        node: None,
+        items: Vec::new(),
+        unknown: Default::default(),
     });
     // The package the steps led to is abandoned: the next attempt reports its own (design
     // 2026-11-18 §4). The delivered package keeps the steps that made it.
@@ -470,6 +477,8 @@ pub async fn open_by_system(
         refused: 0,
         refusal: None,
         state: None,
+        studio: None,
+        unknown: Default::default(),
     };
     r.studio_projects().save_project(p.clone(), None).await?;
     r.ledger()

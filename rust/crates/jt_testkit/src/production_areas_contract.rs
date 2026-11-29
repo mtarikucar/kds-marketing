@@ -38,6 +38,8 @@ fn area(ws: WorkspaceId, start_minutes: i64) -> ProductionProject {
         refused: 0,
         refusal: None,
         state: None,
+        studio: None,
+        unknown: Default::default(),
     }
 }
 
@@ -71,6 +73,9 @@ pub async fn exercise(uow: &dyn UnitOfWork, ws: WorkspaceId) {
         by: UserId::new_v7(),
         at: FIXED_NOW,
         withdrawn: vec![],
+        node: None,
+        items: vec![],
+        unknown: Default::default(),
     });
     open.push(redo);
     let mut awaiting = delivered(area(ws, 0), 5);
@@ -139,6 +144,7 @@ pub async fn exercise(uow: &dyn UnitOfWork, ws: WorkspaceId) {
         content_type: None,
         slot_id,
         cancelled: None,
+        unknown: Default::default(),
     };
     let mut waiting = delivered(area(ws, 300), 300);
     waiting.packages[0].versions = vec![version(Some(jt_studio::SlotId::new_v7())), version(None)];
@@ -153,6 +159,9 @@ pub async fn exercise(uow: &dyn UnitOfWork, ws: WorkspaceId) {
         by: UserId::new_v7(),
         at: FIXED_NOW,
         withdrawn: vec![],
+        node: None,
+        items: vec![],
+        unknown: Default::default(),
     });
     for p in [&waiting, &scheduled, &unfinished] {
         r.studio_projects()
