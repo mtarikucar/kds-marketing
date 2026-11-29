@@ -75,6 +75,8 @@ export const BLOCKED_CODES = [
   'no_agent',
   'files_permission',
   'files_quality',
+  // A node whose file is still being analysed (`{material_ids}`): the agent's to finish.
+  'files_analysing',
   'no_account_for_aspect',
   'no_account',
   'account_unavailable',

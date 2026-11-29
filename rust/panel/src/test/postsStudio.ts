@@ -249,6 +249,20 @@ export function composedGuidedGraph(): StudioGraph {
   };
 }
 
+/**
+ * The person's own files at the branches (§7.4): the 9:16 cut still being analysed holds its node
+ * (`files_analysing`, the agent's work), the 16:9 cut the viewer's own, credited to them.
+ */
+export function ownCutGraph(): StudioGraph {
+  return graphOf({
+    nodes: videoNodes().map((n) => {
+      if (n.id === 'versions:9x16') return { ...n, status: 'blocked' as const, why: { code: 'files_analysing', facts: { material_ids: ['m9'] }, until: null }, by: [{ kind: 'person' as const, name: 'Ada Sahip', you: true }], actions: { ...n.actions, approve: null } };
+      if (n.id === 'versions:16x9') return { ...n, status: 'done_person' as const, why: null, locked: true, by: [{ kind: 'person' as const, name: 'Ada Sahip', you: true }] };
+      return n;
+    }),
+  });
+}
+
 /** The video delivered: its posts are the rows of Paylaşımlar, one scheduled, one waiting for approval. */
 export function deliveredGraph(): StudioGraph {
   const nodes = videoNodes()

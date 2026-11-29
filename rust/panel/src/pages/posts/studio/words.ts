@@ -42,7 +42,8 @@ export const PILL: Record<Tone, string> = {
 };
 
 /** The tone of each status (§3.2): the canvas's only legend is the pill's word and colour. */
-export function statusTone(node: Pick<StudioNode, 'status'>): Tone {
+export function statusTone(node: Pick<StudioNode, 'status'> & { why?: StudioNode['why'] }): Tone {
+  if (node.status === 'blocked' && node.why?.code === 'files_analysing') return 'violet';
   switch (node.status) {
     case 'blocked':
       return 'red';
@@ -153,6 +154,8 @@ const platformWord = (kind: string) => PLATFORMS[kind] ?? kind;
  * braked post says `Durduruldu`; a delivered post says its row's word where the table read it.
  */
 export function statusWord(t: TFunction, node: Pick<StudioNode, 'status' | 'by' | 'why'>): string {
+  // A file still being analysed holds the node: the agent's work, not a fault.
+  if (node.status === 'blocked' && node.why?.code === 'files_analysing') return t('postsStudio.status.files_analysing');
   if (node.status === 'done_person') {
     const edited = node.by.some((w) => w.kind === 'agent');
     // The viewer is "you"; a colleague is named (`Who.you`, never guessed from a name).
@@ -200,6 +203,7 @@ export function whySentence(t: TFunction, why: Why | null | undefined, kind: Gra
       return at ? t('postsStudio.why.agent_late', { at: wakeTime(at, language) }) : null;
     case 'no_account_for_aspect':
       return t('postsStudio.why.no_account_for_aspect', { aspect: f.aspect ? aspectName(t, f.aspect) : '' });
+    case 'files_analysing':
     case 'kind_undecided':
     case 'agent_now':
     case 'step_approval':
@@ -209,6 +213,26 @@ export function whySentence(t: TFunction, why: Why | null | undefined, kind: Gra
       return t(`postsStudio.why.${why.code as 'kind_undecided'}`);
     default:
       return isPostWait(why.code) ? postWait(why.code, why) : null;
+  }
+}
+
+/**
+ * What a node says when its reason is one this panel does not know (a newer server's code): a
+ * plain sentence by its state, never a raw code nor an empty line.
+ */
+export function whyFallback(t: TFunction, node: Pick<StudioNode, 'status' | 'why'>): string | null {
+  if (!node.why) return null;
+  switch (node.status) {
+    case 'blocked':
+      return t('postsStudio.why.unknown.blocked');
+    case 'person_turn':
+      return t('postsStudio.why.unknown.person_turn');
+    case 'stale':
+      return t('postsStudio.why.unknown.stale');
+    case 'waiting':
+      return t('postsStudio.why.unknown.waiting');
+    default:
+      return null;
   }
 }
 
