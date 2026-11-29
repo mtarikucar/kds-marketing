@@ -2163,3 +2163,80 @@ async fn a_hand_change_after_delivery_stands_a_redo() {
     assert_eq!(redo.items[0].node.as_deref(), Some("edit"));
     assert!(stored(&w, r.p).await.needs_agent(w.ctx.now));
 }
+
+/// A photo production the agent composes without a plan (the kind and formats at step 3, the
+/// slides by `studio.post_render`, one run at `image`): its branches are done by the steps and by
+/// the delivery, the server's next is the delivery, and once delivered every node reads done,
+/// nothing stale, nothing waiting for the person; the graph offers no edit command.
+#[tokio::test]
+async fn a_production_composed_without_a_document_reads_finished() {
+    let (w, _) = publishing_world().await;
+    let o = olay(&w).await;
+    let file = upload(&w, "photo.png", "image/png", &png(1600, 1600)).await;
+    let mut image = jt_testkit::studio_contract::eligible_material(&o, file.id);
+    image.mime = "image/png".into();
+    {
+        let mut t = w.uow.tenant(w.f.ws).await.unwrap();
+        t.studio_materials()
+            .insert_material(image.clone())
+            .await
+            .unwrap();
+        t.commit().await.unwrap();
+    }
+    let p = area(&w, "composed", &[&image]).await;
+    let a = agent(&w).await;
+    let token = claim(&w, &a, &p).await.claim_token;
+    for step in 1..=14 {
+        let extra = if step == 3 {
+            json!({"kind": "photo", "aspects": ["1x1"]})
+        } else if step == 12 {
+            json!({"text": "Our workshop today"})
+        } else {
+            json!({})
+        };
+        progress(&w, &a, p.id, &token, step, extra).await.unwrap();
+    }
+    studio::run_record(
+        &w.d,
+        &a,
+        input(
+            json!({"project_id": p.id, "claim_token": token, "request_key": "slides",
+            "node": "image", "status": "done", "tool": "jeeta.studio.post_render",
+            "outputs": {"material_ids": [image.id]}}),
+        ),
+    )
+    .await
+    .unwrap();
+    let s = get(&w, &a, p.id).await;
+    assert!(s.edit.is_none());
+    assert_eq!(s.next.node, "publish");
+    content::area_deliver(
+        &w.d,
+        &a,
+        input(
+            json!({"project_id": p.id, "claim_token": token, "request_key": "deliver",
+            "summary": "The slides", "versions": [{"format": "feed_post",
+            "text": "Our workshop today", "material_ids": [image.id],
+            "hypothesis_id": w.f.slot.chain.hypothesis_id}]}),
+        ),
+    )
+    .await
+    .unwrap();
+    let g = graph(&w, p.id).await;
+    for n in g["nodes"].as_array().unwrap() {
+        if n["key"] == "publish" || n["key"] == "model" {
+            continue;
+        }
+        assert!(
+            ["done_agent", "done_person", "skipped"].contains(&n["status"].as_str().unwrap()),
+            "{}: {}",
+            n["id"],
+            n["status"]
+        );
+        assert!(n["actions"]["commands"].is_null(), "{}", n["id"]);
+    }
+    let branch = node_read(&w, p.id, "versions:1x1").await.unwrap();
+    assert_eq!(branch["files"], json!([image.id]));
+    let s = get(&w, &a, p.id).await;
+    assert!(s.nodes.iter().all(|n| !n.stale && !n.awaits_person));
+}

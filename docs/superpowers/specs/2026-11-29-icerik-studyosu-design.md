@@ -162,6 +162,18 @@ versions (keyed by format, since its aspects are unknown), and the publish nodes
 actions work on a legacy production; the edit commands answer `CONFLICT edit_missing` until an
 agent writes the first plan, after which the production is a studio production.
 
+**Composed productions** (PR 4): a production with a studio record and no edit document is the
+normal case for this product's photo posts. The agent reports `kind` and `aspects` at step 3,
+composes the slides with `studio.post_render` as before, records its work with `run_record` at
+`image` (tool `jeeta.studio.post_render`), and delivers the composed images without writing a
+plan (a base would make the delivery demand stills). Its nodes read as a legacy production's do:
+a document node (`edit`, `voice`, `cover`, `image`) completes by step 10's report or by a done run
+of the node (a skipped one for `voice` and `cover`; no revision is asked); a format's branch
+completes by its last step's report (14) or by the delivery, and shows the current package's
+versions of a format the aspect takes (the composed materials); its line is the run's summary,
+else the step's output. So `next` reaches `deliver`, and a delivered composed production reads
+done on every node, nothing stale, nothing waiting.
+
 ### 2.4 Kind and formats
 
 - **Kind**, first that holds: the person's (`AreaHints.kind`, `content.studio_set`); the agent's
@@ -1192,8 +1204,8 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
 - **Actions** (§3.6), for a person holding `content.manage` on an area not archived: `ask
   {package_revision}` on every stage and branch; `approve {fingerprint}` on a complete node not
   the person's, not approved, not skipped; `edit_text {steps}` on `idea`, `script`, `text`;
-  `commands {edit_id, expected_revision}` on `edit`, `voice`, `cover`, `image` once there is a
-  document; `model {expected_revision}` on a model sub-node. `upload` stays `null` until the
+  `commands {edit_id, expected_revision}` on `edit`, `voice`, `cover`, `image` only once there is a
+  document (never on a composed production, §2.3); `model {expected_revision}` on a model sub-node. `upload` stays `null` until the
   node target of `content.files_add` exists (after PR 3).
 - **The node** (`content.studio_node`): `{node, steps: [{step, at | null, note, output, text,
   edited: {by_name, at} | null, proposal: {output, text, at} | null}] (every step of the node's
@@ -1674,6 +1686,7 @@ K-D25): each server PR is inert until the next one uses it, and the panel switch
 | OTIO / FCPXML export | no reader asked for it; the document is plain JSON an exporter can read later |
 | Server-side crop of a person's photo | P1: stills are the agent's; the browser shows the crop at once |
 | Declared costs into Bütçe | D27 |
+| A person starting an edit document on a composed production (a pick or a crop on slides `studio.post_render` made) | the composed images are not renders: a base would make the delivery demand stills (`render_missing`) and stale what was delivered. On a production with no document the person's freedom is the step texts, approvals and requests; the graph offers no `commands` there (§10.7) |
 
 ## 16. Decisions taken here
 

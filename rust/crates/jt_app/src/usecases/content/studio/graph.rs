@@ -652,6 +652,9 @@ impl Read {
                 }
             }
             NodeKey::Versions => {
+                if self.doc().is_none() && n.complete {
+                    add(self.agent());
+                }
                 if let Some(d) = self.doc() {
                     let a = n.aspect.map(|a| a.key()).unwrap_or_default();
                     for (k, r) in &d.renders {
@@ -687,9 +690,18 @@ impl Read {
                 .filter(|s| steps.contains(&s.step))
                 .find_map(|s| s.output.clone());
         }
+        // A run's summary, else (a production composed without a document) the step's output.
         self.runs_at(n)
             .find(|r| r.status == RunStatus::Done)
             .and_then(|r| r.summary.clone())
+            .or_else(|| {
+                self.p
+                    .steps
+                    .iter()
+                    .rev()
+                    .filter(|s| steps.contains(&s.step))
+                    .find_map(|s| s.output.clone())
+            })
     }
 
     /// The runs of a node (its aspect's, for a branch), newest first.
@@ -1773,15 +1785,26 @@ fn files_of(read: &Read, n: &Node) -> Vec<MaterialId> {
                 .filter(|m| !sources.contains(m) && !renders.contains(m))
                 .collect()
         }
-        NodeKey::Image => doc
-            .map(|d| {
-                d.merged(&read.loaded.media)
-                    .items
-                    .iter()
-                    .flat_map(|i| i.candidates.iter().map(|c| c.material_id))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        NodeKey::Image => match doc {
+            Some(d) => d
+                .merged(&read.loaded.media)
+                .items
+                .iter()
+                .flat_map(|i| i.candidates.iter().map(|c| c.material_id))
+                .collect(),
+            // Composed without a document: what its runs made, else what was delivered.
+            None => {
+                let made: Vec<MaterialId> = read
+                    .runs_at(n)
+                    .flat_map(|r| r.outputs.material_ids.iter().copied())
+                    .collect();
+                if made.is_empty() {
+                    delivered_of(read, None)
+                } else {
+                    made
+                }
+            }
+        },
         NodeKey::Cover => doc
             .map(|d| {
                 let mut ids: Vec<MaterialId> = d
@@ -1796,6 +1819,7 @@ fn files_of(read: &Read, n: &Node) -> Vec<MaterialId> {
                 ids
             })
             .unwrap_or_default(),
+        NodeKey::Versions if doc.is_none() => delivered_of(read, n.aspect),
         NodeKey::Versions => {
             let a = n.aspect.map(|a| a.key()).unwrap_or_default();
             doc.map(|d| {
@@ -1820,6 +1844,24 @@ fn files_of(read: &Read, n: &Node) -> Vec<MaterialId> {
             .unwrap_or_default(),
         _ => Vec::new(),
     }
+}
+
+/// The materials of the current package's versions (of a format `aspect` takes, when given): what
+/// a production composed without a document delivered.
+fn delivered_of(read: &Read, aspect: Option<Aspect>) -> Vec<MaterialId> {
+    let mut seen = BTreeSet::new();
+    read.p
+        .packages
+        .last()
+        .map(|k| {
+            k.versions
+                .iter()
+                .filter(|v| aspect.is_none_or(|a| nodes::aspect_fits(v.format, a)))
+                .flat_map(|v| v.material_ids.iter().copied())
+                .filter(|m| seen.insert(*m))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[derive(Serialize, Deserialize)]

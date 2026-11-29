@@ -332,11 +332,13 @@ fn by_runs(f: &Facts, key: NodeKey, skippable: bool) -> (bool, bool) {
         .iter()
         .rev()
         .filter(|r| r.node == key && r.status.finished())
+        // Without a document there is no change of its fields to be older than (§2.3).
         .filter(|r| {
-            r.outputs
-                .edit_revision
-                .or(r.inputs.edit_revision)
-                .is_some_and(|rev| rev >= since)
+            f.doc.is_none()
+                || r.outputs
+                    .edit_revision
+                    .or(r.inputs.edit_revision)
+                    .is_some_and(|rev| rev >= since)
         })
         .max_by_key(|r| (r.finished_at, r.started_at));
     match last.map(|r| r.status) {
@@ -481,16 +483,22 @@ pub fn pipeline(f: &Facts) -> Pipeline {
                 ));
                 (done, false, locked, fp)
             }
-            NodeKey::Edit | NodeKey::Image if legacy => {
-                // A legacy production's edit is step 10's report (§2.3).
-                let done = f.p.steps.iter().any(|s| s.step == 10);
+            NodeKey::Edit | NodeKey::Image | NodeKey::Voice | NodeKey::Cover
+                if legacy || f.doc.is_none() =>
+            {
+                // A production with no edit document (legacy, or one the agent composes without a
+                // plan, §2.3): its document nodes complete by step 10's report or by a done run
+                // of the node (a skipped one for voice and cover).
+                let (ran, skipped) =
+                    by_runs(f, key, matches!(key, NodeKey::Voice | NodeKey::Cover));
+                let done = ran || f.p.steps.iter().any(|s| s.step == 10);
                 let fp = hash(json!(
                     steps
                         .iter()
                         .map(|s| json!([s.step, s.at, s.output, s.material_ids]))
                         .collect::<Vec<_>>()
                 ));
-                (done, false, false, fp)
+                (done, skipped && ran, false, fp)
             }
             NodeKey::Edit => {
                 let (ran, _) = by_runs(f, key, false);
@@ -534,6 +542,41 @@ pub fn pipeline(f: &Facts) -> Pipeline {
     if kind.is_some() && !legacy {
         for &a in &aspects {
             let id = format!("versions:{}", a.key());
+            // Composed without a document (§2.3): the branch is done by its step reports (its
+            // last step, 14) or by the delivery; what it shows is the package's versions of a
+            // format the aspect fits.
+            if f.doc.is_none() {
+                let reported = f.p.steps.iter().any(|s| s.step == 14);
+                let mut ids: Vec<_> =
+                    f.p.packages
+                        .last()
+                        .map(|k| {
+                            k.versions
+                                .iter()
+                                .filter(|v| aspect_fits(v.format, a))
+                                .flat_map(|v| v.material_ids.iter().copied())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                ids.sort();
+                let steps: Vec<_> =
+                    f.p.steps
+                        .iter()
+                        .filter(|s| steps_of(kind, &id).contains(&s.step))
+                        .map(|s| json!([s.step, s.at, s.output, s.material_ids]))
+                        .collect();
+                nodes.push(node(
+                    f,
+                    &id,
+                    NodeKey::Versions,
+                    Some(a),
+                    reported || !f.p.packages.is_empty(),
+                    false,
+                    false,
+                    hash(json!({"steps": steps, "materials": ids})),
+                ));
+                continue;
+            }
             let keys: Vec<String> = match kind {
                 Some(StudioKind::Photo) => f
                     .merged
