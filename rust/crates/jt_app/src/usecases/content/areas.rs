@@ -350,10 +350,19 @@ pub async fn area_progress(d: &Deps, ctx: &Ctx, i: ProgressInput) -> Result<Prog
         done.push(node.clone());
     }
     let released = studio::gates::completed(&mut p, &after, &done, ctx.now);
-    // A kind or formats the report changed leave no request or record at a node it removed.
+    // A kind or formats the report changed keep no record at a node it removed; the person's
+    // requests stay (they hold again if the node comes back).
     if shape.kind != after.kind || shape.aspects != after.aspects {
-        studio::gates::prune(&mut p, &after);
+        studio::gates::settle(&mut p, &after);
     }
+    let mut changed = Vec::new();
+    if shape.kind != after.kind {
+        changed.push(studio::person::KIND);
+    }
+    if shape.aspects != after.aspects {
+        changed.push(studio::person::ASPECTS);
+    }
+    studio::person::settings_changed(&mut p, &changed);
     let project = projects::save(r.as_mut(), ctx, p, "content.area.progress").await?;
     r.commit().await?;
     Ok(ProgressOut {

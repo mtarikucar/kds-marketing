@@ -68,11 +68,13 @@ pub enum WhoKind {
     System,
 }
 
-/// Who made something, by the name the workspace knows them by (`name` empty when it knows none).
+/// Who made something, by the name the workspace knows them by (`name` empty when it knows none);
+/// `you`: the person is the viewer (from the session's user, no member's id is said).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Who {
     pub kind: WhoKind,
     pub name: String,
+    pub you: bool,
 }
 
 /// Why a node is not done (§3.5): a code the panel words, its facts, and until when, from the
@@ -256,10 +258,12 @@ pub struct StudioGraph {
 struct Names {
     people: BTreeMap<UserId, String>,
     agents: BTreeMap<AgentConnectionId, String>,
+    /// The person reading, when one is.
+    viewer: Option<UserId>,
 }
 
 impl Names {
-    async fn read(r: &mut dyn TenantRepos) -> Result<Names, AppError> {
+    async fn read(r: &mut dyn TenantRepos, viewer: Option<UserId>) -> Result<Names, AppError> {
         let people = r
             .memberships()
             .list()
@@ -284,13 +288,18 @@ impl Names {
                 (c.id, name)
             })
             .collect();
-        Ok(Names { people, agents })
+        Ok(Names {
+            people,
+            agents,
+            viewer,
+        })
     }
 
     fn person(&self, id: UserId) -> Who {
         Who {
             kind: WhoKind::Person,
             name: self.people.get(&id).cloned().unwrap_or_default(),
+            you: self.viewer == Some(id),
         }
     }
 
@@ -300,6 +309,7 @@ impl Names {
             name: id
                 .and_then(|c| self.agents.get(&c).cloned())
                 .unwrap_or_default(),
+            you: false,
         }
     }
 
@@ -310,6 +320,7 @@ impl Names {
             Actor::System { .. } => Who {
                 kind: WhoKind::System,
                 name: String::new(),
+                you: false,
             },
         }
     }
@@ -363,7 +374,7 @@ async fn read(d: &Deps, ctx: &Ctx, project_id: Uuid) -> Result<Read, AppError> {
         &requests.iter().map(|q| q.node.clone()).collect::<Vec<_>>(),
     );
     let rows = posts::studio_rows(d, r.as_mut(), ctx, &p, &shared.listed).await?;
-    let names = Names::read(r.as_mut()).await?;
+    let names = Names::read(r.as_mut(), library::person(ctx)).await?;
     let totals = r.studio_runs().run_totals(p.id).await?;
     let facts = models::ModelFacts::read(r.as_mut()).await?;
     let effective = models::effective_in(&facts, &p);
@@ -672,6 +683,7 @@ impl Read {
                                 Maker::Person => add(Who {
                                     kind: WhoKind::Person,
                                     name: String::new(),
+                                    you: false,
                                 }),
                             }
                         }
@@ -1666,6 +1678,7 @@ fn history(
                     Who {
                         kind: WhoKind::Person,
                         name: String::new(),
+                        you: false,
                     },
                     |u| names.person(u),
                 ),

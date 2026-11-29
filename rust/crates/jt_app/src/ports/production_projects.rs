@@ -145,6 +145,16 @@ pub struct AreaStudio {
     /// By job kind, the model chosen for this content (§9.4); the workspace's default otherwise.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub models: BTreeMap<JobKind, StudioModelId>,
+    /// The person's own files for the document's nodes (a photo item's own photo, an own cover,
+    /// an own cut or still, §7.4): the area's materials, never its sources, so they move no
+    /// source's fingerprint.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own_files: Vec<MaterialId>,
+    /// By setting the person chooses in the studio's header (`mode`, `kind`, `aspects`,
+    /// `models`), the area revision of the write that last changed it: `content.studio_set`'s
+    /// precondition is the settings it touches, not every report the agent makes (§10.7).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub changed: BTreeMap<String, u64>,
     /// Fields a later release added, kept as they were read (D47).
     #[serde(flatten)]
     pub unknown: BTreeMap<String, Value>,

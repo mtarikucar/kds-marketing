@@ -5,15 +5,18 @@
 //! sources and `pending_files` for `source` and `material` (a phone's QuickTime video at
 //! `source` only), the pick of a photo item for `image`, and for `cover` and `versions:{aspect}`
 //! a render made by the person, always fresh and never replaced by the agent (`render_add`
-//! refuses `render_locked`). Each upload is a run `{actor: person, tool: "upload"}` and a hand
-//! change of the node (§7.6, §7.7). An unshared file holds the agent (`pending_files`) and its
-//! posting (the material gate) until its share is set.
+//! refuses `render_locked`). Only `source` and `material` files join the sources: the others are
+//! the area's own files (`AreaStudio::own_files`), so they move no source's fingerprint. Each
+//! upload is a run `{actor: person, tool: "upload"}` and a hand change of the node (§7.6). An
+//! unshared file holds the agent (`pending_files`) and its posting (the material gate) until
+//! its share is set; on a delivered production its share is what takes the posts back and
+//! stands the redo (§7.7, [`crate::usecases::content::pending::left`]).
 use serde_json::json;
 
 use jt_studio::edit::{
     Aspect, Command, EditActor, Field, ItemId, Maker, NodeKey, RenderRef, StudioKind, Target,
 };
-use jt_studio::{Material, MaterialId, StudioRunId};
+use jt_studio::{Material, MaterialId, SharePermission, StudioRunId};
 use jt_tenancy::UserId;
 
 use crate::{
@@ -23,7 +26,7 @@ use crate::{
         TenantRepos,
         production_projects::{ProductionProject, ProjectSource},
         studio_edits::EditRecord,
-        studio_runs::{RunActor, RunInputs, RunOutputs, RunRow, RunStatus},
+        studio_runs::{MAX_RUN_PAGE, RunActor, RunInputs, RunOutputs, RunRow, RunStatus},
     },
     usecases::{Deps, studio::projects, wake},
 };
@@ -130,9 +133,11 @@ pub(crate) fn check(
 }
 
 /// Makes the attached files `shown` node `up`'s output, in the caller's transaction: the area's
-/// sources (and pending files while unshared), the document's pick or the person's renders, a
-/// run of the person's, the hand change's redo (on a delivered production) and approval, and
-/// the agent's wake (`content_edited`) when the area needs it.
+/// sources (`source`, `material`) or own files (the document's nodes), its pending files while
+/// unshared, the document's pick or the person's renders, a run of the person's, the node's
+/// approval once complete, and the agent's wake (`content_edited`) when the area needs it. On a
+/// delivered production a file shared already stands the redo now (its posts were taken back at
+/// their platforms before, `files_add`); an unshared one when its share is set.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn apply(
     d: &Deps,
@@ -143,12 +148,20 @@ pub(crate) async fn apply(
     shown: &[Material],
     by: UserId,
 ) -> Result<(), AppError> {
+    let sources = matches!(up.key, NodeKey::Source | NodeKey::Material);
     for m in shown {
-        p.sources.retain(|s| s.material_id != m.id);
-        p.sources.push(ProjectSource {
-            material_id: m.id,
-            revision: m.revision,
-        });
+        if sources {
+            p.sources.retain(|s| s.material_id != m.id);
+            p.sources.push(ProjectSource {
+                material_id: m.id,
+                revision: m.revision,
+            });
+        } else {
+            let own = &mut p.studio.get_or_insert_with(Default::default).own_files;
+            if !own.contains(&m.id) {
+                own.push(m.id);
+            }
+        }
         if m.share.is_none() && !p.pending_files.contains(&m.id) {
             p.pending_files.push(m.id);
         }
@@ -279,12 +292,15 @@ pub(crate) async fn apply(
             redacted_at: None,
         })
         .await?;
-    // A hand change of the node (§7.6, §7.7): on a delivered production it stands a redo from
-    // the node; once complete the node is the person's.
+    // A hand change of the node (§7.6, §7.7): a file shared already stands the delivered
+    // production's redo from the node now; once complete the node is the person's.
     let loaded = super::load(r, &p).await?;
     let after = loaded.pipeline(&p, ctx.now);
-    super::person::redo_edited(d, r, ctx, &mut p, &after, &up.node, by).await?;
+    if shown.iter().any(shared) {
+        super::person::redo_edited(d, r, ctx, &mut p, &after, &up.node, by).await?;
+    }
     let after = loaded.pipeline(&p, ctx.now);
+    gates::settle(&mut p, &after);
     gates::person_changed(&mut p, &after, &up.node, by, ctx.now);
     gates::clear_incomplete(&mut p, &after);
     let p = projects::save(r, ctx, p, "content.area.edit").await?;
@@ -292,4 +308,40 @@ pub(crate) async fn apply(
         wake::request(r, ctx, &[wake::CONTENT], wake::WakeReason::ContentEdited).await?;
     }
     Ok(())
+}
+
+/// Whether material `m` has a share that lets it be shown (as the pending lists judge it).
+pub(crate) fn shared(m: &Material) -> bool {
+    m.share.as_ref().is_some_and(|s| {
+        matches!(
+            s.permission,
+            SharePermission::Shareable | SharePermission::ProductOnly
+        )
+    })
+}
+
+/// The node id of a run at `key` (and `aspect`, a format's branch).
+fn node_id(key: NodeKey, aspect: Option<Aspect>) -> String {
+    match (key, aspect) {
+        (NodeKey::Versions, Some(a)) => format!("versions:{}", a.key()),
+        (key, _) => key.key().to_owned(),
+    }
+}
+
+/// The studio node a person's own file `id` was given for at area `project`: its upload run's.
+pub(crate) async fn node_file(
+    r: &mut dyn TenantRepos,
+    project: uuid::Uuid,
+    id: MaterialId,
+) -> Result<Option<String>, AppError> {
+    Ok(r.studio_runs()
+        .runs_of_area(project, MAX_RUN_PAGE)
+        .await?
+        .iter()
+        .find(|x| {
+            x.actor == RunActor::Person
+                && x.tool == "upload"
+                && x.outputs.material_ids.contains(&id)
+        })
+        .map(|x| node_id(x.node, x.aspect)))
 }

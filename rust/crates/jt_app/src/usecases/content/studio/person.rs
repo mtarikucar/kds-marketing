@@ -260,6 +260,56 @@ async fn models_of(
     Ok((r.studio_models().models().await?, models::revoked(r).await?))
 }
 
+/// The settings of the studio's header, as `AreaStudio::changed` keys them.
+pub(crate) const MODE: &str = "mode";
+pub(crate) const KIND: &str = "kind";
+pub(crate) const ASPECTS: &str = "aspects";
+pub(crate) const MODELS: &str = "models";
+
+/// Records that the write about to save `p` changed `settings` (`AreaStudio::changed`).
+pub(crate) fn settings_changed(p: &mut ProductionProject, settings: &[&str]) {
+    if settings.is_empty() {
+        return;
+    }
+    let at = p.revision.saturating_add(1);
+    let studio = p.studio.get_or_insert_with(Default::default);
+    for s in settings {
+        studio.changed.insert((*s).to_owned(), at);
+    }
+}
+
+/// `content.studio_set`'s precondition: none of the settings the call touches changed since the
+/// area revision the person saw (`CONFLICT studio_changed {revision, settings}`, the area's
+/// current revision and the settings that moved). A report of the agent's that changes none of
+/// them (every step but a kind or formats at step 3) never refuses it.
+fn settings_seen(p: &ProductionProject, i: &StudioSetInput) -> Result<(), AppError> {
+    let touched = [
+        (MODE, i.mode.is_some()),
+        (KIND, i.kind.is_some()),
+        (ASPECTS, i.aspects.is_some()),
+        (MODELS, i.models.is_some()),
+    ];
+    let changed = p.studio.as_ref().map(|s| &s.changed);
+    let moved: Vec<&str> = touched
+        .iter()
+        .filter(|(_, t)| *t)
+        .map(|(s, _)| *s)
+        .filter(|s| {
+            i.expected_revision > p.revision
+                || changed
+                    .and_then(|c| c.get(*s))
+                    .is_some_and(|at| *at > i.expected_revision)
+        })
+        .collect();
+    if !moved.is_empty() {
+        return Err(refused(
+            "studio_changed",
+            json!({"revision": p.revision, "settings": moved}),
+        ));
+    }
+    Ok(())
+}
+
 /// `content.studio_set` (§10.1): the person sets how the content is carried (`mode`), what it
 /// makes (`kind`, to the area's hints: the person's wins over the agent's), its formats
 /// (`aspects`) and this content's models. A change of kind or formats drops what refers to a node
@@ -279,8 +329,8 @@ pub async fn studio_set(d: &Deps, ctx: &Ctx, i: StudioSetInput) -> Result<Studio
     // A first, unlocked look: every check, and whether the call reshapes a delivered production.
     let reshapes_delivered = {
         let mut r = library::open(d, ctx, Permission::ContentManage).await?;
-        let mut p =
-            projects::load(r.as_mut(), i.project_id, Some(i.expected_revision), true).await?;
+        let mut p = projects::load(r.as_mut(), i.project_id, None, true).await?;
+        settings_seen(&p, &i)?;
         let loaded = super::load(r.as_mut(), &p).await?;
         let before = loaded.pipeline(&p, ctx.now);
         let (declared, revoked) = models_of(r.as_mut(), &i).await?;
@@ -293,14 +343,36 @@ pub async fn studio_set(d: &Deps, ctx: &Ctx, i: StudioSetInput) -> Result<Studio
     }
     let mut r = library::open(d, ctx, Permission::ContentManage).await?;
     r.studio_control().lock_control().await?;
-    let mut p = projects::load(r.as_mut(), i.project_id, Some(i.expected_revision), true).await?;
+    let mut p = projects::load(r.as_mut(), i.project_id, None, true).await?;
+    settings_seen(&p, &i)?;
     let loaded = super::load(r.as_mut(), &p).await?;
     let before = loaded.pipeline(&p, ctx.now);
     let gate_before = p.studio.as_ref().and_then(|s| s.gate()).is_some();
+    let mode_before = p.studio.as_ref().map(|s| s.mode).unwrap_or_default();
+    let models_before = p
+        .studio
+        .as_ref()
+        .map(|s| s.models.clone())
+        .unwrap_or_default();
     let (declared, revoked) = models_of(r.as_mut(), &i).await?;
     set_on(&mut p, loaded.doc(), &i, &declared, &revoked)?;
     let after = loaded.pipeline(&p, ctx.now);
     let reshaped = before.kind != after.kind || before.aspects != after.aspects;
+    let studio = p.studio.as_ref();
+    let mut changed: Vec<&str> = Vec::new();
+    if studio.map(|s| s.mode).unwrap_or_default() != mode_before {
+        changed.push(MODE);
+    }
+    if before.kind != after.kind {
+        changed.push(KIND);
+    }
+    if before.aspects != after.aspects {
+        changed.push(ASPECTS);
+    }
+    if studio.map(|s| s.models.clone()).unwrap_or_default() != models_before {
+        changed.push(MODELS);
+    }
+    settings_changed(&mut p, &changed);
     let mut dropped = gates::Dropped::default();
     if reshaped {
         dropped = gates::prune(&mut p, &after);
@@ -617,8 +689,29 @@ pub async fn step_approve(
     });
     // The person approves the node as it stands, which is the completion it lets go on (the
     // agent may have touched the node since it completed it).
+    let completed_at = record.done.as_ref().map(|d| d.at);
     if let Some(done) = record.done.as_mut() {
         done.fingerprint = node.fingerprint.clone();
+    }
+    // The nodes one write completed wait as one (§7.5: a production with no document completes
+    // `edit`, `voice` and `cover` with step 10): approving one approves the others that write
+    // completed and that still wait, each as it stands.
+    if let (Some(at), Some(studio)) = (completed_at, p.studio.as_mut()) {
+        for (id, other) in studio.nodes.iter_mut() {
+            let Some(n) = pipeline.node(id).filter(|n| n.awaits && *id != i.node_id) else {
+                continue;
+            };
+            if other.done.as_ref().is_some_and(|d| d.at == at) {
+                other.approved = Some(NodeApproval {
+                    by,
+                    at: ctx.now,
+                    fingerprint: n.fingerprint.clone(),
+                });
+                if let Some(done) = other.done.as_mut() {
+                    done.fingerprint = n.fingerprint.clone();
+                }
+            }
+        }
     }
     let gate_after = p.studio.as_ref().and_then(|s| s.gate()).is_some();
     let released = gate_before && !gate_after;

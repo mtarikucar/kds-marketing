@@ -391,8 +391,12 @@ fn doc_conflicted(doc: Option<&EditDocument>, key: NodeKey) -> bool {
 /// approvals, requests) keep it legacy: only the agent's first studio write makes it a studio
 /// production.
 pub fn legacy(p: &ProductionProject, doc: Option<&EditDocument>, runs: &[RunRow]) -> bool {
+    // The agent's runs only: a person's own file (an `upload` run) leaves a production legacy, as
+    // the person's other settings do (§10.7).
     doc.is_none()
-        && runs.is_empty()
+        && !runs
+            .iter()
+            .any(|r| r.actor == crate::ports::studio_runs::RunActor::Agent)
         && p.studio
             .as_ref()
             .is_none_or(|s| s.kind.is_none() && s.aspects.is_empty())

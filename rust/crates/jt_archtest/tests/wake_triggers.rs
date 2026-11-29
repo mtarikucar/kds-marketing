@@ -186,6 +186,8 @@ const TRIGGERS: &[(&str, &str, &str, &str)] = &[
         "SOCIAL",
     ),
     ("content/pending.rs", "left", "ContentRequested", "CONTENT"),
+    // A person's own file for a studio node, once shared (design 2026-11-29 §10.4).
+    ("content/pending.rs", "left", "ContentEdited", "CONTENT"),
     (
         "studio/projects.rs",
         "project_materials",

@@ -87,16 +87,30 @@ pub(crate) fn prune(p: &mut ProductionProject, after: &Pipeline) -> Dropped {
     {
         p.redo = None;
     }
+    dropped.nodes = settle(p, after);
+    dropped
+}
+
+/// Drops the records (approvals, guided completions) of the nodes `after` lacks, and nothing
+/// else; answers their ids. A standing request at such a node holds nothing ([`standing`]) and
+/// holds again if the node comes back, so only the person's own `studio_set` drops requests
+/// ([`prune`]). Every write that may change the production's shape calls it (the agent's kind
+/// and formats at step 3 and its plan, a source added or taken away, the person's choices), so
+/// the readers that judge the stored records without a pipeline (`AreaStudio::gate`, and with it
+/// `needs_agent`, the person's work items and the rows' waits) never see a node the production
+/// does not draw.
+pub(crate) fn settle(p: &mut ProductionProject, after: &Pipeline) -> Vec<String> {
+    let mut gone = Vec::new();
     if let Some(studio) = p.studio.as_mut() {
         studio.nodes.retain(|id, _| {
             let keep = after.node(id).is_some();
             if !keep {
-                dropped.nodes.push(id.clone());
+                gone.push(id.clone());
             }
             keep
         });
     }
-    dropped
+    gone
 }
 
 /// Refuses an agent's write of node `node` (§10.3): `request_unanswered` when a standing request
@@ -227,9 +241,20 @@ pub(crate) fn person_changed(
 ) {
     // A node the person changed before it is complete is not approved: their step or field is
     // locked already, and the agent still finishes the node's other steps and records its runs.
+    // A step node is complete for this only once every step of its span is reported: the person
+    // may write the completing step first (a photo's caption before steps 7 and 8).
     let Some(n) = after.node(id).filter(|n| n.complete) else {
         return;
     };
+    if matches!(
+        n.key,
+        NodeKey::Idea | NodeKey::Script | NodeKey::Material | NodeKey::Text
+    ) && !super::nodes::steps_of(after.kind, id)
+        .iter()
+        .all(|s| p.steps.iter().any(|x| x.step == *s))
+    {
+        return;
+    }
     let record = p
         .studio
         .get_or_insert_with(AreaStudio::default)

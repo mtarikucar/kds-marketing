@@ -932,16 +932,23 @@ the agent (`render_add` refuses `render_locked`), the agent may propose in the h
 `content.manage`, owner or manager in person.
 
 As built (PR 4 after #468): the files are attached as a capture's (bound to the content's olay,
-else genel freed; `upload_for.area_id` the area) and join the area's sources, and its
-`pending_files` while unshared, whatever the node: the agent is held, and a version showing one
+else genel freed; `upload_for.area_id` the area). Only `source` and `material` files join the
+area's sources; the document nodes' files are the area's own files (`AreaStudio.own_files`),
+which count as the area's materials (`available_material_ids`: a version may show one, a pick may
+name one) but never enter the `source` node's fingerprint, so nothing upstream goes stale. Every
+node's files wait in `pending_files` while unshared: the agent is held, and a version showing one
 is held by the material gate, until its share is set. Then, by node: `image` takes the file as the
 named item's pick through a `replace` of the person's (one file; `item` required); `cover`
 registers it as `renders["cover:{a}"]` for every aspect of the merged view, and `versions:{a}` as
 `renders[a]` (a video's cut) or `renders["{a}:{item}"]` (a photo's still, `item` required), each
 `{by: person}` at the document's revision (one file each); `source` and `material` take one to ten.
-A run `{actor: person, tool: "upload", node, aspect}` records it (`file` in the node's history),
-and it is a hand change: on a delivered production its posts are taken back first and it stands
-an `edited` redo from the node; once the node is complete it is the person's. The answer is the
+A run `{actor: person, tool: "upload", node, aspect}` records it (`file` in the node's history;
+the agent's runs alone end a production's legacy), and it is a hand change: once the node is
+complete it is the person's; on a delivered production the file's share is what changes the
+content: a file shared already takes the posts back at upload (before any write) and stands an
+`edited` redo from the node; an unshared one does both when its share is set (`İzin ver`, or the
+analysis's rule: the posts are taken back at their platforms before that write, and the share's
+write stands the redo and wakes the agent, `content_edited`). The answer is the
 area's row. Refusals, all before a post is taken back: `VALIDATION node_id node_unknown |
 not_uploadable`, `CONFLICT edit_missing {node}` (`image`, `cover` or a branch with no document),
 `VALIDATION file_ids one_file | not_for_node | source_only` (a QuickTime video anywhere but
@@ -1318,7 +1325,7 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
   studio_set names), kind (video | photo | undecided), mode, aspects, legacy, delivered, archived,
   nodes, total: [Money], consequence: {unsent: [{row_id, channel, publish_at, status}], published}
   | null (before delivery), actions: {set}, previews}`. A node is `{id, key, aspect, column, lane,
-  status, why: {code, facts, until} | null, by: [{kind: agent | person | system, name}], locked,
+  status, why: {code, facts, until} | null, by: [{kind: agent | person | system, name, you}], locked,
   approved: {by_name, at} | null, line, counts: {items, candidates, duration_ms, sources} | null,
   cost: [Money], actions, row_id, accounts?}`; `Money` is `{amount_minor, currency, estimated}`.
   The undecided production's `?` node has the id and key `undecided` (`why: kind_undecided`).
@@ -1352,6 +1359,8 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
   (the `content.files_add` target `node`, §7.4) on `source` and `material`, and on `image`,
   `cover` and `versions:{aspect}` once there is a document, for a viewer who also holds
   `materials.work` and is an owner or a manager in person.
+- **Who** (`by`, `history[].who`): `{kind, name, you}`, `you` true when the person is the viewer
+  (from the session's user; no member's id is said).
 - **The node** (`content.studio_node`): `{node, steps: [{step, at | null, note, output, text,
   edited: {by_name, at} | null, proposal: {output, text, at} | null}] (every step of the node's
   span, reported or not), edit: {edit_id, revision, base_number, aspects, items: [{id,
@@ -1373,21 +1382,36 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
   `{kind, id}` (§4.3). `VALIDATION node_unknown` for an id the graph has not.
 - **The writes' answers and refusals**: `studio_set` → `{revision, dropped: {requests: [{id,
   node, note}], nodes: [id]}}` (`VALIDATION aspects invalid`, `kind kind_fixed`, `models
-  model_unknown`; the area's revision as a plain `CONFLICT`): a change of kind or formats drops
-  the person's standing requests at a node the production no longer draws and those nodes'
-  records (approvals, guided completions), and says what it dropped for the panel to tell the
-  person; a plan or a step-3 report that changes the formats drops the same, and every gate,
-  standing request and the delivery ignore a node id the pipeline lacks;
+  model_unknown`, `CONFLICT studio_changed {revision, settings: [mode | kind | aspects |
+  models]}`): its precondition is the settings it touches, not the area's every revision; a
+  setting another write changed after `expected_revision` (`AreaStudio.changed` keeps the
+  revision each last changed at) refuses it by name with the area's current revision, and an
+  agent's report that changes none of them (every step but a kind or formats at step 3, and a
+  plan's formats) never does. A change of kind or formats by the person drops the person's
+  standing requests at a node the production no longer draws and those nodes' records
+  (approvals, guided completions), and says what it dropped for the panel to tell the person;
+  the agent's writes (a plan, a step-3 report) and a source added or taken away (an inferred
+  kind) drop the records only (`gates::settle`): the person's requests stay, hold nothing while
+  their node is gone and hold again if it comes back. Every gate, standing request and the
+  delivery ignore a node id the pipeline lacks, and the stored records the readers without a
+  pipeline judge (the guided gate, `needs_agent`, the work items, the rows' waits) never name
+  one;
   `step_edit` → `{revision, step, redo}` (`CONFLICT step_changed {step, at}`, `VALIDATION step
   one_action | invalid`, `text not_for_step`, `proposal none`, `unlock not_locked`). Every write of
   the person's (`studio_set`, `step_edit`, a person's `edit_command`) runs all its checks before it
   takes posts back, and takes them back only when it really changes the delivered content: a value
   equal to the stored one writes nothing (the same revision, `redo: false`), a proposal equal to
-  it is only closed. A hand change approves its node only once the node is complete: a step or
-  field set before then is locked as the person's, and the agent still finishes the node;
+  it is only closed. A hand change approves its node only once the node is complete, and a step
+  node only once every step of its span is reported (the person may write a completing step
+  first: a photo's caption before steps 7 and 8, step 6 before 3 to 5): a step or field set
+  before then is locked as the person's, and the agent still finishes the node. `edit_changed`
+  carries the current `merged` view on every path (the person's command is checked before any
+  post is taken back, as the agent's under the lock);
   `step_approve` → `{revision, released}` (`CONFLICT node_changed {node, fingerprint}`,
   `node_not_complete {node}`, `VALIDATION node_id node_unknown`; the approval covers the node as
-  the person saw it, which is the guided completion it lets go on); `models_default_set` → as
+  the person saw it, which is the guided completion it lets go on; the nodes one write completed
+  wait as one: approving one approves the others that write completed and that still wait, so a
+  production with no document, whose step 10 completes `edit`, `voice` and `cover`, asks once); `models_default_set` → as
   `content.models_list` (`CONFLICT settings_changed {revision}`, `VALIDATION defaults
   model_unknown`; a kind left out keeps its default, `null` takes it away).
 - **Requests** (§7.2): `area_redo` with `node` (one of the graph's: `VALIDATION node

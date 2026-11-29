@@ -724,6 +724,9 @@ pub async fn material_analysis_complete(
             json!({"field":"date_source"}),
         ));
     }
+    // A person's own file for a node of a delivered content may be shared by rule here: its posts
+    // are taken back at their platforms first (design 2026-11-29 §7.7).
+    crate::usecases::content::pending::before_share(d, ctx, i.material_id).await?;
     let mut r = open(d, ctx, jt_tenancy::Permission::MaterialsWork).await?;
     r.studio_control().lock_control().await?;
     let mut material = live(r.as_mut(), i.material_id, Some(i.expected_revision)).await?;

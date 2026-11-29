@@ -320,12 +320,21 @@ pub async fn edit_plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<PlanOut, App
         c.lease_until = ctx.now + AREA_LEASE;
     }
     gates::answer(&mut p, &before, &changed, ctx.now);
-    // Formats or a kind the plan changed leave no request or record at a node it removed.
+    // Formats or a kind the plan changed keep no record at a node it removed; the person's
+    // requests stay (they hold again if the node comes back).
     loaded.record = Some(record.clone());
     let after = loaded.pipeline(&p, ctx.now);
     if before.kind != after.kind || before.aspects != after.aspects {
-        gates::prune(&mut p, &after);
+        gates::settle(&mut p, &after);
     }
+    let mut changed = Vec::new();
+    if before.kind != after.kind {
+        changed.push(super::person::KIND);
+    }
+    if before.aspects != after.aspects {
+        changed.push(super::person::ASPECTS);
+    }
+    super::person::settings_changed(&mut p, &changed);
     projects::save(r.as_mut(), ctx, p, "content.area.edit").await?;
     let out = PlanOut {
         edit: EditView::of(&record, &loaded.media),
@@ -354,6 +363,20 @@ pub async fn edit_plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<PlanOut, App
     Ok(out)
 }
 
+/// A command's refusal as the caller is answered: `edit_changed` carries the current merged view
+/// (§10.3), on every path that answers it.
+fn refusal(e: EditRefusal, record: &EditRecord, loaded: &super::Loaded) -> AppError {
+    let changed = matches!(
+        e,
+        EditRefusal::Conflict(jt_studio::edit::EditConflict::Changed { .. })
+    );
+    let mut e = from_edit(e);
+    if changed && e.code == ErrorCode::Conflict {
+        e.details["merged"] = json!(record.document.merged(&loaded.media));
+    }
+    e
+}
+
 /// `content.edit_command`: single changes of the document, from the panel by a person in person
 /// (`content.manage`; an override, a lock) or from the claim's agent (`content.work`; the base),
 /// applied whole as one revision (§4.6). On a moved revision each command's `expect` decides
@@ -371,13 +394,26 @@ pub async fn edit_command(d: &Deps, ctx: &Ctx, i: CommandInput) -> Result<Comman
         files::key(k)?;
     }
     let payload = json!(hash_token(&files::encode(&i)?.to_string()));
+    let who = match &actor {
+        EditActor::Agent { connection_id } => connection_id.to_string(),
+        EditActor::Person { user_id } => user_id.to_string(),
+    };
+    let action = format!("content.edit_command:{who}");
     // A person's change of a delivered production takes its posts back at their platforms first
     // (§7.7), as "Düzenleme iste" does: only once every check passed and the commands change the
-    // merged view (a first, unlocked look applies them to a copy).
+    // merged view (a first, unlocked look applies them to a copy). A replay is answered below.
     if agent.is_none() {
         let delivered_change = {
             let mut r = library::open(d, ctx, permission).await?;
-            match r.studio_edits().edit(i.edit_id).await? {
+            let replay = match &i.request_key {
+                Some(k) => r
+                    .studio()
+                    .request_replay(&action, k, &payload)
+                    .await?
+                    .is_some(),
+                None => false,
+            };
+            match r.studio_edits().edit(i.edit_id).await?.filter(|_| !replay) {
                 Some(record) => {
                     let p = projects::load(r.as_mut(), record.project_id, None, false).await?;
                     if p.archived {
@@ -393,7 +429,7 @@ pub async fn edit_command(d: &Deps, ctx: &Ctx, i: CommandInput) -> Result<Comman
                             i.commands.clone(),
                             &loaded.media,
                         )
-                        .map_err(from_edit)?;
+                        .map_err(|e| refusal(e, &record, &loaded))?;
                     (!written.nodes.is_empty() && !p.packages.is_empty()).then_some(p.id)
                 }
                 None => None,
@@ -405,11 +441,6 @@ pub async fn edit_command(d: &Deps, ctx: &Ctx, i: CommandInput) -> Result<Comman
     }
     let mut r = library::open(d, ctx, permission).await?;
     r.studio_control().lock_control().await?;
-    let who = match &actor {
-        EditActor::Agent { connection_id } => connection_id.to_string(),
-        EditActor::Person { user_id } => user_id.to_string(),
-    };
-    let action = format!("content.edit_command:{who}");
     if let Some(k) = &i.request_key
         && let Some(receipt) = r.studio().request_replay(&action, k, &payload).await?
     {
@@ -458,17 +489,7 @@ pub async fn edit_command(d: &Deps, ctx: &Ctx, i: CommandInput) -> Result<Comman
             i.commands,
             &loaded.media,
         )
-        .map_err(|e| {
-            let changed = matches!(
-                e,
-                EditRefusal::Conflict(jt_studio::edit::EditConflict::Changed { .. })
-            );
-            let mut e = from_edit(e);
-            if changed && e.code == ErrorCode::Conflict {
-                e.details["merged"] = json!(record.document.merged(&loaded.media));
-            }
-            e
-        })?;
+        .map_err(|e| refusal(e, &record, &loaded))?;
     let changed = changed_nodes(&written.nodes);
     let stale_aspects = aspects_of(&doc.stale_renders(&written.fingerprints));
     let record = EditRecord {

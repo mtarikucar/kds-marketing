@@ -206,6 +206,23 @@ fn media_of(
         .with_generated(materials.iter().filter(|m| m.is_ai()).map(|m| m.id))
 }
 
+/// [`gates::settle`] for a write that may have changed area `p`'s shape without reading its
+/// pipeline (a source added or taken away moves an inferred kind): read only when the area keeps
+/// node records.
+pub(crate) async fn settle_records(
+    r: &mut dyn TenantRepos,
+    p: &mut ProductionProject,
+    now: time::OffsetDateTime,
+) -> Result<(), AppError> {
+    if p.studio.as_ref().is_none_or(|s| s.nodes.is_empty()) {
+        return Ok(());
+    }
+    let loaded = load(r, p).await?;
+    let after = loaded.pipeline(p, now);
+    gates::settle(p, &after);
+    Ok(())
+}
+
 /// [`load`] over what the caller read once ([`Shared`]). A production no studio write touched
 /// (no studio record: every write of a document or a run gives the area its record first) has
 /// neither, and none is read.

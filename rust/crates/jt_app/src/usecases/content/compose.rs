@@ -629,14 +629,15 @@ pub async fn files_add(d: &Deps, ctx: &Ctx, i: FilesAddInput) -> Result<FilesAdd
     }
     let source = matches!(&i.target, FilesTarget::Node { node_id, .. } if node_id == "source");
     let files = prepare_for(d, ctx, &i.file_ids, source).await?;
-    // A node's files: checked first; a delivered content's posts are taken back before.
+    // A node's files: checked first; a delivered content's posts are taken back before when a
+    // file is shared already (an unshared one takes them back when its share is set, §7.7).
     if let FilesTarget::Node {
         project_id,
         node_id,
         item,
     } = &i.target
     {
-        let delivered = {
+        let delivered_change = {
             let mut r = library::open(d, ctx, Permission::MaterialsWork).await?;
             let p = projects::load(r.as_mut(), *project_id, None, false).await?;
             let loaded = super::studio::load(r.as_mut(), &p).await?;
@@ -649,9 +650,22 @@ pub async fn files_add(d: &Deps, ctx: &Ctx, i: FilesAddInput) -> Result<FilesAdd
                 item.as_ref(),
                 &mimes(&files),
             )?;
-            !p.packages.is_empty()
+            let mut shared = false;
+            for f in &files {
+                let existing = match r.studio_materials().material_by_file(f.file.id).await? {
+                    Some(m) => Some(m),
+                    None => {
+                        r.studio_materials()
+                            .material_by_sha256(&f.file.sha256)
+                            .await?
+                    }
+                };
+                shared |= existing
+                    .is_some_and(|m| m.erased_at.is_none() && super::studio::upload::shared(&m));
+            }
+            !p.packages.is_empty() && shared
         };
-        if delivered {
+        if delivered_change {
             super::studio::person::withdraw_at_platforms(d, ctx, *project_id).await?;
         }
     }
@@ -743,6 +757,8 @@ pub async fn files_add(d: &Deps, ctx: &Ctx, i: FilesAddInput) -> Result<FilesAdd
             p.requests[index].status = RequestStatus::Done;
             p.requests[index].material_ids = shown.iter().map(|m| m.id).collect();
             p.requests[index].resolved_at = Some(ctx.now);
+            // A source added may change an inferred kind: no record at a node it removed.
+            super::studio::settle_records(r.as_mut(), &mut p, ctx.now).await?;
             let p = projects::save(r.as_mut(), ctx, p, "studio.project.request_updated").await?;
             // The capture answered gives the content back to its agent once nothing waits for
             // its share (§3.4.4).

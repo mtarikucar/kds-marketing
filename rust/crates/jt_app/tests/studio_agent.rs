@@ -2963,7 +2963,8 @@ async fn a_quicktime_video_goes_to_the_source_only() {
             .iter()
             .any(|h| h["code"] == "file")
     );
-    let e = node_files(&w, r.p, "nowhere", None, &[&mov])
+    let photo = upload(&w, "shot.png", "image/png", &png(1080, 1080)).await;
+    let e = node_files(&w, r.p, "nowhere", None, &[&photo])
         .await
         .unwrap_err();
     assert_eq!(e.details["reason"], "node_unknown");
@@ -3026,4 +3027,479 @@ async fn a_person_s_own_cut_is_the_format_s_render() {
         doc.document.renders["cover:9x16"].by,
         jt_studio::edit::Maker::Person
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The second review of the person's side (PR 4)
+// ---------------------------------------------------------------------------------------------
+
+/// The person gives material `id` its share (`İzin ver`).
+async fn share(w: &World, id: jt_studio::MaterialId) {
+    let m = {
+        let mut t = w.uow.tenant(w.f.ws).await.unwrap();
+        t.studio_materials()
+            .get_material(id)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    jt_app::usecases::studio::library::material_permission(
+        &w.d,
+        &w.ctx,
+        input(json!({"material_id": id, "expected_revision": m.revision,
+            "permission": "shareable"})),
+    )
+    .await
+    .unwrap();
+}
+
+fn no_stale(g: &Value) {
+    for n in g["nodes"].as_array().unwrap() {
+        assert_ne!(n["status"], "stale", "{}", n["id"]);
+    }
+}
+
+/// A person's own cover and cut are the area's own files, not its sources: nothing upstream goes
+/// stale, the agent is not sent back, the person's approvals hold, and the own cut, once shared,
+/// is the format's render the delivery takes (M1).
+#[tokio::test]
+async fn a_person_s_own_cut_and_cover_move_nothing_upstream() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "own-upstream").await;
+    approve(&w, r.p, "idea").await;
+    let cover = upload(&w, "cover.png", "image/png", &png(1080, 1920)).await;
+    node_files(&w, r.p, "cover", None, &[&cover]).await.unwrap();
+    let cut = upload(&w, "mine.mp4", "video/mp4", &mp4(1080, 1920, 4000, true)).await;
+    node_files(&w, r.p, "versions:9x16", None, &[&cut])
+        .await
+        .unwrap();
+    let g = graph(&w, r.p).await;
+    no_stale(&g);
+    assert!(node(&g, "idea")["approved"].is_object());
+    assert_eq!(get(&w, &r.a, r.p).await.next.node, "publish");
+    let p = stored(&w, r.p).await;
+    assert_eq!(p.sources.len(), 1);
+    let own = p.studio.unwrap().own_files;
+    assert_eq!(own.len(), 2);
+    for id in &own {
+        share(&w, *id).await;
+    }
+    assert!(stored(&w, r.p).await.pending_files.is_empty());
+    let mine = {
+        let mut t = w.uow.tenant(w.f.ws).await.unwrap();
+        t.studio_materials()
+            .material_by_file(cut.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .id
+    };
+    deliver(&w, &r, "deliver", vec![reel(&w, mine, "Our workshop")])
+        .await
+        .unwrap();
+}
+
+/// A person's own photo for a photo item is the item's pick: nothing before the image node goes
+/// stale and the approvals hold (M1).
+#[tokio::test]
+async fn a_person_s_own_photo_moves_nothing_upstream() {
+    let (w, _) = publishing_world().await;
+    let o = olay(&w).await;
+    let file = upload(&w, "photo.png", "image/png", &png(1600, 1600)).await;
+    let mut image = jt_testkit::studio_contract::eligible_material(&o, file.id);
+    image.mime = "image/png".into();
+    {
+        let mut t = w.uow.tenant(w.f.ws).await.unwrap();
+        t.studio_materials()
+            .insert_material(image.clone())
+            .await
+            .unwrap();
+        t.commit().await.unwrap();
+    }
+    let p = area(&w, "own-photo", &[&image]).await;
+    let a = agent(&w).await;
+    let token = claim(&w, &a, &p).await.claim_token;
+    for step in 1..=9 {
+        let extra = if step == 3 {
+            json!({"kind": "photo", "aspects": ["1x1"]})
+        } else {
+            json!({})
+        };
+        progress(&w, &a, p.id, &token, step, extra).await.unwrap();
+    }
+    studio::edit_plan(
+        &w.d,
+        &a,
+        input(
+            json!({"project_id": p.id, "claim_token": token, "request_key": "plan",
+            "expected_base": 0, "kind": "photo", "aspects": ["1x1"],
+            "items": [{"id": "p1", "candidates": [{"id": "a", "material_id": image.id,
+                "kind": "original"}], "pick": "a"}]}),
+        ),
+    )
+    .await
+    .unwrap();
+    approve(&w, p.id, "idea").await;
+    let mine = upload(&w, "mine.png", "image/png", &png(1080, 1080)).await;
+    node_files(&w, p.id, "image", Some("p1"), &[&mine])
+        .await
+        .unwrap();
+    let g = graph(&w, p.id).await;
+    no_stale(&g);
+    assert!(node(&g, "idea")["approved"].is_object());
+    assert_eq!(node(&g, "image")["locked"], true);
+    assert_ne!(get(&w, &a, p.id).await.next.node, "idea");
+    assert_eq!(stored(&w, p.id).await.sources.len(), 1);
+}
+
+/// The agent's re-plan that drops a format keeps the person's request at it: it holds nothing
+/// while the format is gone and holds again when it comes back (S1).
+#[tokio::test]
+async fn the_agent_s_plan_keeps_the_person_s_request() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "keep-request").await;
+    let with = |key: &str, base: u32, aspects: Value| {
+        let mut v = plan(r.p, &r.token, key, base, &r.source, 4000);
+        v["aspects"] = aspects;
+        v
+    };
+    studio::edit_plan(
+        &w.d,
+        &r.a,
+        input(with("plan-2", 1, json!(["9x16", "16x9"]))),
+    )
+    .await
+    .unwrap();
+    content::area_redo(
+        &w.d,
+        &w.ctx,
+        input(json!({"project_id": r.p, "note": "Wider framing", "node": "versions:16x9"})),
+    )
+    .await
+    .unwrap();
+    studio::edit_plan(&w.d, &r.a, input(with("plan-3", 2, json!(["9x16"]))))
+        .await
+        .unwrap();
+    let redo = stored(&w, r.p).await.redo.unwrap();
+    assert!(
+        redo.items
+            .iter()
+            .any(|i| i.node.as_deref() == Some("versions:16x9") && i.answered_at.is_none())
+    );
+    studio::edit_plan(
+        &w.d,
+        &r.a,
+        input(with("plan-4", 3, json!(["9x16", "16x9"]))),
+    )
+    .await
+    .unwrap();
+    let rev = get(&w, &r.a, r.p).await.edit.unwrap().revision;
+    let cut = render(&w, &r, "cut", &mp4(1080, 1920, 4000, true), rev)
+        .await
+        .unwrap();
+    let e = deliver(
+        &w,
+        &r,
+        "deliver",
+        vec![reel(&w, cut.material.material_id, "Our workshop")],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(reason(&e), "request_unanswered");
+    assert_eq!(e.details["node"], "versions:16x9");
+}
+
+/// A guided wait at a node the production no longer draws strands nothing: a video source the
+/// person adds turns an inferred photo into a video, the wait at `text` goes, the agent may go
+/// on and no work item names it (S2).
+#[tokio::test]
+async fn a_wait_at_a_node_that_went_holds_nothing() {
+    let (w, _) = publishing_world().await;
+    let o = olay(&w).await;
+    let file = upload(&w, "photo.png", "image/png", &png(1600, 1600)).await;
+    let mut image = jt_testkit::studio_contract::eligible_material(&o, file.id);
+    image.mime = "image/png".into();
+    {
+        let mut t = w.uow.tenant(w.f.ws).await.unwrap();
+        t.studio_materials()
+            .insert_material(image.clone())
+            .await
+            .unwrap();
+        t.commit().await.unwrap();
+    }
+    let p = area(&w, "stranded", &[&image]).await;
+    studio::person::studio_set(
+        &w.d,
+        &w.ctx,
+        input(json!({"project_id": p.id, "expected_revision": p.revision, "mode": "guided"})),
+    )
+    .await
+    .unwrap();
+    let a = agent(&w).await;
+    guided_steps(&w, &a, p.id, 1..=11, |_| json!({})).await;
+    let token = claim(&w, &a, &stored(&w, p.id).await).await.claim_token;
+    let out = progress(&w, &a, p.id, &token, 12, json!({"text": "Our workshop"}))
+        .await
+        .unwrap();
+    assert_eq!(out.released.unwrap().awaits_person, "text");
+    let video = video_source(&w, &o, 8000).await;
+    let at = stored(&w, p.id).await;
+    projects::project_materials(
+        &w.d,
+        &w.ctx,
+        input(json!({"project_id": p.id, "expected_revision": at.revision, "add": [video.id]})),
+    )
+    .await
+    .unwrap();
+    let at = stored(&w, p.id).await;
+    assert!(at.studio.as_ref().unwrap().gate().is_none());
+    assert!(at.needs_agent(w.ctx.now));
+    let pending = work::pending(&w.d, &w.ctx).await.unwrap();
+    assert!(!pending.items.iter().any(|i| matches!(
+        &i.kind,
+        WorkKind::ContentStepApproval { project_id, .. } if *project_id == p.id
+    )));
+}
+
+/// A step the person writes before the rest of its node's steps approves nothing: the caption
+/// before steps 7 and 8, step 6 before 3 to 5, step 8 before 7 (S3).
+#[tokio::test]
+async fn a_completing_step_written_first_approves_nothing() {
+    let (w, _) = publishing_world().await;
+    let o = olay(&w).await;
+    let source = video_source(&w, &o, 10_000).await;
+    let a = agent(&w).await;
+    let kind = |k: &str, aspect: &str| json!({"kind": k, "aspects": [aspect]});
+    // A photo's caption first.
+    let p = area(&w, "caption-first", &[&source]).await;
+    let token = claim(&w, &a, &p).await.claim_token;
+    for step in 1..=6 {
+        let extra = if step == 3 {
+            kind("photo", "1x1")
+        } else {
+            json!({})
+        };
+        progress(&w, &a, p.id, &token, step, extra).await.unwrap();
+    }
+    step_edit(&w, p.id, 12, json!({"text": "The person's caption"}))
+        .await
+        .unwrap();
+    for step in 7..=8 {
+        progress(&w, &a, p.id, &token, step, json!({}))
+            .await
+            .unwrap();
+    }
+    // Step 6 before 3 to 5.
+    let p = area(&w, "idea-first", &[&source]).await;
+    let token = claim(&w, &a, &p).await.claim_token;
+    for step in 1..=2 {
+        progress(&w, &a, p.id, &token, step, json!({}))
+            .await
+            .unwrap();
+    }
+    step_edit(&w, p.id, 6, json!({"output": "The person's plan"}))
+        .await
+        .unwrap();
+    for step in 3..=5 {
+        let extra = if step == 3 {
+            kind("video", "9x16")
+        } else {
+            json!({})
+        };
+        progress(&w, &a, p.id, &token, step, extra).await.unwrap();
+    }
+    // Step 8 before 7.
+    let p = area(&w, "script-first", &[&source]).await;
+    let token = claim(&w, &a, &p).await.claim_token;
+    for step in 1..=6 {
+        let extra = if step == 3 {
+            kind("video", "9x16")
+        } else {
+            json!({})
+        };
+        progress(&w, &a, p.id, &token, step, extra).await.unwrap();
+    }
+    step_edit(&w, p.id, 8, json!({"text": "The person's script"}))
+        .await
+        .unwrap();
+    progress(&w, &a, p.id, &token, 7, json!({})).await.unwrap();
+}
+
+/// A person's own file leaves a legacy production legacy: only the agent's runs end it (S4).
+#[tokio::test]
+async fn a_person_s_own_file_leaves_a_production_legacy() {
+    let (w, _) = publishing_world().await;
+    let o = olay(&w).await;
+    let source = video_source(&w, &o, 8000).await;
+    let p = area(&w, "legacy-own", &[&source]).await;
+    let photo = upload(&w, "shot.png", "image/png", &png(1080, 1080)).await;
+    node_files(&w, p.id, "source", None, &[&photo])
+        .await
+        .unwrap();
+    assert_eq!(graph(&w, p.id).await["legacy"], true);
+}
+
+/// On a delivered production a person's own file takes the posts back and stands the redo when
+/// its share is set, not before (S5).
+#[tokio::test]
+async fn an_own_file_changes_a_delivered_content_once_shared() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "own-delivered").await;
+    let rev = get(&w, &r.a, r.p).await.edit.unwrap().revision;
+    let agent_cut = render(&w, &r, "cut", &mp4(1080, 1920, 4000, true), rev)
+        .await
+        .unwrap();
+    deliver(
+        &w,
+        &r,
+        "deliver",
+        vec![reel(&w, agent_cut.material.material_id, "Our workshop")],
+    )
+    .await
+    .unwrap();
+    let cut = upload(&w, "mine.mp4", "video/mp4", &mp4(1080, 1920, 4000, true)).await;
+    node_files(&w, r.p, "versions:9x16", None, &[&cut])
+        .await
+        .unwrap();
+    assert!(stored(&w, r.p).await.redo.is_none());
+    let mine = stored(&w, r.p).await.studio.unwrap().own_files[0];
+    share(&w, mine).await;
+    let redo = stored(&w, r.p).await.redo.unwrap();
+    assert!(
+        redo.items
+            .iter()
+            .any(|i| i.kind == RedoKind::Edited && i.node.as_deref() == Some("versions:9x16"))
+    );
+}
+
+/// The nodes one report completes wait as one: on a video composed without a document, step 10
+/// completes `edit`, `voice` and `cover`, and one approval lets all three go (note).
+#[tokio::test]
+async fn the_nodes_one_report_completes_wait_as_one() {
+    let (w, _) = publishing_world().await;
+    let o = olay(&w).await;
+    let source = video_source(&w, &o, 8000).await;
+    let p = area(&w, "one-wait", &[&source]).await;
+    studio::person::studio_set(
+        &w.d,
+        &w.ctx,
+        input(json!({"project_id": p.id, "expected_revision": p.revision, "mode": "guided"})),
+    )
+    .await
+    .unwrap();
+    let a = agent(&w).await;
+    let waited = guided_steps(&w, &a, p.id, 1..=14, |step| {
+        if step == 3 {
+            json!({"kind": "video", "aspects": ["9x16"]})
+        } else {
+            json!({})
+        }
+    })
+    .await;
+    assert_eq!(
+        waited,
+        ["idea", "script", "material", "cover", "versions:9x16"]
+    );
+    let g = graph(&w, p.id).await;
+    for id in ["edit", "voice", "cover"] {
+        assert!(node(&g, id)["approved"].is_object(), "{id}");
+    }
+}
+
+/// `edit_changed` carries the current merged view on every path: a person's command (checked
+/// before any post is taken back) and the agent's (M-panel 1).
+#[tokio::test]
+async fn edit_changed_carries_the_merged_view() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "changed").await;
+    let seen = get(&w, &r.a, r.p).await.edit.unwrap().revision;
+    studio::edit_plan(
+        &w.d,
+        &r.a,
+        input(plan(r.p, &r.token, "plan-2", 1, &r.source, 5000)),
+    )
+    .await
+    .unwrap();
+    let trim = json!([{"op": "trim", "item": "c1", "out_ms": 3000,
+                       "expect": {"in_ms": 0, "out_ms": 4000}}]);
+    let e = studio::edit_command(
+        &w.d,
+        &w.ctx,
+        input(json!({"edit_id": r.edit_id, "expected_revision": seen, "commands": trim})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(reason(&e), "edit_changed");
+    assert!(e.details["merged"].is_object());
+    let e = studio::edit_command(
+        &w.d,
+        &r.a,
+        input(json!({"edit_id": r.edit_id, "expected_revision": seen,
+            "claim_token": r.token, "commands": trim})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(reason(&e), "edit_changed");
+    assert!(e.details["merged"].is_object());
+}
+
+/// The history says which person entries are the viewer's own (`who.you`), and an agent's never
+/// is (panel 2).
+#[tokio::test]
+async fn the_history_says_which_entries_are_the_viewer_s() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "you").await;
+    let at = stored(&w, r.p).await.steps[7].at;
+    step_edit(
+        &w,
+        r.p,
+        8,
+        json!({"expected_at": rfc(at), "text": "The person's script"}),
+    )
+    .await
+    .unwrap();
+    let n = node_read(&w, r.p, "script").await.unwrap();
+    let history = n["history"].as_array().unwrap();
+    assert!(
+        history
+            .iter()
+            .any(|h| h["who"]["kind"] == "person" && h["who"]["you"] == true)
+    );
+    assert!(
+        history
+            .iter()
+            .filter(|h| h["who"]["kind"] == "agent")
+            .all(|h| h["who"]["you"] == false)
+    );
+}
+
+/// `studio_set`'s precondition is the settings it touches: an agent's report in between never
+/// refuses a mode switch; a setting changed since the revision the person saw is refused by
+/// name with the area's revision (panel 3).
+#[tokio::test]
+async fn studio_set_checks_the_settings_it_touches() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "settings").await;
+    let seen = stored(&w, r.p).await.revision;
+    progress(&w, &r.a, r.p, &r.token, 10, json!({}))
+        .await
+        .unwrap();
+    let set = |body: Value| {
+        let mut body = body;
+        body["project_id"] = json!(r.p);
+        studio::person::studio_set(&w.d, &w.ctx, input(body))
+    };
+    set(json!({"expected_revision": seen, "aspects": ["9x16", "1x1"]}))
+        .await
+        .unwrap();
+    // The mode was not touched since.
+    set(json!({"expected_revision": seen, "mode": "guided"}))
+        .await
+        .unwrap();
+    let e = set(json!({"expected_revision": seen, "aspects": ["9x16"]}))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "studio_changed");
+    assert_eq!(e.details["settings"], json!(["aspects"]));
+    assert_eq!(e.details["revision"], json!(stored(&w, r.p).await.revision));
 }
