@@ -1,28 +1,97 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CalendarHeart } from 'lucide-react';
 import * as m from '@/api/materials';
 import { filesAdd, specialDaySkip, type MaterialRef, type SpecialDayLine } from '@/api/postsPage';
 import { Button, toast } from '@/components/ui';
+import { abandonUpload } from '@/api/fileStream';
 import { ACCEPT, fileAccepted, streamFile } from '../content/uploads';
 import { MaterialsError } from '../materials/MaterialsShared';
 import { usePostsMutation, useInvalidatePosts, useUndoFailed } from './queries';
 import { dayWords, foundWords } from './words';
 
-/** Uploads `files` one by one and hands them to `content.files_add` for `target`. */
-export async function addFiles(files: File[], target: Parameters<typeof filesAdd>[0]['target']) {
+/** How a send of picked files reports how far it has come, and how it is stopped. */
+export interface SendOptions {
+  onProgress?: (held: number, total: number) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Uploads `files` one by one (each under the tab's key for that file, so a retry resumes) and
+ * hands them to `content.files_add` for `target`.
+ */
+export async function addFiles(files: File[], target: Parameters<typeof filesAdd>[0]['target'], options: SendOptions = {}) {
+  const fit = files.filter(fileAccepted).slice(0, 10);
+  if (!fit.length) throw new Error('no_accepted_file');
+  const total = fit.reduce((sum, f) => sum + f.size, 0);
+  let done = 0;
   const ids: string[] = [];
-  for (const file of files.filter(fileAccepted).slice(0, 10)) ids.push(await streamFile(file, crypto.randomUUID()));
-  if (!ids.length) throw new Error('no_accepted_file');
+  for (const file of fit) {
+    ids.push(await streamFile(file, { signal: options.signal, onProgress: (held) => options.onProgress?.(done + held, total) }));
+    done += file.size;
+  }
   return filesAdd({ request_key: crypto.randomUUID(), target, file_ids: ids });
 }
 
+/**
+ * A send of picked files as the person sees it: how far it has come, and `Vazgeç`, which stops
+ * it and gives the staged bytes up (§5.6.5).
+ */
+export function useSendProgress() {
+  const [percent, setPercent] = useState<number | null>(null);
+  const stopper = useRef<AbortController | null>(null);
+  const picked = useRef<File[]>([]);
+  return {
+    percent,
+    /** The options of one send of `files`. */
+    start(files: File[]): SendOptions {
+      const stop = new AbortController();
+      stopper.current = stop;
+      picked.current = files;
+      setPercent(0);
+      return { signal: stop.signal, onProgress: (held, total) => setPercent(total ? Math.floor((held / total) * 100) : 0) };
+    },
+    end() {
+      stopper.current = null;
+      picked.current = [];
+      setPercent(null);
+    },
+    cancel() {
+      stopper.current?.abort();
+      for (const f of picked.current) abandonUpload(f);
+      stopper.current = null;
+      picked.current = [];
+      setPercent(null);
+    },
+  };
+}
+
+/** How far a send has come, and its `Vazgeç`. */
+export function SendProgress({ percent, onCancel }: { percent: number | null; onCancel: () => void }) {
+  const { t } = useTranslation();
+  if (percent === null) return null;
+  return (
+    <span role="status" className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+      <span className="tabular-nums">{t('postsStudio.upload.progress', { n: percent })}</span>
+      <Button size="sm" variant="ghost" onClick={onCancel}>{t('postsStudio.upload.cancel')}</Button>
+    </span>
+  );
+}
+
 /** A hidden file input and the button that opens it; the files picked go to `onFiles`. */
-export function PickFiles({ label, onFiles, loading, variant = 'outline' }: { label: string; onFiles: (files: File[]) => void; loading?: boolean; variant?: 'outline' | 'ghost' | 'primary' }) {
+export function PickFiles({ label, onFiles, loading, variant = 'outline', progress }: {
+  label: string;
+  onFiles: (files: File[]) => void;
+  loading?: boolean;
+  variant?: 'outline' | 'ghost' | 'primary';
+  /** The send under way, shown beside the button. */
+  progress?: { percent: number | null; cancel: () => void };
+}) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
       <Button size="sm" variant={variant} loading={loading} onClick={() => input.current?.click()}>{label}</Button>
+      {progress && <SendProgress percent={progress.percent} onCancel={progress.cancel} />}
       <input
         ref={input}
         type="file"
@@ -61,7 +130,15 @@ function DayLine({ day }: { day: SpecialDayLine }) {
   // The day itself: a special day's window opens two weeks before it and a season's runs up to it.
   const date = dayWords(day.window_end, i18n.language);
   const target = { kind: 'special_day' as const, key: day.key, year: day.year };
-  const add = usePostsMutation((files: File[]) => addFiles(files, target));
+  const sending = useSendProgress();
+  const add = usePostsMutation(async (files: File[]) => {
+    try {
+      return await addFiles(files, target, sending.start(files));
+    } finally {
+      sending.end();
+    }
+  });
+  const progress = { percent: sending.percent, cancel: () => { sending.cancel(); add.reset(); } };
   const permit = usePostsMutation(() => permitAll(day.files.permit));
   const use = usePostsMutation(() => useAnyway(day.files.permit));
   const skip = usePostsMutation(() => specialDaySkip(day.key, day.year), (skipped) => {
@@ -76,7 +153,7 @@ function DayLine({ day }: { day: SpecialDayLine }) {
       },
     });
   });
-  const another = <PickFiles label={t('postsPage.days.another')} variant="ghost" loading={add.isPending} onFiles={(files) => add.mutate(files)} />;
+  const another = <PickFiles label={t('postsPage.days.another')} variant="ghost" loading={add.isPending} onFiles={(files) => add.mutate(files)} progress={progress} />;
   const state = day.files.state;
   let line: string;
   let actions: React.ReactNode = null;
@@ -100,7 +177,7 @@ function DayLine({ day }: { day: SpecialDayLine }) {
       line = t('postsPage.days.none', { day: name, date });
       actions = (
         <>
-          {day.can_add && <PickFiles label={t('postsPage.days.add')} loading={add.isPending} onFiles={(files) => add.mutate(files)} />}
+          {day.can_add && <PickFiles label={t('postsPage.days.add')} loading={add.isPending} onFiles={(files) => add.mutate(files)} progress={progress} />}
           {day.can_skip && <Button size="sm" variant="ghost" loading={skip.isPending} onClick={() => skip.mutate(undefined)}>{t('postsPage.days.skip')}</Button>}
         </>
       );

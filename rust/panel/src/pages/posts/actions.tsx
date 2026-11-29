@@ -21,7 +21,7 @@ import { StudioError } from '../StudioShared';
 import { studioHref } from './location';
 import { PickTime } from './PickTime';
 import { usePostsMutation, useInvalidatePosts, useUndoFailed } from './queries';
-import { addFiles, PickFiles } from './SpecialDays';
+import { addFiles, PickFiles, useSendProgress } from './SpecialDays';
 import { channelAndTime, failNeedsRedo, whenWords } from './words';
 
 /** What the panel's actions need from around them. */
@@ -196,7 +196,14 @@ function useRowActs({ row, onAccounts, onTiktok, onGone }: ActionContext) {
   const accept = usePostsMutation(() => deliveryAccept(a.accept_held!.project_id, { expected_revision: a.accept_held!.expected_revision }));
   const acknowledge = usePostsMutation(() => postDismiss(a.acknowledge!.slot_id, a.acknowledge!.expected_revision));
   const resume = usePostsMutation(() => accountPause(a.resume_account!.capability_id, false, a.resume_account!.expected_revision));
-  const add = usePostsMutation((picked: File[]) => addFiles(picked, a.add_files!));
+  const sending = useSendProgress();
+  const add = usePostsMutation(async (picked: File[]) => {
+    try {
+      return await addFiles(picked, a.add_files!, sending.start(picked));
+    } finally {
+      sending.end();
+    }
+  });
   const dismiss = usePostsMutation(async (): Promise<unknown> => {
     const d = a.dismiss!;
     return d.kind === 'need'
@@ -225,7 +232,7 @@ function useRowActs({ row, onAccounts, onTiktok, onGone }: ActionContext) {
     node: <Button key={key} size="sm" variant={primary ? 'primary' : 'outline'} asChild><Link to={to}>{label}</Link></Button>,
   });
   const pick = (key: string, label: string, primary = false, variant: 'quiet' | 'button' = 'button'): Act => {
-    const node = <PickFiles key={key} label={label} variant={variant === 'quiet' ? 'ghost' : primary ? 'primary' : 'outline'} loading={add.isPending} onFiles={(f) => add.mutate(f)} />;
+    const node = <PickFiles key={key} label={label} variant={variant === 'quiet' ? 'ghost' : primary ? 'primary' : 'outline'} loading={add.isPending} onFiles={(f) => add.mutate(f)} progress={{ percent: sending.percent, cancel: () => { sending.cancel(); add.reset(); } }} />;
     return { key, node };
   };
   const redoAct = (primary: boolean, prefill?: string, label = t('postsPage.actions.redo')): Act | null =>
@@ -313,7 +320,8 @@ function useRowActs({ row, onAccounts, onTiktok, onGone }: ActionContext) {
     // The studio's waits (design 2026-11-29 §10.6): the step or the conflict is decided there.
     case 'step_approval':
     case 'edit_conflict': {
-      const area = a.studio?.project_id ?? row.area_id;
+      // Only a row whose viewer may open the studio carries its way there (`actions.studio`).
+      const area = a.studio?.project_id;
       primary = area ? link('studio', t('postsPage.actions.studio'), studioHref(area, wait.code === 'step_approval' ? wait.facts.node ?? undefined : undefined)) : null;
       break;
     }

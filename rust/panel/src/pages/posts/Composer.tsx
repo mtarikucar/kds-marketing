@@ -14,6 +14,7 @@ import { Button, cn, IconButton, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { useNeedWake, useNow, wakeTime } from '@/lib/wake';
 import { ACCEPT, fileAccepted, streamFile } from '../content/uploads';
+import { abandonUpload, UploadCancelled } from '@/api/fileStream';
 import { uploadErrorText } from './studio/words';
 import { materialsErrorText } from '../materials/MaterialsShared';
 import { usePostsMutation } from './queries';
@@ -48,8 +49,6 @@ export function unconnectedPlatforms(text: string, connected: { kind: string }[]
 type Status = 'waiting' | 'uploading' | 'done' | 'failed' | 'refused';
 interface Attached {
   key: string;
-  /** The stream's key when the server asked for a new one (`upload_changed`); else `key`. */
-  streamKey?: string;
   file: File;
   status: Status;
   fileId?: string;
@@ -170,6 +169,22 @@ export function Composer({
   }, [attach, filesAllowed]);
 
   const patch = (key: string, change: Partial<Attached>) => setFiles((list) => list.map((f) => (f.key === key ? { ...f, ...change } : f)));
+  // The send under way, stopped when its file is taken away.
+  const stopper = useRef<AbortController | null>(null);
+  /** Takes a file away: stops it while it goes and gives its staged bytes up (§5.6.5). */
+  const remove = (f: Attached) => {
+    if (f.status === 'uploading') stopper.current?.abort();
+    if (f.status !== 'done' && f.status !== 'refused') abandonUpload(f.file);
+    setFiles((list) => list.filter((x) => x.key !== f.key));
+    requestKey.current = null;
+  };
+  // Leaving the page leaves nothing staged.
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  useEffect(() => () => {
+    stopper.current?.abort();
+    for (const f of filesRef.current) if (f.status === 'uploading' || f.status === 'failed') abandonUpload(f.file);
+  }, []);
 
   const send = usePostsMutation(
     async (value: { text: string; files: Attached[] }) => {
@@ -177,19 +192,26 @@ export function Composer({
       // One at a time: a phone's connection carries one video better than three.
       for (const item of value.files) {
         if (item.status === 'refused') continue;
+        if (!filesRef.current.some((f) => f.key === item.key)) continue;
         if (item.fileId) { ids.push(item.fileId); continue; }
+        const stop = new AbortController();
+        stopper.current = stop;
         patch(item.key, { status: 'uploading', error: undefined });
         try {
-          const id = await streamFile(item.file, item.streamKey ?? item.key, {
+          const id = await streamFile(item.file, {
+            signal: stop.signal,
             onProgress: (held, total) => patch(item.key, { progress: total ? Math.floor((held / total) * 100) : 0 }),
-            onKey: (k) => { item.streamKey = k; },
           });
           item.fileId = id;
           patch(item.key, { status: 'done', fileId: id });
           ids.push(id);
         } catch (error) {
+          // A file taken away while it went: the others go on.
+          if (error instanceof UploadCancelled) continue;
           patch(item.key, { status: 'failed', error });
           throw error;
+        } finally {
+          stopper.current = null;
         }
       }
       requestKey.current ??= crypto.randomUUID();
@@ -294,12 +316,10 @@ export function Composer({
                     <button type="button" className="underline" onClick={submit}>{t('postsPage.composer.retry')}</button>
                   </span>
                 )}
-                {f.status !== 'uploading' && (
-                  <IconButton type="button" size="sm" className="h-5 w-5" aria-label={t('postsPage.composer.remove', { name: f.file.name || t('postsPage.composer.unnamed') })}
-                    onClick={() => { setFiles((list) => list.filter((x) => x.key !== f.key)); requestKey.current = null; }}>
-                    <X className="h-3 w-3" />
-                  </IconButton>
-                )}
+                <IconButton type="button" size="sm" className="h-5 w-5" aria-label={t('postsPage.composer.remove', { name: f.file.name || t('postsPage.composer.unnamed') })}
+                  onClick={() => remove(f)}>
+                  <X className="h-3 w-3" />
+                </IconButton>
               </li>
             ))}
           </ul>
