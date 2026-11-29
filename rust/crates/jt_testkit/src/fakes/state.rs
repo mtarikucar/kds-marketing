@@ -461,6 +461,8 @@ pub struct InMemoryUow {
     /// How many reads judging a production's studio makes were made
     /// ([`InMemoryUow::studio_reads`]).
     studio_reads: Arc<AtomicUsize>,
+    /// How many areas lists of the live areas returned ([`InMemoryUow::area_rows_read`]).
+    area_rows_read: Arc<AtomicUsize>,
 }
 
 /// A change made to the tables inside the bundle that next stores a call session.
@@ -500,6 +502,12 @@ impl InMemoryUow {
     /// their settings) every bundle made so far: what a call that judges many areas costs.
     pub fn studio_reads(&self) -> usize {
         self.studio_reads.load(Ordering::SeqCst)
+    }
+
+    /// How many areas every list of the live areas (`ProjectRepo::list_live_areas`) returned so
+    /// far: what a call that should read one area costs in the others.
+    pub fn area_rows_read(&self) -> usize {
+        self.area_rows_read.load(Ordering::SeqCst)
     }
 
     /// A copy of the committed tables, for assertions.
@@ -596,6 +604,7 @@ pub(super) struct MemTx {
     lock_journal: Arc<Mutex<Vec<(u64, &'static str)>>>,
     owner_item_reads: Arc<AtomicUsize>,
     studio_reads: Arc<AtomicUsize>,
+    area_rows_read: Arc<AtomicUsize>,
     pub(super) work: MemState,
     pub(super) inbox_write_at: Option<OffsetDateTime>,
     ops: Vec<Op>,
@@ -615,6 +624,11 @@ impl MemTx {
     /// Counts one studio read ([`InMemoryUow::studio_reads`]).
     pub(super) fn count_studio_read(&self) {
         self.studio_reads.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Counts `n` areas a list returned ([`InMemoryUow::area_rows_read`]).
+    pub(super) fn count_area_rows(&self, n: usize) {
+        self.area_rows_read.fetch_add(n, Ordering::SeqCst);
     }
 
     /// Records that this bundle took advisory lock `name` ([`InMemoryUow::lock_journal`]).
@@ -653,6 +667,7 @@ impl MemTx {
             lock_journal: Arc::clone(&uow.lock_journal),
             owner_item_reads: Arc::clone(&uow.owner_item_reads),
             studio_reads: Arc::clone(&uow.studio_reads),
+            area_rows_read: Arc::clone(&uow.area_rows_read),
             work: lock(&uow.state).clone(),
             inbox_write_at: None,
             ops: Vec::new(),

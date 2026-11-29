@@ -13,6 +13,45 @@ const TRIGGERS: &[(&str, &str, &str, &str)] = &[
         "ContentRevision",
         "CONTENT",
     ),
+    // The content studio (design 2026-11-29 §10.4): a person's hand change, an approval that lets
+    // the agent go on.
+    (
+        "content/studio/edit.rs",
+        "edit_command",
+        "ContentEdited",
+        "CONTENT",
+    ),
+    (
+        "content/studio/person.rs",
+        "step_edit",
+        "ContentEdited",
+        "CONTENT",
+    ),
+    (
+        "content/studio/person.rs",
+        "studio_set",
+        "ContentEdited",
+        "CONTENT",
+    ),
+    (
+        "content/studio/person.rs",
+        "studio_set",
+        "StepApproved",
+        "CONTENT",
+    ),
+    (
+        "content/studio/person.rs",
+        "step_approve",
+        "StepApproved",
+        "CONTENT",
+    ),
+    // One's own file for a node (§7.4), inside `content.files_add`'s transaction.
+    (
+        "content/studio/upload.rs",
+        "apply",
+        "ContentEdited",
+        "CONTENT",
+    ),
     (
         "studio/projects.rs",
         "project_create",
@@ -147,6 +186,8 @@ const TRIGGERS: &[(&str, &str, &str, &str)] = &[
         "SOCIAL",
     ),
     ("content/pending.rs", "left", "ContentRequested", "CONTENT"),
+    // A person's own file for a studio node, once shared (design 2026-11-29 §10.4).
+    ("content/pending.rs", "left", "ContentEdited", "CONTENT"),
     (
         "studio/projects.rs",
         "project_materials",

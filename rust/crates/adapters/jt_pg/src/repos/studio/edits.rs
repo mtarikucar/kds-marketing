@@ -154,6 +154,36 @@ impl StudioEditRepo for PgTenantRepos {
         rows.into_iter().map(EditRow::into_record).collect()
     }
 
+    async fn conflict_counts(
+        &mut self,
+        projects: &[Uuid],
+    ) -> Result<Vec<(Uuid, EditId, usize)>, AppError> {
+        if projects.len() > MAX_EDITS_READ {
+            return Err(AppError::internal(
+                "too many areas for one count of conflicts",
+            ));
+        }
+        if projects.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
+            "select project_id, id, (select count(*) from jsonb_array_elements( \
+                 case when jsonb_typeof(data -> 'overrides') = 'array' \
+                      then data -> 'overrides' else '[]'::jsonb end) o \
+                 where o ->> 'state' = 'conflict') \
+             from studio_edits where workspace_id = $1 and project_id = any($2) order by id",
+        )
+        .bind(self.workspace_id().0)
+        .bind(projects)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "count the areas' edit conflicts"))?;
+        Ok(rows
+            .into_iter()
+            .map(|(project, id, n)| (project, EditId(id), usize::try_from(n).unwrap_or(0)))
+            .collect())
+    }
+
     async fn save_edit(
         &mut self,
         record: &EditRecord,

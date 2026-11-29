@@ -332,17 +332,35 @@ fn by_runs(f: &Facts, key: NodeKey, skippable: bool) -> (bool, bool) {
         .iter()
         .rev()
         .filter(|r| r.node == key && r.status.finished())
+        // Without a document there is no change of its fields to be older than (§2.3).
         .filter(|r| {
-            r.outputs
-                .edit_revision
-                .or(r.inputs.edit_revision)
-                .is_some_and(|rev| rev >= since)
+            f.doc.is_none()
+                || r.outputs
+                    .edit_revision
+                    .or(r.inputs.edit_revision)
+                    .is_some_and(|rev| rev >= since)
         })
         .max_by_key(|r| (r.finished_at, r.started_at));
     match last.map(|r| r.status) {
         Some(RunStatus::Done) => (true, false),
         Some(RunStatus::Skipped) if skippable => (true, true),
         _ => (false, false),
+    }
+}
+
+/// The first workflow step of node `node` (§2.1, §2.2): where a request at it, or a hand change
+/// of it, starts the work again (§7.2). `source` and `idea` start at step 1, the document nodes at
+/// step 10, a format's branch at step 11 (video) or 13 (photo).
+pub(crate) fn first_step(kind: Option<StudioKind>, node: &str) -> u8 {
+    let key = node.split(':').next().and_then(NodeKey::parse);
+    match key {
+        Some(k @ (NodeKey::Script | NodeKey::Material | NodeKey::Text | NodeKey::Image)) => {
+            span(kind, k).iter().min().copied().unwrap_or(1)
+        }
+        Some(NodeKey::Edit | NodeKey::Voice | NodeKey::Cover) => 10,
+        Some(NodeKey::Versions) if kind == Some(StudioKind::Photo) => 13,
+        Some(NodeKey::Versions) => 11,
+        _ => 1,
     }
 }
 
@@ -368,13 +386,44 @@ fn doc_conflicted(doc: Option<&EditDocument>, key: NodeKey) -> bool {
     })
 }
 
+/// Whether a production is legacy (§2.3): no edit document, no run, and no studio fact of the
+/// agent's (a kind or formats given with step 3). The person's own settings (mode, models,
+/// approvals, requests) keep it legacy: only the agent's first studio write makes it a studio
+/// production.
+pub fn legacy(p: &ProductionProject, doc: Option<&EditDocument>, runs: &[RunRow]) -> bool {
+    // The agent's runs only: a person's own file (an `upload` run) leaves a production legacy, as
+    // the person's other settings do (§10.7).
+    doc.is_none()
+        && !runs
+            .iter()
+            .any(|r| r.actor == crate::ports::studio_runs::RunActor::Agent)
+        && p.studio
+            .as_ref()
+            .is_none_or(|s| s.kind.is_none() && s.aspects.is_empty())
+}
+
+/// The steps a node spans (§2.1, §2.2): a step node's reports, step 10 for a document node of a
+/// video (and 10–11 for a photo's `image`), steps 11–14 (video) or 13–14 (photo) for a format's
+/// branch; none for `source`.
+pub(crate) fn steps_of(kind: Option<StudioKind>, node: &str) -> Vec<u8> {
+    let Some(key) = node.split(':').next().and_then(NodeKey::parse) else {
+        return Vec::new();
+    };
+    match (kind, key) {
+        (_, NodeKey::Voice | NodeKey::Cover) => vec![10],
+        (Some(StudioKind::Photo), NodeKey::Versions) => vec![13, 14],
+        (_, NodeKey::Versions) => vec![11, 12, 13, 14],
+        (k, key) => span(k, key).to_vec(),
+    }
+}
+
 /// The production's pipeline (§2): `source`, the step nodes, the document nodes of its kind and
 /// one `versions:{aspect}` branch per format; an undecided production stops at `idea`; a legacy
 /// one has no `voice`, `cover` or branches.
 pub fn pipeline(f: &Facts) -> Pipeline {
     let (kind, kind_by) = kind(f.p, f.doc, f.media);
     let aspects = aspects(f.p, f.doc);
-    let legacy = f.p.studio.is_none() && f.doc.is_none();
+    let legacy = legacy(f.p, f.doc, f.runs);
     let keys: Vec<NodeKey> = match (kind, legacy) {
         (None, _) => vec![NodeKey::Source, NodeKey::Idea],
         (Some(StudioKind::Video), true) => vec![
@@ -412,6 +461,10 @@ pub fn pipeline(f: &Facts) -> Pipeline {
                 .iter()
                 .filter(|s| span(kind, key).contains(&s.step))
                 .collect();
+        // A production with no edit document whose package stands (delivered, no redo since):
+        // what the delivery shows was done, step reports or not (an area delivered before steps
+        // were reported, a composed one, §2.3).
+        let delivered_as_is = f.doc.is_none() && !f.p.packages.is_empty() && f.p.redo.is_none();
         let (complete, skipped, locked, fp) = match key {
             NodeKey::Source => {
                 let captures = !f.p.requests.is_empty();
@@ -419,16 +472,23 @@ pub fn pipeline(f: &Facts) -> Pipeline {
                 let mut ids: Vec<_> = f.p.sources.iter().map(|s| s.material_id).collect();
                 ids.sort();
                 let none = f.p.sources.is_empty() && !captures;
+                // A source waiting for its share holds it; the person's own file for another
+                // node waits at that node (§7.4).
+                let waiting =
+                    f.p.pending_files
+                        .iter()
+                        .any(|id| f.p.sources.iter().any(|s| s.material_id == *id));
                 (
-                    none || (!f.p.sources.is_empty() && !open && f.p.pending_files.is_empty()),
+                    none || (!f.p.sources.is_empty() && !open && !waiting),
                     none,
                     false,
                     hash(json!(ids)),
                 )
             }
             NodeKey::Idea | NodeKey::Script | NodeKey::Material | NodeKey::Text => {
-                let done = completing_step(kind, key)
-                    .is_some_and(|c| f.p.steps.iter().any(|s| s.step == c));
+                let done = delivered_as_is
+                    || completing_step(kind, key)
+                        .is_some_and(|c| f.p.steps.iter().any(|s| s.step == c));
                 let locked = steps.iter().any(|s| s.edited.is_some());
                 let fp = hash(json!(
                     steps
@@ -438,16 +498,34 @@ pub fn pipeline(f: &Facts) -> Pipeline {
                 ));
                 (done, false, locked, fp)
             }
-            NodeKey::Edit | NodeKey::Image if legacy => {
-                // A legacy production's edit is step 10's report (§2.3).
-                let done = f.p.steps.iter().any(|s| s.step == 10);
+            NodeKey::Edit | NodeKey::Image | NodeKey::Voice | NodeKey::Cover
+                if legacy || f.doc.is_none() =>
+            {
+                // A production with no edit document (legacy, or one the agent composes without a
+                // plan, §2.3): its document nodes stand for the steps they share (step 10 for each
+                // of a video's, 10 and 11 for a photo's image; a legacy production, which draws no
+                // branch, gives its one document node every step from 10 on) and complete by the
+                // last of them, by a done run of the node (a skipped one for voice and cover), or
+                // by the delivery while it stands. A guided completion so never stops the agent
+                // inside a node it still reports.
+                let (ran, skipped) =
+                    by_runs(f, key, matches!(key, NodeKey::Voice | NodeKey::Cover));
+                let span: Vec<u8> = if legacy {
+                    (10..=crate::ports::production_projects::AREA_STEPS).collect()
+                } else {
+                    steps_of(kind, &id)
+                };
+                let last = span.iter().max().copied();
+                let reported = last.is_some_and(|l| f.p.steps.iter().any(|s| s.step == l));
+                let done = delivered_as_is || ran || reported;
                 let fp = hash(json!(
-                    steps
+                    f.p.steps
                         .iter()
+                        .filter(|s| span.contains(&s.step))
                         .map(|s| json!([s.step, s.at, s.output, s.material_ids]))
                         .collect::<Vec<_>>()
                 ));
-                (done, false, false, fp)
+                (done, skipped && ran, false, fp)
             }
             NodeKey::Edit => {
                 let (ran, _) = by_runs(f, key, false);
@@ -491,6 +569,41 @@ pub fn pipeline(f: &Facts) -> Pipeline {
     if kind.is_some() && !legacy {
         for &a in &aspects {
             let id = format!("versions:{}", a.key());
+            // Composed without a document (§2.3): the branch is done by its step reports (its
+            // last step, 14) or by the delivery while its package stands (no redo since); what
+            // it shows is the package's versions of a format the aspect fits.
+            if f.doc.is_none() {
+                let reported = f.p.steps.iter().any(|s| s.step == 14);
+                let mut ids: Vec<_> =
+                    f.p.packages
+                        .last()
+                        .map(|k| {
+                            k.versions
+                                .iter()
+                                .filter(|v| aspect_fits(v.format, a))
+                                .flat_map(|v| v.material_ids.iter().copied())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                ids.sort();
+                let steps: Vec<_> =
+                    f.p.steps
+                        .iter()
+                        .filter(|s| steps_of(kind, &id).contains(&s.step))
+                        .map(|s| json!([s.step, s.at, s.output, s.material_ids]))
+                        .collect();
+                nodes.push(node(
+                    f,
+                    &id,
+                    NodeKey::Versions,
+                    Some(a),
+                    reported || (!f.p.packages.is_empty() && f.p.redo.is_none()),
+                    false,
+                    false,
+                    hash(json!({"steps": steps, "materials": ids})),
+                ));
+                continue;
+            }
             let keys: Vec<String> = match kind {
                 Some(StudioKind::Photo) => f
                     .merged

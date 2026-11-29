@@ -908,6 +908,14 @@ pub async fn material_permission(
         "studio.material_permission",
     ))?;
     let by = super::super::control::human_approver(ctx)?;
+    // A person's own file for a node of a delivered content: its posts are taken back at their
+    // platforms before the share stands the redo (design 2026-11-29 §7.7).
+    if matches!(
+        i.permission,
+        SharePermission::Shareable | SharePermission::ProductOnly
+    ) {
+        crate::usecases::content::pending::before_share(d, ctx, i.material_id).await?;
+    }
     let mut r = open(d, ctx, jt_tenancy::Permission::MaterialsWork).await?;
     r.studio_control().lock_control().await?;
     let mut m = next(live(r.as_mut(), i.material_id, i.expected_revision).await?)?;

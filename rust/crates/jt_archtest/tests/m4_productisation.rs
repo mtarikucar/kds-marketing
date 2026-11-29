@@ -278,7 +278,7 @@ const POST_M4_REMOVED: [(&str, &str); 5] = [
     ("studio.policy_set", "jeeta.studio.policy_set"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 60] = [
+const POST_M4_PANEL_ONLY: [&str; 66] = [
     // The first-message draft (owner request 2026-11-21).
     "prospects.message_draft",
     // A person's streamed upload (design 2026-11-29 §5.6.5).
@@ -345,6 +345,13 @@ const POST_M4_PANEL_ONLY: [&str; 60] = [
     "content.special_day_skip",
     "content.version_cancel",
     "content.post_dismiss",
+    // The content studio's person side (design 2026-11-29 §10.1, PR 4).
+    "content.studio_graph",
+    "content.studio_node",
+    "content.studio_set",
+    "content.step_edit",
+    "content.step_approve",
+    "content.models_default_set",
 ];
 
 fn baseline(key: &str) -> BTreeSet<String> {

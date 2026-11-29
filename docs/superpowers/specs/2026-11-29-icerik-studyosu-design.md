@@ -162,6 +162,18 @@ versions (keyed by format, since its aspects are unknown), and the publish nodes
 actions work on a legacy production; the edit commands answer `CONFLICT edit_missing` until an
 agent writes the first plan, after which the production is a studio production.
 
+**Composed productions** (PR 4): a production with a studio record and no edit document is the
+normal case for this product's photo posts. The agent reports `kind` and `aspects` at step 3,
+composes the slides with `studio.post_render` as before, records its work with `run_record` at
+`image` (tool `jeeta.studio.post_render`), and delivers the composed images without writing a
+plan (a base would make the delivery demand stills). Its nodes read as a legacy production's do:
+a document node (`edit`, `voice`, `cover`, `image`) completes by step 10's report or by a done run
+of the node (a skipped one for `voice` and `cover`; no revision is asked); a format's branch
+completes by its last step's report (14) or by the delivery, and shows the current package's
+versions of a format the aspect takes (the composed materials); its line is the run's summary,
+else the step's output. So `next` reaches `deliver`, and a delivered composed production reads
+done on every node, nothing stale, nothing waiting.
+
 ### 2.4 Kind and formats
 
 - **Kind**, first that holds: the person's (`AreaHints.kind`, `content.studio_set`); the agent's
@@ -279,7 +291,7 @@ wake address), `agent_settle` (`Ajan {saat} çağrılır.`: a pending wake, `unt
 |---|---|---|---|
 | `ask` ("Ne değişsin?") | every node but `publish:*` and `model:*` | `package_revision` | `content.manage`, a person |
 | `upload` (own result) | `source`, `material`, `image`, `cover`, `versions:{a}` (video: "Kendi kurgumu yükle") | — | `materials.work` and `content.manage`, owner or manager (`library::decider`) |
-| `approve` | a complete node whose output is not the person's | the node's fingerprint | `content.manage`, a person |
+| `approve` | a node that waits for the person (a guided completion, locked or not), and a complete node whose output is not the person's and not approved yet; never `source` or a skipped node | the node's fingerprint | `content.manage`, a person |
 | `edit_text` | step nodes (`idea`, `script`, `text`): the step's `output` and `text` | the step's `at` | `content.manage`, a person |
 | `commands` | `edit`, `voice`, `cover`, `image` (the edit document) | `edit_id`, `expected_revision`, field values (§4.7) | `content.manage`, a person |
 | `model` | `model:*` | area `revision` | `content.manage`, a person |
@@ -695,6 +707,8 @@ Added (PR 3):
    no-store`.
 4. **Life**: preview addresses are signed for 60 minutes; every read that carries them says
    `preview_expires_at`, and the panel re-reads before they lapse and resumes at the same time.
+   The studio's node read signs them with `FileStore::preview_url` for `graph::PREVIEW_LIFE`
+   (60 minutes) and says that time: one lifetime, here and in the code.
 5. **Upload**: a streaming panel route `studio.file_stream` (`POST /api/studio/files/stream`, the raw
    bytes as the body, `Content-Type` the file's type, `X-Jeeta-Filename` URL-encoded as
    `encodeURIComponent` writes it, `X-Jeeta-Request-Key`), written by `FileStore::put_stream` and
@@ -916,6 +930,29 @@ and locked. A person's file for an aspect is that aspect's render: always fresh,
 the agent (`render_add` refuses `render_locked`), the agent may propose in the history only.
 `video/quicktime` is taken for `source` only (§5.6). Permission: `materials.work` and
 `content.manage`, owner or manager in person.
+
+As built (PR 4 after #468): the files are attached as a capture's (bound to the content's olay,
+else genel freed; `upload_for.area_id` the area). Only `source` and `material` files join the
+area's sources; the document nodes' files are the area's own files (`AreaStudio.own_files`),
+which count as the area's materials (`available_material_ids`: a version may show one, a pick may
+name one) but never enter the `source` node's fingerprint, so nothing upstream goes stale. Every
+node's files wait in `pending_files` while unshared: the agent is held, and a version showing one
+is held by the material gate, until its share is set. Then, by node: `image` takes the file as the
+named item's pick through a `replace` of the person's (one file; `item` required); `cover`
+registers it as `renders["cover:{a}"]` for every aspect of the merged view, and `versions:{a}` as
+`renders[a]` (a video's cut) or `renders["{a}:{item}"]` (a photo's still, `item` required), each
+`{by: person}` at the document's revision (one file each); `source` and `material` take one to ten.
+A run `{actor: person, tool: "upload", node, aspect}` records it (`file` in the node's history;
+the agent's runs alone end a production's legacy), and it is a hand change: once the node is
+complete it is the person's; on a delivered production the file's share is what changes the
+content: a file shared already takes the posts back at upload (before any write) and stands an
+`edited` redo from the node; an unshared one does both when its share is set (`İzin ver`, or the
+analysis's rule: the posts are taken back at their platforms before that write, and the share's
+write stands the redo and wakes the agent, `content_edited`). The answer is the
+area's row. Refusals, all before a post is taken back: `VALIDATION node_id node_unknown |
+not_uploadable`, `CONFLICT edit_missing {node}` (`image`, `cover` or a branch with no document),
+`VALIDATION file_ids one_file | not_for_node | source_only` (a QuickTime video anywhere but
+`source`), `VALIDATION item required | not_for_node | item_unknown`, `CONFLICT area_archived`.
 
 ### 7.5 Otomatik / Ben yöneteyim
 
@@ -1279,6 +1316,123 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
   (`Kararını bekliyor` · `Ajan kurguyu yeniden yazdı; senin bir değişikliğin yerini bulamadı.` ·
   `Stüdyoda aç`). Proposals are not waits (D42).
 - The mini progress and the stage chips stay as they are (the eight stages).
+- As PR 4 builds them: `step_approval` facts `{node}` (since: the completion's time);
+  `edit_conflict` facts `{edit_id, count}`; both on the area's `content` row.
+
+### 10.7 The person's side as PR 4 builds it
+
+- **The graph** (`content.studio_graph`): `{project_id, title, revision (the area's: what
+  studio_set names), kind (video | photo | undecided), mode, aspects, legacy, delivered, archived,
+  nodes, total: [Money], consequence: {unsent: [{row_id, channel, publish_at, status}], published}
+  | null (before delivery), actions: {set}, previews}`. A node is `{id, key, aspect, column, lane,
+  status, why: {code, facts, until} | null, by: [{kind: agent | person | system, name, you}], locked,
+  approved: {by_name, at} | null, line, counts: {items, candidates, duration_ms, sources} | null,
+  cost: [Money], actions, row_id, accounts?}`; `Money` is `{amount_minor, currency, estimated}`.
+  The undecided production's `?` node has the id and key `undecided` (`why: kind_undecided`).
+  Columns: one per stage on lane 0, the format branches in the next column on lanes spread around
+  0 (0; -1, 1; -2, 0, 2; …), the publish nodes after them in their branch's lane (a production
+  that draws no branch, legacy, puts them one per lane, spread as the branches are, after its last
+  stage), a model sub-node in its stage's column on the stage's lane + 2 (+ 1 for each further job
+  kind). The publish nodes after delivery and `consequence` are the current package's versions and
+  their posts only; an earlier package's are history.
+- **Reasons** (§3.5), as the server gives them: blocked `delivery_held` on the format branches
+  (facts the first finding), `files_permission` / `files_quality` on `source` (the content row's
+  wait facts), `no_agent` on the node the agent does next, the publish nodes' `no_account_for_aspect
+  {aspect}`, a row's blocking wait, `braked`; person's turn `step_approval {node}`, `edit_conflict
+  {edit_id, count}`, `capture {request, request_id}`, a row's other waits; stale `upstream_changed
+  {node}` (the first node before it whose fingerprint left its basis) or `render_stale {aspect}`;
+  waiting `previous {node}` (the first node before it not complete; on a node past the agent's
+  next, that next node; a publish node before delivery names its branch, or the last stage when
+  the production draws none; `previous` always names a node: the agent's next node itself, while
+  no agent is due, waits with `why: null`), `awaits_person_elsewhere {node}`, `kind_undecided`, `starts_at` (`until`
+  the area's start), `agent_settle` (`until` the soonest pending wake's send time of an agent that
+  takes the content need), `agent_now`, `agent_next` and `agent_late` (`until` the soonest expected
+  check-in). `agent_working` is a live claim with the node running, or the node the server expects
+  next and not complete.
+- **Actions** (§3.6), for a person holding `content.manage` on an area not archived: `ask
+  {package_revision}` on every stage and branch; `approve {fingerprint}` whenever the node waits
+  for the person (a guided completion, whether the person's changes lock it or not) and on a
+  complete node not the person's and not approved, never on `source` or a skipped node;
+  `edit_text {steps}` on `idea`, `script`, `text`;
+  `commands {edit_id, expected_revision}` on `edit`, `voice`, `cover`, `image` only once there is a
+  document (never on a composed production, §2.3); `model {expected_revision}` on a model sub-node; `upload {project_id, node_id}`
+  (the `content.files_add` target `node`, §7.4) on `source` and `material`, and on `image`,
+  `cover` and `versions:{aspect}` once there is a document, for a viewer who also holds
+  `materials.work` and is an owner or a manager in person.
+- **Who** (`by`, `history[].who`): `{kind, name, you}`, `you` true when the person is the viewer
+  (from the session's user; no member's id is said).
+- **The node** (`content.studio_node`): `{node, steps: [{step, at | null, note, output, text,
+  edited: {by_name, at} | null, proposal: {output, text, at} | null}] (every step of the node's
+  span, reported or not), edit: {edit_id, revision, base_number, aspects, items: [{id,
+  material_id, in_ms, out_ms, label, frames, candidates: [{id, material_id, kind, model}], pick,
+  removed, missing, locked: [field]}] (the removed after the live item before them in the base),
+  captions: [{…, locked}], overlays: [{…, place, aspects, locked}], voice: {text, locked} | null,
+  music: {label, start_ms, end_ms, source} | null, cover: {item, at_ms | material_id, locked} |
+  null, duration_ms, proposals (as stored: {id, target, field, value, reason, by, at}), conflicts:
+  [{id, target, field, snapshot, at, cause}], renders} | null (document nodes and branches),
+  media: {material_id: {material_id, mime, title, url, width, height, duration_ms, ai_generated,
+  by}} (a source shows through its live proxy, with the proxy's `mime`; `url` is `null` when the
+  viewer lacks `materials.work` or the file cannot be signed now, and the read stands), files,
+  choices (the area's video sources: never a proxy or one of the studio's renders), history: [{at, who, code, facts, model, cost}], total, requests: [{id,
+  kind, note, by_name, at, answered_at}], model: {job_kind, stage, used: {key, label, provider,
+  deviation} | null, choice, production} | null, preview_expires_at}` (`preview_expires_at`: when
+  the addresses end, `null` when none was signed; one lifetime, §5.6). The node read reads the
+  document's log only for a document node's history. A graph or node read builds this area's rows
+  only (no list of the workspace's areas), so its cost does not grow with their number. Targets are the server's
+  `{kind, id}` (§4.3). `VALIDATION node_unknown` for an id the graph has not.
+- **The writes' answers and refusals**: `studio_set` → `{revision, dropped: {requests: [{id,
+  node, note}], nodes: [id]}}` (`VALIDATION aspects invalid`, `kind kind_fixed`, `models
+  model_unknown`, `CONFLICT studio_changed {revision, settings: [mode | kind | aspects |
+  models]}`): its precondition is the settings it touches, not the area's every revision; a
+  setting another write changed after `expected_revision` (`AreaStudio.changed` keeps the
+  revision each last changed at) refuses it by name with the area's current revision, and an
+  agent's report that changes none of them (every step but a kind or formats at step 3, and a
+  plan's formats) never does. A change of kind or formats by the person drops the person's
+  standing requests at a node the production no longer draws and those nodes' records
+  (approvals, guided completions), and says what it dropped for the panel to tell the person;
+  the agent's writes (a plan, a step-3 report) and a source added or taken away (an inferred
+  kind) drop the records only (`gates::settle`): the person's requests stay, hold nothing while
+  their node is gone and hold again if it comes back. Every gate, standing request and the
+  delivery ignore a node id the pipeline lacks, and the stored records the readers without a
+  pipeline judge (the guided gate, `needs_agent`, the work items, the rows' waits) never name
+  one;
+  `step_edit` → `{revision, step, redo}` (`CONFLICT step_changed {step, at}`, `VALIDATION step
+  one_action | invalid`, `text not_for_step`, `proposal none`, `unlock not_locked`). Every write of
+  the person's (`studio_set`, `step_edit`, a person's `edit_command`) runs all its checks before it
+  takes posts back, and takes them back only when it really changes the delivered content: a value
+  equal to the stored one writes nothing (the same revision, `redo: false`), a proposal equal to
+  it is only closed. A hand change approves its node only once the node is complete, and a step
+  node only once every step of its span is reported (the person may write a completing step
+  first: a photo's caption before steps 7 and 8, step 6 before 3 to 5): a step or field set
+  before then is locked as the person's, and the agent still finishes the node. `edit_changed`
+  carries the current `merged` view on every path (the person's command is checked before any
+  post is taken back, as the agent's under the lock);
+  `step_approve` → `{revision, released}` (`CONFLICT node_changed {node, fingerprint}`,
+  `node_not_complete {node}`, `VALIDATION node_id node_unknown`; the approval covers the node as
+  the person saw it, which is the guided completion it lets go on; the nodes one write completed
+  wait as one: approving one approves the others that write completed and that still wait, so a
+  production with no document, whose step 10 completes `edit`, `voice` and `cover`, asks once); `models_default_set` → as
+  `content.models_list` (`CONFLICT settings_changed {revision}`, `VALIDATION defaults
+  model_unknown`; a kind left out keeps its default, `null` takes it away).
+- **Requests** (§7.2): `area_redo` with `node` (one of the graph's: `VALIDATION node
+  node_unknown`) stands an item `{id, node, kind: note, note, by, at}`; without one, an item with
+  no node. Either drops the steps from the node's first step on (step 1 without a node) but the
+  person's, and clears the approvals and guided completions of that node and every later one. The
+  redo's `node` is the earliest a standing item reaches (none when one is for the whole content),
+  kept current as the agent answers them. A hand change of a delivered production stands an item
+  `{kind: edited, node, note: null}`: the cause is data, and the redo's `note` stays the person's
+  own latest words (empty when they wrote none; `redo_note` is then left out of the agent's item).
+- **Legacy** (§2.3): a person's own settings (mode, models, approvals, requests) leave a production
+  legacy; only the agent's studio writes (a kind or formats at step 3, a plan, a run) end it. A
+  legacy production's graph draws no `versions:{format}` branches yet.
+- **Guided mode on every open production**: a legacy or a composed production records the agent's
+  completions as a documented one does (a legacy one without a basis) and waits at each. A
+  production with no edit document gives its document nodes the steps they share (step 10 to each
+  of a video's, 10 and 11 to a photo's `image`; a legacy production, which draws no branch, gives
+  its one document node every step from 10 on) and completes them by the last of those steps, a
+  done run or the delivery while its package stands, so a guided completion never stops the agent
+  inside a node it still reports; its format branches complete at step 14, or by the delivery
+  while no redo stands. Every node a report completes waits, one approval each.
 
 ## 11. Panel
 
@@ -1575,6 +1729,15 @@ owner or manager. No `CAPABILITY_EXEMPT` entry.
 | PR 4 + PR 5 | revert to PR 3's binaries | the area fields are kept by PR 1's `unknown` maps; guided gates and locks are not enforced by the older binary (it reads them as unknown); standing node requests read as whole-content redos (`note`), which errs safe |
 | PR 5 alone | revert (panel only) | none; the server answers as before |
 
+- **Rolling PR 4 back to the PR 2 release (d2abdc4f)**: the areas keep what the person wrote
+  (`hints`, the studio's mode, models and records, the redo's items with their `node` and the
+  steps' `edited` and `proposal`), which the older release reads tolerantly, but it no longer
+  honours them: its `content.area_redo` clears every step of the current attempt, the person's
+  edited steps included, and its step reports replace a step the person set instead of keeping
+  the report as a proposal. A person's hand changes made before the rollback are therefore lost at
+  the next redo or report after it. Nothing else is lost: the documents, runs and renders are the
+  PR 2 schema's.
+
 ## 14. Test plan
 
 ### 14.1 Server
@@ -1740,6 +1903,9 @@ K-D25): each server PR is inert until the next one uses it, and the panel switch
 | OTIO / FCPXML export | no reader asked for it; the document is plain JSON an exporter can read later |
 | Server-side crop of a person's photo | P1: stills are the agent's; the browser shows the crop at once |
 | Declared costs into Bütçe | D27 |
+| A person's own photo with no document or as a new last item (§6.3: "with no document yet it creates one", "without `item` it becomes a new last item") | there is no person's `insert` command yet: the document takes a person's item only back from a conflict (`conflict_keep`). PR 4 takes a person's photo as the pick of a named item of an existing document; making a document, or a new item, is its own domain change |
+| A person's own file for a branch or the cover of a production with no document | the composed and legacy productions have no document whose renders could hold it; their branches show the package (§2.3). The file can go to `source` or `material` |
+| A person starting an edit document on a composed production (a pick or a crop on slides `studio.post_render` made) | the composed images are not renders: a base would make the delivery demand stills (`render_missing`) and stale what was delivered. On a production with no document the person's freedom is the step texts, approvals and requests; the graph offers no `commands` there (§10.7) |
 
 ## 16. Decisions taken here
 

@@ -146,6 +146,7 @@ impl ProjectRepo for MemTenant {
             .cloned()
             .collect();
         rows.sort_by_key(|p| std::cmp::Reverse(p.id));
+        self.tx.count_area_rows(rows.len());
         Ok(rows)
     }
     async fn find_area_by_version(

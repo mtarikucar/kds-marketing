@@ -90,6 +90,7 @@ impl StudioEditRepo for MemTenant {
     }
 
     async fn edits_of_areas(&mut self, projects: &[Uuid]) -> Result<Vec<EditRecord>, AppError> {
+        self.tx.count_studio_read();
         if projects.len() > MAX_EDITS_READ {
             return Err(AppError::internal(
                 "too many areas for one read of edit documents",
@@ -101,6 +102,32 @@ impl StudioEditRepo for MemTenant {
             .cloned()
             .collect();
         rows.sort_by_key(|r| r.id);
+        Ok(rows)
+    }
+
+    async fn conflict_counts(
+        &mut self,
+        projects: &[Uuid],
+    ) -> Result<Vec<(Uuid, EditId, usize)>, AppError> {
+        if projects.len() > MAX_EDITS_READ {
+            return Err(AppError::internal(
+                "too many areas for one count of conflicts",
+            ));
+        }
+        let mut rows: Vec<(Uuid, EditId, usize)> = self
+            .edit_rows()
+            .filter(|r| projects.contains(&r.project_id))
+            .map(|r| {
+                let n = r
+                    .document
+                    .overrides
+                    .iter()
+                    .filter(|o| o.state == jt_studio::edit::OverrideState::Conflict)
+                    .count();
+                (r.project_id, r.id, n)
+            })
+            .collect();
+        rows.sort_by_key(|r| r.1);
         Ok(rows)
     }
 

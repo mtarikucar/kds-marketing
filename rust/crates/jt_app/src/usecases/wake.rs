@@ -14,9 +14,15 @@
 //! (the permission and module `work.pending` lists it under: [`Need`]) and that has a usable
 //! address. The places, with their reason codes:
 //!
-//! - `content.area_redo` (a revision; also the social page's "request a revision"):
-//!   `content_revision`, for `content.work` agents of the content module, when the area waits
-//!   for an agent afterwards (an agent still holding its claim is already on it);
+//! - `content.area_redo` (a revision; also the social page's "request a revision", and the
+//!   studio's "Ne değişsin?" at a node): `content_revision`, for `content.work` agents of the
+//!   content module, when the area waits for an agent afterwards (an agent still holding its
+//!   claim is already on it);
+//! - the content studio (design 2026-11-29 §10.4), for the same agents, when the area waits for
+//!   an agent afterwards: `content.edit_command` by a person changing the merged view,
+//!   `content.step_edit` by a person, and `content.studio_set` changing the kind or the formats:
+//!   `content_edited`; `content.step_approve` lifting a guided gate, and `content.studio_set` back
+//!   to `auto` while one stood: `step_approved`;
 //! - `studio.project_create` by a person, starting now: `content_requested`; `studio.project_update`
 //!   unarchiving an area that then waits for an agent: `content_requested`;
 //! - `studio.project_request_update` answering the last open capture request, so the area goes
@@ -630,6 +636,30 @@ pub(crate) async fn takers(
             }
         })
         .collect())
+}
+
+/// When the soonest wake pending for an agent that takes `need`'s work goes out (`None`: no wake
+/// pending, or none can be sent): the studio's waiting node says until when (design 2026-11-29
+/// §3.5, `agent_settle`).
+pub(crate) async fn pending_due(
+    repos: &mut dyn TenantRepos,
+    need: &Need,
+) -> Result<Option<OffsetDateTime>, AppError> {
+    let agents = agents_in(repos).await?;
+    let offered = Offered::read(repos).await?;
+    let keys: BTreeSet<ApiKeyId> = agents
+        .iter()
+        .filter(|a| a.takes(need, &offered))
+        .map(|a| a.key.id)
+        .collect();
+    Ok(repos
+        .agent_connections()
+        .wakes()
+        .await?
+        .iter()
+        .filter(|row| keys.contains(&row.api_key_id))
+        .filter_map(AgentWakeRow::due_at)
+        .min())
 }
 
 // ---------------------------------------------------------------------------------------------

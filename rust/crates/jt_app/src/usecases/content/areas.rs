@@ -66,6 +66,10 @@ pub struct RedoInput {
     #[serde(default)]
     pub package_revision: Option<u32>,
     pub note: String,
+    /// The studio node the request is typed on (design 2026-11-29 §7.2); absent: the whole
+    /// content, as "Düzenleme iste".
+    #[serde(default)]
+    pub node: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -266,6 +270,7 @@ pub async fn area_progress(d: &Deps, ctx: &Ctx, i: ProgressInput) -> Result<Prog
         c.lease_until = ctx.now + AREA_LEASE;
     }
     let loaded = studio::load_light(r.as_mut(), &p).await?;
+    let shape = loaded.pipeline(&p, ctx.now);
     let mut locked: Vec<Value> = Vec::new();
     // Step 3: the agent's kind and formats, unless the person chose them (or the document's kind
     // is fixed).
@@ -328,13 +333,36 @@ pub async fn area_progress(d: &Deps, ctx: &Ctx, i: ProgressInput) -> Result<Prog
         },
     };
     p.record_step(step);
-    studio::gates::answer(&mut p, &nodes, ctx.now);
     let after = loaded.pipeline(&p, ctx.now);
-    let released = if studio::nodes::completes(after.kind, i.step, &node) {
-        studio::gates::completed(&mut p, &after, std::slice::from_ref(&node), ctx.now)
-    } else {
-        None
-    };
+    studio::gates::answer(&mut p, &after, &nodes, ctx.now);
+    // A report of an earlier step that drops a waiting node's completion lets it go (§7.5).
+    studio::gates::clear_incomplete(&mut p, &after);
+    // The nodes the report completes (§7.5): its node at its completing step, and any node it
+    // leaves complete that was not (a production with no edit document completes its document
+    // nodes at step 10 and its format branches at step 14).
+    let mut done: Vec<String> = after
+        .nodes
+        .iter()
+        .filter(|n| n.complete && before.node(&n.id).is_some_and(|b| !b.complete))
+        .map(|n| n.id.clone())
+        .collect();
+    if studio::nodes::completes(after.kind, i.step, &node) && !done.contains(&node) {
+        done.push(node.clone());
+    }
+    let released = studio::gates::completed(&mut p, &after, &done, ctx.now);
+    // A kind or formats the report changed keep no record at a node it removed; the person's
+    // requests stay (they hold again if the node comes back).
+    if shape.kind != after.kind || shape.aspects != after.aspects {
+        studio::gates::settle(&mut p, &after);
+    }
+    let mut changed = Vec::new();
+    if shape.kind != after.kind {
+        changed.push(studio::person::KIND);
+    }
+    if shape.aspects != after.aspects {
+        changed.push(studio::person::ASPECTS);
+    }
+    studio::person::settings_changed(&mut p, &changed);
     let project = projects::save(r.as_mut(), ctx, p, "content.area.progress").await?;
     r.commit().await?;
     Ok(ProgressOut {
@@ -412,45 +440,46 @@ pub async fn area_redo(
     if p.packages.last().map(|k| k.revision) != i.package_revision {
         return Err(AppError::conflict("the area's package changed"));
     }
-    // What has not gone out yet does not go out as it is: its planned posts are taken back.
-    let mut withdrawn =
-        crate::usecases::social::schedule::withdraw_planned(r.as_mut(), ctx, &mut p).await?;
-    // A note written again keeps what the standing redo took back.
-    if let Some(standing) = &p.redo {
-        for slot in standing.withdrawn.iter().rev() {
-            if !withdrawn.contains(slot) {
-                withdrawn.insert(0, *slot);
-            }
-        }
+    // The node it is typed on is one of the production's (design 2026-11-29 §2.5); a publish
+    // node's request is the whole content's (its panel is the post panel).
+    let loaded = studio::load(r.as_mut(), &p).await?;
+    let pipeline = loaded.pipeline(&p, ctx.now);
+    if let Some(n) = &i.node
+        && pipeline.node(n).is_none()
+    {
+        return Err(AppError::validation(
+            "the production has no such node",
+            json!({"field": "node", "reason": "node_unknown"}),
+        ));
     }
-    // The standing requests and the fields a later release added stay as they were (a rollback
-    // past it keeps them); a note for the whole content reaches every node, so the earliest node
-    // a request reaches is none.
-    let (items, unknown) = p
-        .redo
-        .as_ref()
-        .map(|r| (r.items.clone(), r.unknown.clone()))
-        .unwrap_or_default();
-    p.redo = Some(RedoRequest {
-        note,
-        by,
-        at: ctx.now,
+    let held = p.state(ctx.now) == AreaState::Held;
+    // What has not gone out yet does not go out as it is: its planned posts are taken back.
+    let withdrawn =
+        crate::usecases::social::schedule::withdraw_planned(r.as_mut(), ctx, &mut p).await?;
+    // The request joins the standing ones (§7.2): a note written again keeps what the standing
+    // redo took back and the fields a later release added; the steps from its node on are
+    // dropped but the person's (the abandoned package keeps the steps that made it, design
+    // 2026-11-18 §4), with the approvals of that node and every later one.
+    studio::person::stand(
+        &mut p,
+        &pipeline,
+        RedoItem {
+            id: d.ids.uuid(),
+            node: i.node.clone(),
+            kind: RedoKind::Note,
+            note: Some(note),
+            by,
+            at: ctx.now,
+            answered_at: None,
+        },
         withdrawn,
-        node: None,
-        items,
-        unknown,
-    });
-    // The package the steps led to is abandoned: the next attempt reports its own (design
-    // 2026-11-18 §4). The delivered package keeps the steps that made it.
-    p.restart_steps();
+    );
     // A held area's claim is dead (its agent was told so): the area is free for the next
     // check-in, with the note. Otherwise an agent at work keeps its claim.
-    if p.state(ctx.now) == AreaState::Held {
+    // (`stand` read the state before it cleared the refusals.)
+    if held {
         p.claim = None;
     }
-    // The note replaces the refused delivery as the area's open matter.
-    p.refused = 0;
-    p.refusal = None;
     let p = projects::save(r.as_mut(), ctx, p, "content.area.redo").await?;
     // The agent is woken for the note, unless one still holds its claim and is on it already.
     if p.needs_agent(ctx.now) {

@@ -95,9 +95,13 @@ async fn wake_for(
 
 /// After material `m` left the pending lists (`how`), in the caller's transaction, which holds
 /// the Studio control lock: every live content listing it (and, for a deletion, holding it as a
-/// source) is saved without it; a content whose list empties is woken (`content_requested`, or
-/// `capture_answered` when a capture answer was the file); a need is answered `done` with its
-/// first shared file; a special day's calendar trigger runs once a file of it is shared.
+/// source) is saved without it; a content whose list empties is woken (`content_requested`,
+/// `capture_answered` when a capture answer was the file, `content_edited` when it was the
+/// person's own file for a studio node); a need is answered `done` with its first shared file; a
+/// special day's calendar trigger runs once a file of it is shared. A person's own file for a
+/// node of a delivered content, once shared, is the hand change it is (design 2026-11-29 §7.4,
+/// §7.7): it stands the redo from its node, its posts taken back at their platforms before
+/// ([`before_share`]).
 ///
 /// Only live areas are walked: an archived one is pruned when it is brought back ([`prune`]).
 pub(crate) async fn left(
@@ -107,6 +111,13 @@ pub(crate) async fn left(
     m: &Material,
     how: Left,
 ) -> Result<(), AppError> {
+    let shared = how == Left::Shared
+        && m.share.as_ref().is_some_and(|s| {
+            matches!(
+                s.permission,
+                SharePermission::Shareable | SharePermission::ProductOnly
+            )
+        });
     for mut p in r.studio_projects().list_live_areas().await? {
         let pending = p.pending_files.contains(&m.id);
         let source = how == Left::Deleted && p.sources.iter().any(|s| s.material_id == m.id);
@@ -116,16 +127,37 @@ pub(crate) async fn left(
         p.pending_files.retain(|id| *id != m.id);
         if how == Left::Deleted {
             p.sources.retain(|s| s.material_id != m.id);
+            // A source taken away may change an inferred kind (§7.5).
+            super::studio::settle_records(r, &mut p, ctx.now).await?;
         }
         let emptied = pending && p.pending_files.is_empty();
         let capture = p
             .requests
             .iter()
             .any(|q| q.status == RequestStatus::Done && q.material_ids.contains(&m.id));
+        // The person's own file for a studio node (§7.4).
+        let node = if pending {
+            super::studio::upload::node_file(r, p.id, m.id).await?
+        } else {
+            None
+        };
+        if shared
+            && !p.packages.is_empty()
+            && let (Some(node), Some(upload)) = (&node, &m.upload_for)
+        {
+            let loaded = super::studio::load(r, &p).await?;
+            let after = loaded.pipeline(&p, ctx.now);
+            if after.node(node).is_some() {
+                super::studio::person::redo_edited(d, r, ctx, &mut p, &after, node, upload.by)
+                    .await?;
+            }
+        }
         let who = on_behalf(ctx, m, Some(&p));
         let p = projects::save(r, ctx, p, "content.area.files_settled").await?;
         if emptied && p.needs_agent(ctx.now) {
-            let reason = if capture {
+            let reason = if node.is_some() {
+                wake::WakeReason::ContentEdited
+            } else if capture {
                 wake::WakeReason::CaptureAnswered
             } else {
                 wake::WakeReason::ContentRequested
@@ -133,13 +165,6 @@ pub(crate) async fn left(
             wake_for(r, ctx, &[wake::CONTENT], reason, who).await?;
         }
     }
-    let shared = how == Left::Shared
-        && m.share.as_ref().is_some_and(|s| {
-            matches!(
-                s.permission,
-                SharePermission::Shareable | SharePermission::ProductOnly
-            )
-        });
     if !shared {
         return Ok(());
     }
@@ -177,6 +202,44 @@ pub(crate) async fn left(
         }
     }
     Ok(())
+}
+
+/// Before material `id` may get its share (an analysis's rule, a person's `İzin ver`), outside
+/// any transaction: when it is a person's own file for a studio node of a delivered content still
+/// waiting for it, that content's posts are taken back at their platforms first, as any hand
+/// change of a delivered content does (design 2026-11-29 §7.7); the share's own write then stands
+/// the redo ([`left`]). A post taken back there and not cancelled (the share was not given) is
+/// held again by the publisher. Nothing for any other file.
+pub(crate) async fn before_share(
+    d: &Deps,
+    ctx: &Ctx,
+    id: jt_studio::MaterialId,
+) -> Result<(), AppError> {
+    let area = {
+        let mut r = d.uow.tenant(ctx.workspace_id).await?;
+        let Some(area) = r
+            .studio_materials()
+            .get_material(id)
+            .await?
+            .and_then(|m| m.upload_for.and_then(|u| u.area_id))
+        else {
+            return Ok(());
+        };
+        let Some(p) = r.studio_projects().get_project(area).await? else {
+            return Ok(());
+        };
+        if p.archived || p.packages.is_empty() || !p.pending_files.contains(&id) {
+            return Ok(());
+        }
+        if super::studio::upload::node_file(r.as_mut(), p.id, id)
+            .await?
+            .is_none()
+        {
+            return Ok(());
+        }
+        p.id
+    };
+    super::studio::person::withdraw_at_platforms(d, ctx, area).await
 }
 
 /// Whether pending file `m` (`None`: no longer stored) no longer waits: it has its share or was
