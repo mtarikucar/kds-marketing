@@ -206,7 +206,7 @@ async fn held_versions(
                     finding["composed"] = json!(true);
                     finding["missing_sources"] = json!(projects::missing_from_area(
                         &c.content_sources(logo),
-                        &available
+                        available
                     ));
                     finding["hint"] = json!(concat!(
                         "render it from the area's own materials (jeeta.studio.post_render with ",
