@@ -202,6 +202,7 @@ async fn a_few_files_are_served_at_a_time_and_a_stalled_reader_lets_go() {
     let path = signed(&d, ws, id).await;
     let limits = ReadLimits {
         global: 1,
+        previews_global: 1,
         per_workspace: 1,
         previews_per_workspace: 1,
         per_file: 1,
@@ -243,6 +244,7 @@ async fn a_few_files_are_served_at_a_time_and_a_stalled_reader_lets_go() {
     // However steadily it is read, a response ends at its deadline.
     let limits = ReadLimits {
         global: 4,
+        previews_global: 4,
         per_workspace: 4,
         previews_per_workspace: 4,
         per_file: 4,
@@ -274,6 +276,7 @@ fn the_route_limits_are_named() {
     assert_eq!(jt_files::PREVIEW_PURPOSE, "preview");
     assert_eq!(jt_files::READS_PER_FILE, 3);
     assert_eq!(jt_files::MAX_CONCURRENT_READS, 96);
+    assert_eq!(jt_files::MAX_CONCURRENT_PREVIEWS, 96);
     assert_eq!(jt_files::READ_TURN_WAIT, StdDuration::from_secs(10));
     assert_eq!(jt_files::READ_IDLE, StdDuration::from_secs(30));
     assert_eq!(jt_files::READ_DEADLINE, StdDuration::from_secs(30 * 60));
@@ -281,6 +284,7 @@ fn the_route_limits_are_named() {
         ReadLimits::default(),
         ReadLimits {
             global: jt_files::MAX_CONCURRENT_READS,
+            previews_global: jt_files::MAX_CONCURRENT_PREVIEWS,
             per_workspace: jt_files::READS_PER_WORKSPACE,
             previews_per_workspace: jt_files::PREVIEWS_PER_WORKSPACE,
             per_file: jt_files::READS_PER_FILE,
@@ -295,6 +299,7 @@ fn the_route_limits_are_named() {
 fn pools(global: usize, per_workspace: usize, per_file: usize) -> ReadLimits {
     ReadLimits {
         global,
+        previews_global: global,
         per_workspace,
         previews_per_workspace: per_workspace,
         per_file,
@@ -745,10 +750,10 @@ async fn a_preview_answers_one_range_with_its_part() {
     std::fs::remove_dir_all(p).unwrap();
 }
 
-/// Several ranges, or one that names no byte of the file, are `416` with the file's length; a
-/// range the route does not read, or one under `If-Range`, gets the whole file.
+/// A range that names no byte of the file is `416` with the file's length; several ranges, a
+/// range the route does not read, or one under `If-Range`, get the whole file.
 #[tokio::test]
-async fn a_preview_refuses_several_ranges_and_one_past_the_end() {
+async fn a_preview_refuses_a_range_past_the_end_and_ignores_several() {
     let p = root();
     let ws = WorkspaceId::new_v7();
     let d = disk(&p);
@@ -757,8 +762,6 @@ async fn a_preview_refuses_several_ranges_and_one_past_the_end() {
     let app = jt_files::router(d.clone(), Arc::new(FixedClock(FIXED_NOW)), KEY);
     let path = preview_signed(&d, ws, id, Duration::minutes(10)).await;
     for range in [
-        "bytes=0-1,5-6".to_owned(),
-        "bytes=0-99, 200-299".to_owned(),
         format!("bytes={total}-"),
         format!("bytes={}-{}", total + 1, total + 10),
         "bytes=-0".to_owned(),
@@ -783,6 +786,8 @@ async fn a_preview_refuses_several_ranges_and_one_past_the_end() {
         assert_eq!(drain(response.into_body()).await, (Vec::new(), false));
     }
     for headers in [
+        vec![("range", "bytes=0-1,5-6")],
+        vec![("range", "bytes=0-99, 200-299")],
         vec![("range", "bytes=5-2")],
         vec![("range", "items=0-1")],
         vec![("range", "bytes=x-")],
@@ -1024,5 +1029,56 @@ async fn previews_have_their_own_pool() {
     assert_eq!(again.status(), StatusCode::PARTIAL_CONTENT);
     assert!(started.elapsed() < StdDuration::from_millis(150));
     drop((second, fetch, download, again));
+    std::fs::remove_dir_all(p).unwrap();
+}
+
+/// Previews never take a provider's turn, not even of the same file: a file's previews hold
+/// turns of that file apart from its fetches, and every preview together a ceiling of their own.
+#[tokio::test]
+async fn previews_never_take_a_providers_turn_of_the_same_file() {
+    let p = root();
+    let d = disk(&p);
+    let ws = WorkspaceId::new_v7();
+    let (video, bytes) = large(&d, ws).await;
+    // One read of a file at a time, one read in all: of each kind.
+    let limits = ReadLimits {
+        previews_global: 1,
+        ..pools(1, 4, 1)
+    };
+    let app = jt_files::router_with_limits(d.clone(), Arc::new(FixedClock(FIXED_NOW)), KEY, limits);
+    let preview = preview_signed(&d, ws, video, Duration::minutes(10)).await;
+    // A person previews the video, their client taking nothing for now.
+    let watching = app
+        .clone()
+        .oneshot(get_with(&preview, &[("range", "bytes=0-")]))
+        .await
+        .unwrap();
+    assert_eq!(watching.status(), StatusCode::PARTIAL_CONTENT);
+    // A provider fetches the same video to publish it: served at once, whole.
+    let started = Instant::now();
+    let fetch = app
+        .clone()
+        .oneshot(get(&signed(&d, ws, video).await))
+        .await
+        .unwrap();
+    assert_eq!(fetch.status(), StatusCode::OK);
+    assert!(started.elapsed() < StdDuration::from_millis(150));
+    // The other way round: while the provider holds its turns, the preview still gets its own.
+    drop(watching);
+    let again = app
+        .clone()
+        .oneshot(get_with(&preview, &[("range", "bytes=0-9")]))
+        .await
+        .unwrap();
+    assert_eq!(again.status(), StatusCode::PARTIAL_CONTENT);
+    // A second preview of it waits for the previews' turn, then is told to come back.
+    let busy = app
+        .clone()
+        .oneshot(get_with(&preview, &[("range", "bytes=10-19")]))
+        .await
+        .unwrap();
+    assert_eq!(busy.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(drain(fetch.into_body()).await, (bytes, false));
+    drop(again);
     std::fs::remove_dir_all(p).unwrap();
 }

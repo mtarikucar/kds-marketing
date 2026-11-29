@@ -33,13 +33,16 @@
 //! A preview, and only a preview, is served by byte range, as a browser seeking a `<video>` asks
 //! (Safari plays nothing from a server without ranges): one `bytes=a-b`, `a-` or `-n` range
 //! ([`range_ask`]) answers `206` with its part, read alone and unchecked (a part has no hash of its
-//! own: spec 2026-11-03 D41 as design 2026-11-29 D16 amends it) and `Content-Range`; several
-//! ranges, or one that names no byte of the file, `416`; a `Range` this route does not read (a
+//! own: spec 2026-11-03 D41 as design 2026-11-29 D16 amends it) and `Content-Range`; one that
+//! names no byte of the file `416`; several ranges, a `Range` this route does not read (a
 //! malformed or backwards one, another unit) or one under `If-Range` (which no validator of this
-//! route's can match) the whole file. Every preview answer says `Accept-Ranges: bytes` and may be
-//! kept by the browser for the address's remaining life, at most [`PREVIEW_MAX_AGE`], since a
-//! file's bytes never change. Previews take their own pool's turns ([`PREVIEWS_PER_WORKSPACE`]),
-//! so a person's previews never wait on, or hold up, a provider fetching media to publish. A
+//! route's can match) the whole file, as RFC 9110 lets a server ignore them. Every preview answer
+//! says `Accept-Ranges: bytes` and may be kept by the browser for the address's remaining life,
+//! at most [`PREVIEW_MAX_AGE`], since a file's bytes never change. Previews take turns of their
+//! own, apart from everyone else's at every level: their workspace's pool
+//! ([`PREVIEWS_PER_WORKSPACE`]), their file's ([`READS_PER_FILE`] previews of one file) and their
+//! ceiling ([`MAX_CONCURRENT_PREVIEWS`]), so a person's previews never wait on, or hold up, a
+//! provider fetching media to publish, not even of the same file. A
 //! provider's, a device's and an attachment's address ignore `Range` as before: always the whole,
 //! checked file, `no-store`.
 //!
@@ -79,6 +82,9 @@ pub const READS_PER_FILE: usize = 3;
 /// How many files the route serves at once, process-wide: a backstop under the workspaces' pools.
 /// Each read holds an open file and a chunk of it while its client takes it.
 pub const MAX_CONCURRENT_READS: usize = 96;
+/// How many previews the route serves at once, process-wide: a backstop of their own, so every
+/// workspace's previews together never take a provider's turn.
+pub const MAX_CONCURRENT_PREVIEWS: usize = 96;
 /// How long a request waits for its turns before it is answered `503`.
 pub const READ_TURN_WAIT: StdDuration = StdDuration::from_secs(10);
 /// How long a response may go without its client taking a chunk (or the store yielding one)
@@ -108,6 +114,8 @@ pub const ATTACHMENT_POLICY: &str = "sandbox; frame-ancestors 'none'";
 pub struct ReadLimits {
     /// [`MAX_CONCURRENT_READS`].
     pub global: usize,
+    /// [`MAX_CONCURRENT_PREVIEWS`].
+    pub previews_global: usize,
     /// [`READS_PER_WORKSPACE`].
     pub per_workspace: usize,
     /// [`PREVIEWS_PER_WORKSPACE`].
@@ -126,6 +134,7 @@ impl Default for ReadLimits {
     fn default() -> Self {
         ReadLimits {
             global: MAX_CONCURRENT_READS,
+            previews_global: MAX_CONCURRENT_PREVIEWS,
             per_workspace: READS_PER_WORKSPACE,
             previews_per_workspace: PREVIEWS_PER_WORKSPACE,
             per_file: READS_PER_FILE,
@@ -149,14 +158,15 @@ enum Use {
     Preview,
 }
 
-/// The turns of every read: one semaphore per file, one per workspace and [`Use`], and the
-/// ceiling. A file's or a pool's semaphore is made when it is first asked for, and dropped once no
-/// read holds or waits for it.
+/// The turns of every read: one semaphore per file (previews of it apart), one per workspace and
+/// [`Use`], and the ceiling (previews' apart). A file's or a pool's semaphore is made when it is
+/// first asked for, and dropped once no read holds or waits for it.
 struct Turns {
     limits: ReadLimits,
     global: Arc<Semaphore>,
+    previews: Arc<Semaphore>,
     pools: StdMutex<HashMap<(WorkspaceId, Use), Arc<Semaphore>>>,
-    files: StdMutex<HashMap<(WorkspaceId, FileId), Arc<Semaphore>>>,
+    files: StdMutex<HashMap<(WorkspaceId, FileId, bool), Arc<Semaphore>>>,
 }
 
 /// The three turns a response holds (see the module docs).
@@ -187,6 +197,7 @@ impl Turns {
         Turns {
             limits,
             global: Arc::new(Semaphore::new(limits.global)),
+            previews: Arc::new(Semaphore::new(limits.previews_global)),
             pools: StdMutex::default(),
             files: StdMutex::default(),
         }
@@ -195,13 +206,18 @@ impl Turns {
     /// The turns of a read of file `id` of workspace `ws` for `use_`, within
     /// [`ReadLimits::turn_wait`]; `None` when they do not come in time.
     async fn take(&self, ws: WorkspaceId, id: FileId, use_: Use) -> Option<Turn> {
-        let file = semaphore(&self.files, (ws, id), self.limits.per_file);
+        let preview = use_ == Use::Preview;
+        let file = semaphore(&self.files, (ws, id, preview), self.limits.per_file);
         let permits = match use_ {
             Use::Preview => self.limits.previews_per_workspace,
             Use::Provider | Use::Device | Use::Attachment => self.limits.per_workspace,
         };
         let pool = semaphore(&self.pools, (ws, use_), permits);
-        let global = self.global.clone();
+        let global = if preview {
+            self.previews.clone()
+        } else {
+            self.global.clone()
+        };
         let all = async move {
             let file = file.acquire_owned().await.ok()?;
             let pool = pool.acquire_owned().await.ok()?;
@@ -270,7 +286,7 @@ pub enum RangeAsk {
     Whole,
     /// One range.
     One(ByteRange),
-    /// More than one range, which the route does not serve (`416`).
+    /// More than one range, which the route does not serve: it is ignored (the whole file).
     Several,
 }
 
@@ -327,8 +343,7 @@ fn preview_cache(expires: i64, now: time::OffsetDateTime) -> String {
     format!("private, max-age={}", left.clamp(0, PREVIEW_MAX_AGE))
 }
 
-/// `416` for a preview whose range names no byte of the file of `size` bytes, or that asks for
-/// several ranges.
+/// `416` for a preview whose range names no byte of the file of `size` bytes.
 fn unsatisfiable(size: u64) -> Response {
     (
         StatusCode::RANGE_NOT_SATISFIABLE,
@@ -461,13 +476,8 @@ async fn retrieve(
     };
     match ask {
         RangeAsk::One(range) => return part(&s, q.workspace, id, range, turn, cache).await,
-        RangeAsk::Several => {
-            return match s.store.read_stream(q.workspace, id).await {
-                Ok(file) => unsatisfiable(file.size_bytes),
-                Err(_) => StatusCode::NOT_FOUND.into_response(),
-            };
-        }
-        RangeAsk::Whole => {}
+        // Several ranges are ignored, as RFC 9110 lets a server: the whole file.
+        RangeAsk::Several | RangeAsk::Whole => {}
     }
     let Ok(file) = s.store.read_stream(q.workspace, id).await else {
         return StatusCode::NOT_FOUND.into_response();

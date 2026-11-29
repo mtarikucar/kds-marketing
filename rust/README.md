@@ -3023,11 +3023,13 @@ of its devices' reads (`push_file` downloads and `file_url`s, addresses signed w
 `purpose=device`), and 96 in all; a request waits up to 10 s for its turns, then `503`. A response
 whose client takes nothing for 30 s, or that runs past 30 minutes, is cut off and lets go of its
 turns, and the server closes any connection whose write its client has taken nothing of for 60 s.
-A person's preview in the panel (`purpose=preview`, design 2026-11-29 §5.6) has a pool of its own,
-12 at once per workspace, and only it is served by byte range: one `bytes=a-b`, `a-` or `-n` range
-is a `206` with `Content-Range` (the part sought on disk and read unchecked: a part has no hash),
-several or one past the end a `416`, every answer `Accept-Ranges: bytes` and `Cache-Control:
-private, max-age=` what is left of the address's life (at most an hour). Providers, devices and
+A person's preview in the panel (`purpose=preview`, design 2026-11-29 §5.6) has turns of its own
+at every level (12 at once per workspace, 3 of one file apart from the file's other reads, 96 in
+all), so it never takes a provider's turn, and only it is served by byte range: one `bytes=a-b`,
+`a-` or `-n` range is a `206` with `Content-Range` (the part sought on disk and read unchecked: a
+part has no hash), one past the end a `416`, several ranges the whole file, every answer
+`Accept-Ranges: bytes` and `Cache-Control: private, max-age=` what is left of the address's life
+(at most an hour). Providers, devices and
 attachments ignore `Range` and keep whole, checked, `no-store` answers.
 
 `JEETA_LOG` is always followed by `rmcp=warn`: rmcp logs whole MCP requests at `debug`, tool
