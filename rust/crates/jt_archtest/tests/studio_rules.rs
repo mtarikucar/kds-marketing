@@ -958,6 +958,7 @@ async fn studio_cleanup_job_keeps_evidence_after_archive() {
 #[test]
 fn studio_has_no_ai_media_or_trend_provider() {
     // Positive dependency allowlist: an unknown SDK fails, regardless of its marketing name.
+    // `sha2` fingerprints the content studio's edit documents (design 2026-11-29 §3.4, §5.3).
     assert_eq!(
         direct_deps("jt_studio"),
         set([
@@ -967,6 +968,7 @@ fn studio_has_no_ai_media_or_trend_provider() {
             "jt_ledger",
             "serde",
             "serde_json",
+            "sha2",
             "thiserror",
             "time",
             "uuid",

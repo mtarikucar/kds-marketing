@@ -562,7 +562,8 @@ keyed!(
 /// One of the person's changes (§4.3): a lock the agent cannot change.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Override {
-    /// `o{revision}.{n}`: the revision that made it and its command's place in the call.
+    /// `o{revision}.{n}`: the revision that made it and its command's place in the call (a
+    /// second override of the same command, a trim of both ends, `o{revision}.{n}.1`).
     pub id: String,
     pub target: Target,
     pub field: Field,
@@ -2271,10 +2272,18 @@ impl EditDocument {
         value: Value,
         area: &AreaMaterials,
     ) {
-        let id = format!("o{}.{n}", self.revision);
         let on_base = self.base_number();
         self.overrides
             .retain(|o| !(o.target == target && o.field == field));
+        // `o{revision}.{n}`; a second override of the same command (a trim of both ends) takes
+        // `.1`, and so on: unique, and the same when the log is replayed.
+        let first = format!("o{}.{n}", self.revision);
+        let mut id = first.clone();
+        let mut k = 1;
+        while self.overrides.iter().any(|o| o.id == id) {
+            id = format!("{first}.{k}");
+            k += 1;
+        }
         self.overrides.push(Override {
             id,
             target: target.clone(),

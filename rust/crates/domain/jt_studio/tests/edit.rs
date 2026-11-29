@@ -1041,6 +1041,26 @@ fn each_conflict_cause_is_kept_or_dropped() {
     );
 }
 
+/// Every override has its own id, a trim of both ends too, so the person can keep or drop each
+/// conflict on its own.
+#[test]
+fn every_override_has_its_own_id() {
+    let mut doc = video();
+    person_trim(&mut doc, "c2", Some(1500), Some(5500));
+    person_trim(&mut doc, "c3", Some(100), None);
+    let ids: Vec<&str> = doc.overrides.iter().map(|o| o.id.as_str()).collect();
+    assert_eq!(ids, ["o2.0", "o2.0.1", "o3.0"]);
+    let mut b = base();
+    b.items.remove(1);
+    plan(&mut doc, b).unwrap();
+    assert_eq!(doc.conflicts().len(), 2);
+    let first = doc.conflicts()[0].0.id.clone();
+    person_does(&mut doc, vec![Command::ConflictDrop { override_id: first }]);
+    // The other end's conflict stands on its own until the person decides it.
+    assert_eq!(doc.conflicts().len(), 1);
+    assert_eq!(doc.conflicts()[0].0.field, Field::OutMs);
+}
+
 /// A conflict whose target comes back in a later plan holds again by itself.
 #[test]
 fn a_conflict_whose_target_returns_holds_again() {
