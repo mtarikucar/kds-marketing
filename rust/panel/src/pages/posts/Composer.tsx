@@ -13,7 +13,8 @@ import { RunNowButton } from '@/components/AgentWakeLine';
 import { Button, cn, IconButton, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { useNeedWake, useNow, wakeTime } from '@/lib/wake';
-import { ACCEPT, fileAccepted, uploadFile } from '../content/uploads';
+import { ACCEPT, fileAccepted, streamFile } from '../content/uploads';
+import { uploadErrorText } from './studio/words';
 import { materialsErrorText } from '../materials/MaterialsShared';
 import { usePostsMutation } from './queries';
 
@@ -47,10 +48,14 @@ export function unconnectedPlatforms(text: string, connected: { kind: string }[]
 type Status = 'waiting' | 'uploading' | 'done' | 'failed' | 'refused';
 interface Attached {
   key: string;
+  /** The stream's key when the server asked for a new one (`upload_changed`); else `key`. */
+  streamKey?: string;
   file: File;
   status: Status;
   fileId?: string;
   error?: unknown;
+  /** How much of it the server holds, in percent, while it goes. */
+  progress?: number;
 }
 
 /** One stop of §2.8 as a line with its action. */
@@ -175,7 +180,10 @@ export function Composer({
         if (item.fileId) { ids.push(item.fileId); continue; }
         patch(item.key, { status: 'uploading', error: undefined });
         try {
-          const id = await uploadFile(item.file, item.key);
+          const id = await streamFile(item.file, item.streamKey ?? item.key, {
+            onProgress: (held, total) => patch(item.key, { progress: total ? Math.floor((held / total) * 100) : 0 }),
+            onKey: (k) => { item.streamKey = k; },
+          });
           item.fileId = id;
           patch(item.key, { status: 'done', fileId: id });
           ids.push(id);
@@ -278,10 +286,10 @@ export function Composer({
                 {f.status === 'uploading' && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />}
                 {f.status === 'done' && <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 text-success" />}
                 <span className="max-w-[14rem] truncate">{f.file.name || t('postsPage.composer.unnamed')}</span>
-                {f.status === 'uploading' && <span className="text-muted-foreground">{t('postsPage.composer.uploading')}</span>}
+                {f.status === 'uploading' && <span className="tabular-nums text-muted-foreground">{f.progress ? t('postsPage.composer.uploadingPercent', { n: f.progress }) : t('postsPage.composer.uploading')}</span>}
                 {f.status === 'refused' && <span className="text-danger">{t('postsPage.composer.refused')}</span>}
                 {f.status === 'failed' && (
-                  <span className="text-danger" title={materialsErrorText(t, f.error)}>
+                  <span className="text-danger" title={uploadErrorText(t, f.error) ?? materialsErrorText(t, f.error)}>
                     {t('postsPage.composer.failed')} ·{' '}
                     <button type="button" className="underline" onClick={submit}>{t('postsPage.composer.retry')}</button>
                   </span>

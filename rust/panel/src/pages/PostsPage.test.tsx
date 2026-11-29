@@ -389,7 +389,7 @@ describe('every wait, its sentence and its action', () => {
   it('adds a photo to a need and to a capture', async () => {
     const user = userEvent.setup();
     const need = waiting('need_photo', { request: 'Fırının içinden bir video çek' }, { add_files: { kind: 'need', shoot_request_id: 'n-1' } }, { kind: 'need' });
-    const { calls } = open('/posts?slot=w1', postsOut({ rows: [need] }), { 'POST /api/studio/files': { id: 'file-1' }, 'POST /api/content/files': {} });
+    const { calls } = open('/posts?slot=w1', postsOut({ rows: [need] }), { 'POST /api/studio/files/stream': { id: 'file-1' }, 'POST /api/content/files': {} });
     await within(await panel()).findByRole('button', { name: P.actions.addPhoto });
     const input = screen.getByTestId(`pick-${P.actions.addPhoto}`);
     await user.upload(input, new File(['x'], 'firin.jpg', { type: 'image/jpeg' }));
@@ -601,7 +601,7 @@ describe('the composer', () => {
       'GET /api/content/posts/content%3Aarea-new': detailOf(created),
     });
     // Read on every call: each upload gets its own file id; the read holds the row once asked.
-    Object.defineProperty(answers, 'POST /api/studio/files', { enumerable: true, get: () => { n += 1; return { id: `file-${n}` }; } });
+    Object.defineProperty(answers, 'POST /api/studio/files/stream', { enumerable: true, get: () => { n += 1; return { id: `file-${n}` }; } });
     Object.defineProperty(answers, 'POST /api/content/post-requests', { enumerable: true, get: () => { requested = true; return { row: created, stops: [] }; } });
     Object.defineProperty(answers, 'GET /api/content/posts', { enumerable: true, get: () => postsOut({ rows: requested ? [created, ...rows] : rows }) });
     const calls = mockFetch(answers);
@@ -611,7 +611,7 @@ describe('the composer', () => {
     expect(within(region).getByText('kupa1.jpg')).toBeInTheDocument();
     await user.type(within(region).getByLabelText(P.composer.label), 'Anneler günü için kupa{Enter}');
     await waitFor(() => expect(sent(calls, 'POST', '/api/content/post-requests')).toBeDefined());
-    expect(calls.filter((c) => c.path === '/api/studio/files')).toHaveLength(2);
+    expect(calls.filter((c) => c.path === '/api/studio/files/stream')).toHaveLength(2);
     expect(sent(calls, 'POST', '/api/content/post-requests')!.body).toEqual({ request_key: expect.any(String), text: 'Anneler günü için kupa', file_ids: ['file-1', 'file-2'] });
     expect(await screen.findByText(P.composer.sent)).toBeInTheDocument();
     expect(screen.getByText(P.composer.wakesNow)).toBeInTheDocument();
@@ -655,7 +655,7 @@ describe('the composer', () => {
 
   it('says a failed upload and tries again', async () => {
     const user = userEvent.setup();
-    const { calls } = open('/posts', postsOut(), { 'POST /api/studio/files': withStatus(500, { code: 'INTERNAL', message: 'x', details: {} }) });
+    const { calls } = open('/posts', postsOut(), { 'POST /api/studio/files/stream': withStatus(500, { code: 'INTERNAL', message: 'x', details: {} }) });
     const region = await screen.findByRole('region', { name: P.composer.region });
     await user.upload(screen.getByTestId('composer-file-input'), new File(['a'], 'kupa.jpg', { type: 'image/jpeg' }));
     await user.type(within(region).getByLabelText(P.composer.label), 'Bir kupa');
@@ -708,7 +708,7 @@ describe('special days', () => {
   it('adds a photo to the day and skips it for the year with an undo', async () => {
     const user = userEvent.setup();
     const { calls } = open('/posts', postsOut({ days: [day('none')], days_more: 2 }), {
-      'POST /api/studio/files': { id: 'file-d' },
+      'POST /api/studio/files/stream': { id: 'file-d' },
       'POST /api/content/files': {},
       'POST /api/content/special-days/ogretmenler_gunu/2026/skip': { key: 'ogretmenler_gunu', year: 2026, name: 'Öğretmenler Günü', kind: 'special_day', window_start: '2026-11-24', window_end: '2026-11-24', lead_days: null, enabled: false },
       'PUT /api/studio/calendar/ogretmenler_gunu/2026': {},

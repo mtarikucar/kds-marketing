@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, AlertCircle, Loader2, Upload, X } from 'lucide-react';
+import { fileType, streamUpload } from '@/api/fileStream';
 import * as m from '@/api/materials';
 import { fileUpload } from '@/api/studio';
 import { Button, IconButton } from '@/components/ui';
@@ -10,6 +11,7 @@ import { captureTime } from '@/lib/capture';
 import { useStudioKey } from '../StudioShared';
 import { materialsErrorText } from '../materials/MaterialsShared';
 import { placeHref } from '../posts/location';
+import { uploadErrorText } from '../posts/studio/words';
 import { POSTS_KEY } from '../posts/queries';
 
 /** What the file store takes (`studio.file_upload`), and up to which size. */
@@ -26,19 +28,38 @@ type Status = 'refused' | 'waiting' | 'uploading' | 'added' | 'failed';
 interface Item {
   /** The upload's request key; the material's is derived from it, so a retry replays. */
   key: string;
+  /** The stream's key when the server asked for a new one (`upload_changed`); else `key`. */
+  streamKey?: string;
   file: File;
   status: Status;
   fileId?: string;
   error?: unknown;
 }
 
-/** Whether the file store takes `file` (its type and size). */
+/** Whether the file store takes `file` (its type, or what its name says it is, and its size). */
 export function fileAccepted(file: File): boolean {
-  const limit = LIMITS[file.type];
+  const limit = LIMITS[fileType(file)];
   return !!limit && file.size > 0 && file.size <= limit;
 }
 
-/** Puts `file` in the file store (`studio.file_upload`) under `key`; a retry with the same key replays. */
+/**
+ * Streams `file` into the file store (`studio.file_stream`, design 2026-11-29 §5.6.5: the
+ * composer, Dosyalar and the studio upload this way) under `key`, in parts when it is large; a
+ * retry with the same key goes on from what the server holds. Answers the file's id.
+ */
+export async function streamFile(
+  file: File,
+  key: string,
+  options: { onProgress?: (held: number, total: number) => void; signal?: AbortSignal; onKey?: (key: string) => void } = {},
+): Promise<string> {
+  const out = await streamUpload(file, { requestKey: key, ...options });
+  return out.id;
+}
+
+/**
+ * Puts `file` in the file store (`studio.file_upload`, base64) under `key`; a retry with the same
+ * key replays. Kept for the inbox's reply photo, which the stream route's rules do not name.
+ */
 export async function uploadFile(file: File, key: string): Promise<string> {
   const out = await fileUpload({
     filename: file.name || 'dosya',
@@ -88,7 +109,7 @@ export function UploadProvider({ enabled, dropAnywhere = true, children }: { ena
     async (item: Item) => {
       patch(item.key, { status: 'uploading', error: undefined });
       try {
-        const fileId = item.fileId ?? (await uploadFile(item.file, item.key));
+        const fileId = item.fileId ?? (await streamFile(item.file, item.streamKey ?? item.key, { onKey: (k) => { item.streamKey = k; } }));
         item.fileId = fileId;
         const captured = await captureTime(item.file).catch(() => null);
         await m.materialAdd({
@@ -238,7 +259,7 @@ export function UploadProvider({ enabled, dropAnywhere = true, children }: { ena
                   <span className="block truncate">{item.file.name || t('content.upload.unnamed')}</span>
                   <span className="block text-xs text-muted-foreground">
                     {item.status === 'failed'
-                      ? materialsErrorText(t, item.error)
+                      ? uploadErrorText(t, item.error) ?? materialsErrorText(t, item.error)
                       : t(`content.upload.status.${item.status}`)}
                   </span>
                 </span>

@@ -4,7 +4,7 @@ import { CalendarHeart } from 'lucide-react';
 import * as m from '@/api/materials';
 import { filesAdd, specialDaySkip, type MaterialRef, type SpecialDayLine } from '@/api/postsPage';
 import { Button, toast } from '@/components/ui';
-import { ACCEPT, fileAccepted, uploadFile } from '../content/uploads';
+import { ACCEPT, fileAccepted, streamFile } from '../content/uploads';
 import { MaterialsError } from '../materials/MaterialsShared';
 import { usePostsMutation, useInvalidatePosts, useUndoFailed } from './queries';
 import { dayWords, foundWords } from './words';
@@ -12,7 +12,7 @@ import { dayWords, foundWords } from './words';
 /** Uploads `files` one by one and hands them to `content.files_add` for `target`. */
 export async function addFiles(files: File[], target: Parameters<typeof filesAdd>[0]['target']) {
   const ids: string[] = [];
-  for (const file of files.filter(fileAccepted).slice(0, 10)) ids.push(await uploadFile(file, crypto.randomUUID()));
+  for (const file of files.filter(fileAccepted).slice(0, 10)) ids.push(await streamFile(file, crypto.randomUUID()));
   if (!ids.length) throw new Error('no_accepted_file');
   return filesAdd({ request_key: crypto.randomUUID(), target, file_ids: ids });
 }
