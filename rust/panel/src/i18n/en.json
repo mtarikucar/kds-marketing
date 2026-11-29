@@ -4704,7 +4704,9 @@
         "no_account": "No account is connected to post on; the content is prepared but goes out only once you connect one.",
         "no_content_agent": "No agent is connected to prepare content.",
         "agent_sleeps": "The agent has no wake address; it starts on its next run ({{at}}).",
-        "agent_late": "The agent was expected at {{at}} and is late."
+        "agent_late": "The agent was expected at {{at}} and is late.",
+        "agent_sleeps_unknown": "The agent has no wake address; it starts on its next run.",
+        "agent_late_unknown": "The agent was expected and is late."
       },
       "advice": {
         "approval": "It comes to you for approval",

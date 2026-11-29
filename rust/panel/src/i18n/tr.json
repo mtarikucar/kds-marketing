@@ -4704,7 +4704,9 @@
         "no_account": "Paylaşacak bağlı bir hesap yok; içerik hazırlanır ama bir hesap bağlayana kadar çıkmaz.",
         "no_content_agent": "İçerik hazırlayacak bağlı bir ajan yok.",
         "agent_sleeps": "Ajanın çağrı adresi yok; bir sonraki çalışmasında ({{at}}) başlar.",
-        "agent_late": "Ajan {{at}} bekleniyordu, gecikti."
+        "agent_late": "Ajan {{at}} bekleniyordu, gecikti.",
+        "agent_sleeps_unknown": "Ajanın çağrı adresi yok; bir sonraki çalışmasında başlar.",
+        "agent_late_unknown": "Ajan bekleniyordu, gecikti."
       },
       "advice": {
         "approval": "Onayına gelir",

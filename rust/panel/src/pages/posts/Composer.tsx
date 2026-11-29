@@ -88,7 +88,10 @@ function StopLine({ stop, onResume, onAccounts, canResume }: { stop: ComposerSto
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-warning" />
-      <span className="min-w-0 flex-[1_1_16rem]">{t(`postsPage.composer.stops.${stop.code}`, { at })}</span>
+      {/* A stop whose time the server does not know yet reads without one, never "()". */}
+      <span className="min-w-0 flex-[1_1_16rem]">
+        {!at && (stop.code === 'agent_sleeps' || stop.code === 'agent_late') ? t(`postsPage.composer.stops.${stop.code}_unknown`) : t(`postsPage.composer.stops.${stop.code}`, { at })}
+      </span>
       {action}
     </li>
   );
