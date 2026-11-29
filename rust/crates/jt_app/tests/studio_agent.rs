@@ -3529,42 +3529,55 @@ async fn studio_set_checks_the_settings_it_touches() {
 /// An agent that takes the content and the materials work and that a routine reaches: with it a
 /// person's file waits for its analysis, and the wakes for it are recorded. Its key and context.
 async fn reachable_agent(w: &World) -> (jt_tenancy::ApiKeyId, Ctx) {
-    use jt_app::usecases::{
-        agents::{self, ClientInfo},
-        api_keys::{self, CreateKey},
-        wake::{self, SetWake, WakeKind},
-    };
-    let key = api_keys::create(
-        &w.d,
-        &w.ctx,
-        CreateKey {
+    use jt_app::ports::{ApiKeyRow, ApiKeyStatus};
+    use jt_app::usecases::wake::{self, SetWake, WakeKind};
+    use jt_tenancy::{ApiKeyId, Permission};
+    let by = person(w);
+    let key = ApiKeyId::new_v7();
+    let mut t = w.uow.tenant(w.f.ws).await.unwrap();
+    t.api_keys()
+        .insert(ApiKeyRow {
+            id: key,
+            workspace_id: w.f.ws,
             name: "studio agent".into(),
-            scopes: ["workspace.read", "content.work", "materials.work"]
-                .iter()
-                .map(|s| (*s).to_owned())
-                .collect(),
-        },
-    )
-    .await
-    .unwrap();
-    let principal = api_keys::authenticate(&w.d, &key.plaintext).await.unwrap();
-    let connection = agents::register_initialize(
-        &w.d,
-        &principal,
-        ClientInfo {
-            name: "claude-code".into(),
-            version: "2.1".into(),
+            prefix: "jt_live_wxyz".into(),
+            key_hash: format!("hash-{}", Uuid::now_v7()),
+            scopes: [
+                Permission::WorkspaceRead,
+                Permission::ContentWork,
+                Permission::MaterialsWork,
+            ]
+            .into_iter()
+            .collect(),
+            issued_by: by,
+            status: ApiKeyStatus::Active,
+            created_at: w.ctx.now,
+            last_used_at: None,
+            revoked_at: None,
+        })
+        .await
+        .unwrap();
+    let (connection_id, _) = t
+        .agent_connections()
+        .upsert_on_initialize(AgentConnectionRow {
+            id: AgentConnectionId::new_v7(),
+            workspace_id: w.f.ws,
+            api_key_id: key,
+            client_name: "claude-code".into(),
+            client_version: "2.1".into(),
             protocol_version: "2025-06-18".into(),
-        },
-        w.ctx.now,
-    )
-    .await
-    .unwrap();
+            first_seen_at: w.ctx.now,
+            last_seen_at: w.ctx.now,
+            tool_calls: 0,
+        })
+        .await
+        .unwrap();
+    t.commit().await.unwrap();
     wake::set(
         &w.d,
         &w.ctx,
         SetWake {
-            api_key_id: key.id,
+            api_key_id: key,
             kind: WakeKind::ClaudeRoutine,
             routine_id: Some("trig_01Studio".into()),
             token: Some("sk-ant-oat01-test-routine-token".into()),
@@ -3574,10 +3587,15 @@ async fn reachable_agent(w: &World) -> (jt_tenancy::ApiKeyId, Ctx) {
     )
     .await
     .unwrap();
-    (
-        key.id,
-        api_keys::ctx_for_agent(&principal, connection, w.ctx.now),
-    )
+    let ctx = Ctx {
+        actor: Actor::Agent {
+            user_id: by,
+            connection_id,
+        },
+        agent_connection_id: Some(connection_id),
+        ..w.ctx.clone()
+    };
+    (key, ctx)
 }
 
 /// The materials agent `a` completes its analysis of material `id`, `depicts` found: with none
