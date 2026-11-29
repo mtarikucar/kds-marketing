@@ -64,8 +64,9 @@ pub async fn results(
     Ok(Json(bridge::results(&state.deps, &b, body).await?))
 }
 
-/// A request body as the file store takes it, chunk by chunk.
-struct BodySource(BodyDataStream);
+/// A request body as the file store takes it, chunk by chunk (a device file, and a person's
+/// streamed upload: `routes::studio::file_stream`).
+pub(crate) struct BodySource(pub(crate) BodyDataStream);
 
 #[async_trait::async_trait]
 impl ByteSource for BodySource {

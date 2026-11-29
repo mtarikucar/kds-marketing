@@ -1049,6 +1049,11 @@ async fn check_item(
     if distinct.len() != p.material_ids.len() || !media_count_ok(p.format, distinct.len()) {
         return refuse(PostRefusal::MediaCount.code());
     }
+    // A production's source only (a phone's QuickTime video) is never what a post shows (design
+    // 2026-11-29 §5.6.6): the agent renders an MP4 from it.
+    if materials.iter().any(|m| super::files::source_only(&m.mime)) {
+        return refuse(super::files::MEDIA_NOT_POSTABLE);
+    }
     let mimes: Vec<&str> = materials.iter().map(|m| m.mime.as_str()).collect();
     if !media_types_ok(p.format, &kind, &mimes) {
         return refuse(PostRefusal::MediaType.code());

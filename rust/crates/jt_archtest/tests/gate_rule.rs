@@ -175,6 +175,8 @@ const EXEMPT_IDS: &[&str] = &[
     "studio.project_production",
     "studio.project_publication",
     "studio.file_upload",
+    "studio.file_stream",
+    "studio.file_stream_abort",
     "studio.olays_list",
     "studio.olay_get",
     "studio.olay_create",
