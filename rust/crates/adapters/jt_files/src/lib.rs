@@ -5,7 +5,9 @@
 //! signed retrieval route ([`router`]) serves a file the same way: read [`READ_CHUNK`] bytes at a
 //! time ([`FileStore::read_stream`]), hashed as they are read, the last chunk given out only once
 //! the hash is the header's; a few files at a time ([`MAX_CONCURRENT_READS`]), and never held by
-//! a client that stopped reading ([`READ_IDLE`], [`READ_DEADLINE`]).
+//! a client that stopped reading ([`READ_IDLE`], [`READ_DEADLINE`]). A person's preview may ask
+//! for a part of a file ([`FileStore::read_range_stream`]): its header is checked, the part is
+//! sought and read a chunk at a time, unchecked, since a part has no hash of its own.
 mod fetch;
 mod serve;
 use async_trait::async_trait;
@@ -16,7 +18,7 @@ use jt_app::{
     ports::{
         Clock,
         connectors::MediaUpload,
-        files::{ByteSource, FileStore, StoredFile, StreamedFile},
+        files::{ByteRange, ByteSource, FileStore, StoredFile, StreamedFile, StreamedPart},
     },
     usecases::files::{
         DEVICE_FILE_LIMIT, HEAD_BYTES, OCTET_STREAM, STORED_LIMIT, filename_ok, streams,
@@ -27,8 +29,9 @@ use jt_app::{
 use jt_studio::FileId;
 use jt_tenancy::WorkspaceId;
 pub use serve::{
-    ATTACHMENT_POLICY, ATTACHMENT_PURPOSE, DEVICE_PURPOSE, MAX_CONCURRENT_READS, READ_DEADLINE,
-    READ_IDLE, READ_TURN_WAIT, READS_PER_FILE, READS_PER_WORKSPACE, ReadLimits, router,
+    ATTACHMENT_POLICY, ATTACHMENT_PURPOSE, DEVICE_PURPOSE, MAX_CONCURRENT_READS, PREVIEW_MAX_AGE,
+    PREVIEW_PURPOSE, PREVIEWS_PER_WORKSPACE, READ_DEADLINE, READ_IDLE, READ_TURN_WAIT,
+    READS_PER_FILE, READS_PER_WORKSPACE, RangeAsk, ReadLimits, range_ask, router,
     router_with_limits,
 };
 use sha2::{Digest, Sha256};
@@ -456,6 +459,23 @@ impl DiskFiles {
         io(file.read_exact(&mut part))?;
         Ok(part)
     }
+    /// The part `range` names of file `id` ([`FileStore::read_range_stream`]): its header checked
+    /// as [`DiskFiles::stream_inner`] checks it, the file positioned at the part's first byte (a
+    /// seek past what comes before), its length and whether the range names any byte of it.
+    fn range_stream_inner(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        range: ByteRange,
+    ) -> Result<OpenedPart, AppError> {
+        let (f, mut file) = self.stream_inner(ws, id)?;
+        let part = range.within(f.size_bytes);
+        if let Some((start, _)) = part {
+            let skip = i64::try_from(start).map_err(|_| storage())?;
+            io(file.seek(std::io::SeekFrom::Current(skip)))?;
+        }
+        Ok(OpenedPart { f, file, part })
+    }
     fn delete_inner(&self, ws: WorkspaceId, id: FileId) -> Result<(), AppError> {
         let p = anchored(&self.root).join(ws.to_string());
         if !p.try_exists().map_err(|_| storage())? {
@@ -473,7 +493,8 @@ impl DiskFiles {
     /// provider's, as studio hands its media out for 24 hours; [`DEVICE_PURPOSE`]: a device's
     /// download or an agent's file address, served from a pool of its own;
     /// [`ATTACHMENT_PURPOSE`]: a person's download of a mail attachment, served as a download
-    /// only, from a pool of its own).
+    /// only, from a pool of its own; [`PREVIEW_PURPOSE`]: a person's preview in the panel, served
+    /// from a pool of its own and by byte range).
     fn signed_url(
         &self,
         ws: WorkspaceId,
@@ -628,6 +649,46 @@ impl ByteSource for Serving {
     }
 }
 
+/// A stored file opened at the part a range names ([`DiskFiles::range_stream_inner`]): its
+/// metadata, the file positioned at the part's first byte, and the part (none when the range
+/// names no byte of it).
+struct OpenedPart {
+    f: StoredFile,
+    file: File,
+    part: Option<(u64, u64)>,
+}
+/// A part of a stored file as it is served to a person's preview
+/// ([`FileStore::read_range_stream`]): read from where the file was sought to, at most
+/// [`READ_CHUNK`] bytes at a time, until `left` bytes are read. Unchecked: a part has no hash of
+/// its own. A file that ends before the part does ends the read with an error.
+struct Part {
+    file: tokio::fs::File,
+    /// The bytes of the part still to read.
+    left: u64,
+}
+#[async_trait]
+impl ByteSource for Part {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, AppError> {
+        use tokio::io::AsyncReadExt as _;
+        if self.left == 0 {
+            return Ok(None);
+        }
+        let want = usize::try_from(self.left).map_or(READ_CHUNK, |left| left.min(READ_CHUNK));
+        let mut chunk = vec![0; want];
+        let n = match self.file.read(&mut chunk).await {
+            Ok(n) if n > 0 => n,
+            // Shorter than its header says, or unreadable.
+            _ => {
+                self.left = 0;
+                return Err(storage());
+            }
+        };
+        chunk.truncate(n);
+        self.left -= n as u64;
+        Ok(Some(chunk))
+    }
+}
+
 #[async_trait]
 impl FileStore for DiskFiles {
     async fn probe(&self) -> Result<(), AppError> {
@@ -691,6 +752,28 @@ impl FileStore for DiskFiles {
                 hasher: Sha256::new(),
                 sha256: f.sha256,
                 done: false,
+            }),
+        })
+    }
+    async fn read_range_stream(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        range: ByteRange,
+    ) -> Result<StreamedPart, AppError> {
+        let this = self.clone();
+        let OpenedPart { f, file, part } =
+            tokio::task::spawn_blocking(move || this.range_stream_inner(ws, id, range))
+                .await
+                .map_err(|_| storage())??;
+        Ok(StreamedPart {
+            mime: f.mime,
+            filename: f.filename,
+            size_bytes: f.size_bytes,
+            part,
+            bytes: Box::new(Part {
+                file: tokio::fs::File::from_std(file),
+                left: part.map_or(0, |(_, len)| len),
             }),
         })
     }
@@ -785,6 +868,17 @@ impl FileStore for DiskFiles {
     ) -> Result<Url, AppError> {
         let this = self.clone();
         tokio::task::spawn_blocking(move || this.signed_url(ws, id, e, Some(DEVICE_PURPOSE)))
+            .await
+            .map_err(|_| storage())?
+    }
+    async fn preview_url(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        e: OffsetDateTime,
+    ) -> Result<Url, AppError> {
+        let this = self.clone();
+        tokio::task::spawn_blocking(move || this.signed_url(ws, id, e, Some(PREVIEW_PURPOSE)))
             .await
             .map_err(|_| storage())?
     }

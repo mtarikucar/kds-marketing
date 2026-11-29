@@ -725,3 +725,111 @@ async fn fragmented_mp4_url_ingestion_accepts_iso5_with_iso6_mp41() {
     );
     std::fs::remove_dir_all(p).unwrap();
 }
+/// The part a range names, read as a stream (`FileStore::read_range_stream`, design 2026-11-29
+/// §5.6): sought to on disk and read a chunk at a time, the file's length and the part said.
+#[tokio::test]
+async fn a_range_of_a_file_is_streamed_alone() {
+    use jt_app::ports::files::ByteRange;
+    use jt_files::READ_CHUNK;
+    use jt_testkit::fakes::files::Chunks;
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let d = disk(&p);
+    let bytes: Vec<u8> = (0..(512 * 1024 + 7)).map(|i| (i % 251) as u8).collect();
+    let id = FileId::new_v7();
+    let mut source = Chunks(bytes.chunks(100_000).map(<[u8]>::to_vec).collect());
+    d.put_stream(ws, id, "application/octet-stream", "part.bin", &mut source)
+        .await
+        .unwrap();
+    let total = bytes.len() as u64;
+    for (range, start, len) in [
+        (
+            ByteRange::From {
+                start: 0,
+                end: Some(15),
+            },
+            0,
+            16,
+        ),
+        (
+            ByteRange::From {
+                start: 300_000,
+                end: None,
+            },
+            300_000,
+            total - 300_000,
+        ),
+        (
+            ByteRange::From {
+                start: 10,
+                end: Some(total + 99),
+            },
+            10,
+            total - 10,
+        ),
+        (ByteRange::Last { len: 70_000 }, total - 70_000, 70_000),
+        (ByteRange::Last { len: total + 1 }, 0, total),
+    ] {
+        let mut part = d.read_range_stream(ws, id, range).await.unwrap();
+        assert_eq!(part.size_bytes, total);
+        assert_eq!(part.mime, "application/octet-stream");
+        assert_eq!(part.filename, "part.bin");
+        assert_eq!(part.part, Some((start, len)), "{range:?}");
+        let mut read = Vec::new();
+        while let Some(chunk) = part.bytes.next_chunk().await.unwrap() {
+            assert!(chunk.len() <= READ_CHUNK);
+            read.extend(chunk);
+        }
+        let (start, len) = (start as usize, len as usize);
+        assert_eq!(read, bytes[start..start + len].to_vec(), "{range:?}");
+    }
+    // A range past the end names nothing: the length is said, nothing is read.
+    let mut part = d
+        .read_range_stream(
+            ws,
+            id,
+            ByteRange::From {
+                start: total,
+                end: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!((part.size_bytes, part.part), (total, None));
+    assert_eq!(part.bytes.next_chunk().await.unwrap(), None);
+    // A file that is not there, or another workspace's, is NOT_FOUND.
+    let whole = ByteRange::From {
+        start: 0,
+        end: None,
+    };
+    let e = d
+        .read_range_stream(ws, FileId::new_v7(), whole)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(e.code, jt_app::error::ErrorCode::NotFound);
+    let e = d
+        .read_range_stream(WorkspaceId::new_v7(), id, whole)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(e.code, jt_app::error::ErrorCode::NotFound);
+    // A file shorter on disk than its header says ends the part's read with an error.
+    let path = p.join(ws.to_string()).join(id.to_string());
+    let stored = std::fs::read(&path).unwrap();
+    let mut part = d.read_range_stream(ws, id, whole).await.unwrap();
+    std::fs::write(&path, &stored[..stored.len() - 1000]).unwrap();
+    let mut failed = false;
+    loop {
+        match part.bytes.next_chunk().await {
+            Ok(Some(_)) => {}
+            Ok(None) => break,
+            Err(_) => {
+                failed = true;
+                break;
+            }
+        }
+    }
+    assert!(failed);
+    std::fs::remove_dir_all(p).unwrap();
+}

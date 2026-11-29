@@ -49,6 +49,81 @@ impl ByteSource for Whole {
     }
 }
 
+/// A range of a file's bytes as a client names one (RFC 9110 §14.1.2): `a-b`, `a-` or `-n`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ByteRange {
+    /// From byte `start` through byte `end` (inclusive), or through the file's last byte when
+    /// `end` is `None`.
+    From { start: u64, end: Option<u64> },
+    /// The file's last `len` bytes.
+    Last { len: u64 },
+}
+
+impl ByteRange {
+    /// The part of a file of `size` bytes this range names, as its first byte and its length,
+    /// its end held to the file's; `None` when it names no byte of it (it starts at or past the
+    /// end, ends before it starts, or is the last 0 bytes): the range cannot be satisfied.
+    pub fn within(self, size: u64) -> Option<(u64, u64)> {
+        let last = size.checked_sub(1)?;
+        match self {
+            ByteRange::From { start, end } => {
+                let end = end.map_or(last, |end| end.min(last));
+                (start <= end).then(|| (start, end - start + 1))
+            }
+            ByteRange::Last { len } => {
+                let len = len.min(size);
+                (len > 0).then(|| (size - len, len))
+            }
+        }
+    }
+}
+
+/// A part of a stored file opened to be read as a stream ([`FileStore::read_range_stream`]).
+pub struct StreamedPart {
+    pub mime: String,
+    /// The name the file was stored with.
+    pub filename: String,
+    /// The whole file's length.
+    pub size_bytes: u64,
+    /// The part the range names, as its first byte and its length ([`ByteRange::within`]);
+    /// `None` when it names none, and then `bytes` yields nothing.
+    pub part: Option<(u64, u64)>,
+    /// The part's bytes, chunk after chunk, unchecked: a part cannot be checked against the
+    /// file's hash.
+    pub bytes: Box<dyn ByteSource>,
+}
+
+/// The bytes of a stream from byte `skip` on, `left` of them at most:
+/// [`FileStore::read_range_stream`]'s default.
+struct Skip {
+    inner: Box<dyn ByteSource>,
+    skip: u64,
+    left: u64,
+}
+
+#[async_trait]
+impl ByteSource for Skip {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, AppError> {
+        while self.left > 0 {
+            let Some(mut chunk) = self.inner.next_chunk().await? else {
+                return Ok(None);
+            };
+            let len = chunk.len() as u64;
+            if len <= self.skip {
+                self.skip -= len;
+                continue;
+            }
+            let from = usize::try_from(self.skip).unwrap_or(usize::MAX);
+            self.skip = 0;
+            chunk.drain(..from);
+            chunk.truncate(usize::try_from(self.left).unwrap_or(usize::MAX));
+            self.left -= chunk.len() as u64;
+            return Ok(Some(chunk));
+        }
+        Ok(None)
+    }
+}
+
 #[async_trait]
 pub trait FileStore: Send + Sync {
     /// Verify active storage with a nonempty write, sync, readback and cleanup outside tenants.
@@ -105,6 +180,34 @@ pub trait FileStore: Send + Sync {
         }
         Ok(part)
     }
+    /// The part `range` names of file `id`, opened to be read as a stream ([`StreamedPart`]): for
+    /// a person's preview of a video, which a browser seeks with byte ranges (design 2026-11-29
+    /// §5.6). A part cannot be checked against the file's hash, so it is read unchecked and is
+    /// never served to a provider nor published (spec 2026-11-03 D41, as design 2026-11-29 D16
+    /// amends it). A store that can reads that part alone (the disk store checks the file's
+    /// header, seeks to the part and reads it a chunk at a time); this default streams the file
+    /// ([`FileStore::read_stream`]) and skips what comes before the part.
+    async fn read_range_stream(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        range: ByteRange,
+    ) -> Result<StreamedPart, AppError> {
+        let file = self.read_stream(ws, id).await?;
+        let part = range.within(file.size_bytes);
+        let (skip, left) = part.unwrap_or((file.size_bytes, 0));
+        Ok(StreamedPart {
+            mime: file.mime,
+            filename: file.filename,
+            size_bytes: file.size_bytes,
+            part,
+            bytes: Box::new(Skip {
+                inner: file.bytes,
+                skip,
+                left,
+            }),
+        })
+    }
     /// Whether file `id` is stored: from what the store keeps of it alone where it can (the disk
     /// store reads its header); this default reads it ([`FileStore::read`], `NOT_FOUND` read as
     /// `false`). Another workspace's file is not this one's.
@@ -155,6 +258,19 @@ pub trait FileStore: Send + Sync {
         expires_at: OffsetDateTime,
     ) -> Result<Url, AppError> {
         self.provider_url(ws, id, expires_at).await
+    }
+    /// An address, as [`FileStore::device_url`] signs one, for a person's preview of a file in the
+    /// panel (design 2026-11-29 §5.6): the store serves it from a pool of its own, so previews
+    /// never wait on, or hold up, a provider fetching media to publish, and answers a byte range
+    /// of it ([`FileStore::read_range_stream`]), as a browser seeking a video asks. This default
+    /// is the device's address.
+    async fn preview_url(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        expires_at: OffsetDateTime,
+    ) -> Result<Url, AppError> {
+        self.device_url(ws, id, expires_at).await
     }
     /// An address, signed as [`FileStore::provider_url`] signs one but for a person's download of
     /// a mail attachment (spec 2026-10-30-leads-pool-outreach-design.md §3.15): served only as a
@@ -258,5 +374,70 @@ impl FileMaintenance for NoFileMaintenance {
         _: OffsetDateTime,
     ) -> Result<Vec<FileId>, AppError> {
         Ok(vec![])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_range_names_its_part_of_a_file_or_none() {
+        let from = |start, end| ByteRange::From { start, end };
+        let last = |len| ByteRange::Last { len };
+        // `a-b`, its end held to the file's.
+        assert_eq!(from(0, Some(0)).within(10), Some((0, 1)));
+        assert_eq!(from(2, Some(5)).within(10), Some((2, 4)));
+        assert_eq!(from(2, Some(99)).within(10), Some((2, 8)));
+        // `a-`.
+        assert_eq!(from(0, None).within(10), Some((0, 10)));
+        assert_eq!(from(9, None).within(10), Some((9, 1)));
+        // `-n`, all of a shorter file.
+        assert_eq!(last(3).within(10), Some((7, 3)));
+        assert_eq!(last(99).within(10), Some((0, 10)));
+        // Past the end, backwards, the last nothing, any range of an empty file: none.
+        assert_eq!(from(10, None).within(10), None);
+        assert_eq!(from(12, Some(20)).within(10), None);
+        assert_eq!(from(5, Some(4)).within(10), None);
+        assert_eq!(last(0).within(10), None);
+        assert_eq!(from(0, None).within(0), None);
+        assert_eq!(last(5).within(0), None);
+        assert_eq!(from(u64::MAX, None).within(u64::MAX), None);
+    }
+
+    /// Chunks of a test's own, one by one.
+    struct Parts(std::collections::VecDeque<Vec<u8>>);
+
+    #[async_trait]
+    impl ByteSource for Parts {
+        async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, AppError> {
+            Ok(self.0.pop_front())
+        }
+    }
+
+    async fn skipped(chunks: &[&[u8]], skip: u64, left: u64) -> Vec<u8> {
+        let mut source = Skip {
+            inner: Box::new(Parts(chunks.iter().map(|c| c.to_vec()).collect())),
+            skip,
+            left,
+        };
+        let mut out = Vec::new();
+        while let Some(chunk) = source.next_chunk().await.unwrap() {
+            assert!(!chunk.is_empty());
+            out.extend(chunk);
+        }
+        out
+    }
+
+    #[tokio::test]
+    async fn the_default_part_skips_what_comes_before_it_and_stops_at_its_end() {
+        let chunks: &[&[u8]] = &[b"abc", b"defg", b"hi"];
+        assert_eq!(skipped(chunks, 0, 9).await, b"abcdefghi");
+        assert_eq!(skipped(chunks, 2, 3).await, b"cde");
+        assert_eq!(skipped(chunks, 3, 4).await, b"defg");
+        assert_eq!(skipped(chunks, 8, 1).await, b"i");
+        assert_eq!(skipped(chunks, 4, 100).await, b"efghi");
+        assert!(skipped(chunks, 0, 0).await.is_empty());
+        assert!(skipped(chunks, 9, 5).await.is_empty());
     }
 }
