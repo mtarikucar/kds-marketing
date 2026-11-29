@@ -2984,8 +2984,7 @@ async fn a_person_s_own_cut_is_the_format_s_render() {
         .await
         .unwrap();
     let edit = get(&w, &r.a, r.p).await.edit.unwrap();
-    let render = &edit.renders["9x16"];
-    assert!(render.fresh);
+    assert!(edit.renders["9x16"].fresh);
     let doc = {
         let mut t = w.uow.tenant(w.f.ws).await.unwrap();
         t.studio_edits().edit(r.edit_id).await.unwrap().unwrap()
