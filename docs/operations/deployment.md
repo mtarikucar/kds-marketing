@@ -176,6 +176,7 @@ The integrated sources define the following limits:
 | Route / transport | Body limit and source |
 |---|---|
 | `POST /api/studio/files`, `POST /api/studio/slots/{slot_id}/piece` | **280,000,000 bytes**, explicit `DefaultBodyLimit` in [panel router](../../rust/crates/adapters/jt_panel_http/src/lib.rs) |
+| `POST /api/studio/files/stream` | Streamed, never buffered whole: the stored file's own limit by its type, **200,000,000 bytes** for an MP4 or QuickTime video (`VIDEO_LIMIT`), 25,000,000 for an image, 20,000,000 for a PDF (`jt_app::usecases::studio::files`); a declared `Content-Length` over it is refused before the body is read, a body idle for 60 s is refused (`STREAM_IDLE`), and so is one slower than 16 KiB/s on average after its first two minutes (`STREAM_RATE_FLOOR`) and a request past 30 minutes (`STREAM_DEADLINE`); at most 4 such requests of a workspace (32 in all, 2 of one person) are read at once, the next waiting up to 10 s for a turn (`UploadKind::Stream`). Behind Cloudflare a file over 100 MB goes **in parts**: each request carries `Content-Range: bytes a-b/total` and a body of at most **50,000,000 bytes** (`PART_LIMIT`; the panel sends about 32 MB), appended to one staged file per upload in the tenant's directory (`.{upload}.part`) and linked as the file by the last part; at most 5 open uploads per person and 10 per workspace (counted under a lock, so they hold under requests at once), one given up (`DELETE` on the same path with its request key) removed at once, and one idle for 24 hours (`STAGE_TTL`) removed by the next upload or the daily file cleanup job, so within 48 hours. Size the files directory for a workspace's open uploads besides its files (up to 10 × 200 MB), and for a whole file streamed in one request twice its size while it is committed (it is copied once behind its header) |
 | Other panel API body extractors | Axum's default **2,097,152 bytes (2 MiB)**; the panel router does not override it globally |
 | `/mcp` | **280,000,000 bytes**, `with_max_request_body_bytes` in [MCP HTTP service](../../rust/crates/adapters/jt_mcp/src/http.rs) |
 | Meta webhooks | **3,145,728 bytes (3 MiB)**, `META_BODY_LIMIT` in [webhook router](../../rust/crates/adapters/jt_webhook/src/lib.rs) |
@@ -191,7 +192,9 @@ server sees it. The device bridge's file uploads are held to 95 MiB for that
 reason (the bridge program refuses a larger one before sending it); its
 `push_file` downloads stay at up to 256 MiB, since Cloudflare does not cap a
 proxied download's size that way. The studio and MCP limits above are larger
-than Cloudflare passes on those plans.
+than Cloudflare passes on those plans. jeetagrowth.com is behind Cloudflare too:
+a 105 MB POST to `/api/studio/files/stream` was refused by Cloudflare's own
+`413` page (2026-11-29), which is why that route takes a large file in parts.
 These are transport limits; individual use cases can reject smaller invalid
 payloads. Preserve signed webhook bytes without transformation. Allow streaming
 MCP responses and disable response buffering for `/mcp`.

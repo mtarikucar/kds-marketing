@@ -6,7 +6,9 @@
 
 use crate::error::AppError;
 use crate::ports::connectors::MediaUpload;
-use crate::usecases::studio::files::{IMAGE_LIMIT, VIDEO_LIMIT, invalid, validate_upload};
+use crate::usecases::studio::files::{
+    VIDEO_LIMIT, invalid, limit, validate_intake, validate_upload,
+};
 
 /// The type of a file a device bridge pulled off a phone: any bytes.
 pub const OCTET_STREAM: &str = "application/octet-stream";
@@ -14,8 +16,9 @@ pub const OCTET_STREAM: &str = "application/octet-stream";
 pub const PNG: &str = "image/png";
 /// The first bytes of every PNG image.
 pub const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-/// How many first bytes of a streamed file [`validate_stored_head`] is given.
-pub const HEAD_BYTES: usize = 16;
+/// How many first bytes of a streamed file [`validate_stored_head`] is given: enough for a
+/// video's `ftyp` box, which names its brands.
+pub const HEAD_BYTES: usize = 4096;
 /// The most bytes of a file a device bridge uploads (a pulled file): 95 MiB. The servers the bridge
 /// reaches sit behind Cloudflare, whose Free and Pro plans refuse a request body over 100 MB
 /// (`413` at the edge, before this server sees it); 95 MiB stays under it. The bridge program
@@ -54,26 +57,26 @@ pub fn validate_stored(u: &MediaUpload) -> Result<(), AppError> {
 }
 
 /// Whether the file store can take a file of type `mime` as a stream: one whose check needs no
-/// more than its first bytes ([`validate_stored_head`]): a pulled file or a PNG image.
+/// more than its first bytes ([`validate_stored_head`]): a pulled file, or any type studio keeps
+/// (its first bytes say its type: a PNG image, a screenshot's type, among them).
 pub fn streams(mime: &str) -> bool {
-    matches!(mime, OCTET_STREAM | PNG)
+    mime == OCTET_STREAM || limit(mime).is_ok()
 }
 
 /// `Ok` for a streamed file the store keeps: of type `mime` (one that [`streams`]), named
 /// `filename`, `size` bytes long, whose first [`HEAD_BYTES`] bytes (or all, when it is shorter)
-/// are `head`. The same check [`validate_stored`] makes of the whole file.
+/// are `head`. The same check [`validate_stored`] makes of the whole file (studio's
+/// `validate_head`, which refuses a video whose `ftyp` box does not fit in the head).
 pub fn validate_stored_head(
     mime: &str,
     filename: &str,
     size: u64,
     head: &[u8],
 ) -> Result<(), AppError> {
-    let fits = match mime {
-        OCTET_STREAM => size <= DEVICE_FILE_LIMIT,
-        PNG => size > 0 && size <= IMAGE_LIMIT && head.starts_with(PNG_SIGNATURE),
-        _ => false,
-    };
-    if !fits || !filename_ok(filename) {
+    if mime != OCTET_STREAM {
+        return validate_intake(mime, filename, size, head);
+    }
+    if size > DEVICE_FILE_LIMIT || !filename_ok(filename) {
         return Err(invalid());
     }
     Ok(())

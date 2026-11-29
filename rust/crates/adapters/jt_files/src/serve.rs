@@ -25,9 +25,26 @@
 //!
 //! An address is a provider's (signed without a purpose, as studio hands its media to Meta and
 //! TikTok), a device's (`purpose=device`, signed with it: a `push_file` download, an agent's
-//! `file_url`) or a mail attachment's (`purpose=attachment`: a person's download from the inbox,
-//! spec 2026-10-30-leads-pool-outreach-design.md §3.15). A request for anything else (an address
-//! that does not verify, another purpose, a file that is not there) is `404`.
+//! `file_url`), a mail attachment's (`purpose=attachment`: a person's download from the inbox,
+//! spec 2026-10-30-leads-pool-outreach-design.md §3.15) or a person's preview in the panel
+//! (`purpose=preview`, design 2026-11-29 §5.6). A request for anything else (an address that does
+//! not verify, another purpose, a file that is not there) is `404`.
+//!
+//! A preview, and only a preview, is served by byte range, as a browser seeking a `<video>` asks
+//! (Safari plays nothing from a server without ranges): one `bytes=a-b`, `a-` or `-n` range
+//! ([`range_ask`]) answers `206` with its part, read alone and unchecked (a part has no hash of its
+//! own: spec 2026-11-03 D41 as design 2026-11-29 D16 amends it) and `Content-Range`; one that
+//! names no byte of the file `416`; several ranges, a `Range` this route does not read (a
+//! malformed or backwards one, another unit) or one under `If-Range` (which no validator of this
+//! route's can match) the whole file, as RFC 9110 lets a server ignore them. Every preview answer
+//! says `Accept-Ranges: bytes` and may be kept by the browser for the address's remaining life,
+//! at most [`PREVIEW_MAX_AGE`], since a file's bytes never change. Previews take turns of their
+//! own, apart from everyone else's at every level: their workspace's pool
+//! ([`PREVIEWS_PER_WORKSPACE`]), their file's ([`READS_PER_FILE`] previews of one file) and their
+//! ceiling ([`MAX_CONCURRENT_PREVIEWS`]), so a person's previews never wait on, or hold up, a
+//! provider fetching media to publish, not even of the same file. A
+//! provider's, a device's and an attachment's address ignore `Range` as before: always the whole,
+//! checked file, `no-store`.
 //!
 //! A mail attachment is served as a download only, whatever it holds: `Content-Type:
 //! application/octet-stream`, `Content-Disposition: attachment` with its stored name
@@ -42,9 +59,12 @@ use std::time::Duration as StdDuration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use jt_app::ports::{Clock, files::ByteSource, files::FileStore};
+use jt_app::ports::{
+    Clock,
+    files::{ByteRange, ByteSource, FileStore},
+};
 use jt_app::usecases::files::OCTET_STREAM;
 use jt_studio::FileId;
 use jt_tenancy::WorkspaceId;
@@ -54,11 +74,17 @@ use tokio::time::Instant;
 /// How many files one workspace is served at once in each of its pools: its providers' fetches,
 /// and its devices' downloads and file addresses.
 pub const READS_PER_WORKSPACE: usize = 8;
+/// How many files one workspace is served at once for its people's previews: a pool of its own,
+/// larger, since a preview of several clips holds a read of each it plays and preloads.
+pub const PREVIEWS_PER_WORKSPACE: usize = 12;
 /// How many reads of one file run at once.
 pub const READS_PER_FILE: usize = 3;
 /// How many files the route serves at once, process-wide: a backstop under the workspaces' pools.
 /// Each read holds an open file and a chunk of it while its client takes it.
 pub const MAX_CONCURRENT_READS: usize = 96;
+/// How many previews the route serves at once, process-wide: a backstop of their own, so every
+/// workspace's previews together never take a provider's turn.
+pub const MAX_CONCURRENT_PREVIEWS: usize = 96;
 /// How long a request waits for its turns before it is answered `503`.
 pub const READ_TURN_WAIT: StdDuration = StdDuration::from_secs(10);
 /// How long a response may go without its client taking a chunk (or the store yielding one)
@@ -72,6 +98,12 @@ pub const READ_DEADLINE: StdDuration = StdDuration::from_secs(30 * 60);
 pub const DEVICE_PURPOSE: &str = "device";
 /// The purpose a mail attachment's download address is signed with (`purpose=attachment`).
 pub const ATTACHMENT_PURPOSE: &str = "attachment";
+/// The purpose a person's preview address is signed with (`purpose=preview`).
+pub const PREVIEW_PURPOSE: &str = "preview";
+/// The longest a browser may keep a preview answer, in seconds (`Cache-Control: private,
+/// max-age=`): an hour, the life a preview address is signed for (design 2026-11-29 §5.6), and
+/// never past the address's own expiry.
+pub const PREVIEW_MAX_AGE: i64 = 3600;
 /// The `Content-Security-Policy` of a mail attachment's download: `sandbox` (spec §3.15), and
 /// `frame-ancestors 'none'`, so the server's security headers keep it rather than put their own
 /// in its place (`jt_panel_http::security_headers` keeps only a policy that forbids framing).
@@ -82,8 +114,12 @@ pub const ATTACHMENT_POLICY: &str = "sandbox; frame-ancestors 'none'";
 pub struct ReadLimits {
     /// [`MAX_CONCURRENT_READS`].
     pub global: usize,
+    /// [`MAX_CONCURRENT_PREVIEWS`].
+    pub previews_global: usize,
     /// [`READS_PER_WORKSPACE`].
     pub per_workspace: usize,
+    /// [`PREVIEWS_PER_WORKSPACE`].
+    pub previews_per_workspace: usize,
     /// [`READS_PER_FILE`].
     pub per_file: usize,
     /// [`READ_TURN_WAIT`].
@@ -98,7 +134,9 @@ impl Default for ReadLimits {
     fn default() -> Self {
         ReadLimits {
             global: MAX_CONCURRENT_READS,
+            previews_global: MAX_CONCURRENT_PREVIEWS,
             per_workspace: READS_PER_WORKSPACE,
+            previews_per_workspace: PREVIEWS_PER_WORKSPACE,
             per_file: READS_PER_FILE,
             turn_wait: READ_TURN_WAIT,
             idle: READ_IDLE,
@@ -116,16 +154,19 @@ enum Use {
     Device,
     /// A person's download of a mail attachment (`purpose=attachment`).
     Attachment,
+    /// A person's preview in the panel (`purpose=preview`), served by byte range.
+    Preview,
 }
 
-/// The turns of every read: one semaphore per file, one per workspace and [`Use`], and the
-/// ceiling. A file's or a pool's semaphore is made when it is first asked for, and dropped once no
-/// read holds or waits for it.
+/// The turns of every read: one semaphore per file (previews of it apart), one per workspace and
+/// [`Use`], and the ceiling (previews' apart). A file's or a pool's semaphore is made when it is
+/// first asked for, and dropped once no read holds or waits for it.
 struct Turns {
     limits: ReadLimits,
     global: Arc<Semaphore>,
+    previews: Arc<Semaphore>,
     pools: StdMutex<HashMap<(WorkspaceId, Use), Arc<Semaphore>>>,
-    files: StdMutex<HashMap<(WorkspaceId, FileId), Arc<Semaphore>>>,
+    files: StdMutex<HashMap<(WorkspaceId, FileId, bool), Arc<Semaphore>>>,
 }
 
 /// The three turns a response holds (see the module docs).
@@ -156,6 +197,7 @@ impl Turns {
         Turns {
             limits,
             global: Arc::new(Semaphore::new(limits.global)),
+            previews: Arc::new(Semaphore::new(limits.previews_global)),
             pools: StdMutex::default(),
             files: StdMutex::default(),
         }
@@ -164,9 +206,18 @@ impl Turns {
     /// The turns of a read of file `id` of workspace `ws` for `use_`, within
     /// [`ReadLimits::turn_wait`]; `None` when they do not come in time.
     async fn take(&self, ws: WorkspaceId, id: FileId, use_: Use) -> Option<Turn> {
-        let file = semaphore(&self.files, (ws, id), self.limits.per_file);
-        let pool = semaphore(&self.pools, (ws, use_), self.limits.per_workspace);
-        let global = self.global.clone();
+        let preview = use_ == Use::Preview;
+        let file = semaphore(&self.files, (ws, id, preview), self.limits.per_file);
+        let permits = match use_ {
+            Use::Preview => self.limits.previews_per_workspace,
+            Use::Provider | Use::Device | Use::Attachment => self.limits.per_workspace,
+        };
+        let pool = semaphore(&self.pools, (ws, use_), permits);
+        let global = if preview {
+            self.previews.clone()
+        } else {
+            self.global.clone()
+        };
         let all = async move {
             let file = file.acquire_owned().await.ok()?;
             let pool = pool.acquire_owned().await.ok()?;
@@ -227,10 +278,156 @@ pub fn router_with_limits(
         })
 }
 
+/// What a `Range` header asks of a preview (RFC 9110 §14.2), as [`range_ask`] reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RangeAsk {
+    /// The whole file: no `Range`, or one the route does not read (another unit, a range that is
+    /// malformed or ends before it starts), which RFC 9110 lets a server ignore.
+    Whole,
+    /// One range.
+    One(ByteRange),
+    /// More than one range, which the route does not serve: it is ignored (the whole file).
+    Several,
+}
+
+/// What the `Range` header `value` asks for: one `bytes=a-b`, `a-` or `-n` range (the unit in any
+/// case, spaces around the range and empty list elements allowed), several, or the whole file.
+pub fn range_ask(value: Option<&str>) -> RangeAsk {
+    let Some(value) = value else {
+        return RangeAsk::Whole;
+    };
+    let Some((unit, set)) = value.trim().split_once('=') else {
+        return RangeAsk::Whole;
+    };
+    if !unit.trim_end().eq_ignore_ascii_case("bytes") {
+        return RangeAsk::Whole;
+    }
+    let digits = |s: &str| -> Option<u64> {
+        if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        s.parse().ok()
+    };
+    let mut ranges = Vec::new();
+    for spec in set.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let Some((first, last)) = spec.split_once('-') else {
+            return RangeAsk::Whole;
+        };
+        let range = match (first, last) {
+            ("", len) => digits(len).map(|len| ByteRange::Last { len }),
+            (start, "") => digits(start).map(|start| ByteRange::From { start, end: None }),
+            (start, end) => match (digits(start), digits(end)) {
+                (Some(start), Some(end)) if start <= end => Some(ByteRange::From {
+                    start,
+                    end: Some(end),
+                }),
+                _ => None,
+            },
+        };
+        let Some(range) = range else {
+            return RangeAsk::Whole;
+        };
+        ranges.push(range);
+    }
+    match ranges.as_slice() {
+        [] => RangeAsk::Whole,
+        [one] => RangeAsk::One(*one),
+        _ => RangeAsk::Several,
+    }
+}
+
+/// `Cache-Control` of a preview answer whose address expires at `expires` (Unix seconds), at
+/// `now`: private, for what is left of the address's life, at most [`PREVIEW_MAX_AGE`].
+fn preview_cache(expires: i64, now: time::OffsetDateTime) -> String {
+    let left = expires.saturating_sub(now.unix_timestamp());
+    format!("private, max-age={}", left.clamp(0, PREVIEW_MAX_AGE))
+}
+
+/// `416` for a preview whose range names no byte of the file of `size` bytes.
+fn unsatisfiable(size: u64) -> Response {
+    (
+        StatusCode::RANGE_NOT_SATISFIABLE,
+        [
+            (header::CONTENT_RANGE, format!("bytes */{size}")),
+            (header::ACCEPT_RANGES, "bytes".into()),
+            (header::CACHE_CONTROL, "private, no-store".into()),
+        ],
+    )
+        .into_response()
+}
+
+/// The body of a response serving `bytes` while it holds `turn`: its first chunk read now (within
+/// `limits.idle`), then the rest as its client takes it, cut off as the module docs say. `None`
+/// when the first chunk cannot be read (a file that fits in it and fails its check, an empty one
+/// included, or a part that cannot be read).
+async fn served(mut bytes: Box<dyn ByteSource>, turn: Turn, limits: ReadLimits) -> Option<Body> {
+    // The first chunk before anything is answered: a file that fits in it is checked whole.
+    let Ok(Ok(first)) = tokio::time::timeout(limits.idle, bytes.next_chunk()).await else {
+        return None;
+    };
+    let held = Arc::new(Mutex::new(
+        first.is_some().then(|| Held { bytes, _turn: turn }),
+    ));
+    let activity = Arc::new(Activity {
+        started: Instant::now(),
+        last: StdMutex::new(Instant::now()),
+        cut: AtomicBool::new(false),
+    });
+    if first.is_some() {
+        watch(held.clone(), activity.clone(), limits);
+    }
+    let body = Served {
+        first,
+        held,
+        activity,
+        limits,
+    };
+    Some(Body::from_stream(body.into_stream()))
+}
+
+/// A preview's one range of file `id`: `206` with its part, `416` when it names no byte of the
+/// file, `404` when the file is not there or its part cannot be read.
+async fn part(
+    s: &Retrieval,
+    ws: WorkspaceId,
+    id: FileId,
+    range: ByteRange,
+    turn: Turn,
+    cache: String,
+) -> Response {
+    let Ok(file) = s.store.read_range_stream(ws, id, range).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some((start, len)) = file.part else {
+        return unsatisfiable(file.size_bytes);
+    };
+    let Some(body) = served(file.bytes, turn, s.limits).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let end = start + len - 1;
+    (
+        StatusCode::PARTIAL_CONTENT,
+        [
+            (header::CONTENT_TYPE, file.mime),
+            (header::CONTENT_LENGTH, len.to_string()),
+            (
+                header::CONTENT_RANGE,
+                format!("bytes {start}-{end}/{}", file.size_bytes),
+            ),
+            (header::ACCEPT_RANGES, "bytes".into()),
+            (header::CACHE_CONTROL, cache),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
+        ],
+        body,
+    )
+        .into_response()
+}
+
 async fn retrieve(
     State(s): State<Retrieval>,
     Path(id): Path<FileId>,
     Query(q): Query<SignedQuery>,
+    headers: HeaderMap,
 ) -> Response {
     let now = s.clock.now();
     let purpose = q.purpose.as_deref();
@@ -238,6 +435,7 @@ async fn retrieve(
         None => Use::Provider,
         Some(DEVICE_PURPOSE) => Use::Device,
         Some(ATTACHMENT_PURPOSE) => Use::Attachment,
+        Some(PREVIEW_PURPOSE) => Use::Preview,
         Some(_) => return StatusCode::NOT_FOUND.into_response(),
     };
     let verified = crate::verify_for(
@@ -259,32 +457,34 @@ async fn retrieve(
         )
             .into_response();
     };
+    // Only a preview reads `Range`; under `If-Range` it is the whole file, since this route gives
+    // no validator a client could hold.
+    let preview = use_ == Use::Preview;
+    let ask = if preview && !headers.contains_key(header::IF_RANGE) {
+        range_ask(
+            headers
+                .get(header::RANGE)
+                .and_then(|value| value.to_str().ok()),
+        )
+    } else {
+        RangeAsk::Whole
+    };
+    let cache = if preview {
+        preview_cache(q.expires, now)
+    } else {
+        "private, no-store".into()
+    };
+    match ask {
+        RangeAsk::One(range) => return part(&s, q.workspace, id, range, turn, cache).await,
+        // Several ranges are ignored, as RFC 9110 lets a server: the whole file.
+        RangeAsk::Several | RangeAsk::Whole => {}
+    }
     let Ok(file) = s.store.read_stream(q.workspace, id).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let mut bytes = file.bytes;
-    // The first chunk before anything is answered: a file that fits in it is checked whole.
-    let Ok(Ok(first)) = tokio::time::timeout(s.limits.idle, bytes.next_chunk()).await else {
+    let Some(body) = served(file.bytes, turn, s.limits).await else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let held = Arc::new(Mutex::new(
-        first.is_some().then(|| Held { bytes, _turn: turn }),
-    ));
-    let activity = Arc::new(Activity {
-        started: Instant::now(),
-        last: StdMutex::new(Instant::now()),
-        cut: AtomicBool::new(false),
-    });
-    if first.is_some() {
-        watch(held.clone(), activity.clone(), s.limits);
-    }
-    let body = Served {
-        first,
-        held,
-        activity,
-        limits: s.limits,
-    };
-    let body = Body::from_stream(body.into_stream());
     let length = file.size_bytes.to_string();
     if use_ == Use::Attachment {
         return (
@@ -300,16 +500,23 @@ async fn retrieve(
         )
             .into_response();
     }
-    (
+    let mut response = (
         [
             (header::CONTENT_TYPE, file.mime),
             (header::CONTENT_LENGTH, length),
-            (header::CACHE_CONTROL, "private, no-store".into()),
+            (header::CACHE_CONTROL, cache),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
         ],
         body,
     )
-        .into_response()
+        .into_response();
+    if preview {
+        response.headers_mut().insert(
+            header::ACCEPT_RANGES,
+            header::HeaderValue::from_static("bytes"),
+        );
+    }
+    response
 }
 
 /// `Content-Disposition` of a download named `name`: `attachment; filename*=UTF-8''` and the

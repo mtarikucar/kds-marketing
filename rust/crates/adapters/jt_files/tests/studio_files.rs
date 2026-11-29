@@ -725,3 +725,618 @@ async fn fragmented_mp4_url_ingestion_accepts_iso5_with_iso6_mp41() {
     );
     std::fs::remove_dir_all(p).unwrap();
 }
+/// The part a range names, read as a stream (`FileStore::read_range_stream`, design 2026-11-29
+/// §5.6): sought to on disk and read a chunk at a time, the file's length and the part said.
+#[tokio::test]
+async fn a_range_of_a_file_is_streamed_alone() {
+    use jt_app::ports::files::ByteRange;
+    use jt_files::READ_CHUNK;
+    use jt_testkit::fakes::files::Chunks;
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let d = disk(&p);
+    let bytes: Vec<u8> = (0..(512 * 1024 + 7)).map(|i| (i % 251) as u8).collect();
+    let id = FileId::new_v7();
+    let mut source = Chunks(bytes.chunks(100_000).map(<[u8]>::to_vec).collect());
+    d.put_stream(ws, id, "application/octet-stream", "part.bin", &mut source)
+        .await
+        .unwrap();
+    let total = bytes.len() as u64;
+    for (range, start, len) in [
+        (
+            ByteRange::From {
+                start: 0,
+                end: Some(15),
+            },
+            0,
+            16,
+        ),
+        (
+            ByteRange::From {
+                start: 300_000,
+                end: None,
+            },
+            300_000,
+            total - 300_000,
+        ),
+        (
+            ByteRange::From {
+                start: 10,
+                end: Some(total + 99),
+            },
+            10,
+            total - 10,
+        ),
+        (ByteRange::Last { len: 70_000 }, total - 70_000, 70_000),
+        (ByteRange::Last { len: total + 1 }, 0, total),
+    ] {
+        let mut part = d.read_range_stream(ws, id, range).await.unwrap();
+        assert_eq!(part.size_bytes, total);
+        assert_eq!(part.mime, "application/octet-stream");
+        assert_eq!(part.filename, "part.bin");
+        assert_eq!(part.part, Some((start, len)), "{range:?}");
+        let mut read = Vec::new();
+        while let Some(chunk) = part.bytes.next_chunk().await.unwrap() {
+            assert!(chunk.len() <= READ_CHUNK);
+            read.extend(chunk);
+        }
+        let (start, len) = (start as usize, len as usize);
+        assert_eq!(read, bytes[start..start + len].to_vec(), "{range:?}");
+    }
+    // A range past the end names nothing: the length is said, nothing is read.
+    let mut part = d
+        .read_range_stream(
+            ws,
+            id,
+            ByteRange::From {
+                start: total,
+                end: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!((part.size_bytes, part.part), (total, None));
+    assert_eq!(part.bytes.next_chunk().await.unwrap(), None);
+    // A file that is not there, or another workspace's, is NOT_FOUND.
+    let whole = ByteRange::From {
+        start: 0,
+        end: None,
+    };
+    let e = d
+        .read_range_stream(ws, FileId::new_v7(), whole)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(e.code, jt_app::error::ErrorCode::NotFound);
+    let e = d
+        .read_range_stream(WorkspaceId::new_v7(), id, whole)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(e.code, jt_app::error::ErrorCode::NotFound);
+    // A file shorter on disk than its header says ends the part's read with an error.
+    let path = p.join(ws.to_string()).join(id.to_string());
+    let stored = std::fs::read(&path).unwrap();
+    let mut part = d.read_range_stream(ws, id, whole).await.unwrap();
+    std::fs::write(&path, &stored[..stored.len() - 1000]).unwrap();
+    let mut failed = false;
+    loop {
+        match part.bytes.next_chunk().await {
+            Ok(Some(_)) => {}
+            Ok(None) => break,
+            Err(_) => {
+                failed = true;
+                break;
+            }
+        }
+    }
+    assert!(failed);
+    std::fs::remove_dir_all(p).unwrap();
+}
+
+/// The first bytes of an MP4 (`isom`) or QuickTime (`qt  `) video: its `ftyp` box.
+fn ftyp(brand: &[u8; 4]) -> Vec<u8> {
+    let mut b = vec![0, 0, 0, 20];
+    b.extend_from_slice(b"ftyp");
+    b.extend_from_slice(brand);
+    b.extend_from_slice(&[0, 0, 0, 0]);
+    b.extend_from_slice(brand);
+    b
+}
+
+/// Every type studio keeps streams into the store, checked by its first bytes as a file held
+/// whole is (a person's streamed upload, design 2026-11-29 §5.6.5): images, an MP4 or QuickTime
+/// video, a PDF; a type its bytes are not is refused and leaves nothing behind.
+#[tokio::test]
+async fn every_studio_type_streams_and_is_checked_by_its_first_bytes() {
+    use jt_testkit::fakes::files::Chunks;
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let d = disk(&p);
+    let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe0];
+    jpeg.extend([1u8; 100]);
+    let mut webp = b"RIFF\0\0\0\0WEBP".to_vec();
+    webp.extend([2u8; 40]);
+    for (mime, head) in [
+        ("image/jpeg", jpeg),
+        ("image/png", b"\x89PNG\r\n\x1a\nimage".to_vec()),
+        ("image/gif", b"GIF89a-image".to_vec()),
+        ("image/webp", webp),
+        ("video/mp4", ftyp(b"isom")),
+        ("video/quicktime", ftyp(b"qt  ")),
+        ("application/pdf", b"%PDF-1.7 file".to_vec()),
+    ] {
+        // Split so the type is told only once the head has come in pieces.
+        let mut body = head.clone();
+        body.extend(std::iter::repeat_n(9u8, 200_000));
+        let id = FileId::new_v7();
+        let mut source = Chunks(
+            [
+                body[..3].to_vec(),
+                body[3..10].to_vec(),
+                body[10..].to_vec(),
+            ]
+            .into(),
+        );
+        let f = d
+            .put_stream(ws, id, mime, "file.bin", &mut source)
+            .await
+            .unwrap_or_else(|e| panic!("{mime}: {e:?}"));
+        assert_eq!(f.size_bytes, body.len() as u64, "{mime}");
+        assert_eq!(f.mime, mime);
+        let back = d.read(ws, id).await.unwrap();
+        assert_eq!(back.bytes, body, "{mime}");
+        assert_eq!(f.sha256, hex_of(&body));
+    }
+    let before = std::fs::read_dir(p.join(ws.to_string())).unwrap().count();
+    // Not its type: an MP4 named QuickTime and the other way round, a JPEG named PNG, an empty
+    // file, an `ftyp` box too long for the head, one that runs to the end of the file.
+    let mut long = vec![0, 0, 0x20, 0];
+    long.extend_from_slice(b"ftypqt  \0\0\0\0");
+    long.extend(std::iter::repeat_n(b'q', 0x2000));
+    let mut endless = vec![0, 0, 0, 0];
+    endless.extend_from_slice(b"ftypqt  \0\0\0\0qt  ");
+    endless.extend(std::iter::repeat_n(0u8, 8000));
+    for (mime, body) in [
+        ("video/quicktime", ftyp(b"isom")),
+        ("video/mp4", ftyp(b"qt  ")),
+        ("image/png", vec![0xff, 0xd8, 0xff, 0xe0, 1, 2]),
+        ("image/png", Vec::new()),
+        ("video/quicktime", long),
+        ("video/quicktime", endless),
+        ("video/x-msvideo", b"RIFF\0\0\0\0AVI ".to_vec()),
+    ] {
+        let mut source = Chunks::of(&body);
+        let e = d
+            .put_stream(ws, FileId::new_v7(), mime, "file.bin", &mut source)
+            .await
+            .unwrap_err();
+        assert_eq!(e.code, jt_app::error::ErrorCode::Validation, "{mime}");
+    }
+    assert_eq!(
+        std::fs::read_dir(p.join(ws.to_string())).unwrap().count(),
+        before
+    );
+    std::fs::remove_dir_all(p).unwrap();
+}
+
+/// A 200 MB video streams into the store holding a chunk at a time: what came before is on disk
+/// while the next chunk is asked for. One byte more is refused and leaves nothing behind.
+#[tokio::test]
+async fn a_200_mb_video_streams_a_chunk_at_a_time() {
+    use jt_app::usecases::studio::files::VIDEO_LIMIT;
+    use sha2::Digest;
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let d = disk(&p);
+    // 200 MB of an MP4, 64 KiB at a time, made as asked for.
+    let id = FileId::new_v7();
+    let mut source = Generated::new(&p, ws, VIDEO_LIMIT);
+    let f = d
+        .put_stream(ws, id, "video/mp4", "clip.mp4", &mut source)
+        .await
+        .unwrap();
+    assert_eq!(f.size_bytes, VIDEO_LIMIT);
+    assert_eq!(f.sha256, hex::encode(source.hasher.clone().finalize()));
+    // Half way through, the half already sent was on disk, not held.
+    assert!(
+        source.checked,
+        "the store was never seen writing as it went"
+    );
+    assert!(d.exists(ws, id).await.unwrap());
+    // 200 MB and one byte: refused, nothing kept, temporary or not.
+    let names = |p: &std::path::Path| -> Vec<String> {
+        std::fs::read_dir(p.join(ws.to_string()))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect()
+    };
+    let before = names(&p);
+    let mut source = Generated::new(&p, ws, VIDEO_LIMIT + 1);
+    let e = d
+        .put_stream(ws, FileId::new_v7(), "video/mp4", "clip.mp4", &mut source)
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, jt_app::error::ErrorCode::Validation);
+    assert_eq!(names(&p), before);
+    std::fs::remove_dir_all(p).unwrap();
+}
+
+/// `size` bytes of an MP4 made 64 KiB at a time as they are asked for, hashed as they go; half
+/// way, it looks at the tenant's directory: a temporary file there already holds what was sent
+/// before the chunk now asked for, but for the one chunk the store may still be writing.
+struct Generated {
+    dir: PathBuf,
+    left: u64,
+    sent: u64,
+    half: u64,
+    checked: bool,
+    hasher: sha2::Sha256,
+}
+
+impl Generated {
+    fn new(root: &std::path::Path, ws: WorkspaceId, size: u64) -> Self {
+        use sha2::Digest;
+        Generated {
+            dir: root.join(ws.to_string()),
+            left: size,
+            sent: 0,
+            half: size / 2,
+            checked: false,
+            hasher: sha2::Sha256::new(),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl jt_app::ports::files::ByteSource for Generated {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, jt_app::error::AppError> {
+        use sha2::Digest;
+        if self.left == 0 {
+            return Ok(None);
+        }
+        if !self.checked && self.sent >= self.half {
+            let largest = std::fs::read_dir(&self.dir)
+                .unwrap()
+                .map(|e| e.unwrap())
+                .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+                .map(|e| e.metadata().unwrap().len())
+                .max()
+                .unwrap_or(0);
+            // All of it but the last chunk, which the store's file may still be writing.
+            assert!(
+                largest + 64 * 1024 >= self.sent,
+                "{largest} on disk of {} sent",
+                self.sent
+            );
+            self.checked = true;
+        }
+        let n = self.left.min(64 * 1024);
+        let mut chunk = vec![(self.sent % 251) as u8; n as usize];
+        if self.sent == 0 {
+            let head = ftyp(b"isom");
+            chunk[..head.len()].copy_from_slice(&head);
+        }
+        self.hasher.update(&chunk);
+        self.left -= n;
+        self.sent += n;
+        Ok(Some(chunk))
+    }
+}
+
+/// What a person's upload in parts names, for upload `id` of `ws`.
+fn staged_upload(
+    ws: WorkspaceId,
+    id: uuid::Uuid,
+    mime: &str,
+    total: u64,
+) -> jt_app::ports::files::StagedUpload {
+    jt_app::ports::files::StagedUpload {
+        id,
+        workspace_id: ws,
+        by: jt_tenancy::UserId::new_v7(),
+        mime: mime.into(),
+        filename: "IMG_0002.MOV".into(),
+        total,
+        created_at: FIXED_NOW,
+        updated_at: FIXED_NOW,
+    }
+}
+
+/// A file sent in parts is begun (staged empty, apart from the files: never read, signed or
+/// listed as one), each part appended where the held bytes end, of the file it was begun as,
+/// whole or not at all and by one writer at a time, and its last part promotes it: the staged file
+/// itself becomes the stored one, no copy made. Every refusal says why and what is held; the last
+/// step can be repeated.
+#[tokio::test]
+async fn an_upload_in_parts_is_staged_and_promoted_without_a_copy() {
+    use jt_app::error::ErrorCode;
+    use jt_testkit::fakes::files::Chunks;
+    use std::os::unix::fs::MetadataExt;
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let d = disk(&p);
+    let mut bytes = ftyp(b"qt  ");
+    bytes.extend((0..(3 * 1024 * 1024 - 20)).map(|i| (i % 251) as u8));
+    let total = bytes.len() as u64;
+    let id = uuid::Uuid::new_v4();
+    let upload = staged_upload(ws, id, "video/quicktime", total);
+    let mib = 1024 * 1024;
+    let parts = |from: usize, to: usize| {
+        Chunks(
+            bytes[from..to]
+                .chunks(256 * 1024)
+                .map(<[u8]>::to_vec)
+                .collect(),
+        )
+    };
+    let why = |e: &jt_app::error::AppError| {
+        (
+            e.code,
+            e.details["reason"].as_str().unwrap_or_default().to_owned(),
+            e.details["received"].as_u64(),
+        )
+    };
+    // A part of an upload never begun is refused: nothing is held.
+    let e = d
+        .stage_append(&upload, 0, &mut parts(0, mib))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        why(&e),
+        (ErrorCode::Conflict, "upload_offset".into(), Some(0))
+    );
+    assert!(d.stage(ws, id).await.unwrap().is_none());
+    d.stage_begin(&upload).await.unwrap();
+    assert_eq!(d.stage(ws, id).await.unwrap().unwrap().received, 0);
+    // Begun again as the same file: nothing changes.
+    d.stage_begin(&upload).await.unwrap();
+    assert_eq!(
+        d.stage_append(&upload, 0, &mut parts(0, mib))
+            .await
+            .unwrap(),
+        mib as u64
+    );
+    assert_eq!(
+        d.stage_append(&upload, mib as u64, &mut parts(mib, 2 * mib))
+            .await
+            .unwrap(),
+        2 * mib as u64
+    );
+    let staged = d.stage(ws, id).await.unwrap().unwrap();
+    assert_eq!(staged.received, 2 * mib as u64);
+    assert_eq!(
+        (staged.upload.id, staged.upload.total, staged.upload.by),
+        (id, total, upload.by)
+    );
+    assert_eq!(d.stages(ws).await.unwrap(), vec![staged.clone()]);
+    // Not where the held bytes end, or a part that fails: nothing changes.
+    let e = d
+        .stage_append(&upload, mib as u64, &mut parts(mib, 2 * mib))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        why(&e),
+        (
+            ErrorCode::Conflict,
+            "upload_offset".into(),
+            Some(2 * mib as u64)
+        )
+    );
+    // Another total, type, name or person than the upload was begun as: never appended to it.
+    for other in [
+        jt_app::ports::files::StagedUpload {
+            total: total + 1,
+            ..upload.clone()
+        },
+        jt_app::ports::files::StagedUpload {
+            mime: "video/mp4".into(),
+            ..upload.clone()
+        },
+        jt_app::ports::files::StagedUpload {
+            filename: "IMG_0003.MOV".into(),
+            ..upload.clone()
+        },
+        jt_app::ports::files::StagedUpload {
+            by: jt_tenancy::UserId::new_v7(),
+            ..upload.clone()
+        },
+    ] {
+        let e = d.stage_begin(&other).await.unwrap_err();
+        assert_eq!(
+            why(&e),
+            (
+                ErrorCode::Conflict,
+                "upload_changed".into(),
+                Some(2 * mib as u64)
+            )
+        );
+        let e = d
+            .stage_append(&other, 2 * mib as u64, &mut parts(2 * mib, 3 * mib))
+            .await
+            .unwrap_err();
+        assert_eq!(why(&e).1, "upload_changed");
+    }
+    assert!(
+        d.stage_append(&upload, 2 * mib as u64, &mut FailsAfterOne { sent: false })
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        d.stage(ws, id).await.unwrap().unwrap().received,
+        2 * mib as u64
+    );
+    // Never a file: nothing reads, signs or lists it as one; another workspace has none of it.
+    let as_file = FileId(id);
+    assert!(d.read(ws, as_file).await.is_err());
+    assert!(!d.exists(ws, as_file).await.unwrap());
+    assert!(d.read_stream(ws, as_file).await.is_err());
+    let later = FIXED_NOW + Duration::minutes(10);
+    assert!(d.provider_url(ws, as_file, later).await.is_err());
+    assert!(d.device_url(ws, as_file, later).await.is_err());
+    assert!(d.preview_url(ws, as_file, later).await.is_err());
+    use jt_app::ports::files::FileMaintenance;
+    let orphans = d
+        .orphan_candidates(ws, time::OffsetDateTime::now_utc() + Duration::days(2))
+        .await
+        .unwrap();
+    assert!(!orphans.contains(&as_file), "{orphans:?}");
+    assert!(d.stage(WorkspaceId::new_v7(), id).await.unwrap().is_none());
+    // One writer at a time: a second while a part is coming is refused.
+    let gate = std::sync::Arc::new(tokio::sync::Notify::new());
+    let started = std::sync::Arc::new(tokio::sync::Notify::new());
+    let slow = {
+        let (d, upload, gate, started) = (d.clone(), upload.clone(), gate.clone(), started.clone());
+        let chunk = bytes[2 * mib..2 * mib + 10].to_vec();
+        tokio::spawn(async move {
+            let mut source = Held {
+                chunk: Some(chunk),
+                gate,
+                started,
+            };
+            d.stage_append(&upload, 2 * mib as u64, &mut source).await
+        })
+    };
+    started.notified().await;
+    let e = d
+        .stage_append(&upload, 2 * mib as u64, &mut parts(2 * mib, 3 * mib))
+        .await
+        .unwrap_err();
+    assert_eq!(why(&e).0, ErrorCode::Conflict);
+    assert_eq!(why(&e).1, "upload_busy");
+    // Nor discarded nor promoted while it is written.
+    let e = d.stage_discard(ws, id).await.unwrap_err();
+    assert_eq!(why(&e).1, "upload_busy");
+    let e = d.stage_finish(ws, id, FileId::new_v7()).await.unwrap_err();
+    assert_eq!(why(&e).1, "upload_busy");
+    gate.notify_one();
+    assert_eq!(slow.await.unwrap().unwrap(), 2 * mib as u64 + 10);
+    let at = 2 * mib + 10;
+    assert_eq!(
+        d.stage_append(&upload, at as u64, &mut parts(at, bytes.len()))
+            .await
+            .unwrap(),
+        total
+    );
+    // Promoted: the staged file is the stored one (its inode), its bytes checked and hashed.
+    let staged_path = p.join(ws.to_string()).join(format!(".{id}.part"));
+    let inode = std::fs::metadata(&staged_path).unwrap().ino();
+    let file_id = FileId::new_v7();
+    let f = d.stage_finish(ws, id, file_id).await.unwrap();
+    assert_eq!((f.id, f.size_bytes), (file_id, total));
+    assert_eq!(f.mime, "video/quicktime");
+    assert_eq!(f.sha256, hex_of(&bytes));
+    let stored = p.join(ws.to_string()).join(file_id.to_string());
+    assert_eq!(std::fs::metadata(&stored).unwrap().ino(), inode);
+    assert!(!staged_path.exists());
+    assert!(d.stage(ws, id).await.unwrap().is_none());
+    assert_eq!(disk(&p).read(ws, file_id).await.unwrap().bytes, bytes);
+    // The last step again (its answer lost, or its record failed): the same file.
+    assert_eq!(d.stage_finish(ws, id, file_id).await.unwrap(), f);
+    // Nothing staged and nothing promoted under that id: none.
+    let e = d
+        .stage_finish(ws, uuid::Uuid::new_v4(), FileId::new_v7())
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotFound);
+    // A staged file that does not end as its type: refused and gone; one not complete: refused
+    // and kept.
+    let fake = uuid::Uuid::new_v4();
+    let png = b"\x89PNG\r\n\x1a\n-not-a-jpeg";
+    let jpeg = staged_upload(ws, fake, "image/jpeg", png.len() as u64);
+    d.stage_begin(&jpeg).await.unwrap();
+    d.stage_append(&jpeg, 0, &mut Chunks::of(png))
+        .await
+        .unwrap();
+    let e = d
+        .stage_finish(ws, fake, FileId::new_v7())
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    assert!(d.stage(ws, fake).await.unwrap().is_none());
+    let short = uuid::Uuid::new_v4();
+    let half = staged_upload(ws, short, "video/quicktime", 100);
+    d.stage_begin(&half).await.unwrap();
+    d.stage_append(&half, 0, &mut Chunks::of(&bytes[..50]))
+        .await
+        .unwrap();
+    let e = d
+        .stage_finish(ws, short, FileId::new_v7())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        why(&e),
+        (ErrorCode::Conflict, "upload_offset".into(), Some(50))
+    );
+    assert_eq!(d.stage(ws, short).await.unwrap().unwrap().received, 50);
+    // Discarded, it is gone; a staged file whose area is not its own is none, and removed.
+    d.stage_discard(ws, short).await.unwrap();
+    assert!(d.stage(ws, short).await.unwrap().is_none());
+    d.stage_discard(ws, short).await.unwrap();
+    let broken = uuid::Uuid::new_v4();
+    let torn = staged_upload(ws, broken, "video/quicktime", 100);
+    d.stage_begin(&torn).await.unwrap();
+    d.stage_append(&torn, 0, &mut Chunks::of(&bytes[..10]))
+        .await
+        .unwrap();
+    let path = p.join(ws.to_string()).join(format!(".{broken}.part"));
+    let mut raw = std::fs::read(&path).unwrap();
+    raw[10] = b'#';
+    std::fs::write(&path, &raw).unwrap();
+    assert!(d.stage(ws, broken).await.unwrap().is_none());
+    assert!(!path.exists());
+    assert!(d.stages(ws).await.unwrap().is_empty());
+    std::fs::remove_dir_all(p).unwrap();
+}
+
+/// A chunk, then nothing until it is let go (a part on its way while another request comes).
+struct Held {
+    chunk: Option<Vec<u8>>,
+    gate: std::sync::Arc<tokio::sync::Notify>,
+    started: std::sync::Arc<tokio::sync::Notify>,
+}
+#[async_trait::async_trait]
+impl jt_app::ports::files::ByteSource for Held {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, jt_app::error::AppError> {
+        if let Some(chunk) = self.chunk.take() {
+            return Ok(Some(chunk));
+        }
+        self.started.notify_one();
+        self.gate.notified().await;
+        Ok(None)
+    }
+}
+
+/// A staged upload is never promoted over another file of its id: it is refused
+/// (`file_exists`), the other file stays as it was and the staged upload is kept whole, to be
+/// promoted under its own id.
+#[tokio::test]
+async fn a_promotion_never_replaces_another_file() {
+    use jt_app::error::ErrorCode;
+    use jt_testkit::fakes::files::Chunks;
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let d = disk(&p);
+    let taken = FileId::new_v7();
+    d.put(ws, taken, upload()).await.unwrap();
+    let mut mov = ftyp(b"qt  ");
+    mov.resize(10_000, 5);
+    let id = uuid::Uuid::new_v4();
+    let staged = staged_upload(ws, id, "video/quicktime", mov.len() as u64);
+    d.stage_begin(&staged).await.unwrap();
+    d.stage_append(&staged, 0, &mut Chunks::of(&mov))
+        .await
+        .unwrap();
+    let e = d.stage_finish(ws, id, taken).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(e.details["reason"], "file_exists");
+    assert_eq!(d.read(ws, taken).await.unwrap().bytes, upload().bytes);
+    let kept = d.stage(ws, id).await.unwrap().unwrap();
+    assert_eq!((kept.received, kept.upload.total), (10_000, 10_000));
+    let own = FileId::new_v7();
+    let f = d.stage_finish(ws, id, own).await.unwrap();
+    assert_eq!(f.size_bytes, 10_000);
+    assert_eq!(d.read(ws, own).await.unwrap().bytes, mov);
+    assert_eq!(d.read(ws, taken).await.unwrap().bytes, upload().bytes);
+    std::fs::remove_dir_all(p).unwrap();
+}

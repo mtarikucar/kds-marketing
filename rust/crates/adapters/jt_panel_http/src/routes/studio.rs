@@ -133,6 +133,84 @@ pub async fn file_upload(
         jt_app::usecases::studio::files::file_upload(&s.deps, &ctx, body).await?,
     ))
 }
+/// The name `X-Jeeta-Filename` carries: the panel sends it URL-encoded (`encodeURIComponent`), so
+/// any name reaches the server as ASCII. `None` when it does not decode to UTF-8.
+fn decoded_filename(value: &str) -> Option<String> {
+    let raw = value.as_bytes();
+    let mut out = Vec::with_capacity(raw.len());
+    let mut at = 0;
+    while at < raw.len() {
+        if raw[at] == b'%' {
+            let hex = raw.get(at + 1..at + 3)?;
+            let byte = u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?;
+            out.push(byte);
+            at += 3;
+        } else {
+            out.push(raw[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// `studio.file_stream` (design 2026-11-29 §5.6.5): `200` with the stored file, as
+/// `POST /api/studio/files` answers it, for the file that is the request's whole body: its type
+/// as `Content-Type`, its name URL-encoded as `X-Jeeta-Filename`, the retry key as
+/// `X-Jeeta-Request-Key`. No JSON envelope, no base64: the body is streamed into the file store,
+/// never held whole. A missing or undecodable header is `422` naming it. With `Content-Range:
+/// bytes a-b/total` the body is one part of the file, answered `{received, total}` until the last
+/// part answers the stored file; `bytes */total` with no body asks how much is held.
+pub async fn file_stream(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Body,
+) -> Result<Json<jt_app::usecases::studio::files::StreamOut>, ApiError> {
+    use jt_app::error::AppError;
+    use jt_app::usecases::studio::files::{FileStreamInput, file_stream};
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let missing = |field: &str| {
+        AppError::validation(
+            format!("the request names its file's {field} in a header"),
+            serde_json::json!({ "field": field }),
+        )
+    };
+    let filename = header("x-jeeta-filename")
+        .and_then(decoded_filename)
+        .ok_or_else(|| missing("filename"))?;
+    let request_key = header("x-jeeta-request-key")
+        .map(str::to_owned)
+        .ok_or_else(|| missing("request_key"))?;
+    let input = FileStreamInput {
+        request_key,
+        filename,
+        content_type: header(axum::http::header::CONTENT_TYPE.as_str()).map(str::to_owned),
+        declared_len: header(axum::http::header::CONTENT_LENGTH.as_str())
+            .and_then(|v| v.parse().ok()),
+        content_range: header(axum::http::header::CONTENT_RANGE.as_str()).map(str::to_owned),
+    };
+    let mut source = super::device_bridge::BodySource(body.into_data_stream());
+    Ok(Json(file_stream(&s.deps, &ctx, input, &mut source).await?))
+}
+/// `studio.file_stream_abort` (design 2026-11-29 §5.6.5): `200 {discarded}` once the file the
+/// person was sending in parts under `X-Jeeta-Request-Key` is given up; its staged bytes go.
+pub async fn file_stream_abort(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<jt_app::usecases::studio::files::AbortOut>, ApiError> {
+    use jt_app::usecases::studio::files::file_stream_abort;
+    let key = headers
+        .get("x-jeeta-request-key")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| {
+            jt_app::error::AppError::validation(
+                "the request names its upload's request_key in a header",
+                serde_json::json!({ "field": "request_key" }),
+            )
+        })?;
+    Ok(Json(file_stream_abort(&s.deps, &ctx, key).await?))
+}
 pub async fn piece_submit(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

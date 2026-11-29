@@ -239,6 +239,11 @@ pub static CATALOG: &[UseCase] = &[
     twin("studio.judgment_record", GateMode::Gated, "jeeta.studio.judgment_record", ("POST", "/api/studio/judgments"), Write),
     // The materials library needs no approved strategy (spec 2026-11-03 D35), nor its uploads.
     twin("studio.file_upload", Exempt, "jeeta.studio.file_upload", ("POST", "/api/studio/files"), Write),
+    // A person's upload as a raw stream (design 2026-11-29 §5.6.5): a phone holding a 200 MB file
+    // as base64 text fails; agents keep `studio.file_upload`.
+    panel_only("studio.file_stream", Exempt, ("POST", "/api/studio/files/stream"), Write),
+    // Giving up a file half sent in parts: its staged bytes go.
+    panel_only("studio.file_stream_abort", Exempt, ("DELETE", "/api/studio/files/stream"), Write),
     twin("studio.piece_submit", GateMode::Gated, "jeeta.studio.piece_submit", ("POST", "/api/studio/slots/{slot_id}/piece"), Write),
     twin("studio.pending", GateMode::Gated, "jeeta.studio.pending", ("GET", "/api/studio/pending"), Read),
     twin("studio.slot_get", GateMode::Gated, "jeeta.studio.slot_get", ("GET", "/api/studio/slots/{slot_id}"), Read),

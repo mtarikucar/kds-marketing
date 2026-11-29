@@ -95,6 +95,8 @@ const EXEMPT: &[&str] = &[
     "ledger",
     "ledger_export",
     "file_upload",
+    "file_stream",
+    "file_stream_abort",
     "olays_list",
     "olay_get",
     "olay_create",
@@ -154,6 +156,9 @@ const PANEL_ONLY: &[&str] = &[
     "posting_policy_set",
     "material_intelligence_update",
     "material_production_request",
+    // A person's streamed upload (design 2026-11-29 §5.6.5); agents upload with `file_upload`.
+    "file_stream",
+    "file_stream_abort",
 ];
 fn set<'a>(values: impl IntoIterator<Item = &'a str>) -> BTreeSet<&'a str> {
     values.into_iter().collect()
@@ -165,7 +170,7 @@ async fn studio_exact_catalog_and_gate_set() {
         .iter()
         .filter(|r| r.id.starts_with("studio."))
         .collect();
-    assert_eq!(rows.len(), 73);
+    assert_eq!(rows.len(), 75);
     assert_eq!(
         set(rows.iter().map(|r| r.id.strip_prefix("studio.").unwrap())),
         set(ACTIONS.iter().chain(PANEL_ONLY).copied())

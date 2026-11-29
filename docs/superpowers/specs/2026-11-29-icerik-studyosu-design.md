@@ -546,7 +546,11 @@ today's erasure (`erase_person`) reaches materials that show the person and the 
 not a content's texts (steps, packages, documents). The use case that first erases a production's
 texts must, for its area, in one transaction: `redact` the document and save it at its next
 revision with a log row `[{"op": "redact"}]`, `redact_edit_log`, `redact_runs`, and the steps'
-and packages' texts as that use case defines.
+and packages' texts as that use case defines. Staged uploads (§5.6.5) are a member's bytes, never
+a customer's, so `erase_person` has nothing in them to reach; there is no erasure of a member
+today (`team.remove` only ends a membership): the use case that first erases one must discard
+their staged uploads (`FileStore::stages`, by `by`, then `stage_discard`), which otherwise go
+within 48 hours of their last part.
 
 ## 5. Renders, proxies and preview
 
@@ -669,28 +673,141 @@ Browsers seek a `<video>` with byte ranges, and Safari plays nothing from a serv
 Added (PR 3):
 
 1. **Purpose `preview`**: `FileStore::preview_url(ws, id, expires_at)` (default `device_url`),
-   signed with the purpose; its own pool per workspace (`Use::Preview`, 12 turns), so a person's
-   previews never wait on, or hold up, a provider fetching media to publish.
+   signed with the purpose; turns of its own at every level: its own pool per workspace
+   (`Use::Preview`, 12 turns, `ReadLimits::previews_per_workspace`), its own turns per file (3
+   previews of a file, apart from the file's other reads) and its own ceiling (96 across
+   workspaces, `MAX_CONCURRENT_PREVIEWS`, `ReadLimits::previews_global`), so a person's previews
+   never wait on, or hold up, a provider fetching media to publish, not even of the same file.
 2. **Range**, for `preview` only: one `bytes=a-b`, `a-` or `-n` range answers `206` with
-   `Content-Range` and the part's length, read with a new `FileStore::read_range_stream` (the disk
-   store seeks; the default streams and skips); several ranges, or a range past the end, `416`;
-   every `preview` answer says `Accept-Ranges: bytes`. A part cannot be checked against the file's
-   hash: spec 2026-11-03 M-D41 ("a part is never served") is amended to "never served to a provider
-   and never published; a person's preview may be served a part" (D16). Providers and devices keep
-   whole, checked answers.
-3. **Caching**: `preview` answers `Cache-Control: private, max-age=` the address's remaining life,
-   at most 3600, since a file id's bytes never change.
+   `Content-Range` and the part's length, read with a new `FileStore::read_range_stream(ws, id,
+   ByteRange) -> StreamedPart {mime, filename, size_bytes, part: Option<(start, len)>, bytes}` (the
+   disk store checks the header, seeks and reads a chunk at a time; the default streams and skips);
+   a range that names no byte of the file (it starts at or past the end, `-0`, any range of an empty
+   file), `416` with `Content-Range: bytes */{size}`; every `preview` answer (`200`, `206`, `416`)
+   says `Accept-Ranges: bytes`. As RFC 9110 lets a server, several ranges (browsers send none for
+   media), a `Range` the route does not read (another unit, a malformed or backwards range) and any
+   `Range` under `If-Range` (the route gives no validator) are ignored: the whole file, `200`. A part cannot be checked against the
+   file's hash: spec 2026-11-03 M-D41 ("a part is never served") is amended to "never served to a
+   provider and never published; a person's preview may be served a part" (D16). Providers, devices
+   and attachments keep whole, checked answers and ignore `Range` as before.
+3. **Caching**: `preview` answers `200` and `206` with `Cache-Control: private, max-age=` the
+   address's remaining life, at most 3600, since a file id's bytes never change; a `416` is `private,
+   no-store`.
 4. **Life**: preview addresses are signed for 60 minutes; every read that carries them says
    `preview_expires_at`, and the panel re-reads before they lapse and resumes at the same time.
 5. **Upload**: a streaming panel route `studio.file_stream` (`POST /api/studio/files/stream`, the raw
-   bytes as the body, `Content-Type` the file's type, `X-Jeeta-Filename`, `X-Jeeta-Request-Key`),
-   written by `FileStore::put_stream` and checked as `studio.file_upload` checks; the composer, Dosyalar
-   and the studio upload through it instead of a base64 JSON body (a phone holding a 200 MB file as
-   text fails). The 200 MB video limit stays (§15.4).
-6. **QuickTime sources**: `video/quicktime` (`ftyp` brand `qt  `) is accepted for a person's upload to
-   a production's `source` node only (`upload_for.area_id` set, §7.4), up to 200 MB, never a post
-   medium (`CONFLICT media_not_postable` at delivery, proposal and piece); the agent renders MP4.
-   Phones record MOV by default; M-D60 ("Studio stores no MOV") is amended for sources (D17).
+   bytes as the body, `Content-Type` the file's type, `X-Jeeta-Filename` URL-encoded as
+   `encodeURIComponent` writes it, `X-Jeeta-Request-Key`), written by `FileStore::put_stream` and
+   checked as `studio.file_upload` checks; the composer, Dosyalar and the studio upload through it
+   instead of a base64 JSON body (a phone holding a 200 MB file as text fails). The 200 MB video limit
+   stays (§15.4). As PR 3 built it: a person in person (`FORBIDDEN human_required` otherwise) with
+   `materials.work`; the types of `studio.file_upload` (images, MP4, PDF) and `video/quicktime`;
+   the disk store streams every one of them (each is told by its first 4 KiB, `HEAD_BYTES`: a video
+   whose `ftyp` box does not fit in them is refused), holding a chunk at a time; a declared length
+   over the type's limit is refused before the body is read, a body that grows past it as it comes
+   (`VALIDATION {field: media, reason: too_large, max_bytes}`), one that sends nothing for 60 s
+   (`STREAM_IDLE`, `{field: body, reason: idle}`), comes slower than 16 KiB/s on average once its
+   first two minutes are past (`STREAM_RATE_FLOOR`, `STREAM_RATE_GRACE`, `{field: body, reason:
+   too_slow, min_bytes_per_second}`) or runs past 30 minutes however steadily it sends
+   (`STREAM_DEADLINE`, `{field: body, reason: deadline}`, telling the client to send smaller parts)
+   too. The floor sits under what the deadline itself asks of a part (a 50 MB part needs about
+   27 KiB/s to land within 30 minutes, the panel's 32 MB parts about 17.4 KiB/s; a slow home uplink
+   of 256 kbit/s sends about 31 KiB/s), so it never refuses a part that could land; it cuts off a
+   body that only trickles to hold a turn within about three minutes instead of thirty. While its
+   body is read a request takes one of its workspace's 4 stream turns (32 across workspaces,
+   `UploadKind::Stream` of the device bridge's `UploadTurns`), of which one person holds at most 2
+   (`STREAM_TURNS_PER_PERSON`, `UploadTurns::take_stream`); none within 10 s is `UPSTREAM_UNAVAILABLE
+   upload_turns_taken`, as the bridge's uploads answer. The answer is the stored file, the same `StoredFile` JSON
+   `POST /api/studio/files` answers (`{id, workspace_id, mime, filename, sha256, created_at,
+   cleanup_due_at, deleted_at, size_bytes}`). Replayed by `X-Jeeta-Request-Key` (its own namespace,
+   `studio.file_stream`), the replay's payload being the name, the type and the person: a retry by
+   the same person answers the file stored the first time without reading the body; another name,
+   type or person under the key is `CONFLICT`, never another person's file. The ledger records it as `studio.file_upload` with `via: stream` (the same event, which
+   the home feed already words). A missing or undecodable header is `VALIDATION` naming `filename` or
+   `request_key`. The body is not bound by the 2 MiB JSON limit, but the site is behind Cloudflare,
+   which refuses a request body over 100 MB with a `413` of its own before the server sees it
+   (verified 2026-11-29: a 105 MB POST to `/api/studio/files/stream` on jeetagrowth.com). So a file
+   over what one body may carry goes **in parts** (below); a whole file in one request, with no
+   `Content-Range`, works as above and is what a small file uses.
+
+   **Parts.** Each part is its own `POST /api/studio/files/stream` with the same headers and
+   `Content-Range: bytes {a}-{b}/{total}` (the part is bytes `a..=b`, `a <= b < total`, the body
+   exactly those bytes); the panel sends parts of about 32 MB, a part is at most `PART_LIMIT`
+   (50,000,000 bytes). `Content-Range: bytes */{total}` with no body asks how much is held. One
+   upload is the person's under the request key in the workspace (its id `upload_id(ws, person,
+   key)`, a name-based UUID: another person or workspace never reaches it). Checked before a byte is
+   kept: the total within the type's limit (`VALIDATION {field: media, reason: too_large,
+   max_bytes}`), the part within `PART_LIMIT` (`{field: body, reason: part_too_large, max_bytes}`), a
+   `Content-Length` that is the part's (`{field: body, reason: part_length, expected}`), a well-formed
+   range (`{field: content_range}`); and a first part that holds the file's first 4 KiB
+   (`HEAD_BYTES`; every part the panel sends does) is refused by them as invalid media when they are
+   not of the type named, so nothing of a file of another type is staged (the last part checks the
+   whole file again). A part must start exactly where the held bytes end, of the file the first part
+   named; else `CONFLICT` with `details {reason, received, total}`: `upload_offset` (`received` the
+   bytes held, where the next part must start: a gap, an overlap, a part sent again whose answer was
+   lost, a part of an upload that holds nothing), `upload_changed` (another total, type or name than
+   the first part's, `received` the bytes held; also `mime` and `filename`), `upload_busy` (another
+   request is writing a part of it now, or promoting it; `received` is where this request's own part
+   starts, not what is held, since the other request's bytes may yet land or be taken back). Every
+   conflict the store reports reaches the client in this shape. A part that fails is taken back: a
+   body longer or shorter than its range is `part_length`, one that sends nothing for 60 s
+   `{field: body, reason: idle}`, one past 30 minutes `{field: body, reason: deadline}`, and the held
+   bytes are as they were; only if the server itself stops in the middle of a part may some of its
+   bytes stay held, which the next question reports. A first part that fails leaves nothing staged.
+   A first part beyond 5 open uploads of the person or 10 of the workspace is `CONFLICT
+   too_many_uploads {per: person | workspace, open, max}`, counted under a lock of the workspace
+   (`UploadTurns::begin`; the server is one process) held until the new upload is staged, holding no
+   bytes (`FileStore::stage_begin`), so the caps hold however many first parts come at once. A part
+   takes a stream turn as a whole file does; a question takes none. Each part but the last answers
+   `200 {received, total}`; the last promotes the file, checked as a whole one is (its type by its
+   bytes, its size, its hash), recorded with the same ledger entry and answered with the same
+   `StoredFile`; a type its bytes are not is refused as invalid media and the staged bytes go. The
+   last step can be repeated: the file's id is derived from the upload's (`promoted_id`), and any
+   request under the key, a question or a part, that finds the upload holding all its bytes, or its
+   file promoted but not recorded (the record failed, or the server stopped in between), finishes it
+   without reading a byte, when that file is the one the request names (its type, name and length;
+   else `upload_changed` naming the file the key holds, which is left to the orphan sweep, so a
+   promoted file is never bound to another file's name); a promoted file is never deleted because
+   its record failed (one never recorded goes with the orphan sweep), and never promoted over
+   another file of its id (the store refuses `CONFLICT file_exists` and keeps the staged upload). After it the request key answers that file to that person,
+   whatever part or question comes.
+
+   **The client's rule.** After any part that fails (a refusal, a `5xx`, a timeout, a dropped
+   connection), the client asks (`bytes */total`) before it sends anything again, and goes on from
+   the `received` that answer says. It never relies on a refusal's body having arrived: a refusal
+   the server sends before it has read the body may reach the client behind Cloudflare as a reset or
+   as Cloudflare's own `5xx` *(unverified through Cloudflare)*. `upload_busy` means wait a few
+   seconds, then ask.
+
+   **Giving up.** `DELETE /api/studio/files/stream` with `X-Jeeta-Request-Key`
+   (`studio.file_stream_abort`, panel only, `materials.work`, a person in person) discards the
+   person's staged upload under the key: `200 {discarded: true}`, or `{discarded: false}` when
+   nothing is staged (a file the key finished stays); `CONFLICT upload_busy` while a part of it is
+   being written. The panel sends it when a person cancels an upload or leaves one half sent, so
+   abandoned uploads do not hold the caps.
+
+   The staged bytes live apart from the files (`FileStore::stage_append`, the disk store's
+   `.{upload}.part` in the tenant's directory, which nothing reads, signs or lists as a file); the
+   last part writes the file's header into the staged file's reserved head and links it as the
+   file, so a 200 MB video is never copied. An upload nothing came for in 24 hours (`STAGE_TTL`)
+   goes at the next first part or at the file cleanup job, which runs daily: so within 24 to 48
+   hours. The cleanup's sweep of staged uploads is best effort: one that cannot go now stays for the
+   next run, and never stops the job's retention work.
+6. **QuickTime sources**: `video/quicktime` (`ftyp` brand `qt  `, major or compatible) is accepted for
+   a person's upload to a production's `source` node only (`upload_for.area_id` set, §7.4), up to
+   200 MB, never a post medium (`media_not_postable` at delivery, proposal and piece); the agent
+   renders MP4. Phones record MOV by default; M-D60 ("Studio stores no MOV") is amended for sources
+   (D17). PR 3 builds what stands without the `node` target: the store keeps and serves the type
+   (`limit`, the streamed check), only `studio.file_stream` takes it (`studio.file_upload`, base64 or
+   URL, still refuses it), `is_media` stays false for it (so `studio.material_add`, `content.files_add`'s
+   `capture`, `need` and `special_day` targets and the composer refuse it as `file_not_media`, as
+   today), and `source_only(mime)` names it for the refusals, which land in each call's own refusal
+   shape: a delivery's version finding `{code: media_not_postable, material_id}` in `CONFLICT
+   package_refused` (the version's `index`; it replaces the channel's `media_type` finding for that
+   version), a proposal's item `{index, reason: media_not_postable}` in `VALIDATION package_refused`,
+   and a piece's `VALIDATION {field: media, reason: media_not_postable, index, file_id}`, checked for
+   every piece whoever brings it (`store_piece`, before the file is read) and before the planned post's
+   type check. PR 4 adds the `source` node target that takes it (`is_media(m) || source_only(m)`).
 
 No CORS is needed: the panel and `/files` share the origin *(assumption: one public base URL for
 both, as `provider_url` builds today)*.
@@ -979,8 +1096,8 @@ ajana bağlıdır.` A missing model never blocks a node: Jeeta cannot know wheth
 ### 10.1 Use cases (catalog rows)
 
 All `Exempt` from the knowledge gate (preparation, as the content steps), status exemption
-`Never`, gated by the `content` module (`gating_module`), except `studio.file_stream` (materials,
-`studio_module`). "Person" means a person in person (`library::person`); "agent" an agent connection.
+`Never`, gated by the `content` module (`gating_module`), except `studio.file_stream` and
+`studio.file_stream_abort` (materials, `studio_module`). "Person" means a person in person (`library::person`); "agent" an agent connection.
 
 | Use case | Surface | Route / tool | Risk | Permission |
 |---|---|---|---|---|
@@ -998,11 +1115,12 @@ All `Exempt` from the knowledge gate (preparation, as the content steps), status
 | `content.models_list` | twin | `GET /api/content/models`, `jeeta.content.models_list` | Read | `content.work` or `content.manage` |
 | `content.models_default_set` | panel only | `PUT /api/content/models/defaults` | Write | `content.manage`, owner or manager, person |
 | `studio.file_stream` | panel only | `POST /api/studio/files/stream` | Write | `materials.work`, person |
+| `studio.file_stream_abort` | panel only | `DELETE /api/studio/files/stream` | Write | `materials.work`, person |
 
 Changed rows: `content.area_redo` (`node`), `content.files_add` (target `node`), `content.area_progress`,
-`content.area_claim`, `content.area_deliver` (§10.3). Counts: catalog 337 → 351, MCP tools 260 → 267
+`content.area_claim`, `content.area_deliver` (§10.3). Counts: catalog 337 → 352, MCP tools 260 → 267
 (PR 2 adds the seven rows with a tool: catalog 344, tools 267, three panel routes; PR 3 adds
-`studio.file_stream` and PR 4 the six panel-only rows).
+`studio.file_stream` and `studio.file_stream_abort`: catalog 346; PR 4 the six panel-only rows).
 
 Inputs of the panel-only writes not given above: `content.studio_set {project_id,
 expected_revision, mode?, kind?, aspects?, models?: {job_kind: model_id | null}}` (kind and aspects go
@@ -1053,7 +1171,7 @@ names the `studio` field and the new kind.
 | `duplicate_material_file` | render (bytes already another material) | `material_id` |
 | `aspect_not_for_format` | deliver | `index`, `format`, `aspect` |
 | `caption_locked` | deliver | `index`, `text` |
-| `proxy_not_postable`, `media_not_postable` | deliver, proposal, piece | `index` |
+| `proxy_not_postable`, `media_not_postable` | deliver, proposal, piece | `index` (each in its call's own refusal shape: a delivery's version finding, a proposal's item reason, a piece's `VALIDATION` reason with `file_id`; §5.6.6) |
 | `proxy_not_an_item`, `material_not_in_area` | plan, command | `index` |
 | `model_not_declared` | run | `model_key` |
 | `run_not_open` | run (finish) | `run_id` |
@@ -1444,7 +1562,7 @@ microsecond, and the fakes do the same.
 
 Every new `content.*` use case is the `content` module's (`gating_module`'s `content` arm; none joins
 `SHARED_PAGE_USE_CASES`: the studio is production, which needs the content module);
-`studio.file_stream` joins `studio_module`'s materials list. No new permission (as K-D16): agents use
+`studio.file_stream` and `studio.file_stream_abort` join `studio_module`'s materials list. No new permission (as K-D16): agents use
 `content.work`, persons `content.manage` (+ `materials.work` for files and previews), model defaults
 owner or manager. No `CAPABILITY_EXEMPT` entry.
 
@@ -1453,7 +1571,7 @@ owner or manager. No `CAPABILITY_EXEMPT` entry.
 | After | Rollback by | What stays or is lost |
 |---|---|---|
 | PR 1 | 0058's down first, then revert: the binary before PR 1 (`e3db95ef`) refuses to start on a database with migration 58 applied, so reverting the binary alone leaves it down; the down only while PR 2 never ran (it refuses once a person's work is in the tables) | nothing reachable used the tables |
-| PR 2 + PR 3 | stop and fence the release; in one transaction run `0059_content_studio_redaction.down.sql` and delete migration 59's row from `_sqlx_migrations` (0058 stays); then start PR 1's binaries (`docs/operations/deployment.md`, "Content studio 0059"). PR 1's migrator refuses a database with a migration it does not know (`VersionMissing`), so with 0059 applied PR 1 does not start: the down first. The down refuses while a stored document is larger than 0058's bound (262144 bytes of text): export `studio_edits` and decide with the owner first | edit documents, runs and models stay, unread; renders stay compositions (unknown role) and keep every cascade; the new wake reasons are dropped on read; `video/quicktime` sources stay as materials an older build refuses to publish (its `limit` refuses the type) *(assumption: the older build only reads such a material, it never re-validates it)*; a guided completion's `done` is dropped by PR 1's next write of the area, which lets the agent go on |
+| PR 2 + PR 3 | stop and fence the release; in one transaction run `0059_content_studio_redaction.down.sql` and delete migration 59's row from `_sqlx_migrations` (0058 stays); then start PR 1's binaries (`docs/operations/deployment.md`, "Content studio 0059"). PR 1's migrator refuses a database with a migration it does not know (`VersionMissing`), so with 0059 applied PR 1 does not start: the down first. The down refuses while a stored document is larger than 0058's bound (262144 bytes of text): export `studio_edits` and decide with the owner first | edit documents, runs and models stay, unread; renders stay compositions (unknown role) and keep every cascade; the new wake reasons are dropped on read; PR 3 makes no QuickTime material (only PR 4's `source` target takes the type): its `video/quicktime` files stay as stored files the older build can neither read nor serve (its `limit` refuses the type) and nothing references; files promoted from parts keep a header padded to 4096 bytes, which the older build reads (it refuses only a longer one); staged uploads (`.{upload}.part` in each tenant's directory) are never removed by the older build (its repair takes only `.tmp`, its orphan sweep only file ids): remove them by hand, `find <files dir>/<workspace> -name '.*.part' -delete`; a guided completion's `done` is dropped by PR 1's next write of the area, which lets the agent go on |
 | PR 4 + PR 5 | revert to PR 3's binaries | the area fields are kept by PR 1's `unknown` maps; guided gates and locks are not enforced by the older binary (it reads them as unknown); standing node requests read as whole-content redos (`note`), which errs safe |
 | PR 5 alone | revert (panel only) | none; the server answers as before |
 
@@ -1508,12 +1626,26 @@ Use cases (`jt_app/tests/studio_graph.rs`, `studio_edit.rs`, `studio_renders.rs`
 - work.pending: the `studio` field's `next` for each case of §10.5; `studio_models_declare`; the two
   person items listed only to persons.
 
-Files (`jt_files/tests/serve.rs`): `preview` answers `206` for each range form, `416` for several or
-past
-the end, `Accept-Ranges`, the cache header within the address's life, the preview pool apart from
-providers' (a full preview pool never delays a provider read), providers and devices still get whole,
-checked `200`s, an expired or wrongly signed address `404`; `studio.file_stream` stores a 200 MB stream
-holding at most a chunk in memory (the disk store), refuses 200 MB + 1 and a mismatched type.
+Files (`jt_files/tests/serve.rs`): `preview` answers `206` for each range form, `416` past the
+end, `200` for several ranges, `Accept-Ranges`, the cache header within the address's life, the
+preview pool apart from providers' (a full preview pool never delays a provider read), a preview and
+a provider read of the same file each with turns of their own, providers and devices still get whole,
+checked `200`s, an expired or wrongly signed address `404`; the disk store (`jt_files/tests/
+studio_files.rs`) streams a 200 MB video holding at most a chunk in memory (what came before is on
+disk while the next chunk is asked for), refuses 200 MB + 1 and a mismatched type; `studio.file_stream`
+itself (`jt_app/tests/studio_files.rs`, `jt_panel_http/tests/studio_http.rs`): its checks, replay,
+permission and person, the raw body over HTTP; and in parts: two and three parts, a gap, an overlap
+and a repeated part, a changed total, type or name, a part too large, the limit by declared total
+and by real bytes, a replay after finishing (the person's alone), another person's part, the caps
+(also under twelve first parts at once) and the stale uploads' cleanup (best effort: a staged upload
+that cannot go never stops retention); a complete upload finished by its next request, a promoted
+file whose record failed adopted on retry, `upload_busy` from the part's start, two first parts of a
+key at once never mixed, giving an upload up, the stream turns, the idle and deadline bounds (a paused
+clock), an MP4 whose major brand is QuickTime's, a first part of another type refused before a byte
+is kept; the disk store begins an upload before its parts, stages apart from the files, one writer
+at a time, refuses a part of another file, repeats its last step, and promotes without a copy (the
+staged file's inode is the stored one's); and the route over the disk store with chunked bodies that
+say no length (`bin/jeeta/tests/studio_stream_disk.rs`).
 
 ### 14.2 Journeys (`jt_app/tests/journeys.rs`)
 
@@ -1592,8 +1724,8 @@ K-D25): each server PR is inert until the next one uses it, and the panel switch
 | After | Check (owner key over MCP, and the panel) |
 |---|---|
 | Deploy 1 | `tools/list` and the catalog unchanged; areas read and save as before (a round trip keeps an unknown field) |
-| Deploy 2 | `jeeta.content.models_declare` then `models_list`; on a test production: `edit_plan`, `render_add` of a cut (a wrong aspect refused by cause), `run_record`; `studio_get.next` moves; `area_deliver` refuses a stale render and takes a fresh one; the post goes out as before; a 206 for a preview address with `Range: bytes=0-1023` |
-| Deploy 3 | `/posts?studio=` draws the test production; a trim previews at once, wakes the agent within a minute (`agents.wakes`), the render turns stale and is replaced; `Ben yöneteyim` stops after Fikir; a legacy production opens; the phone layout scrolls and the sheet opens |
+| Deploy 2 | `jeeta.content.models_declare` then `models_list`; on a test production: `edit_plan`, `render_add` of a cut (a wrong aspect refused by cause), `run_record`; `studio_get.next` moves; `area_deliver` refuses a stale render and takes a fresh one; the post goes out as before; a provider address asked with `Range: bytes=0-1023` still answers `200` with the whole file; a part of about 32 MB refused through Cloudflare (a gap, `upload_offset`) arrives as the server's `409`, or the client's rule (§5.6.5) is what the panel relies on |
+| Deploy 3 | a `206` for a preview address with `Range: bytes=0-1023` (PR 4 signs the first ones); `/posts?studio=` draws the test production; a trim previews at once, wakes the agent within a minute (`agents.wakes`), the render turns stale and is replaced; `Ben yöneteyim` stops after Fikir; a legacy production opens; the phone layout scrolls and the sheet opens |
 
 ### 15.4 Deliberately left out
 

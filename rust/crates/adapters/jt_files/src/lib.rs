@@ -5,7 +5,9 @@
 //! signed retrieval route ([`router`]) serves a file the same way: read [`READ_CHUNK`] bytes at a
 //! time ([`FileStore::read_stream`]), hashed as they are read, the last chunk given out only once
 //! the hash is the header's; a few files at a time ([`MAX_CONCURRENT_READS`]), and never held by
-//! a client that stopped reading ([`READ_IDLE`], [`READ_DEADLINE`]).
+//! a client that stopped reading ([`READ_IDLE`], [`READ_DEADLINE`]). A person's preview may ask
+//! for a part of a file ([`FileStore::read_range_stream`]): its header is checked, the part is
+//! sought and read a chunk at a time, unchecked, since a part has no hash of its own.
 mod fetch;
 mod serve;
 use async_trait::async_trait;
@@ -16,7 +18,10 @@ use jt_app::{
     ports::{
         Clock,
         connectors::MediaUpload,
-        files::{ByteSource, FileStore, StoredFile, StreamedFile},
+        files::{
+            ByteRange, ByteSource, FileStore, Staged, StagedUpload, StoredFile, StreamedFile,
+            StreamedPart, stage_conflict,
+        },
     },
     usecases::files::{
         DEVICE_FILE_LIMIT, HEAD_BYTES, OCTET_STREAM, STORED_LIMIT, filename_ok, streams,
@@ -27,9 +32,10 @@ use jt_app::{
 use jt_studio::FileId;
 use jt_tenancy::WorkspaceId;
 pub use serve::{
-    ATTACHMENT_POLICY, ATTACHMENT_PURPOSE, DEVICE_PURPOSE, MAX_CONCURRENT_READS, READ_DEADLINE,
-    READ_IDLE, READ_TURN_WAIT, READS_PER_FILE, READS_PER_WORKSPACE, ReadLimits, router,
-    router_with_limits,
+    ATTACHMENT_POLICY, ATTACHMENT_PURPOSE, DEVICE_PURPOSE, MAX_CONCURRENT_PREVIEWS,
+    MAX_CONCURRENT_READS, PREVIEW_MAX_AGE, PREVIEW_PURPOSE, PREVIEWS_PER_WORKSPACE, READ_DEADLINE,
+    READ_IDLE, READ_TURN_WAIT, READS_PER_FILE, READS_PER_WORKSPACE, RangeAsk, ReadLimits,
+    range_ask, router, router_with_limits,
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -456,6 +462,309 @@ impl DiskFiles {
         io(file.read_exact(&mut part))?;
         Ok(part)
     }
+    /// The part `range` names of file `id` ([`FileStore::read_range_stream`]): its header checked
+    /// as [`DiskFiles::stream_inner`] checks it, the file positioned at the part's first byte (a
+    /// seek past what comes before), its length and whether the range names any byte of it.
+    fn range_stream_inner(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        range: ByteRange,
+    ) -> Result<OpenedPart, AppError> {
+        let (f, mut file) = self.stream_inner(ws, id)?;
+        let part = range.within(f.size_bytes);
+        if let Some((start, _)) = part {
+            let skip = i64::try_from(start).map_err(|_| storage())?;
+            io(file.seek(std::io::SeekFrom::Current(skip)))?;
+        }
+        Ok(OpenedPart { f, file, part })
+    }
+    /// The staged upload `id` (`.{id}.part`) in tenant directory `parent`, opened read and write
+    /// (not locked), and what its area says of it, its `updated_at` the time its file last
+    /// changed; `None` when there is none. A staged file whose area does not read as this upload
+    /// (a crash between writing a file's header and linking it) is removed and is none, unless a
+    /// writer holds it (`CONFLICT`). A staged file is only ever linked into place whole (begun
+    /// under a temporary name), so a reader never meets one half begun.
+    fn stage_open(
+        &self,
+        ws: WorkspaceId,
+        parent: &File,
+        id: uuid::Uuid,
+    ) -> Result<Option<(File, Staged)>, AppError> {
+        let path = stage_path(parent, id);
+        let opened = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&path);
+        let mut file = match opened {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(storage()),
+        };
+        let meta = io(file.metadata())?;
+        if !meta.is_file() {
+            return Err(storage());
+        }
+        let mut area = vec![0u8; 4 + STAGE_AREA];
+        let upload = (meta.len() >= area.len() as u64)
+            .then(|| file.read_exact(&mut area).ok())
+            .flatten()
+            .filter(|_| area[..4] == (STAGE_AREA as u32).to_be_bytes())
+            .and_then(|_| serde_json::from_slice::<StagedUpload>(&area[4..]).ok())
+            .filter(|u| u.id == id && u.workspace_id == ws);
+        let Some(mut upload) = upload else {
+            if file.try_lock().is_err() {
+                return Err(busy());
+            }
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            return Ok(None);
+        };
+        upload.updated_at = OffsetDateTime::from(io(meta.modified())?);
+        let received = meta.len() - area.len() as u64;
+        Ok(Some((file, Staged { upload, received })))
+    }
+    fn stage_inner(&self, ws: WorkspaceId, id: uuid::Uuid) -> Result<Option<Staged>, AppError> {
+        if !anchored(&self.root)
+            .join(ws.to_string())
+            .try_exists()
+            .map_err(|_| storage())?
+        {
+            return Ok(None);
+        }
+        let parent = self.tenant(ws, false)?;
+        Ok(self.stage_open(ws, &parent, id)?.map(|(_, s)| s))
+    }
+    fn stages_inner(&self, ws: WorkspaceId) -> Result<Vec<Staged>, AppError> {
+        if !anchored(&self.root)
+            .join(ws.to_string())
+            .try_exists()
+            .map_err(|_| storage())?
+        {
+            return Ok(Vec::new());
+        }
+        let parent = self.tenant(ws, false)?;
+        let mut out = Vec::new();
+        for entry in io(std::fs::read_dir(anchored(&parent)))? {
+            let name = io(entry)?.file_name();
+            let Some(id) = name
+                .to_str()
+                .and_then(|n| n.strip_prefix('.')?.strip_suffix(".part"))
+                .and_then(|n| uuid::Uuid::parse_str(n).ok())
+            else {
+                continue;
+            };
+            // One a writer holds as it is begun or finished is counted by the next look.
+            if let Ok(Some((_, staged))) = self.stage_open(ws, &parent, id) {
+                out.push(staged);
+            }
+        }
+        Ok(out)
+    }
+    /// [`FileStore::stage_begin`]: staged upload `upload.id` begun, holding no bytes, under a
+    /// temporary name and then linked whole (no-replace), so a reader never meets one half begun;
+    /// staged already, it must be the same file.
+    fn begin_inner(&self, upload: &StagedUpload) -> Result<(), AppError> {
+        let ws = upload.workspace_id;
+        if ws.0.is_nil() || upload.id.is_nil() {
+            return Err(storage());
+        }
+        let parent = Arc::new(self.tenant(ws, true)?);
+        self.repair_temps(&parent)?;
+        if self.stage_open(ws, &parent, upload.id)?.is_none() {
+            let begun = Temp::new(&parent);
+            let mut file = begun.create()?;
+            io(file.write_all(&stage_area(upload)?))?;
+            io(file.sync_all())?;
+            drop(file);
+            match std::fs::hard_link(&begun.path, stage_path(&parent, upload.id)) {
+                Ok(()) => return io(parent.sync_all()),
+                // Begun by another request meanwhile: it must be the same file.
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(_) => return Err(storage()),
+            }
+        }
+        match self.stage_open(ws, &parent, upload.id)? {
+            Some((_, staged)) if same_file(&staged.upload, upload) => Ok(()),
+            Some((_, staged)) => Err(stage_conflict("upload_changed", staged.received)),
+            None => Err(stage_conflict("upload_offset", 0)),
+        }
+    }
+    /// The first half of a part ([`FileStore::stage_append`]): staged upload `upload.id` opened,
+    /// the same file as `upload`, locked against any other writer, checked to hold `offset` bytes
+    /// and positioned after them.
+    fn append_open(&self, upload: &StagedUpload, offset: u64) -> Result<File, AppError> {
+        let ws = upload.workspace_id;
+        if ws.0.is_nil() || upload.id.is_nil() {
+            return Err(storage());
+        }
+        if !anchored(&self.root)
+            .join(ws.to_string())
+            .try_exists()
+            .map_err(|_| storage())?
+        {
+            return Err(stage_conflict("upload_offset", 0));
+        }
+        let parent = self.tenant(ws, false)?;
+        let Some((mut file, staged)) = self.stage_open(ws, &parent, upload.id)? else {
+            return Err(stage_conflict("upload_offset", 0));
+        };
+        if !same_file(&staged.upload, upload) {
+            return Err(stage_conflict("upload_changed", staged.received));
+        }
+        if file.try_lock().is_err() {
+            return Err(busy());
+        }
+        // Read again under the lock: another writer may have appended before it let go.
+        let received = io(file.metadata())?.len() - (4 + STAGE_AREA) as u64;
+        if received != offset {
+            return Err(stage_conflict("upload_offset", received));
+        }
+        io(file.seek(std::io::SeekFrom::End(0)))?;
+        Ok(file)
+    }
+    /// [`FileStore::stage_finish`]: the staged upload, holding all its bytes, read once to hash
+    /// it and check its first bytes, its area overwritten with the stored file's header (padded
+    /// to the same length, which the header's length field already names), linked as the file
+    /// (no-replace) and its staged name removed. Refused for its bytes, it is removed. Nothing
+    /// staged but the file there: that file.
+    fn finish_inner(
+        &self,
+        ws: WorkspaceId,
+        id: uuid::Uuid,
+        file_id: FileId,
+    ) -> Result<StoredFile, AppError> {
+        if file_id.0.is_nil() {
+            return Err(storage());
+        }
+        if !anchored(&self.root)
+            .join(ws.to_string())
+            .try_exists()
+            .map_err(|_| storage())?
+        {
+            return Err(AppError::not_found("staged upload"));
+        }
+        let parent = self.tenant(ws, false)?;
+        let Some((mut file, staged)) = self.stage_open(ws, &parent, id)? else {
+            // Promoted already, its record not yet made: the same file again.
+            return self.load_meta(ws, file_id);
+        };
+        if file.try_lock().is_err() {
+            return Err(busy());
+        }
+        let path = stage_path(&parent, id);
+        let refused = |e: AppError| {
+            let _ = std::fs::remove_file(&path);
+            e
+        };
+        let upload = staged.upload;
+        // Read again under the lock: a writer may have appended before it let go.
+        let meta = io(file.metadata())?;
+        let received = meta.len() - (4 + STAGE_AREA) as u64;
+        if received != upload.total {
+            return Err(stage_conflict("upload_offset", received));
+        }
+        // Another file under the id is never replaced: the staged upload stays as it is.
+        let dest = anchored(&parent).join(file_id.to_string());
+        let staged_inode = (meta.dev(), meta.ino());
+        let linked = |dest: &Path| -> Result<Option<bool>, AppError> {
+            match std::fs::symlink_metadata(dest) {
+                Ok(m) => Ok(Some((m.dev(), m.ino()) == staged_inode)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(_) => Err(storage()),
+            }
+        };
+        if linked(&dest)? == Some(false) {
+            return Err(id_taken());
+        }
+        let begun = upload.clone();
+        let mut hasher = Sha256::new();
+        let mut head = Vec::with_capacity(HEAD_BYTES);
+        let mut chunk = vec![0u8; READ_CHUNK];
+        let mut read = 0u64;
+        loop {
+            let n = io(file.read(&mut chunk))?;
+            if n == 0 {
+                break;
+            }
+            let wanted = (HEAD_BYTES - head.len()).min(n);
+            head.extend_from_slice(&chunk[..wanted]);
+            hasher.update(&chunk[..n]);
+            read += n as u64;
+        }
+        if read != upload.total {
+            return Err(refused(storage()));
+        }
+        validate_stored_head(&upload.mime, &upload.filename, read, &head).map_err(refused)?;
+        let f = StoredFile {
+            id: file_id,
+            workspace_id: ws,
+            mime: upload.mime,
+            filename: upload.filename,
+            size_bytes: read,
+            sha256: hex::encode(hasher.finalize()),
+            created_at: self.clock.now(),
+            cleanup_due_at: None,
+            deleted_at: None,
+        };
+        let mut header = serde_json::to_vec(&f).map_err(|_| storage())?;
+        if header.len() > STAGE_AREA {
+            return Err(refused(storage()));
+        }
+        header.resize(STAGE_AREA, b' ');
+        io(file.seek(std::io::SeekFrom::Start(4)))?;
+        io(file.write_all(&header))?;
+        io(file.sync_all())?;
+        match std::fs::hard_link(&path, &dest) {
+            Ok(()) => {}
+            // Linked already: this staged file itself (an earlier finish stopped before its staged
+            // name went), or another file that took the id meanwhile, which is never replaced:
+            // the staged upload is put back as it was begun, and kept.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if linked(&dest)? != Some(true) {
+                    io(file.seek(std::io::SeekFrom::Start(0)))?;
+                    io(file.write_all(&stage_area(&begun)?))?;
+                    io(file.sync_all())?;
+                    return Err(id_taken());
+                }
+            }
+            Err(_) => return Err(storage()),
+        }
+        // The staged name goes while the lock is held, so no reader meets its header as a broken
+        // upload's; one already gone is fine.
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(storage()),
+        }
+        drop(file);
+        io(parent.sync_all())?;
+        self.load_meta(ws, file_id)
+    }
+    fn discard_inner(&self, ws: WorkspaceId, id: uuid::Uuid) -> Result<(), AppError> {
+        if !anchored(&self.root)
+            .join(ws.to_string())
+            .try_exists()
+            .map_err(|_| storage())?
+        {
+            return Ok(());
+        }
+        let parent = self.tenant(ws, false)?;
+        let Some((file, _)) = self.stage_open(ws, &parent, id)? else {
+            return Ok(());
+        };
+        if file.try_lock().is_err() {
+            return Err(busy());
+        }
+        match std::fs::remove_file(stage_path(&parent, id)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(storage()),
+        }
+        drop(file);
+        io(parent.sync_all())
+    }
     fn delete_inner(&self, ws: WorkspaceId, id: FileId) -> Result<(), AppError> {
         let p = anchored(&self.root).join(ws.to_string());
         if !p.try_exists().map_err(|_| storage())? {
@@ -473,7 +782,8 @@ impl DiskFiles {
     /// provider's, as studio hands its media out for 24 hours; [`DEVICE_PURPOSE`]: a device's
     /// download or an agent's file address, served from a pool of its own;
     /// [`ATTACHMENT_PURPOSE`]: a person's download of a mail attachment, served as a download
-    /// only, from a pool of its own).
+    /// only, from a pool of its own; [`PREVIEW_PURPOSE`]: a person's preview in the panel, served
+    /// from a pool of its own and by byte range).
     fn signed_url(
         &self,
         ws: WorkspaceId,
@@ -628,6 +938,90 @@ impl ByteSource for Serving {
     }
 }
 
+/// The bytes a staged upload's file (`.{id}.part` in its tenant's directory) keeps before the
+/// upload's own, after a 4-byte length that names exactly this many: the upload's metadata
+/// ([`StagedUpload`]) as JSON padded with spaces. A staged file is never a file's name, so
+/// nothing reads, signs or lists it as one. Its last part overwrites the area with the stored
+/// file's header, padded the same (a header of this length is one `load` reads), and links it
+/// as the file: the bytes are never copied.
+const STAGE_AREA: usize = 4096;
+
+/// `CONFLICT`: another request is writing the staged upload.
+fn busy() -> AppError {
+    stage_conflict("upload_busy", 0)
+}
+
+/// Whether staged upload `a` is the file `b` names: the same total, type, name and person.
+fn same_file(a: &StagedUpload, b: &StagedUpload) -> bool {
+    a.total == b.total && a.mime == b.mime && a.filename == b.filename && a.by == b.by
+}
+
+/// The staged file of upload `id` in tenant directory `parent`.
+fn stage_path(parent: &File, id: uuid::Uuid) -> PathBuf {
+    anchored(parent).join(format!(".{id}.part"))
+}
+
+/// `CONFLICT` `file_exists`: a staged upload is never promoted over another file of its id.
+fn id_taken() -> AppError {
+    AppError {
+        code: jt_app::error::ErrorCode::Conflict,
+        message: "another file has that id; the staged upload is kept".into(),
+        details: serde_json::json!({"reason":"file_exists"}),
+    }
+}
+
+/// The length and area a staged file of `upload` begins with ([`STAGE_AREA`]).
+fn stage_area(upload: &StagedUpload) -> Result<Vec<u8>, AppError> {
+    let mut json = serde_json::to_vec(upload).map_err(|_| storage())?;
+    if json.len() > STAGE_AREA {
+        return Err(storage());
+    }
+    json.resize(STAGE_AREA, b' ');
+    let mut area = (STAGE_AREA as u32).to_be_bytes().to_vec();
+    area.extend_from_slice(&json);
+    Ok(area)
+}
+
+/// A stored file opened at the part a range names ([`DiskFiles::range_stream_inner`]): its
+/// metadata, the file positioned at the part's first byte, and the part (none when the range
+/// names no byte of it).
+struct OpenedPart {
+    f: StoredFile,
+    file: File,
+    part: Option<(u64, u64)>,
+}
+/// A part of a stored file as it is served to a person's preview
+/// ([`FileStore::read_range_stream`]): read from where the file was sought to, at most
+/// [`READ_CHUNK`] bytes at a time, until `left` bytes are read. Unchecked: a part has no hash of
+/// its own. A file that ends before the part does ends the read with an error.
+struct Part {
+    file: tokio::fs::File,
+    /// The bytes of the part still to read.
+    left: u64,
+}
+#[async_trait]
+impl ByteSource for Part {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, AppError> {
+        use tokio::io::AsyncReadExt as _;
+        if self.left == 0 {
+            return Ok(None);
+        }
+        let want = usize::try_from(self.left).map_or(READ_CHUNK, |left| left.min(READ_CHUNK));
+        let mut chunk = vec![0; want];
+        let n = match self.file.read(&mut chunk).await {
+            Ok(n) if n > 0 => n,
+            // Shorter than its header says, or unreadable.
+            _ => {
+                self.left = 0;
+                return Err(storage());
+            }
+        };
+        chunk.truncate(n);
+        self.left -= n as u64;
+        Ok(Some(chunk))
+    }
+}
+
 #[async_trait]
 impl FileStore for DiskFiles {
     async fn probe(&self) -> Result<(), AppError> {
@@ -691,6 +1085,28 @@ impl FileStore for DiskFiles {
                 hasher: Sha256::new(),
                 sha256: f.sha256,
                 done: false,
+            }),
+        })
+    }
+    async fn read_range_stream(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        range: ByteRange,
+    ) -> Result<StreamedPart, AppError> {
+        let this = self.clone();
+        let OpenedPart { f, file, part } =
+            tokio::task::spawn_blocking(move || this.range_stream_inner(ws, id, range))
+                .await
+                .map_err(|_| storage())??;
+        Ok(StreamedPart {
+            mime: f.mime,
+            filename: f.filename,
+            size_bytes: f.size_bytes,
+            part,
+            bytes: Box::new(Part {
+                file: tokio::fs::File::from_std(file),
+                left: part.map_or(0, |(_, len)| len),
             }),
         })
     }
@@ -766,6 +1182,77 @@ impl FileStore for DiskFiles {
             .await
             .map_err(|_| storage())?
     }
+    async fn stage(&self, ws: WorkspaceId, id: uuid::Uuid) -> Result<Option<Staged>, AppError> {
+        let this = self.clone();
+        tokio::task::spawn_blocking(move || this.stage_inner(ws, id))
+            .await
+            .map_err(|_| storage())?
+    }
+    async fn stages(&self, ws: WorkspaceId) -> Result<Vec<Staged>, AppError> {
+        let this = self.clone();
+        tokio::task::spawn_blocking(move || this.stages_inner(ws))
+            .await
+            .map_err(|_| storage())?
+    }
+    async fn stage_begin(&self, upload: &StagedUpload) -> Result<(), AppError> {
+        let this = self.clone();
+        let upload = upload.clone();
+        tokio::task::spawn_blocking(move || this.begin_inner(&upload))
+            .await
+            .map_err(|_| storage())?
+    }
+    async fn stage_append(
+        &self,
+        upload: &StagedUpload,
+        offset: u64,
+        source: &mut dyn ByteSource,
+    ) -> Result<u64, AppError> {
+        use tokio::io::AsyncWriteExt as _;
+        let this = self.clone();
+        let opened = upload.clone();
+        let file = tokio::task::spawn_blocking(move || this.append_open(&opened, offset))
+            .await
+            .map_err(|_| storage())??;
+        // Locked until it is dropped: no other request appends meanwhile.
+        let mut out = tokio::fs::File::from_std(file);
+        let before = (4 + STAGE_AREA) as u64 + offset;
+        let mut written = 0u64;
+        let appended: Result<(), AppError> = async {
+            while let Some(chunk) = source.next_chunk().await? {
+                out.write_all(&chunk).await.map_err(|_| storage())?;
+                written += chunk.len() as u64;
+            }
+            out.flush().await.map_err(|_| storage())?;
+            out.sync_data().await.map_err(|_| storage())?;
+            Ok(())
+        }
+        .await;
+        if let Err(e) = appended {
+            // The part whole or nothing: what came of it is taken back.
+            let _ = out.set_len(before).await;
+            let _ = out.sync_all().await;
+            return Err(e);
+        }
+        // When it last grew is its file's own time (`stage_open`).
+        Ok(offset + written)
+    }
+    async fn stage_finish(
+        &self,
+        ws: WorkspaceId,
+        id: uuid::Uuid,
+        file: FileId,
+    ) -> Result<StoredFile, AppError> {
+        let this = self.clone();
+        tokio::task::spawn_blocking(move || this.finish_inner(ws, id, file))
+            .await
+            .map_err(|_| storage())?
+    }
+    async fn stage_discard(&self, ws: WorkspaceId, id: uuid::Uuid) -> Result<(), AppError> {
+        let this = self.clone();
+        tokio::task::spawn_blocking(move || this.discard_inner(ws, id))
+            .await
+            .map_err(|_| storage())?
+    }
     async fn provider_url(
         &self,
         ws: WorkspaceId,
@@ -785,6 +1272,17 @@ impl FileStore for DiskFiles {
     ) -> Result<Url, AppError> {
         let this = self.clone();
         tokio::task::spawn_blocking(move || this.signed_url(ws, id, e, Some(DEVICE_PURPOSE)))
+            .await
+            .map_err(|_| storage())?
+    }
+    async fn preview_url(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        e: OffsetDateTime,
+    ) -> Result<Url, AppError> {
+        let this = self.clone();
+        tokio::task::spawn_blocking(move || this.signed_url(ws, id, e, Some(PREVIEW_PURPOSE)))
             .await
             .map_err(|_| storage())?
     }
