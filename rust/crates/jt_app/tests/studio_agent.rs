@@ -3077,6 +3077,14 @@ async fn a_person_s_own_cut_and_cover_move_nothing_upstream() {
     no_stale(&g);
     assert!(node(&g, "idea")["approved"].is_object());
     assert_eq!(get(&w, &r.a, r.p).await.next.node, "publish");
+    // The own files wait for their share at their nodes, not at the source.
+    assert_eq!(node(&g, "versions:9x16")["status"], "blocked");
+    assert!(
+        node(&g, "source")["status"]
+            .as_str()
+            .unwrap()
+            .starts_with("done")
+    );
     let p = stored(&w, r.p).await;
     assert_eq!(p.sources.len(), 1);
     let own = p.studio.unwrap().own_files;
@@ -3236,8 +3244,15 @@ async fn a_wait_at_a_node_that_went_holds_nothing() {
     .await
     .unwrap();
     let a = agent(&w).await;
-    guided_steps(&w, &a, p.id, 1..=11, |_| json!({})).await;
+    // Through step 9: `material`'s wait approved, the claim ended.
+    let waited = guided_steps(&w, &a, p.id, 1..=9, |_| json!({})).await;
+    assert_eq!(waited, ["idea", "material"]);
     let token = claim(&w, &a, &stored(&w, p.id).await).await.claim_token;
+    for step in 10..=11 {
+        progress(&w, &a, p.id, &token, step, json!({}))
+            .await
+            .unwrap();
+    }
     let out = progress(&w, &a, p.id, &token, 12, json!({"text": "Our workshop"}))
         .await
         .unwrap();
@@ -3357,11 +3372,13 @@ async fn an_own_file_changes_a_delivered_content_once_shared() {
     )
     .await
     .unwrap();
-    let cut = upload(&w, "mine.mp4", "video/mp4", &mp4(1080, 1920, 4000, true)).await;
+    // Bytes of the person's own (not the agent's cut again).
+    let cut = upload(&w, "mine.mp4", "video/mp4", &mp4(1080, 1920, 4000, false)).await;
     node_files(&w, r.p, "versions:9x16", None, &[&cut])
         .await
         .unwrap();
     assert!(stored(&w, r.p).await.redo.is_none());
+
     let mine = stored(&w, r.p).await.studio.unwrap().own_files[0];
     share(&w, mine).await;
     let redo = stored(&w, r.p).await.redo.unwrap();

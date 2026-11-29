@@ -459,6 +459,22 @@ impl Read {
             .find(|(k, _)| codes.contains(&k.as_str()))
     }
 
+    /// Whether a file node `n` holds waits for its share (`pending_files`): a source at `source`,
+    /// the person's own file elsewhere.
+    fn files_waiting(&self, n: &Node) -> bool {
+        let pending = &self.p.pending_files;
+        if n.key == NodeKey::Source {
+            return pending
+                .iter()
+                .any(|id| self.p.sources.iter().any(|s| s.material_id == *id));
+        }
+        self.runs_at(n).any(|r| {
+            r.actor == RunActor::Person
+                && r.tool == "upload"
+                && r.outputs.material_ids.iter().any(|m| pending.contains(m))
+        })
+    }
+
     /// The agent's name the agent-made outputs are shown with: the claim's, else the last plan's,
     /// else the last run's.
     fn agent(&self) -> Who {
@@ -520,7 +536,9 @@ impl Read {
                 .map_or(json!({}), |(_, f)| f);
             return (NodeStatus::Blocked, why("delivery_held", facts, None));
         }
-        if n.key == NodeKey::Source
+        // A file waiting for its share: at `source` a source, elsewhere the person's own file for
+        // the node (its upload run's output).
+        if self.files_waiting(n)
             && let Some((code, facts)) = self.content_wait(&["files_permission", "files_quality"])
         {
             return (NodeStatus::Blocked, why(&code, facts, None));

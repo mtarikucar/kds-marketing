@@ -472,8 +472,14 @@ pub fn pipeline(f: &Facts) -> Pipeline {
                 let mut ids: Vec<_> = f.p.sources.iter().map(|s| s.material_id).collect();
                 ids.sort();
                 let none = f.p.sources.is_empty() && !captures;
+                // A source waiting for its share holds it; the person's own file for another
+                // node waits at that node (§7.4).
+                let waiting =
+                    f.p.pending_files
+                        .iter()
+                        .any(|id| f.p.sources.iter().any(|s| s.material_id == *id));
                 (
-                    none || (!f.p.sources.is_empty() && !open && f.p.pending_files.is_empty()),
+                    none || (!f.p.sources.is_empty() && !open && !waiting),
                     none,
                     false,
                     hash(json!(ids)),
