@@ -60,7 +60,7 @@ mod support;
 use jt_app::{
     ports::{UnitOfWork, files::FileStore, studio::*},
     usecases::studio::{
-        files::{cleanup_files, file_upload},
+        files::{FileStreamInput, cleanup_files, file_stream, file_upload},
         pieces::piece_submit,
     },
 };
@@ -537,4 +537,312 @@ async fn a_tiktok_video_goes_by_signed_url_only_behind_the_switch() {
             .len(),
         1
     );
+}
+
+/// A phone's QuickTime video (`ftyp` brand `qt  `) is stored up to 200 MB, for a production's
+/// source only: no medium, so no material of the library's and no post takes one (design
+/// 2026-11-29 §5.6.6, D17). A file streamed into the store is judged by its first bytes as one
+/// held whole.
+#[test]
+fn a_quicktime_video_is_stored_up_to_200mb_and_is_a_source_only() {
+    use jt_app::usecases::studio::files::{
+        QUICKTIME, VIDEO_LIMIT, is_media, limit, media_limit, source_only, validate_head,
+    };
+    let check = |bytes: Vec<u8>, mime: &str| {
+        validate_upload(&MediaUpload {
+            bytes,
+            mime: mime.into(),
+            filename: "IMG_0001.MOV".into(),
+        })
+    };
+    let mov = ftyp(b"qt  ", &[*b"qt  "]);
+    assert!(check(mov.clone(), QUICKTIME).is_ok());
+    assert!(check(ftyp(b"zzzz", &[*b"qt  "]), QUICKTIME).is_ok());
+    // Its brand, not another's; and never as an MP4.
+    assert!(check(ftyp(b"isom", &[*b"isom"]), QUICKTIME).is_err());
+    assert!(check(mov.clone(), "video/mp4").is_err());
+    let mut outside = ftyp(b"zzzz", &[]);
+    outside.extend_from_slice(b"qt  ");
+    assert!(check(outside, QUICKTIME).is_err());
+    // 200 MB, and not a byte more.
+    let mut big = vec![0; VIDEO_LIMIT as usize];
+    big[..mov.len()].copy_from_slice(&mov);
+    assert!(check(big.clone(), QUICKTIME).is_ok());
+    big.push(0);
+    assert!(check(big, QUICKTIME).is_err());
+    assert_eq!(limit(QUICKTIME).unwrap(), VIDEO_LIMIT);
+    assert!(!is_media(QUICKTIME));
+    assert!(media_limit(QUICKTIME).is_err());
+    assert!(source_only(QUICKTIME) && source_only(" Video/QuickTime "));
+    for mime in ["video/mp4", "image/jpeg", "image/png", "application/pdf"] {
+        assert!(!source_only(mime), "{mime}");
+    }
+    // The first bytes of a longer file: the same answer, unless they cannot tell.
+    let mut file = mov.clone();
+    file.extend(std::iter::repeat_n(5u8, 10_000));
+    assert!(validate_head(QUICKTIME, "a.mov", file.len() as u64, &file[..4096]).is_ok());
+    assert!(validate_head("video/mp4", "a.mov", file.len() as u64, &file[..4096]).is_err());
+    let mut to_end = file.clone();
+    to_end[..4].fill(0);
+    assert!(
+        check(to_end.clone(), QUICKTIME).is_ok(),
+        "whole, it can tell"
+    );
+    assert!(validate_head(QUICKTIME, "a.mov", to_end.len() as u64, &to_end[..4096]).is_err());
+    assert!(validate_head(QUICKTIME, "a.mov", 0, &[]).is_err());
+    assert!(validate_head(QUICKTIME, "a/b.mov", file.len() as u64, &file[..4096]).is_err());
+}
+
+/// The base64 upload (`studio.file_upload`, the agents' and today's panel's) keeps refusing a
+/// QuickTime video: one comes in a person's stream only.
+#[tokio::test]
+async fn a_base64_upload_refuses_a_quicktime_video() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut w = support::world().await;
+    w.d.files = Arc::new(MemoryFiles::default());
+    let input = serde_json::from_value(json!({
+        "request_key":"mov", "filename":"IMG_0001.MOV", "mime":"video/quicktime",
+        "content":{"kind":"bytes_base64","data":STANDARD.encode(ftyp(b"qt  ", &[*b"qt  "]))}
+    }))
+    .unwrap();
+    let e = file_upload(&w.d, &w.ctx, input).await.unwrap_err();
+    assert_eq!(e.code, jt_app::error::ErrorCode::Validation);
+    assert_eq!(e.details["field"], "media");
+}
+
+/// A body nobody should read: a stream the use case must refuse, or answer, before reading.
+struct Untouched;
+#[async_trait::async_trait]
+impl jt_app::ports::files::ByteSource for Untouched {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, jt_app::error::AppError> {
+        panic!("the body was read")
+    }
+}
+
+/// `n` bytes of `fill` after `head`, a megabyte at a time.
+fn body(head: &[u8], n: usize, fill: u8) -> jt_testkit::fakes::files::Chunks {
+    let mut bytes = head.to_vec();
+    bytes.resize(n, fill);
+    jt_testkit::fakes::files::Chunks(bytes.chunks(1 << 20).map(<[u8]>::to_vec).collect())
+}
+
+fn stream_input(key: &str, filename: &str, mime: &str) -> FileStreamInput {
+    FileStreamInput {
+        request_key: key.into(),
+        filename: filename.into(),
+        content_type: Some(mime.into()),
+        declared_len: None,
+    }
+}
+
+/// `studio.file_stream` (design 2026-11-29 §5.6.5): a person's raw upload, stored as it comes and
+/// checked as `studio.file_upload` checks; a phone's QuickTime video too. A retry with the same
+/// key answers the file stored the first time without reading its body again.
+#[tokio::test]
+async fn a_persons_stream_is_stored_checked_and_replayed_by_its_key() {
+    use jt_app::usecases::studio::files::QUICKTIME;
+    let mut w = support::world().await;
+    let files = Arc::new(MemoryFiles::default());
+    w.d.files = files.clone();
+    let png = b"\x89PNG\r\n\x1a\nstreamed".to_vec();
+    let mut source =
+        jt_testkit::fakes::files::Chunks([png[..3].to_vec(), png[3..].to_vec()].into());
+    let stored = file_stream(
+        &w.d,
+        &w.ctx,
+        FileStreamInput {
+            content_type: Some("Image/PNG; charset=binary".into()),
+            declared_len: Some(png.len() as u64),
+            ..stream_input("shot", "ekran görüntüsü.png", "")
+        },
+        &mut source,
+    )
+    .await
+    .unwrap();
+    assert_eq!(stored.mime, "image/png");
+    assert_eq!(stored.filename, "ekran görüntüsü.png");
+    assert_eq!(stored.size_bytes, png.len() as u64);
+    assert_eq!(stored.workspace_id, w.f.ws);
+    assert_eq!(w.d.files.read(w.f.ws, stored.id).await.unwrap().bytes, png);
+    assert_eq!(record(&w, stored.id), stored);
+    // The same event as a base64 upload in the ledger, said to have come by stream.
+    let entry = w
+        .uow
+        .snapshot()
+        .ledger
+        .into_iter()
+        .map(|row| row.entry)
+        .find(|e| {
+            e.action.as_str() == "studio.file_upload"
+                && e.subject
+                    .as_ref()
+                    .is_some_and(|s| s.id == stored.id.to_string())
+        })
+        .expect("the upload's ledger entry");
+    assert_eq!(entry.payload["via"], "stream");
+    assert_eq!(entry.payload["sha256"], stored.sha256);
+    // A retry answers the same file and reads nothing; another file under the key is a conflict.
+    let again = file_stream(
+        &w.d,
+        &w.ctx,
+        FileStreamInput {
+            content_type: Some("image/png".into()),
+            ..stream_input("shot", "ekran görüntüsü.png", "")
+        },
+        &mut Untouched,
+    )
+    .await
+    .unwrap();
+    assert_eq!(again, stored);
+    let e = file_stream(
+        &w.d,
+        &w.ctx,
+        stream_input("shot", "other.png", "image/png"),
+        &mut Untouched,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, jt_app::error::ErrorCode::Conflict);
+    assert_eq!(files.files.lock().unwrap().len(), 1, "the shot alone");
+    // A phone's video, which only a production's source takes.
+    let mov = ftyp(b"qt  ", &[*b"qt  "]);
+    let stored = file_stream(
+        &w.d,
+        &w.ctx,
+        stream_input("mov", "IMG_0001.MOV", QUICKTIME),
+        &mut body(&mov, 3 << 20, 7),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (stored.mime.as_str(), stored.size_bytes),
+        (QUICKTIME, 3 << 20)
+    );
+}
+
+/// A stream is checked before and as it is read: its type is one the store keeps and its first
+/// bytes are of it, its name one the store takes, its length within the type's limit (a declared
+/// one refused before the body is read); nothing is stored for a refused one.
+#[tokio::test]
+async fn a_stream_is_refused_for_its_type_name_and_size() {
+    use jt_app::error::ErrorCode;
+    use jt_app::usecases::studio::files::{IMAGE_LIMIT, VIDEO_LIMIT};
+    let mut w = support::world().await;
+    let files = Arc::new(MemoryFiles::default());
+    w.d.files = files.clone();
+    let png = b"\x89PNG\r\n\x1a\nimage".to_vec();
+    let refused = |e: jt_app::error::AppError| (e.code, e.details["field"].clone());
+    for (input, bytes) in [
+        // Not the type it says, no type, a type the store does not keep.
+        (stream_input("a", "a.jpg", "image/jpeg"), png.clone()),
+        (stream_input("b", "a.mp4", "video/mp4"), ftyp(b"qt  ", &[])),
+        (
+            FileStreamInput {
+                content_type: None,
+                ..stream_input("c", "a.png", "")
+            },
+            png.clone(),
+        ),
+        (
+            stream_input("d", "a.png", "application/octet-stream"),
+            png.clone(),
+        ),
+        (stream_input("e", "a.heic", "image/heic"), png.clone()),
+        // A name the store does not take, or none; an empty body.
+        (stream_input("f", "../a.png", "image/png"), png.clone()),
+        (stream_input("g", "", "image/png"), png.clone()),
+        (stream_input("h", "a.png", "image/png"), Vec::new()),
+    ] {
+        let e = file_stream(
+            &w.d,
+            &w.ctx,
+            input,
+            &mut jt_testkit::fakes::files::Chunks::of(&bytes),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(refused(e), (ErrorCode::Validation, json!("media")));
+    }
+    // Over the type's limit: a declared length before anything is read, a body as it grows.
+    let e = file_stream(
+        &w.d,
+        &w.ctx,
+        FileStreamInput {
+            declared_len: Some(VIDEO_LIMIT + 1),
+            ..stream_input("i", "a.mp4", "video/mp4")
+        },
+        &mut Untouched,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.details["reason"], "too_large");
+    assert_eq!(e.details["max_bytes"], VIDEO_LIMIT);
+    let e = file_stream(
+        &w.d,
+        &w.ctx,
+        stream_input("j", "a.png", "image/png"),
+        &mut body(&png, IMAGE_LIMIT as usize + 1, 0),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused(e.clone()), (ErrorCode::Validation, json!("media")));
+    assert_eq!(e.details["reason"], "too_large");
+    assert_eq!(e.details["max_bytes"], IMAGE_LIMIT);
+    // A key is needed.
+    let e = file_stream(
+        &w.d,
+        &w.ctx,
+        stream_input(" ", "a.png", "image/png"),
+        &mut Untouched,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused(e), (ErrorCode::Validation, json!("request_key")));
+    // Nothing was stored: no bytes, and no record but the fixture's.
+    assert!(files.files.lock().unwrap().is_empty());
+    assert_eq!(w.uow.snapshot().studio.files.len(), 1);
+}
+
+/// Only a person in person holding `materials.work` streams a file: an agent uploads with
+/// `studio.file_upload`.
+#[tokio::test]
+async fn a_stream_is_a_persons_with_materials_work() {
+    use jt_app::error::ErrorCode;
+    use jt_ledger::Actor;
+    use jt_tenancy::{AgentConnectionId, Permission};
+    let mut w = support::world().await;
+    w.d.files = Arc::new(MemoryFiles::default());
+    let mut without = w.ctx.clone();
+    without.permissions.remove(&Permission::MaterialsWork);
+    let e = file_stream(
+        &w.d,
+        &without,
+        stream_input("a", "a.png", "image/png"),
+        &mut Untouched,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    let Actor::Human { user_id } = w.ctx.actor else {
+        panic!("the fixture is a person")
+    };
+    let connection_id = AgentConnectionId::new_v7();
+    let agent = jt_app::ctx::Ctx {
+        actor: Actor::Agent {
+            user_id,
+            connection_id,
+        },
+        agent_connection_id: Some(connection_id),
+        ..w.ctx.clone()
+    };
+    let e = file_stream(
+        &w.d,
+        &agent,
+        stream_input("b", "a.png", "image/png"),
+        &mut Untouched,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert_eq!(e.details["reason"], "human_required");
 }

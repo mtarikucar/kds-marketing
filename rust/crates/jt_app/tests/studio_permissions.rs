@@ -321,6 +321,7 @@ fn expected_permissions(action: &str) -> &'static [Permission] {
     use Permission::*;
     match action {
         "file_upload" => &[MaterialsWork],
+        "file_stream" => &[MaterialsWork],
         "material_add" => &[MaterialsWork],
         "material_get" => &[MaterialsWork],
         "materials_list" => &[MaterialsWork],
@@ -505,6 +506,20 @@ async fn call_studio(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
+        )
+        .await
+        .map(|_| ()),
+        // A person's raw stream: its request is read off the headers, its body is the file.
+        "file_stream" => studio::files::file_stream(
+            d,
+            ctx,
+            studio::files::FileStreamInput {
+                request_key: v["request_key"].as_str().unwrap_or("test").into(),
+                filename: v["filename"].as_str().unwrap_or("a.png").into(),
+                content_type: v["content_type"].as_str().map(str::to_owned),
+                declared_len: None,
+            },
+            &mut jt_testkit::fakes::files::Chunks::of(b"\x89PNG\r\n\x1a\npermission"),
         )
         .await
         .map(|_| ()),
@@ -989,6 +1004,9 @@ async fn every_studio_use_case_asks_its_module_permission() {
                 serde_json::to_value(jt_studio::MaterialPolicy::default()).unwrap()
             }
             "posting_policy_set" => json!({}),
+            "file_stream" => {
+                json!({"request_key":"test","filename":"a.png","content_type":"image/png"})
+            }
             "brand_set" => {
                 json!({"tokens":jt_studio::compose::BrandTokens::default(),"expected_revision":0})
             }

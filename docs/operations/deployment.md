@@ -176,6 +176,7 @@ The integrated sources define the following limits:
 | Route / transport | Body limit and source |
 |---|---|
 | `POST /api/studio/files`, `POST /api/studio/slots/{slot_id}/piece` | **280,000,000 bytes**, explicit `DefaultBodyLimit` in [panel router](../../rust/crates/adapters/jt_panel_http/src/lib.rs) |
+| `POST /api/studio/files/stream` | Streamed, never buffered whole: the stored file's own limit by its type, **200,000,000 bytes** for an MP4 or QuickTime video (`VIDEO_LIMIT`), 25,000,000 for an image, 20,000,000 for a PDF (`jt_app::usecases::studio::files`); a declared `Content-Length` over it is refused before the body is read, a body idle for 60 s is refused (`STREAM_IDLE`) |
 | Other panel API body extractors | Axum's default **2,097,152 bytes (2 MiB)**; the panel router does not override it globally |
 | `/mcp` | **280,000,000 bytes**, `with_max_request_body_bytes` in [MCP HTTP service](../../rust/crates/adapters/jt_mcp/src/http.rs) |
 | Meta webhooks | **3,145,728 bytes (3 MiB)**, `META_BODY_LIMIT` in [webhook router](../../rust/crates/adapters/jt_webhook/src/lib.rs) |

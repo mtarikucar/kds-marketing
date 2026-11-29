@@ -2,7 +2,10 @@
 use crate::{
     ctx::Ctx,
     error::AppError,
-    ports::{connectors::MediaUpload, files::StoredFile},
+    ports::{
+        connectors::MediaUpload,
+        files::{ByteSource, StoredFile},
+    },
     usecases::{Deps, ledger_entry},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -20,6 +23,10 @@ pub const VIDEO_LIMIT: u64 = 200_000_000;
 pub const PDF_LIMIT: u64 = 20_000_000;
 /// `application/pdf`.
 pub const PDF: &str = "application/pdf";
+/// `video/quicktime`, as a phone records a video: stored for a production's source only, never a
+/// post's medium (design 2026-11-29 §5.6.6, D17; [`source_only`]). Only a person's streamed
+/// upload (`studio.file_stream`) takes one; the agent renders an MP4 from it.
+pub const QUICKTIME: &str = "video/quicktime";
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum UploadContent {
@@ -37,21 +44,31 @@ pub struct FileUploadInput {
 pub fn invalid() -> AppError {
     AppError::validation("invalid media", json!({"field":"media"}))
 }
-/// The largest stored file of type `mime`: an image, an MP4 video or a PDF; any other type is
-/// `VALIDATION` "invalid media".
+/// The largest stored file of type `mime`: an image, an MP4 or QuickTime video or a PDF; any other
+/// type is `VALIDATION` "invalid media".
 pub fn limit(mime: &str) -> Result<u64, AppError> {
     match mime {
         "image/jpeg" | "image/png" | "image/webp" | "image/gif" => Ok(IMAGE_LIMIT),
-        "video/mp4" => Ok(VIDEO_LIMIT),
+        "video/mp4" | QUICKTIME => Ok(VIDEO_LIMIT),
         PDF => Ok(PDF_LIMIT),
         _ => Err(invalid()),
     }
 }
 /// Whether a stored file of type `mime` can be a medium: a material, or what a post shows. A PDF
-/// is stored for the knowledge base only.
+/// is stored for the knowledge base only; a QuickTime video for a production's source only
+/// ([`source_only`]).
 pub fn is_media(mime: &str) -> bool {
-    limit(mime).is_ok() && mime != PDF
+    limit(mime).is_ok() && mime != PDF && mime != QUICKTIME
 }
+/// Whether a stored file of type `mime` may be a production's source but is never what a post
+/// shows: a QuickTime video (design 2026-11-29 §5.6.6). A delivery, a proposal and a piece that
+/// would show one are refused `media_not_postable`; the agent renders an MP4 from it instead.
+pub fn source_only(mime: &str) -> bool {
+    mime.trim().eq_ignore_ascii_case(QUICKTIME)
+}
+/// The `reason` a delivery, a proposal or a piece is refused for when it would show a stored
+/// file that is a production's source only ([`source_only`]).
+pub const MEDIA_NOT_POSTABLE: &str = "media_not_postable";
 /// [`limit`] for a medium ([`is_media`]): a PDF is `VALIDATION` "invalid media" too.
 pub fn media_limit(mime: &str) -> Result<u64, AppError> {
     if is_media(mime) {
@@ -61,21 +78,31 @@ pub fn media_limit(mime: &str) -> Result<u64, AppError> {
     }
 }
 pub fn validate_upload(u: &MediaUpload) -> Result<(), AppError> {
-    let max = limit(&u.mime)?;
-    if u.bytes.is_empty()
-        || u.bytes.len() as u64 > max
-        || !crate::usecases::files::filename_ok(&u.filename)
-    {
+    validate_head(&u.mime, &u.filename, u.bytes.len() as u64, &u.bytes)
+}
+/// `Ok` for a file of type `mime` named `filename`, `size` bytes long, whose first bytes are
+/// `head` (all of them when `head` is `size` bytes long), as [`validate_upload`] judges a file
+/// held whole: a type the store keeps, `1..=` its limit, a name it takes, and first bytes that are
+/// that type's. What a streamed upload is checked by (`usecases::files::validate_stored_head`),
+/// given the first [`crate::usecases::files::HEAD_BYTES`] bytes: the same answer as for the whole
+/// file, except that a video whose `ftyp` box does not fit in them is refused.
+pub fn validate_head(mime: &str, filename: &str, size: u64, head: &[u8]) -> Result<(), AppError> {
+    let max = limit(mime)?;
+    if size == 0 || size > max || !crate::usecases::files::filename_ok(filename) {
         return Err(invalid());
     }
-    let b = &u.bytes;
-    let matches = match u.mime.as_str() {
+    let whole = head.len() as u64 == size;
+    let b = head;
+    let matches = match mime {
         "image/jpeg" => b.starts_with(&[0xff, 0xd8, 0xff]),
         "image/png" => b.starts_with(b"\x89PNG\r\n\x1a\n"),
         "image/gif" => b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a"),
         "image/webp" => b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP"),
-        "video/mp4" => mp4_file_type(b)
-            .is_some_and(|ftyp| mp4_brand(&ftyp[..4]) || ftyp[8..].chunks_exact(4).any(mp4_brand)),
+        "video/mp4" => mp4_file_type(b, whole).is_some_and(|ftyp| brands(ftyp).any(mp4_brand)),
+        // A QuickTime movie names the `qt  ` brand (Apple's QuickTime File Format, `ftyp`).
+        QUICKTIME => {
+            mp4_file_type(b, whole).is_some_and(|ftyp| brands(ftyp).any(|brand| brand == b"qt  "))
+        }
         PDF => b.starts_with(b"%PDF-"),
         _ => false,
     };
@@ -84,14 +111,22 @@ pub fn validate_upload(u: &MediaUpload) -> Result<(), AppError> {
     }
     Ok(())
 }
+/// The brands an `ftyp` payload names: its major brand, then its compatible brands (never its
+/// minor version).
+fn brands(ftyp: &[u8]) -> impl Iterator<Item = &[u8]> {
+    std::iter::once(&ftyp[..4]).chain(ftyp[8..].chunks_exact(4))
+}
 /// Read only the declared ftyp box: major brand, minor version, then four-byte
-/// compatible brands. Never interpret following boxes or the minor version as brands.
-fn mp4_file_type(bytes: &[u8]) -> Option<&[u8]> {
+/// compatible brands. Never interpret following boxes or the minor version as brands. `bytes` is
+/// the whole file when `whole`, else its first bytes: a box that runs to the end of the file
+/// (size 0) is then not known.
+fn mp4_file_type(bytes: &[u8], whole: bool) -> Option<&[u8]> {
     if bytes.get(4..8)? != b"ftyp" {
         return None;
     }
     let size = u32::from_be_bytes(bytes.get(..4)?.try_into().ok()?);
     let (size, header) = match size {
+        0 if !whole => return None,
         0 => (bytes.len(), 8),
         1 => (
             usize::try_from(u64::from_be_bytes(bytes.get(8..16)?.try_into().ok()?)).ok()?,
@@ -228,6 +263,10 @@ async fn file_upload_in(
 ) -> Result<StoredFile, AppError> {
     key(&i.request_key)?;
     limit(&i.mime)?;
+    // A phone's QuickTime video comes as a person's stream only (`studio.file_stream`).
+    if source_only(&i.mime) {
+        return Err(invalid());
+    }
     // Only a digest of bytes/URLs reaches request storage.
     let payload = json!(crate::usecases::hash_token(&encode(&i)?.to_string()));
     {
@@ -288,6 +327,192 @@ async fn file_upload_in(
             &payload,
             &encode(&file)?,
         )
+        .await?;
+    stage.commit_started = true;
+    r.commit().await?;
+    Ok(file)
+}
+
+/// How long a streamed upload ([`file_stream`]) may go without its client sending a byte before
+/// it is refused and nothing is stored.
+pub const STREAM_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// `studio.file_stream`'s request, as its route reads it off the request's headers; the body is
+/// the file itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileStreamInput {
+    /// `X-Jeeta-Request-Key`: a retry with the same key answers the file stored the first time.
+    pub request_key: String,
+    /// `X-Jeeta-Filename`, decoded.
+    pub filename: String,
+    /// `Content-Type`, as sent: the file's type.
+    pub content_type: Option<String>,
+    /// `Content-Length`, when sent: a length over the type's limit is refused before the body is
+    /// read.
+    pub declared_len: Option<u64>,
+}
+
+/// `VALIDATION` "invalid media" naming a file over its type's limit of `max` bytes.
+fn too_large(max: u64) -> AppError {
+    AppError::validation(
+        format!("a file of this type is at most {max} bytes"),
+        json!({"field":"media","reason":"too_large","max_bytes":max}),
+    )
+}
+
+/// `source`, refused once it yields more than `limit` bytes or sends nothing for `idle`.
+struct Bounded<'a> {
+    source: &'a mut dyn ByteSource,
+    read: u64,
+    limit: u64,
+    idle: std::time::Duration,
+    over: bool,
+    stalled: bool,
+}
+
+#[async_trait::async_trait]
+impl ByteSource for Bounded<'_> {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, AppError> {
+        let Ok(next) = tokio::time::timeout(self.idle, self.source.next_chunk()).await else {
+            self.stalled = true;
+            return Err(stalled(self.idle));
+        };
+        let Some(chunk) = next? else {
+            return Ok(None);
+        };
+        self.read += chunk.len() as u64;
+        if self.read > self.limit {
+            self.over = true;
+            return Err(too_large(self.limit));
+        }
+        Ok(Some(chunk))
+    }
+}
+
+/// `VALIDATION` naming `body`: a body that sent nothing for `idle`.
+fn stalled(idle: std::time::Duration) -> AppError {
+    AppError::validation(
+        format!("the body sent nothing for {} seconds", idle.as_secs()),
+        json!({"field":"body"}),
+    )
+}
+
+/// `studio.file_stream` (panel; `materials.work`, a person in person; design 2026-11-29 §5.6.5,
+/// D17): stores the file `source` yields, the request's raw body, as [`file_upload`] stores one
+/// and with its checks (an image, an MP4 video or a PDF up to its type's limit, a name the store
+/// takes, first bytes of the type the request names), and also a phone's QuickTime video
+/// ([`QUICKTIME`], up to [`VIDEO_LIMIT`]), which only a production's source takes. The body is
+/// written to the file store as it comes (`FileStore::put_stream`: the disk store holds a chunk
+/// at a time), never decoded from base64 nor held whole; a declared length over the limit is
+/// refused before it is read, and so is a body that grows past it or sends nothing for
+/// [`STREAM_IDLE`]. Replayed by `request_key`: a retry answers the file stored the first time
+/// without reading its body again. Answers the stored file as [`file_upload`] does; the ledger
+/// records it as `studio.file_upload` (`via: stream`).
+pub async fn file_stream(
+    d: &Deps,
+    ctx: &Ctx,
+    i: FileStreamInput,
+    source: &mut dyn ByteSource,
+) -> Result<StoredFile, AppError> {
+    ctx.require_any(crate::usecases::studio::permissions::for_use_case(
+        "studio.file_stream",
+    ))?;
+    if super::library::person(ctx).is_none() {
+        return Err(super::library::person_required("body"));
+    }
+    key(&i.request_key)?;
+    let mime = i
+        .content_type
+        .as_deref()
+        .and_then(|t| t.split(';').next())
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    let max = limit(&mime)?;
+    if !crate::usecases::files::filename_ok(&i.filename) {
+        return Err(invalid());
+    }
+    if i.declared_len.is_some_and(|len| len > max) {
+        return Err(too_large(max));
+    }
+    // What a replay must match: the key's file is the one named so, of this type.
+    let payload = json!(crate::usecases::hash_token(
+        &json!({"filename": i.filename, "mime": mime}).to_string()
+    ));
+    {
+        let mut r = d.uow.tenant(ctx.workspace_id).await?;
+        super::chain::active(r.as_mut()).await?;
+        if let Some(v) = r
+            .studio()
+            .request_replay("studio.file_stream", &i.request_key, &payload)
+            .await?
+        {
+            return decode(v);
+        }
+    }
+    let id = FileId(d.ids.uuid());
+    let mut bounded = Bounded {
+        source,
+        read: 0,
+        limit: max,
+        idle: STREAM_IDLE,
+        over: false,
+        stalled: false,
+    };
+    // No byte write occurs under a DB lock; a fresh id keeps competing uploads apart.
+    let stored = d
+        .files
+        .put_stream(ctx.workspace_id, id, &mime, &i.filename, &mut bounded)
+        .await;
+    let file = match stored {
+        Ok(file) => file,
+        Err(_) if bounded.over => return Err(too_large(max)),
+        Err(_) if bounded.stalled => return Err(stalled(STREAM_IDLE)),
+        // A stream that fails leaves nothing stored (`ByteSource`).
+        Err(e) => return Err(e),
+    };
+    let mut stage = Staging::new();
+    stage.ids.push(id);
+    stage.files.push(file.clone());
+    let result = file_stream_in(d, ctx, &i.request_key, &payload, file, &mut stage).await;
+    stage.compensate(d, ctx.workspace_id).await;
+    result
+}
+async fn file_stream_in(
+    d: &Deps,
+    ctx: &Ctx,
+    request_key: &str,
+    payload: &Value,
+    file: StoredFile,
+    stage: &mut Staging,
+) -> Result<StoredFile, AppError> {
+    let mut r = d.uow.tenant(ctx.workspace_id).await?;
+    super::chain::active(r.as_mut()).await?;
+    if let Some(v) = r
+        .studio()
+        .request_replay("studio.file_stream", request_key, payload)
+        .await?
+    {
+        return decode(v);
+    }
+    // The bytes were checked as they were stored; what the store keeps of the file says it is
+    // there, under the same fence as cleanup, without reading it whole again.
+    if file.workspace_id != ctx.workspace_id || !d.files.exists(ctx.workspace_id, file.id).await? {
+        return Err(AppError::not_found("file"));
+    }
+    r.studio().save_file(file.clone()).await?;
+    r.ledger()
+        .append(ledger_entry(
+            ctx,
+            "studio.file_upload",
+            "studio_file",
+            file.id,
+            json!({"sha256":file.sha256,"size_bytes":file.size_bytes,"mime":file.mime,
+                   "via":"stream"}),
+        )?)
+        .await?;
+    r.studio()
+        .request_receipt("studio.file_stream", request_key, payload, &encode(&file)?)
         .await?;
     stage.commit_started = true;
     r.commit().await?;

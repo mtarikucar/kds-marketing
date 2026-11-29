@@ -833,3 +833,193 @@ async fn a_range_of_a_file_is_streamed_alone() {
     assert!(failed);
     std::fs::remove_dir_all(p).unwrap();
 }
+
+/// The first bytes of an MP4 (`isom`) or QuickTime (`qt  `) video: its `ftyp` box.
+fn ftyp(brand: &[u8; 4]) -> Vec<u8> {
+    let mut b = vec![0, 0, 0, 20];
+    b.extend_from_slice(b"ftyp");
+    b.extend_from_slice(brand);
+    b.extend_from_slice(&[0, 0, 0, 0]);
+    b.extend_from_slice(brand);
+    b
+}
+
+/// Every type studio keeps streams into the store, checked by its first bytes as a file held
+/// whole is (a person's streamed upload, design 2026-11-29 §5.6.5): images, an MP4 or QuickTime
+/// video, a PDF; a type its bytes are not is refused and leaves nothing behind.
+#[tokio::test]
+async fn every_studio_type_streams_and_is_checked_by_its_first_bytes() {
+    use jt_testkit::fakes::files::Chunks;
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let d = disk(&p);
+    let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe0];
+    jpeg.extend([1u8; 100]);
+    let mut webp = b"RIFF\0\0\0\0WEBP".to_vec();
+    webp.extend([2u8; 40]);
+    for (mime, head) in [
+        ("image/jpeg", jpeg),
+        ("image/png", b"\x89PNG\r\n\x1a\nimage".to_vec()),
+        ("image/gif", b"GIF89a-image".to_vec()),
+        ("image/webp", webp),
+        ("video/mp4", ftyp(b"isom")),
+        ("video/quicktime", ftyp(b"qt  ")),
+        ("application/pdf", b"%PDF-1.7 file".to_vec()),
+    ] {
+        // Split so the type is told only once the head has come in pieces.
+        let mut body = head.clone();
+        body.extend(std::iter::repeat_n(9u8, 200_000));
+        let id = FileId::new_v7();
+        let mut source = Chunks(
+            [
+                body[..3].to_vec(),
+                body[3..10].to_vec(),
+                body[10..].to_vec(),
+            ]
+            .into(),
+        );
+        let f = d
+            .put_stream(ws, id, mime, "file.bin", &mut source)
+            .await
+            .unwrap_or_else(|e| panic!("{mime}: {e:?}"));
+        assert_eq!(f.size_bytes, body.len() as u64, "{mime}");
+        assert_eq!(f.mime, mime);
+        let back = d.read(ws, id).await.unwrap();
+        assert_eq!(back.bytes, body, "{mime}");
+        assert_eq!(f.sha256, hex_of(&body));
+    }
+    let before = std::fs::read_dir(p.join(ws.to_string())).unwrap().count();
+    // Not its type: an MP4 named QuickTime and the other way round, a JPEG named PNG, an empty
+    // file, an `ftyp` box too long for the head, one that runs to the end of the file.
+    let mut long = vec![0, 0, 0x20, 0];
+    long.extend_from_slice(b"ftypqt  \0\0\0\0");
+    long.extend(std::iter::repeat_n(b'q', 0x2000));
+    let mut endless = vec![0, 0, 0, 0];
+    endless.extend_from_slice(b"ftypqt  \0\0\0\0qt  ");
+    endless.extend(std::iter::repeat_n(0u8, 8000));
+    for (mime, body) in [
+        ("video/quicktime", ftyp(b"isom")),
+        ("video/mp4", ftyp(b"qt  ")),
+        ("image/png", vec![0xff, 0xd8, 0xff, 0xe0, 1, 2]),
+        ("image/png", Vec::new()),
+        ("video/quicktime", long),
+        ("video/quicktime", endless),
+        ("video/x-msvideo", b"RIFF\0\0\0\0AVI ".to_vec()),
+    ] {
+        let mut source = Chunks::of(&body);
+        let e = d
+            .put_stream(ws, FileId::new_v7(), mime, "file.bin", &mut source)
+            .await
+            .unwrap_err();
+        assert_eq!(e.code, jt_app::error::ErrorCode::Validation, "{mime}");
+    }
+    assert_eq!(
+        std::fs::read_dir(p.join(ws.to_string())).unwrap().count(),
+        before
+    );
+    std::fs::remove_dir_all(p).unwrap();
+}
+
+/// A 200 MB video streams into the store holding a chunk at a time: what came before is on disk
+/// while the next chunk is asked for. One byte more is refused and leaves nothing behind.
+#[tokio::test]
+async fn a_200_mb_video_streams_a_chunk_at_a_time() {
+    use jt_app::usecases::studio::files::VIDEO_LIMIT;
+    use sha2::Digest;
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let d = disk(&p);
+    // 200 MB of an MP4, 64 KiB at a time, made as asked for.
+    let id = FileId::new_v7();
+    let mut source = Generated::new(&p, ws, VIDEO_LIMIT);
+    let f = d
+        .put_stream(ws, id, "video/mp4", "clip.mp4", &mut source)
+        .await
+        .unwrap();
+    assert_eq!(f.size_bytes, VIDEO_LIMIT);
+    assert_eq!(f.sha256, hex::encode(source.hasher.clone().finalize()));
+    // Half way through, the half already sent was on disk, not held.
+    assert!(
+        source.checked,
+        "the store was never seen writing as it went"
+    );
+    assert!(d.exists(ws, id).await.unwrap());
+    // 200 MB and one byte: refused, nothing kept, temporary or not.
+    let names = |p: &std::path::Path| -> Vec<String> {
+        std::fs::read_dir(p.join(ws.to_string()))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect()
+    };
+    let before = names(&p);
+    let mut source = Generated::new(&p, ws, VIDEO_LIMIT + 1);
+    let e = d
+        .put_stream(ws, FileId::new_v7(), "video/mp4", "clip.mp4", &mut source)
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, jt_app::error::ErrorCode::Validation);
+    assert_eq!(names(&p), before);
+    std::fs::remove_dir_all(p).unwrap();
+}
+
+/// `size` bytes of an MP4 made 64 KiB at a time as they are asked for, hashed as they go; half
+/// way, it looks at the tenant's directory: a temporary file there already holds what was sent
+/// before the chunk now asked for, but for the one chunk the store may still be writing.
+struct Generated {
+    dir: PathBuf,
+    left: u64,
+    sent: u64,
+    half: u64,
+    checked: bool,
+    hasher: sha2::Sha256,
+}
+
+impl Generated {
+    fn new(root: &std::path::Path, ws: WorkspaceId, size: u64) -> Self {
+        use sha2::Digest;
+        Generated {
+            dir: root.join(ws.to_string()),
+            left: size,
+            sent: 0,
+            half: size / 2,
+            checked: false,
+            hasher: sha2::Sha256::new(),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl jt_app::ports::files::ByteSource for Generated {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, jt_app::error::AppError> {
+        use sha2::Digest;
+        if self.left == 0 {
+            return Ok(None);
+        }
+        if !self.checked && self.sent >= self.half {
+            let largest = std::fs::read_dir(&self.dir)
+                .unwrap()
+                .map(|e| e.unwrap())
+                .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+                .map(|e| e.metadata().unwrap().len())
+                .max()
+                .unwrap_or(0);
+            // All of it but the last chunk, which the store's file may still be writing.
+            assert!(
+                largest + 64 * 1024 >= self.sent,
+                "{largest} on disk of {} sent",
+                self.sent
+            );
+            self.checked = true;
+        }
+        let n = self.left.min(64 * 1024);
+        let mut chunk = vec![(self.sent % 251) as u8; n as usize];
+        if self.sent == 0 {
+            let head = ftyp(b"isom");
+            chunk[..head.len()].copy_from_slice(&head);
+        }
+        self.hasher.update(&chunk);
+        self.left -= n;
+        self.sent += n;
+        Ok(Some(chunk))
+    }
+}

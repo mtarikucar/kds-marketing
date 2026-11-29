@@ -21,6 +21,7 @@ fn studio_routes_have_exact_catalog_twins() {
             ("GET", "/api/studio/learned"),
             ("POST", "/api/studio/judgments"),
             ("POST", "/api/studio/files"),
+            ("POST", "/api/studio/files/stream"),
             ("POST", "/api/studio/slots/{slot_id}/piece"),
             ("GET", "/api/studio/pending"),
             ("GET", "/api/studio/slots/{slot_id}"),
@@ -144,4 +145,123 @@ async fn tiktok_posting_routes_are_served_behind_the_strategy_gate() {
         "STRATEGY_REQUIRED",
     )
     .await;
+}
+
+/// `POST /api/studio/files/stream` (`studio.file_stream`, design 2026-11-29 §5.6.5): the file is
+/// the raw body, its type `Content-Type`, its name `X-Jeeta-Filename` (URL-encoded, as the panel
+/// sends it), the retry key `X-Jeeta-Request-Key`; the answer is the stored file, as
+/// `POST /api/studio/files` answers it. A body past axum's 2 MiB default is read as a stream.
+#[tokio::test]
+async fn a_file_streams_as_the_raw_body_of_a_persons_request() {
+    use axum::body::Body;
+    use axum::http::{Request, header};
+    use jt_testkit::fakes::files::MemoryFiles;
+    use jt_testkit::panel::{REQUESTED_WITH, ok_json};
+    use std::sync::Arc;
+    let mut p = Panel::new().await;
+    p.deps.files = Arc::new(MemoryFiles::default());
+    p.app = jt_panel_http::router(jt_panel_http::AppState {
+        deps: p.deps.clone(),
+        gate: Arc::new(jt_testkit::fakes::ModulesReadyGate(Arc::new(
+            jt_pg::PgStrategyGate::new(p.db.pool.clone()),
+        ))),
+        cookie_secure: false,
+        panel_dir: None,
+    });
+    let (cookie, _) = p.register("stream@studio.test", "Stream").await;
+    let upload = |cookie: Option<&str>, headers: &[(&str, &str)], body: Vec<u8>| {
+        let mut req =
+            Request::post("/api/studio/files/stream").header(REQUESTED_WITH.0, REQUESTED_WITH.1);
+        if let Some(cookie) = cookie {
+            req = req.header(header::COOKIE, cookie);
+        }
+        for (name, value) in headers {
+            req = req.header(*name, *value);
+        }
+        req.body(Body::from(body)).unwrap()
+    };
+    let png = b"\x89PNG\r\n\x1a\nstreamed".to_vec();
+    let headers = [
+        ("content-type", "image/png"),
+        (
+            "x-jeeta-filename",
+            "ekran%20g%C3%B6r%C3%BCnt%C3%BCs%C3%BC.png",
+        ),
+        ("x-jeeta-request-key", "shot-1"),
+    ];
+    let stored = ok_json(p.call(upload(Some(&cookie), &headers, png.clone())).await).await;
+    assert!(stored["id"].is_string(), "{stored}");
+    assert_eq!(stored["filename"], "ekran görüntüsü.png");
+    assert_eq!(stored["mime"], "image/png");
+    assert_eq!(stored["size_bytes"], png.len());
+    // A retry with the same key is the same file.
+    let again = ok_json(p.call(upload(Some(&cookie), &headers, png.clone())).await).await;
+    assert_eq!(again["id"], stored["id"]);
+    // A phone's QuickTime video, larger than a JSON body may be.
+    let mut mov = b"\x00\x00\x00\x14ftypqt  \x00\x00\x00\x00qt  ".to_vec();
+    mov.resize(3 << 20, 7);
+    let video = ok_json(
+        p.call(upload(
+            Some(&cookie),
+            &[
+                ("content-type", "video/quicktime"),
+                ("x-jeeta-filename", "IMG_0001.MOV"),
+                ("x-jeeta-request-key", "mov-1"),
+            ],
+            mov,
+        ))
+        .await,
+    )
+    .await;
+    assert_eq!(video["mime"], "video/quicktime");
+    assert_eq!(video["size_bytes"], 3 << 20);
+    // A header missing or not decoding, or bytes not of the type said, is 422 naming it.
+    for (headers, field) in [
+        (
+            vec![("content-type", "image/png"), ("x-jeeta-request-key", "a")],
+            "filename",
+        ),
+        (
+            vec![("content-type", "image/png"), ("x-jeeta-filename", "a.png")],
+            "request_key",
+        ),
+        (
+            vec![
+                ("content-type", "image/png"),
+                ("x-jeeta-filename", "%FF.png"),
+                ("x-jeeta-request-key", "b"),
+            ],
+            "filename",
+        ),
+        (
+            vec![
+                ("content-type", "image/jpeg"),
+                ("x-jeeta-filename", "a.jpg"),
+                ("x-jeeta-request-key", "c"),
+            ],
+            "media",
+        ),
+    ] {
+        let body = expect_error(
+            p.call(upload(Some(&cookie), &headers, png.clone())).await,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "VALIDATION",
+        )
+        .await;
+        assert_eq!(body["details"]["field"], field, "{body}");
+    }
+    // Signed in only.
+    expect_error(
+        p.call(upload(None, &headers, png)).await,
+        StatusCode::UNAUTHORIZED,
+        "UNAUTHENTICATED",
+    )
+    .await;
+    // The panel's own: no agent tool reaches it.
+    let row = jt_app::catalog::find("studio.file_stream").unwrap();
+    assert!(row.panel_only && row.mcp_tool.is_none());
+    assert_eq!(
+        jt_app::gate::gating_module("studio.file_stream"),
+        Some("materials")
+    );
 }
