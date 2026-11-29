@@ -54,8 +54,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0058_content_studio`.
-const MIGRATIONS: i64 = 58;
+/// Migrations `0001_foundation` through `0059_content_studio_redaction`.
+const MIGRATIONS: i64 = 59;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -273,6 +273,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0059_content_studio_redaction",
         "0058_content_studio",
         "0057_prospect_purpose",
         "0056_auto_reply_owner_items",
@@ -1398,6 +1399,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0056_auto_reply_owner_items.up.sql"),
         include_str!("../../../../migrations/0057_prospect_purpose.up.sql"),
         include_str!("../../../../migrations/0058_content_studio.up.sql"),
+        include_str!("../../../../migrations/0059_content_studio_redaction.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1435,6 +1437,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0059_content_studio_redaction.down.sql"),
         include_str!("../../../../migrations/0058_content_studio.down.sql"),
         include_str!("../../../../migrations/0057_prospect_purpose.down.sql"),
         include_str!("../../../../migrations/0056_auto_reply_owner_items.down.sql"),

@@ -134,13 +134,18 @@ async fn the_log_and_a_finished_run_are_fixed() {
         "update studio_runs set redacted_at = now() where status <> 'running'",
         "update studio_runs set prompt = null, params = null, summary = null, \
          redacted_at = now(), tool = 'other' where status <> 'running'",
+        // A redaction keeps every command's op, target, item and field (0059).
+        "update studio_edit_log set commands = '[{\"op\": \"move\", \"item\": \"c1\"}]', \
+         redacted_at = now()",
+        "update studio_edit_log set commands = '[{\"op\": \"trim\"}]', redacted_at = now()",
     ];
     for sql in refused {
         refuses(&mut tx, sql).await;
     }
     // The redactions go through, once.
     sqlx::query(
-        "update studio_edit_log set commands = '[{\"op\": \"trim\"}]', redacted_at = now()",
+        "update studio_edit_log set commands = '[{\"op\": \"trim\", \"item\": \"c1\"}]', \
+         redacted_at = now()",
     )
     .execute(tx.conn())
     .await
@@ -159,6 +164,31 @@ async fn the_log_and_a_finished_run_are_fixed() {
     ] {
         refuses(&mut tx, sql).await;
     }
+    // A running run redacted keeps no prompt, settings or summary (0059's check), and its
+    // redaction is never undone (the trigger), finished or not.
+    sqlx::query(
+        "update studio_runs set prompt = null, params = null, summary = null, \
+         redacted_at = now() where workspace_id = $1 and status = 'running'",
+    )
+    .bind(ws.as_uuid())
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    sqlx::query("savepoint s").execute(tx.conn()).await.unwrap();
+    let e = sqlx::query("update studio_runs set prompt = 'back' where status = 'running'")
+        .execute(tx.conn())
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("studio_runs_redacted_rule"), "{e}");
+    sqlx::query("rollback to savepoint s")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    refuses(
+        &mut tx,
+        "update studio_runs set redacted_at = null where status = 'running'",
+    )
+    .await;
     let changed = sqlx::query(
         "update studio_runs set status = 'failed', finished_at = now(), revision = 2 \
          where workspace_id = $1 and status = 'running'",
@@ -215,7 +245,7 @@ async fn the_tables_hold_their_rules() {
         (
             "a document past its size",
             format!(
-                "{edit_bare}jsonb_build_object('revision', 1, 'kind', 'video', 'pad', repeat('x', 270000)), now(), now())"
+                "{edit_bare}jsonb_build_object('revision', 1, 'kind', 'video', 'pad', repeat('x', 800000)), now(), now())"
             ),
         ),
         (

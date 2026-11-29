@@ -1,4 +1,5 @@
-//! `studio_runs` (migration `0058_content_studio`): one row per piece of work at a node of a
+//! `studio_runs` (migrations `0058_content_studio`, `0059_content_studio_redaction`): one row per
+//! piece of work at a node of a
 //! production. The table's checks, keys and trigger (`studio_runs_finished_fixed`) hold the
 //! rules of `jt_app::ports::studio_runs`; a write that breaks one, or names an area the workspace
 //! does not hold, is `INTERNAL`.
@@ -233,6 +234,18 @@ impl StudioRunRepo for PgTenantRepos {
             return Err(AppError::conflict("studio run changed"));
         }
         let (cost_minor, currency, cost_basis) = cost_columns(row)?;
+        // A run redacted while it ran stays redacted: its finish writes no prompt, settings or
+        // summary (0059's check refuses them on a redacted row).
+        let redacted = old.redacted_at.is_some();
+        let (prompt, params, summary) = if redacted {
+            (None, None, None)
+        } else {
+            (
+                row.prompt.as_deref(),
+                row.params.clone(),
+                row.summary.as_deref(),
+            )
+        };
         // What a finish leaves as it was: the area, node, aspect, step, actor, request key and
         // start.
         let written = sqlx::query(
@@ -255,9 +268,9 @@ impl StudioRunRepo for PgTenantRepos {
         .bind(row.deviation)
         .bind(encode(&row.inputs)?)
         .bind(encode(&row.outputs)?)
-        .bind(row.prompt.as_deref())
-        .bind(row.params.clone())
-        .bind(row.summary.as_deref())
+        .bind(prompt)
+        .bind(params)
+        .bind(summary)
         .bind(row.error_code.as_deref())
         .bind(row.finished_at)
         .bind(revision(row.revision)?)
