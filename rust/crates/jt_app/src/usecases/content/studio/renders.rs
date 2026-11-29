@@ -563,7 +563,7 @@ pub async fn render_add(d: &Deps, ctx: &Ctx, i: RenderInput) -> Result<RenderAdd
     let after = loaded.pipeline(&p, ctx.now);
     let mut released = None;
     if i.kind != RenderKind::Proxy {
-        gates::answer(&mut p, std::slice::from_ref(&node), ctx.now);
+        gates::answer(&mut p, &after, std::slice::from_ref(&node), ctx.now);
         let branches: Vec<String> = after
             .nodes
             .iter()

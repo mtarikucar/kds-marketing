@@ -319,6 +319,15 @@ pub(crate) async fn available_among(
     brand_logo: Option<MaterialId>,
 ) -> Result<BTreeSet<MaterialId>, AppError> {
     let mut ids: BTreeSet<_> = p.sources.iter().map(|s| s.material_id).collect();
+    // The person's own files for the studio's document nodes are the area's too (§7.4).
+    if let Some(studio) = &p.studio {
+        ids.extend(
+            studio
+                .own_files
+                .iter()
+                .filter(|id| listed.iter().any(|m| m.id == **id && m.erased_at.is_none())),
+        );
+    }
     for id in &p.production_ids {
         if let Some(row) = r.studio_productions().get_production(*id).await?
             && row.production.status == ProductionStatus::Completed
@@ -882,6 +891,9 @@ pub async fn project_materials(
     if p.sources.len() > MAX_SOURCES {
         return Err(invalid("add", "at most 100 project sources"));
     }
+    // Sources added or taken away may change an inferred kind: the studio keeps no record at a
+    // node the production no longer draws (design 2026-11-29 §7.5).
+    crate::usecases::content::studio::settle_records(r.as_mut(), &mut p, ctx.now).await?;
     let p = save(r.as_mut(), ctx, p, "studio.project.materials_changed").await?;
     if emptied && p.needs_agent(ctx.now) {
         let capture = p.requests.iter().any(|q| {
@@ -999,6 +1011,7 @@ pub async fn project_request_update(
     p.requests[index].status = i.status;
     p.requests[index].material_ids = i.material_ids;
     p.requests[index].resolved_at = (i.status != RequestStatus::Open).then_some(ctx.now);
+    crate::usecases::content::studio::settle_records(r.as_mut(), &mut p, ctx.now).await?;
     let p = save(r.as_mut(), ctx, p, "studio.project.request_updated").await?;
     // The last capture answered gives the area back to the agent.
     if i.status == RequestStatus::Done && p.needs_agent(ctx.now) {

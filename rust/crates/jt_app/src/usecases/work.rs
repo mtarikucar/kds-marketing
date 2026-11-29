@@ -210,6 +210,17 @@ pub enum WorkKind {
     /// An agent key that holds `content.work` and never declared its generation models (design
     /// 2026-11-29 §9.2, §10.5).
     StudioModelsDeclare,
+    /// A step the agent did in guided mode waits for the person's approval (design 2026-11-29
+    /// §10.5).
+    ContentStepApproval {
+        project_id: uuid::Uuid,
+        node: String,
+    },
+    /// The agent's re-plan could not place some of the person's changes (§4.4).
+    ContentEditConflict {
+        project_id: uuid::Uuid,
+        edit_id: jt_studio::EditId,
+    },
     ContentMaterialRequest {
         project_id: uuid::Uuid,
         request_id: uuid::Uuid,
@@ -404,6 +415,8 @@ impl WorkKind {
             WorkKind::StudioMaterialAnalysis { .. } => "studio.material_analysis_claim",
             WorkKind::ContentArea { .. } => "content.area_claim",
             WorkKind::StudioModelsDeclare => "content.models_declare",
+            WorkKind::ContentStepApproval { .. } => "content.step_approve",
+            WorkKind::ContentEditConflict { .. } => "content.edit_command",
             WorkKind::ContentMaterialRequest { .. } => "studio.project_request_update",
             WorkKind::ContentAreaHeld { .. } => "content.area_redo",
             WorkKind::SocialSchedule { .. } => "social.version_schedule",
@@ -666,11 +679,49 @@ async fn pending_as_seen(
                 super::content::studio::SummaryFacts,
             )>,
         > = None;
-        for p in repos
+        let areas = repos
             .studio_projects()
             .list_areas(false, None, None)
-            .await?
-        {
+            .await?;
+        // The person's studio items (design 2026-11-29 §10.5) read the areas' edit documents once.
+        let mut conflicts = std::collections::BTreeMap::new();
+        if person && manage {
+            let ids: Vec<uuid::Uuid> = areas.iter().map(|p| p.id).collect();
+            for chunk in ids.chunks(crate::ports::studio_edits::MAX_EDITS_READ) {
+                for (project, id, count) in repos.studio_edits().conflict_counts(chunk).await? {
+                    if count > 0 {
+                        conflicts.insert(project, id);
+                    }
+                }
+            }
+        }
+        for p in areas {
+            if person && manage {
+                if let Some(node) = p.studio.as_ref().and_then(|s| s.gate()) {
+                    projects.push(WorkItem {
+                        kind: WorkKind::ContentStepApproval {
+                            project_id: p.id,
+                            node: node.to_owned(),
+                        },
+                        priority: 2,
+                        hint: "A step the agent did waits for your approval in the content's \
+                               studio (Bu adımı onayla), or say what should change."
+                            .into(),
+                    });
+                }
+                if let Some(edit_id) = conflicts.get(&p.id) {
+                    projects.push(WorkItem {
+                        kind: WorkKind::ContentEditConflict {
+                            project_id: p.id,
+                            edit_id: *edit_id,
+                        },
+                        priority: 2,
+                        hint: "The agent rewrote the edit and some of your changes no longer \
+                               find their place: keep or drop each in the content's studio."
+                            .into(),
+                    });
+                }
+            }
             // No area is offered before the first frame: its delivery could not be accepted.
             if agent && work && frame.is_some() && p.needs_agent(ctx.now) {
                 if facts.is_none() {
@@ -694,7 +745,11 @@ async fn pending_as_seen(
                     kind: WorkKind::ContentArea {
                         project_id: p.id,
                         expected_revision: p.revision,
-                        redo_note: p.redo.as_ref().map(|r| r.note.clone()),
+                        redo_note: p
+                            .redo
+                            .as_ref()
+                            .map(|r| r.note.clone())
+                            .filter(|n| !n.is_empty()),
                         studio,
                     },
                     priority: 3,
@@ -1763,6 +1818,8 @@ fn work_module(kind: &WorkKind) -> Option<&'static str> {
         WorkKind::StudioMaterialProduction { .. }
         | WorkKind::ContentArea { .. }
         | WorkKind::StudioModelsDeclare
+        | WorkKind::ContentStepApproval { .. }
+        | WorkKind::ContentEditConflict { .. }
         | WorkKind::ContentMaterialRequest { .. }
         | WorkKind::ContentAreaHeld { .. } => "content",
         _ => return None,

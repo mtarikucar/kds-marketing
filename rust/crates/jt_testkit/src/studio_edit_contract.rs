@@ -388,6 +388,33 @@ pub async fn edit_documents_follow_their_revision(uow: Arc<dyn UnitOfWork>) {
             .unwrap()
             .is_empty()
     );
+    // Their conflicts counted as stored, with no document decoded.
+    let counts = t
+        .studio_edits()
+        .conflict_counts(&[a1, a2, Uuid::now_v7()])
+        .await
+        .unwrap();
+    let mut want: Vec<_> = expected
+        .iter()
+        .map(|r| {
+            let n = r
+                .document
+                .overrides
+                .iter()
+                .filter(|o| o.state == jt_studio::edit::OverrideState::Conflict)
+                .count();
+            (r.project_id, r.id, n)
+        })
+        .collect();
+    want.sort_by_key(|x| x.1);
+    assert_eq!(counts, want);
+    assert!(
+        t.studio_edits()
+            .conflict_counts(&[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 /// A revision's row is written once; it names a document of the workspace; the log reads newest

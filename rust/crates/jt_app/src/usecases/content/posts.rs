@@ -158,6 +158,12 @@ pub enum WaitCode {
     FilesPermission,
     FilesQuality,
     DeliveryHeld,
+    /// The content studio: a step done in guided mode waits for the person's approval
+    /// (design 2026-11-29 §10.6); `facts.node` names it.
+    StepApproval,
+    /// The content studio: a person's change the agent's re-plan could not place (§4.4);
+    /// `facts.edit_id`, `facts.count`.
+    EditConflict,
     CheckHold,
     Failed,
     TiktokDraft,
@@ -237,9 +243,25 @@ pub struct MaterialRef {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FilesTarget {
-    Capture { project_id: Uuid, request_id: Uuid },
-    Need { shoot_request_id: ShootRequestId },
-    SpecialDay { key: String, year: i32 },
+    Capture {
+        project_id: Uuid,
+        request_id: Uuid,
+    },
+    Need {
+        shoot_request_id: ShootRequestId,
+    },
+    SpecialDay {
+        key: String,
+        year: i32,
+    },
+    /// One's own file for a studio node (design 2026-11-29 §7.4): `source`, `material`,
+    /// `image` (with the photo item), `cover`, `versions:{aspect}` (a photo's with its item).
+    Node {
+        project_id: Uuid,
+        node_id: String,
+        #[serde(default)]
+        item: Option<jt_studio::edit::ItemId>,
+    },
 }
 
 /// What `Gerek yok` closes.
@@ -280,6 +302,15 @@ pub struct RowActions {
     pub reconnect: Option<CapabilityId>,
     pub acknowledge: Option<SlotRef>,
     pub connect: bool,
+    /// `Stüdyoda aç` (design 2026-11-29 §10.6): any row of an area, for a viewer holding
+    /// `content.work` or `content.manage`.
+    pub studio: Option<StudioRef>,
+}
+
+/// A content's studio, by its area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct StudioRef {
+    pub project_id: Uuid,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -628,6 +659,8 @@ pub(crate) fn file_state(
 struct Facts {
     now: OffsetDateTime,
     knowledge_empty: bool,
+    /// The knowledge base's settings (none before it is made): the post gate reads them.
+    knowledge: Option<jt_knowledge::KnowledgeSettings>,
     post_approval: bool,
     braked: bool,
     control_revision: u64,
@@ -654,6 +687,9 @@ struct Facts {
     materials_agent: AgentReach,
     lib: materials::Library,
     content_module: bool,
+    /// By area, its edit document's id and how many of the person's changes are in conflict
+    /// (design 2026-11-29 §4.4).
+    edits: BTreeMap<Uuid, (jt_studio::EditId, usize)>,
 }
 
 impl Facts {
@@ -661,6 +697,17 @@ impl Facts {
         d: &Deps,
         r: &mut dyn TenantRepos,
         now: OffsetDateTime,
+    ) -> Result<Self, AppError> {
+        Self::read_for(d, r, now, None).await
+    }
+
+    /// [`Facts::read`] of one area only (`only`: the area and the workspace's material listing
+    /// its caller read already): no other area's rows, no loose post, no second listing.
+    async fn read_for(
+        d: &Deps,
+        r: &mut dyn TenantRepos,
+        now: OffsetDateTime,
+        only: Option<(&ProductionProject, &[Material])>,
     ) -> Result<Self, AppError> {
         let settings_k = r.knowledge().settings().await?;
         let frame = r.strategy().current_approved().await?;
@@ -672,7 +719,18 @@ impl Facts {
         let control = r.studio_control().read_control().await?;
         let braked = control.is_braked(LaneKind::Organic);
         let settings = r.studio_posts().posting_settings().await?;
-        let areas = r.studio_projects().list_live_areas().await?;
+        let areas = match only {
+            Some((p, _)) => vec![p.clone()],
+            None => r.studio_projects().list_live_areas().await?,
+        };
+        // The areas' edit documents, in reads of at most a page each.
+        let mut edits = BTreeMap::new();
+        let ids: Vec<Uuid> = areas.iter().map(|p| p.id).collect();
+        for chunk in ids.chunks(crate::ports::studio_edits::MAX_EDITS_READ) {
+            for (project, id, count) in r.studio_edits().conflict_counts(chunk).await? {
+                edits.insert(project, (id, count));
+            }
+        }
         let lib = materials::library(r, now).await?;
         // Every planned post; those of no content in the window, and the weekly slots of the
         // window that have no post.
@@ -688,7 +746,8 @@ impl Facts {
         let mut loose: Vec<SlotId> = all_posts
             .iter()
             .filter(|p| {
-                p.publish_at >= from
+                only.is_none()
+                    && p.publish_at >= from
                     && request_keys
                         .get(&p.package_request_id)
                         .is_none_or(|k| area_key(k).is_none())
@@ -697,15 +756,18 @@ impl Facts {
             .collect();
         let posts: BTreeMap<SlotId, PlannedPost> =
             all_posts.into_iter().map(|p| (p.slot_id, p)).collect();
-        let weekly = r
-            .studio()
-            .list_slots(SlotQuery {
-                from,
-                until: now + Duration::days(POST_WINDOW_DAYS),
-                hypothesis_id: None,
-                lane: Some(LaneKind::Organic),
-            })
-            .await?;
+        let weekly = if only.is_some() {
+            Vec::new()
+        } else {
+            r.studio()
+                .list_slots(SlotQuery {
+                    from,
+                    until: now + Duration::days(POST_WINDOW_DAYS),
+                    hypothesis_id: None,
+                    lane: Some(LaneKind::Organic),
+                })
+                .await?
+        };
         loose.extend(
             weekly
                 .iter()
@@ -740,7 +802,10 @@ impl Facts {
                 ids.extend(p.material_ids.iter().copied());
             }
         }
-        let library_materials = r.studio_materials().list_materials().await?;
+        let library_materials = match only {
+            Some((_, listed)) => listed.to_vec(),
+            None => r.studio_materials().list_materials().await?,
+        };
         // A need's and a day's pending files are found by what they were attached for.
         for m in &library_materials {
             if m.upload_for.is_some() && m.share.is_none() && m.erased_at.is_none() {
@@ -820,6 +885,7 @@ impl Facts {
         Ok(Facts {
             now,
             knowledge_empty,
+            knowledge: settings_k,
             post_approval,
             braked,
             control_revision: control.revision,
@@ -842,6 +908,7 @@ impl Facts {
             materials_agent: reach[2],
             lib,
             content_module,
+            edits,
         })
     }
 
@@ -1076,6 +1143,26 @@ fn content_row(f: &Facts, v: &Viewer, p: &ProductionProject) -> Built {
             WaitCode::Capture,
             q.created_at,
             json!({"request": q.text, "request_id": q.id}),
+        ));
+    }
+    // The studio's (design 2026-11-29 §10.6): a guided step waiting for the person's approval,
+    // and the person's changes a re-plan could not place. Proposals are not waits (D42).
+    if let Some((node, at)) = p.studio.as_ref().and_then(|s| {
+        let id = s.gate()?;
+        let at = s.nodes.get(id).and_then(|n| n.done.as_ref()).map(|d| d.at);
+        Some((id.to_owned(), at))
+    }) {
+        waits.push(wait(
+            WaitCode::StepApproval,
+            at.unwrap_or(p.updated_at),
+            json!({"node": node}),
+        ));
+    }
+    if let Some((edit_id, count)) = f.edits.get(&p.id).filter(|(_, n)| *n > 0) {
+        waits.push(wait(
+            WaitCode::EditConflict,
+            p.updated_at,
+            json!({"edit_id": edit_id, "count": count}),
         ));
     }
     let decider_files = v.decider && v.has(Permission::MaterialsWork);
@@ -1787,12 +1874,16 @@ fn area_rows(f: &Facts, v: &Viewer, p: &ProductionProject) -> Vec<Built> {
             status: b.row.status,
         })
         .collect();
+    let studio = f.content_module && v.any(&[Permission::ContentWork, Permission::ContentManage]);
     for b in &mut out {
         b.row.siblings = all
             .iter()
             .filter(|s| s.row_id != b.row.id)
             .cloned()
             .collect();
+        if studio {
+            b.row.actions.studio = Some(StudioRef { project_id: p.id });
+        }
     }
     out
 }
@@ -2311,6 +2402,47 @@ fn parse_row_id(id: &str) -> Option<(&str, Uuid)> {
 
 /// `content.post_get` (panel; the page's permissions): one row even when no list holds it (an
 /// archived content's, a retired post: `actions` is then empty).
+/// What the content studio's graph reads of Paylaşımlar for one area (design 2026-11-29 §3.2,
+/// §3.3): its rows as the page lists them for this viewer (its `content` row's waits, and one row
+/// per post or version), and the postable accounts, each with whether a person's step stands
+/// before a post on it goes out (the effective post gate).
+pub(crate) struct StudioRows {
+    pub rows: Vec<PostRow>,
+    pub postable: Vec<(Capability, bool)>,
+    /// How the content agents can be reached now (read once for the page's own waits).
+    pub content_agent: AgentReach,
+}
+
+/// [`StudioRows`] of area `p` (none for an archived one, which the page no longer lists).
+pub(crate) async fn studio_rows(
+    d: &Deps,
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    p: &ProductionProject,
+    listed: &[Material],
+) -> Result<StudioRows, AppError> {
+    let f = Facts::read_for(d, r, ctx.now, Some((p, listed))).await?;
+    let v = Viewer::of(ctx);
+    let rows = if p.archived {
+        Vec::new()
+    } else {
+        area_rows(&f, &v, p).into_iter().map(|b| b.row).collect()
+    };
+    let postable = f
+        .postable
+        .iter()
+        .map(|c| {
+            let gate = crate::usecases::social::approval::post_gate(c, f.knowledge.as_ref());
+            (c.clone(), gate.is_some())
+        })
+        .collect();
+    Ok(StudioRows {
+        rows,
+        postable,
+        content_agent: f.content_agent,
+    })
+}
+
 pub async fn post_get(d: &Deps, ctx: &Ctx, i: PostGetInput) -> Result<PostDetail, AppError> {
     let (kind, id) = parse_row_id(&i.row_id).ok_or_else(|| AppError::not_found("post"))?;
     let mut r = open(d, ctx).await?;

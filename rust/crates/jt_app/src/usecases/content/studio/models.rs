@@ -112,7 +112,7 @@ fn text_ok(text: &str, max: usize, required: bool) -> bool {
 }
 
 /// The revoked keys of the workspace.
-async fn revoked(r: &mut dyn TenantRepos) -> Result<BTreeSet<ApiKeyId>, AppError> {
+pub(crate) async fn revoked(r: &mut dyn TenantRepos) -> Result<BTreeSet<ApiKeyId>, AppError> {
     Ok(r.api_keys()
         .list()
         .await?
@@ -182,6 +182,11 @@ pub(crate) struct ModelFacts {
 }
 
 impl ModelFacts {
+    /// Every declared model of the workspace, live and retired.
+    pub(crate) fn models(&self) -> &[ModelRow] {
+        &self.models
+    }
+
     pub(crate) async fn read(r: &mut dyn TenantRepos) -> Result<ModelFacts, AppError> {
         Ok(ModelFacts {
             settings: r

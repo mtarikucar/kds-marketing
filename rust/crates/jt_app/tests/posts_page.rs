@@ -817,7 +817,10 @@ async fn a_read_only_member_sees_every_row_and_no_action() {
     let viewer = member(&w, &[Permission::ContentWork]);
     let page = read(&w, &viewer, json!({})).await;
     let r = row(&page, &out.row.id);
-    assert_eq!(r.actions, Default::default());
+    // The way into the studio is the one action, and no write (design 2026-11-29 §10.6).
+    let mut actions = r.actions.clone();
+    assert!(actions.studio.take().is_some());
+    assert_eq!(actions, Default::default());
     assert!(!page.composer.allowed);
     let e = content::posts(
         &w.d,
@@ -1372,7 +1375,9 @@ async fn a_planned_post_says_what_holds_it() {
     let viewer = member(&w, &[Permission::ContentWork]);
     let seen = row(&read(&w, &viewer, json!({})).await, &id).clone();
     assert_eq!(seen.waits[0].code, WaitCode::Approval);
-    assert_eq!(seen.actions, Default::default());
+    let mut actions = seen.actions.clone();
+    assert!(actions.studio.take().is_some());
+    assert_eq!(actions, Default::default());
     w.approval_of(cap, false).await;
     // Paused on its account.
     let ws = w.f.ws;
