@@ -5036,7 +5036,7 @@
       "models": "Modeller"
     },
     "upload": {
-      "too_many_uploads": "Aynı anda çok fazla yükleme var; biri bitince tekrar dene.",
+      "too_many_uploads": "Yarım kalan yüklemelerin çok. Aynı dosyayı yeniden seçersen kaldığı yerden sürer; ötekiler bir gün içinde silinir.",
       "too_large": "Bu dosya çok büyük (en çok {{max}}).",
       "type": "Bu dosya türü alınmaz.",
       "cancelled": "Yükleme durduruldu.",
@@ -5061,7 +5061,8 @@
     "aspects": {
       "label": "Biçim",
       "change": "Biçimi değiştir",
-      "last": "En az bir biçim kalır."
+      "last": "En az bir biçim kalır.",
+      "confirm": "Yine de değiştir"
     },
     "aspect": {
       "9x16": "Dikey 9:16",
@@ -5151,7 +5152,8 @@
       "done": "Dosyan eklendi.",
       "refused": "Bu dosya alınmaz.",
       "progress": "Yükleniyor · %{{n}}",
-      "cancel": "Vazgeç"
+      "cancel": "Vazgeç",
+      "forItem": "{{n}}. görsel için yükle"
     },
     "approve": "Bu adımı onayla",
     "approved": "Onayladın.",
@@ -5193,7 +5195,8 @@
       "label": "Altyazılar",
       "cue": "{{n}}. altyazı",
       "voice": "Seslendirme metni",
-      "music": "Müzik · {{label}}"
+      "music": "Müzik · {{label}}",
+      "at": "{{s}} sn"
     },
     "preview": {
       "label": "Önizleme",
@@ -5382,12 +5385,34 @@
       "clip_out_of_range": "Klip, kaynağının süresini aşıyor.",
       "not_keepable": "Bu değişiklik yeni kurguya sığmıyor; ancak bırakılabilir.",
       "kind_fixed": "Bu içeriğin türü kurgu yazılınca belli oldu; artık değişmez.",
-      "model_unknown": "Bu model artık seçilemiyor."
+      "model_unknown": "Bu model artık seçilemiyor.",
+      "one_file": "Buraya tek dosya konur.",
+      "not_for_node": "Bu adım bu türde dosya almaz.",
+      "item_required": "Önce görseli seç.",
+      "item_unknown": "Bu görsel artık yok.",
+      "source_only": "Bu video yalnızca ham çekime eklenir.",
+      "file_not_media": "Bu dosya bir görsel ya da video değil.",
+      "not_uploadable": "Bu adıma dosya eklenmez.",
+      "duplicate": "Aynı dosya iki kez seçildi."
     },
     "loading": "Stüdyo yükleniyor",
     "error": "Stüdyo yüklenemedi.",
     "gone": "Bu içerik artık listede değil.",
-    "close": "Kapat"
+    "close": "Kapat",
+    "dropped": {
+      "line": "Bununla birlikte kalktı: {{what}}.",
+      "request": "“{{note}}” isteğin",
+      "requestBare": "bir isteğin",
+      "requests": "{{count}} isteğin",
+      "nodes": "{{names}} onayı",
+      "and": " ve "
+    },
+    "reload": {
+      "line": "Panelin yeni bir sürümü var.",
+      "button": "Yenile"
+    },
+    "noAccess": "Bu içeriği görme iznin yok.",
+    "stepsChanged": "Ajan bu arada değiştirdi:"
   },
   "email": {
     "title": "E-posta ayarları",

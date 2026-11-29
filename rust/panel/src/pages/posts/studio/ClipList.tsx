@@ -38,7 +38,10 @@ const unlockable = (item: EditItem) => item.locked.filter((f) => f !== 'removed'
 
 /** A small still of a file: a video's frame at `atMs`, an image, or the kind's icon. */
 export function Poster({ media, atMs = 0, className }: { media: MediaRef | undefined; atMs?: number; className?: string }) {
-  const [failed, setFailed] = useState(false);
+  // The address that failed to load: a newer one (signed again) is tried.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const failed = !!media?.url && failedUrl === media.url;
+  const setFailed = () => setFailedUrl(media?.url ?? null);
   const box = cn('relative flex shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-muted', className ?? 'h-10 w-16');
   if (!media?.url || failed) {
     const Icon = media?.mime.startsWith('video/') ? Clapperboard : ImageIcon;
@@ -47,9 +50,9 @@ export function Poster({ media, atMs = 0, className }: { media: MediaRef | undef
   return (
     <span className={box}>
       {media.mime.startsWith('video/') ? (
-        <video aria-hidden="true" src={`${media.url}#t=${(atMs / 1000).toFixed(1)}`} preload="metadata" muted playsInline className="h-full w-full object-cover" onError={() => setFailed(true)} />
+        <video aria-hidden="true" src={`${media.url}#t=${(atMs / 1000).toFixed(1)}`} preload="metadata" muted playsInline className="h-full w-full object-cover" onError={setFailed} />
       ) : (
-        <img alt="" src={media.url} className="h-full w-full object-cover" onError={() => setFailed(true)} />
+        <img alt="" src={media.url} className="h-full w-full object-cover" onError={setFailed} />
       )}
     </span>
   );
@@ -143,6 +146,14 @@ export function ClipList({ edit, media, choices, kind, canEdit, send, onFrame, s
     while (to >= 0 && to < items.length && items[to].removed) to += dir;
     moveTo(from, to);
   };
+  // A row moved by the keyboard keeps the focus on its handle wherever it lands.
+  const refocus = useRef<string | null>(null);
+  useEffect(() => {
+    const id = refocus.current;
+    if (!id) return;
+    refocus.current = null;
+    list.current?.querySelector<HTMLButtonElement>(`[data-handle="${id}"]`)?.focus();
+  }, [items]);
   const live = items.filter((i) => !i.removed);
   const label = (index: number) => (photo ? t('postsStudio.items.item', { n: index + 1 }) : t('postsStudio.clip.n', { n: index + 1 }));
 
@@ -202,9 +213,12 @@ export function ClipList({ edit, media, choices, kind, canEdit, send, onFrame, s
                   onPointerMove={moveDrag}
                   onPointerUp={endDrag}
                   onPointerCancel={() => setDrag(null)}
+                  data-handle={item.id}
                   onKeyDown={(e) => {
-                    if (e.key === 'ArrowUp') { e.preventDefault(); stepTo(index, -1); }
-                    if (e.key === 'ArrowDown') { e.preventDefault(); stepTo(index, 1); }
+                    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+                    e.preventDefault();
+                    refocus.current = item.id;
+                    stepTo(index, e.key === 'ArrowUp' ? -1 : 1);
                   }}
                 >
                   <GripVertical aria-hidden="true" className="h-4 w-4" />

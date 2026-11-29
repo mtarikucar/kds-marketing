@@ -1,9 +1,9 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { studioSet, type ModelNodeOut, type StudioNode } from '@/api/postsStudio';
+import { studioNode, type ModelNodeOut, type StudioNode } from '@/api/postsStudio';
 import { Button } from '@/components/ui';
 import { inputClass } from '../../StudioShared';
-import { useModels, useStudioWrite } from './queries';
+import { useModels, useStudioSetFresh, useStudioWrite } from './queries';
 import { jobKindWord, liveModels, modelOption, priceWords } from './words';
 
 /**
@@ -21,10 +21,19 @@ export function ModelPanel({ projectId, node, model, onSettings }: { projectId: 
   const shown = model.used
     ? models.data?.declared.find((m) => m.key === model.used!.key) ?? null
     : models.data?.declared.find((m) => m.id === model.choice?.model_id) ?? null;
-  const set = useStudioWrite((value: string) => studioSet(projectId, {
-    expected_revision: node.actions.model!.expected_revision,
-    models: { [model.job_kind]: value || null },
-  }));
+  const fresh = useStudioSetFresh();
+  // An agent's report in between moves the area: sent again when this content's model is still as seen.
+  const set = useStudioWrite(
+    (value: string) => fresh.set(
+      projectId,
+      node.actions.model!.expected_revision,
+      { models: { [model.job_kind]: value || null } },
+      async () => ((await studioNode(projectId, node.id)).model?.production ?? null) === (model.production ?? null),
+      (g) => g.nodes.find((n) => n.id === node.id)?.actions.model?.expected_revision ?? g.revision,
+    ),
+    undefined,
+    { projectId, nodeId: node.id },
+  );
   const price = priceWords(t, shown?.price ?? null, i18n.language);
   return (
     <section aria-label={jobKindWord(t, model.job_kind)} className="space-y-3">

@@ -8,6 +8,7 @@ import {
   type Aspect,
   type Consequence,
   type DeclaredModel,
+  type Dropped,
   type GraphKind,
   type JobKind,
   type ModelsOut,
@@ -114,6 +115,26 @@ export function nodeNameById(t: TFunction, id: string | null | undefined, kind: 
   }
   if (key === 'model') return t('postsStudio.node.model');
   return stageWord(t, key, kind);
+}
+
+/**
+ * What a change of kind or formats dropped with the nodes it took away (`StudioSetOut.dropped`,
+ * §7.2), in one short line; `null` when nothing was.
+ */
+export function droppedLine(t: TFunction, dropped: Dropped | null | undefined, kind: GraphKind = 'video'): string | null {
+  if (!dropped) return null;
+  const parts: string[] = [];
+  const requests = dropped.requests;
+  if (requests.length === 1) {
+    const note = requests[0].note?.trim();
+    parts.push(note ? t('postsStudio.dropped.request', { note: note.length > 60 ? `${note.slice(0, 59)}…` : note }) : t('postsStudio.dropped.requestBare'));
+  } else if (requests.length > 1) parts.push(t('postsStudio.dropped.requests', { count: requests.length }));
+  const names = [...new Set(dropped.nodes.map((id) => {
+    const suffix = id.split(':')[1] ?? '';
+    return keyOf(id) === 'publish' && isAspect(suffix) ? aspectName(t, suffix) : nodeNameById(t, id, kind);
+  }))].filter(Boolean);
+  if (names.length) parts.push(t('postsStudio.dropped.nodes', { names: names.join(', ') }));
+  return parts.length ? t('postsStudio.dropped.line', { what: parts.join(t('postsStudio.dropped.and')) }) : null;
 }
 
 const PLATFORMS: Record<string, string> = {
@@ -304,7 +325,11 @@ const CONFLICT_REASONS = [
   'withdraw_unconfirmed',
 ] as const;
 /** The `VALIDATION` reasons a person meets in the studio. */
-const INVALID_REASONS = ['clip_out_of_range', 'not_keepable', 'kind_fixed', 'model_unknown', 'node_unknown'] as const;
+const INVALID_REASONS = [
+  'clip_out_of_range', 'not_keepable', 'kind_fixed', 'model_unknown', 'node_unknown',
+  // A person's own file for a node (`upload::check`, `files_add`, §7.4).
+  'one_file', 'not_for_node', 'item_unknown', 'source_only', 'file_not_media', 'not_uploadable', 'duplicate',
+] as const;
 
 /**
  * A refusal in the person's words (§10.3, §10.7): every reason the studio's writes can answer; a
@@ -323,6 +348,7 @@ export function refusalText(t: TFunction, err: unknown): string {
       if (!reason) return t('postsStudio.refusals.edit_changed');
     }
     if (err.code === 'VALIDATION') {
+      if (err.details.field === 'item' && reason === 'required') return t('postsStudio.refusals.item_required');
       if ((INVALID_REASONS as readonly string[]).includes(reason)) return t(`postsStudio.refusals.${reason as 'node_unknown'}`);
       return uploadErrorText(t, err) ?? t('postsStudio.refusals.field');
     }

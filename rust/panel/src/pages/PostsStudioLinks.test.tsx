@@ -38,6 +38,14 @@ const rows = [
   }),
   postRow(`slot:s-plain`, { title: 'Atölyeden bir gün', area_id: AREA, actions: { studio: { project_id: AREA } } }),
   postRow('slot:s-social', { title: 'Yalnız hesaplar', area_id: 'area-z', actions: {} }),
+  postRow('content:area-n', {
+    title: 'Hesaplara bakan biri',
+    kind: 'content',
+    area_id: 'area-n',
+    status: 'waiting_you',
+    waits: [wait('step_approval', { node: 'script' })],
+    actions: {},
+  }),
 ];
 
 function open(path = '/posts') {
@@ -55,6 +63,13 @@ describe('the two waits of the studio', () => {
     expect(within(p).getAllByText(P.waits.step_approval.status).length).toBeGreaterThan(0);
     const links = within(p).getAllByRole('link', { name: P.actions.studio });
     expect(links.map((l) => l.getAttribute('href'))).toContain('/posts?studio=area-g&node=script');
+  });
+
+  it('offers no way into the studio where the server gives none, a wait naming it or not', async () => {
+    open('/posts?content=area-n');
+    const p = await panel();
+    expect(await within(p).findByText('Senaryo adımı onayını bekliyor.')).toBeInTheDocument();
+    expect(within(p).queryByRole('link', { name: P.actions.studio })).not.toBeInTheDocument();
   });
 
   it('a lost change: its pill, the sentence and Stüdyoda aç', async () => {

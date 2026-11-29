@@ -24,6 +24,25 @@ describe('the crop (pure)', () => {
     expect(moveCrop(crop, 500, -50)).toEqual({ x: 200, y: 0, w: 800, h: 1000 });
     expect(moveCrop(crop, -500, 0).x).toBe(0);
   });
+
+  it('never reaches past the frame, whatever the size, place, aspect and source', () => {
+    for (const aspect of ['9x16', '4x5', '1x1', '16x9'] as const) {
+      for (const ratio of [9 / 16, 0.8, 1, 4 / 3, 16 / 9]) {
+        for (let y = 0; y < 1000; y += 37) {
+          for (let x = 0; x < 1000; x += 41) {
+            for (const w of [50, 333, 789, 1200]) {
+              const out = resizeCrop({ x, y, w: 100, h: 100 }, w, aspect, ratio);
+              if (out.x + out.w > 1000 || out.y + out.h > 1000) {
+                // Only the 50-permille floor may push past a frame too small for it.
+                expect(Math.min(out.w, out.h)).toBeLessThanOrEqual(50 * Math.max(1, ratio / 0.5625));
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(resizeCrop({ x: 0, y: 13, w: 700, h: 875 }, 2000, '4x5', 1)).toEqual({ x: 0, y: 13, w: 789, h: 987 });
+  });
 });
 
 describe('the editor', () => {
@@ -41,7 +60,7 @@ describe('the editor', () => {
     expect(onCommit).toHaveBeenLastCalledWith({ x: 60, y: 0, w: 800, h: 1000 });
     fireEvent.keyDown(rect, { key: '-' });
     fireEvent.keyUp(rect, { key: '-' });
-    expect(onCommit).toHaveBeenLastCalledWith({ x: 60, y: 0, w: 790, h: 988 });
+    expect(onCommit).toHaveBeenLastCalledWith({ x: 60, y: 0, w: 790, h: 987 });
   });
 
   it('moves with the pointer and commits when let go', () => {

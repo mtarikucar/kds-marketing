@@ -12,7 +12,8 @@ export function History({ items, cost, total }: { items: HistoryItem[]; cost: Mo
   const { t, i18n } = useTranslation();
   const me = useSession().data?.display_name;
   const lang = i18n.language;
-  const list = [...items].sort((a, b) => b.at.localeCompare(a.at));
+  // By time, newest first (two offsets or precisions of one instant sort as the instant).
+  const list = [...items].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const nodeCost = moneyWords(t, cost, lang);
   const sum = moneyWords(t, total, lang);
   return (

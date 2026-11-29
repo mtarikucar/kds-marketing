@@ -202,8 +202,19 @@ export function StudioCanvas({ nodes, kind, selected, onSelect, orientation, row
   const box = useMemo(() => bounds(placed), [placed]);
   const phone = orientation === 'phone';
   const [ready, setReady] = useState(false);
-  // A phone's canvas fits the flow's width and is as tall as the flow at that zoom.
-  const zoom = Math.min(1, Math.max(0.4, (width - 2 * PHONE_PAD) / Math.max(1, box.width)));
+  // A phone's canvas fits the flow's width and is as tall as the flow at that zoom, never below a
+  // readable one: a line wider than that (three formats or more) scrolls sideways inside the
+  // canvas, the page itself still scrolling downward.
+  const zoom = Math.min(1, Math.max(READABLE_ZOOM, (width - 2 * PHONE_PAD) / Math.max(1, box.width)));
+  const wide = phone && box.width * zoom + 2 * PHONE_PAD > width + 1;
+  const flowWidth = wide ? Math.ceil(box.width * zoom + 2 * PHONE_PAD) : undefined;
+  const scroller = useRef<HTMLDivElement>(null);
+  // A wide line opens on its main lane (lane 0), in the middle of the screen.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!wide || !el) return;
+    el.scrollLeft = Math.max(0, PHONE_PAD + (0 - box.x) * zoom + (184 * zoom) / 2 - width / 2);
+  }, [wide, box.x, zoom, width]);
   // A desk's canvas is as tall as the line at the zoom it is shown at.
   const height = phone ? Math.ceil((box.height + 2 * PAD) * zoom) : deskHeight(box, width);
 
@@ -252,13 +263,14 @@ export function StudioCanvas({ nodes, kind, selected, onSelect, orientation, row
 
   return (
     <div ref={ref} className="relative w-full min-w-0">
+      <div ref={scroller} data-testid="studio-canvas-scroll" className={wide ? 'overflow-x-auto overscroll-x-contain' : undefined}>
       <div
         ref={frame}
         data-testid="studio-canvas"
         data-orientation={orientation}
-        className="w-full"
+        className={wide ? undefined : 'w-full'}
         // The library's credit sits on the canvas's own colour, light or dark.
-        style={{ height, ['--xy-attribution-background-color' as string]: 'transparent' }}
+        style={{ height, width: flowWidth, ['--xy-attribution-background-color' as string]: 'transparent' }}
       >
         {/* A phone that turns, or a canvas that changes width, starts its view again. */}
         <ReactFlowProvider key={phone ? `phone:${Math.round(width)}` : 'desk'}>
@@ -275,7 +287,7 @@ export function StudioCanvas({ nodes, kind, selected, onSelect, orientation, row
             selectionKeyCode={null}
             multiSelectionKeyCode={null}
             // A phone's view is the zoom its height was made for, the flow centred across.
-            defaultViewport={phone ? { x: (width - box.width * zoom) / 2 - box.x * zoom, y: PAD * zoom - box.y * zoom, zoom } : undefined}
+            defaultViewport={phone ? { x: wide ? PHONE_PAD - box.x * zoom : (width - box.width * zoom) / 2 - box.x * zoom, y: PAD * zoom - box.y * zoom, zoom } : undefined}
             // A desk's view is set once React Flow can move its viewport (`DeskView`).
             onInit={() => setReady(true)}
             minZoom={0.4}
@@ -297,6 +309,7 @@ export function StudioCanvas({ nodes, kind, selected, onSelect, orientation, row
             {!phone && <DeskView ready={ready} placed={placed} box={box} width={width} height={height} selected={selected} />}
           </ReactFlow>
         </ReactFlowProvider>
+      </div>
       </div>
       <ol aria-label={t('postsStudio.canvas.list')} className="sr-only">
         {readingOrder(nodes).map((n) => {

@@ -137,16 +137,25 @@ export interface NodeCounts {
 /**
  * `graph::NodeActions` (§3.6, §10.7): only what this viewer may do now, each with the
  * precondition its write needs; every field is `null` when not offered. `ask` comes on every
- * node (the panel offers it on stages and branches only, §3.6); `commands` only once a document
- * exists; `upload` is `null` until the node target of `content.files_add` exists (after PR 3).
+ * node (the panel offers it on stages and branches only, §3.6); `approve` whenever the node waits
+ * for the person (locked or not) and on a complete node of the agent's not approved yet, never on
+ * `source` or a skipped node; `upload` (`UploadRef`, the node target of `content.files_add`)
+ * on `source` and `material`, and on `image`, `cover` and `versions:{aspect}` once there is a
+ * document; `commands` only once a document exists.
  */
 export interface NodeActions {
   ask?: { package_revision: number | null } | null;
-  upload?: { project_id: Uuid; node_id: string } | null;
+  upload?: UploadRef | null;
   approve?: { fingerprint: string } | null;
   edit_text?: { steps: number[] } | null;
   commands?: { edit_id: Uuid; expected_revision: number } | null;
   model?: { expected_revision: number } | null;
+}
+
+/** `graph::UploadRef`: the node a person's own file goes to (`content.files_add`, §7.4). */
+export interface UploadRef {
+  project_id: Uuid;
+  node_id: string;
 }
 
 /** `graph::PublishAccount` (§3.3). */
@@ -605,12 +614,31 @@ export interface StudioSetBody {
   /** `null` takes the workspace's default again. */
   models?: Partial<Record<JobKind, Uuid | null>>;
 }
+/** `gates::DroppedRequest`: a standing request whose node is gone. */
+export interface DroppedRequest {
+  id: Uuid;
+  node: string;
+  note: string | null;
+}
 /**
- * `content.studio_set` → `{revision}`. Refusals: `VALIDATION aspects invalid`, `kind kind_fixed`,
+ * `gates::Dropped`: what a change of kind or formats dropped with the nodes it took away (§7.2,
+ * §10.7): the requests standing at them and their records (approvals, guided completions).
+ */
+export interface Dropped {
+  requests: DroppedRequest[];
+  nodes: string[];
+}
+/** `person::StudioSetOut`: a write that changed nothing answers the same revision. */
+export interface StudioSetOut {
+  revision: number;
+  dropped: Dropped;
+}
+/**
+ * `content.studio_set`. Refusals: `VALIDATION aspects invalid`, `kind kind_fixed`,
  * `models model_unknown`; the area's revision moved: a plain `CONFLICT`.
  */
 export const studioSet = (projectId: Uuid, body: StudioSetBody) =>
-  request<{ revision: number }>('PUT', `${areas}/${seg(projectId)}/studio`, { body });
+  request<StudioSetOut>('PUT', `${areas}/${seg(projectId)}/studio`, { body });
 
 /** `person::StepEditInput`: one action at a time (an edit, a proposal choice, or `unlock`). */
 export interface StepEditBody {

@@ -159,7 +159,7 @@ describe('the states the canvas draws (§11.7)', () => {
     }
     const panel = await screen.findByRole('complementary', { name: S.panel.label });
     await within(panel).findByRole('heading', { name: S.history.title });
-    expect(panel.querySelector('img[src="/files/k1?sig=a"]')).not.toBeNull();
+    expect(panel.querySelector('img[src="/files/k1?sig=r1"]')).not.toBeNull();
     expect(within(panel).queryByRole('group', { name: S.candidates.label })).not.toBeInTheDocument();
     expect(within(panel).queryByRole('region', { name: S.items.label })).not.toBeInTheDocument();
   });

@@ -125,6 +125,7 @@ describe('the edges', () => {
       'script->material',
       'material->edit',
       'edit->publish:slot:s-legacy',
+      'edit->publish:slot:s-legacy-tt',
     ]);
   });
 

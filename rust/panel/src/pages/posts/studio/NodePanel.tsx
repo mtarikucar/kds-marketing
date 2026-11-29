@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { Lock } from 'lucide-react';
+import { Lock, Upload } from 'lucide-react';
 import { filesAdd, type BrakeState, type PostRow } from '@/api/postsPage';
 import { ApiError } from '@/api/client';
-import { abortUpload, fileType, streamUpload } from '@/api/fileStream';
+import { abandonUpload, fileType, forgetUploadKey, renewUploadKey, streamUpload, uploadKeyFor } from '@/api/fileStream';
+import { useSession } from '@/auth/useSession';
+import { can, canAny } from '@/lib/roles';
 import {
   ASPECT_RATIO,
   liveItems,
@@ -16,19 +18,21 @@ import {
   type EditProposal,
   type EditTarget,
   type EditView,
+  type GraphKind,
   type MediaRef,
   type StudioGraph,
   type StudioNode,
   type StudioNodeOut,
+  type UploadRef,
 } from '@/api/postsStudio';
 import { RunNowButton } from '@/components/AgentWakeLine';
 import { Button, Callout, cn, Skeleton, toast } from '@/components/ui';
 import { useNeedWake, useNow } from '@/lib/wake';
-import { ACCEPT, fileAccepted, LIMITS } from '../../content/uploads';
+import { LIMITS } from '../../content/uploads';
 import { DetailPanel, GonePanel, isGone, PanelSkeleton } from '../DetailPanel';
 import { closedPlace, withRow, type PostsPlace } from '../location';
 import { usePostDetail } from '../queries';
-import { addFiles, PickFiles } from '../SpecialDays';
+import { addFiles, PickFiles, SendProgress, useSendProgress } from '../SpecialDays';
 import { waitSentence } from '../words';
 import { AskBox } from './AskBox';
 import { Candidates } from './Candidates';
@@ -60,29 +64,58 @@ export interface NodePanelProps {
   waitLine?: string | null;
 }
 
-/** What the person's own files may be at a node (§5.6.6, §7.4): MOV only as a production's source. */
+/** The store's types and limits for a person's file (§5.6.6), a phone's QuickTime video with them. */
 const STREAM_LIMITS: Record<string, number> = { ...LIMITS, 'video/quicktime': 200_000_000 };
-const acceptsOf = (nodeKey: StudioNode['key']) => (nodeKey === 'source' ? `${ACCEPT},video/quicktime,.mov` : ACCEPT);
-export const fileFits = (file: File, nodeKey: StudioNode['key']) => {
-  if (nodeKey !== 'source') return fileAccepted(file);
-  const limit = STREAM_LIMITS[fileType(file)];
-  return !!limit && file.size > 0 && file.size <= limit;
-};
+const isImage = (type: string) => type.startsWith('image/');
 
 /**
- * One request key per file, kept while the page lives: picking the same file again after a
- * failure goes on from what the server holds (§5.6.5).
+ * What a node takes as the person's own file (`upload::check`, §7.4): anything the store keeps at
+ * `source` (a QuickTime video there only), pictures and MP4 at `material`, one picture at `image`
+ * and `cover`, and at a branch one picture (a photo's) or one MP4 (a video's).
  */
-const uploadKeys = new Map<string, string>();
-const fileIdentity = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
-export function keyOf(file: File): string {
-  const id = fileIdentity(file);
-  let key = uploadKeys.get(id);
-  if (!key) {
-    key = crypto.randomUUID();
-    uploadKeys.set(id, key);
+export function nodeTakes(nodeKey: StudioNode['key'], kind: GraphKind): { fits: (type: string) => boolean; one: boolean } {
+  switch (nodeKey) {
+    case 'source':
+      return { fits: () => true, one: false };
+    case 'material':
+      return { fits: (m) => isImage(m) || m === 'video/mp4', one: false };
+    case 'image':
+    case 'cover':
+      return { fits: isImage, one: true };
+    case 'versions':
+      return { fits: kind === 'photo' ? isImage : (m) => m === 'video/mp4', one: true };
+    default:
+      return { fits: () => false, one: true };
   }
-  return key;
+}
+const acceptsOf = (nodeKey: StudioNode['key'], kind: GraphKind) => {
+  const takes = nodeTakes(nodeKey, kind);
+  const types = Object.keys(STREAM_LIMITS).filter((m) => takes.fits(m) && (m !== 'video/quicktime' || nodeKey === 'source'));
+  return [...types, ...(types.includes('video/quicktime') ? ['.mov'] : [])].join(',');
+};
+export const fileFits = (file: File, nodeKey: StudioNode['key'], kind: GraphKind = 'video') => {
+  const type = fileType(file);
+  // QuickTime is a production's source only (`files_add` refuses it anywhere else).
+  if (type === 'video/quicktime' && nodeKey !== 'source') return false;
+  const limit = STREAM_LIMITS[type];
+  return !!limit && file.size > 0 && file.size <= limit && nodeTakes(nodeKey, kind).fits(type);
+};
+
+/** Whether a node's own file names a photo's picture (`upload::check`: the image node and a photo's branch). */
+export const takesItem = (nodeKey: StudioNode['key'], kind: GraphKind) => nodeKey === 'image' || (nodeKey === 'versions' && kind === 'photo');
+
+/**
+ * What `upload::check` would refuse in `files` for a node, said before a byte is sent: more than
+ * one file where one goes (`one_file`), a QuickTime video anywhere but `source` (`source_only`), a
+ * type the node does not take (`not_for_node`), a picture to name and none named
+ * (`item_required`); `null` when they all go.
+ */
+export function checkNodeFiles(files: File[], nodeKey: StudioNode['key'], kind: GraphKind, item: string | undefined): 'one_file' | 'source_only' | 'not_for_node' | 'item_required' | null {
+  if (nodeTakes(nodeKey, kind).one && files.length > 1) return 'one_file';
+  if (nodeKey !== 'source' && files.some((f) => fileType(f) === 'video/quicktime')) return 'source_only';
+  if (!files.every((f) => fileFits(f, nodeKey, kind))) return 'not_for_node';
+  if (takesItem(nodeKey, kind) && !item) return 'item_required';
+  return null;
 }
 
 /** How far a node's upload has come: the bytes the server holds of all its files. */
@@ -92,39 +125,44 @@ export interface UploadProgress {
 }
 
 /**
- * Streams `files` (§5.6.5), one after the other, and hands them to `content.files_add` for the
- * node (§7.4). `onProgress` follows the bytes the server holds; `signal` cancels.
+ * Streams `files` (§5.6.5), one after the other, each under the tab's key for that file (picking
+ * it again after a failure or a reload resumes it), and hands them to `content.files_add` for the
+ * node the server offered (`UploadRef`, §7.4; a photo's `image` and branch name the `item`).
+ * `onProgress` follows the bytes the server holds; `signal` cancels. The files are checked
+ * against the node's rules first (`checkNodeFiles`): a refusal comes before any byte is sent.
  */
 export async function uploadNodeFiles(
   files: File[],
-  target: { project_id: string; node_id: string; item?: string },
-  options: { onProgress?: (p: UploadProgress) => void; signal?: AbortSignal; current?: { key: string | null } } = {},
+  target: UploadRef & { item?: string },
+  kind: GraphKind,
+  options: { onProgress?: (p: UploadProgress) => void; signal?: AbortSignal } = {},
 ) {
   const nodeKey = target.node_id.split(':')[0] as StudioNode['key'];
-  const fit = files.filter((f) => fileFits(f, nodeKey)).slice(0, 10);
-  if (!fit.length) throw new ApiError('VALIDATION', 'not a file this node takes', { field: 'media', reason: 'type' }, 422);
-  const total = fit.reduce((sum, f) => sum + f.size, 0);
+  const refused = checkNodeFiles(files, nodeKey, kind, target.item);
+  if (refused) {
+    const field = refused === 'item_required' ? 'item' : 'file_ids';
+    throw new ApiError('VALIDATION', refused, { field, reason: refused === 'item_required' ? 'required' : refused }, 422);
+  }
+  const total = files.reduce((sum, f) => sum + f.size, 0);
   let done = 0;
   const ids: string[] = [];
-  for (const file of fit) {
-    const key = keyOf(file);
-    if (options.current) options.current.key = key;
+  for (const file of files.slice(0, 10)) {
     const out = await streamUpload(file, {
-      requestKey: key,
+      requestKey: uploadKeyFor(file),
       signal: options.signal,
       onProgress: (held) => options.onProgress?.({ held: done + held, total }),
       // The key held another file: the new one is this file's from now on.
-      onKey: (next) => {
-        uploadKeys.set(fileIdentity(file), next);
-        if (options.current) options.current.key = next;
-      },
+      onKey: (next) => renewUploadKey(file, next),
     });
-    uploadKeys.delete(fileIdentity(file));
+    forgetUploadKey(file);
     done += file.size;
     ids.push(out.id);
   }
-  if (options.current) options.current.key = null;
-  return filesAdd({ request_key: crypto.randomUUID(), target: { kind: 'node', ...target }, file_ids: ids });
+  return filesAdd({
+    request_key: crypto.randomUUID(),
+    target: { kind: 'node', project_id: target.project_id, node_id: target.node_id, ...(target.item ? { item: target.item } : {}) },
+    file_ids: ids,
+  });
 }
 
 function RunNow() {
@@ -137,7 +175,17 @@ function RunNow() {
 /** The waiting or blocked node's one action (§3.5, §11.4 item 1). */
 function WhyAction({ projectId, node, place, go, brake, onResume }: Pick<NodePanelProps, 'projectId' | 'node' | 'place' | 'go' | 'brake' | 'onResume'>) {
   const { t } = useTranslation();
-  const capture = useStudioWrite((files: File[]) => addFiles(files, { kind: 'capture', project_id: projectId, request_id: node.why!.facts.request_id! }));
+  const session = useSession();
+  const files = can(session.data, 'materials.work');
+  const accounts = canAny(session.data, ['social.work', 'social.manage']);
+  const sending = useSendProgress();
+  const capture = useStudioWrite(async (picked: File[]) => {
+    try {
+      return await addFiles(picked, { kind: 'capture', project_id: projectId, request_id: node.why!.facts.request_id! }, sending.start(picked));
+    } finally {
+      sending.end();
+    }
+  }, undefined, { projectId, nodeId: node.id });
   const why = node.why;
   if (!why) return null;
   const f = why.facts;
@@ -148,18 +196,20 @@ function WhyAction({ projectId, node, place, go, brake, onResume }: Pick<NodePan
       return <Button size="sm" asChild><Link to="/agents">{t('postsPage.actions.connectAgent')}</Link></Button>;
     case 'files_permission':
     case 'files_quality':
-      return f.material_ids?.[0]
+      return f.material_ids?.[0] && files
         ? <Button size="sm" variant="outline" onClick={() => go({ ...closedPlace(place), file: f.material_ids![0] })}>{t('postsStudio.panel.openFile')}</Button>
         : null;
     case 'no_account':
     case 'no_account_for_aspect':
     case 'account_unavailable':
     case 'account_paused':
-      return <Button size="sm" variant="outline" onClick={() => go({ ...closedPlace(place), accounts: true })}>{t('postsPage.actions.connect')}</Button>;
+      return accounts ? <Button size="sm" variant="outline" onClick={() => go({ ...closedPlace(place), accounts: true })}>{t('postsPage.actions.connect')}</Button> : null;
     case 'braked':
       return brake?.can_resume ? <Button size="sm" variant="outline" onClick={onResume}>{t('postsPage.actions.resume')}</Button> : null;
     case 'capture':
-      return f.request_id ? <PickFiles label={t('postsPage.actions.addFile')} loading={capture.isPending} onFiles={(files) => capture.mutate(files)} /> : null;
+      return f.request_id && files
+        ? <PickFiles label={t('postsPage.actions.addFile')} loading={capture.isPending} onFiles={(picked) => capture.mutate(picked)} progress={{ percent: sending.percent, cancel: () => { sending.cancel(); capture.reset(); } }} />
+        : null;
     default:
       return null;
   }
@@ -207,6 +257,48 @@ function ConflictBox({ conflict, canEdit, send }: { conflict: EditConflict; canE
   );
 }
 
+/**
+ * A caption or the narration, typed into freely: what the person types stays on screen through a
+ * refusal or an agent's change read meanwhile (they are told, and leaving the field again sends
+ * it), and it is saved when the field is left or the panel closes (§11.4 item 3).
+ */
+function DraftText({ value, canEdit, onSave, ...field }: {
+  value: string;
+  canEdit: boolean;
+  /** Sends `text` over `seen`, the server's text the person typed over. */
+  onSave: (text: string, seen: string) => void;
+} & Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange' | 'onBlur' | 'readOnly'>) {
+  const [draft, setDraft] = useState(value);
+  // Once typed into, the field keeps the person's text (a person's text is locked, so the agent
+  // does not change it after); before, the server's text shows as it comes.
+  const typed = useRef(false);
+  const sent = useRef<string | null>(null);
+  useEffect(() => {
+    if (!typed.current) setDraft(value);
+    // Only a new server value is news here.
+  }, [value]);
+  const save = (text: string, seen: string) => {
+    sent.current = text;
+    onSave(text, seen);
+  };
+  const latest = useRef({ draft, value, canEdit, save });
+  latest.current = { draft, value, canEdit, save };
+  // Closing the panel saves what was typed and never sent.
+  useEffect(() => () => {
+    const l = latest.current;
+    if (l.canEdit && typed.current && l.draft !== l.value && l.draft !== sent.current) l.save(l.draft, l.value);
+  }, []);
+  return (
+    <textarea
+      {...field}
+      value={draft}
+      readOnly={!canEdit}
+      onChange={(e) => { typed.current = true; setDraft(e.target.value); }}
+      onBlur={() => { if (canEdit && typed.current && draft !== value) save(draft, value); }}
+    />
+  );
+}
+
 /** The captions and the narration text, inline rows saved when the field is left (§11.4 item 3). */
 function Captions({ edit, canEdit, send }: { edit: EditView; canEdit: boolean; send: (c: EditCommand[]) => void }) {
   const { t } = useTranslation();
@@ -217,16 +309,15 @@ function Captions({ edit, canEdit, send }: { edit: EditView; canEdit: boolean; s
         <ol className="space-y-1.5">
           {edit.captions.map((c, i) => (
             <li key={c.id} className="flex items-start gap-2">
-              <span className="mt-2.5 w-10 shrink-0 text-xs tabular-nums text-muted-foreground">{Math.floor(c.start_ms / 1000)}s</span>
-              <textarea
-                key={`${c.id}:${c.text}`}
+              <span className="mt-2.5 w-10 shrink-0 text-xs tabular-nums text-muted-foreground">{t('postsStudio.captions.at', { s: Math.floor(c.start_ms / 1000) })}</span>
+              <DraftText
                 aria-label={t('postsStudio.captions.cue', { n: i + 1 })}
                 className={cn(row, 'min-h-11 resize-y')}
                 rows={1}
                 maxLength={200}
-                defaultValue={c.text}
-                readOnly={!canEdit}
-                onBlur={(e) => { const text = e.target.value; if (canEdit && text !== c.text) send([{ op: 'caption_edit', target: { kind: 'cue', id: c.id }, text, expect: c.text }]); }}
+                value={c.text}
+                canEdit={canEdit}
+                onSave={(text, seen) => send([{ op: 'caption_edit', target: { kind: 'cue', id: c.id }, text, expect: seen }])}
               />
               {c.locked && <Lock aria-hidden="true" className="mt-3 h-3.5 w-3.5 shrink-0 text-warning" />}
             </li>
@@ -236,13 +327,12 @@ function Captions({ edit, canEdit, send }: { edit: EditView; canEdit: boolean; s
       {edit.voice && (
         <label className="block space-y-1 text-sm">
           <span className="font-medium">{t('postsStudio.captions.voice')}</span>
-          <textarea
-            key={edit.voice.text}
+          <DraftText
             className={cn(row, 'min-h-24')}
             maxLength={5000}
-            defaultValue={edit.voice.text}
-            readOnly={!canEdit}
-            onBlur={(e) => { const text = e.target.value; if (canEdit && edit.voice && text !== edit.voice.text) send([{ op: 'caption_edit', target: { kind: 'voice' }, text, expect: edit.voice.text }]); }}
+            value={edit.voice.text}
+            canEdit={canEdit}
+            onSave={(text, seen) => send([{ op: 'caption_edit', target: { kind: 'voice' }, text, expect: seen }])}
           />
         </label>
       )}
@@ -330,12 +420,16 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
   const firstItem = edit ? liveItems(edit)[0]?.id ?? edit.items[0]?.id : undefined;
   const [selectedItem, setSelectedItem] = useState<string | undefined>(firstItem);
   const item = edit?.items.find((i) => i.id === (selectedItem ?? firstItem));
+  // The image node's own photo goes to the picture shown; a photo branch's, to the still picked.
+  const upload = useNodeUpload(props, node.key === 'image' ? item?.id : undefined);
   const aspects = edit?.aspects.length ? edit.aspects : graph.aspects;
-  const consequence = canEdit ? consequenceLines(t, graph.consequence, i18n.language) : [];
   const proposals = edit ? edit.proposals.filter((p) => ownsTarget(node.key, p.target)) : [];
   const conflicts = edit ? edit.conflicts.filter((c) => ownsTarget(node.key, c.target)) : [];
   const editable = node.actions.edit_text?.steps ?? [];
-  const steps = detail.steps.length > 0 && <Steps projectId={projectId} steps={detail.steps} editable={editable} />;
+  // A delivered production's posts are taken back by a change here (§7.7): said once, above every
+  // control that makes one (the lists, the steps, the cover, the upload).
+  const consequence = canEdit || editable.length > 0 || upload.offered ? consequenceLines(t, graph.consequence, i18n.language) : [];
+  const steps = detail.steps.length > 0 && <Steps projectId={projectId} nodeId={node.id} steps={detail.steps} editable={editable} />;
   // A production composed without a document (§2.3, §10.7): its branches and its picture show the
   // package's composed materials, and nothing is edited by hand.
   const files = <Files detail={detail} />;
@@ -368,7 +462,6 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
               <Button size="sm" variant="ghost" onClick={() => setFraming(null)}>{t('postsStudio.panel.close')}</Button>
             </section>
           )}
-          {consequence.map((line) => <p key={line} className="text-sm text-muted-foreground">{line}</p>)}
           <ClipList edit={edit} media={detail.media} choices={detail.choices} kind="video" canEdit={canEdit} send={send} onFrame={canEdit ? setFraming : undefined} />
         </>
       ) : <>{files}{steps}</>;
@@ -377,7 +470,6 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
       main = edit ? (
         <>
           <EditPreview edit={edit} media={detail.media} aspect={aspect} aspects={aspects} onAspect={setAspect} />
-          {consequence.map((line) => <p key={line} className="text-sm text-muted-foreground">{line}</p>)}
           <Captions edit={edit} canEdit={canEdit} send={send} />
         </>
       ) : <>{files}{steps}</>;
@@ -407,7 +499,6 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
     case 'image':
       main = edit ? (
         <>
-          {consequence.map((line) => <p key={line} className="text-sm text-muted-foreground">{line}</p>)}
           {edit.items.length > 1 && <ClipList edit={edit} media={detail.media} choices={detail.choices} kind="photo" canEdit={canEdit} send={send} selected={item?.id} onSelect={setSelectedItem} />}
           {item && <Candidates item={item} media={detail.media} canEdit={canEdit} send={send} />}
           {item && (
@@ -451,7 +542,17 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
           )}
           {edit && kind === 'photo' && node.aspect && (
             <ul className="flex flex-wrap gap-2">
-              {liveItems(edit).map((i) => <li key={i.id}><Still edit={edit} media={detail.media} itemId={i.id} aspect={node.aspect!} /></li>)}
+              {liveItems(edit).map((i, n) => (
+                <li key={i.id} className="flex flex-col items-start gap-1">
+                  <Still edit={edit} media={detail.media} itemId={i.id} aspect={node.aspect!} />
+                  {/* Each picture takes its own file for this format (`item`, §7.4). */}
+                  {upload.offered && (
+                    <Button size="sm" variant="ghost" className="px-1.5" loading={upload.pending} aria-label={t('postsStudio.upload.forItem', { n: n + 1 })} title={t('postsStudio.upload.forItem', { n: n + 1 })} onClick={() => upload.pick(i.id)}>
+                      <Upload aria-hidden="true" className="h-4 w-4" />
+                    </Button>
+                  )}
+                </li>
+              ))}
             </ul>
           )}
           {!edit && files}
@@ -483,13 +584,14 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
 
   return (
     <>
+      {consequence.map((line) => <p key={line} data-testid="node-consequence" className="text-sm text-muted-foreground">{line}</p>)}
       {main}
       {conflicts.map((c) => <ConflictBox key={c.id} conflict={c} canEdit={canEdit} send={send} />)}
       {proposals.map((p) => <ProposalBox key={p.id} proposal={p} canEdit={canEdit} send={send} />)}
       {node.actions.ask && node.key !== 'publish' && node.key !== 'model' && (
-        <AskBox projectId={projectId} node={node} requests={detail.requests} consequence={graph.consequence} waitLine={props.waitLine ?? null} />
+        <AskBox projectId={projectId} node={node} requests={detail.requests} consequence={graph.consequence} sayConsequence={!consequence.length} waitLine={props.waitLine ?? null} />
       )}
-      <Actions props={props} item={node.key === 'image' ? item?.id : undefined} />
+      <Actions props={props} item={node.key === 'image' ? item?.id : undefined} upload={upload} perItem={node.key === 'versions' && kind === 'photo'} />
       {node.key !== 'publish' && node.key !== 'model' && <History items={detail.history} cost={node.cost} total={detail.total} />}
     </>
   );
@@ -498,77 +600,109 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
 /** The cover as a command names it (the merged view's lock left out). */
 const coverRef = (cover: CoverRef): CoverRef => ('item' in cover ? { item: cover.item, at_ms: cover.at_ms } : { material_id: cover.material_id });
 
-/** The two quiet buttons of a node (§11.4 item 6): the own-file upload by node, `Bu adımı onayla`. */
-function Actions({ props, item }: { props: NodePanelProps; item?: string }) {
+/**
+ * A node's own-file upload (§7.4, §11.4 item 6): one hidden input, picked for the node or for one
+ * picture of it; the files are checked against the node's rules before a byte goes (the refusal in
+ * the person's words), then stream with their progress and `Vazgeç`, which stops them and gives
+ * their staged bytes up (§5.6.5).
+ */
+function useNodeUpload(props: NodePanelProps, shownItem?: string) {
   const { t } = useTranslation();
-  const { projectId, graph, node } = props;
+  const { graph, node, projectId } = props;
   const input = useRef<HTMLInputElement>(null);
+  const forItem = useRef<string | undefined>(undefined);
   const [progress, setProgress] = useState<UploadProgress | null>(null);
   const stopper = useRef<AbortController | null>(null);
-  const current = useRef<{ key: string | null }>({ key: null });
+  const picked = useRef<File[]>([]);
   const upload = useStudioWrite(
-    async (files: File[]) => {
+    async ({ files, item }: { files: File[]; item?: string }) => {
       const controller = new AbortController();
       stopper.current = controller;
+      picked.current = files;
       try {
-        return await uploadNodeFiles(files, { project_id: projectId, node_id: node.id, ...(item ? { item } : {}) }, { onProgress: setProgress, signal: controller.signal, current: current.current });
+        return await uploadNodeFiles(files, { ...node.actions.upload!, ...(item ? { item } : {}) }, graph.kind, { onProgress: setProgress, signal: controller.signal });
       } finally {
         setProgress(null);
         stopper.current = null;
+        picked.current = [];
       }
     },
     () => { toast.success(t('postsStudio.upload.done')); },
+    { projectId, nodeId: node.id, delivered: graph.delivered },
   );
-  // A person who stops an upload gives its staged bytes up (`studio.file_stream_abort`).
   const cancel = () => {
     stopper.current?.abort();
-    const key = current.current.key;
-    current.current.key = null;
-    if (key) void abortUpload(key);
+    for (const f of picked.current) abandonUpload(f);
   };
+  const one = nodeTakes(node.key, graph.kind).one;
   const percent = progress && progress.total ? Math.floor((progress.held / progress.total) * 100) : 0;
-  const approve = useStudioWrite(() => stepApprove(projectId, node.id, node.actions.approve!.fingerprint), () => { toast.success(t('postsStudio.approved')); });
-  if (!node.actions.upload && !node.actions.approve) return null;
+  return {
+    offered: !!node.actions.upload,
+    pending: upload.isPending,
+    /** Opens the picker for the node, or for picture `item` of it. */
+    pick(item?: string) {
+      forItem.current = item;
+      input.current?.click();
+    },
+    element: node.actions.upload ? (
+      <>
+        <input
+          ref={input}
+          type="file"
+          multiple={!one}
+          accept={acceptsOf(node.key, graph.kind)}
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+          data-testid="node-upload"
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = '';
+            if (!files.length) return;
+            const item = forItem.current ?? shownItem;
+            const refused = checkNodeFiles(files, node.key, graph.kind, item);
+            if (refused) {
+              toast.error(t(`postsStudio.refusals.${refused}`));
+              return;
+            }
+            upload.mutate({ files, ...(item ? { item } : {}) });
+          }}
+        />
+        {progress && (
+          <div role="status" data-testid="node-upload-progress" className="flex basis-full items-center gap-2 text-sm">
+            <span role="progressbar" aria-label={t('postsStudio.upload.progress', { n: percent })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-surface-muted">
+              <span className="absolute inset-y-0 start-0 bg-primary" style={{ width: `${percent}%` }} />
+            </span>
+            <span className="shrink-0 tabular-nums text-muted-foreground">{t('postsStudio.upload.progress', { n: percent })}</span>
+            <Button size="sm" variant="ghost" onClick={cancel}>{t('postsStudio.upload.cancel')}</Button>
+          </div>
+        )}
+      </>
+    ) : null,
+  };
+}
+type NodeUpload = ReturnType<typeof useNodeUpload>;
+
+/**
+ * The two quiet buttons of a node (§11.4 item 6): the own-file upload by node (a photo branch's
+ * pictures each have their own, by the still), `Bu adımı onayla`.
+ */
+function Actions({ props, item, upload, perItem }: { props: NodePanelProps; item?: string; upload: NodeUpload; perItem: boolean }) {
+  const { t } = useTranslation();
+  const { projectId, graph, node } = props;
+  const approve = useStudioWrite(() => stepApprove(projectId, node.id, node.actions.approve!.fingerprint), () => { toast.success(t('postsStudio.approved')); }, { projectId, nodeId: node.id });
+  if (!upload.offered && !node.actions.approve) return null;
   const label = node.key === 'versions'
     ? (graph.kind === 'photo' ? t('postsStudio.upload.photo') : t('postsStudio.upload.edit'))
     : node.key === 'image' ? t('postsStudio.upload.photo') : t('postsStudio.upload.file');
   const gate = node.status === 'person_turn' && node.why?.code === 'step_approval';
   return (
     <div className="flex flex-wrap gap-2">
-      {node.actions.upload && (
-        <>
-          <Button size="sm" variant="outline" loading={upload.isPending} onClick={() => input.current?.click()}>{label}</Button>
-          <input
-            ref={input}
-            type="file"
-            multiple={node.key !== 'versions' && node.key !== 'cover'}
-            accept={acceptsOf(node.key)}
-            className="sr-only"
-            tabIndex={-1}
-            aria-hidden="true"
-            data-testid="node-upload"
-            onChange={(e) => {
-              const files = Array.from(e.target.files ?? []);
-              e.target.value = '';
-              if (!files.length) return;
-              if (!files.some((f) => fileFits(f, node.key))) { toast.error(t('postsStudio.upload.refused')); return; }
-              upload.mutate(files);
-            }}
-          />
-        </>
-      )}
+      {upload.offered && !perItem && <Button size="sm" variant="outline" loading={upload.pending} onClick={() => upload.pick(item)}>{label}</Button>}
       {node.actions.approve && (
         <Button size="sm" variant={gate ? 'primary' : 'outline'} loading={approve.isPending} onClick={() => approve.mutate(undefined)}>{t('postsStudio.approve')}</Button>
       )}
-      {progress && (
-        <div role="status" data-testid="node-upload-progress" className="flex basis-full items-center gap-2 text-sm">
-          <span role="progressbar" aria-label={t('postsStudio.upload.progress', { n: percent })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-surface-muted">
-            <span className="absolute inset-y-0 start-0 bg-primary" style={{ width: `${percent}%` }} />
-          </span>
-          <span className="shrink-0 tabular-nums text-muted-foreground">{t('postsStudio.upload.progress', { n: percent })}</span>
-          <Button size="sm" variant="ghost" onClick={cancel}>{t('postsStudio.upload.cancel')}</Button>
-        </div>
-      )}
+      {upload.element}
     </div>
   );
 }
@@ -590,11 +724,14 @@ function StageNodePanel(props: NodePanelProps) {
   const blocked = node.status === 'blocked';
   // The node's own read is the fresher where both say it (its actions carry its preconditions).
   const live = detail.data?.node ?? node;
+  // An opened node takes the focus to its panel, past the canvas and its buttons (§11.4).
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [node.id]);
   return (
     <div className="flex min-w-0 flex-col gap-4" data-panel-node={node.id}>
       <header className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[17px] font-bold leading-snug">{name}</h2>
+          <h2 ref={heading} tabIndex={-1} className="text-[17px] font-bold leading-snug focus-visible:outline-none">{name}</h2>
           <span data-testid="node-pill" className={cn('inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold', PILL[statusTone(node)])}>
             {node.locked && <Lock aria-hidden="true" className="h-3 w-3" />}
             {pill}

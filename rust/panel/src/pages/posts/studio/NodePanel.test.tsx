@@ -174,7 +174,7 @@ describe('each node kind', () => {
     open('versions:9x16', graphOf(), { 'versions:9x16': nodeOut(node, { edit: videoEdit({ renders: { '9x16': { material_id: 'r916', edit_revision: 14, fresh: true, by: 'agent' } } }) }) });
     const p = await ready();
     expect(within(p).getByTestId('preview-kind')).toHaveTextContent(S.preview.final);
-    expect(within(p).getByTestId('preview-render')).toHaveAttribute('src', '/files/r916?sig=a');
+    expect(within(p).getByTestId('preview-render')).toHaveAttribute('src', '/files/r916?sig=r1');
     expect(within(p).getByRole('button', { name: S.upload.edit })).toBeInTheDocument();
   });
 

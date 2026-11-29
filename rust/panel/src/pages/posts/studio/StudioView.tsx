@@ -1,10 +1,10 @@
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Clapperboard, Image as ImageIcon } from 'lucide-react';
 import { isApiError } from '@/api/client';
 import type { BrakeState, PostRow } from '@/api/postsPage';
-import { ASPECTS, studioSet, type Aspect, type StudioGraph, type StudioKind, type StudioMode } from '@/api/postsStudio';
+import { ASPECTS, type Aspect, type StudioGraph, type StudioKind, type StudioMode, type StudioSetOut } from '@/api/postsStudio';
 import {
   Button,
   Callout,
@@ -18,14 +18,15 @@ import {
   SheetDescription,
   SheetTitle,
   Skeleton,
+  toast,
 } from '@/components/ui';
 import { PanelSkeleton } from '../DetailPanel';
 import { placeHref, type PostsPlace } from '../location';
 import { useMedia } from '../queries';
 import { NodePanel } from './NodePanel';
 import { StudioCanvas } from './StudioCanvas';
-import { useStudioGraph, useStudioWrite } from './queries';
-import { aspectName, consequenceLines, moneyWords, nodeName } from './words';
+import { useStudioGraph, useStudioSetFresh, useStudioWrite } from './queries';
+import { aspectName, consequenceLines, droppedLine, moneyWords, nodeName } from './words';
 
 // The studio (design 2026-11-29 §11): one production of Paylaşımlar drawn as its pipeline, in
 // place of the table. The header says the production and how it runs; the canvas is the whole
@@ -49,7 +50,13 @@ const chip = 'inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3
 /** `Otomatik` / `Ben yöneteyim` (§7.5): a person with `content.manage` switches it at once. */
 function ModeSwitch({ graph, allowed }: { graph: StudioGraph; allowed: boolean }) {
   const { t } = useTranslation();
-  const set = useStudioWrite((mode: StudioMode) => studioSet(graph.project_id, { expected_revision: graph.revision, mode }));
+  const fresh = useStudioSetFresh();
+  // An agent's report in between moves the area: sent again when the mode is still as seen.
+  const set = useStudioWrite(
+    (mode: StudioMode) => fresh.set(graph.project_id, graph.revision, { mode }, (g) => g.mode === graph.mode),
+    undefined,
+    { projectId: graph.project_id },
+  );
   const shown = set.isPending && set.variables ? set.variables : graph.mode;
   return (
     <div role="group" aria-label={t('postsStudio.mode.label')} className="inline-flex rounded-lg border border-border bg-surface-muted p-0.5">
@@ -72,11 +79,22 @@ function ModeSwitch({ graph, allowed }: { graph: StudioGraph; allowed: boolean }
   );
 }
 
+type Change = { kind: StudioKind } | { aspects: Aspect[] };
+
 /** The kind word and the aspect chips (§11.2 item 1); with `content.manage` they open a small popover that changes them. */
 function KindAndAspects({ graph, allowed }: { graph: StudioGraph; allowed: boolean }) {
   const { t, i18n } = useTranslation();
-  const setKind = useStudioWrite((kind: StudioKind) => studioSet(graph.project_id, { expected_revision: graph.revision, kind }));
-  const setAspects = useStudioWrite((aspects: Aspect[]) => studioSet(graph.project_id, { expected_revision: graph.revision, aspects }));
+  // A kind or a format taken away drops what stood at its nodes: one line says what (§7.2).
+  const sayDropped = (out: StudioSetOut) => {
+    const line = droppedLine(t, out.dropped, graph.kind);
+    if (line) toast.message(line);
+  };
+  const fresh = useStudioSetFresh();
+  const [confirming, setConfirming] = useState<Change | null>(null);
+  const scope = { projectId: graph.project_id, delivered: graph.delivered };
+  const sameAspects = (g: StudioGraph) => g.aspects.length === graph.aspects.length && g.aspects.every((a, i) => a === graph.aspects[i]);
+  const setKind = useStudioWrite((kind: StudioKind) => fresh.set(graph.project_id, graph.revision, { kind }, (g) => g.kind === graph.kind), sayDropped, scope);
+  const setAspects = useStudioWrite((aspects: Aspect[]) => fresh.set(graph.project_id, graph.revision, { aspects }, sameAspects), sayDropped, scope);
   const Icon = graph.kind === 'photo' ? ImageIcon : Clapperboard;
   const summary = (
     <>
@@ -97,37 +115,57 @@ function KindAndAspects({ graph, allowed }: { graph: StudioGraph; allowed: boole
   if (!allowed) return <span data-testid="studio-kind" className="inline-flex flex-wrap items-center gap-1.5 text-[13px] font-medium">{summary}</span>;
   const lines = consequenceLines(t, graph.consequence, i18n.language);
   const pending = setKind.isPending || setAspects.isPending;
+  // The kind is the document's once there is one (`kind_fixed`): no kind to choose then.
+  const kindFixed = graph.nodes.some((n) => n.actions.commands);
+  // A delivered production's posts are taken back by a change: it waits for a second tap (§7.7).
+  const go = (change: Change) => {
+    if (lines.length && !confirming) {
+      setConfirming(change);
+      return;
+    }
+    setConfirming(null);
+    if ('kind' in change) setKind.mutate(change.kind);
+    else setAspects.mutate(change.aspects);
+  };
   return (
-    <Popover>
+    <Popover onOpenChange={(open) => { if (!open) setConfirming(null); }}>
       <PopoverTrigger asChild>
         <button type="button" data-testid="studio-kind" aria-label={t('postsStudio.aspects.change')} className={cn(chip, 'border-border bg-surface')}>
           {summary}
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[min(22rem,calc(100vw-2rem))] space-y-3">
-        <div role="group" aria-label={t('postsStudio.kind.label')} className="flex flex-wrap gap-1.5">
-          {(['video', 'photo'] as const).map((kind) => (
-            <button key={kind} type="button" aria-pressed={graph.kind === kind} disabled={pending}
-              onClick={() => { if (kind !== graph.kind) setKind.mutate(kind); }}
-              className={cn(chip, 'border-border aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground')}>
-              {t(`postsStudio.kind.${kind}`)}
-            </button>
-          ))}
-        </div>
+        {!kindFixed && (
+          <div role="group" aria-label={t('postsStudio.kind.label')} className="flex flex-wrap gap-1.5">
+            {(['video', 'photo'] as const).map((kind) => (
+              <button key={kind} type="button" aria-pressed={graph.kind === kind} disabled={pending || !!confirming}
+                onClick={() => { if (kind !== graph.kind) go({ kind }); }}
+                className={cn(chip, 'border-border aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground')}>
+                {t(`postsStudio.kind.${kind}`)}
+              </button>
+            ))}
+          </div>
+        )}
         <div role="group" aria-label={t('postsStudio.aspects.label')} className="flex flex-wrap gap-1.5">
           {ASPECTS.map((aspect) => {
             const on = graph.aspects.includes(aspect);
             const last = on && graph.aspects.length === 1;
             return (
-              <button key={aspect} type="button" aria-pressed={on} disabled={pending || last} title={last ? t('postsStudio.aspects.last') : undefined}
-                onClick={() => setAspects.mutate(on ? graph.aspects.filter((a) => a !== aspect) : ASPECTS.filter((a) => a === aspect || graph.aspects.includes(a)))}
+              <button key={aspect} type="button" aria-pressed={on} disabled={pending || last || !!confirming} title={last ? t('postsStudio.aspects.last') : undefined}
+                onClick={() => go({ aspects: on ? graph.aspects.filter((a) => a !== aspect) : ASPECTS.filter((a) => a === aspect || graph.aspects.includes(a)) })}
                 className={cn(chip, 'border-border aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground')}>
                 {aspectName(t, aspect)}
               </button>
             );
           })}
         </div>
-        {lines.map((line) => <p key={line} className="text-xs text-muted-foreground">{line}</p>)}
+        {lines.map((line) => <p key={line} className={cn('text-xs', confirming ? 'font-medium text-foreground' : 'text-muted-foreground')}>{line}</p>)}
+        {confirming && (
+          <div className="flex gap-2">
+            <Button size="sm" onClick={() => go(confirming)}>{t('postsStudio.aspects.confirm')}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setConfirming(null)}>{t('postsStudio.upload.cancel')}</Button>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -168,7 +206,8 @@ export function StudioView({ place, go, rows, actions, top, brake, onResume }: S
   const desk = useMedia('(min-width: 1024px)');
   const phone = useMedia('(max-width: 639px)');
   const select = useCallback((id: string) => go({ ...place, node: id }), [go, place]);
-  const close = () => go({ ...place, node: undefined });
+  // A phone's sheet closes in place: back does not open it again.
+  const close = () => go({ ...place, node: undefined }, phone ? { replace: true } : undefined);
 
   const gone = isApiError(graph.error) && graph.error.code === 'NOT_FOUND';
   if (gone) {
@@ -178,6 +217,19 @@ export function StudioView({ place, go, rows, actions, top, brake, onResume }: S
         <PageHeader title={t('postsStudio.title')} actions={actions} />
         <div className="space-y-3">
           <p role="status" className="text-sm">{t('postsStudio.gone')}</p>
+          <Button size="sm" variant="outline" asChild><Link to={placeHref({})}>{t('postsStudio.close')}</Link></Button>
+        </div>
+      </>
+    );
+  }
+  // A viewer the server refuses the studio to: said as such, not as a failure to retry.
+  if (isApiError(graph.error) && graph.error.status === 403) {
+    return (
+      <>
+        <Where projectId={projectId} />
+        <PageHeader title={t('postsStudio.title')} actions={actions} />
+        <div className="space-y-3">
+          <p role="status" className="text-sm">{t('postsStudio.noAccess')}</p>
           <Button size="sm" variant="outline" asChild><Link to={placeHref({})}>{t('postsStudio.close')}</Link></Button>
         </div>
       </>

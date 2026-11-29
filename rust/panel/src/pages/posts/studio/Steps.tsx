@@ -12,27 +12,43 @@ const TEXT_STEPS = new Set([7, 8, 12]);
 
 /**
  * One step of the node: its short output and, for steps 7, 8 and 12, its text, edited in place
- * (`content.step_edit` with the report time the person saw). A step the person changed is
- * locked; the agent's differing report waits beside it as a proposal (`Uygula` / `Bırak`).
+ * (`content.step_edit` with the report time the person saw: the one the form opened on, never a
+ * newer one read meanwhile, so a save never writes over an output the person has not seen; when
+ * the agent reported meanwhile, the form shows its new output above the person's text, and the
+ * next save stands over that). A step the person changed is locked; the agent's differing report
+ * waits beside it as a proposal (`Uygula` / `Bırak`).
  */
-function Step({ projectId, step, editable }: { projectId: string; step: NodeStep; editable: boolean }) {
+function Step({ projectId, nodeId, step, editable }: { projectId: string; nodeId: string; step: NodeStep; editable: boolean }) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [output, setOutput] = useState(step.output ?? '');
   const [text, setText] = useState(step.text ?? '');
+  // The report the open form stands over, and what it said.
+  const [seen, setSeen] = useState<{ at: string | null; output: string; text: string }>({ at: step.at, output: step.output ?? '', text: step.text ?? '' });
   const hasText = TEXT_STEPS.has(step.step);
-  const write = useStudioWrite((body: StepEditBody) => stepEdit(projectId, step.step, { ...(step.at ? { expected_at: step.at } : {}), ...body }), () => setEditing(false));
+  const write = useStudioWrite(
+    ({ at, ...body }: StepEditBody & { at: string | null }) => stepEdit(projectId, step.step, { ...(at ? { expected_at: at } : {}), ...body }),
+    () => setEditing(false),
+    { projectId, nodeId },
+  );
+  // The agent reported meanwhile: what it says now shows in the form, and the person's next save
+  // stands over it.
+  const changed = editing && step.at !== seen.at;
   const open = () => {
     setOutput(step.output ?? '');
     setText(step.text ?? '');
+    setSeen({ at: step.at, output: step.output ?? '', text: step.text ?? '' });
     setEditing(true);
   };
   const save = () => {
+    // Over the report the form opened on, or the newer one it shows now.
+    const base = changed ? { at: step.at, output: step.output ?? '', text: step.text ?? '' } : seen;
     const body: StepEditBody = {};
-    if (output.trim() !== (step.output ?? '')) body.output = output.trim();
-    if (hasText && text !== (step.text ?? '')) body.text = text;
+    if (output.trim() !== base.output) body.output = output.trim();
+    if (hasText && text !== base.text) body.text = text;
     if (body.output === undefined && body.text === undefined) { setEditing(false); return; }
-    write.mutate(body);
+    setSeen(base);
+    write.mutate({ ...body, at: base.at });
   };
   const name = stepName(t, step.step);
   return (
@@ -52,6 +68,13 @@ function Step({ projectId, step, editable }: { projectId: string; step: NodeStep
       </div>
       {editing ? (
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); save(); }}>
+          {changed && (
+            <div role="status" data-testid="step-changed" className="rounded-lg border border-warning/40 bg-warning-subtle px-3 py-2 text-sm">
+              <p className="font-medium">{t('postsStudio.stepsChanged')}</p>
+              {step.output && <p className="[overflow-wrap:anywhere]">{step.output}</p>}
+              {hasText && step.text && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{step.text}</p>}
+            </div>
+          )}
           <label className="block space-y-1 text-sm">
             <span className="text-muted-foreground">{t('postsStudio.step.output')}</span>
             <input className={`${field} min-h-11`} maxLength={240} value={output} onChange={(e) => setOutput(e.target.value)} autoFocus />
@@ -80,14 +103,14 @@ function Step({ projectId, step, editable }: { projectId: string; step: NodeStep
           </p>
           {editable && (
             <div className="flex gap-2">
-              <Button size="sm" loading={write.isPending} onClick={() => write.mutate({ proposal: 'accept' })}>{t('postsStudio.proposal.apply')}</Button>
-              <Button size="sm" variant="outline" onClick={() => write.mutate({ proposal: 'dismiss' })}>{t('postsStudio.proposal.dismiss')}</Button>
+              <Button size="sm" loading={write.isPending} onClick={() => write.mutate({ proposal: 'accept', at: step.at })}>{t('postsStudio.proposal.apply')}</Button>
+              <Button size="sm" variant="outline" onClick={() => write.mutate({ proposal: 'dismiss', at: step.at })}>{t('postsStudio.proposal.dismiss')}</Button>
             </div>
           )}
         </div>
       )}
       {editable && step.edited && !editing && (
-        <Button size="sm" variant="ghost" className="px-1.5 underline underline-offset-4" onClick={() => write.mutate({ unlock: true })}>{t('postsStudio.step.unlock')}</Button>
+        <Button size="sm" variant="ghost" className="px-1.5 underline underline-offset-4" onClick={() => write.mutate({ unlock: true, at: step.at })}>{t('postsStudio.step.unlock')}</Button>
       )}
     </li>
   );
@@ -98,14 +121,14 @@ function Step({ projectId, step, editable }: { projectId: string; step: NodeStep
  * reported ones show, and where the person may write, the step that completes the node too, so
  * it can be written by hand before the agent gets to it. The person may edit `editable` ones.
  */
-export function Steps({ projectId, steps, editable }: { projectId: string; steps: NodeStep[]; editable: readonly number[] }) {
+export function Steps({ projectId, nodeId, steps, editable }: { projectId: string; nodeId: string; steps: NodeStep[]; editable: readonly number[] }) {
   const reported = steps.filter((s) => s.at || s.output || s.text || s.proposal);
   const last = steps.at(-1);
   const shown = last && editable.includes(last.step) && !reported.includes(last) ? [...reported, last] : reported;
   if (!shown.length) return null;
   return (
     <ol className="space-y-2">
-      {shown.map((s) => <Step key={s.step} projectId={projectId} step={s} editable={editable.includes(s.step)} />)}
+      {shown.map((s) => <Step key={s.step} projectId={projectId} nodeId={nodeId} step={s} editable={editable.includes(s.step)} />)}
     </ol>
   );
 }

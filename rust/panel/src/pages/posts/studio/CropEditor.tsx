@@ -31,7 +31,8 @@ export function resizeCrop(crop: Crop, w: number, aspect: Aspect, ratio: number)
   const k = ratio / ASPECT_RATIO[aspect]; // h = w × k in permille
   const maxW = Math.min(1000 - crop.x, (1000 - crop.y) / k, 1000, 1000 / k);
   const width = clamp(w, Math.max(MIN, MIN / k), Math.max(Math.max(MIN, MIN / k), maxW));
-  return { x: crop.x, y: crop.y, w: Math.round(width), h: Math.round(width * k) };
+  // Rounded down: a crop never reaches past the frame (x + w, y + h ≤ 1000).
+  return { x: crop.x, y: crop.y, w: Math.floor(width), h: Math.floor(width * k) };
 }
 
 /** `crop` moved by (`dx`, `dy`) permille, kept inside the frame. */
@@ -54,7 +55,12 @@ export function CropEditor({
 }) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
-  const [ratio, setRatio] = useState(() => (media?.width && media?.height ? media.width / media.height : 1));
+  const [ratio, setRatioState] = useState(() => (media?.width && media?.height ? media.width / media.height : 1));
+  // Until the source's own size is known (from the read or once it loads) no crop is made: one
+  // made over a guessed shape would be the wrong one.
+  const [known, setKnown] = useState(() => !!(media?.width && media?.height));
+  const setRatio = (r: number) => { setRatioState(r); setKnown(true); };
+  const locked = disabled || !known;
   const start = crop ?? defaultCrop(aspect, ratio);
   const [rect, setRectState] = useState<Crop>(start);
   // The latest rectangle, for a release that comes before the last move is drawn.
@@ -73,7 +79,7 @@ export function CropEditor({
     return [(dxPx / w) * 1000, (dyPx / h) * 1000] as const;
   };
   const down = (kind: 'move' | 'size') => (e: ReactPointerEvent<HTMLElement>) => {
-    if (disabled) return;
+    if (locked) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture?.(e.pointerId);
     drag.current = { kind, x: e.clientX, y: e.clientY, from: rect };
@@ -90,7 +96,7 @@ export function CropEditor({
     onCommit(latest.current);
   };
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (disabled) return;
+    if (locked) return;
     const step = e.shiftKey ? 50 : 10;
     let next: Crop | null = null;
     if (e.key === 'ArrowLeft') next = moveCrop(rect, -step, 0);

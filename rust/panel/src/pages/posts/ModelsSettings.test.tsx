@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import tr from '@/i18n/tr.json';
 import type { MeOut } from '@/api/types';
 import { me } from '@/test/fixtures';
-import { mockFetch, renderAt, type FetchCall } from '@/test/render';
+import { mockFetch, renderAt, withStatus, type FetchCall } from '@/test/render';
 import { postsAnswers, setViewport } from '@/test/postsPage';
 import { MODELS } from '@/test/postsStudio';
 
@@ -26,7 +26,7 @@ function open(models = MODELS, who: MeOut = me) {
   const calls: FetchCall[] = mockFetch(postsAnswers(undefined, {
     'GET /api/auth/me': who,
     'GET /api/content/models': models,
-    'PUT /api/content/models/defaults': { ...models, revision: models.revision + 1 },
+    'PUT /api/content/models/defaults': { ...models, revision: (models.revision ?? 0) + 1 },
   }));
   renderAt('/posts?settings=1&section=models');
   return calls;
@@ -50,6 +50,13 @@ describe('Modeller', () => {
     const s = await section();
     await user.selectOptions(await within(s).findByRole('combobox', { name: M.kind.text }), 'md2');
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT' && c.path === '/api/content/models/defaults')?.body).toEqual({ expected_revision: 4, defaults: { text: 'md2' } }));
+  });
+
+  it('says plainly that the content module is not installed, not as an error', async () => {
+    open(withStatus(409, { code: 'MODULE_NOT_INSTALLED', message: 'x', details: {} }) as never);
+    const s = await section();
+    expect(await within(s).findByText(tr.postsPage.composer.noModule)).toBeInTheDocument();
+    expect(within(s).queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('says only one sentence when the agents declared nothing', async () => {

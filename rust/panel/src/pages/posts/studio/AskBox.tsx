@@ -20,12 +20,15 @@ export function AskBox({
   node,
   requests,
   consequence,
+  sayConsequence = true,
   waitLine,
 }: {
   projectId: string;
   node: StudioNode;
   requests: NodeRequest[];
   consequence: Consequence | null;
+  /** `false` when the panel says it already, above everything that takes posts back. */
+  sayConsequence?: boolean;
   /** The node's own sentence (what it waits for, until when), said after a request. */
   waitLine: string | null;
 }) {
@@ -37,11 +40,12 @@ export function AskBox({
   const send = useStudioWrite(
     (text: string) => areaRedo(projectId, { package_revision: ask.package_revision, note: text, node: node.id }),
     (_out, text) => { setNote(''); setSentNote(text); },
+    { projectId, nodeId: node.id, delivered: !!consequence },
   );
   const text = note.trim();
   const open = requests.filter((r) => !r.answered_at && r.kind === 'note' && r.note);
   const shown = open.length ? open.map((r) => r.note!) : sentNote ? [sentNote] : [];
-  const lines = consequenceLines(t, consequence, i18n.language);
+  const lines = sayConsequence ? consequenceLines(t, consequence, i18n.language) : [];
   return (
     <section aria-labelledby={`${id}-label`} className="space-y-2 border-t border-border pt-4">
       {lines.map((line) => <p key={line} className="text-sm text-muted-foreground">{line}</p>)}

@@ -5,7 +5,7 @@ import tr from '@/i18n/tr.json';
 import en from '@/i18n/en.json';
 import { ApiError } from '@/api/client';
 import { UploadCancelled } from '@/api/fileStream';
-import { isChanged, refusalText, uploadErrorText } from './words';
+import { droppedLine, isChanged, refusalText, uploadErrorText } from './words';
 
 // Every refusal the studio's writes can answer (design 2026-11-29 §10.3, §10.7, §5.6.5), in the
 // person's words, Turkish and English.
@@ -33,6 +33,18 @@ describe('the refusals, in the person’s words', () => {
       expect(refusalText(t, invalid('kind', 'kind_fixed'))).toBe(R.kind_fixed);
       expect(refusalText(t, invalid('models', 'model_unknown'))).toBe(R.model_unknown);
       expect(refusalText(t, invalid('node_id', 'node_unknown'))).toBe(R.node_unknown);
+      // A person's own file for a node (`upload::check`, `files_add`).
+      expect(refusalText(t, invalid('file_ids', 'one_file'))).toBe(R.one_file);
+      expect(refusalText(t, invalid('file_ids', 'not_for_node'))).toBe(R.not_for_node);
+      expect(refusalText(t, invalid('item', 'required'))).toBe(R.item_required);
+      expect(refusalText(t, invalid('item', 'item_unknown'))).toBe(R.item_unknown);
+      expect(refusalText(t, invalid('file_ids', 'source_only', { index: 0 }))).toBe(R.source_only);
+      expect(refusalText(t, invalid('file_ids', 'file_not_media', { index: 0 }))).toBe(R.file_not_media);
+      expect(refusalText(t, invalid('node_id', 'not_uploadable'))).toBe(R.not_uploadable);
+      // What a format taken away dropped with it, in one line.
+      expect(droppedLine(t, { requests: [{ id: 'q', node: 'versions:16x9', note: 'Yazıyı büyüt' }], nodes: ['versions:16x9', 'publish:16x9'] }))
+        .toBe(words.postsStudio.dropped.line.replace('{{what}}', [words.postsStudio.dropped.request.replace('{{note}}', 'Yazıyı büyüt'), words.postsStudio.dropped.nodes.replace('{{names}}', words.postsStudio.aspect['16x9'])].join(words.postsStudio.dropped.and)));
+      expect(droppedLine(t, { requests: [], nodes: [] })).toBeNull();
       // A revision that moved, with no reason: a change meanwhile.
       expect(refusalText(t, new ApiError('CONFLICT', 'revision', {}, 409))).toBe(R.edit_changed);
       // An upload that could not go.

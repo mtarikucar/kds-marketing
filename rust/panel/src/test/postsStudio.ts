@@ -55,7 +55,7 @@ export function studioNode(id: string, patch: Partial<StudioNode> = {}): StudioN
 
 const ask = { ask: { package_revision: 2 } };
 const commands = { commands: { edit_id: EDIT, expected_revision: 14 } };
-/** What the node target of `content.files_add` will offer (§7.4); `null` on the server today. */
+/** The node target of `content.files_add` (`graph::UploadRef`, §7.4): `source` and `material` always, `image`, `cover` and the branches once there is a document. */
 const upload = (node: string) => ({ upload: { project_id: AREA, node_id: node } });
 
 /** The video production (§2.1): every stage, two formats, a stage's two models, one of each status. */
@@ -69,7 +69,7 @@ export function videoNodes(): StudioNode[] {
     studioNode('voice', { column: 5, status: 'agent_working', actions: { ...ask, ...commands } }),
     studioNode('cover', { column: 6, status: 'waiting', why: { code: 'previous', facts: { node: 'voice' }, until: null }, by: [], actions: { ...ask, ...commands, ...upload('cover') } }),
     studioNode('versions:9x16', { column: 7, lane: -1, status: 'waiting', why: { code: 'agent_settle', facts: {}, until: ahead(HOUR) }, by: [], actions: { ...ask, ...upload('versions:9x16') } }),
-    studioNode('versions:16x9', { column: 7, lane: 1, status: 'stale', why: { code: 'render_stale', facts: { aspect: '16x9' }, until: null }, actions: { ...ask } }),
+    studioNode('versions:16x9', { column: 7, lane: 1, status: 'stale', why: { code: 'render_stale', facts: { aspect: '16x9' }, until: null }, actions: { ...ask, ...upload('versions:16x9') } }),
     studioNode('publish:9x16', { column: 8, lane: -1, status: 'waiting', why: { code: 'previous', facts: { node: 'versions:9x16' }, until: null }, by: [], accounts: [
       { capability_id: 'cap-ig', kind: 'instagram', name: 'alfa.atolye', requires_human_approval: true },
       { capability_id: 'cap-tt', kind: 'tiktok', name: 'alfaatolye', requires_human_approval: false },
@@ -107,6 +107,9 @@ export function readOnly(graph: StudioGraph): StudioGraph {
   return { ...graph, actions: { set: false }, nodes: graph.nodes.map((n) => ({ ...n, actions: { ...NO_ACTIONS } })) };
 }
 
+/** A node the person approved (`graph::ApprovalOut`): it offers no approval again. */
+const APPROVED = { by_name: 'Ada Sahip', at: ago(3 * HOUR) };
+
 /** A photo carousel in `Ben yöneteyim` (§2.2, §7.5): the image node waits for the person's approval. */
 export function photoGraph(patch: Partial<StudioGraph> = {}): StudioGraph {
   return graphOf({
@@ -115,13 +118,13 @@ export function photoGraph(patch: Partial<StudioGraph> = {}): StudioGraph {
     mode: 'guided',
     aspects: ['1x1', '4x5'],
     nodes: [
-      studioNode('source', { column: 0, actions: { ...ask } }),
-      studioNode('idea', { column: 1, actions: { ...ask } }),
-      studioNode('material', { column: 2, actions: { ...ask } }),
+      studioNode('source', { column: 0, actions: { ...ask, ...upload('source') } }),
+      studioNode('idea', { column: 1, approved: APPROVED, actions: { ...ask, edit_text: { steps: [1, 2, 3, 4, 5, 6] } } }),
+      studioNode('material', { column: 2, approved: APPROVED, actions: { ...ask, ...upload('material') } }),
       studioNode('image', { column: 3, status: 'person_turn', why: { code: 'step_approval', facts: { node: 'image' }, until: null }, actions: { ...ask, ...commands, approve: { fingerprint: 'fp-image' }, ...upload('image') } }),
       studioNode('text', { column: 4, status: 'waiting', why: { code: 'awaits_person_elsewhere', facts: { node: 'image' }, until: null }, by: [], actions: { ...ask, edit_text: { steps: [7, 8, 12] } } }),
-      studioNode('versions:1x1', { column: 5, lane: -1, status: 'waiting', why: { code: 'previous', facts: { node: 'text' }, until: null }, by: [], actions: { ...ask } }),
-      studioNode('versions:4x5', { column: 5, lane: 1, status: 'waiting', why: { code: 'previous', facts: { node: 'text' }, until: null }, by: [], actions: { ...ask } }),
+      studioNode('versions:1x1', { column: 5, lane: -1, status: 'waiting', why: { code: 'previous', facts: { node: 'text' }, until: null }, by: [], actions: { ...ask, ...upload('versions:1x1') } }),
+      studioNode('versions:4x5', { column: 5, lane: 1, status: 'waiting', why: { code: 'previous', facts: { node: 'text' }, until: null }, by: [], actions: { ...ask, ...upload('versions:4x5') } }),
       studioNode('publish:1x1', { column: 6, lane: -1, status: 'waiting', why: { code: 'previous', facts: { node: 'versions:1x1' }, until: null }, by: [], accounts: [{ capability_id: 'cap-ig', kind: 'instagram', name: 'alfa.atolye', requires_human_approval: true }], actions: { ...ask } }),
       studioNode('publish:4x5', { column: 6, lane: 1, status: 'waiting', why: { code: 'previous', facts: { node: 'versions:4x5' }, until: null }, by: [], accounts: [{ capability_id: 'cap-ig', kind: 'instagram', name: 'alfa.atolye', requires_human_approval: true }], actions: { ...ask } }),
       studioNode('model:image:image_gen', { column: 3, lane: 2, status: 'waiting', by: [], line: 'Görsel-5', actions: { ...ask, model: { expected_revision: 9 } } }),
@@ -139,15 +142,21 @@ export function undecidedGraph(): StudioGraph {
     aspects: [],
     total: [],
     nodes: [
-      studioNode('source', { column: 0, status: 'skipped', by: [], actions: { ...ask } }),
-      studioNode('idea', { column: 1, status: 'agent_working', by: [], actions: { ...ask } }),
+      studioNode('source', { column: 0, status: 'skipped', by: [], actions: { ...ask, ...upload('source') } }),
+      studioNode('idea', { column: 1, status: 'agent_working', by: [], actions: { ...ask, edit_text: { steps: [1, 2, 3, 4, 5, 6] } } }),
       studioNode('undecided', { column: 2, status: 'waiting', why: { code: 'kind_undecided', facts: {}, until: null }, by: [] }),
     ],
   });
 }
 
-/** A production made before the studio (§2.3): data-backed nodes, no format branch, its delivered post. */
+/**
+ * A production made before the studio (§2.3): data-backed nodes, no format branch, its delivered
+ * posts one lane each after its last stage; a complete node of the agent's not approved yet offers
+ * approval (never `source`).
+ */
 export const LEGACY_ROW = 'slot:s-legacy';
+export const LEGACY_TT = 'slot:s-legacy-tt';
+const approve = (node: string) => ({ approve: { fingerprint: `fp-${node}` } });
 export function legacyGraph(): StudioGraph {
   return graphOf({
     title: 'Çarkta bir kupanın doğuşu',
@@ -156,21 +165,44 @@ export function legacyGraph(): StudioGraph {
     aspects: [],
     total: [],
     nodes: [
-      studioNode('source', { column: 0, actions: { ...ask } }),
-      studioNode('idea', { column: 1, actions: { ...ask } }),
-      studioNode('script', { column: 2, actions: { ...ask } }),
-      studioNode('material', { column: 3, actions: { ...ask } }),
-      studioNode('edit', { column: 4, line: 'Dört klip, 0:24', actions: { ...ask } }),
-      studioNode(`publish:${LEGACY_ROW}`, { column: 5, status: 'done_agent', row_id: LEGACY_ROW, actions: { ...ask } }),
+      studioNode('source', { column: 0, actions: { ...ask, ...upload('source') } }),
+      studioNode('idea', { column: 1, actions: { ...ask, ...approve('idea'), edit_text: { steps: [1, 2, 3, 4, 5, 6] } } }),
+      studioNode('script', { column: 2, actions: { ...ask, ...approve('script'), edit_text: { steps: [7, 8] } } }),
+      studioNode('material', { column: 3, actions: { ...ask, ...approve('material'), ...upload('material') } }),
+      studioNode('edit', { column: 4, line: 'Dört klip, 0:24', actions: { ...ask, ...approve('edit') } }),
+      studioNode(`publish:${LEGACY_ROW}`, { column: 5, lane: -1, status: 'done_agent', why: null, row_id: LEGACY_ROW, actions: { ...ask } }),
+      studioNode(`publish:${LEGACY_TT}`, { column: 5, lane: 1, status: 'done_agent', why: null, row_id: LEGACY_TT, actions: { ...ask } }),
     ],
     consequence: { unsent: [{ row_id: 'slot:s-next', channel: TIKTOK, publish_at: ahead(24 * HOUR), status: 'scheduled' }], published: 1 },
   });
 }
 
 /**
+ * A production made before the studio, held in `Ben yöneteyim` (§7.5: guided mode holds legacy
+ * productions too): the script waits for the person's approval, the next nodes wait after it (the
+ * agent's next one with no reason while no agent is due).
+ */
+export function legacyGuidedGraph(): StudioGraph {
+  return graphOf({
+    title: 'Çarkta bir kupanın doğuşu',
+    legacy: true,
+    mode: 'guided',
+    aspects: [],
+    total: [],
+    nodes: [
+      studioNode('source', { column: 0, status: 'skipped', by: [], actions: { ...ask, ...upload('source') } }),
+      studioNode('idea', { column: 1, status: 'done_person', locked: true, by: [{ kind: 'person', name: 'Ada Sahip' }], actions: { ...ask, edit_text: { steps: [1, 2, 3, 4, 5, 6] } } }),
+      studioNode('script', { column: 2, status: 'person_turn', why: { code: 'step_approval', facts: { node: 'script' }, until: null }, actions: { ...ask, ...approve('script'), edit_text: { steps: [7, 8] } } }),
+      studioNode('material', { column: 3, status: 'waiting', why: null, by: [], actions: { ...ask, ...upload('material') } }),
+      studioNode('edit', { column: 4, status: 'waiting', why: { code: 'previous', facts: { node: 'material' }, until: null }, by: [], actions: { ...ask } }),
+    ],
+  });
+}
+
+/**
  * A production composed without a document (§2.3, §10.7: a studio record, kind photo, made with
  * the template compositor): every node done after delivery, the branch and the picture showing
- * the package's composed materials, no edit command anywhere.
+ * the package's composed materials, no edit command anywhere; its complete nodes offer approval.
  */
 export const COMPOSED = 'area-c1';
 export const COMPOSED_ROW = 'slot:s-composed';
@@ -183,16 +215,38 @@ export function composedGraph(): StudioGraph {
     delivered: true,
     total: [],
     nodes: [
-      studioNode('source', { column: 0, status: 'skipped', by: [], actions: { ...ask } }),
-      studioNode('idea', { column: 1, actions: { ...ask, edit_text: { steps: [1, 2, 3, 4, 5, 6] } } }),
-      studioNode('material', { column: 2, actions: { ...ask } }),
-      studioNode('image', { column: 3, counts: { items: 1, candidates: null, duration_ms: null, sources: null }, actions: { ...ask } }),
-      studioNode('text', { column: 4, line: 'Cumartesi 14:00, çamur ve çay', actions: { ...ask, edit_text: { steps: [7, 8, 12] } } }),
-      studioNode('versions:1x1', { column: 5, actions: { ...ask } }),
+      studioNode('source', { column: 0, status: 'skipped', by: [], actions: { ...ask, ...upload('source') } }),
+      studioNode('idea', { column: 1, actions: { ...ask, ...approve('idea'), edit_text: { steps: [1, 2, 3, 4, 5, 6] } } }),
+      studioNode('material', { column: 2, actions: { ...ask, ...approve('material'), ...upload('material') } }),
+      studioNode('image', { column: 3, counts: { items: 1, candidates: null, duration_ms: null, sources: null }, actions: { ...ask, ...approve('image') } }),
+      studioNode('text', { column: 4, line: 'Cumartesi 14:00, çamur ve çay', actions: { ...ask, ...approve('text'), edit_text: { steps: [7, 8, 12] } } }),
+      studioNode('versions:1x1', { column: 5, actions: { ...ask, ...approve('versions:1x1') } }),
       studioNode(`publish:${COMPOSED_ROW}`, { column: 6, aspect: '1x1', status: 'waiting', row_id: COMPOSED_ROW, actions: { ...ask } }),
     ],
     consequence: { unsent: [{ row_id: COMPOSED_ROW, channel: INSTAGRAM, publish_at: ahead(30 * HOUR), status: 'scheduled' }], published: 0 },
   });
+}
+
+/**
+ * The composed photo held in `Ben yöneteyim` before delivery (§7.5): the text waits for the
+ * person's approval; the branch waits after it.
+ */
+export function composedGuidedGraph(): StudioGraph {
+  const g = composedGraph();
+  return {
+    ...g,
+    mode: 'guided',
+    delivered: false,
+    consequence: null,
+    nodes: g.nodes
+      .filter((n) => n.key !== 'publish')
+      .map((n) => {
+        if (n.id === 'text') return { ...n, status: 'person_turn' as const, why: { code: 'step_approval' as const, facts: { node: 'text' }, until: null } };
+        if (n.id === 'versions:1x1') return { ...n, status: 'waiting' as const, why: null, by: [], actions: { ...n.actions, approve: null } };
+        return n;
+      })
+      .concat(studioNode('publish:1x1', { column: 6, status: 'waiting', why: { code: 'previous', facts: { node: 'versions:1x1' }, until: null }, by: [], accounts: [{ capability_id: 'cap-ig', kind: 'instagram', name: 'alfa.atolye', requires_human_approval: true }], actions: { ...ask } })),
+  };
 }
 
 /** The video delivered: its posts are the rows of Paylaşımlar, one scheduled, one waiting for approval. */
@@ -384,27 +438,41 @@ export const nodePath = (nodeId: string, area = AREA) => `/api/content/areas/${a
 
 /** The table's rows the studio reads (the delivered posts, every one with its way into the studio). */
 export const studioRows = [
+  postRow(LEGACY_TT, { area_id: AREA, title: 'Çarkta bir kupanın doğuşu', channel: TIKTOK, status: 'published', published_at: ago(47 * HOUR), publish_at: ago(47 * HOUR), progress: { index: 7, state: 'done' }, actions: { studio: { project_id: AREA } } }),
   postRow(LEGACY_ROW, { area_id: AREA, title: 'Çarkta bir kupanın doğuşu', channel: INSTAGRAM, status: 'published', published_at: ago(48 * HOUR), publish_at: ago(48 * HOUR), progress: { index: 7, state: 'done' }, actions: { studio: { project_id: AREA } } }),
   postRow('slot:s-reel', { area_id: AREA, title: 'Yılbaşı kupası atölyesi', channel: INSTAGRAM, format: 'reel', media: { images: 0, video_seconds: 15 }, status: 'scheduled', publish_at: ahead(20 * HOUR), actions: { studio: { project_id: AREA } } }),
   postRow('slot:s-page', { area_id: AREA, title: 'Yılbaşı kupası atölyesi', channel: { capability_id: 'cap-fb', kind: 'facebook_page', name: 'Alfa Atölye', label: 'Facebook' }, format: 'feed_post', status: 'waiting_you', publish_at: ahead(44 * HOUR), actions: { studio: { project_id: AREA } } }),
   postRow(COMPOSED_ROW, { area_id: COMPOSED, title: 'Hafta sonu atölye duyurusu', channel: INSTAGRAM, status: 'scheduled', publish_at: ahead(30 * HOUR), actions: { studio: { project_id: COMPOSED } } }),
 ];
 
+/** A node's read as the server answers it: every read signs its previews again (`sig=r<n>`). */
+export function resigned(out: StudioNodeOut, read: number): StudioNodeOut {
+  return {
+    ...out,
+    media: Object.fromEntries(Object.entries(out.media).map(([id, m]) => [id, m.url ? { ...m, url: m.url.replace(/sig=[^&]*/, `sig=r${read}`) } : m])),
+  };
+}
+
 /**
  * The page's answers with the studio's: `graph` as the area's, a read for each of `nodes` (by id),
- * and the declared models.
+ * and the declared models. Each read of a node answers newly signed previews, as the server does.
  */
 export function studioAnswers(graph: StudioGraph = graphOf(), nodes: Record<string, StudioNodeOut> = {}, extra: FetchRoutes = {}): FetchRoutes {
-  const routes: FetchRoutes = {};
+  const reads: Record<string, StudioNodeOut> = {};
   // A production made before the studio, or composed without one, has no edit document (§2.3).
   const noDocument = graph.legacy || graph.project_id === COMPOSED;
   for (const node of graph.nodes) {
-    routes[`GET ${nodePath(node.id, graph.project_id)}`] = nodes[node.id] ?? nodeOut(node, noDocument ? { edit: null, files: node.key === 'image' || node.key === 'versions' ? ['k1'] : [] } : {});
+    reads[`GET ${nodePath(node.id, graph.project_id)}`] = nodes[node.id] ?? nodeOut(node, noDocument ? { edit: null, files: node.key === 'image' || node.key === 'versions' ? ['k1'] : [] } : {});
   }
-  return postsAnswers(postsOut({ rows: studioRows }), {
+  const answers = postsAnswers(postsOut({ rows: studioRows }), {
     [`GET /api/content/areas/${graph.project_id}/studio`]: graph,
     'GET /api/content/models': MODELS,
-    ...routes,
     ...extra,
   });
+  for (const [key, out] of Object.entries(reads)) {
+    if (key in extra) continue;
+    let read = 0;
+    Object.defineProperty(answers, key, { enumerable: true, configurable: true, get: () => resigned(out, (read += 1)) });
+  }
+  return answers;
 }

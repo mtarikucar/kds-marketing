@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { ChunkBoundary } from '@/components/ChunkBoundary';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -249,6 +250,8 @@ export function PostsPage() {
   if (place.studio) {
     return (
       <>
+        {/* An old tab after a deploy: a reload offered, never a blank page. */}
+        <ChunkBoundary>
         <Suspense fallback={<><PageHeader title={t('postsPage.title')} actions={header} /><PanelSkeleton /></>}>
           <StudioView
             place={place}
@@ -260,6 +263,7 @@ export function PostsPage() {
             onResume={() => resume.mutate()}
           />
         </Suspense>
+        </ChunkBoundary>
         {drawers}
       </>
     );

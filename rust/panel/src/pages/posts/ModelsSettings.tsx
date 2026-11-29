@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { isApiError } from '@/api/client';
 import { useTranslation } from 'react-i18next';
 import { JOB_KINDS, modelsDefaultSet, type JobKind } from '@/api/postsStudio';
 import { useSession } from '@/auth/useSession';
@@ -23,6 +24,10 @@ export function ModelsSettings() {
   const set = useStudioWrite((change: { kind: JobKind; model: string | null }) =>
     modelsDefaultSet({ expected_revision: models.data!.revision, defaults: { [change.kind]: change.model } }));
   if (models.isLoading) return <Skeleton className="h-24 w-full" />;
+  // The content module not installed (or its agent's capability not there yet): said as a state,
+  // not as an error.
+  if (isApiError(models.error) && models.error.code === 'MODULE_NOT_INSTALLED') return <p className="text-sm text-muted-foreground">{t('postsPage.composer.noModule')}</p>;
+  if (isApiError(models.error) && models.error.code === 'CAPABILITY_REQUIRED') return <p className="text-sm text-muted-foreground">{t('errors.CAPABILITY_REQUIRED')}</p>;
   if (models.isError) return <p role="alert" className="text-sm">{refusalText(t, models.error)}</p>;
   const data = models.data!;
   if (!data.declared.length) return <p className="text-sm text-muted-foreground">{t('postsStudio.models.none')}</p>;

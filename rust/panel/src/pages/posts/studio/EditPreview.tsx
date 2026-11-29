@@ -308,11 +308,12 @@ export function EditPreview({
   aspect: Aspect;
   aspects: Aspect[];
   onAspect: (aspect: Aspect) => void;
+  /** Picks the cover at the playing frame: the merged view plays then, never the render. */
   onCover?: (item: string, atMs: number) => void;
 }) {
   const { t } = useTranslation();
   const render = edit.renders[aspect];
-  const renderUrl = render?.fresh ? media[render.material_id]?.url ?? null : null;
+  const renderUrl = !onCover && render?.fresh ? media[render.material_id]?.url ?? null : null;
   return (
     <section aria-label={t('postsStudio.preview.label')} className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">

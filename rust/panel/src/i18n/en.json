@@ -5036,7 +5036,7 @@
       "models": "Models"
     },
     "upload": {
-      "too_many_uploads": "Too many uploads at once; try again when one is done.",
+      "too_many_uploads": "Too many unfinished uploads. Pick the same file again to resume; the rest are cleared within a day.",
       "too_large": "This file is too large (at most {{max}}).",
       "type": "This kind of file is not taken.",
       "cancelled": "The upload was stopped.",
@@ -5061,7 +5061,8 @@
     "aspects": {
       "label": "Format",
       "change": "Change the formats",
-      "last": "At least one format stays."
+      "last": "At least one format stays.",
+      "confirm": "Change anyway"
     },
     "aspect": {
       "9x16": "Vertical 9:16",
@@ -5151,7 +5152,8 @@
       "done": "Your file was added.",
       "refused": "This file is not taken.",
       "progress": "Uploading · {{n}}%",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "forItem": "Upload for picture {{n}}"
     },
     "approve": "Approve this step",
     "approved": "You approved it.",
@@ -5193,7 +5195,8 @@
       "label": "Captions",
       "cue": "Caption {{n}}",
       "voice": "Narration text",
-      "music": "Music · {{label}}"
+      "music": "Music · {{label}}",
+      "at": "{{s}}s"
     },
     "preview": {
       "label": "Preview",
@@ -5382,12 +5385,34 @@
       "clip_out_of_range": "The clip runs past the end of its source.",
       "not_keepable": "This change no longer fits the new edit; it can only be dropped.",
       "kind_fixed": "This content's kind was set when the edit was written; it no longer changes.",
-      "model_unknown": "This model can no longer be chosen."
+      "model_unknown": "This model can no longer be chosen.",
+      "one_file": "This takes one file.",
+      "not_for_node": "This step does not take this kind of file.",
+      "item_required": "Pick the picture first.",
+      "item_unknown": "This picture is gone.",
+      "source_only": "This video goes to the raw footage only.",
+      "file_not_media": "This file is not a picture or a video.",
+      "not_uploadable": "This step takes no file.",
+      "duplicate": "The same file was picked twice."
     },
     "loading": "Loading the studio",
     "error": "The studio could not be loaded.",
     "gone": "This content is no longer listed.",
-    "close": "Close"
+    "close": "Close",
+    "dropped": {
+      "line": "Dropped with it: {{what}}.",
+      "request": "your request “{{note}}”",
+      "requestBare": "a request of yours",
+      "requests": "{{count}} of your requests",
+      "nodes": "the approval at {{names}}",
+      "and": " and "
+    },
+    "reload": {
+      "line": "There is a new version of the panel.",
+      "button": "Reload"
+    },
+    "noAccess": "You do not have access to this content.",
+    "stepsChanged": "The agent changed it meanwhile:"
   },
   "email": {
     "title": "Email settings",

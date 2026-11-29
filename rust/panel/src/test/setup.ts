@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import i18n from '@/i18n/config';
+import { forgetSigned } from '@/pages/posts/studio/signed';
 
 beforeEach(async () => {
   try {
@@ -15,6 +16,8 @@ beforeEach(async () => {
 
 afterEach(() => {
   cleanup();
+  // The preview addresses kept by material: each test starts with none.
+  forgetSigned();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
