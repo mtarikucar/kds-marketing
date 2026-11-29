@@ -94,13 +94,13 @@ export function ModulesPage() {
   return <div className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
     <PageHeader title={copy('catalog')} description={copy('catalogBody')} actions={manage && <Button size="sm" onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" aria-hidden="true" />{copy('create')}</Button>} />
     <div className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
-      <div role="group" aria-label={copy('chooseTab')} className="flex gap-1 rounded-lg bg-surface-muted p-1">{(['available', 'installed'] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)} className={cn('min-h-10 rounded-md px-4 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', tab === value ? 'bg-surface font-medium shadow-xs' : 'text-muted-foreground')}>{copy(value)}{value === 'installed' && registry.data && <span className="ms-2 text-xs tabular-nums text-muted-foreground">{installed.length}</span>}</button>)}</div>
-      <label className="relative w-full sm:max-w-xs"><Search className="absolute start-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" /><Input aria-label={copy('search')} placeholder={copy('search')} value={search} onChange={event => setSearch(event.target.value)} className="ps-9" /></label>
+      <div data-tour="modules-tabs" role="group" aria-label={copy('chooseTab')} className="flex gap-1 rounded-lg bg-surface-muted p-1">{(['available', 'installed'] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)} className={cn('min-h-10 rounded-md px-4 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', tab === value ? 'bg-surface font-medium shadow-xs' : 'text-muted-foreground')}>{copy(value)}{value === 'installed' && registry.data && <span className="ms-2 text-xs tabular-nums text-muted-foreground">{installed.length}</span>}</button>)}</div>
+      <label data-tour="modules-search" className="relative w-full sm:max-w-xs"><Search className="absolute start-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" /><Input aria-label={copy('search')} placeholder={copy('search')} value={search} onChange={event => setSearch(event.target.value)} className="ps-9" /></label>
     </div>
     {!workspaceActive && <ActivationNotice />}
     <ErrorCallout error={install.error} />
     <QueryState query={registry}>
-      {shown.length === 0 ? <p className="border-s-2 border-border py-5 ps-5 text-sm text-muted-foreground">{copy('noResults')}</p> : <div className="grid gap-4 lg:grid-cols-2">
+      {shown.length === 0 ? <p className="border-s-2 border-border py-5 ps-5 text-sm text-muted-foreground">{copy('noResults')}</p> : <div data-tour="modules-grid" className="grid gap-4 lg:grid-cols-2">
         {shown.map(blueprint => {
           const current = installed.find(module => module.blueprint.id === blueprint.id);
           return <article key={blueprint.id} className="flex min-w-0 flex-col rounded-lg border border-border bg-surface p-4 sm:p-6">

@@ -581,7 +581,7 @@ export function Cards({
   const sheet = phone && editable && (open || creating);
 
   return (
-    <section aria-labelledby="knowledge-cards" className="flex flex-col gap-3">
+    <section data-tour="knowledge-cards" aria-labelledby="knowledge-cards" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="knowledge-cards" className="flex-1 text-base font-semibold">{t('knowledge.cards.title')}</h2>
         <div className="relative w-full sm:w-56">

@@ -97,10 +97,10 @@ function BillingForm() {
     <PageHeader title={t('billing.title')} description={t('billing.description')} />
     <Link to="/onboarding" className="text-primary underline">{t('onboarding.title')}</Link>
     <QueryState query={workspace} />
-    <QueryState query={billing}>{data && <Card className="max-w-3xl rounded-none border-0 border-t border-border bg-transparent"><CardContent className="space-y-6 px-0 pb-0 pt-6">
+    <QueryState query={billing}>{data && <Card data-tour="billing-status" className="max-w-3xl rounded-none border-0 border-t border-border bg-transparent"><CardContent className="space-y-6 px-0 pb-0 pt-6">
       <h2 className="font-display text-h3">{t(`billing.stages.${billingStage(data)}`)}</h2>
       <p className="max-w-xl text-sm leading-6 text-muted-foreground">{copy(stage==='active'?'billingActive':stage==='suspended'?'billingSuspended':stage==='activation'?'billingActivation':stage==='approval'?'billingApproval':'billingPending')}</p>
-      <details open={stage==='pending_payment'} className="group border-y border-border py-4">
+      <details data-tour="billing-transfer" open={stage==='pending_payment'} className="group border-y border-border py-4">
       <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{copy('transferDetails')}</summary>
       <dl className="grid gap-5 border-y border-border py-5 sm:grid-cols-2">
         <div><dt className="text-caption text-muted-foreground">{t('billing.price')}</dt><dd className="mt-1 font-medium tabular-nums">{formatMoney(data.price_minor,data.price_currency,i18n.language)} · {data.price_currency}</dd></div>
@@ -113,7 +113,7 @@ function BillingForm() {
       {data.entitlement && <p>{t(data.entitlement.revoked_at?'billing.revoked':data.entitlement.source==='grandfathered'?'billing.grandfathered':'billing.paidEntitlement')}</p>}
       {!owner && <Callout tone="info">{t('billing.ownerOnly')}</Callout>}
       {error && <Callout tone="danger">{error}</Callout>}
-      {canReport && (!data.entitlement || data.entitlement.revoked_at) && <details open={!data.payment || !!error} className="border-t border-border pt-5">
+      {canReport && (!data.entitlement || data.entitlement.revoked_at) && <details data-tour="billing-report" open={!data.payment || !!error} className="border-t border-border pt-5">
         <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{data.payment?copy('reportDetails'):copy('reportSection')}</summary>
         <form onSubmit={event=>void submit(event,false)} className="mt-4 max-w-md space-y-4" autoComplete="off" noValidate>
         <p className="text-sm leading-6 text-muted-foreground">{copy('reportHelp')}</p>

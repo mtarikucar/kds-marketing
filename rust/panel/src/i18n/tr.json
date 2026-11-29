@@ -5434,5 +5434,314 @@
     "description": "E-postalarının altına eklenen gönderen bilgileri ve işletmelere ilk mesaj izni.",
     "platformOff": "Bu sunucuda izni olmayan işletmelere ilk mesaj kapalı; izni olan kişilere yazabilirsin.",
     "senderLink": "Gönderen bilgileri ve ilk mesaj izni: E-posta ayarları"
+  },
+  "tour": {
+    "replay": "Tanıtımı göster",
+    "next": "İleri",
+    "skip": "Geç",
+    "done": "Tamam",
+    "never": "Bir daha gösterme",
+    "progress": "{{n}} / {{total}}",
+    "home": {
+      "name": "Ana sayfa",
+      "purpose": "Ajanlarının ne yaptığını ve senden ne beklediğini burada görürsün.",
+      "agents": {
+        "title": "Ajanların",
+        "body": "Bağlı ajanlarını ve en son ne zaman çalıştıklarını burada görürsün."
+      },
+      "work": {
+        "title": "Seni bekleyen işler",
+        "body": "Onayını ya da kararını bekleyen her şey burada sıralanır."
+      },
+      "calendar": {
+        "title": "Takvim",
+        "body": "Planlanan paylaşımları ve işleri gün gün buradan izlersin."
+      }
+    },
+    "knowledge": {
+      "name": "Bilgi bankası",
+      "purpose": "Ajanların işin hakkında bildiği her şeyi burada yazarsın.",
+      "composer": {
+        "title": "Ajanlara anlat",
+        "body": "Yeni bir bilgiyi buraya yaz; ajanlar bir sonraki işte kullanır."
+      },
+      "rules": {
+        "title": "Kurallar ve hedefler",
+        "body": "Ajanların asla aşmayacağı sınırları ve hedeflerini burada belirlersin."
+      },
+      "cards": {
+        "title": "Ajanların bildikleri",
+        "body": "Ürünlerin, ses tonun ve müşterilerin gibi bilgileri kart kart düzenlersin."
+      },
+      "proposals": {
+        "title": "Ajanın önerileri",
+        "body": "Ajanın öğrendiği yeni bir şeyi burada görür, ekler ya da geçersin."
+      }
+    },
+    "inbox": {
+      "name": "Gelen kutusu",
+      "purpose": "Müşterilerinle bütün konuşmalarını tek yerden yürütürsün.",
+      "queues": {
+        "title": "Kuyruklar",
+        "body": "Konuşmaları gruplara ayırır; birine tıklayınca yalnız onları görürsün."
+      },
+      "list": {
+        "title": "Konuşmalar",
+        "body": "Bir konuşmayı açıp yanıtlamak için listeden seç."
+      },
+      "search": {
+        "title": "Kişi ara",
+        "body": "Bir müşteriyi adıyla bul, onunla ilgili her şeyi gör."
+      }
+    },
+    "posts": {
+      "name": "Paylaşımlar",
+      "purpose": "Hazırlanan, seni bekleyen ve yayında olan her paylaşım burada.",
+      "composer": {
+        "title": "Yeni paylaşım",
+        "body": "Ne paylaşmak istediğini yaz, dosya ekle; gerisini ajan hazırlar."
+      },
+      "filters": {
+        "title": "Süz",
+        "body": "Yalnız seni bekleyenleri görmek için buradan seç."
+      },
+      "list": {
+        "title": "Paylaşımların",
+        "body": "Bir satıra tıkla; ayrıntısını ve senden ne beklendiğini görürsün."
+      },
+      "tools": {
+        "title": "Dosyalar ve hesaplar",
+        "body": "Dosyalarını, bağlı hesaplarını ve ayarlarını buradan açarsın."
+      }
+    },
+    "studio": {
+      "name": "Stüdyo",
+      "purpose": "Bir paylaşımın hazırlanışını adım adım burada izler, yönetirsin.",
+      "line": {
+        "title": "Üretim hattı",
+        "body": "Paylaşım bu adımlardan geçer; her kutu o adımın durumunu söyler."
+      },
+      "step": {
+        "title": "Bir adımı aç",
+        "body": "Bir adıma tıkla; ne yapıldığını gör, değişiklik iste ya da kendin yükle."
+      },
+      "mode": {
+        "title": "Otomatik ya da sen",
+        "body": "Otomatik'te ajan sona kadar gider; Ben yöneteyim'de her adım onayını bekler."
+      },
+      "approve": {
+        "title": "Senin onayın",
+        "body": "Onayını bekleyen adım \"Sıra sende\" der; açıp onaylarsın."
+      }
+    },
+    "ads": {
+      "name": "Reklamlar",
+      "purpose": "Reklam kampanyalarını buradan açar ve izlersin.",
+      "tabs": {
+        "title": "Kampanyalar",
+        "body": "Burada açtıkların ve dışarıda kurulmuş reklamlar ayrı sekmelerde."
+      },
+      "tools": {
+        "title": "Yeni kampanya",
+        "body": "Platforma göre süz ya da yeni bir reklam kampanyası aç."
+      },
+      "budget": {
+        "title": "Reklam bütçesi",
+        "body": "Reklama ne kadar ayrıldığını ve ne kadarının harcandığını görürsün."
+      }
+    },
+    "people": {
+      "name": "Kişiler",
+      "purpose": "Çalışma alanındaki herkesi tek listede görürsün.",
+      "search": {
+        "title": "Kişi ara",
+        "body": "Bir kişiyi adına ya da şirketine göre bul."
+      },
+      "list": {
+        "title": "Kişiler",
+        "body": "Bir kişiye tıkla; onunla bütün konuşmalarını görürsün."
+      }
+    },
+    "prospects": {
+      "name": "Aday havuzu",
+      "purpose": "Ajanların bulduğu işletmeleri burada değerlendirirsin.",
+      "list": {
+        "title": "Adaylar",
+        "body": "Bir adaya tıkla; neden uygun olduğunu ve iletişim bilgisini gör."
+      },
+      "status": {
+        "title": "Duruma göre süz",
+        "body": "Yeni, nitelikli ya da reddedilen adayları ayrı ayrı görürsün."
+      },
+      "add": {
+        "title": "Aday ekle",
+        "body": "Bildiğin bir işletmeyi havuza kendin de ekleyebilirsin."
+      }
+    },
+    "outreach": {
+      "name": "Kampanyalar",
+      "purpose": "E-posta kampanyalarını buradan hazırlar ve izlersin.",
+      "list": {
+        "title": "Kampanyaların",
+        "body": "Her kampanyanın durumunu ve sonucunu bu listede görürsün."
+      },
+      "new": {
+        "title": "Yeni kampanya",
+        "body": "Kime ne yazacağını seçip yeni bir kampanya başlatırsın."
+      },
+      "templates": {
+        "title": "Şablonlar",
+        "body": "Sık yazdığın mesajları şablon olarak saklarsın."
+      }
+    },
+    "calls": {
+      "name": "Aramalar",
+      "purpose": "Santralden yapılan aramaları buradan izlersin.",
+      "place": {
+        "title": "Arama yap",
+        "body": "Bir müşteriyi buradan arayabilirsin."
+      },
+      "tabs": {
+        "title": "Görüşmeler ve ayarlar",
+        "body": "Yapılan aramalar ve arama ayarları ayrı sekmelerde."
+      },
+      "list": {
+        "title": "Aramalar",
+        "body": "Bir aramaya tıkla; özetini ve sonucunu görürsün."
+      }
+    },
+    "modules": {
+      "name": "Modül ekle",
+      "purpose": "Çalışma alanına yeni işler eklersin.",
+      "tabs": {
+        "title": "Keşfet ve eklenenler",
+        "body": "Ekleyebileceğin modüllerle eklediklerin ayrı sekmelerde."
+      },
+      "search": {
+        "title": "Ara",
+        "body": "Aradığın işi adıyla bul."
+      },
+      "grid": {
+        "title": "Modüller",
+        "body": "Bir modülü ekle ya da eklediğini açıp düzenle."
+      }
+    },
+    "module": {
+      "head": {
+        "body": "Bu modülün ne işe yaradığı burada yazar."
+      },
+      "steps": {
+        "title": "Adımlar",
+        "body": "Bu modülün adımları burada sıralanır."
+      },
+      "reqs": {
+        "title": "Gerekenler",
+        "body": "Bu modülün çalışması için bağlanması gerekenler burada."
+      }
+    },
+    "budget": {
+      "name": "Bütçe",
+      "purpose": "Paranın nereye gittiğini ve sınırlarını burada tutarsın.",
+      "create": {
+        "title": "Bütçe kalemi",
+        "body": "Reklam ya da SMS gibi bir harcamaya sınır koyarsın."
+      },
+      "items": {
+        "title": "Kalemlerin",
+        "body": "Her kalemin sınırını ve ne kadarının harcandığını görürsün."
+      },
+      "period": {
+        "title": "Nereye harcandı",
+        "body": "Seçtiğin tarihler arasında paranın nereye gittiğini görürsün."
+      }
+    },
+    "users": {
+      "name": "Kullanıcılar",
+      "purpose": "Ekibini ve herkesin neler yapabileceğini buradan yönetirsin.",
+      "invite": {
+        "title": "Üye davet et",
+        "body": "Ekibine birini e-postasıyla davet edersin."
+      },
+      "team": {
+        "title": "Ekip",
+        "body": "Üyeleri, rollerini ve bekleyen davetleri burada görürsün."
+      },
+      "roles": {
+        "title": "Roller",
+        "body": "Kimin neyi yapabileceğini rollerle belirlersin."
+      }
+    },
+    "capabilities": {
+      "name": "Yetenekler",
+      "purpose": "Ajanların kullandığı hesapları ve araçları buradan bağlarsın.",
+      "goal": {
+        "title": "Ne yapmak istiyorsun?",
+        "body": "Bir amaç seç; ona gereken bağlantılar listelenir."
+      },
+      "inventory": {
+        "title": "Bağlı olanlar",
+        "body": "Bağlı hesapların ve araçların durumlarıyla burada."
+      },
+      "connect": {
+        "title": "Hesap bağla",
+        "body": "Yeni bir hesabı buradan bağlarsın."
+      }
+    },
+    "connect": {
+      "name": "Hesap bağla",
+      "purpose": "Bir hesabı çalışma alanına bağlarsın.",
+      "kind": {
+        "title": "Hangi hesap",
+        "body": "Önce sağlayıcıyı, sonra hesap türünü seç."
+      },
+      "step": {
+        "title": "Erişim ver",
+        "body": "Seçtiğin hesaba girip çalışma alanına erişim verirsin."
+      }
+    },
+    "agents": {
+      "name": "Ajanlar",
+      "purpose": "Senin için çalışan ajanları buradan bağlarsın.",
+      "connect": {
+        "title": "Ajan bağla",
+        "body": "Yeni bir ajana anahtar verip çalışma alanına bağlarsın."
+      },
+      "list": {
+        "title": "Ajanların",
+        "body": "Her ajanın en son ne zaman çalıştığını ve neler yapabildiğini görürsün."
+      }
+    },
+    "distribution": {
+      "name": "Dağıtım",
+      "purpose": "Yeni müşterilerin ekipte kime düşeceğini belirlersin.",
+      "counts": {
+        "title": "Sahipsiz olanlar",
+        "body": "Henüz kimseye atanmamış ya da bekleyen müşteriler burada sayılır."
+      },
+      "tabs": {
+        "title": "Sekmeler",
+        "body": "Kurallar, üyelerin müsaitliği ve atama geçmişi ayrı sekmelerde."
+      },
+      "rules": {
+        "title": "Kurallar",
+        "body": "Kurallar sırayla uygulanır; ilk uyan kural kişiyi atar."
+      }
+    },
+    "billing": {
+      "name": "Ödeme",
+      "purpose": "Ödemeni bildirir ve çalışma alanını etkinleştirirsin.",
+      "status": {
+        "title": "Durum",
+        "body": "Çalışma alanının ödeme ve etkinlik durumu burada."
+      },
+      "transfer": {
+        "title": "Havale bilgisi",
+        "body": "Havale için banka bilgisi ve açıklamaya yazacağın kod burada."
+      },
+      "report": {
+        "title": "Ödemeyi bildir",
+        "body": "Havaleyi yaptıktan sonra buradan bildirirsin."
+      }
+    }
   }
 }

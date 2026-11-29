@@ -149,7 +149,7 @@ export function PostsPage() {
   const setFilter = (f: PostsFilter | undefined) => go({ f }, { replace: true });
   const openAccounts = () => go({ ...closedPlace(place), accounts: true });
   const header = (
-    <div className="flex items-center gap-2">
+    <div data-tour="posts-tools" className="flex items-center gap-2">
       {materialsWork && (
         <Button variant="outline" onClick={() => go({ ...closedPlace(place), files: true })}>
           <ImageIcon aria-hidden="true" className="h-4 w-4" />
@@ -300,7 +300,7 @@ export function PostsPage() {
           </Callout>
         ) : (
           <div className="flex min-w-0 flex-wrap items-start gap-5">
-            <div className="min-w-0 flex-[999_1_32rem]">
+            <div data-tour="posts-list" className="min-w-0 flex-[999_1_32rem]">
               {loading ? <TableSkeleton /> : (
                 <PostsTable rows={rows} selectedKey={selected ? groupKey(selected) : undefined} onSelect={selectLine} phone={phone} empty={empty} more={more} />
               )}

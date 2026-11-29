@@ -115,7 +115,7 @@ export function KnowledgePage() {
           <>
             {data.empty && <EmptyCallout data={data} />}
             <NoteComposer reach={data.notes_agent} notes={data.notes} cards={data.cards} editable={editable} />
-            <div className="flex flex-wrap gap-3.5">
+            <div data-tour="knowledge-rules" className="flex flex-wrap gap-3.5">
               <RulesBox rules={data.rules} editable={editable} />
               <GoalsBox goals={data.goals} editable={editable} />
             </div>

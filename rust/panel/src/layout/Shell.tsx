@@ -43,6 +43,7 @@ import {
 } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { currentMembership } from '@/lib/roles';
+import { TourButton, TourProvider } from '@/tour/TourProvider';
 import { Brand } from './Brand';
 import { POSTS_PAGE_MODULES, useModules, modulePath, moduleReady, moduleVisibleTo } from '@/lib/modules';
 
@@ -196,73 +197,76 @@ export function Shell() {
   const current = currentMembership(me);
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-e border-border bg-surface-muted/60 md:flex">
-        <Brand className="px-6 pb-3 pt-6" />
-        <nav aria-label={t('nav.label')} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-6 pt-0">
-          <NavItems />
-        </nav>
-        <div className="flex items-center gap-3 border-t border-border px-6 py-4">
-          <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-sm font-medium">{me.display_name.trim().slice(0, 1).toLocaleUpperCase()}</span>
-          <div className="min-w-0">
-            <p className="truncate text-sm">{me.display_name}</p>
-            <p className="truncate text-xs text-muted-foreground" title={me.email}>{me.email}</p>
+    <TourProvider person={me.user_id}>
+      <div className="flex min-h-screen bg-background">
+        <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-e border-border bg-surface-muted/60 md:flex">
+          <Brand className="px-6 pb-3 pt-6" />
+          <nav aria-label={t('nav.label')} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-6 pt-0">
+            <NavItems />
+          </nav>
+          <div className="flex items-center gap-3 border-t border-border px-6 py-4">
+            <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-sm font-medium">{me.display_name.trim().slice(0, 1).toLocaleUpperCase()}</span>
+            <div className="min-w-0">
+              <p className="truncate text-sm">{me.display_name}</p>
+              <p className="truncate text-xs text-muted-foreground" title={me.email}>{me.email}</p>
+            </div>
           </div>
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="flex flex-wrap items-center gap-3 border-b border-border bg-background px-4 py-3">
+            <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+              <SheetTrigger asChild>
+                <Button variant="ghost" size="sm" className="h-10 w-10 px-0 md:hidden" aria-label={t('nav.label')}><Menu className="h-5 w-5" aria-hidden="true" /></Button>
+              </SheetTrigger>
+              <SheetContent side="left" className="max-w-[288px] bg-background" aria-describedby={undefined}>
+                <SheetTitle><Brand /></SheetTitle>
+                <nav aria-label={t('nav.label')} className="flex flex-col gap-4"><NavItems onNavigate={() => setMenuOpen(false)} /></nav>
+              </SheetContent>
+            </Sheet>
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="hidden text-caption text-muted-foreground sm:inline">{t('shell.workspace')}</span>
+              <WorkspaceSwitcher me={me} />
+              {current && <WorkspaceStatusBadge status={current.workspace_status} />}
+            </div>
+            <div className="ms-auto flex items-center gap-2">
+              <TourButton />
+              <LanguageSwitcher />
+              <ThemeToggle />
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => signOut.mutate()}
+                loading={signOut.isPending}
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden sm:inline">{t('shell.logout')}</span>
+                <span className="sr-only sm:hidden">{t('shell.logout')}</span>
+              </Button>
+            </div>
+          </header>
+
+          <main id="main-content" tabIndex={-1} className="min-w-0 flex-1">
+            <div className={cn('flex w-full min-w-0 flex-col', !isFullBleed(pathname) && PAGE_FRAME)}>
+              {current ? (
+                // Keyed by workspace: a switch mounts every page afresh, so no local state (an open
+                // editor, a half-typed form) carries over and is saved into the other workspace.
+                <PageFrameContext.Provider value={!isFullBleed(pathname)}>
+                  <Outlet key={me.current_workspace ?? 'none'} />
+                </PageFrameContext.Provider>
+              ) : me.memberships.length > 0 ? (
+                <EmptyState
+                  headingLevel="h1"
+                  title={t('shell.chooseWorkspace')}
+                  description={t('shell.chooseWorkspaceBody')}
+                />
+              ) : (
+                <EmptyState headingLevel="h1" title={t('shell.noWorkspace')} description={t('shell.noWorkspaceBody')} />
+              )}
+            </div>
+          </main>
         </div>
-      </aside>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center gap-3 border-b border-border bg-background px-4 py-3">
-          <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-            <SheetTrigger asChild>
-              <Button variant="ghost" size="sm" className="h-10 w-10 px-0 md:hidden" aria-label={t('nav.label')}><Menu className="h-5 w-5" aria-hidden="true" /></Button>
-            </SheetTrigger>
-            <SheetContent side="left" className="max-w-[288px] bg-background" aria-describedby={undefined}>
-              <SheetTitle><Brand /></SheetTitle>
-              <nav aria-label={t('nav.label')} className="flex flex-col gap-4"><NavItems onNavigate={() => setMenuOpen(false)} /></nav>
-            </SheetContent>
-          </Sheet>
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="hidden text-caption text-muted-foreground sm:inline">{t('shell.workspace')}</span>
-            <WorkspaceSwitcher me={me} />
-            {current && <WorkspaceStatusBadge status={current.workspace_status} />}
-          </div>
-          <div className="ms-auto flex items-center gap-2">
-            <LanguageSwitcher />
-            <ThemeToggle />
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => signOut.mutate()}
-              loading={signOut.isPending}
-            >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">{t('shell.logout')}</span>
-              <span className="sr-only sm:hidden">{t('shell.logout')}</span>
-            </Button>
-          </div>
-        </header>
-
-        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1">
-          <div className={cn('flex w-full min-w-0 flex-col', !isFullBleed(pathname) && PAGE_FRAME)}>
-            {current ? (
-              // Keyed by workspace: a switch mounts every page afresh, so no local state (an open
-              // editor, a half-typed form) carries over and is saved into the other workspace.
-              <PageFrameContext.Provider value={!isFullBleed(pathname)}>
-                <Outlet key={me.current_workspace ?? 'none'} />
-              </PageFrameContext.Provider>
-            ) : me.memberships.length > 0 ? (
-              <EmptyState
-                headingLevel="h1"
-                title={t('shell.chooseWorkspace')}
-                description={t('shell.chooseWorkspaceBody')}
-              />
-            ) : (
-              <EmptyState headingLevel="h1" title={t('shell.noWorkspace')} description={t('shell.noWorkspaceBody')} />
-            )}
-          </div>
-        </main>
       </div>
-    </div>
+    </TourProvider>
   );
 }

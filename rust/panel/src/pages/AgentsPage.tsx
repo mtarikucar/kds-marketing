@@ -106,7 +106,7 @@ export function AgentsPage() {
   const revoked = agents.filter((a) => a.group === 'revoked');
 
   const connect = canKeys ? (
-    <Button onClick={() => setConnect(true)}>
+    <Button data-tour="agents-connect" onClick={() => setConnect(true)}>
       <Plus className="h-4 w-4" aria-hidden="true" />
       {copy('connect')}
     </Button>
@@ -136,7 +136,7 @@ export function AgentsPage() {
   const list = agents.length === 0 ? (
     <EmptyState title={copy('empty')} description={canKeys ? copy('emptyBody') : copy('emptyBodyReadOnly')} action={connect} />
   ) : (
-    <section aria-label={copy('listLabel')} className="min-w-0 space-y-3">
+    <section data-tour="agents-list" aria-label={copy('listLabel')} className="min-w-0 space-y-3">
       {chips.length > 0 && (
         <div role="group" aria-label={copy('filterLabel')} className="flex flex-wrap gap-0.5">
           {chips.map((chip) => (

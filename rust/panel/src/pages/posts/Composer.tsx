@@ -259,7 +259,7 @@ export function Composer({
   }, [text]);
 
   return (
-    <section aria-label={t('postsPage.composer.region')} className="min-w-0 space-y-2">
+    <section data-tour="posts-composer" aria-label={t('postsPage.composer.region')} className="min-w-0 space-y-2">
       <form
         className="flex min-w-0 flex-wrap items-center gap-2.5 rounded-xl border border-border bg-surface p-2.5 ps-4 max-sm:flex-col max-sm:items-stretch"
         onSubmit={(e) => { e.preventDefault(); submit(); }}

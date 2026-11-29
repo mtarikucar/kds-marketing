@@ -52,7 +52,7 @@ export function BreakdownPeriod({ view }: { view: ReturnType<typeof useBudgetBre
   const { t } = useTranslation();
   if (!view.allowed) return null;
   return (
-    <section className="space-y-3">
+    <section data-tour="budget-period" className="space-y-3">
       <h2 className="font-medium">{t('budgetSpending.breakdown')}</h2>
       <div className="flex flex-wrap gap-3">
         <label className="min-w-0 text-sm">

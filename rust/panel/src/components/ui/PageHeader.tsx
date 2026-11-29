@@ -30,11 +30,13 @@ export interface PageHeaderProps {
    * heading is genuinely redundant here. The button is not.
    */
   embedded?: boolean;
+  /** The name a module tour points at this header by (`data-tour`). */
+  tour?: string;
   className?: string;
 }
 
 export function PageHeader({
-  title, description, breadcrumbs, renderBreadcrumbLink, actions, embedded, className,
+  title, description, breadcrumbs, renderBreadcrumbLink, actions, embedded, tour, className,
 }: PageHeaderProps) {
   const framed = useContext(PageFrameContext);
   if (embedded) {
@@ -59,7 +61,7 @@ export function PageHeader({
     );
   }
   return (
-    <div data-page-header="" className={cn('flex flex-col gap-2', framed && '-mx-4 border-b border-border bg-background px-4 py-3', className)}>
+    <div data-page-header="" data-tour={tour} className={cn('flex flex-col gap-2', framed && '-mx-4 border-b border-border bg-background px-4 py-3', className)}>
       {breadcrumbs && breadcrumbs.length > 0 && (
         <Breadcrumbs items={breadcrumbs} renderLink={renderBreadcrumbLink} />
       )}

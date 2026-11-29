@@ -283,7 +283,7 @@ export function TeamPage({ embedded = false }: { embedded?: boolean } = {}) {
         description={t('team.description')}
         actions={
           canManage && team.data?.length !== 0 ? (
-            <Button onClick={() => setInviting(true)} disabled={roleList.length === 0}>
+            <Button data-tour="users-invite" onClick={() => setInviting(true)} disabled={roleList.length === 0}>
               <UserPlus className="h-4 w-4" aria-hidden="true" />
               {t('team.invite')}
             </Button>

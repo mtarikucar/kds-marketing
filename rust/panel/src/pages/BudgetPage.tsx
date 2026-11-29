@@ -655,7 +655,7 @@ export function BudgetPage() {
         description={t('budget.description')}
         actions={
           canManage ? (
-            <Button onClick={() => setCreating(true)}>
+            <Button data-tour="budget-create" onClick={() => setCreating(true)}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               {t('budget.create')}
             </Button>
@@ -667,7 +667,7 @@ export function BudgetPage() {
         {(items.data ?? []).length === 0 ? (
           <EmptyState title={t('budget.empty')} description={t('budget.emptyBody')} />
         ) : (
-          <div className="min-w-0 space-y-2">
+          <div data-tour="budget-items" className="min-w-0 space-y-2">
             <p className="text-caption text-muted-foreground md:hidden">{t('budget.workbench.scrollHint', { defaultValue: 'Diğer sütunları görmek için tabloyu yatay kaydırın.' })}</p>
             <div role="region" aria-label={t('budget.title')} tabIndex={0} className="relative w-full min-w-0 overflow-x-auto rounded-xl border border-border bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Table>

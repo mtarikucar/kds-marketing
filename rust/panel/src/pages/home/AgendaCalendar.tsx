@@ -98,7 +98,7 @@ export function AgendaCalendar({ copy, active, modules, moduleName, words, class
     </Link>;
   };
 
-  return <section aria-labelledby="home-calendar" className={cn('flex min-h-0 min-w-0 flex-col gap-3 rounded-xl border border-border bg-surface p-4', className)}>
+  return <section data-tour="home-calendar" aria-labelledby="home-calendar" className={cn('flex min-h-0 min-w-0 flex-col gap-3 rounded-xl border border-border bg-surface p-4', className)}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 items-center gap-2">
         <h2 id="home-calendar" className="flex items-center gap-2 text-sm font-medium"><CalendarDays className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{copy('calendar')}</h2>

@@ -36,7 +36,7 @@ export function PeoplePage() {
       <PageHeader title={t('people.title')} description={t('people.description')} />
       <section className="min-w-0 border-y border-border bg-surface">
         <div className="flex flex-col">
-          <div className="border-b border-border px-5 py-4 sm:px-6 [&>div]:max-w-xl">
+          <div data-tour="people-search" className="border-b border-border px-5 py-4 sm:px-6 [&>div]:max-w-xl">
           <Field label={t('people.search')}>
             {(ids) => (
               <div className="relative">
@@ -61,7 +61,7 @@ export function PeoplePage() {
               <EmptyState icon={!q.trim() && page === 0 ? <img src="/brand/guide-conversations.webp" width={112} height={112} alt="" /> : undefined} className="rounded-none border-0 bg-surface" title={t(q.trim() || page > 0 ? 'people.noMatch' : 'people.empty')} description={q.trim() || page > 0 ? t('people.noMatchBody') : t('people.ux.emptyBody', { defaultValue: 'Bağlı kanallardan ilk mesaj geldiğinde veya müşteri adayı içe aktarıldığında kişiler burada görünür.' })} action={page > 0 ? <Button variant="outline" onClick={() => setPage((value) => value - 1)}>{t('people.previous')}</Button> : q.trim() ? <Button variant="outline" onClick={() => { setQ(''); setPage(0); }}>{t('people.clearSearch')}</Button> : can(session.data, 'capabilities.manage') ? <Button asChild variant="outline"><Link to="/capabilities">{t('people.ux.connectChannels', { defaultValue: 'Müşteri kanallarını bağla' })}</Link></Button> : undefined} />
             ) : (
               <>
-                <ul className="divide-y divide-border">
+                <ul data-tour="people-list" className="divide-y divide-border">
                   {rows.map((person) => (
                     <li key={person.id}>
                       <Link

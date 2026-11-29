@@ -264,7 +264,7 @@ export function CallsPage() {
         description={t('calls.description')}
         actions={
           canCall && selectedView === 'calls' ? (
-            <Button onClick={() => setPlacing(true)}>
+            <Button data-tour="calls-place" onClick={() => setPlacing(true)}>
               <Phone className="h-4 w-4" aria-hidden="true" />
               {t('calls.place.open')}
             </Button>
@@ -272,7 +272,7 @@ export function CallsPage() {
         }
       />
       <Tabs value={selectedView} onValueChange={(value) => { setView(value); if (value === 'settings') setSettingsOpened(true); }}>
-        <TabsList aria-label={t('calls.workbench.views', { defaultValue: 'Arama görünümleri' })}>
+        <TabsList data-tour="calls-tabs" aria-label={t('calls.workbench.views', { defaultValue: 'Arama görünümleri' })}>
           <TabsTrigger value="calls">{t('calls.workbench.conversationsTab', { defaultValue: 'Görüşmeler' })}</TabsTrigger>
           {canManage && <TabsTrigger value="settings">{t('calls.workbench.settingsTab', { defaultValue: 'Arama ayarları' })}</TabsTrigger>}
         </TabsList>
@@ -284,7 +284,7 @@ export function CallsPage() {
           {(calls.data ?? []).length === 0 ? (
             <EmptyState className="rounded-none border-x-0" title={t('calls.empty')} description={t('calls.emptyBody')} />
           ) : (
-            <section className="min-w-0 border-b border-border bg-surface">
+            <section data-tour="calls-list" className="min-w-0 border-b border-border bg-surface">
               <div className="flex flex-wrap gap-x-5 gap-y-1 border-b border-border px-5 py-2" role="group" aria-label={t('calls.workbench.queues', { defaultValue: 'Arama iş kuyruğu' })}>
                 {(['all', 'open', 'unrecorded'] as const).map((value) => (
                   <Button key={value} size="sm" variant="ghost" aria-pressed={queue === value} className={`h-10 rounded-none border-b-2 px-0 ${queue === value ? 'border-brand-accent text-foreground' : 'border-transparent'}`} onClick={() => { setQueue(value); setPage(0); }}>

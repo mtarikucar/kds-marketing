@@ -46,7 +46,7 @@ export function AgentsCard({ copy, active, agents, loading, installed, connectHr
   const language = copy.isTurkish ? 'tr' : 'en';
   const now = Date.now();
   const lines = agents ? perAgent(agents) : undefined;
-  return <section aria-labelledby="home-agents" className={cn('flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-surface p-4', className)}>
+  return <section data-tour="home-agents" aria-labelledby="home-agents" className={cn('flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-surface p-4', className)}>
     <div className="flex items-center justify-between gap-3">
       <h2 id="home-agents" className="flex items-center gap-2 text-sm font-medium"><Bot className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{copy('agents')}
         {active && lines && <span className="text-xs tabular-nums text-muted-foreground">{lines.length}</span>}</h2>

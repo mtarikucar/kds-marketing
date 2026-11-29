@@ -155,7 +155,7 @@ export function InboxPage() {
     <div className="flex min-w-0 flex-col lg:h-[calc(100dvh-61px)] lg:min-h-[36rem]">
       <header className="flex min-w-0 flex-wrap items-center gap-3 border-b border-border px-4 py-2.5">
         <h1 className="font-display text-xl font-medium">{t('inbox.title')}</h1>
-        <label className="relative min-w-[12rem] max-w-md flex-1">
+        <label data-tour="inbox-search" className="relative min-w-[12rem] max-w-md flex-1">
           <span className="sr-only">{t('inbox.search')}</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input className="h-9 bg-surface pl-9" type="search" placeholder={t('inbox.search')} value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -179,7 +179,7 @@ export function InboxPage() {
           {t('inbox.ux.browseQueues', { defaultValue: 'Kuyruklar ve kişi araması' })}
           <ChevronDown className={`h-4 w-4 ${queueExpanded ? 'rotate-180' : ''}`} aria-hidden="true" />
         </Button>}
-        <nav aria-label={t('inbox.queues')} className={cn('min-w-0 border-b border-border bg-surface-muted/60 p-2 lg:row-span-2 xl:row-span-1 lg:flex lg:flex-col lg:gap-0.5 lg:overflow-y-auto lg:border-b-0 lg:border-e', listHidden ? 'hidden' : 'flex gap-1 overflow-x-auto')}>
+        <nav data-tour="inbox-queues" aria-label={t('inbox.queues')} className={cn('min-w-0 border-b border-border bg-surface-muted/60 p-2 lg:row-span-2 xl:row-span-1 lg:flex lg:flex-col lg:gap-0.5 lg:overflow-y-auto lg:border-b-0 lg:border-e', listHidden ? 'hidden' : 'flex gap-1 overflow-x-auto')}>
           <h2 className="hidden px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground lg:block">{t('inbox.queues')}</h2>
           {queues.map((value) => (
             <Button
@@ -194,7 +194,7 @@ export function InboxPage() {
             </Button>
           ))}
         </nav>
-        <section id="inbox-queue-content" aria-label={search.trim() ? t('inbox.search') : queueLabel(queue)} className={cn('min-w-0 flex-col border-b border-border lg:row-span-2 xl:row-span-1 lg:flex lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-e', listHidden ? 'hidden' : 'flex max-h-[28rem] overflow-y-auto')}>
+        <section data-tour="inbox-list" id="inbox-queue-content" aria-label={search.trim() ? t('inbox.search') : queueLabel(queue)} className={cn('min-w-0 flex-col border-b border-border lg:row-span-2 xl:row-span-1 lg:flex lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-e', listHidden ? 'hidden' : 'flex max-h-[28rem] overflow-y-auto')}>
           <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border/60 bg-surface/95 px-3 py-2 text-xs text-muted-foreground backdrop-blur">
             <span className="font-medium text-foreground">{search.trim() ? t('inbox.search') : queueLabel(queue)}</span>
           </div>
