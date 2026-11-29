@@ -44,8 +44,9 @@ const TABLES_AFTER_CONNECTORS: i64 = 23;
 /// automatic replies' queue and runs of `0047_inbox_auto_reply`; and the owner's notices of
 /// `0049_owner_notices`; and the automatic replies' orders of `0050_auto_reply_orders`; and the
 /// brand tokens of `0053_studio_brand`; and the chat files of `0055_message_media`; and the
-/// owner items of `0056_auto_reply_owner_items`.
-const TABLES_AFTER_ALL: i64 = 116;
+/// owner items of `0056_auto_reply_owner_items`; and the content studio's edit documents, their
+/// log, runs, models and model settings of `0058_content_studio`.
+const TABLES_AFTER_ALL: i64 = 121;
 
 /// The tables before `0028_mail_files` adds `mail_files`.
 const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
@@ -53,8 +54,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0057_prospect_purpose`.
-const MIGRATIONS: i64 = 57;
+/// Migrations `0001_foundation` through `0058_content_studio`.
+const MIGRATIONS: i64 = 58;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -272,6 +273,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0058_content_studio",
         "0057_prospect_purpose",
         "0056_auto_reply_owner_items",
         "0055_message_media",
@@ -1395,6 +1397,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0055_message_media.up.sql"),
         include_str!("../../../../migrations/0056_auto_reply_owner_items.up.sql"),
         include_str!("../../../../migrations/0057_prospect_purpose.up.sql"),
+        include_str!("../../../../migrations/0058_content_studio.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1427,10 +1430,12 @@ async fn outreach_down(pool: &PgPool) {
 /// trigger extension before restoring historical schemas. Narrower library-side-table checks
 /// intentionally retain these tables in TABLES_AFTER_ALL-based counts.
 async fn project_tables_down(pool: &PgPool) {
-    // Newest first: the automatic replies, the knowledge base (the tests that run this count
-    // tables after them), the lane approval record on `studio_control`, then the account snapshots
-    // (they reference `capabilities`) and the pause columns on the posting policy.
+    // Newest first: the content studio's tables (two of them reference the areas), the automatic
+    // replies, the knowledge base (the tests that run this count tables after them), the lane
+    // approval record on `studio_control`, then the account snapshots (they reference
+    // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0058_content_studio.down.sql"),
         include_str!("../../../../migrations/0057_prospect_purpose.down.sql"),
         include_str!("../../../../migrations/0056_auto_reply_owner_items.down.sql"),
         include_str!("../../../../migrations/0055_message_media.down.sql"),

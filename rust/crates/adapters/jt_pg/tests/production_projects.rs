@@ -145,13 +145,18 @@ async fn empty_project_migration_roundtrips_and_restores_platform_scope() {
     let db = TestDb::new().await;
     let up = include_str!("../../../../migrations/0031_production_projects.up.sql");
     let down = include_str!("../../../../migrations/0031_production_projects.down.sql");
+    // The content studio's tables reference the areas: they go first and come back last.
+    let studio_up = include_str!("../../../../migrations/0058_content_studio.up.sql");
+    let studio_down = include_str!("../../../../migrations/0058_content_studio.down.sql");
     for _ in 0..2 {
         sqlx::raw_sql(up).execute(&db.pool).await.unwrap();
     }
+    sqlx::raw_sql(studio_down).execute(&db.pool).await.unwrap();
     for _ in 0..2 {
         sqlx::raw_sql(down).execute(&db.pool).await.unwrap();
     }
     sqlx::raw_sql(up).execute(&db.pool).await.unwrap();
+    sqlx::raw_sql(studio_up).execute(&db.pool).await.unwrap();
     let platform: Option<String> =
         sqlx::query_scalar("select current_setting('app.platform',true)")
             .fetch_one(&db.pool)

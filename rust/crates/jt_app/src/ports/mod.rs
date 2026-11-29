@@ -47,6 +47,9 @@ pub mod public;
 pub mod reply_model;
 pub mod shop;
 pub mod studio;
+pub mod studio_edits;
+pub mod studio_models;
+pub mod studio_runs;
 pub mod wake;
 use inbox::*;
 
@@ -1733,6 +1736,14 @@ pub trait TenantRepos: Send + Sync {
     fn studio_control(&mut self) -> &mut dyn crate::ports::studio::StudioControlRepo;
     /// The materials library (`ports::materials`).
     fn studio_projects(&mut self) -> &mut dyn production_projects::ProjectRepo;
+    /// The content studio's edit documents and their log (`ports::studio_edits`,
+    /// `0058_content_studio`).
+    fn studio_edits(&mut self) -> &mut dyn studio_edits::StudioEditRepo;
+    /// The content studio's runs (`ports::studio_runs`, `0058_content_studio`).
+    fn studio_runs(&mut self) -> &mut dyn studio_runs::StudioRunRepo;
+    /// The models agents declared and the workspace's defaults (`ports::studio_models`,
+    /// `0058_content_studio`).
+    fn studio_models(&mut self) -> &mut dyn studio_models::StudioModelRepo;
     /// The workspace's ad campaigns (design 2026-11-10 §8).
     fn ads(&mut self) -> &mut dyn ads::AdsRepo;
     fn studio_productions(&mut self)

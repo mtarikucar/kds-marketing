@@ -74,6 +74,15 @@ impl TenantRepos for MemTenant {
     fn studio_projects(&mut self) -> &mut dyn jt_app::ports::production_projects::ProjectRepo {
         self
     }
+    fn studio_edits(&mut self) -> &mut dyn jt_app::ports::studio_edits::StudioEditRepo {
+        self
+    }
+    fn studio_runs(&mut self) -> &mut dyn jt_app::ports::studio_runs::StudioRunRepo {
+        self
+    }
+    fn studio_models(&mut self) -> &mut dyn jt_app::ports::studio_models::StudioModelRepo {
+        self
+    }
     fn ads(&mut self) -> &mut dyn jt_app::ports::ads::AdsRepo {
         self
     }

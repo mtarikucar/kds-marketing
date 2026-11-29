@@ -236,11 +236,13 @@ async fn studio_exact_catalog_and_gate_set() {
     // five knowledge base tables of 0046_knowledge_base, and the automatic replies' queue and runs
     // of 0047_inbox_auto_reply, and the owner's notices of 0049_owner_notices, and the automatic
     // replies' orders of 0050_auto_reply_orders, and the brand tokens of 0053_studio_brand, and
-    // the chat files of 0055_message_media, and the owner items of 0056_auto_reply_owner_items.
-    assert_eq!(all_tables.len(), 119);
+    // the chat files of 0055_message_media, and the owner items of 0056_auto_reply_owner_items,
+    // and the content studio's edit documents, their log, runs, models and model settings of
+    // 0058_content_studio.
+    assert_eq!(all_tables.len(), 124);
 
-    // All 28 Studio tables are tenant-scoped, including intelligence, productions and the brand
-    // tokens.
+    // All 33 Studio tables are tenant-scoped, including intelligence, productions, the brand
+    // tokens and the content studio's.
     assert_eq!(
         set(tables
             .iter()
@@ -274,7 +276,12 @@ async fn studio_exact_catalog_and_gate_set() {
             "studio_package_requests",
             "studio_posts",
             "studio_posting_policy",
-            "studio_brand"
+            "studio_brand",
+            "studio_edits",
+            "studio_edit_log",
+            "studio_runs",
+            "studio_models",
+            "studio_model_settings"
         ])
     );
 }

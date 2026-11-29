@@ -2,13 +2,16 @@
 //! callers commit the frozen Sending snapshot before doing any provider I/O.
 mod campaigns;
 mod control;
+mod edits;
 mod materials;
+mod models;
 mod paid;
 mod posts;
 mod productions;
 mod projects;
 mod queue;
 mod records;
+mod runs;
 use crate::{
     repos::{map_sqlx, same_workspace},
     uow::PgTenantRepos,
