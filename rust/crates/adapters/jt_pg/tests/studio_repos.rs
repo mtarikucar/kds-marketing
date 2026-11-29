@@ -16,6 +16,8 @@ async fn studio_schema_exact_table_delta() {
             "studio_budget_moves",
             "studio_calendar_entries",
             "studio_control",
+            "studio_edit_log",
+            "studio_edits",
             "studio_files",
             "studio_learning_applications",
             "studio_material_intelligence",
@@ -24,6 +26,8 @@ async fn studio_schema_exact_table_delta() {
             "studio_material_releases",
             "studio_materials",
             "studio_measurements",
+            "studio_model_settings",
+            "studio_models",
             "studio_olays",
             "studio_package_requests",
             "studio_piece_materials",
@@ -34,6 +38,7 @@ async fn studio_schema_exact_table_delta() {
             "studio_publications",
             "studio_publish_attempts",
             "studio_request_keys",
+            "studio_runs",
             "studio_shoot_requests",
             "studio_slots",
             "studio_spend_reservations",
@@ -53,8 +58,8 @@ async fn studio_schema_exact_table_delta() {
     // replies' queue and runs (0047_inbox_auto_reply), the owner's notices (0049_owner_notices)
     // and the automatic replies' orders (0050_auto_reply_orders) and the brand tokens
     // (0053_studio_brand) and the chat files (0055_message_media) and the owner items
-    // (0056_auto_reply_owner_items), less the three commission tables of 0008 that
-    // 0033_drop_commissions drops.
+    // (0056_auto_reply_owner_items) and the content studio's five (0058_content_studio), less the
+    // three commission tables of 0008 that 0033_drop_commissions drops.
     assert_eq!(
         count,
         48 + 14
@@ -81,6 +86,7 @@ async fn studio_schema_exact_table_delta() {
             + 1
             + 1
             + 1
+            + 5
             - 3
     );
 }
@@ -225,9 +231,9 @@ async fn studio_rls_and_composite_fks_reject_cross_tenant() {
     .unwrap();
     // 14 Studio tables, the materials library's seven (0021_studio_materials) and the three of
     // olay-driven publishing (0022_studio_posts), intelligence (0029), productions (0030),
-    // production projects (0031) and the brand tokens (0053). The module registry is outside
-    // the studio_ namespace.
-    assert_eq!(tables.len(), 14 + 7 + 3 + 3 + 1);
+    // production projects (0031), the brand tokens (0053) and the content studio's five
+    // (0058_content_studio). The module registry is outside the studio_ namespace.
+    assert_eq!(tables.len(), 14 + 7 + 3 + 3 + 1 + 5);
     for table in tables {
         let forced: bool = sqlx::query_scalar(
             "select relrowsecurity and relforcerowsecurity from pg_class where relname=$1",

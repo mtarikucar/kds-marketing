@@ -1053,6 +1053,7 @@ async fn store(
             frame: t.frame.into(),
             sources: sources_ids.clone(),
             logo: logo.as_ref().map(|m| m.id),
+            studio: None,
             unknown: Default::default(),
         }),
         unknown: Default::default(),

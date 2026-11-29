@@ -455,6 +455,8 @@ pub(crate) async fn open_request_in(
         state: None,
         created_at: ctx.now,
         updated_at: ctx.now,
+        studio: None,
+        unknown: Default::default(),
     };
     r.studio_projects().save_project(p.clone(), None).await?;
     r.ledger()

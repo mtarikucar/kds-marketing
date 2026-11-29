@@ -112,6 +112,12 @@ pub enum WakeReason {
     AccountConnected,
     /// A person resumed posting.
     PostingResumed,
+    /// A person changed a content by hand in the studio (design 2026-11-29 §10.4): what follows
+    /// it may need redoing. Produced nowhere yet.
+    ContentEdited,
+    /// A person let a content go on to its next step ("Ben yöneteyim", §7.5). Produced nowhere
+    /// yet.
+    StepApproved,
 }
 
 impl WakeReason {
@@ -136,6 +142,8 @@ impl WakeReason {
             WakeReason::ContentDelivered => "content_delivered",
             WakeReason::AccountConnected => "account_connected",
             WakeReason::PostingResumed => "posting_resumed",
+            WakeReason::ContentEdited => "content_edited",
+            WakeReason::StepApproved => "step_approved",
         }
     }
 
@@ -174,6 +182,10 @@ impl WakeReason {
             WakeReason::PostingResumed => {
                 "A person resumed posting: posts waiting for a time can go out again."
             }
+            WakeReason::ContentEdited => {
+                "A person changed a content by hand; what follows it may need redoing."
+            }
+            WakeReason::StepApproved => "A person let a content go on to its next step.",
         }
     }
 }
@@ -704,6 +716,42 @@ mod tests {
             text,
             "A person asked for a revision of a content. A person uploaded a file that waits \
              for analysis. Check in now with jeeta.work.checkin and do the pending work."
+        );
+    }
+
+    /// The content studio's two reasons (design 2026-11-29 §10.4): their codes, their sentences,
+    /// and a stored list holding them reads in this build (an older one drops them, as any code
+    /// it does not know).
+    #[test]
+    fn the_studio_reasons_read_and_say_one_sentence() {
+        for (reason, key, sentence) in [
+            (
+                WakeReason::ContentEdited,
+                "content_edited",
+                "A person changed a content by hand; what follows it may need redoing.",
+            ),
+            (
+                WakeReason::StepApproved,
+                "step_approved",
+                "A person let a content go on to its next step.",
+            ),
+        ] {
+            assert_eq!(reason.key(), key);
+            assert_eq!(
+                serde_json::to_value(reason).unwrap(),
+                serde_json::json!(key)
+            );
+            assert_eq!(reason.sentence(), sentence);
+            assert!(sentence.is_ascii());
+        }
+        let t = datetime!(2026-11-29 12:00 UTC);
+        let mut stored = serde_json::to_value(row()).unwrap();
+        stored["pending"] = serde_json::to_value(pending(t, t)).unwrap();
+        stored["pending"]["reasons"] = serde_json::json!(["content_edited", "step_approved"]);
+        let read: AgentWakeRow = serde_json::from_value(stored).unwrap();
+        assert_eq!(
+            read.pending.unwrap().reasons,
+            vec![WakeReason::ContentEdited, WakeReason::StepApproved]
         );
     }
 }

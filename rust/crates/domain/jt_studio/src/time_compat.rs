@@ -7,8 +7,8 @@
 //!
 //! Use it with `#[serde(with = "crate::time_compat")]` on an `OffsetDateTime`, and the
 //! submodules for an `Option<OffsetDateTime>` ([`option`]), an `Option<Date>` ([`date_option`]),
-//! a `(start, end)` window ([`window`]), an optional window ([`window_option`]) and a map of
-//! windows ([`window_map`]).
+//! a `(start, end)` window ([`window`]), an optional window ([`window_option`]), a map of
+//! windows ([`window_map`]) and a map of instants ([`instant_map`]).
 
 use std::fmt;
 
@@ -272,5 +272,29 @@ pub mod window_map {
                 .map(|(k, (s, e))| (k, (s.0, e.0)))
                 .collect(),
         )
+    }
+}
+
+/// A map of instants by key (the studio's model settings, design 2026-11-29 §9.2: when each
+/// agent key last declared its models), each read either way and written as text.
+pub mod instant_map {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    pub fn serialize<S: Serializer, K: Serialize + Ord>(
+        value: &BTreeMap<K, OffsetDateTime>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(value.iter().map(|(k, at)| (k, Instant(*at))))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>, K: Deserialize<'de> + Ord>(
+        deserializer: D,
+    ) -> Result<BTreeMap<K, OffsetDateTime>, D::Error> {
+        Ok(BTreeMap::<K, Instant>::deserialize(deserializer)?
+            .into_iter()
+            .map(|(k, at)| (k, at.0))
+            .collect())
     }
 }

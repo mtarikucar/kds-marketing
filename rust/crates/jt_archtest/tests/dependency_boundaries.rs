@@ -41,7 +41,12 @@ const DOMAIN_CRATES: &[(&str, &[&str])] = &[
     ("jt_capability", &[]),
     ("jt_connector", CONNECTOR_EXTRA_ALLOW),
     ("jt_inbox", INBOX_EXTRA_ALLOW),
-    ("jt_studio", &["jt_strategy", "jt_capability", "url"]),
+    // The studio fingerprints its edit documents (design 2026-11-29 §3.4, §5.3): SHA-256 over
+    // canonical JSON, pure.
+    (
+        "jt_studio",
+        &["jt_strategy", "jt_capability", "url", "sha2"],
+    ),
     // Calls fence on inbox consent and journeys, and name the capability they use.
     ("jt_calls", &["jt_capability", "jt_inbox"]),
     // Device commands are a platform-neutral vocabulary: nothing beyond the shared allowlist.
@@ -216,8 +221,8 @@ fn voice_bridge_depends_on_no_server_crate() {
 }
 
 /// Exact dependency sets: connector, inbox, studio, calls and outreach use capability types;
-/// only connector and inbox hash bytes, while the other crypto crates remain connector-only
-/// (non-vacuous).
+/// only connector, inbox and studio hash bytes, while the other crypto crates remain
+/// connector-only (non-vacuous).
 #[test]
 fn domain_capability_and_crypto_dependencies_match_explicit_sets() {
     for krate in CONNECTOR_EXTRA_ALLOW {
@@ -235,7 +240,7 @@ fn domain_capability_and_crypto_dependencies_match_explicit_sets() {
                 "jt_outreach",
             ])
         } else if *krate == "sha2" {
-            BTreeSet::from(["jt_connector", "jt_inbox"])
+            BTreeSet::from(["jt_connector", "jt_inbox", "jt_studio"])
         } else {
             BTreeSet::from(["jt_connector"])
         };
@@ -850,4 +855,64 @@ fn mail_opens_sockets_only_through_authorized_egress() {
         guarded |= compact.contains(".connect_public(");
     }
     assert!(guarded, "mail must use the authorized opener");
+}
+
+/// The crates no server code may pull, at any depth (design 2026-11-29 "İçerik üretim
+/// stüdyosu" P1, G6): Jeeta keeps the record of a production and reads what a file's head says
+/// (`jt_studio::media_head`, pure), but never renders, transcodes or analyses video and never
+/// calls a generation model; the agent does all of it on its side. Video and codec bindings,
+/// computer vision, and the model SDKs `deny.toml` also bans.
+const NEVER_ON_THE_SERVER: &[&str] = &[
+    "ffmpeg-next",
+    "ffmpeg-sys-next",
+    "ffmpeg-sys",
+    "ffmpeg-the-third",
+    "ffmpeg-sidecar",
+    "rsmpeg",
+    "video-rs",
+    "gstreamer",
+    "gstreamer-video",
+    "opencv",
+    "openh264",
+    "x264",
+    "rav1e",
+    "dav1d",
+    "async-openai",
+    "openai",
+    "anthropic",
+    "anthropic-sdk",
+    "whisper-rs",
+    "candle-core",
+    "ort",
+    "llama-cpp-2",
+    "mistralrs",
+    "elevenlabs",
+    "replicate-rs",
+];
+
+#[test]
+fn no_crate_renders_video_or_calls_a_model() {
+    let lock = std::fs::read_to_string(workspace_dir().join("Cargo.lock"))
+        .expect("cannot read Cargo.lock");
+    let packages: BTreeSet<&str> = lock
+        .lines()
+        .filter_map(|l| l.strip_prefix("name = \""))
+        .filter_map(|l| l.strip_suffix('"'))
+        .collect();
+    // Non-vacuous: the lock file lists the workspace's own crates and their dependencies.
+    assert!(packages.contains("jt_studio") && packages.contains("serde"));
+    for krate in NEVER_ON_THE_SERVER {
+        assert!(
+            !packages.contains(krate),
+            "{krate} is in Cargo.lock: the server renders and generates nothing (G6)"
+        );
+    }
+    let deny =
+        std::fs::read_to_string(workspace_dir().join("deny.toml")).expect("cannot read deny.toml");
+    for krate in NEVER_ON_THE_SERVER {
+        assert!(
+            deny.contains(&format!("{{ crate = \"{krate}\" }}")),
+            "deny.toml does not ban {krate}"
+        );
+    }
 }

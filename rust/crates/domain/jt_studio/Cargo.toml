@@ -17,6 +17,8 @@ thiserror.workspace = true
 url.workspace = true
 # Fields a later release added to a stored material or composition are kept as JSON values.
 serde_json.workspace = true
+# The edit document's fingerprints (design 2026-11-29 §3.4, §5.3): pure hashing, no I/O.
+sha2.workspace = true
 
 [lints]
 workspace = true

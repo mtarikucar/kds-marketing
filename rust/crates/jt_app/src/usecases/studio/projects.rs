@@ -653,6 +653,7 @@ pub async fn project_create(
         hints: AreaHints {
             formats: i.formats,
             capability_ids: i.capability_ids,
+            ..AreaHints::default()
         },
         claim: None,
         progress: None,
@@ -663,6 +664,8 @@ pub async fn project_create(
         state: None,
         created_at: ctx.now,
         updated_at: ctx.now,
+        studio: None,
+        unknown: Default::default(),
     }
     .present(ctx.now);
     r.studio_projects().save_project(p.clone(), None).await?;

@@ -48,3 +48,6 @@ pub mod knowledge_contract;
 pub mod posts_reads_contract;
 pub mod production_areas_contract;
 pub mod social_accounts_contract;
+/// The content studio's repository contracts (edit documents, runs, models), shared by the fake
+/// and PostgreSQL.
+pub mod studio_edit_contract;

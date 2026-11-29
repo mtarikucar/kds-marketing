@@ -256,6 +256,8 @@ fn cancelled_area(ws: WorkspaceId, slot: Option<jt_studio::SlotId>) -> Productio
         refused: 0,
         refusal: None,
         state: None,
+        studio: None,
+        unknown: Default::default(),
         created_at: FIXED_NOW,
         updated_at: FIXED_NOW,
     };
@@ -282,6 +284,7 @@ fn cancelled_area(ws: WorkspaceId, slot: Option<jt_studio::SlotId>) -> Productio
                 reason: "Sahibi iptal etti".into(),
                 slot_id: slot,
             }),
+            unknown: Default::default(),
         }],
         released: None,
         steps: vec![],

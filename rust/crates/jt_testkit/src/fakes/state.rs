@@ -156,6 +156,9 @@ pub struct MemState {
         jt_tenancy::WorkspaceId,
         jt_app::ports::message_media::MessageMediaRow,
     )>,
+    /// The content studio's edit documents, their log, runs, models and model settings
+    /// (`0058_content_studio`).
+    pub studio_store: super::studio_edits::MemStudioStore,
     pub workspaces: Vec<WorkspaceRow>,
     pub users: Vec<UserRow>,
     pub sessions: Vec<SessionRow>,

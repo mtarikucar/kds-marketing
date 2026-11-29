@@ -118,6 +118,15 @@ impl TenantRepos for SpyTenant {
     fn studio_projects(&mut self) -> &mut dyn jt_app::ports::production_projects::ProjectRepo {
         self.inner.studio_projects()
     }
+    fn studio_edits(&mut self) -> &mut dyn jt_app::ports::studio_edits::StudioEditRepo {
+        self.inner.studio_edits()
+    }
+    fn studio_runs(&mut self) -> &mut dyn jt_app::ports::studio_runs::StudioRunRepo {
+        self.inner.studio_runs()
+    }
+    fn studio_models(&mut self) -> &mut dyn jt_app::ports::studio_models::StudioModelRepo {
+        self.inner.studio_models()
+    }
     fn ads(&mut self) -> &mut dyn jt_app::ports::ads::AdsRepo {
         self.inner.ads()
     }

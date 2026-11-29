@@ -33,6 +33,8 @@ fn project(ws: jt_tenancy::WorkspaceId) -> ProductionProject {
         refused: 0,
         refusal: None,
         state: None,
+        studio: None,
+        unknown: Default::default(),
         created_at: FIXED_NOW,
         updated_at: FIXED_NOW,
     }
@@ -143,13 +145,18 @@ async fn empty_project_migration_roundtrips_and_restores_platform_scope() {
     let db = TestDb::new().await;
     let up = include_str!("../../../../migrations/0031_production_projects.up.sql");
     let down = include_str!("../../../../migrations/0031_production_projects.down.sql");
+    // The content studio's tables reference the areas: they go first and come back last.
+    let studio_up = include_str!("../../../../migrations/0058_content_studio.up.sql");
+    let studio_down = include_str!("../../../../migrations/0058_content_studio.down.sql");
     for _ in 0..2 {
         sqlx::raw_sql(up).execute(&db.pool).await.unwrap();
     }
+    sqlx::raw_sql(studio_down).execute(&db.pool).await.unwrap();
     for _ in 0..2 {
         sqlx::raw_sql(down).execute(&db.pool).await.unwrap();
     }
     sqlx::raw_sql(up).execute(&db.pool).await.unwrap();
+    sqlx::raw_sql(studio_up).execute(&db.pool).await.unwrap();
     let platform: Option<String> =
         sqlx::query_scalar("select current_setting('app.platform',true)")
             .fetch_one(&db.pool)
@@ -404,6 +411,9 @@ async fn mirrored_area_columns_follow_the_stored_document() {
         by: user,
         at: FIXED_NOW,
         withdrawn: vec![jt_studio::SlotId::new_v7()],
+        node: None,
+        items: vec![],
+        unknown: Default::default(),
     });
     let mut r = uow.tenant(ws).await.unwrap();
     r.studio_projects()
