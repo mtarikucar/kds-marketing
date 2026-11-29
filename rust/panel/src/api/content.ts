@@ -260,8 +260,12 @@ export const contentAreas = (q: { scope?: 'open' | 'done'; done_before?: string;
   request<AreasOut>('GET', '/api/content/areas', { query: { ...q } });
 /** One olay, or `genel`. */
 export const olayView = (id: string) => request<OlayViewOut>('GET', `/api/content/olays/${seg(id)}`);
-/** "Düzenleme iste": `package_revision` is the current package the person was looking at (`null`: none). */
-export const areaRedo = (id: string, body: { package_revision: number | null; note: string }) =>
+/**
+ * "Düzenleme iste": `package_revision` is the current package the person was looking at (`null`:
+ * none). The studio's "Ne değişsin?" is the same call with the `node` it is typed on (design
+ * 2026-11-29 §7.2); without it, the whole content.
+ */
+export const areaRedo = (id: string, body: { package_revision: number | null; note: string; node?: string }) =>
   request<ProjectDetail>('POST', `/api/content/areas/${seg(id)}/redo`, { body });
 /** A person accepts the delivery that holds the area, when only its text is held. */
 export const deliveryAccept = (id: string, body: { expected_revision: number }) =>

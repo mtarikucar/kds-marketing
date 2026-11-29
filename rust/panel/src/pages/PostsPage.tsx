@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { ChunkBoundary } from '@/components/ChunkBoundary';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -22,6 +23,12 @@ import { Chips, PostsTable, TableSkeleton } from './posts/PostsTable';
 import { useInvalidatePosts, useMedia, usePostDetail, usePosts, useRowDetails } from './posts/queries';
 import { SettingsSheet } from './posts/SettingsSheet';
 import { SpecialDays } from './posts/SpecialDays';
+
+/**
+ * The studio of one production (design 2026-11-29 §11), drawn in place of the table: its own
+ * chunk, with the canvas library in `canvas` (`vite.config.ts`), so the table never loads it.
+ */
+const StudioView = lazy(() => import('./posts/studio/StudioView'));
 
 /** Who may open the page (§2.1): any of the five permissions. */
 export const POSTS_PERMISSIONS = ['content.work', 'content.manage', 'social.work', 'social.manage', 'materials.work'] as const;
@@ -79,8 +86,8 @@ export function PostsPage() {
   // Selection: the address's row, resolved among the rows read; else, on a desk, the first row.
   const named = selectedRowId(place);
   const resolved = place.content ? contentRow(rows, place.content) : named ? rows.find((r) => r.id === named) : undefined;
-  const fallback = desk && !named ? rows[0] : undefined;
-  const detailId = resolved?.id ?? named ?? fallback?.id;
+  const fallback = desk && !named && !place.studio ? rows[0] : undefined;
+  const detailId = place.studio ? undefined : resolved?.id ?? named ?? fallback?.id;
   const detail = usePostDetail(detailId);
   const selected: PostRow | undefined = resolved ?? (named ? detail.data?.row : undefined) ?? fallback;
 
@@ -212,21 +219,62 @@ export function PostsPage() {
   // On a desk the panel sits beside the table; below 1024 px it is a sheet over the page (§2.10).
   const sheetOpen = !desk && !!named && !!panel && !place.tiktok;
 
+  const brakeLine = brake && (
+    <p role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/40 bg-danger-subtle px-4 py-2.5 text-sm text-danger">
+      <PauseCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
+      <span className="min-w-0 flex-1 font-medium">{t('postsPage.brake.line')}</span>
+      {brake.can_resume
+        ? <Button size="sm" variant="outline" loading={resume.isPending} onClick={() => resume.mutate()}>{t('postsPage.actions.resume')}</Button>
+        : <span className="text-foreground">{t('postsPage.brake.other')}</span>}
+      {resume.error != null && <span className="basis-full">{errorMessage(t, resume.error)}</span>}
+    </p>
+  );
+  // The drawers stand over the table and the studio alike.
+  const drawers = (
+    <>
+      {(place.files || (place.file && !place.settings && !place.accounts)) && materialsWork && <FilesDrawer place={place.files ? place : { ...place, files: true }} go={go} />}
+      {place.accounts && socialAny && <AccountsSheet place={place} go={go} />}
+      {place.settings && <SettingsSheet place={place} go={go} brake={brake} />}
+      {place.tiktok && (
+        <TiktokDialog
+          id={place.tiktok}
+          manage={can(session.data, 'social.manage')}
+          onClose={() => { go({ ...place, tiktok: undefined } satisfies PostsPlace, { replace: true }); void refresh(); }}
+        />
+      )}
+    </>
+  );
+
+  // The studio of one production, in place of the table (design 2026-11-29 §11.1): the header,
+  // the agent line and the drawers stay.
+  if (place.studio) {
+    return (
+      <>
+        {/* An old tab after a deploy: a reload offered, never a blank page. */}
+        <ChunkBoundary>
+        <Suspense fallback={<><PageHeader title={t('postsPage.title')} actions={header} /><PanelSkeleton /></>}>
+          <StudioView
+            place={place}
+            go={go}
+            rows={listed}
+            actions={header}
+            top={<><AgentLine rows={listed} />{brakeLine}</>}
+            brake={brake}
+            onResume={() => resume.mutate()}
+          />
+        </Suspense>
+        </ChunkBoundary>
+        {drawers}
+      </>
+    );
+  }
+
   return (
     <>
       <PageHeader title={t('postsPage.title')} description={t('postsPage.subtitle')} actions={header} />
       <div className="flex min-w-0 flex-col gap-[18px] [overflow-wrap:anywhere]">
         <AgentLine rows={listed} />
-        {brake && (
-          <p role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/40 bg-danger-subtle px-4 py-2.5 text-sm text-danger">
-            <PauseCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
-            <span className="min-w-0 flex-1 font-medium">{t('postsPage.brake.line')}</span>
-            {brake.can_resume
-              ? <Button size="sm" variant="outline" loading={resume.isPending} onClick={() => resume.mutate()}>{t('postsPage.actions.resume')}</Button>
-              : <span className="text-foreground">{t('postsPage.brake.other')}</span>}
-            {resume.error != null && <span className="basis-full">{errorMessage(t, resume.error)}</span>}
-          </p>
-        )}
+        {brakeLine}
         {composer?.allowed && (
           <Composer
             state={composer}
@@ -280,16 +328,7 @@ export function PostsPage() {
           </SheetContent>
         </Sheet>
       )}
-      {(place.files || (place.file && !place.settings && !place.accounts)) && materialsWork && <FilesDrawer place={place.files ? place : { ...place, files: true }} go={go} />}
-      {place.accounts && socialAny && <AccountsSheet place={place} go={go} />}
-      {place.settings && <SettingsSheet place={place} go={go} brake={brake} />}
-      {place.tiktok && (
-        <TiktokDialog
-          id={place.tiktok}
-          manage={can(session.data, 'social.manage')}
-          onClose={() => { go({ ...place, tiktok: undefined } satisfies PostsPlace, { replace: true }); void refresh(); }}
-        />
-      )}
+      {drawers}
     </>
   );
 }

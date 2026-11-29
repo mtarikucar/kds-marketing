@@ -7,6 +7,11 @@ export function workItemText(t: TFunction, item: WorkItem, tiktokWaiting = false
   switch (item.kind) {
     case 'content_area':
       return item.redo_note ? t('contentAreas.redoStatus', { note: item.redo_note }) : t('home.pending.content_area');
+    // The studio's two person items (design 2026-11-29 §10.5).
+    case 'content_step_approval':
+      return t('home.pending.content_step_approval');
+    case 'content_edit_conflict':
+      return t('home.pending.content_edit_conflict');
     case 'verify_capability':
       return item.stale
         ? t('home.pending.verify_capability_stale', { name: item.name })
@@ -57,6 +62,11 @@ export function workItemLink(item: WorkItem, tiktokWaiting = false): string | nu
     case 'content_material_request':
     case 'content_area_held':
       return `/posts?content=${encodeURIComponent(item.project_id)}`;
+    // The studio's items open it at their node (design 2026-11-29 §10.5); a lost change is on the canvas.
+    case 'content_step_approval':
+      return `/posts?studio=${encodeURIComponent(item.project_id)}&node=${encodeURIComponent(item.node)}`;
+    case 'content_edit_conflict':
+      return `/posts?studio=${encodeURIComponent(item.project_id)}`;
     case 'studio_material_analysis':
       return `/posts?files=1&queue=1&file=${encodeURIComponent(item.material_id)}`;
     case 'studio_material_production':

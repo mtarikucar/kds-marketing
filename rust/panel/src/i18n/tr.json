@@ -821,7 +821,9 @@
       "knowledge_empty": "Ajanlar seni henüz tanımıyor: Bilgi bankası boş.",
       "knowledge_proposal": "Ajanın bir önerisi Bilgi bankasında seni bekliyor.",
       "knowledge_note": "Bir not ajanın Bilgi bankasına eklemesini bekliyor.",
-      "knowledge_derive": "Bilgi bankasındaki bir değişiklik ajanı bekliyor."
+      "knowledge_derive": "Bilgi bankasındaki bir değişiklik ajanı bekliyor.",
+      "content_step_approval": "Bir içeriğin adımı onayını bekliyor",
+      "content_edit_conflict": "Bir kurguda kararını bekleyen bir değişiklik var"
     },
     "workspaceDetails": "Çalışma alanı bilgileri ve izinler",
     "continueWorking": "Çalışmaya devam et",
@@ -4708,7 +4710,8 @@
         "approval": "Onayına gelir",
         "posting_screen": "TikTok'ta her paylaşımı sen onaylarsın",
         "video_only": "Hesapların yalnızca video alıyor; video eklemezsen ajan görselden video yapar"
-      }
+      },
+      "uploadingPercent": "Yükleniyor · %{{n}}"
     },
     "actions": {
       "toKnowledge": "Bilgi bankasına git",
@@ -4734,7 +4737,8 @@
       "dismiss": "Bırak",
       "done": "Tamamladım",
       "pickTime": "Zaman seç",
-      "pickMyself": "Zamanı ben seçeyim"
+      "pickMyself": "Zamanı ben seçeyim",
+      "studio": "Stüdyoda aç"
     },
     "days": {
       "region": "Özel günler",
@@ -4904,6 +4908,15 @@
       "need_photo": {
         "status": "Fotoğraf bekliyor",
         "sentence": "{{request}}"
+      },
+      "step_approval": {
+        "status": "Onayını bekliyor",
+        "sentence": "{{node}} adımı onayını bekliyor.",
+        "plain": "Bir adım onayını bekliyor."
+      },
+      "edit_conflict": {
+        "status": "Kararını bekliyor",
+        "sentence": "Ajan kurguyu yeniden yazdı; senin bir değişikliğin yerini bulamadı."
       }
     },
     "reasons": {
@@ -5019,8 +5032,392 @@
       "days": "Özel günler",
       "files": "Dosya kullanımı",
       "brake": "Tüm paylaşımları durdur",
-      "brakeHelp": "Açıkken hiçbir paylaşım çıkmaz; kapatınca ajan bekleyenlere yeniden zaman verir."
+      "brakeHelp": "Açıkken hiçbir paylaşım çıkmaz; kapatınca ajan bekleyenlere yeniden zaman verir.",
+      "models": "Modeller"
+    },
+    "upload": {
+      "too_many_uploads": "Yarım kalan yüklemelerin çok. Aynı dosyayı yeniden seçersen kaldığı yerden sürer; ötekiler bir gün içinde silinir.",
+      "too_large": "Bu dosya çok büyük (en çok {{max}}).",
+      "type": "Bu dosya türü alınmaz.",
+      "cancelled": "Yükleme durduruldu.",
+      "too_slow": "Bağlantı bu dosya için çok yavaş; daha hızlı bir bağlantıyla tekrar dene.",
+      "busy": "Şu an çok yükleme var; birazdan tekrar dene."
     }
+  },
+  "postsStudio": {
+    "title": "Stüdyo",
+    "back": "Paylaşımlar",
+    "where": "Konum",
+    "mode": {
+      "label": "Çalışma biçimi",
+      "auto": "Otomatik",
+      "guided": "Ben yöneteyim"
+    },
+    "kind": {
+      "label": "Tür",
+      "video": "Video",
+      "photo": "Fotoğraf"
+    },
+    "aspects": {
+      "label": "Biçim",
+      "change": "Biçimi değiştir",
+      "last": "En az bir biçim kalır.",
+      "confirm": "Yine de değiştir"
+    },
+    "aspect": {
+      "9x16": "Dikey 9:16",
+      "16x9": "Yatay 16:9",
+      "1x1": "Kare 1:1",
+      "4x5": "Dikey 4:5"
+    },
+    "total": "Toplam {{amount}}",
+    "approx": "yaklaşık {{amount}}",
+    "canvas": {
+      "label": "Üretim hattı",
+      "list": "Adımlar",
+      "zoomIn": "Yakınlaştır",
+      "zoomOut": "Uzaklaştır",
+      "fit": "Hepsini göster",
+      "node": "{{node}}: {{status}}",
+      "role": "adım",
+      "help": "Bir adımı açmak için üzerine gel ve Enter'a bas."
+    },
+    "node": {
+      "source": "Ham çekim",
+      "sourcePhoto": "Fotoğraflar",
+      "idea": "Fikir",
+      "script": "Senaryo",
+      "material": "Malzeme",
+      "edit": "Kurgu",
+      "voice": "Ses ve altyazı",
+      "cover": "Kapak",
+      "image": "Görsel",
+      "text": "Metin",
+      "versions": "Biçimler",
+      "publish": "Paylaşım",
+      "undecided": "Devamı",
+      "model": "Model"
+    },
+    "status": {
+      "done_agent": "Ajan · bitti",
+      "done_person": "Sen yaptın · kilitli",
+      "done_person_edited": "Sen düzelttin · kilitli",
+      "person_turn": "Sıra sende",
+      "agent_working": "Ajan çalışıyor",
+      "waiting": "Bekliyor",
+      "stale": "Güncel değil",
+      "blocked": "Takıldı",
+      "braked": "Durduruldu",
+      "skipped": "Gerek yok",
+      "done_other": "{{name}} yaptı · kilitli",
+      "done_other_edited": "{{name}} düzeltti · kilitli"
+    },
+    "why": {
+      "previous": "{{node}} bitince başlar.",
+      "kind_undecided": "Ajan biçimi seçince devamı görünür.",
+      "starts_at": "{{at}} başlar.",
+      "agent_now": "Ajan şimdi başlıyor.",
+      "agent_settle": "Ajan {{at}} çağrılır.",
+      "agent_next": "Ajan bir sonraki çalışmasında başlar ({{at}}).",
+      "agent_nextUnknown": "Ajan bir sonraki çalışmasında başlar.",
+      "agent_late": "Ajan {{at}} bekleniyordu, gecikti.",
+      "awaits_person_elsewhere": "{{node}} adımı senin onayını bekliyor.",
+      "step_approval": "Onayını bekliyor.",
+      "edit_conflict": "Ajan kurguyu yeniden yazdı; senin bir değişikliğin yerini bulamadı.",
+      "no_account_for_aspect": "{{aspect}} için paylaşacak bağlı bir hesap yok.",
+      "braked": "Tüm paylaşımlar durduruldu.",
+      "upstream_changed": "{{node}} değişti; ajan buna yeniden bakar.",
+      "render_stale": "Kurgu değişti; ajan bu biçimi yeniden hazırlar."
+    },
+    "panel": {
+      "label": "Seçili adım",
+      "back": "Stüdyo",
+      "close": "Kapat",
+      "loadError": "Adım yüklenemedi.",
+      "openFile": "Dosyayı aç",
+      "approval": "Onayına gelir",
+      "noAccounts": "Bağlı hesap yok.",
+      "youAdded": "Sen ekledin"
+    },
+    "ask": {
+      "label": "Ne değişsin?",
+      "placeholder": "Örn. girişi kısalt",
+      "send": "Gönder",
+      "sent": "İsteğin ajana iletildi",
+      "sentWait": "İsteğin ajana iletildi · {{wait}}",
+      "tooLong": "En çok {{n}} karakter yazılır."
+    },
+    "upload": {
+      "edit": "Kendi kurgumu yükle",
+      "photo": "Kendi fotoğrafımı yükle",
+      "file": "Dosya ekle",
+      "done": "Dosyan eklendi.",
+      "refused": "Bu dosya alınmaz.",
+      "progress": "Yükleniyor · %{{n}}",
+      "cancel": "Vazgeç",
+      "forItem": "{{n}}. görsel için yükle"
+    },
+    "approve": "Bu adımı onayla",
+    "approved": "Onayladın.",
+    "proposal": {
+      "lead": "Ajan öneriyor:",
+      "apply": "Uygula",
+      "dismiss": "Bırak"
+    },
+    "conflict": {
+      "lead": "Bu değişikliğin artık yerini bulamıyor",
+      "keep": "Koru",
+      "drop": "Bırak",
+      "range": "Bu kırpım yeni kurguya sığmıyor"
+    },
+    "clip": {
+      "list": "Klipler",
+      "agent": "Ajan",
+      "trimmed": "Sen kırptın",
+      "moved": "Sen taşıdın",
+      "replaced": "Sen değiştirdin",
+      "removed": "Kaldırıldı",
+      "remove": "Kaldır",
+      "undo": "Geri al",
+      "replace": "Değiştir",
+      "unlock": "Kilidi aç",
+      "frame": "Kadraj",
+      "n": "{{n}}. klip",
+      "up": "Yukarı taşı",
+      "down": "Aşağı taşı",
+      "drag": "Sürükleyerek taşı",
+      "more": "Daha fazla",
+      "head": "Başı",
+      "tail": "Sonu",
+      "range": "Başı ve sonu",
+      "pick": "Yerine konacak dosya",
+      "noChoice": "Başka dosya yok."
+    },
+    "captions": {
+      "label": "Altyazılar",
+      "cue": "{{n}}. altyazı",
+      "voice": "Seslendirme metni",
+      "music": "Müzik · {{label}}",
+      "at": "{{s}} sn"
+    },
+    "preview": {
+      "label": "Önizleme",
+      "final": "Son hâli",
+      "draft": "Önizleme",
+      "play": "Oynat",
+      "pause": "Durdur",
+      "position": "Konum",
+      "aspect": "Önizlenen biçim",
+      "empty": "Gösterilecek bir şey yok.",
+      "cover": "Bu kare kapak olsun"
+    },
+    "crop": {
+      "label": "{{aspect}} kadrajı",
+      "agent": "Ajan kırptı",
+      "person": "Sen kırptın"
+    },
+    "candidates": {
+      "label": "Adaylar",
+      "count_one": "{{count}} aday",
+      "count_other": "{{count}} aday",
+      "person": "Senin fotoğrafın",
+      "original": "Ham",
+      "agent": "Ajan",
+      "agentModel": "Ajan · {{model}}",
+      "youPicked": "Sen seçtin",
+      "agentPicked": "Ajan seçti",
+      "ai": "Yapay zekâ ile üretildi"
+    },
+    "items": {
+      "label": "Görseller",
+      "item": "{{n}}. görsel"
+    },
+    "formats": "Biçimler",
+    "step": {
+      "edit": "Düzenle",
+      "save": "Kaydet",
+      "cancel": "Vazgeç",
+      "output": "Kısa hâli",
+      "text": "Metin",
+      "edited": "Sen düzelttin",
+      "unlock": "Ajana bırak",
+      "s1": "Amaç",
+      "s2": "Kitle",
+      "s3": "Platform ve biçim",
+      "s4": "Konu",
+      "s5": "Fikir ve yaklaşım",
+      "s6": "Ana mesaj",
+      "s7": "Başlık ve açılış",
+      "s8": "Senaryo",
+      "s9": "Malzeme",
+      "s10": "Düzenleme ve tasarım",
+      "s11": "Uyarlama",
+      "s12": "Paylaşım metni",
+      "s13": "Son kontrol",
+      "s14": "Teslim"
+    },
+    "history": {
+      "title": "Nasıl üretildi",
+      "total": "Toplam",
+      "node": "Bu adım",
+      "you": "Sen",
+      "agent": "Ajan",
+      "system": "Jeeta",
+      "empty": "Henüz bir şey yapılmadı.",
+      "deviation": "Ajan başka bir model kullandı",
+      "step_report": "{{step}} · {{text}}",
+      "step_edit": "{{step}} adımını düzelttin",
+      "step_edit_them": "{{step}} adımını düzeltti",
+      "run": {
+        "running": "Çalışıyor",
+        "done": "Bitirdi",
+        "failed": "Yapamadı",
+        "skipped": "Gerek görmedi"
+      },
+      "plan": "Kurgu {{n}}. kez yazıldı · {{duration}}",
+      "planShort": "Kurgu {{n}}. kez yazıldı",
+      "edit": {
+        "trim": "{{n}}. klibi kırptın",
+        "trim_them": "{{n}}. klibi kırptı",
+        "move": "{{n}}. klibi taşıdın",
+        "move_them": "{{n}}. klibi taşıdı",
+        "remove": "{{n}}. klibi kaldırdın",
+        "remove_them": "{{n}}. klibi kaldırdı",
+        "restore": "{{n}}. klibi geri aldın",
+        "restore_them": "{{n}}. klibi geri aldı",
+        "replace": "{{n}}. klibi değiştirdin",
+        "replace_them": "{{n}}. klibi değiştirdi",
+        "pick": "{{n}}. görselin adayını seçtin",
+        "pick_them": "{{n}}. görselin adayını seçti",
+        "caption_edit": "Metni düzelttin",
+        "caption_edit_them": "Metni düzeltti",
+        "frame_set": "{{aspect}} kadrajını değiştirdin",
+        "frame_set_them": "{{aspect}} kadrajını değiştirdi",
+        "cover_set": "Kapağı değiştirdin",
+        "cover_set_them": "Kapağı değiştirdi",
+        "lock": "Kilitledin",
+        "lock_them": "Kilitledi",
+        "unlock": "Kilidi açtın",
+        "unlock_them": "Kilidi açtı",
+        "proposal_accept": "Ajanın önerisini uyguladın",
+        "proposal_accept_them": "Ajanın önerisini uyguladı",
+        "proposal_dismiss": "Ajanın önerisini bıraktın",
+        "proposal_dismiss_them": "Ajanın önerisini bıraktı",
+        "conflict_keep": "Değişikliğini korudun",
+        "conflict_keep_them": "Değişikliğini korudu",
+        "conflict_drop": "Değişikliğini bıraktın",
+        "conflict_drop_them": "Değişikliğini bıraktı",
+        "agent": "Kurguyu değiştirdi",
+        "propose": "Bir değişiklik önerdi"
+      },
+      "request": "İstek: {{note}}",
+      "requestAnswered": "İstek yanıtlandı: {{note}}",
+      "requestEdited": "Elle değiştirildi; ajan devamını yeniden yapar",
+      "approval": "Onayladın",
+      "approval_them": "Onayladı",
+      "file_one": "{{count}} dosya ekledin",
+      "file_other": "{{count}} dosya ekledin",
+      "file_them_one": "{{count}} dosya ekledi",
+      "file_them_other": "{{count}} dosya ekledi",
+      "proposal": {
+        "open": "Öneri: {{reason}}",
+        "accepted": "Öneri uygulandı: {{reason}}",
+        "dismissed": "Öneri bırakıldı: {{reason}}",
+        "superseded": "Öneri geçersiz kaldı: {{reason}}"
+      },
+      "conflict": {
+        "open": "Bir değişikliğin yerini bulamadı: {{label}}",
+        "kept": "Korundu: {{label}}",
+        "dropped": "Bırakıldı: {{label}}"
+      },
+      "other": "Bir değişiklik",
+      "someone": "Bir üye"
+    },
+    "models": {
+      "title": "Modeller",
+      "agentSide": "Modeller ajana bağlıdır.",
+      "forThis": "Bu içerik için",
+      "default": "Varsayılan: {{label}}",
+      "defaultNone": "Varsayılan: ajan seçer",
+      "useDefault": "Varsayılanı kullan",
+      "agentPicks": "Ajan seçsin",
+      "none": "Ajanların henüz model bildirmedi.",
+      "toSettings": "Modeller ayarı",
+      "used": "Kullanılan: {{label}}",
+      "planned": "Kullanılacak: {{label}}",
+      "unavailable": "{{label}} artık kullanılamıyor",
+      "price": "{{amount}} / {{unit}}",
+      "option": "{{label}} · {{provider}}",
+      "optionPrice": "{{label}} · {{provider}} · {{price}}",
+      "readOnly": "Varsayılanları sahip ya da yönetici seçer.",
+      "unit": {
+        "second": "saniye",
+        "image": "görsel",
+        "request": "istek",
+        "minute": "dakika",
+        "1k_chars": "1000 karakter",
+        "1m_tokens": "1 milyon token"
+      },
+      "kind": {
+        "text": "Metin",
+        "transcription": "Döküm",
+        "video_gen": "Video üretimi",
+        "image_gen": "Görsel üretimi",
+        "image_edit": "Görsel düzeltme",
+        "voice": "Seslendirme",
+        "music": "Müzik"
+      },
+      "deviation": "Ajan başka bir model kullandı"
+    },
+    "refusals": {
+      "edit_changed": "Bu arada değişti; son hâlini gösteriyorum.",
+      "step_changed": "Bu adım bu arada değişti; son hâlini gösteriyorum.",
+      "node_changed": "Bu adım bu arada değişti; yeniden bak.",
+      "node_not_complete": "Bu adım henüz bitmedi.",
+      "edit_missing": "Ajan kurguyu yazınca bunu yapabilirsin.",
+      "area_archived": "Bu içerik arşivlendi; artık değiştirilemez.",
+      "node_unknown": "Bu adım artık yok; sayfayı yenile.",
+      "field": "Bu değer alınmadı.",
+      "override_would_conflict_one": "Bu değişiklik, yaptığın başka bir değişikliği bozardı; önce onu geri al ya da değiştir.",
+      "override_would_conflict_other": "Bu değişiklik, yaptığın {{count}} başka değişikliği bozardı; önce onları geri al ya da değiştir.",
+      "edit_from_later_release": "Bu kurgu Jeeta'nın daha yeni bir güncellemesiyle yazıldı; sayfayı yenileyip tekrar dene.",
+      "field_locked": "Burayı sen kilitledin; önce kilidi aç.",
+      "settings_changed": "Ayarlar bu arada değişti; son hâlini gösteriyorum.",
+      "material_not_in_area": "Bu dosya bu içeriğin değil.",
+      "withdraw_unconfirmed": "Paylaşımlar platformdan henüz geri alınamadı; biraz sonra tekrar dene.",
+      "clip_out_of_range": "Klip, kaynağının süresini aşıyor.",
+      "not_keepable": "Bu değişiklik yeni kurguya sığmıyor; ancak bırakılabilir.",
+      "kind_fixed": "Bu içeriğin türü kurgu yazılınca belli oldu; artık değişmez.",
+      "model_unknown": "Bu model artık seçilemiyor.",
+      "one_file": "Buraya tek dosya konur; birini seç.",
+      "not_for_node": "Bu adım bu türde dosya almaz; başka bir dosya seç.",
+      "item_required": "Önce görseli seç.",
+      "item_unknown": "Bu görsel artık yok; başka birini seç.",
+      "source_only": "Bu video yalnızca ham çekime eklenir.",
+      "file_not_media": "Bu dosya bir görsel ya da video değil.",
+      "not_uploadable": "Bu adıma dosya eklenmez; dosyayı Ham çekim'e ekle.",
+      "duplicate": "Aynı dosya iki kez seçildi.",
+      "studio_changed": "Bu ayar bu arada değişti; şimdiki hâli bu. İstersen yeniden seç.",
+      "item_not_for_node": "Bu adımda görsel seçilmez; dosyayı yeniden ekle."
+    },
+    "loading": "Stüdyo yükleniyor",
+    "error": "Stüdyo yüklenemedi.",
+    "gone": "Bu içerik artık listede değil.",
+    "close": "Kapat",
+    "dropped": {
+      "line": "Bununla birlikte kalktı: {{what}}.",
+      "request": "“{{note}}” isteğin",
+      "requestBare": "bir isteğin",
+      "requests": "{{count}} isteğin",
+      "nodes": "{{names}} onayı",
+      "and": " ve "
+    },
+    "reload": {
+      "line": "Panel yenilendi; sayfayı yenile.",
+      "button": "Yenile"
+    },
+    "noAccess": "Bu içeriği görme iznin yok.",
+    "stepsChanged": "Ajan bu arada değiştirdi:"
   },
   "email": {
     "title": "E-posta ayarları",

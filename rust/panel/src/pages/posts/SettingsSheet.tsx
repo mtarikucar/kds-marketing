@@ -12,6 +12,7 @@ import { PostingRules } from '../social/SettingsDialog';
 import { StudioError, useStudioKey } from '../StudioShared';
 import { useAccounts } from './AccountsSheet';
 import { closedPlace, dayPlace, type PostsPlace } from './location';
+import { ModelsSettings } from './ModelsSettings';
 import { useInvalidatePosts } from './queries';
 
 /**
@@ -55,14 +56,17 @@ function BrakeSwitch({ brake }: { brake: BrakeState | null }) {
 }
 
 /**
- * Ayarlar (design 2026-11-19 §2.9.3): one dialog, no tabs, three headed sections in one scroll:
- * Paylaşım kuralları (with the brake), Özel günler, Dosya kullanımı; `section=` scrolls to one.
+ * Ayarlar (design 2026-11-19 §2.9.3): one dialog, no tabs, headed sections in one scroll:
+ * Paylaşım kuralları (with the brake), Özel günler, Dosya kullanımı and Modeller (design 2026-11-29
+ * §11.6); `section=` scrolls to one.
  */
 export function SettingsSheet({ place, go, brake }: { place: PostsPlace; go: (next: PostsPlace, options?: { replace?: boolean }) => void; brake: BrakeState | null }) {
   const { t } = useTranslation();
   const session = useSession();
   const social = canAny(session.data, ['social.work', 'social.manage']);
   const files = canAny(session.data, ['content.work', 'content.manage', 'materials.work']);
+  // Modeller (design 2026-11-29 §11.6): read by the content's people, set by its owner or manager.
+  const content = canAny(session.data, ['content.work', 'content.manage']);
   const accounts = useAccounts(social);
   // A named day (`day={key}:{year}`) opens its own year's calendar, with it marked (§2.12 #6).
   const day = dayPlace(place.day);
@@ -101,6 +105,12 @@ export function SettingsSheet({ place, go, brake }: { place: PostsPlace; go: (ne
             <section id="settings-files" aria-labelledby="settings-files-title" className="scroll-mt-4 space-y-3">
               <h2 id="settings-files-title" className="text-base font-semibold">{t('postsPage.settings.files')}</h2>
               <MaterialsCalendar part="files" year={year} onYear={() => {}} />
+            </section>
+          )}
+          {content && (
+            <section id="settings-models" aria-labelledby="settings-models-title" className="scroll-mt-4 space-y-3">
+              <h2 id="settings-models-title" className="text-base font-semibold">{t('postsPage.settings.models')}</h2>
+              <ModelsSettings />
             </section>
           )}
         </div>

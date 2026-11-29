@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, AlertCircle, Loader2, Upload, X } from 'lucide-react';
+import { abandonUpload, fileType, forgetUploadKey, renewUploadKey, streamUpload, uploadKeyFor, UploadCancelled } from '@/api/fileStream';
 import * as m from '@/api/materials';
 import { fileUpload } from '@/api/studio';
 import { Button, IconButton } from '@/components/ui';
@@ -10,6 +11,7 @@ import { captureTime } from '@/lib/capture';
 import { useStudioKey } from '../StudioShared';
 import { materialsErrorText } from '../materials/MaterialsShared';
 import { placeHref } from '../posts/location';
+import { uploadErrorText } from '../posts/studio/words';
 import { POSTS_KEY } from '../posts/queries';
 
 /** What the file store takes (`studio.file_upload`), and up to which size. */
@@ -24,21 +26,43 @@ export const ACCEPT = Object.keys(LIMITS).join(',');
 
 type Status = 'refused' | 'waiting' | 'uploading' | 'added' | 'failed';
 interface Item {
-  /** The upload's request key; the material's is derived from it, so a retry replays. */
+  /** The item's own key; the material's request key is derived from it, so a retry replays. */
   key: string;
   file: File;
   status: Status;
   fileId?: string;
   error?: unknown;
+  /** How much of it the server holds, in percent, while it goes. */
+  progress?: number;
+  /** Stops it while it goes. */
+  stop?: AbortController;
 }
 
-/** Whether the file store takes `file` (its type and size). */
+/** Whether the file store takes `file` (its type, or what its name says it is, and its size). */
 export function fileAccepted(file: File): boolean {
-  const limit = LIMITS[file.type];
+  const limit = LIMITS[fileType(file)];
   return !!limit && file.size > 0 && file.size <= limit;
 }
 
-/** Puts `file` in the file store (`studio.file_upload`) under `key`; a retry with the same key replays. */
+/**
+ * Streams `file` into the file store (`studio.file_stream`, design 2026-11-29 §5.6.5: the
+ * composer, Dosyalar and the studio upload this way) under the tab's key for that file, in parts
+ * when it is large: picking the same file again after a failure or a reload goes on from what the
+ * server holds. Answers the file's id; the key is forgotten once the file landed.
+ */
+export async function streamFile(
+  file: File,
+  options: { onProgress?: (held: number, total: number) => void; signal?: AbortSignal } = {},
+): Promise<string> {
+  const out = await streamUpload(file, { requestKey: uploadKeyFor(file), ...options, onKey: (k) => renewUploadKey(file, k) });
+  forgetUploadKey(file);
+  return out.id;
+}
+
+/**
+ * Puts `file` in the file store (`studio.file_upload`, base64) under `key`; a retry with the same
+ * key replays. Kept for the inbox's reply photo, which the stream route's rules do not name.
+ */
 export async function uploadFile(file: File, key: string): Promise<string> {
   const out = await fileUpload({
     filename: file.name || 'dosya',
@@ -86,9 +110,14 @@ export function UploadProvider({ enabled, dropAnywhere = true, children }: { ena
 
   const send = useCallback(
     async (item: Item) => {
-      patch(item.key, { status: 'uploading', error: undefined });
+      const stop = new AbortController();
+      item.stop = stop;
+      patch(item.key, { status: 'uploading', error: undefined, progress: 0, stop });
       try {
-        const fileId = item.fileId ?? (await uploadFile(item.file, item.key));
+        const fileId = item.fileId ?? (await streamFile(item.file, {
+          signal: stop.signal,
+          onProgress: (held, total) => patch(item.key, { progress: total ? Math.floor((held / total) * 100) : 0 }),
+        }));
         item.fileId = fileId;
         const captured = await captureTime(item.file).catch(() => null);
         await m.materialAdd({
@@ -100,11 +129,26 @@ export function UploadProvider({ enabled, dropAnywhere = true, children }: { ena
         patch(item.key, { status: 'added', fileId });
         await Promise.all([client.invalidateQueries({ queryKey: studioKey }), client.invalidateQueries({ queryKey: POSTS_KEY })]);
       } catch (error) {
-        patch(item.key, { status: 'failed', error, fileId: item.fileId });
+        // A cancel took the item away already.
+        if (!(error instanceof UploadCancelled)) patch(item.key, { status: 'failed', error, fileId: item.fileId });
       }
     },
     [client, studioKey],
   );
+
+  /** Takes an item away: stops it while it goes, gives its staged bytes up (§5.6.5). */
+  const drop = useCallback((item: Item) => {
+    queue.current = queue.current.filter((i) => i.key !== item.key);
+    if (item.status !== 'added' && item.status !== 'refused' && !item.fileId) {
+      item.stop?.abort();
+      abandonUpload(item.file);
+    }
+    setItems((list) => list.filter((i) => i.key !== item.key));
+  }, []);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  // Leaving the page leaves nothing staged.
+  useEffect(() => () => { for (const item of itemsRef.current) if (item.status === 'uploading' || item.status === 'failed') { item.stop?.abort(); abandonUpload(item.file); } }, []);
 
   // One at a time: a phone's connection carries one video better than three.
   const drain = useCallback(async () => {
@@ -218,11 +262,9 @@ export function UploadProvider({ enabled, dropAnywhere = true, children }: { ena
                 ? t('content.upload.sending', { count: items.filter((i) => i.status === 'waiting' || i.status === 'uploading').length })
                 : t('content.upload.sent', { count: added })}
             </p>
-            {!busy && (
-              <IconButton aria-label={t('kit.close')} size="sm" onClick={() => setItems([])}>
-                <X className="h-4 w-4" />
-              </IconButton>
-            )}
+            <IconButton aria-label={t('kit.close')} size="sm" onClick={() => { for (const item of items) drop(item); setItems([]); }}>
+              <X className="h-4 w-4" />
+            </IconButton>
           </div>
           <ul className="max-h-56 space-y-1 overflow-y-auto">
             {items.map((item) => (
@@ -238,13 +280,20 @@ export function UploadProvider({ enabled, dropAnywhere = true, children }: { ena
                   <span className="block truncate">{item.file.name || t('content.upload.unnamed')}</span>
                   <span className="block text-xs text-muted-foreground">
                     {item.status === 'failed'
-                      ? materialsErrorText(t, item.error)
-                      : t(`content.upload.status.${item.status}`)}
+                      ? uploadErrorText(t, item.error) ?? materialsErrorText(t, item.error)
+                      : item.status === 'uploading' && item.progress
+                        ? t('postsStudio.upload.progress', { n: item.progress })
+                        : t(`content.upload.status.${item.status}`)}
                   </span>
                 </span>
                 {item.status === 'failed' && (
                   <Button size="sm" variant="ghost" onClick={() => retry(item)}>
                     {t('common.retry')}
+                  </Button>
+                )}
+                {(item.status === 'uploading' || item.status === 'waiting' || item.status === 'failed') && (
+                  <Button size="sm" variant="ghost" aria-label={`${t('postsStudio.upload.cancel')}: ${item.file.name || t('content.upload.unnamed')}`} onClick={() => drop(item)}>
+                    {t('postsStudio.upload.cancel')}
                   </Button>
                 )}
               </li>

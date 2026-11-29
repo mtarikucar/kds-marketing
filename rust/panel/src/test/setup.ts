@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import i18n from '@/i18n/config';
+import { forgetSigned } from '@/pages/posts/studio/signed';
 
 beforeEach(async () => {
   try {
@@ -15,6 +16,8 @@ beforeEach(async () => {
 
 afterEach(() => {
   cleanup();
+  // The preview addresses kept by material: each test starts with none.
+  forgetSigned();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -48,6 +51,28 @@ if (!proto.hasPointerCapture) {
 }
 if (!proto.scrollIntoView) {
   proto.scrollIntoView = () => {};
+}
+// jsdom plays no media: the studio's preview starts, pauses and seeks its videos (tests spy on these).
+const media = HTMLMediaElement.prototype as unknown as Record<string, unknown>;
+media.play = function play() { return Promise.resolve(); };
+media.pause = function pause() {};
+media.load = function load() {};
+Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+  configurable: true,
+  get(this: { _currentTime?: number }) { return this._currentTime ?? 0; },
+  set(this: { _currentTime?: number }, value: number) { this._currentTime = value; },
+});
+// React Flow reads the viewport's zoom through DOMMatrixReadOnly (design 2026-11-29 §11.3); jsdom
+// has none. The studio's nodes come with fixed sizes, so nothing else needs measuring.
+if (!(globalThis as { DOMMatrixReadOnly?: unknown }).DOMMatrixReadOnly) {
+  class TestDOMMatrixReadOnly {
+    m22: number;
+    constructor(transform?: string) {
+      const scale = transform?.match(/scale\(([0-9.]+)\)/)?.[1];
+      this.m22 = scale !== undefined ? Number(scale) : 1;
+    }
+  }
+  (globalThis as unknown as { DOMMatrixReadOnly: typeof TestDOMMatrixReadOnly }).DOMMatrixReadOnly = TestDOMMatrixReadOnly;
 }
 
 // The data router builds a `Request` with jsdom's AbortSignal on every navigation, which Node's

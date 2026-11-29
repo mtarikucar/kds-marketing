@@ -70,11 +70,14 @@ export type WaitCode =
   | 'knowledge_empty'
   | 'no_agent'
   | 'pick_time'
-  | 'need_photo';
+  | 'need_photo'
+  // The studio's two waits (design 2026-11-29 §10.6): a guided step and an edit conflict.
+  | 'step_approval'
+  | 'edit_conflict';
 export const WAIT_CODES: readonly WaitCode[] = [
   'approval', 'posting_screen', 'capture', 'files_permission', 'files_quality', 'delivery_held', 'check_hold', 'failed',
   'tiktok_draft', 'no_account', 'no_account_for_platform', 'account_unavailable', 'account_paused', 'media',
-  'material_removed', 'knowledge_empty', 'no_agent', 'pick_time', 'need_photo',
+  'material_removed', 'knowledge_empty', 'no_agent', 'pick_time', 'need_photo', 'step_approval', 'edit_conflict',
 ];
 
 /** What a person's photo shows that needs their permission (§2.6, §3.2.5 `found`). */
@@ -105,9 +108,11 @@ export type QualityFinding = 'needs_crop' | 'unusable' | 'publishable' | 'unset'
  * - `reason`: the failure's class (`failed`);
  * - `recovered`: an `auth` / `permission` failure whose account posts again (`failed`);
  * - `drafts`: the connection was granted TikTok drafts (`failed`; an `app_not_audited` failure
- *   without it is answered by reconnecting first).
+ *   without it is answered by reconnecting first);
+ * - `node`: the studio node a `step_approval` wait is about (design 2026-11-29 §10.6, assumed).
  */
 export interface WaitFacts {
+  node?: string | null;
   account?: string | null;
   kind?: string | null;
   request?: string | null;
@@ -198,11 +203,15 @@ export interface MaterialRef {
   material_id: Uuid;
   expected_revision: number;
 }
-/** `FilesTarget` (§3.7.1), tagged by `kind`. */
+/**
+ * `FilesTarget` (§3.7.1), tagged by `kind`; `node` is a studio node's own files (design 2026-11-29
+ * §7.4: `source`, `material`, `image`, `cover`, `versions:{aspect}`; `item` a photo item).
+ */
 export type FilesTarget =
   | { kind: 'capture'; project_id: Uuid; request_id: Uuid }
   | { kind: 'need'; shoot_request_id: Uuid }
-  | { kind: 'special_day'; key: string; year: number };
+  | { kind: 'special_day'; key: string; year: number }
+  | { kind: 'node'; project_id: Uuid; node_id: string; item?: string };
 /**
  * `DismissRef`, "capture request or need" (§3.2.2), tagged by `kind`; a capture request carries
  * the area's revision `studio.project_request_update` needs.
@@ -239,6 +248,11 @@ export interface RowActions {
   reconnect?: Uuid | null;
   acknowledge?: SlotRef | null;
   connect?: boolean;
+  /**
+   * `Stüdyoda aç` (design 2026-11-29 §10.6): any row of an area, for a viewer holding
+   * `content.work` or `content.manage`.
+   */
+  studio?: { project_id: Uuid } | null;
 }
 
 /** `PostRow` (§3.2.2): one row of the table. */

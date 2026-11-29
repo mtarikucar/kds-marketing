@@ -1737,6 +1737,12 @@ owner or manager. No `CAPABILITY_EXEMPT` entry.
   the report as a proposal. A person's hand changes made before the rollback are therefore lost at
   the next redo or report after it. Nothing else is lost: the documents, runs and renders are the
   PR 2 schema's.
+- **Rolling back past #470 (PR 4)**: the stored areas keep `own_files` and `changed`; the older
+  release reads them as unknown fields and writes them back unchanged, so nothing is lost. It does
+  not count a person's own files as the area's, though: a delivery that shows a person's own cut,
+  cover or photo is refused `material_not_in_area` until the release is rolled forward again.
+- **The schema stays at 59**: #470 and the panel (PR 5) add no migration (`rust/migrations` ends
+  at `0059_content_studio_redaction`), so either rolls back without a down.
 
 ## 14. Test plan
 

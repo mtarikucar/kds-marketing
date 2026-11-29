@@ -40,6 +40,11 @@ export interface RequestOptions {
    */
   redirectOn401?: boolean;
   signal?: AbortSignal;
+  /**
+   * Sent as the raw body instead of JSON (a file streamed as it is), with its own content type and
+   * any further headers; the answer is still JSON.
+   */
+  raw?: { body: Blob; type: string; headers?: Record<string, string> };
 }
 
 type UnauthorizedHandler = (target: string) => void;
@@ -102,7 +107,11 @@ export async function request<T>(method: Method, path: string, options: RequestO
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (MUTATING.has(method)) headers[REQUESTED_WITH_HEADER] = REQUESTED_WITH_VALUE;
   const init: RequestInit = { method, headers, credentials: 'same-origin', signal: options.signal };
-  if (options.body !== undefined) {
+  if (options.raw) {
+    Object.assign(headers, options.raw.headers);
+    headers['Content-Type'] = options.raw.type || 'application/octet-stream';
+    init.body = options.raw.body;
+  } else if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(options.body);
   }

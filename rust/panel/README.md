@@ -26,7 +26,10 @@ pnpm build        # tsc --noEmit && vite build → dist/
 
 - `pnpm build` → `rust/panel/dist/` (git'e girmez). İçinde `index.html` ve içerik özetli adlarla
   `assets/*.js|css` bulunur; kütüphaneler ayrı parçalardadır (`react`, `router`, `tanstack`, `i18n`,
-  `vendor`), böylece bir panel sürümü yalnızca kendi parçasını yeniden indirtir.
+  `vendor`), böylece bir panel sürümü yalnızca kendi parçasını yeniden indirtir. Paylaşımlar'ın
+  stüdyosu (`/posts?studio=…`, `src/pages/posts/studio/`) kendi parçasıyla ve React Flow ile
+  bağımlılıklarını taşıyan `canvas` parçasıyla yalnızca açıldığında yüklenir; lisansları
+  `docs/operations/licenses/` içindedir.
 - Sunucu (`jt_panel_http::static_files`): `/assets/*` → `Cache-Control: public, max-age=31536000,
   immutable`, eksik bir varlık `404`; geri kalan her yol (`/team`, `/invite/…` …) → `index.html`,
   `Cache-Control: no-cache`. `/api`, `/mcp` ve `/healthz` hiçbir zaman panele düşmez. Bu davranış

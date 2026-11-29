@@ -14,6 +14,7 @@ import {
 } from '@/api/postsPage';
 import { wakeTime } from '@/lib/wake';
 import { findingText } from '../materials/MaterialsShared';
+import { nodeNameById } from './studio/words';
 
 // The page's words (design 2026-11-19 §2.2–§2.7): every sentence is built here from the server's
 // codes and facts, so the table, the cards, the panel and the owner-word test read one source.
@@ -192,6 +193,8 @@ export function waitSentence(t: TFunction, wait: Wait, channel: ChannelRef | nul
     case 'account_unavailable':
     case 'account_paused':
       return t(`postsPage.waits.${wait.code}.sentence`, { account: f.account ?? channel?.name ?? '' });
+    case 'step_approval':
+      return f.node ? t('postsPage.waits.step_approval.sentence', { node: nodeNameById(t, f.node) }) : t('postsPage.waits.step_approval.plain');
     default:
       return t(`postsPage.waits.${wait.code}.sentence`);
   }
