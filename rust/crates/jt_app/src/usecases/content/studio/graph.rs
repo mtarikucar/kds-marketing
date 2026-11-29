@@ -751,7 +751,17 @@ impl Read {
             }
             NodeKey::Edit | NodeKey::Voice | NodeKey::Cover | NodeKey::Image => {
                 if let Some(d) = self.doc() {
-                    if let Some(b) = &d.base {
+                    // Every cover the node shows the person's own file: the agent made none of
+                    // it (a person's change of a field of the agent's cover leaves both).
+                    let mut covers = d
+                        .renders
+                        .iter()
+                        .filter(|(k, _)| k.starts_with("cover:"))
+                        .peekable();
+                    let own_covers = n.key == NodeKey::Cover
+                        && covers.peek().is_some()
+                        && covers.all(|(_, r)| r.by == Maker::Person);
+                    if let Some(b) = d.base.as_ref().filter(|_| !own_covers) {
                         add(self.names.agent(Some(b.by)));
                     }
                     for o in d.overrides.iter().filter(|o| {

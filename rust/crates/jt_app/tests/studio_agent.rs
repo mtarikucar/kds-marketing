@@ -3820,3 +3820,128 @@ async fn a_source_being_analysed_says_so() {
     assert_eq!(s["why"]["code"], "files_analysing");
     assert_eq!(s["why"]["facts"]["material_ids"], json!(added));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Follow-ups of the own files on a real server
+// ---------------------------------------------------------------------------------------------
+
+/// A material whose stored file is gone from the file store (a restore whose database is newer
+/// than its files) costs only its preview: the posts list still draws its row, the studio graph
+/// still reads, and a node still lists the file, with no address (follow-up 1).
+#[tokio::test]
+async fn a_file_gone_from_the_store_costs_only_its_preview() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "file-gone").await;
+    jt_app::ports::files::FileStore::delete(&*w.d.files, w.f.ws, r.source.file_id)
+        .await
+        .unwrap();
+    let page = content::posts(&w.d, &w.ctx, input(json!({})))
+        .await
+        .unwrap();
+    let row = page
+        .rows
+        .iter()
+        .find(|row| row.area_id == Some(r.p))
+        .expect("the content's row");
+    let cover = row.cover.as_ref().expect("the row's cover");
+    assert_eq!(cover.material_id, r.source.id);
+    assert!(cover.preview_url.is_none());
+    assert!(cover.preview_expires_at.is_none());
+    let g = graph(&w, r.p).await;
+    assert!(!g["nodes"].as_array().unwrap().is_empty());
+    let n = node_read(&w, r.p, "source").await.unwrap();
+    assert_eq!(n["files"], json!([r.source.id]));
+    assert!(n["media"][r.source.id.to_string()]["url"].is_null());
+}
+
+/// The agent registers its cover image for 9:16.
+async fn agent_cover(w: &World, r: &Ready) {
+    let file = upload(w, "cover.png", "image/png", &png(1080, 1920)).await;
+    studio::render_add(
+        &w.d,
+        &r.a,
+        input(
+            json!({"project_id": r.p, "claim_token": r.token, "request_key": "agent-cover",
+            "kind": "cover", "aspect": "9x16", "file_id": file.id}),
+        ),
+    )
+    .await
+    .unwrap();
+}
+
+fn makers(g: &Value, id: &str) -> Vec<Value> {
+    node(g, id)["by"].as_array().unwrap().clone()
+}
+
+/// An own cover in place of the agent's is the person's alone: every cover the node shows is the
+/// person's file (follow-up 2).
+#[tokio::test]
+async fn an_own_cover_in_place_of_the_agent_s_is_the_person_s_alone() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "own-cover-alone").await;
+    agent_cover(&w, &r).await;
+    let g = graph(&w, r.p).await;
+    assert!(makers(&g, "cover").iter().any(|b| b["kind"] == "agent"));
+    let mine = upload(&w, "mine.png", "image/png", &png(1200, 2133)).await;
+    node_files(&w, r.p, "cover", None, &[&mine]).await.unwrap();
+    let own = stored(&w, r.p).await.studio.unwrap().own_files[0];
+    share(&w, own).await;
+    let g = graph(&w, r.p).await;
+    let by = makers(&g, "cover");
+    assert_eq!(by.len(), 1, "{by:?}");
+    assert_eq!(by[0]["kind"], "person");
+    assert_eq!(by[0]["you"], true);
+    assert_eq!(node(&g, "cover")["status"], "done_person");
+}
+
+/// A person's change of a field of the agent's cover, the agent's cover image still standing, is
+/// credited to both (follow-up 2).
+#[tokio::test]
+async fn a_change_of_the_agent_s_cover_is_credited_to_both() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "cover-changed").await;
+    agent_cover(&w, &r).await;
+    let rev = get(&w, &r.a, r.p).await.edit.unwrap().revision;
+    studio::edit_command(
+        &w.d,
+        &w.ctx,
+        input(json!({"edit_id": r.edit_id, "expected_revision": rev,
+            "commands": [{"op": "cover_set", "cover": {"item": "c1", "at_ms": 500},
+                          "expect": null}]})),
+    )
+    .await
+    .unwrap();
+    let g = graph(&w, r.p).await;
+    let by = makers(&g, "cover");
+    assert!(by.iter().any(|b| b["kind"] == "agent"), "{by:?}");
+    assert!(
+        by.iter().any(|b| b["kind"] == "person" && b["you"] == true),
+        "{by:?}"
+    );
+}
+
+/// An own cut in place of the agent's is the person's alone at its branch (follow-up 2).
+#[tokio::test]
+async fn an_own_cut_in_place_of_the_agent_s_is_the_person_s_alone() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "own-cut-alone").await;
+    let rev = get(&w, &r.a, r.p).await.edit.unwrap().revision;
+    render(&w, &r, "cut", &mp4(1080, 1920, 4000, true), rev)
+        .await
+        .unwrap();
+    let g = graph(&w, r.p).await;
+    assert!(
+        makers(&g, "versions:9x16")
+            .iter()
+            .any(|b| b["kind"] == "agent")
+    );
+    let mine = upload(&w, "mine.mp4", "video/mp4", &mp4(1080, 1920, 4000, false)).await;
+    node_files(&w, r.p, "versions:9x16", None, &[&mine])
+        .await
+        .unwrap();
+    let g = graph(&w, r.p).await;
+    let by = makers(&g, "versions:9x16");
+    assert_eq!(by.len(), 1, "{by:?}");
+    assert_eq!(by[0]["kind"], "person");
+    assert_eq!(by[0]["you"], true);
+}
