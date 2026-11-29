@@ -143,6 +143,8 @@ const STUDIO_LIBRARY: &[&str] = &[
     "studio.project_production",
     "studio.project_publication",
     "studio.file_upload",
+    "studio.file_stream",
+    "studio.file_stream_abort",
     "studio.olays_list",
     "studio.olay_get",
     "studio.olay_create",
@@ -199,6 +201,8 @@ fn catalog_is_the_release_table() {
         ("studio.learned", Some("jeeta.studio.learned"), Some(("GET", "/api/studio/learned")), false, Risk::Read),
         ("studio.judgment_record", Some("jeeta.studio.judgment_record"), Some(("POST", "/api/studio/judgments")), false, Risk::Write),
         ("studio.file_upload", Some("jeeta.studio.file_upload"), Some(("POST", "/api/studio/files")), false, Risk::Write),
+        ("studio.file_stream", None, Some(("POST", "/api/studio/files/stream")), true, Risk::Write),
+        ("studio.file_stream_abort", None, Some(("DELETE", "/api/studio/files/stream")), true, Risk::Write),
         ("studio.piece_submit", Some("jeeta.studio.piece_submit"), Some(("POST", "/api/studio/slots/{slot_id}/piece")), false, Risk::Write),
         ("studio.pending", Some("jeeta.studio.pending"), Some(("GET", "/api/studio/pending")), false, Risk::Read),
         ("studio.slot_get", Some("jeeta.studio.slot_get"), Some(("GET", "/api/studio/slots/{slot_id}")), false, Risk::Read),
@@ -536,7 +540,7 @@ fn catalog_is_the_release_table() {
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 344);
+    assert_eq!(CATALOG.len(), 346);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "social.version_schedule" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }

@@ -48,6 +48,8 @@ jt_render.workspace = true
 image.workspace = true
 # `devices_agent_tracing.rs` captures what `tracing` writes.
 tracing-subscriber.workspace = true
+# `studio_files.rs` runs a streamed request on a paused clock (its idle and deadline bounds).
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

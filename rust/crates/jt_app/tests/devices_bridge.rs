@@ -1668,6 +1668,7 @@ fn tight(idle: StdDuration) -> Arc<UploadTurns> {
         pulled_file_turns: 1,
         turn_wait: StdDuration::from_millis(100),
         chunk_idle: idle,
+        ..UploadLimits::default()
     }))
 }
 

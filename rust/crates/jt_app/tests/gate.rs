@@ -460,7 +460,7 @@ fn every_studio_use_case_has_a_module_or_is_listed_cross_module() {
     assert_eq!(
         groups,
         BTreeMap::from([
-            ("materials", 28),
+            ("materials", 30),
             ("content", 20),
             ("social", 12),
             ("ads", 3),
@@ -494,6 +494,8 @@ fn a_removed_module_refuses_its_use_cases_and_nothing_else() {
         ("studio.posts_propose", "social"),
         ("studio.project_create", "content"),
         ("studio.material_add", "materials"),
+        ("studio.file_stream", "materials"),
+        ("studio.file_stream_abort", "materials"),
         ("studio.piece_submit", "materials"),
     ] {
         let err = gate(id, module).expect_err("a removed module refuses");
