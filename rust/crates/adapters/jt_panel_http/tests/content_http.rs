@@ -26,6 +26,31 @@ async fn content_routes_require_authentication_including_redo() {
     }
 }
 
+/// The content studio's twin routes (design 2026-11-29 §10.1) answer only a signed-in person.
+#[tokio::test]
+async fn studio_routes_require_authentication() {
+    let p = Panel::new().await;
+    for (method, path) in [
+        (
+            Method::GET,
+            "/api/content/areas/00000000-0000-0000-0000-000000000001/studio/state",
+        ),
+        (
+            Method::POST,
+            "/api/content/edits/00000000-0000-0000-0000-000000000001/commands",
+        ),
+        (Method::GET, "/api/content/models"),
+    ] {
+        let body = (method == Method::POST).then(|| serde_json::json!({}));
+        expect_error(
+            p.send(method, path, None, body).await,
+            StatusCode::UNAUTHORIZED,
+            "UNAUTHENTICATED",
+        )
+        .await;
+    }
+}
+
 /// The content page's reads (design 2026-11-18 §5): a person's drop waits in the analysis queue,
 /// the tree counts it, the production line filters by olay (or `genel`) with each area's
 /// pipeline, and an olay reads in one call; another workspace's olay is not found.

@@ -5984,6 +5984,60 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
             .iter()
             .any(|t| t.name.ends_with("area_redo"))
     );
+    // The studio's twins (design 2026-11-29 §10.1): a production's studio state, the models,
+    // and an edit's commands answer the same on both transports, refusals included.
+    assert_eq!(item["studio"]["next"]["node"], "idea");
+    let state = ok(send(
+        &app,
+        panel(
+            Method::GET,
+            &format!("/api/content/areas/{id}/studio/state"),
+            Some(&cookie),
+            None,
+        ),
+    )
+    .await)
+    .await;
+    assert_eq!(
+        state,
+        call_tool(
+            &app,
+            &key,
+            &session,
+            "jeeta.content.studio_get",
+            json!({"project_id":id}),
+        )
+        .await
+    );
+    let models = ok(send(
+        &app,
+        panel(Method::GET, "/api/content/models", Some(&cookie), None),
+    )
+    .await)
+    .await;
+    assert_eq!(
+        models,
+        call_tool(&app, &key, &session, "jeeta.content.models_list", json!({})).await
+    );
+    assert_eq!(models["kinds"].as_array().unwrap().len(), 7);
+    let missing = "0193a7c0-0000-7000-8000-000000000001";
+    let command = json!({"expected_revision":1,
+        "commands":[{"op":"remove","item":"c1","expect":false}]});
+    let refused = send(
+        &app,
+        panel(
+            Method::POST,
+            &format!("/api/content/edits/{missing}/commands"),
+            Some(&cookie),
+            Some(command.clone()),
+        ),
+    )
+    .await;
+    assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+    let mut with_id = command;
+    with_id["edit_id"] = json!(missing);
+    let tool = tool_result(&app, &key, &session, "jeeta.content.edit_command", with_id).await;
+    assert_eq!(tool["structuredContent"]["code"], "NOT_FOUND");
 }
 
 /// The social module on both transports (design 2026-11-10 §7): the accounts, one account's

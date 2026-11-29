@@ -138,7 +138,8 @@ fn mcp_registry_matches_catalog() {
 /// replies' orders (`jeeta.connector.set_shop_order`, `connector` +1) adds one, and the two that
 /// read a connected account's own posts for the brand scan (`jeeta.social.own_posts`,
 /// `own_post_image`, `social` +2) give 255. Opening a message's file (`jeeta.inbox.message_media`,
-/// `inbox` +1) gives 260.
+/// `inbox` +1) gives 260. The content studio's seven agent tools (design 2026-11-29 §10.1,
+/// `content` +7) give 267.
 /// Written out, so a tool added or dropped without updating the
 /// documentation (the README lists them) fails here.
 const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
@@ -165,7 +166,7 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
     ("events", 3),
     ("inbox", 51),
     ("studio", 58),
-    ("content", 5),
+    ("content", 12),
     ("social", 6),
     ("ads", 9),
 ];
@@ -173,9 +174,9 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
 #[test]
 fn the_registry_holds_exactly_the_documented_tools() {
     let specs = jt_mcp::registry();
-    assert_eq!(specs.len(), 260);
+    assert_eq!(specs.len(), 267);
     let total: usize = MCP_TOOLS_BY_DOMAIN.iter().map(|(_, n)| n).sum();
-    assert_eq!(total, 260);
+    assert_eq!(total, 267);
     for (domain, expected) in MCP_TOOLS_BY_DOMAIN {
         let prefix = format!("jeeta.{domain}.");
         let found = specs.iter().filter(|s| s.name.starts_with(&prefix)).count();
@@ -184,7 +185,7 @@ fn the_registry_holds_exactly_the_documented_tools() {
     // Every catalog tool is defined.
     assert!(jt_mcp::NOT_YET_DEFINED.is_empty());
     let catalog = CATALOG.iter().filter(|uc| uc.mcp_tool.is_some()).count();
-    assert_eq!(catalog, 260);
+    assert_eq!(catalog, 267);
 }
 
 /// These MCP-only use cases are agent workflows without a panel route.
@@ -221,6 +222,11 @@ fn agent_workflows_are_mcp_only() {
             "studio.post_render",
             "studio.brand_get",
             "studio.brand_set",
+            // The content studio's agent writes (design 2026-11-29 §10.1).
+            "content.edit_plan",
+            "content.render_add",
+            "content.run_record",
+            "content.models_declare",
         ])
     );
 }
@@ -337,7 +343,7 @@ fn operational_health_is_operator_only_and_process_probes_have_no_catalog_rows()
     let row = jt_app::catalog::find("ops.health").unwrap();
     assert!(row.panel_only && row.mcp_tool.is_none());
     assert_eq!(row.panel_route, Some(("GET", "/api/platform/health")));
-    assert_eq!(CATALOG.len(), 337);
+    assert_eq!(CATALOG.len(), 344);
     for path in ["/readyz", "/metrics"] {
         assert!(
             CATALOG

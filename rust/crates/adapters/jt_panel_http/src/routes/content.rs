@@ -8,9 +8,14 @@ use axum::{Json, extract::State};
 use jt_app::usecases::{
     content::{
         self,
-        areas::{AreaOut, ClaimOut},
+        areas::{AreaOut, ClaimOut, ProgressOut},
         compose::{FilesAddOut, PostDismissOut, PostRequestOut, VersionCancelOut},
         posts::{PostDetail, PostsOut, PostsQuery},
+        studio::{
+            self, StudioOut,
+            edit::CommandOut,
+            models::{ListInput, ModelsOut},
+        },
         views::{AreasOut, OlayViewOut, QueueOut, TreeOut},
     },
     studio::{
@@ -68,7 +73,7 @@ pub async fn area_progress(
     WorkspaceCtx(ctx): WorkspaceCtx,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<Value>,
-) -> Result<Json<AreaOut>, ApiError> {
+) -> Result<Json<ProgressOut>, ApiError> {
     let i = super::studio::path_body(body, &[("project_id", serde_json::json!(id))])?;
     Ok(Json(content::area_progress(&s.deps, &ctx, i).await?))
 }
@@ -107,6 +112,37 @@ pub async fn delivery_accept(
 ) -> Result<Json<ProjectDetail>, ApiError> {
     let i = super::studio::path_body(body, &[("project_id", serde_json::json!(id))])?;
     Ok(Json(content::delivery_accept(&s.deps, &ctx, i).await?))
+}
+/// A production as the content studio holds it (design 2026-11-29 §10.2).
+pub async fn studio_get(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(_): ApiQuery<EmptyInput>,
+) -> Result<Json<StudioOut>, ApiError> {
+    let i = super::studio::path_body(
+        serde_json::json!({}),
+        &[("project_id", serde_json::json!(id))],
+    )?;
+    Ok(Json(studio::studio_get(&s.deps, &ctx, i).await?))
+}
+/// Commands of an edit document, by a person in person or a claim's agent (§4.6).
+pub async fn edit_command(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<Value>,
+) -> Result<Json<CommandOut>, ApiError> {
+    let i = super::studio::path_body(body, &[("edit_id", serde_json::json!(id))])?;
+    Ok(Json(studio::edit_command(&s.deps, &ctx, i).await?))
+}
+/// The models agents declared and the workspace's defaults (§9).
+pub async fn models_list(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiQuery(i): ApiQuery<ListInput>,
+) -> Result<Json<ModelsOut>, ApiError> {
+    Ok(Json(studio::models_list(&s.deps, &ctx, i).await?))
 }
 /// Paylaşımlar's read (design 2026-11-19 "Paylaşımlar and Bilgi bankası" §3.2).
 pub async fn posts(

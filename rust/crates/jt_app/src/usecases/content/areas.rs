@@ -1,5 +1,6 @@
 //! An agent's hold on a production area: taking it at its start time, reporting the step it is
 //! at, giving it back; a person's "Düzenleme iste"; and the areas the system opens itself.
+use super::studio;
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -9,10 +10,11 @@ use crate::{
         studio::{files, library, planner, projects},
     },
 };
+use jt_studio::edit::{Aspect, StudioKind};
 use jt_studio::{MaterialId, OlayId};
 use jt_tenancy::{AgentConnectionId, Permission};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -37,6 +39,15 @@ pub struct ProgressInput {
     /// The materials the step chose (steps 9 and 10: the files the content shows).
     #[serde(default)]
     pub material_ids: Vec<MaterialId>,
+    /// Steps 7, 8 and 12: the step's text (the opening, the script, the caption), design
+    /// 2026-11-29 §7.3.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// Step 3: the production's kind and formats (§2.4); the person's, when set, win.
+    #[serde(default)]
+    pub kind: Option<StudioKind>,
+    #[serde(default)]
+    pub aspects: Option<Vec<Aspect>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -62,11 +73,30 @@ pub struct AreaOut {
     pub project: ProductionProject,
 }
 
+/// `content.area_progress`'s answer (design 2026-11-29 §10.2): the area, and what the studio
+/// says of the report.
+#[derive(Debug, Serialize)]
+pub struct ProgressOut {
+    pub project: ProductionProject,
+    /// What the person set that the report named otherwise, kept as theirs: the step's number
+    /// (a locked step: the report is kept as its proposal), `kind`, `aspects`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub locked: Vec<Value>,
+    /// The person's standing requests after it (§7.2).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub requests: Vec<studio::RequestOut>,
+    /// Guided mode: the report completed a node and ended the claim (§7.5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub released: Option<studio::Released>,
+}
+
 /// `content.area_claim`'s answer. The token is shown here once; the area keeps only its hash.
 #[derive(Debug, Serialize)]
 pub struct ClaimOut {
     pub project: ProductionProject,
     pub claim_token: String,
+    /// The production as the studio holds it (`content.studio_get` without the runs).
+    pub studio: studio::StudioOut,
 }
 
 /// The agent connection calling: an area is worked by an agent, never by a person.
@@ -116,11 +146,62 @@ pub async fn area_claim(d: &Deps, ctx: &Ctx, i: ClaimInput) -> Result<ClaimOut, 
     });
     p.progress = None;
     let project = projects::save(r.as_mut(), ctx, p, "content.area.claimed").await?;
+    let loaded = studio::load_light(r.as_mut(), &project).await?;
+    let studio = studio::state(r.as_mut(), ctx, &project, &loaded, false).await?;
     r.commit().await?;
     Ok(ClaimOut {
         project,
         claim_token,
+        studio,
     })
+}
+
+/// A step's text (§7.3): 1 to [`MAX_STEP_TEXT_CHARS`] characters, line ends kept, no other
+/// control character.
+fn step_text(text: &str) -> Result<String, AppError> {
+    let t = text.replace("\r\n", "\n");
+    let t = t.trim();
+    if t.is_empty()
+        || t.chars().count() > MAX_STEP_TEXT_CHARS
+        || t.chars().any(|c| c.is_control() && c != '\n')
+    {
+        return Err(AppError::validation(
+            "text is 1 to 5000 characters",
+            json!({"field":"text"}),
+        ));
+    }
+    Ok(t.to_owned())
+}
+
+/// The kind and formats a step-3 report says (§2.4), checked before anything is read.
+fn shaped_studio(i: &ProgressInput) -> Result<(), AppError> {
+    let not_for_step = |field: &str| {
+        AppError::validation(
+            format!("{field} is not for step {}", i.step),
+            json!({"field": field, "reason": "not_for_step"}),
+        )
+    };
+    if i.text.is_some() && !matches!(i.step, 7 | 8 | 12) {
+        return Err(not_for_step("text"));
+    }
+    if i.step != 3 {
+        if i.kind.is_some() {
+            return Err(not_for_step("kind"));
+        }
+        if i.aspects.is_some() {
+            return Err(not_for_step("aspects"));
+        }
+    }
+    if let Some(a) = &i.aspects {
+        let distinct: std::collections::BTreeSet<_> = a.iter().collect();
+        if a.is_empty() || a.len() > jt_studio::edit::MAX_ASPECTS || distinct.len() != a.len() {
+            return Err(AppError::validation(
+                "aspects are 1 to 4 distinct formats",
+                json!({"field":"aspects"}),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A step's one-line result: whitespace collapsed to single spaces, 1 to
@@ -142,9 +223,17 @@ fn step_output(output: &str) -> Result<String, AppError> {
 /// `content.area_progress`: the claim's agent says which step it is at, and optionally what the
 /// step produced; the lease starts again. The report is the area's history for that step (design
 /// 2026-11-18 §4): it replaces an earlier report of the same step and drops the later steps'.
-pub async fn area_progress(d: &Deps, ctx: &Ctx, i: ProgressInput) -> Result<AreaOut, AppError> {
+///
+/// The studio (design 2026-11-29 §7): a step the person set or edited is locked, so the report
+/// keeps their output and text and is kept as its proposal, and a later locked step is never
+/// dropped; step 3 takes the production's kind and formats unless the person chose them; the
+/// person's state refuses the report by name (§10.3); a report in a request's node answers it;
+/// in guided mode the report that completes a node ends the claim (`released`).
+pub async fn area_progress(d: &Deps, ctx: &Ctx, i: ProgressInput) -> Result<ProgressOut, AppError> {
     ctx.require(Permission::ContentWork)?;
-    agent(ctx)?;
+    let by = agent(ctx)?;
+    shaped_studio(&i)?;
+    let text = i.text.as_deref().map(step_text).transpose()?;
     let note = projects::text(&i.note, "note", MAX_GOAL_CHARS, true)?;
     if !(1..=AREA_STEPS).contains(&i.step) {
         return Err(AppError::validation(
@@ -176,20 +265,84 @@ pub async fn area_progress(d: &Deps, ctx: &Ctx, i: ProgressInput) -> Result<Area
     if let Some(c) = &mut p.claim {
         c.lease_until = ctx.now + AREA_LEASE;
     }
-    p.record_step(AreaStep {
-        step: i.step,
-        note,
-        at: ctx.now,
-        output,
-        material_ids: i.material_ids,
-        text: None,
-        edited: None,
-        proposal: None,
-        unknown: Default::default(),
-    });
+    let loaded = studio::load_light(r.as_mut(), &p).await?;
+    let mut locked: Vec<Value> = Vec::new();
+    // Step 3: the agent's kind and formats, unless the person chose them (or the document's kind
+    // is fixed).
+    if let Some(k) = i.kind {
+        let fixed = p.hints.kind.or(loaded.doc().map(|d| d.kind));
+        if fixed.is_some_and(|f| f != k) {
+            locked.push(json!("kind"));
+        } else {
+            p.studio.get_or_insert_with(Default::default).kind = Some(k);
+        }
+    }
+    // The formats: the person's win, then a plan's (its renders are keyed by them: change them
+    // with a plan); a step 3 naming others is kept aside and said.
+    if let Some(a) = i.aspects {
+        let fixed = (!p.hints.aspects.is_empty())
+            .then(|| p.hints.aspects.clone())
+            .or_else(|| studio::nodes::aspects_by_plan(loaded.doc()).map(<[_]>::to_vec));
+        match fixed {
+            Some(f) if f != a => locked.push(json!("aspects")),
+            Some(_) => {}
+            None => p.studio.get_or_insert_with(Default::default).aspects = a,
+        }
+    }
+    let before = loaded.pipeline(&p, ctx.now);
+    let nodes = studio::nodes::nodes_of_step(before.kind, i.step, &before);
+    let node = studio::nodes::node_of_step(before.kind, i.step, &before);
+    studio::gates::check(&p, &before, &node)?;
+    let step = match p
+        .steps
+        .iter()
+        .find(|s| s.step == i.step && s.edited.is_some())
+        .cloned()
+    {
+        // A step the person set is theirs (D21): the report is kept as its proposal.
+        Some(mine) => {
+            locked.push(json!(i.step));
+            let differs = output != mine.output || (text.is_some() && text != mine.text);
+            AreaStep {
+                note,
+                material_ids: i.material_ids,
+                proposal: differs.then_some(StepProposal {
+                    output,
+                    text,
+                    by,
+                    at: ctx.now,
+                }),
+                ..mine
+            }
+        }
+        None => AreaStep {
+            step: i.step,
+            note,
+            at: ctx.now,
+            output,
+            material_ids: i.material_ids,
+            text,
+            edited: None,
+            proposal: None,
+            unknown: Default::default(),
+        },
+    };
+    p.record_step(step);
+    studio::gates::answer(&mut p, &nodes, ctx.now);
+    let after = loaded.pipeline(&p, ctx.now);
+    let released = if studio::nodes::completes(after.kind, i.step, &node) {
+        studio::gates::completed(&mut p, &after, std::slice::from_ref(&node), ctx.now)
+    } else {
+        None
+    };
     let project = projects::save(r.as_mut(), ctx, p, "content.area.progress").await?;
     r.commit().await?;
-    Ok(AreaOut { project })
+    Ok(ProgressOut {
+        requests: studio::requests(&project),
+        project,
+        locked,
+        released,
+    })
 }
 
 /// `content.area_release`: the claim's agent gives the area back, because it stops or because it

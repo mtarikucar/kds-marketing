@@ -18,6 +18,9 @@ pub struct MemoryFiles {
     pub probe_hangs: std::sync::atomic::AtomicBool,
     pub probe_write_fails: std::sync::atomic::AtomicBool,
     pub files: Mutex<HashMap<(WorkspaceId, FileId), MediaUpload>>,
+    /// How many reads of a part of a file were made (`FileStore::read_range`): what reading
+    /// heads costs.
+    pub range_reads: std::sync::atomic::AtomicUsize,
 }
 #[async_trait]
 impl FileStore for MemoryFiles {
@@ -74,6 +77,8 @@ impl FileStore for MemoryFiles {
         offset: u64,
         len: usize,
     ) -> Result<Vec<u8>, AppError> {
+        self.range_reads
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let files = self.files.lock().unwrap();
         let bytes = &files
             .get(&(ws, id))
