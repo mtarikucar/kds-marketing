@@ -3521,3 +3521,254 @@ async fn studio_set_checks_the_settings_it_touches() {
     assert_eq!(e.details["settings"], json!(["aspects"]));
     assert_eq!(e.details["revision"], json!(stored(&w, r.p).await.revision));
 }
+
+// ---------------------------------------------------------------------------------------------
+// A person's own files as an upload leaves them: not analysed yet
+// ---------------------------------------------------------------------------------------------
+
+/// An agent that takes the content and the materials work and that a routine reaches: with it a
+/// person's file waits for its analysis, and the wakes for it are recorded. Its key and context.
+async fn reachable_agent(w: &World) -> (jt_tenancy::ApiKeyId, Ctx) {
+    use jt_app::usecases::{
+        agents::{self, ClientInfo},
+        api_keys::{self, CreateKey},
+        wake::{self, SetWake, WakeKind},
+    };
+    let key = api_keys::create(
+        &w.d,
+        &w.ctx,
+        CreateKey {
+            name: "studio agent".into(),
+            scopes: ["workspace.read", "content.work", "materials.work"]
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
+        },
+    )
+    .await
+    .unwrap();
+    let principal = api_keys::authenticate(&w.d, &key.plaintext).await.unwrap();
+    let connection = agents::register_initialize(
+        &w.d,
+        &principal,
+        ClientInfo {
+            name: "claude-code".into(),
+            version: "2.1".into(),
+            protocol_version: "2025-06-18".into(),
+        },
+        w.ctx.now,
+    )
+    .await
+    .unwrap();
+    wake::set(
+        &w.d,
+        &w.ctx,
+        SetWake {
+            api_key_id: key.id,
+            kind: WakeKind::ClaudeRoutine,
+            routine_id: Some("trig_01Studio".into()),
+            token: Some("sk-ant-oat01-test-routine-token".into()),
+            url: None,
+            secret: None,
+        },
+    )
+    .await
+    .unwrap();
+    (
+        key.id,
+        api_keys::ctx_for_agent(&principal, connection, w.ctx.now),
+    )
+}
+
+/// The materials agent `a` completes its analysis of material `id`, `depicts` found: with none
+/// the person-upload rule shares it.
+async fn analyse(w: &World, a: &Ctx, id: jt_studio::MaterialId, depicts: &[&str]) {
+    use jt_app::usecases::studio::library;
+    let m = {
+        let mut t = w.uow.tenant(w.f.ws).await.unwrap();
+        t.studio_materials()
+            .get_material(id)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let claim = library::material_analysis_claim(
+        &w.d,
+        a,
+        input(json!({"material_id": id, "expected_revision": m.revision})),
+    )
+    .await
+    .unwrap();
+    library::material_analysis_complete(
+        &w.d,
+        a,
+        input(json!({"material_id": id, "claim_token": claim.claim_token,
+            "expected_revision": claim.expected_revision, "description": "A clip",
+            "labels": [], "date_source": "unknown", "depicts": depicts,
+            "sensitive_checked": true})),
+    )
+    .await
+    .unwrap();
+}
+
+/// The real order with a person's own cut and cover uploaded while the agent works a guided
+/// production, before any analysis: each node blocked with `files_analysing` and the person's,
+/// the file listed once; the agent's guided completion approved; the area held for the files
+/// (the old claim gone, nothing offered); then the analysis (`depicts`: none, shared by rule;
+/// else `files_permission` and the person's permission): the nodes the person's and done, the
+/// area its agent's again with the `content_edited` wake, the agent's next step reported.
+async fn own_files_come_back(key: &str, depicts: &[&str]) {
+    let (w, _) = publishing_world().await;
+    let (agent_key, a) = reachable_agent(&w).await;
+    let o = olay(&w).await;
+    let source = video_source(&w, &o, 10_000).await;
+    let p = area(&w, key, &[&source]).await;
+    let token = claim(&w, &a, &p).await.claim_token;
+    for step in 1..=9 {
+        let extra = if step == 3 {
+            json!({"kind": "video", "aspects": ["9x16", "1x1"]})
+        } else {
+            json!({})
+        };
+        progress(&w, &a, p.id, &token, step, extra).await.unwrap();
+    }
+    let mut first = plan(p.id, &token, "plan-1", 0, &source, 4000);
+    first["aspects"] = json!(["9x16", "1x1"]);
+    studio::edit_plan(&w.d, &a, input(first)).await.unwrap();
+    studio::person::studio_set(
+        &w.d,
+        &w.ctx,
+        input(
+            json!({"project_id": p.id, "expected_revision": stored(&w, p.id).await.revision,
+            "mode": "guided"}),
+        ),
+    )
+    .await
+    .unwrap();
+    // The person's own cut and cover, as their uploads leave them.
+    let cut = upload(&w, "mine.mp4", "video/mp4", &mp4(1080, 1920, 4000, false)).await;
+    node_files(&w, p.id, "versions:9x16", None, &[&cut])
+        .await
+        .unwrap();
+    let cover = upload(&w, "cover.png", "image/png", &png(1080, 1920)).await;
+    node_files(&w, p.id, "cover", None, &[&cover])
+        .await
+        .unwrap();
+    let own = stored(&w, p.id).await.studio.unwrap().own_files;
+    assert_eq!(own.len(), 2);
+    let g = graph(&w, p.id).await;
+    for (id, m) in [("versions:9x16", own[0]), ("cover", own[1])] {
+        let n = node(&g, id);
+        assert_eq!(n["status"], "blocked", "{id}");
+        assert_eq!(n["why"]["code"], "files_analysing", "{id}");
+        assert_eq!(n["why"]["facts"]["material_ids"], json!([m]), "{id}");
+        assert_eq!(n["locked"], true, "{id}");
+        assert!(
+            n["by"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|b| b["kind"] == "person" && b["you"] == true),
+            "{id}: {}",
+            n["by"]
+        );
+    }
+    assert!(
+        node(&g, "source")["status"]
+            .as_str()
+            .unwrap()
+            .starts_with("done")
+    );
+    let read = node_read(&w, p.id, "cover").await.unwrap();
+    assert_eq!(read["files"], json!([own[1]]));
+    // The agent completes the edit: its guided completion ends the claim; the person approves.
+    let done = run(&w, &a, p.id, &token, "edit", "done").await;
+    assert_eq!(done.released.unwrap().awaits_person, "edit");
+    assert!(approve(&w, p.id, "edit").await.released);
+    // The files still wait: the old claim is gone and the area is not the agent's yet.
+    let e = progress(&w, &a, p.id, &token, 10, json!({}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert!(!stored(&w, p.id).await.needs_agent(w.ctx.now));
+    let offered = |out: &work::PendingOut| {
+        out.items.iter().any(
+            |i| matches!(&i.kind, WorkKind::ContentArea { project_id, .. } if *project_id == p.id),
+        )
+    };
+    assert!(!offered(&work::pending(&w.d, &a).await.unwrap()));
+    // The analysis.
+    for id in &own {
+        analyse(&w, &a, *id, depicts).await;
+    }
+    if !depicts.is_empty() {
+        let g = graph(&w, p.id).await;
+        for id in ["versions:9x16", "cover"] {
+            assert_eq!(node(&g, id)["why"]["code"], "files_permission", "{id}");
+        }
+        assert!(!stored(&w, p.id).await.needs_agent(w.ctx.now));
+        for id in &own {
+            share(&w, *id).await;
+        }
+    }
+    let g = graph(&w, p.id).await;
+    for id in ["versions:9x16", "cover"] {
+        assert_eq!(node(&g, id)["status"], "done_person", "{id}");
+    }
+    let at = stored(&w, p.id).await;
+    assert!(at.pending_files.is_empty());
+    assert!(at.needs_agent(w.ctx.now));
+    let wakes = jt_app::usecases::wake::list(&w.d, &w.ctx).await.unwrap();
+    let pending = wakes
+        .agents
+        .iter()
+        .find(|x| x.api_key_id == agent_key)
+        .and_then(|x| x.pending.clone())
+        .expect("a wake is pending for the agent");
+    assert!(
+        pending
+            .reasons
+            .contains(&jt_app::ports::wake::WakeReason::ContentEdited),
+        "{:?}",
+        pending.reasons
+    );
+    assert!(offered(&work::pending(&w.d, &a).await.unwrap()));
+    let token = claim(&w, &a, &at).await.claim_token;
+    progress(&w, &a, p.id, &token, 10, json!({})).await.unwrap();
+}
+
+/// Shared by rule after their analysis, the person's own files give the area back to its agent
+/// (faults 1 to 4).
+#[tokio::test]
+async fn own_files_shared_by_rule_give_the_area_back() {
+    own_files_come_back("own-by-rule", &[]).await;
+}
+
+/// Held after their analysis (a face), the person's own files give the area back once the
+/// person gives their permission (faults 1 to 4).
+#[tokio::test]
+async fn own_files_permitted_by_the_person_give_the_area_back() {
+    own_files_come_back("own-by-person", &["face"]).await;
+}
+
+/// A file a person adds at the source of a production no agent touched reads as being analysed
+/// there, by name (fault 1).
+#[tokio::test]
+async fn a_source_being_analysed_says_so() {
+    let (w, _) = publishing_world().await;
+    reachable_agent(&w).await;
+    let o = olay(&w).await;
+    let source = video_source(&w, &o, 8000).await;
+    let p = area(&w, "analysing-source", &[&source]).await;
+    let photo = upload(&w, "shot.png", "image/png", &png(1080, 1080)).await;
+    node_files(&w, p.id, "source", None, &[&photo])
+        .await
+        .unwrap();
+    let added = stored(&w, p.id).await.pending_files;
+    assert_eq!(added.len(), 1);
+    let g = graph(&w, p.id).await;
+    let s = node(&g, "source");
+    assert_eq!(s["status"], "blocked");
+    assert_eq!(s["why"]["code"], "files_analysing");
+    assert_eq!(s["why"]["facts"]["material_ids"], json!(added));
+}
