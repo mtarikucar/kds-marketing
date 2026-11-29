@@ -3945,3 +3945,90 @@ async fn an_own_cut_in_place_of_the_agent_s_is_the_person_s_alone() {
     assert_eq!(by[0]["kind"], "person");
     assert_eq!(by[0]["you"], true);
 }
+
+// ---------------------------------------------------------------------------------------------
+// The person's own files after the agent re-plans
+// ---------------------------------------------------------------------------------------------
+
+/// An own cover and an own cut, shared, stay the person's and fresh when the agent re-plans (the
+/// cut changes): the nodes are done and not stale, `next` passes them by, the renders are fresh,
+/// the graph reads them done by the person, and once the agent redid what the plan changed the
+/// delivery takes the own cut.
+#[tokio::test]
+async fn own_files_stay_fresh_after_a_re_plan() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "own-fresh").await;
+    let cover = upload(&w, "mine.png", "image/png", &png(1200, 2133)).await;
+    node_files(&w, r.p, "cover", None, &[&cover]).await.unwrap();
+    let cut = upload(&w, "mine.mp4", "video/mp4", &mp4(1080, 1920, 4000, false)).await;
+    node_files(&w, r.p, "versions:9x16", None, &[&cut])
+        .await
+        .unwrap();
+    for id in stored(&w, r.p).await.studio.unwrap().own_files {
+        share(&w, id).await;
+    }
+    // The agent re-plans: the cut changes.
+    studio::edit_plan(
+        &w.d,
+        &r.a,
+        input(plan(r.p, &r.token, "plan-2", 1, &r.source, 5000)),
+    )
+    .await
+    .unwrap();
+    let s = get(&w, &r.a, r.p).await;
+    for id in ["cover", "versions:9x16"] {
+        let n = s.nodes.iter().find(|n| n.id == id).unwrap();
+        assert!(!n.stale, "{id}");
+        assert_eq!(n.state, "done", "{id}");
+        assert!(n.locked, "{id}");
+    }
+    let edit = s.edit.as_ref().unwrap();
+    assert!(edit.renders["9x16"].fresh);
+    assert!(edit.renders["cover:9x16"].fresh);
+    assert_eq!(s.next.node, "edit");
+    let g = graph(&w, r.p).await;
+    for id in ["cover", "versions:9x16"] {
+        assert_eq!(node(&g, id)["status"], "done_person", "{id}");
+    }
+    // What the plan changed is the agent's (the cut and its narration); the person's files are
+    // not.
+    run(&w, &r.a, r.p, &r.token, "edit", "done").await;
+    run(&w, &r.a, r.p, &r.token, "voice", "skipped").await;
+    let s = get(&w, &r.a, r.p).await;
+    assert_eq!(s.next.node, "publish");
+    assert!(s.nodes.iter().all(|n| !n.stale), "{:?}", s.nodes);
+    let mine = {
+        let mut t = w.uow.tenant(w.f.ws).await.unwrap();
+        t.studio_materials()
+            .material_by_file(cut.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .id
+    };
+    deliver(&w, &r, "deliver", vec![reel(&w, mine, "Our workshop")])
+        .await
+        .unwrap();
+}
+
+/// The agent's own cover still goes stale when the cut it was made from changes: only the
+/// person's files are always fresh.
+#[tokio::test]
+async fn the_agent_s_cover_still_goes_stale() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "agent-cover-stale").await;
+    agent_cover(&w, &r).await;
+    let rev = get(&w, &r.a, r.p).await.edit.unwrap().revision;
+    studio::edit_command(
+        &w.d,
+        &r.a,
+        input(
+            json!({"edit_id": r.edit_id, "expected_revision": rev, "claim_token": r.token,
+            "commands": [{"op": "cover_set", "cover": {"item": "c1", "at_ms": 500}}]}),
+        ),
+    )
+    .await
+    .unwrap();
+    let edit = get(&w, &r.a, r.p).await.edit.unwrap();
+    assert!(!edit.renders["cover:9x16"].fresh);
+}

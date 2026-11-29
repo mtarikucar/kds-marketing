@@ -251,6 +251,10 @@ pub struct Node {
     pub stale: bool,
     /// Guided mode: the agent completed it and the person has not approved it (§7.5).
     pub awaits: bool,
+    /// Its output is the person's own files only (§7.4: an own cover for every format, an own
+    /// cut or every still of a branch): always fresh, so never stale and never the agent's to
+    /// redo, whatever changed before it.
+    pub own: bool,
 }
 
 impl Node {
@@ -375,6 +379,18 @@ fn doc_locked(doc: Option<&EditDocument>, key: NodeKey) -> bool {
         d.overrides
             .iter()
             .any(|o| node_of_target(d.kind, &o.target) == key)
+    })
+}
+
+/// Whether every cover image the document holds is the person's own file (§7.4).
+fn own_cover(doc: Option<&EditDocument>) -> bool {
+    doc.is_some_and(|d| {
+        let mut covers = d
+            .renders
+            .iter()
+            .filter(|(k, _)| k.starts_with("cover:"))
+            .peekable();
+        covers.peek().is_some() && covers.all(|(_, r)| r.by == Maker::Person)
     })
 }
 
@@ -553,14 +569,16 @@ pub fn pipeline(f: &Facts) -> Pipeline {
             }
             NodeKey::Voice | NodeKey::Cover => {
                 let (ran, skipped) = by_runs(f, key, true);
-                let done = ran && !doc_conflicted(f.doc, key);
-                // A cover the person gave as their own file holds it as theirs (§7.4).
+                // A cover the person gave as their own file holds it as theirs (§7.4); a cover
+                // that is only the person's files is done whatever the document did since.
                 let own = key == NodeKey::Cover
                     && f.doc.is_some_and(|d| {
                         d.renders
                             .iter()
                             .any(|(k, r)| k.starts_with("cover:") && r.by == Maker::Person)
                     });
+                let done = (ran || (key == NodeKey::Cover && own_cover(f.doc)))
+                    && !doc_conflicted(f.doc, key);
                 (
                     done,
                     skipped && done,
@@ -570,7 +588,9 @@ pub fn pipeline(f: &Facts) -> Pipeline {
             }
             NodeKey::Versions | NodeKey::Publish | NodeKey::Model => continue,
         };
-        nodes.push(node(f, &id, key, None, complete, skipped, locked, fp));
+        let mut n = node(f, &id, key, None, complete, skipped, locked, fp);
+        n.own = key == NodeKey::Cover && own_cover(f.doc);
+        nodes.push(n);
     }
     // One branch per format once the production is a studio one.
     if kind.is_some() && !legacy {
@@ -652,6 +672,10 @@ pub fn pipeline(f: &Facts) -> Pipeline {
                 hash(json!(ids)),
             );
             n.stale |= stale_render;
+            n.own = all
+                && renders
+                    .iter()
+                    .all(|(_, r)| r.is_some_and(|r| r.by == Maker::Person));
             nodes.push(n);
         }
     }
@@ -672,7 +696,9 @@ pub fn pipeline(f: &Facts) -> Pipeline {
     for n in pipeline.nodes.iter_mut() {
         let record = studio.and_then(|s| s.nodes.get(&n.id));
         if let Some(r) = record {
-            n.stale |= !r.basis.is_empty()
+            // The person's own files are fresh whatever changed upstream (§7.4).
+            n.stale |= !n.own
+                && !r.basis.is_empty()
                 && r.basis
                     .iter()
                     .any(|(up, fp)| fps.get(up).is_some_and(|now| now != fp));
@@ -715,6 +741,7 @@ fn node(
         approved: false,
         stale: false,
         awaits: false,
+        own: false,
     }
 }
 

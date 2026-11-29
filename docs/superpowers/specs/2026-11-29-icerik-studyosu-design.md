@@ -267,7 +267,11 @@ actions stay exactly where and what they are (P9).
 - **Basis**: when a node completes (the agent's completing write, or the person's hand change),
   the server records in `AreaStudio.nodes[id].basis` the current fingerprints of every node before it
   in the pipeline. A node is **stale** while some upstream fingerprint differs from its basis.
-  Legacy nodes have no basis and are never stale.
+  Legacy nodes have no basis and are never stale. A node whose output is only the person's own
+  files (an own cover for every format, an own cut or every still of a branch, §7.4) is never
+  stale and is done whatever the document did since: those files are always fresh, `next` passes
+  them by and the delivery takes them; the agent cannot replace them (`render_locked`), so they are
+  never its work. The person sees what changed upstream on the node that changed.
 - **Render freshness** is exact (§5.3): a render is fresh while its fingerprint equals the merged
   document's current fingerprint for its aspect. Delivery refuses a stale render (§10.3); the
   other staleness is advice: the agent redoes the node, or confirms it with a `done` run whose
