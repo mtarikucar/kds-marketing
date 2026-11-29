@@ -243,9 +243,25 @@ pub struct MaterialRef {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FilesTarget {
-    Capture { project_id: Uuid, request_id: Uuid },
-    Need { shoot_request_id: ShootRequestId },
-    SpecialDay { key: String, year: i32 },
+    Capture {
+        project_id: Uuid,
+        request_id: Uuid,
+    },
+    Need {
+        shoot_request_id: ShootRequestId,
+    },
+    SpecialDay {
+        key: String,
+        year: i32,
+    },
+    /// One's own file for a studio node (design 2026-11-29 §7.4): `source`, `material`,
+    /// `image` (with the photo item), `cover`, `versions:{aspect}` (a photo's with its item).
+    Node {
+        project_id: Uuid,
+        node_id: String,
+        #[serde(default)]
+        item: Option<jt_studio::edit::ItemId>,
+    },
 }
 
 /// What `Gerek yok` closes.

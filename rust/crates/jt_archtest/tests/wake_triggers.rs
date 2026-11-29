@@ -45,6 +45,13 @@ const TRIGGERS: &[(&str, &str, &str, &str)] = &[
         "StepApproved",
         "CONTENT",
     ),
+    // One's own file for a node (§7.4), inside `content.files_add`'s transaction.
+    (
+        "content/studio/upload.rs",
+        "apply",
+        "ContentEdited",
+        "CONTENT",
+    ),
     (
         "studio/projects.rs",
         "project_create",

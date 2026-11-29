@@ -47,9 +47,9 @@ use super::{
     nodes::{self, Because, Node, Pipeline},
 };
 
-/// How long a signed preview address lives: a `device` address, as the panel's covers are
-/// signed today (§5.6); the `preview` purpose of PR 3 makes it 60 minutes.
-pub const PREVIEW_LIFE: Duration = Duration::minutes(30);
+/// How long a signed preview address lives (§5.6.4): a `preview` address, which the store serves
+/// from a pool of its own and by byte ranges.
+pub const PREVIEW_LIFE: Duration = Duration::minutes(60);
 
 /// A declared cost, or a sum of them, in one currency (§8.3): `estimated` when any cost in it was
 /// declared an estimate (`yaklaşık`).
@@ -327,6 +327,8 @@ struct Viewer {
     person: bool,
     manage: bool,
     previews: bool,
+    /// An owner or a manager in person (`library::decider`).
+    decider: bool,
 }
 
 /// Everything a graph or node read needs, read once.
@@ -373,6 +375,7 @@ async fn read(d: &Deps, ctx: &Ctx, project_id: Uuid) -> Result<Read, AppError> {
             person: library::person(ctx).is_some(),
             manage: has(Permission::ContentManage),
             previews: has(Permission::MaterialsWork),
+            decider: library::decider(ctx).is_some(),
         },
         declared: facts.models().to_vec(),
         p,
@@ -786,6 +789,17 @@ impl Read {
         if matches!(n.key, NodeKey::Idea | NodeKey::Script | NodeKey::Text) {
             a.edit_text = Some(EditTextRef {
                 steps: nodes::steps_of(self.pipeline.kind, &n.id),
+            });
+        }
+        // One's own file (§7.4): `materials.work` too, an owner or a manager in person; the
+        // document's nodes once there is a document.
+        if self.viewer.previews
+            && self.viewer.decider
+            && super::upload::takes_upload(n.key, &self.loaded)
+        {
+            a.upload = Some(UploadRef {
+                project_id: self.p.id,
+                node_id: n.id.clone(),
             });
         }
         if matches!(
@@ -2068,7 +2082,7 @@ pub async fn studio_node(d: &Deps, ctx: &Ctx, i: NodeInput) -> Result<StudioNode
         // A file that cannot be signed now (gone from the store) previews as none: the read stands.
         let url = if read.viewer.previews {
             d.files
-                .device_url(ctx.workspace_id, shows.file_id, expires)
+                .preview_url(ctx.workspace_id, shows.file_id, expires)
                 .await
                 .ok()
                 .map(|u| u.to_string())

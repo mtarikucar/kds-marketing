@@ -707,8 +707,8 @@ Added (PR 3):
    no-store`.
 4. **Life**: preview addresses are signed for 60 minutes; every read that carries them says
    `preview_expires_at`, and the panel re-reads before they lapse and resumes at the same time.
-   Until the `preview` purpose is merged, the studio's node read signs `device` addresses with
-   their 30 minutes (`graph::PREVIEW_LIFE`) and says that time: one lifetime, the code's.
+   The studio's node read signs them with `FileStore::preview_url` for `graph::PREVIEW_LIFE`
+   (60 minutes) and says that time: one lifetime, here and in the code.
 5. **Upload**: a streaming panel route `studio.file_stream` (`POST /api/studio/files/stream`, the raw
    bytes as the body, `Content-Type` the file's type, `X-Jeeta-Filename` URL-encoded as
    `encodeURIComponent` writes it, `X-Jeeta-Request-Key`), written by `FileStore::put_stream` and
@@ -930,6 +930,22 @@ and locked. A person's file for an aspect is that aspect's render: always fresh,
 the agent (`render_add` refuses `render_locked`), the agent may propose in the history only.
 `video/quicktime` is taken for `source` only (§5.6). Permission: `materials.work` and
 `content.manage`, owner or manager in person.
+
+As built (PR 4 after #468): the files are attached as a capture's (bound to the content's olay,
+else genel freed; `upload_for.area_id` the area) and join the area's sources, and its
+`pending_files` while unshared, whatever the node: the agent is held, and a version showing one
+is held by the material gate, until its share is set. Then, by node: `image` takes the file as the
+named item's pick through a `replace` of the person's (one file; `item` required); `cover`
+registers it as `renders["cover:{a}"]` for every aspect of the merged view, and `versions:{a}` as
+`renders[a]` (a video's cut) or `renders["{a}:{item}"]` (a photo's still, `item` required), each
+`{by: person}` at the document's revision (one file each); `source` and `material` take one to ten.
+A run `{actor: person, tool: "upload", node, aspect}` records it (`file` in the node's history),
+and it is a hand change: on a delivered production its posts are taken back first and it stands
+an `edited` redo from the node; once the node is complete it is the person's. The answer is the
+area's row. Refusals, all before a post is taken back: `VALIDATION node_id node_unknown |
+not_uploadable`, `CONFLICT edit_missing {node}` (`image`, `cover` or a branch with no document),
+`VALIDATION file_ids one_file | not_for_node | source_only` (a QuickTime video anywhere but
+`source`), `VALIDATION item required | not_for_node | item_unknown`, `CONFLICT area_archived`.
 
 ### 7.5 Otomatik / Ben yöneteyim
 
@@ -1332,8 +1348,10 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
   complete node not the person's and not approved, never on `source` or a skipped node;
   `edit_text {steps}` on `idea`, `script`, `text`;
   `commands {edit_id, expected_revision}` on `edit`, `voice`, `cover`, `image` only once there is a
-  document (never on a composed production, §2.3); `model {expected_revision}` on a model sub-node. `upload` stays `null` until the
-  node target of `content.files_add` exists (after PR 3).
+  document (never on a composed production, §2.3); `model {expected_revision}` on a model sub-node; `upload {project_id, node_id}`
+  (the `content.files_add` target `node`, §7.4) on `source` and `material`, and on `image`,
+  `cover` and `versions:{aspect}` once there is a document, for a viewer who also holds
+  `materials.work` and is an owner or a manager in person.
 - **The node** (`content.studio_node`): `{node, steps: [{step, at | null, note, output, text,
   edited: {by_name, at} | null, proposal: {output, text, at} | null}] (every step of the node's
   span, reported or not), edit: {edit_id, revision, base_number, aspects, items: [{id,
@@ -1861,6 +1879,8 @@ K-D25): each server PR is inert until the next one uses it, and the panel switch
 | OTIO / FCPXML export | no reader asked for it; the document is plain JSON an exporter can read later |
 | Server-side crop of a person's photo | P1: stills are the agent's; the browser shows the crop at once |
 | Declared costs into Bütçe | D27 |
+| A person's own photo with no document or as a new last item (§6.3: "with no document yet it creates one", "without `item` it becomes a new last item") | there is no person's `insert` command yet: the document takes a person's item only back from a conflict (`conflict_keep`). PR 4 takes a person's photo as the pick of a named item of an existing document; making a document, or a new item, is its own domain change |
+| A person's own file for a branch or the cover of a production with no document | the composed and legacy productions have no document whose renders could hold it; their branches show the package (§2.3). The file can go to `source` or `material` |
 | A person starting an edit document on a composed production (a pick or a crop on slides `studio.post_render` made) | the composed images are not renders: a base would make the delivery demand stills (`render_missing`) and stale what was delivered. On a production with no document the person's freedom is the step texts, approvals and requests; the graph offers no `commands` there (§10.7) |
 
 ## 16. Decisions taken here

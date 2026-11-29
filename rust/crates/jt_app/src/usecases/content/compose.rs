@@ -83,6 +83,7 @@ async fn stored(
     ctx: &Ctx,
     index: usize,
     id: FileId,
+    source: bool,
 ) -> Result<StoredFile, AppError> {
     let file = r
         .studio()
@@ -94,6 +95,16 @@ async fn stored(
             message: "file not found".into(),
             details: json!({"field": "file_ids", "index": index}),
         })?;
+    // A phone's QuickTime video is a production's source only (design 2026-11-29 §5.6.6).
+    if crate::usecases::studio::files::source_only(&file.mime) {
+        if source {
+            return Ok(file);
+        }
+        return Err(AppError::validation(
+            "a QuickTime video is a production's source only",
+            json!({"field": "file_ids", "index": index, "reason": "source_only"}),
+        ));
+    }
     if !media(&file.mime) {
         return Err(AppError::validation(
             "a post shows images and MP4 videos only",
@@ -115,11 +126,21 @@ pub(crate) async fn prepare(
     ctx: &Ctx,
     ids: &[FileId],
 ) -> Result<Vec<Prepared>, AppError> {
+    prepare_for(d, ctx, ids, false).await
+}
+
+/// [`prepare`], a QuickTime video taken when the files are a production's `source`.
+async fn prepare_for(
+    d: &Deps,
+    ctx: &Ctx,
+    ids: &[FileId],
+    source: bool,
+) -> Result<Vec<Prepared>, AppError> {
     let mut files = Vec::new();
     {
         let mut r = d.uow.tenant(ctx.workspace_id).await?;
         for (index, id) in ids.iter().enumerate() {
-            files.push(stored(r.as_mut(), ctx, index, *id).await?);
+            files.push(stored(r.as_mut(), ctx, index, *id, source).await?);
         }
     }
     let mut out = Vec::new();
@@ -146,8 +167,10 @@ async fn attach(
     let mut out = Vec::new();
     let mut created = 0;
     for (index, f) in files.iter().enumerate() {
-        // Checked again under the lock: the file may have gone meanwhile.
-        let file = stored(r, ctx, index, f.file.id).await?;
+        // Checked again under the lock: the file may have gone meanwhile (a QuickTime video was
+        // let through for a source by `prepare_for`).
+        let source = crate::usecases::studio::files::source_only(&f.file.mime);
+        let file = stored(r, ctx, index, f.file.id, source).await?;
         let existing = match r.studio_materials().material_by_file(file.id).await? {
             Some(m) => Some(m),
             None => {
@@ -579,10 +602,16 @@ async fn day_olay(
 /// - `capture {project_id, request_id}`: bound to the content's olay, or genel freed; the
 ///   content's sources and pending files; the capture answered `done`. The content goes back to
 ///   its agent only once its files are shared.
+/// - `node {project_id, node_id, item?}` (`content.manage` too; design 2026-11-29 §7.4): bound
+///   as a capture's; the node's output (`studio::upload`): a phone's QuickTime video at `source`
+///   only. Every check runs before a delivered content's posts are taken back.
 pub async fn files_add(d: &Deps, ctx: &Ctx, i: FilesAddInput) -> Result<FilesAddOut, AppError> {
     ctx.require(Permission::MaterialsWork)?;
     if matches!(i.target, FilesTarget::Capture { .. }) {
         ctx.require_any(&[Permission::ContentWork, Permission::ContentManage])?;
+    }
+    if matches!(i.target, FilesTarget::Node { .. }) {
+        ctx.require(Permission::ContentManage)?;
     }
     let by = crate::usecases::studio::control::human_approver(ctx)?;
     key(&i.request_key)?;
@@ -598,7 +627,34 @@ pub async fn files_add(d: &Deps, ctx: &Ctx, i: FilesAddInput) -> Result<FilesAdd
             return files_answer(d, r.as_mut(), ctx, &i.target).await;
         }
     }
-    let files = prepare(d, ctx, &i.file_ids).await?;
+    let source = matches!(&i.target, FilesTarget::Node { node_id, .. } if node_id == "source");
+    let files = prepare_for(d, ctx, &i.file_ids, source).await?;
+    // A node's files: checked first; a delivered content's posts are taken back before.
+    if let FilesTarget::Node {
+        project_id,
+        node_id,
+        item,
+    } = &i.target
+    {
+        let delivered = {
+            let mut r = library::open(d, ctx, Permission::MaterialsWork).await?;
+            let p = projects::load(r.as_mut(), *project_id, None, false).await?;
+            let loaded = super::studio::load(r.as_mut(), &p).await?;
+            let pipeline = loaded.pipeline(&p, ctx.now);
+            super::studio::upload::check(
+                &p,
+                &loaded,
+                &pipeline,
+                node_id,
+                item.as_ref(),
+                &mimes(&files),
+            )?;
+            !p.packages.is_empty()
+        };
+        if delivered {
+            super::studio::person::withdraw_at_platforms(d, ctx, *project_id).await?;
+        }
+    }
     let mut r = library::open(d, ctx, Permission::MaterialsWork).await?;
     r.studio_control().lock_control().await?;
     if r.studio()
@@ -701,10 +757,40 @@ pub async fn files_add(d: &Deps, ctx: &Ctx, i: FilesAddInput) -> Result<FilesAdd
             }
             (shown, created)
         }
+        FilesTarget::Node {
+            project_id,
+            node_id,
+            item,
+        } => {
+            let p = projects::load(r.as_mut(), *project_id, None, true).await?;
+            let loaded = super::studio::load(r.as_mut(), &p).await?;
+            let pipeline = loaded.pipeline(&p, ctx.now);
+            let up = super::studio::upload::check(
+                &p,
+                &loaded,
+                &pipeline,
+                node_id,
+                item.as_ref(),
+                &mimes(&files),
+            )?;
+            let binding = match p.olay_id {
+                Some(olay_id) if r.studio_materials().get_olay(olay_id).await?.is_some() => {
+                    Binding::Olay { olay_id }
+                }
+                _ => Binding::Genel,
+            };
+            upload.area_id = Some(p.id);
+            let (shown, created) = attach(r.as_mut(), ctx, d, &files, binding, &upload).await?;
+            super::studio::upload::apply(d, r.as_mut(), ctx, p, &up, &shown, by).await?;
+            (shown, created)
+        }
     };
     // A file that is shared already (a live material used again) settles its need or day now; a
     // day only with a file of its own olay, the one its content is made of.
-    if !matches!(i.target, FilesTarget::Capture { .. }) {
+    if !matches!(
+        i.target,
+        FilesTarget::Capture { .. } | FilesTarget::Node { .. }
+    ) {
         for m in shown.iter().filter(|m| {
             m.share.as_ref().is_some_and(|s| {
                 matches!(
@@ -749,7 +835,16 @@ fn target_kind(t: &FilesTarget) -> &'static str {
         FilesTarget::Capture { .. } => "capture",
         FilesTarget::Need { .. } => "need",
         FilesTarget::SpecialDay { .. } => "special_day",
+        FilesTarget::Node { .. } => "node",
     }
+}
+
+/// The types of the files `files_add` was given, as stored.
+fn mimes(files: &[Prepared]) -> Vec<String> {
+    files
+        .iter()
+        .map(|f| f.file.mime.trim().to_ascii_lowercase())
+        .collect()
 }
 
 async fn files_answer(
@@ -759,10 +854,12 @@ async fn files_answer(
     target: &FilesTarget,
 ) -> Result<FilesAddOut, AppError> {
     Ok(match target {
-        FilesTarget::Capture { project_id, .. } => FilesAddOut {
-            row: posts::row_of_area(d, r, ctx, *project_id).await?,
-            day: None,
-        },
+        FilesTarget::Capture { project_id, .. } | FilesTarget::Node { project_id, .. } => {
+            FilesAddOut {
+                row: posts::row_of_area(d, r, ctx, *project_id).await?,
+                day: None,
+            }
+        }
         FilesTarget::Need { shoot_request_id } => FilesAddOut {
             row: posts::row_in(d, r, ctx, &format!("need:{shoot_request_id}")).await?,
             day: None,

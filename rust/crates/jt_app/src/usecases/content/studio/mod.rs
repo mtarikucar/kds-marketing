@@ -17,6 +17,7 @@ pub(crate) mod nodes;
 pub mod person;
 pub mod renders;
 pub mod runs;
+pub(crate) mod upload;
 
 pub use edit::{edit_command, edit_plan};
 pub use gates::Released;

@@ -2871,3 +2871,160 @@ async fn a_legacy_production_s_publish_nodes_follow_its_last_stage() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// One's own file for a node (PR 4 after #468)
+// ---------------------------------------------------------------------------------------------
+
+/// A QuickTime movie as a phone records it, streamed by the person (`studio.file_stream`).
+async fn movie(w: &World, key: &str) -> StoredFile {
+    let mut bytes = mp4_box(b"ftyp", b"qt  \0\0\0\0qt  ");
+    bytes.extend(mp4_box(b"mdat", &[7u8; 64]));
+    let out = files::file_stream(
+        &w.d,
+        &w.ctx,
+        files::FileStreamInput {
+            request_key: key.into(),
+            filename: "IMG_0001.MOV".into(),
+            content_type: Some(files::QUICKTIME.into()),
+            declared_len: None,
+            content_range: None,
+        },
+        &mut jt_testkit::fakes::files::Chunks::of(&bytes),
+    )
+    .await
+    .unwrap();
+    match out {
+        files::StreamOut::Stored(file) => file,
+        files::StreamOut::Received(r) => panic!("not finished: {r:?}"),
+    }
+}
+
+async fn node_files(
+    w: &World,
+    p: Uuid,
+    node_id: &str,
+    item: Option<&str>,
+    files: &[&StoredFile],
+) -> Result<(), AppError> {
+    let mut target = json!({"kind": "node", "project_id": p, "node_id": node_id});
+    if let Some(item) = item {
+        target["item"] = json!(item);
+    }
+    content::files_add(
+        &w.d,
+        &w.ctx,
+        input(
+            json!({"request_key": format!("node-{}", Uuid::now_v7()), "target": target,
+            "file_ids": files.iter().map(|f| f.id).collect::<Vec<_>>()}),
+        ),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// A phone's QuickTime video goes to `source` only: it joins the sources, waiting for its share;
+/// the same file anywhere else is refused by name; the graph offers the upload on the nodes that
+/// take one.
+#[tokio::test]
+async fn a_quicktime_video_goes_to_the_source_only() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "own-source").await;
+    let g = graph(&w, r.p).await;
+    for id in ["source", "material", "cover", "versions:9x16"] {
+        assert_eq!(
+            node(&g, id)["actions"]["upload"],
+            json!({"project_id": r.p, "node_id": id}),
+            "{id}"
+        );
+    }
+    assert!(node(&g, "idea")["actions"]["upload"].is_null());
+    assert!(node(&g, "edit")["actions"]["upload"].is_null());
+    let mov = movie(&w, "mov-1").await;
+    let e = node_files(&w, r.p, "material", None, &[&mov])
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "source_only");
+    node_files(&w, r.p, "source", None, &[&mov]).await.unwrap();
+    let p = stored(&w, r.p).await;
+    let added = p
+        .sources
+        .iter()
+        .find(|s| s.material_id != r.source.id)
+        .expect("the movie is a source")
+        .material_id;
+    assert!(p.pending_files.contains(&added));
+    // A person's run at the source.
+    let n = node_read(&w, r.p, "source").await.unwrap();
+    assert!(
+        n["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|h| h["code"] == "file")
+    );
+    let e = node_files(&w, r.p, "nowhere", None, &[&mov])
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "node_unknown");
+}
+
+/// The person's own cut is the format's render, made by the person: always fresh, the agent's
+/// render of that format refused `render_locked`, the branch the person's.
+#[tokio::test]
+async fn a_person_s_own_cut_is_the_format_s_render() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "own-cut").await;
+    let cut = upload(&w, "mine.mp4", "video/mp4", &mp4(1080, 1920, 4000, true)).await;
+    let e = node_files(&w, r.p, "versions:9x16", Some("c1"), &[&cut])
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "not_for_node");
+    node_files(&w, r.p, "versions:9x16", None, &[&cut])
+        .await
+        .unwrap();
+    let edit = get(&w, &r.a, r.p).await.edit.unwrap();
+    let render = &edit.renders["9x16"];
+    assert!(render.fresh);
+    let doc = {
+        let mut t = w.uow.tenant(w.f.ws).await.unwrap();
+        t.studio_edits().edit(r.edit_id).await.unwrap().unwrap()
+    };
+    assert_eq!(
+        doc.document.renders["9x16"].by,
+        jt_studio::edit::Maker::Person
+    );
+    let g = graph(&w, r.p).await;
+    let branch = node(&g, "versions:9x16");
+    assert_eq!(branch["locked"], true);
+    assert_eq!(branch["status"], "done_person");
+    // The branch is the person's: the agent's cut is refused by the approval, and once a
+    // request reaches the branch, by the person's render.
+    let rev = get(&w, &r.a, r.p).await.edit.unwrap().revision;
+    let e = render(&w, &r, "agent-cut", &mp4(1080, 1920, 4000, true), rev)
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "node_approved");
+    content::area_redo(
+        &w.d,
+        &w.ctx,
+        input(json!({"project_id": r.p, "note": "Another take", "node": "versions:9x16"})),
+    )
+    .await
+    .unwrap();
+    let e = render(&w, &r, "agent-cut-2", &mp4(1080, 1920, 4000, true), rev)
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "render_locked");
+    // The person's own cover stands for every format.
+    let cover = upload(&w, "cover.png", "image/png", &png(1080, 1920)).await;
+    node_files(&w, r.p, "cover", None, &[&cover]).await.unwrap();
+    let doc = {
+        let mut t = w.uow.tenant(w.f.ws).await.unwrap();
+        t.studio_edits().edit(r.edit_id).await.unwrap().unwrap()
+    };
+    assert_eq!(
+        doc.document.renders["cover:9x16"].by,
+        jt_studio::edit::Maker::Person
+    );
+}
