@@ -2179,7 +2179,10 @@ async fn a_hand_change_after_delivery_stands_a_redo() {
     content::area_redo(
         &w.d,
         &w.ctx,
-        input(json!({"project_id": r.p, "note": "Slower at the start", "node": "edit"})),
+        input(
+            json!({"project_id": r.p, "package_revision": 1, "note": "Slower at the start",
+            "node": "edit"}),
+        ),
     )
     .await
     .unwrap();
@@ -2710,13 +2713,8 @@ async fn a_finished_production_shows_the_models_that_made_it() {
 async fn a_node_s_media_show_what_can_be_shown() {
     let (w, _) = publishing_world().await;
     let o = olay(&w).await;
-    let file = upload(
-        &w,
-        "clip.mov",
-        "video/quicktime",
-        &mp4(1920, 1080, 10_000, true),
-    )
-    .await;
+    // A source recorded as a phone does (its material's type QuickTime's).
+    let file = upload(&w, "clip.mp4", "video/mp4", &mp4(1920, 1080, 10_000, true)).await;
     let mut source = jt_testkit::studio_contract::eligible_material(&o, file.id);
     source.mime = "video/quicktime".into();
     {
