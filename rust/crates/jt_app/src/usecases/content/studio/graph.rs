@@ -36,7 +36,7 @@ use crate::{
     },
     usecases::{
         Deps,
-        content::posts::{self, PostRow, RowKind, RowStatus, WaitCode},
+        content::posts::{self, FileState, PostRow, RowKind, RowStatus, WaitCode},
         studio::{library, projects},
         wake,
     },
@@ -459,20 +459,96 @@ impl Read {
             .find(|(k, _)| codes.contains(&k.as_str()))
     }
 
-    /// Whether a file node `n` holds waits for its share (`pending_files`): a source at `source`,
-    /// the person's own file elsewhere.
-    fn files_waiting(&self, n: &Node) -> bool {
+    /// The files of node `n` that still wait for their share (`pending_files`): at `source` its
+    /// sources, elsewhere the person's own files for it (its upload runs' outputs).
+    fn waiting_files(&self, n: &Node) -> Vec<MaterialId> {
         let pending = &self.p.pending_files;
         if n.key == NodeKey::Source {
             return pending
                 .iter()
-                .any(|id| self.p.sources.iter().any(|s| s.material_id == *id));
+                .copied()
+                .filter(|id| self.p.sources.iter().any(|s| s.material_id == *id))
+                .collect();
         }
-        self.runs_at(n).any(|r| {
-            r.actor == RunActor::Person
-                && r.tool == "upload"
-                && r.outputs.material_ids.iter().any(|m| pending.contains(m))
-        })
+        let mut out = Vec::new();
+        for r in self
+            .runs_at(n)
+            .filter(|r| r.actor == RunActor::Person && r.tool == "upload")
+        {
+            for m in &r.outputs.material_ids {
+                if pending.contains(m) && !out.contains(m) {
+                    out.push(*m);
+                }
+            }
+        }
+        out
+    }
+
+    /// What a file node waits for while a file of it waits for its share (§3.5, §7.4):
+    /// `files_analysing {material_ids}` while one is being analysed; after the analysis
+    /// `files_permission {found, material_ids}` (the person's permission) or `files_quality
+    /// {finding, material_ids}`. Only the node's own files are named.
+    fn files_wait(&self, n: &Node) -> Option<(&'static str, Value)> {
+        let ids = self.waiting_files(n);
+        let state = |id: &MaterialId| self.rows.files.get(id);
+        let analysing: Vec<MaterialId> = ids
+            .iter()
+            .copied()
+            .filter(|id| state(id) == Some(&FileState::Analysing))
+            .collect();
+        if !analysing.is_empty() {
+            return Some(("files_analysing", json!({ "material_ids": analysing })));
+        }
+        let mut found: Vec<&'static str> = Vec::new();
+        let mut unchecked = Vec::new();
+        let mut quality = Vec::new();
+        for id in &ids {
+            match state(id) {
+                Some(FileState::Found(words)) => {
+                    for w in words {
+                        if !found.contains(w) {
+                            found.push(w);
+                        }
+                    }
+                    unchecked.push(*id);
+                }
+                Some(FileState::Unchecked) => unchecked.push(*id),
+                Some(FileState::Quality(q)) => quality.push((*id, *q)),
+                Some(FileState::Analysing) | None => {}
+            }
+        }
+        if !unchecked.is_empty() {
+            return Some((
+                "files_permission",
+                json!({"found": found, "material_ids": unchecked}),
+            ));
+        }
+        let first = quality.first()?;
+        Some((
+            "files_quality",
+            json!({"finding": posts::quality_word(first.1),
+                   "material_ids": quality.iter().map(|(id, _)| *id).collect::<Vec<_>>()}),
+        ))
+    }
+
+    /// Who gave the node `n` its own file `id`: the person of its upload run (a nameless person
+    /// when the run is not kept).
+    fn uploader(&self, n: &Node, id: MaterialId) -> Who {
+        self.runs_at(n)
+            .find(|r| {
+                r.actor == RunActor::Person
+                    && r.tool == "upload"
+                    && r.outputs.material_ids.contains(&id)
+            })
+            .and_then(|r| r.user_id)
+            .map_or(
+                Who {
+                    kind: WhoKind::Person,
+                    name: String::new(),
+                    you: false,
+                },
+                |u| self.names.person(u),
+            )
     }
 
     /// The agent's name the agent-made outputs are shown with: the claim's, else the last plan's,
@@ -536,12 +612,10 @@ impl Read {
                 .map_or(json!({}), |(_, f)| f);
             return (NodeStatus::Blocked, why("delivery_held", facts, None));
         }
-        // A file waiting for its share: at `source` a source, elsewhere the person's own file for
-        // the node (its upload run's output).
-        if self.files_waiting(n)
-            && let Some((code, facts)) = self.content_wait(&["files_permission", "files_quality"])
-        {
-            return (NodeStatus::Blocked, why(&code, facts, None));
+        // A file of the node waiting for its share: at `source` a source, elsewhere the person's
+        // own file for the node (its upload run's output).
+        if let Some((code, facts)) = self.files_wait(n) {
+            return (NodeStatus::Blocked, why(code, facts, None));
         }
         // 2. The person's turn: a guided gate, a change the re-plan could not place, a capture.
         if n.awaits {
@@ -686,6 +760,17 @@ impl Read {
                     }) {
                         add(self.names.person(o.by));
                     }
+                    // A cover the person gave as their own file (§7.4).
+                    if n.key == NodeKey::Cover {
+                        for r in d
+                            .renders
+                            .iter()
+                            .filter(|(k, r)| k.starts_with("cover:") && r.by == Maker::Person)
+                            .map(|(_, r)| r)
+                        {
+                            add(self.uploader(n, r.material_id));
+                        }
+                    }
                 }
             }
             NodeKey::Versions => {
@@ -698,11 +783,7 @@ impl Read {
                         if k == a || k.starts_with(&format!("{a}:")) {
                             match r.by {
                                 Maker::Agent => add(self.agent()),
-                                Maker::Person => add(Who {
-                                    kind: WhoKind::Person,
-                                    name: String::new(),
-                                    you: false,
-                                }),
+                                Maker::Person => add(self.uploader(n, r.material_id)),
                             }
                         }
                     }
@@ -1863,11 +1944,18 @@ fn files_of(read: &Read, n: &Node) -> Vec<MaterialId> {
                         .collect()
                 })
                 .unwrap_or_default();
+            // The person's own files for the document's nodes are those nodes' (§7.4).
+            let own: BTreeSet<MaterialId> = read
+                .p
+                .studio
+                .as_ref()
+                .map(|s| s.own_files.iter().copied().collect())
+                .unwrap_or_default();
             read.loaded
                 .available
                 .iter()
                 .copied()
-                .filter(|m| !sources.contains(m) && !renders.contains(m))
+                .filter(|m| !sources.contains(m) && !renders.contains(m) && !own.contains(m))
                 .collect()
         }
         NodeKey::Image => match doc {
@@ -1890,16 +1978,22 @@ fn files_of(read: &Read, n: &Node) -> Vec<MaterialId> {
                 }
             }
         },
+        // One file is listed once, whatever number of formats it stands for.
         NodeKey::Cover => doc
             .map(|d| {
-                let mut ids: Vec<MaterialId> = d
+                let mut ids: Vec<MaterialId> = Vec::new();
+                if let Some(CoverRef::Still { material_id }) = &d.merged(&read.loaded.media).cover {
+                    ids.push(*material_id);
+                }
+                for r in d
                     .renders
                     .iter()
                     .filter(|(k, _)| k.starts_with("cover:"))
-                    .map(|(_, r)| r.material_id)
-                    .collect();
-                if let Some(CoverRef::Still { material_id }) = &d.merged(&read.loaded.media).cover {
-                    ids.insert(0, *material_id);
+                    .map(|(_, r)| r)
+                {
+                    if !ids.contains(&r.material_id) {
+                        ids.push(r.material_id);
+                    }
                 }
                 ids
             })
@@ -1907,11 +2001,13 @@ fn files_of(read: &Read, n: &Node) -> Vec<MaterialId> {
         NodeKey::Versions if doc.is_none() => delivered_of(read, n.aspect),
         NodeKey::Versions => {
             let a = n.aspect.map(|a| a.key()).unwrap_or_default();
+            let mut seen = BTreeSet::new();
             doc.map(|d| {
                 d.renders
                     .iter()
                     .filter(|(k, _)| *k == a || k.starts_with(&format!("{a}:")))
                     .map(|(_, r)| r.material_id)
+                    .filter(|m| seen.insert(*m))
                     .collect()
             })
             .unwrap_or_default()

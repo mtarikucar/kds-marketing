@@ -554,10 +554,17 @@ pub fn pipeline(f: &Facts) -> Pipeline {
             NodeKey::Voice | NodeKey::Cover => {
                 let (ran, skipped) = by_runs(f, key, true);
                 let done = ran && !doc_conflicted(f.doc, key);
+                // A cover the person gave as their own file holds it as theirs (§7.4).
+                let own = key == NodeKey::Cover
+                    && f.doc.is_some_and(|d| {
+                        d.renders
+                            .iter()
+                            .any(|(k, r)| k.starts_with("cover:") && r.by == Maker::Person)
+                    });
                 (
                     done,
                     skipped && done,
-                    doc_locked(f.doc, key),
+                    doc_locked(f.doc, key) || own,
                     fingerprints.get(&key).cloned().unwrap_or_default(),
                 )
             }

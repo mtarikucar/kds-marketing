@@ -230,7 +230,7 @@ pub enum NodeStatus { DoneAgent, DonePerson, PersonTurn, AgentWorking, Waiting, 
 
 | # | Status | Pill (tr) | When |
 |---|---|---|---|
-| 1 | `blocked` | `Takıldı` | something only a person can clear stops it and it is not a decision of this node: `delivery_held` (three refusals), `no_agent` (no active key takes the `content` need), `files_permission` / `files_quality` (§3.4.4 of design 2026-11-19, on `source` and on a node's own upload), `no_account_for_aspect` (publish), the publish row's blocking waits (`no_account`, `account_unavailable`, `account_paused`, `media`, `material_removed`, `failed`), `braked` (publish nodes, `Durduruldu`) |
+| 1 | `blocked` | `Takıldı` | something only a person can clear stops it and it is not a decision of this node: `delivery_held` (three refusals), `no_agent` (no active key takes the `content` need), `files_analysing` / `files_permission` / `files_quality` (§3.4.4 of design 2026-11-19, on `source` and on a node's own upload), `no_account_for_aspect` (publish), the publish row's blocking waits (`no_account`, `account_unavailable`, `account_paused`, `media`, `material_removed`, `failed`), `braked` (publish nodes, `Durduruldu`) |
 | 2 | `person_turn` | `Sıra sende` | the person decides here: a guided gate (§7.5: the node is complete, unapproved, in `guided` mode), an open edit conflict on its fields (`edit_conflict`), an open capture request (`capture`, `source`), a publish row waiting for approval or the TikTok screen or a person's time (`approval`, `posting_screen`, `pick_time`) |
 | 3 | `stale` | `Güncel değil` | its output exists and an input changed since (§3.4): a render whose fingerprint is not the aspect's current one; a node whose recorded basis differs from an upstream node's current fingerprint |
 | 4 | `agent_working` | `Ajan çalışıyor` | the area's claim is live and either a `running` run of this node is under two hours old, or the agent's current step lies in this node's span (for step 10, the first of `edit`, `voice`, `cover` that is not complete) |
@@ -1336,8 +1336,11 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
   kind). The publish nodes after delivery and `consequence` are the current package's versions and
   their posts only; an earlier package's are history.
 - **Reasons** (§3.5), as the server gives them: blocked `delivery_held` on the format branches
-  (facts the first finding), `files_permission` / `files_quality` on `source` (the content row's
-  wait facts), `no_agent` on the node the agent does next, the publish nodes' `no_account_for_aspect
+  (facts the first finding); while a file of a file node waits for its share (at `source` its
+  sources, elsewhere the person's own files for the node), `files_analysing {material_ids}` while
+  one is being analysed, then `files_permission {found, material_ids}` (the person's permission)
+  or `files_quality {finding, material_ids}`, each naming that node's files only (a file shared by
+  rule leaves the wait, and the node is done); `no_agent` on the node the agent does next, the publish nodes' `no_account_for_aspect
   {aspect}`, a row's blocking wait, `braked`; person's turn `step_approval {node}`, `edit_conflict
   {edit_id, count}`, `capture {request, request_id}`, a row's other waits; stale `upstream_changed
   {node}` (the first node before it whose fingerprint left its basis) or `render_stale {aspect}`;
@@ -1360,7 +1363,9 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
   `cover` and `versions:{aspect}` once there is a document, for a viewer who also holds
   `materials.work` and is an owner or a manager in person.
 - **Who** (`by`, `history[].who`): `{kind, name, you}`, `you` true when the person is the viewer
-  (from the session's user; no member's id is said).
+  (from the session's user; no member's id is said). A node a person's own file made (an own cut
+  or still at a branch, an own cover) names the person of its upload run. An own cover holds the
+  `cover` node as the person's (locked), and a node's `files` list each file once.
 - **The node** (`content.studio_node`): `{node, steps: [{step, at | null, note, output, text,
   edited: {by_name, at} | null, proposal: {output, text, at} | null}] (every step of the node's
   span, reported or not), edit: {edit_id, revision, base_number, aspects, items: [{id,

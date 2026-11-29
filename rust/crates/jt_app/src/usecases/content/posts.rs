@@ -607,6 +607,16 @@ pub(crate) enum FileState {
     Quality(Option<Quality>),
 }
 
+/// The `files_quality` wait's word for quality `q`.
+pub(crate) fn quality_word(q: Option<Quality>) -> &'static str {
+    match q {
+        Some(Quality::Publishable) => "publishable",
+        Some(Quality::NeedsCrop) => "needs_crop",
+        Some(Quality::Unusable) => "unusable",
+        None => "unset",
+    }
+}
+
 /// What a material shows that needs a person: the `found` words of the waits.
 fn found_of(m: &Material) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = m
@@ -1066,11 +1076,7 @@ fn file_waits(
         waits.push(wait(
             WaitCode::FilesQuality,
             since,
-            json!({"finding": quality[0].1.map(|q| match q {
-                        Quality::Publishable => "publishable",
-                        Quality::NeedsCrop => "needs_crop",
-                        Quality::Unusable => "unusable",
-                    }).unwrap_or("unset"),
+            json!({"finding": quality_word(quality[0].1),
                    "material_ids": quality.iter().map(|(id, _)| *id).collect::<Vec<_>>()}),
         ));
     }
@@ -2411,6 +2417,9 @@ pub(crate) struct StudioRows {
     pub postable: Vec<(Capability, bool)>,
     /// How the content agents can be reached now (read once for the page's own waits).
     pub content_agent: AgentReach,
+    /// Each pending file of the area that still waits, as its wait sees it: what the studio's
+    /// file nodes say they wait for (design 2026-11-29 §3.5, §7.4).
+    pub files: BTreeMap<MaterialId, FileState>,
 }
 
 /// [`StudioRows`] of area `p` (none for an archived one, which the page no longer lists).
@@ -2436,10 +2445,16 @@ pub(crate) async fn studio_rows(
             (c.clone(), gate.is_some())
         })
         .collect();
+    let files = p
+        .pending_files
+        .iter()
+        .filter_map(|id| f.file_state(*id).map(|(_, s)| (*id, s)))
+        .collect();
     Ok(StudioRows {
         rows,
         postable,
         content_agent: f.content_agent,
+        files,
     })
 }
 
