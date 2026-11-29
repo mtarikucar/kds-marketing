@@ -270,14 +270,22 @@ pub async fn area_redo(
             }
         }
     }
+    // The standing requests and the fields a later release added stay as they were (a rollback
+    // past it keeps them); a note for the whole content reaches every node, so the earliest node
+    // a request reaches is none.
+    let (items, unknown) = p
+        .redo
+        .as_ref()
+        .map(|r| (r.items.clone(), r.unknown.clone()))
+        .unwrap_or_default();
     p.redo = Some(RedoRequest {
         note,
         by,
         at: ctx.now,
         withdrawn,
         node: None,
-        items: Vec::new(),
-        unknown: Default::default(),
+        items,
+        unknown,
     });
     // The package the steps led to is abandoned: the next attempt reports its own (design
     // 2026-11-18 §4). The delivered package keeps the steps that made it.

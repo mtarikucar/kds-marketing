@@ -48,6 +48,7 @@ struct LogRow {
     fingerprints: Value,
     duration_ms: i64,
     at: OffsetDateTime,
+    redacted_at: Option<OffsetDateTime>,
 }
 
 impl LogRow {
@@ -70,6 +71,7 @@ impl LogRow {
             fingerprints: decode(self.fingerprints)?,
             duration_ms: number(self.duration_ms, "studio_edit_log.duration_ms")?,
             at: self.at,
+            redacted_at: self.redacted_at,
         })
     }
 }
@@ -91,7 +93,7 @@ fn refused(e: sqlx::Error, what: &str, taken: &str) -> AppError {
 
 const EDIT_COLUMNS: &str = "id, project_id, data, created_at, updated_at";
 const LOG_COLUMNS: &str =
-    "edit_id, revision, actor, commands, base_number, fingerprints, duration_ms, at";
+    "edit_id, revision, actor, commands, base_number, fingerprints, duration_ms, at, redacted_at";
 
 impl PgTenantRepos {
     async fn edit_one(&mut self, id: EditId, lock: bool) -> Result<Option<EditRecord>, AppError> {
@@ -183,9 +185,11 @@ impl StudioEditRepo for PgTenantRepos {
             .execute(self.tx.conn())
             .await
             .map_err(|e| refused(e, "studio_edits", "edit document already stored"))?,
+            // The kind is the document's for good: a write of another is no write.
             Some(expected) => sqlx::query(
-                "update studio_edits set kind = $3, revision = $4, base_number = $5, data = $6, \
-                 updated_at = $7 where workspace_id = $1 and id = $2 and revision = $8",
+                "update studio_edits set revision = $4, base_number = $5, data = $6, \
+                 updated_at = $7 where workspace_id = $1 and id = $2 and revision = $8 \
+                 and kind = $3",
             )
             .bind(self.workspace_id().0)
             .bind(record.id.0)
@@ -274,5 +278,44 @@ impl StudioEditRepo for PgTenantRepos {
         .await
         .map_err(|e| map_sqlx(e, "read edit log"))?;
         rows.into_iter().map(LogRow::into_row).collect()
+    }
+
+    async fn redact_edit_log(
+        &mut self,
+        edit_id: EditId,
+        at: OffsetDateTime,
+    ) -> Result<u64, AppError> {
+        let rows: Vec<LogRow> = sqlx::query_as(&format!(
+            "select {LOG_COLUMNS} from studio_edit_log \
+             where workspace_id = $1 and edit_id = $2 and redacted_at is null \
+             order by revision for update"
+        ))
+        .bind(self.workspace_id().0)
+        .bind(edit_id.0)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read edit log"))?;
+        let mut redacted = 0;
+        for row in rows {
+            let row = row.into_row()?;
+            // The one update the log's trigger lets through: the commands' texts, once, stamped.
+            let written = sqlx::query(
+                "update studio_edit_log set commands = $4, redacted_at = $5 \
+                 where workspace_id = $1 and edit_id = $2 and revision = $3 \
+                 and redacted_at is null",
+            )
+            .bind(self.workspace_id().0)
+            .bind(edit_id.0)
+            .bind(revision(row.revision)?)
+            .bind(Value::Array(jt_studio::edit::redact_commands(
+                &row.commands,
+            )))
+            .bind(at)
+            .execute(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "redact edit log"))?;
+            redacted += written.rows_affected();
+        }
+        Ok(redacted)
     }
 }

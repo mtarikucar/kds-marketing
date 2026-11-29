@@ -22,7 +22,8 @@ use crate::repos::stored;
 const COLUMNS: &str = "id, project_id, node, aspect, step, actor, agent_connection_id, \
                        api_key_id, user_id, tool, model_id, model_key, job_kind, status, \
                        cost_minor, currency, cost_basis, deviation, inputs, outputs, prompt, \
-                       params, summary, error_code, request_key, started_at, finished_at, revision";
+                       params, summary, error_code, request_key, started_at, finished_at, \
+                       revision, redacted_at";
 
 #[derive(sqlx::FromRow)]
 struct Record {
@@ -54,6 +55,7 @@ struct Record {
     started_at: OffsetDateTime,
     finished_at: Option<OffsetDateTime>,
     revision: i64,
+    redacted_at: Option<OffsetDateTime>,
 }
 
 impl Record {
@@ -102,6 +104,7 @@ impl Record {
             started_at: self.started_at,
             finished_at: self.finished_at,
             revision: stored(u64::try_from(self.revision).ok(), "studio_runs.revision")?,
+            redacted_at: self.redacted_at,
         })
     }
 }
@@ -223,7 +226,10 @@ impl StudioRunRepo for PgTenantRepos {
         let Some(old) = self.run(row.id).await? else {
             return Err(AppError::not_found("no such studio run"));
         };
-        if old.status.finished() || old.revision != expected_revision {
+        if old.status.finished()
+            || old.revision != expected_revision
+            || row.revision != expected_revision.saturating_add(1)
+        {
             return Err(AppError::conflict("studio run changed"));
         }
         let (cost_minor, currency, cost_basis) = cost_columns(row)?;
@@ -284,8 +290,11 @@ impl StudioRunRepo for PgTenantRepos {
     }
 
     async fn run_totals(&mut self, project_id: Uuid) -> Result<Vec<RunTotal>, AppError> {
+        // Each cost is at most `MAX_COST_MINOR`, so the sum fits; it is capped all the same, so
+        // no read of a production ever fails on it.
         let rows: Vec<(String, String, i64, bool)> = sqlx::query_as(
-            "select node, currency, sum(cost_minor)::bigint, bool_or(cost_basis = 'estimated') \
+            "select node, currency, least(sum(cost_minor), 9223372036854775807)::bigint, \
+             bool_or(cost_basis = 'estimated') \
              from studio_runs \
              where workspace_id = $1 and project_id = $2 and cost_minor is not null \
              group by node, currency order by node, currency",
@@ -305,5 +314,20 @@ impl StudioRunRepo for PgTenantRepos {
                 })
             })
             .collect()
+    }
+
+    async fn redact_runs(&mut self, project_id: Uuid, at: OffsetDateTime) -> Result<u64, AppError> {
+        let written = sqlx::query(
+            "update studio_runs set prompt = null, params = null, summary = null, \
+             redacted_at = $3 \
+             where workspace_id = $1 and project_id = $2 and redacted_at is null",
+        )
+        .bind(self.workspace_id().0)
+        .bind(project_id)
+        .bind(at)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| refused(e, "redact studio runs"))?;
+        Ok(written.rows_affected())
     }
 }

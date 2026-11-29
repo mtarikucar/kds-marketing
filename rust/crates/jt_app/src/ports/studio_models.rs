@@ -26,7 +26,7 @@ use serde_json::Value;
 use time::OffsetDateTime;
 
 use crate::error::AppError;
-use crate::ports::studio_runs::currency_ok;
+use crate::ports::studio_runs::{MAX_COST_MINOR, currency_ok};
 
 /// The most models one key declares at once.
 pub const MAX_MODELS_PER_KEY: usize = 50;
@@ -149,7 +149,7 @@ pub fn model_row_valid(row: &ModelRow) -> bool {
         && row
             .price
             .as_ref()
-            .is_none_or(|p| currency_ok(&p.currency) && i64::try_from(p.amount_minor).is_ok())
+            .is_none_or(|p| currency_ok(&p.currency) && p.amount_minor <= MAX_COST_MINOR)
         && row.declared_at <= row.updated_at
 }
 

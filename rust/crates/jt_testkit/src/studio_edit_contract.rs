@@ -13,7 +13,8 @@ use jt_app::ports::studio_models::{
     ModelPrice, ModelRow, ModelSettings, ModelSettingsRecord, ModelStatus, PriceUnit,
 };
 use jt_app::ports::studio_runs::{
-    CostBasis, RunActor, RunCost, RunInputs, RunOutputs, RunRow, RunStatus, RunTotal,
+    CostBasis, MAX_COST_MINOR, RunActor, RunCost, RunInputs, RunOutputs, RunRow, RunStatus,
+    RunTotal,
 };
 use jt_app::ports::{ApiKeyRow, ApiKeyStatus, UnitOfWork};
 use jt_studio::edit::{
@@ -158,6 +159,7 @@ pub fn log_row(edit_id: EditId, revision: u64) -> EditLogRow {
         fingerprints: BTreeMap::from([("9x16".to_owned(), "0123456789abcdef".to_owned())]),
         duration_ms: 5900,
         at: at(revision as i64),
+        redacted_at: None,
     }
 }
 
@@ -194,6 +196,7 @@ pub fn run(project_id: Uuid, minute: i64) -> RunRow {
         started_at: at(minute),
         finished_at: None,
         revision: 1,
+        redacted_at: None,
     }
 }
 
@@ -298,6 +301,20 @@ pub async fn edit_documents_follow_their_revision(uow: Arc<dyn UnitOfWork>) {
                 .await
         ),
         ErrorCode::Internal
+    );
+    drop(t);
+
+    // A document's kind is its own for good.
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let mut other_kind = first.clone();
+    other_kind.document.revision = 2;
+    other_kind.document.kind = match first.document.kind {
+        jt_studio::edit::StudioKind::Video => jt_studio::edit::StudioKind::Photo,
+        jt_studio::edit::StudioKind::Photo => jt_studio::edit::StudioKind::Video,
+    };
+    assert_eq!(
+        code(t.studio_edits().save_edit(&other_kind, Some(1)).await),
+        ErrorCode::Conflict
     );
     drop(t);
 
@@ -437,6 +454,68 @@ pub async fn the_edit_log_is_written_once_per_revision(uow: Arc<dyn UnitOfWork>)
         code(t.studio_edits().append_edit_log(&empty).await),
         ErrorCode::Internal
     );
+    drop(t);
+
+    // A person's erasure takes the texts out of every row once, stamped; the rest stays. Times
+    // read back to the microsecond.
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let texts = EditLogRow {
+        commands: vec![
+            json!({"op": "caption_edit", "target": {"kind": "cue", "id": "k1"},
+                              "text": "A name", "expect": "Before"}),
+        ],
+        at: at(6) + Duration::nanoseconds(1_500),
+        ..log_row(doc.id, 6)
+    };
+    t.studio_edits().append_edit_log(&texts).await.unwrap();
+    assert_eq!(
+        t.studio_edits()
+            .redact_edit_log(doc.id, at(30))
+            .await
+            .unwrap(),
+        6
+    );
+    t.commit().await.unwrap();
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let row = t
+        .studio_edits()
+        .edit_log_row(doc.id, 6)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        row,
+        EditLogRow {
+            commands: vec![
+                json!({"op": "caption_edit", "target": {"kind": "cue", "id": "k1"},
+                                  "text": "", "expect": ""})
+            ],
+            at: at(6) + Duration::microseconds(1),
+            redacted_at: Some(at(30)),
+            ..texts.clone()
+        }
+    );
+    assert_eq!(
+        t.studio_edits().edit_log_row(doc.id, 3).await.unwrap(),
+        Some(EditLogRow {
+            redacted_at: Some(at(30)),
+            ..log_row(doc.id, 3)
+        })
+    );
+    assert_eq!(
+        t.studio_edits()
+            .redact_edit_log(doc.id, at(31))
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        t.studio_edits()
+            .redact_edit_log(EditId::new_v7(), at(31))
+            .await
+            .unwrap(),
+        0
+    );
 }
 
 /// A run is written running and finished once, keeping its place; a finished run, a moved
@@ -503,6 +582,17 @@ pub async fn runs_are_finished_once(uow: Arc<dyn UnitOfWork>) {
         ErrorCode::Conflict
     );
     drop(t);
+    // A finish writes the revision after the one it read, no other.
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let jumped = RunRow {
+        revision: 3,
+        ..finished(&other, RunStatus::Skipped, None, 2)
+    };
+    assert_eq!(
+        code(t.studio_runs().finish_run(&jumped, 1).await),
+        ErrorCode::Conflict
+    );
+    drop(t);
     let mut t = f.uow.tenant(f.ws).await.unwrap();
     assert_eq!(
         code(
@@ -543,6 +633,13 @@ pub async fn runs_are_finished_once(uow: Arc<dyn UnitOfWork>) {
         (
             RunRow {
                 cost: cost(5, "usd", CostBasis::Declared),
+                ..run(a, 2)
+            },
+            ErrorCode::Internal,
+        ),
+        (
+            RunRow {
+                cost: cost(MAX_COST_MINOR + 1, "USD", CostBasis::Declared),
                 ..run(a, 2)
             },
             ErrorCode::Internal,
@@ -625,6 +722,36 @@ pub async fn runs_are_finished_once(uow: Arc<dyn UnitOfWork>) {
                 estimated: true,
             },
         ]
+    );
+    drop(t);
+
+    // A person's erasure clears every run's prompt, settings and summary, once, stamped; the
+    // rest of a finished run stays as it was, and it still never finishes again.
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    assert_eq!(t.studio_runs().redact_runs(a, at(20)).await.unwrap(), 6);
+    t.commit().await.unwrap();
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    for r in t.studio_runs().runs_of_area(a, 100).await.unwrap() {
+        assert_eq!(
+            (r.prompt, r.params, r.summary, r.redacted_at),
+            (None, None, None, Some(at(20)))
+        );
+    }
+    assert_eq!(
+        t.studio_runs().run(done.id).await.unwrap(),
+        Some(RunRow {
+            prompt: None,
+            params: None,
+            summary: None,
+            redacted_at: Some(at(20)),
+            ..done.clone()
+        })
+    );
+    assert_eq!(t.studio_runs().redact_runs(a, at(21)).await.unwrap(), 0);
+    let again = finished(&done, RunStatus::Failed, None, 22);
+    assert_eq!(
+        code(t.studio_runs().finish_run(&again, 2).await),
+        ErrorCode::Conflict
     );
 }
 

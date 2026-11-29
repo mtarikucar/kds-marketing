@@ -1,7 +1,8 @@
 //! The in-memory runs, with the constraints migration `0058_content_studio` enforces: a run keeps
 //! the rules of `jt_app::ports::studio_runs` (`run_row_valid`), names an area of the bundle's
 //! workspace, and holds an id and a request key no other run of the workspace holds; a finished
-//! run never changes (the trigger `studio_runs_finished_fixed`).
+//! run changes only by a redaction (the trigger `studio_runs_finished_fixed`). Times are kept to
+//! the microsecond, as PostgreSQL keeps them.
 
 use std::collections::BTreeMap;
 
@@ -11,9 +12,11 @@ use jt_app::ports::studio_runs::{
     CostBasis, MAX_RUN_PAGE, RunRow, RunTotal, StudioRunRepo, run_row_valid,
 };
 use jt_studio::StudioRunId;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::state::{MemBundle, MemState, unique};
+use super::studio_edits::micros;
 use super::tenant::MemTenant;
 
 impl MemTenant {
@@ -27,10 +30,22 @@ impl MemTenant {
     }
 }
 
+/// `row` as the table keeps it: its times to the microsecond.
+fn stored(row: &RunRow) -> RunRow {
+    RunRow {
+        started_at: micros(row.started_at),
+        finished_at: row.finished_at.map(micros),
+        ..row.clone()
+    }
+}
+
 #[async_trait]
 impl StudioRunRepo for MemTenant {
     async fn insert_run(&mut self, row: &RunRow) -> Result<(), AppError> {
-        let row = row.clone();
+        let row = RunRow {
+            redacted_at: None,
+            ..stored(row)
+        };
         self.call(|t| {
             if !run_row_valid(&row) {
                 return Err(AppError::internal("invalid studio run row"));
@@ -63,7 +78,7 @@ impl StudioRunRepo for MemTenant {
     }
 
     async fn finish_run(&mut self, row: &RunRow, expected_revision: u64) -> Result<(), AppError> {
-        let row = row.clone();
+        let row = stored(row);
         self.call(|t| {
             if !run_row_valid(&row) || !row.status.finished() {
                 return Err(AppError::internal("invalid studio run row"));
@@ -71,7 +86,10 @@ impl StudioRunRepo for MemTenant {
             let Some(old) = t.run_rows().find(|r| r.id == row.id).cloned() else {
                 return Err(AppError::not_found("no such studio run"));
             };
-            if old.status.finished() || old.revision != expected_revision {
+            if old.status.finished()
+                || old.revision != expected_revision
+                || row.revision != expected_revision.saturating_add(1)
+            {
                 return Err(AppError::conflict("studio run changed"));
             }
             let ws = t.ws;
@@ -90,6 +108,7 @@ impl StudioRunRepo for MemTenant {
                             user_id: old.user_id,
                             request_key: old.request_key.clone(),
                             started_at: old.started_at,
+                            redacted_at: old.redacted_at,
                             ..row.clone()
                         };
                     }
@@ -121,7 +140,8 @@ impl StudioRunRepo for MemTenant {
                 let sum = sums
                     .entry((r.node.key(), c.currency.clone()))
                     .or_insert((0, false));
-                sum.0 += c.amount_minor;
+                // Capped as the adapter caps it at the largest bigint.
+                sum.0 = sum.0.saturating_add(c.amount_minor).min(i64::MAX as u64);
                 sum.1 |= c.basis == CostBasis::Estimated;
             }
         }
@@ -134,5 +154,27 @@ impl StudioRunRepo for MemTenant {
                 estimated,
             })
             .collect())
+    }
+
+    async fn redact_runs(&mut self, project_id: Uuid, at: OffsetDateTime) -> Result<u64, AppError> {
+        self.call(|t| {
+            let ws = t.ws;
+            let count = t
+                .run_rows()
+                .filter(|r| r.project_id == project_id && r.redacted_at.is_none())
+                .count() as u64;
+            let at = micros(at);
+            t.tx.write(move |s: &mut MemState| {
+                for (w, r) in s.studio_store.runs.iter_mut() {
+                    if *w == ws && r.project_id == project_id && r.redacted_at.is_none() {
+                        r.prompt = None;
+                        r.params = None;
+                        r.summary = None;
+                        r.redacted_at = Some(at);
+                    }
+                }
+            });
+            Ok(count)
+        })
     }
 }

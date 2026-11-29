@@ -362,9 +362,12 @@ pub struct Overlay { pub id: CueId, pub start_ms: u32, pub end_ms: u32, pub text
   their recorded neighbour (else last; an `insert` whose id the base also holds stands in that
   item's place); apply `material`, `in_ms`, `out_ms`, `pick`, `frame.*`; apply `after` in override
   order; set the `removed` aside (listed, in order, for `restore`); apply cue, overlay and voice
-  `text`; apply `cover`. An item whose material is erased is dropped from the merged view and
-  listed under `missing`. A person's `replace` of a clip's source drops that clip's `in_ms` and
-  `out_ms` overrides (they were of the clip it replaces).
+  `text`; apply `cover` (a frame of a clip that is not live shows no cover; a time past its clip's
+  end, a trim having shortened it since, shows the clip's last frame). An item whose material is
+  erased is dropped from the merged view and listed under `missing`. A person's `replace` of a
+  clip's source drops that clip's `in_ms` and `out_ms` overrides (they were of the clip it
+  replaces). Every live clip of the merged view holds: at least 100 ms, inside its source's known
+  length (§4.4 says what happens when a write would break that).
   The merged view, its duration and one fingerprint per aspect (§5.3) are recomputed on every write
   and stored with the revision's log row (§4.9).
 
@@ -373,11 +376,19 @@ pub struct Overlay { pub id: CueId, pub start_ms: u32, pub end_ms: u32, pub text
 A plan replaces the base; the overrides are re-applied. An override whose target is not in the new
 base (an item, cue or overlay id gone) or whose `after` anchor is gone turns `conflict`: it is shown
 under `conflicts` with its snapshot, ignored by the merged view, and never dropped by the server.
+So does a clip's `in_ms`, `out_ms`, `material` or `insert` whose clip no longer holds over the new
+base (shorter than 100 ms, or past its source's known length: cause `range`); a source's length
+learned after the person's change does the same at the next write. A clip the person removed that
+the new base drops too is no conflict: it is gone as they wanted, and its overrides wait, unshown,
+for a base that brings it back (removed again). An agent's command is never the cause: one that
+would break the person's clip is refused `field_locked` on the person's field it would break, and
+a person's own command that would is refused `VALIDATION clip_out_of_range`.
 The `edit` (or `voice`, `image`) node is `person_turn` (`edit_conflict`) and **delivery is refused
 while any conflict is open** (`CONFLICT edit_conflict_open`, D42): the person decides with
 `conflict_keep` (the item comes back as an `insert` override, the cue as an inserted cue, the
-position at the end; a lost candidate picks the snapshot's image again; a cover whose clip is gone
-cannot be kept, `VALIDATION not_keepable`: the person drops it or sets another) or
+position at the end; a lost candidate picks the snapshot's image again; a cover whose clip is gone,
+or a `range` conflict, cannot be kept, `VALIDATION not_keepable`: the person drops it or sets
+another) or
 `conflict_drop`. A conflict whose target a later plan brings back holds again by itself. A conflict also counts as a wait on the content's row in
 Paylaşımlar (§10.6). The plan's answer lists the conflicts it caused and `locked_hits`: the base
 values it gave for locked fields, with the person's value, so the agent sees what it cannot change.
@@ -388,7 +399,9 @@ The agent may propose a value for a **locked** field only (`propose {target, fie
 reason}`, reason ≤ 240 characters; on an unlocked field `CONFLICT field_not_locked`: change it
 instead). At most 20 open proposals per document (`CONFLICT too_many_proposals`). The person
 applies it (`proposal_accept`: the override takes the proposal's value, still the person's and
-locked) or leaves it (`proposal_dismiss`). A proposal whose override is unlocked or dropped closes
+locked; it is applied as the person's own command of that value would be now, with every check of
+that command, so a clip the person trimmed since, a material that left the area or a cover time
+past a shortened clip refuses it) or leaves it (`proposal_dismiss`). A proposal whose override is unlocked or dropped closes
 as `superseded`. One open proposal per (target, field): a new one replaces it. Only open proposals
 stay in the document (`p{revision}.{n}`); how each closed is the log's (§4.9). A step's locked
 text has its own proposal slot (§7.3).
@@ -411,7 +424,7 @@ changes the base (a new `base.number`) and is refused on a locked field.
 | `caption_edit` | `target` (a cue, an overlay or the voice), `text` | overrides `text` | base |
 | `frame_set` | `item`, `aspect`, `crop` | overrides `frame.{aspect}` | base |
 | `cover_set` | `{item, at_ms}` or `{material_id}` | overrides `cover` | base |
-| `lock` | `target`, `field` | an override with the merged value | `FORBIDDEN human_required` |
+| `lock` | `target`, `field`, `expect` | an override with the merged value | `FORBIDDEN human_required` |
 | `unlock` | `target`, `field` | deletes the override: the base value returns | `FORBIDDEN human_required` |
 | `propose` | `target`, `field`, `value`, `reason` | `FORBIDDEN agent_required` | a proposal (§4.5) |
 | `proposal_accept`, `proposal_dismiss` | `proposal` | closes it | `FORBIDDEN human_required` |
@@ -420,7 +433,11 @@ changes the base (a new `base.number`) and is refused on a locked field.
 An agent's command needs the area's live claim (`claim_token`, as `content.area_progress`); a
 person's needs none (a person may edit while the agent works). An agent's `remove` of a clip the
 person changed (any override on it) is refused `field_locked`; an agent's command on an item only
-the person's `insert` holds is refused `field_locked` (`insert`). A call that only proposes moves
+the person's `insert` holds is refused `field_locked` (`insert`); an agent's `trim` of a clip whose
+source the person replaced is refused `field_locked` (`material`: the person's source holds the
+clip's in and out). An agent's photo `replace` with a `material_id` no candidate shows adds the
+candidate `agent` (`agent2`, …) of kind `original`, never one labelled the person's. A call
+that only proposes moves
 no base number. Every command call appends one row
 to `studio_edit_log` and one ledger entry `content.edit.changed {edit_id, revision, actor kind,
 ops: [op], targets}` (no texts). The person's hand change also records the node's approval and
@@ -435,9 +452,19 @@ basis (§3.4, §7.6) and, on a delivered production, stands a redo (§7.7).
   (`VALIDATION edit_too_large`); plans per document ≤ 200 (`CONFLICT too_many_plans`, counted by
   `plans`, so the agent's single-field commands do not use them up). A photo production takes no
   captions, narration, music or cover (`VALIDATION not_for_kind`), and its items are never trimmed.
-  The merged video's length counts a clip whose material is gone, so an erasure never makes an
-  unrelated write fail. Every refusal names its field and, for an item, its index
-  (`VALIDATION {field, index}`).
+  The merged video's length counts a clip whose material is gone (at its length as the merged
+  view places it), so an erasure never makes an unrelated write fail. Every refusal names its
+  field and, for an item, its index (`VALIDATION {field, index}`).
+- **Who a limit holds.** A plan's base is held to every limit on its own (its items, length,
+  captions, overlays, candidates and 128 KiB); what the person's kept work adds over it (kept clips
+  and captions, their trims, their own photo, their overrides' snapshots) never refuses a plan
+  (D9), up to the document's stored size (176 KiB of canonical JSON, `MAX_STORED_EDIT_BYTES`, so
+  the stored text stays within the column's 256 KiB). A command call may not take the merged view
+  past a limit, or further past one the person's kept work already passed; it may always take it
+  back under. No write makes a live clip break (§4.3); one a source's length learned since broke
+  is the next plan's to mend.
+- A document a later release wrote (`schema` newer than this build's) is read and never written:
+  `CONFLICT edit_from_later_release`.
 - An item's material is a live, filed material of the area (its sources, or the area's by
   derivation, `projects::available_material_ids`): `CONFLICT material_not_in_area {index}`; a video
   item's material is a video or an image; `out_ms` within the source's known duration
@@ -451,7 +478,8 @@ basis (§3.4, §7.6) and, on a delivered production, stands a redo (§7.7).
   trim fail, and two people never overwrite each other unseen. `expect` is the merged value of the
   field the command writes: `trim` `{in_ms, out_ms}`, `move` the item it follows (`null` first),
   `remove` `false`, `replace` the clip's `material` or the photo item's `pick`, `caption_edit` the
-  text, `frame_set` the aspect's crop, `cover_set` the cover; `null` where there is none (an
+  text, `frame_set` the aspect's crop, `cover_set` the cover, `lock` the field's value (a lock
+  holds what the person saw, never a value the agent wrote since); `null` where there is none (an
   explicit `null` is kept). The commands that name an override, a proposal or a removed item carry
   none: what they name existing is their precondition.
 
@@ -469,6 +497,19 @@ per-aspect fingerprints after it. It is the document's history (the node panel's
 üretildi" reads it: the ledger has no subject filter, `LedgerFilter`) and the way to tell which
 revision a render was made of (§5.3). Rows are bounded by the document limits (≤ 200 plans of
 ≤ 128 KiB, 500 overrides).
+
+**Erasure.** The commands keep what people and agents wrote (captions, overlays, narration,
+labels, a proposal's reason), and a finished run keeps its prompt and summary. A person's erasure
+takes them out, once, in the pattern `studio_materials_fixed` lets a redaction through: the log's
+trigger lets one update through per row, its commands' texts emptied
+(`jt_studio::edit::redact_commands`: ops, ids, times, crops and materials stay, so the history still
+reads) and `redacted_at` stamped, every other column unchanged
+(`StudioEditRepo::redact_edit_log`); the runs' trigger lets a finished run's prompt, `params` and
+summary be cleared once, `redacted_at` stamped (`StudioRunRepo::redact_runs`). Everything else
+stays refused, and nothing is deleted. The document itself is an ordinary row its next write
+rewrites. No use case calls them yet: today's erasure (`erase_person`) reaches materials that show
+the person and the olays naming them, not a content's texts (steps, packages, documents); the use
+case that first erases a production's texts must call both for its area.
 
 ## 5. Renders, proxies and preview
 
@@ -735,7 +776,9 @@ says it before the first such change, with the same consequence line (§11.4). P
 `studio_runs`: one row per piece of work at a node: `{id, project_id, node, aspect?, step?
 (1–14), actor: agent | person, agent_connection_id?, api_key_id?, user_id?, tool (1–60, "ffmpeg",
 "PySceneDetect", "upload"), model_id?, model_key?, job_kind?, status: running | done | failed |
-skipped, cost? {amount_minor ≥ 0, currency ISO 4217, basis: declared | estimated}, deviation: bool,
+skipped, cost? {amount_minor 0–10^12, currency ISO 4217, basis: declared | estimated} (the cap
+keeps a production's sum per currency inside a bigint whatever the number of its runs; a model's
+price takes the same cap), deviation: bool,
 inputs {material_ids ≤ 50, file_ids ≤ 20, edit_revision?}, outputs {material_ids ≤ 50,
 edit_revision?}, prompt? (≤ 2000), params? (an object ≤ 4 KiB: seed, duration, resolution),
 summary? (≤ 240, the maker's words), error_code?, request_key, started_at, finished_at?, revision}`.
@@ -908,7 +951,7 @@ names the `studio` field and the new kind.
 | `edit_changed` | command | `revision`, `merged` |
 | `field_locked` | agent command | `target`, `field`, `value` (the person's) |
 | `field_not_locked` | propose | `target`, `field` |
-| `too_many_proposals`, `too_many_plans`, `edit_missing`, `area_archived` | — | — |
+| `too_many_proposals`, `too_many_plans`, `edit_missing`, `area_archived`, `edit_from_later_release` | — | — |
 | `edit_conflict_open` | deliver | `count` |
 | `render_stale`, `render_missing` | deliver | `index`, `aspect`, `edit_revision`, `current_revision` |
 | `render_mismatch` | render | `cause` (`type`, `aspect`, `resolution`, `duration`, `not_fast_start`) |
@@ -1189,9 +1232,9 @@ with the tenant policy on every table (as 0053); `workspace_id` in every key.
 | Table | Columns and rules |
 |---|---|
 | `studio_edits` | `workspace_id`, `id`, `project_id`, `kind` (`video`/`photo`), `revision > 0`, `base_number >= 0`, `data jsonb` (object, `octet_length(data::text) <= 262144`, `data->>'revision'` = `revision`, `data->>'kind'` = `kind`), `created_at`, `updated_at`; PK `(workspace_id, id)`; unique `(workspace_id, project_id)`; FK `(workspace_id, project_id)` → `studio_production_projects (workspace_id, id)` |
-| `studio_edit_log` | `workspace_id`, `edit_id`, `revision`, `actor jsonb`, `commands jsonb` (array, 1–20), `base_number`, `fingerprints jsonb` (object, by render key), `duration_ms` (the merged length after the revision, which a cut of it must match, §5.2), `at`; PK `(workspace_id, edit_id, revision)`; FK to `studio_edits`; trigger `studio_edit_log_append_only` refusing update and delete |
-| `studio_runs` | as §8.1 with checks: `node` and `job_kind` in their lists, `aspect` in the four keys, `step` 1–14, `status` in four, `cost_minor` and `currency` (`^[A-Z]{3}$`) and `cost_basis` all null or all set, `finished_at` set exactly when the status is not `running`, an agent's run names its connection and a person's its user alone, text lengths; PK `(workspace_id, id)`; FK `(workspace_id, project_id)` → areas; unique `(workspace_id, request_key)`; index `(workspace_id, project_id, started_at)`; trigger `studio_runs_finished_fixed` refusing any change to a finished row |
-| `studio_models` | as §9.2; `api_key_id` → `api_keys (id)`; `kinds text[]` non-empty, every element in the list; `price_*` all null or all set; unique `(workspace_id, api_key_id, key)` |
+| `studio_edit_log` | `workspace_id`, `edit_id`, `revision`, `actor jsonb`, `commands jsonb` (array, 1–20), `base_number`, `fingerprints jsonb` (object, by render key), `duration_ms` (the merged length after the revision, which a cut of it must match, §5.2), `at`, `redacted_at`; PK `(workspace_id, edit_id, revision)`; FK to `studio_edits`; trigger `studio_edit_log_append_only` refusing every update but one redaction per row (§4.9) and every delete |
+| `studio_runs` | as §8.1 with checks: `node` and `job_kind` in their lists, `aspect` in the four keys, `step` 1–14, `status` in four, `cost_minor` (0–10^12) and `currency` (`^[A-Z]{3}$`) and `cost_basis` all null or all set, `redacted_at`, `finished_at` set exactly when the status is not `running`, an agent's run names its connection and a person's its user alone, text lengths; PK `(workspace_id, id)`; FK `(workspace_id, project_id)` → areas; unique `(workspace_id, request_key)`; index `(workspace_id, project_id, started_at)`; trigger `studio_runs_finished_fixed` refusing any change to a finished row but one redaction (its prompt, `params` and summary cleared, §4.9) |
+| `studio_models` | as §9.2; `api_key_id` → `api_keys (id)`; `kinds text[]` non-empty, every element in the list; `price_*` all null or all set, `price_minor` 0–10^12; unique `(workspace_id, api_key_id, key)` |
 | `studio_model_settings` | `workspace_id` PK → `workspaces`, `data jsonb` (object), `revision > 0`, `updated_at` |
 
 Pins that move: `MIGRATIONS = 58`, `TABLES_AFTER_ALL = 121` (`jt_pg/tests/migrations.rs`), archtest
@@ -1199,10 +1242,22 @@ Pins that move: `MIGRATIONS = 58`, `TABLES_AFTER_ALL = 121` (`jt_pg/tests/migrat
 newest-first down list starts with 0058 (run twice); `project_tables_down` gains the two tables that
 reference areas.
 
+Keys and locks: every foreign key is `NO ACTION`, as the studio's neighbours
+(`studio_production_projects`, `studio_materials`) are, so a workspace, area or API key that has
+studio rows cannot be deleted while they stand (nothing deletes those today; a purge would erase
+the studio's rows first, in the keys' order, the log's and runs' triggers letting their redaction
+through, never a delete). `studio_models.api_key_id` references `api_keys (id)` alone, since
+`api_keys` has no `(workspace_id, id)` key and this migration changes no existing table: the row's
+own `workspace_id` with forced RLS, and the repository's check that the key is the workspace's,
+keep it in its tenant. No `lock_timeout` is set, as 0055 sets none: the `share row exclusive`
+locks the foreign keys take on `workspaces`, `api_keys` and `studio_production_projects` last the
+migration's transaction only.
+
 Down (`0058_content_studio.down.sql`): refuses, before anything changes and under `app.platform`,
-while an edit document holds an override or a run has a person actor (the person's hand work and
-uploads would be lost with no way back), and says to export first; otherwise drops the triggers,
-indexes and the five tables. It is never a rollback step for binaries (§13.4).
+while anything a person did is in the tables: an edit document holding an override or a person's
+own render (`renders.*.by = "person"`), a run with a person actor, or the workspace's default
+models (the owner's choice); it says to export first. Otherwise it drops the triggers, indexes and
+the five tables. It is never a rollback step for binaries (§13.4).
 
 ### 13.2 New tolerant fields on existing documents (no migration)
 
@@ -1213,6 +1268,13 @@ indexes and the five tables. It is never a rollback step for binaries (§13.4).
 a binary rolled back past a later PR writes the fields it does not know back unchanged (the pattern of
 `Material::unknown`, D47). The new enums (`StudioKind`, `Aspect`, `StudioMode`, `JobKind`, `RedoKind`)
 are closed: a later PR that adds a value must make its readers tolerate it before writing it.
+`ProjectSource` reads tolerantly (a field a later release adds is passed over instead of making
+the area unreadable); `content.area_redo` keeps the standing `items` and the redo's unknown fields
+when a note is written again. `ContentPackage`, `AreaClaim`, `AreaProgress` and the types inside
+the edit document (`EditBase`, `Item`, `Override`, `StudioRender`) drop a field they do not know:
+PR 2–4 add none to them, and a release that does adds the type's `unknown` map first; a document
+of a newer `schema` is never written by an older build (§4.7). The repositories keep times to the
+microsecond, and the fakes do the same.
 
 ### 13.3 Module gating and permissions
 
@@ -1226,7 +1288,7 @@ owner or manager. No `CAPABILITY_EXEMPT` entry.
 
 | After | Rollback by | What stays or is lost |
 |---|---|---|
-| PR 1 | revert; 0058's down only if PR 2 never ran | nothing reachable used the tables |
+| PR 1 | 0058's down first, then revert: the binary before PR 1 (`e3db95ef`) refuses to start on a database with migration 58 applied, so reverting the binary alone leaves it down; the down only while PR 2 never ran (it refuses once a person's work is in the tables) | nothing reachable used the tables |
 | PR 2 + PR 3 | revert to PR 1's binaries (0058 stays) | edit documents, runs and models stay, unread; renders stay compositions (unknown role) and keep every cascade; the new wake reasons are dropped on read; `video/quicktime` sources stay as materials an older build refuses to publish (its `limit` refuses the type) *(assumption: the older build only reads such a material, it never re-validates it)* |
 | PR 4 + PR 5 | revert to PR 3's binaries | the area fields are kept by PR 1's `unknown` maps; guided gates and locks are not enforced by the older binary (it reads them as unknown); standing node requests read as whole-content redos (`note`), which errs safe |
 | PR 5 alone | revert (panel only) | none; the server answers as before |
@@ -1435,6 +1497,8 @@ K-D25): each server PR is inert until the next one uses it, and the panel switch
 | D46 | The wake's settle, gap and cap stay. | They protect the routine's limits; the page says the time. |
 | D47 | PR 1 adds unknown-field maps to the area documents before any studio field is written. | `ProductionProject` drops unknown fields today; a rollback would erase the person's locked text. |
 | D48 | Polling every 5 s while an agent works, 30 s otherwise. | The page must show the agent's progress without a push channel the panel does not have. |
+| D49 | The merged view always holds: a plan that breaks the person's clip turns their change a `range` conflict; a command that would is refused; an accepted proposal is checked as the person's own command. | D9 forbids refusing a plan for the person's work, and a render of a clip that runs backwards cannot exist. |
+| D50 | The log and a finished run take one redaction each (texts out, stamped); nothing is ever deleted. | A person named in a caption or a prompt can be erased without dropping the triggers that keep the history true. |
 
 ## Appendix A. Facts checked in the code (`e3db95ef`)
 
