@@ -1161,6 +1161,72 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
   (`Kararını bekliyor` · `Ajan kurguyu yeniden yazdı; senin bir değişikliğin yerini bulamadı.` ·
   `Stüdyoda aç`). Proposals are not waits (D42).
 - The mini progress and the stage chips stay as they are (the eight stages).
+- As PR 4 builds them: `step_approval` facts `{node}` (since: the completion's time);
+  `edit_conflict` facts `{edit_id, count}`; both on the area's `content` row.
+
+### 10.7 The person's side as PR 4 builds it
+
+- **The graph** (`content.studio_graph`): `{project_id, title, revision (the area's: what
+  studio_set names), kind (video | photo | undecided), mode, aspects, legacy, delivered, archived,
+  nodes, total: [Money], consequence: {unsent: [{row_id, channel, publish_at, status}], published}
+  | null (before delivery), actions: {set}, previews}`. A node is `{id, key, aspect, column, lane,
+  status, why: {code, facts, until} | null, by: [{kind: agent | person | system, name}], locked,
+  approved: {by_name, at} | null, line, counts: {items, candidates, duration_ms, sources} | null,
+  cost: [Money], actions, row_id, accounts?}`; `Money` is `{amount_minor, currency, estimated}`.
+  The undecided production's `?` node has the id and key `undecided` (`why: kind_undecided`).
+  Columns: one per stage on lane 0, the format branches in the next column on lanes spread around
+  0 (0; -1, 1; -2, 0, 2; …), the publish nodes after them in their branch's lane, a model
+  sub-node in its stage's column on the stage's lane + 2 (+ 1 for each further job kind).
+- **Reasons** (§3.5), as the server gives them: blocked `delivery_held` on the format branches
+  (facts the first finding), `files_permission` / `files_quality` on `source` (the content row's
+  wait facts), `no_agent` on the node the agent does next, the publish nodes' `no_account_for_aspect
+  {aspect}`, a row's blocking wait, `braked`; person's turn `step_approval {node}`, `edit_conflict
+  {edit_id, count}`, `capture {request, request_id}`, a row's other waits; stale `upstream_changed
+  {node}` (the first node before it whose fingerprint left its basis) or `render_stale {aspect}`;
+  waiting `previous {node}` (the first node before it not complete; on a node past the agent's
+  next, that next node), `awaits_person_elsewhere {node}`, `kind_undecided`, `starts_at` (`until`
+  the area's start), `agent_settle` (`until` the soonest pending wake's send time of an agent that
+  takes the content need), `agent_now`, `agent_next` and `agent_late` (`until` the soonest expected
+  check-in). `agent_working` is a live claim with the node running, or the node the server expects
+  next and not complete.
+- **Actions** (§3.6), for a person holding `content.manage` on an area not archived: `ask
+  {package_revision}` on every stage and branch; `approve {fingerprint}` on a complete node not
+  the person's, not approved, not skipped; `edit_text {steps}` on `idea`, `script`, `text`;
+  `commands {edit_id, expected_revision}` on `edit`, `voice`, `cover`, `image` once there is a
+  document; `model {expected_revision}` on a model sub-node. `upload` stays `null` until the
+  node target of `content.files_add` exists (after PR 3).
+- **The node** (`content.studio_node`): `{node, steps: [{step, at | null, note, output, text,
+  edited: {by_name, at} | null, proposal: {output, text, at} | null}] (every step of the node's
+  span, reported or not), edit: {edit_id, revision, base_number, aspects, items: [{id,
+  material_id, in_ms, out_ms, label, frames, candidates: [{id, material_id, kind, model}], pick,
+  removed, missing, locked: [field]}] (the removed after the live item before them in the base),
+  captions: [{…, locked}], overlays: [{…, place, aspects, locked}], voice: {text, locked} | null,
+  music: {label, start_ms, end_ms, source} | null, cover: {item, at_ms | material_id, locked} |
+  null, duration_ms, proposals (as stored: {id, target, field, value, reason, by, at}), conflicts:
+  [{id, target, field, snapshot, at, cause}], renders} | null (document nodes and branches),
+  media: {material_id: {material_id, mime, title, url, width, height, duration_ms, ai_generated,
+  by}}, files, choices, history: [{at, who, code, facts, model, cost}], total, requests: [{id,
+  kind, note, by_name, at, answered_at}], model: {job_kind, stage, used: {key, label, provider,
+  deviation} | null, choice, production} | null, preview_expires_at}`. Targets are the server's
+  `{kind, id}` (§4.3). `VALIDATION node_unknown` for an id the graph has not.
+- **The writes' answers and refusals**: `studio_set` → `{revision}` (`VALIDATION aspects invalid`,
+  `kind kind_fixed`, `models model_unknown`; the area's revision as a plain `CONFLICT`);
+  `step_edit` → `{revision, step, redo}` (`CONFLICT step_changed {step, at}`, `VALIDATION step
+  one_action | invalid`, `text not_for_step`, `proposal none`, `unlock not_locked`);
+  `step_approve` → `{revision, released}` (`CONFLICT node_changed {node, fingerprint}`,
+  `node_not_complete {node}`, `VALIDATION node_id node_unknown`; the approval covers the node as
+  the person saw it, which is the guided completion it lets go on); `models_default_set` → as
+  `content.models_list` (`CONFLICT settings_changed {revision}`, `VALIDATION defaults
+  model_unknown`; a kind left out keeps its default, `null` takes it away).
+- **Requests** (§7.2): `area_redo` with `node` (one of the graph's: `VALIDATION node
+  node_unknown`) stands an item `{id, node, kind: note, note, by, at}`; without one, an item with
+  no node. Either drops the steps from the node's first step on (step 1 without a node) but the
+  person's, and clears the approvals and guided completions of that node and every later one. The
+  redo's `node` is the earliest a standing item reaches (none when one is for the whole content),
+  kept current as the agent answers them.
+- **Legacy** (§2.3): a person's own settings (mode, models, approvals, requests) leave a production
+  legacy; only the agent's studio writes (a kind or formats at step 3, a plan, a run) end it. A
+  legacy production's graph draws no `versions:{format}` branches yet.
 
 ## 11. Panel
 
