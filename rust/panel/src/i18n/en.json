@@ -4704,7 +4704,9 @@
         "no_account": "No account is connected to post on; the content is prepared but goes out only once you connect one.",
         "no_content_agent": "No agent is connected to prepare content.",
         "agent_sleeps": "The agent has no wake address; it starts on its next run ({{at}}).",
-        "agent_late": "The agent was expected at {{at}} and is late."
+        "agent_late": "The agent was expected at {{at}} and is late.",
+        "agent_sleeps_unknown": "The agent has no wake address; it starts on its next run.",
+        "agent_late_unknown": "The agent was expected and is late."
       },
       "advice": {
         "approval": "It comes to you for approval",
@@ -5110,7 +5112,8 @@
       "braked": "Stopped",
       "skipped": "Not needed",
       "done_other": "{{name}} made it · locked",
-      "done_other_edited": "{{name}} changed it · locked"
+      "done_other_edited": "{{name}} changed it · locked",
+      "files_analysing": "File being analysed"
     },
     "why": {
       "previous": "Starts once {{node}} is done.",
@@ -5127,7 +5130,14 @@
       "no_account_for_aspect": "No connected account posts {{aspect}}.",
       "braked": "All posts are stopped.",
       "upstream_changed": "{{node}} changed; the agent looks at this again.",
-      "render_stale": "The edit changed; the agent prepares this format again."
+      "render_stale": "The edit changed; the agent prepares this format again.",
+      "files_analysing": "The file is being analysed; it goes on once done.",
+      "unknown": {
+        "blocked": "This step is on hold for now.",
+        "person_turn": "This step waits for something from you.",
+        "stale": "This step is out of date.",
+        "waiting": "This step waits for its turn."
+      }
     },
     "panel": {
       "label": "Selected step",

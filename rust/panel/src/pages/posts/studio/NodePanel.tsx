@@ -43,7 +43,7 @@ import { History } from './History';
 import { ModelPanel } from './ModelPanel';
 import { isBusy, useEditCommands, useStudioNode, useStudioWrite } from './queries';
 import { Steps } from './Steps';
-import { aspectName, consequenceLines, nodeName, PILL, statusTone, statusWord, whySentence } from './words';
+import { aspectName, consequenceLines, nodeName, PILL, statusTone, statusWord, whyFallback, whySentence } from './words';
 
 // The node's side panel (design 2026-11-29 §11.4): only what the node has, top to bottom — its
 // name and pill with what it waits for and its one action; the preview; its own list (clips,
@@ -723,7 +723,8 @@ function StageNodePanel(props: NodePanelProps) {
   const detail = useStudioNode(projectId, node.id, isBusy(graph));
   const name = nodeName(t, node, graph.kind, props.rows.find((r) => r.id === node.row_id));
   const pill = statusWord(t, node);
-  const sentence = whySentence(t, node.why, graph.kind, language, (code, why) => waitSentence(t, { code, since: '', facts: why.facts }, null, null, language));
+  // A reason this panel does not know still says something plain (`whyFallback`).
+  const sentence = whySentence(t, node.why, graph.kind, language, (code, why) => waitSentence(t, { code, since: '', facts: why.facts }, null, null, language)) ?? whyFallback(t, node);
   const blocked = node.status === 'blocked';
   // The node's own read is the fresher where both say it (its actions carry its preconditions).
   const live = detail.data?.node ?? node;

@@ -18,6 +18,7 @@ import {
   MEDIA,
   nodeOut,
   nodePath,
+  ownCutGraph,
   photoEdit,
   photoGraph,
   studioAnswers,
@@ -256,6 +257,34 @@ describe('what the person did is never lost or shown wrong', () => {
     );
     const text = document.body.textContent ?? '';
     expect(text.indexOf('sonra')).toBeLessThan(text.indexOf('önce'));
+  });
+});
+
+describe('a node’s reason', () => {
+  it('a file still being analysed holds its node, said on the node and in its panel, with nothing to do', async () => {
+    open(`/posts?studio=${AREA}&node=versions%3A9x16`, ownCutGraph());
+    const p = await ready();
+    const canvas = screen.getByTestId('studio-canvas');
+    expect(within(canvas).getByRole('button', { name: `${S.aspect['9x16']}: ${S.status.files_analysing}` })).toBeInTheDocument();
+    const why = within(p).getByTestId('node-why');
+    expect(why).toHaveTextContent(S.why.files_analysing);
+    // The analysis is the agent's: no button beside the reason.
+    expect(within(why.parentElement!).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('a person’s own cut is the viewer’s: “Sen”', async () => {
+    open(`/posts?studio=${AREA}`, ownCutGraph());
+    const canvas = await screen.findByTestId('studio-canvas', {}, { timeout: 5000 });
+    expect(await within(canvas).findByRole('button', { name: `${S.aspect['16x9']}: ${S.status.done_person}` })).toBeInTheDocument();
+  });
+
+  it('a reason this panel does not know still says something plain, never its code', async () => {
+    const nodes = videoNodes().map((n) => (n.id === 'material' ? { ...n, status: 'blocked' as const, why: { code: 'some_new_reason', facts: {}, until: null } } : n));
+    open(`/posts?studio=${AREA}&node=material`, graphOf({ nodes }));
+    const p = await ready();
+    expect(within(p).getByTestId('node-why')).toHaveTextContent(S.why.unknown.blocked);
+    expect(p.textContent).not.toContain('some_new_reason');
+    expect(within(screen.getByTestId('studio-canvas')).getByRole('button', { name: `Malzeme: ${S.status.blocked}` })).toBeInTheDocument();
   });
 });
 

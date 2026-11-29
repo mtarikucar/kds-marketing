@@ -569,6 +569,15 @@ describe('the brake', () => {
 });
 
 describe('the composer', () => {
+  it('says a stop whose time is not known without an empty time', async () => {
+    const stops = (['agent_sleeps', 'agent_late'] as const).map((code) => ({ code, at: null }));
+    open('/posts', postsOut({ composer: { ...postsOut().composer, stops } }));
+    const region = await screen.findByRole('region', { name: P.composer.region });
+    expect(await within(region).findByText(P.composer.stops.agent_sleeps_unknown)).toBeInTheDocument();
+    expect(within(region).getByText(P.composer.stops.agent_late_unknown)).toBeInTheDocument();
+    expect(within(region).queryByText(/\(\)/)).not.toBeInTheDocument();
+  });
+
   it('says every stop, advice only on focus, and a named platform that is not connected', async () => {
     const user = userEvent.setup();
     const stops = (['knowledge_empty', 'no_account', 'no_content_agent', 'agent_sleeps', 'agent_late'] as const).map((code) => ({ code, at: ahead(3600_000) }));

@@ -4704,7 +4704,9 @@
         "no_account": "Paylaşacak bağlı bir hesap yok; içerik hazırlanır ama bir hesap bağlayana kadar çıkmaz.",
         "no_content_agent": "İçerik hazırlayacak bağlı bir ajan yok.",
         "agent_sleeps": "Ajanın çağrı adresi yok; bir sonraki çalışmasında ({{at}}) başlar.",
-        "agent_late": "Ajan {{at}} bekleniyordu, gecikti."
+        "agent_late": "Ajan {{at}} bekleniyordu, gecikti.",
+        "agent_sleeps_unknown": "Ajanın çağrı adresi yok; bir sonraki çalışmasında başlar.",
+        "agent_late_unknown": "Ajan bekleniyordu, gecikti."
       },
       "advice": {
         "approval": "Onayına gelir",
@@ -5110,7 +5112,8 @@
       "braked": "Durduruldu",
       "skipped": "Gerek yok",
       "done_other": "{{name}} yaptı · kilitli",
-      "done_other_edited": "{{name}} düzeltti · kilitli"
+      "done_other_edited": "{{name}} düzeltti · kilitli",
+      "files_analysing": "Dosya inceleniyor"
     },
     "why": {
       "previous": "{{node}} bitince başlar.",
@@ -5127,7 +5130,14 @@
       "no_account_for_aspect": "{{aspect}} için paylaşacak bağlı bir hesap yok.",
       "braked": "Tüm paylaşımlar durduruldu.",
       "upstream_changed": "{{node}} değişti; ajan buna yeniden bakar.",
-      "render_stale": "Kurgu değişti; ajan bu biçimi yeniden hazırlar."
+      "render_stale": "Kurgu değişti; ajan bu biçimi yeniden hazırlar.",
+      "files_analysing": "Dosya inceleniyor; bitince sürer.",
+      "unknown": {
+        "blocked": "Bu adım şimdilik duruyor.",
+        "person_turn": "Bu adım senden bir şey bekliyor.",
+        "stale": "Bu adım güncel değil.",
+        "waiting": "Bu adım sırasını bekliyor."
+      }
     },
     "panel": {
       "label": "Seçili adım",
