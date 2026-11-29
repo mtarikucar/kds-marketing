@@ -346,6 +346,22 @@ fn by_runs(f: &Facts, key: NodeKey, skippable: bool) -> (bool, bool) {
     }
 }
 
+/// The first workflow step of node `node` (§2.1, §2.2): where a request at it, or a hand change
+/// of it, starts the work again (§7.2). `source` and `idea` start at step 1, the document nodes at
+/// step 10, a format's branch at step 11 (video) or 13 (photo).
+pub(crate) fn first_step(kind: Option<StudioKind>, node: &str) -> u8 {
+    let key = node.split(':').next().and_then(NodeKey::parse);
+    match key {
+        Some(k @ (NodeKey::Script | NodeKey::Material | NodeKey::Text | NodeKey::Image)) => {
+            span(kind, k).iter().min().copied().unwrap_or(1)
+        }
+        Some(NodeKey::Edit | NodeKey::Voice | NodeKey::Cover) => 10,
+        Some(NodeKey::Versions) if kind == Some(StudioKind::Photo) => 13,
+        Some(NodeKey::Versions) => 11,
+        _ => 1,
+    }
+}
+
 /// Whether the report of `step` completes node `node` (§7.5: steps 6, 8, 9 and 12).
 pub(crate) fn completes(kind: Option<StudioKind>, step: u8, node: &str) -> bool {
     NodeKey::parse(node).is_some_and(|k| completing_step(kind, k) == Some(step))
@@ -368,13 +384,40 @@ fn doc_conflicted(doc: Option<&EditDocument>, key: NodeKey) -> bool {
     })
 }
 
+/// Whether a production is legacy (§2.3): no edit document, no run, and no studio fact of the
+/// agent's (a kind or formats given with step 3). The person's own settings (mode, models,
+/// approvals, requests) keep it legacy: only the agent's first studio write makes it a studio
+/// production.
+pub fn legacy(p: &ProductionProject, doc: Option<&EditDocument>, runs: &[RunRow]) -> bool {
+    doc.is_none()
+        && runs.is_empty()
+        && p.studio
+            .as_ref()
+            .is_none_or(|s| s.kind.is_none() && s.aspects.is_empty())
+}
+
+/// The steps a node spans (§2.1, §2.2): a step node's reports, step 10 for a document node of a
+/// video (and 10–11 for a photo's `image`), steps 11–14 (video) or 13–14 (photo) for a format's
+/// branch; none for `source`.
+pub(crate) fn steps_of(kind: Option<StudioKind>, node: &str) -> Vec<u8> {
+    let Some(key) = node.split(':').next().and_then(NodeKey::parse) else {
+        return Vec::new();
+    };
+    match (kind, key) {
+        (_, NodeKey::Voice | NodeKey::Cover) => vec![10],
+        (Some(StudioKind::Photo), NodeKey::Versions) => vec![13, 14],
+        (_, NodeKey::Versions) => vec![11, 12, 13, 14],
+        (k, key) => span(k, key).to_vec(),
+    }
+}
+
 /// The production's pipeline (§2): `source`, the step nodes, the document nodes of its kind and
 /// one `versions:{aspect}` branch per format; an undecided production stops at `idea`; a legacy
 /// one has no `voice`, `cover` or branches.
 pub fn pipeline(f: &Facts) -> Pipeline {
     let (kind, kind_by) = kind(f.p, f.doc, f.media);
     let aspects = aspects(f.p, f.doc);
-    let legacy = f.p.studio.is_none() && f.doc.is_none();
+    let legacy = legacy(f.p, f.doc, f.runs);
     let keys: Vec<NodeKey> = match (kind, legacy) {
         (None, _) => vec![NodeKey::Source, NodeKey::Idea],
         (Some(StudioKind::Video), true) => vec![

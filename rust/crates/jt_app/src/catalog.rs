@@ -275,6 +275,13 @@ pub static CATALOG: &[UseCase] = &[
     mcp_only("content.run_record", Exempt, "jeeta.content.run_record", Write),
     mcp_only("content.models_declare", Exempt, "jeeta.content.models_declare", Write),
     twin("content.models_list", Exempt, "jeeta.content.models_list", ("GET", "/api/content/models"), Read),
+    // The person's side of the studio (§10.1, PR 4): panel only, a person in person writes.
+    panel_only("content.studio_graph", Exempt, ("GET", "/api/content/areas/{project_id}/studio"), Read),
+    panel_only("content.studio_node", Exempt, ("GET", "/api/content/areas/{project_id}/studio/nodes/{node_id}"), Read),
+    panel_only("content.studio_set", Exempt, ("PUT", "/api/content/areas/{project_id}/studio"), Write),
+    panel_only("content.step_edit", Exempt, ("PUT", "/api/content/areas/{project_id}/steps/{step}"), Write),
+    panel_only("content.step_approve", Exempt, ("POST", "/api/content/areas/{project_id}/studio/nodes/{node_id}/approve"), Write),
+    panel_only("content.models_default_set", Exempt, ("PUT", "/api/content/models/defaults"), Write),
     // Paylaşımlar (design 2026-11-19 "Paylaşımlar and Bilgi bankası" §3.1): a person's page, open
     // before any frame exists.
     panel_only("content.posts", Exempt, ("GET", "/api/content/posts"), Read),

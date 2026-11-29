@@ -14,7 +14,9 @@ use jt_app::usecases::{
         studio::{
             self, StudioOut,
             edit::CommandOut,
+            graph::{StudioGraph, StudioNodeOut},
             models::{ListInput, ModelsOut},
+            person::{StepApproveOut, StepEditOut, StudioSetOut},
         },
         views::{AreasOut, OlayViewOut, QueueOut, TreeOut},
     },
@@ -143,6 +145,87 @@ pub async fn models_list(
     ApiQuery(i): ApiQuery<ListInput>,
 ) -> Result<Json<ModelsOut>, ApiError> {
     Ok(Json(studio::models_list(&s.deps, &ctx, i).await?))
+}
+/// The production as the studio's canvas draws it (design 2026-11-29 §3, §10.1).
+pub async fn studio_graph(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(_): ApiQuery<EmptyInput>,
+) -> Result<Json<StudioGraph>, ApiError> {
+    let i = super::studio::path_body(
+        serde_json::json!({}),
+        &[("project_id", serde_json::json!(id))],
+    )?;
+    Ok(Json(studio::graph::studio_graph(&s.deps, &ctx, i).await?))
+}
+/// One studio node as its side panel shows it (§11.4).
+pub async fn studio_node(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath((project, node)): ApiPath<(Uuid, String)>,
+    ApiQuery(_): ApiQuery<EmptyInput>,
+) -> Result<Json<StudioNodeOut>, ApiError> {
+    let i = super::studio::path_body(
+        serde_json::json!({}),
+        &[
+            ("project_id", serde_json::json!(project)),
+            ("node_id", serde_json::json!(node)),
+        ],
+    )?;
+    Ok(Json(studio::graph::studio_node(&s.deps, &ctx, i).await?))
+}
+/// The studio header's choices: mode, kind, formats, this content's models (§10.1).
+pub async fn studio_set(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<Value>,
+) -> Result<Json<StudioSetOut>, ApiError> {
+    let i = super::studio::path_body(body, &[("project_id", serde_json::json!(id))])?;
+    Ok(Json(studio::person::studio_set(&s.deps, &ctx, i).await?))
+}
+/// A step's text by hand, its proposal taken or left, or the step given back (§7.3).
+pub async fn step_edit(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath((project, step)): ApiPath<(Uuid, u8)>,
+    ApiJson(body): ApiJson<Value>,
+) -> Result<Json<StepEditOut>, ApiError> {
+    let i = super::studio::path_body(
+        body,
+        &[
+            ("project_id", serde_json::json!(project)),
+            ("step", serde_json::json!(step)),
+        ],
+    )?;
+    Ok(Json(studio::person::step_edit(&s.deps, &ctx, i).await?))
+}
+/// A person's approval of a node at the output they saw (§7.6).
+pub async fn step_approve(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath((project, node)): ApiPath<(Uuid, String)>,
+    ApiJson(body): ApiJson<Value>,
+) -> Result<Json<StepApproveOut>, ApiError> {
+    let i = super::studio::path_body(
+        body,
+        &[
+            ("project_id", serde_json::json!(project)),
+            ("node_id", serde_json::json!(node)),
+        ],
+    )?;
+    Ok(Json(studio::person::step_approve(&s.deps, &ctx, i).await?))
+}
+/// The workspace's default model per job kind, by the owner or a manager (§9.3).
+pub async fn models_default_set(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(i): ApiJson<studio::person::DefaultsSetInput>,
+) -> Result<Json<ModelsOut>, ApiError> {
+    Ok(Json(
+        studio::person::models_default_set(&s.deps, &ctx, i).await?,
+    ))
 }
 /// Paylaşımlar's read (design 2026-11-19 "Paylaşımlar and Bilgi bankası" §3.2).
 pub async fn posts(

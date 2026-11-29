@@ -11,10 +11,13 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use jt_studio::edit::{Maker, NodeKey, StudioMode};
+use jt_tenancy::UserId;
 
 use crate::{
     error::AppError,
-    ports::production_projects::{AreaStudio, NodeDone, ProductionProject, RedoRequest},
+    ports::production_projects::{
+        AreaStudio, NodeApproval, NodeDone, ProductionProject, RedoItem, RedoRequest,
+    },
 };
 
 use super::{nodes::Pipeline, refused};
@@ -99,19 +102,22 @@ pub(crate) fn check_delivery(p: &ProductionProject, pipeline: &Pipeline) -> Resu
 }
 
 /// Answers the standing requests at `nodes` (§7.2): work at a request's node after it was made.
-/// Answers the ids answered.
+/// The redo's `node` follows: the earliest node a request still standing reaches. Answers the ids
+/// answered.
 pub(crate) fn answer(
     p: &mut ProductionProject,
+    pipeline: &Pipeline,
     nodes: &[String],
     now: OffsetDateTime,
 ) -> Vec<Uuid> {
-    answer_since(p, nodes, now, now)
+    answer_since(p, pipeline, nodes, now, now)
 }
 
 /// [`answer`] by work begun at `since` (a finished run's start): only a request made before the
 /// work began is answered by it.
 pub(crate) fn answer_since(
     p: &mut ProductionProject,
+    pipeline: &Pipeline,
     nodes: &[String],
     since: OffsetDateTime,
     now: OffsetDateTime,
@@ -126,8 +132,76 @@ pub(crate) fn answer_since(
             item.answered_at = Some(now);
             answered.push(item.id);
         }
+        if !answered.is_empty() && !redo.items.is_empty() {
+            redo.node = earliest(pipeline, &redo.items);
+        }
     }
     answered
+}
+
+/// The earliest node a redo's standing requests reach (§7.2): none when one is for the whole
+/// content, or when none stands.
+pub(crate) fn earliest(pipeline: &Pipeline, items: &[RedoItem]) -> Option<String> {
+    let standing: Vec<&RedoItem> = items.iter().filter(|i| i.answered_at.is_none()).collect();
+    if standing.iter().any(|i| i.node.is_none()) {
+        return None;
+    }
+    standing
+        .iter()
+        .filter_map(|i| i.node.as_deref())
+        .min_by_key(|n| pipeline.index(n))
+        .map(str::to_owned)
+}
+
+/// What a person's hand change of node `id` records (§3.4, §7.6): its approval at its new
+/// fingerprint (what the person did needs no approval of theirs) and, on a studio production, its
+/// basis; a guided completion waiting there is the person's now, so it holds nothing. `after` is
+/// the pipeline with the change.
+pub(crate) fn person_changed(
+    p: &mut ProductionProject,
+    after: &Pipeline,
+    id: &str,
+    by: UserId,
+    now: OffsetDateTime,
+) {
+    let Some(n) = after.node(id) else {
+        return;
+    };
+    let record = p
+        .studio
+        .get_or_insert_with(AreaStudio::default)
+        .nodes
+        .entry(id.to_owned())
+        .or_default();
+    if !after.legacy {
+        record.basis = after.upstream(id);
+    }
+    record.approved = Some(NodeApproval {
+        by,
+        at: now,
+        fingerprint: n.fingerprint.clone(),
+    });
+    if record.done.is_some() {
+        record.done = Some(NodeDone {
+            by: Maker::Person,
+            at: now,
+            fingerprint: n.fingerprint.clone(),
+        });
+    }
+}
+
+/// Clears the guided completion and the approval of every node that is no longer complete in
+/// `after` (§7.5, PR 4): a node that is to be done again never holds the area.
+pub(crate) fn clear_incomplete(p: &mut ProductionProject, after: &Pipeline) {
+    let Some(studio) = p.studio.as_mut() else {
+        return;
+    };
+    for (id, record) in studio.nodes.iter_mut() {
+        if after.node(id).is_some_and(|n| !n.complete) && record.done.is_some() {
+            record.done = None;
+            record.approved = None;
+        }
+    }
 }
 
 /// Records that the agent completed `completed` with this write (§3.4, §7.5): each node's basis

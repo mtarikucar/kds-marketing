@@ -461,7 +461,7 @@ pub async fn run_record(d: &Deps, ctx: &Ctx, i: RunInput) -> Result<RunRecordOut
         if matches!(row.status, RunStatus::Done | RunStatus::Skipped) {
             // Only work done answers a request (§7.2): a node the agent skipped did not do it.
             if row.status == RunStatus::Done {
-                gates::answer_since(&mut p, std::slice::from_ref(&id), since, ctx.now);
+                gates::answer_since(&mut p, &after, std::slice::from_ref(&id), since, ctx.now);
             }
             if completes_by_run(row.node) {
                 released = gates::completed(&mut p, &after, std::slice::from_ref(&id), ctx.now);

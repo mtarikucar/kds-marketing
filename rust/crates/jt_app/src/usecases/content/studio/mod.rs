@@ -11,8 +11,10 @@
 pub(crate) mod deliver;
 pub mod edit;
 pub(crate) mod gates;
+pub mod graph;
 pub mod models;
 pub(crate) mod nodes;
+pub mod person;
 pub mod renders;
 pub mod runs;
 

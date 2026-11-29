@@ -19,7 +19,7 @@ use crate::{
     ctx::Ctx,
     error::{AppError, ErrorCode},
     ports::{
-        production_projects::{AREA_LEASE, NodeApproval, ProductionProject},
+        production_projects::{AREA_LEASE, ProductionProject},
         studio_edits::EditRecord,
     },
     usecases::{
@@ -319,7 +319,7 @@ pub async fn edit_plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<PlanOut, App
     if let Some(c) = &mut p.claim {
         c.lease_until = ctx.now + AREA_LEASE;
     }
-    gates::answer(&mut p, &changed, ctx.now);
+    gates::answer(&mut p, &before, &changed, ctx.now);
     projects::save(r.as_mut(), ctx, p, "content.area.edit").await?;
     let out = PlanOut {
         edit: EditView::of(&record, &loaded.media),
@@ -365,6 +365,22 @@ pub async fn edit_command(d: &Deps, ctx: &Ctx, i: CommandInput) -> Result<Comman
         files::key(k)?;
     }
     let payload = json!(hash_token(&files::encode(&i)?.to_string()));
+    // A person's change of a delivered production takes its posts back at their platforms first
+    // (§7.7), as "Düzenleme iste" does.
+    if agent.is_none() {
+        let project = {
+            let mut r = d.uow.tenant(ctx.workspace_id).await?;
+            r.studio_edits()
+                .edit(i.edit_id)
+                .await?
+                .map(|e| e.project_id)
+        };
+        if let Some(id) = project
+            && super::person::delivered(d, ctx, id).await?
+        {
+            super::person::withdraw_at_platforms(d, ctx, id).await?;
+        }
+    }
     let mut r = library::open(d, ctx, permission).await?;
     r.studio_control().lock_control().await?;
     let who = match &actor {
@@ -439,34 +455,32 @@ pub async fn edit_command(d: &Deps, ctx: &Ctx, i: CommandInput) -> Result<Comman
         ..record
     };
     let mut area_changed = false;
+    let mut edited = false;
     match &actor {
         EditActor::Agent { .. } => {
             gates::check_all(&p, &before, changed.iter().map(String::as_str))?;
             if let Some(c) = &mut p.claim {
                 c.lease_until = ctx.now + AREA_LEASE;
             }
-            gates::answer(&mut p, &changed, ctx.now);
+            gates::answer(&mut p, &before, &changed, ctx.now);
             area_changed = true;
         }
         EditActor::Person { user_id } if !changed.is_empty() => {
-            // What the person did needs no approval of theirs (§7.6), and is the nodes' basis.
+            // On a delivered production the change stands a redo from its earliest node (§7.7);
+            // what the person did needs no approval of theirs (§7.6), and is the nodes' basis.
             loaded.record = Some(record.clone());
             let after = loaded.pipeline(&p, ctx.now);
-            if !after.legacy {
-                let studio = p.studio.get_or_insert_with(Default::default);
-                for id in &changed {
-                    if let Some(n) = after.node(id) {
-                        let node = studio.nodes.entry(id.clone()).or_default();
-                        node.basis = after.upstream(id);
-                        node.approved = Some(NodeApproval {
-                            by: *user_id,
-                            at: ctx.now,
-                            fingerprint: n.fingerprint.clone(),
-                        });
-                    }
-                }
-                area_changed = true;
+            if let Some(first) = changed.iter().min_by_key(|n| after.index(n)) {
+                super::person::redo_edited(d, r.as_mut(), ctx, &mut p, &after, first, *user_id)
+                    .await?;
             }
+            let after = loaded.pipeline(&p, ctx.now);
+            for id in &changed {
+                gates::person_changed(&mut p, &after, id, *user_id, ctx.now);
+            }
+            gates::clear_incomplete(&mut p, &after);
+            area_changed = true;
+            edited = true;
         }
         EditActor::Person { .. } => {}
     }
@@ -479,7 +493,16 @@ pub async fn edit_command(d: &Deps, ctx: &Ctx, i: CommandInput) -> Result<Comman
     )
     .await?;
     if area_changed {
-        projects::save(r.as_mut(), ctx, p, "content.area.edit").await?;
+        let p = projects::save(r.as_mut(), ctx, p, "content.area.edit").await?;
+        if edited && p.needs_agent(ctx.now) {
+            crate::usecases::wake::request(
+                r.as_mut(),
+                ctx,
+                &[crate::usecases::wake::CONTENT],
+                crate::usecases::wake::WakeReason::ContentEdited,
+            )
+            .await?;
+        }
     }
     if let Some(k) = &i.request_key {
         r.studio()
