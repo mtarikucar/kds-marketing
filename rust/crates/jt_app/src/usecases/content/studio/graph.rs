@@ -47,8 +47,9 @@ use super::{
     nodes::{self, Because, Node, Pipeline},
 };
 
-/// How long a signed preview address lives (§5.6.4).
-pub const PREVIEW_LIFE: Duration = Duration::minutes(60);
+/// How long a signed preview address lives: a `device` address, as the panel's covers are
+/// signed today (§5.6); the `preview` purpose of PR 3 makes it 60 minutes.
+pub const PREVIEW_LIFE: Duration = Duration::minutes(30);
 
 /// A declared cost, or a sum of them, in one currency (§8.3): `estimated` when any cost in it was
 /// declared an estimate (`yaklaşık`).
@@ -359,12 +360,12 @@ async fn read(d: &Deps, ctx: &Ctx, project_id: Uuid) -> Result<Read, AppError> {
         &pipeline,
         &requests.iter().map(|q| q.node.clone()).collect::<Vec<_>>(),
     );
-    let rows = posts::studio_rows(d, r.as_mut(), ctx, &p).await?;
+    let rows = posts::studio_rows(d, r.as_mut(), ctx, &p, &shared.listed).await?;
     let names = Names::read(r.as_mut()).await?;
     let totals = r.studio_runs().run_totals(p.id).await?;
     let facts = models::ModelFacts::read(r.as_mut()).await?;
     let effective = models::effective_in(&facts, &p);
-    let reach = wake::takers(r.as_mut(), ctx.now, &[wake::CONTENT]).await?[0];
+    let reach = rows.content_agent;
     let due = wake::pending_due(r.as_mut(), &wake::CONTENT).await?;
     let has = |x: Permission| ctx.permissions.contains(&x);
     Ok(Read {
@@ -602,10 +603,14 @@ impl Read {
         if is_next && self.p.needs_agent(self.now) {
             return self.agent_reason();
         }
-        let node = if is_next { None } else { Some(&self.next.node) };
+        // Past the agent's next node: that one first. The next node itself, while the area waits
+        // for no agent (held for a person, a capture), has no reason of its own to give.
+        if is_next || self.pipeline.node(&self.next.node).is_none() {
+            return (NodeStatus::Waiting, None);
+        }
         (
             NodeStatus::Waiting,
-            why("previous", json!({ "node": node }), None),
+            why("previous", json!({ "node": self.next.node }), None),
         )
     }
 
@@ -766,7 +771,14 @@ impl Read {
         a.ask = Some(AskRef {
             package_revision: self.p.packages.last().map(|k| k.revision),
         });
-        if n.complete && !n.locked && !n.approved && !n.skipped {
+        // Whenever the node waits for the person (a guided completion, locked or not), and on a
+        // complete node of the agent's not approved yet; never on `source`, which is the
+        // person's files.
+        if n.key != NodeKey::Source
+            && n.complete
+            && !n.skipped
+            && (n.awaits || (!n.locked && !n.approved))
+        {
             a.approve = Some(ApproveRef {
                 fingerprint: n.fingerprint.clone(),
             });
@@ -808,8 +820,17 @@ impl Read {
     }
 
     /// When the current attempt began: the last delivery (every run before the first).
+    /// A finished production's (its package stands, no redo since) is the one that made that
+    /// package: from the delivery before it.
     fn attempt(&self) -> Option<OffsetDateTime> {
-        self.p.packages.last().map(|k| k.delivered_at)
+        let n = self.p.packages.len();
+        let finished = n > 0 && self.p.redo.is_none() && self.p.done_at().is_some();
+        let before = if finished {
+            n.checked_sub(2)
+        } else {
+            n.checked_sub(1)
+        };
+        before.map(|k| self.p.packages[k].delivered_at)
     }
 }
 
@@ -891,6 +912,22 @@ fn row_status(row: &PostRow) -> (NodeStatus, Option<Why>) {
     }
 }
 
+/// The rows of the current package's versions and their posts.
+fn current_rows(read: &Read) -> Vec<&PostRow> {
+    let current: BTreeSet<Uuid> = read
+        .p
+        .packages
+        .last()
+        .map(|k| k.versions.iter().map(|v| v.id).collect())
+        .unwrap_or_default();
+    read.rows
+        .rows
+        .iter()
+        .filter(|r| matches!(r.kind, RowKind::Post | RowKind::Version))
+        .filter(|r| r.version_id.is_some_and(|v| current.contains(&v)))
+        .collect()
+}
+
 fn graph_of(read: &Read) -> StudioGraph {
     let p = &read.p;
     let merged = read.loaded.merged();
@@ -966,11 +1003,20 @@ fn graph_of(read: &Read) -> StudioGraph {
     if !branches.is_empty() {
         column += 1;
     }
-    // The publish nodes (§3.3).
+    // The publish nodes (§3.3), each after its format's branch; a production that draws no
+    // branch (legacy) puts them one per lane after its last stage.
     let deliver_next = read.next.because == Because::Deliver;
+    let last_stage = stages.last().map(|n| n.id.clone());
     if p.packages.is_empty() {
         if read.pipeline.kind.is_some() {
-            for a in &read.pipeline.aspects {
+            let own_lanes = lanes(read.pipeline.aspects.len());
+            for (a, own) in read.pipeline.aspects.iter().zip(own_lanes) {
+                let branch = format!("versions:{}", a.key());
+                let previous = if read.pipeline.node(&branch).is_some() {
+                    Some(branch)
+                } else {
+                    last_stage.clone()
+                };
                 let accounts: Vec<PublishAccount> = read
                     .rows
                     .postable
@@ -999,11 +1045,7 @@ fn graph_of(read: &Read) -> StudioGraph {
                 } else {
                     (
                         NodeStatus::Waiting,
-                        why(
-                            "previous",
-                            json!({"node": format!("versions:{}", a.key())}),
-                            None,
-                        ),
+                        previous.and_then(|n| why("previous", json!({ "node": n }), None)),
                     )
                 };
                 out.push(StudioNode {
@@ -1011,7 +1053,7 @@ fn graph_of(read: &Read) -> StudioGraph {
                     key: "publish".into(),
                     aspect: Some(*a),
                     column,
-                    lane: lane_of.get(&Some(*a)).copied().unwrap_or(0),
+                    lane: lane_of.get(&Some(*a)).copied().unwrap_or(own),
                     status,
                     why,
                     by: vec![],
@@ -1028,14 +1070,16 @@ fn graph_of(read: &Read) -> StudioGraph {
         }
     } else {
         let mut per_lane: BTreeMap<i8, u8> = BTreeMap::new();
-        for row in read
-            .rows
-            .rows
-            .iter()
-            .filter(|r| matches!(r.kind, RowKind::Post | RowKind::Version))
-        {
+        let rows = current_rows(read);
+        let own_lanes = lanes(rows.len());
+        for (row, own) in rows.into_iter().zip(own_lanes) {
             let aspect = row_aspect(read, row);
-            let lane = lane_of.get(&aspect).copied().unwrap_or(0);
+            // A row of a format with no branch (a legacy production) takes a lane of its own.
+            let lane = if lane_of.is_empty() {
+                own
+            } else {
+                lane_of.get(&aspect).copied().unwrap_or(0)
+            };
             let shift = per_lane.entry(lane).or_default();
             let (status, why) = row_status(row);
             out.push(StudioNode {
@@ -1129,13 +1173,9 @@ fn graph_of(read: &Read) -> StudioGraph {
         }
     }
     let delivered = !p.packages.is_empty();
+    // What a change does to the delivered content: the current package's posts.
     let consequence = delivered.then(|| {
-        let posts: Vec<&PostRow> = read
-            .rows
-            .rows
-            .iter()
-            .filter(|r| matches!(r.kind, RowKind::Post | RowKind::Version))
-            .collect();
+        let posts: Vec<&PostRow> = current_rows(read);
         let out = |r: &&PostRow| matches!(r.status, RowStatus::Published | RowStatus::TiktokDraft);
         Consequence {
             unsent: posts
@@ -1896,7 +1936,15 @@ pub async fn studio_node(d: &Deps, ctx: &Ctx, i: NodeInput) -> Result<StudioNode
         .as_ref()
         .map_or(i.node_id.as_str(), |(s, _)| s.as_str());
     let stage = read.pipeline.node(stage_id).cloned();
-    let log = match &read.loaded.record {
+    // The document's log is read for a document node's history only.
+    let doc_node = stage.as_ref().is_some_and(|n| {
+        model_of.is_none()
+            && matches!(
+                n.key,
+                NodeKey::Edit | NodeKey::Voice | NodeKey::Cover | NodeKey::Image
+            )
+    });
+    let log = match read.loaded.record.as_ref().filter(|_| doc_node) {
         Some(rec) => {
             let mut r = d.uow.tenant(ctx.workspace_id).await?;
             r.studio_edits()
@@ -1965,10 +2013,15 @@ pub async fn studio_node(d: &Deps, ctx: &Ctx, i: NodeInput) -> Result<StudioNode
         .iter()
         .copied()
         .filter(|m| read.loaded.media.medium(*m) == Some(jt_studio::edit::Medium::Video))
+        // A clip is a source: never a proxy, nor one of the studio's own renders.
         .filter(|m| {
-            !read
-                .doc()
-                .is_some_and(|d| d.proxies.values().any(|x| x == m))
+            read.shared
+                .listed
+                .iter()
+                .find(|x| x.id == *m)
+                .is_some_and(|x| {
+                    super::renders::render_of(x).is_none() && !super::renders::is_proxy(x)
+                })
         })
         .collect();
     let mut shown: BTreeSet<MaterialId> = files.iter().copied().collect();
@@ -2000,24 +2053,32 @@ pub async fn studio_node(d: &Deps, ctx: &Ctx, i: NodeInput) -> Result<StudioNode
         else {
             continue;
         };
-        // A source previews through its proxy when it has one (§5.5).
+        // A source previews through its proxy when it has a live one (§5.5); the type said is the
+        // type the address serves.
         let shows = read
             .doc()
             .and_then(|d| d.proxies.get(&id))
-            .and_then(|p| read.shared.listed.iter().find(|x| x.id == *p))
+            .and_then(|p| {
+                read.shared
+                    .listed
+                    .iter()
+                    .find(|x| x.id == *p && x.erased_at.is_none())
+            })
             .unwrap_or(m);
+        // A file that cannot be signed now (gone from the store) previews as none: the read stands.
         let url = if read.viewer.previews {
-            Some(
-                d.files
-                    .device_url(ctx.workspace_id, shows.file_id, expires)
-                    .await?
-                    .to_string(),
-            )
+            d.files
+                .device_url(ctx.workspace_id, shows.file_id, expires)
+                .await
+                .ok()
+                .map(|u| u.to_string())
         } else {
             None
         };
         let facts = read.doc().and_then(|d| d.sources.get(&id).copied());
-        media.insert(id, media_ref(m, url, facts));
+        let mut seen = media_ref(m, url, facts);
+        seen.mime = shows.mime.clone();
+        media.insert(id, seen);
     }
     let requests = read
         .p
@@ -2069,7 +2130,7 @@ pub async fn studio_node(d: &Deps, ctx: &Ctx, i: NodeInput) -> Result<StudioNode
                 .and_then(|s| s.models.get(&kind).copied()),
         }
     });
-    let signed = read.viewer.previews && !media.is_empty();
+    let signed = media.values().any(|m: &MediaRef| m.url.is_some());
     Ok(StudioNodeOut {
         node,
         steps,

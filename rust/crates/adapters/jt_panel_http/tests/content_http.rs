@@ -204,3 +204,109 @@ async fn the_page_reads_its_tree_queue_line_and_olay() {
     )
     .await;
 }
+
+/// The person's studio routes (design 2026-11-29 §10.7) take a panel session alone: an agent's
+/// bearer key is not one; a session without `content.manage` (a rep) is refused; a write needs
+/// the request header as every mutating call does; the owner's session reaches the use case.
+#[tokio::test]
+async fn the_person_s_studio_routes_take_a_session_with_content_manage() {
+    use axum::body::Body;
+    use axum::http::{Request, header};
+    use jt_testkit::panel::{REQUESTED_WITH, body_json};
+    use serde_json::{Value, json};
+    let p = Panel::new().await;
+    let (owner, _) = p.register("studio-owner@example.test", "Studio").await;
+    let resp = p
+        .send(
+            Method::POST,
+            "/api/api-keys",
+            Some(&owner),
+            Some(json!({ "name": "agent", "scopes": [] })),
+        )
+        .await;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let agent = body_json(resp).await["plaintext"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (rep, _) = p.join(&owner, "studio-rep@example.test", "rep").await;
+    let area = "/api/content/areas/00000000-0000-0000-0000-000000000001";
+    let routes: Vec<(Method, String, Option<Value>)> = vec![
+        (Method::GET, format!("{area}/studio"), None),
+        (Method::GET, format!("{area}/studio/nodes/edit"), None),
+        (
+            Method::PUT,
+            format!("{area}/studio"),
+            Some(json!({"expected_revision": 1, "mode": "guided"})),
+        ),
+        (
+            Method::PUT,
+            format!("{area}/steps/8"),
+            Some(json!({"text": "A line"})),
+        ),
+        (
+            Method::POST,
+            format!("{area}/studio/nodes/edit/approve"),
+            Some(json!({"fingerprint": "0000"})),
+        ),
+        (
+            Method::PUT,
+            "/api/content/models/defaults".to_owned(),
+            Some(json!({"expected_revision": 0, "defaults": {}})),
+        ),
+    ];
+    let request = |method: &Method,
+                   path: &str,
+                   cookie: Option<&str>,
+                   key: Option<&str>,
+                   requested_with: bool,
+                   body: &Option<Value>| {
+        let mut req = Request::builder().method(method.clone()).uri(path);
+        if let Some(cookie) = cookie {
+            req = req.header(header::COOKIE, cookie);
+        }
+        if let Some(key) = key {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {key}"));
+        }
+        if requested_with {
+            req = req.header(REQUESTED_WITH.0, REQUESTED_WITH.1);
+        }
+        let body = match body {
+            Some(body) => {
+                req = req.header(header::CONTENT_TYPE, "application/json");
+                Body::from(body.to_string())
+            }
+            None => Body::empty(),
+        };
+        req.body(body).unwrap()
+    };
+    for (method, path, body) in &routes {
+        // An agent's key, which holds every permission, is no session: agents have no such tool.
+        let req = request(method, path, None, Some(&agent), true, body);
+        expect_error(
+            p.call(req).await,
+            StatusCode::UNAUTHORIZED,
+            "UNAUTHENTICATED",
+        )
+        .await;
+        // A rep's session holds neither content.work nor content.manage.
+        let req = request(method, path, Some(&rep), None, true, body);
+        let refused = expect_error(p.call(req).await, StatusCode::FORBIDDEN, "FORBIDDEN").await;
+        if *method != Method::GET {
+            assert_eq!(refused["details"]["permission"], "content.manage", "{path}");
+        }
+        // The owner's session reaches the use case (the area is unknown there).
+        let req = request(method, path, Some(&owner), None, true, body);
+        let status = p.call(req).await.status();
+        assert!(
+            status != StatusCode::UNAUTHORIZED && status != StatusCode::FORBIDDEN,
+            "{path}: {status}"
+        );
+        // A write without the request header is refused before it.
+        if *method != Method::GET {
+            let req = request(method, path, Some(&owner), None, false, body);
+            let refused = expect_error(p.call(req).await, StatusCode::FORBIDDEN, "FORBIDDEN").await;
+            assert_eq!(refused["message"], "missing request header", "{path}");
+        }
+    }
+}

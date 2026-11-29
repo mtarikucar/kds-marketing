@@ -291,7 +291,7 @@ wake address), `agent_settle` (`Ajan {saat} çağrılır.`: a pending wake, `unt
 |---|---|---|---|
 | `ask` ("Ne değişsin?") | every node but `publish:*` and `model:*` | `package_revision` | `content.manage`, a person |
 | `upload` (own result) | `source`, `material`, `image`, `cover`, `versions:{a}` (video: "Kendi kurgumu yükle") | — | `materials.work` and `content.manage`, owner or manager (`library::decider`) |
-| `approve` | a complete node whose output is not the person's | the node's fingerprint | `content.manage`, a person |
+| `approve` | a node that waits for the person (a guided completion, locked or not), and a complete node whose output is not the person's and not approved yet; never `source` or a skipped node | the node's fingerprint | `content.manage`, a person |
 | `edit_text` | step nodes (`idea`, `script`, `text`): the step's `output` and `text` | the step's `at` | `content.manage`, a person |
 | `commands` | `edit`, `voice`, `cover`, `image` (the edit document) | `edit_id`, `expected_revision`, field values (§4.7) | `content.manage`, a person |
 | `model` | `model:*` | area `revision` | `content.manage`, a person |
@@ -694,6 +694,8 @@ Added (PR 3):
    at most 3600, since a file id's bytes never change.
 4. **Life**: preview addresses are signed for 60 minutes; every read that carries them says
    `preview_expires_at`, and the panel re-reads before they lapse and resumes at the same time.
+   Until the `preview` purpose is merged, the studio's node read signs `device` addresses with
+   their 30 minutes (`graph::PREVIEW_LIFE`) and says that time: one lifetime, the code's.
 5. **Upload**: a streaming panel route `studio.file_stream` (`POST /api/studio/files/stream`, the raw
    bytes as the body, `Content-Type` the file's type, `X-Jeeta-Filename`, `X-Jeeta-Request-Key`),
    written by `FileStore::put_stream` and checked as `studio.file_upload` checks; the composer, Dosyalar
@@ -1187,8 +1189,11 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
   cost: [Money], actions, row_id, accounts?}`; `Money` is `{amount_minor, currency, estimated}`.
   The undecided production's `?` node has the id and key `undecided` (`why: kind_undecided`).
   Columns: one per stage on lane 0, the format branches in the next column on lanes spread around
-  0 (0; -1, 1; -2, 0, 2; …), the publish nodes after them in their branch's lane, a model
-  sub-node in its stage's column on the stage's lane + 2 (+ 1 for each further job kind).
+  0 (0; -1, 1; -2, 0, 2; …), the publish nodes after them in their branch's lane (a production
+  that draws no branch, legacy, puts them one per lane, spread as the branches are, after its last
+  stage), a model sub-node in its stage's column on the stage's lane + 2 (+ 1 for each further job
+  kind). The publish nodes after delivery and `consequence` are the current package's versions and
+  their posts only; an earlier package's are history.
 - **Reasons** (§3.5), as the server gives them: blocked `delivery_held` on the format branches
   (facts the first finding), `files_permission` / `files_quality` on `source` (the content row's
   wait facts), `no_agent` on the node the agent does next, the publish nodes' `no_account_for_aspect
@@ -1196,14 +1201,18 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
   {edit_id, count}`, `capture {request, request_id}`, a row's other waits; stale `upstream_changed
   {node}` (the first node before it whose fingerprint left its basis) or `render_stale {aspect}`;
   waiting `previous {node}` (the first node before it not complete; on a node past the agent's
-  next, that next node), `awaits_person_elsewhere {node}`, `kind_undecided`, `starts_at` (`until`
+  next, that next node; a publish node before delivery names its branch, or the last stage when
+  the production draws none; `previous` always names a node: the agent's next node itself, while
+  no agent is due, waits with `why: null`), `awaits_person_elsewhere {node}`, `kind_undecided`, `starts_at` (`until`
   the area's start), `agent_settle` (`until` the soonest pending wake's send time of an agent that
   takes the content need), `agent_now`, `agent_next` and `agent_late` (`until` the soonest expected
   check-in). `agent_working` is a live claim with the node running, or the node the server expects
   next and not complete.
 - **Actions** (§3.6), for a person holding `content.manage` on an area not archived: `ask
-  {package_revision}` on every stage and branch; `approve {fingerprint}` on a complete node not
-  the person's, not approved, not skipped; `edit_text {steps}` on `idea`, `script`, `text`;
+  {package_revision}` on every stage and branch; `approve {fingerprint}` whenever the node waits
+  for the person (a guided completion, whether the person's changes lock it or not) and on a
+  complete node not the person's and not approved, never on `source` or a skipped node;
+  `edit_text {steps}` on `idea`, `script`, `text`;
   `commands {edit_id, expected_revision}` on `edit`, `voice`, `cover`, `image` only once there is a
   document (never on a composed production, §2.3); `model {expected_revision}` on a model sub-node. `upload` stays `null` until the
   node target of `content.files_add` exists (after PR 3).
@@ -1217,14 +1226,29 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
   null, duration_ms, proposals (as stored: {id, target, field, value, reason, by, at}), conflicts:
   [{id, target, field, snapshot, at, cause}], renders} | null (document nodes and branches),
   media: {material_id: {material_id, mime, title, url, width, height, duration_ms, ai_generated,
-  by}}, files, choices, history: [{at, who, code, facts, model, cost}], total, requests: [{id,
+  by}} (a source shows through its live proxy, with the proxy's `mime`; `url` is `null` when the
+  viewer lacks `materials.work` or the file cannot be signed now, and the read stands), files,
+  choices (the area's video sources: never a proxy or one of the studio's renders), history: [{at, who, code, facts, model, cost}], total, requests: [{id,
   kind, note, by_name, at, answered_at}], model: {job_kind, stage, used: {key, label, provider,
-  deviation} | null, choice, production} | null, preview_expires_at}`. Targets are the server's
+  deviation} | null, choice, production} | null, preview_expires_at}` (`preview_expires_at`: when
+  the addresses end, `null` when none was signed; one lifetime, §5.6). The node read reads the
+  document's log only for a document node's history. A graph or node read builds this area's rows
+  only (no list of the workspace's areas), so its cost does not grow with their number. Targets are the server's
   `{kind, id}` (§4.3). `VALIDATION node_unknown` for an id the graph has not.
-- **The writes' answers and refusals**: `studio_set` → `{revision}` (`VALIDATION aspects invalid`,
-  `kind kind_fixed`, `models model_unknown`; the area's revision as a plain `CONFLICT`);
+- **The writes' answers and refusals**: `studio_set` → `{revision, dropped: {requests: [{id,
+  node, note}], nodes: [id]}}` (`VALIDATION aspects invalid`, `kind kind_fixed`, `models
+  model_unknown`; the area's revision as a plain `CONFLICT`): a change of kind or formats drops
+  the person's standing requests at a node the production no longer draws and those nodes'
+  records (approvals, guided completions), and says what it dropped for the panel to tell the
+  person; a plan or a step-3 report that changes the formats drops the same, and every gate,
+  standing request and the delivery ignore a node id the pipeline lacks;
   `step_edit` → `{revision, step, redo}` (`CONFLICT step_changed {step, at}`, `VALIDATION step
-  one_action | invalid`, `text not_for_step`, `proposal none`, `unlock not_locked`);
+  one_action | invalid`, `text not_for_step`, `proposal none`, `unlock not_locked`). Every write of
+  the person's (`studio_set`, `step_edit`, a person's `edit_command`) runs all its checks before it
+  takes posts back, and takes them back only when it really changes the delivered content: a value
+  equal to the stored one writes nothing (the same revision, `redo: false`), a proposal equal to
+  it is only closed. A hand change approves its node only once the node is complete: a step or
+  field set before then is locked as the person's, and the agent still finishes the node;
   `step_approve` → `{revision, released}` (`CONFLICT node_changed {node, fingerprint}`,
   `node_not_complete {node}`, `VALIDATION node_id node_unknown`; the approval covers the node as
   the person saw it, which is the guided completion it lets go on); `models_default_set` → as
@@ -1235,10 +1259,20 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
   no node. Either drops the steps from the node's first step on (step 1 without a node) but the
   person's, and clears the approvals and guided completions of that node and every later one. The
   redo's `node` is the earliest a standing item reaches (none when one is for the whole content),
-  kept current as the agent answers them.
+  kept current as the agent answers them. A hand change of a delivered production stands an item
+  `{kind: edited, node, note: null}`: the cause is data, and the redo's `note` stays the person's
+  own latest words (empty when they wrote none; `redo_note` is then left out of the agent's item).
 - **Legacy** (§2.3): a person's own settings (mode, models, approvals, requests) leave a production
   legacy; only the agent's studio writes (a kind or formats at step 3, a plan, a run) end it. A
   legacy production's graph draws no `versions:{format}` branches yet.
+- **Guided mode on every open production**: a legacy or a composed production records the agent's
+  completions as a documented one does (a legacy one without a basis) and waits at each. A
+  production with no edit document gives its document nodes the steps they share (step 10 to each
+  of a video's, 10 and 11 to a photo's `image`; a legacy production, which draws no branch, gives
+  its one document node every step from 10 on) and completes them by the last of those steps, a
+  done run or the delivery while its package stands, so a guided completion never stops the agent
+  inside a node it still reports; its format branches complete at step 14, or by the delivery
+  while no redo stands. Every node a report completes waits, one approval each.
 
 ## 11. Panel
 
@@ -1534,6 +1568,15 @@ owner or manager. No `CAPABILITY_EXEMPT` entry.
 | PR 2 + PR 3 | stop and fence the release; in one transaction run `0059_content_studio_redaction.down.sql` and delete migration 59's row from `_sqlx_migrations` (0058 stays); then start PR 1's binaries (`docs/operations/deployment.md`, "Content studio 0059"). PR 1's migrator refuses a database with a migration it does not know (`VersionMissing`), so with 0059 applied PR 1 does not start: the down first. The down refuses while a stored document is larger than 0058's bound (262144 bytes of text): export `studio_edits` and decide with the owner first | edit documents, runs and models stay, unread; renders stay compositions (unknown role) and keep every cascade; the new wake reasons are dropped on read; `video/quicktime` sources stay as materials an older build refuses to publish (its `limit` refuses the type) *(assumption: the older build only reads such a material, it never re-validates it)*; a guided completion's `done` is dropped by PR 1's next write of the area, which lets the agent go on |
 | PR 4 + PR 5 | revert to PR 3's binaries | the area fields are kept by PR 1's `unknown` maps; guided gates and locks are not enforced by the older binary (it reads them as unknown); standing node requests read as whole-content redos (`note`), which errs safe |
 | PR 5 alone | revert (panel only) | none; the server answers as before |
+
+- **Rolling PR 4 back to the PR 2 release (d2abdc4f)**: the areas keep what the person wrote
+  (`hints`, the studio's mode, models and records, the redo's items with their `node` and the
+  steps' `edited` and `proposal`), which the older release reads tolerantly, but it no longer
+  honours them: its `content.area_redo` clears every step of the current attempt, the person's
+  edited steps included, and its step reports replace a step the person set instead of keeping
+  the report as a proposal. A person's hand changes made before the rollback are therefore lost at
+  the next redo or report after it. Nothing else is lost: the documents, runs and renders are the
+  PR 2 schema's.
 
 ## 14. Test plan
 

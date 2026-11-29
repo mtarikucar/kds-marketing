@@ -682,6 +682,17 @@ impl Facts {
         r: &mut dyn TenantRepos,
         now: OffsetDateTime,
     ) -> Result<Self, AppError> {
+        Self::read_for(d, r, now, None).await
+    }
+
+    /// [`Facts::read`] of one area only (`only`: the area and the workspace's material listing
+    /// its caller read already): no other area's rows, no loose post, no second listing.
+    async fn read_for(
+        d: &Deps,
+        r: &mut dyn TenantRepos,
+        now: OffsetDateTime,
+        only: Option<(&ProductionProject, &[Material])>,
+    ) -> Result<Self, AppError> {
         let settings_k = r.knowledge().settings().await?;
         let frame = r.strategy().current_approved().await?;
         let knowledge_empty = match &settings_k {
@@ -692,13 +703,16 @@ impl Facts {
         let control = r.studio_control().read_control().await?;
         let braked = control.is_braked(LaneKind::Organic);
         let settings = r.studio_posts().posting_settings().await?;
-        let areas = r.studio_projects().list_live_areas().await?;
+        let areas = match only {
+            Some((p, _)) => vec![p.clone()],
+            None => r.studio_projects().list_live_areas().await?,
+        };
         // The areas' edit documents, in reads of at most a page each.
         let mut edits = BTreeMap::new();
         let ids: Vec<Uuid> = areas.iter().map(|p| p.id).collect();
         for chunk in ids.chunks(crate::ports::studio_edits::MAX_EDITS_READ) {
-            for e in r.studio_edits().edits_of_areas(chunk).await? {
-                edits.insert(e.project_id, (e.id, e.document.conflicts().len()));
+            for (project, id, count) in r.studio_edits().conflict_counts(chunk).await? {
+                edits.insert(project, (id, count));
             }
         }
         let lib = materials::library(r, now).await?;
@@ -716,7 +730,8 @@ impl Facts {
         let mut loose: Vec<SlotId> = all_posts
             .iter()
             .filter(|p| {
-                p.publish_at >= from
+                only.is_none()
+                    && p.publish_at >= from
                     && request_keys
                         .get(&p.package_request_id)
                         .is_none_or(|k| area_key(k).is_none())
@@ -725,15 +740,18 @@ impl Facts {
             .collect();
         let posts: BTreeMap<SlotId, PlannedPost> =
             all_posts.into_iter().map(|p| (p.slot_id, p)).collect();
-        let weekly = r
-            .studio()
-            .list_slots(SlotQuery {
-                from,
-                until: now + Duration::days(POST_WINDOW_DAYS),
-                hypothesis_id: None,
-                lane: Some(LaneKind::Organic),
-            })
-            .await?;
+        let weekly = if only.is_some() {
+            Vec::new()
+        } else {
+            r.studio()
+                .list_slots(SlotQuery {
+                    from,
+                    until: now + Duration::days(POST_WINDOW_DAYS),
+                    hypothesis_id: None,
+                    lane: Some(LaneKind::Organic),
+                })
+                .await?
+        };
         loose.extend(
             weekly
                 .iter()
@@ -768,7 +786,10 @@ impl Facts {
                 ids.extend(p.material_ids.iter().copied());
             }
         }
-        let library_materials = r.studio_materials().list_materials().await?;
+        let library_materials = match only {
+            Some((_, listed)) => listed.to_vec(),
+            None => r.studio_materials().list_materials().await?,
+        };
         // A need's and a day's pending files are found by what they were attached for.
         for m in &library_materials {
             if m.upload_for.is_some() && m.share.is_none() && m.erased_at.is_none() {
@@ -1837,7 +1858,7 @@ fn area_rows(f: &Facts, v: &Viewer, p: &ProductionProject) -> Vec<Built> {
             status: b.row.status,
         })
         .collect();
-    let studio = v.any(&[Permission::ContentWork, Permission::ContentManage]);
+    let studio = f.content_module && v.any(&[Permission::ContentWork, Permission::ContentManage]);
     for b in &mut out {
         b.row.siblings = all
             .iter()
@@ -2372,6 +2393,8 @@ fn parse_row_id(id: &str) -> Option<(&str, Uuid)> {
 pub(crate) struct StudioRows {
     pub rows: Vec<PostRow>,
     pub postable: Vec<(Capability, bool)>,
+    /// How the content agents can be reached now (read once for the page's own waits).
+    pub content_agent: AgentReach,
 }
 
 /// [`StudioRows`] of area `p` (none for an archived one, which the page no longer lists).
@@ -2380,8 +2403,9 @@ pub(crate) async fn studio_rows(
     r: &mut dyn TenantRepos,
     ctx: &Ctx,
     p: &ProductionProject,
+    listed: &[Material],
 ) -> Result<StudioRows, AppError> {
-    let f = Facts::read(d, r, ctx.now).await?;
+    let f = Facts::read_for(d, r, ctx.now, Some((p, listed))).await?;
     let v = Viewer::of(ctx);
     let rows = if p.archived {
         Vec::new()
@@ -2396,7 +2420,11 @@ pub(crate) async fn studio_rows(
             (c.clone(), gate.is_some())
         })
         .collect();
-    Ok(StudioRows { rows, postable })
+    Ok(StudioRows {
+        rows,
+        postable,
+        content_agent: f.content_agent,
+    })
 }
 
 pub async fn post_get(d: &Deps, ctx: &Ctx, i: PostGetInput) -> Result<PostDetail, AppError> {

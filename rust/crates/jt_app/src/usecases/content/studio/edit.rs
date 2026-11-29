@@ -320,6 +320,12 @@ pub async fn edit_plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<PlanOut, App
         c.lease_until = ctx.now + AREA_LEASE;
     }
     gates::answer(&mut p, &before, &changed, ctx.now);
+    // Formats or a kind the plan changed leave no request or record at a node it removed.
+    loaded.record = Some(record.clone());
+    let after = loaded.pipeline(&p, ctx.now);
+    if before.kind != after.kind || before.aspects != after.aspects {
+        gates::prune(&mut p, &after);
+    }
     projects::save(r.as_mut(), ctx, p, "content.area.edit").await?;
     let out = PlanOut {
         edit: EditView::of(&record, &loaded.media),
@@ -366,18 +372,34 @@ pub async fn edit_command(d: &Deps, ctx: &Ctx, i: CommandInput) -> Result<Comman
     }
     let payload = json!(hash_token(&files::encode(&i)?.to_string()));
     // A person's change of a delivered production takes its posts back at their platforms first
-    // (§7.7), as "Düzenleme iste" does.
+    // (§7.7), as "Düzenleme iste" does: only once every check passed and the commands change the
+    // merged view (a first, unlocked look applies them to a copy).
     if agent.is_none() {
-        let project = {
-            let mut r = d.uow.tenant(ctx.workspace_id).await?;
-            r.studio_edits()
-                .edit(i.edit_id)
-                .await?
-                .map(|e| e.project_id)
+        let delivered_change = {
+            let mut r = library::open(d, ctx, permission).await?;
+            match r.studio_edits().edit(i.edit_id).await? {
+                Some(record) => {
+                    let p = projects::load(r.as_mut(), record.project_id, None, false).await?;
+                    if p.archived {
+                        return Err(refused("area_archived", json!({})));
+                    }
+                    let loaded = super::load(r.as_mut(), &p).await?;
+                    let mut doc = record.document.clone();
+                    let written = doc
+                        .apply(
+                            &actor,
+                            ctx.now,
+                            i.expected_revision,
+                            i.commands.clone(),
+                            &loaded.media,
+                        )
+                        .map_err(from_edit)?;
+                    (!written.nodes.is_empty() && !p.packages.is_empty()).then_some(p.id)
+                }
+                None => None,
+            }
         };
-        if let Some(id) = project
-            && super::person::delivered(d, ctx, id).await?
-        {
+        if let Some(id) = delivered_change {
             super::person::withdraw_at_platforms(d, ctx, id).await?;
         }
     }

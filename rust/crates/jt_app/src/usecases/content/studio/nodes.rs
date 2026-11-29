@@ -457,6 +457,10 @@ pub fn pipeline(f: &Facts) -> Pipeline {
                 .iter()
                 .filter(|s| span(kind, key).contains(&s.step))
                 .collect();
+        // A production with no edit document whose package stands (delivered, no redo since):
+        // what the delivery shows was done, step reports or not (an area delivered before steps
+        // were reported, a composed one, §2.3).
+        let delivered_as_is = f.doc.is_none() && !f.p.packages.is_empty() && f.p.redo.is_none();
         let (complete, skipped, locked, fp) = match key {
             NodeKey::Source => {
                 let captures = !f.p.requests.is_empty();
@@ -472,8 +476,9 @@ pub fn pipeline(f: &Facts) -> Pipeline {
                 )
             }
             NodeKey::Idea | NodeKey::Script | NodeKey::Material | NodeKey::Text => {
-                let done = completing_step(kind, key)
-                    .is_some_and(|c| f.p.steps.iter().any(|s| s.step == c));
+                let done = delivered_as_is
+                    || completing_step(kind, key)
+                        .is_some_and(|c| f.p.steps.iter().any(|s| s.step == c));
                 let locked = steps.iter().any(|s| s.edited.is_some());
                 let fp = hash(json!(
                     steps
@@ -487,14 +492,26 @@ pub fn pipeline(f: &Facts) -> Pipeline {
                 if legacy || f.doc.is_none() =>
             {
                 // A production with no edit document (legacy, or one the agent composes without a
-                // plan, §2.3): its document nodes complete by step 10's report or by a done run
-                // of the node (a skipped one for voice and cover).
+                // plan, §2.3): its document nodes stand for the steps they share (step 10 for each
+                // of a video's, 10 and 11 for a photo's image; a legacy production, which draws no
+                // branch, gives its one document node every step from 10 on) and complete by the
+                // last of them, by a done run of the node (a skipped one for voice and cover), or
+                // by the delivery while it stands. A guided completion so never stops the agent
+                // inside a node it still reports.
                 let (ran, skipped) =
                     by_runs(f, key, matches!(key, NodeKey::Voice | NodeKey::Cover));
-                let done = ran || f.p.steps.iter().any(|s| s.step == 10);
+                let span: Vec<u8> = if legacy {
+                    (10..=crate::ports::production_projects::AREA_STEPS).collect()
+                } else {
+                    steps_of(kind, &id)
+                };
+                let last = span.iter().max().copied();
+                let reported = last.is_some_and(|l| f.p.steps.iter().any(|s| s.step == l));
+                let done = delivered_as_is || ran || reported;
                 let fp = hash(json!(
-                    steps
+                    f.p.steps
                         .iter()
+                        .filter(|s| span.contains(&s.step))
                         .map(|s| json!([s.step, s.at, s.output, s.material_ids]))
                         .collect::<Vec<_>>()
                 ));
@@ -543,8 +560,8 @@ pub fn pipeline(f: &Facts) -> Pipeline {
         for &a in &aspects {
             let id = format!("versions:{}", a.key());
             // Composed without a document (§2.3): the branch is done by its step reports (its
-            // last step, 14) or by the delivery; what it shows is the package's versions of a
-            // format the aspect fits.
+            // last step, 14) or by the delivery while its package stands (no redo since); what
+            // it shows is the package's versions of a format the aspect fits.
             if f.doc.is_none() {
                 let reported = f.p.steps.iter().any(|s| s.step == 14);
                 let mut ids: Vec<_> =
@@ -570,7 +587,7 @@ pub fn pipeline(f: &Facts) -> Pipeline {
                     &id,
                     NodeKey::Versions,
                     Some(a),
-                    reported || !f.p.packages.is_empty(),
+                    reported || (!f.p.packages.is_empty() && f.p.redo.is_none()),
                     false,
                     false,
                     hash(json!({"steps": steps, "materials": ids})),

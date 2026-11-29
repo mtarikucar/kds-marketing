@@ -92,6 +92,13 @@ pub trait StudioEditRepo: Send + Sync {
     /// The documents of `projects` (at most [`MAX_EDITS_READ`]), by id, in one read: what a list
     /// of areas needs of them.
     async fn edits_of_areas(&mut self, projects: &[Uuid]) -> Result<Vec<EditRecord>, AppError>;
+    /// For each of `projects` (at most [`MAX_EDITS_READ`]) with a document: its id and how many
+    /// of the person's changes it holds in conflict, as stored (`overrides[].state =
+    /// "conflict"`), with no document decoded: what a list of areas counts.
+    async fn conflict_counts(
+        &mut self,
+        projects: &[Uuid],
+    ) -> Result<Vec<(Uuid, EditId, usize)>, AppError>;
     /// Stores `record` at its document's revision, which follows `expected` (see the module
     /// docs).
     async fn save_edit(

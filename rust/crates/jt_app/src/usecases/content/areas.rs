@@ -270,6 +270,7 @@ pub async fn area_progress(d: &Deps, ctx: &Ctx, i: ProgressInput) -> Result<Prog
         c.lease_until = ctx.now + AREA_LEASE;
     }
     let loaded = studio::load_light(r.as_mut(), &p).await?;
+    let shape = loaded.pipeline(&p, ctx.now);
     let mut locked: Vec<Value> = Vec::new();
     // Step 3: the agent's kind and formats, unless the person chose them (or the document's kind
     // is fixed).
@@ -336,11 +337,23 @@ pub async fn area_progress(d: &Deps, ctx: &Ctx, i: ProgressInput) -> Result<Prog
     studio::gates::answer(&mut p, &after, &nodes, ctx.now);
     // A report of an earlier step that drops a waiting node's completion lets it go (§7.5).
     studio::gates::clear_incomplete(&mut p, &after);
-    let released = if studio::nodes::completes(after.kind, i.step, &node) {
-        studio::gates::completed(&mut p, &after, std::slice::from_ref(&node), ctx.now)
-    } else {
-        None
-    };
+    // The nodes the report completes (§7.5): its node at its completing step, and any node it
+    // leaves complete that was not (a production with no edit document completes its document
+    // nodes at step 10 and its format branches at step 14).
+    let mut done: Vec<String> = after
+        .nodes
+        .iter()
+        .filter(|n| n.complete && before.node(&n.id).is_some_and(|b| !b.complete))
+        .map(|n| n.id.clone())
+        .collect();
+    if studio::nodes::completes(after.kind, i.step, &node) && !done.contains(&node) {
+        done.push(node.clone());
+    }
+    let released = studio::gates::completed(&mut p, &after, &done, ctx.now);
+    // A kind or formats the report changed leave no request or record at a node it removed.
+    if shape.kind != after.kind || shape.aspects != after.aspects {
+        studio::gates::prune(&mut p, &after);
+    }
     let project = projects::save(r.as_mut(), ctx, p, "content.area.progress").await?;
     r.commit().await?;
     Ok(ProgressOut {

@@ -29,13 +29,74 @@ pub struct Released {
     pub awaits_person: String,
 }
 
-/// The standing requests' node ids, for [`super::nodes::next`].
-fn standing(p: &ProductionProject) -> impl Iterator<Item = (Uuid, &str)> {
+/// The standing requests at a node the production's graph has (a request at a node the graph no
+/// longer draws holds nothing: `prune` drops it at the write that removed the node).
+fn standing<'a>(
+    p: &'a ProductionProject,
+    pipeline: &'a Pipeline,
+) -> impl Iterator<Item = (Uuid, &'a str)> + 'a {
     p.redo
         .iter()
         .flat_map(|r| &r.items)
         .filter(|i| i.answered_at.is_none())
         .filter_map(|i| i.node.as_deref().map(|n| (i.id, n)))
+        .filter(|(_, n)| pipeline.node(n).is_some())
+}
+
+/// What a write that changed the production's graph dropped (§7.2, §10.7): the standing requests
+/// at a node it no longer has, and the records of those nodes (approvals, guided completions).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Dropped {
+    pub requests: Vec<DroppedRequest>,
+    pub nodes: Vec<String>,
+}
+
+/// A standing request whose node is gone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DroppedRequest {
+    pub id: Uuid,
+    pub node: String,
+    pub note: Option<String>,
+}
+
+/// Drops what refers to a node `after` lacks: standing requests at it (the redo's `node`
+/// follows) and its record. Answers what it dropped.
+pub(crate) fn prune(p: &mut ProductionProject, after: &Pipeline) -> Dropped {
+    let mut dropped = Dropped::default();
+    if let Some(redo) = p.redo.as_mut() {
+        redo.items.retain(|i| match &i.node {
+            Some(n) if i.answered_at.is_none() && after.node(n).is_none() => {
+                dropped.requests.push(DroppedRequest {
+                    id: i.id,
+                    node: n.clone(),
+                    note: i.note.clone(),
+                });
+                false
+            }
+            _ => true,
+        });
+        if !dropped.requests.is_empty() {
+            redo.node = earliest(after, &redo.items);
+        }
+    }
+    // A redo left with no request that took no post back asks for nothing any more.
+    if !dropped.requests.is_empty()
+        && p.redo
+            .as_ref()
+            .is_some_and(|r| r.items.is_empty() && r.withdrawn.is_empty())
+    {
+        p.redo = None;
+    }
+    if let Some(studio) = p.studio.as_mut() {
+        studio.nodes.retain(|id, _| {
+            let keep = after.node(id).is_some();
+            if !keep {
+                dropped.nodes.push(id.clone());
+            }
+            keep
+        });
+    }
+    dropped
 }
 
 /// Refuses an agent's write of node `node` (§10.3): `request_unanswered` when a standing request
@@ -49,7 +110,7 @@ pub(crate) fn check(
     node: &str,
 ) -> Result<(), AppError> {
     let at = pipeline.index(node);
-    if let Some((request_id, n)) = standing(p)
+    if let Some((request_id, n)) = standing(p, pipeline)
         .filter(|(_, n)| pipeline.index(n) < at)
         .min_by_key(|(_, n)| pipeline.index(n))
     {
@@ -67,7 +128,7 @@ pub(crate) fn check(
     if let Some(n) = pipeline.node(node)
         && n.approved
         && !n.stale
-        && !standing(p).any(|(_, r)| pipeline.index(r) <= at)
+        && !standing(p, pipeline).any(|(_, r)| pipeline.index(r) <= at)
     {
         return Err(refused("node_approved", json!({"node": node})));
     }
@@ -89,7 +150,7 @@ pub(crate) fn check_all<'a>(
 /// The delivery's refusals of the person's state (§10.3): a standing request at a node, a node
 /// waiting for the person.
 pub(crate) fn check_delivery(p: &ProductionProject, pipeline: &Pipeline) -> Result<(), AppError> {
-    if let Some((request_id, n)) = standing(p).min_by_key(|(_, n)| pipeline.index(n)) {
+    if let Some((request_id, n)) = standing(p, pipeline).min_by_key(|(_, n)| pipeline.index(n)) {
         return Err(refused(
             "request_unanswered",
             json!({"request_id": request_id, "node": n}),
@@ -164,7 +225,9 @@ pub(crate) fn person_changed(
     by: UserId,
     now: OffsetDateTime,
 ) {
-    let Some(n) = after.node(id) else {
+    // A node the person changed before it is complete is not approved: their step or field is
+    // locked already, and the agent still finishes the node's other steps and records its runs.
+    let Some(n) = after.node(id).filter(|n| n.complete) else {
         return;
     };
     let record = p
@@ -206,27 +269,33 @@ pub(crate) fn clear_incomplete(p: &mut ProductionProject, after: &Pipeline) {
 
 /// Records that the agent completed `completed` with this write (§3.4, §7.5): each node's basis
 /// (the fingerprints of the nodes before it, from `after`) and who completed it at which
-/// fingerprint. A legacy production records nothing (its nodes have no basis). In guided mode
-/// the first completed node that is neither `source` nor skipped ends the claim: the answer's
-/// `released`.
+/// fingerprint; a legacy production records no basis (its nodes have none) and, in auto mode,
+/// nothing. In guided mode the first completed node that is neither `source` nor skipped ends the
+/// claim: the answer's `released`.
 pub(crate) fn completed(
     p: &mut ProductionProject,
     after: &Pipeline,
     completed: &[String],
     now: OffsetDateTime,
 ) -> Option<Released> {
-    if after.legacy {
+    // A legacy production is held in guided mode as any is (§7.5); its nodes have no basis.
+    let guided = p
+        .studio
+        .as_ref()
+        .is_some_and(|s| s.mode == StudioMode::Guided);
+    if after.legacy && !guided {
         return None;
     }
     let studio = p.studio.get_or_insert_with(AreaStudio::default);
-    let guided = studio.mode == StudioMode::Guided;
     let mut released = None;
     for id in completed {
         let Some(n) = after.node(id).filter(|n| n.complete) else {
             continue;
         };
         let record = studio.nodes.entry(id.clone()).or_default();
-        record.basis = after.upstream(id);
+        if !after.legacy {
+            record.basis = after.upstream(id);
+        }
         // Only a completion in guided mode waits for the person: switching to guided later
         // holds what comes next, not what was done before.
         if guided && n.key != NodeKey::Source && !n.skipped {

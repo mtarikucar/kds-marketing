@@ -47,15 +47,6 @@ fn person(ctx: &Ctx) -> Result<UserId, AppError> {
     library::person(ctx).ok_or_else(|| AppError::forbidden("a person in person sets the studio"))
 }
 
-/// Whether area `project_id` was delivered (it has a package), read on its own.
-pub(crate) async fn delivered(d: &Deps, ctx: &Ctx, project_id: Uuid) -> Result<bool, AppError> {
-    let mut r = d.uow.tenant(ctx.workspace_id).await?;
-    Ok(r.studio_projects()
-        .get_project(project_id)
-        .await?
-        .is_some_and(|p| !p.packages.is_empty()))
-}
-
 /// Takes back, at their platforms' schedulers, the posts of the area's current package before a
 /// person's change of a delivered production goes on (as `content.area_redo` does): nothing
 /// changes here while one may still go out there (`CONFLICT withdraw_unconfirmed`). A post taken
@@ -119,10 +110,13 @@ pub(crate) fn stand(
     item: RedoItem,
     withdrawn: Vec<SlotId>,
 ) {
-    let (mut items, unknown, mut taken) = p
+    let (mut items, unknown, mut taken, previous_note) = p
         .redo
         .take()
-        .map(|r| (r.items, r.unknown, r.withdrawn))
+        .map(|r| {
+            let note = Some(r.note).filter(|n| !n.is_empty());
+            (r.items, r.unknown, r.withdrawn, note)
+        })
         .unwrap_or_default();
     for slot in withdrawn {
         if !taken.contains(&slot) {
@@ -130,7 +124,10 @@ pub(crate) fn stand(
         }
     }
     drop_from(p, pipeline, item.node.as_deref().unwrap_or("source"));
-    let (note, by, at) = (item.note.clone().unwrap_or_default(), item.by, item.at);
+    // The redo's note is the person's latest own words: a hand change's request carries its
+    // cause as data (`kind: edited`, its node), never a sentence in place of the person's note.
+    let note = item.note.clone().or(previous_note).unwrap_or_default();
+    let (by, at) = (item.by, item.at);
     items.push(item);
     p.redo = Some(RedoRequest {
         note,
@@ -165,10 +162,7 @@ pub(crate) async fn redo_edited(
         id: d.ids.uuid(),
         node: Some(node.to_owned()),
         kind: RedoKind::Edited,
-        note: Some(format!(
-            "The person changed this content by hand from {node} on; redo what follows and keep \
-             what they changed."
-        )),
+        note: None,
         by,
         at: ctx.now,
         answered_at: None,
@@ -203,17 +197,76 @@ pub struct StudioSetInput {
     pub models: Option<BTreeMap<JobKind, Option<StudioModelId>>>,
 }
 
-/// `content.studio_set`'s answer: the area's new revision.
+/// `content.studio_set`'s answer: the area's new revision, and what a change of the production's
+/// shape dropped (the person's standing requests at a node it no longer has, those nodes'
+/// records), for the panel to say.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StudioSetOut {
     pub revision: u64,
+    pub dropped: gates::Dropped,
+}
+
+/// Applies `i`'s choices to `p` (every check of the call): `VALIDATION kind kind_fixed` against
+/// the document's kind, `models model_unknown`.
+fn set_on(
+    p: &mut ProductionProject,
+    doc: Option<&jt_studio::edit::EditDocument>,
+    i: &StudioSetInput,
+    declared: &[ModelRow],
+    revoked: &BTreeSet<jt_tenancy::ApiKeyId>,
+) -> Result<(), AppError> {
+    if let Some(k) = i.kind {
+        if doc.is_some_and(|doc| doc.kind != k) {
+            return Err(invalid("kind", "kind_fixed"));
+        }
+        p.hints.kind = Some(k);
+    }
+    if let Some(a) = &i.aspects {
+        p.hints.aspects = a.clone();
+    }
+    if let Some(m) = i.mode {
+        p.studio.get_or_insert_with(Default::default).mode = m;
+    }
+    if let Some(choices) = &i.models {
+        let studio = p.studio.get_or_insert_with(Default::default);
+        for (kind, choice) in choices {
+            match choice {
+                Some(id) => {
+                    if !declared
+                        .iter()
+                        .any(|m| m.id == *id && choosable(m, *kind, revoked))
+                    {
+                        return Err(invalid("models", "model_unknown"));
+                    }
+                    studio.models.insert(*kind, *id);
+                }
+                None => {
+                    studio.models.remove(kind);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The declared models and the revoked keys, read only for a call that chooses models.
+async fn models_of(
+    r: &mut dyn TenantRepos,
+    i: &StudioSetInput,
+) -> Result<(Vec<ModelRow>, BTreeSet<jt_tenancy::ApiKeyId>), AppError> {
+    if i.models.is_none() {
+        return Ok((Vec::new(), BTreeSet::new()));
+    }
+    Ok((r.studio_models().models().await?, models::revoked(r).await?))
 }
 
 /// `content.studio_set` (§10.1): the person sets how the content is carried (`mode`), what it
 /// makes (`kind`, to the area's hints: the person's wins over the agent's), its formats
-/// (`aspects`) and this content's models. A change of kind or formats wakes the agent
-/// (`content_edited`) and, on a delivered production, stands a redo from `idea` (§7.7); switching
-/// to `auto` while a guided step waited lets the work go on (`step_approved`).
+/// (`aspects`) and this content's models. A change of kind or formats drops what refers to a node
+/// the production no longer has (said in `dropped`), wakes the agent (`content_edited`) and, on a
+/// delivered production, stands a redo from `idea` (§7.7), its unsent posts taken back; switching
+/// to `auto` while a guided step waited lets the work go on (`step_approved`). Every check runs
+/// before any post is taken back, and only a change of shape takes them back.
 pub async fn studio_set(d: &Deps, ctx: &Ctx, i: StudioSetInput) -> Result<StudioSetOut, AppError> {
     ctx.require(Permission::ContentManage)?;
     let by = person(ctx)?;
@@ -223,7 +276,19 @@ pub async fn studio_set(d: &Deps, ctx: &Ctx, i: StudioSetInput) -> Result<Studio
             return Err(invalid("aspects", "invalid"));
         }
     }
-    if (i.kind.is_some() || i.aspects.is_some()) && delivered(d, ctx, i.project_id).await? {
+    // A first, unlocked look: every check, and whether the call reshapes a delivered production.
+    let reshapes_delivered = {
+        let mut r = library::open(d, ctx, Permission::ContentManage).await?;
+        let mut p =
+            projects::load(r.as_mut(), i.project_id, Some(i.expected_revision), true).await?;
+        let loaded = super::load(r.as_mut(), &p).await?;
+        let before = loaded.pipeline(&p, ctx.now);
+        let (declared, revoked) = models_of(r.as_mut(), &i).await?;
+        set_on(&mut p, loaded.doc(), &i, &declared, &revoked)?;
+        let after = loaded.pipeline(&p, ctx.now);
+        !p.packages.is_empty() && (before.kind != after.kind || before.aspects != after.aspects)
+    };
+    if reshapes_delivered {
         withdraw_at_platforms(d, ctx, i.project_id).await?;
     }
     let mut r = library::open(d, ctx, Permission::ContentManage).await?;
@@ -232,42 +297,13 @@ pub async fn studio_set(d: &Deps, ctx: &Ctx, i: StudioSetInput) -> Result<Studio
     let loaded = super::load(r.as_mut(), &p).await?;
     let before = loaded.pipeline(&p, ctx.now);
     let gate_before = p.studio.as_ref().and_then(|s| s.gate()).is_some();
-    if let Some(k) = i.kind {
-        if loaded.doc().is_some_and(|doc| doc.kind != k) {
-            return Err(invalid("kind", "kind_fixed"));
-        }
-        p.hints.kind = Some(k);
-    }
-    if let Some(a) = i.aspects {
-        p.hints.aspects = a;
-    }
-    if let Some(m) = i.mode {
-        p.studio.get_or_insert_with(Default::default).mode = m;
-    }
-    if let Some(choices) = i.models {
-        let declared = r.studio_models().models().await?;
-        let revoked = models::revoked(r.as_mut()).await?;
-        let studio = p.studio.get_or_insert_with(Default::default);
-        for (kind, choice) in choices {
-            match choice {
-                Some(id) => {
-                    if !declared
-                        .iter()
-                        .any(|m| m.id == id && choosable(m, kind, &revoked))
-                    {
-                        return Err(invalid("models", "model_unknown"));
-                    }
-                    studio.models.insert(kind, id);
-                }
-                None => {
-                    studio.models.remove(&kind);
-                }
-            }
-        }
-    }
+    let (declared, revoked) = models_of(r.as_mut(), &i).await?;
+    set_on(&mut p, loaded.doc(), &i, &declared, &revoked)?;
     let after = loaded.pipeline(&p, ctx.now);
     let reshaped = before.kind != after.kind || before.aspects != after.aspects;
+    let mut dropped = gates::Dropped::default();
     if reshaped {
+        dropped = gates::prune(&mut p, &after);
         redo_edited(d, r.as_mut(), ctx, &mut p, &after, "idea", by).await?;
     }
     let gate_after = p.studio.as_ref().and_then(|s| s.gate()).is_some();
@@ -284,6 +320,7 @@ pub async fn studio_set(d: &Deps, ctx: &Ctx, i: StudioSetInput) -> Result<Studio
     r.commit().await?;
     Ok(StudioSetOut {
         revision: p.revision,
+        dropped,
     })
 }
 
@@ -347,11 +384,98 @@ fn step_text(text: &str) -> Result<String, AppError> {
     Ok(t.to_owned())
 }
 
+/// What a step edit does to step `current` (§7.3): the step as it then stands, whether that is a
+/// hand change of its output (a set or edited value, a proposal taken), and whether there is
+/// anything to write. A value equal to the stored one changes nothing and writes nothing; a
+/// proposal equal to it is only closed.
+fn edited_step(
+    current: Option<AreaStep>,
+    i: &StepEditInput,
+    output: &Option<String>,
+    text: &Option<String>,
+    by: UserId,
+    now: OffsetDateTime,
+) -> Result<(AreaStep, bool, bool), AppError> {
+    let none = || invalid("proposal", "none");
+    let unlock = i.unlock == Some(true);
+    Ok(match (current, i.proposal) {
+        (Some(mut s), Some(ProposalChoice::Accept)) => {
+            let proposal = s.proposal.take().ok_or_else(none)?;
+            let output = proposal.output.or(s.output.clone());
+            let text = proposal.text.or(s.text.clone());
+            if output == s.output && text == s.text {
+                (s, false, true)
+            } else {
+                s.output = output;
+                s.text = text;
+                s.edited = Some(StepEdit { by, at: now });
+                s.at = now;
+                (s, true, true)
+            }
+        }
+        (Some(mut s), Some(ProposalChoice::Dismiss)) => {
+            s.proposal.take().ok_or_else(none)?;
+            (s, false, true)
+        }
+        (None, Some(_)) => return Err(none()),
+        (Some(mut s), None) if unlock => {
+            if s.edited.take().is_none() {
+                return Err(invalid("unlock", "not_locked"));
+            }
+            (s, false, true)
+        }
+        (None, None) if unlock => return Err(invalid("unlock", "not_locked")),
+        (Some(s), None)
+            if output.as_ref().is_none_or(|o| s.output.as_ref() == Some(o))
+                && text.as_ref().is_none_or(|t| s.text.as_ref() == Some(t)) =>
+        {
+            (s, false, false)
+        }
+        (current, None) => {
+            let mut s = current.unwrap_or(AreaStep {
+                step: i.step,
+                note: String::new(),
+                at: now,
+                output: None,
+                material_ids: Vec::new(),
+                text: None,
+                edited: None,
+                proposal: None,
+                unknown: Default::default(),
+            });
+            if output.is_some() {
+                s.output = output.clone();
+            }
+            if text.is_some() {
+                s.text = text.clone();
+            }
+            s.edited = Some(StepEdit { by, at: now });
+            s.at = now;
+            (s, true, true)
+        }
+    })
+}
+
+/// The step `i` names as it stands, checked against the time the person saw (`CONFLICT
+/// step_changed`).
+fn seen_step(p: &ProductionProject, i: &StepEditInput) -> Result<Option<AreaStep>, AppError> {
+    let current = p.steps.iter().find(|s| s.step == i.step).cloned();
+    let seen = current.as_ref().map(|s| projects::whole_micros(s.at));
+    if seen != i.expected_at.map(projects::whole_micros) {
+        return Err(refused(
+            "step_changed",
+            json!({"step": i.step, "at": current.as_ref().map(|s| s.at)}),
+        ));
+    }
+    Ok(current)
+}
+
 /// `content.step_edit` (§7.3): the person sets or edits a step of the current attempt (its
 /// `output`, and for steps 7, 8 and 12 its `text`), takes or leaves the agent's proposal for it,
 /// or gives it back to the agent (`unlock`). The step's report time the person saw is the
 /// precondition (`CONFLICT step_changed`), not the area's revision, which every agent report
-/// moves (D24). A set or edited step is locked: the agent's reports keep it (D21).
+/// moves (D24). A set or edited step is locked: the agent's reports keep it (D21). Every check
+/// runs before any post is taken back; an edit that changes nothing writes nothing.
 pub async fn step_edit(d: &Deps, ctx: &Ctx, i: StepEditInput) -> Result<StepEditOut, AppError> {
     ctx.require(Permission::ContentManage)?;
     let by = person(ctx)?;
@@ -368,67 +492,29 @@ pub async fn step_edit(d: &Deps, ctx: &Ctx, i: StepEditInput) -> Result<StepEdit
     }
     let output = i.output.as_deref().map(one_line).transpose()?;
     let text = i.text.as_deref().map(step_text).transpose()?;
-    if (edits || i.proposal == Some(ProposalChoice::Accept))
-        && delivered(d, ctx, i.project_id).await?
-    {
+    // A first, unlocked look: every check, and whether the edit changes a delivered production.
+    let changes_delivered = {
+        let mut r = library::open(d, ctx, Permission::ContentManage).await?;
+        let p = projects::load(r.as_mut(), i.project_id, None, true).await?;
+        let current = seen_step(&p, &i)?;
+        let (_, changed, _) = edited_step(current, &i, &output, &text, by, ctx.now)?;
+        changed && !p.packages.is_empty()
+    };
+    if changes_delivered {
         withdraw_at_platforms(d, ctx, i.project_id).await?;
     }
     let mut r = library::open(d, ctx, Permission::ContentManage).await?;
     r.studio_control().lock_control().await?;
     let mut p = projects::load(r.as_mut(), i.project_id, None, true).await?;
-    let current = p.steps.iter().find(|s| s.step == i.step).cloned();
-    let seen = current.as_ref().map(|s| projects::whole_micros(s.at));
-    if seen != i.expected_at.map(projects::whole_micros) {
-        return Err(refused(
-            "step_changed",
-            json!({"step": i.step, "at": current.as_ref().map(|s| s.at)}),
-        ));
+    let current = seen_step(&p, &i)?;
+    let (step, changed, write) = edited_step(current, &i, &output, &text, by, ctx.now)?;
+    if !write {
+        return Ok(StepEditOut {
+            revision: p.revision,
+            step,
+            redo: false,
+        });
     }
-    let none = || invalid("proposal", "none");
-    let (step, changed) = match (current, i.proposal) {
-        (Some(mut s), Some(ProposalChoice::Accept)) => {
-            let proposal = s.proposal.take().ok_or_else(none)?;
-            s.output = proposal.output.or(s.output);
-            s.text = proposal.text.or(s.text);
-            s.edited = Some(StepEdit { by, at: ctx.now });
-            s.at = ctx.now;
-            (s, true)
-        }
-        (Some(mut s), Some(ProposalChoice::Dismiss)) => {
-            s.proposal.take().ok_or_else(none)?;
-            (s, false)
-        }
-        (None, Some(_)) => return Err(none()),
-        (Some(mut s), None) if unlock => {
-            if s.edited.take().is_none() {
-                return Err(invalid("unlock", "not_locked"));
-            }
-            (s, false)
-        }
-        (None, None) if unlock => return Err(invalid("unlock", "not_locked")),
-        (current, None) => {
-            let mut s = current.unwrap_or(AreaStep {
-                step: i.step,
-                note: String::new(),
-                at: ctx.now,
-                output: None,
-                material_ids: Vec::new(),
-                text: None,
-                edited: None,
-                proposal: None,
-                unknown: Default::default(),
-            });
-            if output.is_some() {
-                s.output = output;
-            }
-            if text.is_some() {
-                s.text = text;
-            }
-            s.edited = Some(StepEdit { by, at: ctx.now });
-            s.at = ctx.now;
-            (s, true)
-        }
-    };
     // In place: a person's step never drops the steps after it.
     p.steps.retain(|s| s.step != i.step);
     p.steps.push(step.clone());

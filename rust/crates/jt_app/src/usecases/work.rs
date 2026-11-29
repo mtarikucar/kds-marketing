@@ -688,9 +688,9 @@ async fn pending_as_seen(
         if person && manage {
             let ids: Vec<uuid::Uuid> = areas.iter().map(|p| p.id).collect();
             for chunk in ids.chunks(crate::ports::studio_edits::MAX_EDITS_READ) {
-                for e in repos.studio_edits().edits_of_areas(chunk).await? {
-                    if !e.document.conflicts().is_empty() {
-                        conflicts.insert(e.project_id, e.id);
+                for (project, id, count) in repos.studio_edits().conflict_counts(chunk).await? {
+                    if count > 0 {
+                        conflicts.insert(project, id);
                     }
                 }
             }
@@ -745,7 +745,11 @@ async fn pending_as_seen(
                     kind: WorkKind::ContentArea {
                         project_id: p.id,
                         expected_revision: p.revision,
-                        redo_note: p.redo.as_ref().map(|r| r.note.clone()),
+                        redo_note: p
+                            .redo
+                            .as_ref()
+                            .map(|r| r.note.clone())
+                            .filter(|n| !n.is_empty()),
                         studio,
                     },
                     priority: 3,
