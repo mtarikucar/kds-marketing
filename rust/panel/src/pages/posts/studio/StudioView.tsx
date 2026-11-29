@@ -97,7 +97,7 @@ function KindAndAspects({ graph, allowed }: { graph: StudioGraph; allowed: boole
   const summary = (
     <>
       {graph.kind !== 'undecided' ? (
-        <span className="inline-flex items-center gap-1.5">
+        <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
           <Icon aria-hidden="true" className="h-4 w-4" />
           {t(`postsStudio.kind.${graph.kind}`)}
         </span>

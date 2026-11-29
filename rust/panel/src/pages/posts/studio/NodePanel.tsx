@@ -348,9 +348,11 @@ function Still({ edit, media, itemId, aspect }: { edit: EditView; media: Record<
   const renderUrl = render ? media[render.material_id]?.url : null;
   const pick = item?.candidates.find((c) => c.id === item.pick);
   const url = renderUrl ?? (pick ? media[pick.material_id]?.url : null);
+  // An address that does not load (a file gone from the store) shows the empty still, never a broken image.
+  const [failed, setFailed] = useState<string | null>(null);
   return (
     <span className="relative block overflow-hidden rounded-lg bg-surface-muted" style={{ aspectRatio: String(ASPECT_RATIO[aspect]), width: ASPECT_RATIO[aspect] < 1 ? '96px' : '120px' }}>
-      {url && <img alt="" src={url} style={renderUrl ? { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' } : cropStyle(item?.frames[aspect])} />}
+      {url && failed !== url && <img alt="" src={url} onError={() => setFailed(url)} style={renderUrl ? { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' } : cropStyle(item?.frames[aspect])} />}
     </span>
   );
 }
@@ -481,7 +483,8 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
         <>
           {coverUrl && (
             <span className="relative mx-auto block overflow-hidden rounded-xl bg-surface-muted" style={frameStyle(aspect)}>
-              <img alt="" src={coverUrl} className="absolute inset-0 h-full w-full object-cover" />
+              {/* A cover that does not load leaves the empty frame, never a broken image. */}
+              <img alt="" src={coverUrl} className="absolute inset-0 h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
             </span>
           )}
           <EditPreview

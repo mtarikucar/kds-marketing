@@ -103,6 +103,16 @@ describe('previews signed again at every read', () => {
     expect(steadyMedia(read('d', now + 120 * 60_000, null), now + 61 * 60_000).media.m1.url).toBeNull();
   });
 
+  it('a photo branch’s still that does not load shows the empty still, never a broken image', async () => {
+    const graph = photoGraph();
+    const branch = graph.nodes.find((n) => n.id === 'versions:1x1')!;
+    open(`/posts?studio=${AREA}&node=versions%3A1x1`, graph, { 'versions:1x1': nodeOut(branch, { edit: photoEdit() }) });
+    const p = await ready();
+    const before = p.querySelectorAll('img').length;
+    fireEvent.error(p.querySelector('img')!);
+    expect(p.querySelectorAll('img').length).toBe(before - 1);
+  });
+
   it('a poster that failed to load tries the newer address', () => {
     const { rerender, container } = render(<Poster media={{ ...MEDIA.m4, url: '/files/m4?sig=old' }} />);
     fireEvent.error(container.querySelector('img')!);
