@@ -1,0 +1,187 @@
+//! What the person's state does to an agent's write (design 2026-11-29 §7.2, §7.5, §7.6, §10.3):
+//! a standing request holds the nodes after its own, a guided gate holds the nodes after the one
+//! waiting for the person, an approval pins its node. The write that answers a request stamps
+//! it; the write that completes a node records its basis and, in guided mode, ends the claim.
+//!
+//! Every rule reads state only a person sets (requests, approvals, the mode: PR 4's writes), so
+//! for a production no person touched they never refuse.
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use jt_studio::edit::{Maker, NodeKey, StudioMode};
+
+use crate::{
+    error::AppError,
+    ports::production_projects::{AreaStudio, NodeDone, ProductionProject, RedoRequest},
+};
+
+use super::{nodes::Pipeline, refused};
+
+/// The claim the write ended, and why (§7.5).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Released {
+    /// The node that now waits for the person's approval.
+    pub awaits_person: String,
+}
+
+/// The standing requests' node ids, for [`super::nodes::next`].
+fn standing(p: &ProductionProject) -> impl Iterator<Item = (Uuid, &str)> {
+    p.redo
+        .iter()
+        .flat_map(|r| &r.items)
+        .filter(|i| i.answered_at.is_none())
+        .filter_map(|i| i.node.as_deref().map(|n| (i.id, n)))
+}
+
+/// Refuses an agent's write of node `node` (§10.3): `request_unanswered` when a standing request
+/// names a node before it, `node_awaits_person` when a node before it waits for the person's
+/// approval (guided mode), `node_approved` when it is approved at its current output, no standing
+/// request reaches it and it is not stale. A request without a node (the whole content) holds
+/// nothing: a delivery answers it, as before.
+pub(crate) fn check(
+    p: &ProductionProject,
+    pipeline: &Pipeline,
+    node: &str,
+) -> Result<(), AppError> {
+    let at = pipeline.index(node);
+    if let Some((request_id, n)) = standing(p)
+        .filter(|(_, n)| pipeline.index(n) < at)
+        .min_by_key(|(_, n)| pipeline.index(n))
+    {
+        return Err(refused(
+            "request_unanswered",
+            json!({"request_id": request_id, "node": n}),
+        ));
+    }
+    if let Some(waiting) = pipeline.nodes[..at.min(pipeline.nodes.len())]
+        .iter()
+        .find(|n| n.awaits)
+    {
+        return Err(refused("node_awaits_person", json!({"node": waiting.id})));
+    }
+    if let Some(n) = pipeline.node(node)
+        && n.approved
+        && !n.stale
+        && !standing(p).any(|(_, r)| pipeline.index(r) <= at)
+    {
+        return Err(refused("node_approved", json!({"node": node})));
+    }
+    Ok(())
+}
+
+/// [`check`] for each of `nodes`.
+pub(crate) fn check_all<'a>(
+    p: &ProductionProject,
+    pipeline: &Pipeline,
+    nodes: impl IntoIterator<Item = &'a str>,
+) -> Result<(), AppError> {
+    for n in nodes {
+        check(p, pipeline, n)?;
+    }
+    Ok(())
+}
+
+/// The delivery's refusals of the person's state (§10.3): a standing request at a node, a node
+/// waiting for the person.
+pub(crate) fn check_delivery(p: &ProductionProject, pipeline: &Pipeline) -> Result<(), AppError> {
+    if let Some((request_id, n)) = standing(p).min_by_key(|(_, n)| pipeline.index(n)) {
+        return Err(refused(
+            "request_unanswered",
+            json!({"request_id": request_id, "node": n}),
+        ));
+    }
+    if let Some(waiting) = pipeline.nodes.iter().find(|n| n.awaits) {
+        return Err(refused("node_awaits_person", json!({"node": waiting.id})));
+    }
+    Ok(())
+}
+
+/// Answers the standing requests at `nodes` (§7.2): work at a request's node after it was made.
+/// Answers the ids answered.
+pub(crate) fn answer(
+    p: &mut ProductionProject,
+    nodes: &[String],
+    now: OffsetDateTime,
+) -> Vec<Uuid> {
+    let mut answered = Vec::new();
+    if let Some(redo) = p.redo.as_mut() {
+        for item in redo.items.iter_mut().filter(|i| {
+            i.answered_at.is_none()
+                && i.at <= now
+                && i.node.as_ref().is_some_and(|n| nodes.contains(n))
+        }) {
+            item.answered_at = Some(now);
+            answered.push(item.id);
+        }
+    }
+    answered
+}
+
+/// Records that the agent completed `completed` with this write (§3.4, §7.5): each node's basis
+/// (the fingerprints of the nodes before it, from `after`) and who completed it at which
+/// fingerprint. A legacy production records nothing (its nodes have no basis). In guided mode
+/// the first completed node that is neither `source` nor skipped ends the claim: the answer's
+/// `released`.
+pub(crate) fn completed(
+    p: &mut ProductionProject,
+    after: &Pipeline,
+    completed: &[String],
+    now: OffsetDateTime,
+) -> Option<Released> {
+    if after.legacy {
+        return None;
+    }
+    let studio = p.studio.get_or_insert_with(AreaStudio::default);
+    let guided = studio.mode == StudioMode::Guided;
+    let mut released = None;
+    for id in completed {
+        let Some(n) = after.node(id).filter(|n| n.complete) else {
+            continue;
+        };
+        let record = studio.nodes.entry(id.clone()).or_default();
+        record.basis = after.upstream(id);
+        // Only a completion in guided mode waits for the person: switching to guided later
+        // holds what comes next, not what was done before.
+        if guided && n.key != NodeKey::Source && !n.skipped {
+            record.done = Some(NodeDone {
+                by: Maker::Agent,
+                at: now,
+                fingerprint: n.fingerprint.clone(),
+            });
+            released.get_or_insert_with(|| Released {
+                awaits_person: id.clone(),
+            });
+        }
+    }
+    if released.is_some() {
+        p.claim = None;
+    }
+    released
+}
+
+/// Records node `id`'s basis anew (§3.4): the agent confirmed that it still fits (a `done` run
+/// of a stale node). Nothing on a legacy production.
+pub(crate) fn rebase(p: &mut ProductionProject, after: &Pipeline, id: &str) {
+    if after.legacy || after.node(id).is_none() {
+        return;
+    }
+    let studio = p.studio.get_or_insert_with(AreaStudio::default);
+    studio.nodes.entry(id.to_owned()).or_default().basis = after.upstream(id);
+}
+
+/// Whether two redo records are the same request but for the answers stamped on its items since:
+/// a delivery answers the redo its agent saw when it took the area (§7.2), whatever the agent
+/// answered on the way.
+pub(crate) fn same_redo(a: &Option<RedoRequest>, b: &Option<RedoRequest>) -> bool {
+    let plain = |r: &Option<RedoRequest>| {
+        r.clone().map(|mut r| {
+            for i in &mut r.items {
+                i.answered_at = None;
+            }
+            r
+        })
+    };
+    plain(a) == plain(b)
+}

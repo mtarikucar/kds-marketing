@@ -165,7 +165,7 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
     ("events", 3),
     ("inbox", 51),
     ("studio", 58),
-    ("content", 5),
+    ("content", 12),
     ("social", 6),
     ("ads", 9),
 ];

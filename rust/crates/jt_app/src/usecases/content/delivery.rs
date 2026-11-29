@@ -3,6 +3,7 @@
 //! package; a refusal goes back to the agent with what to fix, and the third in a row holds the
 //! area for a person.
 use super::areas::{self, AreaOut};
+use super::studio;
 use crate::{
     ctx::Ctx,
     error::{AppError, ErrorCode},
@@ -163,6 +164,9 @@ async fn held_versions(
 ) -> Result<Vec<Value>, AppError> {
     let available = projects::available_material_ids(r, p).await?;
     let hypotheses = r.hypotheses().list(strategy).await?;
+    // The words a studio render carries go out inside it (design 2026-11-29 D38).
+    let loaded = studio::load(r, p).await?;
+    let words = studio::deliver::texts(&loaded);
     let mut held = Vec::new();
     for (index, v) in versions.iter().enumerate() {
         let mut findings: Vec<Value> = Vec::new();
@@ -234,6 +238,13 @@ async fn held_versions(
             texts.push(v.text.as_str());
             texts.extend(v.title.as_deref());
             texts.extend(v.tags.iter().map(String::as_str));
+        }
+        if let Some((edit_id, words)) = &words
+            && shown
+                .iter()
+                .any(|m| studio::renders::render_of(m).is_some_and(|s| s.edit_id == *edit_id))
+        {
+            texts.extend(words.iter().map(String::as_str));
         }
         let (hard, truth) = materials::check_content(r, &shown, &subject, &texts, ctx.now).await?;
         findings.extend(
@@ -350,6 +361,10 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
             unknown: Default::default(),
         })
         .collect();
+    // The studio's refusals (design 2026-11-29 §10.3): each names what to fix, and none counts
+    // as a refused delivery.
+    let loaded = studio::load(r.as_mut(), &p).await?;
+    studio::deliver::check(r.as_mut(), &p, &loaded, &versions, ctx.now).await?;
     let held = held_versions(d, r.as_mut(), ctx, frame.id, &p, &versions, &assigned).await?;
     if !held.is_empty() {
         p.refused = p.refused.saturating_add(1);
@@ -384,7 +399,8 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
         steps: vec![],
     };
     accept(&mut p, package);
-    if p.redo == seen {
+    // The redo it answers is the one its agent saw, whatever requests it answered on the way.
+    if studio::gates::same_redo(&p.redo, &seen) {
         p.redo = None;
     }
     let requested_by = p.requested_by;

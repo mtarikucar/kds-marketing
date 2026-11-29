@@ -14,11 +14,36 @@ fn content_tools_are_exact_strict_and_agent_work_scoped() {
             "jeeta.content.area_deliver",
             "jeeta.content.area_progress",
             "jeeta.content.area_release",
+            "jeeta.content.edit_command",
+            "jeeta.content.edit_plan",
+            "jeeta.content.models_declare",
+            "jeeta.content.models_list",
             "jeeta.content.olay_view",
+            "jeeta.content.render_add",
+            "jeeta.content.run_record",
+            "jeeta.content.studio_get",
         ]
     );
     for t in tools {
         assert_eq!(t.input_schema.as_value()["additionalProperties"], false);
+        // The studio's reads are its agents' and its people's (design 2026-11-29 §10.1).
+        if matches!(
+            t.name,
+            "jeeta.content.studio_get" | "jeeta.content.models_list"
+        ) {
+            assert_eq!(
+                t.permissions,
+                &[Permission::ContentWork, Permission::ContentManage]
+            );
+            continue;
+        }
+        if matches!(
+            t.name,
+            "jeeta.content.edit_command" | "jeeta.content.models_declare"
+        ) {
+            assert_eq!(t.permissions, &[Permission::ContentWork]);
+            continue;
+        }
         if t.name == "jeeta.content.olay_view" {
             // The page's olay reads with the library's or the content's permission.
             assert_eq!(

@@ -202,7 +202,12 @@ pub enum WorkKind {
         project_id: uuid::Uuid,
         expected_revision: u64,
         redo_note: Option<String>,
+        /// What the studio expects next of the area (design 2026-11-29 §10.5).
+        studio: Box<super::content::studio::StudioSummary>,
     },
+    /// An agent key that holds `content.work` and never declared its generation models (design
+    /// 2026-11-29 §9.2, §10.5).
+    StudioModelsDeclare,
     ContentMaterialRequest {
         project_id: uuid::Uuid,
         request_id: uuid::Uuid,
@@ -396,6 +401,7 @@ impl WorkKind {
             WorkKind::StudioShootRequest { .. } => "studio.shoot_list",
             WorkKind::StudioMaterialAnalysis { .. } => "studio.material_analysis_claim",
             WorkKind::ContentArea { .. } => "content.area_claim",
+            WorkKind::StudioModelsDeclare => "content.models_declare",
             WorkKind::ContentMaterialRequest { .. } => "studio.project_request_update",
             WorkKind::ContentAreaHeld { .. } => "content.area_redo",
             WorkKind::SocialSchedule { .. } => "social.version_schedule",
@@ -656,11 +662,13 @@ async fn pending_as_seen(
         {
             // No area is offered before the first frame: its delivery could not be accepted.
             if agent && work && frame.is_some() && p.needs_agent(ctx.now) {
+                let studio = super::content::studio::summary(repos.as_mut(), ctx, &p).await?;
                 projects.push(WorkItem {
                     kind: WorkKind::ContentArea {
                         project_id: p.id,
                         expected_revision: p.revision,
                         redo_note: p.redo.as_ref().map(|r| r.note.clone()),
+                        studio: Box::new(studio),
                     },
                     priority: 3,
                     hint: CONTENT_AREA_HINT.into(),
@@ -698,6 +706,25 @@ async fn pending_as_seen(
                 });
             }
         }
+    }
+    // An agent key that may produce contents and never said which generation models it calls
+    // (design 2026-11-29 §9.2): an empty declaration answers it too.
+    if let Some(connection) = ctx.agent_connection_id
+        && ctx.permissions.contains(&Permission::ContentWork)
+        && let Some(key) = repos
+            .agent_connections()
+            .find(connection)
+            .await?
+            .map(|c| c.api_key_id)
+        && !super::content::studio::models::declared(repos.as_mut(), key).await?
+    {
+        projects.push(WorkItem {
+            kind: WorkKind::StudioModelsDeclare,
+            priority: 3,
+            hint: "Declare the generation models you can call (jeeta.content.models_declare); \
+                   send an empty list if you have none."
+                .into(),
+        });
     }
     // Finished versions that wait for a time, for the agent that plans posts. One with no
     // account that could take it is not work: nothing the agent does would clear it.
@@ -1572,7 +1599,15 @@ const CONTENT_AREA_HINT: &str = "Carry this production area to a content package
     specific: beside it, name no recorded event (jeeta.studio.olays_list), nor its place, date \
     or client. When the work needs a real photo or video, ask with \
     jeeta.studio.project_request and give the area back with jeeta.content.area_release; it \
-    returns to your check-in once the capture is there. (5) Deliver every platform version in \
+    returns to your check-in once the capture is there. (4b) Studio. Read \
+    jeeta.content.studio_get (`studio` on this item says what it expects next). Report kind and \
+    aspects at step 3 unless the person chose them. For video: write the edit with \
+    jeeta.content.edit_plan (stable ids, integer milliseconds), record each piece of work with \
+    jeeta.content.run_record (model and declared cost), render each format yourself and register \
+    it with jeeta.content.render_add, and deliver only fresh renders. Never change what the \
+    person locked: propose. Answer standing requests from their node on. In guided mode the \
+    server ends your claim after each step: give the area back and wait. Use the effective \
+    model of each job kind; see docs/operations/studio.md. (5) Deliver every platform version in \
     one call to jeeta.content.area_deliver. hypothesis_id: when a person asked for this area \
     (requested_by), leave it out (the post is the owner's request); otherwise name the topic of \
     jeeta.strategy.knowledge_get frame.topics the version is about; never name the owner's \
@@ -1699,6 +1734,7 @@ fn work_module(kind: &WorkKind) -> Option<&'static str> {
         }
         WorkKind::StudioMaterialProduction { .. }
         | WorkKind::ContentArea { .. }
+        | WorkKind::StudioModelsDeclare
         | WorkKind::ContentMaterialRequest { .. }
         | WorkKind::ContentAreaHeld { .. } => "content",
         _ => return None,

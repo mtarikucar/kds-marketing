@@ -7,6 +7,7 @@ pub mod delivery;
 pub(crate) mod pending;
 pub mod pipeline;
 pub mod posts;
+pub mod studio;
 pub mod views;
 pub use areas::{area_claim, area_progress, area_redo, area_release, open_by_system};
 pub use compose::{files_add, post_dismiss, post_request, special_day_skip, version_cancel};
@@ -16,7 +17,7 @@ pub use views::{analysis_queue, areas, olay_view, tree};
 
 use crate::ports::production_projects::{
     MAX_CONTENT_TYPE_CHARS, MAX_GOAL_CHARS, MAX_LINK_CHARS, MAX_STEP_MATERIALS,
-    MAX_STEP_OUTPUT_CHARS, MAX_TAG_CHARS, MAX_TAGS, MAX_VERSION_TEXT_CHARS,
+    MAX_STEP_OUTPUT_CHARS, MAX_STEP_TEXT_CHARS, MAX_TAG_CHARS, MAX_TAGS, MAX_VERSION_TEXT_CHARS,
     MAX_VERSION_TITLE_CHARS, MAX_VERSIONS,
 };
 use serde_json::{Value, json};
@@ -46,7 +47,14 @@ pub fn schema(name: &str) -> Value {
                     "description":"The step's result in one line, shown under its stage: step 3 the platform and format (e.g. Instagram, Reels), 6 the main message, 7 the headline. Leave out when the step has no one-line result."},
                 "material_ids":{"type":"array","maxItems":MAX_STEP_MATERIALS,"uniqueItems":true,
                     "items":{"type":"string","format":"uuid"},
-                    "description":"Steps 9 and 10: the materials you chose (material ids), in display order."}}),
+                    "description":"Steps 9 and 10: the materials you chose (material ids), in display order."},
+                "text":{"type":["string","null"],"minLength":1,"maxLength":MAX_STEP_TEXT_CHARS,
+                    "description":"Steps 7, 8 and 12: the step's text (the opening, the script, the caption), in the workspace's language."},
+                "kind":{"type":["string","null"],"enum":["video","photo",null],
+                    "description":"Step 3: what the production makes. Leave out when the person chose it."},
+                "aspects":{"type":["array","null"],"minItems":1,"maxItems":4,"uniqueItems":true,
+                    "items":{"enum":["9x16","16x9","1x1","4x5"]},
+                    "description":"Step 3: the formats it is made in. Leave out when the person chose them."}}),
             vec!["claim_token", "step", "note"],
         ),
         "area_release" => (
