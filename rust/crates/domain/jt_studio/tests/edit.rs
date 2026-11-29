@@ -322,7 +322,8 @@ fn a_plan_keeps_every_limit() {
         })
     };
     let c = |c: EditConflict| Err(EditRefusal::Conflict(c));
-    let cases: Vec<(&str, Box<dyn Fn(&mut EditBase)>, Result<(), EditRefusal>)> = vec![
+    type Change = Box<dyn Fn(&mut EditBase)>;
+    let cases: Vec<(&str, Change, Result<(), EditRefusal>)> = vec![
         (
             "no aspect",
             Box::new(|b| b.aspects.clear()),
@@ -653,7 +654,8 @@ fn each_override_field_merges_over_the_base() {
         h: 1000,
     };
     type Check = Box<dyn Fn(&Merged)>;
-    let cases: Vec<(&str, Box<dyn Fn(&EditDocument) -> Command>, Check)> = vec![
+    type Make = Box<dyn Fn(&EditDocument) -> Command>;
+    let cases: Vec<(&str, Make, Check)> = vec![
         (
             "in_ms",
             Box::new(|d| trim(d, "c2", Some(2000), None)),

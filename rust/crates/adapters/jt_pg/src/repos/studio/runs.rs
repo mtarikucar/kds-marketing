@@ -127,8 +127,11 @@ fn invalid() -> AppError {
     AppError::internal("invalid studio run row")
 }
 
+/// `cost_minor`, `currency` and `cost_basis`.
+type CostColumns<'a> = (Option<i64>, Option<&'a str>, Option<&'a str>);
+
 /// The cost's three columns.
-fn cost_columns(row: &RunRow) -> Result<(Option<i64>, Option<&str>, Option<&str>), AppError> {
+fn cost_columns(row: &RunRow) -> Result<CostColumns<'_>, AppError> {
     Ok(match &row.cost {
         Some(c) => (
             Some(i64::try_from(c.amount_minor).map_err(|_| invalid())?),
