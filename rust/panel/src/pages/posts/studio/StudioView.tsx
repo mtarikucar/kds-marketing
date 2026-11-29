@@ -80,11 +80,14 @@ function KindAndAspects({ graph, allowed }: { graph: StudioGraph; allowed: boole
   const Icon = graph.kind === 'photo' ? ImageIcon : Clapperboard;
   const summary = (
     <>
-      {graph.kind !== 'undecided' && (
+      {graph.kind !== 'undecided' ? (
         <span className="inline-flex items-center gap-1.5">
           <Icon aria-hidden="true" className="h-4 w-4" />
           {t(`postsStudio.kind.${graph.kind}`)}
         </span>
+      ) : (
+        // Not decided yet (D45): the chip still says what it is for.
+        <span className="text-muted-foreground">{t('postsStudio.kind.label')}</span>
       )}
       {graph.aspects.length > 0 && (
         <span className="text-muted-foreground">{graph.kind !== 'undecided' && '· '}{graph.aspects.map((a) => aspectName(t, a)).join(' · ')}</span>

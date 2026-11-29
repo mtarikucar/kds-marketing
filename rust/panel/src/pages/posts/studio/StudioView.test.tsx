@@ -126,6 +126,8 @@ describe('the canvas', () => {
     expect(await within(u).findByRole('button', { name: 'Devamı: Bekliyor' })).toBeInTheDocument();
     expect(within(u).getByRole('button', { name: 'Ham çekim: Gerek yok' })).toBeInTheDocument();
     expect(screen.queryByTestId('studio-header-total')).not.toBeInTheDocument();
+    // The chip says what it is for until a kind is chosen.
+    expect(screen.getByTestId('studio-kind')).toHaveTextContent(S.kind.label);
     undecided.unmount();
 
     open('/posts?studio=area-s1', legacyGraph());
