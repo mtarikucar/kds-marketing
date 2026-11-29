@@ -265,7 +265,9 @@ describe('a node’s reason', () => {
     open(`/posts?studio=${AREA}&node=versions%3A9x16`, ownCutGraph());
     const p = await ready();
     const canvas = screen.getByTestId('studio-canvas');
-    expect(within(canvas).getByRole('button', { name: `${S.aspect['9x16']}: ${S.status.files_analysing}` })).toBeInTheDocument();
+    const node = within(canvas).getByRole('button', { name: `${S.aspect['9x16']}: ${S.status.files_analysing}` });
+    // Not ringed red as a fault: it is the agent's work.
+    expect(node.className).not.toContain('border-danger');
     const why = within(p).getByTestId('node-why');
     expect(why).toHaveTextContent(S.why.files_analysing);
     // The analysis is the agent's: no button beside the reason.

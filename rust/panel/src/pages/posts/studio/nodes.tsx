@@ -39,6 +39,8 @@ export type FlowNode = Node<FlowNodeData, 'stage' | 'model' | 'publish'>;
 
 /** The node's frame by its status (§3.2, §11.7: a blocked node is ringed red). */
 function frame(node: StudioNode): string {
+  // A file still being analysed holds the node as the agent's work, not as a fault.
+  if (node.status === 'blocked' && node.why?.code === 'files_analysing') return 'border-primary/50';
   switch (node.status) {
     case 'blocked':
       return 'border-2 border-danger ring-2 ring-danger/30';
