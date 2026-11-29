@@ -3990,8 +3990,10 @@ async fn own_files_stay_fresh_after_a_re_plan() {
     for id in ["cover", "versions:9x16"] {
         assert_eq!(node(&g, id)["status"], "done_person", "{id}");
     }
-    // What the plan changed is the agent's; the person's files are not.
+    // What the plan changed is the agent's (the cut and its narration); the person's files are
+    // not.
     run(&w, &r.a, r.p, &r.token, "edit", "done").await;
+    run(&w, &r.a, r.p, &r.token, "voice", "skipped").await;
     let s = get(&w, &r.a, r.p).await;
     assert_eq!(s.next.node, "publish");
     assert!(s.nodes.iter().all(|n| !n.stale), "{:?}", s.nodes);
