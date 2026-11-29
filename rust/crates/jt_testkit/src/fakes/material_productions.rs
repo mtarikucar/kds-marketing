@@ -9,6 +9,7 @@ use uuid::Uuid;
 #[async_trait]
 impl ProductionRepo for MemTenant {
     async fn get_production(&mut self, id: Uuid) -> Result<Option<ProductionRecord>, AppError> {
+        self.tx.count_studio_read();
         Ok(self
             .state()
             .material_productions

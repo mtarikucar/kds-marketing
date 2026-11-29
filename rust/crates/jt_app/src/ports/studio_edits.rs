@@ -32,7 +32,7 @@ use uuid::Uuid;
 use crate::error::AppError;
 
 /// The largest stored document, in bytes of its JSON (`studio_edits.data`).
-pub const MAX_STORED_EDIT_BYTES: usize = 262_144;
+pub const MAX_STORED_EDIT_BYTES: usize = 393_216;
 /// The most log rows one read ([`StudioEditRepo::edit_log`]) returns.
 pub const MAX_EDIT_LOG_PAGE: u32 = 200;
 /// The most documents one read ([`StudioEditRepo::edits_of_areas`]) is asked for.
@@ -57,7 +57,9 @@ pub struct EditLogRow {
     pub edit_id: EditId,
     pub revision: u64,
     pub actor: EditActor,
-    /// The commands of the call, or a plan's whole base (`jt_studio::edit::Command`), as JSON.
+    /// The commands of the call, or a plan's whole base (`jt_studio::edit::Command`), as JSON;
+    /// a bookkeeping revision (a render, a proxy registered) holds one op of its own
+    /// (`render_add`), which is no command and which a replay of the log passes over.
     pub commands: Vec<Value>,
     pub base_number: u32,
     /// By render key (`jt_studio::edit::Merged::fingerprints`).

@@ -305,6 +305,19 @@ pub async fn available_material_ids(
     r: &mut dyn TenantRepos,
     p: &ProductionProject,
 ) -> Result<BTreeSet<MaterialId>, AppError> {
+    let listed = r.studio_materials().list_materials().await?;
+    let logo = brand_logo(r).await?;
+    available_among(r, p, &listed, logo).await
+}
+
+/// [`available_material_ids`] over a listing of the workspace's materials and its brand logo
+/// read once by the caller (a call that judges many areas reads them once).
+pub(crate) async fn available_among(
+    r: &mut dyn TenantRepos,
+    p: &ProductionProject,
+    listed: &[crate::ports::materials::Material],
+    brand_logo: Option<MaterialId>,
+) -> Result<BTreeSet<MaterialId>, AppError> {
     let mut ids: BTreeSet<_> = p.sources.iter().map(|s| s.material_id).collect();
     for id in &p.production_ids {
         if let Some(row) = r.studio_productions().get_production(*id).await?
@@ -318,14 +331,14 @@ pub async fn available_material_ids(
     // A slide or story the server drew from the area's materials only is the area's too, for as
     // long as each of them is: it is derived, never attached, so it leaves with its sources. The
     // brand logo drawn in it is the workspace's, never the area's: it is no content source.
-    let brand_logo = brand_logo(r).await?;
-    let composites: Vec<_> = r
-        .studio_materials()
-        .list_materials()
-        .await?
-        .into_iter()
+    let composites: Vec<_> = listed
+        .iter()
         .filter(|m| m.erased_at.is_none())
-        .filter_map(|m| m.composition.map(|c| (m.id, c.content_sources(brand_logo))))
+        .filter_map(|m| {
+            m.composition
+                .as_ref()
+                .map(|c| (m.id, c.content_sources(brand_logo)))
+        })
         .collect();
     loop {
         let before = ids.len();

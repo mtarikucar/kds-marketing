@@ -126,7 +126,8 @@ pub struct AreaHints {
 
 /// What the content studio keeps of an area (design 2026-11-29 §2–§9): the agent's kind and
 /// formats, who carries the production node by node, each node's basis and approval, and the
-/// models chosen for it. Types only in this release: nothing writes it yet.
+/// models chosen for it. The agent's writes record its kind, formats and each node's basis and
+/// completion; the mode, the approvals and the models are the person's.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AreaStudio {
     /// The agent's kind, given with step 3 (§2.4); the person's (`AreaHints::kind`) wins.
@@ -159,6 +160,47 @@ pub struct StudioNodeRecord {
     /// The person's approval, which covers the node while its fingerprint is unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved: Option<NodeApproval>,
+    /// The write that last completed it (§7.5): who, when, at which fingerprint. In guided mode
+    /// an agent's completion waits for an approval of that fingerprint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<NodeDone>,
+    /// Fields a later release added, kept as they were read.
+    #[serde(flatten)]
+    pub unknown: BTreeMap<String, Value>,
+}
+
+/// Who completed a node, when, and its fingerprint then.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeDone {
+    pub by: jt_studio::edit::Maker,
+    #[serde(with = "jt_studio::time_compat")]
+    pub at: OffsetDateTime,
+    pub fingerprint: String,
+}
+
+impl StudioNodeRecord {
+    /// Whether it waits for the person in guided mode: the agent completed it and no approval
+    /// covers that completion's fingerprint.
+    pub fn awaits_person(&self) -> bool {
+        self.done.as_ref().is_some_and(|d| {
+            d.by == jt_studio::edit::Maker::Agent
+                && self.approved.as_ref().map(|a| &a.fingerprint) != Some(&d.fingerprint)
+        })
+    }
+}
+
+impl AreaStudio {
+    /// The node an agent's completion holds for the person (guided mode, §7.5), if any.
+    pub fn gate(&self) -> Option<&str> {
+        (self.mode == StudioMode::Guided)
+            .then(|| {
+                self.nodes
+                    .iter()
+                    .find(|(_, n)| n.awaits_person())
+                    .map(|(id, _)| id.as_str())
+            })
+            .flatten()
+    }
 }
 
 /// A person's approval of a node at its fingerprint (§7.6).
@@ -543,6 +585,8 @@ impl ProductionProject {
         self.state(now) == AreaState::Queued
             && self.starts_at() <= now
             && self.pending_files.is_empty()
+            // A guided gate (design 2026-11-29 §7.5): the person approves before the agent goes on.
+            && self.studio.as_ref().is_none_or(|s| s.gate().is_none())
     }
 
     /// The versions of the current package that no planned post was made of, while the area is
@@ -557,15 +601,18 @@ impl ProductionProject {
     }
 
     /// Records step `s` of the current attempt (see [`ProductionProject::steps`]): it replaces
-    /// what was reported for its step and drops every later one; the area's `progress` follows.
+    /// what was reported for its step and drops every later one but those a person set or edited,
+    /// which are locked (design 2026-11-29 §7.3, D21); the area's `progress` follows.
     pub fn record_step(&mut self, s: AreaStep) {
-        self.steps.retain(|x| x.step < s.step);
+        self.steps
+            .retain(|x| x.step < s.step || (x.step > s.step && x.edited.is_some()));
         self.progress = Some(AreaProgress {
             step: s.step,
             note: s.note.clone(),
             at: s.at,
         });
         self.steps.push(s);
+        self.steps.sort_by_key(|x| x.step);
     }
 
     /// A new attempt: the steps of the abandoned one are dropped (their package keeps its own).

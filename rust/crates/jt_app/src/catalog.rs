@@ -271,6 +271,15 @@ pub static CATALOG: &[UseCase] = &[
     twin("content.area_deliver", GateMode::Gated, "jeeta.content.area_deliver", ("POST", "/api/content/areas/{project_id}/delivery"), Write),
     panel_only("content.area_redo", Exempt, ("POST", "/api/content/areas/{project_id}/redo"), Write),
     panel_only("content.delivery_accept", GateMode::Gated, ("POST", "/api/content/areas/{project_id}/delivery/accept"), Write),
+    // The content studio's agent surface (design 2026-11-29 "İçerik üretim stüdyosu" §10.1):
+    // preparation, exempt from the strategy gate as the content steps are.
+    twin("content.studio_get", Exempt, "jeeta.content.studio_get", ("GET", "/api/content/areas/{project_id}/studio/state"), Read),
+    mcp_only("content.edit_plan", Exempt, "jeeta.content.edit_plan", Write),
+    twin("content.edit_command", Exempt, "jeeta.content.edit_command", ("POST", "/api/content/edits/{edit_id}/commands"), Write),
+    mcp_only("content.render_add", Exempt, "jeeta.content.render_add", Write),
+    mcp_only("content.run_record", Exempt, "jeeta.content.run_record", Write),
+    mcp_only("content.models_declare", Exempt, "jeeta.content.models_declare", Write),
+    twin("content.models_list", Exempt, "jeeta.content.models_list", ("GET", "/api/content/models"), Read),
     // Paylaşımlar (design 2026-11-19 "Paylaşımlar and Bilgi bankası" §3.1): a person's page, open
     // before any frame exists.
     panel_only("content.posts", Exempt, ("GET", "/api/content/posts"), Read),

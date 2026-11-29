@@ -30,6 +30,9 @@ pub struct MemoryFiles {
     pub writing: Mutex<HashSet<(WorkspaceId, uuid::Uuid)>>,
     /// Set, the next `exists` fails (a database or disk fault after a file was stored).
     pub fail_next_exists: std::sync::atomic::AtomicBool,
+    /// How many reads of a part of a file were made (`FileStore::read_range`): what reading
+    /// heads costs.
+    pub range_reads: std::sync::atomic::AtomicUsize,
 }
 
 /// Whether staged upload `a` is the file `b` names: the same total, type, name and person.
@@ -122,6 +125,8 @@ impl FileStore for MemoryFiles {
         offset: u64,
         len: usize,
     ) -> Result<Vec<u8>, AppError> {
+        self.range_reads
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let files = self.files.lock().unwrap();
         let bytes = &files
             .get(&(ws, id))

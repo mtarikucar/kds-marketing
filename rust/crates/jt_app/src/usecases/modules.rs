@@ -128,7 +128,7 @@ pub fn catalog() -> Vec<Blueprint> {
                 "Başlık ve açılış: başlığı ve ilk cümleyi ya da ilk kareyi yaz.",
                 "Metin ya da senaryo: açıklama metnini ya da senaryoyu yaz; yer, tarih ve kişi bilgisi kullanılan materyalle çelişmesin.",
                 "Materyali üret ya da topla: alanın materyallerini kullan ya da görseli kendin üretip alana ekle; gerçek çekim gerekiyorsa iste ve alanı bırak.",
-                "Düzenleme ve tasarım: görseli düzenle ve tasarla; ara çıktıyı not et.",
+                "Düzenleme ve tasarım: görseli düzenle ve tasarla; ara çıktıyı not et. Stüdyo: önce jeeta.content.studio_get ile oku; kişi seçmediyse türü ve biçimleri 3. adımda bildir. Kurguyu jeeta.content.edit_plan ile yaz (sabit kimlik, tam ms), işleri jeeta.content.run_record ile kaydet (model, maliyet), biçimleri işle, jeeta.content.render_add ile kaydet, yalnız güncelleri teslim et. Kilitliyi değiştirme, öner. İsteği düğümünden yanıtla; adım adım modda alanı bırak, bekle. Geçerli modeli kullan.",
                 "Platforma uyarla: her platform sürümünü kendi biçimine, ölçüsüne ve dosya sayısına göre hazırla.",
                 "Paylaşım bilgileri: her sürümün açıklamasını, başlığını, etiketlerini ve bağlantısını yaz.",
                 "Son kontrol: materyallerin paylaşım iznini ve metnin materyalle uyumunu denetle; teslimde aynı denetim uygulanır.",

@@ -593,6 +593,7 @@ async fn an_agent_with_working_permissions_alone_carries_an_area_to_its_package(
                 project_id,
                 expected_revision,
                 redo_note: None,
+                ..
             } => Some((*project_id, *expected_revision)),
             _ => None,
         })

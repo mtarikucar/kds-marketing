@@ -358,7 +358,7 @@ pub async fn edit_documents_follow_their_revision(uow: Arc<dyn UnitOfWork>) {
     let mut big = record(a2);
     big.document
         .unknown
-        .insert("padding".into(), json!("x".repeat(270_000)));
+        .insert("padding".into(), json!("x".repeat(400_000)));
     let mut t = f.uow.tenant(f.ws).await.unwrap();
     assert_eq!(
         code(t.studio_edits().save_edit(&big, None).await),
@@ -753,6 +753,23 @@ pub async fn runs_are_finished_once(uow: Arc<dyn UnitOfWork>) {
         code(t.studio_runs().finish_run(&again, 2).await),
         ErrorCode::Conflict
     );
+    drop(t);
+    // A run redacted while it ran stays redacted when its agent finishes it with its whole row.
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let late = RunRow {
+        prompt: Some("A prompt naming someone".into()),
+        params: Some(json!({"seed": 7})),
+        ..finished(&other, RunStatus::Done, None, 23)
+    };
+    t.studio_runs().finish_run(&late, 1).await.unwrap();
+    t.commit().await.unwrap();
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let read = t.studio_runs().run(other.id).await.unwrap().unwrap();
+    assert_eq!(
+        (read.prompt, read.params, read.summary, read.redacted_at),
+        (None, None, None, Some(at(20)))
+    );
+    assert_eq!(read.status, RunStatus::Done);
 }
 
 /// A key's models, one per key of the agent's: written over by id, their API key and first

@@ -1471,3 +1471,68 @@ async fn a_composed_image_is_no_new_material_and_goes_through_a_post_request() {
     .unwrap();
     assert_eq!(done.slot.state, SlotState::Ready);
 }
+
+/// A source's preview proxy (a studio composition of role `studio_proxy`) is never a post
+/// medium: a package naming one and a piece showing its file are refused by name (design
+/// 2026-11-29 §5.5).
+#[tokio::test]
+async fn a_preview_proxy_is_never_a_post_medium() {
+    let (w, o, mut ms, q) = requested().await;
+    let s = Subject::Olay { olay_id: o.id };
+    // `ms[3]` becomes the proxy of `ms[4]`, as the studio's registration makes one.
+    let mut r = w.uow.tenant(w.f.ws).await.unwrap();
+    let revision = ms[3].revision;
+    ms[3].composition = Some(jt_studio::compose::Composition {
+        renderer: "agent".into(),
+        role: jt_studio::compose::Known::Unknown("studio_proxy".into()),
+        variant: "proxy".into(),
+        frame: jt_studio::compose::Known::Unknown("proxy".into()),
+        sources: vec![ms[4].id],
+        logo: None,
+        studio: None,
+        unknown: Default::default(),
+    });
+    ms[3].revision += 1;
+    r.studio_materials()
+        .update_material(ms[3].clone(), revision)
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    let reason = |e: jt_app::error::AppError| e.details["reason"].as_str().unwrap().to_owned();
+    let e = propose(
+        &w,
+        NOW,
+        q,
+        "with-proxy",
+        vec![
+            post(datetime!(2026-10-24 07:00 UTC), &[&ms[0]], s, &w),
+            post(datetime!(2026-10-25 07:00 UTC), &[&ms[3]], s, &w),
+        ],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(reason(e.clone()), "proxy_not_postable");
+    assert_eq!(e.details["index"], 1);
+    let out = propose(
+        &w,
+        NOW,
+        q,
+        "package",
+        vec![post(datetime!(2026-10-24 07:00 UTC), &[&ms[0]], s, &w)],
+    )
+    .await
+    .unwrap();
+    let piece = PieceInput {
+        slot_id: out.posts[0].slot.id,
+        expected_revision: 0,
+        request_key: "proxy-piece".into(),
+        text: "Atölyemizden".into(),
+        media: vec![MediaAsset::File { id: ms[3].file_id }],
+        adaptations: Default::default(),
+        subject: None,
+    };
+    let e = piece_submit(&w.d, &at(&w, datetime!(2026-10-23 08:00 UTC)), piece)
+        .await
+        .unwrap_err();
+    assert_eq!(reason(e), "proxy_not_postable");
+}
