@@ -248,8 +248,9 @@ actions stay exactly where and what they are (P9).
 - **Fingerprint** of a node: the first 16 hex digits of SHA-256 over the canonical JSON of its
   current output: a step node's reports in its span (`step`, `at`, `output`, `text`,
   `material_ids`, `edited`); `source` the sorted source ids; `edit` the merged items with their
-  framing; `voice` the merged captions, voice and music; `cover` the merged cover; `image` the
-  merged items' picks and crops; `versions:{a}` the render (or stills) material ids of *a*.
+  framing (labels left out: they are not rendered); `voice` the merged captions, overlays, voice
+  and music; `cover` the merged cover; `image` the merged items' picks and crops (and the
+  overlays); `versions:{a}` the render (or stills) material ids of *a*.
 - **Basis**: when a node completes (the agent's completing write, or the person's hand change),
   the server records in `AreaStudio.nodes[id].basis` the current fingerprints of every node before it
   in the pipeline. A node is **stale** while some upstream fingerprint differs from its basis.
@@ -311,6 +312,7 @@ pub struct EditDocument {
     pub proxies: BTreeMap<MaterialId, MaterialId>, // source → its preview proxy (§5.5)
     pub sources: BTreeMap<MaterialId, SourceFacts>, // {duration_ms?, width?, height?}, read once from the file's head (§5.4)
     pub changed: BTreeMap<String, u64>,      // per node id: the revision of the agent's last change of its fields
+    pub plans: u32,                          // how many plans it took (≤ 200, §4.7); base.number also counts agent commands
     pub revision: u64,                       // every command moves it
     #[serde(flatten)] pub unknown: BTreeMap<String, Value>,
 }
@@ -350,11 +352,19 @@ pub struct Overlay { pub id: CueId, pub start_ms: u32, pub end_ms: u32, pub text
   `text` (cue, overlay, voice), `cover`, `insert` (a whole item kept from a conflict, §4.4).
   `snapshot` is the target as the merged view had it when the override was made. One override
   per (target, field): a new one replaces the old. Every override is a **lock**: the agent cannot
-  change that field (§4.6).
+  change that field (§4.6). On the wire a target is `{"kind": "item", "id": "c2"}` (`cue`,
+  `overlay`; `{"kind": "voice"}`, `{"kind": "cover"}`) and a field its key (`frame.9x16`); an
+  override's id is `o{revision}.{n}` (the revision that made it, its command's place in the call;
+  a trim of both ends writes `o{revision}.{n}` and `o{revision}.{n}.1`), so a replayed log gives
+  the same document. `removed` and `insert` are written by their own
+  commands and cannot be locked or proposed.
 - **Merged view**, deterministic: start from `base.items` in order; add `insert` overrides after
-  their recorded neighbour (else last); drop `removed`; apply `material`, `in_ms`, `out_ms`, `pick`,
-  `frame.*`; apply `after` in override order; apply cue, overlay and voice `text`; apply `cover`.
-  An item whose material is erased is dropped from the merged view and listed under `missing`.
+  their recorded neighbour (else last; an `insert` whose id the base also holds stands in that
+  item's place); apply `material`, `in_ms`, `out_ms`, `pick`, `frame.*`; apply `after` in override
+  order; set the `removed` aside (listed, in order, for `restore`); apply cue, overlay and voice
+  `text`; apply `cover`. An item whose material is erased is dropped from the merged view and
+  listed under `missing`. A person's `replace` of a clip's source drops that clip's `in_ms` and
+  `out_ms` overrides (they were of the clip it replaces).
   The merged view, its duration and one fingerprint per aspect (§5.3) are recomputed on every write
   and stored with the revision's log row (§4.9).
 
@@ -366,7 +376,9 @@ under `conflicts` with its snapshot, ignored by the merged view, and never dropp
 The `edit` (or `voice`, `image`) node is `person_turn` (`edit_conflict`) and **delivery is refused
 while any conflict is open** (`CONFLICT edit_conflict_open`, D42): the person decides with
 `conflict_keep` (the item comes back as an `insert` override, the cue as an inserted cue, the
-position at the end) or `conflict_drop`. A conflict also counts as a wait on the content's row in
+position at the end; a lost candidate picks the snapshot's image again; a cover whose clip is gone
+cannot be kept, `VALIDATION not_keepable`: the person drops it or sets another) or
+`conflict_drop`. A conflict whose target a later plan brings back holds again by itself. A conflict also counts as a wait on the content's row in
 Paylaşımlar (§10.6). The plan's answer lists the conflicts it caused and `locked_hits`: the base
 values it gave for locked fields, with the person's value, so the agent sees what it cannot change.
 
@@ -377,7 +389,9 @@ reason}`, reason ≤ 240 characters; on an unlocked field `CONFLICT field_not_lo
 instead). At most 20 open proposals per document (`CONFLICT too_many_proposals`). The person
 applies it (`proposal_accept`: the override takes the proposal's value, still the person's and
 locked) or leaves it (`proposal_dismiss`). A proposal whose override is unlocked or dropped closes
-as `superseded`. A step's locked text has its own proposal slot (§7.3).
+as `superseded`. One open proposal per (target, field): a new one replaces it. Only open proposals
+stay in the document (`p{revision}.{n}`); how each closed is the log's (§4.9). A step's locked
+text has its own proposal slot (§7.3).
 
 ### 4.6 The command list
 
@@ -394,7 +408,7 @@ changes the base (a new `base.number`) and is refused on a locked field.
 | `remove` | `item` | override `removed` | base removal |
 | `restore` | `item` | deletes its `removed` override | `FORBIDDEN human_required` |
 | `replace` | `item`, `material_id`, `in_ms?`, `out_ms?` (video); `item`, `candidate` or `material_id` (photo pick) | overrides `material` / `pick` | base |
-| `caption_edit` | `cue`, `text` (also `overlay`, `voice`) | overrides `text` | base |
+| `caption_edit` | `target` (a cue, an overlay or the voice), `text` | overrides `text` | base |
 | `frame_set` | `item`, `aspect`, `crop` | overrides `frame.{aspect}` | base |
 | `cover_set` | `{item, at_ms}` or `{material_id}` | overrides `cover` | base |
 | `lock` | `target`, `field` | an override with the merged value | `FORBIDDEN human_required` |
@@ -404,7 +418,10 @@ changes the base (a new `base.number`) and is refused on a locked field.
 | `conflict_keep`, `conflict_drop` | `override` | resolves it | `FORBIDDEN human_required` |
 
 An agent's command needs the area's live claim (`claim_token`, as `content.area_progress`); a
-person's needs none (a person may edit while the agent works). Every command call appends one row
+person's needs none (a person may edit while the agent works). An agent's `remove` of a clip the
+person changed (any override on it) is refused `field_locked`; an agent's command on an item only
+the person's `insert` holds is refused `field_locked` (`insert`). A call that only proposes moves
+no base number. Every command call appends one row
 to `studio_edit_log` and one ledger entry `content.edit.changed {edit_id, revision, actor kind,
 ops: [op], targets}` (no texts). The person's hand change also records the node's approval and
 basis (§3.4, §7.6) and, on a delivered production, stands a redo (§7.7).
@@ -415,8 +432,12 @@ basis (§3.4, §7.6) and, on a delivered production, stands a redo (§7.7).
   overrides ≤ 500; open proposals ≤ 20; aspects 1–4 distinct; merged video duration 1 ms–600 000 ms;
   an item at least 100 ms; label ≤ 80, cue ≤ 200, overlay ≤ 120, voice ≤ 5000 characters, no control
   characters but one line feed in a cue; the canonical JSON of the document ≤ 128 KiB
-  (`VALIDATION edit_too_large`); plans per document ≤ 200 (`CONFLICT too_many_plans`). Every refusal
-  names its field and, for an item, its index (`VALIDATION {field, index}`).
+  (`VALIDATION edit_too_large`); plans per document ≤ 200 (`CONFLICT too_many_plans`, counted by
+  `plans`, so the agent's single-field commands do not use them up). A photo production takes no
+  captions, narration, music or cover (`VALIDATION not_for_kind`), and its items are never trimmed.
+  The merged video's length counts a clip whose material is gone, so an erasure never makes an
+  unrelated write fail. Every refusal names its field and, for an item, its index
+  (`VALIDATION {field, index}`).
 - An item's material is a live, filed material of the area (its sources, or the area's by
   derivation, `projects::available_material_ids`): `CONFLICT material_not_in_area {index}`; a video
   item's material is a video or an image; `out_ms` within the source's known duration
@@ -427,7 +448,12 @@ basis (§3.4, §7.6) and, on a delivered production, stands a redo (§7.7).
   command's own precondition (`expect`: the merged value the caller saw for that field, required
   on person commands) and applies the call when all still hold, else answers `CONFLICT edit_changed`
   with the current merged view. So an agent planning in the background never makes the person's
-  trim fail, and two people never overwrite each other unseen.
+  trim fail, and two people never overwrite each other unseen. `expect` is the merged value of the
+  field the command writes: `trim` `{in_ms, out_ms}`, `move` the item it follows (`null` first),
+  `remove` `false`, `replace` the clip's `material` or the photo item's `pick`, `caption_edit` the
+  text, `frame_set` the aspect's crop, `cover_set` the cover; `null` where there is none (an
+  explicit `null` is kept). The commands that name an override, a proposal or a removed item carry
+  none: what they name existing is their precondition.
 
 ### 4.8 What agents must keep
 
@@ -466,7 +492,9 @@ The material is created by the server, as `studio.post_render` creates a compose
 `composition = {renderer: "agent", role: "studio_cut" | "studio_still" | "studio_cover" |
 "studio_proxy", variant: <aspect key or "proxy">, frame: <aspect key or "proxy">, sources: [every
 material of the merged view of that revision for that aspect (items, picks, a cover still)],
-studio: {edit_id, edit_revision, aspect, item?, fingerprint}}`. Role and frame are values today's
+studio: {edit_id, edit_revision?, aspect?, item?, fingerprint?}}` (`Composition::studio`, typed in
+PR 1; every field but `edit_id` optional, so a proxy, which has no revision or aspect, reads, and an
+aspect a later release adds is kept as it was). Role and frame are values today's
 `Role` and `Frame` do not know, so they read as `Known::Unknown` in this build and every earlier
 one, and therefore: the source cascades apply (`invalidate_material_productions`: a source erased
 redacts the render, a source's permission revoked clears the render's, `propagate_markers`: a face
@@ -495,19 +523,26 @@ restrictive share permission (none when a source has none, for a person to decid
 
 ### 5.3 Freshness
 
-A render's fingerprint is that of its aspect at its `edit_revision` (read from the log row). The
-document's current fingerprint per aspect hashes the merged items with that aspect's crop, the
-captions, the overlays of the aspect, the voice text, the music marker and the cover. The render is
-**fresh** while the two are equal: a trim stales every aspect, a 16:9 crop only the 16:9 render, a
-lock (no value change) none. A render of an older revision whose aspect did not change since is
+A render's fingerprint is that of its render key at its `edit_revision` (read from the log row,
+which keeps one fingerprint per key, `Merged::fingerprints`). The keys are the `renders` keys: a
+video's `{aspect}` (the cut) hashes the merged items with that aspect's crop, the captions, the
+overlays of the aspect, the voice text, the music marker and the cover; its `cover:{aspect}` the
+cover and, for a frame, that clip's source, in, out and crop; a photo's `{aspect}:{item}` (a
+still) the item's picked image, its crop for the aspect and the aspect's overlays, and its
+`{aspect}` the whole set in order. The render is **fresh** while the two are equal: a trim stales
+every aspect, a 16:9 crop only the 16:9 render (and a photo's only that item's still), a lock (no
+value change) none, a label none. A render of an older revision whose key did not change since is
 fresh. `content.area_deliver` refuses a version whose material is a stale or missing render
 (`CONFLICT render_stale {index, aspect, edit_revision, current_revision}`, `render_missing`).
 
 ### 5.4 Reading a file's head
 
 `jt_studio::media_head` (new, pure, no dependency; extends `mp4.rs`): an MP4's `moov/trak/tkhd`
-width, height and matrix (90/270° rotation swaps them), `mvhd` duration (existing), whether `moov`
-comes before `mdat`; a JPEG's SOF, a PNG's IHDR and a WebP's VP8/VP8L/VP8X dimensions. Read
+width, height and matrix (90/270° rotation swaps them; the first `vide` track, else the first with
+both sides), `mvhd` duration (existing), whether `moov` comes before `mdat`; a JPEG's SOF (its EXIF
+orientation 5–8, a quarter turn, swapping the sides, as the MP4 matrix does: "rotation applied",
+§5.2), a PNG's IHDR and a WebP's VP8/VP8L/VP8X dimensions. `mp4_moov` reads a `moov` payload alone,
+for the reader that walks a file a box header at a time. Read
 through `read_range` (the head only, M-D41's rule), once per material; the document caches what it
 read in `sources`.
 
@@ -1154,8 +1189,8 @@ with the tenant policy on every table (as 0053); `workspace_id` in every key.
 | Table | Columns and rules |
 |---|---|
 | `studio_edits` | `workspace_id`, `id`, `project_id`, `kind` (`video`/`photo`), `revision > 0`, `base_number >= 0`, `data jsonb` (object, `octet_length(data::text) <= 262144`, `data->>'revision'` = `revision`, `data->>'kind'` = `kind`), `created_at`, `updated_at`; PK `(workspace_id, id)`; unique `(workspace_id, project_id)`; FK `(workspace_id, project_id)` → `studio_production_projects (workspace_id, id)` |
-| `studio_edit_log` | `workspace_id`, `edit_id`, `revision`, `actor jsonb`, `commands jsonb` (array), `base_number`, `fingerprints jsonb` (object), `at`; PK `(workspace_id, edit_id, revision)`; FK to `studio_edits`; trigger `studio_edit_log_append_only` refusing update and delete |
-| `studio_runs` | as §8.1 with checks: `node` and `job_kind` in their lists, `aspect` in the four keys, `step` 1–14, `status` in four, `cost_minor` and `currency` (`^[A-Z]{3}$`) and `cost_basis` all null or all set, `finished_at` set exactly when the status is not `running`, text lengths; PK `(workspace_id, id)`; FK `(workspace_id, project_id)` → areas; index `(workspace_id, project_id, started_at)`; trigger `studio_runs_finished_fixed` refusing any change to a finished row |
+| `studio_edit_log` | `workspace_id`, `edit_id`, `revision`, `actor jsonb`, `commands jsonb` (array, 1–20), `base_number`, `fingerprints jsonb` (object, by render key), `duration_ms` (the merged length after the revision, which a cut of it must match, §5.2), `at`; PK `(workspace_id, edit_id, revision)`; FK to `studio_edits`; trigger `studio_edit_log_append_only` refusing update and delete |
+| `studio_runs` | as §8.1 with checks: `node` and `job_kind` in their lists, `aspect` in the four keys, `step` 1–14, `status` in four, `cost_minor` and `currency` (`^[A-Z]{3}$`) and `cost_basis` all null or all set, `finished_at` set exactly when the status is not `running`, an agent's run names its connection and a person's its user alone, text lengths; PK `(workspace_id, id)`; FK `(workspace_id, project_id)` → areas; unique `(workspace_id, request_key)`; index `(workspace_id, project_id, started_at)`; trigger `studio_runs_finished_fixed` refusing any change to a finished row |
 | `studio_models` | as §9.2; `api_key_id` → `api_keys (id)`; `kinds text[]` non-empty, every element in the list; `price_*` all null or all set; unique `(workspace_id, api_key_id, key)` |
 | `studio_model_settings` | `workspace_id` PK → `workspaces`, `data jsonb` (object), `revision > 0`, `updated_at` |
 
@@ -1174,8 +1209,10 @@ indexes and the five tables. It is never a rollback step for binaries (§13.4).
 `ProductionProject.studio: Option<AreaStudio>` (§2–§9), `AreaHints.kind`, `AreaHints.aspects`,
 `AreaStep.text`, `.edited`, `.proposal`, `RedoRequest.node`, `.items`, `Composition.studio`; and, in PR 1,
 `#[serde(flatten)] unknown: BTreeMap<String, Value>` on `ProductionProject`, `AreaStep`, `RedoRequest`,
-`AreaHints` and `PackageVersion`, so a binary rolled back past a later PR writes the fields it does not
-know back unchanged (the pattern of `Material::unknown`, D47).
+`AreaHints` and `PackageVersion` (and on the new `AreaStudio`, `EditDocument` and `ModelSettings`), so
+a binary rolled back past a later PR writes the fields it does not know back unchanged (the pattern of
+`Material::unknown`, D47). The new enums (`StudioKind`, `Aspect`, `StudioMode`, `JobKind`, `RedoKind`)
+are closed: a later PR that adds a value must make its readers tolerate it before writing it.
 
 ### 13.3 Module gating and permissions
 
@@ -1309,7 +1346,7 @@ key on a panel-only route is refused), the twin parity of `studio_get`, `edit_co
 
 | PR | Branch | Scope | Depends on | Ships alone because |
 |---|---|---|---|---|
-| 1 | `feat/studio-store` | 0058 and its down; the `unknown` maps of §13.2 and the new tolerant fields (types only, nothing writes them); `jt_studio::edit` (document, limits, merge, commands, fingerprints) and `jt_studio::media_head`; ports `studio_edits`, `studio_runs`, `studio_models` (+ settings) with pg repos, fakes and contract tests; `WakeReason::{ContentEdited, StepApproved}` (produced nowhere yet). Files: `rust/migrations/0058_*`, `crates/domain/jt_studio/src/{edit,media_head}.rs`, `crates/jt_app/src/ports/{studio_edits,studio_runs,studio_models,production_projects,wake}.rs`, `crates/adapters/jt_pg/src/repos/studio_*.rs`, `crates/jt_testkit/src/fakes/studio_*.rs` | — | no catalog row, route or tool reaches the tables; the tolerant fields change no behaviour and make every later rollback keep the studio's data |
+| 1 | `feat/studio-store` | 0058 and its down; the `unknown` maps of §13.2 and the new tolerant fields (types only, nothing writes them); `jt_studio::edit` (document, limits, merge, commands, fingerprints) and `jt_studio::media_head`; ports `studio_edits`, `studio_runs`, `studio_models` (+ settings) with pg repos, fakes and contract tests; `WakeReason::{ContentEdited, StepApproved}` (produced nowhere yet). Files: `rust/migrations/0058_*`, `crates/domain/jt_studio/src/{edit,media_head}.rs`, `crates/jt_app/src/ports/{studio_edits,studio_runs,studio_models,production_projects,wake}.rs`, `crates/adapters/jt_pg/src/repos/studio/{edits,runs,models}.rs`, `crates/jt_testkit/src/fakes/studio_*.rs`, `crates/jt_testkit/src/studio_edit_contract.rs` | — | no catalog row, route or tool reaches the tables; the tolerant fields change no behaviour and make every later rollback keep the studio's data |
 | 2 | `feat/studio-agent` | `content.studio_get`, `edit_plan`, `edit_command` (both actors), `render_add` (compositions, origin, head checks, proxies), `run_record`, `models_declare`, `models_list`; `area_progress` (`text`, `kind`, `aspects`, locked steps, request answering, guided gates), `area_claim` answer, `area_deliver` checks and the text check over captions, overlays and voice; `work.pending` `studio` and `studio_models_declare`; hints, tool descriptions, the workflow text; `docs/operations/studio.md`. Files: `crates/jt_app/src/usecases/content/studio/{mod,nodes,status,edit,renders,runs,models,gates}.rs`, `content/{areas,delivery,mod}.rs`, `usecases/{work,modules}.rs`, `catalog.rs`, `crates/adapters/jt_mcp/src/tools/content.rs`, `jt_panel_http/src/routes/content.rs` (the twin routes) | 1 | additive for agents: every input is optional, and the gates and locks fire only on state a person sets (PR 4); a production without a document delivers as before |
 | 3 | `feat/studio-preview-files` | `FileStore::preview_url` and `read_range_stream` (port, disk store, default); `serve.rs` purpose `preview` with Range, its pool and cache header; `studio.file_stream`; `video/quicktime` for sources with `media_not_postable`; M-D41 and M-D60 amended in the 2026-11-03 spec. Files: `crates/adapters/jt_files/src/{lib,serve}.rs`, `crates/jt_app/src/ports/files.rs`, `usecases/studio/files.rs`, `jt_panel_http/src/{lib.rs,routes/studio.rs,routes/mod.rs}` | 1 (none in code; ordered for the pins) | nothing signs a preview address before PR 4; the streaming route is unused until PR 5 |
 | 4 | `feat/studio-person` | `content.studio_graph`, `studio_node` (previews signed `preview`), `studio_set`, `step_edit`, `step_approve`, `models_default_set`; `area_redo` `node` and `RedoRequest.items`; `files_add` target `node`; the hand-change-after-delivery redo; the wake sites of §10.4; `PostRow.actions.studio` and the two waits; the person work items. Files: `content/studio/{graph,person}.rs`, `content/{areas,compose,posts}.rs`, `usecases/{wake,work}.rs`, `jt_panel_http/src/routes/content.rs` | 2, 3 | **paired with PR 5** (one deploy): the two new row waits point at `Stüdyoda aç`, which PR 5 draws |
