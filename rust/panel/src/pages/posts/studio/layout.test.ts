@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { composedGraph, graphOf, legacyGraph, photoGraph, studioNode, undecidedGraph, videoNodes } from '@/test/postsStudio';
+import { composedGraph, deliveredGraph, graphOf, legacyGraph, photoGraph, studioNode, undecidedGraph, videoNodes } from '@/test/postsStudio';
 import { bounds, DESK, edgesOf, handlesOf, NODE_SIZE, PHONE, placeNodes, readingOrder } from './layout';
-import { initialView, READABLE_ZOOM } from './StudioCanvas';
+import { deskHeight, fitLine, READABLE_ZOOM, reveal, startOf } from './StudioCanvas';
 
 // The canvas's pure layout (design 2026-11-29 §11.3, D32): the server's grid to pixels at fixed
 // sizes, the phone's transposition, and the edges drawn from the node keys.
@@ -150,14 +150,47 @@ describe('the edges', () => {
   });
 });
 
-describe('the first view of a desk', () => {
-  it('shows a line that fits whole and centred, and a long one from its start at a readable size', () => {
+describe('a desk’s view of the line', () => {
+  const desk = (nodes = videoNodes()) => placeNodes(nodes, 'desk');
+
+  it('fits a line whole and centred when it reads at 0.6 or more, the canvas as tall as the line', () => {
     const short = { x: 0, y: 0, width: 664, height: 72 };
-    expect(initialView(short, 1000, 400)).toEqual({ x: (1000 - 664) / 2, y: (400 - 72) / 2, zoom: 1 });
-    const long = bounds(placeNodes(videoNodes(), 'desk'));
-    const view = initialView(long, 900, 400);
+    expect(fitLine(short, 1000, 400)).toEqual({ x: (1000 - 664) / 2, y: 24 + (400 - 24 - 56 - 72) / 2, zoom: 1 });
+    // The video's line (2104 px) fits whole at 0.6 in a canvas 1310 wide.
+    const box = bounds(desk());
+    const view = fitLine(box, 1400, deskHeight(box, 1400));
+    expect(view.zoom).toBeCloseTo((1400 - 48) / 2104);
+    expect(view.x + box.x * view.zoom).toBeCloseTo(24);
+    expect(view.x + (box.x + box.width) * view.zoom).toBeCloseTo(1400 - 24);
+    expect(deskHeight(box, 1400)).toBe(Math.ceil(box.height * view.zoom + 48 + 56));
+  });
+
+  it('starts a line too long for 0.6 at its first node not done, the rest a pan away, never past its end', () => {
+    const placed = desk();
+    const box = bounds(placed);
+    const start = startOf(placed)!;
+    // Ham çekim, Fikir, Senaryo and Malzeme are done: the line starts at Kurgu.
+    expect(start.id).toBe('edit');
+    const view = fitLine(box, 726, deskHeight(box, 726), start.x);
     expect(view.zoom).toBe(READABLE_ZOOM);
-    expect(view.x).toBe(24 - long.x * READABLE_ZOOM);
+    expect(view.x + start.x * view.zoom).toBeCloseTo(24);
+    // A delivered line starts at its posts, but shows as much of it as the canvas holds.
+    const delivered = desk(deliveredGraph().nodes);
+    const end = bounds(delivered);
+    const late = fitLine(end, 1166, deskHeight(end, 1166), startOf(delivered)!.x);
+    expect(late.x + (end.x + end.width) * late.zoom).toBeCloseTo(1166 - 24);
+    // All done and too long: from its start.
+    expect(startOf(desk(videoNodes().map((n) => ({ ...n, status: 'done_agent' as const }))))!.id).toBe('source');
+  });
+
+  it('brings an opened node into view, moving no more than it must', () => {
+    const view = { x: -400, y: 0, zoom: 0.5 };
+    const rect = { x: 0, y: 0, width: 184, height: 72 };
+    // At the left edge it comes to the margin; already in view it stays.
+    expect(reveal(view, rect, 700, 300)).toEqual({ x: 24, y: 24, zoom: 0.5 });
+    expect(reveal({ x: 100, y: 50, zoom: 0.5 }, rect, 700, 300)).toEqual({ x: 100, y: 50, zoom: 0.5 });
+    // Past the right edge it comes back just inside.
+    expect(reveal({ x: 0, y: 50, zoom: 0.5 }, { ...rect, x: 1400 }, 700, 300).x).toBe(700 - 24 - 1584 * 0.5);
   });
 });
 
