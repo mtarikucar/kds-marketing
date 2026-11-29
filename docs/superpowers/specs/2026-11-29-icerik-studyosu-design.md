@@ -706,11 +706,18 @@ Added (PR 3):
    whose `ftyp` box does not fit in them is refused), holding a chunk at a time; a declared length
    over the type's limit is refused before the body is read, a body that grows past it as it comes
    (`VALIDATION {field: media, reason: too_large, max_bytes}`), one that sends nothing for 60 s
-   (`STREAM_IDLE`, `{field: body, reason: idle}`) or runs past 30 minutes however steadily it sends
-   (`STREAM_DEADLINE`, `{field: body, reason: deadline}`) too. While its body is read a request
-   takes one of its workspace's 4 stream turns (32 across workspaces, `UploadKind::Stream` of the
-   device bridge's `UploadTurns`); none within 10 s is `UPSTREAM_UNAVAILABLE upload_turns_taken`, as
-   the bridge's uploads answer. The answer is the stored file, the same `StoredFile` JSON
+   (`STREAM_IDLE`, `{field: body, reason: idle}`), comes slower than 16 KiB/s on average once its
+   first two minutes are past (`STREAM_RATE_FLOOR`, `STREAM_RATE_GRACE`, `{field: body, reason:
+   too_slow, min_bytes_per_second}`) or runs past 30 minutes however steadily it sends
+   (`STREAM_DEADLINE`, `{field: body, reason: deadline}`, telling the client to send smaller parts)
+   too. The floor sits under what the deadline itself asks of a part (a 50 MB part needs about
+   27 KiB/s to land within 30 minutes, the panel's 32 MB parts about 17.4 KiB/s; a slow home uplink
+   of 256 kbit/s sends about 31 KiB/s), so it never refuses a part that could land; it cuts off a
+   body that only trickles to hold a turn within about three minutes instead of thirty. While its
+   body is read a request takes one of its workspace's 4 stream turns (32 across workspaces,
+   `UploadKind::Stream` of the device bridge's `UploadTurns`), of which one person holds at most 2
+   (`STREAM_TURNS_PER_PERSON`, `UploadTurns::take_stream`); none within 10 s is `UPSTREAM_UNAVAILABLE
+   upload_turns_taken`, as the bridge's uploads answer. The answer is the stored file, the same `StoredFile` JSON
    `POST /api/studio/files` answers (`{id, workspace_id, mime, filename, sha256, created_at,
    cleanup_due_at, deleted_at, size_bytes}`). Replayed by `X-Jeeta-Request-Key` (its own namespace,
    `studio.file_stream`), the replay's payload being the name, the type and the person: a retry by
@@ -758,8 +765,11 @@ Added (PR 3):
    last step can be repeated: the file's id is derived from the upload's (`promoted_id`), and any
    request under the key, a question or a part, that finds the upload holding all its bytes, or its
    file promoted but not recorded (the record failed, or the server stopped in between), finishes it
-   without reading a byte; a promoted file is never deleted because its record failed (one never
-   recorded goes with the orphan sweep). After it the request key answers that file to that person,
+   without reading a byte, when that file is the one the request names (its type, name and length;
+   else `upload_changed` naming the file the key holds, which is left to the orphan sweep, so a
+   promoted file is never bound to another file's name); a promoted file is never deleted because
+   its record failed (one never recorded goes with the orphan sweep), and never promoted over
+   another file of its id (the store refuses `CONFLICT file_exists` and keeps the staged upload). After it the request key answers that file to that person,
    whatever part or question comes.
 
    **The client's rule.** After any part that fails (a refusal, a `5xx`, a timeout, a dropped

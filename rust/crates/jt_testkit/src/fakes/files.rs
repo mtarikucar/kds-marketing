@@ -239,6 +239,21 @@ impl FileStore for MemoryFiles {
                 Some((upload, bytes)) if bytes.len() as u64 != upload.total => {
                     return Err(stage_conflict("upload_offset", bytes.len() as u64));
                 }
+                // Another file under the id is never replaced; the staged upload is kept.
+                Some((_, bytes))
+                    if self
+                        .files
+                        .lock()
+                        .unwrap()
+                        .get(&(ws, file))
+                        .is_some_and(|other| &other.bytes != bytes) =>
+                {
+                    return Err(AppError {
+                        code: jt_app::error::ErrorCode::Conflict,
+                        message: "another file has that id; the staged upload is kept".into(),
+                        details: serde_json::json!({"reason":"file_exists"}),
+                    });
+                }
                 Some(_) => staged.remove(&(ws, id)),
                 None => None,
             }

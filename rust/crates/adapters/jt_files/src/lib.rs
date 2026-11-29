@@ -660,10 +660,25 @@ impl DiskFiles {
         };
         let upload = staged.upload;
         // Read again under the lock: a writer may have appended before it let go.
-        let received = io(file.metadata())?.len() - (4 + STAGE_AREA) as u64;
+        let meta = io(file.metadata())?;
+        let received = meta.len() - (4 + STAGE_AREA) as u64;
         if received != upload.total {
             return Err(stage_conflict("upload_offset", received));
         }
+        // Another file under the id is never replaced: the staged upload stays as it is.
+        let dest = anchored(&parent).join(file_id.to_string());
+        let staged_inode = (meta.dev(), meta.ino());
+        let linked = |dest: &Path| -> Result<Option<bool>, AppError> {
+            match std::fs::symlink_metadata(dest) {
+                Ok(m) => Ok(Some((m.dev(), m.ino()) == staged_inode)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(_) => Err(storage()),
+            }
+        };
+        if linked(&dest)? == Some(false) {
+            return Err(id_taken());
+        }
+        let begun = upload.clone();
         let mut hasher = Sha256::new();
         let mut head = Vec::with_capacity(HEAD_BYTES);
         let mut chunk = vec![0u8; READ_CHUNK];
@@ -701,10 +716,19 @@ impl DiskFiles {
         io(file.seek(std::io::SeekFrom::Start(4)))?;
         io(file.write_all(&header))?;
         io(file.sync_all())?;
-        match std::fs::hard_link(&path, anchored(&parent).join(file_id.to_string())) {
+        match std::fs::hard_link(&path, &dest) {
             Ok(()) => {}
-            // Linked already (an earlier finish stopped before its staged name went).
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            // Linked already: this staged file itself (an earlier finish stopped before its staged
+            // name went), or another file that took the id meanwhile, which is never replaced:
+            // the staged upload is put back as it was begun, and kept.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if linked(&dest)? != Some(true) {
+                    io(file.seek(std::io::SeekFrom::Start(0)))?;
+                    io(file.write_all(&stage_area(&begun)?))?;
+                    io(file.sync_all())?;
+                    return Err(id_taken());
+                }
+            }
             Err(_) => return Err(storage()),
         }
         // The staged name goes while the lock is held, so no reader meets its header as a broken
@@ -935,6 +959,15 @@ fn same_file(a: &StagedUpload, b: &StagedUpload) -> bool {
 /// The staged file of upload `id` in tenant directory `parent`.
 fn stage_path(parent: &File, id: uuid::Uuid) -> PathBuf {
     anchored(parent).join(format!(".{id}.part"))
+}
+
+/// `CONFLICT` `file_exists`: a staged upload is never promoted over another file of its id.
+fn id_taken() -> AppError {
+    AppError {
+        code: jt_app::error::ErrorCode::Conflict,
+        message: "another file has that id; the staged upload is kept".into(),
+        details: serde_json::json!({"reason":"file_exists"}),
+    }
 }
 
 /// The length and area a staged file of `upload` begins with ([`STAGE_AREA`]).

@@ -117,7 +117,8 @@ pub fn validate_head(mime: &str, filename: &str, size: u64, head: &[u8]) -> Resu
 /// ([`validate_upload`]).
 pub fn validate_intake(mime: &str, filename: &str, size: u64, head: &[u8]) -> Result<(), AppError> {
     validate_head(mime, filename, size, head)?;
-    if mime == "video/mp4" && head.get(4..12) == Some(b"ftypqt  ".as_slice()) {
+    let whole = head.len() as u64 == size;
+    if mime == "video/mp4" && mp4_file_type(head, whole).is_some_and(|ftyp| &ftyp[..4] == b"qt  ") {
         return Err(invalid());
     }
     Ok(())
@@ -355,6 +356,16 @@ pub const STREAM_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
 /// The longest one streamed request (a whole file or one part) may take, however steadily its
 /// client sends: a 200 MB file in one request at about 111 KB/s, a part at a twentieth of that.
 pub const STREAM_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+/// The slowest a streamed request's body may come, on average since it began, once
+/// [`STREAM_RATE_GRACE`] has passed: 16 KiB/s. Any part that can land within [`STREAM_DEADLINE`]
+/// comes faster than that (a part of [`PART_LIMIT`] needs about 27 KiB/s, the panel's 32 MB parts
+/// about 17.4 KiB/s), and a slow home uplink of 256 kbit/s sends about 31 KiB/s: so the floor
+/// never refuses a part that could land, while a body that only trickles, to hold one of the
+/// workspace's stream turns, is cut off within a few minutes instead of half an hour.
+pub const STREAM_RATE_FLOOR: u64 = 16 * 1024;
+/// How long a streamed request's body may come slower than [`STREAM_RATE_FLOOR`] before the floor
+/// applies: a connection's slow start, a phone waking its radio.
+pub const STREAM_RATE_GRACE: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// `studio.file_stream`'s request, as its route reads it off the request's headers; the body is
 /// the file itself.
@@ -494,7 +505,7 @@ fn upload_changed(s: &Staged) -> AppError {
 /// A store's `CONFLICT` about staged upload `id` (`FileStore::stage_append`) as this route answers
 /// it: `upload_busy` says where the part it is a retry of started (`start`, the other writer's
 /// bytes still coming), the others what the store holds; and of what length (`total`); any other
-/// error as it is.
+/// error, and a conflict of another reason (`file_exists`), as it is.
 async fn store_conflict(
     d: &Deps,
     ws: WorkspaceId,
@@ -513,7 +524,8 @@ async fn store_conflict(
             Ok(Some(s)) => upload_changed(&s),
             _ => upload_conflict("upload_changed", held, total),
         },
-        _ => upload_conflict("upload_offset", held, total),
+        Some("upload_offset") => upload_conflict("upload_offset", held, total),
+        _ => e,
     }
 }
 
@@ -542,13 +554,24 @@ fn stalled(idle: std::time::Duration) -> AppError {
 }
 
 /// `VALIDATION` naming `body`: a request that ran past [`STREAM_DEADLINE`].
-fn too_slow() -> AppError {
+fn past_deadline() -> AppError {
     AppError::validation(
         format!(
-            "one request may take at most {} minutes: send the file in parts",
+            "one request may take at most {} minutes: send smaller parts",
             STREAM_DEADLINE.as_secs() / 60
         ),
         json!({"field":"body","reason":"deadline"}),
+    )
+}
+
+/// `VALIDATION` naming `body`: a body that came slower than [`STREAM_RATE_FLOOR`] on average.
+fn too_slow() -> AppError {
+    AppError::validation(
+        format!(
+            "the body came at under {} KiB/s: send smaller parts, or on a faster connection",
+            STREAM_RATE_FLOOR / 1024
+        ),
+        json!({"field":"body","reason":"too_slow","min_bytes_per_second":STREAM_RATE_FLOOR}),
     )
 }
 
@@ -561,7 +584,8 @@ struct HeadCheck {
 }
 
 /// A request's body as the store takes it: at most `max` bytes (exactly `max` when `exact`, a
-/// part), something every [`STREAM_IDLE`], all of it within [`STREAM_DEADLINE`]; with `head`,
+/// part), something every [`STREAM_IDLE`], at [`STREAM_RATE_FLOOR`] or faster on average once
+/// [`STREAM_RATE_GRACE`] has passed, all of it within [`STREAM_DEADLINE`]; with `head`,
 /// held back until its first [`crate::usecases::files::HEAD_BYTES`] bytes are of the type named,
 /// so nothing of a file of another type is kept. What it was refused for is kept in `fault`, which
 /// the caller answers instead of the store's own error.
@@ -594,16 +618,19 @@ impl<'a> Body<'a> {
     async fn pull(&mut self) -> Result<Option<Vec<u8>>, AppError> {
         let left = STREAM_DEADLINE.saturating_sub(self.started.elapsed());
         if left.is_zero() {
-            return Err(too_slow());
+            return Err(past_deadline());
         }
         let Ok(next) = tokio::time::timeout(STREAM_IDLE.min(left), self.source.next_chunk()).await
         else {
             return Err(if self.started.elapsed() >= STREAM_DEADLINE {
-                too_slow()
+                past_deadline()
             } else {
                 stalled(STREAM_IDLE)
             });
         };
+        if self.slow() {
+            return Err(too_slow());
+        }
         let Some(chunk) = next? else {
             if self.exact && self.read != self.max {
                 return Err(part_length(self.max));
@@ -619,6 +646,17 @@ impl<'a> Body<'a> {
             });
         }
         Ok(Some(chunk))
+    }
+
+    /// Whether the body, past [`STREAM_RATE_GRACE`], came slower than [`STREAM_RATE_FLOOR`] on
+    /// average since it began.
+    fn slow(&self) -> bool {
+        let elapsed = self.started.elapsed();
+        if elapsed < STREAM_RATE_GRACE {
+            return false;
+        }
+        let owed = u128::from(STREAM_RATE_FLOOR) * elapsed.as_millis() / 1000;
+        u128::from(self.read) < owed
     }
 
     async fn next(&mut self) -> Result<Option<Vec<u8>>, AppError> {
@@ -738,8 +776,9 @@ async fn replay(
 /// written to the file store as it comes (`FileStore::put_stream`: the disk store holds a chunk
 /// at a time), never decoded from base64 nor held whole; a declared length over the limit is
 /// refused before it is read, and so is a body that grows past it, sends nothing for
-/// [`STREAM_IDLE`] or runs past [`STREAM_DEADLINE`]. A request takes one of its workspace's stream
-/// turns (`UploadKind::Stream`) while its body is read. Replayed by `request_key`: a retry by the
+/// [`STREAM_IDLE`], comes slower than [`STREAM_RATE_FLOOR`] or runs past [`STREAM_DEADLINE`]. A
+/// request takes one of its workspace's stream turns (`UploadKind::Stream`, at most
+/// `STREAM_TURNS_PER_PERSON` of them a person's) while its body is read. Replayed by `request_key`: a retry by the
 /// same person answers the file stored the first time without reading its body again. Answers the
 /// stored file as [`file_upload`] does; the ledger records it as `studio.file_upload`
 /// (`via: stream`).
@@ -767,10 +806,7 @@ pub async fn file_stream(
     }
     let _turn = d
         .device_uploads
-        .take(
-            ctx.workspace_id,
-            crate::usecases::devices::uploads::UploadKind::Stream,
-        )
+        .take_stream(ctx.workspace_id, who.by)
         .await?;
     let id = FileId(d.ids.uuid());
     let mut body = Body::new(source, who.max, false, None);
@@ -809,6 +845,27 @@ async fn finish(
         Ok(file) => file,
         Err(e) => return Err(store_conflict(d, ws, id, e, at, total).await),
     };
+    adopt(d, ctx, i, who, file, total).await
+}
+
+/// Promoted file `file` of the request's upload, recorded as [`file_stream`] records one: only
+/// when it is the file the request names (its type, name and length). Another is `CONFLICT`
+/// `upload_changed` naming the file the key holds, recorded by no one, left to the orphan sweep: a
+/// promoted file whose record failed is never bound to another file's name.
+async fn adopt(
+    d: &Deps,
+    ctx: &Ctx,
+    i: &FileStreamInput,
+    who: &Sender,
+    file: StoredFile,
+    total: u64,
+) -> Result<StreamOut, AppError> {
+    if file.mime != who.mime || file.filename != i.filename || file.size_bytes != total {
+        let mut e = upload_conflict("upload_changed", file.size_bytes, file.size_bytes);
+        e.details["mime"] = json!(file.mime);
+        e.details["filename"] = json!(file.filename);
+        return Err(e);
+    }
     let mut kept = Staging::new();
     file_stream_in(d, ctx, &i.request_key, &who.payload, file, &mut kept)
         .await
@@ -836,7 +893,8 @@ async fn finish(
 ///   bytes, its size, its hash), recorded and answered as one; a type its bytes are not drops
 ///   what was staged. Until then each part answers `{received, total}`. The last step can be
 ///   repeated: any part or question of an upload holding all its bytes, or whose file was
-///   promoted but not recorded, finishes it. After it, the key answers the stored file.
+///   promoted but not recorded, finishes it, when that file is the one the request names (its
+///   type, name and length; else `upload_changed`). After it, the key answers the stored file.
 async fn file_part(
     d: &Deps,
     ctx: &Ctx,
@@ -890,12 +948,7 @@ async fn file_part(
         Some(_) => {}
         // Promoted already but not recorded (its record failed, or it stopped in between).
         None => match d.files.stage_finish(ws, id, promoted_id(id)).await {
-            Ok(file) => {
-                let mut kept = Staging::new();
-                return file_stream_in(d, ctx, &i.request_key, &who.payload, file, &mut kept)
-                    .await
-                    .map(StreamOut::Stored);
-            }
+            Ok(file) => return adopt(d, ctx, i, who, file, total).await,
             Err(e) if e.code == ErrorCode::NotFound => {}
             Err(e) => return Err(store_conflict(d, ws, id, e, start, total).await),
         },
@@ -906,10 +959,7 @@ async fn file_part(
             total,
         }));
     };
-    let _turn = d
-        .device_uploads
-        .take(ws, crate::usecases::devices::uploads::UploadKind::Stream)
-        .await?;
+    let _turn = d.device_uploads.take_stream(ws, who.by).await?;
     let upload = match staged {
         Some(s) if s.received != start => {
             return Err(upload_conflict("upload_offset", s.received, total));

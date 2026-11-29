@@ -1931,15 +1931,46 @@ async fn a_stream_takes_a_turn_while_its_body_is_read() {
     .unwrap();
 }
 
-/// A body that sends nothing for a minute is refused `idle`; one that keeps sending but runs past
-/// half an hour is refused `deadline`, a whole file's as a part's; nothing of either is kept.
+/// `chunk` bytes every `every`, `left` in all, the first chunk starting with `head`: a client
+/// sending steadily (a paused clock's test).
+struct Steady {
+    every: std::time::Duration,
+    chunk: usize,
+    left: usize,
+    head: Option<Vec<u8>>,
+}
+#[async_trait::async_trait]
+impl jt_app::ports::files::ByteSource for Steady {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, jt_app::error::AppError> {
+        if self.left == 0 {
+            return Ok(None);
+        }
+        tokio::time::sleep(self.every).await;
+        let mut chunk = self.head.take().unwrap_or_default();
+        chunk.resize(self.chunk.min(self.left), 3);
+        self.left -= chunk.len();
+        Ok(Some(chunk))
+    }
+}
+
+/// A body that sends nothing for a minute is refused `idle`; one that trickles slower than
+/// 16 KiB/s on average is refused `too_slow` once its first two minutes are past, a whole file's as
+/// a part's; a steady one above the floor lands, or, past half an hour, is refused `deadline`
+/// (with a word to send smaller parts). Nothing of a refused one is kept.
 #[tokio::test(start_paused = true)]
 async fn a_streamed_request_is_bounded_in_time() {
-    use jt_app::usecases::studio::files::{STREAM_DEADLINE, STREAM_IDLE};
+    use jt_app::usecases::studio::files::{
+        STREAM_DEADLINE, STREAM_IDLE, STREAM_RATE_FLOOR, STREAM_RATE_GRACE,
+    };
     let (w, files) = parts_world().await;
     assert_eq!(
-        (STREAM_IDLE.as_secs(), STREAM_DEADLINE.as_secs()),
-        (60, 1800)
+        (
+            STREAM_IDLE.as_secs(),
+            STREAM_DEADLINE.as_secs(),
+            STREAM_RATE_FLOOR,
+            STREAM_RATE_GRACE.as_secs()
+        ),
+        (60, 1800, 16 * 1024, 120)
     );
     let bytes = movie(1000);
     let reason = |e: &jt_app::error::AppError| {
@@ -1967,7 +1998,8 @@ async fn a_streamed_request_is_bounded_in_time() {
         .unwrap_err();
     assert_eq!(reason(&e), bounded("idle"));
     assert_eq!(started.elapsed().as_secs(), 60);
-    // A byte every 50 seconds: never idle, and cut off at half an hour.
+    // A byte every 50 seconds: never idle, but under the floor, cut off at its first byte past
+    // the first two minutes.
     let started = tokio::time::Instant::now();
     let mut slow = Trickle {
         every: std::time::Duration::from_secs(50),
@@ -1976,8 +2008,9 @@ async fn a_streamed_request_is_bounded_in_time() {
     let e = file_stream(&w.d, &w.ctx, part("slow", 1000, 0, 99), &mut slow)
         .await
         .unwrap_err();
-    assert_eq!(reason(&e), bounded("deadline"));
-    assert_eq!(started.elapsed().as_secs(), 1800);
+    assert_eq!(reason(&e), bounded("too_slow"));
+    assert_eq!(e.details["min_bytes_per_second"], 16 * 1024);
+    assert_eq!(started.elapsed().as_secs(), 150);
     // A whole file too.
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
     png.resize(100, 1);
@@ -1993,8 +2026,57 @@ async fn a_streamed_request_is_bounded_in_time() {
     )
     .await
     .unwrap_err();
+    assert_eq!(reason(&e), bounded("too_slow"));
+    // 20 KiB a second, as a slow home uplink sends: a part of 2.5 MB lands, in over two minutes.
+    let head = movie(64);
+    let kib = 1024;
+    let mut steady = Steady {
+        every: std::time::Duration::from_secs(1),
+        chunk: 20 * kib,
+        left: 2560 * kib,
+        head: Some(head.clone()),
+    };
+    let total = 3 * 1024 * kib as u64;
+    let started = tokio::time::Instant::now();
+    let out = file_stream(
+        &w.d,
+        &w.ctx,
+        part("steady", total, 0, 2560 * kib as u64 - 1),
+        &mut steady,
+    )
+    .await
+    .unwrap();
+    assert_eq!(out, received(2560 * kib as u64, total));
+    assert_eq!(started.elapsed().as_secs(), 128);
+    // At that rate a 40 MB part takes over half an hour: cut off at the deadline.
+    let total = 100 * 1024 * kib as u64;
+    let mut long = Steady {
+        every: std::time::Duration::from_secs(1),
+        chunk: 20 * kib,
+        left: 40 * 1024 * kib,
+        head: Some(head),
+    };
+    let started = tokio::time::Instant::now();
+    let e = file_stream(
+        &w.d,
+        &w.ctx,
+        part("long", total, 0, 40 * 1024 * kib as u64 - 1),
+        &mut long,
+    )
+    .await
+    .unwrap_err();
     assert_eq!(reason(&e), bounded("deadline"));
-    assert!(files.staged.lock().unwrap().is_empty());
+    assert!(e.message.contains("send smaller parts"), "{}", e.message);
+    assert_eq!(started.elapsed().as_secs(), 1800);
+    // Only the steady part is held.
+    let held: Vec<u64> = files
+        .staged
+        .lock()
+        .unwrap()
+        .values()
+        .map(|(_, held)| held.len() as u64)
+        .collect();
+    assert_eq!(held, vec![2560 * kib as u64]);
     assert!(files.files.lock().unwrap().is_empty());
 }
 
@@ -2010,6 +2092,30 @@ async fn an_mp4_whose_major_brand_is_quicktimes_is_refused_coming_in() {
     mov.resize(5000, 7);
     let media = |e: jt_app::error::AppError| (e.code, e.details["field"].clone());
     let invalid = (jt_app::error::ErrorCode::Validation, json!("media"));
+    // Its `ftyp` box in the 64-bit size form (size 1, then the size in eight bytes) is read the
+    // same: a QuickTime major brand is refused as an MP4, an MP4 one taken.
+    let large = |major: &[u8; 4]| {
+        let mut bytes = [0, 0, 0, 1].to_vec();
+        bytes.extend_from_slice(b"ftyp");
+        bytes.extend_from_slice(&32u64.to_be_bytes());
+        bytes.extend_from_slice(major);
+        bytes.extend_from_slice(b"\0\0\0\0isomqt  ");
+        bytes.resize(5000, 7);
+        bytes
+    };
+    for (major, refused) in [(b"qt  ", true), (b"isom", false)] {
+        let input = serde_json::from_value(json!({
+            "request_key": format!("large-{}", refused), "filename":"a.mp4", "mime":"video/mp4",
+            "content":{"kind":"bytes_base64","data":STANDARD.encode(large(major))}
+        }))
+        .unwrap();
+        let out = file_upload(&w.d, &w.ctx, input).await;
+        assert_eq!(out.is_err(), refused, "{out:?}");
+        if let Err(e) = out {
+            assert_eq!(media(e), invalid);
+        }
+    }
+    files.files.lock().unwrap().clear();
     let input = serde_json::from_value(json!({
         "request_key":"mp4", "filename":"a.mp4", "mime":"video/mp4",
         "content":{"kind":"bytes_base64","data":STANDARD.encode(&mov)}
@@ -2163,4 +2269,129 @@ async fn a_staged_upload_never_stops_the_cleanup() {
     files.writing.lock().unwrap().remove(&key);
     assert_eq!(cleanup_files(&w.d, w.f.ws).await.unwrap(), 0);
     assert!(files.staged.lock().unwrap().is_empty());
+}
+
+/// A promoted file is adopted only as the file it is: after A's record failed, B sent under the
+/// same key (another total, name or type), or a question about it, is `upload_changed` naming A,
+/// and A is bound to no other name; A's own last part again adopts it.
+#[tokio::test]
+async fn a_promoted_file_is_adopted_only_as_the_file_it_is() {
+    use jt_app::error::ErrorCode::Conflict;
+    use jt_app::usecases::studio::files::{promoted_id, upload_id};
+    let (w, files) = parts_world().await;
+    let bytes = movie(1000);
+    file_stream(
+        &w.d,
+        &w.ctx,
+        part("k", 1000, 0, 599),
+        &mut jt_testkit::fakes::files::Chunks::of(&bytes[..600]),
+    )
+    .await
+    .unwrap();
+    files.fail_next_exists.store(true, Ordering::SeqCst);
+    file_stream(
+        &w.d,
+        &w.ctx,
+        part("k", 1000, 600, 999),
+        &mut jt_testkit::fakes::files::Chunks::of(&bytes[600..]),
+    )
+    .await
+    .unwrap_err();
+    let a = promoted_id(upload_id(w.f.ws, user(&w), "k"));
+    let other_name = |input: FileStreamInput| FileStreamInput {
+        filename: "IMG_0009.MOV".into(),
+        ..input
+    };
+    let other_type = |input: FileStreamInput| FileStreamInput {
+        content_type: Some("video/mp4".into()),
+        filename: "IMG_0002.mp4".into(),
+        ..input
+    };
+    for input in [
+        part("k", 2000, 0, 99),
+        other_name(part("k", 1000, 0, 99)),
+        other_type(part("k", 1000, 0, 99)),
+        ask("k", 2000),
+        other_name(ask("k", 1000)),
+    ] {
+        let e = file_stream(&w.d, &w.ctx, input, &mut Untouched)
+            .await
+            .unwrap_err();
+        assert_eq!(refusal(&e), (Conflict, "upload_changed".into(), Some(1000)));
+        assert_eq!(
+            (&e.details["mime"], &e.details["filename"]),
+            (&json!("video/quicktime"), &json!("IMG_0002.MOV"))
+        );
+    }
+    // Recorded by no one, its bytes left for the orphan sweep.
+    assert!(w.uow.snapshot().studio.files.iter().all(|f| f.id != a));
+    assert_eq!(w.d.files.read(w.f.ws, a).await.unwrap().bytes, bytes);
+    // A's own question adopts it.
+    let file = file_stream(&w.d, &w.ctx, ask("k", 1000), &mut Untouched)
+        .await
+        .map(finished)
+        .unwrap();
+    assert_eq!(file.id, a);
+    assert_eq!(uploads_recorded(&w, a), 1);
+}
+
+/// One person holds at most two of their workspace's stream turns at once: their third request
+/// waits for one and is answered `upload_turns_taken`, while another person still gets a turn.
+#[tokio::test]
+async fn a_person_holds_at_most_two_stream_turns() {
+    use jt_app::usecases::devices::uploads::{STREAM_TURNS_PER_PERSON, UploadLimits, UploadTurns};
+    assert_eq!(STREAM_TURNS_PER_PERSON, 2);
+    let (mut w, files) = parts_world().await;
+    w.d.device_uploads = Arc::new(UploadTurns::new(UploadLimits {
+        turn_wait: std::time::Duration::from_millis(50),
+        ..UploadLimits::default()
+    }));
+    let bytes = movie(1000);
+    let (go_a, gate_a) = tokio::sync::oneshot::channel();
+    let (go_b, gate_b) = tokio::sync::oneshot::channel();
+    let mut a = Gated {
+        chunk: Some(bytes[..100].to_vec()),
+        gate: Some(gate_a),
+    };
+    let mut b = Gated {
+        chunk: Some(bytes[..100].to_vec()),
+        gate: Some(gate_b),
+    };
+    let first = file_stream(&w.d, &w.ctx, part("a", 1000, 0, 99), &mut a);
+    let second = file_stream(&w.d, &w.ctx, part("b", 1000, 0, 99), &mut b);
+    let meanwhile = async {
+        while files.writing.lock().unwrap().len() < 2 {
+            tokio::task::yield_now().await;
+        }
+        let third = file_stream(
+            &w.d,
+            &w.ctx,
+            part("c", 1000, 0, 99),
+            &mut jt_testkit::fakes::files::Chunks::of(&bytes[..100]),
+        )
+        .await
+        .unwrap_err();
+        let theirs = file_stream(
+            &w.d,
+            &person(&w, 7),
+            part("d", 1000, 0, 99),
+            &mut jt_testkit::fakes::files::Chunks::of(&bytes[..100]),
+        )
+        .await
+        .unwrap();
+        go_a.send(()).unwrap();
+        go_b.send(()).unwrap();
+        (third, theirs)
+    };
+    let (x, y, (third, theirs)) = tokio::join!(first, second, meanwhile);
+    assert_eq!(x.unwrap(), received(100, 1000));
+    assert_eq!(y.unwrap(), received(100, 1000));
+    assert_eq!(
+        (third.code, third.details["reason"].as_str()),
+        (
+            jt_app::error::ErrorCode::UpstreamUnavailable,
+            Some("upload_turns_taken")
+        )
+    );
+    assert_eq!(theirs, received(100, 1000));
 }

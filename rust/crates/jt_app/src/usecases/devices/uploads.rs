@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration as StdDuration;
 
-use jt_tenancy::WorkspaceId;
+use jt_tenancy::{UserId, WorkspaceId};
 use serde_json::json;
 use tokio::sync::{OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 
@@ -30,6 +30,9 @@ pub const STREAM_TURNS: usize = 4;
 /// How many files or parts every workspace's people stream at once, together: a ceiling under
 /// the workspaces' pools, since each holds a connection and an open file while it lasts.
 pub const STREAM_GLOBAL_TURNS: usize = 32;
+/// How many of its workspace's stream turns one person holds at once: so no one person's
+/// uploads take all of them.
+pub const STREAM_TURNS_PER_PERSON: usize = 2;
 /// The longest an upload waits for its turn before it is answered `503`.
 pub const TURN_WAIT: StdDuration = StdDuration::from_secs(10);
 /// The longest an upload's body may send nothing before it is refused.
@@ -59,6 +62,8 @@ pub struct UploadLimits {
     pub stream_turns: usize,
     /// Every workspace together, [`UploadKind::Stream`].
     pub stream_global_turns: usize,
+    /// Per person, of their workspace's [`UploadKind::Stream`] turns.
+    pub stream_turns_per_person: usize,
     /// The longest an upload waits for its turn.
     pub turn_wait: StdDuration,
     /// The longest a body may send nothing.
@@ -67,13 +72,14 @@ pub struct UploadLimits {
 
 impl Default for UploadLimits {
     /// [`SCREENSHOT_TURNS`], [`PULLED_FILE_TURNS`], [`STREAM_TURNS`], [`STREAM_GLOBAL_TURNS`],
-    /// [`TURN_WAIT`] and [`CHUNK_IDLE`].
+    /// [`STREAM_TURNS_PER_PERSON`], [`TURN_WAIT`] and [`CHUNK_IDLE`].
     fn default() -> Self {
         UploadLimits {
             screenshot_turns: SCREENSHOT_TURNS,
             pulled_file_turns: PULLED_FILE_TURNS,
             stream_turns: STREAM_TURNS,
             stream_global_turns: STREAM_GLOBAL_TURNS,
+            stream_turns_per_person: STREAM_TURNS_PER_PERSON,
             turn_wait: TURN_WAIT,
             chunk_idle: CHUNK_IDLE,
         }
@@ -81,18 +87,21 @@ impl Default for UploadLimits {
 }
 
 /// The upload turns of every workspace, one pool per workspace and [`UploadKind`], made when the
-/// workspace's first upload of that kind asks; the streams' ceiling; the workspaces' begin locks.
+/// workspace's first upload of that kind asks; the streams' ceiling and each person's share of
+/// them; the workspaces' begin locks.
 #[derive(Debug, Default)]
 pub struct UploadTurns {
     limits: UploadLimits,
     pools: Mutex<HashMap<(WorkspaceId, UploadKind), Arc<Semaphore>>>,
     streams: Mutex<Option<Arc<Semaphore>>>,
+    persons: Mutex<HashMap<(WorkspaceId, UserId), Arc<Semaphore>>>,
     begins: Mutex<HashMap<WorkspaceId, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 /// A turn: the upload holds it until it is dropped.
 #[derive(Debug)]
 pub struct UploadTurn {
+    _person: Option<OwnedSemaphorePermit>,
     _permit: OwnedSemaphorePermit,
     _global: Option<OwnedSemaphorePermit>,
 }
@@ -114,6 +123,33 @@ impl UploadTurns {
     /// ceiling), waited for at most [`UploadLimits::turn_wait`]. When none comes in time,
     /// `UPSTREAM_UNAVAILABLE` (`503`), retryable, with `details.retry_after_s`.
     pub async fn take(&self, ws: WorkspaceId, kind: UploadKind) -> Result<UploadTurn, AppError> {
+        self.take_as(ws, kind, None).await
+    }
+
+    /// A stream turn of workspace `ws` for person `by` ([`UploadKind::Stream`], as [`Self::take`]
+    /// takes one), of whom at most [`UploadLimits::stream_turns_per_person`] are held at once.
+    pub async fn take_stream(&self, ws: WorkspaceId, by: UserId) -> Result<UploadTurn, AppError> {
+        let person = {
+            let mut persons = self
+                .persons
+                .lock()
+                .map_err(|_| AppError::internal("the upload turns are poisoned"))?;
+            // A person's semaphore nobody holds or waits for goes, so the map stays small.
+            persons.retain(|_, s| Arc::strong_count(s) > 1);
+            persons
+                .entry((ws, by))
+                .or_insert_with(|| Arc::new(Semaphore::new(self.limits.stream_turns_per_person)))
+                .clone()
+        };
+        self.take_as(ws, UploadKind::Stream, Some(person)).await
+    }
+
+    async fn take_as(
+        &self,
+        ws: WorkspaceId,
+        kind: UploadKind,
+        person: Option<Arc<Semaphore>>,
+    ) -> Result<UploadTurn, AppError> {
         let poisoned = || AppError::internal("the upload turns are poisoned");
         let pool = {
             let mut pools = self.pools.lock().map_err(|_| poisoned())?;
@@ -140,12 +176,17 @@ impl UploadTurns {
             UploadKind::Screenshot | UploadKind::PulledFile => None,
         };
         let both = async move {
+            let person = match person {
+                Some(person) => Some(person.acquire_owned().await.ok()?),
+                None => None,
+            };
             let permit = pool.acquire_owned().await.ok()?;
             let global = match global {
                 Some(global) => Some(global.acquire_owned().await.ok()?),
                 None => None,
             };
             Some(UploadTurn {
+                _person: person,
                 _permit: permit,
                 _global: global,
             })

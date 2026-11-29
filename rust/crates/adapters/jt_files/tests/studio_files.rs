@@ -1306,3 +1306,37 @@ impl jt_app::ports::files::ByteSource for Held {
         Ok(None)
     }
 }
+
+/// A staged upload is never promoted over another file of its id: it is refused
+/// (`file_exists`), the other file stays as it was and the staged upload is kept whole, to be
+/// promoted under its own id.
+#[tokio::test]
+async fn a_promotion_never_replaces_another_file() {
+    use jt_app::error::ErrorCode;
+    use jt_testkit::fakes::files::Chunks;
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let d = disk(&p);
+    let taken = FileId::new_v7();
+    d.put(ws, taken, upload()).await.unwrap();
+    let mut mov = ftyp(b"qt  ");
+    mov.resize(10_000, 5);
+    let id = uuid::Uuid::new_v4();
+    let staged = staged_upload(ws, id, "video/quicktime", mov.len() as u64);
+    d.stage_begin(&staged).await.unwrap();
+    d.stage_append(&staged, 0, &mut Chunks::of(&mov))
+        .await
+        .unwrap();
+    let e = d.stage_finish(ws, id, taken).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(e.details["reason"], "file_exists");
+    assert_eq!(d.read(ws, taken).await.unwrap().bytes, upload().bytes);
+    let kept = d.stage(ws, id).await.unwrap().unwrap();
+    assert_eq!((kept.received, kept.upload.total), (10_000, 10_000));
+    let own = FileId::new_v7();
+    let f = d.stage_finish(ws, id, own).await.unwrap();
+    assert_eq!(f.size_bytes, 10_000);
+    assert_eq!(d.read(ws, own).await.unwrap().bytes, mov);
+    assert_eq!(d.read(ws, taken).await.unwrap().bytes, upload().bytes);
+    std::fs::remove_dir_all(p).unwrap();
+}
