@@ -1737,3 +1737,87 @@ async fn the_pending_list_reads_the_studio_once() {
     work::pending(&w.d, &a).await.unwrap();
     assert_eq!(reads() - before, one + 2);
 }
+
+/// The document's own word makes a cut AI-generated, no run needed: a narration voiced by a
+/// model, or generated music.
+#[tokio::test]
+async fn the_document_alone_can_say_a_cut_is_ai() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "document").await;
+    let mut voiced = plan(r.p, &r.token, "plan-voiced", 1, &r.source, 4000);
+    voiced["voice"] = json!({"text": "Spoken by a model", "model_key": "tts-x"});
+    let out = studio::edit_plan(&w.d, &r.a, input(voiced)).await.unwrap();
+    let cut = render(
+        &w,
+        &r,
+        "voiced",
+        &mp4(1080, 1920, 4000, true),
+        out.edit.revision,
+    )
+    .await
+    .unwrap();
+    assert!(cut.material.ai_generated);
+    let m = {
+        let mut t = w.uow.tenant(w.f.ws).await.unwrap();
+        t.studio_materials()
+            .get_material(cut.material.material_id)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(
+        m.origin,
+        jt_studio::Origin::AiGenerated {
+            generator: "tts-x".into()
+        }
+    );
+    let mut music = plan(r.p, &r.token, "plan-music", 2, &r.source, 4000);
+    music["music"] = json!({"label": "A beat", "start_ms": 0, "source": "generated"});
+    let out = studio::edit_plan(&w.d, &r.a, input(music)).await.unwrap();
+    let cut = render(
+        &w,
+        &r,
+        "music",
+        &mp4(1086, 1931, 4000, true),
+        out.edit.revision,
+    )
+    .await
+    .unwrap();
+    assert!(cut.material.ai_generated);
+}
+
+/// A narration run counts whatever it names: the audio it uploaded is never one of the cut's
+/// sources.
+#[tokio::test]
+async fn a_voice_run_naming_its_audio_still_counts() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "audio").await;
+    declare(
+        &w,
+        &r.a,
+        json!([{"key": "tts-x", "label": "Voice", "provider": "Example", "kinds": ["voice"]}]),
+    )
+    .await;
+    let mut voiced = plan(r.p, &r.token, "plan-voiced", 1, &r.source, 4000);
+    voiced["voice"] = json!({"text": "A spoken line"});
+    let out = studio::edit_plan(&w.d, &r.a, input(voiced)).await.unwrap();
+    record(
+        &w,
+        &r.a,
+        &r,
+        json!({"node": "voice", "status": "done", "model_key": "tts-x",
+            "outputs": {"material_ids": [Uuid::now_v7()]}}),
+    )
+    .await
+    .unwrap();
+    let cut = render(
+        &w,
+        &r,
+        "narrated",
+        &mp4(1080, 1920, 4000, true),
+        out.edit.revision,
+    )
+    .await
+    .unwrap();
+    assert!(cut.material.ai_generated);
+}

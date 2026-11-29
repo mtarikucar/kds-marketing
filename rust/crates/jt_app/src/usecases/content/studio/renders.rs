@@ -638,8 +638,9 @@ async fn new_material(
     // generation run, done or running, of any attempt (a source filed as AI is `derived.ai`).
     // (2) A generation run at a document node the render shows (`edit`, `voice`, `cover` for a
     // cut; `image` for a still; `cover`, `edit`, `image` for a cover image), done or running, of
-    // the current attempt (begun after the last delivery), that names no outputs, while that
-    // node's part of the merged document still has a value. A proxy re-encodes its source only.
+    // the current attempt (begun after the last delivery), that names no outputs (a `voice` run
+    // whatever it names), while that node's part of the merged document still has a value. (3)
+    // below: the document's own word. A proxy re-encodes its source only.
     let merged = loaded.merged();
     let shows_part = |node: NodeKey| {
         let Some(m) = merged.as_ref() else {
@@ -666,7 +667,10 @@ async fn new_material(
     let carried = |run: &&crate::ports::studio_runs::RunRow| {
         let live = matches!(run.status, RunStatus::Done | RunStatus::Running);
         let made_a_source = run.outputs.material_ids.iter().any(|m| sources.contains(m));
-        let made_a_part = run.outputs.material_ids.is_empty()
+        // What a run at `voice` makes (the narration, a track) is never one of the render's
+        // sources, so its outputs say nothing; elsewhere an output may be a source, and (1)
+        // judges it.
+        let made_a_part = (run.node == NodeKey::Voice || run.outputs.material_ids.is_empty())
             && shown_nodes.contains(&run.node)
             && attempt.is_none_or(|since| run.started_at >= since)
             && shows_part(run.node);
@@ -675,9 +679,25 @@ async fn new_material(
     let run = (i.kind != RenderKind::Proxy)
         .then(|| loaded.runs.iter().find(carried))
         .flatten();
-    let origin = if derived.ai || run.is_some() {
+    // (3) The document itself says a cut carries generated sound: a narration voiced by a
+    // model, or generated music; no run is needed.
+    let sound_model = (i.kind == RenderKind::Cut)
+        .then_some(merged.as_ref())
+        .flatten()
+        .and_then(|m| {
+            let voiced = m.voice.as_ref().and_then(|v| v.model_key.clone());
+            let music = m.music.as_ref().and_then(|x| {
+                (x.source == jt_studio::edit::MusicSource::Generated || x.model_key.is_some())
+                    .then(|| x.model_key.clone().unwrap_or_default())
+            });
+            voiced.or(music)
+        });
+    let origin = if derived.ai || run.is_some() || sound_model.is_some() {
+        let key = run
+            .and_then(|x| x.model_key.clone())
+            .or(sound_model.filter(|k| !k.is_empty()));
         Origin::AiGenerated {
-            generator: generator(run.and_then(|x| x.model_key.as_deref())),
+            generator: generator(key.as_deref()),
         }
     } else {
         Origin::Real

@@ -591,9 +591,15 @@ restrictive share permission (none when a source has none, for a person to decid
   `image` for a still; `cover`, `edit`, `image` for a cover image), done or running, of the current
   attempt (begun after the production's last delivery), that names no outputs, while that node's
   part of the merged document still has a value (items; a narration or a music track; a cover): a
-  narration taken out of the document no longer makes the cut AI. No revision condition: the
+  narration taken out of the document no longer makes the cut AI; a run at `voice` counts whatever
+  outputs it names (the narration or track it made is never one of the cut's sources), the
+  "names no outputs" condition holding for `edit`, `image` and `cover` only, where an output can be
+  a source; or (3) the document itself says a cut carries generated sound, no run needed: its
+  narration names a model (`voice.model_key`), or its music is `generated` or names a model. No
+  revision condition: the
   agent's own later fix of a caption keeps the narration it voiced. The generator is the model key
-  of the first such run reduced to `[a-z0-9_.-]{1,40}`, else `agent-render` (D12). Otherwise
+  of the first such run, else the narration's or music's own, reduced to `[a-z0-9_.-]{1,40}`, else
+  `agent-render` (D12). Otherwise
   `real`. The panel's AI box and every AI rule follow the flag. A proxy takes its source's origin
   alone.
 - The server reads the file's head (`FileStore::read_range`, §5.4) and refuses what does not
