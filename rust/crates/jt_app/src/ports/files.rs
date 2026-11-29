@@ -49,6 +49,38 @@ impl ByteSource for Whole {
     }
 }
 
+/// A file a person uploads in parts ([`FileStore::stage_append`]), as its first part named it:
+/// staged apart from the store's files, never readable or signable as one, until its last part
+/// promotes it ([`FileStore::stage_finish`]).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StagedUpload {
+    /// The upload's own id (`usecases::studio::files::upload_id`): never a file's.
+    pub id: uuid::Uuid,
+    pub workspace_id: WorkspaceId,
+    /// The person sending it.
+    pub by: jt_tenancy::UserId,
+    pub mime: String,
+    pub filename: String,
+    /// The file's whole length, as every part names it.
+    pub total: u64,
+    #[serde(with = "jt_studio::time_compat")]
+    pub created_at: OffsetDateTime,
+    /// When its last part came.
+    #[serde(with = "jt_studio::time_compat")]
+    pub updated_at: OffsetDateTime,
+}
+
+/// A staged upload and how many of its bytes the store holds ([`FileStore::stage`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Staged {
+    pub upload: StagedUpload,
+    pub received: u64,
+}
+
+fn not_staging() -> AppError {
+    AppError::internal("file storage does not stage uploads")
+}
+
 /// A range of a file's bytes as a client names one (RFC 9110 §14.1.2): `a-b`, `a-` or `-n`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ByteRange {
@@ -240,6 +272,55 @@ pub trait FileStore: Send + Sync {
             filename: filename.to_owned(),
         };
         self.put(ws, id, upload).await
+    }
+    /// Staged upload `id` of workspace `ws` ([`StagedUpload`]) and how many bytes it holds;
+    /// `None` when there is none. This default stages nothing.
+    async fn stage(&self, ws: WorkspaceId, id: uuid::Uuid) -> Result<Option<Staged>, AppError> {
+        let _ = (ws, id);
+        Ok(None)
+    }
+    /// Every staged upload of workspace `ws`. This default stages nothing.
+    async fn stages(&self, ws: WorkspaceId) -> Result<Vec<Staged>, AppError> {
+        let _ = ws;
+        Ok(Vec::new())
+    }
+    /// Appends the bytes `source` yields to staged upload `upload.id`, which must hold exactly
+    /// `offset` bytes (with `offset` 0 and none staged, it is begun as `upload` says), and marks
+    /// it as changed at `upload.updated_at` (the disk store: its file's own time); answers how
+    /// many bytes it holds after. A part lands whole or not
+    /// at all: when `source` fails, what it appended is taken back. A store that can keeps a chunk
+    /// in memory at a time, and one staged file per upload (the disk store appends to it, and
+    /// refuses a second writer at once). `CONFLICT` when it holds another number of bytes, or
+    /// another request is appending. The caller bounds what `source` yields and checks `upload`
+    /// against what is staged. This default refuses: a store that cannot stage takes whole files
+    /// only ([`FileStore::put_stream`]).
+    async fn stage_append(
+        &self,
+        upload: &StagedUpload,
+        offset: u64,
+        source: &mut dyn ByteSource,
+    ) -> Result<u64, AppError> {
+        let _ = (upload, offset, source);
+        Err(not_staging())
+    }
+    /// Promotes staged upload `id`, which holds all its bytes, to the stored file `file`, checked
+    /// as [`FileStore::put_stream`] checks one (its type by its first bytes, its size, its name)
+    /// and hashed; the staged upload is gone after, whether it passed or not. The disk store
+    /// writes the file's header in place and links the staged file under the file's name: no
+    /// second copy of its bytes. This default refuses.
+    async fn stage_finish(
+        &self,
+        ws: WorkspaceId,
+        id: uuid::Uuid,
+        file: FileId,
+    ) -> Result<StoredFile, AppError> {
+        let _ = (ws, id, file);
+        Err(not_staging())
+    }
+    /// Removes staged upload `id` and its bytes; nothing when there is none.
+    async fn stage_discard(&self, ws: WorkspaceId, id: uuid::Uuid) -> Result<(), AppError> {
+        let _ = (ws, id);
+        Ok(())
     }
     async fn provider_url(
         &self,

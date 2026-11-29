@@ -518,6 +518,7 @@ async fn call_studio(
                 filename: v["filename"].as_str().unwrap_or("a.png").into(),
                 content_type: v["content_type"].as_str().map(str::to_owned),
                 declared_len: None,
+                content_range: None,
             },
             &mut jt_testkit::fakes::files::Chunks::of(b"\x89PNG\r\n\x1a\npermission"),
         )

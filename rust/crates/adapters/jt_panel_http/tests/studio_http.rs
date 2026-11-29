@@ -215,6 +215,74 @@ async fn a_file_streams_as_the_raw_body_of_a_persons_request() {
     .await;
     assert_eq!(video["mime"], "video/quicktime");
     assert_eq!(video["size_bytes"], 3 << 20);
+    // A file over what one request may carry goes in parts, each naming its bytes in
+    // Content-Range: `{received, total}` until the last answers the stored file.
+    let mut big = b"\x00\x00\x00\x14ftypqt  \x00\x00\x00\x00qt  ".to_vec();
+    big.resize(3 << 20, 9);
+    let total = big.len();
+    let part = |range: String, body: Vec<u8>| {
+        upload(
+            Some(&cookie),
+            &[
+                ("content-type", "video/quicktime"),
+                ("x-jeeta-filename", "IMG_0004.MOV"),
+                ("x-jeeta-request-key", "parts-1"),
+                ("content-range", range.as_str()),
+            ],
+            body,
+        )
+    };
+    let half = total / 2;
+    let first = ok_json(
+        p.call(part(
+            format!("bytes 0-{}/{total}", half - 1),
+            big[..half].to_vec(),
+        ))
+        .await,
+    )
+    .await;
+    assert_eq!(first, json!({"received": half, "total": total}));
+    let asked = ok_json(p.call(part(format!("bytes */{total}"), Vec::new())).await).await;
+    assert_eq!(asked, json!({"received": half, "total": total}));
+    // A part that does not start where the held bytes end: 409 saying where to go on.
+    let body = expect_error(
+        p.call(part(format!("bytes 0-9/{total}"), big[..10].to_vec()))
+            .await,
+        StatusCode::CONFLICT,
+        "CONFLICT",
+    )
+    .await;
+    assert_eq!(body["details"]["reason"], "upload_offset");
+    assert_eq!(body["details"]["received"], half);
+    let last = ok_json(
+        p.call(part(
+            format!("bytes {half}-{}/{total}", total - 1),
+            big[half..].to_vec(),
+        ))
+        .await,
+    )
+    .await;
+    assert!(last["id"].is_string(), "{last}");
+    assert_eq!(last["size_bytes"], total);
+    assert_eq!(last["filename"], "IMG_0004.MOV");
+    // A part over the part limit is refused before its body is read.
+    let body = expect_error(
+        p.call(upload(
+            Some(&cookie),
+            &[
+                ("content-type", "video/quicktime"),
+                ("x-jeeta-filename", "IMG_0005.MOV"),
+                ("x-jeeta-request-key", "parts-2"),
+                ("content-range", "bytes 0-60000000/150000000"),
+            ],
+            Vec::new(),
+        ))
+        .await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "VALIDATION",
+    )
+    .await;
+    assert_eq!(body["details"]["reason"], "part_too_large");
     // A header missing or not decoding, or bytes not of the type said, is 422 naming it.
     for (headers, field) in [
         (

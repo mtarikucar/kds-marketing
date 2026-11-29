@@ -1,10 +1,10 @@
 //! Durable tenant media ingestion and evidence-based retention. Payloads are never logged.
 use crate::{
     ctx::Ctx,
-    error::AppError,
+    error::{AppError, ErrorCode},
     ports::{
         connectors::MediaUpload,
-        files::{ByteSource, StoredFile},
+        files::{ByteSource, Staged, StagedUpload, StoredFile},
     },
     usecases::{Deps, ledger_entry},
 };
@@ -350,6 +350,177 @@ pub struct FileStreamInput {
     /// `Content-Length`, when sent: a length over the type's limit is refused before the body is
     /// read.
     pub declared_len: Option<u64>,
+    /// `Content-Range`, when sent: the body is one part of the file (`bytes a-b/total`), or, with
+    /// no body, a question of how much of it the server holds (`bytes */total`). Absent: the body
+    /// is the whole file.
+    pub content_range: Option<String>,
+}
+
+/// `studio.file_stream`'s answer: the stored file once the whole file, or its last part, is in,
+/// as [`file_upload`] answers it; else how much of the file the server holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum StreamOut {
+    Stored(StoredFile),
+    Received(Received),
+}
+
+/// How many bytes of a file sent in parts the server holds, from its first byte, of `total`: the
+/// next part starts at `received`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Received {
+    pub received: u64,
+    pub total: u64,
+}
+
+/// The longest part of a file sent in parts: well under the 100 MB a request body may be on its
+/// way to the server (Cloudflare refuses a longer one with a `413` of its own); the panel sends
+/// parts of about 32 MB.
+pub const PART_LIMIT: u64 = 50_000_000;
+/// How many files one person may have half sent at once.
+pub const MAX_OPEN_UPLOADS_PER_PERSON: usize = 5;
+/// How many files a workspace's people may have half sent at once.
+pub const MAX_OPEN_UPLOADS_PER_WORKSPACE: usize = 10;
+/// How long a half-sent file is kept after its last part: then its bytes go (at its next part,
+/// another's first, or the file cleanup job).
+pub const STAGE_TTL: Duration = Duration::hours(24);
+
+/// The namespace of the ids of uploads sent in parts ([`upload_id`]).
+const UPLOAD_NAMESPACE: uuid::Uuid =
+    uuid::Uuid::from_u128(0x6a65_6574_615f_7374_7265_616d_5f75_706c);
+
+/// The id of the upload person `by` of workspace `ws` sends in parts under `request_key`: one
+/// upload per person and key, never another person's or workspace's, and never a file's id.
+pub fn upload_id(ws: WorkspaceId, by: jt_tenancy::UserId, request_key: &str) -> uuid::Uuid {
+    uuid::Uuid::new_v5(
+        &UPLOAD_NAMESPACE,
+        format!("{ws}\n{by}\n{request_key}").as_bytes(),
+    )
+}
+
+/// What a `Content-Range` request header says of the body ([`FileStreamInput::content_range`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PartRange {
+    /// Bytes `start` through `end` (inclusive) of a file of `total` bytes.
+    Bytes { start: u64, end: u64, total: u64 },
+    /// No bytes: how many of a file of `total` bytes the server holds.
+    Ask { total: u64 },
+}
+
+/// `bytes a-b/total` (`a <= b < total`) or `bytes */total`, the unit in any case; anything else
+/// is `VALIDATION` naming `content_range`.
+fn part_range(value: &str) -> Result<PartRange, AppError> {
+    let malformed = || {
+        AppError::validation(
+            "Content-Range is `bytes a-b/total` or `bytes */total`",
+            json!({"field":"content_range"}),
+        )
+    };
+    let digits = |s: &str| -> Result<u64, AppError> {
+        if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(malformed());
+        }
+        s.parse().map_err(|_| malformed())
+    };
+    let (unit, spec) = value.trim().split_once(' ').ok_or_else(malformed)?;
+    if !unit.eq_ignore_ascii_case("bytes") {
+        return Err(malformed());
+    }
+    let (range, total) = spec.trim().split_once('/').ok_or_else(malformed)?;
+    let total = digits(total)?;
+    if range == "*" {
+        return Ok(PartRange::Ask { total });
+    }
+    let (start, end) = range.split_once('-').ok_or_else(malformed)?;
+    let (start, end) = (digits(start)?, digits(end)?);
+    if start > end || end >= total {
+        return Err(malformed());
+    }
+    Ok(PartRange::Bytes { start, end, total })
+}
+
+/// `CONFLICT` with `reason` about an upload sent in parts, saying how much of it the server holds
+/// (`received`, where the next part must start) and of what length.
+fn upload_conflict(reason: &str, message: &str, received: u64, total: u64) -> AppError {
+    AppError {
+        code: ErrorCode::Conflict,
+        message: message.into(),
+        details: json!({"reason":reason,"received":received,"total":total}),
+    }
+}
+
+/// `CONFLICT` `upload_changed`: a part names another length, type or name than the upload's first
+/// part did.
+fn upload_changed(s: &Staged) -> AppError {
+    let mut e = upload_conflict(
+        "upload_changed",
+        "a part names another file than the upload's first part: send it under another request \
+         key",
+        s.received,
+        s.upload.total,
+    );
+    e.details["mime"] = json!(s.upload.mime);
+    e.details["filename"] = json!(s.upload.filename);
+    e
+}
+
+/// `VALIDATION` naming `body`: a part whose body is not `len` bytes, as its range says.
+fn part_length(len: u64) -> AppError {
+    AppError::validation(
+        format!("the part's body is not the {len} bytes its range names"),
+        json!({"field":"body","reason":"part_length","expected":len}),
+    )
+}
+
+/// `source`, which must yield exactly `len` bytes (more, or fewer by its end, is refused,
+/// [`part_length`]) and send something every `idle`.
+struct Exact<'a> {
+    source: &'a mut dyn ByteSource,
+    read: u64,
+    len: u64,
+    idle: std::time::Duration,
+    wrong: bool,
+    stalled: bool,
+}
+
+#[async_trait::async_trait]
+impl ByteSource for Exact<'_> {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, AppError> {
+        let Ok(next) = tokio::time::timeout(self.idle, self.source.next_chunk()).await else {
+            self.stalled = true;
+            return Err(stalled(self.idle));
+        };
+        let Some(chunk) = next? else {
+            if self.read != self.len {
+                self.wrong = true;
+                return Err(part_length(self.len));
+            }
+            return Ok(None);
+        };
+        self.read += chunk.len() as u64;
+        if self.read > self.len {
+            self.wrong = true;
+            return Err(part_length(self.len));
+        }
+        Ok(Some(chunk))
+    }
+}
+
+/// Staged upload `s`, unless it went stale (nothing came for [`STAGE_TTL`] by `now`), when its
+/// bytes go.
+async fn live(
+    d: &Deps,
+    ws: WorkspaceId,
+    s: Option<Staged>,
+    now: time::OffsetDateTime,
+) -> Result<Option<Staged>, AppError> {
+    match s {
+        Some(s) if s.upload.updated_at + STAGE_TTL <= now => {
+            d.files.stage_discard(ws, s.upload.id).await?;
+            Ok(None)
+        }
+        s => Ok(s),
+    }
 }
 
 /// `VALIDATION` "invalid media" naming a file over its type's limit of `max` bytes.
@@ -408,18 +579,23 @@ fn stalled(idle: std::time::Duration) -> AppError {
 /// [`STREAM_IDLE`]. Replayed by `request_key`: a retry answers the file stored the first time
 /// without reading its body again. Answers the stored file as [`file_upload`] does; the ledger
 /// records it as `studio.file_upload` (`via: stream`).
+///
+/// A file longer than a request body may be (Cloudflare refuses one over 100 MB on its way) is
+/// sent in parts, each its own request naming its bytes in `Content-Range`
+/// ([`FileStreamInput::content_range`], [`StreamOut`]); one without it is the whole file, as
+/// above.
 pub async fn file_stream(
     d: &Deps,
     ctx: &Ctx,
     i: FileStreamInput,
     source: &mut dyn ByteSource,
-) -> Result<StoredFile, AppError> {
+) -> Result<StreamOut, AppError> {
     ctx.require_any(crate::usecases::studio::permissions::for_use_case(
         "studio.file_stream",
     ))?;
-    if super::library::person(ctx).is_none() {
+    let Some(by) = super::library::person(ctx) else {
         return Err(super::library::person_required("body"));
-    }
+    };
     key(&i.request_key)?;
     let mime = i
         .content_type
@@ -432,13 +608,24 @@ pub async fn file_stream(
     if !crate::usecases::files::filename_ok(&i.filename) {
         return Err(invalid());
     }
-    if i.declared_len.is_some_and(|len| len > max) {
-        return Err(too_large(max));
-    }
     // What a replay must match: the key's file is the one named so, of this type.
     let payload = json!(crate::usecases::hash_token(
         &json!({"filename": i.filename, "mime": mime}).to_string()
     ));
+    if let Some(range) = i.content_range.as_deref() {
+        let range = part_range(range)?;
+        let part = Part {
+            by,
+            mime: &mime,
+            max,
+            payload: &payload,
+            range,
+        };
+        return file_part(d, ctx, &i, part, source).await;
+    }
+    if i.declared_len.is_some_and(|len| len > max) {
+        return Err(too_large(max));
+    }
     {
         let mut r = d.uow.tenant(ctx.workspace_id).await?;
         super::chain::active(r.as_mut()).await?;
@@ -447,7 +634,7 @@ pub async fn file_stream(
             .request_replay("studio.file_stream", &i.request_key, &payload)
             .await?
         {
-            return decode(v);
+            return decode(v).map(StreamOut::Stored);
         }
     }
     let id = FileId(d.ids.uuid());
@@ -471,12 +658,198 @@ pub async fn file_stream(
         // A stream that fails leaves nothing stored (`ByteSource`).
         Err(e) => return Err(e),
     };
+    adopt(d, ctx, &i.request_key, &payload, file).await
+}
+
+/// File `file`, just stored for `request_key`, recorded as [`file_stream`] records one, or its
+/// bytes deleted again when it cannot be.
+async fn adopt(
+    d: &Deps,
+    ctx: &Ctx,
+    request_key: &str,
+    payload: &Value,
+    file: StoredFile,
+) -> Result<StreamOut, AppError> {
     let mut stage = Staging::new();
-    stage.ids.push(id);
+    stage.ids.push(file.id);
     stage.files.push(file.clone());
-    let result = file_stream_in(d, ctx, &i.request_key, &payload, file, &mut stage).await;
+    let result = file_stream_in(d, ctx, request_key, payload, file, &mut stage).await;
     stage.compensate(d, ctx.workspace_id).await;
-    result
+    result.map(StreamOut::Stored)
+}
+
+/// A part of a file sent in parts, as [`file_stream`] read its request.
+struct Part<'a> {
+    by: jt_tenancy::UserId,
+    mime: &'a str,
+    max: u64,
+    payload: &'a Value,
+    range: PartRange,
+}
+
+/// One part of a file sent in parts (`Content-Range: bytes a-b/total`, `file_stream`), or the
+/// question of how much of it the server holds (`bytes */total`, no body). One upload is the
+/// person's under its request key in its workspace, staged apart from the files
+/// (`FileStore::stage_append`, never readable or signable as a file):
+///
+/// - Before any byte is kept: the total within the type's limit (`VALIDATION` `too_large`), a
+///   part of at most [`PART_LIMIT`] bytes (`part_too_large`), a declared length that is the
+///   part's (`part_length`).
+/// - A part continues exactly where the held bytes end, of the file the first part named:
+///   another start (a gap, an overlap, a part sent again, a part of another person's upload) is
+///   `CONFLICT` `upload_offset`, another total, type or name `upload_changed`, a part another
+///   request is writing `upload_busy`; each says `received`, where the next part starts. A first
+///   part beyond [`MAX_OPEN_UPLOADS_PER_PERSON`] or [`MAX_OPEN_UPLOADS_PER_WORKSPACE`] open ones
+///   is `too_many_uploads`.
+/// - A part lands whole or not at all; its body must be exactly its range (`part_length`).
+/// - The part that completes the file promotes it: checked as a whole one is (its type by its
+///   bytes, its size, its hash), recorded and answered as one; a type its bytes are not drops
+///   what was staged. Until then each part answers `{received, total}`. After it, the key
+///   answers the stored file, whatever part or question comes.
+async fn file_part(
+    d: &Deps,
+    ctx: &Ctx,
+    i: &FileStreamInput,
+    part: Part<'_>,
+    source: &mut dyn ByteSource,
+) -> Result<StreamOut, AppError> {
+    let ws = ctx.workspace_id;
+    let (total, bytes) = match part.range {
+        PartRange::Bytes { start, end, total } => (total, Some((start, end - start + 1))),
+        PartRange::Ask { total } => (total, None),
+    };
+    if total > part.max {
+        return Err(too_large(part.max));
+    }
+    if let Some((_, len)) = bytes {
+        if len > PART_LIMIT {
+            return Err(AppError::validation(
+                format!("a part is at most {PART_LIMIT} bytes"),
+                json!({"field":"body","reason":"part_too_large","max_bytes":PART_LIMIT}),
+            ));
+        }
+        if i.declared_len.is_some_and(|declared| declared != len) {
+            return Err(part_length(len));
+        }
+    }
+    {
+        let mut r = d.uow.tenant(ws).await?;
+        super::chain::active(r.as_mut()).await?;
+        if let Some(v) = r
+            .studio()
+            .request_replay("studio.file_stream", &i.request_key, part.payload)
+            .await?
+        {
+            return decode(v).map(StreamOut::Stored);
+        }
+    }
+    let id = upload_id(ws, part.by, &i.request_key);
+    let staged = live(d, ws, d.files.stage(ws, id).await?, ctx.now).await?;
+    let changed = |s: &Staged| {
+        s.upload.total != total || s.upload.mime != part.mime || s.upload.filename != i.filename
+    };
+    let Some((start, len)) = bytes else {
+        return match staged {
+            Some(s) if changed(&s) => Err(upload_changed(&s)),
+            s => Ok(StreamOut::Received(Received {
+                received: s.map_or(0, |s| s.received),
+                total,
+            })),
+        };
+    };
+    let offset = |received: u64| {
+        upload_conflict(
+            "upload_offset",
+            "a part continues exactly where the held bytes end: send the one from `received`",
+            received,
+            total,
+        )
+    };
+    let upload = match staged {
+        Some(s) if changed(&s) => return Err(upload_changed(&s)),
+        Some(s) if s.received != start => return Err(offset(s.received)),
+        Some(s) => StagedUpload {
+            updated_at: ctx.now,
+            ..s.upload
+        },
+        None if start != 0 => return Err(offset(0)),
+        None => {
+            open_slot(d, ctx, part.by).await?;
+            StagedUpload {
+                id,
+                workspace_id: ws,
+                by: part.by,
+                mime: part.mime.to_owned(),
+                filename: i.filename.clone(),
+                total,
+                created_at: ctx.now,
+                updated_at: ctx.now,
+            }
+        }
+    };
+    let mut exact = Exact {
+        source,
+        read: 0,
+        len,
+        idle: STREAM_IDLE,
+        wrong: false,
+        stalled: false,
+    };
+    let received = match d.files.stage_append(&upload, start, &mut exact).await {
+        Ok(received) => received,
+        Err(_) if exact.wrong => return Err(part_length(len)),
+        Err(_) if exact.stalled => return Err(stalled(STREAM_IDLE)),
+        // Another request got there first, or is writing now: what is held says which.
+        Err(e) if e.code == ErrorCode::Conflict => {
+            let held = d.files.stage(ws, id).await?.map_or(0, |s| s.received);
+            if held != start {
+                return Err(offset(held));
+            }
+            return Err(upload_conflict(
+                "upload_busy",
+                "another request is sending a part of this upload: ask how much is held",
+                held,
+                total,
+            ));
+        }
+        Err(e) => return Err(e),
+    };
+    if received < total {
+        return Ok(StreamOut::Received(Received { received, total }));
+    }
+    let file = d.files.stage_finish(ws, id, FileId(d.ids.uuid())).await?;
+    adopt(d, ctx, &i.request_key, part.payload, file).await
+}
+
+/// `Ok` when person `by` may begin one more upload in parts: stale ones go first
+/// ([`STAGE_TTL`]); then at most [`MAX_OPEN_UPLOADS_PER_PERSON`] of theirs and
+/// [`MAX_OPEN_UPLOADS_PER_WORKSPACE`] of the workspace's are open, else `CONFLICT`
+/// `too_many_uploads`.
+async fn open_slot(d: &Deps, ctx: &Ctx, by: jt_tenancy::UserId) -> Result<(), AppError> {
+    let ws = ctx.workspace_id;
+    let mut open = Vec::new();
+    for s in d.files.stages(ws).await? {
+        if let Some(s) = live(d, ws, Some(s), ctx.now).await? {
+            open.push(s);
+        }
+    }
+    let mine = open.iter().filter(|s| s.upload.by == by).count();
+    let full = |per: &str, open: usize, max: usize| AppError {
+        code: ErrorCode::Conflict,
+        message: format!("at most {max} files are sent in parts at once"),
+        details: json!({"reason":"too_many_uploads","per":per,"open":open,"max":max}),
+    };
+    if mine >= MAX_OPEN_UPLOADS_PER_PERSON {
+        return Err(full("person", mine, MAX_OPEN_UPLOADS_PER_PERSON));
+    }
+    if open.len() >= MAX_OPEN_UPLOADS_PER_WORKSPACE {
+        return Err(full(
+            "workspace",
+            open.len(),
+            MAX_OPEN_UPLOADS_PER_WORKSPACE,
+        ));
+    }
+    Ok(())
 }
 async fn file_stream_in(
     d: &Deps,
@@ -526,6 +899,10 @@ pub(crate) fn uses(p: &Piece, id: FileId) -> bool {
 }
 pub async fn cleanup_files(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
     let now = d.clock.now();
+    // A file half sent in parts and left: its staged bytes go once nothing came for STAGE_TTL.
+    for s in d.files.stages(ws).await? {
+        live(d, ws, Some(s), now).await?;
+    }
     let mut r = d.uow.tenant(ws).await?;
     // Maintenance remains valid without a live strategy. Lock excludes new references until deletion is marked.
     r.studio_control().lock_control().await?;

@@ -1023,3 +1023,205 @@ impl jt_app::ports::files::ByteSource for Generated {
         Ok(Some(chunk))
     }
 }
+
+/// What a person's upload in parts names, for upload `id` of `ws`.
+fn staged_upload(
+    ws: WorkspaceId,
+    id: uuid::Uuid,
+    mime: &str,
+    total: u64,
+) -> jt_app::ports::files::StagedUpload {
+    jt_app::ports::files::StagedUpload {
+        id,
+        workspace_id: ws,
+        by: jt_tenancy::UserId::new_v7(),
+        mime: mime.into(),
+        filename: "IMG_0002.MOV".into(),
+        total,
+        created_at: FIXED_NOW,
+        updated_at: FIXED_NOW,
+    }
+}
+
+/// A file sent in parts is staged apart from the files (never read, signed or listed as one),
+/// each part appended where the held bytes end, whole or not at all and by one writer at a time,
+/// and its last part promotes it: the staged file itself becomes the stored one, no copy made.
+#[tokio::test]
+async fn an_upload_in_parts_is_staged_and_promoted_without_a_copy() {
+    use jt_app::error::ErrorCode;
+    use jt_testkit::fakes::files::Chunks;
+    use std::os::unix::fs::MetadataExt;
+    let p = root();
+    let ws = WorkspaceId::new_v7();
+    let d = disk(&p);
+    let mut bytes = ftyp(b"qt  ");
+    bytes.extend((0..(3 * 1024 * 1024 - 20)).map(|i| (i % 251) as u8));
+    let total = bytes.len() as u64;
+    let id = uuid::Uuid::new_v4();
+    let upload = staged_upload(ws, id, "video/quicktime", total);
+    let mib = 1024 * 1024;
+    let parts = |from: usize, to: usize| {
+        Chunks(
+            bytes[from..to]
+                .chunks(256 * 1024)
+                .map(<[u8]>::to_vec)
+                .collect(),
+        )
+    };
+    assert_eq!(
+        d.stage_append(&upload, 0, &mut parts(0, mib))
+            .await
+            .unwrap(),
+        mib as u64
+    );
+    assert_eq!(
+        d.stage_append(&upload, mib as u64, &mut parts(mib, 2 * mib))
+            .await
+            .unwrap(),
+        2 * mib as u64
+    );
+    let staged = d.stage(ws, id).await.unwrap().unwrap();
+    assert_eq!(staged.received, 2 * mib as u64);
+    assert_eq!(
+        (staged.upload.id, staged.upload.total, staged.upload.by),
+        (id, total, upload.by)
+    );
+    assert_eq!(d.stages(ws).await.unwrap(), vec![staged.clone()]);
+    // Not where the held bytes end, or a part that fails: nothing changes.
+    let e = d
+        .stage_append(&upload, mib as u64, &mut parts(mib, 2 * mib))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert!(
+        d.stage_append(&upload, 2 * mib as u64, &mut FailsAfterOne { sent: false })
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        d.stage(ws, id).await.unwrap().unwrap().received,
+        2 * mib as u64
+    );
+    // Never a file: nothing reads, signs or lists it as one; another workspace has none of it.
+    let as_file = FileId(id);
+    assert!(d.read(ws, as_file).await.is_err());
+    assert!(!d.exists(ws, as_file).await.unwrap());
+    assert!(d.read_stream(ws, as_file).await.is_err());
+    let later = FIXED_NOW + Duration::minutes(10);
+    assert!(d.provider_url(ws, as_file, later).await.is_err());
+    assert!(d.device_url(ws, as_file, later).await.is_err());
+    assert!(d.preview_url(ws, as_file, later).await.is_err());
+    use jt_app::ports::files::FileMaintenance;
+    let orphans = d
+        .orphan_candidates(ws, time::OffsetDateTime::now_utc() + Duration::days(2))
+        .await
+        .unwrap();
+    assert!(!orphans.contains(&as_file), "{orphans:?}");
+    assert!(d.stage(WorkspaceId::new_v7(), id).await.unwrap().is_none());
+    // One writer at a time: a second while a part is coming is refused.
+    let gate = std::sync::Arc::new(tokio::sync::Notify::new());
+    let started = std::sync::Arc::new(tokio::sync::Notify::new());
+    let slow = {
+        let (d, upload, gate, started) = (d.clone(), upload.clone(), gate.clone(), started.clone());
+        let chunk = bytes[2 * mib..2 * mib + 10].to_vec();
+        tokio::spawn(async move {
+            let mut source = Held {
+                chunk: Some(chunk),
+                gate,
+                started,
+            };
+            d.stage_append(&upload, 2 * mib as u64, &mut source).await
+        })
+    };
+    started.notified().await;
+    let e = d
+        .stage_append(&upload, 2 * mib as u64, &mut parts(2 * mib, 3 * mib))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    gate.notify_one();
+    assert_eq!(slow.await.unwrap().unwrap(), 2 * mib as u64 + 10);
+    let at = 2 * mib + 10;
+    assert_eq!(
+        d.stage_append(&upload, at as u64, &mut parts(at, bytes.len()))
+            .await
+            .unwrap(),
+        total
+    );
+    // Promoted: the staged file is the stored one (its inode), its bytes checked and hashed.
+    let staged_path = p.join(ws.to_string()).join(format!(".{id}.part"));
+    let inode = std::fs::metadata(&staged_path).unwrap().ino();
+    let file_id = FileId::new_v7();
+    let f = d.stage_finish(ws, id, file_id).await.unwrap();
+    assert_eq!((f.id, f.size_bytes), (file_id, total));
+    assert_eq!(f.mime, "video/quicktime");
+    assert_eq!(f.sha256, hex_of(&bytes));
+    let stored = p.join(ws.to_string()).join(file_id.to_string());
+    assert_eq!(std::fs::metadata(&stored).unwrap().ino(), inode);
+    assert!(!staged_path.exists());
+    assert!(d.stage(ws, id).await.unwrap().is_none());
+    assert_eq!(disk(&p).read(ws, file_id).await.unwrap().bytes, bytes);
+    // A staged file that does not end as its type: refused and gone; one not complete: refused
+    // and kept.
+    let fake = uuid::Uuid::new_v4();
+    let png = b"\x89PNG\r\n\x1a\n-not-a-jpeg";
+    let jpeg = staged_upload(ws, fake, "image/jpeg", png.len() as u64);
+    d.stage_append(&jpeg, 0, &mut Chunks::of(png))
+        .await
+        .unwrap();
+    let e = d
+        .stage_finish(ws, fake, FileId::new_v7())
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    assert!(d.stage(ws, fake).await.unwrap().is_none());
+    let short = uuid::Uuid::new_v4();
+    let half = staged_upload(ws, short, "video/quicktime", 100);
+    d.stage_append(&half, 0, &mut Chunks::of(&bytes[..50]))
+        .await
+        .unwrap();
+    let e = d
+        .stage_finish(ws, short, FileId::new_v7())
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(d.stage(ws, short).await.unwrap().unwrap().received, 50);
+    // Discarded, it is gone; a staged file whose area is not its own is none, and removed.
+    d.stage_discard(ws, short).await.unwrap();
+    assert!(d.stage(ws, short).await.unwrap().is_none());
+    d.stage_discard(ws, short).await.unwrap();
+    let broken = uuid::Uuid::new_v4();
+    d.stage_append(
+        &staged_upload(ws, broken, "video/quicktime", 100),
+        0,
+        &mut Chunks::of(&bytes[..10]),
+    )
+    .await
+    .unwrap();
+    let path = p.join(ws.to_string()).join(format!(".{broken}.part"));
+    let mut raw = std::fs::read(&path).unwrap();
+    raw[10] = b'#';
+    std::fs::write(&path, &raw).unwrap();
+    assert!(d.stage(ws, broken).await.unwrap().is_none());
+    assert!(!path.exists());
+    assert!(d.stages(ws).await.unwrap().is_empty());
+    std::fs::remove_dir_all(p).unwrap();
+}
+
+/// A chunk, then nothing until it is let go (a part on its way while another request comes).
+struct Held {
+    chunk: Option<Vec<u8>>,
+    gate: std::sync::Arc<tokio::sync::Notify>,
+    started: std::sync::Arc<tokio::sync::Notify>,
+}
+#[async_trait::async_trait]
+impl jt_app::ports::files::ByteSource for Held {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, jt_app::error::AppError> {
+        if let Some(chunk) = self.chunk.take() {
+            return Ok(Some(chunk));
+        }
+        self.started.notify_one();
+        self.gate.notified().await;
+        Ok(None)
+    }
+}

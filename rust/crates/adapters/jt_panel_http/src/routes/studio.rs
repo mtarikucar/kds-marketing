@@ -157,13 +157,15 @@ fn decoded_filename(value: &str) -> Option<String> {
 /// `POST /api/studio/files` answers it, for the file that is the request's whole body: its type
 /// as `Content-Type`, its name URL-encoded as `X-Jeeta-Filename`, the retry key as
 /// `X-Jeeta-Request-Key`. No JSON envelope, no base64: the body is streamed into the file store,
-/// never held whole. A missing or undecodable header is `422` naming it.
+/// never held whole. A missing or undecodable header is `422` naming it. With `Content-Range:
+/// bytes a-b/total` the body is one part of the file, answered `{received, total}` until the last
+/// part answers the stored file; `bytes */total` with no body asks how much is held.
 pub async fn file_stream(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
     headers: axum::http::HeaderMap,
     body: axum::body::Body,
-) -> Result<Json<jt_app::ports::files::StoredFile>, ApiError> {
+) -> Result<Json<jt_app::usecases::studio::files::StreamOut>, ApiError> {
     use jt_app::error::AppError;
     use jt_app::usecases::studio::files::{FileStreamInput, file_stream};
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
@@ -185,6 +187,7 @@ pub async fn file_stream(
         content_type: header(axum::http::header::CONTENT_TYPE.as_str()).map(str::to_owned),
         declared_len: header(axum::http::header::CONTENT_LENGTH.as_str())
             .and_then(|v| v.parse().ok()),
+        content_range: header(axum::http::header::CONTENT_RANGE.as_str()).map(str::to_owned),
     };
     let mut source = super::device_bridge::BodySource(body.into_data_stream());
     Ok(Json(file_stream(&s.deps, &ctx, input, &mut source).await?))

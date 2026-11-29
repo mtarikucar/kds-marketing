@@ -60,7 +60,7 @@ mod support;
 use jt_app::{
     ports::{UnitOfWork, files::FileStore, studio::*},
     usecases::studio::{
-        files::{FileStreamInput, cleanup_files, file_stream, file_upload},
+        files::{FileStreamInput, StreamOut, cleanup_files, file_stream, file_upload},
         pieces::piece_submit,
     },
 };
@@ -632,6 +632,15 @@ fn stream_input(key: &str, filename: &str, mime: &str) -> FileStreamInput {
         filename: filename.into(),
         content_type: Some(mime.into()),
         declared_len: None,
+        content_range: None,
+    }
+}
+
+/// The stored file a finished stream answers.
+fn finished(out: StreamOut) -> jt_app::ports::files::StoredFile {
+    match out {
+        StreamOut::Stored(file) => file,
+        StreamOut::Received(r) => panic!("not finished: {r:?}"),
     }
 }
 
@@ -658,6 +667,7 @@ async fn a_persons_stream_is_stored_checked_and_replayed_by_its_key() {
         &mut source,
     )
     .await
+    .map(finished)
     .unwrap();
     assert_eq!(stored.mime, "image/png");
     assert_eq!(stored.filename, "ekran görüntüsü.png");
@@ -692,6 +702,7 @@ async fn a_persons_stream_is_stored_checked_and_replayed_by_its_key() {
         &mut Untouched,
     )
     .await
+    .map(finished)
     .unwrap();
     assert_eq!(again, stored);
     let e = file_stream(
@@ -713,6 +724,7 @@ async fn a_persons_stream_is_stored_checked_and_replayed_by_its_key() {
         &mut body(&mov, 3 << 20, 7),
     )
     .await
+    .map(finished)
     .unwrap();
     assert_eq!(
         (stored.mime.as_str(), stored.size_bytes),
@@ -861,6 +873,7 @@ async fn a_piece_never_shows_a_quicktime_video() {
         &mut jt_testkit::fakes::files::Chunks::of(&ftyp(b"qt  ", &[*b"qt  "])),
     )
     .await
+    .map(finished)
     .unwrap();
     let slot = {
         let mut r = w.uow.tenant(w.f.ws).await.unwrap();
@@ -877,4 +890,572 @@ async fn a_piece_never_shows_a_quicktime_video() {
     assert_eq!(e.details["reason"], "media_not_postable");
     assert_eq!(e.details["index"], 0);
     assert_eq!(e.details["file_id"], json!(mov.id));
+}
+
+// ---------------------------------------------------------------------------------------------
+// A file sent in parts (`Content-Range`), for a body Cloudflare would refuse whole (over 100 MB)
+// ---------------------------------------------------------------------------------------------
+
+/// A QuickTime video of `n` bytes.
+fn movie(n: usize) -> Vec<u8> {
+    let mut bytes = ftyp(b"qt  ", &[*b"qt  "]);
+    bytes.extend((0..n).map(|i| (i % 251) as u8));
+    bytes.truncate(n);
+    bytes
+}
+
+/// Bytes `start..=end` of a file of `total` bytes, as `studio.file_stream`'s part.
+fn part(key: &str, total: u64, start: u64, end: u64) -> FileStreamInput {
+    FileStreamInput {
+        content_range: Some(format!("bytes {start}-{end}/{total}")),
+        ..stream_input(
+            key,
+            "IMG_0002.MOV",
+            jt_app::usecases::studio::files::QUICKTIME,
+        )
+    }
+}
+
+/// The question how much of a file of `total` bytes sent under `key` the server holds.
+fn ask(key: &str, total: u64) -> FileStreamInput {
+    FileStreamInput {
+        content_range: Some(format!("bytes */{total}")),
+        ..stream_input(
+            key,
+            "IMG_0002.MOV",
+            jt_app::usecases::studio::files::QUICKTIME,
+        )
+    }
+}
+
+fn received(received: u64, total: u64) -> StreamOut {
+    StreamOut::Received(jt_app::usecases::studio::files::Received { received, total })
+}
+
+/// A world whose files are kept in memory, and the store.
+async fn parts_world() -> (support::World, Arc<MemoryFiles>) {
+    let mut w = support::world().await;
+    let files = Arc::new(MemoryFiles::default());
+    w.d.files = files.clone();
+    (w, files)
+}
+
+/// The same person in person, another user: another uploader of the workspace.
+fn person(w: &support::World, n: u128) -> jt_app::ctx::Ctx {
+    jt_app::ctx::Ctx {
+        actor: jt_ledger::Actor::Human {
+            user_id: jt_tenancy::UserId::from(uuid::Uuid::from_u128(n)),
+        },
+        ..w.ctx.clone()
+    }
+}
+
+fn hex_sha(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// `(code, reason, received)` of a refusal.
+fn refusal(e: &jt_app::error::AppError) -> (jt_app::error::ErrorCode, String, Option<u64>) {
+    (
+        e.code,
+        e.details["reason"].as_str().unwrap_or_default().to_owned(),
+        e.details["received"].as_u64(),
+    )
+}
+
+/// Two parts and three: each answers how much is held, staged apart from the files, until the
+/// last promotes the file, checked, recorded and answered as a whole one; after it the key
+/// answers that file, whatever part or question comes, and reads nothing.
+#[tokio::test]
+async fn a_file_is_sent_in_two_or_three_parts() {
+    use jt_app::usecases::studio::files::QUICKTIME;
+    let (w, files) = parts_world().await;
+    let bytes = movie(1000);
+    let first = file_stream(
+        &w.d,
+        &w.ctx,
+        part("two", 1000, 0, 599),
+        &mut jt_testkit::fakes::files::Chunks::of(&bytes[..600]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(first, received(600, 1000));
+    // Staged, not a file: nothing to read, sign or list.
+    assert!(files.files.lock().unwrap().is_empty());
+    assert_eq!(files.staged.lock().unwrap().len(), 1);
+    assert_eq!(
+        w.uow.snapshot().studio.files.len(),
+        1,
+        "the fixture's alone"
+    );
+    let asked = file_stream(&w.d, &w.ctx, ask("two", 1000), &mut Untouched)
+        .await
+        .unwrap();
+    assert_eq!(asked, received(600, 1000));
+    let file = file_stream(
+        &w.d,
+        &w.ctx,
+        part("two", 1000, 600, 999),
+        &mut jt_testkit::fakes::files::Chunks::of(&bytes[600..]),
+    )
+    .await
+    .map(finished)
+    .unwrap();
+    assert_eq!(
+        (file.mime.as_str(), file.size_bytes, file.filename.as_str()),
+        (QUICKTIME, 1000, "IMG_0002.MOV")
+    );
+    assert_eq!(file.sha256, hex_sha(&bytes));
+    assert_eq!(w.d.files.read(w.f.ws, file.id).await.unwrap().bytes, bytes);
+    assert_eq!(record(&w, file.id), file);
+    assert!(files.staged.lock().unwrap().is_empty());
+    let entry = w
+        .uow
+        .snapshot()
+        .ledger
+        .into_iter()
+        .map(|row| row.entry)
+        .find(|e| {
+            e.action.as_str() == "studio.file_upload"
+                && e.subject
+                    .as_ref()
+                    .is_some_and(|s| s.id == file.id.to_string())
+        })
+        .expect("the upload's ledger entry");
+    assert_eq!(entry.payload["via"], "stream");
+    // After it, the key answers the stored file and reads nothing.
+    for input in [
+        part("two", 1000, 600, 999),
+        part("two", 1000, 0, 599),
+        ask("two", 1000),
+    ] {
+        let again = file_stream(&w.d, &w.ctx, input, &mut Untouched)
+            .await
+            .map(finished)
+            .unwrap();
+        assert_eq!(again, file);
+    }
+    // Three parts, the middle one in pieces.
+    for (start, end, out) in [(0, 299, 300), (300, 699, 700)] {
+        let mut chunks: std::collections::VecDeque<Vec<u8>> =
+            bytes[start..=end].chunks(150).map(<[u8]>::to_vec).collect();
+        chunks.push_front(Vec::new());
+        let got = file_stream(
+            &w.d,
+            &w.ctx,
+            part("three", 1000, start as u64, end as u64),
+            &mut jt_testkit::fakes::files::Chunks(chunks),
+        )
+        .await
+        .unwrap();
+        assert_eq!(got, received(out, 1000));
+    }
+    let three = file_stream(
+        &w.d,
+        &w.ctx,
+        part("three", 1000, 700, 999),
+        &mut jt_testkit::fakes::files::Chunks::of(&bytes[700..]),
+    )
+    .await
+    .map(finished)
+    .unwrap();
+    assert_ne!(three.id, file.id);
+    assert_eq!(three.sha256, file.sha256);
+    // One part that is the whole file is the first and the last.
+    let one = file_stream(
+        &w.d,
+        &w.ctx,
+        part("one", 1000, 0, 999),
+        &mut jt_testkit::fakes::files::Chunks::of(&bytes),
+    )
+    .await
+    .map(finished)
+    .unwrap();
+    assert_eq!(one.size_bytes, 1000);
+    assert_eq!(files.files.lock().unwrap().len(), 3);
+}
+
+/// A part continues exactly where the held bytes end, of the file the first part named; a gap,
+/// an overlap, a part sent again, another total, type or name are refused by name with what is
+/// held, and change nothing. The upload then goes on from there.
+#[tokio::test]
+async fn a_part_continues_exactly_where_the_held_bytes_end() {
+    use jt_app::error::ErrorCode::Conflict;
+    let (w, files) = parts_world().await;
+    let bytes = movie(1000);
+    let send = |input: FileStreamInput, from: usize, to: usize| {
+        let d = w.d.clone();
+        let ctx = w.ctx.clone();
+        let body = bytes[from..to].to_vec();
+        async move {
+            file_stream(
+                &d,
+                &ctx,
+                input,
+                &mut jt_testkit::fakes::files::Chunks::of(&body),
+            )
+            .await
+        }
+    };
+    assert_eq!(
+        send(part("k", 1000, 0, 399), 0, 400).await.unwrap(),
+        received(400, 1000)
+    );
+    let held = || {
+        files
+            .staged
+            .lock()
+            .unwrap()
+            .values()
+            .next()
+            .unwrap()
+            .1
+            .clone()
+    };
+    for (input, from, to) in [
+        // A gap, an overlap, the last part again (its answer was lost).
+        (part("k", 1000, 500, 699), 500, 700),
+        (part("k", 1000, 200, 599), 200, 600),
+        (part("k", 1000, 0, 399), 0, 400),
+    ] {
+        let e = send(input, from, to).await.unwrap_err();
+        assert_eq!(
+            refusal(&e),
+            (Conflict, "upload_offset".into(), Some(400)),
+            "{e:?}"
+        );
+        assert_eq!(e.details["total"], 1000);
+    }
+    assert_eq!(held(), bytes[..400].to_vec());
+    // Another total, type or name than the first part's.
+    let other_total = FileStreamInput {
+        content_range: Some("bytes 400-699/2000".into()),
+        ..part("k", 1000, 0, 0)
+    };
+    let other_type = FileStreamInput {
+        content_type: Some("video/mp4".into()),
+        ..part("k", 1000, 400, 699)
+    };
+    let other_name = FileStreamInput {
+        filename: "IMG_0003.MOV".into(),
+        ..part("k", 1000, 400, 699)
+    };
+    for input in [other_total, other_type, other_name] {
+        let e = send(input, 400, 700).await.unwrap_err();
+        assert_eq!(refusal(&e), (Conflict, "upload_changed".into(), Some(400)));
+        assert_eq!(e.details["total"], 1000);
+        assert_eq!(e.details["mime"], "video/quicktime");
+        assert_eq!(e.details["filename"], "IMG_0002.MOV");
+    }
+    assert_eq!(held(), bytes[..400].to_vec());
+    // From where the refusals said, it goes on.
+    let file = send(part("k", 1000, 400, 999), 400, 1000)
+        .await
+        .map(finished)
+        .unwrap();
+    assert_eq!(file.sha256, hex_sha(&bytes));
+}
+
+/// What a part may be is checked before a byte of it is kept: the file's total within its type's
+/// limit, the part within the part limit, a declared length the part's; and as it is read: the
+/// body exactly its range, or nothing of it is kept. The last part's bytes must be of the type
+/// named, or what was staged goes.
+#[tokio::test]
+async fn a_part_is_bounded_before_and_while_it_is_read() {
+    use jt_app::error::ErrorCode::{Conflict, Validation};
+    use jt_app::usecases::studio::files::{IMAGE_LIMIT, PART_LIMIT, VIDEO_LIMIT};
+    let (w, files) = parts_world().await;
+    let fields = |e: &jt_app::error::AppError| {
+        (
+            e.code,
+            e.details["field"].as_str().unwrap_or_default().to_owned(),
+            e.details["reason"].as_str().unwrap_or_default().to_owned(),
+        )
+    };
+    // The declared total over the type's limit, before anything is read.
+    let e = file_stream(
+        &w.d,
+        &w.ctx,
+        part("big", VIDEO_LIMIT + 1, 0, 9),
+        &mut Untouched,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(fields(&e), (Validation, "media".into(), "too_large".into()));
+    assert_eq!(e.details["max_bytes"], VIDEO_LIMIT);
+    let image = FileStreamInput {
+        content_type: Some("image/png".into()),
+        filename: "a.png".into(),
+        ..part("img", IMAGE_LIMIT + 1, 0, 9)
+    };
+    let e = file_stream(&w.d, &w.ctx, image, &mut Untouched)
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["max_bytes"], IMAGE_LIMIT);
+    // A part over the part limit; a declared length that is not the part's.
+    let e = file_stream(
+        &w.d,
+        &w.ctx,
+        part("long", VIDEO_LIMIT, 0, PART_LIMIT),
+        &mut Untouched,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        fields(&e),
+        (Validation, "body".into(), "part_too_large".into())
+    );
+    assert_eq!(e.details["max_bytes"], PART_LIMIT);
+    let declared = FileStreamInput {
+        declared_len: Some(5),
+        ..part("len", 1000, 0, 9)
+    };
+    let e = file_stream(&w.d, &w.ctx, declared, &mut Untouched)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        fields(&e),
+        (Validation, "body".into(), "part_length".into())
+    );
+    assert_eq!(e.details["expected"], 10);
+    // The body more, or less, than its range: refused, nothing kept.
+    let bytes = movie(1000);
+    for body in [&bytes[..20], &bytes[..5]] {
+        let e = file_stream(
+            &w.d,
+            &w.ctx,
+            part("real", 1000, 0, 9),
+            &mut jt_testkit::fakes::files::Chunks::of(body),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            fields(&e),
+            (Validation, "body".into(), "part_length".into())
+        );
+    }
+    assert!(files.staged.lock().unwrap().is_empty());
+    // A part that fails after a good one leaves what was held.
+    file_stream(
+        &w.d,
+        &w.ctx,
+        part("real", 1000, 0, 9),
+        &mut jt_testkit::fakes::files::Chunks::of(&bytes[..10]),
+    )
+    .await
+    .unwrap();
+    let e = file_stream(
+        &w.d,
+        &w.ctx,
+        part("real", 1000, 10, 19),
+        &mut jt_testkit::fakes::files::Chunks::of(&bytes[10..25]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(fields(&e).2, "part_length");
+    assert_eq!(
+        file_stream(&w.d, &w.ctx, ask("real", 1000), &mut Untouched)
+            .await
+            .unwrap(),
+        received(10, 1000)
+    );
+    // A range the route does not read.
+    for range in [
+        "bytes 5-2/10",
+        "bytes 0-10/10",
+        "items 0-1/2",
+        "bytes 0-1",
+        "bytes=0-1/2",
+        "bytes -1/2",
+    ] {
+        let input = FileStreamInput {
+            content_range: Some(range.into()),
+            ..part("bad", 10, 0, 0)
+        };
+        let e = file_stream(&w.d, &w.ctx, input, &mut Untouched)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            (e.code, e.details["field"].as_str()),
+            (Validation, Some("content_range")),
+            "{range}"
+        );
+    }
+    // The last part's bytes are not the type named: refused as a whole file is, the staged bytes
+    // gone, so the key starts again from nothing.
+    let mut fake = b"\x89PNG\r\n\x1a\n".to_vec();
+    fake.resize(100, 0);
+    let named = |start, end| FileStreamInput {
+        content_type: Some("image/jpeg".into()),
+        filename: "a.jpg".into(),
+        ..part("fake", 100, start, end)
+    };
+    file_stream(
+        &w.d,
+        &w.ctx,
+        named(0, 49),
+        &mut jt_testkit::fakes::files::Chunks::of(&fake[..50]),
+    )
+    .await
+    .unwrap();
+    let e = file_stream(
+        &w.d,
+        &w.ctx,
+        named(50, 99),
+        &mut jt_testkit::fakes::files::Chunks::of(&fake[50..]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        (e.code, e.details["field"].as_str()),
+        (Validation, Some("media"))
+    );
+    let e = file_stream(
+        &w.d,
+        &w.ctx,
+        named(50, 99),
+        &mut jt_testkit::fakes::files::Chunks::of(&fake[50..]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refusal(&e), (Conflict, "upload_offset".into(), Some(0)));
+    assert!(
+        files
+            .staged
+            .lock()
+            .unwrap()
+            .values()
+            .all(|(u, _)| u.filename != "a.jpg")
+    );
+}
+
+/// An upload is its person's under its key: another person sending the same key's next part
+/// meets an upload of their own, holding nothing; the ids never meet across people, keys or
+/// workspaces.
+#[tokio::test]
+async fn an_upload_is_its_persons_under_its_key() {
+    use jt_app::usecases::studio::files::upload_id;
+    let (w, _) = parts_world().await;
+    let bytes = movie(1000);
+    file_stream(
+        &w.d,
+        &w.ctx,
+        part("k", 1000, 0, 399),
+        &mut jt_testkit::fakes::files::Chunks::of(&bytes[..400]),
+    )
+    .await
+    .unwrap();
+    let other = person(&w, 7);
+    let e = file_stream(
+        &w.d,
+        &other,
+        part("k", 1000, 400, 999),
+        &mut jt_testkit::fakes::files::Chunks::of(&bytes[400..]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        refusal(&e),
+        (
+            jt_app::error::ErrorCode::Conflict,
+            "upload_offset".into(),
+            Some(0)
+        )
+    );
+    assert_eq!(
+        file_stream(&w.d, &other, ask("k", 1000), &mut Untouched)
+            .await
+            .unwrap(),
+        received(0, 1000)
+    );
+    // Its owner goes on.
+    let file = file_stream(
+        &w.d,
+        &w.ctx,
+        part("k", 1000, 400, 999),
+        &mut jt_testkit::fakes::files::Chunks::of(&bytes[400..]),
+    )
+    .await
+    .map(finished)
+    .unwrap();
+    assert_eq!(file.sha256, hex_sha(&bytes));
+    let jt_ledger::Actor::Human { user_id } = w.ctx.actor else {
+        panic!("a person")
+    };
+    let id = upload_id(w.f.ws, user_id, "k");
+    assert_eq!(id, upload_id(w.f.ws, user_id, "k"));
+    for other in [
+        upload_id(jt_tenancy::WorkspaceId::new_v7(), user_id, "k"),
+        upload_id(w.f.ws, jt_tenancy::UserId::new_v7(), "k"),
+        upload_id(w.f.ws, user_id, "k2"),
+    ] {
+        assert_ne!(id, other);
+    }
+}
+
+/// At most five uploads per person and ten per workspace are open at once; one that nothing came
+/// for in a day goes, at the next first part or at the file cleanup job, and no longer counts.
+#[tokio::test]
+async fn open_uploads_are_capped_and_stale_ones_go() {
+    use jt_app::usecases::studio::files::{
+        MAX_OPEN_UPLOADS_PER_PERSON, MAX_OPEN_UPLOADS_PER_WORKSPACE,
+    };
+    let (mut w, files) = parts_world().await;
+    let bytes = movie(1000);
+    let begin = |ctx: jt_app::ctx::Ctx, key: String| {
+        let d = w.d.clone();
+        let body = bytes[..100].to_vec();
+        async move {
+            file_stream(
+                &d,
+                &ctx,
+                part(&key, 1000, 0, 99),
+                &mut jt_testkit::fakes::files::Chunks::of(&body),
+            )
+            .await
+        }
+    };
+    assert_eq!(MAX_OPEN_UPLOADS_PER_PERSON, 5);
+    assert_eq!(MAX_OPEN_UPLOADS_PER_WORKSPACE, 10);
+    for n in 0..5 {
+        begin(w.ctx.clone(), format!("a{n}")).await.unwrap();
+    }
+    let e = begin(w.ctx.clone(), "a5".into()).await.unwrap_err();
+    assert_eq!(e.details["reason"], "too_many_uploads");
+    assert_eq!(
+        (&e.details["per"], &e.details["open"], &e.details["max"]),
+        (&json!("person"), &json!(5), &json!(5))
+    );
+    // An open one goes on whatever the cap.
+    file_stream(
+        &w.d,
+        &w.ctx,
+        part("a0", 1000, 100, 199),
+        &mut jt_testkit::fakes::files::Chunks::of(&bytes[100..200]),
+    )
+    .await
+    .unwrap();
+    for n in 0..5 {
+        begin(person(&w, 8), format!("b{n}")).await.unwrap();
+    }
+    let e = begin(person(&w, 9), "c0".into()).await.unwrap_err();
+    assert_eq!(
+        (&e.details["per"], &e.details["open"]),
+        (&json!("workspace"), &json!(10))
+    );
+    // A day later nothing came: the stale ones go at the next first part.
+    let later = jt_app::ctx::Ctx {
+        now: w.ctx.now + time::Duration::hours(25),
+        ..person(&w, 9)
+    };
+    begin(later.clone(), "c0".into()).await.unwrap();
+    assert_eq!(files.staged.lock().unwrap().len(), 1);
+    // Or at the cleanup job, by its clock.
+    w.d.clock = Arc::new(FixedClock(later.now + time::Duration::hours(25)));
+    cleanup_files(&w.d, w.f.ws).await.unwrap();
+    assert!(files.staged.lock().unwrap().is_empty());
 }

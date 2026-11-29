@@ -644,10 +644,40 @@ Added (PR 3):
    stored the first time without reading the body; another name or type under the key is
    `CONFLICT`. The ledger records it as `studio.file_upload` with `via: stream` (the same event, which
    the home feed already words). A missing or undecodable header is `VALIDATION` naming `filename` or
-   `request_key`. The body is not bound by the 2 MiB JSON limit; a proxy in front still bounds what
-   reaches it *(assumption: the panel's host sits behind the same Cloudflare plan the device bridge
-   meets, which refuses a body over 100 MB, `usecases::files::DEVICE_FILE_LIMIT`; a 200 MB video then
-   needs a plan or a route that takes it, as the base64 route already does)*.
+   `request_key`. The body is not bound by the 2 MiB JSON limit, but the site is behind Cloudflare,
+   which refuses a request body over 100 MB with a `413` of its own before the server sees it
+   (verified 2026-11-29: a 105 MB POST to `/api/studio/files/stream` on jeetagrowth.com). So a file
+   over what one body may carry goes **in parts** (below); a whole file in one request, with no
+   `Content-Range`, works as above and is what a small file uses.
+
+   **Parts.** Each part is its own `POST /api/studio/files/stream` with the same headers and
+   `Content-Range: bytes {a}-{b}/{total}` (the part is bytes `a..=b`, `a <= b < total`, the body
+   exactly those bytes); the panel sends parts of about 32 MB, a part is at most `PART_LIMIT`
+   (50,000,000 bytes). `Content-Range: bytes */{total}` with no body asks how much is held. One
+   upload is the person's under the request key in the workspace (its id `upload_id(ws, person,
+   key)`, a name-based UUID: another person or workspace never reaches it). Checked before a byte is
+   kept: the total within the type's limit (`VALIDATION {field: media, reason: too_large,
+   max_bytes}`), the part within `PART_LIMIT` (`{field: body, reason: part_too_large, max_bytes}`), a
+   `Content-Length` that is the part's (`{field: body, reason: part_length, expected}`), a well-formed
+   range (`{field: content_range}`). A part must start exactly where the held bytes end, of the file
+   the first part named; else `CONFLICT` with `details {reason, received, total}`, `received` being
+   where the next part must start: `upload_offset` (a gap, an overlap, a part sent again whose answer
+   was lost, a part of an upload that holds nothing), `upload_changed` (another total, type or name
+   than the first part's; also `mime` and `filename`), `upload_busy` (another request is writing a
+   part of it now). A part lands whole or not at all: a body longer or shorter than its range is
+   `part_length`, one that sends nothing for 60 s `field: body`, and the held bytes are as before. A
+   first part beyond 5 open uploads of the person or 10 of the workspace is `CONFLICT
+   too_many_uploads {per: person | workspace, open, max}`. Each part but the last answers
+   `200 {received, total}`; the last promotes the file, checked as a whole one is (its type by its
+   bytes, its size, its hash), recorded with the same ledger entry and answered with the same
+   `StoredFile`; a type its bytes are not is refused as invalid media and the staged bytes go. After
+   it the request key answers that file, whatever part or question comes. A client resumes by asking
+   (`bytes */total`) or from a refusal's `received`. The staged bytes live apart from the files
+   (`FileStore::stage_append`, the disk store's `.{upload}.part` in the tenant's directory, which
+   nothing reads, signs or lists as a file); the last part writes the file's header into the staged
+   file's reserved head and links it as the file, so a 200 MB video is never copied. An upload
+   nothing came for in 24 hours (`STAGE_TTL`) goes at the next first part or at the file cleanup
+   job (`cleanup_files`).
 6. **QuickTime sources**: `video/quicktime` (`ftyp` brand `qt  `, major or compatible) is accepted for
    a person's upload to a production's `source` node only (`upload_for.area_id` set, §7.4), up to
    200 MB, never a post medium (`media_not_postable` at delivery, proposal and piece); the agent
@@ -1386,7 +1416,11 @@ checked `200`s, an expired or wrongly signed address `404`; the disk store (`jt_
 studio_files.rs`) streams a 200 MB video holding at most a chunk in memory (what came before is on
 disk while the next chunk is asked for), refuses 200 MB + 1 and a mismatched type; `studio.file_stream`
 itself (`jt_app/tests/studio_files.rs`, `jt_panel_http/tests/studio_http.rs`): its checks, replay,
-permission and person, the raw body over HTTP.
+permission and person, the raw body over HTTP; and in parts: two and three parts, a gap, an overlap
+and a repeated part, a changed total, type or name, a part too large, the limit by declared total
+and by real bytes, a replay after finishing, another person's part, the caps and the stale
+uploads' cleanup; the disk store stages apart from the files, one writer at a time, and promotes
+without a copy (the staged file's inode is the stored one's).
 
 ### 14.2 Journeys (`jt_app/tests/journeys.rs`)
 
