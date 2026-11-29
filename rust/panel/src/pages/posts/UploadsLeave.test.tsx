@@ -56,7 +56,7 @@ describe('Dosyalar', () => {
 });
 
 describe('the composer', () => {
-  it('taking a file away while it goes stops it and gives its bytes up; the post goes without it', async () => {
+  it('taking a file away while the send runs stops the send, gives the bytes up and keeps the draft', async () => {
     const user = userEvent.setup();
     setViewport('desk');
     const calls = mockFetch(postsAnswers(postsOut(), {
@@ -73,7 +73,26 @@ describe('the composer', () => {
     await user.click(within(region).getByRole('button', { name: tr.postsPage.composer.remove.replace('{{name}}', 'atolye.mp4') }));
     await waitFor(() => expect(of(calls, 'DELETE')).toHaveLength(1));
     expect(keyOf(of(calls, 'DELETE')[0])).toBe(keyOf(of(calls, 'POST')[0]));
-    await waitFor(() => expect(calls.find((c) => c.path === '/api/content/post-requests')?.body).toMatchObject({ file_ids: [] }), { timeout: 6000 });
+    // The send ends (once the part's answer is in: the test's server ignores the abort); no
+    // request without its video, and the draft stays as typed.
+    await waitFor(() => expect(within(region).getByRole('button', { name: tr.postsPage.composer.send })).toBeEnabled(), { timeout: 6000 });
+    expect(calls.find((c) => c.path === '/api/content/post-requests')).toBeUndefined();
+    expect(within(region).getByLabelText(tr.postsPage.composer.label)).toHaveValue('Bir kupa');
+    expect(within(region).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('a file taken away before Gönder: the post goes without it', async () => {
+    const user = userEvent.setup();
+    setViewport('desk');
+    const calls = mockFetch(postsAnswers(postsOut(), { 'POST /api/content/post-requests': { row: postsOut().rows[0] } }));
+    renderAt('/posts');
+    const region = await screen.findByRole('region', { name: tr.postsPage.composer.region }, { timeout: 5000 });
+    await user.upload(screen.getByTestId('composer-file-input'), new File(['mp4'], 'atolye.mp4', { type: 'video/mp4' }));
+    await user.click(within(region).getByRole('button', { name: tr.postsPage.composer.remove.replace('{{name}}', 'atolye.mp4') }));
+    await user.type(within(region).getByLabelText(tr.postsPage.composer.label), 'Bir kupa');
+    await user.click(within(region).getByRole('button', { name: tr.postsPage.composer.send }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/content/post-requests')?.body).toMatchObject({ text: 'Bir kupa', file_ids: [] }));
+    expect(of(calls, 'POST')).toHaveLength(0);
   });
 });
 

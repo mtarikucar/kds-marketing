@@ -176,6 +176,7 @@ export function Composer({
   const stopper = useRef<AbortController | null>(null);
   /** Takes a file away: stops it while it goes and gives its staged bytes up (§5.6.5). */
   const remove = (f: Attached) => {
+    // The send stops with it (see `send`).
     if (f.status === 'uploading') stopper.current?.abort();
     if (f.status !== 'done' && f.status !== 'refused') abandonUpload(f.file);
     setFiles((list) => list.filter((x) => x.key !== f.key));
@@ -209,8 +210,10 @@ export function Composer({
           patch(item.key, { status: 'done', fileId: id });
           ids.push(id);
         } catch (error) {
-          // A file taken away while it went: the others go on.
-          if (error instanceof UploadCancelled) continue;
+          // A file taken away while the send ran stops the send: a request without the file
+          // would start the agent on the wrong work. The draft stays as typed, nothing is asked,
+          // and nothing is said as a failure.
+          if (error instanceof UploadCancelled) return null;
           patch(item.key, { status: 'failed', error });
           throw error;
         } finally {
@@ -221,6 +224,7 @@ export function Composer({
       return postRequest({ request_key: requestKey.current, text: value.text, file_ids: ids });
     },
     (out) => {
+      if (!out) return;
       setText('');
       setFiles([]);
       setTooMany(false);
