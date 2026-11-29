@@ -220,16 +220,10 @@ pub async fn edit_plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<PlanOut, App
             .record
             .as_ref()
             .ok_or_else(|| AppError::not_found("edit document"))?;
-        let mut out: PlanOut = files::decode(json!({
-            "edit": EditView::of(record, &loaded.media),
-            "conflicts": receipt["conflicts"],
-            "locked_hits": receipt["locked_hits"],
-            "stale_aspects": receipt["stale_aspects"],
-            "locked": receipt["locked"],
-            "released": receipt["released"],
-        }))?;
-        out.edit = EditView::of(record, &loaded.media);
-        return Ok(out);
+        // The receipt is the answer without its view (fields left out when empty stay out).
+        let mut answer = receipt;
+        answer["edit"] = json!(EditView::of(record, &loaded.media));
+        return files::decode(answer);
     }
     let mut p = projects::load(r.as_mut(), i.project_id, None, false).await?;
     if p.archived {
