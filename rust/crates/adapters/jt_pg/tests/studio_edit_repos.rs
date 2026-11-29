@@ -102,29 +102,62 @@ async fn seeded(db: &TestDb, name: &str) -> (jt_tenancy::WorkspaceId, Uuid) {
     (ws, area)
 }
 
-/// The log is append-only and a finished run never changes, whatever writes them; a running
-/// run may still be finished.
+/// Runs `sql` in `tx` under a savepoint, expecting a trigger to refuse it.
+async fn refuses(tx: &mut TenantTx<'_>, sql: &str) {
+    sqlx::query("savepoint s").execute(tx.conn()).await.unwrap();
+    let e = sqlx::query(sql).execute(tx.conn()).await.unwrap_err();
+    assert!(
+        e.to_string().contains("append-only") || e.to_string().contains("never changes"),
+        "{sql}: {e}"
+    );
+    sqlx::query("rollback to savepoint s")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+}
+
+/// The log is append-only and a finished run never changes, whatever writes them, but for one
+/// redaction each (a person's erasure); a running run may still be finished.
 #[tokio::test]
 async fn the_log_and_a_finished_run_are_fixed() {
     let db = TestDb::new().await;
     let (ws, _) = seeded(&db, "studio-fixed").await;
     let mut tx = TenantTx::begin(&db.pool, ws).await.unwrap();
-    for sql in [
+    let refused = [
         "update studio_edit_log set duration_ms = 1",
         "delete from studio_edit_log",
+        // A redaction changes the commands alone.
+        "update studio_edit_log set redacted_at = now(), duration_ms = 1",
         "update studio_runs set summary = 'changed' where status <> 'running'",
         "delete from studio_runs where status <> 'running'",
+        // A redaction clears the prompt, settings and summary, and nothing else.
+        "update studio_runs set redacted_at = now() where status <> 'running'",
+        "update studio_runs set prompt = null, params = null, summary = null, \
+         redacted_at = now(), tool = 'other' where status <> 'running'",
+    ];
+    for sql in refused {
+        refuses(&mut tx, sql).await;
+    }
+    // The redactions go through, once.
+    sqlx::query(
+        "update studio_edit_log set commands = '[{\"op\": \"trim\"}]', redacted_at = now()",
+    )
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    sqlx::query(
+        "update studio_runs set prompt = null, params = null, summary = null, \
+         redacted_at = now() where status <> 'running'",
+    )
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    for sql in [
+        "update studio_edit_log set redacted_at = now()",
+        "update studio_runs set redacted_at = now() where status <> 'running'",
+        "delete from studio_edit_log",
     ] {
-        sqlx::query("savepoint s").execute(tx.conn()).await.unwrap();
-        let e = sqlx::query(sql).execute(tx.conn()).await.unwrap_err();
-        assert!(
-            e.to_string().contains("append-only") || e.to_string().contains("never changes"),
-            "{sql}: {e}"
-        );
-        sqlx::query("rollback to savepoint s")
-            .execute(tx.conn())
-            .await
-            .unwrap();
+        refuses(&mut tx, sql).await;
     }
     let changed = sqlx::query(
         "update studio_runs set status = 'failed', finished_at = now(), revision = 2 \
@@ -205,6 +238,18 @@ async fn the_tables_hold_their_rules() {
                 "{run}'edit', 'agent', null, 'tool', 'done', '{{}}', '{{}}', 'k3', now(), now(), 1)"
             ),
         ),
+        (
+            "a cost past the cap",
+            format!(
+                "insert into studio_runs (workspace_id, id, project_id, node, actor, \
+                 agent_connection_id, tool, status, inputs, outputs, request_key, started_at, \
+                 finished_at, revision, cost_minor, currency, cost_basis) values ('{ws}', '{}', \
+                 '{area}', 'edit', 'agent', '{}', 'tool', 'done', '{{}}', '{{}}', 'k4', now(), \
+                 now(), 1, 1000000000001, 'USD', 'declared')",
+                Uuid::now_v7(),
+                Uuid::now_v7()
+            ),
+        ),
     ] {
         let mut tx = TenantTx::begin(&db.pool, jt_tenancy::WorkspaceId::from(ws))
             .await
@@ -261,6 +306,12 @@ async fn the_tables_hold_their_rules() {
             false,
         ),
         (
+            "a price past the cap",
+            "{text}",
+            "1000000000001, 'USD', 'second'",
+            false,
+        ),
+        (
             "a well-formed model",
             "{text,voice}",
             "5, 'USD', '1k_chars'",
@@ -313,9 +364,9 @@ async fn rls_binds_an_ordinary_role() {
     jt_pg::recovery::check_rls(&db.pool).await.unwrap();
 }
 
-/// The down refuses while a document holds a person's override, and while a run records a
-/// person's own work, changing nothing; otherwise it drops the five tables, twice, and the up
-/// brings them back, twice.
+/// The down refuses while a document holds a person's override or own render, while a run
+/// records a person's own work, and while the workspace chose default models, changing nothing;
+/// otherwise it drops the five tables, twice, and the up brings them back, twice.
 #[tokio::test]
 async fn the_down_keeps_a_persons_work_and_round_trips() {
     // A person's override.
@@ -373,6 +424,54 @@ async fn the_down_keeps_a_persons_work_and_round_trips() {
     t.commit().await.unwrap();
     let e = try_sql(&db.pool, DOWN).await.unwrap_err();
     assert!(e.contains("down refused") && e.contains("person"), "{e}");
+
+    // A person's own render.
+    let db = TestDb::new().await;
+    let (ws, _) = seeded(&db, "studio-down-render").await;
+    let uow = PgUnitOfWork::new(db.pool.clone());
+    let mut doc = contract::record(contract::area(&uow, ws).await);
+    doc.document.renders.insert(
+        "9x16".into(),
+        jt_studio::edit::RenderRef {
+            material_id: jt_studio::MaterialId::new_v7(),
+            edit_revision: 1,
+            fingerprint: "0123456789abcdef".into(),
+            by: jt_studio::edit::Maker::Person,
+        },
+    );
+    let mut t = uow.tenant(ws).await.unwrap();
+    t.studio_edits().save_edit(&doc, None).await.unwrap();
+    t.commit().await.unwrap();
+    let e = try_sql(&db.pool, DOWN).await.unwrap_err();
+    assert!(e.contains("down refused") && e.contains("render"), "{e}");
+
+    // The workspace's default models.
+    let db = TestDb::new().await;
+    let (ws, _) = seeded(&db, "studio-down-defaults").await;
+    let uow = PgUnitOfWork::new(db.pool.clone());
+    let mut t = uow.tenant(ws).await.unwrap();
+    let settings = jt_app::ports::studio_models::ModelSettings {
+        defaults: [(
+            jt_studio::edit::JobKind::Voice,
+            jt_studio::StudioModelId::new_v7(),
+        )]
+        .into(),
+        ..Default::default()
+    };
+    t.studio_models()
+        .save_model_settings(&jt_app::ports::studio_models::ModelSettingsRecord {
+            settings,
+            revision: 1,
+            updated_at: FIXED_NOW,
+        })
+        .await
+        .unwrap();
+    t.commit().await.unwrap();
+    let e = try_sql(&db.pool, DOWN).await.unwrap_err();
+    assert!(
+        e.contains("down refused") && e.contains("default models"),
+        "{e}"
+    );
 
     // Only the agents' work: down twice, up twice.
     let db = TestDb::new().await;

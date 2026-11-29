@@ -65,6 +65,11 @@ pub const MAX_LICENCE_CHARS: usize = 200;
 pub const MAX_REASON_CHARS: usize = 240;
 /// The largest canonical JSON of a document (`VALIDATION edit_too_large`).
 pub const MAX_EDIT_BYTES: usize = 128 * 1024;
+/// How large the canonical JSON of a document ever gets: a plan's base keeps to
+/// [`MAX_EDIT_BYTES`], and the person's kept work (overrides and their snapshots) may carry the
+/// document past it, up to this; the stored text, with its spaces, stays within the column's
+/// 256 KiB.
+pub const MAX_STORED_EDIT_BYTES: usize = 176 * 1024;
 /// The most plans one document takes (`CONFLICT too_many_plans`).
 pub const MAX_PLANS: u32 = 200;
 /// The most commands of one call.
@@ -596,6 +601,79 @@ pub struct Proposal {
     pub at: OffsetDateTime,
 }
 
+impl Proposal {
+    /// The person's command that writes its value: what `proposal_accept` applies, with every
+    /// check that command has; `None` when its value is not one its field holds.
+    fn as_command(&self) -> Option<Command> {
+        let item = || match &self.target {
+            Target::Item(id) => Some(id.clone()),
+            _ => None,
+        };
+        Some(match self.field {
+            Field::InMs | Field::OutMs => {
+                let v: u32 = decode(&self.value)?;
+                let (in_ms, out_ms) = if self.field == Field::InMs {
+                    (Some(v), None)
+                } else {
+                    (None, Some(v))
+                };
+                Command::Trim {
+                    item: item()?,
+                    in_ms,
+                    out_ms,
+                    expect: None,
+                }
+            }
+            Field::After => Command::Move {
+                item: item()?,
+                after: decode(&self.value)?,
+                expect: None,
+            },
+            Field::Material => {
+                let m: MaterialValue = decode(&self.value)?;
+                Command::Replace {
+                    item: item()?,
+                    material_id: Some(m.material_id),
+                    in_ms: Some(m.in_ms),
+                    out_ms: Some(m.out_ms),
+                    candidate: None,
+                    expect: None,
+                }
+            }
+            Field::Pick => {
+                let (material_id, candidate) = match decode::<PickValue>(&self.value)? {
+                    PickValue::Candidate { candidate } => (None, Some(candidate)),
+                    PickValue::Material { material_id } => (Some(material_id), None),
+                };
+                Command::Replace {
+                    item: item()?,
+                    material_id,
+                    in_ms: None,
+                    out_ms: None,
+                    candidate,
+                    expect: None,
+                }
+            }
+            Field::Frame(aspect) => Command::FrameSet {
+                item: item()?,
+                aspect,
+                crop: decode(&self.value)?,
+                expect: None,
+            },
+            Field::Text => Command::CaptionEdit {
+                target: self.target.clone(),
+                text: decode(&self.value)?,
+                expect: None,
+            },
+            Field::Cover => Command::CoverSet {
+                cover: decode(&self.value)?,
+                expect: None,
+            },
+            Field::Removed | Field::Insert => return None,
+        })
+    }
+}
+
 keyed!(
     /// Who made a render (§5.1, §7.4).
     Maker {
@@ -694,7 +772,7 @@ pub enum EditActor {
 /// writes (required on a person's command that writes a value): `trim` `{in_ms, out_ms}`, `move`
 /// the item it follows (`null` first), `remove` `false`, `replace` the item's `material` (video)
 /// or `pick` (photo), `caption_edit` the text, `frame_set` the aspect's crop, `cover_set` the
-/// cover, each `null` where there is none. [`Command::Plan`] is the log's record of a plan; no
+/// cover, `lock` the field's value, each `null` where there is none. [`Command::Plan`] is the log's record of a plan; no
 /// command list takes it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -786,10 +864,16 @@ pub enum Command {
         )]
         expect: Option<Value>,
     },
-    /// A person's lock of a field at its merged value.
+    /// A person's lock of a field at its merged value, which `expect` says they saw.
     Lock {
         target: Target,
         field: Field,
+        #[serde(
+            default,
+            deserialize_with = "present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        expect: Option<Value>,
     },
     /// A person's unlock: the override goes, the base value returns.
     Unlock {
@@ -862,12 +946,14 @@ impl Command {
             | Command::Replace { expect, .. }
             | Command::CaptionEdit { expect, .. }
             | Command::FrameSet { expect, .. }
-            | Command::CoverSet { expect, .. } => expect.as_ref(),
+            | Command::CoverSet { expect, .. }
+            | Command::Lock { expect, .. } => expect.as_ref(),
             _ => None,
         }
     }
 
-    /// Whether it writes a value, so that a person's must say what they saw (`expect`).
+    /// Whether it writes a value (a lock writes the value it holds), so that a person's must say
+    /// what they saw (`expect`).
     fn writes_value(&self) -> bool {
         matches!(
             self,
@@ -878,6 +964,7 @@ impl Command {
                 | Command::CaptionEdit { .. }
                 | Command::FrameSet { .. }
                 | Command::CoverSet { .. }
+                | Command::Lock { .. }
         )
     }
 }
@@ -938,6 +1025,9 @@ pub enum EditConflict {
     ProxyNotAnItem {
         index: Option<usize>,
     },
+    /// The document was written by a later release (its `schema` is newer than [`SCHEMA`]):
+    /// this build reads it and never writes it.
+    SchemaNewer,
 }
 
 impl EditConflict {
@@ -953,6 +1043,7 @@ impl EditConflict {
             EditConflict::EditMissing => "edit_missing",
             EditConflict::MaterialNotInArea { .. } => "material_not_in_area",
             EditConflict::ProxyNotAnItem { .. } => "proxy_not_an_item",
+            EditConflict::SchemaNewer => "edit_from_later_release",
         }
     }
 
@@ -974,7 +1065,8 @@ impl EditConflict {
             }
             EditConflict::TooManyProposals
             | EditConflict::TooManyPlans
-            | EditConflict::EditMissing => json!({}),
+            | EditConflict::EditMissing
+            | EditConflict::SchemaNewer => json!({}),
         };
         out["reason"] = json!(self.reason());
         out
@@ -1037,6 +1129,23 @@ pub struct Merged {
     pub duration_ms: u64,
 }
 
+/// Where a document stands against the limits the person's kept work can carry its merged view
+/// past (§4.7, [`EditDocument::measure`]): a command call may not take one past its bound, or
+/// further past it; a plan is held to them for its own base only (D9).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Measure {
+    /// The merged view's items, the missing counted.
+    pub items: usize,
+    /// A video's length, the missing clips counted at theirs.
+    pub duration_ms: u64,
+    pub captions: usize,
+    pub overlays: usize,
+    /// The most candidates one photo item has.
+    pub candidates: usize,
+    /// The document's canonical JSON.
+    pub bytes: usize,
+}
+
 /// A base value a plan gave for a field the person locked, beside the person's (§4.4).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LockedHit {
@@ -1059,6 +1168,9 @@ keyed!(
         Overlay => "overlay",
         /// What it is placed after or points at (an item, a candidate) is gone.
         Anchor => "anchor",
+        /// Over the new base its clip no longer holds: shorter than [`MIN_ITEM_MS`], or past
+        /// its source's known length (a plan shortened the clip or gave it a shorter source).
+        Range => "range",
     }
 );
 
@@ -1096,6 +1208,48 @@ impl Written {
             .map(|c| serde_json::to_value(c).unwrap_or(Value::Null))
             .collect()
     }
+}
+
+/// A log row's `commands` with every text a person or an agent wrote taken out, for a person's
+/// erasure (§4.9): caption, overlay and narration texts, labels, a music marker's label and
+/// licence, a proposal's reason, and the value or `expect` of a command on a text field. Ops,
+/// ids, times, crops and materials stay, so the history still reads ("2. klibi kırptın").
+pub fn redact_commands(commands: &[Value]) -> Vec<Value> {
+    fn walk(v: &mut Value) {
+        match v {
+            Value::Object(map) => {
+                for (k, v) in map.iter_mut() {
+                    if matches!(k.as_str(), "text" | "label" | "licence" | "reason")
+                        && v.is_string()
+                    {
+                        *v = json!("");
+                    } else {
+                        walk(v);
+                    }
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(walk),
+            _ => {}
+        }
+    }
+    commands
+        .iter()
+        .map(|c| {
+            let mut c = c.clone();
+            let on_text = c["op"] == "caption_edit" || c["field"] == "text";
+            if let Value::Object(map) = &mut c
+                && on_text
+            {
+                for k in ["value", "expect"] {
+                    if map.get(k).is_some_and(Value::is_string) {
+                        map.insert(k.into(), json!(""));
+                    }
+                }
+            }
+            walk(&mut c);
+            c
+        })
+        .collect()
 }
 
 fn invalid(field: &str, index: Option<usize>, reason: &'static str) -> EditRefusal {
@@ -1440,8 +1594,14 @@ impl EditDocument {
         let known = self.known();
         self.overrides
             .iter()
-            .filter_map(|o| self.cause(o, &known).map(|c| (o, c)))
+            .filter(|o| o.state == OverrideState::Conflict)
+            .map(|o| (o, self.cause_of(o, &known)))
             .collect()
+    }
+
+    /// Why the conflicted `o` is: its target or anchor gone, else its clip's range (§4.4).
+    fn cause_of(&self, o: &Override, known: &Known) -> ConflictCause {
+        self.cause(o, known).unwrap_or(ConflictCause::Range)
     }
 
     /// The render keys whose render is stale against `current` (the merged view's
@@ -1460,73 +1620,11 @@ impl EditDocument {
     /// `material`, `in_ms`, `out_ms`, `pick` and `frame.*`; the `after`s in override order;
     /// removed items set aside; an item whose material `area` does not hold set aside as
     /// missing; the captions' and overlays' inserts and texts (by start); the narration's text;
-    /// the cover.
+    /// the cover (a frame of a clip no longer live shows none; a time past its clip's end, the
+    /// clip's last frame).
     pub fn merged(&self, area: &AreaMaterials) -> Merged {
         let base = self.base.as_ref();
-        let mut order: Vec<Item> = base.map(|b| b.items.clone()).unwrap_or_default();
-        for o in self.applied().filter(|o| o.field == Field::Insert) {
-            let Target::Item(id) = &o.target else {
-                continue;
-            };
-            let Some(Inserted { mut item, after }) = decode::<Inserted>(&o.value) else {
-                continue;
-            };
-            item.id = id.clone();
-            if let Some(at) = order.iter().position(|i| &i.id == id) {
-                order[at] = item;
-            } else {
-                let at = after
-                    .and_then(|a| order.iter().position(|i| i.id == a))
-                    .map_or(order.len(), |p| p + 1);
-                order.insert(at, item);
-            }
-        }
-        for item in order.iter_mut() {
-            let target = Target::Item(item.id.clone());
-            let field = |f: Field| {
-                self.applied()
-                    .find(|o| o.target == target && o.field == f)
-                    .map(|o| &o.value)
-            };
-            if let Some(m) = field(Field::Material).and_then(decode::<MaterialValue>) {
-                item.material_id = Some(m.material_id);
-                item.in_ms = m.in_ms;
-                item.out_ms = m.out_ms;
-            }
-            if let Some(v) = field(Field::InMs).and_then(decode::<u32>) {
-                item.in_ms = v;
-            }
-            if let Some(v) = field(Field::OutMs).and_then(decode::<u32>) {
-                item.out_ms = v;
-            }
-            match field(Field::Pick).and_then(decode::<PickValue>) {
-                Some(PickValue::Candidate { candidate }) => item.pick = Some(candidate),
-                Some(PickValue::Material { material_id }) => pick_material(item, material_id),
-                None => {}
-            }
-            for o in self.applied().filter(|o| o.target == target) {
-                if let (Field::Frame(a), Some(crop)) = (o.field, decode::<Crop>(&o.value)) {
-                    item.frames.insert(a, crop);
-                }
-            }
-        }
-        for o in self.applied().filter(|o| o.field == Field::After) {
-            let Target::Item(id) = &o.target else {
-                continue;
-            };
-            let Some(after) = decode::<Option<ItemId>>(&o.value) else {
-                continue;
-            };
-            let Some(from) = order.iter().position(|i| &i.id == id) else {
-                continue;
-            };
-            let item = order.remove(from);
-            let at = match &after {
-                None => Some(0),
-                Some(a) => order.iter().position(|i| &i.id == a).map(|p| p + 1),
-            };
-            order.insert(at.unwrap_or(from), item);
-        }
+        let order = self.order();
         let removed_ids: BTreeSet<&ItemId> = self
             .applied()
             .filter(|o| o.field == Field::Removed && o.value == json!(true))
@@ -1577,11 +1675,23 @@ impl EditDocument {
                 }
             }
         }
+        // A frame of a clip that is no longer live shows no cover; a time past the clip's end
+        // (a trim shortened it since) shows its last frame.
         let cover = self
             .applied()
             .find(|o| o.target == Target::Cover && o.field == Field::Cover)
             .and_then(|o| decode::<CoverRef>(&o.value))
-            .or_else(|| base.and_then(|b| b.cover.clone()));
+            .or_else(|| base.and_then(|b| b.cover.clone()))
+            .and_then(|c| match c {
+                CoverRef::Frame { item, at_ms } => {
+                    let live = items.iter().find(|i| i.id == item)?;
+                    Some(CoverRef::Frame {
+                        at_ms: at_ms.min(live.length_ms()),
+                        item,
+                    })
+                }
+                still => Some(still),
+            });
         let duration_ms = match self.kind {
             StudioKind::Video => items.iter().map(|i| u64::from(i.length_ms())).sum(),
             StudioKind::Photo => 0,
@@ -1599,6 +1709,81 @@ impl EditDocument {
             cover,
             duration_ms,
         }
+    }
+
+    /// Every item the merged view places, in output order, removed and missing ones included:
+    /// the base's items; `insert`s after their recorded neighbour (else last; one whose id the
+    /// base holds stands in its place); each item's overridden fields; the `after`s in override
+    /// order.
+    fn order(&self) -> Vec<Item> {
+        let base = self.base.as_ref();
+        let mut order: Vec<Item> = base.map(|b| b.items.clone()).unwrap_or_default();
+        for o in self.applied().filter(|o| o.field == Field::Insert) {
+            let Target::Item(id) = &o.target else {
+                continue;
+            };
+            let Some(Inserted { mut item, after }) = decode::<Inserted>(&o.value) else {
+                continue;
+            };
+            item.id = id.clone();
+            if let Some(at) = order.iter().position(|i| &i.id == id) {
+                order[at] = item;
+            } else {
+                let at = after
+                    .and_then(|a| order.iter().position(|i| i.id == a))
+                    .map_or(order.len(), |p| p + 1);
+                order.insert(at, item);
+            }
+        }
+        for item in order.iter_mut() {
+            let target = Target::Item(item.id.clone());
+            let field = |f: Field| {
+                self.applied()
+                    .find(|o| o.target == target && o.field == f)
+                    .map(|o| &o.value)
+            };
+            if let Some(m) = field(Field::Material).and_then(decode::<MaterialValue>) {
+                item.material_id = Some(m.material_id);
+                item.in_ms = m.in_ms;
+                item.out_ms = m.out_ms;
+            }
+            if let Some(v) = field(Field::InMs).and_then(decode::<u32>) {
+                item.in_ms = v;
+            }
+            if let Some(v) = field(Field::OutMs).and_then(decode::<u32>) {
+                item.out_ms = v;
+            }
+            match field(Field::Pick).and_then(decode::<PickValue>) {
+                Some(PickValue::Candidate { candidate }) => item.pick = Some(candidate),
+                Some(PickValue::Material { material_id }) => {
+                    pick_material(item, material_id, Maker::Person)
+                }
+                None => {}
+            }
+            for o in self.applied().filter(|o| o.target == target) {
+                if let (Field::Frame(a), Some(crop)) = (o.field, decode::<Crop>(&o.value)) {
+                    item.frames.insert(a, crop);
+                }
+            }
+        }
+        for o in self.applied().filter(|o| o.field == Field::After) {
+            let Target::Item(id) = &o.target else {
+                continue;
+            };
+            let Some(after) = decode::<Option<ItemId>>(&o.value) else {
+                continue;
+            };
+            let Some(from) = order.iter().position(|i| &i.id == id) else {
+                continue;
+            };
+            let item = order.remove(from);
+            let at = match &after {
+                None => Some(0),
+                Some(a) => order.iter().position(|i| &i.id == a).map(|p| p + 1),
+            };
+            order.insert(at.unwrap_or(from), item);
+        }
+        order
     }
 
     /// The ids an override's target may name: the base's items, captions and overlays, and the
@@ -1645,6 +1830,9 @@ impl EditDocument {
             return None;
         }
         match &o.target {
+            // A clip the person removed that a plan dropped too is gone as they wanted: its
+            // overrides wait, unshown, for a plan that brings it back.
+            Target::Item(_) if self.removed_by_person(&o.target) => None,
             Target::Item(id) if !known.items.contains(id) => Some(ConflictCause::Item),
             Target::Item(id) => match o.field {
                 Field::After => decode::<Option<ItemId>>(&o.value)
@@ -1673,28 +1861,87 @@ impl EditDocument {
         }
     }
 
-    /// Sets every override's state from what the document now holds; answers the ones that
-    /// turned conflict.
-    fn refresh(&mut self) -> Vec<(String, ConflictCause)> {
+    /// Whether the person removed the item `target`.
+    fn removed_by_person(&self, target: &Target) -> bool {
+        self.overrides
+            .iter()
+            .any(|o| &o.target == target && o.field == Field::Removed && o.value == json!(true))
+    }
+
+    /// The live clips of the merged view whose range does not hold (§4.7): shorter than
+    /// [`MIN_ITEM_MS`], or past their source's known length. A photo has none.
+    fn out_of_range(&self, area: &AreaMaterials) -> BTreeSet<ItemId> {
+        if self.kind == StudioKind::Photo {
+            return BTreeSet::new();
+        }
+        self.merged(area)
+            .items
+            .into_iter()
+            .filter(|i| {
+                i.out_ms < i.in_ms.saturating_add(MIN_ITEM_MS)
+                    || i.material_id
+                        .is_some_and(|m| self.beyond_source(m, i.out_ms))
+            })
+            .map(|i| i.id)
+            .collect()
+    }
+
+    /// Sets every override's state from what the document now holds (§4.4): conflict when its
+    /// target or anchor is gone, and a clip's `in_ms`, `out_ms`, `material` or `insert` when the
+    /// clip it gives does not hold over the base (`range`), until it holds again. Answers the
+    /// ones that turned conflict.
+    fn refresh(&mut self, area: &AreaMaterials) -> Vec<(String, ConflictCause)> {
+        let was: BTreeMap<String, OverrideState> = self
+            .overrides
+            .iter()
+            .map(|o| (o.id.clone(), o.state))
+            .collect();
         let known = self.known();
-        let mut turned = Vec::new();
         let causes: Vec<Option<ConflictCause>> = self
             .overrides
             .iter()
             .map(|o| self.cause(o, &known))
             .collect();
         for (o, cause) in self.overrides.iter_mut().zip(causes) {
-            let state = if cause.is_some() {
+            o.state = if cause.is_some() {
                 OverrideState::Conflict
             } else {
                 OverrideState::Applied
             };
-            if let (OverrideState::Applied, Some(c)) = (o.state, cause) {
-                turned.push((o.id.clone(), c));
-            }
-            o.state = state;
         }
-        turned
+        // Each pass takes at least one more override out of the merged view, so it ends.
+        for _ in 0..=self.overrides.len() {
+            let bad = self.out_of_range(area);
+            let hit: Vec<usize> = self
+                .overrides
+                .iter()
+                .enumerate()
+                .filter(|(_, o)| {
+                    o.state == OverrideState::Applied
+                        && matches!(
+                            o.field,
+                            Field::InMs | Field::OutMs | Field::Material | Field::Insert
+                        )
+                        && matches!(&o.target, Target::Item(id) if bad.contains(id))
+                })
+                .map(|(n, _)| n)
+                .collect();
+            if hit.is_empty() {
+                break;
+            }
+            for n in hit {
+                self.overrides[n].state = OverrideState::Conflict;
+            }
+        }
+        let known = self.known();
+        self.overrides
+            .iter()
+            .filter(|o| {
+                o.state == OverrideState::Conflict
+                    && was.get(&o.id).is_none_or(|s| *s == OverrideState::Applied)
+            })
+            .map(|o| (o.id.clone(), self.cause_of(o, &known)))
+            .collect()
     }
 
     /// Closes the proposals whose field nobody locks any more; answers their ids.
@@ -1710,10 +1957,12 @@ impl EditDocument {
         gone.into_iter().map(|p| p.id).collect()
     }
 
-    /// The limits that hold for the whole document whatever wrote it (§4.7): its overrides and
-    /// open proposals, the merged view's items (the missing counted) and duration, and the size
-    /// of its canonical JSON.
-    pub fn validate(&self, area: &AreaMaterials) -> Result<(), EditRefusal> {
+    /// The rules every stored document keeps, whatever wrote it (§4.7): at most
+    /// [`MAX_OVERRIDES`] overrides and [`MAX_OPEN_PROPOSALS`] open proposals, no kept unknown
+    /// field shadowing a known one, and its canonical JSON within [`MAX_STORED_EDIT_BYTES`]. The
+    /// limits a person's kept work may carry the merged view past are
+    /// [`EditDocument::measure`]'s, and the clips' ranges are held per write (§4.3, §4.4).
+    pub fn validate(&self, _area: &AreaMaterials) -> Result<(), EditRefusal> {
         if self.overrides.len() > MAX_OVERRIDES {
             return Err(invalid("overrides", None, "too_many"));
         }
@@ -1727,35 +1976,72 @@ impl EditDocument {
         {
             return Err(invalid("edit", None, "invalid"));
         }
+        if serde_json::to_vec(self).map_or(usize::MAX, |b| b.len()) > MAX_STORED_EDIT_BYTES {
+            return Err(invalid("edit", None, "edit_too_large"));
+        }
+        Ok(())
+    }
+
+    /// Where the document stands against the limits of §4.7 that the merged view can be carried
+    /// past by the person's kept work (a re-plan never refuses that, D9).
+    pub fn measure(&self, area: &AreaMaterials) -> Measure {
         let merged = self.merged(area);
-        let count = merged.items.len() + merged.missing.len();
-        let has_items = self.base.is_some() || count > 0;
-        match self.kind {
-            StudioKind::Video => {
-                if count > MAX_VIDEO_ITEMS {
-                    return Err(invalid("items", None, "too_many"));
-                }
-                // The missing count at their length: what an erasure took is not this write's.
-                let missing: u64 = self
-                    .base
-                    .iter()
-                    .flat_map(|b| &b.items)
-                    .filter(|i| merged.missing.contains(&i.id))
-                    .map(|i| u64::from(i.length_ms()))
-                    .sum();
-                let total = merged.duration_ms + missing;
-                if self.base.is_some() && !(1..=MAX_DURATION_MS).contains(&total) {
-                    return Err(invalid("duration_ms", None, "out_of_range"));
-                }
-            }
-            StudioKind::Photo => {
-                if has_items && !(1..=MAX_PHOTO_ITEMS).contains(&count) {
-                    let reason = if count == 0 { "too_few" } else { "too_many" };
-                    return Err(invalid("items", None, reason));
-                }
+        // A missing clip counts at its length as the merged view places it: what an erasure
+        // took is not a later write's.
+        let missing: u64 = self
+            .order()
+            .iter()
+            .filter(|i| merged.missing.contains(&i.id))
+            .map(|i| u64::from(i.length_ms()))
+            .sum();
+        Measure {
+            items: merged.items.len() + merged.missing.len(),
+            duration_ms: match self.kind {
+                StudioKind::Video => merged.duration_ms + missing,
+                StudioKind::Photo => 0,
+            },
+            captions: merged.captions.len(),
+            overlays: merged.overlays.len(),
+            candidates: merged
+                .items
+                .iter()
+                .map(|i| i.candidates.len())
+                .max()
+                .unwrap_or(0),
+            bytes: serde_json::to_vec(self).map_or(usize::MAX, |b| b.len()),
+        }
+    }
+
+    /// Refuses a command call (§4.7) that takes a limit past its bound or, where the person's
+    /// kept work already did (`before`), further past it.
+    fn check_measure(&self, now: &Measure, before: &Measure) -> Result<(), EditRefusal> {
+        let over = |now: usize, before: usize, max: usize| now > max && now > before;
+        let (max_items, min_items) = match self.kind {
+            StudioKind::Video => (MAX_VIDEO_ITEMS, 0),
+            StudioKind::Photo => (MAX_PHOTO_ITEMS, 1),
+        };
+        if over(now.items, before.items, max_items) {
+            return Err(invalid("items", None, "too_many"));
+        }
+        if self.base.is_some() && now.items < min_items && before.items >= min_items {
+            return Err(invalid("items", None, "too_few"));
+        }
+        if self.kind == StudioKind::Video && self.base.is_some() {
+            let long = now.duration_ms > MAX_DURATION_MS && now.duration_ms > before.duration_ms;
+            if long || (now.duration_ms == 0 && before.duration_ms > 0) {
+                return Err(invalid("duration_ms", None, "out_of_range"));
             }
         }
-        if serde_json::to_vec(self).map_or(usize::MAX, |b| b.len()) > MAX_EDIT_BYTES {
+        if over(now.captions, before.captions, MAX_CUES) {
+            return Err(invalid("captions", None, "too_many"));
+        }
+        if over(now.overlays, before.overlays, MAX_OVERLAYS) {
+            return Err(invalid("overlays", None, "too_many"));
+        }
+        if over(now.candidates, before.candidates, MAX_CANDIDATES) {
+            return Err(invalid("items.candidates", None, "too_many"));
+        }
+        if over(now.bytes, before.bytes, MAX_EDIT_BYTES) {
             return Err(invalid("edit", None, "edit_too_large"));
         }
         Ok(())
@@ -1987,12 +2273,24 @@ impl EditDocument {
         if base.items.len() > max {
             return Err(invalid("items", None, "too_many"));
         }
+        if self.kind == StudioKind::Photo && base.items.is_empty() {
+            return Err(invalid("items", None, "too_few"));
+        }
         let mut ids = BTreeSet::new();
         for (n, item) in base.items.iter().enumerate() {
             self.check_item(area, item, "items", Some(n), true)?;
             if !ids.insert(&item.id) {
                 return Err(invalid("items.id", Some(n), "duplicate"));
             }
+        }
+        if self.kind == StudioKind::Video {
+            let total: u64 = base.items.iter().map(|i| u64::from(i.length_ms())).sum();
+            if !(1..=MAX_DURATION_MS).contains(&total) {
+                return Err(invalid("duration_ms", None, "out_of_range"));
+            }
+        }
+        if serde_json::to_vec(base).map_or(usize::MAX, |b| b.len()) > MAX_EDIT_BYTES {
+            return Err(invalid("edit", None, "edit_too_large"));
         }
         if base.captions.len() > MAX_CUES {
             return Err(invalid("captions", None, "too_many"));
@@ -2059,6 +2357,9 @@ impl EditDocument {
         expected_base: u32,
         area: &AreaMaterials,
     ) -> Result<Written, EditRefusal> {
+        if self.schema > SCHEMA {
+            return Err(conflict(EditConflict::SchemaNewer));
+        }
         let current = self.base_number();
         if expected_base != current {
             return Err(conflict(EditConflict::BaseChanged {
@@ -2075,10 +2376,12 @@ impl EditDocument {
         next.base = Some(base.clone());
         next.plans += 1;
         next.revision += 1;
-        let conflicts = next.refresh();
+        let conflicts = next.refresh(area);
         let after = next.merged(area);
         let locked_hits = next.locked_hits(&base, area);
         let superseded = next.supersede();
+        // The base was held to every limit; what the person's kept work adds over it never
+        // refuses a plan (D9), up to the document's stored size.
         next.validate(area)?;
         let actor = EditActor::Agent {
             connection_id: base.by,
@@ -2197,6 +2500,9 @@ impl EditDocument {
         if commands.len() > MAX_COMMANDS {
             return Err(invalid("commands", None, "too_many"));
         }
+        if self.schema > SCHEMA {
+            return Err(conflict(EditConflict::SchemaNewer));
+        }
         let person = matches!(actor, EditActor::Person { .. });
         if !person && self.base.is_none() {
             return Err(conflict(EditConflict::EditMissing));
@@ -2224,14 +2530,42 @@ impl EditDocument {
         }
         let mut next = self.clone();
         next.revision += 1;
-        let mut conflicts = Vec::new();
+        // What the area's materials did since the last write (a source's length learned, a
+        // material gone) is no command's doing.
+        let mut conflicts = next.refresh(area);
+        let measured = next.measure(area);
+        let broken = next.out_of_range(area);
         let mut superseded = Vec::new();
         for (n, c) in commands.iter().enumerate() {
             match actor {
                 EditActor::Person { user_id } => next.person(*user_id, at, n, c, area)?,
                 EditActor::Agent { connection_id } => next.agent(*connection_id, at, n, c, area)?,
             }
-            conflicts.extend(next.refresh());
+            let turned = next.refresh(area);
+            if let Some((id, cause)) = turned.first() {
+                // A command never takes the person's change out of the merged view: an agent's is
+                // refused on the field it would break, a person's own as out of range.
+                let o = next
+                    .overrides
+                    .iter()
+                    .find(|o| &o.id == id)
+                    .expect("a turned override is the document's");
+                return Err(match actor {
+                    EditActor::Agent { .. } => conflict(EditConflict::FieldLocked {
+                        target: o.target.clone(),
+                        field: o.field,
+                        value: o.value.clone(),
+                    }),
+                    EditActor::Person { .. } => {
+                        let reason = match cause {
+                            ConflictCause::Range => "clip_out_of_range",
+                            _ => "invalid",
+                        };
+                        invalid("commands", Some(n), reason)
+                    }
+                });
+            }
+            conflicts.extend(turned);
             superseded.extend(next.supersede());
         }
         if let (EditActor::Agent { connection_id }, Some(b)) = (actor, next.base.as_mut())
@@ -2244,6 +2578,18 @@ impl EditDocument {
             b.at = at;
         }
         next.validate(area)?;
+        next.check_measure(&next.measure(area), &measured)?;
+        // No write makes a clip of the merged view break (one a source's length learned since
+        // broke is the next plan's to mend).
+        let now_broken = next.out_of_range(area);
+        if let Some(n) = next
+            .merged(area)
+            .items
+            .iter()
+            .position(|i| now_broken.contains(&i.id) && !broken.contains(&i.id))
+        {
+            return Err(invalid("items.out_ms", Some(n), "clip_out_of_range"));
+        }
         let after = next.merged(area);
         let written = next.finish(
             &before,
@@ -2422,7 +2768,7 @@ impl EditDocument {
                     area,
                 );
             }
-            Command::Lock { target, field } => {
+            Command::Lock { target, field, .. } => {
                 self.check_field(target, *field, n)?;
                 if !field.lockable() {
                     return Err(invalid("commands.field", index, "not_lockable"));
@@ -2450,8 +2796,13 @@ impl EditDocument {
                 let Some(at_p) = self.proposals.iter().position(|p| &p.id == proposal) else {
                     return Err(invalid("commands.proposal", index, "unknown"));
                 };
+                // Applied as the person's own command of that value, checked as it would be now
+                // (the clip, the area, the cover may have moved since the agent proposed it).
                 let p = self.proposals.remove(at_p);
-                self.put(by, at, n, p.target, p.field, p.value, area);
+                let command = p
+                    .as_command()
+                    .ok_or_else(|| invalid("commands.proposal", index, "invalid"))?;
+                self.person(by, at, n, &command, area)?;
             }
             Command::ProposalDismiss { proposal } => {
                 let len = self.proposals.len();
@@ -2462,11 +2813,10 @@ impl EditDocument {
             }
             Command::ConflictKeep { override_id } => self.keep(by, at, n, override_id, area)?,
             Command::ConflictDrop { override_id } => {
-                let known = self.known();
                 let Some(at_o) = self
                     .overrides
                     .iter()
-                    .position(|o| &o.id == override_id && self.cause(o, &known).is_some())
+                    .position(|o| &o.id == override_id && o.state == OverrideState::Conflict)
                 else {
                     return Err(invalid("commands.override", index, "not_in_conflict"));
                 };
@@ -2493,8 +2843,8 @@ impl EditDocument {
         let Some((o, cause)) = self
             .overrides
             .iter()
-            .find(|o| o.id == id)
-            .and_then(|o| self.cause(o, &known).map(|c| (o.clone(), c)))
+            .find(|o| o.id == id && o.state == OverrideState::Conflict)
+            .map(|o| (o.clone(), self.cause_of(o, &known)))
         else {
             return Err(invalid("commands.override", index, "not_in_conflict"));
         };
@@ -2701,7 +3051,9 @@ impl EditDocument {
                 }
                 let p = at_item(self, item)?;
                 let target = Target::Item(item.clone());
-                let mut fields = Vec::new();
+                // The person's `material` holds the clip's in and out with its source: a trim of
+                // the base under it would change nothing the merged view shows.
+                let mut fields = vec![Field::Material];
                 if in_ms.is_some() {
                     fields.push(Field::InMs);
                 }
@@ -2779,7 +3131,7 @@ impl EditDocument {
                     match decode::<PickValue>(&value) {
                         Some(PickValue::Candidate { candidate }) => slot.pick = Some(candidate),
                         Some(PickValue::Material { material_id }) => {
-                            pick_material(slot, material_id);
+                            pick_material(slot, material_id, Maker::Agent);
                             if slot.candidates.len() > MAX_CANDIDATES {
                                 return Err(invalid("items.candidates", index, "too_many"));
                             }
@@ -2997,26 +3349,33 @@ fn seen(c: &Command, merged: &Merged, kind: StudioKind) -> Value {
             item: id, aspect, ..
         } => merged.value(&item(id), Field::Frame(*aspect)),
         Command::CoverSet { .. } => merged.value(&Target::Cover, Field::Cover),
+        Command::Lock { target, field, .. } => merged.value(target, *field),
         _ => Value::Null,
     }
 }
 
-/// Picks `material` on `item`: its candidate showing it, or a new `person` candidate.
-fn pick_material(item: &mut Item, material: MaterialId) {
+/// Picks `material` on `item`: its candidate showing it, or a new one of `by`: the person's own
+/// (`person`, kind `person`), or a material of the area the agent picked as it is (`agent`, kind
+/// `original`), never labelled the person's.
+fn pick_material(item: &mut Item, material: MaterialId, by: Maker) {
     if let Some(c) = item.candidates.iter().find(|c| c.material_id == material) {
         item.pick = Some(c.id.clone());
         return;
     }
-    let mut id = ItemId::new("person");
+    let (stem, kind) = match by {
+        Maker::Person => ("person", CandidateKind::Person),
+        Maker::Agent => ("agent", CandidateKind::Original),
+    };
+    let mut id = ItemId::new(stem);
     let mut n = 2;
     while item.candidates.iter().any(|c| c.id == id) {
-        id = ItemId(format!("person{n}"));
+        id = ItemId(format!("{stem}{n}"));
         n += 1;
     }
     item.candidates.push(Candidate {
         id: id.clone(),
         material_id: material,
-        kind: CandidateKind::Person,
+        kind,
         run_id: None,
     });
     item.pick = Some(id);

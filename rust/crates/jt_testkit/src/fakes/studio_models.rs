@@ -1,7 +1,8 @@
 //! The in-memory model registry and settings, with the constraints migration
 //! `0058_content_studio` enforces: a model keeps the rules of `jt_app::ports::studio_models`
 //! (`model_row_valid`), names an API key of the bundle's workspace, and holds a key no other model
-//! of that API key holds; the settings move one revision at a time.
+//! of that API key holds; the settings move one revision at a time. Times are kept to the
+//! microsecond, as PostgreSQL keeps them.
 
 use async_trait::async_trait;
 use jt_app::error::AppError;
@@ -10,6 +11,7 @@ use jt_app::ports::studio_models::{
 };
 
 use super::state::{MemBundle, MemState, unique};
+use super::studio_edits::micros;
 use super::tenant::MemTenant;
 
 impl MemTenant {
@@ -32,7 +34,11 @@ impl StudioModelRepo for MemTenant {
     }
 
     async fn save_model(&mut self, row: &ModelRow) -> Result<(), AppError> {
-        let row = row.clone();
+        let row = ModelRow {
+            declared_at: micros(row.declared_at),
+            updated_at: micros(row.updated_at),
+            ..row.clone()
+        };
         self.call(|t| {
             if !model_row_valid(&row) {
                 return Err(AppError::internal("invalid studio model row"));
@@ -88,7 +94,11 @@ impl StudioModelRepo for MemTenant {
     }
 
     async fn save_model_settings(&mut self, record: &ModelSettingsRecord) -> Result<(), AppError> {
-        let record = record.clone();
+        let mut record = record.clone();
+        record.updated_at = micros(record.updated_at);
+        for at in record.settings.declared.values_mut() {
+            *at = micros(*at);
+        }
         self.call(|t| {
             let ws = t.ws;
             let stored = t

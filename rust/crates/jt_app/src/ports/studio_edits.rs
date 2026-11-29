@@ -9,14 +9,16 @@
 //!   naming an area the workspace does not hold is `INTERNAL`.
 //! - [`StudioEditRepo::save_edit`] writes the record at its document's revision, which must follow
 //!   `expected` by one (`None`: a new document, at revision 1); anything else, or a document
-//!   changed meanwhile, is `CONFLICT` and writes nothing. Its project and creation time never
-//!   change.
-//! - The document's canonical JSON is at most [`MAX_STORED_EDIT_BYTES`] (the domain keeps it far
-//!   below, `jt_studio::edit::MAX_EDIT_BYTES`); a larger one is `INTERNAL`.
-//! - A log row is written once per document and revision and never changed or deleted (the
-//!   table's trigger refuses both): a second row for a revision is `CONFLICT`; one naming no
-//!   document of the workspace is `INTERNAL`.
+//!   changed meanwhile, or one whose kind differs from the stored one's, is `CONFLICT` and writes
+//!   nothing. Its project, kind and creation time never change.
+//! - The document's canonical JSON is at most [`MAX_STORED_EDIT_BYTES`] (the domain keeps it
+//!   below, `jt_studio::edit::MAX_STORED_EDIT_BYTES`); a larger one is `INTERNAL`.
+//! - A log row is written once per document and revision and never deleted: a second row for a
+//!   revision is `CONFLICT`; one naming no document of the workspace is `INTERNAL`. Its one
+//!   change is a person's erasure ([`StudioEditRepo::redact_edit_log`]); the table's trigger
+//!   refuses every other update and every delete.
 //! - The repositories never read a clock: every time comes from the caller.
+//! - Times are kept to the microsecond (PostgreSQL's): a fake truncates what it stores.
 
 use std::collections::BTreeMap;
 
@@ -63,6 +65,10 @@ pub struct EditLogRow {
     /// The merged video's length after it, in milliseconds (0 for photos).
     pub duration_ms: u64,
     pub at: OffsetDateTime,
+    /// When a person's erasure took the texts out of its commands
+    /// ([`StudioEditRepo::redact_edit_log`]); a write of a new row leaves it unset, whatever
+    /// the row says.
+    pub redacted_at: Option<OffsetDateTime>,
 }
 
 /// Whether `row` keeps the rules of the log's checks (the adapters refuse one that does not).
@@ -107,4 +113,13 @@ pub trait StudioEditRepo: Send + Sync {
         before: Option<u64>,
         limit: u32,
     ) -> Result<Vec<EditLogRow>, AppError>;
+    /// A person's erasure (§4.9): takes every written text out of the commands of each row of
+    /// document `edit_id` not redacted yet (`jt_studio::edit::redact_commands`), stamping
+    /// `redacted_at = at`, the one change the log takes. Answers how many rows it redacted; an
+    /// unknown document has none.
+    async fn redact_edit_log(
+        &mut self,
+        edit_id: EditId,
+        at: OffsetDateTime,
+    ) -> Result<u64, AppError>;
 }

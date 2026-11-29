@@ -6,15 +6,18 @@
 //!
 //! A run is written once `running` and once more to finish it ([`StudioRunRepo::finish_run`]),
 //! or once already finished; a finished run never changes again (the table's trigger refuses
-//! it).
+//! it) but for a person's erasure, which clears its prompt, settings and summary once
+//! ([`StudioRunRepo::redact_runs`]).
 //!
 //! Contracts every adapter keeps beyond the rules of [`run_row_valid`]:
 //! - A run names an area of its workspace; one that names none, or breaks the rules, is
 //!   `INTERNAL`; a taken id, or a request key another run of the workspace holds, is `CONFLICT`.
-//! - [`StudioRunRepo::finish_run`] writes over a `running` row at `expected_revision`, keeping its
-//!   area, node, aspect, step, actor, request key and start; anything else (a finished row, a
-//!   revision that moved) is `CONFLICT`; an unknown id is `NOT_FOUND`.
-//! - The repositories never read a clock: every time comes from the caller.
+//! - [`StudioRunRepo::finish_run`] writes over a `running` row at `expected_revision` a row of
+//!   revision `expected_revision + 1`, keeping its area, node, aspect, step, actor, request key
+//!   and start; anything else (a finished row, a revision that moved, a revision that does not
+//!   follow it) is `CONFLICT`; an unknown id is `NOT_FOUND`.
+//! - The repositories never read a clock: every time comes from the caller. Times are kept to
+//!   the microsecond (PostgreSQL's): a fake truncates what it stores.
 
 use async_trait::async_trait;
 use jt_studio::edit::{Aspect, JobKind, NodeKey, valid_model_key};
@@ -40,6 +43,9 @@ pub const MAX_PARAMS_BYTES: usize = 4096;
 pub const MAX_SUMMARY_CHARS: usize = 240;
 pub const MAX_ERROR_CODE_CHARS: usize = 60;
 pub const MAX_REQUEST_KEY_CHARS: usize = 200;
+/// The largest declared cost (and model price), in minor units: a production's sum per currency
+/// then always fits a signed 64-bit integer, whatever the number of its runs.
+pub const MAX_COST_MINOR: u64 = 1_000_000_000_000;
 
 macro_rules! keyed {
     ($(#[$doc:meta])* $name:ident { $($(#[$vdoc:meta])* $variant:ident => $key:literal),+ $(,)? }) => {
@@ -172,6 +178,10 @@ pub struct RunRow {
     /// Exactly when it is finished.
     pub finished_at: Option<OffsetDateTime>,
     pub revision: u64,
+    /// When a person's erasure cleared its prompt, settings and summary
+    /// ([`StudioRunRepo::redact_runs`]); a write of a new row leaves it unset, whatever the
+    /// row says.
+    pub redacted_at: Option<OffsetDateTime>,
 }
 
 /// A text within `max` characters with no control character; `required`: not blank.
@@ -199,7 +209,7 @@ pub fn run_row_valid(row: &RunRow) -> bool {
     let cost_ok = row
         .cost
         .as_ref()
-        .is_none_or(|c| currency_ok(&c.currency) && i64::try_from(c.amount_minor).is_ok());
+        .is_none_or(|c| currency_ok(&c.currency) && c.amount_minor <= MAX_COST_MINOR);
     let params_ok = row.params.as_ref().is_none_or(|p| {
         p.is_object() && serde_json::to_vec(p).is_ok_and(|b| b.len() <= MAX_PARAMS_BYTES)
     });
@@ -261,4 +271,8 @@ pub trait StudioRunRepo: Send + Sync {
     /// The declared costs of the area's runs, summed per node and currency, every attempt
     /// counted, ordered by the node's key, then the currency.
     async fn run_totals(&mut self, project_id: Uuid) -> Result<Vec<RunTotal>, AppError>;
+    /// A person's erasure (§8.1): clears the prompt, settings (`params`) and summary of every run
+    /// of the area `project_id` not redacted yet, stamping `redacted_at = at`, the one change a
+    /// finished run takes. Answers how many runs it redacted.
+    async fn redact_runs(&mut self, project_id: Uuid, at: OffsetDateTime) -> Result<u64, AppError>;
 }

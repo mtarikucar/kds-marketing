@@ -1,8 +1,9 @@
 //! The in-memory edit documents and their log, with the constraints migration
 //! `0058_content_studio` enforces: a document names an area of the bundle's workspace, one per
-//! area, at a revision that follows the stored one by one, within its size; a log row names a
-//! document of the workspace, once per revision, and is never changed (no repo call changes one).
-//! Locks are not modelled: races are tested on PostgreSQL.
+//! area, at a revision that follows the stored one by one, of the kind it was stored with,
+//! within its size; a log row names a document of the workspace, once per revision, and changes
+//! only by a redaction. Times are kept to the microsecond, as PostgreSQL keeps them. Locks are
+//! not modelled: races are tested on PostgreSQL.
 
 use async_trait::async_trait;
 use jt_app::error::AppError;
@@ -12,7 +13,14 @@ use jt_app::ports::studio_edits::{
 };
 use jt_studio::EditId;
 use jt_tenancy::WorkspaceId;
+use time::OffsetDateTime;
 use uuid::Uuid;
+
+/// `at` to the microsecond, as a `timestamptz` keeps it.
+pub(super) fn micros(at: OffsetDateTime) -> OffsetDateTime {
+    at.replace_nanosecond(at.nanosecond() / 1_000 * 1_000)
+        .unwrap_or(at)
+}
 
 use super::state::{MemBundle, MemState, unique};
 use super::tenant::MemTenant;
@@ -100,7 +108,11 @@ impl StudioEditRepo for MemTenant {
         record: &EditRecord,
         expected: Option<u64>,
     ) -> Result<(), AppError> {
-        let record = record.clone();
+        let record = EditRecord {
+            created_at: micros(record.created_at),
+            updated_at: micros(record.updated_at),
+            ..record.clone()
+        };
         self.call(|t| {
             let doc = &record.document;
             if doc.revision != expected.unwrap_or(0).saturating_add(1) {
@@ -131,8 +143,8 @@ impl StudioEditRepo for MemTenant {
                     let Some(old) = t.edit_rows().find(|r| r.id == record.id).cloned() else {
                         return Err(AppError::conflict("edit document revision changed"));
                     };
-                    if old.document.revision != expected {
-                        return Err(AppError::conflict("edit document revision changed"));
+                    if old.document.revision != expected || old.document.kind != doc.kind {
+                        return Err(AppError::conflict("edit document revision or kind changed"));
                     }
                     t.tx.write(move |s: &mut MemState| {
                         for (w, r) in s.studio_store.edits.iter_mut() {
@@ -153,7 +165,11 @@ impl StudioEditRepo for MemTenant {
     }
 
     async fn append_edit_log(&mut self, row: &EditLogRow) -> Result<(), AppError> {
-        let row = row.clone();
+        let row = EditLogRow {
+            at: micros(row.at),
+            redacted_at: None,
+            ..row.clone()
+        };
         self.call(|t| {
             if !edit_log_row_valid(&row) {
                 return Err(AppError::internal("invalid studio_edit_log row"));
@@ -199,5 +215,29 @@ impl StudioEditRepo for MemTenant {
         rows.sort_by_key(|r| std::cmp::Reverse(r.revision));
         rows.truncate(limit.min(MAX_EDIT_LOG_PAGE) as usize);
         Ok(rows)
+    }
+
+    async fn redact_edit_log(
+        &mut self,
+        edit_id: EditId,
+        at: OffsetDateTime,
+    ) -> Result<u64, AppError> {
+        self.call(|t| {
+            let ws = t.ws;
+            let count = t
+                .log_rows()
+                .filter(|r| r.edit_id == edit_id && r.redacted_at.is_none())
+                .count() as u64;
+            let at = micros(at);
+            t.tx.write(move |s: &mut MemState| {
+                for (w, r) in s.studio_store.edit_log.iter_mut() {
+                    if *w == ws && r.edit_id == edit_id && r.redacted_at.is_none() {
+                        r.commands = jt_studio::edit::redact_commands(&r.commands);
+                        r.redacted_at = Some(at);
+                    }
+                }
+            });
+            Ok(count)
+        })
     }
 }

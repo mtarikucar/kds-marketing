@@ -21,8 +21,9 @@ use serde_json::Value;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+/// An area's source as it is stored: read tolerantly (a field a later release adds is passed
+/// over rather than making the area unreadable after a rollback, design 2026-11-29 §13.2).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ProjectSource {
     pub material_id: MaterialId,
     pub revision: u64,

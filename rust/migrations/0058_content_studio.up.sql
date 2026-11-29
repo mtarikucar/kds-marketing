@@ -38,7 +38,8 @@ create table if not exists studio_edits (
 -- One row per revision of a document: who wrote it, its commands (a plan's whole base), the
 -- base number, the fingerprint of each render key and the merged length after it. A render's
 -- freshness and a cut's expected length are read from the row of its revision (§5.2, §5.3).
--- Append-only.
+-- Append-only, but for a person's erasure: the texts taken out of its commands once, stamped
+-- `redacted_at`.
 create table if not exists studio_edit_log (
     workspace_id uuid not null references workspaces (id),
     edit_id uuid not null,
@@ -49,6 +50,7 @@ create table if not exists studio_edit_log (
     fingerprints jsonb not null,
     duration_ms bigint not null check (duration_ms >= 0),
     at timestamptz not null,
+    redacted_at timestamptz,
     primary key (workspace_id, edit_id, revision),
     constraint studio_edit_log_edit_fkey foreign key (workspace_id, edit_id)
         references studio_edits (workspace_id, id),
@@ -60,9 +62,22 @@ create table if not exists studio_edit_log (
         and jsonb_typeof(fingerprints) = 'object')
 );
 
+-- One change goes through, as `studio_materials_fixed` lets a redaction through: a person's
+-- erasure taking the texts out of a row's commands, once, stamped; every other column as it was.
+-- Nothing else is ever changed, and no row is deleted.
 create or replace function studio_edit_log_immutable() returns trigger
 language plpgsql as $$
 begin
+    if tg_op = 'UPDATE'
+       and old.redacted_at is null and new.redacted_at is not null
+       and (new.workspace_id, new.edit_id, new.revision, new.actor, new.base_number,
+            new.fingerprints, new.duration_ms, new.at)
+           is not distinct from
+           (old.workspace_id, old.edit_id, old.revision, old.actor, old.base_number,
+            old.fingerprints, old.duration_ms, old.at)
+       and jsonb_array_length(new.commands) = jsonb_array_length(old.commands) then
+        return new;
+    end if;
     raise exception 'studio_edit_log is append-only';
 end;
 $$;
@@ -72,7 +87,9 @@ create or replace trigger studio_edit_log_append_only
     for each row execute function studio_edit_log_immutable();
 
 -- One row per piece of work at a node of a production (§8.1): written `running` and finished
--- once, or written finished; a finished run never changes again.
+-- once, or written finished; a finished run never changes again, but for a person's erasure
+-- clearing its prompt, settings and summary, once, stamped `redacted_at`. A declared cost is at
+-- most 10^12 minor units, so a production's sum per currency always fits a bigint.
 create table if not exists studio_runs (
     workspace_id uuid not null references workspaces (id),
     id uuid not null,
@@ -92,7 +109,7 @@ create table if not exists studio_runs (
     job_kind text check (job_kind is null or job_kind in (
         'text', 'transcription', 'video_gen', 'image_gen', 'image_edit', 'voice', 'music')),
     status text not null check (status in ('running', 'done', 'failed', 'skipped')),
-    cost_minor bigint check (cost_minor is null or cost_minor >= 0),
+    cost_minor bigint check (cost_minor is null or cost_minor between 0 and 1000000000000),
     currency text check (currency is null or currency ~ '^[A-Z]{3}$'),
     cost_basis text check (cost_basis is null or cost_basis in ('declared', 'estimated')),
     deviation boolean not null default false,
@@ -108,6 +125,7 @@ create table if not exists studio_runs (
     started_at timestamptz not null,
     finished_at timestamptz,
     revision bigint not null check (revision > 0),
+    redacted_at timestamptz,
     primary key (workspace_id, id),
     constraint studio_runs_area_fkey foreign key (workspace_id, project_id)
         references studio_production_projects (workspace_id, id),
@@ -130,6 +148,23 @@ create or replace function studio_runs_finished_fixed() returns trigger
 language plpgsql as $$
 begin
     if old.status <> 'running' then
+        if tg_op = 'UPDATE'
+           and old.redacted_at is null and new.redacted_at is not null
+           and new.prompt is null and new.params is null and new.summary is null
+           and (new.workspace_id, new.id, new.project_id, new.node, new.aspect, new.step,
+                new.actor, new.agent_connection_id, new.api_key_id, new.user_id, new.tool,
+                new.model_id, new.model_key, new.job_kind, new.status, new.cost_minor,
+                new.currency, new.cost_basis, new.deviation, new.inputs, new.outputs,
+                new.error_code, new.request_key, new.started_at, new.finished_at, new.revision)
+               is not distinct from
+               (old.workspace_id, old.id, old.project_id, old.node, old.aspect, old.step,
+                old.actor, old.agent_connection_id, old.api_key_id, old.user_id, old.tool,
+                old.model_id, old.model_key, old.job_kind, old.status, old.cost_minor,
+                old.currency, old.cost_basis, old.deviation, old.inputs, old.outputs,
+                old.error_code, old.request_key, old.started_at, old.finished_at, old.revision)
+        then
+            return new;
+        end if;
         raise exception 'a finished studio run never changes';
     end if;
     if tg_op = 'DELETE' then
@@ -153,7 +188,7 @@ create table if not exists studio_models (
     label text not null check (char_length(label) between 1 and 60),
     provider text not null check (char_length(provider) between 1 and 40),
     kinds text[] not null,
-    price_minor bigint check (price_minor is null or price_minor >= 0),
+    price_minor bigint check (price_minor is null or price_minor between 0 and 1000000000000),
     price_currency text check (price_currency is null or price_currency ~ '^[A-Z]{3}$'),
     price_unit text check (price_unit is null or price_unit in (
         'second', 'image', 'request', 'minute', '1k_chars', '1m_tokens')),

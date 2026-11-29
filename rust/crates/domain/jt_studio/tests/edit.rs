@@ -1175,11 +1175,13 @@ fn twenty_proposals_at_most_stay_open() {
     locks.push((Target::Overlay(id("o1")), Field::Text));
     locks.push((Target::Voice, Field::Text));
     locks.push((Target::Cover, Field::Cover));
+    let shown = doc.merged(&area());
     let commands = locks
         .iter()
         .map(|(t, f)| Command::Lock {
             target: t.clone(),
             field: *f,
+            expect: Some(shown.value(t, *f)),
         })
         .collect();
     let w = person_does(&mut doc, commands);
@@ -1329,6 +1331,7 @@ fn the_actor_decides_the_layer_for_every_op() {
             Command::Lock {
                 target: Target::Item(id("c1")),
                 field: Field::OutMs,
+                expect: Some(json!(2000)),
             },
             Some("human_required"),
         ),
@@ -1561,11 +1564,15 @@ fn fingerprints_move_with_what_each_render_shows() {
     );
     assert_eq!(w.moved, ["16x9", "cover:16x9"]);
     // A lock changes no value: nothing moves.
+    let seen = doc
+        .merged(&area())
+        .value(&Target::Item(id("c3")), Field::InMs);
     let w = person_does(
         &mut doc,
         vec![Command::Lock {
             target: Target::Item(id("c3")),
             field: Field::InMs,
+            expect: Some(seen),
         }],
     );
     assert!(w.moved.is_empty());
@@ -1759,4 +1766,351 @@ fn a_replayed_log_gives_the_same_document() {
         doc.merged(&area()).fingerprints()
     );
     assert_eq!(doc.revision, 6);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The merged view always holds (review of PR 1)
+// ---------------------------------------------------------------------------------------------
+
+fn field_locked(r: Result<Written, EditRefusal>) -> (Target, Field, Value) {
+    match r {
+        Err(EditRefusal::Conflict(EditConflict::FieldLocked {
+            target,
+            field,
+            value,
+        })) => (target, field, value),
+        other => panic!("expected CONFLICT field_locked, got {other:?}"),
+    }
+}
+
+/// An agent's trim never makes a clip of the person's run backwards: it is refused on the
+/// person's field it would break.
+#[test]
+fn an_agent_command_never_breaks_the_person_s_clip() {
+    let mut doc = video();
+    person_trim(&mut doc, "c2", Some(5000), None);
+    let (target, field, value) = field_locked(agent_does(
+        &mut doc,
+        vec![Command::Trim {
+            item: id("c2"),
+            in_ms: None,
+            out_ms: Some(3000),
+            expect: None,
+        }],
+    ));
+    assert_eq!(
+        (target, field, value),
+        (Target::Item(id("c2")), Field::InMs, json!(5000))
+    );
+    // Under the person's source the agent's trim would change nothing: refused on `material`.
+    let mut doc = video();
+    let c = Command::Replace {
+        item: id("c2"),
+        material_id: Some(m(3)),
+        in_ms: Some(0),
+        out_ms: Some(2000),
+        candidate: None,
+        expect: Some(seen(&doc, &Target::Item(id("c2")), Field::Material)),
+    };
+    person_does(&mut doc, vec![c]);
+    let t = trim(&doc, "c2", Some(1500), None);
+    let (_, field, _) = field_locked(agent_does(&mut doc, vec![t]));
+    assert_eq!(field, Field::Material);
+}
+
+/// A plan that shortens a clip under the person's trim is never refused (D9): the trim turns a
+/// `range` conflict, the base's clip shows, and the person drops it (it cannot be kept).
+#[test]
+fn a_plan_that_breaks_the_person_s_clip_turns_it_a_range_conflict() {
+    let mut doc = video();
+    person_trim(&mut doc, "c2", Some(5000), None);
+    let mut b = base();
+    b.items[1] = clip("c2", 2, 1000, 3000);
+    let w = plan(&mut doc, b).expect("the plan");
+    assert_eq!(w.conflicts.len(), 1);
+    assert_eq!(w.conflicts[0].1, ConflictCause::Range);
+    let merged = doc.merged(&area());
+    let c2 = merged.item(&id("c2")).unwrap();
+    assert_eq!((c2.in_ms, c2.out_ms), (1000, 3000));
+    let (o, cause) = doc.conflicts()[0];
+    assert_eq!(cause, ConflictCause::Range);
+    let keep = Command::ConflictKeep {
+        override_id: o.id.clone(),
+    };
+    let drop = Command::ConflictDrop {
+        override_id: o.id.clone(),
+    };
+    let rev = doc.revision;
+    let (_, _, reason) = invalid(doc.apply(&by_person(), AT, rev, vec![keep], &area()));
+    assert_eq!(reason, "not_keepable");
+    person_does(&mut doc, vec![drop]);
+    assert!(doc.conflicts().is_empty());
+    // A later plan under which the trim would hold again: it is gone, nothing returns.
+    plan(&mut doc, base()).unwrap();
+    assert!(doc.overrides.is_empty());
+}
+
+/// A source's length learned after the person's change is no later command's doing: the change
+/// turns a conflict, and the agent's unrelated command goes through.
+#[test]
+fn a_source_learned_shorter_conflicts_the_person_s_clip() {
+    let mut doc = video();
+    let c = Command::Replace {
+        item: id("c2"),
+        material_id: Some(m(3)),
+        in_ms: Some(0),
+        out_ms: Some(5000),
+        candidate: None,
+        expect: Some(seen(&doc, &Target::Item(id("c2")), Field::Material)),
+    };
+    person_does(&mut doc, vec![c]);
+    doc.sources.insert(
+        m(3),
+        SourceFacts {
+            duration_ms: Some(4000),
+            ..SourceFacts::default()
+        },
+    );
+    let w = agent_does(
+        &mut doc,
+        vec![Command::CaptionEdit {
+            target: Target::Cue(id("k1")),
+            text: "Changed".into(),
+            expect: None,
+        }],
+    )
+    .expect("an unrelated command");
+    assert_eq!(w.conflicts[0].1, ConflictCause::Range);
+    let merged = doc.merged(&area());
+    assert_eq!(merged.item(&id("c2")).unwrap().material_id, Some(m(2)));
+}
+
+/// `proposal_accept` applies the value as the person's own command would now: a clip the
+/// person moved since cannot take it.
+#[test]
+fn accepting_a_proposal_checks_it_as_it_stands() {
+    let mut doc = video();
+    person_trim(&mut doc, "c2", Some(1500), Some(2000));
+    let propose = |v: u32| Command::Propose {
+        target: Target::Item(id("c2")),
+        field: Field::OutMs,
+        value: json!(v),
+        reason: "Shorter".into(),
+    };
+    agent_does(&mut doc, vec![propose(1700)]).unwrap();
+    let p = doc.proposals[0].id.clone();
+    person_trim(&mut doc, "c2", Some(1650), None);
+    let rev = doc.revision;
+    let (_, index, reason) = invalid(doc.apply(
+        &by_person(),
+        AT,
+        rev,
+        vec![Command::ProposalAccept { proposal: p }],
+        &area(),
+    ));
+    assert_eq!((index, reason), (Some(0), "too_short"));
+    // Accepted where it holds, as the person's override.
+    agent_does(&mut doc, vec![propose(1900)]).unwrap();
+    let p = doc.proposals[0].id.clone();
+    person_does(&mut doc, vec![Command::ProposalAccept { proposal: p }]);
+    let merged = doc.merged(&area());
+    assert_eq!(merged.item(&id("c2")).unwrap().out_ms, 1900);
+    assert!(doc.locked(&Target::Item(id("c2")), Field::OutMs).is_some());
+}
+
+/// The agent's pick of a material that is no candidate yet is labelled the agent's, never the
+/// person's own photo.
+#[test]
+fn an_agent_s_pick_is_never_the_person_s_own_photo() {
+    let mut doc = photo();
+    agent_does(
+        &mut doc,
+        vec![Command::Replace {
+            item: id("p1"),
+            material_id: Some(m(12)),
+            in_ms: None,
+            out_ms: None,
+            candidate: None,
+            expect: None,
+        }],
+    )
+    .unwrap();
+    let merged = doc.merged(&area());
+    let picked = merged.item(&id("p1")).unwrap().picked().unwrap().clone();
+    assert_eq!(picked.id, id("agent"));
+    assert_eq!(picked.kind, CandidateKind::Original);
+    let c = Command::Replace {
+        item: id("p2"),
+        material_id: Some(m(10)),
+        in_ms: None,
+        out_ms: None,
+        candidate: None,
+        expect: Some(seen(&doc, &Target::Item(id("p2")), Field::Pick)),
+    };
+    person_does(&mut doc, vec![c]);
+    let merged = doc.merged(&area());
+    let picked = merged.item(&id("p2")).unwrap().picked().unwrap().clone();
+    assert_eq!(
+        (picked.id, picked.kind),
+        (id("person"), CandidateKind::Person)
+    );
+}
+
+/// The person's kept work never refuses a plan (D9); a later command may not take the merged
+/// view further past a limit, only back under it.
+#[test]
+fn a_plan_is_never_refused_for_the_person_s_kept_work() {
+    let mut doc = video();
+    person_trim(&mut doc, "c3", None, Some(300_000));
+    let mut b = base();
+    b.items.push(clip("c4", 1, 0, 295_000));
+    let w = plan(&mut doc, b).expect("the plan");
+    assert!(w.merged.duration_ms > MAX_DURATION_MS);
+    let longer = Command::Trim {
+        item: id("c4"),
+        in_ms: None,
+        out_ms: Some(296_000),
+        expect: None,
+    };
+    let (field, _, reason) = invalid(agent_does(&mut doc, vec![longer]));
+    assert_eq!((field.as_str(), reason), ("duration_ms", "out_of_range"));
+    let shorter = Command::Trim {
+        item: id("c4"),
+        in_ms: None,
+        out_ms: Some(200_000),
+        expect: None,
+    };
+    agent_does(&mut doc, vec![shorter]).expect("back under the limit");
+    // A plan whose own base is too long is still refused.
+    let mut b = base();
+    b.items.push(clip("c4", 1, 0, 600_000));
+    let (field, _, _) = invalid(plan(&mut doc, b));
+    assert_eq!(field, "duration_ms");
+}
+
+/// A clip the person removed that a plan drops too is no conflict; a plan that brings it back
+/// finds it removed again.
+#[test]
+fn a_dropped_clip_the_person_removed_is_no_conflict() {
+    let mut doc = video();
+    let c = Command::Remove {
+        item: id("c3"),
+        expect: Some(json!(false)),
+    };
+    person_does(&mut doc, vec![c]);
+    person_trim(&mut doc, "c1", Some(100), None);
+    let mut b = base();
+    b.items.pop();
+    let w = plan(&mut doc, b).expect("the plan");
+    assert!(w.conflicts.is_empty());
+    assert!(doc.conflicts().is_empty());
+    plan(&mut doc, base()).unwrap();
+    let merged = doc.merged(&area());
+    assert_eq!(merged.removed.len(), 1);
+    assert_eq!(merged.removed[0].id, id("c3"));
+}
+
+/// A frame cover follows its clip: past its end it shows the last frame, on a removed clip none.
+#[test]
+fn a_frame_cover_follows_its_clip() {
+    let mut doc = video();
+    agent_does(
+        &mut doc,
+        vec![Command::CoverSet {
+            cover: CoverRef::Frame {
+                item: id("c1"),
+                at_ms: 3500,
+            },
+            expect: None,
+        }],
+    )
+    .unwrap();
+    person_trim(&mut doc, "c1", None, Some(2000));
+    assert_eq!(
+        doc.merged(&area()).cover,
+        Some(CoverRef::Frame {
+            item: id("c1"),
+            at_ms: 2000
+        })
+    );
+    let c = Command::Remove {
+        item: id("c1"),
+        expect: Some(json!(false)),
+    };
+    person_does(&mut doc, vec![c]);
+    assert_eq!(doc.merged(&area()).cover, None);
+}
+
+/// A lock says what the person saw: when the agent changed it since, the lock is refused.
+#[test]
+fn a_lock_says_what_the_person_saw() {
+    let mut doc = video();
+    let read = doc.revision;
+    let seen_out = seen(&doc, &Target::Item(id("c1")), Field::OutMs);
+    let t = trim(&doc, "c1", None, Some(3000));
+    agent_does(&mut doc, vec![t]).unwrap();
+    let lock = Command::Lock {
+        target: Target::Item(id("c1")),
+        field: Field::OutMs,
+        expect: Some(seen_out),
+    };
+    assert_eq!(
+        conflict_reason(doc.apply(&by_person(), AT, read, vec![lock], &area())),
+        "edit_changed"
+    );
+    let lock = Command::Lock {
+        target: Target::Item(id("c1")),
+        field: Field::OutMs,
+        expect: None,
+    };
+    let (field, _, reason) = invalid(doc.apply(&by_person(), AT, read, vec![lock], &area()));
+    assert_eq!((field.as_str(), reason), ("commands.expect", "required"));
+}
+
+/// A document a later release wrote is read, never written.
+#[test]
+fn a_document_of_a_later_release_is_not_written() {
+    let mut doc = video();
+    doc.schema = SCHEMA + 1;
+    assert_eq!(
+        conflict_reason(plan(&mut doc, base())),
+        "edit_from_later_release"
+    );
+    let t = trim(&doc, "c1", Some(10), None);
+    assert_eq!(
+        conflict_reason(agent_does(&mut doc, vec![t])),
+        "edit_from_later_release"
+    );
+}
+
+/// An erasure takes every written text out of the log's commands and keeps what was done.
+#[test]
+fn redaction_takes_the_texts_out_of_the_log() {
+    let commands = vec![
+        serde_json::to_value(Command::Plan {
+            base: Box::new(base()),
+        })
+        .unwrap(),
+        json!({"op":"caption_edit","target":{"kind":"cue","id":"k1"},"text":"A name","expect":"Old"}),
+        json!({"op":"propose","target":{"kind":"voice"},"field":"text","value":"A name","reason":"Why"}),
+        json!({"op":"trim","item":"c1","in_ms":100,"expect":{"in_ms":0,"out_ms":4000}}),
+    ];
+    let out = redact_commands(&commands);
+    let text = serde_json::to_string(&out).unwrap();
+    for gone in [
+        "First line",
+        "Second line",
+        "Opening",
+        "A short narration.",
+        "Clip c1",
+        "A name",
+        "Why",
+        "Old",
+    ] {
+        assert!(!text.contains(gone), "{gone}");
+    }
+    assert_eq!(out[0]["op"], "plan");
+    assert_eq!(out[0]["base"]["items"][1]["out_ms"], 6000);
+    assert_eq!(out[3], commands[3]);
+    assert_eq!(out.len(), commands.len());
 }
