@@ -13,6 +13,38 @@ const TRIGGERS: &[(&str, &str, &str, &str)] = &[
         "ContentRevision",
         "CONTENT",
     ),
+    // The content studio (design 2026-11-29 §10.4): a person's hand change, an approval that lets
+    // the agent go on.
+    (
+        "content/studio/edit.rs",
+        "edit_command",
+        "ContentEdited",
+        "CONTENT",
+    ),
+    (
+        "content/studio/person.rs",
+        "step_edit",
+        "ContentEdited",
+        "CONTENT",
+    ),
+    (
+        "content/studio/person.rs",
+        "studio_set",
+        "ContentEdited",
+        "CONTENT",
+    ),
+    (
+        "content/studio/person.rs",
+        "studio_set",
+        "StepApproved",
+        "CONTENT",
+    ),
+    (
+        "content/studio/person.rs",
+        "step_approve",
+        "StepApproved",
+        "CONTENT",
+    ),
     (
         "studio/projects.rs",
         "project_create",

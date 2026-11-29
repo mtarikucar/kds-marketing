@@ -118,6 +118,13 @@ const EXEMPT_IDS: &[&str] = &[
     "content.run_record",
     "content.models_declare",
     "content.models_list",
+    // Its person side (PR 4).
+    "content.studio_graph",
+    "content.studio_node",
+    "content.studio_set",
+    "content.step_edit",
+    "content.step_approve",
+    "content.models_default_set",
     "social.versions_waiting",
     "social.accounts_list",
     "social.account_get",
