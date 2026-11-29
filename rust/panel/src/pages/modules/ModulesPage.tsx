@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { FormField } from './FormField';
 import { RequirementPicker } from './RequirementPicker';
 import { ActivationNotice } from './ActivationNotice';
+import { TourHere } from '@/tour/TourProvider';
 
 function BlueprintDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const copy = useModuleCopy();
@@ -92,6 +93,7 @@ export function ModulesPage() {
   const candidates = (tab === 'installed' ? installed.map(module => module.blueprint) : catalog.filter(blueprint => !installed.some(module => module.blueprint.id === blueprint.id))).filter(blueprint => moduleVisibleTo(blueprint, session.data));
   const shown = candidates.filter(blueprint => `${blueprint.name} ${blueprint.description}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   return <div className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
+    <TourHere tour="modules" />
     <PageHeader title={copy('catalog')} description={copy('catalogBody')} actions={manage && <Button size="sm" onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" aria-hidden="true" />{copy('create')}</Button>} />
     <div className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
       <div data-tour="modules-tabs" role="group" aria-label={copy('chooseTab')} className="flex gap-1 rounded-lg bg-surface-muted p-1">{(['available', 'installed'] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)} className={cn('min-h-10 rounded-md px-4 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', tab === value ? 'bg-surface font-medium shadow-xs' : 'text-muted-foreground')}>{copy(value)}{value === 'installed' && registry.data && <span className="ms-2 text-xs tabular-nums text-muted-foreground">{installed.length}</span>}</button>)}</div>

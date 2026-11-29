@@ -8,10 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 const SRC = resolve(__dirname, '../..');
 
-/**
- * The campaign pages themselves, the API client that names their routes, and the route tables
- * (the router; the tours' map of which page has which tour names the page, it links nowhere).
- */
+/** The campaign pages themselves, and the API client that names their routes. */
 const CAMPAIGN_FILES = new Set([
   'pages/OutreachPage.tsx',
   'pages/OutreachCampaign.tsx',
@@ -21,7 +18,6 @@ const CAMPAIGN_FILES = new Set([
   'api/outreach.ts',
   'api/types.ts',
   'App.tsx',
-  'tour/tours.ts',
 ]);
 /** Links to one campaign or the campaigns' list, from where campaigns are shown. */
 const CAMPAIGN_ITEM_LINKS: Record<string, RegExp> = {

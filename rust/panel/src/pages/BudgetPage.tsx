@@ -68,6 +68,7 @@ import { formatDateTime } from '@/lib/format';
 import { can } from '@/lib/roles';
 import { useKnowledge } from './knowledge/queries';
 import { capMoney } from './knowledge/words';
+import { TourHere } from '@/tour/TourProvider';
 
 const ITEMS_KEY = ['budget', 'items'] as const;
 /** The capability lists show each capability's budget items, so an item's change refreshes them. */
@@ -650,6 +651,7 @@ export function BudgetPage() {
 
   return (
     <>
+      <TourHere tour="budget" />
       <PageHeader
         title={t('budget.title')}
         description={t('budget.description')}

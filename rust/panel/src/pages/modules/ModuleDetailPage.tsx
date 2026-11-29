@@ -16,6 +16,7 @@ import { can, currentMembership } from '@/lib/roles';
 import { FormField } from './FormField';
 import { ActivationNotice } from './ActivationNotice';
 import { useModuleCopy } from './copy';
+import { TourHere } from '@/tour/TourProvider';
 
 function ModuleSettings({ module }: { module: WorkspaceModule }) {
   const copy = useModuleCopy();
@@ -87,6 +88,8 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
   const nativePath = modulePath(module);
   const native = !nativePath.startsWith('/modules/');
   return <>
+    {/* A module the workspace added for itself: its page is its whole work area. */}
+    {!module.blueprint.builtin && <TourHere module={module} />}
     <PageHeader tour="module-head" breadcrumbs={[{ label: copy('catalog'), href: '/modules' }]} renderBreadcrumbLink={(item, children) => <Link to={item.href!}>{children}</Link>} title={module.blueprint.name} description={module.blueprint.description} actions={native && <Button asChild size="sm"><Link to={nativePath}>{copy('builtInOpen')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button>} />
     {!workspaceActive && <ActivationNotice />}
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground"><span>{module.required ? copy('required') : copy('optional')}</span><span>{module.config.agent_ids.length} {copy('agentCount')}</span><span>{module.config.capability_ids.length} {copy('capabilityCount')}</span><span>v{module.blueprint.version}</span></div>

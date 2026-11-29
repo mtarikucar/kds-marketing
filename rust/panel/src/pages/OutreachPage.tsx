@@ -11,6 +11,7 @@ import { formatDateTime } from '@/lib/format';
 import { selectClass } from './InboxShared';
 import { useLeadsKey } from './LeadsShared';
 import { CampaignStatusBadge, LockNotice, useOutreachSettings } from './OutreachShared';
+import { TourHere } from '@/tour/TourProvider';
 
 /** `/outreach`: the campaigns with their status and what holds them (spec §9). */
 export function OutreachPage() {
@@ -72,6 +73,7 @@ export function OutreachPage() {
   );
   return (
     <>
+      <TourHere tour="outreach" />
       <PageHeader
         title={t('leads.outreach.title')}
         description={t('leads.outreach.description')}

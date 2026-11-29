@@ -4,7 +4,8 @@ import type { WorkspaceModule } from '@/api/modules';
 /**
  * The module tours (design 2026-11-30): a few steps per module, each pointing at an element the
  * page already draws (`data-tour="<tour>-<step>"`), with a title and one sentence. The engine
- * (`TourProvider`) knows nothing about any page; this file is the only list of them.
+ * (`TourProvider`) knows nothing about any page: a page that is open names its tour by drawing
+ * `<TourHere tour="…">`; this file is the only list of the steps.
  */
 
 /** Every page with a tour of its own; installed modules of the workspace's own use `module`. */
@@ -89,42 +90,6 @@ export interface TourContent {
   /** The card shown alone when no step's element is on the screen. */
   purpose: { title: string; body: string };
   steps: { anchors: readonly string[]; title: string; body: string }[];
-}
-
-/** Which tour the page at `pathname` (with `search`) has, before the workspace's modules are known. */
-export type TourMatch = { kind: 'builtin'; id: TourId } | { kind: 'module'; moduleId: string };
-
-const EXACT: Record<string, TourId> = {
-  '/': 'home',
-  '/knowledge': 'knowledge',
-  '/ads': 'ads',
-  '/people': 'people',
-  '/outreach': 'outreach',
-  '/calls': 'calls',
-  '/modules': 'modules',
-  '/budget': 'budget',
-  '/users': 'users',
-  '/capabilities': 'capabilities',
-  '/connect': 'connect',
-  '/agents': 'agents',
-  '/team/distribution': 'distribution',
-  '/billing': 'billing',
-};
-
-/**
- * The tour of a page, or null for a page without one (sign-in, onboarding, the provider's return,
- * a module's inner pages such as templates or a single call).
- */
-export function tourFor(pathname: string, search: string): TourMatch | null {
-  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
-  const exact = EXACT[path];
-  if (exact) return { kind: 'builtin', id: exact };
-  if (path === '/posts') return { kind: 'builtin', id: new URLSearchParams(search).get('studio') ? 'studio' : 'posts' };
-  if (path === '/inbox' || (path.startsWith('/inbox/') && path !== '/inbox/merges')) return { kind: 'builtin', id: 'inbox' };
-  if (path === '/prospects' || (path.startsWith('/prospects/') && path !== '/prospects/tasks')) return { kind: 'builtin', id: 'prospects' };
-  const module = /^\/modules\/([^/]+)$/.exec(path);
-  if (module) return { kind: 'module', moduleId: decodeURIComponent(module[1]) };
-  return null;
 }
 
 /** The words of a tour of the panel's own. */

@@ -27,6 +27,7 @@ import { NodePanel } from './NodePanel';
 import { StudioCanvas } from './StudioCanvas';
 import { useStudioGraph, useStudioWrite } from './queries';
 import { aspectName, consequenceLines, droppedLine, moneyWords, nodeName } from './words';
+import { TourHere } from '@/tour/TourProvider';
 
 // The studio (design 2026-11-29 §11): one production of Paylaşımlar drawn as its pipeline, in
 // place of the table. The header says the production and how it runs; the canvas is the whole
@@ -265,6 +266,7 @@ export function StudioView({ place, go, rows, actions, top, brake, onResume }: S
 
   return (
     <>
+      <TourHere tour="studio" />
       <Where projectId={projectId} />
       <PageHeader title={data.title} actions={actions} />
       <div className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]">

@@ -13,6 +13,7 @@ import { errorMessage } from '@/lib/errors';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import { billingStage, useBilling } from './billing/queries';
 import { useEntryCopy } from './entryCopy';
+import { TourHere } from '@/tour/TourProvider';
 
 /** `date` as a `datetime-local` value (`2026-10-26T15:04`) in the browser's own timezone. */
 function localMinute(date: Date): string {
@@ -98,6 +99,7 @@ function BillingForm() {
     <Link to="/onboarding" className="text-primary underline">{t('onboarding.title')}</Link>
     <QueryState query={workspace} />
     <QueryState query={billing}>{data && <Card data-tour="billing-status" className="max-w-3xl rounded-none border-0 border-t border-border bg-transparent"><CardContent className="space-y-6 px-0 pb-0 pt-6">
+      <TourHere tour="billing" />
       <h2 className="font-display text-h3">{t(`billing.stages.${billingStage(data)}`)}</h2>
       <p className="max-w-xl text-sm leading-6 text-muted-foreground">{copy(stage==='active'?'billingActive':stage==='suspended'?'billingSuspended':stage==='activation'?'billingActivation':stage==='approval'?'billingApproval':'billingPending')}</p>
       <details data-tour="billing-transfer" open={stage==='pending_payment'} className="group border-y border-border py-4">

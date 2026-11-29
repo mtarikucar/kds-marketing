@@ -5441,6 +5441,7 @@
     "skip": "Geç",
     "done": "Tamam",
     "never": "Bir daha gösterme",
+    "announce": "Tanıtım açıldı: {{title}}",
     "progress": "{{n}} / {{total}}",
     "home": {
       "name": "Ana sayfa",

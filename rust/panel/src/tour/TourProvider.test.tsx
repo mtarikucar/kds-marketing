@@ -1,33 +1,31 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createMemoryRouter } from 'react-router-dom';
 import tr from '@/i18n/tr.json';
-import type { ModulesOut } from '@/api/modules';
+import type { WorkspaceModule } from '@/api/modules';
 import { me } from '@/test/fixtures';
 import { legacyModules } from '@/test/modules';
 import { mockFetch } from '@/test/render';
-import { TourButton, TourProvider, tourEnv } from './TourProvider';
+import { TourButton, TourHere, TourProvider, shownOnScreen, tourEnv } from './TourProvider';
 import { isOff, seenOf } from './store';
 import { TOURS } from './tours';
 
 const PERSON = me.user_id;
 const people = tr.tour.people;
 
-/** A page drawing the people tour's elements; `hide` leaves some out (an empty list, a phone). */
-function PeoplePage() {
+/** A page drawing the people tour's elements, the list matching what is typed in its search. */
+function PeoplePage({ list = true }: { list?: boolean }) {
+  const [q, setQ] = useState('');
   return (
     <div>
-      <div data-tour="people-search"><input aria-label="ara" /></div>
-      <ul data-tour="people-list"><li>Ada</li></ul>
+      <TourHere tour="people" />
+      <div data-tour="people-search"><input aria-label="ara" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      {list && (q === '' || 'ada'.startsWith(q)) && <ul data-tour="people-list"><li>Ada</li></ul>}
     </div>
   );
-}
-
-function SearchOnly() {
-  return <div data-tour="people-search"><input aria-label="ara" /></div>;
 }
 
 /** A page whose drawer is open until closed. */
@@ -35,6 +33,7 @@ function WithDrawer() {
   const [open, setOpen] = useState(true);
   return (
     <div>
+      <TourHere tour="people" />
       <div data-tour="people-search"><input aria-label="ara" /></div>
       {open && <div role="dialog" aria-label="çekmece"><button type="button" onClick={() => setOpen(false)}>kapat</button></div>}
     </div>
@@ -46,14 +45,74 @@ function Opener() {
   const [open, setOpen] = useState(false);
   return (
     <div>
+      <TourHere tour="people" />
       <div data-tour="people-search"><button type="button" onClick={() => setOpen(true)}>aç</button></div>
       {open && <div role="dialog" aria-label="pencere">pencere</div>}
     </div>
   );
 }
 
-function harness(path: string, page: JSX.Element = <PeoplePage />, modules: ModulesOut = legacyModules) {
-  mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace/modules': modules });
+/** A list that comes only once its answer arrives (`show` from outside). */
+let showLate: (() => void) | null = null;
+function LateList() {
+  const [shown, setShown] = useState(false);
+  showLate = () => setShown(true);
+  return (
+    <div>
+      <TourHere tour="people" />
+      <div data-tour="people-search"><input aria-label="ara" /></div>
+      {shown && <ul data-tour="people-list"><li>Ada</li></ul>}
+    </div>
+  );
+}
+
+/** A list that blinks (reloading) when asked. */
+let blink: ((gone: boolean) => void) | null = null;
+function Blinking() {
+  const [gone, setGone] = useState(false);
+  blink = setGone;
+  return (
+    <div>
+      <TourHere tour="people" />
+      <div data-tour="people-search"><input aria-label="ara" /></div>
+      {!gone && <ul data-tour="people-list"><li>Ada</li></ul>}
+    </div>
+  );
+}
+
+/** The home tour's three sections; the first can go away (`dropAgents`). */
+let dropAgents: (() => void) | null = null;
+function HomeLike() {
+  const [agents, setAgents] = useState(true);
+  dropAgents = () => setAgents(false);
+  return (
+    <div>
+      <TourHere tour="home" />
+      {agents && <section data-tour="home-agents">ajanlar</section>}
+      <section data-tour="home-work">işler</section>
+      <section data-tour="home-calendar">takvim</section>
+    </div>
+  );
+}
+
+const custom = (description: string): WorkspaceModule => ({
+  blueprint: {
+    id: 'kargo',
+    name: 'Kargo takibi',
+    description,
+    version: '3',
+    requirements: [],
+    workflow: ['Siparişi al', 'Kargoya ver', 'Teslimi doğrula', 'Dördüncü adım'],
+    builtin: false,
+  },
+  installed: true,
+  required: false,
+  config: { brief: '', agent_ids: [], capability_ids: [] },
+  revision: 1,
+});
+
+function harness(path: string, page: ReactNode = <PeoplePage />, module: WorkspaceModule = custom('Gönderilen siparişlerin kargosunu izler. İkinci cümle görünmez.')) {
+  mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace/modules': legacyModules });
   const router = createMemoryRouter(
     [
       {
@@ -65,10 +124,11 @@ function harness(path: string, page: JSX.Element = <PeoplePage />, modules: Modu
         ),
         children: [
           { path: '/people', element: page },
-          // No element of the budget tour: its purpose alone.
-          { path: '/budget', element: <p>bütçe</p> },
-          { path: '/modules/:id', element: <section data-tour="module-steps">adımlar</section> },
-          // A page without a tour.
+          { path: '/', element: <HomeLike /> },
+          // Open, but none of the budget tour's elements: its purpose alone.
+          { path: '/budget', element: <><TourHere tour="budget" /><p>bütçe</p></> },
+          { path: '/modules/kargo', element: <><TourHere module={module} /><section data-tour="module-steps">adımlar</section></> },
+          // A page with no tour (or a module's gate): it draws no TourHere.
           { path: '/onboarding', element: <p>kurulum</p> },
         ],
       },
@@ -81,9 +141,10 @@ function harness(path: string, page: JSX.Element = <PeoplePage />, modules: Modu
 }
 
 const card = (name: string) => screen.findByRole('dialog', { name });
+const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 const noCard = async () => {
   // Longer than the engine waits before it starts.
-  await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
+  await pause(150);
   expect(document.querySelector('[data-tour-card]')).toBeNull();
 };
 
@@ -93,6 +154,8 @@ beforeEach(() => {
     pollMs: 5,
     waitMs: 60,
     settleMs: 0,
+    afterDialogMs: 0,
+    graceMs: 120,
     // jsdom draws nothing: an element is on the screen unless it is hidden.
     isShown: (el: HTMLElement) => !el.closest('[hidden]'),
   });
@@ -111,11 +174,12 @@ describe('a module tour', () => {
 
     await user.click(within(first).getByRole('button', { name: tr.tour.next }));
     const second = await card(people.list.title);
+    expect(within(second).getByText('2 / 2')).toBeInTheDocument();
     expect(within(second).queryByRole('button', { name: tr.tour.skip })).not.toBeInTheDocument();
     await user.click(within(second).getByRole('button', { name: tr.tour.done }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(seenOf(PERSON, 'people', String(TOURS.people.version))).toBe('steps');
-    // The focus goes back to the page.
+    // Closed from inside the card: the focus goes back to the page.
     expect(document.getElementById('main-content')).toHaveFocus();
 
     await act(() => router.navigate('/onboarding'));
@@ -123,7 +187,7 @@ describe('a module tour', () => {
     await noCard();
   });
 
-  it('closes on Geç and on Escape, counted as seen', async () => {
+  it('closes on Geç, counted as seen', async () => {
     const user = userEvent.setup();
     harness('/people');
     await user.click(within(await card(people.search.title)).getByRole('button', { name: tr.tour.skip }));
@@ -131,7 +195,7 @@ describe('a module tour', () => {
     expect(seenOf(PERSON, 'people', '1')).toBe('steps');
   });
 
-  it('closes on Escape, counted as seen, and moves with the arrow keys and Enter', async () => {
+  it('moves with the arrow keys and Enter, and closes on Escape', async () => {
     const user = userEvent.setup();
     harness('/people');
     const first = await card(people.search.title);
@@ -147,9 +211,20 @@ describe('a module tour', () => {
     expect(seenOf(PERSON, 'people', '1')).toBe('steps');
   });
 
+  it('closes on Escape pressed on the page, leaving the focus where the person is', async () => {
+    harness('/people');
+    await card(people.search.title);
+    const input = screen.getByLabelText('ara');
+    act(() => input.focus());
+    fireEvent.keyDown(input, { key: 'Escape' });
+    await waitFor(() => expect(document.querySelector('[data-tour-card]')).toBeNull());
+    expect(input).toHaveFocus();
+    expect(seenOf(PERSON, 'people', '1')).toBe('steps');
+  });
+
   it('skips a step whose element is not on the screen', async () => {
     const user = userEvent.setup();
-    harness('/people', <SearchOnly />);
+    harness('/people', <PeoplePage list={false} />);
     const only = await card(people.search.title);
     // One step: no count, and it ends the tour.
     expect(within(only).queryByText('1 / 1')).not.toBeInTheDocument();
@@ -157,7 +232,89 @@ describe('a module tour', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('shows its purpose alone when none of its elements is there, and its steps once they are', async () => {
+  it('finds a step whose list came late when İleri is pressed, the count following it', async () => {
+    const user = userEvent.setup();
+    harness('/people', <LateList />);
+    const first = await card(people.search.title);
+    // Only the search is there: one step, its button closes.
+    expect(within(first).getByRole('button', { name: tr.tour.done })).toBeInTheDocument();
+    act(() => showLate?.());
+    // The list arrives: the step after it is offered.
+    await waitFor(() => expect(within(first).getByRole('button', { name: tr.tour.next })).toBeInTheDocument());
+    expect(within(first).getByText('1 / 2')).toBeInTheDocument();
+    await user.click(within(first).getByRole('button', { name: tr.tour.next }));
+    await card(people.list.title);
+  });
+
+  it('keeps the step through a blink of its element, and leaves it quietly when it stays gone', async () => {
+    // A grace well over the blink, however busy the machine running this is.
+    tourEnv.graceMs = 400;
+    harness('/people', <Blinking />);
+    const first = await card(people.search.title);
+    act(() => within(first).getByRole('button', { name: tr.tour.next }).click());
+    await card(people.list.title);
+    // A reload: gone for less than the grace, back again; the step stays.
+    act(() => blink?.(true));
+    await pause(40);
+    act(() => blink?.(false));
+    await pause(500);
+    expect(screen.getByRole('dialog', { name: people.list.title })).toBeInTheDocument();
+
+    // The person types in the search meanwhile, and the list goes for good: no step after it.
+    const input = screen.getByLabelText('ara');
+    act(() => input.focus());
+    act(() => blink?.(true));
+    // Still there within the grace.
+    await pause(40);
+    expect(screen.getByRole('dialog', { name: people.list.title })).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector('[data-tour-card]')).toBeNull(), { timeout: 3000 });
+    // Closed without taking the focus from the person.
+    expect(input).toHaveFocus();
+    expect(seenOf(PERSON, 'people', '1')).toBe('steps');
+  });
+
+  it('goes on to the next step there when the shown step’s element goes for good', async () => {
+    harness('/');
+    const first = await card(tr.tour.home.agents.title);
+    expect(within(first).getByText('1 / 3')).toBeInTheDocument();
+    act(() => dropAgents?.());
+    const next = await card(tr.tour.home.work.title);
+    // The count follows what is on the screen.
+    await waitFor(() => expect(within(next).getByText('1 / 2')).toBeInTheDocument());
+  });
+
+  it('lets the person type in the page while a step is shown, the tour staying', async () => {
+    const user = userEvent.setup();
+    harness('/people');
+    await card(people.search.title);
+    const input = screen.getByLabelText('ara') as HTMLInputElement;
+    await user.click(input);
+    // Typed text matching no one: the list goes, but it was not the step shown; the tour stays.
+    await user.type(input, 'zzz');
+    expect(input.value).toBe('zzz');
+    expect(input).toHaveFocus();
+    expect(screen.getByRole('dialog', { name: people.search.title })).toBeInTheDocument();
+  });
+
+  it('opened automatically over a field being typed in, leaves the focus there and says it is open', async () => {
+    // The list has not come yet: the tour waits a while for it, the person is in the search.
+    Object.assign(tourEnv, { settleMs: 800, waitMs: 3000 });
+    const user = userEvent.setup();
+    harness('/people', <PeoplePage list={false} />);
+    const input = (await screen.findByLabelText('ara')) as HTMLInputElement;
+    act(() => input.focus());
+    expect(document.querySelector('[data-tour-card]')).toBeNull();
+    const opened = await screen.findByRole('dialog', { name: people.search.title }, { timeout: 3000 });
+    expect(input).toHaveFocus();
+    expect(within(opened).getByRole('status')).toHaveTextContent(people.search.title);
+    // Typing (Space and Enter too) goes into the field, never through the tour.
+    await user.type(input, 'ad {Enter}');
+    expect(input.value).toBe('ad ');
+    expect(screen.getByRole('dialog', { name: people.search.title })).toBeInTheDocument();
+    expect(seenOf(PERSON, 'people', '1')).toBeNull();
+  });
+
+  it('shows its purpose alone where the page is open with none of its elements', async () => {
     const user = userEvent.setup();
     const router = harness('/budget');
     const purpose = await card(tr.tour.budget.name);
@@ -184,13 +341,15 @@ describe('a module tour', () => {
     const replay = screen.getByRole('button', { name: tr.tour.replay });
     await user.click(replay);
     const again = await card(tr.tour.budget.name);
+    // A replay asked for takes the focus.
+    expect(within(again).getByRole('button', { name: tr.tour.done })).toHaveFocus();
     await user.click(within(again).getByRole('button', { name: tr.tour.done }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     // The focus goes back to the button that opened it.
     expect(replay).toHaveFocus();
   });
 
-  it('replays a tour already seen from the ?, and offers no ? where there is no tour', async () => {
+  it('replays a tour already seen from the ?, and offers no ? where no page says it is open', async () => {
     const user = userEvent.setup();
     const router = harness('/people');
     await user.click(within(await card(people.search.title)).getByRole('button', { name: tr.tour.skip }));
@@ -200,20 +359,24 @@ describe('a module tour', () => {
 
     await act(() => router.navigate('/onboarding'));
     expect(screen.queryByRole('button', { name: tr.tour.replay })).not.toBeInTheDocument();
+    await noCard();
   });
 
-  it('does not start over an open drawer, and starts once it is closed', async () => {
+  it('does not start over an open drawer, and starts once it is closed and settled', async () => {
+    tourEnv.afterDialogMs = 200;
     const user = userEvent.setup();
     harness('/people', <WithDrawer />);
     await noCard();
     await user.click(screen.getByRole('button', { name: 'kapat' }));
+    // Not at once: the focus the drawer gave back settles first.
+    await pause(60);
+    expect(document.querySelector('[data-tour-card]')).toBeNull();
     await card(people.search.title);
   });
 
   it('ends when a dialog opens over it, leaving the focus where it went', async () => {
     harness('/people', <Opener />);
     await card(people.search.title);
-    // The person goes on working: a click on the page opens a dialog.
     act(() => screen.getByRole('button', { name: 'aç' }).click());
     await waitFor(() => expect(document.querySelector('[data-tour-card]')).toBeNull());
     expect(seenOf(PERSON, 'people', '1')).toBe('steps');
@@ -254,37 +417,61 @@ describe('a module tour', () => {
   });
 
   it('gives a module the workspace added the words of its own blueprint', async () => {
-    const custom: ModulesOut = {
-      ...legacyModules,
-      modules: [
-        ...legacyModules.modules,
-        {
-          blueprint: {
-            id: 'kargo',
-            name: 'Kargo takibi',
-            description: 'Gönderilen siparişlerin kargosunu izler. İkinci cümle görünmez.',
-            version: '3',
-            requirements: [],
-            workflow: ['Siparişi al', 'Kargoya ver', 'Teslimi doğrula', 'Dördüncü adım'],
-            builtin: false,
-          },
-          installed: true,
-          required: false,
-          config: { brief: '', agent_ids: [], capability_ids: [] },
-          revision: 1,
-        },
-      ],
-    };
-    harness('/modules/kargo', undefined, custom);
+    harness('/modules/kargo');
     const steps = await card(tr.tour.module.steps.title);
     expect(steps).toHaveAccessibleDescription('Siparişi al, Kargoya ver, Teslimi doğrula.');
     await userEvent.setup().keyboard('{Escape}');
     expect(seenOf(PERSON, 'module:kargo', '3')).toBe('steps');
   });
 
-  it('gives a built-in module’s settings page no tour of its own', async () => {
-    harness('/modules/inbox');
-    await noCard();
-    expect(screen.queryByRole('button', { name: tr.tour.replay })).not.toBeInTheDocument();
+  it('wraps a long unbroken word (an address) inside the card', async () => {
+    const url = `https://example.com/${'a'.repeat(120)}`;
+    harness('/modules/kargo', undefined, { ...custom(url), blueprint: { ...custom(url).blueprint, workflow: [url] } });
+    const steps = await card(tr.tour.module.steps.title);
+    for (const el of [within(steps).getByRole('heading'), steps.querySelector('p[id]') as HTMLElement]) {
+      expect(el.className).toContain('[overflow-wrap:anywhere]');
+    }
+  });
+});
+
+describe('whether an element is on the screen', () => {
+  const box = (el: Element, rect: Partial<DOMRect>) => {
+    const full = { top: 0, left: 0, width: 0, height: 0, ...rect };
+    vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({
+      ...full,
+      right: full.left + full.width,
+      bottom: full.top + full.height,
+      x: full.left,
+      y: full.top,
+      toJSON: () => full,
+    } as DOMRect);
+  };
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('is, with a size, inside a scrolling box even below its fold', () => {
+    document.body.innerHTML = '<div id="scroller" style="overflow-y:auto"><section id="el">x</section></div>';
+    box(document.getElementById('scroller')!, { top: 0, left: 0, width: 400, height: 200 });
+    box(document.getElementById('el')!, { top: 500, left: 10, width: 100, height: 40 });
+    expect(shownOnScreen(document.getElementById('el')!)).toBe(true);
+  });
+
+  it('is not without a size, hidden, or clipped away by a box that hides its overflow', () => {
+    document.body.innerHTML = [
+      '<section id="none">x</section>',
+      '<section id="hidden" style="visibility:hidden">x</section>',
+      '<div id="canvas" style="overflow-x:hidden;overflow-y:hidden"><button id="clipped">x</button><button id="inside">x</button></div>',
+    ].join('');
+    const el = (id: string) => document.getElementById(id)!;
+    box(el('none'), { width: 0, height: 0 });
+    box(el('hidden'), { top: 10, left: 10, width: 100, height: 40 });
+    box(el('canvas'), { top: 0, left: 0, width: 600, height: 300 });
+    box(el('clipped'), { top: 100, left: -400, width: 180, height: 60 });
+    box(el('inside'), { top: 100, left: 200, width: 180, height: 60 });
+    expect(shownOnScreen(el('none'))).toBe(false);
+    expect(shownOnScreen(el('hidden'))).toBe(false);
+    expect(shownOnScreen(el('clipped'))).toBe(false);
+    expect(shownOnScreen(el('inside'))).toBe(true);
   });
 });

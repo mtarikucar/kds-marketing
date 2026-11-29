@@ -45,6 +45,7 @@ import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { can } from '@/lib/roles';
 import { CallsPolicy } from './CallsPolicy';
+import { TourHere } from '@/tour/TourProvider';
 
 export const CALLS_KEY = ['calls'] as const;
 type CallQueue = 'all' | 'open' | 'unrecorded';
@@ -259,6 +260,7 @@ export function CallsPage() {
   if (session.isPending) return <QueryState query={session} />;
   return (
     <>
+      {canCall && <TourHere tour="calls" />}
       <PageHeader
         title={t('calls.title')}
         description={t('calls.description')}

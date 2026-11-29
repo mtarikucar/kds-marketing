@@ -14,22 +14,24 @@ import {
 import { createPortal } from 'react-dom';
 import { HelpCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useLocation } from 'react-router-dom';
 import { Button, IconButton } from '@/components/ui';
-import { useModules } from '@/lib/modules';
+import type { WorkspaceModule } from '@/api/modules';
 import { placeCard, visiblePart, type Box } from './position';
 import { isOff, markSeen, seenOf, turnOff } from './store';
-import { builtinTour, moduleTour, tourFor, type TourContent } from './tours';
+import { builtinTour, moduleTour, type TourContent, type TourId } from './tours';
 
 /**
  * The tour engine (design 2026-11-30): on a person's first visit to a module it points, step by
- * step, at what the page already draws, then never starts there again. It knows no page: the
- * steps come from `tours.ts`, the elements from their `data-tour` names. It waits for the page's
- * elements and never starts over a dialog or drawer; one opening ends it.
+ * step, at what the page already draws, then never starts there again. It knows no page: a page
+ * says it is open by drawing `<TourHere>` (a gate, a forbidden state, a single item reached by a
+ * link draw none, and get no tour and no "?"); the steps come from `tours.ts`, the elements from
+ * their `data-tour` names. It waits for the page's elements, never starts over a dialog or drawer
+ * (one opening ends it), never takes the focus from a field the person is typing in, and finds
+ * each next step when it is asked for, so a list that arrives late still gets its step.
  */
 
 /** Whether `el` can be seen: it has a size and is not clipped away (the studio's canvas clips its nodes). */
-function shownOnScreen(el: HTMLElement): boolean {
+export function shownOnScreen(el: HTMLElement): boolean {
   const r = el.getBoundingClientRect();
   if (r.width < 1 || r.height < 1) return false;
   if (getComputedStyle(el).visibility === 'hidden') return false;
@@ -37,8 +39,9 @@ function shownOnScreen(el: HTMLElement): boolean {
   const y = r.top + r.height / 2;
   for (let parent = el.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
     const style = getComputedStyle(parent);
-    const clipsX = style.overflowX === 'hidden' || style.overflowX === 'clip';
-    const clipsY = style.overflowY === 'hidden' || style.overflowY === 'clip';
+    const clips = (value: string) => value === 'hidden' || value === 'clip';
+    const clipsX = clips(style.overflowX);
+    const clipsY = clips(style.overflowY);
     if (!clipsX && !clipsY) continue;
     const box = parent.getBoundingClientRect();
     if (clipsX && (x < box.left || x > box.right)) return false;
@@ -56,6 +59,10 @@ export const tourEnv = {
   waitMs: 5000,
   /** Once one element is there, how long the others get to appear. */
   settleMs: 1200,
+  /** After a dialog of the page closed, how long before a tour may start (its focus settles). */
+  afterDialogMs: 700,
+  /** How long a step's element may be gone (a list reloading) before the step is left. */
+  graceMs: 800,
   isShown: shownOnScreen,
 };
 
@@ -73,6 +80,20 @@ export function findAnchor(anchors: readonly string[]): HTMLElement | null {
 function blockingDialog(): boolean {
   return !!document.querySelector('[role="dialog"]:not([data-tour-card]), [role="alertdialog"]');
 }
+
+const TEXT_INPUTS = /^(text|search|email|url|tel|password|number|date|datetime-local|month|week|time)$/;
+
+/** The person is typing or choosing in it: an automatic tour never takes the focus from it. */
+function editing(el: Element | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable) return true;
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
+  if (el instanceof HTMLInputElement) return TEXT_INPUTS.test(el.type || 'text');
+  const role = el.getAttribute('role');
+  return role === 'textbox' || role === 'combobox' || role === 'searchbox';
+}
+
+const inCard = () => !!document.activeElement?.closest('[data-tour-card]');
 
 const raf = (cb: () => void): number =>
   typeof window.requestAnimationFrame === 'function' ? window.requestAnimationFrame(cb) : window.setTimeout(cb, 16);
@@ -93,13 +114,19 @@ function useMedia(query: string): boolean {
   return matches;
 }
 
+/** Which page says it is open: one of the panel's own, or a module the workspace added. */
+type Place = { kind: 'builtin'; id: TourId } | { kind: 'module'; module: WorkspaceModule };
+
 interface Running {
   key: string;
   version: string;
-  /** The tour's steps whose element was there when it started, as indexes into its steps. */
-  steps: number[];
+  /** The step shown, as an index into the tour's steps; -1: its purpose alone. */
   at: number;
-  /** Where the focus goes back to when it closes. */
+  /** Some step (not only the purpose) was shown. */
+  stepped: boolean;
+  /** The card took the focus when it opened (it did not, over a field the person is typing in). */
+  focused: boolean;
+  /** Where the focus goes back to when it closes from inside the card. */
   returnTo: HTMLElement | null;
 }
 
@@ -110,43 +137,81 @@ interface TourApi {
 }
 
 const TourContext = createContext<TourApi | null>(null);
+const PlaceContext = createContext<((place: Place) => () => void) | null>(null);
+
+/**
+ * A page says it is open, and which tour is its own: drawn only where the module's own page is
+ * (not over its gate, its forbidden state or a single item opened by a link).
+ */
+export function TourHere(props: { tour: TourId } | { module: WorkspaceModule }) {
+  const mark = useContext(PlaceContext);
+  const latest = useRef(props);
+  latest.current = props;
+  const key = 'tour' in props
+    ? props.tour
+    : JSON.stringify([props.module.blueprint.id, props.module.blueprint.version, props.module.blueprint.name, props.module.blueprint.description, props.module.blueprint.workflow]);
+  useEffect(() => {
+    if (!mark) return undefined;
+    const p = latest.current;
+    return mark('tour' in p ? { kind: 'builtin', id: p.tour } : { kind: 'module', module: p.module });
+  }, [mark, key]);
+  return null;
+}
 
 export function TourProvider({ person, children }: { person: string; children: ReactNode }) {
   const { t, i18n } = useTranslation();
-  const { pathname, search } = useLocation();
-  const modules = useModules();
-  const match = tourFor(pathname, search);
-  const matchKey = match ? (match.kind === 'builtin' ? match.id : `module:${match.moduleId}`) : null;
+  const [place, setPlace] = useState<{ token: number; place: Place } | null>(null);
+  const tokens = useRef(0);
+  const mark = useCallback((next: Place) => {
+    const token = ++tokens.current;
+    setPlace({ token, place: next });
+    return () => setPlace((current) => (current?.token === token ? null : current));
+  }, []);
   const content = useMemo<TourContent | null>(() => {
-    if (!match) return null;
-    if (match.kind === 'builtin') return builtinTour(t, match.id);
-    const module = modules.data?.modules.find((m) => m.blueprint.id === match.moduleId);
-    return module?.installed && !module.blueprint.builtin ? moduleTour(t, module) : null;
-    // `match` is new on every render; `matchKey` is what it says.
-  }, [matchKey, modules.data, t, i18n.language]);
+    if (!place) return null;
+    // A tour is words about a page: they can never be what breaks it.
+    try {
+      return place.place.kind === 'builtin' ? builtinTour(t, place.place.id) : moduleTour(t, place.place.module);
+    } catch {
+      return null;
+    }
+  }, [place, t, i18n.language]);
 
   const [running, setRunning] = useState<Running | null>(null);
   const runningRef = useRef(running);
   runningRef.current = running;
   const contentRef = useRef(content);
   contentRef.current = content;
-
-  const start = useCallback((tour: TourContent) => {
-    const steps = tour.steps.flatMap((step, i) => (findAnchor(step.anchors) ? [i] : []));
-    const focused = document.activeElement;
-    const next: Running = { key: tour.key, version: tour.version, steps, at: 0, returnTo: focused instanceof HTMLElement ? focused : null };
+  const set = (next: Running | null) => {
     runningRef.current = next;
     setRunning(next);
+  };
+
+  /** Starts `tour`; an automatic start leaves the focus in a field the person is typing in. */
+  const start = useCallback((tour: TourContent, automatic: boolean) => {
+    const at = tour.steps.findIndex((step) => !!findAnchor(step.anchors));
+    const focused = document.activeElement;
+    set({
+      key: tour.key,
+      version: tour.version,
+      at,
+      stepped: at >= 0,
+      focused: !automatic || !editing(focused),
+      returnTo: focused instanceof HTMLElement ? focused : null,
+    });
   }, []);
 
-  /** Closes the tour, counted as seen; `never` also stops every automatic start for this person. */
-  const end = useCallback((how: 'done' | 'never' | 'away', focusBack = true) => {
+  /**
+   * Closes the tour, counted as seen; `never` also stops every automatic start for this person.
+   * The focus goes back only from inside the card: never from where the person is working.
+   */
+  const end = useCallback((how: 'done' | 'never' | 'away') => {
     const was = runningRef.current;
     if (!was) return;
-    markSeen(person, was.key, was.version, was.steps.length > 0 ? 'steps' : 'purpose');
+    markSeen(person, was.key, was.version, was.stepped ? 'steps' : 'purpose');
     if (how === 'never') turnOff(person);
-    runningRef.current = null;
-    setRunning(null);
+    const focusBack = how !== 'away' && inCard();
+    set(null);
     if (!focusBack) return;
     const back = was.returnTo && was.returnTo.isConnected && was.returnTo !== document.body
       ? was.returnTo
@@ -154,36 +219,38 @@ export function TourProvider({ person, children }: { person: string; children: R
     back?.focus({ preventScroll: true });
   }, [person]);
 
-  // Another page: the tour of the page left behind ends there.
+  // Another page (or none open any more): the tour of the page left behind ends there.
   const key = content?.key ?? null;
   useEffect(() => {
     const was = runningRef.current;
-    if (was && was.key !== key) end('away', false);
+    if (was && was.key !== key) end('away');
   }, [key, end]);
 
-  // The first visit: once the page has drawn its elements and no dialog is open.
+  // The first visit: once the page has drawn its elements and no dialog is open (or just closed).
   useEffect(() => {
-    if (!content || !tourEnv.autoStart || isOff(person)) return;
+    if (!content || !tourEnv.autoStart || isOff(person)) return undefined;
     const { key: tourKey, version } = content;
     const seen = seenOf(person, tourKey, version);
-    if (seen === 'steps') return;
+    if (seen === 'steps') return undefined;
     const began = Date.now();
     let firstAt: number | null = null;
+    let dialogAt = -Infinity;
     let timer = 0;
     const look = () => {
       const tour = contentRef.current;
       if (!tour || tour.key !== tourKey || runningRef.current) return;
+      const now = Date.now();
+      if (blockingDialog()) dialogAt = now;
       const present = tour.steps.map((step) => !!findAnchor(step.anchors));
       const some = present.includes(true);
-      const now = Date.now();
       if (some && firstAt === null) firstAt = now;
       const ready = (some && present.every(Boolean))
         || (firstAt !== null && now - firstAt >= tourEnv.settleMs)
         || now - began >= tourEnv.waitMs;
-      if (ready && !blockingDialog()) {
+      if (ready && now - dialogAt >= tourEnv.afterDialogMs) {
         // Shown before as its purpose alone, and still none of its elements: nothing new to show.
         if (seen === 'purpose' && !some) return;
-        start(tour);
+        start(tour, true);
         return;
       }
       timer = window.setTimeout(look, tourEnv.pollMs);
@@ -196,19 +263,18 @@ export function TourProvider({ person, children }: { person: string; children: R
   const replay = useCallback(() => {
     const tour = contentRef.current;
     if (!tour) return;
-    if (runningRef.current) end('away', false);
-    start(tour);
+    if (runningRef.current) end('away');
+    start(tour, false);
   }, [end, start]);
 
+  /** The next (or previous) step whose element is on the screen now; past the last, it closes. */
   const move = useCallback((direction: 1 | -1) => {
     const was = runningRef.current;
     const tour = contentRef.current;
     if (!was || !tour) return;
-    for (let j = was.at + direction; j >= 0 && j < was.steps.length; j += direction) {
-      if (findAnchor(tour.steps[was.steps[j]].anchors)) {
-        const next = { ...was, at: j };
-        runningRef.current = next;
-        setRunning(next);
+    for (let j = was.at + direction; j >= 0 && j < tour.steps.length; j += direction) {
+      if (findAnchor(tour.steps[j].anchors)) {
+        set({ ...was, at: j, stepped: true });
         return;
       }
     }
@@ -216,38 +282,44 @@ export function TourProvider({ person, children }: { person: string; children: R
   }, [end]);
   const forward = useCallback(() => move(1), [move]);
   const backward = useCallback(() => move(-1), [move]);
+  // The step's element went for good (a search that matched nothing): on to the next one there,
+  // or closed, the focus left where the person is (it moves back only from inside the card).
+  const gone = useCallback(() => move(1), [move]);
   const finish = useCallback(() => end('done'), [end]);
   const never = useCallback(() => end('never'), [end]);
   // A dialog opened over it (the person went on working): it ends, the focus stays where it went.
-  const interrupted = useCallback(() => end('away', false), [end]);
+  const interrupted = useCallback(() => end('away'), [end]);
 
   const api = useMemo<TourApi>(() => ({ available: !!content, replay }), [content, replay]);
-  const step = running && content && running.key === content.key ? running.steps[running.at] : undefined;
+  const shown = running && content && running.key === content.key ? running : null;
+  const step = shown && shown.at >= 0 ? content?.steps[shown.at] : undefined;
 
   return (
-    <TourContext.Provider value={api}>
-      {children}
-      {running && content && running.key === content.key && createPortal(
-        <TourLayer
-          title={step === undefined ? content.purpose.title : content.steps[step].title}
-          body={step === undefined ? content.purpose.body : content.steps[step].body}
-          anchors={step === undefined ? null : content.steps[step].anchors}
-          index={running.at}
-          total={running.steps.length}
-          onNext={forward}
-          onBack={backward}
-          onSkip={finish}
-          onNever={never}
-          onGone={forward}
-          onInterrupt={interrupted}
-        />,
-        document.body,
-      )}
-    </TourContext.Provider>
+    <PlaceContext.Provider value={mark}>
+      <TourContext.Provider value={api}>
+        {children}
+        {shown && content && createPortal(
+          <TourLayer
+            title={step ? step.title : content.purpose.title}
+            body={step ? step.body : content.purpose.body}
+            steps={content.steps}
+            at={shown.at}
+            takeFocus={shown.focused}
+            onNext={forward}
+            onBack={backward}
+            onSkip={finish}
+            onNever={never}
+            onGone={gone}
+            onInterrupt={interrupted}
+          />,
+          document.body,
+        )}
+      </TourContext.Provider>
+    </PlaceContext.Provider>
   );
 }
 
-/** The quiet entry point in the header: replays the current page's tour. */
+/** The quiet entry point in the header: replays the current page's tour (only where it is open). */
 export function TourButton() {
   const { t } = useTranslation();
   const api = useContext(TourContext);
@@ -265,13 +337,15 @@ const sameBox = (a: Box | null, b: DOMRect) =>
 /** Room kept free at the bottom of a phone for the docked card when an element is brought into view. */
 const DOCK_ROOM = 220;
 const PAD = 6;
+/** How often the steps on the screen are counted again (the count and the last step follow them). */
+const COUNT_MS = 250;
 
 function TourLayer({
   title,
   body,
-  anchors,
-  index,
-  total,
+  steps,
+  at,
+  takeFocus,
   onNext,
   onBack,
   onSkip,
@@ -281,9 +355,9 @@ function TourLayer({
 }: {
   title: string;
   body: string;
-  anchors: readonly string[] | null;
-  index: number;
-  total: number;
+  steps: TourContent['steps'];
+  at: number;
+  takeFocus: boolean;
   onNext: () => void;
   onBack: () => void;
   onSkip: () => void;
@@ -298,18 +372,31 @@ function TourLayer({
   const primary = useRef<HTMLButtonElement>(null);
   const phone = useMedia('(max-width: 767px)');
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
+  const anchors = at >= 0 ? steps[at].anchors : null;
   const [rect, setRect] = useState<Box | null>(null);
   const [view, setView] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   const [size, setSize] = useState({ width: 352, height: 190 });
-  const last = total === 0 || index >= total - 1;
+  // Which steps are on the screen now: the count says "2 / 3" of those, and the last one ends it.
+  const count = useCallback(() => {
+    const present = steps.map((step, i) => i === at || !!findAnchor(step.anchors));
+    return {
+      n: present.filter((p, i) => p && i <= at).length,
+      total: present.filter(Boolean).length,
+      more: present.some((p, i) => p && i > at),
+    };
+  }, [steps, at]);
+  const [counted, setCounted] = useState(count);
+  const purpose = at < 0;
+  const last = purpose || !counted.more;
 
-  // The focus moves into the card when it opens.
+  // The focus moves into the card when it opens: not when it opened over a field being typed in.
   useEffect(() => {
-    primary.current?.focus({ preventScroll: true });
-  }, []);
+    if (takeFocus) primary.current?.focus({ preventScroll: true });
+  }, [takeFocus]);
 
   // Each step brings its element into view when it is not.
   useEffect(() => {
+    setCounted(count());
     if (!anchors) {
       setRect(null);
       return;
@@ -321,31 +408,46 @@ function TourLayer({
     if (r.top < 0 || r.bottom > room || r.left < 0 || r.right > window.innerWidth) {
       el.scrollIntoView({ block: r.height > room * 0.6 ? 'start' : 'center', inline: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
     }
+    // Brought into view once per step; the count is read again as the page changes.
   }, [anchors, phone, reduced]);
 
-  // It follows its element (scrolling, a list that grows) and ends when a dialog opens.
+  // It follows its element (scrolling, a list that grows) and ends when a dialog opens. An element
+  // gone for a moment (a list reloading) keeps the step; gone for longer, the step is left.
   useEffect(() => {
     let frame = 0;
+    let goneSince: number | null = null;
+    let countedAt = 0;
     const follow = () => {
       if (blockingDialog()) {
         onInterrupt();
         return;
       }
+      const now = Date.now();
       if (anchors) {
         const el = findAnchor(anchors);
         if (!el) {
-          onGone();
-          return;
+          goneSince ??= now;
+          if (now - goneSince >= tourEnv.graceMs) {
+            onGone();
+            return;
+          }
+        } else {
+          goneSince = null;
+          const r = el.getBoundingClientRect();
+          setRect((prev) => (sameBox(prev, r) ? prev : { top: r.top, left: r.left, width: r.width, height: r.height }));
         }
-        const r = el.getBoundingClientRect();
-        setRect((prev) => (sameBox(prev, r) ? prev : { top: r.top, left: r.left, width: r.width, height: r.height }));
+      }
+      if (now - countedAt >= COUNT_MS) {
+        countedAt = now;
+        const next = count();
+        setCounted((prev) => (prev.n === next.n && prev.total === next.total && prev.more === next.more ? prev : next));
       }
       setView((v) => (v.width === window.innerWidth && v.height === window.innerHeight ? v : { width: window.innerWidth, height: window.innerHeight }));
       frame = raf(follow);
     };
     frame = raf(follow);
     return () => cancelRaf(frame);
-  }, [anchors, onGone, onInterrupt]);
+  }, [anchors, count, onGone, onInterrupt]);
 
   useLayoutEffect(() => {
     const el = card.current;
@@ -369,13 +471,15 @@ function TourLayer({
       onSkip();
     } else if (event.key === 'ArrowRight') {
       event.preventDefault();
-      onNext();
+      if (last) onSkip();
+      else onNext();
     } else if (event.key === 'ArrowLeft') {
       event.preventDefault();
       onBack();
     } else if (event.key === 'Enter' && event.target === event.currentTarget) {
       event.preventDefault();
-      onNext();
+      if (last) onSkip();
+      else onNext();
     }
   };
 
@@ -411,12 +515,14 @@ function TourLayer({
         data-tour-card=""
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className={`fixed z-[61] w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-border bg-surface p-4 text-foreground shadow-xl outline-none ${placement.mode === 'float' ? motion : ''}`}
+        className={`fixed z-[61] w-[min(22rem,calc(100vw-2rem))] min-w-0 rounded-xl border border-border bg-surface p-4 text-foreground shadow-xl outline-none ${placement.mode === 'float' ? motion : ''}`}
         style={style}
       >
-        {total > 1 && <p className="text-xs text-foreground">{t('tour.progress', { n: index + 1, total })}</p>}
-        <h2 id={titleId} className="mt-1 font-display text-base font-medium">{title}</h2>
-        <p id={bodyId} className="mt-1 text-sm leading-6 text-foreground">{body}</p>
+        {/* Opened over a field being typed in, it does not take the focus: it says it is there. */}
+        {!takeFocus && <p role="status" className="sr-only">{t('tour.announce', { title })}</p>}
+        {!purpose && counted.total > 1 && <p className="text-xs text-foreground">{t('tour.progress', { n: counted.n, total: counted.total })}</p>}
+        <h2 id={titleId} className="mt-1 break-words font-display text-base font-medium [overflow-wrap:anywhere]">{title}</h2>
+        <p id={bodyId} className="mt-1 break-words text-sm leading-6 text-foreground [overflow-wrap:anywhere]">{body}</p>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"

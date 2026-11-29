@@ -1,16 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
 import type { TFunction } from 'i18next';
 import tr from '@/i18n/tr.json';
 import en from '@/i18n/en.json';
 import i18n from '@/i18n/config';
 import type { ModulesOut } from '@/api/modules';
-import { PERMISSIONS, type MeOut } from '@/api/types';
-import { me, workspace } from '@/test/fixtures';
 import { legacyModules } from '@/test/modules';
-import { mockFetch, renderAt } from '@/test/render';
 import { placeCard } from './position';
-import { TOURS, TOUR_IDS, builtinTour, moduleTour, stepAnchors, tourFor } from './tours';
+import { TOURS, TOUR_IDS, builtinTour, moduleTour, stepAnchors } from './tours';
 
 /** Every source file of the panel, as text: the tours' elements must be named in them. */
 const sources = import.meta.glob('/src/**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
@@ -33,43 +29,13 @@ const custom: ModulesOut = {
   ],
 };
 
-describe('which page has which tour', () => {
-  it('gives every entry of the menu a tour', async () => {
-    // A member who may open everything: every entry of the menu is drawn.
-    const everything: MeOut = { ...me, memberships: me.memberships.map((m) => ({ ...m, permissions: [...PERMISSIONS] })) };
-    mockFetch({ 'GET /api/auth/me': everything, 'GET /api/workspace': workspace, 'GET /api/workspace/modules': custom });
-    renderAt('/onboarding');
-    await screen.findByRole('link', { name: 'Kargo takibi' });
-    const desk = document.querySelector('aside nav');
-    const hrefs = Array.from(desk?.querySelectorAll('a[href]') ?? []).map((a) => a.getAttribute('href') ?? '');
-    // Home, the knowledge base, every installed module, "Modül ekle" and the four of Yönetim.
-    expect(hrefs.length, hrefs.join(' ')).toBeGreaterThanOrEqual(15);
-    const missing = hrefs.filter((href) => {
-      const url = new URL(href, 'http://panel.test');
-      return tourFor(url.pathname, url.search) === null;
-    });
-    expect(missing).toEqual([]);
-    expect(tourFor('/modules/kargo', '')).toEqual({ kind: 'module', moduleId: 'kargo' });
-  });
-
-  it('gives the studio, the pages reached from the others and a module’s detail their own', () => {
-    expect(tourFor('/posts', '?studio=abc&node=edit')).toEqual({ kind: 'builtin', id: 'studio' });
-    expect(tourFor('/posts', '?content=abc')).toEqual({ kind: 'builtin', id: 'posts' });
-    expect(tourFor('/connect', '')).toEqual({ kind: 'builtin', id: 'connect' });
-    expect(tourFor('/team/distribution', '')).toEqual({ kind: 'builtin', id: 'distribution' });
-    expect(tourFor('/billing', '')).toEqual({ kind: 'builtin', id: 'billing' });
-    expect(tourFor('/inbox/abc', '')).toEqual({ kind: 'builtin', id: 'inbox' });
-    expect(tourFor('/prospects/abc', '')).toEqual({ kind: 'builtin', id: 'prospects' });
-  });
-
-  it('gives sign-in, onboarding, the provider’s return and a module’s inner pages none', () => {
-    for (const path of ['/login', '/register', '/invite/abc', '/onboarding', '/oauth/callback/meta', '/platform/workspaces', '/nowhere', '/inbox/merges', '/prospects/tasks', '/outreach/templates', '/outreach/abc', '/calls/abc', '/settings/email']) {
-      expect(tourFor(path, ''), path).toBeNull();
-    }
-  });
-});
-
 describe('the tours', () => {
+  it('are each drawn by the page they belong to', () => {
+    const undrawn = TOUR_IDS.filter((id) => !code.includes(`<TourHere tour="${id}" />`));
+    expect(undrawn).toEqual([]);
+    expect(code).toContain('<TourHere module={module} />');
+  });
+
   it('point only at elements the pages name', () => {
     const names = TOUR_IDS.flatMap((id) => TOURS[id].steps.flatMap((step) => stepAnchors(id, step)));
     const unnamed = names.filter((name) => !new RegExp(`data-tour="[^"]*\\b${name}\\b|'${name}'|tour="${name}"`).test(code));

@@ -5441,6 +5441,7 @@
     "skip": "Skip",
     "done": "Done",
     "never": "Do not show again",
+    "announce": "Tour opened: {{title}}",
     "progress": "{{n}} / {{total}}",
     "home": {
       "name": "Home",

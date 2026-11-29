@@ -43,6 +43,7 @@ import { useInFlight } from '@/lib/leads';
 import { can } from '@/lib/roles';
 import { selectClass } from './InboxShared';
 import { HoursFields, ListInput, TeamTabs, parseList, useLeadsKey, useLeadsRefresh } from './LeadsShared';
+import { TourHere } from '@/tour/TourProvider';
 
 /** A list typed as `a, b, c`. */
 const listText = (items: string[]) => items.join(', ');
@@ -668,6 +669,7 @@ export function DistributionPage() {
       <QueryState query={dist}>
         {dist.data && (
           <div className="flex min-w-0 flex-col gap-4">
+            <TourHere tour="distribution" />
             <CountsCard data={dist.data} />
             <Tabs defaultValue="rules">
               <TabsList data-tour="distribution-tabs" aria-label={t('leads.distribution.workbench.sections', { defaultValue: 'Dağıtım bölümleri' })} className="overflow-x-auto">

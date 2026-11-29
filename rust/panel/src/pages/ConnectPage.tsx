@@ -53,6 +53,7 @@ import { rememberStart } from '@/lib/oauthFlow';
 import { can } from '@/lib/roles';
 import { CAPABILITIES_KEY, invalidateCapabilities } from './capabilities/queries';
 import { useEntryCopy } from './entryCopy';
+import { TourHere } from '@/tour/TourProvider';
 
 /** The kinds of every provider, in sections, one pressed. */
 function KindPicker({ value, onChange, onReset }: { value: string | null; onChange: (kind: string) => void; onReset: () => void }) {
@@ -755,6 +756,7 @@ export function ConnectPage() {
   } else {
     body = (
       <div className="flex flex-col gap-6">
+        <TourHere tour="connect" />
         <KindPicker value={kind} onChange={setChosen} onReset={() => setChosen(null)} />
         {kind ? (
           <section data-tour="connect-step" className="max-w-3xl space-y-4">
