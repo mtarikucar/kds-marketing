@@ -3529,10 +3529,40 @@ async fn studio_set_checks_the_settings_it_touches() {
 /// An agent that takes the content and the materials work and that a routine reaches: with it a
 /// person's file waits for its analysis, and the wakes for it are recorded. Its key and context.
 async fn reachable_agent(w: &World) -> (jt_tenancy::ApiKeyId, Ctx) {
+    use jt_app::ports::MembershipRow;
     use jt_app::ports::{ApiKeyRow, ApiKeyStatus};
     use jt_app::usecases::wake::{self, SetWake, WakeKind};
     use jt_tenancy::{ApiKeyId, Permission};
+    use jt_tenancy::{MembershipId, MembershipStatus, RoleDef, RoleId};
+    // The owner holds every permission (an agent takes what both its key and its issuer hold).
     let by = person(w);
+    let role = RoleDef {
+        id: RoleId::new_v7(),
+        key: "studio-owner".into(),
+        name: "Owner".into(),
+        permissions: Permission::all().iter().copied().collect(),
+        is_system: false,
+    };
+    let ws = w.f.ws;
+    let now = w.ctx.now;
+    w.uow.edit(|s| {
+        s.memberships.push(MembershipRow {
+            id: MembershipId::new_v7(),
+            workspace_id: ws,
+            user_id: Some(by),
+            role_id: role.id,
+            status: MembershipStatus::Active,
+            invited_email: None,
+            invite_token_hash: None,
+            invite_expires_at: None,
+            invited_by: None,
+            created_at: now,
+        });
+        s.roles.push(jt_testkit::fakes::StoredRole {
+            workspace_id: ws,
+            role,
+        });
+    });
     let key = ApiKeyId::new_v7();
     let mut t = w.uow.tenant(w.f.ws).await.unwrap();
     t.api_keys()
