@@ -63,13 +63,19 @@ pub const MAX_MUSIC_LABEL_CHARS: usize = 80;
 pub const MAX_LICENCE_CHARS: usize = 200;
 /// The longest reason of a proposal.
 pub const MAX_REASON_CHARS: usize = 240;
-/// The largest canonical JSON of a document (`VALIDATION edit_too_large`).
+/// The largest canonical JSON of the agent's base (`VALIDATION edit_too_large`).
 pub const MAX_EDIT_BYTES: usize = 128 * 1024;
-/// How large the canonical JSON of a document ever gets: a plan's base keeps to
-/// [`MAX_EDIT_BYTES`], and the person's kept work (overrides and their snapshots) may carry the
-/// document past it, up to this; the stored text, with its spaces, stays within the column's
-/// 256 KiB.
-pub const MAX_STORED_EDIT_BYTES: usize = 176 * 1024;
+/// The largest canonical JSON of the person's layer (its overrides and their snapshots): a
+/// person's command may not take it past this, or further past it; resolving a conflict may.
+pub const MAX_PERSON_BYTES: usize = 128 * 1024;
+/// How large the canonical JSON of a document ever gets: a base within [`MAX_EDIT_BYTES`], the
+/// person's layer within [`MAX_PERSON_BYTES`] (or a little past it, by a conflict kept), the
+/// proposals, renders and sources' facts; so the person's work never makes a plan too large
+/// (D9). The stored text, with its spaces, stays within the column's bound (0059: 768 KiB).
+pub const MAX_STORED_EDIT_BYTES: usize = 320 * 1024;
+/// What an erased text reads as in a live document ([`EditDocument::redact`]): one character, so
+/// the document stays valid.
+pub const REDACTED_TEXT: &str = "…";
 /// The most plans one document takes (`CONFLICT too_many_plans`).
 pub const MAX_PLANS: u32 = 200;
 /// The most commands of one call.
@@ -1028,6 +1034,12 @@ pub enum EditConflict {
     /// The document was written by a later release (its `schema` is newer than [`SCHEMA`]):
     /// this build reads it and never writes it.
     SchemaNewer,
+    /// A person's command (at `index`) would take their other changes `overrides` out of the
+    /// merged view: drop or unlock those first, or change them.
+    WouldConflict {
+        index: usize,
+        overrides: Vec<String>,
+    },
 }
 
 impl EditConflict {
@@ -1044,6 +1056,7 @@ impl EditConflict {
             EditConflict::MaterialNotInArea { .. } => "material_not_in_area",
             EditConflict::ProxyNotAnItem { .. } => "proxy_not_an_item",
             EditConflict::SchemaNewer => "edit_from_later_release",
+            EditConflict::WouldConflict { .. } => "override_would_conflict",
         }
     }
 
@@ -1062,6 +1075,9 @@ impl EditConflict {
             }
             EditConflict::MaterialNotInArea { index } | EditConflict::ProxyNotAnItem { index } => {
                 json!({ "index": index })
+            }
+            EditConflict::WouldConflict { index, overrides } => {
+                json!({ "index": index, "overrides": overrides })
             }
             EditConflict::TooManyProposals
             | EditConflict::TooManyPlans
@@ -1093,13 +1109,22 @@ pub enum Medium {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AreaMaterials {
     pub media: BTreeMap<MaterialId, Medium>,
+    /// The ones that are AI-generated (an agent's pick of one is a `generated` candidate).
+    pub generated: BTreeSet<MaterialId>,
 }
 
 impl AreaMaterials {
     pub fn new(media: impl IntoIterator<Item = (MaterialId, Medium)>) -> AreaMaterials {
         AreaMaterials {
             media: media.into_iter().collect(),
+            generated: BTreeSet::new(),
         }
+    }
+
+    /// The same, `generated` naming the AI-generated ones.
+    pub fn with_generated(mut self, generated: impl IntoIterator<Item = MaterialId>) -> Self {
+        self.generated = generated.into_iter().collect();
+        self
     }
 
     pub fn medium(&self, id: MaterialId) -> Option<Medium> {
@@ -1142,8 +1167,9 @@ pub struct Measure {
     pub overlays: usize,
     /// The most candidates one photo item has.
     pub candidates: usize,
-    /// The document's canonical JSON.
-    pub bytes: usize,
+    /// The canonical JSON of the agent's base, and of the person's layer.
+    pub base_bytes: usize,
+    pub person_bytes: usize,
 }
 
 /// A base value a plan gave for a field the person locked, beside the person's (§4.4).
@@ -1756,7 +1782,7 @@ impl EditDocument {
             match field(Field::Pick).and_then(decode::<PickValue>) {
                 Some(PickValue::Candidate { candidate }) => item.pick = Some(candidate),
                 Some(PickValue::Material { material_id }) => {
-                    pick_material(item, material_id, Maker::Person)
+                    pick_material(item, material_id, Maker::Person, false)
                 }
                 None => {}
             }
@@ -2008,7 +2034,8 @@ impl EditDocument {
                 .map(|i| i.candidates.len())
                 .max()
                 .unwrap_or(0),
-            bytes: serde_json::to_vec(self).map_or(usize::MAX, |b| b.len()),
+            base_bytes: serde_json::to_vec(&self.base).map_or(usize::MAX, |b| b.len()),
+            person_bytes: serde_json::to_vec(&self.overrides).map_or(usize::MAX, |b| b.len()),
         }
     }
 
@@ -2041,10 +2068,77 @@ impl EditDocument {
         if over(now.candidates, before.candidates, MAX_CANDIDATES) {
             return Err(invalid("items.candidates", None, "too_many"));
         }
-        if over(now.bytes, before.bytes, MAX_EDIT_BYTES) {
+        if over(now.base_bytes, before.base_bytes, MAX_EDIT_BYTES)
+            || over(now.person_bytes, before.person_bytes, MAX_PERSON_BYTES)
+        {
             return Err(invalid("edit", None, "edit_too_large"));
         }
         Ok(())
+    }
+
+    /// Brings every override's state up to what the document and the area's materials say now
+    /// (§4.4): a source's length learned, a material gone, between two commands. A write that is
+    /// no command (a render, a source's facts) and every read call it, so the stored states and
+    /// the merged view are never stale. Answers the overrides it turned conflict.
+    pub fn settle(&mut self, area: &AreaMaterials) -> Vec<(String, ConflictCause)> {
+        self.refresh(area)
+    }
+
+    /// Takes every text a person or an agent wrote out of the live document, for a person's
+    /// erasure (§4.9): the base's labels, licence and music label emptied, its captions',
+    /// overlays' and narration's texts replaced by [`REDACTED_TEXT`]; the same in the overrides'
+    /// values and snapshots and in the proposals' values and reasons. Ids, times, crops and
+    /// materials stay; the document stays valid, its next write a new revision. The log keeps its
+    /// own redaction ([`redact_commands`]); ids are the agent's free text and are not touched
+    /// (agents are told never to put a name in one).
+    pub fn redact(&mut self) {
+        fn walk(v: &mut Value) {
+            match v {
+                Value::Object(map) => {
+                    for (k, v) in map.iter_mut() {
+                        match (k.as_str(), v.is_string()) {
+                            ("text", true) => *v = json!(REDACTED_TEXT),
+                            ("label" | "licence", true) => *v = json!(""),
+                            _ => walk(v),
+                        }
+                    }
+                }
+                Value::Array(items) => items.iter_mut().for_each(walk),
+                _ => {}
+            }
+        }
+        if let Some(b) = self.base.as_mut() {
+            for i in &mut b.items {
+                i.label.clear();
+            }
+            for c in &mut b.captions {
+                c.text = REDACTED_TEXT.into();
+            }
+            for o in &mut b.overlays {
+                o.text = REDACTED_TEXT.into();
+            }
+            if let Some(v) = b.voice.as_mut() {
+                v.text = REDACTED_TEXT.into();
+            }
+            if let Some(m) = b.music.as_mut() {
+                m.label.clear();
+                m.licence.clear();
+            }
+        }
+        for o in &mut self.overrides {
+            if o.field == Field::Text && o.value.is_string() {
+                o.value = json!(REDACTED_TEXT);
+            }
+            walk(&mut o.value);
+            walk(&mut o.snapshot);
+        }
+        for p in &mut self.proposals {
+            if p.field == Field::Text && p.value.is_string() {
+                p.value = json!(REDACTED_TEXT);
+            }
+            walk(&mut p.value);
+            p.reason = REDACTED_TEXT.into();
+        }
     }
 
     /// The checks of a material the write introduces at `index` of `field` (§4.7): the area's,
@@ -2542,28 +2636,36 @@ impl EditDocument {
                 EditActor::Agent { connection_id } => next.agent(*connection_id, at, n, c, area)?,
             }
             let turned = next.refresh(area);
-            if let Some((id, cause)) = turned.first() {
-                // A command never takes the person's change out of the merged view: an agent's is
-                // refused on the field it would break, a person's own as out of range.
+            // A person who drops, keeps, unlocks or restores may leave the changes that leaned on
+            // it as shown conflicts to resolve in turn; no other command takes the person's change
+            // out of the merged view: an agent's is refused on the field it would break, a
+            // person's own names the changes it would break.
+            let resolves = matches!(
+                c,
+                Command::ConflictDrop { .. }
+                    | Command::ConflictKeep { .. }
+                    | Command::Unlock { .. }
+                    | Command::Restore { .. }
+            );
+            if let Some((id, _)) = turned.first()
+                && !(person && resolves)
+            {
                 let o = next
                     .overrides
                     .iter()
                     .find(|o| &o.id == id)
                     .expect("a turned override is the document's");
-                return Err(match actor {
-                    EditActor::Agent { .. } => conflict(EditConflict::FieldLocked {
+                return Err(conflict(match actor {
+                    EditActor::Agent { .. } => EditConflict::FieldLocked {
                         target: o.target.clone(),
                         field: o.field,
                         value: o.value.clone(),
-                    }),
-                    EditActor::Person { .. } => {
-                        let reason = match cause {
-                            ConflictCause::Range => "clip_out_of_range",
-                            _ => "invalid",
-                        };
-                        invalid("commands", Some(n), reason)
-                    }
-                });
+                    },
+                    EditActor::Person { .. } => EditConflict::WouldConflict {
+                        index: n,
+                        overrides: turned.iter().map(|(id, _)| id.clone()).collect(),
+                    },
+                }));
             }
             conflicts.extend(turned);
             superseded.extend(next.supersede());
@@ -2578,7 +2680,21 @@ impl EditDocument {
             b.at = at;
         }
         next.validate(area)?;
-        next.check_measure(&next.measure(area), &measured)?;
+        // Resolving the person's own conflicts is never held to the growth rule: what comes back
+        // is their work (D9).
+        let resolving = person
+            && commands.iter().all(|c| {
+                matches!(
+                    c,
+                    Command::ConflictDrop { .. }
+                        | Command::ConflictKeep { .. }
+                        | Command::Unlock { .. }
+                        | Command::Restore { .. }
+                )
+            });
+        if !resolving {
+            next.check_measure(&next.measure(area), &measured)?;
+        }
         // No write makes a clip of the merged view break (one a source's length learned since
         // broke is the next plan's to mend).
         let now_broken = next.out_of_range(area);
@@ -2851,9 +2967,29 @@ impl EditDocument {
         let refused = || invalid("commands.override", index, "not_keepable");
         match (cause, &o.target) {
             (ConflictCause::Item, Target::Item(_)) => {
-                let item: Item = decode(&o.snapshot).ok_or_else(refused)?;
+                let mut item: Item = decode(&o.snapshot).ok_or_else(refused)?;
+                // Kept as it was, but never past its source's known end.
+                if !self.fit_to_source(&mut item) {
+                    return Err(refused());
+                }
                 let value = to_value(&Inserted { item, after: None });
                 self.put(by, at, n, o.target.clone(), Field::Insert, value, area);
+            }
+            // A kept clip whose source turned out shorter: kept again, cut at the source's end.
+            (ConflictCause::Range, Target::Item(_)) if o.field == Field::Insert => {
+                let mut kept: Inserted = decode(&o.value).ok_or_else(refused)?;
+                if !self.fit_to_source(&mut kept.item) {
+                    return Err(refused());
+                }
+                self.put(
+                    by,
+                    at,
+                    n,
+                    o.target.clone(),
+                    Field::Insert,
+                    to_value(&kept),
+                    area,
+                );
             }
             (ConflictCause::Cue, Target::Cue(_)) => {
                 let cue: Cue = decode(&o.snapshot).ok_or_else(refused)?;
@@ -2887,6 +3023,18 @@ impl EditDocument {
             _ => return Err(refused()),
         }
         Ok(())
+    }
+
+    /// Cuts `item` (a clip) at its source's known end; whether it still lasts [`MIN_ITEM_MS`].
+    fn fit_to_source(&self, item: &mut Item) -> bool {
+        if let Some(d) = item
+            .material_id
+            .and_then(|m| self.sources.get(&m))
+            .and_then(|f| f.duration_ms)
+        {
+            item.out_ms = item.out_ms.min(u32::try_from(d).unwrap_or(u32::MAX));
+        }
+        self.kind == StudioKind::Photo || item.out_ms >= item.in_ms.saturating_add(MIN_ITEM_MS)
     }
 
     fn video_only(&self, n: usize) -> Result<(), EditRefusal> {
@@ -3131,7 +3279,8 @@ impl EditDocument {
                     match decode::<PickValue>(&value) {
                         Some(PickValue::Candidate { candidate }) => slot.pick = Some(candidate),
                         Some(PickValue::Material { material_id }) => {
-                            pick_material(slot, material_id, Maker::Agent);
+                            let ai = area.generated.contains(&material_id);
+                            pick_material(slot, material_id, Maker::Agent, ai);
                             if slot.candidates.len() > MAX_CANDIDATES {
                                 return Err(invalid("items.candidates", index, "too_many"));
                             }
@@ -3355,16 +3504,17 @@ fn seen(c: &Command, merged: &Merged, kind: StudioKind) -> Value {
 }
 
 /// Picks `material` on `item`: its candidate showing it, or a new one of `by`: the person's own
-/// (`person`, kind `person`), or a material of the area the agent picked as it is (`agent`, kind
-/// `original`), never labelled the person's.
-fn pick_material(item: &mut Item, material: MaterialId, by: Maker) {
+/// (`person`, kind `person`), or a material of the area the agent picked (`agent`, kind
+/// `generated` when it is AI-generated, `ai`, else `original`), never labelled the person's.
+fn pick_material(item: &mut Item, material: MaterialId, by: Maker, ai: bool) {
     if let Some(c) = item.candidates.iter().find(|c| c.material_id == material) {
         item.pick = Some(c.id.clone());
         return;
     }
-    let (stem, kind) = match by {
-        Maker::Person => ("person", CandidateKind::Person),
-        Maker::Agent => ("agent", CandidateKind::Original),
+    let (stem, kind) = match (by, ai) {
+        (Maker::Person, _) => ("person", CandidateKind::Person),
+        (Maker::Agent, true) => ("agent", CandidateKind::Generated),
+        (Maker::Agent, false) => ("agent", CandidateKind::Original),
     };
     let mut id = ItemId::new(stem);
     let mut n = 2;

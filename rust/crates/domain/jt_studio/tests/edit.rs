@@ -2114,3 +2114,173 @@ fn redaction_takes_the_texts_out_of_the_log() {
     assert_eq!(out[3], commands[3]);
     assert_eq!(out.len(), commands.len());
 }
+
+// ---------------------------------------------------------------------------------------------
+// The second review of PR 1, settled in PR 2
+// ---------------------------------------------------------------------------------------------
+
+/// The agent's pick of an AI-generated material of the area is a `generated` candidate.
+#[test]
+fn an_agent_s_pick_of_a_generated_material_says_so() {
+    let mut doc = photo();
+    let area = area().with_generated([m(12)]);
+    let rev = doc.revision;
+    doc.apply(
+        &by_agent(),
+        AT,
+        rev,
+        vec![Command::Replace {
+            item: id("p1"),
+            material_id: Some(m(12)),
+            in_ms: None,
+            out_ms: None,
+            candidate: None,
+            expect: None,
+        }],
+        &area,
+    )
+    .unwrap();
+    let merged = doc.merged(&area);
+    let picked = merged.item(&id("p1")).unwrap().picked().unwrap().clone();
+    assert_eq!(
+        (picked.id, picked.kind),
+        (id("agent"), CandidateKind::Generated)
+    );
+}
+
+/// The person keeps c2 from a conflict, so c2 is an insert of theirs; it is cropped and c3 is
+/// placed after it.
+fn kept_c2() -> EditDocument {
+    let mut doc = video();
+    person_trim(&mut doc, "c2", Some(1500), None);
+    let mut b = base();
+    b.items.remove(1);
+    plan(&mut doc, b).unwrap();
+    let keep = doc.conflicts()[0].0.id.clone();
+    person_does(&mut doc, vec![Command::ConflictKeep { override_id: keep }]);
+    let crop = Command::FrameSet {
+        item: id("c2"),
+        aspect: Aspect::Tall,
+        crop: Crop {
+            x: 100,
+            y: 0,
+            w: 500,
+            h: 1000,
+        },
+        expect: Some(Value::Null),
+    };
+    let mv = Command::Move {
+        item: id("c3"),
+        after: Some(id("c2")),
+        expect: Some(seen(&doc, &Target::Item(id("c3")), Field::After)),
+    };
+    person_does(&mut doc, vec![crop, mv]);
+    assert!(doc.conflicts().is_empty());
+    doc
+}
+
+fn learn(doc: &mut EditDocument, material: u128, ms: u64) {
+    doc.sources.insert(
+        m(material),
+        SourceFacts {
+            duration_ms: Some(ms),
+            ..SourceFacts::default()
+        },
+    );
+    doc.settle(&area());
+}
+
+/// A kept clip whose source turns out shorter is a `range` conflict, kept again cut at the
+/// source's end.
+#[test]
+fn a_kept_clip_is_cut_at_its_source_s_end() {
+    let mut doc = kept_c2();
+    learn(&mut doc, 2, 4000);
+    let (o, cause) = *doc
+        .conflicts()
+        .iter()
+        .find(|(o, _)| o.field == Field::Insert)
+        .unwrap();
+    assert_eq!((o.field, cause), (Field::Insert, ConflictCause::Range));
+    let again = o.id.clone();
+    person_does(&mut doc, vec![Command::ConflictKeep { override_id: again }]);
+    let merged = doc.merged(&area());
+    let c2 = merged.item(&id("c2")).unwrap();
+    assert_eq!((c2.in_ms, c2.out_ms), (1500, 4000));
+    assert!(doc.conflicts().is_empty());
+}
+
+/// Dropping a change other changes lean on leaves them as shown conflicts to resolve, rather
+/// than refusing the drop.
+#[test]
+fn what_leans_on_a_dropped_change_becomes_a_conflict() {
+    let mut doc = kept_c2();
+    // Too short to keep at all: the source ends before the clip's in.
+    learn(&mut doc, 2, 1000);
+    let insert = doc
+        .conflicts()
+        .iter()
+        .find(|(o, _)| o.field == Field::Insert)
+        .map(|(o, _)| o.id.clone())
+        .unwrap();
+    let rev = doc.revision;
+    let (_, _, reason) = invalid(doc.apply(
+        &by_person(),
+        AT,
+        rev,
+        vec![Command::ConflictKeep {
+            override_id: insert.clone(),
+        }],
+        &area(),
+    ));
+    assert_eq!(reason, "not_keepable");
+    person_does(
+        &mut doc,
+        vec![Command::ConflictDrop {
+            override_id: insert,
+        }],
+    );
+    // The trim and the crop of c2 and c3's place after it are now the person's to resolve.
+    let fields: Vec<Field> = doc.conflicts().iter().map(|(o, _)| o.field).collect();
+    assert_eq!(fields.len(), 3, "{fields:?}");
+    assert!(fields.contains(&Field::After));
+}
+
+/// An erasure takes every text out of the live document and leaves it valid.
+#[test]
+fn an_erased_document_keeps_no_text() {
+    let mut doc = video();
+    let c = Command::CaptionEdit {
+        target: Target::Cue(id("k1")),
+        text: "A name".into(),
+        expect: Some(json!("First line")),
+    };
+    person_does(&mut doc, vec![c]);
+    agent_does(
+        &mut doc,
+        vec![Command::Propose {
+            target: Target::Cue(id("k1")),
+            field: Field::Text,
+            value: json!("Another name"),
+            reason: "Because of a name".into(),
+        }],
+    )
+    .unwrap();
+    doc.redact();
+    let text = serde_json::to_string(&doc).unwrap();
+    for gone in [
+        "A name",
+        "Another name",
+        "Because of a name",
+        "First line",
+        "Second line",
+        "Opening",
+        "A short narration.",
+        "Clip c1",
+    ] {
+        assert!(!text.contains(gone), "{gone}");
+    }
+    doc.validate(&area()).unwrap();
+    // The next write goes through as on any document.
+    person_trim(&mut doc, "c1", Some(10), None);
+}
