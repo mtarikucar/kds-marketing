@@ -1156,6 +1156,9 @@ async fn a_redo_standing_on_its_content_lets_the_agent_replace_an_approved_piece
         by: user_id,
         at: FIXED_NOW,
         withdrawn: vec![],
+        node: None,
+        items: vec![],
+        unknown: Default::default(),
     });
     p.revision += 1;
     r.studio_projects()

@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 140] = [
+const POST_M4_ADDED: [(&str, &str); 147] = [
     ("modules.list", "jeeta.modules.list"),
     ("modules.install", "jeeta.modules.install"),
     ("modules.update", "jeeta.modules.update"),
@@ -212,6 +212,14 @@ const POST_M4_ADDED: [(&str, &str); 140] = [
     ("content.area_progress", "jeeta.content.area_progress"),
     ("content.area_release", "jeeta.content.area_release"),
     ("content.area_deliver", "jeeta.content.area_deliver"),
+    // The content studio's agent surface (design 2026-11-29 §10.1).
+    ("content.studio_get", "jeeta.content.studio_get"),
+    ("content.edit_plan", "jeeta.content.edit_plan"),
+    ("content.edit_command", "jeeta.content.edit_command"),
+    ("content.render_add", "jeeta.content.render_add"),
+    ("content.run_record", "jeeta.content.run_record"),
+    ("content.models_declare", "jeeta.content.models_declare"),
+    ("content.models_list", "jeeta.content.models_list"),
     // One module with the olay at its root (design 2026-11-18 §5): an olay as the page reads it.
     ("content.olay_view", "jeeta.content.olay_view"),
     // Social media management (design 2026-11-10 §7): a finished version gets its time.

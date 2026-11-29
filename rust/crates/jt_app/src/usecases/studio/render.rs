@@ -593,16 +593,16 @@ fn compose_error(e: ComposeError) -> AppError {
 
 /// What a composition takes from its sources: where it belongs, who it shows and whether it may
 /// be shared.
-struct Derived {
-    binding: Binding,
-    freed: Option<HumanMark>,
-    ai: bool,
-    share: Option<ShareDecision>,
-    tags: Tags,
-    people: BTreeSet<uuid::Uuid>,
+pub(crate) struct Derived {
+    pub(crate) binding: Binding,
+    pub(crate) freed: Option<HumanMark>,
+    pub(crate) ai: bool,
+    pub(crate) share: Option<ShareDecision>,
+    pub(crate) tags: Tags,
+    pub(crate) people: BTreeSet<uuid::Uuid>,
 }
 
-fn derive(photos: &[Material], logo: Option<&Material>) -> Result<Derived, AppError> {
+pub(crate) fn derive(photos: &[Material], logo: Option<&Material>) -> Result<Derived, AppError> {
     let all: Vec<&Material> = photos.iter().chain(logo).collect();
     let ai = all.iter().any(|m| m.is_ai());
     let olays: BTreeSet<_> = photos.iter().filter_map(|m| m.olay_id()).collect();
@@ -1053,6 +1053,7 @@ async fn store(
             frame: t.frame.into(),
             sources: sources_ids.clone(),
             logo: logo.as_ref().map(|m| m.id),
+            studio: None,
             unknown: Default::default(),
         }),
         unknown: Default::default(),

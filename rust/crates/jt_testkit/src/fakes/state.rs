@@ -156,6 +156,9 @@ pub struct MemState {
         jt_tenancy::WorkspaceId,
         jt_app::ports::message_media::MessageMediaRow,
     )>,
+    /// The content studio's edit documents, their log, runs, models and model settings
+    /// (`0058_content_studio`).
+    pub studio_store: super::studio_edits::MemStudioStore,
     pub workspaces: Vec<WorkspaceRow>,
     pub users: Vec<UserRow>,
     pub sessions: Vec<SessionRow>,
@@ -455,6 +458,9 @@ pub struct InMemoryUow {
     lock_journal: Arc<Mutex<Vec<(u64, &'static str)>>>,
     /// How many reads of open owner items were made ([`InMemoryUow::owner_item_reads`]).
     owner_item_reads: Arc<AtomicUsize>,
+    /// How many reads judging a production's studio makes were made
+    /// ([`InMemoryUow::studio_reads`]).
+    studio_reads: Arc<AtomicUsize>,
 }
 
 /// A change made to the tables inside the bundle that next stores a call session.
@@ -487,6 +493,13 @@ impl InMemoryUow {
     /// `owner_items_open_counts`) every bundle made so far: what a page of the inbox costs.
     pub fn owner_item_reads(&self) -> usize {
         self.owner_item_reads.load(Ordering::SeqCst)
+    }
+
+    /// How many reads of what judging a production's studio reads (the material listing, the
+    /// brand, a production request, an area's edit document and runs, the declared models and
+    /// their settings) every bundle made so far: what a call that judges many areas costs.
+    pub fn studio_reads(&self) -> usize {
+        self.studio_reads.load(Ordering::SeqCst)
     }
 
     /// A copy of the committed tables, for assertions.
@@ -582,6 +595,7 @@ pub(super) struct MemTx {
     bundle: u64,
     lock_journal: Arc<Mutex<Vec<(u64, &'static str)>>>,
     owner_item_reads: Arc<AtomicUsize>,
+    studio_reads: Arc<AtomicUsize>,
     pub(super) work: MemState,
     pub(super) inbox_write_at: Option<OffsetDateTime>,
     ops: Vec<Op>,
@@ -596,6 +610,11 @@ impl MemTx {
     /// Counts one read of open owner items ([`InMemoryUow::owner_item_reads`]).
     pub(super) fn count_owner_item_read(&self) {
         self.owner_item_reads.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Counts one studio read ([`InMemoryUow::studio_reads`]).
+    pub(super) fn count_studio_read(&self) {
+        self.studio_reads.fetch_add(1, Ordering::SeqCst);
     }
 
     /// Records that this bundle took advisory lock `name` ([`InMemoryUow::lock_journal`]).
@@ -633,6 +652,7 @@ impl MemTx {
             bundle: uow.bundle_seq.fetch_add(1, Ordering::SeqCst) + 1,
             lock_journal: Arc::clone(&uow.lock_journal),
             owner_item_reads: Arc::clone(&uow.owner_item_reads),
+            studio_reads: Arc::clone(&uow.studio_reads),
             work: lock(&uow.state).clone(),
             inbox_write_at: None,
             ops: Vec::new(),

@@ -763,6 +763,7 @@ impl Triggers<'_> {
             let hints = AreaHints {
                 formats: q.best_formats.iter().map(|f| f.format).take(3).collect(),
                 capability_ids: q.capability_id.into_iter().collect(),
+                ..AreaHints::default()
             };
             // The area is about the request's olay: the olay trigger's, the calendar's (design
             // 2026-11-18 §2); a floor area is about none.
@@ -1166,6 +1167,7 @@ impl Triggers<'_> {
                     let hints = AreaHints {
                         formats: feed.iter().copied().take(3).collect(),
                         capability_ids: vec![ch.capability.id],
+                        ..AreaHints::default()
                     };
                     let goal = quiet_goal(&ch.capability.name, last, now);
                     self.area(r, AreaTrigger::Floor, &key, &goal, &[], hints, None)

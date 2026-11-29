@@ -54,10 +54,14 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           then upload a distinct AI result; no server generation), \
                           studio_post_request with post_request_id (plan posts from \
                           its materials and answer it with jeeta.studio.posts_propose), \
-                          content_area with project_id, expected_revision and redo_note (to \
+                          content_area with project_id, expected_revision, redo_note and studio \
+                          (kind, mode, next: the node the studio expects next and why, \
+                          requests, stale nodes, renders_due, edit and the effective models) (to \
                           an agent with content.work: a production area whose start time has \
                           come; take it with jeeta.content.area_claim and carry it to a \
                           package; it leaves the list while an agent holds it), \
+                          studio_models_declare (to an agent key with content.work that never \
+                          declared its generation models: jeeta.content.models_declare), \
                           social_schedule with project_id and version_id (to an agent with \
                           social.work: a finished platform version without a time; give it one \
                           with jeeta.social.version_schedule), content_material_request with \

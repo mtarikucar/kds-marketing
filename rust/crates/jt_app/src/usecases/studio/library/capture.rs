@@ -83,6 +83,51 @@ pub(crate) async fn video_facts_of(
     Ok((mp4_moov_duration_ms(&payload), first))
 }
 
+/// What the head of `f` says of it (design 2026-11-29 §5.4): an MP4's display size, duration and
+/// fast start, its box headers walked to `moov` and that box alone read; an image's size from
+/// its first [`jt_studio::media_head::IMAGE_HEAD`] bytes. Another type, or a head that says
+/// nothing, reads as unknown.
+pub(crate) async fn head_of(
+    d: &Deps,
+    f: &StoredFile,
+) -> Result<jt_studio::media_head::MediaHead, AppError> {
+    use jt_studio::media_head::{IMAGE_HEAD, MediaHead, image_size, mp4_moov};
+    let mime = f.mime.trim().to_ascii_lowercase();
+    if mime == "video/mp4" {
+        let mdat = find(d, f, 0, f.size_bytes, b"mdat").await?;
+        let Some(moov) = find(d, f, 0, f.size_bytes, b"moov").await? else {
+            return Ok(MediaHead::default());
+        };
+        let first = mdat.is_none_or(|m| moov.payload < m.payload);
+        let len = moov.end - moov.payload;
+        if len > MAX_MOOV {
+            return Ok(MediaHead {
+                fast_start: Some(first),
+                ..MediaHead::default()
+            });
+        }
+        let payload = d
+            .files
+            .read_range(f.workspace_id, f.id, moov.payload, len as usize)
+            .await?;
+        return Ok(MediaHead {
+            fast_start: Some(first),
+            ..mp4_moov(&payload)
+        });
+    }
+    if mime.starts_with("image/") {
+        let len = usize::try_from(f.size_bytes).map_or(IMAGE_HEAD, |n| n.min(IMAGE_HEAD));
+        let head = d.files.read_range(f.workspace_id, f.id, 0, len).await?;
+        let (width, height) = image_size(&mime, &head).unzip();
+        return Ok(MediaHead {
+            width,
+            height,
+            ..MediaHead::default()
+        });
+    }
+    Ok(MediaHead::default())
+}
+
 /// The first box of type `kind` among the boxes from byte `at` to byte `end` of `f`, reading
 /// their headers alone.
 async fn find(

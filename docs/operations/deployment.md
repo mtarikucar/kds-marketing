@@ -338,6 +338,22 @@ demotion**. Do not promise immediate revocation within an existing process.
 For the v1 transition, additionally follow [v1 cutover](v1-cutover.md); restarting
 an older sender without fencing the new sender can duplicate external writes.
 
+### Release note: Content studio 0059 (going back to the release before it)
+
+The release carrying `0059_content_studio_redaction` (the studio's agent tools) cannot be replaced
+by the release before it by switching `current` alone: that release's migrator refuses a database
+holding a migration it does not know (`VersionMissing`) and does not start. To go back, after
+step 5's fence and recovery set, and only with the owner's review:
+
+1. Check that no stored edit document is larger than 0058's bound:
+   `select count(*) from studio_edits where octet_length(data::text) > 262144` is 0. Otherwise
+   export `studio_edits` first and decide with the owner: the down refuses such a document.
+2. As the schema owner, in one transaction: run `rust/migrations/0059_content_studio_redaction.down.sql`,
+   then `delete from _sqlx_migrations where version = 59`. A refusal rolls both back.
+3. Switch `current` to the release before and start it once; its migrator sees 58 applied.
+
+The studio's tables (0058) stay with what the agents wrote; the release before reads none of it.
+
 ### Release note: Studio timestamps become RFC 3339 text
 
 From the release carrying `jt_studio::time_compat`, every Studio timestamp is written, and

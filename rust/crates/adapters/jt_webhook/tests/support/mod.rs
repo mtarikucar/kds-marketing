@@ -339,6 +339,15 @@ impl TenantRepos for FailingTenant {
     fn studio_projects(&mut self) -> &mut dyn jt_app::ports::production_projects::ProjectRepo {
         self.0.studio_projects()
     }
+    fn studio_edits(&mut self) -> &mut dyn jt_app::ports::studio_edits::StudioEditRepo {
+        self.0.studio_edits()
+    }
+    fn studio_runs(&mut self) -> &mut dyn jt_app::ports::studio_runs::StudioRunRepo {
+        self.0.studio_runs()
+    }
+    fn studio_models(&mut self) -> &mut dyn jt_app::ports::studio_models::StudioModelRepo {
+        self.0.studio_models()
+    }
     fn ads(&mut self) -> &mut dyn jt_app::ports::ads::AdsRepo {
         self.0.ads()
     }

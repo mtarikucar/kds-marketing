@@ -818,6 +818,10 @@ pub struct Composition {
     /// and the cascades); absent without a logo, and on a composition stored before this field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo: Option<MaterialId>,
+    /// A studio render's place in its production's edit ([`StudioRender`]); absent on every
+    /// other composition. No release writes it yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio: Option<StudioRender>,
     /// Fields a later release added that this build does not know, as they were read and
     /// written back unchanged; empty (and not serialized) for every composition this build makes.
     #[serde(flatten)]
@@ -825,8 +829,30 @@ pub struct Composition {
 }
 
 /// The fields a [`Composition`] serializes (its `unknown` map aside).
-pub const COMPOSITION_FIELDS: [&str; 6] =
-    ["renderer", "role", "variant", "frame", "sources", "logo"];
+pub const COMPOSITION_FIELDS: [&str; 7] = [
+    "renderer", "role", "variant", "frame", "sources", "logo", "studio",
+];
+
+/// Which edit a studio render was made of (design 2026-11-29 "İçerik üretim stüdyosu" §5.2,
+/// D11): an agent's cut, still, cover or proxy registered as a composition (its role and frame
+/// ones [`Role`] and [`Frame`] do not know), so every cascade of composed posts applies to it.
+/// Read tolerantly, whichever release made it: every field but the document is optional, an
+/// aspect this build does not know is kept as it was ([`Known`]), an unknown field is ignored.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StudioRender {
+    pub edit_id: crate::EditId,
+    /// The revision of the edit it was rendered from (none for a proxy).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit_revision: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aspect: Option<Known<crate::edit::Aspect>>,
+    /// A still's photo item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<crate::edit::ItemId>,
+    /// Its key's fingerprint at that revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
+}
 
 impl Composition {
     /// Whether this build knows its role and frame.
@@ -955,6 +981,43 @@ mod tests {
             }))
             .is_err()
         );
+    }
+
+    /// A studio render (design 2026-11-29 §5.2) reads whichever release made it: a role and a
+    /// frame this build does not know, an aspect it does not know kept as it was, a proxy with
+    /// no revision or aspect. No composition this build makes carries one.
+    #[test]
+    fn a_studio_render_reads_whichever_release_made_it() {
+        let edit = crate::EditId::new_v7();
+        let cut = serde_json::json!({
+            "renderer": "agent", "role": "studio_cut", "variant": "9x16", "frame": "9x16",
+            "sources": [MaterialId::new_v7()],
+            "studio": {"edit_id": edit, "edit_revision": 4, "aspect": "9x16",
+                       "fingerprint": "0123456789abcdef"}
+        });
+        let c: Composition = serde_json::from_value(cut.clone()).expect("reads");
+        assert!(!c.is_known());
+        let studio = c.studio.clone().unwrap();
+        assert_eq!(studio.aspect, Some(Known::Is(crate::edit::Aspect::Tall)));
+        assert_eq!(studio.edit_revision, Some(4));
+        assert_eq!(serde_json::to_value(&c).unwrap(), cut);
+        let later = serde_json::json!({
+            "renderer": "agent", "role": "studio_still", "variant": "2x3", "frame": "2x3",
+            "sources": [], "studio": {"edit_id": edit, "aspect": "2x3", "item": "p1"}
+        });
+        let c: Composition = serde_json::from_value(later.clone()).expect("reads");
+        assert_eq!(
+            c.studio.as_ref().unwrap().aspect,
+            Some(Known::Unknown("2x3".into()))
+        );
+        assert_eq!(serde_json::to_value(&c).unwrap(), later);
+        let proxy: Composition = serde_json::from_value(serde_json::json!({
+            "renderer": "agent", "role": "studio_proxy", "variant": "proxy", "frame": "proxy",
+            "sources": [], "studio": {"edit_id": edit}
+        }))
+        .expect("reads");
+        assert_eq!(proxy.studio.unwrap().edit_revision, None);
+        assert!(COMPOSITION_FIELDS.contains(&"studio"));
     }
 
     #[test]

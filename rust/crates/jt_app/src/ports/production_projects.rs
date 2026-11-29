@@ -1,16 +1,29 @@
 //! Production workspaces live inside the existing tenant; sources and publications remain canonical.
+//!
+//! The area's document and the parts of it a later release may widen (the area, its steps, its
+//! redo, its hints, a package's versions) keep the fields they do not know (`unknown`), so a
+//! binary rolled back past such a release writes them back unchanged (design 2026-11-29
+//! "İçerik üretim stüdyosu" §13.2, D47). The content studio's fields on them (`studio`,
+//! `AreaHints::kind` and `aspects`, `AreaStep::text`, `edited` and `proposal`, `RedoRequest::node`
+//! and `items`) are types only in this release: nothing writes them yet, and an area without
+//! them reads and writes exactly as before.
+use std::collections::BTreeMap;
+
 use crate::error::AppError;
 use async_trait::async_trait;
 use jt_capability::CapabilityId;
 use jt_strategy::HypothesisId;
-use jt_studio::{MaterialId, OlayId, PostFormat, SlotId};
+use jt_studio::edit::{Aspect, JobKind, StudioKind, StudioMode};
+use jt_studio::{MaterialId, OlayId, PostFormat, SlotId, StudioModelId};
 use jt_tenancy::{AgentConnectionId, UserId, WorkspaceId};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+/// An area's source as it is stored: read tolerantly (a field a later release adds is passed
+/// over rather than making the area unreadable after a rollback, design 2026-11-29 §13.2).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ProjectSource {
     pub material_id: MaterialId,
     pub revision: u64,
@@ -68,6 +81,9 @@ pub const MAX_REFUSALS: u8 = 3;
 pub const MAX_STEP_OUTPUT_CHARS: usize = 240;
 /// The most materials one step names (the files chosen at steps 9 and 10).
 pub const MAX_STEP_MATERIALS: usize = 20;
+/// The longest text of a step (design 2026-11-29 §7.3: step 7 the opening, 8 the script, 12 the
+/// caption).
+pub const MAX_STEP_TEXT_CHARS: usize = 5000;
 
 /// Who opened an area: a person, or the system by one of its triggers (design §6.3).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +111,105 @@ pub enum AreaTrigger {
 pub struct AreaHints {
     pub formats: Vec<PostFormat>,
     pub capability_ids: Vec<CapabilityId>,
+    /// The person's kind of the content (design 2026-11-29 §2.4, D45): it wins over the agent's
+    /// (`AreaStudio::kind`). None set yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<StudioKind>,
+    /// The person's formats (§2.4, D3), one to four, distinct: the agent follows them. None set
+    /// yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aspects: Vec<Aspect>,
+    /// Fields a later release added, kept as they were read (D47).
+    #[serde(flatten)]
+    pub unknown: BTreeMap<String, Value>,
+}
+
+/// What the content studio keeps of an area (design 2026-11-29 §2–§9): the agent's kind and
+/// formats, who carries the production node by node, each node's basis and approval, and the
+/// models chosen for it. The agent's writes record its kind, formats and each node's basis and
+/// completion; the mode, the approvals and the models are the person's.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AreaStudio {
+    /// The agent's kind, given with step 3 (§2.4); the person's (`AreaHints::kind`) wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<StudioKind>,
+    /// The agent's formats (§2.4); the person's (`AreaHints::aspects`) win.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aspects: Vec<Aspect>,
+    /// `auto`, or `guided` ("Ben yöneteyim", §7.5).
+    #[serde(default)]
+    pub mode: StudioMode,
+    /// By node id (§2.5): what the node completed over, and the person's approval.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub nodes: BTreeMap<String, StudioNodeRecord>,
+    /// By job kind, the model chosen for this content (§9.4); the workspace's default otherwise.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub models: BTreeMap<JobKind, StudioModelId>,
+    /// Fields a later release added, kept as they were read (D47).
+    #[serde(flatten)]
+    pub unknown: BTreeMap<String, Value>,
+}
+
+/// One node of an area's studio graph as the server keeps it (§3.4, §7.6).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StudioNodeRecord {
+    /// By node id, the fingerprints of the nodes before it when it completed: it is stale while
+    /// one differs.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub basis: BTreeMap<String, String>,
+    /// The person's approval, which covers the node while its fingerprint is unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved: Option<NodeApproval>,
+    /// The write that last completed it (§7.5): who, when, at which fingerprint. In guided mode
+    /// an agent's completion waits for an approval of that fingerprint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<NodeDone>,
+    /// Fields a later release added, kept as they were read.
+    #[serde(flatten)]
+    pub unknown: BTreeMap<String, Value>,
+}
+
+/// Who completed a node, when, and its fingerprint then.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeDone {
+    pub by: jt_studio::edit::Maker,
+    #[serde(with = "jt_studio::time_compat")]
+    pub at: OffsetDateTime,
+    pub fingerprint: String,
+}
+
+impl StudioNodeRecord {
+    /// Whether it waits for the person in guided mode: the agent completed it and no approval
+    /// covers that completion's fingerprint.
+    pub fn awaits_person(&self) -> bool {
+        self.done.as_ref().is_some_and(|d| {
+            d.by == jt_studio::edit::Maker::Agent
+                && self.approved.as_ref().map(|a| &a.fingerprint) != Some(&d.fingerprint)
+        })
+    }
+}
+
+impl AreaStudio {
+    /// The node an agent's completion holds for the person (guided mode, §7.5), if any.
+    pub fn gate(&self) -> Option<&str> {
+        (self.mode == StudioMode::Guided)
+            .then(|| {
+                self.nodes
+                    .iter()
+                    .find(|(_, n)| n.awaits_person())
+                    .map(|(id, _)| id.as_str())
+            })
+            .flatten()
+    }
+}
+
+/// A person's approval of a node at its fingerprint (§7.6).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeApproval {
+    pub by: UserId,
+    #[serde(with = "jt_studio::time_compat")]
+    pub at: OffsetDateTime,
+    pub fingerprint: String,
 }
 
 /// The agent working an area. One live claim per area; it runs out at `lease_until`.
@@ -137,6 +252,39 @@ pub struct AreaStep {
     /// The materials the step chose, in order (steps 9 and 10: the files the content shows).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub material_ids: Vec<MaterialId>,
+    /// The step's text (design 2026-11-29 §7.3): step 7 the opening, 8 the script, 12 the
+    /// caption; at most [`MAX_STEP_TEXT_CHARS`]. None written yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// A person set or edited it: locked against the agent's reports (D21). None written yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited: Option<StepEdit>,
+    /// The agent's differing report of a locked step, kept for the person to take or leave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal: Option<StepProposal>,
+    /// Fields a later release added, kept as they were read (D47).
+    #[serde(flatten)]
+    pub unknown: BTreeMap<String, Value>,
+}
+
+/// Who set or edited a step by hand, and when (design 2026-11-29 §7.3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepEdit {
+    pub by: UserId,
+    #[serde(with = "jt_studio::time_compat")]
+    pub at: OffsetDateTime,
+}
+
+/// An agent's report of a step a person locked: what it would have written (§7.3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepProposal {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    pub by: AgentConnectionId,
+    #[serde(with = "jt_studio::time_compat")]
+    pub at: OffsetDateTime,
 }
 
 /// What an area produces: the platform versions of one delivery. Every version passed the
@@ -206,6 +354,9 @@ pub struct PackageVersion {
     /// retired post and is never planned again. Absent on every other version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancelled: Option<VersionCancel>,
+    /// Fields a later release added, kept as they were read (D47).
+    #[serde(flatten)]
+    pub unknown: BTreeMap<String, Value>,
 }
 
 /// A person's cancellation of the planned post made of a version ("İptal et": `studio.slot_cancel`
@@ -242,6 +393,47 @@ pub struct RedoRequest {
     /// before this field reads with none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub withdrawn: Vec<SlotId>,
+    /// The earliest node a standing request reaches (design 2026-11-29 §7.2, D19); absent: the
+    /// whole content, as every redo written so far.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// Every standing request, oldest first (§7.2). None written yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<RedoItem>,
+    /// Fields a later release added, kept as they were read (D47).
+    #[serde(flatten)]
+    pub unknown: BTreeMap<String, Value>,
+}
+
+/// What a standing request is (design 2026-11-29 §7.2, §7.7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RedoKind {
+    /// A person's "Ne değişsin?" or "Düzenleme iste".
+    Note,
+    /// A person changed a delivered content by hand: what follows needs redoing.
+    Edited,
+}
+
+/// One standing request of a redo (§7.2): answered by work at its node in the current attempt.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedoItem {
+    pub id: Uuid,
+    /// The node it was asked at (§2.5); absent: the whole content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    pub kind: RedoKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub by: UserId,
+    #[serde(with = "jt_studio::time_compat")]
+    pub at: OffsetDateTime,
+    #[serde(
+        default,
+        with = "jt_studio::time_compat::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub answered_at: Option<OffsetDateTime>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -339,6 +531,14 @@ pub struct ProductionProject {
     pub created_at: OffsetDateTime,
     #[serde(with = "jt_studio::time_compat")]
     pub updated_at: OffsetDateTime,
+    /// What the content studio keeps of it ([`AreaStudio`]); absent on every area so far.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio: Option<AreaStudio>,
+    /// Fields a later release added that this build does not know, as they were read and
+    /// written back unchanged (design 2026-11-29 D47); empty (and not serialized) for every area
+    /// this build makes.
+    #[serde(flatten)]
+    pub unknown: BTreeMap<String, Value>,
 }
 
 impl ProductionProject {
@@ -385,6 +585,8 @@ impl ProductionProject {
         self.state(now) == AreaState::Queued
             && self.starts_at() <= now
             && self.pending_files.is_empty()
+            // A guided gate (design 2026-11-29 §7.5): the person approves before the agent goes on.
+            && self.studio.as_ref().is_none_or(|s| s.gate().is_none())
     }
 
     /// The versions of the current package that no planned post was made of, while the area is
@@ -399,15 +601,18 @@ impl ProductionProject {
     }
 
     /// Records step `s` of the current attempt (see [`ProductionProject::steps`]): it replaces
-    /// what was reported for its step and drops every later one; the area's `progress` follows.
+    /// what was reported for its step and drops every later one but those a person set or edited,
+    /// which are locked (design 2026-11-29 §7.3, D21); the area's `progress` follows.
     pub fn record_step(&mut self, s: AreaStep) {
-        self.steps.retain(|x| x.step < s.step);
+        self.steps
+            .retain(|x| x.step < s.step || (x.step > s.step && x.edited.is_some()));
         self.progress = Some(AreaProgress {
             step: s.step,
             note: s.note.clone(),
             at: s.at,
         });
         self.steps.push(s);
+        self.steps.sort_by_key(|x| x.step);
     }
 
     /// A new attempt: the steps of the abandoned one are dropped (their package keeps its own).
@@ -605,4 +810,193 @@ pub trait ProjectRepo: Send + Sync {
         project: ProductionProject,
         expected: Option<u64>,
     ) -> Result<(), AppError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use time::macros::datetime;
+
+    const AT: OffsetDateTime = datetime!(2026-11-29 10:00 UTC);
+
+    /// An area as this release writes it: a step, a redo, the person's hints and a package of
+    /// one version, none of the studio's fields set.
+    fn area() -> ProductionProject {
+        let step = AreaStep {
+            step: 6,
+            note: "The message".into(),
+            at: AT,
+            output: Some("One line".into()),
+            material_ids: vec![MaterialId::new_v7()],
+            text: None,
+            edited: None,
+            proposal: None,
+            unknown: BTreeMap::new(),
+        };
+        ProductionProject {
+            start_at: Some(AT),
+            opened_by: OpenedBy::Human,
+            requested_by: Some(UserId::new_v7()),
+            hints: AreaHints {
+                formats: vec![PostFormat::Reel],
+                capability_ids: vec![CapabilityId::new_v7()],
+                ..AreaHints::default()
+            },
+            claim: None,
+            progress: None,
+            olay_id: None,
+            steps: vec![step.clone()],
+            packages: vec![ContentPackage {
+                revision: 1,
+                delivered_at: AT,
+                by: AgentConnectionId::new_v7(),
+                summary: "Ready".into(),
+                versions: vec![PackageVersion {
+                    id: Uuid::now_v7(),
+                    format: PostFormat::Reel,
+                    capability_id: None,
+                    text: "A caption".into(),
+                    title: None,
+                    tags: vec![],
+                    link: None,
+                    material_ids: vec![],
+                    hypothesis_id: HypothesisId::new_v7(),
+                    content_type: None,
+                    slot_id: None,
+                    cancelled: None,
+                    unknown: BTreeMap::new(),
+                }],
+                released: None,
+                steps: vec![step],
+            }],
+            redo: Some(RedoRequest {
+                note: "Shorter".into(),
+                by: UserId::new_v7(),
+                at: AT,
+                withdrawn: vec![],
+                node: None,
+                items: vec![],
+                unknown: BTreeMap::new(),
+            }),
+            refused: 0,
+            refusal: None,
+            state: None,
+            id: Uuid::now_v7(),
+            workspace_id: WorkspaceId::new_v7(),
+            title: "Area".into(),
+            brief: "A goal".into(),
+            revision: 3,
+            archived: false,
+            sources: vec![],
+            requests: vec![],
+            outputs: vec![],
+            production_ids: vec![],
+            invalidated_production_ids: vec![],
+            pending_files: vec![],
+            created_at: AT,
+            updated_at: AT,
+            studio: None,
+            unknown: BTreeMap::new(),
+        }
+    }
+
+    fn keys(v: &Value) -> Vec<&str> {
+        v.as_object().unwrap().keys().map(String::as_str).collect()
+    }
+
+    /// Without the studio's fields an area writes no new key, at any level (design 2026-11-29
+    /// §13.2: no behaviour changes), and reads back as it was.
+    #[test]
+    fn an_area_without_studio_fields_writes_what_it_did() {
+        let p = area();
+        let v = serde_json::to_value(&p).unwrap();
+        let step = ["text", "edited", "proposal", "unknown"].as_slice();
+        for (part, new) in [
+            (&v, ["studio", "unknown"].as_slice()),
+            (&v["hints"], ["kind", "aspects", "unknown"].as_slice()),
+            (&v["steps"][0], step),
+            (&v["redo"], ["node", "items", "unknown"].as_slice()),
+            (&v["packages"][0]["versions"][0], ["unknown"].as_slice()),
+            (&v["packages"][0]["steps"][0], step),
+        ] {
+            assert!(keys(part).iter().all(|k| !new.contains(k)), "{part}");
+        }
+        let read: ProductionProject = serde_json::from_value(v.clone()).unwrap();
+        assert_eq!(read, p);
+        assert_eq!(serde_json::to_value(&read).unwrap(), v);
+    }
+
+    /// A field a later release added, at every level a later release may widen, reads and is
+    /// written back unchanged (D47), so a rolled-back binary saving the area keeps it.
+    #[test]
+    fn an_area_keeps_what_a_later_release_added() {
+        let mut later = serde_json::to_value(area()).unwrap();
+        later["added_later"] = json!({"kept": [1, 2]});
+        later["hints"]["added_later"] = json!("h");
+        later["steps"][0]["added_later"] = json!(true);
+        later["redo"]["added_later"] = json!(3);
+        later["packages"][0]["versions"][0]["added_later"] = json!(["v"]);
+        later["packages"][0]["steps"][0]["added_later"] = json!({"s": 1});
+        let read: ProductionProject = serde_json::from_value(later.clone()).unwrap();
+        assert_eq!(read.unknown["added_later"], json!({"kept": [1, 2]}));
+        assert_eq!(read.steps[0].unknown["added_later"], json!(true));
+        assert_eq!(serde_json::to_value(&read).unwrap(), later);
+        // A known field of the wrong type is still refused.
+        let mut wrong = later.clone();
+        wrong["revision"] = json!("three");
+        assert!(serde_json::from_value::<ProductionProject>(wrong).is_err());
+    }
+
+    /// The studio's own fields, as the later pull requests write them, read and write back.
+    #[test]
+    fn the_studio_fields_read_and_write_back() {
+        let mut v = serde_json::to_value(area()).unwrap();
+        let (user, agent, model) = (
+            UserId::new_v7(),
+            AgentConnectionId::new_v7(),
+            Uuid::now_v7(),
+        );
+        v["studio"] = json!({
+            "kind": "video",
+            "aspects": ["9x16", "16x9"],
+            "mode": "guided",
+            "nodes": {"edit": {
+                "basis": {"source": "0123456789abcdef"},
+                "approved": {"by": user, "at": "2026-11-29T10:00:00Z",
+                             "fingerprint": "fedcba9876543210"}
+            }},
+            "models": {"voice": model, "text": model}
+        });
+        v["hints"]["kind"] = json!("photo");
+        v["hints"]["aspects"] = json!(["1x1", "4x5"]);
+        v["steps"][0]["text"] = json!("The script, by hand.");
+        v["steps"][0]["edited"] = json!({"by": user, "at": "2026-11-29T10:00:00Z"});
+        v["steps"][0]["proposal"] =
+            json!({"text": "Another script.", "by": agent, "at": "2026-11-29T10:00:00Z"});
+        v["redo"]["node"] = json!("cover");
+        v["redo"]["items"] = json!([{
+            "id": Uuid::now_v7(), "node": "cover", "kind": "note", "note": "Another frame",
+            "by": user, "at": "2026-11-29T10:00:00Z"
+        }]);
+        let read: ProductionProject = serde_json::from_value(v.clone()).unwrap();
+        let studio = read.studio.clone().unwrap();
+        assert_eq!(studio.kind, Some(StudioKind::Video));
+        assert_eq!(studio.mode, StudioMode::Guided);
+        assert_eq!(studio.models[&JobKind::Voice], StudioModelId(model));
+        assert_eq!(
+            studio.nodes["edit"].approved.as_ref().unwrap().fingerprint,
+            "fedcba9876543210"
+        );
+        assert_eq!(read.hints.aspects, [Aspect::Square, Aspect::Portrait]);
+        assert_eq!(read.steps[0].edited.as_ref().unwrap().by, user);
+        let redo = read.redo.clone().unwrap();
+        assert_eq!(redo.items[0].kind, RedoKind::Note);
+        assert!(read.unknown.is_empty() && studio.unknown.is_empty());
+        assert_eq!(serde_json::to_value(&read).unwrap(), v);
+        // An empty studio record reads with the defaults.
+        let empty: AreaStudio = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(empty, AreaStudio::default());
+        assert_eq!(empty.mode, StudioMode::Auto);
+    }
 }

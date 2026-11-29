@@ -461,6 +461,7 @@ async fn opening_validation_and_system_key_idempotence() {
     let hints = AreaHints {
         formats: vec![jt_studio::PostFormat::FeedPost],
         capability_ids: vec![w.f.slot.capability_id],
+        ..AreaHints::default()
     };
     let (p, opened) = content::open_by_system(
         r.as_mut(),
@@ -536,6 +537,7 @@ async fn an_agent_with_working_permissions_alone_carries_an_area_to_its_package(
                 project_id,
                 expected_revision,
                 redo_note: None,
+                ..
             } => Some((*project_id, *expected_revision)),
             _ => None,
         })

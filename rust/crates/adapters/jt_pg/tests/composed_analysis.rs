@@ -41,6 +41,7 @@ async fn composite(
             variant: "full_top".into(),
             frame: jt_studio::compose::Frame::Slide.into(),
             sources,
+            studio: None,
             unknown: Default::default(),
         }),
         ..from.clone()
