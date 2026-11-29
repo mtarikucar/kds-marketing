@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { isApiError } from '@/api/client';
 import {
   editCommand,
   modelsList,
@@ -7,7 +8,10 @@ import {
   studioNode,
   type EditCommand,
   type EditItem,
+  type EditTarget,
   type EditView,
+  type LockField,
+  type MergedDetails,
   type StudioGraph,
   type StudioNodeOut,
 } from '@/api/postsStudio';
@@ -102,8 +106,24 @@ export function useStudioWrite<T, R>(fn: (value: T) => Promise<R>, onSuccess?: (
 
 // --- The edit document's commands, shown at once (§4.6, §11.5) ---------------------------------
 
-const lockOf = (item: EditItem, field: EditItem['locked'][number]): EditItem['locked'] =>
+const lockOf = (item: EditItem, field: LockField): LockField[] =>
   item.locked.includes(field) ? item.locked : [...item.locked, field];
+
+/** Applies `change` to the text holder `target` names (a caption, an overlay or the narration). */
+function onText(edit: EditView, target: EditTarget, change: (locked: boolean) => { text?: string; locked: boolean }): EditView {
+  switch (target.kind) {
+    case 'cue':
+      return { ...edit, captions: edit.captions.map((c) => (c.id === target.id ? { ...c, ...change(c.locked) } : c)) };
+    case 'overlay':
+      return { ...edit, overlays: edit.overlays.map((o) => (o.id === target.id ? { ...o, ...change(o.locked) } : o)) };
+    case 'voice':
+      return edit.voice ? { ...edit, voice: { ...edit.voice, ...change(edit.voice.locked) } } : edit;
+    case 'cover':
+      return edit.cover ? { ...edit, cover: { ...edit.cover, locked: change(edit.cover.locked).locked } } : edit;
+    default:
+      return edit;
+  }
+}
 
 /**
  * `edit` with a person's `command` applied as the server will apply it to the merged view (a
@@ -146,8 +166,8 @@ export function applyLocal(edit: EditView, command: EditCommand): EditView {
         items[i] = {
           ...items[i],
           material_id: command.material_id,
-          in_ms: command.in_ms ?? items[i].in_ms,
-          out_ms: command.out_ms ?? items[i].out_ms,
+          in_ms: command.in_ms ?? 0,
+          out_ms: command.out_ms ?? items[i].out_ms - items[i].in_ms,
           locked: lockOf(items[i], 'material'),
         };
       }
@@ -159,22 +179,21 @@ export function applyLocal(edit: EditView, command: EditCommand): EditView {
       items[i] = { ...items[i], frames: { ...items[i].frames, [command.aspect]: command.crop }, locked: lockOf(items[i], `frame.${command.aspect}`) };
       break;
     }
-    case 'caption_edit': {
-      if ('cue' in command) return { ...edit, captions: edit.captions.map((c) => (c.id === command.cue ? { ...c, text: command.text, locked: true } : c)) };
-      if ('overlay' in command) return { ...edit, overlays: edit.overlays.map((o) => (o.id === command.overlay ? { ...o, text: command.text, locked: true } : o)) };
-      return { ...edit, voice: { text: command.text, locked: true } };
-    }
+    case 'caption_edit':
+      return onText(edit, command.target, () => ({ text: command.text, locked: true }));
     case 'cover_set':
       return { ...edit, cover: { ...command.cover, locked: true } };
-    case 'unlock': {
-      if ('item' in command.target) {
-        const i = at(command.target.item);
-        if (i >= 0) items[i] = { ...items[i], locked: items[i].locked.filter((f) => f !== command.field) };
-      }
-      break;
-    }
     case 'lock':
-      break;
+    case 'unlock': {
+      const locking = command.op === 'lock';
+      if (command.target.kind === 'item') {
+        const i = at(command.target.id);
+        if (i < 0) return edit;
+        items[i] = { ...items[i], locked: locking ? lockOf(items[i], command.field) : items[i].locked.filter((f) => f !== command.field) };
+        break;
+      }
+      return onText(edit, command.target, () => ({ locked: locking }));
+    }
     case 'proposal_accept':
     case 'proposal_dismiss':
       return { ...edit, proposals: edit.proposals.filter((p) => p.id !== command.proposal) };
@@ -185,6 +204,46 @@ export function applyLocal(edit: EditView, command: EditCommand): EditView {
   return { ...edit, items };
 }
 
+/**
+ * `edit` as the server's merged view in `CONFLICT edit_changed` says it stands now: its live
+ * items in their order and values, the removed ones where they were, its captions and narration;
+ * each line keeps the locks this read knew until the node is read again.
+ */
+export function mergeChanged(edit: EditView, merged: MergedDetails): EditView {
+  const old = new Map(edit.items.map((i) => [i.id, i]));
+  const live: EditItem[] = merged.items.map((m) => {
+    const was = old.get(m.id);
+    return {
+      ...(was ?? { candidates: [], locked: [], frames: {}, missing: false }),
+      id: m.id,
+      material_id: m.material_id ?? null,
+      in_ms: m.in_ms,
+      out_ms: m.out_ms,
+      label: m.label ?? was?.label ?? '',
+      frames: m.frames ?? was?.frames ?? {},
+      pick: m.pick ?? was?.pick ?? null,
+      removed: false,
+      missing: false,
+    } as EditItem;
+  });
+  const removedIds = new Set((merged.removed ?? []).map((r) => r.id));
+  const items = [...live];
+  edit.items.forEach((i, n) => {
+    if (!removedIds.has(i.id)) return;
+    const before = edit.items.slice(0, n).reverse().find((x) => items.some((y) => y.id === x.id));
+    const at = before ? items.findIndex((y) => y.id === before.id) + 1 : 0;
+    items.splice(at, 0, { ...i, removed: true });
+  });
+  const cues = new Map(edit.captions.map((c) => [c.id, c]));
+  return {
+    ...edit,
+    aspects: merged.aspects ?? edit.aspects,
+    items,
+    captions: merged.captions ? merged.captions.map((c) => ({ ...c, locked: cues.get(c.id)?.locked ?? false })) : edit.captions,
+    voice: merged.voice ? { text: merged.voice.text, locked: edit.voice?.locked ?? false } : merged.voice === null ? null : edit.voice,
+  };
+}
+
 function patchEdit(client: QueryClient, key: readonly unknown[], change: (edit: EditView) => EditView) {
   client.setQueryData<StudioNodeOut>(key, (out) => (out?.edit ? { ...out, edit: change(out.edit) } : out));
 }
@@ -192,8 +251,8 @@ function patchEdit(client: QueryClient, key: readonly unknown[], change: (edit: 
 /**
  * A person's edit commands on the node's document: shown at once (the cache takes them before
  * the server answers), sent one call after another (each with the revision the last answer gave
- * and the values the person saw), and read again after. A "changed meanwhile" answer reads the
- * document again and says so.
+ * and the values the person saw), and read again after. `edit_changed` puts the server's merged
+ * view on screen at once and says so; any other refusal takes the change back and says why.
  */
 export function useEditCommands(projectId: string, nodeId: string) {
   const client = useQueryClient();
@@ -217,14 +276,14 @@ export function useEditCommands(projectId: string, nodeId: string) {
       return { before };
     },
     onError: async (err, _commands, context) => {
+      if (context?.before) client.setQueryData(key, context.before);
+      const merged = isApiError(err) && err.details.reason === 'edit_changed' ? (err.details.merged as MergedDetails | undefined) : undefined;
+      if (merged && Array.isArray(merged.items)) patchEdit(client, key, (e) => mergeChanged(e, merged));
       if (isChanged(err)) toast.message(refusalText(t, err));
-      else {
-        toast.error(refusalText(t, err));
-        if (context?.before) client.setQueryData(key, context.before);
-      }
+      else toast.error(refusalText(t, err));
     },
     onSettled: async () => {
-      if (client.isMutating({ mutationKey: undefined, predicate: (m) => m.options.scope?.id === `studio-edit:${projectId}` }) > 1) return;
+      if (client.isMutating({ predicate: (m) => m.options.scope?.id === `studio-edit:${projectId}` }) > 1) return;
       await invalidatePosts(client, studioKey);
     },
   });

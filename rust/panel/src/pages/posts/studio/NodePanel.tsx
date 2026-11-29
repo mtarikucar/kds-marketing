@@ -3,9 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { filesAdd, type BrakeState, type PostRow } from '@/api/postsPage';
+import { ApiError } from '@/api/client';
+import { abortUpload, fileType, streamUpload } from '@/api/fileStream';
 import {
   ASPECT_RATIO,
-  fileStream,
   liveItems,
   stepApprove,
   type Aspect,
@@ -61,16 +62,68 @@ export interface NodePanelProps {
 
 /** What the person's own files may be at a node (§5.6.6, §7.4): MOV only as a production's source. */
 const STREAM_LIMITS: Record<string, number> = { ...LIMITS, 'video/quicktime': 200_000_000 };
-const acceptsOf = (nodeKey: StudioNode['key']) => (nodeKey === 'source' ? `${ACCEPT},video/quicktime` : ACCEPT);
-const fileFits = (file: File, nodeKey: StudioNode['key']) =>
-  nodeKey === 'source' ? !!STREAM_LIMITS[file.type] && file.size > 0 && file.size <= STREAM_LIMITS[file.type] : fileAccepted(file);
+const acceptsOf = (nodeKey: StudioNode['key']) => (nodeKey === 'source' ? `${ACCEPT},video/quicktime,.mov` : ACCEPT);
+export const fileFits = (file: File, nodeKey: StudioNode['key']) => {
+  if (nodeKey !== 'source') return fileAccepted(file);
+  const limit = STREAM_LIMITS[fileType(file)];
+  return !!limit && file.size > 0 && file.size <= limit;
+};
 
-/** Streams `files` (§5.6.5) and hands them to `content.files_add` for the node (§7.4). */
-export async function uploadNodeFiles(files: File[], target: { project_id: string; node_id: string; item?: string }) {
+/**
+ * One request key per file, kept while the page lives: picking the same file again after a
+ * failure goes on from what the server holds (§5.6.5).
+ */
+const uploadKeys = new Map<string, string>();
+const fileIdentity = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
+export function keyOf(file: File): string {
+  const id = fileIdentity(file);
+  let key = uploadKeys.get(id);
+  if (!key) {
+    key = crypto.randomUUID();
+    uploadKeys.set(id, key);
+  }
+  return key;
+}
+
+/** How far a node's upload has come: the bytes the server holds of all its files. */
+export interface UploadProgress {
+  held: number;
+  total: number;
+}
+
+/**
+ * Streams `files` (§5.6.5), one after the other, and hands them to `content.files_add` for the
+ * node (§7.4). `onProgress` follows the bytes the server holds; `signal` cancels.
+ */
+export async function uploadNodeFiles(
+  files: File[],
+  target: { project_id: string; node_id: string; item?: string },
+  options: { onProgress?: (p: UploadProgress) => void; signal?: AbortSignal; current?: { key: string | null } } = {},
+) {
   const nodeKey = target.node_id.split(':')[0] as StudioNode['key'];
+  const fit = files.filter((f) => fileFits(f, nodeKey)).slice(0, 10);
+  if (!fit.length) throw new ApiError('VALIDATION', 'not a file this node takes', { field: 'media', reason: 'type' }, 422);
+  const total = fit.reduce((sum, f) => sum + f.size, 0);
+  let done = 0;
   const ids: string[] = [];
-  for (const file of files.filter((f) => fileFits(f, nodeKey)).slice(0, 10)) ids.push((await fileStream(file, file.name, crypto.randomUUID())).id);
-  if (!ids.length) throw new Error('no_accepted_file');
+  for (const file of fit) {
+    const key = keyOf(file);
+    if (options.current) options.current.key = key;
+    const out = await streamUpload(file, {
+      requestKey: key,
+      signal: options.signal,
+      onProgress: (held) => options.onProgress?.({ held: done + held, total }),
+      // The key held another file: the new one is this file's from now on.
+      onKey: (next) => {
+        uploadKeys.set(fileIdentity(file), next);
+        if (options.current) options.current.key = next;
+      },
+    });
+    uploadKeys.delete(fileIdentity(file));
+    done += file.size;
+    ids.push(out.id);
+  }
+  if (options.current) options.current.key = null;
   return filesAdd({ request_key: crypto.randomUUID(), target: { kind: 'node', ...target }, file_ids: ids });
 }
 
@@ -114,8 +167,8 @@ function WhyAction({ projectId, node, place, go, brake, onResume }: Pick<NodePan
 
 /** Which node shows a proposal or a lost change (§4.5, §4.4): captions and the voice on `voice`, the cover on `cover`, the items on `edit` / `image`. */
 function ownsTarget(nodeKey: StudioNode['key'], target: EditTarget): boolean {
-  if ('cue' in target || 'overlay' in target || 'voice' in target) return nodeKey === 'voice';
-  if ('cover' in target) return nodeKey === 'cover';
+  if (target.kind === 'cue' || target.kind === 'overlay' || target.kind === 'voice') return nodeKey === 'voice';
+  if (target.kind === 'cover') return nodeKey === 'cover';
   return nodeKey === 'edit' || nodeKey === 'image';
 }
 
@@ -137,15 +190,17 @@ function ProposalBox({ proposal, canEdit, send }: { proposal: EditProposal; canE
 function ConflictBox({ conflict, canEdit, send }: { conflict: EditConflict; canEdit: boolean; send: (c: EditCommand[]) => void }) {
   const { t } = useTranslation();
   const what = conflict.snapshot.label ?? conflict.snapshot.text ?? '';
+  // A trim or source a re-plan broke cannot come back (`not_keepable`): it can only be dropped.
+  const keepable = conflict.cause !== 'range';
   return (
     <div data-conflict={conflict.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-warning/40 bg-warning-subtle px-3.5 py-3 text-sm">
       <p className="min-w-0 flex-[1_1_12rem] [overflow-wrap:anywhere]">
-        <span className="font-medium">{t('postsStudio.conflict.lead')}</span>{what ? ` · ${what}` : ''}
+        <span className="font-medium">{keepable ? t('postsStudio.conflict.lead') : t('postsStudio.conflict.range')}</span>{what ? ` · ${what}` : ''}
       </p>
       {canEdit && (
         <div className="flex gap-2">
-          <Button size="sm" onClick={() => send([{ op: 'conflict_keep', override: conflict.id }])}>{t('postsStudio.conflict.keep')}</Button>
-          <Button size="sm" variant="outline" onClick={() => send([{ op: 'conflict_drop', override: conflict.id }])}>{t('postsStudio.conflict.drop')}</Button>
+          {keepable && <Button size="sm" onClick={() => send([{ op: 'conflict_keep', override: conflict.id }])}>{t('postsStudio.conflict.keep')}</Button>}
+          <Button size="sm" variant={keepable ? 'outline' : 'primary'} onClick={() => send([{ op: 'conflict_drop', override: conflict.id }])}>{t('postsStudio.conflict.drop')}</Button>
         </div>
       )}
     </div>
@@ -171,7 +226,7 @@ function Captions({ edit, canEdit, send }: { edit: EditView; canEdit: boolean; s
                 maxLength={200}
                 defaultValue={c.text}
                 readOnly={!canEdit}
-                onBlur={(e) => { const text = e.target.value; if (canEdit && text !== c.text) send([{ op: 'caption_edit', cue: c.id, text, expect: { text: c.text } }]); }}
+                onBlur={(e) => { const text = e.target.value; if (canEdit && text !== c.text) send([{ op: 'caption_edit', target: { kind: 'cue', id: c.id }, text, expect: c.text }]); }}
               />
               {c.locked && <Lock aria-hidden="true" className="mt-3 h-3.5 w-3.5 shrink-0 text-warning" />}
             </li>
@@ -187,7 +242,7 @@ function Captions({ edit, canEdit, send }: { edit: EditView; canEdit: boolean; s
             maxLength={5000}
             defaultValue={edit.voice.text}
             readOnly={!canEdit}
-            onBlur={(e) => { const text = e.target.value; if (canEdit && edit.voice && text !== edit.voice.text) send([{ op: 'caption_edit', voice: true, text, expect: { text: edit.voice.text } }]); }}
+            onBlur={(e) => { const text = e.target.value; if (canEdit && edit.voice && text !== edit.voice.text) send([{ op: 'caption_edit', target: { kind: 'voice' }, text, expect: edit.voice.text }]); }}
           />
         </label>
       )}
@@ -278,6 +333,9 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
   const conflicts = edit ? edit.conflicts.filter((c) => ownsTarget(node.key, c.target)) : [];
   const editable = node.actions.edit_text?.steps ?? [];
   const steps = detail.steps.length > 0 && <Steps projectId={projectId} steps={detail.steps} editable={editable} />;
+  // A production composed without a document (§2.3, §10.7): its branches and its picture show the
+  // package's composed materials, and nothing is edited by hand.
+  const files = <Files detail={detail} />;
   const framed = framing ? edit?.items.find((i) => i.id === framing) : undefined;
 
   let main: React.ReactNode = null;
@@ -302,7 +360,7 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
                 aspect={aspect}
                 crop={framed.frames[aspect]}
                 disabled={!canEdit}
-                onCommit={(crop) => send([{ op: 'frame_set', item: framed.id, aspect, crop, expect: { crop: framed.frames[aspect] ?? null } }])}
+                onCommit={(crop) => send([{ op: 'frame_set', item: framed.id, aspect, crop, expect: framed.frames[aspect] ?? null }])}
               />
               <Button size="sm" variant="ghost" onClick={() => setFraming(null)}>{t('postsStudio.panel.close')}</Button>
             </section>
@@ -310,7 +368,7 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
           {consequence.map((line) => <p key={line} className="text-sm text-muted-foreground">{line}</p>)}
           <ClipList edit={edit} media={detail.media} choices={detail.choices} kind="video" canEdit={canEdit} send={send} onFrame={canEdit ? setFraming : undefined} />
         </>
-      ) : steps;
+      ) : <>{files}{steps}</>;
       break;
     case 'voice':
       main = edit ? (
@@ -319,7 +377,7 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
           {consequence.map((line) => <p key={line} className="text-sm text-muted-foreground">{line}</p>)}
           <Captions edit={edit} canEdit={canEdit} send={send} />
         </>
-      ) : null;
+      ) : <>{files}{steps}</>;
       break;
     case 'cover': {
       const cover = edit?.renders[`cover:${aspect}`];
@@ -337,10 +395,10 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
             aspect={aspect}
             aspects={aspects}
             onAspect={setAspect}
-            onCover={canEdit ? (itemId, atMs) => send([{ op: 'cover_set', cover: { item: itemId, at_ms: Math.round(atMs) }, expect: { cover: edit.cover ? coverRef(edit.cover) : null } }]) : undefined}
+            onCover={canEdit ? (itemId, atMs) => send([{ op: 'cover_set', cover: { item: itemId, at_ms: Math.round(atMs) }, expect: edit.cover ? coverRef(edit.cover) : null }]) : undefined}
           />
         </>
-      ) : null;
+      ) : files;
       break;
     }
     case 'image':
@@ -373,14 +431,14 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
                     aspect={aspect}
                     crop={item.frames[aspect]}
                     disabled={!canEdit}
-                    onCommit={(crop) => send([{ op: 'frame_set', item: item.id, aspect, crop, expect: { crop: item.frames[aspect] ?? null } }])}
+                    onCommit={(crop) => send([{ op: 'frame_set', item: item.id, aspect, crop, expect: item.frames[aspect] ?? null }])}
                   />
                 ) : null;
               })()}
             </section>
           )}
         </>
-      ) : steps;
+      ) : <>{files}{steps}</>;
       break;
     case 'versions':
       main = (
@@ -393,7 +451,7 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
               {liveItems(edit).map((i) => <li key={i.id}><Still edit={edit} media={detail.media} itemId={i.id} aspect={node.aspect!} /></li>)}
             </ul>
           )}
-          {!edit && <Files detail={detail} />}
+          {!edit && files}
           {steps}
         </>
       );
@@ -425,7 +483,7 @@ function Body({ props, detail }: { props: NodePanelProps; detail: StudioNodeOut 
       {main}
       {conflicts.map((c) => <ConflictBox key={c.id} conflict={c} canEdit={canEdit} send={send} />)}
       {proposals.map((p) => <ProposalBox key={p.id} proposal={p} canEdit={canEdit} send={send} />)}
-      {node.actions.ask && (
+      {node.actions.ask && node.key !== 'publish' && node.key !== 'model' && (
         <AskBox projectId={projectId} node={node} requests={detail.requests} consequence={graph.consequence} waitLine={props.waitLine ?? null} />
       )}
       <Actions props={props} item={node.key === 'image' ? item?.id : undefined} />
@@ -442,10 +500,30 @@ function Actions({ props, item }: { props: NodePanelProps; item?: string }) {
   const { t } = useTranslation();
   const { projectId, graph, node } = props;
   const input = useRef<HTMLInputElement>(null);
+  const [progress, setProgress] = useState<UploadProgress | null>(null);
+  const stopper = useRef<AbortController | null>(null);
+  const current = useRef<{ key: string | null }>({ key: null });
   const upload = useStudioWrite(
-    (files: File[]) => uploadNodeFiles(files, { project_id: projectId, node_id: node.id, ...(item ? { item } : {}) }),
+    async (files: File[]) => {
+      const controller = new AbortController();
+      stopper.current = controller;
+      try {
+        return await uploadNodeFiles(files, { project_id: projectId, node_id: node.id, ...(item ? { item } : {}) }, { onProgress: setProgress, signal: controller.signal, current: current.current });
+      } finally {
+        setProgress(null);
+        stopper.current = null;
+      }
+    },
     () => { toast.success(t('postsStudio.upload.done')); },
   );
+  // A person who stops an upload gives its staged bytes up (`studio.file_stream_abort`).
+  const cancel = () => {
+    stopper.current?.abort();
+    const key = current.current.key;
+    current.current.key = null;
+    if (key) void abortUpload(key);
+  };
+  const percent = progress && progress.total ? Math.floor((progress.held / progress.total) * 100) : 0;
   const approve = useStudioWrite(() => stepApprove(projectId, node.id, node.actions.approve!.fingerprint), () => { toast.success(t('postsStudio.approved')); });
   if (!node.actions.upload && !node.actions.approve) return null;
   const label = node.key === 'versions'
@@ -478,6 +556,15 @@ function Actions({ props, item }: { props: NodePanelProps; item?: string }) {
       )}
       {node.actions.approve && (
         <Button size="sm" variant={gate ? 'primary' : 'outline'} loading={approve.isPending} onClick={() => approve.mutate(undefined)}>{t('postsStudio.approve')}</Button>
+      )}
+      {progress && (
+        <div role="status" data-testid="node-upload-progress" className="flex basis-full items-center gap-2 text-sm">
+          <span role="progressbar" aria-label={t('postsStudio.upload.progress', { n: percent })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-surface-muted">
+            <span className="absolute inset-y-0 start-0 bg-primary" style={{ width: `${percent}%` }} />
+          </span>
+          <span className="shrink-0 tabular-nums text-muted-foreground">{t('postsStudio.upload.progress', { n: percent })}</span>
+          <Button size="sm" variant="ghost" onClick={cancel}>{t('postsStudio.upload.cancel')}</Button>
+        </div>
       )}
     </div>
   );

@@ -5,7 +5,7 @@ import tr from '@/i18n/tr.json';
 import type { StudioGraph, StudioNodeOut } from '@/api/postsStudio';
 import { delayed, mockFetch, renderAt, withStatus, type FetchCall, type FetchRoutes } from '@/test/render';
 import { setViewport } from '@/test/postsPage';
-import { AREA, graphOf, legacyGraph, LEGACY_ROW, photoGraph, studioAnswers, studioNode, undecidedGraph } from '@/test/postsStudio';
+import { archivedGraph, AREA, COMPOSED, composedGraph, deliveredGraph, graphOf, legacyGraph, LEGACY_ROW, photoGraph, readOnly, studioAnswers, studioNode, undecidedGraph } from '@/test/postsStudio';
 import { BUSY_MS, IDLE_MS, isBusy, nodeInterval, pollInterval, PREVIEW_MARGIN_MS } from './queries';
 
 // Each test mounts the whole page (its lazy studio chunk too): a busy machine needs more than five seconds.
@@ -91,6 +91,7 @@ describe('the canvas', () => {
       'Kil-1: Video üretimi',
       'Yazar-2: Metin',
       'Ses-3: Seslendirme',
+      'Ezgi-1: Müzik',
     ];
     for (const name of names) expect(await within(c).findByRole('button', { name })).toBeVisible();
     expect(within(c).getByRole('button', { name: 'Paylaşım: Takıldı' })).toHaveAttribute('data-status', 'blocked');
@@ -106,7 +107,7 @@ describe('the canvas', () => {
     open();
     const c = await canvas();
     await within(c).findByRole('button', { name: 'Fikir: Ajan · bitti' });
-    await waitFor(() => expect(c.querySelectorAll('.react-flow__edge').length).toBe(13));
+    await waitFor(() => expect(c.querySelectorAll('.react-flow__edge').length).toBe(14));
     expect(c.querySelector('[data-id="model:edit:text->edit"] path')?.getAttribute('style')).toContain('stroke-dasharray');
   });
 
@@ -129,8 +130,9 @@ describe('the canvas', () => {
 
     open('/posts?studio=area-s1', legacyGraph());
     const l = await canvas();
-    expect(await within(l).findByRole('button', { name: 'Reels: Ajan · bitti' })).toBeInTheDocument();
-    // The delivered post says its row's account and pill.
+    expect(await within(l).findByRole('button', { name: 'Kurgu: Ajan · bitti' })).toBeInTheDocument();
+    // No format branch yet (§10.7); the delivered post says its row's account and pill.
+    expect(within(l).queryByRole('button', { name: /^Biçimler/ })).not.toBeInTheDocument();
     expect(within(l).getByRole('button', { name: 'Instagram: Yayında' })).toBeInTheDocument();
     expect(within(l).queryByRole('button', { name: /Ses ve altyazı/ })).not.toBeInTheDocument();
   });
@@ -143,6 +145,45 @@ describe('the canvas', () => {
     expect(flow).toHaveAttribute('data-orientation', 'phone');
     expect(Number.parseInt(flow.style.height, 10)).toBeGreaterThan(400);
     expect(within(c).queryByRole('button', { name: S.canvas.zoomIn })).not.toBeInTheDocument();
+  });
+});
+
+describe('the states the canvas draws (§11.7)', () => {
+  it('a production composed without a document reads finished, its picture showing what was delivered, nothing to edit', async () => {
+    open(`/posts?studio=${COMPOSED}&node=image`, composedGraph());
+    const c = await canvas();
+    for (const name of ['Fikir: Ajan · bitti', 'Görsel: Ajan · bitti', 'Metin: Ajan · bitti', 'Kare 1:1: Ajan · bitti', 'Instagram: Planlandı']) {
+      expect(await within(c).findByRole('button', { name })).toBeInTheDocument();
+    }
+    const panel = await screen.findByRole('complementary', { name: S.panel.label });
+    await within(panel).findByRole('heading', { name: S.history.title });
+    expect(panel.querySelector('img[src="/files/k1?sig=a"]')).not.toBeNull();
+    expect(within(panel).queryByRole('group', { name: S.candidates.label })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('region', { name: S.items.label })).not.toBeInTheDocument();
+  });
+
+  it('a delivered video shows its posts with their rows’ pills, scheduled and waiting', async () => {
+    open('/posts?studio=area-s1', deliveredGraph());
+    const c = await canvas();
+    expect(await within(c).findByRole('button', { name: 'Instagram: Planlandı' })).toBeInTheDocument();
+    expect(within(c).getByRole('button', { name: 'Facebook: Seni bekliyor' })).toBeInTheDocument();
+    expect(within(c).getByRole('button', { name: 'Kurgu: Ajan · bitti' })).toBeInTheDocument();
+  });
+
+  it('an archived production says it is no longer listed and draws its line to read', async () => {
+    open('/posts?studio=area-s1', archivedGraph());
+    expect(await screen.findByText(S.gone, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await within(await canvas()).findByRole('button', { name: 'Kurgu: Sıra sende' })).toBeInTheDocument();
+    for (const b of within(screen.getByRole('group', { name: S.mode.label })).getAllByRole('button')) expect(b).toBeDisabled();
+  });
+
+  it('a read-only viewer sees the line and every panel, and nothing to change', async () => {
+    open(`/posts?studio=${AREA}&node=edit`, readOnly(graphOf()));
+    const panel = await screen.findByRole('complementary', { name: S.panel.label }, { timeout: 5000 });
+    await within(panel).findByRole('heading', { name: S.history.title });
+    expect(screen.queryByRole('button', { name: S.aspects.change })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('textbox', { name: S.ask.label })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: S.approve })).not.toBeInTheDocument();
   });
 });
 

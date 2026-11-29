@@ -4710,7 +4710,8 @@
         "approval": "Onayına gelir",
         "posting_screen": "TikTok'ta her paylaşımı sen onaylarsın",
         "video_only": "Hesapların yalnızca video alıyor; video eklemezsen ajan görselden video yapar"
-      }
+      },
+      "uploadingPercent": "Yükleniyor · %{{n}}"
     },
     "actions": {
       "toKnowledge": "Bilgi bankasına git",
@@ -5033,6 +5034,14 @@
       "brake": "Tüm paylaşımları durdur",
       "brakeHelp": "Açıkken hiçbir paylaşım çıkmaz; kapatınca ajan bekleyenlere yeniden zaman verir.",
       "models": "Modeller"
+    },
+    "upload": {
+      "too_many_uploads": "Aynı anda çok fazla yükleme var; biri bitince tekrar dene.",
+      "too_large": "Bu dosya çok büyük (en çok {{max}}).",
+      "type": "Bu dosya türü alınmaz.",
+      "cancelled": "Yükleme durduruldu.",
+      "too_slow": "Bağlantı bu dosya için çok yavaş; daha hızlı bir bağlantıyla tekrar dene.",
+      "busy": "Şu an çok yükleme var; birazdan tekrar dene."
     }
   },
   "postsStudio": {
@@ -5140,7 +5149,9 @@
       "photo": "Kendi fotoğrafımı yükle",
       "file": "Dosya ekle",
       "done": "Dosyan eklendi.",
-      "refused": "Bu dosya alınmaz."
+      "refused": "Bu dosya alınmaz.",
+      "progress": "Yükleniyor · %{{n}}",
+      "cancel": "Vazgeç"
     },
     "approve": "Bu adımı onayla",
     "approved": "Onayladın.",
@@ -5152,7 +5163,8 @@
     "conflict": {
       "lead": "Bu değişikliğin artık yerini bulamıyor",
       "keep": "Koru",
-      "drop": "Bırak"
+      "drop": "Bırak",
+      "range": "Bu kırpım yeni kurguya sığmıyor"
     },
     "clip": {
       "list": "Klipler",
@@ -5359,7 +5371,18 @@
       "edit_missing": "Ajan kurguyu yazınca değiştirebilirsin.",
       "area_archived": "Bu içerik artık listede değil.",
       "node_unknown": "Bu adım artık yok.",
-      "field": "Bu değer alınmadı."
+      "field": "Bu değer alınmadı.",
+      "override_would_conflict_one": "Bu değişiklik, yaptığın başka bir değişikliği bozardı; önce onu geri al ya da değiştir.",
+      "override_would_conflict_other": "Bu değişiklik, yaptığın {{count}} başka değişikliği bozardı; önce onları geri al ya da değiştir.",
+      "edit_from_later_release": "Bu kurgu Jeeta'nın daha yeni bir güncellemesiyle yazıldı; sayfayı yenileyip tekrar dene.",
+      "field_locked": "Burayı sen kilitledin; önce kilidi aç.",
+      "settings_changed": "Ayarlar bu arada değişti; son hâlini gösteriyorum.",
+      "material_not_in_area": "Bu dosya bu içeriğin değil.",
+      "withdraw_unconfirmed": "Paylaşımlar platformdan henüz geri alınamadı; biraz sonra tekrar dene.",
+      "clip_out_of_range": "Klip, kaynağının süresini aşıyor.",
+      "not_keepable": "Bu değişiklik yeni kurguya sığmıyor; ancak bırakılabilir.",
+      "kind_fixed": "Bu içeriğin türü kurgu yazılınca belli oldu; artık değişmez.",
+      "model_unknown": "Bu model artık seçilemiyor."
     },
     "loading": "Stüdyo yükleniyor",
     "error": "Stüdyo yüklenemedi.",

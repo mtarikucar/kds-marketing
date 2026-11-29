@@ -71,16 +71,24 @@ export function handlesOf(type: FlowType, orientation: Orientation): HandleSpec[
   return handles;
 }
 
-/** The index of each model sub-node among those that share its stage's place (they stack). */
-function stackIndex(nodes: readonly StudioNode[]): Map<string, number> {
+/**
+ * Where each model sub-node stands among its stage's models: the server puts a stage's first model
+ * on the stage's lane + 2 and each further one a lane lower (§10.7); two on the very same place
+ * (an older server) stack too. On a desk the lanes already part them; on a phone, where lanes
+ * become columns, they stack under each other beside their stage.
+ */
+function modelSlots(nodes: readonly StudioNode[]): Map<string, { lane: number; index: number }> {
+  const lanes = new Map(nodes.map((n) => [n.id, n.lane]));
   const seen = new Map<string, number>();
-  const out = new Map<string, number>();
+  const out = new Map<string, { lane: number; index: number }>();
   for (const n of nodes) {
     if (n.key !== 'model') continue;
+    const stage = modelParts(n.id)?.stage;
+    const stageLane = stage ? lanes.get(stage) ?? 0 : 0;
     const at = `${n.column}:${n.lane}`;
-    const k = seen.get(at) ?? 0;
-    out.set(n.id, k);
-    seen.set(at, k + 1);
+    const repeat = seen.get(at) ?? 0;
+    seen.set(at, repeat + 1);
+    out.set(n.id, { lane: stageLane + 2, index: Math.max(0, n.lane - stageLane - 2) + repeat });
   }
   return out;
 }
@@ -91,11 +99,18 @@ function stackIndex(nodes: readonly StudioNode[]): Map<string, number> {
  * overlaps.
  */
 export function placeNodes(nodes: readonly StudioNode[], orientation: Orientation): Placed[] {
-  const stack = stackIndex(nodes);
+  const slots = modelSlots(nodes);
   if (orientation === 'desk') {
+    // Two models the server put on one place stack; otherwise their lanes part them.
+    const repeats = new Map<string, number>();
     return nodes.map((node) => {
       const type = flowType(node);
-      const k = stack.get(node.id) ?? 0;
+      let k = 0;
+      if (node.key === 'model') {
+        const at = `${node.column}:${node.lane}`;
+        k = repeats.get(at) ?? 0;
+        repeats.set(at, k + 1);
+      }
       return {
         id: node.id,
         type,
@@ -111,10 +126,8 @@ export function placeNodes(nodes: readonly StudioNode[], orientation: Orientatio
   const columns = [...new Set(nodes.map((n) => n.column))].sort((a, b) => a - b);
   const rowHeight = new Map<number, number>();
   for (const c of columns) {
-    const models = nodes.filter((n) => n.column === c && n.key === 'model');
-    const stackedRows = new Map<string, number>();
-    for (const m of models) stackedRows.set(`${m.lane}`, (stackedRows.get(`${m.lane}`) ?? 0) + 1);
-    const tallest = Math.max(0, ...[...stackedRows.values()].map((count) => count * MODEL_STACK - 12));
+    const stacked = Math.max(0, ...nodes.filter((n) => n.column === c && n.key === 'model').map((n) => (slots.get(n.id)?.index ?? 0) + 1));
+    const tallest = stacked * MODEL_STACK - 12;
     rowHeight.set(c, Math.max(PHONE.row - PHONE.gap, tallest) + PHONE.gap);
   }
   const rowTop = new Map<number, number>();
@@ -125,12 +138,12 @@ export function placeNodes(nodes: readonly StudioNode[], orientation: Orientatio
   }
   return nodes.map((node) => {
     const type = flowType(node);
-    const k = stack.get(node.id) ?? 0;
+    const slot = slots.get(node.id);
     return {
       id: node.id,
       type,
-      x: node.lane * PHONE.lane,
-      y: rowTop.get(node.column)! + k * MODEL_STACK,
+      x: (slot?.lane ?? node.lane) * PHONE.lane,
+      y: rowTop.get(node.column)! + (slot?.index ?? 0) * MODEL_STACK,
       ...NODE_SIZE[type],
       handles: handlesOf(type, orientation),
       node,

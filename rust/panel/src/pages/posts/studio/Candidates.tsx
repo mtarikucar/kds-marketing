@@ -42,7 +42,7 @@ export function Candidates({ item, media, canEdit, send }: { item: EditItem; med
               aria-pressed={picked}
               aria-label={who}
               disabled={!canEdit}
-              onClick={() => { if (!picked) send([{ op: 'replace', item: item.id, candidate: c.id, expect: { pick: item.pick } }]); }}
+              onClick={() => { if (!picked) send([{ op: 'replace', item: item.id, candidate: c.id, expect: item.pick ? { candidate: item.pick } : null }]); }}
               className={cn(
                 'flex min-w-0 flex-col gap-1.5 rounded-xl border bg-surface p-1.5 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default',
                 picked ? 'border-2 border-primary p-[5px]' : 'border-border',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { graphOf, legacyGraph, photoGraph, studioNode, undecidedGraph, videoNodes } from '@/test/postsStudio';
+import { composedGraph, graphOf, legacyGraph, photoGraph, studioNode, undecidedGraph, videoNodes } from '@/test/postsStudio';
 import { bounds, DESK, edgesOf, handlesOf, NODE_SIZE, PHONE, placeNodes, readingOrder } from './layout';
 import { initialView, READABLE_ZOOM } from './StudioCanvas';
 
@@ -32,6 +32,20 @@ describe('the grid in pixels', () => {
     const phone = placeNodes(nodes, 'phone');
     expect(at(phone, 'model:voice:music').x).toBe(at(phone, 'model:voice:voice').x);
     expect(at(phone, 'model:voice:music').y).toBeGreaterThan(at(phone, 'model:voice:voice').y);
+  });
+
+  it('stacks a stage\'s further models, which the server puts a lane lower each, beside it on a phone', () => {
+    const placed = placeNodes(videoNodes(), 'phone');
+    const voice = at(placed, 'voice');
+    const first = at(placed, 'model:voice:voice');
+    const second = at(placed, 'model:voice:music');
+    expect(first).toMatchObject({ x: 2 * PHONE.lane, y: voice.y });
+    expect(second.x).toBe(first.x);
+    expect(second.y - first.y).toBe(NODE_SIZE.model.height + 12);
+    // The row is tall enough that the next stage does not meet them.
+    expect(at(placed, 'cover').y).toBeGreaterThanOrEqual(second.y + NODE_SIZE.model.height);
+    const desk = placeNodes(videoNodes(), 'desk');
+    expect(at(desk, 'model:voice:music').y).toBe(3 * DESK.lane);
   });
 
   it('transposes a phone: columns become rows downward, branches and models sit side by side', () => {
@@ -81,6 +95,7 @@ describe('the edges', () => {
       'model:material:video_gen->material (model)',
       'model:edit:text->edit (model)',
       'model:voice:voice->voice (model)',
+      'model:voice:music->voice (model)',
     ]);
   });
 
@@ -94,6 +109,7 @@ describe('the edges', () => {
       'text->versions:4x5',
       'versions:1x1->publish:1x1',
       'versions:4x5->publish:4x5',
+      'model:image:image_gen->image (model)',
       'model:image:image_edit->image (model)',
     ]);
   });
@@ -102,15 +118,18 @@ describe('the edges', () => {
     expect(pairs(edgesOf(undecidedGraph().nodes, 'undecided'))).toEqual(['source->idea', 'idea->undecided']);
   });
 
-  it('links a legacy production’s posts to its format branch by lane, its line by what exists (§2.3)', () => {
+  it('links a legacy production’s posts to its line’s end, its line by what exists (§2.3: no format branch yet)', () => {
     expect(pairs(edgesOf(legacyGraph().nodes, 'video'))).toEqual([
       'source->idea',
       'idea->script',
       'script->material',
       'material->edit',
-      'edit->versions:reel',
-      'versions:reel->publish:slot:s-legacy',
+      'edit->publish:slot:s-legacy',
     ]);
+  });
+
+  it('links a composed production’s post to its format branch', () => {
+    expect(pairs(edgesOf(composedGraph().nodes, 'photo')).slice(-2)).toEqual(['text->versions:1x1', 'versions:1x1->publish:slot:s-composed']);
   });
 
   it('links posts after delivery to the branch of their aspect, and with no branch to the line’s end', () => {
@@ -143,5 +162,5 @@ describe('the first view of a desk', () => {
 });
 
 it('reads the line first, then the models', () => {
-  expect(readingOrder(videoNodes()).map((n) => n.id).slice(-3)).toEqual(['model:material:video_gen', 'model:edit:text', 'model:voice:voice']);
+  expect(readingOrder(videoNodes()).map((n) => n.id).slice(-4)).toEqual(['model:material:video_gen', 'model:edit:text', 'model:voice:voice', 'model:voice:music']);
 });

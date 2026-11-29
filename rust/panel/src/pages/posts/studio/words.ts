@@ -18,6 +18,7 @@ import {
   type StudioNode,
   type Why,
 } from '@/api/postsStudio';
+import { uploadRefusal } from '@/api/fileStream';
 import { errorMessage } from '@/lib/errors';
 import { formatMoney } from '@/lib/format';
 import { wakeTime, wakeTimeIn } from '@/lib/wake';
@@ -274,7 +275,8 @@ export function historyText(t: TFunction, item: HistoryItem, mine: boolean, lang
       return t('postsStudio.history.file', { count: f.count ?? 1, context: them });
     case 'proposal': {
       const state = f.state === 'accepted' || f.state === 'dismissed' || f.state === 'superseded' ? f.state : 'open';
-      return t(`postsStudio.history.proposal.${state}`, { reason: f.reason ?? '' });
+      // A step's proposal names its output, the document's its reason.
+      return t(`postsStudio.history.proposal.${state}`, { reason: f.reason ?? f.output ?? '' });
     }
     case 'conflict': {
       const state = f.state === 'kept' || f.state === 'dropped' ? f.state : 'open';
@@ -286,29 +288,63 @@ export function historyText(t: TFunction, item: HistoryItem, mine: boolean, lang
   }
 }
 
-/** The refusals a person meets in the studio (§10.3), in the owner's words; else the panel's own. */
+/** The `CONFLICT` reasons a person meets in the studio, each said in their words (§10.3, §10.7). */
+const CONFLICT_REASONS = [
+  'edit_changed',
+  'override_would_conflict',
+  'edit_from_later_release',
+  'field_locked',
+  'node_changed',
+  'step_changed',
+  'settings_changed',
+  'node_not_complete',
+  'edit_missing',
+  'area_archived',
+  'material_not_in_area',
+  'withdraw_unconfirmed',
+] as const;
+/** The `VALIDATION` reasons a person meets in the studio. */
+const INVALID_REASONS = ['clip_out_of_range', 'not_keepable', 'kind_fixed', 'model_unknown', 'node_unknown'] as const;
+
+/**
+ * A refusal in the person's words (§10.3, §10.7): every reason the studio's writes can answer; a
+ * plain `CONFLICT` (a revision that moved) reads as a change meanwhile; anything else is the
+ * panel's own words for its code.
+ */
 export function refusalText(t: TFunction, err: unknown): string {
   if (isApiError(err)) {
     const reason = typeof err.details.reason === 'string' ? err.details.reason : '';
     if (err.code === 'CONFLICT') {
-      switch (reason) {
-        case 'edit_changed':
-        case 'step_changed':
-        case 'node_changed':
-        case 'node_not_complete':
-        case 'edit_missing':
-        case 'area_archived':
-          return t(`postsStudio.refusals.${reason}`);
+      if (reason === 'override_would_conflict') {
+        const count = Array.isArray(err.details.overrides) ? err.details.overrides.length : 1;
+        return t('postsStudio.refusals.override_would_conflict', { count: Math.max(1, count) });
       }
+      if ((CONFLICT_REASONS as readonly string[]).includes(reason)) return t(`postsStudio.refusals.${reason as 'edit_changed'}`);
+      if (!reason) return t('postsStudio.refusals.edit_changed');
     }
-    if (err.code === 'VALIDATION') return reason === 'node_unknown' ? t('postsStudio.refusals.node_unknown') : t('postsStudio.refusals.field');
+    if (err.code === 'VALIDATION') {
+      if ((INVALID_REASONS as readonly string[]).includes(reason)) return t(`postsStudio.refusals.${reason as 'node_unknown'}`);
+      return uploadErrorText(t, err) ?? t('postsStudio.refusals.field');
+    }
   }
-  return errorMessage(t, err);
+  return uploadErrorText(t, err) ?? errorMessage(t, err);
 }
 
-/** Whether `err` is a refusal that means "it changed since you read it": read again, never retry. */
+/** Whether `err` means "it changed since you read it": read again, never retry with a guess. */
 export function isChanged(err: unknown): boolean {
-  return isApiError(err) && err.code === 'CONFLICT' && ['edit_changed', 'step_changed', 'node_changed'].includes(String(err.details.reason ?? ''));
+  if (!isApiError(err) || err.code !== 'CONFLICT') return false;
+  const reason = String(err.details.reason ?? '');
+  return !reason || ['edit_changed', 'step_changed', 'node_changed', 'settings_changed'].includes(reason);
+}
+
+/** An upload that could not go, in the person's words (§5.6.5); `null` when it is not one of those. */
+export function uploadErrorText(t: TFunction, err: unknown): string | null {
+  const why = uploadRefusal(err);
+  if (!why) return null;
+  if (why === 'too_large' && isApiError(err) && typeof err.details.max_bytes === 'number') {
+    return t('postsPage.upload.too_large', { max: `${Math.floor(err.details.max_bytes / 1_000_000)} MB` });
+  }
+  return t(`postsPage.upload.${why}`, { max: '' });
 }
 
 /**

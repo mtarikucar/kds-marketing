@@ -165,7 +165,8 @@ export function StudioCanvas({ nodes, kind, selected, onSelect, orientation, row
         data-testid="studio-canvas"
         data-orientation={orientation}
         className="w-full"
-        style={{ height }}
+        // The library's credit sits on the canvas's own colour, light or dark.
+        style={{ height, ['--xy-attribution-background-color' as string]: 'transparent' }}
       >
         {/* A phone that turns, or a canvas that changes width, starts its view again. */}
         <ReactFlowProvider key={phone ? `phone:${Math.round(width)}` : 'desk'}>

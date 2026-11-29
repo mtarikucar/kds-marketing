@@ -7,6 +7,11 @@ export function workItemText(t: TFunction, item: WorkItem, tiktokWaiting = false
   switch (item.kind) {
     case 'content_area':
       return item.redo_note ? t('contentAreas.redoStatus', { note: item.redo_note }) : t('home.pending.content_area');
+    // The studio's two person items (design 2026-11-29 §10.5).
+    case 'content_step_approval':
+      return t('home.pending.content_step_approval');
+    case 'content_edit_conflict':
+      return t('home.pending.content_edit_conflict');
     case 'verify_capability':
       return item.stale
         ? t('home.pending.verify_capability_stale', { name: item.name })

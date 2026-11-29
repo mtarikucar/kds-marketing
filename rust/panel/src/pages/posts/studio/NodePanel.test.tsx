@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import tr from '@/i18n/tr.json';
 import type { StudioGraph, StudioNodeOut } from '@/api/postsStudio';
-import { mockFetch, renderAt, type FetchCall, type FetchRoutes } from '@/test/render';
+import { delayed, mockFetch, renderAt, type FetchCall, type FetchRoutes } from '@/test/render';
 import { setViewport } from '@/test/postsPage';
 import {
   AREA,
@@ -68,9 +68,9 @@ describe('each node kind', () => {
     expect(within(p).getByText(`${S.proposal.lead} 2. klibi 2 saniye kısalt.`)).toBeInTheDocument();
 
     await user.click(within(p).getByRole('button', { name: S.proposal.apply }));
-    await waitFor(() => expect(sent(calls, 'POST', COMMANDS)?.body).toMatchObject({ expected_revision: 14, commands: [{ op: 'proposal_accept', proposal: 'pr1' }] }));
+    await waitFor(() => expect(sent(calls, 'POST', COMMANDS)?.body).toMatchObject({ expected_revision: 14, commands: [{ op: 'proposal_accept', proposal: 'p15.0' }] }));
     await user.click(within(p).getByRole('button', { name: S.conflict.keep }));
-    await waitFor(() => expect(sent(calls, 'POST', COMMANDS)?.body).toMatchObject({ commands: [{ op: 'conflict_keep', override: 'ov9' }] }));
+    await waitFor(() => expect(sent(calls, 'POST', COMMANDS)?.body).toMatchObject({ commands: [{ op: 'conflict_keep', override: 'o9.0' }] }));
     await user.click(within(p).getByRole('button', { name: S.approve }));
     await waitFor(() => expect(sent(calls, 'POST', `/api/content/areas/${AREA}/studio/nodes/edit/approve`)?.body).toEqual({ fingerprint: 'fp-edit' }));
   });
@@ -84,12 +84,12 @@ describe('each node kind', () => {
     await user.type(cue, 'Yılbaşı için elde boyandı');
     fireEvent.blur(cue);
     await waitFor(() => expect(sent(calls, 'POST', COMMANDS)?.body).toMatchObject({
-      commands: [{ op: 'caption_edit', cue: 'q1', text: 'Yılbaşı için elde boyandı', expect: { text: 'Yılbaşı için elde boyanır' } }],
+      commands: [{ op: 'caption_edit', target: { kind: 'cue', id: 'q1' }, text: 'Yılbaşı için elde boyandı', expect: 'Yılbaşı için elde boyanır' }],
     }));
     const voice = within(p).getByRole('textbox', { name: S.captions.voice });
     await user.type(voice, ' Sipariş açık.');
     fireEvent.blur(voice);
-    await waitFor(() => expect(sent(calls, 'POST', COMMANDS)?.body).toMatchObject({ commands: [{ op: 'caption_edit', voice: true, expect: { text: 'Bu yılbaşı kupaları atölyemizde tek tek boyanıyor.' } }] }));
+    await waitFor(() => expect(sent(calls, 'POST', COMMANDS)?.body).toMatchObject({ commands: [{ op: 'caption_edit', target: { kind: 'voice' }, expect: 'Bu yılbaşı kupaları atölyemizde tek tek boyanıyor.' }] }));
     expect(within(p).getByText('Müzik · Sakin piyano')).toBeInTheDocument();
   });
 
@@ -137,7 +137,7 @@ describe('each node kind', () => {
     expect(within(candidates).getByText('Ajan · Görsel-5')).toBeInTheDocument();
     expect(within(candidates).getByText(S.candidates.ai)).toBeInTheDocument();
     await user.click(within(candidates).getByRole('button', { name: S.candidates.person }));
-    await waitFor(() => expect(sent(calls, 'POST', COMMANDS)?.body).toMatchObject({ commands: [{ op: 'replace', item: 'k1', candidate: 'a4', expect: { pick: 'a2' } }] }));
+    await waitFor(() => expect(sent(calls, 'POST', COMMANDS)?.body).toMatchObject({ commands: [{ op: 'replace', item: 'k1', candidate: 'a4', expect: { candidate: 'a2' } }] }));
 
     const formats = within(p).getByRole('region', { name: S.formats });
     expect(within(formats).getByRole('button', { name: /Dikey 4:5 · Sen kırptın/ })).toBeInTheDocument();
@@ -207,6 +207,41 @@ describe('each node kind', () => {
     await user.click(within(p).getByRole('button', { name: S.models.toSettings }));
     await waitFor(() => expect(router.state.location.search).toContain('settings=1&section=models'));
     expect(MODELS.declared).toHaveLength(4);
+  });
+});
+
+describe('lost changes and uploads', () => {
+  it('a trim a re-plan broke can only be dropped (cause range: not keepable)', async () => {
+    const user = userEvent.setup();
+    const edit = videoNodes().find((n) => n.id === 'edit')!;
+    const { calls } = open('edit', graphOf(), {
+      edit: nodeOut(edit, { edit: videoEdit({ conflicts: [{ id: 'o12.0', target: { kind: 'item', id: 'c2' }, field: 'out_ms', snapshot: { label: 'Fırça kupanın kenarında' }, at: new Date().toISOString(), cause: 'range' }] }) }),
+    });
+    const p = await ready();
+    const box = p.querySelector<HTMLElement>('[data-conflict="o12.0"]')!;
+    expect(box).toHaveTextContent(S.conflict.range);
+    expect(within(box).queryByRole('button', { name: S.conflict.keep })).not.toBeInTheDocument();
+    await user.click(within(box).getByRole('button', { name: S.conflict.drop }));
+    await waitFor(() => expect(sent(calls, 'POST', COMMANDS)?.body).toMatchObject({ commands: [{ op: 'conflict_drop', override: 'o12.0' }] }));
+  });
+
+  it('shows how far an upload has come, and Vazgeç gives its staged bytes up', async () => {
+    const user = userEvent.setup();
+    const { calls } = open('source', graphOf(), {}, { 'POST /api/studio/files/stream': delayed(1500, { id: 'f-1' }), 'DELETE /api/studio/files/stream': { discarded: true } });
+    const p = await ready();
+    await user.upload(within(p).getByTestId('node-upload'), new File(['mp4'], 'atolye.mp4', { type: 'video/mp4' }));
+    const progress = await within(p).findByTestId('node-upload-progress');
+    expect(within(progress).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
+    expect(progress).toHaveTextContent(S.upload.progress.replace('{{n}}', '0'));
+    await user.click(within(progress).getByRole('button', { name: S.upload.cancel }));
+    await waitFor(() => expect(sent(calls, 'DELETE', '/api/studio/files/stream')?.headers.get('X-Jeeta-Request-Key')).toBe(sent(calls, 'POST', '/api/studio/files/stream')?.headers.get('X-Jeeta-Request-Key')));
+  });
+
+  it('offers no upload where the server gives none (the node target is not on the server yet)', async () => {
+    const nodes = videoNodes().map((n) => ({ ...n, actions: { ...n.actions, upload: null } }));
+    open('source', graphOf({ nodes }));
+    const p = await ready();
+    expect(within(p).queryByRole('button', { name: S.upload.file })).not.toBeInTheDocument();
   });
 });
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { useTranslation } from 'react-i18next';
 import * as RadixSlider from '@radix-ui/react-slider';
 import { ArrowDown, ArrowUp, Clapperboard, GripVertical, Image as ImageIcon, Lock, MoreHorizontal, X } from 'lucide-react';
-import type { EditCommand, EditItem, EditView, LockField, MediaRef, StudioKind } from '@/api/postsStudio';
+import { itemTarget, type EditCommand, type EditItem, type EditView, type LockField, type MediaRef, type StudioKind } from '@/api/postsStudio';
 import {
   Button,
   cn,
@@ -101,7 +101,8 @@ export interface ClipListProps {
 
 export function ClipList({ edit, media, choices, kind, canEdit, send, onFrame, selected, onSelect }: ClipListProps) {
   const { t } = useTranslation();
-  const items = edit.items;
+  // A clip whose material is gone is not shown (§4.3); the removed ones stay for `Geri al`.
+  const items = edit.items.filter((i) => !i.missing);
   const list = useRef<HTMLOListElement>(null);
   const [drag, setDrag] = useState<{ id: string; from: number; over: number } | null>(null);
   const [replacing, setReplacing] = useState<EditItem | null>(null);
@@ -116,15 +117,33 @@ export function ClipList({ edit, media, choices, kind, canEdit, send, onFrame, s
     at += Math.max(0, item.out_ms - item.in_ms);
   }
 
-  const afterOf = (index: number) => (index > 0 ? items[index - 1].id : null);
-  /** Moves the item at `from` so it stands at `to` of the list without it. */
+  /** The live item before `id` in `list` (the merged view leaves the removed out): `null` first. */
+  const liveBefore = (list: EditItem[], id: string) => {
+    const live = list.filter((i) => !i.removed);
+    const at = live.findIndex((i) => i.id === id);
+    return at > 0 ? live[at - 1].id : null;
+  };
+  /**
+   * Moves the item at `from` so it stands at `to` of the list without it: `after` is the live item
+   * it then follows, `expect` the one it follows now, as the merged view has them.
+   */
   const moveTo = (from: number, to: number) => {
     if (to === from || to < 0 || to >= items.length) return;
     const item = items[from];
-    const rest = items.filter((_, i) => i !== from);
-    const after = to > 0 ? rest[to - 1].id : null;
-    send([{ op: 'move', item: item.id, after, expect: { after: afterOf(from) } }]);
+    const next = items.filter((_, i) => i !== from);
+    next.splice(to, 0, item);
+    const after = liveBefore(next, item.id);
+    const expect = liveBefore(items, item.id);
+    if (after === expect) return;
+    send([{ op: 'move', item: item.id, after, expect }]);
   };
+  /** One step up or down among the live rows (a removed row is passed over). */
+  const stepTo = (from: number, dir: -1 | 1) => {
+    let to = from + dir;
+    while (to >= 0 && to < items.length && items[to].removed) to += dir;
+    moveTo(from, to);
+  };
+  const live = items.filter((i) => !i.removed);
   const label = (index: number) => (photo ? t('postsStudio.items.item', { n: index + 1 }) : t('postsStudio.clip.n', { n: index + 1 }));
 
   const startDrag = (e: ReactPointerEvent<HTMLButtonElement>, id: string, from: number) => {
@@ -184,8 +203,8 @@ export function ClipList({ edit, media, choices, kind, canEdit, send, onFrame, s
                   onPointerUp={endDrag}
                   onPointerCancel={() => setDrag(null)}
                   onKeyDown={(e) => {
-                    if (e.key === 'ArrowUp') { e.preventDefault(); moveTo(index, index - 1); }
-                    if (e.key === 'ArrowDown') { e.preventDefault(); moveTo(index, index + 1); }
+                    if (e.key === 'ArrowUp') { e.preventDefault(); stepTo(index, -1); }
+                    if (e.key === 'ArrowDown') { e.preventDefault(); stepTo(index, 1); }
                   }}
                 >
                   <GripVertical aria-hidden="true" className="h-4 w-4" />
@@ -205,7 +224,7 @@ export function ClipList({ edit, media, choices, kind, canEdit, send, onFrame, s
               {item.removed ? (
                 <>
                   <span className={cn('rounded-full px-2 py-0.5 text-xs font-semibold', PILL.grey)}>{t('postsStudio.clip.removed')}</span>
-                  {canEdit && <Button size="sm" variant="outline" onClick={() => send([{ op: 'restore', item: item.id, expect: { removed: true } }])}>{t('postsStudio.clip.undo')}</Button>}
+                  {canEdit && <Button size="sm" variant="outline" onClick={() => send([{ op: 'restore', item: item.id }])}>{t('postsStudio.clip.undo')}</Button>}
                 </>
               ) : (
                 <>
@@ -215,13 +234,13 @@ export function ClipList({ edit, media, choices, kind, canEdit, send, onFrame, s
                   </span>
                   {canEdit && (
                     <div className="flex shrink-0 items-center">
-                      <IconButton size="sm" variant="ghost" aria-label={`${name}: ${t('postsStudio.clip.up')}`} disabled={index === 0} onClick={() => moveTo(index, index - 1)}>
+                      <IconButton size="sm" variant="ghost" aria-label={`${name}: ${t('postsStudio.clip.up')}`} disabled={live[0]?.id === item.id} onClick={() => stepTo(index, -1)}>
                         <ArrowUp className="h-4 w-4" />
                       </IconButton>
-                      <IconButton size="sm" variant="ghost" aria-label={`${name}: ${t('postsStudio.clip.down')}`} disabled={index === items.length - 1} onClick={() => moveTo(index, index + 1)}>
+                      <IconButton size="sm" variant="ghost" aria-label={`${name}: ${t('postsStudio.clip.down')}`} disabled={live.at(-1)?.id === item.id} onClick={() => stepTo(index, 1)}>
                         <ArrowDown className="h-4 w-4" />
                       </IconButton>
-                      <IconButton size="sm" variant="ghost" aria-label={`${name}: ${t('postsStudio.clip.remove')}`} onClick={() => send([{ op: 'remove', item: item.id, expect: { removed: false } }])}>
+                      <IconButton size="sm" variant="ghost" aria-label={`${name}: ${t('postsStudio.clip.remove')}`} onClick={() => send([{ op: 'remove', item: item.id, expect: false }])}>
                         <X className="h-4 w-4" />
                       </IconButton>
                       {(!photo || locks.length > 0 || onFrame) && (
@@ -235,7 +254,7 @@ export function ClipList({ edit, media, choices, kind, canEdit, send, onFrame, s
                             {!photo && <DropdownMenuItem onSelect={() => setReplacing(item)}>{t('postsStudio.clip.replace')}</DropdownMenuItem>}
                             {onFrame && <DropdownMenuItem onSelect={() => onFrame(item.id)}>{t('postsStudio.clip.frame')}</DropdownMenuItem>}
                             {locks.length > 0 && (
-                              <DropdownMenuItem onSelect={() => send(locks.map((field) => ({ op: 'unlock' as const, target: { item: item.id }, field })))}>
+                              <DropdownMenuItem onSelect={() => send(locks.map((field) => ({ op: 'unlock' as const, target: itemTarget(item.id), field })))}>
                                 {t('postsStudio.clip.unlock')}
                               </DropdownMenuItem>
                             )}
@@ -252,10 +271,10 @@ export function ClipList({ edit, media, choices, kind, canEdit, send, onFrame, s
                       disabled={!canEdit}
                       onCommit={(inMs, outMs) => {
                         const changed: { in_ms?: number; out_ms?: number } = {};
-                        const expect: { in_ms?: number; out_ms?: number } = {};
-                        if (inMs !== item.in_ms) { changed.in_ms = inMs; expect.in_ms = item.in_ms; }
-                        if (outMs !== item.out_ms) { changed.out_ms = outMs; expect.out_ms = item.out_ms; }
-                        if (changed.in_ms != null || changed.out_ms != null) send([{ op: 'trim', item: item.id, ...changed, expect }]);
+                        if (inMs !== item.in_ms) changed.in_ms = inMs;
+                        if (outMs !== item.out_ms) changed.out_ms = outMs;
+                        // `expect` is the whole range the person saw, whichever end moved.
+                        if (changed.in_ms != null || changed.out_ms != null) send([{ op: 'trim', item: item.id, ...changed, expect: { in_ms: item.in_ms, out_ms: item.out_ms } }]);
                       }}
                     />
                   )}
@@ -291,7 +310,7 @@ export function ClipList({ edit, media, choices, kind, canEdit, send, onFrame, s
                             material_id: id,
                             in_ms: 0,
                             out_ms: outMs,
-                            expect: { material: { material_id: replacing.material_id, in_ms: replacing.in_ms, out_ms: replacing.out_ms } },
+                            expect: replacing.material_id ? { material_id: replacing.material_id, in_ms: replacing.in_ms, out_ms: replacing.out_ms } : null,
                           }]);
                           setReplacing(null);
                         }}

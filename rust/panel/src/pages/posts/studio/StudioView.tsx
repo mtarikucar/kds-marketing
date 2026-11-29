@@ -167,7 +167,7 @@ export function StudioView({ place, go, rows, actions, top, brake, onResume }: S
   const select = useCallback((id: string) => go({ ...place, node: id }), [go, place]);
   const close = () => go({ ...place, node: undefined });
 
-  const gone = (isApiError(graph.error) && graph.error.code === 'NOT_FOUND') || !!graph.data?.archived;
+  const gone = isApiError(graph.error) && graph.error.code === 'NOT_FOUND';
   if (gone) {
     return (
       <>
@@ -216,6 +216,13 @@ export function StudioView({ place, go, rows, actions, top, brake, onResume }: S
       <PageHeader title={data.title} actions={actions} />
       <div className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]">
         {top}
+        {/* An archived production (§11.7): said, with the way back; its line stays to read. */}
+        {data.archived && (
+          <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface-muted px-4 py-2.5 text-sm">
+            <span className="min-w-0 flex-1">{t('postsStudio.gone')}</span>
+            <Button size="sm" variant="outline" asChild><Link to={placeHref({})}>{t('postsStudio.close')}</Link></Button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <ModeSwitch graph={data} allowed={allowed} />
           <KindAndAspects graph={data} allowed={allowed} />

@@ -4710,7 +4710,8 @@
         "approval": "It comes to you for approval",
         "posting_screen": "You approve every TikTok post yourself",
         "video_only": "Your accounts take only video; without a video the agent makes one from an image"
-      }
+      },
+      "uploadingPercent": "Uploading · {{n}}%"
     },
     "actions": {
       "toKnowledge": "Go to the knowledge base",
@@ -5033,6 +5034,14 @@
       "brake": "Stop all posting",
       "brakeHelp": "While it is on nothing goes out; switching it off lets the agent give the waiting posts a time again.",
       "models": "Models"
+    },
+    "upload": {
+      "too_many_uploads": "Too many uploads at once; try again when one is done.",
+      "too_large": "This file is too large (at most {{max}}).",
+      "type": "This kind of file is not taken.",
+      "cancelled": "The upload was stopped.",
+      "too_slow": "The connection is too slow for this file; try again on a faster one.",
+      "busy": "Too many uploads are going right now; try again in a moment."
     }
   },
   "postsStudio": {
@@ -5140,7 +5149,9 @@
       "photo": "Upload my own photo",
       "file": "Add a file",
       "done": "Your file was added.",
-      "refused": "This file is not taken."
+      "refused": "This file is not taken.",
+      "progress": "Uploading · {{n}}%",
+      "cancel": "Cancel"
     },
     "approve": "Approve this step",
     "approved": "You approved it.",
@@ -5152,7 +5163,8 @@
     "conflict": {
       "lead": "This change of yours lost its place",
       "keep": "Keep",
-      "drop": "Drop"
+      "drop": "Drop",
+      "range": "This trim no longer fits the new edit"
     },
     "clip": {
       "list": "Clips",
@@ -5359,7 +5371,18 @@
       "edit_missing": "You can change it once the agent writes the edit.",
       "area_archived": "This content is no longer listed.",
       "node_unknown": "This step is gone.",
-      "field": "This value was not taken."
+      "field": "This value was not taken.",
+      "override_would_conflict_one": "This would break another change of yours; undo or change that one first.",
+      "override_would_conflict_other": "This would break {{count}} other changes of yours; undo or change those first.",
+      "edit_from_later_release": "This edit was written by a newer update of Jeeta; reload the page and try again.",
+      "field_locked": "You locked this; unlock it first.",
+      "settings_changed": "The settings changed meanwhile; showing the latest.",
+      "material_not_in_area": "This file is not this content's.",
+      "withdraw_unconfirmed": "The posts could not be taken back from the platform yet; try again in a moment.",
+      "clip_out_of_range": "The clip runs past the end of its source.",
+      "not_keepable": "This change no longer fits the new edit; it can only be dropped.",
+      "kind_fixed": "This content's kind was set when the edit was written; it no longer changes.",
+      "model_unknown": "This model can no longer be chosen."
     },
     "loading": "Loading the studio",
     "error": "The studio could not be loaded.",

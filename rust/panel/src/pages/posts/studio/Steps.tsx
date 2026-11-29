@@ -93,9 +93,15 @@ function Step({ projectId, step, editable }: { projectId: string; step: NodeStep
   );
 }
 
-/** The node's steps (§7.3), the ones with something in them; the person may edit `editable` ones. */
+/**
+ * The node's steps (§7.3): the read gives every step of the node's span, reported or not; the
+ * reported ones show, and where the person may write, the step that completes the node too, so
+ * it can be written by hand before the agent gets to it. The person may edit `editable` ones.
+ */
 export function Steps({ projectId, steps, editable }: { projectId: string; steps: NodeStep[]; editable: readonly number[] }) {
-  const shown = steps.filter((s) => s.output || s.text || s.proposal || editable.includes(s.step));
+  const reported = steps.filter((s) => s.at || s.output || s.text || s.proposal);
+  const last = steps.at(-1);
+  const shown = last && editable.includes(last.step) && !reported.includes(last) ? [...reported, last] : reported;
   if (!shown.length) return null;
   return (
     <ol className="space-y-2">

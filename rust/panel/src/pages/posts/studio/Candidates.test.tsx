@@ -44,7 +44,7 @@ describe('the candidates', () => {
     const send = vi.fn();
     const { unmount } = render(<Candidates item={k1()} media={MEDIA} canEdit send={send} />);
     await user.click(screen.getByRole('button', { name: 'Ajan · Görsel-5' }));
-    expect(send).toHaveBeenLastCalledWith([{ op: 'replace', item: 'k1', candidate: 'a3', expect: { pick: 'a2' } }]);
+    expect(send).toHaveBeenLastCalledWith([{ op: 'replace', item: 'k1', candidate: 'a3', expect: { candidate: 'a2' } }]);
     await user.click(screen.getByRole('button', { name: S.agent }));
     expect(send).toHaveBeenCalledTimes(1);
     unmount();

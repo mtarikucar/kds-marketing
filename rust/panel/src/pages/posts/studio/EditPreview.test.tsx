@@ -89,7 +89,8 @@ describe('the player', () => {
     fireEvent.change(screen.getByRole('slider', { name: S.preview.position }), { target: { value: '12000' } });
     expect(screen.queryByText('Kadıköy · Cumartesi')).not.toBeInTheDocument();
     unmount();
-    show(videoEdit(), '16x9');
+    // The 16:9 render is fresh in the fixture: without it the timeline plays.
+    show(videoEdit({ renders: {} }), '16x9');
     fireEvent.change(screen.getByRole('slider', { name: S.preview.position }), { target: { value: '12000' } });
     expect(screen.getByText('Kadıköy · Cumartesi')).toBeInTheDocument();
   });
