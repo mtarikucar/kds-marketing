@@ -301,6 +301,7 @@ impl MaterialRepo for MemTenant {
     }
 
     async fn list_materials(&mut self) -> Result<Vec<Material>, AppError> {
+        self.tx.count_studio_read();
         let ws = self.ws;
         let mut out: Vec<Material> = self
             .lib()
@@ -530,6 +531,7 @@ impl MaterialRepo for MemTenant {
     }
 
     async fn brand(&mut self) -> Result<Option<jt_app::ports::compose::BrandRecord>, AppError> {
+        self.tx.count_studio_read();
         let ws = self.ws;
         Ok(self
             .lib()

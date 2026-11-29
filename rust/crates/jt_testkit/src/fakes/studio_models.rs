@@ -28,6 +28,7 @@ impl MemTenant {
 #[async_trait]
 impl StudioModelRepo for MemTenant {
     async fn models(&mut self) -> Result<Vec<ModelRow>, AppError> {
+        self.tx.count_studio_read();
         let mut rows: Vec<ModelRow> = self.model_rows().cloned().collect();
         rows.sort_by(|a, b| (a.api_key_id, &a.key).cmp(&(b.api_key_id, &b.key)));
         Ok(rows)
@@ -84,6 +85,7 @@ impl StudioModelRepo for MemTenant {
     }
 
     async fn model_settings(&mut self) -> Result<Option<ModelSettingsRecord>, AppError> {
+        self.tx.count_studio_read();
         let ws = self.ws;
         Ok(self
             .studio_store()

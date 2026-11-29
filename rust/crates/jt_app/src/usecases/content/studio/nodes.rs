@@ -97,17 +97,26 @@ pub fn kind(
     (None, KindBy::Undecided)
 }
 
-/// The production's formats (§2.4): the person's when set, else the agent's, else the base's.
+/// The production's formats (§2.4): the person's when set; else, once the agent wrote a plan, the
+/// plan's (its renders are keyed by them: step 3 cannot name others after it); else the agent's
+/// step 3.
 pub fn aspects(p: &ProductionProject, doc: Option<&EditDocument>) -> Vec<Aspect> {
     if !p.hints.aspects.is_empty() {
         return p.hints.aspects.clone();
     }
-    if let Some(s) = p.studio.as_ref().filter(|s| !s.aspects.is_empty()) {
-        return s.aspects.clone();
+    if let Some(b) = doc.and_then(|d| d.base.as_ref()) {
+        return b.aspects.clone();
     }
-    doc.and_then(|d| d.base.as_ref())
-        .map(|b| b.aspects.clone())
+    p.studio
+        .as_ref()
+        .map(|s| s.aspects.clone())
         .unwrap_or_default()
+}
+
+/// The formats a plan fixed (§2.4): a step-3 report naming others is kept aside.
+pub fn aspects_by_plan(doc: Option<&EditDocument>) -> Option<&[Aspect]> {
+    doc.and_then(|d| d.base.as_ref())
+        .map(|b| b.aspects.as_slice())
 }
 
 /// Whether the person chose the formats (`hints.aspects`): the agent's are then kept aside.
@@ -125,24 +134,62 @@ pub fn aspect_fits(format: PostFormat, aspect: Aspect) -> bool {
     }
 }
 
-/// The node a step of the workflow belongs to (§2.1, §2.2): steps 1–6 `idea`; video 7–8
-/// `script`, 9 `material`, 10 the first of `edit`, `voice`, `cover` not complete (`edit` when
-/// all are), 11–14 `versions`; photo 7, 8 and 12 `text`, 9 `material`, 10–11 `image`, 13–14
-/// `versions`. Undecided: steps 1–6 `idea`, later ones `idea` too (the graph has no node past it).
-pub fn node_of_step(kind: Option<StudioKind>, step: u8, pipeline: &Pipeline) -> &'static str {
-    match (kind, step) {
-        (_, 1..=6) | (None, _) => "idea",
-        (Some(StudioKind::Video), 7 | 8) => "script",
-        (Some(_), 9) => "material",
-        (Some(StudioKind::Video), 10) => ["edit", "voice", "cover"]
+/// The nodes a step of the workflow belongs to (§2.1, §2.2), each a node id of `pipeline`: steps
+/// 1–6 `idea`; video 7–8 `script`, 9 `material`, 10 the first of `edit`, `voice`, `cover` not
+/// complete (`edit` when all are), 11–14 every format's branch (`versions:{aspect}`); photo 7, 8
+/// and 12 `text`, 9 `material`, 10–11 `image`, 13–14 every branch. Undecided: every step `idea`
+/// (the graph has no node past it). A step past the pipeline's nodes (a legacy production has no
+/// branch) is its last node's. The first is the node a gate judges the report by; a report
+/// answers the requests at every one.
+pub fn nodes_of_step(kind: Option<StudioKind>, step: u8, pipeline: &Pipeline) -> Vec<String> {
+    let one = |id: &str| vec![id.to_owned()];
+    let branches = || {
+        let ids: Vec<String> = pipeline
+            .nodes
+            .iter()
+            .filter(|n| n.key == NodeKey::Versions)
+            .map(|n| n.id.clone())
+            .collect();
+        if ids.is_empty() {
+            pipeline
+                .nodes
+                .last()
+                .map_or_else(|| vec!["idea".to_owned()], |n| vec![n.id.clone()])
+        } else {
+            ids
+        }
+    };
+    let ids = match (kind, step) {
+        (_, 1..=6) | (None, _) => one("idea"),
+        (Some(StudioKind::Video), 7 | 8) => one("script"),
+        (Some(_), 9) => one("material"),
+        (Some(StudioKind::Video), 10) => one(["edit", "voice", "cover"]
             .into_iter()
             .find(|id| pipeline.node(id).is_some_and(|n| !n.complete))
-            .unwrap_or("edit"),
-        (Some(StudioKind::Video), _) => "versions",
-        (Some(StudioKind::Photo), 7 | 8 | 12) => "text",
-        (Some(StudioKind::Photo), 10 | 11) => "image",
-        (Some(StudioKind::Photo), _) => "versions",
-    }
+            .unwrap_or("edit")),
+        (Some(StudioKind::Video), _) => branches(),
+        (Some(StudioKind::Photo), 7 | 8 | 12) => one("text"),
+        (Some(StudioKind::Photo), 10 | 11) => one("image"),
+        (Some(StudioKind::Photo), _) => branches(),
+    };
+    // A node a legacy production does not draw (`voice`, `cover`) is its last one's.
+    ids.into_iter()
+        .map(|id| {
+            if pipeline.node(&id).is_some() {
+                id
+            } else {
+                pipeline.nodes.last().map_or(id, |n| n.id.clone())
+            }
+        })
+        .collect()
+}
+
+/// The node a gate judges a report of `step` by: the first of [`nodes_of_step`].
+pub fn node_of_step(kind: Option<StudioKind>, step: u8, pipeline: &Pipeline) -> String {
+    nodes_of_step(kind, step, pipeline)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| "idea".to_owned())
 }
 
 /// The steps a step node spans (§2.1, §2.2).
@@ -599,6 +646,15 @@ pub fn next(pipeline: &Pipeline, requests: &[Option<String>]) -> Next {
         return Next {
             node: n.id.clone(),
             aspect: n.aspect,
+            because: Because::FirstIncomplete,
+        };
+    }
+    // An undecided production's graph stops at `idea`: what follows starts once step 3 or a plan
+    // names the kind, so nothing is to deliver yet.
+    if pipeline.kind.is_none() {
+        return Next {
+            node: NodeKey::Idea.key().to_owned(),
+            aspect: None,
             because: Because::FirstIncomplete,
         };
     }

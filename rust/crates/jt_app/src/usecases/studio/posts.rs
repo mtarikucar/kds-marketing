@@ -756,6 +756,15 @@ pub(crate) async fn posts_propose_locked(
         );
     let lib = super::materials::library(r, latest).await?;
 
+    // A source's preview proxy is never a post medium (design 2026-11-29 §5.5).
+    for (index, p) in i.posts.iter().enumerate() {
+        crate::usecases::content::studio::renders::refuse_proxies(
+            r,
+            p.material_ids.iter().copied(),
+            index,
+        )
+        .await?;
+    }
     let mut refusals: Vec<ItemRefusal> = Vec::new();
     let mut checked: Vec<(usize, Checked)> = Vec::new();
     for (index, p) in i.posts.iter().enumerate() {

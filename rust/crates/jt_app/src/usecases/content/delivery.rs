@@ -158,15 +158,14 @@ async fn held_versions(
     r: &mut dyn crate::ports::TenantRepos,
     ctx: &Ctx,
     strategy: jt_strategy::StrategyVersionId,
-    p: &ProductionProject,
+    loaded: &studio::Loaded,
     versions: &[PackageVersion],
     assigned: &[bool],
 ) -> Result<Vec<Value>, AppError> {
-    let available = projects::available_material_ids(r, p).await?;
+    let available = &loaded.available;
     let hypotheses = r.hypotheses().list(strategy).await?;
     // The words a studio render carries go out inside it (design 2026-11-29 D38).
-    let loaded = studio::load(r, p).await?;
-    let words = studio::deliver::texts(&loaded);
+    let words = studio::deliver::texts(loaded);
     let mut held = Vec::new();
     for (index, v) in versions.iter().enumerate() {
         let mut findings: Vec<Value> = Vec::new();
@@ -365,7 +364,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
     // as a refused delivery.
     let loaded = studio::load(r.as_mut(), &p).await?;
     studio::deliver::check(r.as_mut(), &p, &loaded, &versions, ctx.now).await?;
-    let held = held_versions(d, r.as_mut(), ctx, frame.id, &p, &versions, &assigned).await?;
+    let held = held_versions(d, r.as_mut(), ctx, frame.id, &loaded, &versions, &assigned).await?;
     if !held.is_empty() {
         p.refused = p.refused.saturating_add(1);
         p.refusal = Some(RefusedDelivery {
@@ -458,12 +457,13 @@ pub async fn delivery_accept(
     };
     // The owner's request is the hypothesis only of the versions the server gave it, as the
     // delivery recorded them (§3.5): one whose agent named it stays refused `hypothesis_reserved`.
+    let loaded = studio::load(r.as_mut(), &p).await?;
     let held = held_versions(
         d,
         r.as_mut(),
         ctx,
         frame.id,
-        &p,
+        &loaded,
         &kept.versions,
         &kept.assigned,
     )

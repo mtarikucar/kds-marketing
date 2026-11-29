@@ -161,16 +161,52 @@ pub(crate) async fn effective(
         .await?
         .map(|s| s.settings)
         .unwrap_or_default();
+    let own = p.studio.as_ref().is_some_and(|s| !s.models.is_empty());
+    if !own && settings.defaults.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let facts = ModelFacts {
+        settings,
+        models: r.studio_models().models().await?,
+        revoked: revoked(r).await?,
+    };
+    Ok(effective_in(&facts, p))
+}
+
+/// What the effective choice of any production reads (§9.5), read once per call however many
+/// it judges: the workspace's settings, its declared models and its revoked keys.
+pub(crate) struct ModelFacts {
+    settings: ModelSettings,
+    models: Vec<ModelRow>,
+    revoked: BTreeSet<ApiKeyId>,
+}
+
+impl ModelFacts {
+    pub(crate) async fn read(r: &mut dyn TenantRepos) -> Result<ModelFacts, AppError> {
+        Ok(ModelFacts {
+            settings: r
+                .studio_models()
+                .model_settings()
+                .await?
+                .map(|s| s.settings)
+                .unwrap_or_default(),
+            models: r.studio_models().models().await?,
+            revoked: revoked(r).await?,
+        })
+    }
+}
+
+/// [`effective`] over [`ModelFacts`]: no read.
+pub(crate) fn effective_in(
+    f: &ModelFacts,
+    p: &ProductionProject,
+) -> BTreeMap<JobKind, EffectiveModel> {
+    let (settings, models, revoked) = (&f.settings, &f.models, &f.revoked);
     let own = p
         .studio
         .as_ref()
         .map(|s| s.models.clone())
         .unwrap_or_default();
-    if own.is_empty() && settings.defaults.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    let models = r.studio_models().models().await?;
-    let revoked = revoked(r).await?;
     let mut out = BTreeMap::new();
     for &kind in JobKind::ALL {
         let choices = [
@@ -203,7 +239,7 @@ pub(crate) async fn effective(
             out.insert(kind, e);
         }
     }
-    Ok(out)
+    out
 }
 
 /// What a run names of its model (§8.1): the declared model of the caller's key, its job kind
@@ -237,7 +273,24 @@ pub(crate) async fn run_model(
         .into_iter()
         .find(|m| Some(m.api_key_id) == api_key && m.key == key && m.status == ModelStatus::Live)
         .ok_or_else(|| refused("model_not_declared", json!({"model_key": key})))?;
-    let job_kind = job_kind.or_else(|| (model.kinds.len() == 1).then(|| model.kinds[0]));
+    // The job kind is the run's: one the model has, named unless the model has only one (the
+    // AI flag of a render reads it, §5.2).
+    let job_kind = match job_kind {
+        Some(k) if !model.kinds.contains(&k) => {
+            return Err(AppError::validation(
+                "the model does not do that job kind",
+                json!({"field": "job_kind", "reason": "not_of_model", "kinds": model.kinds}),
+            ));
+        }
+        Some(k) => Some(k),
+        None if model.kinds.len() == 1 => Some(model.kinds[0]),
+        None => {
+            return Err(AppError::validation(
+                "name the job kind: the model does several",
+                json!({"field": "job_kind", "reason": "required", "kinds": model.kinds}),
+            ));
+        }
+    };
     let deviation = match job_kind {
         Some(k) => effective(r, p)
             .await?
@@ -321,47 +374,62 @@ pub async fn models_declare(d: &Deps, ctx: &Ctx, i: DeclareInput) -> Result<Decl
             retired += 1;
         }
     }
+    // A model named again as it stands is not written again.
+    let mut written = 0usize;
     for m in &i.models {
         let old = existing.iter().find(|x| x.key == m.key);
-        r.studio_models()
-            .save_model(&ModelRow {
-                id: old.map_or_else(|| StudioModelId(d.ids.uuid()), |o| o.id),
-                api_key_id: key,
-                key: m.key.clone(),
-                label: m.label.trim().to_owned(),
-                provider: m.provider.trim().to_owned(),
-                kinds: m.kinds.clone(),
-                price: m.price.clone(),
-                note: m.note.trim().to_owned(),
-                status: ModelStatus::Live,
-                declared_at: old.map_or(ctx.now, |o| o.declared_at),
-                updated_at: ctx.now,
-            })
-            .await?;
+        let row = ModelRow {
+            id: old.map_or_else(|| StudioModelId(d.ids.uuid()), |o| o.id),
+            api_key_id: key,
+            key: m.key.clone(),
+            label: m.label.trim().to_owned(),
+            provider: m.provider.trim().to_owned(),
+            kinds: m.kinds.clone(),
+            price: m.price.clone(),
+            note: m.note.trim().to_owned(),
+            status: ModelStatus::Live,
+            declared_at: old.map_or(ctx.now, |o| o.declared_at),
+            updated_at: ctx.now,
+        };
+        if old.is_some_and(|o| {
+            ModelRow {
+                updated_at: o.updated_at,
+                ..row.clone()
+            } == *o
+        }) {
+            continue;
+        }
+        r.studio_models().save_model(&row).await?;
+        written += 1;
     }
     let stored = r.studio_models().model_settings().await?;
     let mut settings = stored
         .as_ref()
         .map(|s| s.settings.clone())
         .unwrap_or_else(ModelSettings::default);
-    settings.declared.insert(key, ctx.now);
-    let revision = stored.as_ref().map_or(1, |s| s.revision + 1);
-    r.studio_models()
-        .save_model_settings(&ModelSettingsRecord {
-            settings: settings.clone(),
-            revision,
-            updated_at: ctx.now,
-        })
-        .await?;
-    r.ledger()
-        .append(ledger_entry(
-            ctx,
-            "content.models.declared",
-            "api_key",
-            key,
-            json!({"api_key_id": key, "declared": i.models.len(), "retired": retired}),
-        )?)
-        .await?;
+    // A declaration that changes nothing writes nothing: the settings' revision, which a
+    // person's change of the defaults names, moves only when something moved.
+    let first = !settings.declared.contains_key(&key);
+    if first || written > 0 || retired > 0 {
+        settings.declared.insert(key, ctx.now);
+        let revision = stored.as_ref().map_or(1, |s| s.revision + 1);
+        r.studio_models()
+            .save_model_settings(&ModelSettingsRecord {
+                settings: settings.clone(),
+                revision,
+                updated_at: ctx.now,
+            })
+            .await?;
+        r.ledger()
+            .append(ledger_entry(
+                ctx,
+                "content.models.declared",
+                "api_key",
+                key,
+                json!({"api_key_id": key, "declared": i.models.len(), "retired": retired}),
+            )?)
+            .await?;
+    }
     let revoked = revoked(r.as_mut()).await?;
     let models = r
         .studio_models()

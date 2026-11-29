@@ -2284,3 +2284,65 @@ fn an_erased_document_keeps_no_text() {
     // The next write goes through as on any document.
     person_trim(&mut doc, "c1", Some(10), None);
 }
+
+/// The person's layer has its own bound (§4.7): calls of caption edits go through until the
+/// person's changes alone would pass [`MAX_PERSON_BYTES`], with a base far under its own; a plan
+/// over that layer is never refused for it (D9).
+#[test]
+fn the_person_s_layer_is_bounded_on_its_own() {
+    let mut b = base();
+    b.captions = (0..400u32)
+        .map(|n| cue(&format!("k{n}"), n * 25, n * 25 + 20, "x"))
+        .collect();
+    let mut doc = EditDocument::new(StudioKind::Video);
+    doc.plan(b.clone(), 0, &area()).expect("the first plan");
+    assert!(serde_json::to_vec(&doc.base).unwrap().len() < MAX_EDIT_BYTES / 2);
+    let long = "y".repeat(MAX_CUE_CHARS);
+    let mut edited = 0u32;
+    let refusal = loop {
+        let commands: Vec<Command> = (edited..edited + 20)
+            .map(|n| Command::CaptionEdit {
+                target: Target::Cue(id(&format!("k{n}"))),
+                text: long.clone(),
+                expect: Some(json!("x")),
+            })
+            .collect();
+        let rev = doc.revision;
+        match doc.apply(&by_person(), AT, rev, commands, &area()) {
+            Ok(_) => edited += 20,
+            Err(e) => break e,
+        }
+        assert!(edited < 400, "the person's layer never met its bound");
+    };
+    match refusal {
+        EditRefusal::Invalid { field, reason, .. } => {
+            assert_eq!((field.as_str(), reason), ("edit", "edit_too_large"))
+        }
+        other => panic!("{other:?}"),
+    }
+    let person = serde_json::to_vec(&doc.overrides).unwrap().len();
+    assert!(person <= MAX_PERSON_BYTES && person > MAX_PERSON_BYTES * 3 / 4);
+    plan(&mut doc, b).expect("a plan over the person's layer");
+}
+
+/// Every video format has a cover key, a cover chosen or not: a cover image registered while
+/// none is chosen is fresh until one is (§5.3).
+#[test]
+fn every_format_has_a_cover_key() {
+    let mut b = base();
+    b.cover = None;
+    let mut doc = EditDocument::new(StudioKind::Video);
+    doc.plan(b, 0, &area()).expect("the first plan");
+    let before = doc.merged(&area()).fingerprints();
+    assert!(before.contains_key("cover:9x16") && before.contains_key("cover:16x9"));
+    let c = Command::CoverSet {
+        cover: CoverRef::Frame {
+            item: id("c2"),
+            at_ms: 1500,
+        },
+        expect: Some(Value::Null),
+    };
+    person_does(&mut doc, vec![c]);
+    let after = doc.merged(&area()).fingerprints();
+    assert_ne!(before["cover:9x16"], after["cover:9x16"]);
+}

@@ -202,8 +202,10 @@ pub enum WorkKind {
         project_id: uuid::Uuid,
         expected_revision: u64,
         redo_note: Option<String>,
-        /// What the studio expects next of the area (design 2026-11-29 §10.5).
-        studio: Box<super::content::studio::StudioSummary>,
+        /// What the studio expects next of the area (design 2026-11-29 §10.5); absent when it
+        /// could not be read (`jeeta.content.studio_get` says it).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        studio: Option<Box<super::content::studio::StudioSummary>>,
     },
     /// An agent key that holds `content.work` and never declared its generation models (design
     /// 2026-11-29 §9.2, §10.5).
@@ -655,6 +657,9 @@ async fn pending_as_seen(
         let person = super::studio::library::person(ctx).is_some();
         let work = ctx.permissions.contains(&Permission::ContentWork);
         let manage = ctx.permissions.contains(&Permission::ContentManage);
+        // What the studio's summaries share, read once for every area offered (§14.1), and only
+        // when one is; a summary that cannot be made leaves `studio` out, never the item.
+        let mut facts: Option<Option<super::content::studio::SummaryFacts>> = None;
         for p in repos
             .studio_projects()
             .list_areas(false, None, None)
@@ -662,13 +667,26 @@ async fn pending_as_seen(
         {
             // No area is offered before the first frame: its delivery could not be accepted.
             if agent && work && frame.is_some() && p.needs_agent(ctx.now) {
-                let studio = super::content::studio::summary(repos.as_mut(), ctx, &p).await?;
+                if facts.is_none() {
+                    facts = Some(
+                        super::content::studio::SummaryFacts::read(repos.as_mut())
+                            .await
+                            .ok(),
+                    );
+                }
+                let studio = match facts.as_ref().and_then(Option::as_ref) {
+                    Some(f) => super::content::studio::summary(repos.as_mut(), ctx, f, &p)
+                        .await
+                        .ok()
+                        .map(Box::new),
+                    None => None,
+                };
                 projects.push(WorkItem {
                     kind: WorkKind::ContentArea {
                         project_id: p.id,
                         expected_revision: p.revision,
                         redo_note: p.redo.as_ref().map(|r| r.note.clone()),
-                        studio: Box::new(studio),
+                        studio,
                     },
                     priority: 3,
                     hint: CONTENT_AREA_HINT.into(),
@@ -721,8 +739,9 @@ async fn pending_as_seen(
         projects.push(WorkItem {
             kind: WorkKind::StudioModelsDeclare,
             priority: 3,
-            hint: "Declare the generation models you can call (jeeta.content.models_declare); \
-                   send an empty list if you have none."
+            hint: "Optional, once: if you call generation models (video, image, voice, music), \
+                   list them with jeeta.content.models_declare so the person can choose defaults; \
+                   if you call none, send an empty list. Nothing else waits on it."
                 .into(),
         });
     }

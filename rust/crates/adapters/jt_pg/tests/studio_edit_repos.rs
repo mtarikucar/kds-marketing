@@ -116,6 +116,54 @@ async fn refuses(tx: &mut TenantTx<'_>, sql: &str) {
         .unwrap();
 }
 
+/// The log's one redaction is exactly `jt_studio::edit::redact_commands` of its commands (0059):
+/// the texts go, and a redaction that also moves a time, whatever writes it, is refused.
+#[tokio::test]
+async fn a_redaction_takes_out_texts_and_nothing_else() {
+    let db = TestDb::new().await;
+    let (ws, area) = seeded(&db, "studio-redact-texts").await;
+    let pg = PgUnitOfWork::new(db.pool.clone());
+    let mut t = pg.tenant(ws).await.unwrap();
+    let doc = t.studio_edits().edit_of_area(area).await.unwrap().unwrap();
+    let commands = vec![
+        serde_json::json!({"op": "caption_edit", "target": {"kind": "cue", "id": "k1"},
+                           "text": "Merhaba", "expect": "Selam"}),
+        serde_json::json!({"op": "plan", "base": {
+            "items": [{"id": "c1", "label": "Açılış", "in_ms": 0, "out_ms": 4000}],
+            "captions": [{"id": "k1", "start_ms": 0, "end_ms": 900, "text": "Selam"}]}}),
+    ];
+    t.studio_edits()
+        .append_edit_log(&jt_app::ports::studio_edits::EditLogRow {
+            commands: commands.clone(),
+            ..contract::log_row(doc.id, 2)
+        })
+        .await
+        .unwrap();
+    t.commit().await.unwrap();
+    let redacted = jt_studio::edit::redact_commands(&commands);
+    assert_eq!(redacted[1]["base"]["captions"][0]["text"], "");
+    let mut moved = redacted.clone();
+    moved[1]["base"]["captions"][0]["start_ms"] = serde_json::json!(100);
+    let mut tx = TenantTx::begin(&db.pool, ws).await.unwrap();
+    let update = "update studio_edit_log set commands = $1, redacted_at = now() where revision = 2";
+    sqlx::query("savepoint s").execute(tx.conn()).await.unwrap();
+    let e = sqlx::query(update)
+        .bind(serde_json::json!(moved))
+        .execute(tx.conn())
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("append-only"), "{e}");
+    sqlx::query("rollback to savepoint s")
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    sqlx::query(update)
+        .bind(serde_json::json!(redacted))
+        .execute(tx.conn())
+        .await
+        .unwrap();
+}
+
 /// The log is append-only and a finished run never changes, whatever writes them, but for one
 /// redaction each (a person's erasure); a running run may still be finished.
 #[tokio::test]
@@ -134,18 +182,24 @@ async fn the_log_and_a_finished_run_are_fixed() {
         "update studio_runs set redacted_at = now() where status <> 'running'",
         "update studio_runs set prompt = null, params = null, summary = null, \
          redacted_at = now(), tool = 'other' where status <> 'running'",
-        // A redaction keeps every command's op, target, item and field (0059).
-        "update studio_edit_log set commands = '[{\"op\": \"move\", \"item\": \"c1\"}]', \
+        // A redaction changes the commands' texts and nothing else (0059): not an op, an item,
+        // a number or a field's presence.
+        "update studio_edit_log set commands = '[{\"op\": \"move\", \"item\": \"c1\", \
+         \"in_ms\": 100}]', redacted_at = now()",
+        "update studio_edit_log set commands = '[{\"op\": \"trim\", \"item\": \"c1\"}]', \
          redacted_at = now()",
-        "update studio_edit_log set commands = '[{\"op\": \"trim\"}]', redacted_at = now()",
+        "update studio_edit_log set commands = '[{\"op\": \"trim\", \"item\": \"c1\", \
+         \"in_ms\": 200}]', redacted_at = now()",
+        "update studio_edit_log set commands = '[{\"op\": \"trim\", \"item\": \"c2\", \
+         \"in_ms\": 100}]', redacted_at = now()",
     ];
     for sql in refused {
         refuses(&mut tx, sql).await;
     }
-    // The redactions go through, once.
+    // The redactions go through, once (the row holds no text: its commands stay as they are).
     sqlx::query(
-        "update studio_edit_log set commands = '[{\"op\": \"trim\", \"item\": \"c1\"}]', \
-         redacted_at = now()",
+        "update studio_edit_log set commands = '[{\"op\": \"trim\", \"item\": \"c1\", \
+         \"in_ms\": 100}]', redacted_at = now()",
     )
     .execute(tx.conn())
     .await

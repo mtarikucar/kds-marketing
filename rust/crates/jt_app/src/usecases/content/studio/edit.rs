@@ -2,7 +2,7 @@
 //! `content.edit_plan`, the agent's whole base, and `content.edit_command`, single fields by
 //! either actor (the actor decides the layer, D7). Each accepted call stores the document at its
 //! next revision, one log row and one ledger entry, in one transaction (§4.9).
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -19,7 +19,6 @@ use crate::{
     ctx::Ctx,
     error::{AppError, ErrorCode},
     ports::{
-        TenantRepos,
         production_projects::{AREA_LEASE, NodeApproval, ProductionProject},
         studio_edits::EditRecord,
     },
@@ -31,7 +30,7 @@ use crate::{
     },
 };
 
-use super::{EditView, Loaded, actor_of, from_edit, gates, nodes, refused, store};
+use super::{EditView, actor_of, from_edit, gates, nodes, refused, store};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -107,67 +106,71 @@ pub struct CommandOut {
     pub stale_aspects: Vec<Aspect>,
 }
 
-/// The aspects of the render keys among `keys` (`9x16`, `9x16:p1`, `cover:9x16`).
+/// The formats whose render is due among render keys `keys` (`9x16`, `9x16:p1`): a cover image
+/// (`cover:9x16`) is not a format's render, and a stale one never makes its cut due.
 pub(crate) fn aspects_of(keys: &[String]) -> Vec<Aspect> {
     let set: BTreeSet<Aspect> = keys
         .iter()
-        .filter_map(|k| {
-            let k = k.strip_prefix("cover:").unwrap_or(k);
-            Aspect::parse(k.split(':').next().unwrap_or(k))
-        })
+        .filter(|k| !k.starts_with("cover:"))
+        .filter_map(|k| Aspect::parse(k.split(':').next().unwrap_or(k)))
         .collect();
     set.into_iter().collect()
 }
 
-/// The materials a base names (its clips, candidates and a still cover) that the document has
-/// read no head of yet.
-fn unread(doc: &EditDocument, base: &EditBase) -> Vec<MaterialId> {
+/// The heads of the videos a plan names (its clips, candidates and a still cover) that the
+/// production's document has read none of yet (§5.4), read under no transaction and with no lock
+/// held (a head is a few reads of the file store each), as `render_add` reads its file's. Which
+/// of them are the area's videos is decided under the lock; a head the store cannot read now
+/// stays unknown (the clip is not checked against it).
+async fn plan_heads(
+    d: &Deps,
+    ctx: &Ctx,
+    i: &PlanInput,
+) -> Result<BTreeMap<MaterialId, SourceFacts>, AppError> {
     let mut ids: BTreeSet<MaterialId> = BTreeSet::new();
-    for i in &base.items {
-        ids.extend(i.material_id);
-        ids.extend(i.candidates.iter().map(|c| c.material_id));
+    for item in &i.items {
+        ids.extend(item.material_id);
+        ids.extend(item.candidates.iter().map(|c| c.material_id));
     }
-    if let Some(CoverRef::Still { material_id }) = &base.cover {
+    if let Some(CoverRef::Still { material_id }) = &i.cover {
         ids.insert(*material_id);
     }
-    ids.into_iter()
-        .filter(|m| !doc.sources.contains_key(m))
-        .collect()
-}
-
-/// Reads the head of each video among `ids` that is a material of the area, once (§5.4): its
-/// length and size go to the document's `sources`, so a clip is checked against them.
-async fn read_heads(
-    d: &Deps,
-    r: &mut dyn TenantRepos,
-    loaded: &Loaded,
-    doc: &mut EditDocument,
-    ids: &[MaterialId],
-) -> Result<(), AppError> {
-    for id in ids {
-        if loaded.media.medium(*id) != Some(Medium::Video) {
-            continue;
+    let files = {
+        let mut r = library::open(d, ctx, Permission::ContentWork).await?;
+        let known: BTreeSet<MaterialId> = r
+            .studio_edits()
+            .edit_of_area(i.project_id)
+            .await?
+            .map(|e| e.document.sources.keys().copied().collect())
+            .unwrap_or_default();
+        let mut files = Vec::new();
+        for id in ids.difference(&known) {
+            let Some(m) = r.studio_materials().get_material(*id).await? else {
+                continue;
+            };
+            if m.erased_at.is_some() || !m.mime.starts_with("video/") {
+                continue;
+            }
+            if let Some(file) = r.studio().get_file(m.file_id).await? {
+                files.push((*id, file));
+            }
         }
-        let Some(m) = r.studio_materials().get_material(*id).await? else {
-            continue;
-        };
-        let Some(file) = r.studio().get_file(m.file_id).await? else {
-            continue;
-        };
-        // A head the store cannot read now stays unknown: the clip is not checked against it.
-        let Ok(head) = library::head_of(d, &file).await else {
-            continue;
-        };
-        doc.sources.insert(
-            *id,
-            SourceFacts {
-                duration_ms: head.duration_ms,
-                width: head.width,
-                height: head.height,
-            },
-        );
+        files
+    };
+    let mut facts = BTreeMap::new();
+    for (id, file) in files {
+        if let Ok(head) = library::head_of(d, &file).await {
+            facts.insert(
+                id,
+                SourceFacts {
+                    duration_ms: head.duration_ms,
+                    width: head.width,
+                    height: head.height,
+                },
+            );
+        }
     }
-    Ok(())
+    Ok(facts)
 }
 
 /// The production's kind a plan must have: the person's or the document's are fixed; the
@@ -202,6 +205,7 @@ pub async fn edit_plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<PlanOut, App
     let agent = areas::agent(ctx)?;
     files::key(&i.request_key)?;
     let payload = json!(hash_token(&files::encode(&i)?.to_string()));
+    let heads = plan_heads(d, ctx, &i).await?;
     let mut r = library::open(d, ctx, Permission::ContentWork).await?;
     r.studio_control().lock_control().await?;
     let action = format!("content.edit_plan:{agent}");
@@ -227,7 +231,10 @@ pub async fn edit_plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<PlanOut, App
         out.edit = EditView::of(record, &loaded.media);
         return Ok(out);
     }
-    let mut p = projects::load(r.as_mut(), i.project_id, None, true).await?;
+    let mut p = projects::load(r.as_mut(), i.project_id, None, false).await?;
+    if p.archived {
+        return Err(refused("area_archived", json!({})));
+    }
     areas::claim(&p, ctx, &i.claim_token)?;
     let mut loaded = super::load(r.as_mut(), &p).await?;
     plan_kind(&p, loaded.doc(), i.kind)?;
@@ -277,8 +284,12 @@ pub async fn edit_plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<PlanOut, App
         cover: i.cover,
     };
     let mut doc = record.document.clone();
-    let heads = unread(&doc, &base);
-    read_heads(d, r.as_mut(), &loaded, &mut doc, &heads).await?;
+    // What the heads said of the area's videos, once each (§5.4): a clip is checked against them.
+    for (id, facts) in heads {
+        if loaded.media.medium(id) == Some(Medium::Video) && !doc.sources.contains_key(&id) {
+            doc.sources.insert(id, facts);
+        }
+    }
     let written = doc
         .plan(base, i.expected_base, &loaded.media)
         .map_err(from_edit)?;

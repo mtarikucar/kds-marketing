@@ -439,6 +439,24 @@ async fn submit(
             return replayed(r.as_mut(), v, ctx.now).await;
         }
         let (s, frame, subject, _) = validate(r.as_mut(), ctx, &i).await?;
+        // A source's preview proxy is never a post medium (design 2026-11-29 §5.5).
+        let files_of = |media: &[MediaAsset]| -> Vec<FileId> {
+            media
+                .iter()
+                .filter_map(|m| match m {
+                    MediaAsset::File { id } => Some(*id),
+                    _ => None,
+                })
+                .collect()
+        };
+        for (index, id) in files_of(&i.media)
+            .into_iter()
+            .chain(i.adaptations.values().flat_map(|a| files_of(&a.media)))
+            .enumerate()
+        {
+            crate::usecases::content::studio::renders::refuse_proxy_files(r.as_mut(), [id], index)
+                .await?;
+        }
         // Decided before any medium is fetched or stored: the same piece again, or one a person
         // keeps. Checked again under the second fence below.
         if unchanged(

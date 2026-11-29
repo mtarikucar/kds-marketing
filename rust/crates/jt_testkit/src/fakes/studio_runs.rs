@@ -127,6 +127,7 @@ impl StudioRunRepo for MemTenant {
         project_id: Uuid,
         limit: u32,
     ) -> Result<Vec<RunRow>, AppError> {
+        self.tx.count_studio_read();
         let mut rows: Vec<RunRow> = self
             .run_rows()
             .filter(|r| r.project_id == project_id)

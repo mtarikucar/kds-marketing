@@ -277,17 +277,21 @@ pub async fn area_progress(d: &Deps, ctx: &Ctx, i: ProgressInput) -> Result<Prog
             p.studio.get_or_insert_with(Default::default).kind = Some(k);
         }
     }
+    // The formats: the person's win, then a plan's (its renders are keyed by them: change them
+    // with a plan); a step 3 naming others is kept aside and said.
     if let Some(a) = i.aspects {
-        if !p.hints.aspects.is_empty() {
-            if p.hints.aspects != a {
-                locked.push(json!("aspects"));
-            }
-        } else {
-            p.studio.get_or_insert_with(Default::default).aspects = a;
+        let fixed = (!p.hints.aspects.is_empty())
+            .then(|| p.hints.aspects.clone())
+            .or_else(|| studio::nodes::aspects_by_plan(loaded.doc()).map(<[_]>::to_vec));
+        match fixed {
+            Some(f) if f != a => locked.push(json!("aspects")),
+            Some(_) => {}
+            None => p.studio.get_or_insert_with(Default::default).aspects = a,
         }
     }
     let before = loaded.pipeline(&p, ctx.now);
-    let node = studio::nodes::node_of_step(before.kind, i.step, &before).to_owned();
+    let nodes = studio::nodes::nodes_of_step(before.kind, i.step, &before);
+    let node = studio::nodes::node_of_step(before.kind, i.step, &before);
     studio::gates::check(&p, &before, &node)?;
     let step = match p
         .steps
@@ -324,7 +328,7 @@ pub async fn area_progress(d: &Deps, ctx: &Ctx, i: ProgressInput) -> Result<Prog
         },
     };
     p.record_step(step);
-    studio::gates::answer(&mut p, std::slice::from_ref(&node), ctx.now);
+    studio::gates::answer(&mut p, &nodes, ctx.now);
     let after = loaded.pipeline(&p, ctx.now);
     let released = if studio::nodes::completes(after.kind, i.step, &node) {
         studio::gates::completed(&mut p, &after, std::slice::from_ref(&node), ctx.now)

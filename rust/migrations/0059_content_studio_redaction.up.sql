@@ -1,8 +1,8 @@
 -- Tightens the content studio's store of 0058 (design 2026-11-29 "İçerik üretim stüdyosu" §4.9,
 -- §13.1), before any use case writes it: a redacted run stays redacted (its prompt, settings and
--- summary stay cleared, also once a running run is finished), the log's one redaction keeps every
--- command's op, target, item and field, and a document's stored text may hold the agent's base
--- and the person's layer together (the person's work never makes a plan too large, D9).
+-- summary stay cleared, also once a running run is finished), the log's one redaction changes its
+-- texts and nothing else, and a document's stored text may hold the agent's base and the
+-- person's layer together (the person's work never makes a plan too large, D9).
 -- Repeatable: every statement is guarded.
 
 -- A redacted run keeps no prompt, settings or summary.
@@ -45,8 +45,61 @@ begin
 end;
 $$;
 
--- The log's one redaction takes texts out and keeps what was done: the same commands, each with
--- its op, target, item, field and (for a plan) its clips' ids.
+-- What a log row's commands are once redacted (`jt_studio::edit::redact_commands`, which must say
+-- the same): every string at a key `text`, `label`, `licence` or `reason`, at any depth, is empty;
+-- and a command on a text (`op` `caption_edit`, or `field` `text`) has an empty string `value` and
+-- `expect`. Nothing else differs: ops, ids, targets, fields, times, crops and materials stay.
+create or replace function studio_log_redacted_value(v jsonb) returns jsonb
+language plpgsql immutable as $$
+declare
+    k text;
+    x jsonb;
+    built jsonb;
+begin
+    if jsonb_typeof(v) = 'object' then
+        built := '{}'::jsonb;
+        for k, x in select e.key, e.value from jsonb_each(v) as e loop
+            if k in ('text', 'label', 'licence', 'reason') and jsonb_typeof(x) = 'string' then
+                built := built || jsonb_build_object(k, '');
+            else
+                built := built || jsonb_build_object(k, studio_log_redacted_value(x));
+            end if;
+        end loop;
+        return built;
+    elsif jsonb_typeof(v) = 'array' then
+        select coalesce(jsonb_agg(studio_log_redacted_value(e.value) order by e.n), '[]'::jsonb)
+          into built
+          from jsonb_array_elements(v) with ordinality as e(value, n);
+        return built;
+    end if;
+    return v;
+end;
+$$;
+
+create or replace function studio_log_redacted(commands jsonb) returns jsonb
+language plpgsql immutable as $$
+declare
+    c jsonb;
+    k text;
+    built jsonb := '[]'::jsonb;
+begin
+    for c in select e.value from jsonb_array_elements(commands) with ordinality as e(value, n)
+             order by e.n loop
+        if c ->> 'op' = 'caption_edit' or c ->> 'field' = 'text' then
+            foreach k in array array['value', 'expect'] loop
+                if jsonb_typeof(c -> k) = 'string' then
+                    c := jsonb_set(c, array[k], '""'::jsonb);
+                end if;
+            end loop;
+        end if;
+        built := built || jsonb_build_array(studio_log_redacted_value(c));
+    end loop;
+    return built;
+end;
+$$;
+
+-- The log's one redaction takes texts out and nothing else: its commands become exactly what
+-- `studio_log_redacted` makes of them.
 create or replace function studio_edit_log_immutable() returns trigger
 language plpgsql as $$
 begin
@@ -57,17 +110,8 @@ begin
            is not distinct from
            (old.workspace_id, old.edit_id, old.revision, old.actor, old.base_number,
             old.fingerprints, old.duration_ms, old.at)
-       and jsonb_array_length(new.commands) = jsonb_array_length(old.commands)
-       and jsonb_path_query_array(new.commands, '$[*].op')
-           = jsonb_path_query_array(old.commands, '$[*].op')
-       and jsonb_path_query_array(new.commands, '$[*].target')
-           = jsonb_path_query_array(old.commands, '$[*].target')
-       and jsonb_path_query_array(new.commands, '$[*].item')
-           = jsonb_path_query_array(old.commands, '$[*].item')
-       and jsonb_path_query_array(new.commands, '$[*].field')
-           = jsonb_path_query_array(old.commands, '$[*].field')
-       and jsonb_path_query_array(new.commands, '$[*].base.items[*].id')
-           = jsonb_path_query_array(old.commands, '$[*].base.items[*].id') then
+       and jsonb_typeof(old.commands) = 'array'
+       and new.commands = studio_log_redacted(old.commands) then
         return new;
     end if;
     raise exception 'studio_edit_log is append-only';

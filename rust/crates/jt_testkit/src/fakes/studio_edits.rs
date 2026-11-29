@@ -82,6 +82,7 @@ impl StudioEditRepo for MemTenant {
     }
 
     async fn edit_of_area(&mut self, project_id: Uuid) -> Result<Option<EditRecord>, AppError> {
+        self.tx.count_studio_read();
         Ok(self
             .edit_rows()
             .find(|r| r.project_id == project_id)

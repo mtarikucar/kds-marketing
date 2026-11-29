@@ -112,6 +112,24 @@ pub(crate) struct Loaded {
     pub media: AreaMaterials,
     /// Its runs, newest first.
     pub runs: Vec<RunRow>,
+    /// The area's materials (`projects::available_material_ids`), as `media` was read from.
+    pub available: std::collections::BTreeSet<MaterialId>,
+}
+
+/// What judging any production reads of the workspace, read once per call however many it
+/// judges (§14.1: no read per area of what every area shares): its materials and brand logo.
+pub(crate) struct Shared {
+    pub listed: Vec<crate::ports::materials::Material>,
+    pub logo: Option<MaterialId>,
+}
+
+impl Shared {
+    pub(crate) async fn read(r: &mut dyn TenantRepos) -> Result<Shared, AppError> {
+        Ok(Shared {
+            listed: r.studio_materials().list_materials().await?,
+            logo: projects::brand_logo(r).await?,
+        })
+    }
 }
 
 impl Loaded {
@@ -136,21 +154,46 @@ impl Loaded {
     }
 }
 
-/// Reads [`Loaded`] for area `p`: its document, its materials (one listing) and its runs.
+/// Reads [`Loaded`] for area `p`: its document, its materials and its runs.
 pub(crate) async fn load(
     r: &mut dyn TenantRepos,
     p: &ProductionProject,
 ) -> Result<Loaded, AppError> {
-    let available = projects::available_material_ids(r, p).await?;
-    let materials: Vec<_> = r
-        .studio_materials()
-        .list_materials()
-        .await?
-        .into_iter()
+    let shared = Shared::read(r).await?;
+    load_among(r, &shared, p).await
+}
+
+/// The area's materials by type, from the workspace's listing.
+fn media_of(
+    listed: &[crate::ports::materials::Material],
+    available: &std::collections::BTreeSet<MaterialId>,
+) -> AreaMaterials {
+    let materials: Vec<_> = listed
+        .iter()
         .filter(|m| m.erased_at.is_none() && !m.is_unfiled() && available.contains(&m.id))
         .collect();
-    let media = AreaMaterials::new(materials.iter().map(|m| (m.id, medium(&m.mime))))
-        .with_generated(materials.iter().filter(|m| m.is_ai()).map(|m| m.id));
+    AreaMaterials::new(materials.iter().map(|m| (m.id, medium(&m.mime))))
+        .with_generated(materials.iter().filter(|m| m.is_ai()).map(|m| m.id))
+}
+
+/// [`load`] over what the caller read once ([`Shared`]). A production no studio write touched
+/// (no studio record: every write of a document or a run gives the area its record first) has
+/// neither, and none is read.
+pub(crate) async fn load_among(
+    r: &mut dyn TenantRepos,
+    shared: &Shared,
+    p: &ProductionProject,
+) -> Result<Loaded, AppError> {
+    let available = projects::available_among(r, p, &shared.listed, shared.logo).await?;
+    let media = media_of(&shared.listed, &available);
+    if p.studio.is_none() {
+        return Ok(Loaded {
+            record: None,
+            media,
+            runs: Vec::new(),
+            available,
+        });
+    }
     // Read as it stands now: a source's length learned or a material gone since the last write
     // moves the overrides' states (§4.4).
     let mut record = r.studio_edits().edit_of_area(p.id).await?;
@@ -161,7 +204,20 @@ pub(crate) async fn load(
         record,
         media,
         runs: r.studio_runs().runs_of_area(p.id, MAX_RUN_PAGE).await?,
+        available,
     })
+}
+
+/// [`Loaded`] of a production no studio write touched, with no read at all: its sources (what a
+/// kind is inferred from) by type, no document, no run.
+fn untouched(shared: &Shared, p: &ProductionProject) -> Loaded {
+    let available = p.sources.iter().map(|s| s.material_id).collect();
+    Loaded {
+        record: None,
+        media: media_of(&shared.listed, &available),
+        runs: Vec::new(),
+        available,
+    }
 }
 
 /// A render as an answer says it (§5.3).
@@ -428,14 +484,25 @@ pub(crate) async fn state(
     loaded: &Loaded,
     with_runs: bool,
 ) -> Result<StudioOut, AppError> {
+    let models = models::effective(r, p).await?;
+    Ok(state_in(models, ctx, p, loaded, with_runs))
+}
+
+/// [`state`] with the effective models given: no read.
+fn state_in(
+    models: BTreeMap<JobKind, EffectiveModel>,
+    ctx: &Ctx,
+    p: &ProductionProject,
+    loaded: &Loaded,
+    with_runs: bool,
+) -> StudioOut {
     let pipeline = loaded.pipeline(p, ctx.now);
     let requests = requests(p);
     let next = nodes::next(
         &pipeline,
         &requests.iter().map(|q| q.node.clone()).collect::<Vec<_>>(),
     );
-    let models = models::effective(r, p).await?;
-    Ok(StudioOut {
+    StudioOut {
         project_id: p.id,
         revision: p.revision,
         kind: pipeline.kind.into(),
@@ -471,7 +538,7 @@ pub(crate) async fn state(
                 .map(runs::RunOut::from)
                 .collect()
         }),
-    })
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -545,14 +612,36 @@ impl StudioSummary {
     }
 }
 
-/// [`StudioSummary`] of area `p`, for `work.pending`.
+/// What `work.pending` reads once for the summaries of every area it offers.
+pub(crate) struct SummaryFacts {
+    shared: Shared,
+    models: models::ModelFacts,
+}
+
+impl SummaryFacts {
+    pub(crate) async fn read(r: &mut dyn TenantRepos) -> Result<SummaryFacts, AppError> {
+        Ok(SummaryFacts {
+            shared: Shared::read(r).await?,
+            models: models::ModelFacts::read(r).await?,
+        })
+    }
+}
+
+/// [`StudioSummary`] of area `p`, for `work.pending`, over what it read once: a production no
+/// studio write touched is judged with no read; a studio one reads its document and runs.
 pub(crate) async fn summary(
     r: &mut dyn TenantRepos,
     ctx: &Ctx,
+    facts: &SummaryFacts,
     p: &ProductionProject,
 ) -> Result<StudioSummary, AppError> {
-    let loaded = load(r, p).await?;
-    Ok(StudioSummary::of(&state(r, ctx, p, &loaded, false).await?))
+    let loaded = if p.studio.is_none() {
+        untouched(&facts.shared, p)
+    } else {
+        load_among(r, &facts.shared, p).await?
+    };
+    let models = models::effective_in(&facts.models, p);
+    Ok(StudioSummary::of(&state_in(models, ctx, p, &loaded, false)))
 }
 
 /// The input schema of `content.<name>` for the studio's tools and routes.

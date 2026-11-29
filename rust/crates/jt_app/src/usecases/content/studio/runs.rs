@@ -148,8 +148,35 @@ fn line(text: &Option<String>, field: &str, max: usize) -> Result<(), AppError> 
     }
 }
 
-/// The input's shape, before anything is read.
+/// Whether `v` (a run's `params`) can be stored as it is: no NUL in a key or a string (the
+/// database refuses one), and every number one the database prints in a few characters (it
+/// prints a number's every digit: `1e300` would take 301).
+fn storable(v: &Value) -> bool {
+    match v {
+        Value::String(s) => !s.contains('\0'),
+        Value::Number(n) => match n.as_f64() {
+            _ if n.is_i64() || n.is_u64() => true,
+            Some(x) => x == 0.0 || (x.is_finite() && (1e-9..=1e15).contains(&x.abs())),
+            None => false,
+        },
+        Value::Array(items) => items.iter().all(storable),
+        Value::Object(map) => map.iter().all(|(k, v)| !k.contains('\0') && storable(v)),
+        Value::Null | Value::Bool(_) => true,
+    }
+}
+
+/// The input's shape, before anything is read: every rule the stored row keeps, so that a bad
+/// input is answered `VALIDATION`, never failed by the store.
 fn shaped(i: &RunInput) -> Result<(), AppError> {
+    if i.request_key.chars().any(char::is_control)
+        || i.request_key.chars().count() > MAX_REQUEST_KEY_CHARS
+    {
+        return Err(invalid("request_key", "invalid"));
+    }
+    let revision_ok = |r: Option<u64>| r.is_none_or(|r| i64::try_from(r).is_ok());
+    if !revision_ok(i.inputs.edit_revision) || !revision_ok(i.outputs.edit_revision) {
+        return Err(invalid("edit_revision", "invalid"));
+    }
     if matches!(i.node, NodeKey::Publish | NodeKey::Model) {
         return Err(invalid("node", "node_unknown"));
     }
@@ -189,8 +216,13 @@ fn shaped(i: &RunInput) -> Result<(), AppError> {
     {
         return Err(invalid("prompt", "too_long"));
     }
+    if i.prompt.as_deref().is_some_and(|p| p.contains('\0')) {
+        return Err(invalid("prompt", "invalid"));
+    }
     if i.params.as_ref().is_some_and(|p| {
-        !p.is_object() || serde_json::to_vec(p).map_or(true, |b| b.len() > MAX_PARAMS_BYTES)
+        !p.is_object()
+            || !storable(p)
+            || serde_json::to_vec(p).map_or(true, |b| b.len() > MAX_PARAMS_BYTES)
     }) {
         return Err(invalid("params", "invalid"));
     }
@@ -225,8 +257,10 @@ fn completes_by_run(node: NodeKey) -> bool {
 /// `content.run_record`: the claim's agent records a piece of work at a node of its production
 /// (§8.1). Refused by the person's state as every agent write is (§10.3); a model must be one
 /// the caller's key declared (`CONFLICT model_not_declared`), another than the effective choice
-/// is recorded with `deviation`; a finish names a running run of this production and agent
-/// (`CONFLICT run_not_open`). Replayed by `request_key`.
+/// is recorded with `deviation`; a finish names a running run of this production and of the
+/// caller's key (`CONFLICT run_not_open`), keeps what its start recorded and what it leaves
+/// out, and is never held by the person's state (the work it ends began before). Only a done
+/// run answers a request. Replayed by `request_key`.
 pub async fn run_record(d: &Deps, ctx: &Ctx, i: RunInput) -> Result<RunRecordOut, AppError> {
     ctx.require(Permission::ContentWork)?;
     let agent = areas::agent(ctx)?;
@@ -253,7 +287,10 @@ pub async fn run_record(d: &Deps, ctx: &Ctx, i: RunInput) -> Result<RunRecordOut
         let released = files::decode(receipt["released"].clone()).unwrap_or(None);
         return Ok(answer(&row, &after, released));
     }
-    let mut p = projects::load(r.as_mut(), i.project_id, None, true).await?;
+    let mut p = projects::load(r.as_mut(), i.project_id, None, false).await?;
+    if p.archived {
+        return Err(refused("area_archived", json!({})));
+    }
     areas::claim(&p, ctx, &i.claim_token)?;
     // The production keeps the studio's record from its first studio write on.
     p.studio.get_or_insert_with(Default::default);
@@ -266,31 +303,68 @@ pub async fn run_record(d: &Deps, ctx: &Ctx, i: RunInput) -> Result<RunRecordOut
             json!({"field": "node", "reason": "node_unknown", "node": id}),
         ));
     }
-    gates::check(&p, &before, &id)?;
     let api_key_id = r
         .agent_connections()
         .find(agent)
         .await?
         .map(|c| c.api_key_id);
-    let chosen = models::run_model(
-        r.as_mut(),
-        &p,
-        api_key_id,
-        i.model_key.as_deref(),
-        i.job_kind,
-    )
-    .await?;
+    // The running run a finish names: of this production and of the caller's key (its
+    // connection changes with every client version, its key does not).
+    let old = match i.run_id {
+        None => None,
+        Some(run_id) => {
+            let old = r
+                .studio_runs()
+                .run(run_id)
+                .await?
+                .filter(|o| {
+                    o.project_id == p.id && o.api_key_id.is_some() && o.api_key_id == api_key_id
+                })
+                .ok_or_else(|| refused("run_not_open", json!({"run_id": run_id})))?;
+            if old.status.finished() {
+                return Err(refused("run_not_open", json!({"run_id": run_id})));
+            }
+            if old.node != i.node || old.aspect != i.aspect {
+                return Err(invalid("node", "not_the_run"));
+            }
+            Some(old)
+        }
+    };
+    // A new run is the agent's write at its node, held by the person's state as every one is; a
+    // finish only records how work already begun ended.
+    if old.is_none() {
+        gates::check(&p, &before, &id)?;
+    }
+    // What a finish leaves out is what its start recorded.
+    let model_key = i
+        .model_key
+        .clone()
+        .or_else(|| old.as_ref().and_then(|o| o.model_key.clone()));
+    let job_kind = i.job_kind.or(old.as_ref().and_then(|o| o.job_kind));
+    let chosen = match &old {
+        Some(o) if model_key == o.model_key && job_kind == o.job_kind => models::RunModel {
+            model_id: o.model_id,
+            job_kind: o.job_kind,
+            deviation: o.deviation,
+        },
+        _ => models::run_model(r.as_mut(), &p, api_key_id, model_key.as_deref(), job_kind).await?,
+    };
     let finished_at = i.status.finished().then_some(ctx.now);
+    let mut inputs = match &old {
+        Some(o) if i.inputs == RunInputs::default() => o.inputs.clone(),
+        _ => i.inputs.clone(),
+    };
+    let outputs = match &old {
+        Some(o) if i.outputs == RunOutputs::default() => o.outputs.clone(),
+        _ => i.outputs.clone(),
+    };
     // A run of a document node that names no revision is the work of the revision it is recorded
     // at (§2.1: it completes its node when it is no older than the agent's last change).
-    let mut inputs = i.inputs.clone();
-    if completes_by_run(i.node)
-        && inputs.edit_revision.is_none()
-        && i.outputs.edit_revision.is_none()
+    if completes_by_run(i.node) && inputs.edit_revision.is_none() && outputs.edit_revision.is_none()
     {
         inputs.edit_revision = loaded.doc().map(|d| d.revision);
     }
-    let row = match i.run_id {
+    let row = match old {
         None => {
             let row = RunRow {
                 id: StudioRunId(d.ids.uuid()),
@@ -304,13 +378,13 @@ pub async fn run_record(d: &Deps, ctx: &Ctx, i: RunInput) -> Result<RunRecordOut
                 user_id: None,
                 tool: i.tool.trim().to_owned(),
                 model_id: chosen.model_id,
-                model_key: i.model_key.clone(),
+                model_key,
                 job_kind: chosen.job_kind,
                 status: i.status,
                 cost: i.cost.clone(),
                 deviation: chosen.deviation,
-                inputs: inputs.clone(),
-                outputs: i.outputs.clone(),
+                inputs,
+                outputs,
                 prompt: i.prompt.clone(),
                 params: i.params.clone(),
                 summary: i.summary.clone(),
@@ -324,33 +398,21 @@ pub async fn run_record(d: &Deps, ctx: &Ctx, i: RunInput) -> Result<RunRecordOut
             r.studio_runs().insert_run(&row).await?;
             row
         }
-        Some(run_id) => {
-            let old = r
-                .studio_runs()
-                .run(run_id)
-                .await?
-                .filter(|o| o.project_id == p.id && o.agent_connection_id == Some(agent))
-                .ok_or_else(|| refused("run_not_open", json!({"run_id": run_id})))?;
-            if old.status.finished() {
-                return Err(refused("run_not_open", json!({"run_id": run_id})));
-            }
-            if old.node != i.node || old.aspect != i.aspect {
-                return Err(invalid("node", "not_the_run"));
-            }
+        Some(old) => {
             let row = RunRow {
                 tool: i.tool.trim().to_owned(),
                 model_id: chosen.model_id,
-                model_key: i.model_key.clone(),
+                model_key,
                 job_kind: chosen.job_kind,
                 status: i.status,
-                cost: i.cost.clone(),
+                cost: i.cost.clone().or_else(|| old.cost.clone()),
                 deviation: chosen.deviation,
-                inputs: inputs.clone(),
-                outputs: i.outputs.clone(),
-                prompt: i.prompt.clone(),
-                params: i.params.clone(),
-                summary: i.summary.clone(),
-                error_code: i.error_code.clone(),
+                inputs,
+                outputs,
+                prompt: i.prompt.clone().or_else(|| old.prompt.clone()),
+                params: i.params.clone().or_else(|| old.params.clone()),
+                summary: i.summary.clone().or_else(|| old.summary.clone()),
+                error_code: i.error_code.clone().or_else(|| old.error_code.clone()),
                 step: i.step.or(old.step),
                 finished_at,
                 revision: old.revision + 1,
@@ -385,7 +447,10 @@ pub async fn run_record(d: &Deps, ctx: &Ctx, i: RunInput) -> Result<RunRecordOut
     let after = loaded.pipeline(&p, ctx.now);
     let mut released = None;
     if matches!(row.status, RunStatus::Done | RunStatus::Skipped) {
-        gates::answer(&mut p, std::slice::from_ref(&id), ctx.now);
+        // Only work done answers a request (§7.2): a node the agent skipped did not do it.
+        if row.status == RunStatus::Done {
+            gates::answer(&mut p, std::slice::from_ref(&id), ctx.now);
+        }
         if completes_by_run(row.node) {
             released = gates::completed(&mut p, &after, std::slice::from_ref(&id), ctx.now);
         } else if row.status == RunStatus::Done && before.node(&id).is_some_and(|n| n.stale) {

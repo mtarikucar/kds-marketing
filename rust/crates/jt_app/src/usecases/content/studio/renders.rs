@@ -71,6 +71,43 @@ pub(crate) fn is_proxy(m: &Material) -> bool {
         .is_some_and(|c| matches!(&c.role, Known::Unknown(r) if r == "studio_proxy"))
 }
 
+/// Refuses a source's preview proxy among the materials a post shows (§5.5): `CONFLICT
+/// proxy_not_postable {index}`, `index` the post's (or medium's) place in its call.
+pub(crate) async fn refuse_proxies(
+    r: &mut dyn crate::ports::TenantRepos,
+    ids: impl IntoIterator<Item = MaterialId>,
+    index: usize,
+) -> Result<(), AppError> {
+    for id in ids {
+        if r.studio_materials()
+            .get_material(id)
+            .await?
+            .is_some_and(|m| is_proxy(&m))
+        {
+            return Err(refused("proxy_not_postable", json!({"index": index})));
+        }
+    }
+    Ok(())
+}
+
+/// [`refuse_proxies`] for the stored files a piece names: a file is a proxy when its material is.
+pub(crate) async fn refuse_proxy_files(
+    r: &mut dyn crate::ports::TenantRepos,
+    files: impl IntoIterator<Item = FileId>,
+    index: usize,
+) -> Result<(), AppError> {
+    for id in files {
+        if r.studio_materials()
+            .material_by_file(id)
+            .await?
+            .is_some_and(|m| is_proxy(&m))
+        {
+            return Err(refused("proxy_not_postable", json!({"index": index})));
+        }
+    }
+    Ok(())
+}
+
 /// Whether `m` is a studio render of a document (a cut, a still or a cover).
 pub(crate) fn render_of(m: &Material) -> Option<&StudioRender> {
     m.composition
@@ -174,8 +211,14 @@ fn render_key(i: &RenderInput) -> Option<String> {
     })
 }
 
+/// A proxy's short side at most (§5.5).
+pub const MAX_PROXY_SHORT_SIDE: u32 = 540;
+/// A proxy's bytes per minute of its length at most (§5.5).
+pub const MAX_PROXY_BYTES_PER_MINUTE: u64 = 25 * 1024 * 1024;
+
 /// The head checks of §5.2: type, aspect (within 1 %), resolution (short side ≥ 720), a cut's
-/// length against its revision's, fast start.
+/// length against its revision's, fast start; a proxy's (§5.5) short side at most 540 px and its
+/// size at most 25 MiB per minute of its length.
 fn check_head(
     kind: RenderKind,
     file: &StoredFile,
@@ -217,6 +260,22 @@ fn check_head(
         };
         if got.abs_diff(expected) > slack {
             return Err(mismatch("duration"));
+        }
+    }
+    if kind == RenderKind::Proxy {
+        let (Some(w), Some(h)) = (head.width, head.height) else {
+            return Err(mismatch("resolution"));
+        };
+        if w.min(h) > MAX_PROXY_SHORT_SIDE {
+            return Err(mismatch("resolution"));
+        }
+        let Some(ms) = head.duration_ms else {
+            return Err(mismatch("duration"));
+        };
+        if u128::from(file.size_bytes) * 60_000
+            > u128::from(MAX_PROXY_BYTES_PER_MINUTE) * u128::from(ms.max(1))
+        {
+            return Err(mismatch("size"));
         }
     }
     if matches!(kind, RenderKind::Cut | RenderKind::Proxy) && head.fast_start != Some(true) {
@@ -285,7 +344,18 @@ pub async fn render_add(d: &Deps, ctx: &Ctx, i: RenderInput) -> Result<RenderAdd
     let head = library::head_of(d, &file).await?;
     let mut r = library::open(d, ctx, Permission::ContentWork).await?;
     r.studio_control().lock_control().await?;
-    let mut p = projects::load(r.as_mut(), i.project_id, None, true).await?;
+    // A call with the same key that ran meanwhile is answered as it was.
+    if let Some(receipt) = r
+        .studio()
+        .request_replay(&action, &i.request_key, &payload)
+        .await?
+    {
+        return files::decode(receipt);
+    }
+    let mut p = projects::load(r.as_mut(), i.project_id, None, false).await?;
+    if p.archived {
+        return Err(refused("area_archived", json!({})));
+    }
     areas::claim(&p, ctx, &i.claim_token)?;
     let mut loaded = super::load(r.as_mut(), &p).await?;
     let record = loaded
@@ -435,6 +505,8 @@ pub async fn render_add(d: &Deps, ctx: &Ctx, i: RenderInput) -> Result<RenderAdd
                 revision,
                 fingerprint.clone(),
                 record.id,
+                // The current attempt began with the last delivery, if any.
+                p.packages.last().map(|k| k.delivered_at),
             )
             .await?,
             false,
@@ -555,34 +627,47 @@ async fn new_material(
     revision: Option<u64>,
     fingerprint: Option<String>,
     edit_id: jt_studio::EditId,
+    attempt: Option<time::OffsetDateTime>,
 ) -> Result<Material, AppError> {
     let mut shown = Vec::new();
     for id in sources {
         shown.push(projects::material(r, *id).await?);
     }
     let derived = render::derive(&shown, None)?;
-    // A generation run whose output the render carries (D12): its outputs are sources, or it
-    // worked at a node whose fields the render shows. A proxy re-encodes its source only.
+    // A generation run whose output the render carries (§5.2, D12): a done run of the current
+    // attempt (begun after the last delivery) at `material`, `edit`, `voice`, `cover` or `image`
+    // of a generation job kind, whose outputs are among the render's sources or, at a document
+    // node, that worked on that node's fields as the render shows them (its revision no older
+    // than the agent's last change of them). A proxy re-encodes its source only.
+    let doc = loaded.doc();
+    let carried = |run: &&crate::ports::studio_runs::RunRow| {
+        let fields_now = matches!(
+            run.node,
+            NodeKey::Edit | NodeKey::Voice | NodeKey::Cover | NodeKey::Image
+        ) && run
+            .outputs
+            .edit_revision
+            .or(run.inputs.edit_revision)
+            .is_some_and(|rev| {
+                rev >= doc
+                    .and_then(|d| d.changed.get(run.node.key()).copied())
+                    .unwrap_or(0)
+            });
+        run.status == RunStatus::Done
+            && generates(run.job_kind)
+            && attempt.is_none_or(|since| run.started_at >= since)
+            && matches!(
+                run.node,
+                NodeKey::Material
+                    | NodeKey::Edit
+                    | NodeKey::Voice
+                    | NodeKey::Cover
+                    | NodeKey::Image
+            )
+            && (run.outputs.material_ids.iter().any(|m| sources.contains(m)) || fields_now)
+    };
     let run = (i.kind != RenderKind::Proxy)
-        .then(|| {
-            loaded.runs.iter().find(|run| {
-                run.status == RunStatus::Done
-                    && generates(run.job_kind)
-                    && matches!(
-                        run.node,
-                        NodeKey::Material
-                            | NodeKey::Edit
-                            | NodeKey::Voice
-                            | NodeKey::Cover
-                            | NodeKey::Image
-                    )
-                    && (run.outputs.material_ids.iter().any(|m| sources.contains(m))
-                        || matches!(
-                            run.node,
-                            NodeKey::Edit | NodeKey::Voice | NodeKey::Cover | NodeKey::Image
-                        ))
-            })
-        })
+        .then(|| loaded.runs.iter().find(carried))
         .flatten();
     let origin = if derived.ai || run.is_some() {
         Origin::AiGenerated {

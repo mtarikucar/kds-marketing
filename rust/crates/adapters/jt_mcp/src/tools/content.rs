@@ -84,7 +84,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "content.run_record",
-            description: "Record work you did at a node, for the person's 'how it was made': the tool, the model (one your key declared), the cost you paid as declared or estimated in minor units and its currency, inputs, outputs and a one-line summary in the workspace's language. Send running when a long job starts, then the same run_id with done, failed or skipped (a new request_key). A done or skipped run completes edit, voice, cover and image; a done run of a stale node, its summary saying why it still fits, confirms it. Never send a key or a credential. [risk: WRITE]",
+            description: "Record work you did at a node, for the person's 'how it was made': the tool, the model (one your key declared), the cost you paid as declared or estimated in minor units and its currency, inputs, outputs and a one-line summary in the workspace's language. Send running when a long job starts, then the same run_id with done, failed or skipped (a new request_key); what the finish leaves out is kept from the start. Name job_kind when the model does several. A done or skipped run completes edit, voice, cover and image; only a done run answers the person's request; a done run of a stale node, its summary saying why it still fits, confirms it. Never send a key or a credential. [risk: WRITE]",
             permissions: &[Permission::ContentWork],
             schema: || {
                 Schema::try_from(content::studio::schema("run_record")).expect("content schema")

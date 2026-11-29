@@ -1511,18 +1511,19 @@ impl Merged {
                             "cover": self.cover,
                         })),
                     );
-                    if let Some(cover) = &self.cover {
-                        let frame = match cover {
-                            CoverRef::Frame { item, .. } => self.item(item).map(|i| {
-                                json!([i.material_id, i.in_ms, i.out_ms, i.frames.get(&a)])
-                            }),
-                            CoverRef::Still { .. } => None,
-                        };
-                        out.insert(
-                            format!("cover:{}", a.key()),
-                            fingerprint(&json!({ "cover": cover, "item": frame })),
-                        );
-                    }
+                    // Every format has a cover key, a cover chosen or not: a cover image
+                    // registered while none is chosen stands for the cut, and is fresh until
+                    // one is.
+                    let frame = match &self.cover {
+                        Some(CoverRef::Frame { item, .. }) => self
+                            .item(item)
+                            .map(|i| json!([i.material_id, i.in_ms, i.out_ms, i.frames.get(&a)])),
+                        _ => None,
+                    };
+                    out.insert(
+                        format!("cover:{}", a.key()),
+                        fingerprint(&json!({ "cover": self.cover, "item": frame })),
+                    );
                 }
                 StudioKind::Photo => {
                     let still = |i: &Item| json!([i.shows(), i.frames.get(&a), overlays]);
