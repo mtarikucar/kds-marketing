@@ -192,6 +192,25 @@ pub async fn file_stream(
     let mut source = super::device_bridge::BodySource(body.into_data_stream());
     Ok(Json(file_stream(&s.deps, &ctx, input, &mut source).await?))
 }
+/// `studio.file_stream_abort` (design 2026-11-29 §5.6.5): `200 {discarded}` once the file the
+/// person was sending in parts under `X-Jeeta-Request-Key` is given up; its staged bytes go.
+pub async fn file_stream_abort(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<jt_app::usecases::studio::files::AbortOut>, ApiError> {
+    use jt_app::usecases::studio::files::file_stream_abort;
+    let key = headers
+        .get("x-jeeta-request-key")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| {
+            jt_app::error::AppError::validation(
+                "the request names its upload's request_key in a header",
+                serde_json::json!({ "field": "request_key" }),
+            )
+        })?;
+    Ok(Json(file_stream_abort(&s.deps, &ctx, key).await?))
+}
 pub async fn piece_submit(
     State(s): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

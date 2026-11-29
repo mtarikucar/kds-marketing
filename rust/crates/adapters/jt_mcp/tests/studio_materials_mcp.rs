@@ -125,6 +125,7 @@ const HUMAN_ONLY: &[&str] = &[
     "posting_policy_set",
     // A person's streamed upload (design 2026-11-29 §5.6.5); agents upload with `file_upload`.
     "file_stream",
+    "file_stream_abort",
 ];
 
 fn tools() -> BTreeMap<&'static str, jt_mcp::ToolSpec> {

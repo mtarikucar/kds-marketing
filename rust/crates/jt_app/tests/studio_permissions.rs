@@ -322,6 +322,7 @@ fn expected_permissions(action: &str) -> &'static [Permission] {
     match action {
         "file_upload" => &[MaterialsWork],
         "file_stream" => &[MaterialsWork],
+        "file_stream_abort" => &[MaterialsWork],
         "material_add" => &[MaterialsWork],
         "material_get" => &[MaterialsWork],
         "materials_list" => &[MaterialsWork],
@@ -524,6 +525,11 @@ async fn call_studio(
         )
         .await
         .map(|_| ()),
+        "file_stream_abort" => {
+            studio::files::file_stream_abort(d, ctx, v["request_key"].as_str().unwrap_or("test"))
+                .await
+                .map(|_| ())
+        }
         "pending" => studio::work::pending(d, ctx).await.map(|_| ()),
         "slot_get" => studio::work::slot_get(
             d,
@@ -1008,6 +1014,7 @@ async fn every_studio_use_case_asks_its_module_permission() {
             "file_stream" => {
                 json!({"request_key":"test","filename":"a.png","content_type":"image/png"})
             }
+            "file_stream_abort" => json!({"request_key":"test"}),
             "brand_set" => {
                 json!({"tokens":jt_studio::compose::BrandTokens::default(),"expected_revision":0})
             }

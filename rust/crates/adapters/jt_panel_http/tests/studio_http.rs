@@ -22,6 +22,7 @@ fn studio_routes_have_exact_catalog_twins() {
             ("POST", "/api/studio/judgments"),
             ("POST", "/api/studio/files"),
             ("POST", "/api/studio/files/stream"),
+            ("DELETE", "/api/studio/files/stream"),
             ("POST", "/api/studio/slots/{slot_id}/piece"),
             ("GET", "/api/studio/pending"),
             ("GET", "/api/studio/slots/{slot_id}"),
@@ -265,6 +266,41 @@ async fn a_file_streams_as_the_raw_body_of_a_persons_request() {
     assert!(last["id"].is_string(), "{last}");
     assert_eq!(last["size_bytes"], total);
     assert_eq!(last["filename"], "IMG_0004.MOV");
+    // A file half sent is given up by `DELETE` under its key: its staged bytes go.
+    ok_json(
+        p.call(upload(
+            Some(&cookie),
+            &[
+                ("content-type", "video/quicktime"),
+                ("x-jeeta-filename", "IMG_0006.MOV"),
+                ("x-jeeta-request-key", "parts-3"),
+                ("content-range", format!("bytes 0-9/{total}").as_str()),
+            ],
+            big[..10].to_vec(),
+        ))
+        .await,
+    )
+    .await;
+    let abort = |key: Option<&str>| {
+        let mut req = Request::delete("/api/studio/files/stream")
+            .header(REQUESTED_WITH.0, REQUESTED_WITH.1)
+            .header(header::COOKIE, &cookie);
+        if let Some(key) = key {
+            req = req.header("x-jeeta-request-key", key);
+        }
+        req.body(Body::empty()).unwrap()
+    };
+    let given_up = ok_json(p.call(abort(Some("parts-3"))).await).await;
+    assert_eq!(given_up, json!({"discarded": true}));
+    let again = ok_json(p.call(abort(Some("parts-3"))).await).await;
+    assert_eq!(again, json!({"discarded": false}));
+    let body = expect_error(
+        p.call(abort(None)).await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "VALIDATION",
+    )
+    .await;
+    assert_eq!(body["details"]["field"], "request_key");
     // A part over the part limit is refused before its body is read.
     let body = expect_error(
         p.call(upload(

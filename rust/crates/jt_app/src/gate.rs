@@ -61,6 +61,7 @@ pub fn studio_module(id: &str) -> Option<&'static str> {
     Some(match action {
         "file_upload"
         | "file_stream"
+        | "file_stream_abort"
         | "material_add"
         | "material_get"
         | "materials_list"

@@ -1043,9 +1043,11 @@ fn staged_upload(
     }
 }
 
-/// A file sent in parts is staged apart from the files (never read, signed or listed as one),
-/// each part appended where the held bytes end, whole or not at all and by one writer at a time,
-/// and its last part promotes it: the staged file itself becomes the stored one, no copy made.
+/// A file sent in parts is begun (staged empty, apart from the files: never read, signed or
+/// listed as one), each part appended where the held bytes end, of the file it was begun as,
+/// whole or not at all and by one writer at a time, and its last part promotes it: the staged file
+/// itself becomes the stored one, no copy made. Every refusal says why and what is held; the last
+/// step can be repeated.
 #[tokio::test]
 async fn an_upload_in_parts_is_staged_and_promoted_without_a_copy() {
     use jt_app::error::ErrorCode;
@@ -1068,6 +1070,27 @@ async fn an_upload_in_parts_is_staged_and_promoted_without_a_copy() {
                 .collect(),
         )
     };
+    let why = |e: &jt_app::error::AppError| {
+        (
+            e.code,
+            e.details["reason"].as_str().unwrap_or_default().to_owned(),
+            e.details["received"].as_u64(),
+        )
+    };
+    // A part of an upload never begun is refused: nothing is held.
+    let e = d
+        .stage_append(&upload, 0, &mut parts(0, mib))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        why(&e),
+        (ErrorCode::Conflict, "upload_offset".into(), Some(0))
+    );
+    assert!(d.stage(ws, id).await.unwrap().is_none());
+    d.stage_begin(&upload).await.unwrap();
+    assert_eq!(d.stage(ws, id).await.unwrap().unwrap().received, 0);
+    // Begun again as the same file: nothing changes.
+    d.stage_begin(&upload).await.unwrap();
     assert_eq!(
         d.stage_append(&upload, 0, &mut parts(0, mib))
             .await
@@ -1092,7 +1115,48 @@ async fn an_upload_in_parts_is_staged_and_promoted_without_a_copy() {
         .stage_append(&upload, mib as u64, &mut parts(mib, 2 * mib))
         .await
         .unwrap_err();
-    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(
+        why(&e),
+        (
+            ErrorCode::Conflict,
+            "upload_offset".into(),
+            Some(2 * mib as u64)
+        )
+    );
+    // Another total, type, name or person than the upload was begun as: never appended to it.
+    for other in [
+        jt_app::ports::files::StagedUpload {
+            total: total + 1,
+            ..upload.clone()
+        },
+        jt_app::ports::files::StagedUpload {
+            mime: "video/mp4".into(),
+            ..upload.clone()
+        },
+        jt_app::ports::files::StagedUpload {
+            filename: "IMG_0003.MOV".into(),
+            ..upload.clone()
+        },
+        jt_app::ports::files::StagedUpload {
+            by: jt_tenancy::UserId::new_v7(),
+            ..upload.clone()
+        },
+    ] {
+        let e = d.stage_begin(&other).await.unwrap_err();
+        assert_eq!(
+            why(&e),
+            (
+                ErrorCode::Conflict,
+                "upload_changed".into(),
+                Some(2 * mib as u64)
+            )
+        );
+        let e = d
+            .stage_append(&other, 2 * mib as u64, &mut parts(2 * mib, 3 * mib))
+            .await
+            .unwrap_err();
+        assert_eq!(why(&e).1, "upload_changed");
+    }
     assert!(
         d.stage_append(&upload, 2 * mib as u64, &mut FailsAfterOne { sent: false })
             .await
@@ -1138,7 +1202,13 @@ async fn an_upload_in_parts_is_staged_and_promoted_without_a_copy() {
         .stage_append(&upload, 2 * mib as u64, &mut parts(2 * mib, 3 * mib))
         .await
         .unwrap_err();
-    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(why(&e).0, ErrorCode::Conflict);
+    assert_eq!(why(&e).1, "upload_busy");
+    // Nor discarded nor promoted while it is written.
+    let e = d.stage_discard(ws, id).await.unwrap_err();
+    assert_eq!(why(&e).1, "upload_busy");
+    let e = d.stage_finish(ws, id, FileId::new_v7()).await.unwrap_err();
+    assert_eq!(why(&e).1, "upload_busy");
     gate.notify_one();
     assert_eq!(slow.await.unwrap().unwrap(), 2 * mib as u64 + 10);
     let at = 2 * mib + 10;
@@ -1161,11 +1231,20 @@ async fn an_upload_in_parts_is_staged_and_promoted_without_a_copy() {
     assert!(!staged_path.exists());
     assert!(d.stage(ws, id).await.unwrap().is_none());
     assert_eq!(disk(&p).read(ws, file_id).await.unwrap().bytes, bytes);
+    // The last step again (its answer lost, or its record failed): the same file.
+    assert_eq!(d.stage_finish(ws, id, file_id).await.unwrap(), f);
+    // Nothing staged and nothing promoted under that id: none.
+    let e = d
+        .stage_finish(ws, uuid::Uuid::new_v4(), FileId::new_v7())
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotFound);
     // A staged file that does not end as its type: refused and gone; one not complete: refused
     // and kept.
     let fake = uuid::Uuid::new_v4();
     let png = b"\x89PNG\r\n\x1a\n-not-a-jpeg";
     let jpeg = staged_upload(ws, fake, "image/jpeg", png.len() as u64);
+    d.stage_begin(&jpeg).await.unwrap();
     d.stage_append(&jpeg, 0, &mut Chunks::of(png))
         .await
         .unwrap();
@@ -1177,6 +1256,7 @@ async fn an_upload_in_parts_is_staged_and_promoted_without_a_copy() {
     assert!(d.stage(ws, fake).await.unwrap().is_none());
     let short = uuid::Uuid::new_v4();
     let half = staged_upload(ws, short, "video/quicktime", 100);
+    d.stage_begin(&half).await.unwrap();
     d.stage_append(&half, 0, &mut Chunks::of(&bytes[..50]))
         .await
         .unwrap();
@@ -1184,20 +1264,21 @@ async fn an_upload_in_parts_is_staged_and_promoted_without_a_copy() {
         .stage_finish(ws, short, FileId::new_v7())
         .await
         .unwrap_err();
-    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(
+        why(&e),
+        (ErrorCode::Conflict, "upload_offset".into(), Some(50))
+    );
     assert_eq!(d.stage(ws, short).await.unwrap().unwrap().received, 50);
     // Discarded, it is gone; a staged file whose area is not its own is none, and removed.
     d.stage_discard(ws, short).await.unwrap();
     assert!(d.stage(ws, short).await.unwrap().is_none());
     d.stage_discard(ws, short).await.unwrap();
     let broken = uuid::Uuid::new_v4();
-    d.stage_append(
-        &staged_upload(ws, broken, "video/quicktime", 100),
-        0,
-        &mut Chunks::of(&bytes[..10]),
-    )
-    .await
-    .unwrap();
+    let torn = staged_upload(ws, broken, "video/quicktime", 100);
+    d.stage_begin(&torn).await.unwrap();
+    d.stage_append(&torn, 0, &mut Chunks::of(&bytes[..10]))
+        .await
+        .unwrap();
     let path = p.join(ws.to_string()).join(format!(".{broken}.part"));
     let mut raw = std::fs::read(&path).unwrap();
     raw[10] = b'#';

@@ -270,11 +270,12 @@ const POST_M4_REMOVED: [(&str, &str); 5] = [
     ("studio.policy_set", "jeeta.studio.policy_set"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 59] = [
+const POST_M4_PANEL_ONLY: [&str; 60] = [
     // The first-message draft (owner request 2026-11-21).
     "prospects.message_draft",
     // A person's streamed upload (design 2026-11-29 §5.6.5).
     "studio.file_stream",
+    "studio.file_stream_abort",
     "studio.project_production",
     "studio.tiktok_posting",
     "studio.tiktok_post",

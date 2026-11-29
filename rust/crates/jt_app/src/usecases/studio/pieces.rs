@@ -206,7 +206,7 @@ async fn normalize(
                     .media_fetch
                     .fetch(ctx.workspace_id, &url, &mime, "asset")
                     .await?;
-                files::validate_upload(&u)?;
+                files::validate_intake(&u.mime, &u.filename, u.bytes.len() as u64, &u.bytes)?;
                 if u.bytes.len() as u64 != size_bytes {
                     return Err(files::invalid());
                 }

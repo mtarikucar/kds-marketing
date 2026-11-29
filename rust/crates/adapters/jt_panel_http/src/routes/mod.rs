@@ -65,6 +65,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/studio/judgments"),
     ("POST", "/api/studio/files"),
     ("POST", "/api/studio/files/stream"),
+    ("DELETE", "/api/studio/files/stream"),
     ("POST", "/api/studio/slots/{slot_id}/piece"),
     ("GET", "/api/studio/pending"),
     ("GET", "/api/studio/slots/{slot_id}"),
@@ -531,6 +532,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/studio/files/stream",
             "studio.file_stream",
             studio::file_stream,
+        ),
+        api_route(
+            "DELETE",
+            "/studio/files/stream",
+            "studio.file_stream_abort",
+            studio::file_stream_abort,
         ),
         api_route(
             "POST",

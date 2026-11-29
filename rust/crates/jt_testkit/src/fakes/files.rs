@@ -5,13 +5,16 @@ use jt_app::{
     error::AppError,
     ports::{
         connectors::MediaUpload,
-        files::{ByteSource, FileStore, Staged, StagedUpload, StoredFile},
+        files::{ByteSource, FileStore, Staged, StagedUpload, StoredFile, stage_conflict},
     },
 };
 use jt_studio::FileId;
 use jt_tenancy::WorkspaceId;
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Mutex,
+};
 use time::OffsetDateTime;
 /// Uploads sent in parts, apart from the files, by workspace and upload: what the first part
 /// named, and the bytes held.
@@ -23,6 +26,15 @@ pub struct MemoryFiles {
     pub probe_write_fails: std::sync::atomic::AtomicBool,
     pub files: Mutex<HashMap<(WorkspaceId, FileId), MediaUpload>>,
     pub staged: Mutex<StagedUploads>,
+    /// The staged uploads a part is being written to: one writer at a time, as on disk.
+    pub writing: Mutex<HashSet<(WorkspaceId, uuid::Uuid)>>,
+    /// Set, the next `exists` fails (a database or disk fault after a file was stored).
+    pub fail_next_exists: std::sync::atomic::AtomicBool,
+}
+
+/// Whether staged upload `a` is the file `b` names: the same total, type, name and person.
+fn same_file(a: &StagedUpload, b: &StagedUpload) -> bool {
+    a.total == b.total && a.mime == b.mime && a.filename == b.filename && a.by == b.by
 }
 #[async_trait]
 impl FileStore for MemoryFiles {
@@ -63,6 +75,37 @@ impl FileStore for MemoryFiles {
         }
         files.insert((ws, id), u);
         Ok(f)
+    }
+    /// As the disk store takes a stream: checked as a file coming in
+    /// (`validate_stored_head`, over all its bytes), then kept as [`FileStore::put`] keeps one.
+    async fn put_stream(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        mime: &str,
+        filename: &str,
+        source: &mut dyn ByteSource,
+    ) -> Result<StoredFile, AppError> {
+        let mut bytes = Vec::new();
+        while let Some(chunk) = source.next_chunk().await? {
+            bytes.extend_from_slice(&chunk);
+        }
+        jt_app::usecases::files::validate_stored_head(mime, filename, bytes.len() as u64, &bytes)?;
+        let upload = MediaUpload {
+            bytes,
+            mime: mime.to_owned(),
+            filename: filename.to_owned(),
+        };
+        self.put(ws, id, upload).await
+    }
+    async fn exists(&self, ws: WorkspaceId, id: FileId) -> Result<bool, AppError> {
+        if self
+            .fail_next_exists
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+        {
+            return Err(AppError::internal("file storage unavailable"));
+        }
+        Ok(self.files.lock().unwrap().contains_key(&(ws, id)))
     }
     async fn read(&self, ws: WorkspaceId, id: FileId) -> Result<MediaUpload, AppError> {
         self.files
@@ -118,6 +161,22 @@ impl FileStore for MemoryFiles {
             })
             .collect())
     }
+    async fn stage_begin(&self, upload: &StagedUpload) -> Result<(), AppError> {
+        let mut staged = self.staged.lock().unwrap();
+        match staged.get(&(upload.workspace_id, upload.id)) {
+            Some((held, bytes)) if !same_file(held, upload) => {
+                Err(stage_conflict("upload_changed", bytes.len() as u64))
+            }
+            Some(_) => Ok(()),
+            None => {
+                staged.insert(
+                    (upload.workspace_id, upload.id),
+                    (upload.clone(), Vec::new()),
+                );
+                Ok(())
+            }
+        }
+    }
     async fn stage_append(
         &self,
         upload: &StagedUpload,
@@ -125,23 +184,37 @@ impl FileStore for MemoryFiles {
         source: &mut dyn ByteSource,
     ) -> Result<u64, AppError> {
         let key = (upload.workspace_id, upload.id);
-        let held =
-            |staged: &StagedUploads| staged.get(&key).map_or(0, |entry| entry.1.len() as u64);
-        if held(&self.staged.lock().unwrap()) != offset {
-            return Err(AppError::conflict("the staged upload holds other bytes"));
+        {
+            let staged = self.staged.lock().unwrap();
+            let Some((held, bytes)) = staged.get(&key) else {
+                return Err(stage_conflict("upload_offset", 0));
+            };
+            if !same_file(held, upload) {
+                return Err(stage_conflict("upload_changed", bytes.len() as u64));
+            }
+            if !self.writing.lock().unwrap().insert(key) {
+                return Err(stage_conflict("upload_busy", bytes.len() as u64));
+            }
+            if bytes.len() as u64 != offset {
+                self.writing.lock().unwrap().remove(&key);
+                return Err(stage_conflict("upload_offset", bytes.len() as u64));
+            }
         }
-        // The part whole, or nothing of it.
+        // One writer at a time, as the disk store's lock; the part whole, or nothing of it.
         let mut part = Vec::new();
-        while let Some(chunk) = source.next_chunk().await? {
-            part.extend_from_slice(&chunk);
+        let read = async {
+            while let Some(chunk) = source.next_chunk().await? {
+                part.extend_from_slice(&chunk);
+            }
+            Ok::<_, AppError>(())
         }
+        .await;
+        self.writing.lock().unwrap().remove(&key);
+        read?;
         let mut staged = self.staged.lock().unwrap();
-        if held(&staged) != offset {
-            return Err(AppError::conflict("the staged upload holds other bytes"));
-        }
-        let entry = staged
-            .entry(key)
-            .or_insert_with(|| (upload.clone(), Vec::new()));
+        let Some(entry) = staged.get_mut(&key) else {
+            return Err(stage_conflict("upload_offset", 0));
+        };
         entry.0.updated_at = upload.updated_at;
         entry.1.extend_from_slice(&part);
         Ok(entry.1.len() as u64)
@@ -152,12 +225,44 @@ impl FileStore for MemoryFiles {
         id: uuid::Uuid,
         file: FileId,
     ) -> Result<StoredFile, AppError> {
-        let Some((upload, bytes)) = self.staged.lock().unwrap().remove(&(ws, id)) else {
-            return Err(AppError::not_found("staged upload"));
-        };
-        if bytes.len() as u64 != upload.total {
-            return Err(AppError::conflict("the staged upload is not complete"));
+        if self.writing.lock().unwrap().contains(&(ws, id)) {
+            return Err(stage_conflict("upload_busy", 0));
         }
+        let taken = {
+            let mut staged = self.staged.lock().unwrap();
+            match staged.get(&(ws, id)) {
+                Some((upload, bytes)) if bytes.len() as u64 != upload.total => {
+                    return Err(stage_conflict("upload_offset", bytes.len() as u64));
+                }
+                Some(_) => staged.remove(&(ws, id)),
+                None => None,
+            }
+        };
+        let Some((upload, bytes)) = taken else {
+            // Promoted already, its record not yet made: the same file again.
+            let stored = self.files.lock().unwrap().get(&(ws, file)).cloned();
+            let Some(u) = stored else {
+                return Err(AppError::not_found("staged upload"));
+            };
+            return Ok(StoredFile {
+                id: file,
+                workspace_id: ws,
+                mime: u.mime.clone(),
+                filename: u.filename.clone(),
+                size_bytes: u.bytes.len() as u64,
+                sha256: hex::encode(Sha256::digest(&u.bytes)),
+                created_at: super::FIXED_NOW,
+                cleanup_due_at: None,
+                deleted_at: None,
+            });
+        };
+        // Checked as a file coming in, as the disk store checks it; refused, it is gone.
+        jt_app::usecases::files::validate_stored_head(
+            &upload.mime,
+            &upload.filename,
+            bytes.len() as u64,
+            &bytes,
+        )?;
         self.put(
             ws,
             file,
@@ -170,6 +275,9 @@ impl FileStore for MemoryFiles {
         .await
     }
     async fn stage_discard(&self, ws: WorkspaceId, id: uuid::Uuid) -> Result<(), AppError> {
+        if self.writing.lock().unwrap().contains(&(ws, id)) {
+            return Err(stage_conflict("upload_busy", 0));
+        }
         self.staged.lock().unwrap().remove(&(ws, id));
         Ok(())
     }

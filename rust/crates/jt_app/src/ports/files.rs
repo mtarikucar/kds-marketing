@@ -81,6 +81,22 @@ fn not_staging() -> AppError {
     AppError::internal("file storage does not stage uploads")
 }
 
+/// `CONFLICT` of a staged upload, as a store answers one ([`FileStore::stage_append`]):
+/// `details.reason` (`upload_offset`, `upload_changed` or `upload_busy`) and `details.received`,
+/// how many bytes it holds.
+pub fn stage_conflict(reason: &str, received: u64) -> AppError {
+    AppError {
+        code: ErrorCode::Conflict,
+        message: match reason {
+            "upload_busy" => "another request is writing the staged upload",
+            "upload_changed" => "the staged upload is another file",
+            _ => "the staged upload holds other bytes",
+        }
+        .into(),
+        details: serde_json::json!({"reason": reason, "received": received}),
+    }
+}
+
 /// A range of a file's bytes as a client names one (RFC 9110 §14.1.2): `a-b`, `a-` or `-n`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ByteRange {
@@ -284,16 +300,24 @@ pub trait FileStore: Send + Sync {
         let _ = ws;
         Ok(Vec::new())
     }
-    /// Appends the bytes `source` yields to staged upload `upload.id`, which must hold exactly
-    /// `offset` bytes (with `offset` 0 and none staged, it is begun as `upload` says), and marks
-    /// it as changed at `upload.updated_at` (the disk store: its file's own time); answers how
-    /// many bytes it holds after. A part lands whole or not
-    /// at all: when `source` fails, what it appended is taken back. A store that can keeps a chunk
-    /// in memory at a time, and one staged file per upload (the disk store appends to it, and
-    /// refuses a second writer at once). `CONFLICT` when it holds another number of bytes, or
-    /// another request is appending. The caller bounds what `source` yields and checks `upload`
-    /// against what is staged. This default refuses: a store that cannot stage takes whole files
+    /// Begins staged upload `upload.id`, holding no bytes, as `upload` says; nothing when it is
+    /// staged already as `upload` says (another first part got there first). `CONFLICT`
+    /// `upload_changed` when it is staged as another file (another total, type, name or person),
+    /// with `details.received`. This default refuses: a store that cannot stage takes whole files
     /// only ([`FileStore::put_stream`]).
+    async fn stage_begin(&self, upload: &StagedUpload) -> Result<(), AppError> {
+        let _ = upload;
+        Err(not_staging())
+    }
+    /// Appends the bytes `source` yields to staged upload `upload.id`, begun as `upload` says
+    /// ([`FileStore::stage_begin`]) and holding exactly `offset` bytes, and marks it as changed at
+    /// `upload.updated_at` (the disk store: its file's own time); answers how many bytes it holds
+    /// after. When `source` fails, what it appended is taken back. A store that can keeps a chunk
+    /// in memory at a time, and one staged file per upload (the disk store appends to it, one
+    /// writer at a time). `CONFLICT` with `details.reason` and `details.received` (what it holds):
+    /// `upload_offset` when it holds another number of bytes or none is staged, `upload_changed`
+    /// when it is staged as another file, `upload_busy` while another request writes it. The
+    /// caller bounds what `source` yields. This default refuses.
     async fn stage_append(
         &self,
         upload: &StagedUpload,
@@ -305,9 +329,12 @@ pub trait FileStore: Send + Sync {
     }
     /// Promotes staged upload `id`, which holds all its bytes, to the stored file `file`, checked
     /// as [`FileStore::put_stream`] checks one (its type by its first bytes, its size, its name)
-    /// and hashed; the staged upload is gone after, whether it passed or not. The disk store
-    /// writes the file's header in place and links the staged file under the file's name: no
-    /// second copy of its bytes. This default refuses.
+    /// and hashed; refused for its bytes, it is gone. The disk store writes the file's header in
+    /// place and links the staged file under the file's name: no second copy of its bytes. Done
+    /// already (nothing staged, file `file` stored: an earlier promotion whose record did not
+    /// follow), it answers that file again, so the last step can be repeated. `NOT_FOUND` when
+    /// neither is there; `CONFLICT` as [`FileStore::stage_append`] (`upload_busy`, or
+    /// `upload_offset` when it does not hold all its bytes). This default refuses.
     async fn stage_finish(
         &self,
         ws: WorkspaceId,
@@ -317,7 +344,8 @@ pub trait FileStore: Send + Sync {
         let _ = (ws, id, file);
         Err(not_staging())
     }
-    /// Removes staged upload `id` and its bytes; nothing when there is none.
+    /// Removes staged upload `id` and its bytes; nothing when there is none. `CONFLICT`
+    /// `upload_busy` while another request writes it.
     async fn stage_discard(&self, ws: WorkspaceId, id: uuid::Uuid) -> Result<(), AppError> {
         let _ = (ws, id);
         Ok(())

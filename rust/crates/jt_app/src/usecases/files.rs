@@ -6,7 +6,9 @@
 
 use crate::error::AppError;
 use crate::ports::connectors::MediaUpload;
-use crate::usecases::studio::files::{VIDEO_LIMIT, invalid, limit, validate_head, validate_upload};
+use crate::usecases::studio::files::{
+    VIDEO_LIMIT, invalid, limit, validate_intake, validate_upload,
+};
 
 /// The type of a file a device bridge pulled off a phone: any bytes.
 pub const OCTET_STREAM: &str = "application/octet-stream";
@@ -72,7 +74,7 @@ pub fn validate_stored_head(
     head: &[u8],
 ) -> Result<(), AppError> {
     if mime != OCTET_STREAM {
-        return validate_head(mime, filename, size, head);
+        return validate_intake(mime, filename, size, head);
     }
     if size > DEVICE_FILE_LIMIT || !filename_ok(filename) {
         return Err(invalid());
