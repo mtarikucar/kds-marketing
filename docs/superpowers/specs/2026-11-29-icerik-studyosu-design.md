@@ -1364,7 +1364,11 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
   `materials.work` and is an owner or a manager in person.
 - **Who** (`by`, `history[].who`): `{kind, name, you}`, `you` true when the person is the viewer
   (from the session's user; no member's id is said). A node a person's own file made (an own cut
-  or still at a branch, an own cover) names the person of its upload run. An own cover holds the
+  or still at a branch, an own cover) names the person of its upload run; a `cover` node or a
+  branch every render of which is the person's own file names only the person (a person's change
+  of a field of the agent's cover, its image still the agent's, names both). A file the store
+  cannot sign now (gone from it, as after a restore whose database is newer than its files)
+  shows with `url: null`: the posts list, the graph and a node's files still read. An own cover holds the
   `cover` node as the person's (locked), and a node's `files` list each file once.
 - **The node** (`content.studio_node`): `{node, steps: [{step, at | null, note, output, text,
   edited: {by_name, at} | null, proposal: {output, text, at} | null}] (every step of the node's

@@ -2182,7 +2182,9 @@ async fn open(d: &Deps, ctx: &Ctx) -> Result<Box<dyn TenantRepos>, AppError> {
 }
 
 /// Signs the cover (and, for a detail, every material) of `b` for a caller holding
-/// `materials.work` (no I/O: a signed URL).
+/// `materials.work`. A file the store cannot sign now (gone from it, as after a restore whose
+/// database is newer than its files) gives a cover without a preview: one file never takes the
+/// list down.
 async fn cover(
     d: &Deps,
     ctx: &Ctx,
@@ -2198,11 +2200,14 @@ async fn cover(
     }
     let (preview_url, preview_expires_at) = if sign {
         let expires = ctx.now + Duration::minutes(30);
-        let url = d
+        match d
             .files
             .device_url(ctx.workspace_id, m.file_id, expires)
-            .await?;
-        (Some(url.to_string()), Some(expires))
+            .await
+        {
+            Ok(url) => (Some(url.to_string()), Some(expires)),
+            Err(_) => (None, None),
+        }
     } else {
         (None, None)
     };
