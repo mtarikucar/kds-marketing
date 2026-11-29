@@ -105,11 +105,22 @@ pub(crate) fn answer(
     nodes: &[String],
     now: OffsetDateTime,
 ) -> Vec<Uuid> {
+    answer_since(p, nodes, now, now)
+}
+
+/// [`answer`] by work begun at `since` (a finished run's start): only a request made before the
+/// work began is answered by it.
+pub(crate) fn answer_since(
+    p: &mut ProductionProject,
+    nodes: &[String],
+    since: OffsetDateTime,
+    now: OffsetDateTime,
+) -> Vec<Uuid> {
     let mut answered = Vec::new();
     if let Some(redo) = p.redo.as_mut() {
         for item in redo.items.iter_mut().filter(|i| {
             i.answered_at.is_none()
-                && i.at <= now
+                && i.at <= since
                 && i.node.as_ref().is_some_and(|n| nodes.contains(n))
         }) {
             item.answered_at = Some(now);

@@ -21,7 +21,8 @@ one.
    the runs), then `jeeta.content.studio_get` whenever an answer says `stale`,
    `request_unanswered` or `node_awaits_person`.
 2. Work the node the server names in `next` (`{node, aspect?, because}`): `request` (a person's
-   standing request names that node), `first_incomplete`, `stale`, `render_due` (a format's
+   standing request names that node), `first_incomplete`, `kind_undecided` (the kind is not
+   known yet: report it at step 3), `stale`, `render_due` (a format's
    render is missing or stale) or `deliver`.
 3. Report the 14 steps as before with `jeeta.content.area_progress`; at step 3 send `kind`
    (`video` or `photo`) and `aspects` (`9x16`, `16x9`, `1x1`, `4x5`) unless the person chose them
@@ -172,10 +173,11 @@ current revision). The same request key replays; the same bytes again answer the
 (`reused`).
 
 The material is a composition of the edit's materials: its origin, binding, share permission and
-people come from them. It is AI-generated when a source is, or when a done run of this attempt
-declared a generation model (`video_gen`, `image_gen`, `image_edit`, `voice`, `music`) for what it
-shows: a run whose outputs are its sources, or a run at `edit`, `voice`, `cover` or `image` on
-that node's fields as they now are. Erasing a source takes the render with it. A cover image
+people come from them. It is AI-generated when anything it shows was generated: a source that is
+AI or is among the outputs of a generation run (done or running, any attempt), or a generation
+run at `edit`, `voice`, `cover` or `image` of this attempt that names no outputs while that part
+of the edit still has a value (a narration you voiced stays AI after you fix a caption). When in
+doubt it is AI. Erasing a source takes the render with it. A cover image
 (`cover`) may be registered while the edit chooses no cover: it stands for the cut; a stale one is
 never a reason to render the cut again (`stale_aspects` names formats only).
 
@@ -191,8 +193,10 @@ prompt?, params?, summary?, error_code?}`.
 - A long job: send `running`, then the same `run_id` with `done`, `failed` (with `error_code`) or
   `skipped`, under a new `request_key`. The finish keeps what you sent at the start (model, job
   kind, cost, inputs, outputs, prompt, settings, summary) for what it leaves out; any connection
-  of your key may finish it, and the person's state never holds a finish. A finished run never
-  changes again.
+  of your key may finish it, with the claim or after it ended, and the person's state never
+  refuses a finish; without the claim, or past the person's gate, the finish is only recorded
+  (it completes nothing and answers nothing). A finish answers only the requests made before its
+  run began. A finished run never changes again.
 - `job_kind` is one the model does; name it when the model does several (`VALIDATION job_kind`).
   Only a `done` run answers the person's request at its node: `skipped` completes the node and
   answers nothing.

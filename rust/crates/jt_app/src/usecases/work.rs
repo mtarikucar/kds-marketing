@@ -658,8 +658,14 @@ async fn pending_as_seen(
         let work = ctx.permissions.contains(&Permission::ContentWork);
         let manage = ctx.permissions.contains(&Permission::ContentManage);
         // What the studio's summaries share, read once for every area offered (§14.1), and only
-        // when one is; a summary that cannot be made leaves `studio` out, never the item.
-        let mut facts: Option<Option<super::content::studio::SummaryFacts>> = None;
+        // when one is, in a bundle of its own: a summary that cannot be made (even by a failed
+        // query, which spoils its bundle) leaves `studio` out, never the item or the list.
+        let mut facts: Option<
+            Option<(
+                Box<dyn crate::ports::TenantRepos>,
+                super::content::studio::SummaryFacts,
+            )>,
+        > = None;
         for p in repos
             .studio_projects()
             .list_areas(false, None, None)
@@ -668,19 +674,22 @@ async fn pending_as_seen(
             // No area is offered before the first frame: its delivery could not be accepted.
             if agent && work && frame.is_some() && p.needs_agent(ctx.now) {
                 if facts.is_none() {
-                    facts = Some(
-                        super::content::studio::SummaryFacts::read(repos.as_mut())
+                    facts = Some(match deps.uow.tenant(ctx.workspace_id).await {
+                        Ok(mut sr) => super::content::studio::SummaryFacts::read(sr.as_mut())
                             .await
-                            .ok(),
-                    );
+                            .ok()
+                            .map(|f| (sr, f)),
+                        Err(_) => None,
+                    });
                 }
-                let studio = match facts.as_ref().and_then(Option::as_ref) {
-                    Some(f) => super::content::studio::summary(repos.as_mut(), ctx, f, &p)
-                        .await
-                        .ok()
-                        .map(Box::new),
-                    None => None,
-                };
+                let mut studio = None;
+                if let Some(Some((sr, f))) = facts.as_mut() {
+                    match super::content::studio::summary(sr.as_mut(), ctx, f, &p).await {
+                        Ok(s) => studio = Some(Box::new(s)),
+                        // Its bundle may be spoilt: no more summaries in this list.
+                        Err(_) => facts = Some(None),
+                    }
+                }
                 projects.push(WorkItem {
                     kind: WorkKind::ContentArea {
                         project_id: p.id,

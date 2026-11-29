@@ -7,8 +7,8 @@ declare
     held boolean := false;
 begin
     if to_regclass('public.studio_edits') is null then
-        execute 'drop function if exists studio_log_redacted(jsonb)';
-        execute 'drop function if exists studio_log_redacted_value(jsonb)';
+        execute 'drop function if exists public.studio_log_redacted(jsonb)';
+        execute 'drop function if exists public.studio_log_redacted_value(jsonb)';
         return;
     end if;
     perform set_config('app.platform', 'on', true);
@@ -74,6 +74,6 @@ begin
         end;
         $f$
     $q$;
-    execute 'drop function if exists studio_log_redacted(jsonb)';
-    execute 'drop function if exists studio_log_redacted_value(jsonb)';
+    execute 'drop function if exists public.studio_log_redacted(jsonb)';
+    execute 'drop function if exists public.studio_log_redacted_value(jsonb)';
 end $$;

@@ -117,46 +117,15 @@ pub(crate) fn aspects_of(keys: &[String]) -> Vec<Aspect> {
     set.into_iter().collect()
 }
 
-/// The heads of the videos a plan names (its clips, candidates and a still cover) that the
-/// production's document has read none of yet (§5.4), read under no transaction and with no lock
-/// held (a head is a few reads of the file store each), as `render_add` reads its file's. Which
-/// of them are the area's videos is decided under the lock; a head the store cannot read now
-/// stays unknown (the clip is not checked against it).
+/// The heads of the area's videos a plan names (its clips, candidates and a still cover) that the
+/// production's document has read none of yet (§5.4), read with no transaction open and no lock
+/// held (a head is a few reads of the file store each), as `render_add` reads its file's: `files`
+/// are what the first, unlocked check of the call found. A head the store cannot read now stays
+/// unknown (the clip is not checked against it).
 async fn plan_heads(
     d: &Deps,
-    ctx: &Ctx,
-    i: &PlanInput,
-) -> Result<BTreeMap<MaterialId, SourceFacts>, AppError> {
-    let mut ids: BTreeSet<MaterialId> = BTreeSet::new();
-    for item in &i.items {
-        ids.extend(item.material_id);
-        ids.extend(item.candidates.iter().map(|c| c.material_id));
-    }
-    if let Some(CoverRef::Still { material_id }) = &i.cover {
-        ids.insert(*material_id);
-    }
-    let files = {
-        let mut r = library::open(d, ctx, Permission::ContentWork).await?;
-        let known: BTreeSet<MaterialId> = r
-            .studio_edits()
-            .edit_of_area(i.project_id)
-            .await?
-            .map(|e| e.document.sources.keys().copied().collect())
-            .unwrap_or_default();
-        let mut files = Vec::new();
-        for id in ids.difference(&known) {
-            let Some(m) = r.studio_materials().get_material(*id).await? else {
-                continue;
-            };
-            if m.erased_at.is_some() || !m.mime.starts_with("video/") {
-                continue;
-            }
-            if let Some(file) = r.studio().get_file(m.file_id).await? {
-                files.push((*id, file));
-            }
-        }
-        files
-    };
+    files: Vec<(MaterialId, crate::ports::files::StoredFile)>,
+) -> BTreeMap<MaterialId, SourceFacts> {
     let mut facts = BTreeMap::new();
     for (id, file) in files {
         if let Ok(head) = library::head_of(d, &file).await {
@@ -170,7 +139,25 @@ async fn plan_heads(
             );
         }
     }
-    Ok(facts)
+    facts
+}
+
+/// A plan's replay (§10.3): the receipt with the view read again.
+async fn plan_replay(
+    r: &mut dyn crate::ports::TenantRepos,
+    i: &PlanInput,
+    receipt: serde_json::Value,
+) -> Result<PlanOut, AppError> {
+    let p = projects::load(r, i.project_id, None, false).await?;
+    let loaded = super::load(r, &p).await?;
+    let record = loaded
+        .record
+        .as_ref()
+        .ok_or_else(|| AppError::not_found("edit document"))?;
+    // The receipt is the answer without its view (fields left out when empty stay out).
+    let mut answer = receipt;
+    answer["edit"] = json!(EditView::of(record, &loaded.media));
+    files::decode(answer)
 }
 
 /// The production's kind a plan must have: the person's or the document's are fixed; the
@@ -205,25 +192,57 @@ pub async fn edit_plan(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<PlanOut, App
     let agent = areas::agent(ctx)?;
     files::key(&i.request_key)?;
     let payload = json!(hash_token(&files::encode(&i)?.to_string()));
-    let heads = plan_heads(d, ctx, &i).await?;
+    let action = format!("content.edit_plan:{agent}");
+    // A first, unlocked look: a replay is answered, a call without the claim refused, before any
+    // file is read; then the area's videos the plan names whose heads the document lacks.
+    let files = {
+        let mut r = library::open(d, ctx, Permission::ContentWork).await?;
+        if let Some(receipt) = r
+            .studio()
+            .request_replay(&action, &i.request_key, &payload)
+            .await?
+        {
+            return plan_replay(r.as_mut(), &i, receipt).await;
+        }
+        let p = projects::load(r.as_mut(), i.project_id, None, false).await?;
+        if p.archived {
+            return Err(refused("area_archived", json!({})));
+        }
+        areas::claim(&p, ctx, &i.claim_token)?;
+        let loaded = super::load(r.as_mut(), &p).await?;
+        let mut named: BTreeSet<MaterialId> = BTreeSet::new();
+        for item in &i.items {
+            named.extend(item.material_id);
+            named.extend(item.candidates.iter().map(|c| c.material_id));
+        }
+        if let Some(CoverRef::Still { material_id }) = &i.cover {
+            named.insert(*material_id);
+        }
+        let mut files = Vec::new();
+        for id in named {
+            if loaded.media.medium(id) != Some(Medium::Video)
+                || loaded.doc().is_some_and(|d| d.sources.contains_key(&id))
+            {
+                continue;
+            }
+            if let Some(m) = r.studio_materials().get_material(id).await?
+                && let Some(file) = r.studio().get_file(m.file_id).await?
+            {
+                files.push((id, file));
+            }
+        }
+        files
+    };
+    let heads = plan_heads(d, files).await;
     let mut r = library::open(d, ctx, Permission::ContentWork).await?;
     r.studio_control().lock_control().await?;
-    let action = format!("content.edit_plan:{agent}");
+    // A call with the same key that ran meanwhile is answered as it was.
     if let Some(receipt) = r
         .studio()
         .request_replay(&action, &i.request_key, &payload)
         .await?
     {
-        let p = projects::load(r.as_mut(), i.project_id, None, false).await?;
-        let loaded = super::load(r.as_mut(), &p).await?;
-        let record = loaded
-            .record
-            .as_ref()
-            .ok_or_else(|| AppError::not_found("edit document"))?;
-        // The receipt is the answer without its view (fields left out when empty stay out).
-        let mut answer = receipt;
-        answer["edit"] = json!(EditView::of(record, &loaded.media));
-        return files::decode(answer);
+        return plan_replay(r.as_mut(), &i, receipt).await;
     }
     let mut p = projects::load(r.as_mut(), i.project_id, None, false).await?;
     if p.archived {

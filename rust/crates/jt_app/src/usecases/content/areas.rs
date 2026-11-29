@@ -146,7 +146,7 @@ pub async fn area_claim(d: &Deps, ctx: &Ctx, i: ClaimInput) -> Result<ClaimOut, 
     });
     p.progress = None;
     let project = projects::save(r.as_mut(), ctx, p, "content.area.claimed").await?;
-    let loaded = studio::load(r.as_mut(), &project).await?;
+    let loaded = studio::load_light(r.as_mut(), &project).await?;
     let studio = studio::state(r.as_mut(), ctx, &project, &loaded, false).await?;
     r.commit().await?;
     Ok(ClaimOut {
@@ -265,7 +265,7 @@ pub async fn area_progress(d: &Deps, ctx: &Ctx, i: ProgressInput) -> Result<Prog
     if let Some(c) = &mut p.claim {
         c.lease_until = ctx.now + AREA_LEASE;
     }
-    let loaded = studio::load(r.as_mut(), &p).await?;
+    let loaded = studio::load_light(r.as_mut(), &p).await?;
     let mut locked: Vec<Value> = Vec::new();
     // Step 3: the agent's kind and formats, unless the person chose them (or the document's kind
     // is fixed).

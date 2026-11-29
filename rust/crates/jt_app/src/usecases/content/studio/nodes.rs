@@ -606,6 +606,8 @@ pub enum Because {
     Request,
     /// The first incomplete node the person did not do.
     FirstIncomplete,
+    /// The kind is not known yet: the production stops at `idea` until step 3 or a plan names it.
+    KindUndecided,
     /// The first stale node.
     Stale,
     /// A format whose render is missing or stale.
@@ -655,7 +657,7 @@ pub fn next(pipeline: &Pipeline, requests: &[Option<String>]) -> Next {
         return Next {
             node: NodeKey::Idea.key().to_owned(),
             aspect: None,
-            because: Because::FirstIncomplete,
+            because: Because::KindUndecided,
         };
     }
     if let Some(n) = pipeline.nodes.iter().filter(plain).find(|n| n.stale) {

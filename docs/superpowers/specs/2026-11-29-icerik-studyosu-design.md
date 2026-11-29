@@ -387,7 +387,10 @@ overrides wait, unshown, for a base that brings it back (removed again); `restor
 the waiting overrides then shown as conflicts to drop. An agent's command is never the cause: one
 that would break the person's change is refused `field_locked` on the person's field it would
 break. A person's own command that would break another of their changes is refused `CONFLICT
-override_would_conflict {index, overrides}` naming them, except a resolution (`conflict_drop`,
+override_would_conflict {index, overrides}` naming them (it happens: the person put a clip on a
+source whose length was unknown; once learned shorter, that replacement is a `range` conflict and
+the clip shows its base; a trim of the base clip, valid as it shows, would bring the replacement
+back out of range), except a resolution (`conflict_drop`,
 `conflict_keep`, `unlock`, `restore`): what leaned on what it drops or unlocks becomes a shown
 conflict to resolve in turn (dropping a kept clip leaves its trims, crops and the clips placed
 after it as conflicts).
@@ -528,6 +531,10 @@ commands are exactly `studio_log_redacted(old)`, the database's own copy of `red
 (every string at a key `text`, `label`, `licence` or `reason` emptied, and a text command's
 string `value` and `expect`), so no time, material, crop, id or field moves with it.
 
+`studio_log_redacted` is the database's copy of `redact_commands`: a release that changes what
+`redact_commands` takes out ships, in the same release, a migration that changes
+`studio_log_redacted` to match (else the trigger refuses every redaction it then writes).
+
 The live document: `EditDocument::redact` takes every text out of it (the base's labels, licence
 and music label emptied; captions', overlays' and narration's texts replaced by `…`, so it stays
 valid; the same in the overrides' values and snapshots and in the proposals' values and reasons),
@@ -576,12 +583,19 @@ already keeps unknown fields (`#[serde(flatten)] unknown`), so `studio` survives
 the sources, as a composition: binding (one olay, or genel), people, `depicts`, the most
 restrictive share permission (none when a source has none, for a person to decide).
 
-- **Origin**, the server's (M-D6): `ai_generated` when any source is, or when a done run of the
-  production's `material`, `edit`, `voice`, `cover` or `image` node in the current attempt declares a
-  model of kind `video_gen`, `image_gen`, `image_edit`, `voice` or `music` whose output is in the
-  render's revision (its `outputs.material_ids` are sources, or its node's fields changed in that
-  revision); the generator is the model key reduced to `[a-z0-9_.-]{1,40}`, else `agent-render`
-  (D12). Otherwise `real`. The panel's AI box and every AI rule follow the flag.
+- **Origin**, the server's (M-D6): a render is `ai_generated` when anything it shows was
+  generated; when in doubt, it is. Precisely: (1) any of its sources (its clips, picks, a still
+  cover) is a material filed as AI, or is among the outputs of a generation run (job kind
+  `video_gen`, `image_gen`, `image_edit`, `voice` or `music`), done or running, of any attempt; or
+  (2) a generation run at a document node the render shows (`edit`, `voice`, `cover` for a cut;
+  `image` for a still; `cover`, `edit`, `image` for a cover image), done or running, of the current
+  attempt (begun after the production's last delivery), that names no outputs, while that node's
+  part of the merged document still has a value (items; a narration or a music track; a cover): a
+  narration taken out of the document no longer makes the cut AI. No revision condition: the
+  agent's own later fix of a caption keeps the narration it voiced. The generator is the model key
+  of the first such run reduced to `[a-z0-9_.-]{1,40}`, else `agent-render` (D12). Otherwise
+  `real`. The panel's AI box and every AI rule follow the flag. A proxy takes its source's origin
+  alone.
 - The server reads the file's head (`FileStore::read_range`, §5.4) and refuses what does not
   match, `CONFLICT render_mismatch {cause}`: `type` (a cut is `video/mp4`, a still or cover
   `image/jpeg` or `image/png`), `aspect` (width ÷ height within 1 % of the aspect, rotation applied),
@@ -597,15 +611,9 @@ restrictive share permission (none when a source has none, for a person to decid
   request key replays; byte-identical bytes already a render of this production answer that
   material (`reused: true`), other bytes already a material refuse `duplicate_material_file`, as
   `post_render` does. The binding, people and share come from the sources as `post_render` derives
-  them (so sources of two olays, or a real genel source never freed, refuse as they do there). The
-  generation runs that make a render AI-generated, as PR 2 reads the rule above: the done runs of
-  a generation job kind at `material`, `edit`, `voice`, `cover` or `image` begun in the current
-  attempt (after the production's last delivery; every run before its first), whose outputs are
-  among the render's sources or, at a document node, whose revision (`outputs.edit_revision`, else
-  `inputs.edit_revision`) is no older than the agent's last change of that node's fields (the
-  render shows those fields as the run worked on them: a render is never registered stale). A
-  proxy takes its source's origin alone. A run names its job kind whenever its model does
-  several, and one its model does (§8.1), so no generation run is missed for want of one.
+  them (so sources of two olays, or a real genel source never freed, refuse as they do there). A
+  run names its job kind whenever its model does several, and one its model does (§8.1), so no
+  generation run is missed for want of one.
 
 ### 5.3 Freshness
 
@@ -846,8 +854,12 @@ The agent writes them with `jeeta.content.run_record` (§10.1): once with `statu
 reads `agent_working`, the sub-node lights) and once more with the same `run_id` to finish it, or
 once already finished. A finish keeps what the start recorded and the finish leaves out (model, job
 kind, cost, inputs, outputs, prompt, `params`, summary); it is the work of the agent's key, so a
-later connection of the same key (a new client version) finishes it; and it only records how work
-already begun ended, so the person's state (§10.3) never holds it, as it holds a new run. A
+later connection of the same key (a new client version) finishes it, with the area's claim or
+without it (a guided release ends the claim while a run may be open); and it only records how work
+already begun ended, so the person's state (§10.3) never refuses it, as it refuses a new run. A
+finish without the live claim, or of a node the person's state holds (a guided gate before it, a
+standing request before it, its approval), is a record only: it answers no request and completes
+no node. Otherwise a done finish answers only the requests made before its run began. A
 finished run never changes again (a trigger refuses it). The input is checked whole before
 anything is read (`VALIDATION`, never a store's refusal): a request key with a control character,
 a revision past 2^63, a NUL in the prompt or `params`, a number in `params` the database would
@@ -1072,11 +1084,13 @@ As PR 2 builds them:
   names the run's node and aspect (`VALIDATION node not_the_run`). `aspect` is given exactly for
   `versions`. A model's job kind is the one sent, else its only one; a model of several kinds
   needs it (`VALIDATION job_kind required`), one it does not do is `not_of_model`. A finish is
-  the key's, keeps what the start recorded, and is never held by the gates (§8.1).
+  the key's, needs no live claim, keeps what the start recorded, is never refused by the gates,
+  and past one is a record only (§8.1).
 - **Archived.** A plan, a render or a run of an archived area is `CONFLICT area_archived`, as a
   command is.
 - **Replays.** Every studio tool's key is checked again once the workspace's studio lock is held:
-  of two calls racing with one key, the second answers the first's answer.
+  of two calls racing with one key, the second answers the first's answer. A plan checks its key
+  and its claim before it reads any file, and reads the heads of the area's own videos only.
 - **Answers.** `edit_command` answers the whole `edit` view (as `studio_get`'s), so `{edit_id,
   revision, base_number}` are in it; `area_progress` answers `{project, locked?, requests?,
   released?}` (each left out when empty); `area_claim` adds `studio`.
@@ -1100,16 +1114,19 @@ The settle (45 s), gap (3 min) and hourly cap stay (D46); the waiting node says 
 ### 10.5 `work.pending`
 
 - `content_area` gains `studio: {kind, mode, next: {node, aspect?, because: request | first_incomplete
-  | stale | render_due | deliver}, requests: [{id, node?, kind, note?}], stale: [node ids],
+  | kind_undecided | stale | render_due | deliver}, requests: [{id, node?, kind, note?}], stale: [node ids],
   renders_due: [aspect], edit: {edit_id, revision, base_number}?, models}` (present for every area once
   PR 2 is deployed; `kind: undecided` before step 3). `next` is the first that holds: the earliest
   unanswered request's node; the first incomplete node the person did not do; `idea` while the kind
-  is undecided (what follows it is not drawn yet, so nothing is delivered); the first stale node;
+  is undecided (`kind_undecided`: what follows it is not drawn yet, so nothing is delivered); the first stale node;
   an aspect whose render is missing or stale; `deliver`. The list reads what the summaries share
   once per call (the material listing, the brand, the models and their settings); a production no
   studio write touched (no studio record) is summarised with no read at all, a studio one reads
-  its document and runs; a summary that cannot be made leaves `studio` out of its item, never the
-  item or the list (§14.1).
+  its document and runs; the summaries read in a bundle of their own, so a summary that cannot be
+  made, even by a failed query, leaves `studio` out of its item, never the item or the list
+  (§14.1). The claim and the step reports of such a production read its sources only (one
+  material each), never the library; the claim reads the workspace's model settings for the
+  effective models.
 - New agent item `studio_models_declare` (priority 3, cleared by `content.models_declare`): for an
   agent key holding `content.work` while the content module is installed and the key never declared,
   hint "Optional, once: if you call generation models (video, image, voice, music), list them with

@@ -2346,3 +2346,52 @@ fn every_format_has_a_cover_key() {
     let after = doc.merged(&area()).fingerprints();
     assert_ne!(before["cover:9x16"], after["cover:9x16"]);
 }
+
+/// A person's own command that would turn another of their changes into a conflict is refused
+/// by name (§4.4): the person put c2 on a source whose length was unknown; once it is learned
+/// shorter, that replacement is a `range` conflict and c2 shows its base clip; a trim of that
+/// base clip, valid as it shows, would bring the replacement back out of range.
+#[test]
+fn a_person_s_command_names_the_changes_it_would_break() {
+    let mut doc = video();
+    let c = Command::Replace {
+        item: id("c2"),
+        material_id: Some(m(4)),
+        in_ms: Some(0),
+        out_ms: Some(6000),
+        candidate: None,
+        expect: Some(seen(&doc, &Target::Item(id("c2")), Field::Material)),
+    };
+    person_does(&mut doc, vec![c]);
+    doc.sources.insert(
+        m(4),
+        SourceFacts {
+            duration_ms: Some(5000),
+            ..SourceFacts::default()
+        },
+    );
+    let w = agent_does(
+        &mut doc,
+        vec![Command::CaptionEdit {
+            target: Target::Cue(id("k1")),
+            text: "Changed".into(),
+            expect: None,
+        }],
+    )
+    .expect("an unrelated command");
+    assert_eq!(w.conflicts[0].1, ConflictCause::Range);
+    assert_eq!(
+        doc.merged(&area()).item(&id("c2")).unwrap().material_id,
+        Some(m(2))
+    );
+    let trim = trim(&doc, "c2", None, Some(5800));
+    let rev = doc.revision;
+    match doc.apply(&by_person(), AT, rev, vec![trim], &area()) {
+        Err(EditRefusal::Conflict(EditConflict::WouldConflict { index, overrides })) => {
+            assert_eq!(index, 0);
+            assert!(!overrides.is_empty());
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(doc.revision, rev);
+}

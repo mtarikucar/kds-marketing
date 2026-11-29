@@ -1240,6 +1240,10 @@ impl Written {
 /// erasure (§4.9): caption, overlay and narration texts, labels, a music marker's label and
 /// licence, a proposal's reason, and the value or `expect` of a command on a text field. Ops,
 /// ids, times, crops and materials stay, so the history still reads ("2. klibi kırptın").
+///
+/// The database holds a copy (`studio_log_redacted`, migration 0059), which its log's trigger
+/// lets through as the one redaction: a change here ships, in the same release, a migration that
+/// changes that function to match.
 pub fn redact_commands(commands: &[Value]) -> Vec<Value> {
     fn walk(v: &mut Value) {
         match v {

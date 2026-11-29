@@ -291,7 +291,12 @@ pub async fn run_record(d: &Deps, ctx: &Ctx, i: RunInput) -> Result<RunRecordOut
     if p.archived {
         return Err(refused("area_archived", json!({})));
     }
-    areas::claim(&p, ctx, &i.claim_token)?;
+    // A new run needs the area's live claim; a finish closes work its key began, claim or not (a
+    // guided release ends the claim while a run may still be open).
+    let claimed = areas::claim(&p, ctx, &i.claim_token).map(|_| ());
+    if i.run_id.is_none() {
+        claimed.clone()?;
+    }
     // The production keeps the studio's record from its first studio write on.
     p.studio.get_or_insert_with(Default::default);
     let mut loaded = super::load(r.as_mut(), &p).await?;
@@ -335,6 +340,11 @@ pub async fn run_record(d: &Deps, ctx: &Ctx, i: RunInput) -> Result<RunRecordOut
     if old.is_none() {
         gates::check(&p, &before, &id)?;
     }
+    // A finish without the claim, or of a node the person's state holds, is recorded and does
+    // nothing to the production: no request answered, no node completed past a gate.
+    let record_only =
+        old.is_some() && (claimed.is_err() || gates::check(&p, &before, &id).is_err());
+    let since = old.as_ref().map_or(ctx.now, |o| o.started_at);
     // What a finish leaves out is what its start recorded.
     let model_key = i
         .model_key
@@ -438,26 +448,29 @@ pub async fn run_record(d: &Deps, ctx: &Ctx, i: RunInput) -> Result<RunRecordOut
         )?)
         .await?;
     // What it does to the production: the lease starts again; a done run answers the requests
-    // at its node; it completes a document node, or confirms a stale one.
-    if let Some(c) = &mut p.claim {
-        c.lease_until = ctx.now + AREA_LEASE;
-    }
+    // made before its work began, at its node; it completes a document node, or confirms a stale
+    // one.
     loaded.runs.retain(|x| x.id != row.id);
     loaded.runs.insert(0, row.clone());
     let after = loaded.pipeline(&p, ctx.now);
     let mut released = None;
-    if matches!(row.status, RunStatus::Done | RunStatus::Skipped) {
-        // Only work done answers a request (§7.2): a node the agent skipped did not do it.
-        if row.status == RunStatus::Done {
-            gates::answer(&mut p, std::slice::from_ref(&id), ctx.now);
+    if !record_only {
+        if let Some(c) = &mut p.claim {
+            c.lease_until = ctx.now + AREA_LEASE;
         }
-        if completes_by_run(row.node) {
-            released = gates::completed(&mut p, &after, std::slice::from_ref(&id), ctx.now);
-        } else if row.status == RunStatus::Done && before.node(&id).is_some_and(|n| n.stale) {
-            gates::rebase(&mut p, &after, &id);
+        if matches!(row.status, RunStatus::Done | RunStatus::Skipped) {
+            // Only work done answers a request (§7.2): a node the agent skipped did not do it.
+            if row.status == RunStatus::Done {
+                gates::answer_since(&mut p, std::slice::from_ref(&id), since, ctx.now);
+            }
+            if completes_by_run(row.node) {
+                released = gates::completed(&mut p, &after, std::slice::from_ref(&id), ctx.now);
+            } else if row.status == RunStatus::Done && before.node(&id).is_some_and(|n| n.stale) {
+                gates::rebase(&mut p, &after, &id);
+            }
         }
+        p = projects::save(r.as_mut(), ctx, p, "content.area.run").await?;
     }
-    let p = projects::save(r.as_mut(), ctx, p, "content.area.run").await?;
     let after = if released.is_some() {
         loaded.pipeline(&p, ctx.now)
     } else {

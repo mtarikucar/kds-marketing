@@ -49,8 +49,8 @@ $$;
 -- the same): every string at a key `text`, `label`, `licence` or `reason`, at any depth, is empty;
 -- and a command on a text (`op` `caption_edit`, or `field` `text`) has an empty string `value` and
 -- `expect`. Nothing else differs: ops, ids, targets, fields, times, crops and materials stay.
-create or replace function studio_log_redacted_value(v jsonb) returns jsonb
-language plpgsql immutable as $$
+create or replace function public.studio_log_redacted_value(v jsonb) returns jsonb
+language plpgsql immutable set search_path = pg_catalog, pg_temp as $$
 declare
     k text;
     x jsonb;
@@ -62,12 +62,12 @@ begin
             if k in ('text', 'label', 'licence', 'reason') and jsonb_typeof(x) = 'string' then
                 built := built || jsonb_build_object(k, '');
             else
-                built := built || jsonb_build_object(k, studio_log_redacted_value(x));
+                built := built || jsonb_build_object(k, public.studio_log_redacted_value(x));
             end if;
         end loop;
         return built;
     elsif jsonb_typeof(v) = 'array' then
-        select coalesce(jsonb_agg(studio_log_redacted_value(e.value) order by e.n), '[]'::jsonb)
+        select coalesce(jsonb_agg(public.studio_log_redacted_value(e.value) order by e.n), '[]'::jsonb)
           into built
           from jsonb_array_elements(v) with ordinality as e(value, n);
         return built;
@@ -76,8 +76,8 @@ begin
 end;
 $$;
 
-create or replace function studio_log_redacted(commands jsonb) returns jsonb
-language plpgsql immutable as $$
+create or replace function public.studio_log_redacted(commands jsonb) returns jsonb
+language plpgsql immutable set search_path = pg_catalog, pg_temp as $$
 declare
     c jsonb;
     k text;
@@ -92,14 +92,15 @@ begin
                 end if;
             end loop;
         end if;
-        built := built || jsonb_build_array(studio_log_redacted_value(c));
+        built := built || jsonb_build_array(public.studio_log_redacted_value(c));
     end loop;
     return built;
 end;
 $$;
 
 -- The log's one redaction takes texts out and nothing else: its commands become exactly what
--- `studio_log_redacted` makes of them.
+-- `studio_log_redacted` makes of them. The helpers are called by their schema and run on a fixed
+-- search path, so a session's own path never changes what they find.
 create or replace function studio_edit_log_immutable() returns trigger
 language plpgsql as $$
 begin
@@ -111,7 +112,7 @@ begin
            (old.workspace_id, old.edit_id, old.revision, old.actor, old.base_number,
             old.fingerprints, old.duration_ms, old.at)
        and jsonb_typeof(old.commands) = 'array'
-       and new.commands = studio_log_redacted(old.commands) then
+       and new.commands = public.studio_log_redacted(old.commands) then
         return new;
     end if;
     raise exception 'studio_edit_log is append-only';

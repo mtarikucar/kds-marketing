@@ -613,8 +613,7 @@ pub async fn render_add(d: &Deps, ctx: &Ctx, i: RenderInput) -> Result<RenderAdd
 }
 
 /// The render's material (§5.2): a composition of `sources`, its binding, people, `depicts` and
-/// share from them; AI-generated when a source is or a done run of the production declared a
-/// generation model whose output it carries.
+/// share from them; AI-generated when anything it shows was generated (see the rule inside).
 #[allow(clippy::too_many_arguments)]
 async fn new_material(
     d: &Deps,
@@ -634,37 +633,44 @@ async fn new_material(
         shown.push(projects::material(r, *id).await?);
     }
     let derived = render::derive(&shown, None)?;
-    // A generation run whose output the render carries (§5.2, D12): a done run of the current
-    // attempt (begun after the last delivery) at `material`, `edit`, `voice`, `cover` or `image`
-    // of a generation job kind, whose outputs are among the render's sources or, at a document
-    // node, that worked on that node's fields as the render shows them (its revision no older
-    // than the agent's last change of them). A proxy re-encodes its source only.
-    let doc = loaded.doc();
+    // Anything the render shows that was generated makes it AI-generated (§5.2, D12); when in
+    // doubt, it is. (1) A source (a clip, a pick, a still cover) that is among the outputs of a
+    // generation run, done or running, of any attempt (a source filed as AI is `derived.ai`).
+    // (2) A generation run at a document node the render shows (`edit`, `voice`, `cover` for a
+    // cut; `image` for a still; `cover`, `edit`, `image` for a cover image), done or running, of
+    // the current attempt (begun after the last delivery), that names no outputs, while that
+    // node's part of the merged document still has a value. A proxy re-encodes its source only.
+    let merged = loaded.merged();
+    let shows_part = |node: NodeKey| {
+        let Some(m) = merged.as_ref() else {
+            return false;
+        };
+        match node {
+            NodeKey::Edit | NodeKey::Image => !m.items.is_empty(),
+            NodeKey::Voice => {
+                m.voice.is_some()
+                    || m.music
+                        .as_ref()
+                        .is_some_and(|x| x.source != jt_studio::edit::MusicSource::Absent)
+            }
+            NodeKey::Cover => m.cover.is_some(),
+            _ => false,
+        }
+    };
+    let shown_nodes: &[NodeKey] = match i.kind {
+        RenderKind::Cut => &[NodeKey::Edit, NodeKey::Voice, NodeKey::Cover],
+        RenderKind::Still => &[NodeKey::Image],
+        RenderKind::Cover => &[NodeKey::Cover, NodeKey::Edit, NodeKey::Image],
+        RenderKind::Proxy => &[],
+    };
     let carried = |run: &&crate::ports::studio_runs::RunRow| {
-        let fields_now = matches!(
-            run.node,
-            NodeKey::Edit | NodeKey::Voice | NodeKey::Cover | NodeKey::Image
-        ) && run
-            .outputs
-            .edit_revision
-            .or(run.inputs.edit_revision)
-            .is_some_and(|rev| {
-                rev >= doc
-                    .and_then(|d| d.changed.get(run.node.key()).copied())
-                    .unwrap_or(0)
-            });
-        run.status == RunStatus::Done
-            && generates(run.job_kind)
+        let live = matches!(run.status, RunStatus::Done | RunStatus::Running);
+        let made_a_source = run.outputs.material_ids.iter().any(|m| sources.contains(m));
+        let made_a_part = run.outputs.material_ids.is_empty()
+            && shown_nodes.contains(&run.node)
             && attempt.is_none_or(|since| run.started_at >= since)
-            && matches!(
-                run.node,
-                NodeKey::Material
-                    | NodeKey::Edit
-                    | NodeKey::Voice
-                    | NodeKey::Cover
-                    | NodeKey::Image
-            )
-            && (run.outputs.material_ids.iter().any(|m| sources.contains(m)) || fields_now)
+            && shows_part(run.node);
+        live && generates(run.job_kind) && (made_a_source || made_a_part)
     };
     let run = (i.kind != RenderKind::Proxy)
         .then(|| loaded.runs.iter().find(carried))

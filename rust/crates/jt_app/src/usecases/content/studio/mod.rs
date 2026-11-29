@@ -163,6 +163,33 @@ pub(crate) async fn load(
     load_among(r, &shared, p).await
 }
 
+/// [`Loaded`] for the agent's claim and step reports, which run many times per production: a
+/// production no studio write touched reads its sources only (one material each, what its kind is
+/// inferred from), never the library, and no document or run; a studio one reads as [`load`].
+/// Its `available` is then the sources alone: a caller judging the area's materials (a delivery)
+/// reads with [`load`].
+pub(crate) async fn load_light(
+    r: &mut dyn TenantRepos,
+    p: &ProductionProject,
+) -> Result<Loaded, AppError> {
+    if p.studio.is_some() {
+        return load(r, p).await;
+    }
+    let mut listed = Vec::new();
+    for s in &p.sources {
+        if let Some(m) = r.studio_materials().get_material(s.material_id).await? {
+            listed.push(m);
+        }
+    }
+    let available = p.sources.iter().map(|s| s.material_id).collect();
+    Ok(Loaded {
+        record: None,
+        media: media_of(&listed, &available),
+        runs: Vec::new(),
+        available,
+    })
+}
+
 /// The area's materials by type, from the workspace's listing.
 fn media_of(
     listed: &[crate::ports::materials::Material],

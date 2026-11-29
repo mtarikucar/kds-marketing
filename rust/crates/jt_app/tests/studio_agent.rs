@@ -993,6 +993,9 @@ async fn a_finish_keeps_what_its_start_recorded() {
     )
     .await
     .unwrap();
+    // Past the gate the finish is a record only: no completion, the claim still live.
+    assert!(done.released.is_none());
+    assert!(stored(&w, r.p).await.claim.is_some());
     assert_eq!(done.run.model_key.as_deref(), Some("tts-x"));
     assert_eq!(done.run.job_kind, Some(JobKind::Voice));
     assert_eq!(done.run.cost.as_ref().map(|c| c.amount_minor), Some(30));
@@ -1398,30 +1401,52 @@ async fn an_undecided_production_does_not_deliver() {
     let s = get(&w, &a, p.id).await;
     assert_eq!(serde_json::to_value(s.kind).unwrap(), "undecided");
     assert_eq!(s.next.node, "idea");
+    assert_eq!(
+        serde_json::to_value(s.next.because).unwrap(),
+        "kind_undecided"
+    );
 }
 
-/// The AI flag of a render reads the generation runs of what it shows: a run on fields the
-/// agent changed since does not count; one on them as they are does.
+/// A cut is AI-generated while it carries generated work: a narration voiced by a generation
+/// run, running or done, whatever the agent fixed since in the captions; once the narration is
+/// out of the edit, it is not.
 #[tokio::test]
-async fn a_render_is_ai_by_the_runs_of_what_it_shows() {
+async fn a_cut_is_ai_while_it_carries_generated_work() {
     let (w, _) = publishing_world().await;
-    let r = ready(&w, "origin").await;
+    let r = ready(&w, "carried").await;
     declare(
         &w,
         &r.a,
         json!([{"key": "tts-x", "label": "Voice", "provider": "Example", "kinds": ["voice"]}]),
     )
     .await;
-    record(
+    let mut voiced = plan(r.p, &r.token, "plan-voiced", 1, &r.source, 4000);
+    voiced["voice"] = json!({"text": "A line spoken over the opening"});
+    studio::edit_plan(&w.d, &r.a, input(voiced)).await.unwrap();
+    let running = record(
         &w,
         &r.a,
         &r,
-        json!({"node": "voice", "status": "done", "model_key": "tts-x"}),
+        json!({"node": "voice", "status": "running", "model_key": "tts-x"}),
     )
     .await
     .unwrap();
     let rev = get(&w, &r.a, r.p).await.edit.unwrap().revision;
-    let changed = studio::edit_command(
+    let cut = render(&w, &r, "while-running", &mp4(1080, 1920, 4000, true), rev)
+        .await
+        .unwrap();
+    assert!(cut.material.ai_generated, "a running generation run counts");
+    record(
+        &w,
+        &r.a,
+        &r,
+        json!({"run_id": running.run.run_id, "node": "voice", "status": "done"}),
+    )
+    .await
+    .unwrap();
+    // The agent's own caption fix keeps the narration it voiced.
+    let rev = get(&w, &r.a, r.p).await.edit.unwrap().revision;
+    let fixed = studio::edit_command(
         &w.d,
         &r.a,
         input(
@@ -1432,34 +1457,206 @@ async fn a_render_is_ai_by_the_runs_of_what_it_shows() {
     )
     .await
     .unwrap();
-    let real = render(
+    let cut = render(
         &w,
         &r,
-        "real",
-        &mp4(1080, 1920, 4000, true),
-        changed.edit.revision,
+        "after-fix",
+        &mp4(1086, 1931, 4000, true),
+        fixed.edit.revision,
     )
     .await
     .unwrap();
-    assert!(!real.material.ai_generated);
+    assert!(cut.material.ai_generated, "a caption fix keeps the voice");
+    // A plan without the narration: nothing generated is shown any more.
+    let base = get(&w, &r.a, r.p).await.edit.unwrap().base_number;
+    let plain = studio::edit_plan(
+        &w.d,
+        &r.a,
+        input(plan(r.p, &r.token, "plan-plain", base, &r.source, 4000)),
+    )
+    .await
+    .unwrap();
+    let cut = render(
+        &w,
+        &r,
+        "no-voice",
+        &mp4(1090, 1938, 4000, true),
+        plain.edit.revision,
+    )
+    .await
+    .unwrap();
+    assert!(!cut.material.ai_generated);
+}
+
+/// A source a generation run made is AI in every attempt: once a delivery began a new attempt, a
+/// cut that still shows it is AI-generated.
+#[tokio::test]
+async fn a_generated_source_is_ai_in_any_attempt() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "attempts").await;
+    declare(
+        &w,
+        &r.a,
+        json!([{"key": "video-x", "label": "Video", "provider": "Example",
+            "kinds": ["video_gen"]}]),
+    )
+    .await;
     record(
         &w,
         &r.a,
         &r,
-        json!({"node": "voice", "status": "done", "model_key": "tts-x"}),
+        json!({"node": "material", "status": "done", "model_key": "video-x",
+            "outputs": {"material_ids": [r.source.id]}}),
     )
     .await
     .unwrap();
-    let ai = render(
+    // A delivery after that run: the run is of an earlier attempt now.
+    let by = r.a.agent_connection_id.unwrap();
+    let delivered_at = w.ctx.now + time::Duration::minutes(1);
+    update_area(&w, r.p, |area| {
+        area.packages.push(ContentPackage {
+            revision: 1,
+            delivered_at,
+            by,
+            summary: "An earlier package".into(),
+            versions: vec![],
+            released: None,
+            steps: vec![],
+        })
+    })
+    .await;
+    let rev = get(&w, &r.a, r.p).await.edit.unwrap().revision;
+    let cut = render(&w, &r, "later", &mp4(1080, 1920, 4000, true), rev)
+        .await
+        .unwrap();
+    assert!(
+        cut.material.ai_generated,
+        "the earlier attempt's output is still generated"
+    );
+}
+
+/// The claim and the step reports of a production no studio write touched read no library, no
+/// document and no run: the claim reads the workspace's model settings, a report nothing.
+#[tokio::test]
+async fn claim_and_progress_of_an_untouched_production_read_little() {
+    let (w, _) = publishing_world().await;
+    let o = olay(&w).await;
+    let source = video_source(&w, &o, 8000).await;
+    let p = area(&w, "untouched", &[&source]).await;
+    let a = agent(&w).await;
+    let before = w.uow.studio_reads();
+    let token = claim(&w, &a, &p).await.claim_token;
+    assert_eq!(
+        w.uow.studio_reads() - before,
+        1,
+        "the claim reads the settings"
+    );
+    let before = w.uow.studio_reads();
+    for step in 1..=3 {
+        progress(&w, &a, p.id, &token, step, json!({}))
+            .await
+            .unwrap();
+    }
+    assert_eq!(w.uow.studio_reads() - before, 0);
+}
+
+/// A finish answers only what the person asked before its work began; a key closes its own run
+/// once its claim is gone, and the record changes nothing of the production then.
+#[tokio::test]
+async fn a_finish_answers_only_what_was_asked_before_it_began() {
+    let (w, _) = publishing_world().await;
+    let r = ready(&w, "asked").await;
+    let running = record(&w, &r.a, &r, json!({"node": "voice", "status": "running"}))
+        .await
+        .unwrap();
+    let (by, at) = (person(&w), w.ctx.now + time::Duration::minutes(1));
+    update_area(&w, r.p, |area| {
+        area.redo = Some(request_at("voice", by, at))
+    })
+    .await;
+    let mut later = r.a.clone();
+    later.now = w.ctx.now + time::Duration::minutes(2);
+    record(
         &w,
+        &later,
         &r,
-        "ai",
-        &mp4(1086, 1931, 4000, true),
-        changed.edit.revision,
+        json!({"run_id": running.run.run_id, "node": "voice", "status": "done"}),
     )
     .await
     .unwrap();
-    assert!(ai.material.ai_generated);
+    assert!(
+        stored(&w, r.p).await.redo.unwrap().items[0]
+            .answered_at
+            .is_none(),
+        "work begun before the request does not answer it"
+    );
+    record(&w, &later, &r, json!({"node": "voice", "status": "done"}))
+        .await
+        .unwrap();
+    assert!(
+        stored(&w, r.p).await.redo.unwrap().items[0]
+            .answered_at
+            .is_some()
+    );
+    // A run left open when the claim ended is closed by its key, as a record only.
+    let open = record(&w, &later, &r, json!({"node": "edit", "status": "running"}))
+        .await
+        .unwrap();
+    content::area_release(
+        &w.d,
+        &later,
+        input(json!({"project_id": r.p, "claim_token": r.token, "reason": "Done for now"})),
+    )
+    .await
+    .unwrap();
+    let revision = stored(&w, r.p).await.revision;
+    let closed = record(
+        &w,
+        &later,
+        &r,
+        json!({"run_id": open.run.run_id, "node": "edit", "status": "done"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        closed.run.status,
+        jt_app::ports::studio_runs::RunStatus::Done
+    );
+    assert_eq!(stored(&w, r.p).await.revision, revision);
+}
+
+/// A plan reads no file head before its replay and its claim are checked, and none of a video
+/// that is not the area's.
+#[tokio::test]
+async fn a_plan_reads_the_heads_of_its_area_only() {
+    let (mut w, _) = publishing_world().await;
+    let files = std::sync::Arc::new(jt_testkit::fakes::files::MemoryFiles::default());
+    w.d.files = files.clone();
+    let heads = || files.range_reads.load(std::sync::atomic::Ordering::SeqCst);
+    let o = olay(&w).await;
+    let source = video_source(&w, &o, 8000).await;
+    let other = video_source(&w, &o, 8000).await;
+    let p = area(&w, "heads", &[&source]).await;
+    let a = agent(&w).await;
+    let token = claim(&w, &a, &p).await.claim_token;
+    let before = heads();
+    let e = studio::edit_plan(
+        &w.d,
+        &a,
+        input(plan(p.id, "not-the-token", "x", 0, &source, 4000)),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(heads(), before, "no head before the claim is checked");
+    studio::edit_plan(&w.d, &a, input(plan(p.id, &token, "y", 0, &other, 4000)))
+        .await
+        .unwrap_err();
+    assert_eq!(heads(), before, "no head of another area's video");
+    studio::edit_plan(&w.d, &a, input(plan(p.id, &token, "z", 0, &source, 4000)))
+        .await
+        .unwrap();
+    assert!(heads() > before);
 }
 
 /// A report of a format's step is the work of every format's branch: it answers a request at
