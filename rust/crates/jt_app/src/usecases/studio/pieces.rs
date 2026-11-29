@@ -362,6 +362,9 @@ async fn validate(
                 "the post's format takes another number of media",
             ));
         }
+        if let Some(index) = materials.iter().position(|m| files::source_only(&m.mime)) {
+            return Err(not_postable(index, materials[index].file_id));
+        }
         let mimes: Vec<&str> = materials.iter().map(|m| m.mime.as_str()).collect();
         if !media_types_ok(p.format, &c.kind_key, &mimes) {
             return Err(refused(
@@ -374,6 +377,16 @@ async fn validate(
         }
     }
     Ok((s, frame, subject, None))
+}
+/// `VALIDATION` `media_not_postable` for the piece's medium `index` (its media, then its
+/// adaptations' in account order), file `file_id`: a production's source only, a phone's QuickTime
+/// video, which no post shows (design 2026-11-29 §5.6.6).
+fn not_postable(index: usize, file_id: FileId) -> AppError {
+    AppError::validation(
+        "a QuickTime video is a production's source only, never a post's medium: render an MP4 \
+         from it and show that",
+        json!({"field":"media","reason":files::MEDIA_NOT_POSTABLE,"index":index,"file_id":file_id}),
+    )
 }
 /// What `studio.piece_submit`'s request key keeps (spec 2026-11-03 D40): the answer without its
 /// piece and its material check, which hold the caption and what it matched (a client's name, an
@@ -651,10 +664,11 @@ pub(crate) async fn store_piece(
     p.validate_persisted().map_err(|_| files::invalid())?;
     // Recheck physical availability while holding the same control fence as cleanup.
     // Metadata alone can be stale after delete succeeds and its marker transaction fails.
-    for m in p
+    for (index, m) in p
         .media
         .iter()
         .chain(p.adaptations.values().flat_map(|a| a.media.iter()))
+        .enumerate()
     {
         if let MediaAsset::File { id } = m {
             let f = r
@@ -664,6 +678,11 @@ pub(crate) async fn store_piece(
                 .ok_or_else(|| AppError::not_found("file"))?;
             if f.deleted_at.is_some() {
                 return Err(AppError::not_found("file"));
+            }
+            // Whoever brings the piece (an agent, a content version scheduled), a production's
+            // source only is never what a post shows.
+            if files::source_only(&f.mime) {
+                return Err(not_postable(index, f.id));
             }
             files::available(d, ctx.workspace_id, &f).await?;
         }

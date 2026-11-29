@@ -256,6 +256,62 @@ async fn all_versions_or_none_and_third_refusal_is_human_work() {
             ))
     );
 }
+/// A phone's QuickTime video is a production's source only (design 2026-11-29 §5.6.6): a version
+/// that would show one is held by name (`media_not_postable`), whatever its account and in place
+/// of the channel's type check; the agent renders an MP4 from it.
+#[tokio::test]
+async fn a_version_showing_a_quicktime_source_is_refused_by_name() {
+    let (w, _) = publishing_world().await;
+    let (p, m) = ready_area(&w, "quicktime").await;
+    let mut r = w.uow.tenant(w.f.ws).await.unwrap();
+    let mut mov = m.clone();
+    mov.mime = "video/quicktime".into();
+    mov.revision += 1;
+    r.studio_materials()
+        .update_material(mov.clone(), m.revision)
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    let a = agent(&w);
+    let c = take(&w, &a, &p).await;
+    let mut on_account = version(&w, &mov);
+    on_account["capability_id"] = json!(w.f.slot.capability_id);
+    let e = content::area_deliver(
+        &w.d,
+        &a,
+        input(delivery(
+            &p,
+            &c.claim_token,
+            "mov",
+            vec![version(&w, &mov), on_account],
+        )),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(e.details["reason"], "package_refused");
+    let versions = e.details["versions"].as_array().unwrap();
+    assert_eq!(versions.len(), 2);
+    for (index, v) in versions.iter().enumerate() {
+        assert_eq!(v["index"], index);
+        let codes: Vec<&str> = v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["code"].as_str().unwrap())
+            .collect();
+        assert!(codes.contains(&"media_not_postable"), "{codes:?}");
+        assert!(!codes.contains(&"media_type"), "{codes:?}");
+        let found = v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["code"] == "media_not_postable")
+            .unwrap();
+        assert_eq!(found["material_id"], json!(mov.id));
+    }
+    assert!(get(&w, p.id).await.packages.is_empty());
+}
 #[tokio::test]
 async fn accepted_delivery_replays_and_a_redo_during_work_survives() {
     let (w, _) = publishing_world().await;

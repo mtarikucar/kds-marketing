@@ -54,10 +54,10 @@ async fn workshop(w: &World) -> Olay {
 /// `olay`, or genel and freed by a human when `olay` is none.
 async fn material(w: &World, olay: Option<&Olay>, at: OffsetDateTime, mime: &str) -> Material {
     let upload = MediaUpload {
-        bytes: if mime == "video/mp4" {
-            b"\x00\x00\x00\x14ftypisom\x00\x00\x02\x00isommaterial".to_vec()
-        } else {
-            b"\x89PNG\r\n\x1a\nmaterial".to_vec()
+        bytes: match mime {
+            "video/mp4" => b"\x00\x00\x00\x14ftypisom\x00\x00\x02\x00isommaterial".to_vec(),
+            "video/quicktime" => b"\x00\x00\x00\x14ftypqt  \x00\x00\x00\x00qt  material".to_vec(),
+            _ => b"\x89PNG\r\n\x1a\nmaterial".to_vec(),
         },
         mime: mime.into(),
         filename: "material".into(),
@@ -685,6 +685,61 @@ async fn a_post_is_pending_from_its_prep_start_and_retired_past_its_grace() {
     .await
     .unwrap_err();
     assert_eq!(e.details["reason"], "not_a_monday");
+}
+
+/// A phone's QuickTime video is a production's source only (design 2026-11-29 §5.6.6): a
+/// proposal and a piece that would show one are refused by name, before its type is judged for
+/// the channel; the agent renders an MP4 from it.
+#[tokio::test]
+async fn a_quicktime_video_is_no_proposal_or_piece_medium() {
+    let (w, o, ms, q) = requested().await;
+    let s = Subject::Olay { olay_id: o.id };
+    let mov = material(&w, Some(&o), FIXED_NOW, "video/quicktime").await;
+    let e = propose(
+        &w,
+        NOW,
+        q,
+        "mov",
+        vec![
+            post(datetime!(2026-10-25 07:00 UTC), &[&ms[0]], s, &w),
+            post(datetime!(2026-10-24 07:00 UTC), &[&mov], s, &w),
+        ],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.details["reason"], "package_refused");
+    assert_eq!(
+        e.details["items"],
+        json!([{"index":1,"reason":"media_not_postable"}])
+    );
+    let out = propose(
+        &w,
+        NOW,
+        q,
+        "package",
+        vec![post(datetime!(2026-10-24 07:00 UTC), &[&ms[0]], s, &w)],
+    )
+    .await
+    .unwrap();
+    let e = piece_submit(
+        &w.d,
+        &at(&w, datetime!(2026-10-23 08:00 UTC)),
+        PieceInput {
+            slot_id: out.posts[0].slot.id,
+            expected_revision: 0,
+            request_key: "mov".into(),
+            text: "Atölyemizden".into(),
+            media: vec![MediaAsset::File { id: mov.file_id }],
+            adaptations: Default::default(),
+            subject: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    assert_eq!(e.details["reason"], "media_not_postable");
+    assert_eq!(e.details["index"], 0);
+    assert_eq!(e.details["file_id"], json!(mov.file_id));
 }
 
 #[tokio::test]

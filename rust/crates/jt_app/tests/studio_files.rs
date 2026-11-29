@@ -846,3 +846,35 @@ async fn a_stream_is_a_persons_with_materials_work() {
     assert_eq!(e.code, ErrorCode::Forbidden);
     assert_eq!(e.details["reason"], "human_required");
 }
+
+/// A piece never shows a QuickTime video, even with no planned post to check its types against:
+/// refused by name, before its file is read (design 2026-11-29 §5.6.6).
+#[tokio::test]
+async fn a_piece_never_shows_a_quicktime_video() {
+    use jt_app::usecases::studio::files::QUICKTIME;
+    let mut w = support::world().await;
+    w.d.files = Arc::new(MemoryFiles::default());
+    let mov = file_stream(
+        &w.d,
+        &w.ctx,
+        stream_input("mov", "IMG_0001.MOV", QUICKTIME),
+        &mut jt_testkit::fakes::files::Chunks::of(&ftyp(b"qt  ", &[*b"qt  "])),
+    )
+    .await
+    .unwrap();
+    let slot = {
+        let mut r = w.uow.tenant(w.f.ws).await.unwrap();
+        r.studio().get_slot(w.f.slot.id).await.unwrap().unwrap()
+    };
+    let input = serde_json::from_value(json!({
+        "slot_id": slot.id, "expected_revision": slot.revision, "request_key": "piece",
+        "text": "A moment from our workshop", "media": [{"kind":"file","id":mov.id}],
+        "adaptations": {}, "subject": {"kind":"generic"}
+    }))
+    .unwrap();
+    let e = piece_submit(&w.d, &w.ctx, input).await.unwrap_err();
+    assert_eq!(e.code, jt_app::error::ErrorCode::Validation, "{e:?}");
+    assert_eq!(e.details["reason"], "media_not_postable");
+    assert_eq!(e.details["index"], 0);
+    assert_eq!(e.details["file_id"], json!(mov.id));
+}
