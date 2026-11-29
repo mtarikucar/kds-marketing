@@ -565,28 +565,63 @@ Browsers seek a `<video>` with byte ranges, and Safari plays nothing from a serv
 Added (PR 3):
 
 1. **Purpose `preview`**: `FileStore::preview_url(ws, id, expires_at)` (default `device_url`),
-   signed with the purpose; its own pool per workspace (`Use::Preview`, 12 turns), so a person's
-   previews never wait on, or hold up, a provider fetching media to publish.
+   signed with the purpose; its own pool per workspace (`Use::Preview`, 12 turns,
+   `ReadLimits::previews_per_workspace`), so a person's previews never wait on, or hold up, a
+   provider fetching media to publish.
 2. **Range**, for `preview` only: one `bytes=a-b`, `a-` or `-n` range answers `206` with
-   `Content-Range` and the part's length, read with a new `FileStore::read_range_stream` (the disk
-   store seeks; the default streams and skips); several ranges, or a range past the end, `416`;
-   every `preview` answer says `Accept-Ranges: bytes`. A part cannot be checked against the file's
-   hash: spec 2026-11-03 M-D41 ("a part is never served") is amended to "never served to a provider
-   and never published; a person's preview may be served a part" (D16). Providers and devices keep
-   whole, checked answers.
-3. **Caching**: `preview` answers `Cache-Control: private, max-age=` the address's remaining life,
-   at most 3600, since a file id's bytes never change.
+   `Content-Range` and the part's length, read with a new `FileStore::read_range_stream(ws, id,
+   ByteRange) -> StreamedPart {mime, filename, size_bytes, part: Option<(start, len)>, bytes}` (the
+   disk store checks the header, seeks and reads a chunk at a time; the default streams and skips);
+   several ranges, or a range that names no byte of the file (it starts at or past the end, `-0`, any
+   range of an empty file), `416` with `Content-Range: bytes */{size}`; every `preview` answer
+   (`200`, `206`, `416`) says `Accept-Ranges: bytes`. As RFC 9110 lets a server, a `Range` the route
+   does not read (another unit, a malformed or backwards range) and any `Range` under `If-Range` (the
+   route gives no validator) are ignored: the whole file, `200`. A part cannot be checked against the
+   file's hash: spec 2026-11-03 M-D41 ("a part is never served") is amended to "never served to a
+   provider and never published; a person's preview may be served a part" (D16). Providers, devices
+   and attachments keep whole, checked answers and ignore `Range` as before.
+3. **Caching**: `preview` answers `200` and `206` with `Cache-Control: private, max-age=` the
+   address's remaining life, at most 3600, since a file id's bytes never change; a `416` is `private,
+   no-store`.
 4. **Life**: preview addresses are signed for 60 minutes; every read that carries them says
    `preview_expires_at`, and the panel re-reads before they lapse and resumes at the same time.
 5. **Upload**: a streaming panel route `studio.file_stream` (`POST /api/studio/files/stream`, the raw
-   bytes as the body, `Content-Type` the file's type, `X-Jeeta-Filename`, `X-Jeeta-Request-Key`),
-   written by `FileStore::put_stream` and checked as `studio.file_upload` checks; the composer, Dosyalar
-   and the studio upload through it instead of a base64 JSON body (a phone holding a 200 MB file as
-   text fails). The 200 MB video limit stays (§15.4).
-6. **QuickTime sources**: `video/quicktime` (`ftyp` brand `qt  `) is accepted for a person's upload to
-   a production's `source` node only (`upload_for.area_id` set, §7.4), up to 200 MB, never a post
-   medium (`CONFLICT media_not_postable` at delivery, proposal and piece); the agent renders MP4.
-   Phones record MOV by default; M-D60 ("Studio stores no MOV") is amended for sources (D17).
+   bytes as the body, `Content-Type` the file's type, `X-Jeeta-Filename` URL-encoded as
+   `encodeURIComponent` writes it, `X-Jeeta-Request-Key`), written by `FileStore::put_stream` and
+   checked as `studio.file_upload` checks; the composer, Dosyalar and the studio upload through it
+   instead of a base64 JSON body (a phone holding a 200 MB file as text fails). The 200 MB video limit
+   stays (§15.4). As PR 3 built it: a person in person (`FORBIDDEN human_required` otherwise) with
+   `materials.work`; the types of `studio.file_upload` (images, MP4, PDF) and `video/quicktime`;
+   the disk store streams every one of them (each is told by its first 4 KiB, `HEAD_BYTES`: a video
+   whose `ftyp` box does not fit in them is refused), holding a chunk at a time; a declared length
+   over the type's limit is refused before the body is read, a body that grows past it as it comes
+   (`VALIDATION {field: media, reason: too_large, max_bytes}`), one that sends nothing for 60 s
+   (`STREAM_IDLE`) too (`field: body`). The answer is the stored file, the same `StoredFile` JSON
+   `POST /api/studio/files` answers (`{id, workspace_id, mime, filename, sha256, created_at,
+   cleanup_due_at, deleted_at, size_bytes}`). Replayed by `X-Jeeta-Request-Key` (its own namespace,
+   `studio.file_stream`), the replay's payload being the name and type: a retry answers the file
+   stored the first time without reading the body; another name or type under the key is
+   `CONFLICT`. The ledger records it as `studio.file_upload` with `via: stream` (the same event, which
+   the home feed already words). A missing or undecodable header is `VALIDATION` naming `filename` or
+   `request_key`. The body is not bound by the 2 MiB JSON limit; a proxy in front still bounds what
+   reaches it *(assumption: the panel's host sits behind the same Cloudflare plan the device bridge
+   meets, which refuses a body over 100 MB, `usecases::files::DEVICE_FILE_LIMIT`; a 200 MB video then
+   needs a plan or a route that takes it, as the base64 route already does)*.
+6. **QuickTime sources**: `video/quicktime` (`ftyp` brand `qt  `, major or compatible) is accepted for
+   a person's upload to a production's `source` node only (`upload_for.area_id` set, §7.4), up to
+   200 MB, never a post medium (`media_not_postable` at delivery, proposal and piece); the agent
+   renders MP4. Phones record MOV by default; M-D60 ("Studio stores no MOV") is amended for sources
+   (D17). PR 3 builds what stands without the `node` target: the store keeps and serves the type
+   (`limit`, the streamed check), only `studio.file_stream` takes it (`studio.file_upload`, base64 or
+   URL, still refuses it), `is_media` stays false for it (so `studio.material_add`, `content.files_add`'s
+   `capture`, `need` and `special_day` targets and the composer refuse it as `file_not_media`, as
+   today), and `source_only(mime)` names it for the refusals, which land in each call's own refusal
+   shape: a delivery's version finding `{code: media_not_postable, material_id}` in `CONFLICT
+   package_refused` (the version's `index`; it replaces the channel's `media_type` finding for that
+   version), a proposal's item `{index, reason: media_not_postable}` in `VALIDATION package_refused`,
+   and a piece's `VALIDATION {field: media, reason: media_not_postable, index, file_id}`, checked for
+   every piece whoever brings it (`store_piece`, before the file is read) and before the planned post's
+   type check. PR 4 adds the `source` node target that takes it (`is_media(m) || source_only(m)`).
 
 No CORS is needed: the panel and `/files` share the origin *(assumption: one public base URL for
 both, as `provider_url` builds today)*.
@@ -915,7 +950,7 @@ names the `studio` field and the new kind.
 | `render_revision_unknown`, `aspect_not_in_production`, `item_unknown`, `render_locked` | render | — |
 | `aspect_not_for_format` | deliver | `index`, `format`, `aspect` |
 | `caption_locked` | deliver | `index`, `text` |
-| `proxy_not_postable`, `media_not_postable` | deliver, proposal, piece | `index` |
+| `proxy_not_postable`, `media_not_postable` | deliver, proposal, piece | `index` (each in its call's own refusal shape: a delivery's version finding, a proposal's item reason, a piece's `VALIDATION` reason with `file_id`; §5.6.6) |
 | `proxy_not_an_item`, `material_not_in_area` | plan, command | `index` |
 | `model_not_declared` | run | `model_key` |
 | `run_not_open` | run (finish) | `run_id` |
@@ -1283,11 +1318,13 @@ Use cases (`jt_app/tests/studio_graph.rs`, `studio_edit.rs`, `studio_renders.rs`
   person items listed only to persons.
 
 Files (`jt_files/tests/serve.rs`): `preview` answers `206` for each range form, `416` for several or
-past
-the end, `Accept-Ranges`, the cache header within the address's life, the preview pool apart from
+past the end, `Accept-Ranges`, the cache header within the address's life, the preview pool apart from
 providers' (a full preview pool never delays a provider read), providers and devices still get whole,
-checked `200`s, an expired or wrongly signed address `404`; `studio.file_stream` stores a 200 MB stream
-holding at most a chunk in memory (the disk store), refuses 200 MB + 1 and a mismatched type.
+checked `200`s, an expired or wrongly signed address `404`; the disk store (`jt_files/tests/
+studio_files.rs`) streams a 200 MB video holding at most a chunk in memory (what came before is on
+disk while the next chunk is asked for), refuses 200 MB + 1 and a mismatched type; `studio.file_stream`
+itself (`jt_app/tests/studio_files.rs`, `jt_panel_http/tests/studio_http.rs`): its checks, replay,
+permission and person, the raw body over HTTP.
 
 ### 14.2 Journeys (`jt_app/tests/journeys.rs`)
 
