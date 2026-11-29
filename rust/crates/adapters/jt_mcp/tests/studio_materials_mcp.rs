@@ -123,6 +123,8 @@ const HUMAN_ONLY: &[&str] = &[
     "material_check_release",
     // Olay-driven publishing's posting policy (spec 2026-11-03 §14.3).
     "posting_policy_set",
+    // A person's streamed upload (design 2026-11-29 §5.6.5); agents upload with `file_upload`.
+    "file_stream",
 ];
 
 fn tools() -> BTreeMap<&'static str, jt_mcp::ToolSpec> {
