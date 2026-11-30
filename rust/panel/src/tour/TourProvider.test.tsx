@@ -320,27 +320,35 @@ describe('a module tour', () => {
   it('says, in one live region there all along, that the tour opened, then each step once, and is empty once it closes', async () => {
     const user = userEvent.setup();
     harness('/people');
-    // The region is there before the tour, empty.
+    // The region is there before the tour, empty. It is said into after the card is drawn (an
+    // effect), so each check waits for the words rather than reading them the moment it shows.
     const region = document.querySelector('[data-tour-said]')!;
+    const says = (text: string) => waitFor(() => expect(region.textContent).toBe(text));
     expect(region.textContent).toBe('');
+    const opening = tr.tour.announce.replace('{{title}}', people.search.title);
     const first = await card(people.search.title);
-    expect(region.textContent).toBe(tr.tour.announce.replace('{{title}}', people.search.title));
+    await says(opening);
     await user.click(within(first).getByRole('button', { name: tr.tour.next }));
     await card(people.list.title);
-    expect(region.textContent).toBe(`${people.list.title}. ${people.list.body}`);
+    await says(`${people.list.title}. ${people.list.body}`);
     await user.click(screen.getByRole('button', { name: tr.tour.done }));
     await waitFor(() => expect(document.querySelector('[data-tour-card]')).toBeNull());
     // Nothing left to hear with no tour open; the region stays, emptied, not announcing a close.
-    expect(region.textContent).toBe('');
+    await says('');
     expect(region.isConnected).toBe(true);
     expect(region).toHaveAttribute('aria-relevant', 'additions text');
 
-    // A replay's first words are new text again, though the same as before.
+    // Closed on its FIRST step, the region held the very words a replay opens with: it is emptied,
+    // so the replay's opening is set again (new text, read), not left unchanged.
     await user.click(screen.getByRole('button', { name: tr.tour.replay }));
     await card(people.search.title);
-    expect(region.textContent).toBe(tr.tour.announce.replace('{{title}}', people.search.title));
+    await says(opening);
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(region.textContent).toBe(''));
+    await waitFor(() => expect(document.querySelector('[data-tour-card]')).toBeNull());
+    await says('');
+    await user.click(screen.getByRole('button', { name: tr.tour.replay }));
+    await card(people.search.title);
+    await says(opening);
   });
 
   it('shows its purpose alone where the page is open with none of its elements', async () => {
