@@ -3081,14 +3081,15 @@ async fn a_persons_reply_queued_after_the_summary_stops_the_order() {
     );
     // The agent keeps it: the customer's next message is answered, with no order and no link.
     says(&t, "wamid.TEST-AFTER-ORDER-1", 600, "Siparişim ne durumda?").await;
-    t.model.answer(reply("Siparişinizi kontrol ediyorum."));
+    t.model
+        .answer(reply("Siparişinizle ilgili neyi merak ediyorsunuz?"));
     t.meta.push_send_text(accepted());
     job(&t, due(600)).await;
     assert_eq!(conversation(&t).executor, Executor::Agent);
     assert!(shop.calls().is_empty(), "no order");
     assert_eq!(
         texts_sent(&t).last().unwrap(),
-        "Siparişinizi kontrol ediyorum."
+        "Siparişinizle ilgili neyi merak ediyorsunuz?"
     );
 }
 
@@ -5749,21 +5750,22 @@ async fn a_thank_you_after_the_agreed_total_gets_a_plain_reply() {
     let t = setup().await;
     thanked_after_the_total(&t).await;
     t.model.answer(reply(
-        "Rica ederiz! Toplam 2.750 TL'lik siparişiniz hazırlanıyor.",
+        "Rica ederiz! Toplam 2.750 TL'lik siparişiniz için teşekkür ederiz.",
     ));
     t.meta.push_send_text(accepted());
     job(&t, due(60)).await;
     assert_eq!(
         texts_sent(&t),
-        ["Rica ederiz! Toplam 2.750 TL'lik siparişiniz hazırlanıyor."]
+        ["Rica ederiz! Toplam 2.750 TL'lik siparişiniz için teşekkür ederiz."]
     );
     assert!(t.w.ledger("inbox.autoreply.needs_owner").is_empty());
 
     // An amount that appears nowhere: the repair's reply without one goes.
     let t = setup().await;
     thanked_after_the_total(&t).await;
-    t.model
-        .answer(reply("Rica ederiz! 2.900 TL'lik siparişiniz hazırlanıyor."));
+    t.model.answer(reply(
+        "Rica ederiz! 2.900 TL'lik siparişiniz için teşekkür ederiz.",
+    ));
     t.model.answer(reply("Rica ederiz, iyi günler!"));
     t.meta.push_send_text(accepted());
     job(&t, due(60)).await;
@@ -5774,7 +5776,7 @@ async fn a_thank_you_after_the_agreed_total_gets_a_plain_reply() {
     let t = setup().await;
     thanked_after_the_total(&t).await;
     t.model.answer(reply(
-        "Rica ederiz! 2.900 TL'lik siparişiniz hazırlanıyor. İyi günler.",
+        "Rica ederiz! 2.900 TL'lik siparişiniz için teşekkür ederiz. İyi günler.",
     ));
     t.model.answer(Ok(ModelAnswer {
         tool: None,
@@ -5802,7 +5804,7 @@ async fn the_checks_objection_is_asked_for_once_and_then_the_safe_line_goes() {
     t.model.answer(reply("Siparişiniz yarın kapınızda."));
     t.model.verdict(refused());
     t.model.answer(reply(
-        "Siparişinizi hazırlıyoruz, kargoya verince haber vereceğim.",
+        "Siparişlerimizi sırayla hazırlıyoruz; başka bir sorunuz var mı?",
     ));
     t.meta.push_send_text(accepted());
     job(&t, due(0)).await;
@@ -5817,7 +5819,7 @@ async fn the_checks_objection_is_asked_for_once_and_then_the_safe_line_goes() {
     assert_eq!(t.model.judged().len(), 2);
     assert_eq!(
         texts_sent(&t),
-        ["Siparişinizi hazırlıyoruz, kargoya verince haber vereceğim."]
+        ["Siparişlerimizi sırayla hazırlıyoruz; başka bir sorunuz var mı?"]
     );
     assert!(t.w.ledger("inbox.autoreply.needs_owner").is_empty());
     // Refused again: the safe line goes, and the owner is asked.
@@ -7185,6 +7187,43 @@ async fn a_repeat_stopped_by_a_rule_names_the_rule() {
     assert_eq!(
         customer_lines(&t),
         ["sent", "refused_by_rule:link_in_reply"]
+    );
+}
+
+/// A repeat whose text answers the other question but promises again is refused whole by the
+/// check (its rule for every message: no promise to look into it and write back without the
+/// hand-over fact), and nothing goes; the note on open points tells the model to leave the promise
+/// out of such a text.
+#[tokio::test]
+async fn a_repeat_with_an_answer_and_a_promise_is_refused_whole() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    says(
+        &t,
+        "wamid.TEST-AGAIN-2",
+        600,
+        "Hâlâ gelmedi. Bu arada mavisi de var mı?",
+    )
+    .await;
+    t.model.answer(handing_over(
+        "complaint",
+        Some("Mavi renk de yapıyoruz. Siparişinizi kontrol edip size buradan döneceğim."),
+    ));
+    t.model.verdict(promise_refused());
+    job(&t, due(600)).await;
+    assert_eq!(texts_sent(&t), [PLAIN_LINE], "nothing of it goes");
+    let checked = &t.model.judged()[1];
+    assert!(!checked.facts.contains("goes with a hand-over"));
+    assert!(checked.text.contains("Mavi renk de yapıyoruz."));
+    assert_eq!(t.model.requests().len(), 2, "no repair");
+    assert_eq!(customer_lines(&t), ["sent", "already_sent"]);
+    let note = note_of(&t, 1);
+    assert!(
+        note.contains("carries no promise to look into the point or get back"),
+        "{note}"
     );
 }
 

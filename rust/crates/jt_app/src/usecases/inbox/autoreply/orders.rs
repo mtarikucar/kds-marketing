@@ -88,6 +88,8 @@ confirm. When the customer confirms it, call `create_order` again with exactly t
 If the customer corrects something, call it again with the corrected details: a new summary \
 follows.
 - Never write the summary, their details, an amount or a link yourself, in `text` or anywhere.
+- Keep `create_order`'s `text` to a short thanks or confirmation, with no time words (no day, \
+hour, \"today\" or \"soon\"): the server's own message with the link follows it.
 - Never promise payment terms, deadlines or refunds the cards do not state. A payment that \
 failed or is disputed: `hand_over` with `payment_problem`. A cancellation, or a change that needs \
 a new price: `hand_over` with `not_covered`. A choice the customer makes before ordering (an \
@@ -132,7 +134,9 @@ pub const ORDER_LINK: &str =
 pub const ORDER_LATER: &str = "Siparişinizi kontrol edip size buradan dönüş yapacağım.";
 /// The second check's facts for the model's line that goes with the link.
 pub const ORDER_FACTS: &str = "The server's facts: this message accompanies an order the server \
-creates for the quoted amount; it may state no price.";
+creates now (or created) for the quoted amount, and the order's payment link goes out in the same \
+message, right after it; it may state no price. Saying that the order or its link is coming is no \
+promise of a time to write back.";
 
 /// The workspace's shop to order from.
 pub(crate) struct Shop {

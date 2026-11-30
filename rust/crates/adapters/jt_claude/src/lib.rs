@@ -218,7 +218,7 @@ pub fn tools() -> Value {
                 "properties": {
                     "reason": { "type": "string", "enum": HAND_OVER_REASONS, "description": "Why. payment_problem only for a payment that failed or is disputed (a charge that did not go through, a double charge, a refund), never for a price question or an order's details." },
                     "summary": { "type": "string", "description": "What the customer wants and what is known so far, for the business (short)." },
-                    "text": { "type": "string", "description": "Your own answer to the customer, in their language: everything you can answer, and for this point, briefly, that you will confirm it and get back to them. Never say when (no day, hour or length of time, not \"today\" or \"soon\"), and never state as fact what happened or admit a fault: you may only regret a wait or a trouble the customer describes. Never say it was passed on or that the team or a person will write. Empty for none." }
+                    "text": { "type": "string", "description": "Your own answer to the customer, in their language: everything you can answer, and for this point, briefly, that you will confirm it and get back to them (unless the note on open points says otherwise). Never say when (no day, hour or length of time, not \"today\" or \"soon\"), and never state as fact what happened or admit a fault: you may only regret a wait or a trouble the customer describes. Never say it was passed on or that the team or a person will write. Empty for none." }
                 }
             }
         }
@@ -250,7 +250,7 @@ pub fn create_order_tool() -> Value {
                 "postcode": field("The postcode, copied exactly, if the customer gave it; empty otherwise."),
                 "payment_method": { "type": "string", "enum": PAYMENT_METHODS },
                 "item": field("What is ordered, in a few words (at most 120 characters), without any amount or link."),
-                "text": field("A short line to the customer sent before the payment link: no amount, no link, none of their details; empty for none.")
+                "text": field("A short thanks or confirmation sent before the payment link, with no time words (no day, hour, \"today\" or \"soon\"): no amount, no link, none of their details; empty for none.")
             }
         }
     })

@@ -139,21 +139,27 @@ window (Instagram's standard messaging window; no message tag is used). Where th
   or with no usable answer, the customer gets "Mesajınızı aldım, bu konuyu netleştirip size
   buradan döneceğim." and the owner is asked (`judge_refused`). A check that could not be had
   asks the owner (`judge_unavailable`). The check is a model call like any other: recorded,
-  counted and paid for. For every message, the check also refuses, read narrowly: saying when
-  the business itself will write back or call back, or proposing a time to (a delivery or
-  production time, or the hours the business answers or works, that the cards state may be
-  stated); stating as fact something that happened to this customer's order, payment or delivery
-  that the cards and the facts do not show, or admitting a fault (repeating or regretting what the
-  customer describes, as their account, and asking them for details or a photo are fine); and
-  promising that the business will look into something and write back, unless the facts say the
-  text goes with a hand-over (asking the customer a question, or saying what they should send, is
-  no such promise). A hand-over's line is checked as one: the server's facts (never the text
+  counted and paid for. For every message, the check also refuses two things, read narrowly:
+  saying when the business itself will write back or call back, or proposing a time to (a
+  delivery or production time, or the hours the business answers or works, that the cards state
+  may be stated); and promising that the business will look into something and write back, or
+  saying it is checking and will come back, unless the facts say the text goes with a hand-over
+  (asking the customer a question, or saying what they should send, is no such promise). The model
+  is told never to stall in a reply (answer, ask what is missing, or hand over), and so is the
+  check's repair note. A hand-over's line is checked as one: the server's facts (never the text
   itself) tell the check the text goes with a hand-over, and it lets through a line that
-  acknowledges the message and says, in the business's own voice, that it will look into it and
-  write back in this chat; a refund, a replacement, a price, a date and anything passed on are
-  still refused. The model is told the same in its instructions, its `hand_over` tool, the
-  repair's note and the note on the open points. The safe line and the order's line below are the
-  server's own, never checked.
+  acknowledges the message, apologises for the wait or the trouble the customer describes and
+  says, in the business's own voice, that it will look into it and write back in this chat. Such a
+  line, the business not having looked yet, may not state as fact what happened to the order, the
+  payment or the delivery, or admit a fault (repeating or regretting what the customer describes,
+  as their own account, and asking for details or a photo are fine); this is a rule of hand-over
+  lines only, as the check cannot see what the team wrote in the conversation. A refund, a
+  replacement, a price, a date and anything passed on are still refused. The model is told the
+  same in its instructions, its `hand_over` tool, the repair's note and the note on the open
+  points. An order's line is checked with facts saying the order is created and its payment link
+  goes out in the same message, so saying the link is coming is no promise of a time; the model
+  keeps that line to a short thanks or confirmation. The safe line and the order's own line below
+  are the server's, never checked.
 - **The assistant answers first; a person is the second factor.** It answers every customer
   message that is the latest one of a conversation it serves, whatever a person wrote before (in
   the panel or from the phone's Business App), unless a person has taken the conversation over:
@@ -282,8 +288,11 @@ create or whose link could not go, and the response-time job) does instead:
   one point and keeps the conversation, and, in the conversation's note, which points are still
   open: those are already with the business, so when the customer raises one again it uses
   `hand_over` with the same reason (the server decides whether a line is still owed), never
-  promises again in a reply, and answers anything else the message asks (in the hand-over's text
-  when the message has both).
+  promises again in a reply, and answers anything else the message asks with a reply. The
+  hand-over's text then answers only the other part of the message, carries no promise to look
+  into the point or get back (the customer already has it; when one is still owed, the server asks
+  for it), and is empty when there is nothing else to answer: a text that promises again is refused
+  whole.
 
 What the agent may say does not change: a price only through `quote` and within the range, the
 one automatic quote per journey, nothing the cards do not say, the discount steps, the second
