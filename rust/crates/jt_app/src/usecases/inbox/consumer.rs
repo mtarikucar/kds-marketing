@@ -1466,24 +1466,48 @@ async fn app_person(
     name: &str,
     source: Source,
 ) -> Result<Person, AppError> {
-    let channel = Channel::WhatsApp;
-    super::erasure::check_identity(
+    app_person_by(
+        deps,
+        ctx,
         r,
-        channel.identity_channel(),
-        &sender_key(cap, channel, number)?,
+        cap,
+        &[(IdentityChannel::Phone, number)],
+        name,
+        source,
     )
-    .await?;
+    .await
+}
+
+/// [`app_person`] by the customer's `identities`, the first their own (a number, or a
+/// business-scoped user id), any other linked to them as an inbound message's are (a merge
+/// suggested when another person holds it); the erased are refused as for any inbound item.
+async fn app_person_by(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    cap: &Capability,
+    identities: &[(IdentityChannel, &str)],
+    name: &str,
+    source: Source,
+) -> Result<Person, AppError> {
+    let &(own, value) = identities
+        .first()
+        .ok_or_else(|| AppError::internal("no identity for the app's customer"))?;
+    super::erasure::check_identity(r, own, &identity_key(cap, own, value)?).await?;
     Ok(people::match_or_create(
         deps,
         ctx,
         r,
         people::CreateInput {
             display_name: clean_name(name),
-            identities: vec![people::IdentityInput {
-                channel: channel.identity_channel(),
-                value: number.to_owned(),
-                capability_id: Some(cap.id),
-            }],
+            identities: identities
+                .iter()
+                .map(|&(channel, value)| people::IdentityInput {
+                    channel,
+                    value: value.to_owned(),
+                    capability_id: Some(cap.id),
+                })
+                .collect(),
             source,
         },
         Some(0),
@@ -1654,7 +1678,11 @@ async fn history(
 
 /// What the business sent from the WhatsApp Business app (`smb_message_echoes`,
 /// `EventKind::MessageEcho` with `{echo}`): an outbound message authored `business_app` in the
-/// person's conversation (one with nothing owed is started when there is none). Deduplicated by
+/// person's conversation (one with nothing owed is started when there is none). The person is
+/// the customer's number's (`to`), else, for a customer known without their number, their
+/// business-scoped user id's (`to_user_id`); with both, the number's, the id linked to them as
+/// for an inbound message carrying both (a merge suggested when they are two people). Neither
+/// usable: given up (`app_echo_without_number`), never retried. Deduplicated by
 /// its `wamid` only, against every message filed (what Jeeta sent included, once its send
 /// recorded the `wamid`): the business typed it on the phone, so a send of Jeeta's in flight with
 /// the same text is not it. When it is newer than the conversation's last inbound message and
@@ -1672,10 +1700,13 @@ async fn app_echo(
     let Some(wamid) = text(e, "id") else {
         return Err(malformed());
     };
-    // What the business wrote from the app to a customer known without their number (`to`
-    // omitted, `to_user_id` given) is not filed yet: given up, never retried.
-    let Some(customer) = a_number(text(e, "to")) else {
-        return abandon(r, ctx, event, "app_echo_without_number").await;
+    let user = text(e, "to_user_id").filter(|u| is_whatsapp_user_id(u));
+    let customer: Vec<(IdentityChannel, &str)> = match (a_number(text(e, "to")), user) {
+        (Some(number), user) => std::iter::once((IdentityChannel::Phone, number))
+            .chain(user.map(|u| (IdentityChannel::WhatsAppUser, u)))
+            .collect(),
+        (None, Some(user)) => vec![(IdentityChannel::WhatsAppUser, user)],
+        (None, None) => return abandon(r, ctx, event, "app_echo_without_number").await,
     };
     if r.messages()
         .find_by_external_id(cap.id, wamid)
@@ -1686,7 +1717,7 @@ async fn app_echo(
     }
     let body = whatsapp_text(e);
     let source = Source::Channel(Channel::WhatsApp);
-    let person = app_person(deps, ctx, r, cap, customer, "", source).await?;
+    let person = app_person_by(deps, ctx, r, cap, &customer, "", source).await?;
     let conv = quiet_conversation(deps, ctx, r, cap, person.id).await?;
     let at = activity_at(event);
     let inserted = r
