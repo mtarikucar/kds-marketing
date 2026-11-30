@@ -1377,10 +1377,34 @@ async fn whatsapp_number_is_the_newest_number_stored_with_the_user_id() {
 }
 
 #[tokio::test]
-async fn failing_consumption_backs_off_and_is_given_up() {
-    jt_testkit::inbox_contract::failing_consumption_backs_off_and_is_given_up(std::sync::Arc::new(
+async fn failing_consumption_is_due_again_by_its_age() {
+    jt_testkit::inbox_contract::failing_consumption_is_due_again_by_its_age(std::sync::Arc::new(
         jt_testkit::fakes::InMemoryUow::new(),
     ))
+    .await;
+}
+
+#[tokio::test]
+async fn failing_consumption_is_given_up_after_a_week_and_three_failures() {
+    jt_testkit::inbox_contract::failing_consumption_is_given_up_after_a_week_and_three_failures(
+        std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new()),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn releasing_failures_touches_only_failing_events() {
+    jt_testkit::inbox_contract::releasing_failures_touches_only_failing_events(
+        std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new()),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn unprocessed_events_are_the_failing_and_abandoned() {
+    jt_testkit::inbox_contract::unprocessed_events_are_the_failing_and_abandoned(
+        std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new()),
+    )
     .await;
 }
 
@@ -3387,11 +3411,12 @@ async fn an_event_that_consumes_writes_what_it_always_wrote() {
     assert_eq!((r.attempts, r.retry_at), (0, None));
 }
 
-/// A failing event backs off (5 seconds twice, then a minute, ...), is not tried before it is
-/// due, and once its cause is fixed (here a Messenger account reconnected, which gives the
-/// capability its account id back) it is consumed at its next try, inside the week.
+/// A failing event is tried again by its age (five seconds later while under 15 minutes old,
+/// then after an eighth of its age), is not tried before it is due, and once its cause is fixed
+/// (here a Messenger account reconnected, which gives the capability its account id back) it is
+/// consumed at its next try.
 #[tokio::test]
-async fn a_failing_event_backs_off_and_is_consumed_once_fixed() {
+async fn a_failing_event_is_retried_by_its_age_and_consumed_once_fixed() {
     let w = world().await;
     let c = cap(&w, "messenger").await;
     let account = |id: Option<String>| {
@@ -3426,21 +3451,23 @@ async fn a_failing_event_backs_off_and_is_consumed_once_fixed() {
         row(&w, id),
         ("failed".into(), 2, Some(t2 + Duration::seconds(5)))
     );
-    let t3 = t2 + Duration::seconds(5);
+    // Once 20 minutes old: due again after an eighth of its age.
+    let t3 = w.owner_ctx.now + Duration::minutes(20);
     assert_eq!(run_at(&w, t3).await.failed, 1);
     assert_eq!(
         row(&w, id),
-        ("failed".into(), 3, Some(t3 + Duration::minutes(1)))
+        ("failed".into(), 3, Some(t3 + Duration::seconds(150)))
     );
     // Reconnected: the next try consumes it.
     account(Some(c.to_string()));
-    assert_eq!(run_at(&w, t3 + Duration::minutes(1)).await.changed, 1);
+    assert_eq!(run_at(&w, t3 + Duration::seconds(149)).await.touched, 0);
+    assert_eq!(run_at(&w, t3 + Duration::seconds(150)).await.changed, 1);
     assert_eq!(row(&w, id).0, "consumed");
     assert_eq!(w.uow.snapshot().inbox.messages.len(), 1);
 }
 
 /// A new process makes every failing event due at once: a fix it carries applies on its first
-/// sweep, not an hour later.
+/// sweep, not up to 15 minutes later.
 #[tokio::test]
 async fn a_new_process_retries_failing_events_at_once() {
     let w = world().await;
@@ -3458,29 +3485,26 @@ async fn a_new_process_retries_failing_events_at_once() {
         0,
     )
     .await;
-    let mut at = w.owner_ctx.now + Duration::minutes(1);
-    // Nine failures: due again in an hour.
-    for _ in 0..9 {
-        run_at(&w, at).await;
-        at = row(&w, id).2.unwrap();
-    }
-    let failed_at = consumption_of(&w, id).outcome.unwrap().consumed_at;
-    assert_eq!(at, failed_at + Duration::hours(1));
+    // Failing three hours after its receipt: due again 15 minutes later.
+    let failed_at = w.owner_ctx.now + Duration::hours(3);
+    assert_eq!(run_at(&w, failed_at).await.failed, 1);
+    assert_eq!(row(&w, id).2, Some(failed_at + Duration::minutes(15)));
     w.uow.edit(|s| {
         for stored in s.capabilities.iter_mut().filter(|k| k.capability.id == c) {
             stored.capability.external_id = Some(c.to_string());
         }
     });
     let restart = failed_at + Duration::minutes(2);
+    assert_eq!(run_at(&w, restart).await.touched, 0);
     let released = jobs::release_failing_inbox_events(&w.deps, restart).await;
     assert_eq!(released.changed, 1);
     assert_eq!(run_at(&w, restart).await.changed, 1);
     assert_eq!(row(&w, id).0, "consumed");
 }
 
-/// Seven days after its receipt a failing event is given up on, once: outcome `abandoned`, one
-/// `inbox.event.abandoned` saying it was failing and is a customer's message, nothing written
-/// again by later sweeps or failures.
+/// Seven days after its receipt a failing event (failing since then, so tried many times) is
+/// given up on, once: outcome `abandoned`, one `inbox.event.abandoned` saying it was failing and
+/// is a customer's message, nothing written again by later sweeps or failures.
 #[tokio::test]
 async fn an_event_failing_for_a_week_is_abandoned_once() {
     let w = world().await;
@@ -3493,7 +3517,12 @@ async fn an_event_failing_for_a_week_is_abandoned_once() {
         0,
     )
     .await;
-    assert_eq!(run(&w).await.failed, 1);
+    // Three failures, five seconds apart (the week's others need not be run).
+    for s in [0, 5, 10] {
+        let at = w.owner_ctx.now + Duration::minutes(1) + Duration::seconds(s);
+        assert_eq!(run_at(&w, at).await.failed, 1);
+    }
+    assert_eq!(row(&w, id).1, 3);
     let week = w.owner_ctx.now + Duration::days(7) + Duration::seconds(1);
     let r = run_at(&w, week).await;
     assert_eq!((r.failed, r.touched), (0, 0), "{r:?}");
@@ -3507,6 +3536,194 @@ async fn an_event_failing_for_a_week_is_abandoned_once() {
     run_at(&w, week + Duration::days(1)).await;
     assert_eq!(w.entries("inbox.event.abandoned").len(), 1);
     assert_eq!(row(&w, id).0, "abandoned");
+}
+
+/// A customer message whose consumption fails is tried again five seconds later while it is
+/// under 15 minutes old, the late path's own bound: here it fails 14 minutes after its receipt,
+/// a newer message of the same customer is consumed in between, and its retry still takes the
+/// normal path (`consumed`, not `consumed_late`).
+#[tokio::test]
+async fn a_message_retried_within_15_minutes_of_its_receipt_takes_the_normal_path() {
+    let w = world().await;
+    let c = cap(&w, "whatsapp_cloud").await;
+    let older = put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        customer_message("wamid.TEST-RETRY-1", Some(ADA_NUMBER), 1_790_000_000),
+        0,
+    )
+    .await;
+    let newer = put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        customer_message("wamid.TEST-RETRY-2", Some(ADA_NUMBER), 1_790_000_060),
+        1,
+    )
+    .await;
+    // The older one fails 14 minutes after its receipt; the newer one is consumed.
+    w.uow.fail_inbox_consumption(1);
+    let failed_at = w.owner_ctx.now + Duration::minutes(14);
+    let r = run_at(&w, failed_at).await;
+    assert_eq!((r.failed, r.changed), (1, 1), "{r:?}");
+    assert_eq!(
+        row(&w, older),
+        ("failed".into(), 1, Some(failed_at + Duration::seconds(5)))
+    );
+    assert_eq!(row(&w, newer).0, "consumed");
+    // Its slot, 14 minutes and 5 seconds after its receipt: the normal path.
+    let r = run_at(&w, failed_at + Duration::seconds(5)).await;
+    assert_eq!((r.failed, r.changed), (0, 1), "{r:?}");
+    assert_eq!(row(&w, older).0, "consumed");
+}
+
+/// An owner's phone echo that fails once is filed at its next slot, five seconds later (it is
+/// under 15 minutes old), not before.
+#[tokio::test]
+async fn a_phone_echo_that_fails_once_is_filed_five_seconds_later() {
+    let w = world().await;
+    let c = cap(&w, "whatsapp_cloud").await;
+    let t = 1_790_000_000;
+    put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        customer_message("wamid.TEST-SLOT-1", Some(ADA_NUMBER), t),
+        0,
+    )
+    .await;
+    assert_eq!(run(&w).await.failed, 0);
+    let echo = put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        echo_to("wamid.TEST-SLOT-ECHO", Some(ADA_NUMBER), None, t + 60),
+        1,
+    )
+    .await;
+    w.uow.fail_inbox_consumption(1);
+    let failed_at = w.owner_ctx.now + Duration::minutes(2);
+    assert_eq!(run_at(&w, failed_at).await.failed, 1);
+    assert_eq!(
+        row(&w, echo),
+        ("failed".into(), 1, Some(failed_at + Duration::seconds(5)))
+    );
+    assert_eq!(
+        run_at(&w, failed_at + Duration::seconds(4)).await.touched,
+        0
+    );
+    assert_eq!(
+        run_at(&w, failed_at + Duration::seconds(5)).await.changed,
+        1
+    );
+    assert_eq!(row(&w, echo).0, "consumed");
+    assert_eq!(
+        thread(&w).iter().map(|m| m.2.as_str()).collect::<Vec<_>>(),
+        ["wamid.TEST-SLOT-1", "wamid.TEST-SLOT-ECHO"]
+    );
+}
+
+/// A connected Facebook Page (the lead fixture's, `1234567890`) whose lead forms are fetched
+/// from Meta with its Page token when consumed.
+async fn lead_page(w: &World) -> CapabilityId {
+    let mut cap = Capability::new(
+        CapabilityId::new_v7(),
+        w.ws,
+        NewCapability {
+            kind_key: "facebook_page".into(),
+            name: "Page".into(),
+            ..Default::default()
+        },
+        w.owner_ctx.now,
+    )
+    .unwrap();
+    cap.status = jt_capability::StoredStatus::Verified;
+    cap.external_id = Some("1234567890".into());
+    let credential = jt_connector::Credential::PageToken {
+        page_id: "1234567890".into(),
+        token: "test-page-token".into(),
+    };
+    let sealed = w
+        .deps
+        .seal
+        .seal(w.ws, &serde_json::to_vec(&credential).unwrap())
+        .unwrap();
+    let id = cap.id;
+    let mut r = w.uow.tenant(w.ws).await.unwrap();
+    r.capabilities().insert(cap, Some(sealed)).await.unwrap();
+    r.commit().await.unwrap();
+    id
+}
+
+/// An event whose consumption panics is handled as one that fails: recorded as failing (due
+/// again five seconds on), and the run goes on with the events after it in its workspace and
+/// with the next workspace. The panic is the scripted Meta connector's, asked for a lead form no
+/// test queued an answer for.
+#[tokio::test]
+async fn a_panicking_event_is_recorded_as_failing_and_the_run_goes_on() {
+    use jt_testkit::fakes::{ConnectorCall, ScriptedConnector, ScriptedRegistry};
+    let mut w = world().await;
+    let connector = std::sync::Arc::new(ScriptedConnector::new(Provider::Meta));
+    w.deps.connectors =
+        std::sync::Arc::new(ScriptedRegistry::new().with_connector(connector.clone()));
+    let page = lead_page(&w).await;
+    let lead = put(
+        &w,
+        Some(page),
+        Provider::Meta,
+        meta("page_leadgen").remove(0),
+        0,
+    )
+    .await;
+    let c = cap(&w, "whatsapp_cloud").await;
+    let after = put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        customer_message("wamid.TEST-PANIC-1", Some(ADA_NUMBER), 1_790_000_000),
+        1,
+    )
+    .await;
+    let (beta, beta_ctx) = w.other_workspace().await;
+    let b = World {
+        uow: w.uow.clone(),
+        deps: w.deps.clone(),
+        hosts: w.hosts.clone(),
+        ws: beta,
+        owner: w.owner,
+        owner_ctx: beta_ctx,
+    };
+    let bc = cap(&b, "whatsapp_cloud").await;
+    let next = put(
+        &b,
+        Some(bc),
+        Provider::Meta,
+        customer_message("wamid.TEST-PANIC-2", Some(ADA_NUMBER), 1_790_000_000),
+        0,
+    )
+    .await;
+    // A run takes this workspace first, then the other.
+    let order: Vec<_> = {
+        let mut p = w.uow.platform().await.unwrap();
+        let all = p.workspaces_list().await.unwrap();
+        all.into_iter().map(|x| x.id).collect()
+    };
+    let position = |ws| order.iter().position(|x| *x == ws).unwrap();
+    assert!(position(w.ws) < position(beta));
+    let r = run(&w).await;
+    assert_eq!((r.failed, r.changed), (1, 2), "{r:?}");
+    assert!(matches!(
+        connector.calls().as_slice(),
+        [ConnectorCall::FetchLeadGen { .. }]
+    ));
+    let failed_at = w.owner_ctx.now + Duration::minutes(1);
+    assert_eq!(
+        row(&w, lead),
+        ("failed".into(), 1, Some(failed_at + Duration::seconds(5)))
+    );
+    assert_eq!(row(&w, after).0, "consumed");
+    assert_eq!(row(&w, next).0, "consumed");
 }
 
 /// People who manage the inbox are told of customer messages that could not be processed: a
@@ -3542,7 +3759,14 @@ async fn people_who_manage_the_inbox_are_told_of_unprocessed_messages() {
     )
     .remove(0);
     let given_up = put(&w, Some(c), Provider::Meta, unreadable, 2).await;
-    run(&w).await;
+    // The failing ones fail three times, five seconds apart.
+    for s in [0, 5, 10] {
+        run_at(
+            &w,
+            w.owner_ctx.now + Duration::minutes(1) + Duration::seconds(s),
+        )
+        .await;
+    }
     let told = |at: time::OffsetDateTime, ctx: &jt_app::ctx::Ctx| {
         let (deps, ctx) = (w.deps.clone(), support::at(ctx, at));
         async move {

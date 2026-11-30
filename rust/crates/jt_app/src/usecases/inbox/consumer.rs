@@ -25,9 +25,10 @@ const PBX_ACTIVITY: &str = "inbox.pbx_activity";
 const MAX_SENDER_NAME: usize = 200;
 
 /// Sweep with a cursor even after failures. An event whose consumption fails (its transaction
-/// rolled back) is recorded as failing and backs off
-/// ([`failure_due`](crate::ports::inbox::failure_due)): it is tried again when due, and given up
-/// on with the deferrals (`DEFERRAL_GIVE_UP` after its receipt).
+/// rolled back) or panics (its transaction dropped) is recorded as failing and tried again when
+/// due ([`failure_due`](crate::ports::inbox::failure_due), by its age), and given up on with the
+/// deferrals (`DEFERRAL_GIVE_UP` after its receipt, once it has failed
+/// `FAILURE_GIVE_UP_ATTEMPTS` times); the sweep goes on with the next event either way.
 pub async fn consume_workspace(deps: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> JobReport {
     let mut report = JobReport::default();
     if let Err(e) = release_deferrals(deps, ws, now).await {
@@ -63,12 +64,25 @@ pub async fn consume_workspace(deps: &Deps, ws: WorkspaceId, now: OffsetDateTime
         for event in events {
             cursor = Some((event.received_at, event.id));
             report.touched += 1;
-            match consume_event(deps, &event, now).await {
-                Ok("consumed") => report.changed += 1,
-                Ok(_) => report.skipped += 1,
-                Err(e) => {
+            // A panic is caught around this one event (unwinding drops its transaction, which
+            // rolls back) and handled as an error: one bad event never ends the sweep for the
+            // events after it, nor the run for the workspaces after this one. The WARN never
+            // carries the panic's text (it may hold what the event says); the default panic
+            // hook still prints it to stderr, as it does for any panic.
+            let consumed = CatchUnwind(Box::pin(consume_event(deps, &event, now))).await;
+            match consumed {
+                Ok(Ok("consumed")) => report.changed += 1,
+                Ok(Ok(_)) => report.skipped += 1,
+                Ok(Err(e)) => {
                     report.failed += 1;
                     warn(ws, Some(event.id), &e);
+                    if let Err(e) = failed(deps, ws, event.id, now).await {
+                        warn(ws, Some(event.id), &e);
+                    }
+                }
+                Err(_panic) => {
+                    report.failed += 1;
+                    tracing::warn!(job="inbox_consume",workspace_id=%ws,event_id=%event.id,panicked=true,"inbound consumption failed");
                     if let Err(e) = failed(deps, ws, event.id, now).await {
                         warn(ws, Some(event.id), &e);
                     }
@@ -77,6 +91,24 @@ pub async fn consume_workspace(deps: &Deps, ws: WorkspaceId, now: OffsetDateTime
         }
     }
     report
+}
+/// A future whose panic, raised while it is polled, is caught: it answers `Err` with the panic's
+/// payload instead of unwinding into its caller. Unwinding out of the future drops what it held
+/// (a transaction rolls back). No `unsafe`: the future is boxed, so pinning it is free.
+struct CatchUnwind<F>(std::pin::Pin<Box<F>>);
+impl<F: std::future::Future> std::future::Future for CatchUnwind<F> {
+    type Output = std::thread::Result<F::Output>;
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let inner = self.0.as_mut();
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| inner.poll(cx))) {
+            Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
+            Ok(std::task::Poll::Ready(out)) => std::task::Poll::Ready(Ok(out)),
+            Err(panic) => std::task::Poll::Ready(Err(panic)),
+        }
+    }
 }
 /// Records, in a transaction of its own, that consuming `event` failed at `now`.
 async fn failed(

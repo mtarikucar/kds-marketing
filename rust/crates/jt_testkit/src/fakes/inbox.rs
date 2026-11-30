@@ -1628,12 +1628,21 @@ impl ConsumptionRepo for MemTenant {
                     .as_ref()
                     .is_some_and(|o| o.outcome == "deferred" || o.outcome == "failed")
         };
+        // A failing event is given up only once it has also failed a few times.
+        let given_up = |r: &StoredConsumption| {
+            r.outcome.as_ref().is_some_and(|o| o.outcome == "deferred")
+                || r.attempts >= jt_app::ports::inbox::FAILURE_GIVE_UP_ATTEMPTS
+        };
         let abandoned: Vec<Abandoned> = self
             .state()
             .inbox
             .consumption
             .iter()
-            .filter(|r| waiting(r) && events.get(&r.event_id).is_some_and(|(at, _)| *at < cutoff))
+            .filter(|r| {
+                waiting(r)
+                    && given_up(r)
+                    && events.get(&r.event_id).is_some_and(|(at, _)| *at < cutoff)
+            })
             .map(|r| Abandoned {
                 event_id: r.event_id,
                 failing: r.outcome.as_ref().is_some_and(|o| o.outcome == "failed"),
@@ -1683,12 +1692,15 @@ impl ConsumptionRepo for MemTenant {
     ) -> Result<(), AppError> {
         self.call(|t| {
             let ws = t.ws;
-            found(
-                t.state()
-                    .inbound_events
-                    .iter()
-                    .any(|r| r.event.workspace_id == ws && r.event.id == id),
-            )?;
+            let received = t
+                .state()
+                .inbound_events
+                .iter()
+                .find(|r| r.event.workspace_id == ws && r.event.id == id)
+                .map(|r| r.event.received_at);
+            found(received.is_some())?;
+            // Due again by its age (`failure_due`); `attempts` only counts.
+            let due = jt_app::ports::inbox::failure_due(now, received.expect("checked event"));
             let existing = t
                 .state()
                 .inbox
@@ -1719,7 +1731,7 @@ impl ConsumptionRepo for MemTenant {
                     Some(r) => {
                         r.attempts += 1;
                         r.outcome = Some(failed());
-                        r.retry_at = Some(jt_app::ports::inbox::failure_due(now, r.attempts));
+                        r.retry_at = Some(due);
                     }
                     None => s.inbox.consumption.push(StoredConsumption {
                         workspace_id: ws,
@@ -1727,7 +1739,7 @@ impl ConsumptionRepo for MemTenant {
                         event_id: id,
                         outcome: Some(failed()),
                         attempts: 1,
-                        retry_at: Some(jt_app::ports::inbox::failure_due(now, 1)),
+                        retry_at: Some(due),
                     }),
                 }
             });

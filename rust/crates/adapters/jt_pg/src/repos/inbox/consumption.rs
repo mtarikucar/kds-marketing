@@ -4,8 +4,8 @@ use async_trait::async_trait;
 use jt_app::{
     error::AppError,
     ports::inbox::{
-        Abandoned, ConsumptionOutcome, ConsumptionRepo, DEFERRAL_GIVE_UP,
-        UNPROCESSED_ABANDONED_FOR, UNPROCESSED_FAILING_AFTER,
+        Abandoned, ConsumptionOutcome, ConsumptionRepo, DEFERRAL_GIVE_UP, FAILURE_GIVE_UP_ATTEMPTS,
+        UNPROCESSED_ABANDONED_FOR, UNPROCESSED_FAILING_AFTER, failure_due,
     },
 };
 use jt_connector::InboundEventId;
@@ -36,14 +36,16 @@ impl ConsumptionRepo for PgTenantRepos {
         now: OffsetDateTime,
     ) -> Result<Vec<Abandoned>, AppError> {
         let ws = self.workspace_id();
-        // Given up on: a deferred or failing event received before the cut-off, its time of
-        // abandonment kept (how long people are told of it, `unprocessed_messages`).
+        // Given up on: a deferred or failing event received before the cut-off (a failing one
+        // once it has also failed `FAILURE_GIVE_UP_ATTEMPTS` times), its time of abandonment kept
+        // (how long people are told of it, `unprocessed_messages`).
         let abandoned: Vec<(uuid::Uuid, bool, bool)> = sqlx::query_as(
             "with gone as (select c.event_id, c.outcome = 'failed' as failing, \
              e.kind = 'message' as message from event_consumption c join inbound_events e \
              on e.workspace_id = c.workspace_id and e.id = c.event_id \
              where c.workspace_id = $1 and c.consumer = $2 \
-             and c.outcome in ('deferred', 'failed') and e.received_at < $3 for update of c) \
+             and (c.outcome = 'deferred' or (c.outcome = 'failed' and c.attempts >= $5)) \
+             and e.received_at < $3 for update of c) \
              update event_consumption c set outcome = 'abandoned', retry_at = null, \
              consumed_at = $4 from gone where c.workspace_id = $1 and c.consumer = $2 \
              and c.event_id = gone.event_id returning gone.event_id, gone.failing, gone.message",
@@ -52,6 +54,7 @@ impl ConsumptionRepo for PgTenantRepos {
         .bind(consumer)
         .bind(now - DEFERRAL_GIVE_UP)
         .bind(now)
+        .bind(i32::try_from(FAILURE_GIVE_UP_ATTEMPTS).unwrap_or(i32::MAX))
         .fetch_all(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "abandon deferred events"))?;
@@ -74,21 +77,23 @@ impl ConsumptionRepo for PgTenantRepos {
         now: OffsetDateTime,
     ) -> Result<(), AppError> {
         let ws = self.workspace_id();
-        reference(self.tx.conn(), ws, "inbound_events", id.as_uuid()).await?;
-        // The schedule of `jt_app::ports::inbox::failure_due`, by the attempt this is: 5 seconds
-        // for the first two, then 1 to 32 minutes doubling, then an hour.
+        let received: Option<OffsetDateTime> = sqlx::query_scalar(
+            "select received_at from inbound_events where workspace_id = $1 and id = $2",
+        )
+        .bind(ws.as_uuid())
+        .bind(id.as_uuid())
+        .fetch_optional(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read a failed event"))?;
+        let received = received.ok_or_else(|| AppError::not_found("no such inbox reference"))?;
+        // Due again by its age (`failure_due`, the fake's very rule); `attempts` only counts.
         sqlx::query(
             "insert into event_consumption \
              (workspace_id, consumer, event_id, consumed_at, outcome, attempts, retry_at) \
-             values ($1, $2, $3, $4, 'failed', 1, $4 + interval '5 seconds') \
+             values ($1, $2, $3, $4, 'failed', 1, $5) \
              on conflict (workspace_id, consumer, event_id) do update set \
              consumed_at = excluded.consumed_at, outcome = 'failed', \
-             attempts = event_consumption.attempts + 1, \
-             retry_at = excluded.consumed_at + case \
-             when event_consumption.attempts + 1 <= 2 then interval '5 seconds' \
-             when event_consumption.attempts + 1 <= 8 \
-             then make_interval(mins => 1 << (event_consumption.attempts + 1 - 3)) \
-             else interval '1 hour' end \
+             attempts = event_consumption.attempts + 1, retry_at = excluded.retry_at \
              where event_consumption.outcome is null \
              or event_consumption.outcome in ('retry_due', 'failed')",
         )
@@ -96,6 +101,7 @@ impl ConsumptionRepo for PgTenantRepos {
         .bind(consumer)
         .bind(id.as_uuid())
         .bind(now)
+        .bind(failure_due(now, received))
         .execute(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "record a failed consumption"))?;

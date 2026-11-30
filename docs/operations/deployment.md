@@ -417,6 +417,24 @@ What is lost is the link between a person and their WhatsApp user id:
 - Erasure tombstones of the kind stay (`erased_identities`); the release before never reads
   them.
 
+### Release note: failing inbound events (going back to the release before it)
+
+This release adds no migration. It records an inbound event whose consumption fails as `failed`
+in `event_consumption` (with a retry time), and gives up on one as `abandoned`. The release before
+knows neither outcome: it would never try a `failed` event again. Before switching `current` back,
+after step 5's fence and recovery set, make every failing event due again in the form the release
+before retries, with `psql`, in one transaction:
+
+```sql
+begin; select set_config('app.platform', 'on', true);
+update event_consumption set outcome = 'retry_due', retry_at = null where consumer = 'inbox@2' and outcome = 'failed';
+commit;
+```
+
+`abandoned` rows and the new fields of `inbox.event.abandoned` entries (`reason`, `state`) are
+harmless to the release before: it never lists an `abandoned` event, and it shows those entries
+by their kind alone.
+
 ### Release note: Studio timestamps become RFC 3339 text
 
 From the release carrying `jt_studio::time_compat`, every Studio timestamp is written, and

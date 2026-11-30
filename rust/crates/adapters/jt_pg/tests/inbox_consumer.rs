@@ -417,11 +417,38 @@ async fn whatsapp_number_is_the_newest_number_stored_with_the_user_id() {
 }
 
 #[tokio::test]
-async fn failing_consumption_backs_off_and_is_given_up() {
+async fn failing_consumption_is_due_again_by_its_age() {
     let db = jt_testkit::TestDb::new().await;
-    jt_testkit::inbox_contract::failing_consumption_backs_off_and_is_given_up(std::sync::Arc::new(
+    jt_testkit::inbox_contract::failing_consumption_is_due_again_by_its_age(std::sync::Arc::new(
         jt_pg::PgUnitOfWork::new(db.pool.clone()),
     ))
+    .await;
+}
+
+#[tokio::test]
+async fn failing_consumption_is_given_up_after_a_week_and_three_failures() {
+    let db = jt_testkit::TestDb::new().await;
+    jt_testkit::inbox_contract::failing_consumption_is_given_up_after_a_week_and_three_failures(
+        std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone())),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn releasing_failures_touches_only_failing_events() {
+    let db = jt_testkit::TestDb::new().await;
+    jt_testkit::inbox_contract::releasing_failures_touches_only_failing_events(
+        std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone())),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn unprocessed_events_are_the_failing_and_abandoned() {
+    let db = jt_testkit::TestDb::new().await;
+    jt_testkit::inbox_contract::unprocessed_events_are_the_failing_and_abandoned(
+        std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone())),
+    )
     .await;
 }
 
