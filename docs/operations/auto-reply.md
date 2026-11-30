@@ -139,11 +139,14 @@ window (Instagram's standard messaging window; no message tag is used). Where th
   or with no usable answer, the customer gets "Mesajınızı aldım, bu konuyu netleştirip size
   buradan döneceğim." and the owner is asked (`judge_refused`). A check that could not be had
   asks the owner (`judge_unavailable`). The check is a model call like any other: recorded,
-  counted and paid for. A hand-over's line is checked as one: the check is told the text goes
-  with a hand-over, and lets through a line that only acknowledges the message, apologises for a
-  delay or a problem the customer describes and says, in the business's own voice, that it will
-  look into it and write back in this chat; a refund, a replacement, a price, a date or anything
-  passed on is still refused.
+  counted and paid for. A hand-over's line is checked as one: the server's facts (never the text
+  itself) tell the check the text goes with a hand-over, and it lets through a line that only
+  acknowledges the message, apologises for the wait or the trouble the customer describes and
+  says, in the business's own voice, that it will look into it and write back in this chat. Still
+  refused: saying when the business will write back (a day, an hour, a length of time, "today",
+  "soon"), stating as fact what happened or admitting a fault (the business has not looked yet),
+  a refund, a replacement, a price, a date, and anything passed on. The model is told the same
+  of the line in its instructions, its `hand_over` tool and the repair's note.
 - **The assistant answers first; a person is the second factor.** It answers every customer
   message that is the latest one of a conversation it serves, whatever a person wrote before (in
   the panel or from the phone's Business App), unless a person has taken the conversation over:
@@ -253,8 +256,14 @@ create or whose link could not go, and the response-time job) does instead:
   run asked nothing else again); the new line is checked like any and goes out under the same
   hand-over, and refused again, nothing goes. `asks_for_person` and `other` with no line stay
   silent by design: no automatic line may say that a person will write, and a point the model
-  could not name may need no answer. A hand-over the server decides (a refusal, a model failure,
-  the limits, the working hours, the response-time job) sends nothing to the customer.
+  could not name may need no answer. **One line per open item:** the owner item keeps the line
+  queued for it (`auto_reply_owner_items.line_outbox_id`); while it is open, a repeat of the
+  point sends no line once one went out or is held for approval, and its line is neither checked
+  nor asked for again (`already_sent`). A repeat whose item has no line yet (its first line was
+  refused, fenced or silent by design) may still send one. A new item (the task done and the
+  point raised again, or another reason) may carry a line again. A hand-over the server decides
+  (a refusal, a model failure, the limits, the working hours, the response-time job) sends
+  nothing to the customer.
 - **The conversation stays the agent's** and the customer's next message is answered as any
   other. The model is told, in the cached workspace part, that a hand-over asks the business about
   one point and keeps the conversation, and, in the conversation's note, which points are still
@@ -264,12 +273,14 @@ What the agent may say does not change: a price only through `quote` and within 
 one automatic quote per journey, nothing the cards do not say, the discount steps, the second
 check, and no quote after a person on the team priced. Whatever the server refuses is still never
 sent; only the holder of the conversation differs. The day's limits and spend are counted as
-before (the run that would have handed over is still a `handed_over` run; the line is not a
-model call, but asking for it again is: the first answer's run is then `skipped` (`repaired`), as
-a reply's repair is). Ledger `inbox.autoreply.needs_owner` (`run_id`, `reason`, `by`, `task_id`;
+before: the run that would have handed over is still a `handed_over` run. Sending a hand-over's
+line costs no model call of its own; asking for it again costs one more model call and its check,
+each a run of its own, and the first answer's run is then `skipped` (`repaired`), as a reply's
+repair is. Ledger `inbox.autoreply.needs_owner` (`run_id`, `reason`, `by`, `task_id`;
 `repeat`, `owner_notified: false`, `customer_told: false` when no answer went out;
-`customer_line`, what the customer got: `sent`, `held` for approval, `repaired`, or why nothing
-went: `empty`, `refused_by_judge`, `refused_by_rule:<code>`, `unchecked`; and for a run's
+`customer_line`, what the customer got: `sent`, `held` for approval (whether a repair brought it
+or not), `repaired`, or why nothing went: `already_sent` (the open item had its line), `empty`,
+`refused_by_judge`, `refused_by_rule:<code>`, `unchecked`; and for a run's
 hand-over `images`, `{shown, unseen}`: how many of the customer's photos the model saw and how many
 it was told it cannot see) takes the place
 of `inbox.autoreply.handed_over`. The response-time job hands no served conversation over: it asks
