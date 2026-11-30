@@ -6303,3 +6303,97 @@ async fn an_instagram_message_is_late_by_our_receipt_too() {
         );
     }
 }
+
+/// Whether the automatic reply of conversation `c` is due.
+fn due_for(t: &T, c: ConversationId) -> bool {
+    t.w.uow
+        .snapshot()
+        .auto_reply
+        .queue
+        .iter()
+        .any(|(_, q)| q.conversation_id == c && q.due_at.is_some())
+}
+
+/// A customer writes A, then B three seconds later; Meta delivers B first and it is answered, so
+/// the conversation is `theirs`. A then arrives, received just now though written earlier: an
+/// ordinary delivery out of order, not an event we sat on. It reopens the conversation and its
+/// reply is scheduled, as before older messages were filed late.
+#[tokio::test]
+async fn a_whatsapp_message_delivered_out_of_order_reopens_and_is_answered() {
+    let t = setup().await;
+    inbound_received_at(
+        &t,
+        "wamid.TEST-ORDER-B",
+        "Fiyatı nedir?",
+        FIXED_NOW_T + Duration::seconds(3),
+        FIXED_NOW_T + Duration::seconds(4),
+        consumed_at(4),
+    )
+    .await;
+    t.model.answer(reply("Merhaba! Hangi ürün için?"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(4)).await;
+    let c = conversation(&t);
+    assert_eq!(c.state, ConvState::Theirs);
+    assert!(!due_for(&t, c.id));
+    inbound_received_at(
+        &t,
+        "wamid.TEST-ORDER-A",
+        "Merhaba",
+        FIXED_NOW_T,
+        FIXED_NOW_T + Duration::seconds(40),
+        consumed_at(40),
+    )
+    .await;
+    assert_eq!(conversation(&t).state, ConvState::Ours);
+    assert!(due_for(&t, c.id), "scheduled");
+}
+
+/// The same on Instagram: a direct message delivered after a later one that was answered
+/// reopens the conversation and is scheduled.
+#[tokio::test]
+async fn an_instagram_message_delivered_out_of_order_reopens_and_is_answered() {
+    let t = setup_with(true, true).await;
+    let ig = instagram_account(&t).await;
+    turn_on_for(&t, &[ig]).await;
+    let dm = |mid: &str, text: &str, written: OffsetDateTime| {
+        let mut draft = meta_drafts("instagram_messaging")
+            .into_iter()
+            .find(|d| d.kind == jt_connector::EventKind::Message)
+            .unwrap();
+        draft.payload["messaging"]["message"]["mid"] = json!(mid);
+        draft.payload["messaging"]["message"]["text"] = json!(text);
+        draft.external_id = mid.to_owned();
+        draft.payload["occurred_at"] = json!(written.format(&Rfc3339).unwrap());
+        draft
+    };
+    put_on(
+        &t,
+        ig,
+        dm(
+            "TEST-IG-ORDER-B",
+            "Fiyatı nedir?",
+            FIXED_NOW_T + Duration::seconds(3),
+        ),
+        FIXED_NOW_T + Duration::seconds(4),
+    )
+    .await;
+    jobs::run_inbox_consume(&t.w.deps, consumed_at(4)).await;
+    t.model.answer(reply("Merhaba! Hangi ürün için?"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(4)).await;
+    let c = conversation_on(&t, ig);
+    assert_eq!(c.state, ConvState::Theirs);
+    assert!(!due_for(&t, c.id));
+    put_on(
+        &t,
+        ig,
+        dm("TEST-IG-ORDER-A", "Merhaba", FIXED_NOW_T),
+        FIXED_NOW_T + Duration::seconds(40),
+    )
+    .await;
+    let report = jobs::run_inbox_consume(&t.w.deps, consumed_at(40)).await;
+    assert_eq!(report.failed, 0, "{report:?}");
+    assert_eq!(conversation_on(&t, ig).state, ConvState::Ours);
+    assert!(due_for(&t, c.id), "scheduled");
+}

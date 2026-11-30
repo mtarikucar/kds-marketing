@@ -2477,15 +2477,29 @@ async fn a_malformed_user_id_beside_a_number_is_left_out() {
     );
 }
 
-/// A message of Ada's by number and id written at `at` (Unix seconds), consumed at once.
-async fn ada_at(w: &World, c: CapabilityId, id: &str, at: u32, tick: i64) -> InboundEventId {
+/// A message of Ada's by number and id written at `at` (Unix seconds), received `tick` seconds
+/// after the fixed time and consumed a minute later, or with `sat_on` three hours later (a
+/// retry that waited, a fix deployed for its shape).
+async fn ada_at(
+    w: &World,
+    c: CapabilityId,
+    id: &str,
+    at: u32,
+    tick: i64,
+    sat_on: bool,
+) -> InboundEventId {
     let draft = whatsapp(
         json!([contact_of("Test Ada", Some(ADA_NUMBER), Some(ADA_USER))]),
         json!([text_message(id, Some(ADA_NUMBER), Some(ADA_USER), at)]),
     )
     .remove(0);
     let event = put(w, Some(c), Provider::Meta, draft, tick).await;
-    assert_eq!(run(w).await.failed, 0);
+    let later = if sat_on {
+        Duration::hours(3)
+    } else {
+        Duration::minutes(1)
+    };
+    assert_eq!(run_at(w, w.owner_ctx.now + later).await.failed, 0);
     event
 }
 
@@ -2505,10 +2519,10 @@ fn unchanged_by_a_late_message(w: &World) -> serde_json::Value {
     })
 }
 
-/// A message older than the newest the conversation has (a retry that waited, a delivery out
-/// of order) is filed in its place and changes nothing else, whatever the conversation's state:
-/// `theirs` stays `theirs`, `closed` stays closed, a snooze stays, the revision and the latest
-/// sender stay, and no journey moves.
+/// A message we sat on (consumed hours after we received it) and older than the newest the
+/// conversation has is filed in its place and changes nothing else, whatever the conversation's
+/// state: `theirs` stays `theirs`, `closed` stays closed, a snooze stays, the revision and the
+/// latest sender stay, and no journey moves.
 #[tokio::test]
 async fn an_older_message_changes_no_state() {
     let until = jt_testkit::fakes::FIXED_NOW + Duration::days(1);
@@ -2519,7 +2533,7 @@ async fn an_older_message_changes_no_state() {
     ] {
         let w = world().await;
         let c = cap(&w, "whatsapp_cloud").await;
-        ada_at(&w, c, "wamid.TEST-STATE-NEW", 1790000100, 0).await;
+        ada_at(&w, c, "wamid.TEST-STATE-NEW", 1790000100, 0, false).await;
         let conv = w.uow.snapshot().inbox.conversations[0].id;
         let mut r = w.uow.tenant(w.ws).await.unwrap();
         r.conversations()
@@ -2528,7 +2542,7 @@ async fn an_older_message_changes_no_state() {
             .unwrap();
         r.commit().await.unwrap();
         let before = unchanged_by_a_late_message(&w);
-        let id = ada_at(&w, c, "wamid.TEST-STATE-OLD", 1790000000, 1).await;
+        let id = ada_at(&w, c, "wamid.TEST-STATE-OLD", 1790000000, 1, true).await;
         assert_eq!(
             consumption_of(&w, id).outcome.map(|o| o.outcome),
             Some("consumed_late".into())
@@ -2540,12 +2554,13 @@ async fn an_older_message_changes_no_state() {
     }
 }
 
-/// An in-order message still reopens: a conversation in `theirs` is ours again.
+/// An in-order message still reopens: a conversation in `theirs` is ours again. So does an
+/// older one delivered out of order and received just now: only one we sat on is filed late.
 #[tokio::test]
 async fn a_newer_message_still_reopens() {
     let w = world().await;
     let c = cap(&w, "whatsapp_cloud").await;
-    ada_at(&w, c, "wamid.TEST-REOPEN-1", 1790000000, 0).await;
+    ada_at(&w, c, "wamid.TEST-REOPEN-1", 1790000000, 0, false).await;
     let conv = w.uow.snapshot().inbox.conversations[0].id;
     let mut r = w.uow.tenant(w.ws).await.unwrap();
     r.conversations()
@@ -2553,7 +2568,22 @@ async fn a_newer_message_still_reopens() {
         .await
         .unwrap();
     r.commit().await.unwrap();
-    let id = ada_at(&w, c, "wamid.TEST-REOPEN-2", 1790000100, 1).await;
+    let id = ada_at(&w, c, "wamid.TEST-REOPEN-2", 1790000100, 1, false).await;
+    assert_eq!(
+        consumption_of(&w, id).outcome.map(|o| o.outcome),
+        Some("consumed".into())
+    );
+    assert_eq!(
+        w.uow.snapshot().inbox.conversations[0].state,
+        ConvState::Ours
+    );
+    let mut r = w.uow.tenant(w.ws).await.unwrap();
+    r.conversations()
+        .update_state(conv, ConvState::Theirs, None)
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    let id = ada_at(&w, c, "wamid.TEST-REOPEN-0", 1789999990, 2, false).await;
     assert_eq!(
         consumption_of(&w, id).outcome.map(|o| o.outcome),
         Some("consumed".into())
@@ -2577,10 +2607,10 @@ async fn an_older_message_leaves_won_and_lost_journeys_alone() {
     ] {
         let w = world().await;
         let c = cap(&w, "whatsapp_cloud").await;
-        ada_at(&w, c, "wamid.TEST-JOURNEY-NEW", 1790000100, 0).await;
+        ada_at(&w, c, "wamid.TEST-JOURNEY-NEW", 1790000100, 0, false).await;
         terminal(&w, kind, payload).await;
         let before = unchanged_by_a_late_message(&w);
-        ada_at(&w, c, "wamid.TEST-JOURNEY-OLD", 1790000000, 1).await;
+        ada_at(&w, c, "wamid.TEST-JOURNEY-OLD", 1790000000, 1, true).await;
         assert_eq!(unchanged_by_a_late_message(&w), before, "{kind}");
         let s = w.uow.snapshot().inbox;
         assert_eq!(s.journeys.len(), 1, "{kind}");
@@ -2627,11 +2657,12 @@ async fn an_unreadable_number_less_sender_is_given_up_at_once() {
     }
 }
 
-/// The user id of an erased customer beside a live number is left out, as a malformed one is:
-/// the message is consumed under its number. At intake only the id is taken out of the stored
-/// payload; at consumption an id still there is ignored.
+/// Erasure suppresses a customer by any identity, their user id as their number: a message
+/// carrying an erased id beside a number not on the erased list stores nothing personal and
+/// makes no person. The intake masks the whole event; a payload that reached the consumer
+/// unmasked is dropped there too.
 #[tokio::test]
-async fn an_erased_user_id_beside_a_number_is_left_out() {
+async fn an_erased_user_id_beside_a_number_suppresses_the_message() {
     let w = world().await;
     let c = cap(&w, "whatsapp_cloud").await;
     let only = whatsapp(
@@ -2655,11 +2686,11 @@ async fn an_erased_user_id_beside_a_number_is_left_out() {
     )
     .await
     .unwrap();
-    let both = || {
+    let both = |id: &str| {
         whatsapp(
             json!([contact_of("Test Ada", Some(ADA_NUMBER), Some(ADA_USER))]),
             json!([text_message(
-                "wamid.TEST-ERASED-2",
+                id,
                 Some(ADA_NUMBER),
                 Some(ADA_USER),
                 1790000100
@@ -2667,44 +2698,93 @@ async fn an_erased_user_id_beside_a_number_is_left_out() {
         )
         .remove(0)
     };
-    // At intake: the id is blanked, the number and the text stay.
-    let mut scrubbed = both().payload;
+    // At intake: the whole event is masked and marked erased.
+    let mut scrubbed = both("wamid.TEST-ERASED-2");
     let mut r = w.uow.tenant(w.ws).await.unwrap();
     assert!(
-        jt_app::usecases::inbox::erasure::scrub_inbound(r.as_mut(), Some(c), &mut scrubbed)
+        jt_app::usecases::inbox::erasure::scrub_inbound(r.as_mut(), Some(c), &mut scrubbed.payload)
             .await
             .unwrap()
     );
     drop(r);
-    assert_eq!(scrubbed["message"]["from"], ADA_NUMBER);
-    assert_eq!(scrubbed["message"]["from_user_id"], "");
-    assert_eq!(scrubbed["contact"]["user_id"], "");
-    assert_eq!(
-        scrubbed["message"]["text"]["body"],
-        "Message wamid.TEST-ERASED-2"
-    );
-    assert!(scrubbed.get("erased_identity").is_none());
-    // At consumption, the id still in the payload: consumed under the number.
-    let id = put(&w, Some(c), Provider::Meta, both(), 1).await;
+    let text = scrubbed.payload.to_string();
+    for personal in [
+        ADA_NUMBER,
+        ADA_USER,
+        "Test Ada",
+        "Test Ada.test",
+        "Message wamid",
+    ] {
+        assert!(!text.contains(personal), "{personal}: {text}");
+    }
+    assert_eq!(scrubbed.payload["erased_identity"], true);
+    let masked = put(&w, Some(c), Provider::Meta, scrubbed, 1).await;
+    // At consumption, even unmasked.
+    let unmasked = put(&w, Some(c), Provider::Meta, both("wamid.TEST-ERASED-3"), 2).await;
     assert_eq!(run(&w).await.failed, 0);
-    assert_eq!(
-        consumption_of(&w, id).outcome.map(|o| o.outcome),
-        Some("consumed".into())
-    );
+    for id in [masked, unmasked] {
+        assert_eq!(
+            consumption_of(&w, id).outcome.map(|o| o.outcome),
+            Some("erased_identity_drop".into())
+        );
+    }
     let s = w.uow.snapshot().inbox;
-    let person = s
-        .people
-        .iter()
-        .find(|p| p.id != erased)
-        .expect("the number's person")
-        .id;
-    assert_eq!(
-        identities_of(&w, person),
-        vec![(IdentityChannel::Phone, format!("+{ADA_NUMBER}"))]
-    );
+    assert_eq!(s.people.len(), 1, "no new person");
+    assert!(s.identities.iter().all(|i| i.person_id == erased));
     assert!(
-        s.messages
+        !s.messages
             .iter()
-            .any(|m| m.external_id.as_deref() == Some("wamid.TEST-ERASED-2"))
+            .any(|m| m.external_id.as_deref() != Some("wamid.TEST-ERASED-1"))
     );
+}
+
+/// The WhatsApp Business app's events about a customer known without their number cannot be
+/// filed yet: an echo without `to` (with `to_user_id`), a history message whose thread is no
+/// number and an app contact without one each settle on their first sweep, with their reason
+/// in the ledger, and the next sweep finds nothing left.
+#[tokio::test]
+async fn number_less_business_app_events_are_given_up_at_once() {
+    let mut echo = business_app(0);
+    let e = echo.payload["echo"].as_object_mut().unwrap();
+    e.remove("to");
+    e.insert("to_user_id".into(), json!(ADA_USER));
+    let mut history = business_app(1);
+    history.payload.as_object_mut().unwrap().remove("thread");
+    let m = history.payload["history_message"].as_object_mut().unwrap();
+    m.remove("from");
+    m.insert("from_user_id".into(), json!(ADA_USER));
+    let mut contact = business_app(5);
+    let k = contact.payload["state_sync"]["contact"]
+        .as_object_mut()
+        .unwrap();
+    k.remove("phone_number");
+    k.insert("user_id".into(), json!(ADA_USER));
+    for (draft, reason) in [
+        (echo, "app_echo_without_number"),
+        (history, "app_history_without_number"),
+        (contact, "app_contact_without_number"),
+    ] {
+        let w = world().await;
+        let c = cap(&w, "whatsapp_cloud").await;
+        let id = put(&w, Some(c), Provider::Meta, draft, 0).await;
+        assert_eq!(run(&w).await.failed, 0, "{reason}");
+        assert_eq!(
+            consumption_of(&w, id).outcome.map(|o| o.outcome),
+            Some("abandoned".into()),
+            "{reason}"
+        );
+        let abandoned: Vec<_> = w
+            .uow
+            .snapshot()
+            .ledger
+            .into_iter()
+            .filter(|e| e.entry.action.as_str() == "inbox.event.abandoned")
+            .collect();
+        assert_eq!(abandoned.len(), 1, "{reason}");
+        assert_eq!(abandoned[0].entry.payload["reason"], reason);
+        let again = run(&w).await;
+        assert_eq!((again.failed, again.touched), (0, 0), "{reason}: {again:?}");
+        let s = w.uow.snapshot().inbox;
+        assert!(s.people.is_empty() && s.messages.is_empty(), "{reason}");
+    }
 }

@@ -605,8 +605,31 @@ fn decode(event: &InboundEvent, channel: Channel, echo: bool) -> Result<Content,
         name: name.map(clean_name).unwrap_or_default(),
     })
 }
-/// Whether `value`, an identity of kind `channel` besides the sender's own, belongs to an erased
-/// person: it is then left out, never a reason to drop the message.
+/// Gives `event` up at once, as the deferral path gives up: its outcome is `abandoned` and
+/// `inbox.event.abandoned` names `reason`. For an event that can never be filed, so it is never
+/// retried on every sweep.
+async fn abandon(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    event: &InboundEvent,
+    reason: &str,
+) -> Result<&'static str, AppError> {
+    record(
+        r,
+        ctx,
+        "inbox.event.abandoned",
+        "inbound_event",
+        event.id,
+        json!({ "event_id": event.id, "reason": reason }),
+    )
+    .await?;
+    Ok("abandoned")
+}
+/// `value` when a person can be filed under it as a phone number.
+fn a_number(value: Option<&str>) -> Option<&str> {
+    value.filter(|v| normalise(IdentityChannel::Phone, v).is_ok())
+}
+/// Whether `value`, an identity of kind `channel`, belongs to an erased person.
 async fn erased(
     r: &mut dyn TenantRepos,
     channel: IdentityChannel,
@@ -821,29 +844,13 @@ async fn message(
             .or(text(&event.payload["contact"], "user_id"))
             .is_some_and(is_whatsapp_user_id)
     {
-        record(
-            r,
-            ctx,
-            "inbox.event.abandoned",
-            "inbound_event",
-            event.id,
-            json!({ "event_id": event.id, "reason": "unreadable_whatsapp_sender" }),
-        )
-        .await?;
-        return Ok("abandoned");
+        return abandon(r, ctx, event, "unreadable_whatsapp_sender").await;
     }
     let mut content = decode(event, channel, false)?;
     if content.name.is_empty()
         && let Some(name) = sender_name
     {
         content.name = name.to_owned();
-    }
-    // An erased customer's user id beside a live number is left out, as a malformed one is:
-    // the message is its number's.
-    if let Some(user) = content.user_id.clone()
-        && erased(r, IdentityChannel::WhatsAppUser, &user).await?
-    {
-        content.user_id = None;
     }
     super::erasure::check_identity(
         r,
@@ -860,15 +867,18 @@ async fn message(
         return Ok("duplicate");
     }
     let person = contact(deps, ctx, r, cap, channel, &content).await?;
-    // A customer message older than the newest this conversation already has (a retry that
-    // waited, a delivery out of order) is filed in its place and changes nothing else: not the
-    // state, a snooze, the revision, the executor, a journey or an outreach sequence.
+    // A customer message we sat on (consumed long after we received it: a retry that waited, a
+    // fix deployed for its shape) and older than the newest this conversation already has is
+    // filed in its place and changes nothing else: not the state, a snooze, the revision, the
+    // executor, a journey or an outreach sequence. An ordinary delivery out of order, received
+    // just now, is a message like any other.
     let at = activity_at(event);
+    let sat_on = ctx.now - event.received_at > crate::ports::reply_model::RECONCILE_MAX_AGE;
     let earlier = r
         .conversations()
         .find(person.id, cap.id)
         .await?
-        .filter(|c| c.last_inbound_at.is_some_and(|last| at < last));
+        .filter(|c| sat_on && c.last_inbound_at.is_some_and(|last| at < last));
     let late = earlier.is_some();
     let conv = match earlier {
         Some(conv) => conv,
@@ -1598,8 +1608,13 @@ async fn history(
         return Ok("consumed");
     }
     let m = &p["history_message"];
-    let (Some(wamid), Some(customer)) = (text(m, "id"), text(p, "thread")) else {
+    let Some(wamid) = text(m, "id") else {
         return Err(malformed());
+    };
+    // A shared history thread with a customer known without their number is not filed yet:
+    // given up, never retried.
+    let Some(customer) = a_number(text(p, "thread")) else {
+        return abandon(r, ctx, event, "app_history_without_number").await;
     };
     if r.messages()
         .find_by_external_id(cap.id, wamid)
@@ -1673,8 +1688,13 @@ async fn app_echo(
     cap: &Capability,
 ) -> Result<&'static str, AppError> {
     let e = &event.payload["echo"];
-    let (Some(wamid), Some(customer)) = (text(e, "id"), text(e, "to")) else {
+    let Some(wamid) = text(e, "id") else {
         return Err(malformed());
+    };
+    // What the business wrote from the app to a customer known without their number (`to`
+    // omitted, `to_user_id` given) is not filed yet: given up, never retried.
+    let Some(customer) = a_number(text(e, "to")) else {
+        return abandon(r, ctx, event, "app_echo_without_number").await;
     };
     if r.messages()
         .find_by_external_id(cap.id, wamid)
@@ -1765,8 +1785,10 @@ async fn app_contact(
     cap: &Capability,
 ) -> Result<&'static str, AppError> {
     let item = &event.payload["state_sync"];
-    let Some(number) = text(&item["contact"], "phone_number") else {
-        return Err(malformed());
+    // An app contact without a number (a customer known by their user id) is not filed yet:
+    // given up, never retried.
+    let Some(number) = a_number(text(&item["contact"], "phone_number")) else {
+        return abandon(r, ctx, event, "app_contact_without_number").await;
     };
     match text(item, "action") {
         Some("add") => {

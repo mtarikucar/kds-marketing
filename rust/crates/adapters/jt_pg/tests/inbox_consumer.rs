@@ -155,9 +155,9 @@ async fn a_whatsapp_message_without_a_number_is_its_customer_s() {
     assert!(identities.iter().any(|i| Some(i.id) == bound));
 }
 
-/// On PostgreSQL too, a customer message older than the conversation's newest is filed in its
-/// place and changes nothing else: a closed conversation stays closed, its revision, its
-/// latest inbound time and sender stay.
+/// On PostgreSQL too, a customer message we sat on (consumed hours after we received it) and
+/// older than the conversation's newest is filed in its place and changes nothing else: a closed
+/// conversation stays closed, its revision, its latest inbound time and sender stay.
 #[tokio::test]
 async fn an_older_message_leaves_a_closed_conversation_closed() {
     let (db, uow, deps, ws, cap) = setup().await;
@@ -166,17 +166,17 @@ async fn an_older_message_leaves_a_closed_conversation_closed() {
         e.payload["occurred_at"] = json!(written);
         e
     };
-    let consume = |e: InboundEvent| {
+    let consume = |e: InboundEvent, now: time::OffsetDateTime| {
         let (uow, deps) = (uow.clone(), deps.clone());
         async move {
             let mut r = uow.tenant(ws).await.unwrap();
             r.inbound_events().insert_if_new(e, None).await.unwrap();
             r.commit().await.unwrap();
-            let report = consumer::consume_workspace(&deps, ws, FIXED_NOW).await;
+            let report = consumer::consume_workspace(&deps, ws, now).await;
             assert_eq!(report.failed, 0, "{report:?}");
         }
     };
-    consume(at("wamid.TEST-PG-NEW", "2026-10-22T08:59:00Z")).await;
+    consume(at("wamid.TEST-PG-NEW", "2026-10-22T08:59:00Z"), FIXED_NOW).await;
     let mut r = uow.tenant(ws).await.unwrap();
     let conv = r.conversations().list(None, 10).await.unwrap()[0].id;
     r.conversations()
@@ -200,7 +200,11 @@ async fn an_older_message_leaves_a_closed_conversation_closed() {
     };
     let before = read().await;
     assert_eq!(before["state"], "closed");
-    consume(at("wamid.TEST-PG-OLD", "2026-10-22T08:58:00Z")).await;
+    consume(
+        at("wamid.TEST-PG-OLD", "2026-10-22T08:58:00Z"),
+        FIXED_NOW + time::Duration::hours(3),
+    )
+    .await;
     assert_eq!(read().await, before);
     let mut r = uow.tenant(ws).await.unwrap();
     assert_eq!(r.messages().list(conv, 10).await.unwrap().len(), 2);

@@ -483,23 +483,12 @@ pub async fn scrub_inbound(
             erased = true;
         }
     }
-    // A WhatsApp message from a live number may carry the user id of a customer who was
-    // erased: that id alone is taken out, and the message stays its number's.
-    let numbered = payload
-        .pointer("/message/from")
-        .and_then(Value::as_str)
-        .is_some_and(|n| !n.trim().is_empty());
-    let mut stripped = false;
     if !erased {
         for (channel, value) in event_identities(cap.as_ref(), payload) {
             if r.erasure()
                 .is_erased_identity(channel, &identity_hash(channel, &value))
                 .await?
             {
-                if numbered && channel == IdentityChannel::WhatsAppUser {
-                    stripped = true;
-                    continue;
-                }
                 erased = true;
                 break;
             }
@@ -508,12 +497,6 @@ pub async fn scrub_inbound(
     if erased {
         mask_personal(payload);
         payload["erased_identity"] = json!(true);
-    } else if stripped {
-        for pointer in ["/message/from_user_id", "/contact/user_id"] {
-            if let Some(id) = payload.pointer_mut(pointer) {
-                *id = json!("");
-            }
-        }
     }
-    Ok(erased || stripped)
+    Ok(erased)
 }
