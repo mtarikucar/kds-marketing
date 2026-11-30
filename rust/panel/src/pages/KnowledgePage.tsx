@@ -13,6 +13,7 @@ import { NoteComposer } from './knowledge/NoteComposer';
 import { Proposals } from './knowledge/Proposals';
 import { RulesBox } from './knowledge/RulesBox';
 import { useKnowledge } from './knowledge/queries';
+import { TourHere, pageShown } from '@/tour/TourProvider';
 
 /** Loading: the composer's place, two box skeletons and six card skeletons (§4.11 States). */
 function Loading() {
@@ -100,6 +101,7 @@ export function KnowledgePage() {
 
   return (
     <>
+      <TourHere tour="knowledge" {...pageShown(knowledge)} />
       <PageHeader title={t('knowledge.title')} description={t('knowledge.description')} />
       <div className="mx-auto flex w-full max-w-[980px] flex-col gap-5">
         <AgentWakeLine need="knowledge" waiting={openNotes + due} />
@@ -115,7 +117,7 @@ export function KnowledgePage() {
           <>
             {data.empty && <EmptyCallout data={data} />}
             <NoteComposer reach={data.notes_agent} notes={data.notes} cards={data.cards} editable={editable} />
-            <div className="flex flex-wrap gap-3.5">
+            <div data-tour="knowledge-rules" className="flex flex-wrap gap-3.5">
               <RulesBox rules={data.rules} editable={editable} />
               <GoalsBox goals={data.goals} editable={editable} />
             </div>

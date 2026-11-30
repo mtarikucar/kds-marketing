@@ -11,6 +11,7 @@ import { formatDateTime } from '@/lib/format';
 import { selectClass } from './InboxShared';
 import { useLeadsKey } from './LeadsShared';
 import { CampaignStatusBadge, LockNotice, useOutreachSettings } from './OutreachShared';
+import { TourHere, pageShown } from '@/tour/TourProvider';
 
 /** `/outreach`: the campaigns with their status and what holds them (spec §9). */
 export function OutreachPage() {
@@ -72,18 +73,19 @@ export function OutreachPage() {
   );
   return (
     <>
+      <TourHere tour="outreach" {...pageShown(campaigns)} />
       <PageHeader
         title={t('leads.outreach.title')}
         description={t('leads.outreach.description')}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button asChild variant="outline">
+            <Button data-tour="outreach-templates" asChild variant="outline">
               <Link to="/outreach/templates">{t('leads.outreach.templatesLink')}</Link>
             </Button>
             <Button asChild variant="outline">
               <Link to="/outreach/settings">{t('leads.settings.campaignTitle')}</Link>
             </Button>
-            <Button asChild>
+            <Button data-tour="outreach-new" asChild>
               <Link to="/outreach/new">{t('leads.outreach.newCampaign')}</Link>
             </Button>
           </div>
@@ -102,7 +104,7 @@ export function OutreachPage() {
           ))}
         </select>
       </label>
-      <div className="mt-4"><QueryState query={campaigns}>
+      <div data-tour="outreach-list" className="mt-4"><QueryState query={campaigns}>
         <DataTable
           columns={columns}
           data={campaigns.data?.items ?? []}

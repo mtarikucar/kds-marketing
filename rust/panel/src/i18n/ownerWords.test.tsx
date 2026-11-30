@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import tr from '@/i18n/tr.json';
+import { flatten } from '@/i18n/flatten';
 import type { KnowledgeOut } from '@/api/knowledge';
 import type { NeedWake } from '@/api/types';
 import { me } from '@/test/fixtures';
@@ -395,5 +396,15 @@ describe('the owner’s words in the studio', () => {
     const text = words.join('\n').toLocaleLowerCase('tr');
     expect(text).not.toContain('sürüm');
     expect(offences(text)).toEqual([]);
+  });
+});
+
+// --- The module tours (design 2026-11-30) ------------------------------------------------------
+
+describe('the owner’s words in the module tours', () => {
+  it('holds no internal word, "siz" form or dash in any step', () => {
+    const text = Object.values(flatten(tr.tour)).join('\n').toLocaleLowerCase('tr');
+    expect(offences(text)).toEqual([]);
+    expect(text).not.toMatch(/[—–]/u);
   });
 });

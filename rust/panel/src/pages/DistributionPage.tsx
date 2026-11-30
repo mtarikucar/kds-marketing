@@ -43,6 +43,7 @@ import { useInFlight } from '@/lib/leads';
 import { can } from '@/lib/roles';
 import { selectClass } from './InboxShared';
 import { HoursFields, ListInput, TeamTabs, parseList, useLeadsKey, useLeadsRefresh } from './LeadsShared';
+import { TourHere } from '@/tour/TourProvider';
 
 /** A list typed as `a, b, c`. */
 const listText = (items: string[]) => items.join(', ');
@@ -553,7 +554,7 @@ function CountsCard({ data }: { data: DistributionOut }) {
   });
   return (
     <div className="flex flex-col gap-3">
-      <dl className="flex flex-wrap gap-x-10 gap-y-4 border-y border-border py-4">
+      <dl data-tour="distribution-counts" className="flex flex-wrap gap-x-10 gap-y-4 border-y border-border py-4">
         <div><dt className="text-sm text-muted-foreground">{t('leads.distribution.ownerless')}</dt><dd className="mt-1 text-2xl font-medium tabular-nums">{data.ownerless.count}</dd></div>
         <div><dt className="text-sm text-muted-foreground">{t('leads.distribution.stalled')}</dt><dd className="mt-1 text-2xl font-medium tabular-nums">{data.stalled}</dd></div>
       </dl>
@@ -668,14 +669,15 @@ export function DistributionPage() {
       <QueryState query={dist}>
         {dist.data && (
           <div className="flex min-w-0 flex-col gap-4">
+            <TourHere tour="distribution" />
             <CountsCard data={dist.data} />
             <Tabs defaultValue="rules">
-              <TabsList aria-label={t('leads.distribution.workbench.sections', { defaultValue: 'Dağıtım bölümleri' })} className="overflow-x-auto">
+              <TabsList data-tour="distribution-tabs" aria-label={t('leads.distribution.workbench.sections', { defaultValue: 'Dağıtım bölümleri' })} className="overflow-x-auto">
                 <TabsTrigger value="rules" className="min-h-11">{t('leads.distribution.rules.title')}</TabsTrigger>
                 <TabsTrigger value="reps" className="min-h-11">{t('leads.distribution.reps.title')}</TabsTrigger>
                 <TabsTrigger value="log" className="min-h-11">{t('leads.distribution.log.title')}</TabsTrigger>
               </TabsList>
-              <TabsContent value="rules" forceMount className="data-[state=inactive]:hidden">
+              <TabsContent data-tour="distribution-rules" value="rules" forceMount className="data-[state=inactive]:hidden">
                 {/* Keep an unsaved draft across tab switches; replace it when server rules change. */}
                 <RulesCard key={JSON.stringify([dist.data.mode, dist.data.max_reassignments, dist.data.rules])} data={dist.data} />
               </TabsContent>

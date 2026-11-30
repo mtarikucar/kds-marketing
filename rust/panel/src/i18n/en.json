@@ -5434,5 +5434,315 @@
     "description": "The sender details added under your emails, and the permission for first messages to businesses.",
     "platformOff": "First messages to businesses without consent are off on this server; you can write to people who consented.",
     "senderLink": "Sender details and first-message permission: Email settings"
+  },
+  "tour": {
+    "replay": "Show the tour",
+    "next": "Next",
+    "skip": "Skip",
+    "done": "Done",
+    "never": "Do not show again",
+    "announce": "Tour opened: {{title}}",
+    "progress": "{{n}} / {{total}}",
+    "home": {
+      "name": "Home",
+      "purpose": "See what your agents are doing and what they need from you.",
+      "agents": {
+        "title": "Your agents",
+        "body": "Your connected agents and when each last worked."
+      },
+      "work": {
+        "title": "Waiting for you",
+        "body": "Everything that needs your approval or a decision is listed here."
+      },
+      "calendar": {
+        "title": "Calendar",
+        "body": "Follow planned posts and work day by day."
+      }
+    },
+    "knowledge": {
+      "name": "Knowledge base",
+      "purpose": "Write down everything your agents should know about your business.",
+      "composer": {
+        "title": "Tell the agents",
+        "body": "Write something new here; the agents use it in their next work."
+      },
+      "rules": {
+        "title": "Rules and goals",
+        "body": "Set the limits the agents never cross and the goals they work towards."
+      },
+      "cards": {
+        "title": "What they know",
+        "body": "Edit what they know, card by card: products, tone, customers."
+      },
+      "proposals": {
+        "title": "Agent suggestions",
+        "body": "See something new the agent learned and add it or skip it."
+      }
+    },
+    "inbox": {
+      "name": "Inbox",
+      "purpose": "Run every conversation with your customers from one place.",
+      "queues": {
+        "title": "Queues",
+        "body": "Sorts conversations into groups; click one to see only those."
+      },
+      "list": {
+        "title": "Conversations",
+        "body": "Pick a conversation from the list to open and answer it."
+      },
+      "search": {
+        "title": "Find a person",
+        "body": "Find a customer by name and see everything about them."
+      }
+    },
+    "posts": {
+      "name": "Posts",
+      "purpose": "Every post being made, waiting for you or live is here.",
+      "composer": {
+        "title": "New post",
+        "body": "Write what you want to post and add files; the agent does the rest."
+      },
+      "filters": {
+        "title": "Filter",
+        "body": "Choose here to see only what waits for you."
+      },
+      "list": {
+        "title": "Your posts",
+        "body": "Click a row to see its details and what is expected from you."
+      },
+      "tools": {
+        "title": "Files and accounts",
+        "body": "Open your files, connected accounts and settings here."
+      }
+    },
+    "studio": {
+      "name": "Studio",
+      "purpose": "Follow and steer how a post is made, step by step.",
+      "line": {
+        "title": "Production line",
+        "body": "The post goes through these steps; each box tells you where it stands."
+      },
+      "step": {
+        "title": "Open a step",
+        "body": "Click a step to see what was done, ask for a change or upload your own."
+      },
+      "mode": {
+        "title": "Automatic or you",
+        "body": "With Automatic the agent goes to the end; with I’ll lead each step waits for you."
+      },
+      "approve": {
+        "title": "Your approval",
+        "body": "A step waiting for you says \"Your turn\"; open it and approve."
+      }
+    },
+    "ads": {
+      "name": "Ads",
+      "purpose": "Open and follow your ad campaigns here.",
+      "tabs": {
+        "title": "Campaigns",
+        "body": "Campaigns opened here and ads set up elsewhere are on separate tabs."
+      },
+      "tools": {
+        "title": "New campaign",
+        "body": "Filter by platform or open a new ad campaign."
+      },
+      "budget": {
+        "title": "Ad budget",
+        "body": "See how much is set aside for ads and how much is spent."
+      }
+    },
+    "people": {
+      "name": "People",
+      "purpose": "See everyone in your workspace in one list.",
+      "search": {
+        "title": "Find a person",
+        "body": "Find someone by name or company."
+      },
+      "list": {
+        "title": "People",
+        "body": "Click a person to see all your conversations with them."
+      }
+    },
+    "prospects": {
+      "name": "Prospects",
+      "purpose": "Review the businesses your agents found.",
+      "list": {
+        "title": "Prospects",
+        "body": "Click a prospect to see why it fits and how to reach it."
+      },
+      "status": {
+        "title": "Filter by status",
+        "body": "See new, qualified or rejected prospects separately."
+      },
+      "add": {
+        "title": "Add a prospect",
+        "body": "You can add a business you know to the pool yourself."
+      }
+    },
+    "outreach": {
+      "name": "Campaigns",
+      "purpose": "Prepare and follow your email campaigns here.",
+      "list": {
+        "title": "Your campaigns",
+        "body": "See each campaign and how it went in this list."
+      },
+      "new": {
+        "title": "New campaign",
+        "body": "Choose who to write to and what to say, and start a campaign."
+      },
+      "templates": {
+        "title": "Templates",
+        "body": "Keep the messages you often write as templates."
+      }
+    },
+    "calls": {
+      "name": "Calls",
+      "purpose": "Follow the calls made through your phone system here.",
+      "place": {
+        "title": "Place a call",
+        "body": "Call a customer from here."
+      },
+      "tabs": {
+        "title": "Calls and settings",
+        "body": "Calls made and call settings are on separate tabs."
+      },
+      "list": {
+        "title": "Calls",
+        "body": "Click a call to see its summary and outcome."
+      }
+    },
+    "modules": {
+      "name": "Add module",
+      "purpose": "Add new kinds of work to your workspace.",
+      "tabs": {
+        "title": "Discover and added",
+        "body": "Modules you can add and the ones you added are on separate tabs."
+      },
+      "search": {
+        "title": "Search",
+        "body": "Find the work you need by its name."
+      },
+      "grid": {
+        "title": "Modules",
+        "body": "Add a module, or open one you added to edit it."
+      }
+    },
+    "module": {
+      "head": {
+        "body": "What this module is for is written here."
+      },
+      "steps": {
+        "title": "Steps",
+        "body": "This module’s steps are listed here."
+      },
+      "reqs": {
+        "title": "What it needs",
+        "body": "What must be connected for this module to work is here."
+      }
+    },
+    "budget": {
+      "name": "Budget",
+      "purpose": "Keep track of where your money goes and its limits.",
+      "create": {
+        "title": "Budget item",
+        "body": "Set a limit for a kind of spending, such as ads or SMS."
+      },
+      "items": {
+        "title": "Your items",
+        "body": "See each item’s limit and how much of it is spent."
+      },
+      "period": {
+        "title": "Where it went",
+        "body": "See where the money went between the dates you choose."
+      }
+    },
+    "users": {
+      "name": "Users",
+      "purpose": "Manage your team and what everyone can do.",
+      "invite": {
+        "title": "Invite a member",
+        "body": "Invite someone to your team by email."
+      },
+      "team": {
+        "title": "Team",
+        "body": "See the members, their roles and pending invitations."
+      },
+      "roles": {
+        "title": "Roles",
+        "body": "Decide who can do what with roles."
+      }
+    },
+    "capabilities": {
+      "name": "Capabilities",
+      "purpose": "Connect the accounts and tools your agents use.",
+      "goal": {
+        "title": "Your goal",
+        "body": "Pick a goal; the connections it needs are listed."
+      },
+      "inventory": {
+        "title": "Connected",
+        "body": "Your connected accounts and tools, with their state."
+      },
+      "connect": {
+        "title": "Connect an account",
+        "body": "Connect a new account from here."
+      }
+    },
+    "connect": {
+      "name": "Connect an account",
+      "purpose": "Connect an account to your workspace.",
+      "kind": {
+        "title": "Which account",
+        "body": "Choose the provider first, then the kind of account."
+      },
+      "step": {
+        "title": "Give access",
+        "body": "Sign in to the account you chose and give your workspace access."
+      }
+    },
+    "agents": {
+      "name": "Agents",
+      "purpose": "Connect the agents that work for you.",
+      "connect": {
+        "title": "Connect an agent",
+        "body": "Give a new agent a key and connect it to your workspace."
+      },
+      "list": {
+        "title": "Your agents",
+        "body": "See when each agent last worked and what it can do."
+      }
+    },
+    "distribution": {
+      "name": "Distribution",
+      "purpose": "Decide who in your team gets each new customer.",
+      "counts": {
+        "title": "Without an owner",
+        "body": "Customers not yet assigned to anyone, or waiting, are counted here."
+      },
+      "tabs": {
+        "title": "Tabs",
+        "body": "Rules, members’ availability and the assignment log are on separate tabs."
+      },
+      "rules": {
+        "title": "Rules",
+        "body": "Rules apply in order; the first that fits assigns the person."
+      }
+    },
+    "billing": {
+      "name": "Payment",
+      "purpose": "Report your payment and activate your workspace.",
+      "status": {
+        "title": "Status",
+        "body": "Your workspace’s payment and activation status."
+      },
+      "transfer": {
+        "title": "Transfer details",
+        "body": "The bank details and the code to write in the transfer note."
+      },
+      "report": {
+        "title": "Report the payment",
+        "body": "Report the transfer here once you have made it."
+      }
+    }
   }
 }

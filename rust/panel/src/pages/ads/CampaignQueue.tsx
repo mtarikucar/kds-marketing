@@ -17,6 +17,7 @@ import {
   useAdsKey,
 } from './CampaignShared';
 import { OpenCampaignDialog } from './OpenCampaignDialog';
+import { TourHere, pageShown } from '@/tour/TourProvider';
 
 function CampaignRow({ campaign: c }: { campaign: Campaign }) {
   const { t, i18n } = useTranslation();
@@ -84,7 +85,8 @@ export function CampaignQueue({ manage }: { manage: boolean }) {
   const held = heldByCampaigns(allOpen, currency);
   return (
     <div className="min-w-0 space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <TourHere tour="ads" {...pageShown(open)} />
+      <div data-tour="ads-tools" className="flex flex-wrap items-end justify-between gap-3">
         <label className="text-sm">
           {t('adCampaigns.platform')}
           <select
@@ -103,7 +105,7 @@ export function CampaignQueue({ manage }: { manage: boolean }) {
         {manage && <Button onClick={() => setCreating(true)}>{t('adCampaigns.open')}</Button>}
       </div>
       <QueryState query={budget}>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-border bg-surface-muted px-3 py-3 text-sm">
+        <div data-tour="ads-budget" className="flex flex-wrap items-center justify-between gap-2 border-y border-border bg-surface-muted px-3 py-3 text-sm">
           {general && general.item.unit.kind === 'currency' ? (
             <p>
               {t('adCampaigns.general')} · {t(`budget.periods.${general.item.period}`)} ·{' '}

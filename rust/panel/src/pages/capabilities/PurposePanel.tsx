@@ -35,7 +35,7 @@ export function PurposePanel({
   const copy = useAbilityCopy();
   const label = (value: CapabilityGoal) => value === 'custom' ? copy('customGoal') : value === 'all' ? copy('allAbilities') : t(`capabilities.workbench.goals.${value}.label`);
   return (
-    <section className="space-y-4" aria-label={t('capabilities.workbench.purposeLabel')}>
+    <section data-tour="capabilities-goal" className="space-y-4" aria-label={t('capabilities.workbench.purposeLabel')}>
       <label className="block text-sm font-medium md:hidden">
         {t('capabilities.workbench.purposeLabel')}
         <select

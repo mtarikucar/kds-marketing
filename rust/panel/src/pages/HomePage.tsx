@@ -14,6 +14,7 @@ import { AgentsCard } from './home/AgentsCard';
 import type { Words } from './home/agenda';
 import { useHomeCopy } from './home/copy';
 import { WorkFeed } from './home/WorkFeed';
+import { TourHere } from '@/tour/TourProvider';
 
 const LOG_SIZE = 30;
 
@@ -69,6 +70,7 @@ export function HomePage() {
   const canConnect = can(me, 'api_keys.manage');
 
   return <div className="flex min-w-0 flex-col [overflow-wrap:anywhere] lg:h-[calc(100dvh-61px)] lg:min-h-[38rem]">
+    <TourHere tour="home" />
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border px-4 py-3">
       <h1 className="font-display text-xl font-medium">{moduleCopy('center')}</h1>
       <span className="text-sm text-muted-foreground">{today}</span>

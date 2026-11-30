@@ -117,7 +117,7 @@ export function Chips({ counts, filter, onFilter, loading }: { counts?: PostCoun
   };
   // One element whether loading or not, so what holds it keeps holding it.
   return (
-    <div role="group" aria-label={t('postsPage.chips.label')} aria-busy={busy || undefined} className="flex gap-2 overflow-x-auto pb-1 max-sm:-mx-4 max-sm:px-4 sm:flex-wrap sm:overflow-visible">
+    <div data-tour="posts-filters" role="group" aria-label={t('postsPage.chips.label')} aria-busy={busy || undefined} className="flex gap-2 overflow-x-auto pb-1 max-sm:-mx-4 max-sm:px-4 sm:flex-wrap sm:overflow-visible">
       {busy || !counts ? [0, 1, 2].map((i) => <Skeleton key={i} className="h-9 w-24 shrink-0 rounded-lg" />) : (
         <>
           {chip(undefined, t('postsPage.chips.all'), counts.all)}

@@ -51,7 +51,7 @@ export function WorkFeed({ copy, pending, log, logAvailable, actorName, moduleNa
   const showLog = tab !== 'pending' && logAvailable;
   const shownPending = items;
 
-  return <section aria-labelledby="home-work" className={cn('flex min-h-0 min-w-0 flex-col gap-3 rounded-xl border border-border bg-surface p-4', className)}>
+  return <section data-tour="home-work" aria-labelledby="home-work" className={cn('flex min-h-0 min-w-0 flex-col gap-3 rounded-xl border border-border bg-surface p-4', className)}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 id="home-work" className="flex items-center gap-2 text-sm font-medium"><ListChecks className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{copy('work')}
         {items.length > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-xs tabular-nums text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{items.length}</span>}</h2>

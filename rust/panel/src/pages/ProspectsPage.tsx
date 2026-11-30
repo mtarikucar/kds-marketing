@@ -47,6 +47,7 @@ import { usePoolPurposes, usePoolSegments } from './prospects/segments';
 import { useTaskCopy } from './research/copy';
 import { useAllTasks, useSegmentNames } from './research/data';
 import { taskName } from './research/words';
+import { TourHere, pageShown } from '@/tour/TourProvider';
 
 export { promoteOutcomeText } from './prospects/words';
 export { segmentOptions, type SegmentOption } from './prospects/segments';
@@ -374,6 +375,7 @@ export function ProspectsPage() {
 
   return (
     <div className="flex min-w-0 flex-col lg:h-[calc(100dvh-61px)] lg:min-h-[36rem]">
+      <TourHere tour="prospects" {...pageShown(list)} />
       <PoolHeader
         className={cn(prospectId && 'hidden lg:flex')}
         actions={
@@ -382,7 +384,7 @@ export function ProspectsPage() {
               {t('leads.prospects.playbook')}
             </Button>
             {canAdd && (
-              <Button size="sm" onClick={() => setAdding(true)}>
+              <Button data-tour="prospects-add" size="sm" onClick={() => setAdding(true)}>
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 {copy('addProspect')}
               </Button>
@@ -392,7 +394,7 @@ export function ProspectsPage() {
       />
 
       <div className={cn('flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2', prospectId && 'hidden lg:flex')}>
-        <div role="group" aria-label={copy('tabs')} className="flex min-w-0 gap-0.5 overflow-x-auto">
+        <div data-tour="prospects-status" role="group" aria-label={copy('tabs')} className="flex min-w-0 gap-0.5 overflow-x-auto">
           {TABS.map(({ status, label }) => {
             const n = statusCount(status);
             return (
@@ -454,7 +456,7 @@ export function ProspectsPage() {
       </div>
 
       <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 lg:grid-cols-[22rem_minmax(0,1fr)]">
-        <section
+        <section data-tour="prospects-list"
           aria-label={copy('listLabel')}
           className={cn('flex min-h-0 min-w-0 flex-col border-border lg:border-e', prospectId && 'hidden lg:flex')}
         >

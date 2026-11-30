@@ -3,8 +3,16 @@ import { afterEach, beforeEach, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import i18n from '@/i18n/config';
 import { forgetSigned } from '@/pages/posts/studio/signed';
+import { tourEnv } from '@/tour/TourProvider';
+import { forgetTours } from '@/tour/store';
+
+const tourDefaults = { ...tourEnv };
 
 beforeEach(async () => {
+  // A module's tour starts by itself only in the tour's own tests: elsewhere its card would
+  // cover the page under test.
+  Object.assign(tourEnv, tourDefaults, { autoStart: false });
+  forgetTours();
   try {
     window.localStorage.clear();
     window.sessionStorage.clear();

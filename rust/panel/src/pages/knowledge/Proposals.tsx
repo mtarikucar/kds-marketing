@@ -126,7 +126,7 @@ export function Proposals({ proposals, cards, editable }: { proposals: ProposalO
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const gone = refusal && !proposals.some((p) => p.id === refusal.id) ? refusal.message : null;
   return (
-    <section id="oneriler" aria-labelledby="knowledge-proposals" className="flex scroll-mt-6 flex-col gap-2 rounded-xl border border-dashed border-primary/30 bg-primary/5 px-4 py-4 sm:px-5">
+    <section data-tour="knowledge-proposals" id="oneriler" aria-labelledby="knowledge-proposals" className="flex scroll-mt-6 flex-col gap-2 rounded-xl border border-dashed border-primary/30 bg-primary/5 px-4 py-4 sm:px-5">
       <h2 id="knowledge-proposals" className="text-sm font-semibold">{t('knowledge.proposals.title')}</h2>
       {gone && <p role="alert" className="text-sm text-danger">{gone}</p>}
       {proposals.length === 0 ? (

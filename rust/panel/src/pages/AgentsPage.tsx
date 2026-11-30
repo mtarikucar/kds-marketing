@@ -19,6 +19,7 @@ import { useAgentCopy } from './agents/copy';
 import { ConnectAgentDialog, KEYS_KEY } from './agents/keys';
 import { agentsOf, groupCounts, type Agent, type Group } from './agents/model';
 import { tabClass } from './prospects/PoolHeader';
+import { TourHere, pageShown } from '@/tour/TourProvider';
 
 /** How many of the agents' latest ledger entries an opened row looks through for its actions. */
 const LEDGER_LOOK = 200;
@@ -106,7 +107,7 @@ export function AgentsPage() {
   const revoked = agents.filter((a) => a.group === 'revoked');
 
   const connect = canKeys ? (
-    <Button onClick={() => setConnect(true)}>
+    <Button data-tour="agents-connect" onClick={() => setConnect(true)}>
       <Plus className="h-4 w-4" aria-hidden="true" />
       {copy('connect')}
     </Button>
@@ -136,7 +137,7 @@ export function AgentsPage() {
   const list = agents.length === 0 ? (
     <EmptyState title={copy('empty')} description={canKeys ? copy('emptyBody') : copy('emptyBodyReadOnly')} action={connect} />
   ) : (
-    <section aria-label={copy('listLabel')} className="min-w-0 space-y-3">
+    <section data-tour="agents-list" aria-label={copy('listLabel')} className="min-w-0 space-y-3">
       {chips.length > 0 && (
         <div role="group" aria-label={copy('filterLabel')} className="flex flex-wrap gap-0.5">
           {chips.map((chip) => (
@@ -154,6 +155,7 @@ export function AgentsPage() {
 
   return (
     <>
+      <TourHere tour="agents" {...pageShown(connections, ...(canKeys ? [keys] : []))} />
       <PageHeader title={copy('title')} description={copy('description')} actions={agents.length > 0 ? connect : null} />
       <QueryState query={connections}>
         {canKeys ? <QueryState query={keys}>{list}</QueryState> : list}

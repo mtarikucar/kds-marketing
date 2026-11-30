@@ -71,6 +71,17 @@ function Pill({ data }: { data: FlowNodeData }) {
   );
 }
 
+/**
+ * The names the studio's tour finds a step by: any step, one not waiting for the person (to show
+ * opening a step apart from approving one), one waiting for them, the post's last.
+ */
+function tourNames(node: StudioNode): string {
+  const waiting = node.status === 'person_turn';
+  return ['studio-step', !waiting && 'studio-open', waiting && 'studio-waiting', node.key === 'publish' && 'studio-publish']
+    .filter(Boolean)
+    .join(' ');
+}
+
 const button = 'nodrag nopan flex h-full w-full flex-col justify-center gap-1 overflow-hidden px-3 py-2 text-start text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
 
 function StageNodeView({ id, data }: NodeProps<FlowNode>) {
@@ -80,6 +91,7 @@ function StageNodeView({ id, data }: NodeProps<FlowNode>) {
       <button
         type="button"
         data-node={id}
+        data-tour={tourNames(data.node)}
         data-status={data.node.status}
         aria-label={`${data.name}: ${data.pill}`}
         aria-current={data.selected || undefined}

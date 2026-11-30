@@ -27,6 +27,7 @@ import { NodePanel } from './NodePanel';
 import { StudioCanvas } from './StudioCanvas';
 import { useStudioGraph, useStudioWrite } from './queries';
 import { aspectName, consequenceLines, droppedLine, moneyWords, nodeName } from './words';
+import { TourHere } from '@/tour/TourProvider';
 
 // The studio (design 2026-11-29 §11): one production of Paylaşımlar drawn as its pipeline, in
 // place of the table. The header says the production and how it runs; the canvas is the whole
@@ -59,7 +60,7 @@ function ModeSwitch({ graph, allowed }: { graph: StudioGraph; allowed: boolean }
   );
   const shown = set.isPending && set.variables ? set.variables : graph.mode;
   return (
-    <div role="group" aria-label={t('postsStudio.mode.label')} className="inline-flex rounded-lg border border-border bg-surface-muted p-0.5">
+    <div data-tour="studio-mode" role="group" aria-label={t('postsStudio.mode.label')} className="inline-flex rounded-lg border border-border bg-surface-muted p-0.5">
       {(['auto', 'guided'] as const).map((mode) => (
         <button
           key={mode}
@@ -265,6 +266,7 @@ export function StudioView({ place, go, rows, actions, top, brake, onResume }: S
 
   return (
     <>
+      <TourHere tour="studio" />
       <Where projectId={projectId} />
       <PageHeader title={data.title} actions={actions} />
       <div className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]">
@@ -282,7 +284,7 @@ export function StudioView({ place, go, rows, actions, top, brake, onResume }: S
           {total && <span data-testid="studio-header-total" className="ms-auto text-sm font-semibold tabular-nums">{t('postsStudio.total', { amount: total })}</span>}
         </div>
         <div className="flex min-w-0 items-start gap-5">
-          <section aria-label={t('postsStudio.canvas.label')} className="min-w-0 flex-1">
+          <section data-tour="studio-line" aria-label={t('postsStudio.canvas.label')} className="min-w-0 flex-1">
             <StudioCanvas nodes={data.nodes} kind={data.kind} selected={node?.id} onSelect={select} orientation={phone ? 'phone' : 'desk'} rows={rows} />
           </section>
           {desk && panel && (

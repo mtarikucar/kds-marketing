@@ -255,7 +255,7 @@ export function NoteComposer({ reach, notes, cards, editable }: { reach: AgentRe
   if (!editable && listed.length === 0) return null;
 
   return (
-    <section aria-labelledby="knowledge-note-label" className="flex flex-col gap-2 rounded-xl border border-border bg-surface px-3 py-3 sm:px-4">
+    <section data-tour="knowledge-composer" aria-labelledby="knowledge-note-label" className="flex flex-col gap-2 rounded-xl border border-border bg-surface px-3 py-3 sm:px-4">
       {editable && (
         <form className="flex flex-col gap-2" onSubmit={submit} noValidate>
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">

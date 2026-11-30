@@ -23,6 +23,7 @@ import { Chips, PostsTable, TableSkeleton } from './posts/PostsTable';
 import { useInvalidatePosts, useMedia, usePostDetail, usePosts, useRowDetails } from './posts/queries';
 import { SettingsSheet } from './posts/SettingsSheet';
 import { SpecialDays } from './posts/SpecialDays';
+import { TourHere, pageShown } from '@/tour/TourProvider';
 
 /**
  * The studio of one production (design 2026-11-29 §11), drawn in place of the table: its own
@@ -149,7 +150,7 @@ export function PostsPage() {
   const setFilter = (f: PostsFilter | undefined) => go({ f }, { replace: true });
   const openAccounts = () => go({ ...closedPlace(place), accounts: true });
   const header = (
-    <div className="flex items-center gap-2">
+    <div data-tour="posts-tools" className="flex items-center gap-2">
       {materialsWork && (
         <Button variant="outline" onClick={() => go({ ...closedPlace(place), files: true })}>
           <ImageIcon aria-hidden="true" className="h-4 w-4" />
@@ -271,6 +272,7 @@ export function PostsPage() {
 
   return (
     <>
+      <TourHere tour="posts" {...pageShown(posts)} />
       <PageHeader title={t('postsPage.title')} description={t('postsPage.subtitle')} actions={header} />
       <div className="flex min-w-0 flex-col gap-[18px] [overflow-wrap:anywhere]">
         <AgentLine rows={listed} />
@@ -300,7 +302,7 @@ export function PostsPage() {
           </Callout>
         ) : (
           <div className="flex min-w-0 flex-wrap items-start gap-5">
-            <div className="min-w-0 flex-[999_1_32rem]">
+            <div data-tour="posts-list" className="min-w-0 flex-[999_1_32rem]">
               {loading ? <TableSkeleton /> : (
                 <PostsTable rows={rows} selectedKey={selected ? groupKey(selected) : undefined} onSelect={selectLine} phone={phone} empty={empty} more={more} />
               )}

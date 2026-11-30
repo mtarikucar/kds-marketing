@@ -7,7 +7,8 @@ import { adsAnswers, campaign, platforms } from '@/test/ads';
 it('leads with the campaign queue, its budget and results; legacy controls are secondary', async () => {
   mockFetch(adsAnswers);
   renderAt('/ads');
-  expect(await screen.findByRole('link', { name: campaign.title })).toHaveAttribute(
+  // The file's first page: it pays for loading the page's code, slow on a busy test run.
+  expect(await screen.findByRole('link', { name: campaign.title }, { timeout: 5000 })).toHaveAttribute(
     'href',
     '/ads?campaign=campaign-1',
   );

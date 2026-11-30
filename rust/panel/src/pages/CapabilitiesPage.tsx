@@ -67,6 +67,7 @@ import {
   PHONE_REFRESH_MS,
   invalidateCapabilities,
 } from './capabilities/queries';
+import { TourHere, pageShown } from '@/tour/TourProvider';
 
 type Filter = KindGroup | 'all';
 
@@ -322,6 +323,7 @@ export function CapabilitiesPage() {
 
   return (
     <>
+      <TourHere tour="capabilities" {...pageShown(all, listed)} />
       <WorkspaceHeader scene={firstConnection ? undefined : 'connections'}
         title={copy('title')}
         description={copy('description')}
@@ -335,7 +337,7 @@ export function CapabilitiesPage() {
                 </Button>
               )}
               {canManage && <>
-              <Button asChild variant="outline">
+              <Button data-tour="capabilities-connect" asChild variant="outline">
                 <Link to="/connect">
                   <Plug className="h-4 w-4" aria-hidden="true" />
                   {t('connect.open')}
@@ -377,7 +379,7 @@ export function CapabilitiesPage() {
               document.getElementById('capability-inventory')?.scrollIntoView?.({ block: 'start' });
             }}
           />
-          <section id="capability-inventory" className="scroll-mt-6 space-y-4">
+          <section data-tour="capabilities-inventory" id="capability-inventory" className="scroll-mt-6 space-y-4">
             {!firstConnection && (
               <>
                 <div className="flex flex-wrap items-end justify-between gap-3">

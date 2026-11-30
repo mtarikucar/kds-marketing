@@ -53,6 +53,7 @@ import { rememberStart } from '@/lib/oauthFlow';
 import { can } from '@/lib/roles';
 import { CAPABILITIES_KEY, invalidateCapabilities } from './capabilities/queries';
 import { useEntryCopy } from './entryCopy';
+import { TourHere } from '@/tour/TourProvider';
 
 /** The kinds of every provider, in sections, one pressed. */
 function KindPicker({ value, onChange, onReset }: { value: string | null; onChange: (kind: string) => void; onReset: () => void }) {
@@ -60,7 +61,7 @@ function KindPicker({ value, onChange, onReset }: { value: string | null; onChan
   const copy = useEntryCopy();
   const [provider, setProvider] = useState<Provider | ''>(() => value ? providerOf(value) ?? '' : '');
   return (
-    <section aria-label={t('connect.kindsLabel')} className="space-y-4 border-y border-border py-5">
+    <section data-tour="connect-kind" aria-label={t('connect.kindsLabel')} className="space-y-4 border-y border-border py-5">
       <div><h2 className="text-lg font-medium">{copy('chooseService')}</h2><p className="mt-1 text-sm text-muted-foreground">{copy('chooseServiceHelp')}</p></div>
       <label className="flex max-w-md flex-col gap-2 text-sm font-medium">
         {copy('providerLabel')}
@@ -755,14 +756,15 @@ export function ConnectPage() {
   } else {
     body = (
       <div className="flex flex-col gap-6">
+        <TourHere tour="connect" />
         <KindPicker value={kind} onChange={setChosen} onReset={() => setChosen(null)} />
         {kind ? (
-          <section className="max-w-3xl space-y-4">
+          <section data-tour="connect-step" className="max-w-3xl space-y-4">
             <div><h2 className="text-lg font-medium">{copy('connectStep')}</h2><p className="mt-1 text-sm text-muted-foreground">{copy('connectStepHelp')}</p></div>
             <ConnectKind key={kind} kind={kind} capability={null} onDone={setDone} />
           </section>
         ) : (
-          <p className="text-sm text-muted-foreground">{t('connect.chooseKind')}</p>
+          <p data-tour="connect-step" className="text-sm text-muted-foreground">{t('connect.chooseKind')}</p>
         )}
       </div>
     );
