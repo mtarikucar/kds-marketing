@@ -88,6 +88,8 @@ confirm. When the customer confirms it, call `create_order` again with exactly t
 If the customer corrects something, call it again with the corrected details: a new summary \
 follows.
 - Never write the summary, their details, an amount or a link yourself, in `text` or anywhere.
+- Keep `create_order`'s `text` to a short thanks or confirmation, with no time words (no day, \
+hour, \"today\" or \"soon\"): the server's own message with the link follows it.
 - Never promise payment terms, deadlines or refunds the cards do not state. A payment that \
 failed or is disputed: `hand_over` with `payment_problem`. A cancellation, or a change that needs \
 a new price: `hand_over` with `not_covered`. A choice the customer makes before ordering (an \
@@ -129,10 +131,12 @@ pub const ORDER_LINK: &str =
     "Siparişiniz oluşturuldu. Ödemeyi kartla ya da havaleyle bu bağlantıdan yapabilirsiniz:";
 /// The fixed line to the customer when the order could not be created: the agent will get back
 /// to them (it never says the matter was passed on).
-pub const ORDER_LATER: &str = "Siparişinizi kontrol edip kısa süre içinde size dönüş yapacağım.";
+pub const ORDER_LATER: &str = "Siparişinizi kontrol edip size buradan dönüş yapacağım.";
 /// The second check's facts for the model's line that goes with the link.
 pub const ORDER_FACTS: &str = "The server's facts: this message accompanies an order the server \
-creates for the quoted amount; it may state no price.";
+creates now (or created) for the quoted amount, and the order's payment link goes out in the same \
+message, right after it; it may state no price. Saying that the order or its link is coming is no \
+promise of a time to write back.";
 
 /// The workspace's shop to order from.
 pub(crate) struct Shop {
@@ -602,11 +606,11 @@ pub(super) async fn decide(
     let year = ctx.now.year();
     let shop = match shop(deps, r).await? {
         Ok(shop) => shop,
-        Err(_) => return server_refused(deps, ctx, r, c, run_id, "order_unavailable").await,
+        Err(_) => return server_refused(deps, ctx, r, s, c, run_id, "order_unavailable").await,
     };
     let Some(journey) = crate::usecases::inbox::active_or_latest_journey(r, c.person_id).await?
     else {
-        return server_refused(deps, ctx, r, c, run_id, "no_auto_quote").await;
+        return server_refused(deps, ctx, r, s, c, run_id, "no_auto_quote").await;
     };
     // One order per journey: a created one's link is sent again; one being confirmed goes on
     // below; anything else is a person's.
@@ -620,11 +624,11 @@ pub(super) async fn decide(
             .clone()
             .filter(|_| existing.state == OrderState::Created);
         let Some(url) = url else {
-            return server_refused(deps, ctx, r, c, run_id, "order_exists").await;
+            return server_refused(deps, ctx, r, s, c, run_id, "order_exists").await;
         };
         let line = match checked_line(&text, s, verdict, year) {
             Ok(line) => line,
-            Err(reason) => return server_refused(deps, ctx, r, c, run_id, reason).await,
+            Err(reason) => return server_refused(deps, ctx, r, s, c, run_id, reason).await,
         };
         let mut decided = queue(
             deps,
@@ -660,11 +664,11 @@ pub(super) async fn decide(
         return Ok(decided);
     }
     if shop.capability.policy.requires_human_approval {
-        return server_refused(deps, ctx, r, c, run_id, "order_needs_approval").await;
+        return server_refused(deps, ctx, r, s, c, run_id, "order_needs_approval").await;
     }
     let quote = match order_quote(r, journey.id, &shop.template.currency, ctx.now).await? {
         Ok(found) => found,
-        Err(reason) => return server_refused(deps, ctx, r, c, run_id, reason).await,
+        Err(reason) => return server_refused(deps, ctx, r, s, c, run_id, reason).await,
     };
     // What the customer wrote in this journey.
     let messages = r.messages().recent(c.id, ORDER_HISTORY).await?;
@@ -683,7 +687,7 @@ pub(super) async fn decide(
                 .await?
                 > 0
             {
-                return server_refused(deps, ctx, r, c, run_id, "order_details").await;
+                return server_refused(deps, ctx, r, s, c, run_id, "order_details").await;
             }
             let mut decided =
                 queue(deps, ctx, r, s, c, run_id, &order::ask(&missing), None).await?;
@@ -706,7 +710,7 @@ pub(super) async fn decide(
     };
     if answer == Answer::PersonWrote {
         // A person on the team is in the conversation: nothing is ordered, it is theirs.
-        return server_refused(deps, ctx, r, c, run_id, "order_person_wrote").await;
+        return server_refused(deps, ctx, r, s, c, run_id, "order_person_wrote").await;
     }
     if !(same && answer == Answer::Confirmed) {
         // The summary (again, or anew): nothing is ordered until the customer confirms it.
@@ -714,7 +718,7 @@ pub(super) async fn decide(
             .as_ref()
             .is_some_and(|o| o.summaries >= MAX_SUMMARIES)
         {
-            return server_refused(deps, ctx, r, c, run_id, "order_details").await;
+            return server_refused(deps, ctx, r, s, c, run_id, "order_details").await;
         }
         let text = order::summary(
             &checked,
@@ -786,14 +790,14 @@ pub(super) async fn decide(
         .await?
         >= cap
     {
-        return server_refused(deps, ctx, r, c, run_id, "order_limit").await;
+        return server_refused(deps, ctx, r, s, c, run_id, "order_limit").await;
     }
     let line = match checked_line(&text, s, verdict, year) {
         Ok(line) => line,
-        Err(reason) => return server_refused(deps, ctx, r, c, run_id, reason).await,
+        Err(reason) => return server_refused(deps, ctx, r, s, c, run_id, reason).await,
     };
     let Some(sealed) = r.capabilities().read_sealed(shop.capability.id).await? else {
-        return server_refused(deps, ctx, r, c, run_id, "order_unavailable").await;
+        return server_refused(deps, ctx, r, s, c, run_id, "order_unavailable").await;
     };
     row.state = OrderState::Calling;
     row.run_id = run_id;
@@ -1006,7 +1010,11 @@ async fn hand_over_failed(
                     by: By::Server,
                     summary: Some(&text),
                     line: Some(ORDER_LATER),
-                    line_allowed: true,
+                    fate: LineFate::Passed {
+                        repaired: false,
+                        repeat: false,
+                    },
+                    images: None,
                 },
             )
             .await
@@ -1156,7 +1164,8 @@ async fn finish_order(
                                     by: By::Server,
                                     summary: Some(&text),
                                     line: None,
-                                    line_allowed: false,
+                                    fate: LineFate::Empty,
+                                    images: None,
                                 },
                             )
                             .await?

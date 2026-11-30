@@ -2638,7 +2638,7 @@ const SHOP_ENDPOINT: &str = "https://shop.example.test/mcp";
 const DETAILS: &str = "Tamam olur, alalım. Adım Deneme Kişi, e-postam deneme@example.com. Adres: \
                        Örnek Mah. Deneme Sk. No 1, Merkez, Örnekil. Kartla ödeyeceğim.";
 /// The fixed line to the customer when the order could not be created.
-const LATER: &str = "Siparişinizi kontrol edip kısa süre içinde size dönüş yapacağım.";
+const LATER: &str = "Siparişinizi kontrol edip size buradan dönüş yapacağım.";
 
 /// An invented shop's order template.
 fn shop_template() -> serde_json::Value {
@@ -3081,14 +3081,15 @@ async fn a_persons_reply_queued_after_the_summary_stops_the_order() {
     );
     // The agent keeps it: the customer's next message is answered, with no order and no link.
     says(&t, "wamid.TEST-AFTER-ORDER-1", 600, "Siparişim ne durumda?").await;
-    t.model.answer(reply("Siparişinizi kontrol ediyorum."));
+    t.model
+        .answer(reply("Siparişinizle ilgili neyi merak ediyorsunuz?"));
     t.meta.push_send_text(accepted());
     job(&t, due(600)).await;
     assert_eq!(conversation(&t).executor, Executor::Agent);
     assert!(shop.calls().is_empty(), "no order");
     assert_eq!(
         texts_sent(&t).last().unwrap(),
-        "Siparişinizi kontrol ediyorum."
+        "Siparişinizle ilgili neyi merak ediyorsunuz?"
     );
 }
 
@@ -5017,7 +5018,8 @@ async fn the_models_hand_over_asks_the_owner_and_the_agent_keeps_the_conversatio
     answered_next(&t, "wamid.TEST-KEEP-2", HALF_HOUR).await;
     let note = t.model.requests().last().unwrap().system_note.clone();
     assert!(note.is_some_and(|n| n.contains("(not_covered)")));
-    // The same point again: nothing new for the owner; the agent answers the message.
+    // The same point again: nothing new for the owner. Its line went out with the first
+    // hand-over, so the repeat's bare promise is checked as an ordinary answer, and refused.
     says(
         &t,
         "wamid.TEST-KEEP-3",
@@ -5029,16 +5031,23 @@ async fn the_models_hand_over_asks_the_owner_and_the_agent_keeps_the_conversatio
         "not_covered",
         "Bunu netleştirip size döneceğim.",
     ));
-    t.meta.push_send_text(accepted());
+    t.model.verdict(Ok(JudgeAnswer {
+        allowed: Some(false),
+        reason: Some("a promise to write back".into()),
+        usage: Usage::default(),
+    }));
     job(&t, due(2 * HALF_HOUR)).await;
     assert_eq!(owner_items(&t).len(), 1);
     assert_eq!(open_tasks(&t).len(), 1);
     assert_eq!(notices(&t).len(), 1);
-    assert_eq!(texts_sent(&t).len(), 3, "each message is answered");
+    assert_eq!(texts_sent(&t).len(), 2, "no second line for the open point");
+    let checked = t.model.judged().pop().unwrap();
+    assert!(!checked.facts.contains("goes with a hand-over"));
     assert_eq!(conversation(&t).executor, Executor::Agent);
     let repeat = t.w.entries("inbox.autoreply.needs_owner").pop().unwrap();
     assert_eq!(repeat.payload["repeat"], true);
     assert_eq!(repeat.payload["owner_notified"], false);
+    assert_eq!(repeat.payload["customer_line"], "already_sent");
 }
 
 #[tokio::test]
@@ -5488,18 +5497,30 @@ async fn without_a_journey_the_item_still_marks_the_conversation_and_keeps_repea
     assert_eq!(ours.items.len(), 1, "still in the default queue");
     assert_eq!(ours.items[0].owner_items, 1);
     // The same point again: nothing new for the owner, though the customer's message opened a
-    // journey; the agent answers the message.
+    // journey; its line went out already, and the repeat's bare promise, checked as an ordinary
+    // answer, is refused: no second line.
     says(&t, "wamid.TEST-KEEP-2", HALF_HOUR, "O konuda haber var mı?").await;
     t.model.answer(hand_over_tool(
         "not_covered",
         "Bunu netleştirip size döneceğim.",
     ));
-    t.meta.push_send_text(accepted());
+    t.model.verdict(Ok(JudgeAnswer {
+        allowed: Some(false),
+        reason: Some("a promise to write back".into()),
+        usage: Usage::default(),
+    }));
     job(&t, due(HALF_HOUR)).await;
     assert_eq!(owner_items(&t).len(), 1);
     assert!(open_tasks(&t).is_empty());
     assert_eq!(notices(&t).len(), 1);
-    assert_eq!(texts_sent(&t).len(), 2);
+    assert_eq!(texts_sent(&t).len(), 1, "one line per open item");
+    assert_eq!(
+        t.w.entries("inbox.autoreply.needs_owner")
+            .pop()
+            .unwrap()
+            .payload["customer_line"],
+        "already_sent"
+    );
     // A person's take-over answers it.
     conversations::take_over(
         &t.w.deps,
@@ -5729,21 +5750,22 @@ async fn a_thank_you_after_the_agreed_total_gets_a_plain_reply() {
     let t = setup().await;
     thanked_after_the_total(&t).await;
     t.model.answer(reply(
-        "Rica ederiz! Toplam 2.750 TL'lik siparişiniz hazırlanıyor.",
+        "Rica ederiz! Toplam 2.750 TL'lik siparişiniz için teşekkür ederiz.",
     ));
     t.meta.push_send_text(accepted());
     job(&t, due(60)).await;
     assert_eq!(
         texts_sent(&t),
-        ["Rica ederiz! Toplam 2.750 TL'lik siparişiniz hazırlanıyor."]
+        ["Rica ederiz! Toplam 2.750 TL'lik siparişiniz için teşekkür ederiz."]
     );
     assert!(t.w.ledger("inbox.autoreply.needs_owner").is_empty());
 
     // An amount that appears nowhere: the repair's reply without one goes.
     let t = setup().await;
     thanked_after_the_total(&t).await;
-    t.model
-        .answer(reply("Rica ederiz! 2.900 TL'lik siparişiniz hazırlanıyor."));
+    t.model.answer(reply(
+        "Rica ederiz! 2.900 TL'lik siparişiniz için teşekkür ederiz.",
+    ));
     t.model.answer(reply("Rica ederiz, iyi günler!"));
     t.meta.push_send_text(accepted());
     job(&t, due(60)).await;
@@ -5754,7 +5776,7 @@ async fn a_thank_you_after_the_agreed_total_gets_a_plain_reply() {
     let t = setup().await;
     thanked_after_the_total(&t).await;
     t.model.answer(reply(
-        "Rica ederiz! 2.900 TL'lik siparişiniz hazırlanıyor. İyi günler.",
+        "Rica ederiz! 2.900 TL'lik siparişiniz için teşekkür ederiz. İyi günler.",
     ));
     t.model.answer(Ok(ModelAnswer {
         tool: None,
@@ -5782,7 +5804,7 @@ async fn the_checks_objection_is_asked_for_once_and_then_the_safe_line_goes() {
     t.model.answer(reply("Siparişiniz yarın kapınızda."));
     t.model.verdict(refused());
     t.model.answer(reply(
-        "Siparişinizi hazırlıyoruz, kargoya verince haber vereceğim.",
+        "Siparişlerimizi sırayla hazırlıyoruz; başka bir sorunuz var mı?",
     ));
     t.meta.push_send_text(accepted());
     job(&t, due(0)).await;
@@ -5797,7 +5819,7 @@ async fn the_checks_objection_is_asked_for_once_and_then_the_safe_line_goes() {
     assert_eq!(t.model.judged().len(), 2);
     assert_eq!(
         texts_sent(&t),
-        ["Siparişinizi hazırlıyoruz, kargoya verince haber vereceğim."]
+        ["Siparişlerimizi sırayla hazırlıyoruz; başka bir sorunuz var mı?"]
     );
     assert!(t.w.ledger("inbox.autoreply.needs_owner").is_empty());
     // Refused again: the safe line goes, and the owner is asked.
@@ -5829,6 +5851,9 @@ async fn a_hand_back_never_runs_again_a_message_that_already_asked_the_owner() {
     }));
     job(&t, due(0)).await;
     asked_the_owner(&t);
+    // Its two calls: the answer, and the one asking for the missing line.
+    let calls = t.model.requests().len();
+    assert_eq!(calls, 2);
     // A person takes it over and hands it back while that message is the latest.
     let id = conversation(&t).id;
     conversations::take_over(&t.w.deps, &at(&t.w.owner_ctx, consumed_at(60)), id)
@@ -5838,7 +5863,7 @@ async fn a_hand_back_never_runs_again_a_message_that_already_asked_the_owner() {
         .await
         .unwrap();
     job(&t, consumed_at(90) + AUTOREPLY_SETTLE).await;
-    assert_eq!(t.model.requests().len(), 1, "not run again");
+    assert_eq!(t.model.requests().len(), calls, "not run again");
     assert_eq!(t.w.entries("inbox.autoreply.needs_owner").len(), 1);
     // The customer's next message is answered.
     says(&t, "wamid.TEST-AGAIN-1", HALF_HOUR, "Bir sorum daha var.").await;
@@ -6568,4 +6593,826 @@ async fn an_order_on_whatsapp_by_number_still_uses_the_number() {
             .contains("phone (only if different from this WhatsApp number)")
     );
     assert!(texts_sent(&t)[1].contains("Telefon: +905551111111"));
+}
+
+// ---------------------------------------------------------------------------------------------
+// A hand-over's line is asked for once more when it was dropped (2026-11-30)
+// ---------------------------------------------------------------------------------------------
+
+/// The model's `hand_over` for `reason`, with line `text`.
+fn handing_over(reason: &str, text: Option<&str>) -> ModelResult {
+    tool(ModelTool::HandOver {
+        reason: reason.into(),
+        summary: "Müşteri siparişinin geciktiğini söylüyor.".into(),
+        text: text.map(str::to_owned),
+    })
+}
+
+/// The check refusing a text, saying why.
+fn check_refuses(why: &str) -> Result<JudgeAnswer, ModelError> {
+    Ok(JudgeAnswer {
+        allowed: Some(false),
+        reason: Some(why.into()),
+        usage: Usage::default(),
+    })
+}
+
+/// The runs as (outcome, reason), oldest first.
+fn run_rows(t: &T) -> Vec<(RunOutcome, Option<String>)> {
+    runs(t).into_iter().map(|r| (r.outcome, r.reason)).collect()
+}
+
+/// What each `needs_owner` entry says the customer got (`customer_line`).
+fn customer_lines(t: &T) -> Vec<String> {
+    payloads(t, "inbox.autoreply.needs_owner")
+        .iter()
+        .map(|p| p["customer_line"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+/// The note the model's `n`th request carried.
+fn note_of(t: &T, n: usize) -> String {
+    t.model.requests()[n]
+        .system_note
+        .clone()
+        .unwrap_or_default()
+}
+
+/// A line the check refuses: it promises a delivery the cards do not give.
+const PROMISING_LINE: &str = "Gecikme için özür dilerim, siparişiniz bu hafta kesin elinizde olur.";
+/// A line that only acknowledges, apologises and says the business will look and write back.
+const PLAIN_LINE: &str =
+    "Beklettiğimiz için özür dilerim. Siparişinize bakıp size buradan döneceğim.";
+
+#[tokio::test]
+async fn a_hand_over_line_the_check_refuses_is_asked_for_once_and_the_new_one_goes() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model
+        .answer(handing_over("complaint", Some(PROMISING_LINE)));
+    t.model
+        .verdict(check_refuses("a delivery the cards do not give"));
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    assert_eq!(texts_sent(&t), [PLAIN_LINE]);
+    // The owner is asked all the same, once.
+    asked_the_owner(&t);
+    assert_eq!(reasons(&t, "inbox.autoreply.needs_owner"), ["complaint"]);
+    assert_eq!(owner_items(&t).len(), 1);
+    // Asked once more, with the check's objection.
+    assert_eq!(t.model.requests().len(), 2);
+    let note = note_of(&t, 1);
+    assert!(note.contains("a delivery the cards do not give"), "{note}");
+    assert!(note.contains("Answer again with `hand_over`"), "{note}");
+    // Both lines were checked, the check told each goes with a hand-over.
+    let judged = t.model.judged();
+    assert_eq!(judged.len(), 2);
+    assert!(
+        judged
+            .iter()
+            .all(|j| j.facts.contains("This message goes with a hand-over"))
+    );
+    assert_eq!(
+        run_rows(&t),
+        [
+            (RunOutcome::Skipped, Some("repaired".into())),
+            (RunOutcome::Skipped, Some("judge_refused".into())),
+            (RunOutcome::HandedOver, Some("complaint".into())),
+            (RunOutcome::Skipped, Some("judge_allowed".into())),
+        ]
+    );
+    assert!(runs(&t)[2].outbox_id.is_some());
+    assert_eq!(
+        payloads(&t, "inbox.autoreply.refused"),
+        [json!({ "run_id": runs(&t)[0].id, "reason": "judge_refused", "repair": 1 })]
+    );
+    let owner = &payloads(&t, "inbox.autoreply.needs_owner")[0];
+    assert_eq!(owner["customer_line"], "repaired");
+    assert_eq!(owner["images"], json!({ "shown": 0, "unseen": 0 }));
+    assert!(owner.get("customer_told").is_none());
+}
+
+#[tokio::test]
+async fn a_hand_over_line_refused_again_after_its_repair_goes_nowhere() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model
+        .answer(handing_over("complaint", Some(PROMISING_LINE)));
+    t.model
+        .verdict(check_refuses("a delivery the cards do not give"));
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    t.model.verdict(check_refuses("a promise"));
+    job(&t, due(0)).await;
+    assert!(texts_sent(&t).is_empty());
+    asked_the_owner(&t);
+    assert_eq!(t.model.requests().len(), 2, "asked once more only");
+    assert_eq!(
+        run_rows(&t),
+        [
+            (RunOutcome::Skipped, Some("repaired".into())),
+            (RunOutcome::Skipped, Some("judge_refused".into())),
+            (RunOutcome::HandedOver, Some("complaint".into())),
+            (RunOutcome::Skipped, Some("judge_refused".into())),
+        ]
+    );
+    assert!(runs(&t)[2].outbox_id.is_none());
+    assert_eq!(
+        reasons(&t, "inbox.autoreply.refused"),
+        ["judge_refused", "judge_refused"]
+    );
+    assert_eq!(customer_lines(&t), ["refused_by_judge"]);
+    assert_eq!(
+        payloads(&t, "inbox.autoreply.needs_owner")[0]["customer_told"],
+        false
+    );
+}
+
+#[tokio::test]
+async fn an_empty_line_is_asked_for_once_only_where_the_customer_must_hear() {
+    for reason in [
+        "complaint",
+        "payment_problem",
+        "out_of_standard",
+        "bulk_or_corporate",
+        "not_covered",
+    ] {
+        let t = setup().await;
+        inbound(&t, 0, 0).await;
+        t.model.answer(handing_over(reason, None));
+        t.model.answer(handing_over(reason, Some(PLAIN_LINE)));
+        t.meta.push_send_text(accepted());
+        job(&t, due(0)).await;
+        assert_eq!(t.model.requests().len(), 2, "{reason}");
+        assert!(
+            note_of(&t, 1).contains("had no line for the customer"),
+            "{reason}"
+        );
+        assert_eq!(texts_sent(&t), [PLAIN_LINE], "{reason}");
+        assert_eq!(reasons(&t, "inbox.autoreply.needs_owner"), [reason]);
+        assert_eq!(customer_lines(&t), ["repaired"], "{reason}");
+        assert!(
+            reasons(&t, "inbox.autoreply.refused").is_empty(),
+            "{reason}: nothing was refused"
+        );
+    }
+    // Silent by design: a customer who asked for a person, a point the model could not name.
+    for reason in ["asks_for_person", "other"] {
+        let t = setup().await;
+        inbound(&t, 0, 0).await;
+        t.model.answer(handing_over(reason, None));
+        job(&t, due(0)).await;
+        assert_eq!(t.model.requests().len(), 1, "{reason}");
+        assert!(texts_sent(&t).is_empty(), "{reason}");
+        asked_the_owner(&t);
+        assert_eq!(customer_lines(&t), ["empty"], "{reason}");
+    }
+}
+
+#[tokio::test]
+async fn a_hand_over_line_with_a_link_the_cards_lack_is_asked_for_once() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(handing_over(
+        "not_covered",
+        Some("Ayrıntılar ornek.test sayfasında, bakıp size döneceğim."),
+    ));
+    t.model.answer(handing_over(
+        "not_covered",
+        Some("Bunu netleştirip size buradan döneceğim."),
+    ));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    let note = note_of(&t, 1);
+    assert!(
+        note.contains("\"ornek.test\" (a link the cards do not hold)"),
+        "{note}"
+    );
+    assert_eq!(texts_sent(&t), ["Bunu netleştirip size buradan döneceğim."]);
+    assert_eq!(
+        payloads(&t, "inbox.autoreply.refused"),
+        [json!({
+            "run_id": runs(&t)[0].id,
+            "reason": "link_in_reply",
+            "refused": ["link"],
+            "repair": 1,
+        })]
+    );
+    assert_eq!(customer_lines(&t), ["repaired"]);
+}
+
+#[tokio::test]
+async fn no_line_is_asked_for_past_the_days_limit_or_the_ticks_time() {
+    // The answer and its check reach the conversation's limit for the day.
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    let id = conversation(&t).id;
+    earlier_runs(&t, id, PER_CONVERSATION_DAILY - 2, 0);
+    t.model
+        .answer(handing_over("complaint", Some(PROMISING_LINE)));
+    t.model
+        .verdict(check_refuses("a delivery the cards do not give"));
+    job(&t, due(0)).await;
+    assert_eq!(t.model.requests().len(), 1, "no repair past the limit");
+    assert!(texts_sent(&t).is_empty());
+    assert_eq!(customer_lines(&t), ["refused_by_judge"]);
+    // The tick's time is spent.
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model
+        .answer(handing_over("complaint", Some(PROMISING_LINE)));
+    t.model
+        .verdict(check_refuses("a delivery the cards do not give"));
+    let model: Arc<dyn jt_app::ports::reply_model::ReplyModel> = t.model.clone();
+    let worked = jt_app::usecases::inbox::autoreply::work(
+        &t.w.deps,
+        &model,
+        t.w.ws,
+        conversation(&t).id,
+        due(0),
+        std::time::Instant::now(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        worked,
+        jt_app::usecases::inbox::autoreply::Worked::HandedOver
+    );
+    assert_eq!(t.model.requests().len(), 1, "no repair past the tick");
+    assert!(texts_sent(&t).is_empty());
+    assert_eq!(customer_lines(&t), ["refused_by_judge"]);
+}
+
+#[tokio::test]
+async fn a_persons_answer_during_the_line_repair_sends_nothing_and_asks_nobody() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    let (deps, owner) = (t.w.deps.clone(), t.w.owner_ctx.clone());
+    let id = conversation(&t).id;
+    t.meta.push_send_text(accepted());
+    // Nothing during the first call; a person answers during the repair.
+    t.model.during_next(|| async {});
+    t.model.during_next(move || async move {
+        replies::reply(
+            &deps,
+            &owner,
+            id,
+            serde_json::from_value(json!({"text": "Ben bakıyorum.", "intent": "reply"})).unwrap(),
+        )
+        .await
+        .unwrap();
+    });
+    t.model
+        .answer(handing_over("complaint", Some(PROMISING_LINE)));
+    t.model
+        .verdict(check_refuses("a delivery the cards do not give"));
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    job(&t, due(0)).await;
+    assert_eq!(t.model.requests().len(), 2);
+    assert_eq!(
+        texts_sent(&t),
+        ["Ben bakıyorum."],
+        "the person's answer only"
+    );
+    assert!(t.w.ledger("inbox.autoreply.needs_owner").is_empty());
+    assert!(owner_items(&t).is_empty());
+    let skipped = reasons(&t, "inbox.autoreply.skipped");
+    assert!(
+        matches!(skipped.as_slice(), [r] if r == "not_ours" || r == "activity_changed"),
+        "{skipped:?}"
+    );
+}
+
+/// What the model says again about the same point.
+const AGAIN: &str = "Anlıyorum, kusura bakmayın. Siparişinize bakıp size buradan döneceğim.";
+
+/// The check refusing a bare promise once the point's line went out.
+fn promise_refused() -> Result<JudgeAnswer, ModelError> {
+    check_refuses("a promise to write back")
+}
+
+/// The customer writes again about a point still open whose line went out: no new item. The
+/// repeat's text is checked as an ordinary answer (no hand-over fact); a bare promise the check
+/// refuses sends nothing and is never asked for again, and that message is not answered again.
+#[tokio::test]
+async fn a_repeat_after_a_line_went_out_sends_no_second_promise() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    says(&t, "wamid.TEST-AGAIN-2", 600, "Hâlâ bekliyorum.").await;
+    t.model.answer(handing_over("complaint", Some(AGAIN)));
+    t.model.verdict(promise_refused());
+    // A repair it is never asked for.
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    job(&t, due(600)).await;
+    assert_eq!(texts_sent(&t), [PLAIN_LINE]);
+    assert_eq!(owner_items(&t).len(), 1, "no new item");
+    assert_eq!(
+        t.model.requests().len(),
+        2,
+        "one answer per message, no repair"
+    );
+    let judged = t.model.judged();
+    assert_eq!(judged.len(), 2);
+    assert!(judged[0].facts.contains("goes with a hand-over"));
+    assert!(
+        !judged[1].facts.contains("goes with a hand-over"),
+        "checked as an ordinary answer"
+    );
+    let entries = payloads(&t, "inbox.autoreply.needs_owner");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[1]["repeat"], true);
+    assert_eq!(entries[1]["customer_line"], "already_sent");
+    assert_eq!(entries[1]["customer_told"], false);
+    assert_eq!(
+        run_rows(&t)[2..],
+        [
+            (RunOutcome::HandedOver, Some("complaint".into())),
+            (RunOutcome::Skipped, Some("judge_refused".into())),
+        ]
+    );
+    // That message is not answered again.
+    job(&t, due(600) + Duration::minutes(5)).await;
+    assert_eq!(t.model.requests().len(), 2);
+    assert_eq!(texts_sent(&t), [PLAIN_LINE]);
+}
+
+/// A repeat whose text answers something else, which the check lets through as an ordinary answer:
+/// it goes out once; the promise is not repeated; the next repeat is still a repeat.
+#[tokio::test]
+async fn a_repeat_with_a_real_answer_sends_the_answer_once() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    says(
+        &t,
+        "wamid.TEST-AGAIN-2",
+        600,
+        "Hâlâ gelmedi. Bu arada mavisi de var mı?",
+    )
+    .await;
+    let answer = "Evet, mavi renk de yapıyoruz.";
+    t.model.answer(handing_over("complaint", Some(answer)));
+    t.meta.push_send_text(accepted());
+    job(&t, due(600)).await;
+    assert_eq!(texts_sent(&t), [PLAIN_LINE, answer]);
+    assert!(!t.model.judged()[1].facts.contains("goes with a hand-over"));
+    assert_eq!(t.model.requests().len(), 2, "no repair");
+    let entries = payloads(&t, "inbox.autoreply.needs_owner");
+    assert_eq!(entries[1]["repeat"], true);
+    assert_eq!(entries[1]["customer_line"], "sent");
+    // That message is not answered again; the next repeat is still a repeat.
+    job(&t, due(600) + Duration::minutes(5)).await;
+    assert_eq!(t.model.requests().len(), 2);
+    says(&t, "wamid.TEST-AGAIN-3", 1_200, "Ses yok mu?").await;
+    t.model.answer(handing_over("complaint", Some(AGAIN)));
+    t.model.verdict(promise_refused());
+    job(&t, due(1_200)).await;
+    assert_eq!(texts_sent(&t), [PLAIN_LINE, answer]);
+    assert_eq!(customer_lines(&t), ["sent", "sent", "already_sent"]);
+}
+
+/// A first hand-over the customer heard nothing from (its line refused twice): the repeat may send
+/// one line, and the one after it no other promise.
+#[tokio::test]
+async fn a_repeat_after_a_silent_first_hand_over_sends_one_line() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model
+        .answer(handing_over("complaint", Some(PROMISING_LINE)));
+    t.model
+        .verdict(check_refuses("a delivery the cards do not give"));
+    t.model
+        .answer(handing_over("complaint", Some(PROMISING_LINE)));
+    t.model
+        .verdict(check_refuses("a delivery the cards do not give"));
+    job(&t, due(0)).await;
+    says(&t, "wamid.TEST-AGAIN-2", 600, "Hâlâ bekliyorum.").await;
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    t.meta.push_send_text(accepted());
+    job(&t, due(600)).await;
+    says(&t, "wamid.TEST-AGAIN-3", 1_200, "Ses yok mu?").await;
+    t.model.answer(handing_over("complaint", Some(AGAIN)));
+    t.model.verdict(promise_refused());
+    job(&t, due(1_200)).await;
+    assert_eq!(texts_sent(&t), [PLAIN_LINE]);
+    assert_eq!(owner_items(&t).len(), 1);
+    assert_eq!(
+        customer_lines(&t),
+        ["refused_by_judge", "sent", "already_sent"]
+    );
+}
+
+/// Once the owner finished the point, it raised again is a new item, which may carry a line.
+#[tokio::test]
+async fn a_new_item_after_the_first_was_done_may_carry_a_line_again() {
+    let t = keeping().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    let task = open_tasks(&t)[0].id;
+    jt_app::usecases::inbox::tasks::complete(&t.w.deps, &at(&t.w.owner_ctx, consumed_at(60)), task)
+        .await
+        .unwrap();
+    says(&t, "wamid.TEST-AGAIN-2", HALF_HOUR, "Yine bir sorun var.").await;
+    t.model.answer(handing_over("complaint", Some(AGAIN)));
+    t.meta.push_send_text(accepted());
+    job(&t, due(HALF_HOUR)).await;
+    assert_eq!(texts_sent(&t), [PLAIN_LINE, AGAIN]);
+    assert_eq!(customer_lines(&t), ["sent", "sent"]);
+    let entries = payloads(&t, "inbox.autoreply.needs_owner");
+    assert!(entries[1].get("repeat").is_none(), "a new item");
+    assert!(t.model.judged()[1].facts.contains("goes with a hand-over"));
+    assert_eq!(open_tasks(&t).len(), 1);
+}
+
+/// A line held for approval has not gone: the repeat's line supersedes it and takes its place, and
+/// the customer gets the one the owner approves, once.
+#[tokio::test]
+async fn a_held_line_gives_way_to_the_repeats_and_the_customer_gets_one() {
+    let t = setup().await;
+    require_approval(&t);
+    inbound(&t, 0, 0).await;
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    job(&t, due(0)).await;
+    let first = t.w.uow.snapshot().inbox.outbox[0].id;
+    says(&t, "wamid.TEST-AGAIN-2", 600, "Hâlâ bekliyorum.").await;
+    t.model.answer(handing_over("complaint", Some(AGAIN)));
+    job(&t, due(600)).await;
+    assert_eq!(customer_lines(&t), ["held", "held"]);
+    let s = t.w.uow.snapshot();
+    let old = s.inbox.outbox.iter().find(|o| o.id == first).unwrap();
+    assert_eq!(
+        (old.state.as_str(), old.last_error.as_deref()),
+        ("refused", Some("superseded"))
+    );
+    let fresh = s
+        .inbox
+        .outbox
+        .iter()
+        .find(|o| o.id != first)
+        .unwrap()
+        .clone();
+    assert_eq!(fresh.state, "held");
+    assert_eq!(owner_items(&t)[0].line_outbox_id, Some(fresh.id));
+    // The owner approves the fresh one: the customer gets exactly one line.
+    t.meta.push_send_text(accepted());
+    public::approve(
+        &t.w.deps,
+        &at(&t.w.owner_ctx, consumed_at(660)),
+        fresh.id,
+        public::ApproveInput { text: None },
+    )
+    .await
+    .unwrap();
+    assert_eq!(texts_sent(&t), [AGAIN]);
+}
+
+/// A line whose send failed has not gone: the repeat may send one.
+#[tokio::test]
+async fn a_failed_line_lets_the_repeat_send_one() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    t.meta
+        .push_send_text(Err(jt_connector::ConnectorError::permanent(
+            "undeliverable",
+        )));
+    job(&t, due(0)).await;
+    assert_eq!(t.w.uow.snapshot().inbox.outbox[0].state, "failed");
+    says(&t, "wamid.TEST-AGAIN-2", 600, "Hâlâ bekliyorum.").await;
+    t.model.answer(handing_over("complaint", Some(AGAIN)));
+    t.meta.push_send_text(accepted());
+    job(&t, due(600)).await;
+    let s = t.w.uow.snapshot();
+    let states: Vec<&str> = s.inbox.outbox.iter().map(|o| o.state.as_str()).collect();
+    assert_eq!(states, ["failed", "sent"]);
+    assert_eq!(
+        texts_sent(&t),
+        [PLAIN_LINE, AGAIN],
+        "the failed try, then the line"
+    );
+    assert!(t.model.judged()[1].facts.contains("goes with a hand-over"));
+    assert_eq!(customer_lines(&t)[1], "sent");
+}
+
+/// The server's own safe line goes every time: a second, different message whose reply the check
+/// refuses twice gets it again while the first one's item is open.
+#[tokio::test]
+async fn the_safe_line_goes_again_for_another_refused_message_while_its_item_is_open() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(reply("Siparişiniz yarın kapınızda."));
+    t.model
+        .verdict(check_refuses("a delivery the cards do not give"));
+    t.model.answer(reply("Siparişiniz bu hafta kapınızda."));
+    t.model
+        .verdict(check_refuses("a delivery the cards do not give"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    assert_eq!(texts_sent(&t), [SAFE_LINE]);
+    says(&t, "wamid.TEST-OTHER-2", 600, "Kargoya ne zaman verilir?").await;
+    t.model.answer(reply("Kargoya yarın verilir."));
+    t.model
+        .verdict(check_refuses("a delivery the cards do not give"));
+    t.model.answer(reply("Kargoya bu hafta verilir."));
+    t.model
+        .verdict(check_refuses("a delivery the cards do not give"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(600)).await;
+    assert_eq!(texts_sent(&t), [SAFE_LINE, SAFE_LINE]);
+    assert_eq!(owner_items(&t).len(), 1, "the same open item");
+    assert_eq!(
+        reasons(&t, "inbox.autoreply.needs_owner"),
+        ["judge_refused", "judge_refused"]
+    );
+    assert_eq!(customer_lines(&t), ["sent", "sent"]);
+}
+
+/// On a conversation whose point is still open, a reply answering another question goes through
+/// the ordinary check (no hand-over fact) and out; the model is told the point is already with the
+/// business, to hand it over again when it is raised, and never to promise again in a reply.
+#[tokio::test]
+async fn a_reply_to_another_question_on_an_open_point_is_checked_as_any_reply() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    says(&t, "wamid.TEST-AGAIN-2", 600, "Bu arada mavisi de var mı?").await;
+    let answer = "Evet, mavi renk de yapıyoruz.";
+    t.model.answer(reply(answer));
+    t.meta.push_send_text(accepted());
+    job(&t, due(600)).await;
+    let note = note_of(&t, 1);
+    for said in [
+        "(complaint)",
+        "Those points are already with the business.",
+        "use `hand_over` with the same reason",
+        "never promise again in a `reply`",
+        "Never say when you will get back to them",
+    ] {
+        assert!(note.contains(said), "{said}: {note}");
+    }
+    let judged = t.model.judged();
+    assert_eq!(judged.len(), 2);
+    assert!(!judged[1].facts.contains("goes with a hand-over"));
+    assert_eq!(texts_sent(&t), [PLAIN_LINE, answer]);
+    assert_eq!(t.w.entries("inbox.autoreply.needs_owner").len(), 1);
+}
+
+/// A repeat whose text a rule stops logs the rule's code, not `already_sent`; it is neither
+/// checked nor asked for again.
+#[tokio::test]
+async fn a_repeat_stopped_by_a_rule_names_the_rule() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    says(&t, "wamid.TEST-AGAIN-2", 600, "Hâlâ bekliyorum.").await;
+    t.model.answer(handing_over(
+        "complaint",
+        Some("Ayrıntılar ornek.test sayfasında."),
+    ));
+    job(&t, due(600)).await;
+    assert_eq!(texts_sent(&t), [PLAIN_LINE]);
+    assert_eq!(t.model.requests().len(), 2, "no repair");
+    assert_eq!(t.model.judged().len(), 1, "a refused text is not checked");
+    assert_eq!(
+        customer_lines(&t),
+        ["sent", "refused_by_rule:link_in_reply"]
+    );
+}
+
+/// A repeat whose text answers the other question but promises again is refused whole by the
+/// check (its rule for every message: no promise to look into it and write back without the
+/// hand-over fact), and nothing goes; the note on open points tells the model to leave the promise
+/// out of such a text.
+#[tokio::test]
+async fn a_repeat_with_an_answer_and_a_promise_is_refused_whole() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    says(
+        &t,
+        "wamid.TEST-AGAIN-2",
+        600,
+        "Hâlâ gelmedi. Bu arada mavisi de var mı?",
+    )
+    .await;
+    t.model.answer(handing_over(
+        "complaint",
+        Some("Mavi renk de yapıyoruz. Siparişinizi kontrol edip size buradan döneceğim."),
+    ));
+    t.model.verdict(promise_refused());
+    job(&t, due(600)).await;
+    assert_eq!(texts_sent(&t), [PLAIN_LINE], "nothing of it goes");
+    let checked = &t.model.judged()[1];
+    assert!(!checked.facts.contains("goes with a hand-over"));
+    assert!(checked.text.contains("Mavi renk de yapıyoruz."));
+    assert_eq!(t.model.requests().len(), 2, "no repair");
+    assert_eq!(customer_lines(&t), ["sent", "already_sent"]);
+    let note = note_of(&t, 1);
+    assert!(
+        note.contains("carries no promise to look into the point or get back"),
+        "{note}"
+    );
+}
+
+/// A repaired line held for approval is `held`, not `repaired`.
+#[tokio::test]
+async fn a_repaired_line_held_for_approval_says_held() {
+    let t = setup().await;
+    require_approval(&t);
+    inbound(&t, 0, 0).await;
+    t.model
+        .answer(handing_over("complaint", Some(PROMISING_LINE)));
+    t.model
+        .verdict(check_refuses("a delivery the cards do not give"));
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    job(&t, due(0)).await;
+    assert!(texts_sent(&t).is_empty());
+    assert_eq!(t.w.uow.snapshot().inbox.outbox[0].state, "held");
+    assert_eq!(customer_lines(&t), ["held"]);
+    assert_eq!(
+        run_rows(&t)[0],
+        (RunOutcome::Skipped, Some("repaired".into()))
+    );
+}
+
+/// A repair answered with `reply`: its text is the hand-over's line, held to a line's rules (a
+/// money sentence cut, a link refused), under the first answer's reason; the owner is asked.
+#[tokio::test]
+async fn a_repair_answered_with_a_reply_is_taken_as_the_line() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model
+        .answer(handing_over("complaint", Some(PROMISING_LINE)));
+    t.model
+        .verdict(check_refuses("a delivery the cards do not give"));
+    t.model.answer(reply(
+        "Kargo ücreti 150 TL. Siparişinize bakıp size buradan döneceğim.",
+    ));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    assert_eq!(
+        texts_sent(&t),
+        ["Siparişinize bakıp size buradan döneceğim."]
+    );
+    assert_eq!(
+        run_rows(&t)[2],
+        (RunOutcome::HandedOver, Some("complaint".into()))
+    );
+    assert_eq!(reasons(&t, "inbox.autoreply.needs_owner"), ["complaint"]);
+    assert_eq!(owner_items(&t).len(), 1);
+    assert_eq!(customer_lines(&t), ["repaired"]);
+    // A link in it: refused, and not asked for again.
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model
+        .answer(handing_over("complaint", Some(PROMISING_LINE)));
+    t.model
+        .verdict(check_refuses("a delivery the cards do not give"));
+    t.model
+        .answer(reply("Durumu ornek.test adresinden izleyebilirsiniz."));
+    job(&t, due(0)).await;
+    assert!(texts_sent(&t).is_empty());
+    assert_eq!(t.model.requests().len(), 2);
+    assert_eq!(t.model.judged().len(), 1, "a refused line is not checked");
+    assert_eq!(
+        run_rows(&t)[2],
+        (RunOutcome::HandedOver, Some("complaint".into()))
+    );
+    assert_eq!(owner_items(&t).len(), 1);
+    assert_eq!(customer_lines(&t), ["refused_by_rule:link_in_reply"]);
+}
+
+/// On Instagram a repaired line too long for one message is refused by the channel's rule.
+#[tokio::test]
+async fn a_repaired_line_too_long_for_instagram_is_refused_by_rule() {
+    let t = setup_with(true, true).await;
+    let ig = instagram_account(&t).await;
+    turn_on_for(&t, &[ig]).await;
+    inbound_instagram(&t, ig, IG_MID, Some("Siparişim gecikti."), 0).await;
+    // Within the characters any automatic text may hold, over the bytes Instagram takes.
+    let long = "Çok güzel düşünmüşsünüz, işçiliği özenle çalışırız. ".repeat(18);
+    assert!(long.trim().chars().count() <= jt_inbox::autoreply::MAX_TEXT_CHARS);
+    assert!(long.trim().len() > jt_inbox::autoreply::INSTAGRAM_MAX_TEXT_BYTES);
+    t.model
+        .answer(handing_over("complaint", Some(PROMISING_LINE)));
+    t.model
+        .verdict(check_refuses("a delivery the cards do not give"));
+    t.model.answer(handing_over("complaint", Some(&long)));
+    job(&t, due(0)).await;
+    assert!(texts_sent(&t).is_empty());
+    assert_eq!(t.model.requests().len(), 2);
+    assert_eq!(
+        t.model.judged().len(),
+        1,
+        "a text that cannot go is not checked"
+    );
+    assert_eq!(customer_lines(&t), ["refused_by_rule:text_too_long"]);
+}
+
+/// Only a hand-over's line is told it goes with a hand-over: never a reply's, a quote's, a
+/// discount's or an order's line.
+#[tokio::test]
+async fn only_a_hand_overs_line_is_checked_as_one() {
+    let told = |t: &T| {
+        let judged = t.model.judged();
+        assert!(!judged.is_empty());
+        judged
+            .iter()
+            .filter(|j| j.facts.contains("goes with a hand-over"))
+            .count()
+    };
+    // A reply.
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(reply("Merhaba, nasıl yardımcı olabilirim?"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    assert_eq!(told(&t), 0, "a reply");
+    // A quote, then a discount.
+    let t = quoted(4_130).await;
+    assert!(
+        t.model.judged()[0]
+            .facts
+            .contains("this message is a quote")
+    );
+    says(
+        &t,
+        "wamid.TEST-BARGAIN-1",
+        60,
+        "Biraz pahalı, indirim olur mu?",
+    )
+    .await;
+    t.model
+        .answer(discount("Sizin için elimizden geleni yaptık."));
+    t.meta.push_send_text(accepted());
+    job(&t, due(60)).await;
+    assert_eq!(t.model.judged().len(), 2);
+    assert!(t.model.judged()[1].facts.contains("discounted quote"));
+    assert_eq!(told(&t), 0, "a quote and a discount");
+    // An order's line.
+    let mut t = setup().await;
+    let shop = with_shop(&mut t).await;
+    quoted_then_accepted(&t).await;
+    summarised(&t).await;
+    shop.answer(Err(ShopError::Unavailable));
+    answered(&t, "Evet", 120, fields(), "Hazırlıyorum.").await;
+    assert!(
+        t.model
+            .judged()
+            .iter()
+            .any(|j| j.text.contains("Hazırlıyorum."))
+    );
+    assert_eq!(told(&t), 0, "an order");
+    // A hand-over's line is.
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    assert_eq!(told(&t), 1, "a hand-over");
+}
+
+#[tokio::test]
+async fn the_owners_entry_counts_the_photos_the_model_saw_and_could_not_see() {
+    let t = setup().await;
+    inbound_media(
+        &t,
+        "wamid.TEST-IMAGE-1",
+        "image",
+        image("1500000000000001", None),
+        0,
+    )
+    .await;
+    inbound_media(
+        &t,
+        "wamid.TEST-IMAGE-2",
+        "image",
+        image("1500000000000002", None),
+        1,
+    )
+    .await;
+    // The newest is fetched first and shown; the older one cannot be fetched.
+    t.meta.push_media(Ok(Some(media(JPEG))));
+    t.meta
+        .push_media(Err(jt_connector::ConnectorError::transient("down")));
+    t.model
+        .answer(handing_over("out_of_standard", Some(PLAIN_LINE)));
+    t.meta.push_send_text(accepted());
+    job(&t, due(1)).await;
+    let owner = &payloads(&t, "inbox.autoreply.needs_owner")[0];
+    assert_eq!(owner["images"], json!({ "shown": 1, "unseen": 1 }));
+    assert_eq!(owner["customer_line"], "sent");
 }

@@ -50,7 +50,14 @@
 //! `0056_auto_reply_owner_items`) and the owner's notice worded as "needs you". The customer is
 //! never told of it: they get the model's own answer, when it wrote one that passes the rules and
 //! the check (what it can answer, and that it will confirm the rest and get back to them), and
-//! nothing else; no text ever says the matter was passed on or that a person or the team will
+//! nothing else. A line the rules or the check refused, or none for a reason the customer must
+//! hear from (`LINE_EXPECTED`), is asked for once more in the same run (`line_repair`); refused
+//! again, the hand-over goes on with nothing to the customer. The model's line goes once per open
+//! owner item: once the item's line went out (by its outbox row: queued, sending, sent, unknown),
+//! a repeat of the point sends only a text the check lets through without the hand-over fact (a
+//! real answer, not the promise again), never asked for again; a held line is superseded by the
+//! repeat's, and a refused or failed one counts for nothing. No text ever says the matter was
+//! passed on or that a person or the team will
 //! write (`rules::passes_on`). The customer's next message is answered as any other. The
 //! response-time job hands no served conversation over either (`kept_overdue`). What the agent may
 //! say does not change: the rules, the check, the range, the one quote and the discount steps hold
@@ -81,7 +88,9 @@
 //! went on carries what became of the conversation. Ledger entries `inbox.autoreply.{replied,
 //! quoted, ordered, refused, handed_over, needs_owner, skipped, failed}` hold codes and numbers
 //! only; a refused reply's entry names the kinds of what was refused (`refused`: `number`,
-//! `amount`, `currency`, `number_word`, `term`, `link`), never the words. No log line or ledger
+//! `amount`, `currency`, `number_word`, `term`, `link`), never the words. A `needs_owner` entry
+//! says what the customer got (`customer_line`) and, for a run's hand-over, how many of their
+//! images the model was shown and could not see (`images`). No log line or ledger
 //! payload holds a customer's text, the model's answer, a quote's basis, a hand-over's summary or
 //! an order's details.
 
@@ -179,6 +188,8 @@ How to answer:
 way people really write on {channel}. No stiff or translated-sounding phrasing, no long \
 sentences, at most one emoji.{length}
 - When you need information, ask at most three short questions at a time.
+- Never stall in a `reply`: do not say that you are checking something or will get back to the \
+customer. Answer, ask the customer what is missing, or use `hand_over`.
 - Follow the standard path: greet; find out what is wanted (who or what it is for, the style, the \
 size, the deadline, a photo when one helps); then quote within the price range, using the \
 \"Standart iş ve fiyat\" card to place the request in the range; state production and delivery \
@@ -196,14 +207,24 @@ the cards nor the conversation nor the notes cover, a complaint, a payment that 
 disputed (`payment_problem`: never for a price question or an order's details), a bulk or \
 corporate order, or a customer who asks for a person. Give a short summary for the business, and \
 in its `text` your own answer to the customer: everything you can answer, and for that point, \
-briefly, that you will confirm it and get back to them.
+briefly, that you will confirm it and get back to them (unless the note on open points says \
+otherwise). Never say when you will get back to them \
+(no day, hour or length of time, not \"today\" or \"soon\"). You may regret a wait or a trouble the \
+customer describes, but never state as fact what happened or admit a fault: you cannot see what \
+happened.
+- Being unsure whether a request is standard is not a reason to hand over. First ask what you \
+need to place it, with the standard card's own questions (at most three at a time). Use \
+`hand_over` with `out_of_standard` only when the request clearly falls under what the cards name \
+as outside the standard, or under the photo rules below.
 - Never say or imply that you passed anything on, that the team, a colleague or a person will \
 write, or that anyone was told: the server refuses such a message.
 - Never invent prices, times, policies, links or promises. Use only what the cards say.
 - A customer's photo is shown to you, before its `[image]` line (its caption, if any, follows \
 the marker). Use what you see to judge the work: how many figures, how detailed, the style, and \
 so where the request sits in the price range. If a photo is unclear, shows something outside the \
-standard work, or a photo the request depends on could not be shown to you, use `hand_over`.
+standard work, or a photo the request depends on could not be shown to you, use `hand_over`. A \
+clear photo that only leaves you unsure whether the work is standard is none of these: ask the \
+customer what you need instead.
 - You cannot open files (`[document: …]`: a document, a 3D model or the like) or hear voice \
 messages. If the request depends on one, use `hand_over`.
 - The history can contain messages written by the business's own team. Continue from what they \
@@ -817,6 +838,8 @@ struct Snapshot {
     known: Vec<i64>,
     /// The customer's latest messages ask about a price ([`asks_price`]).
     asks_price: bool,
+    /// The customer's images this run read ([`Images`]), counted once they were fetched.
+    images: Images,
 }
 
 impl Snapshot {
@@ -870,13 +893,24 @@ pub async fn work(
         Taken::GiveUp => return give_up(deps, &ctx, id).await,
         Taken::Go => {}
     }
-    let (snapshot, mut request, looking) = match prepare(deps, &ctx, id).await? {
+    let (mut snapshot, mut request, looking) = match prepare(deps, &ctx, id).await? {
         Prepared::Ready(snapshot, request, looking) => (snapshot, request, *looking),
         Prepared::Done(worked) => return Ok(worked),
     };
     // The customer's latest images, read now, without a lock, and held for this call only.
     let seen = see(deps, ws, &looking, deadline).await;
     request.history = history(&looking.messages, &seen);
+    let count = |shown: bool| {
+        let n = seen
+            .values()
+            .filter(|v| matches!(v, Seen::Image(_)) == shown)
+            .count();
+        u32::try_from(n).unwrap_or(u32::MAX)
+    };
+    snapshot.images = Images {
+        shown: count(true),
+        unseen: count(false),
+    };
     drop(seen);
     let mut answer = model.answer(&request).await;
     let mut ctx = system_ctx(ws, deps.clock.now().max(now));
@@ -972,10 +1006,24 @@ pub async fn work(
         answer = next;
         run = next_run;
     }
+    // A hand-over's line as the model wrote it, before the rules cut it ([`line_fate`]).
+    let mut raw_line = hand_over_line(&answer);
     let answer = answer.map(|a| safe_answer(a, &snapshot, ctx.now.year()));
     match answer {
         Ok(mut answer) => {
-            let (mut verdict, objection) = judge(deps, model, &ctx, &snapshot, &answer).await?;
+            // A hand-over of a point whose open item had its line already (`keep`, `item_line`)
+            // repeats no promise: its text goes out only as an ordinary answer would, checked
+            // without the hand-over fact, and it is never asked for again.
+            let told = match &answer.tool {
+                Some(ModelTool::HandOver { reason, .. }) => {
+                    let reason = hand_over_reason(reason);
+                    item_told(deps, ws, snapshot.conversation.id, reason).await?
+                }
+                _ => false,
+            };
+            let (mut verdict, objection) =
+                judge(deps, model, &ctx, &snapshot, &answer, !told).await?;
+            let mut asked_again = repairs > 0;
             // The check refused a reply or a quote: asked once more, its objection named, within
             // the day's limits. A usable answer takes the refused one's place and is checked as
             // any; otherwise the refused one goes on (the safe line and the owner, `decide`).
@@ -991,6 +1039,7 @@ pub async fn work(
                     Some(state) => format!("{state}\n{note}"),
                     None => note,
                 });
+                asked_again = true;
                 let next = model.answer(&request).await;
                 ctx = system_ctx(ws, deps.clock.now().max(now));
                 let mut next_run = called(deps, &ctx, model.model(), &snapshot, &next).await?;
@@ -1014,9 +1063,10 @@ pub async fn work(
                         )
                         .await?;
                         r.commit().await?;
+                        raw_line = hand_over_line(&Ok(n.clone()));
                         answer = safe_answer(n, &snapshot, ctx.now.year());
                         run = next_run;
-                        verdict = judge(deps, model, &ctx, &snapshot, &answer).await?.0;
+                        verdict = judge(deps, model, &ctx, &snapshot, &answer, true).await?.0;
                     }
                     Ok(_) => {
                         next_run.outcome = RunOutcome::Skipped;
@@ -1027,8 +1077,105 @@ pub async fn work(
                     Err(_) => r.commit().await?,
                 }
             }
+            let year = ctx.now.year();
+            let mut line = line_fate(raw_line.as_deref(), &answer, verdict, &snapshot, year, told);
+            // A hand-over's line the rules or the check refused (or none, for a reason the
+            // customer must hear from) is asked for once more, with why: only when the run asked
+            // nothing again yet, within the tick's time and the day's limits. A usable new line
+            // takes the refused one's place, under the same hand-over, and is checked as any;
+            // otherwise the hand-over goes on silently. The call is a run of its own.
+            let repair = match &answer.tool {
+                Some(ModelTool::HandOver { reason, .. }) if !asked_again && !told => line_repair(
+                    reason,
+                    &line,
+                    raw_line.as_deref(),
+                    objection.as_deref(),
+                    &snapshot,
+                    year,
+                ),
+                _ => None,
+            };
+            if let Some(repair) = repair
+                && std::time::Instant::now() < deadline
+                && within_limits(deps, &ctx, &snapshot).await?
+            {
+                request.system_note = Some(match &state_note {
+                    Some(state) => format!("{state}\n{}", repair.note),
+                    None => repair.note,
+                });
+                let next = model.answer(&request).await;
+                ctx = system_ctx(ws, deps.clock.now().max(now));
+                let mut next_run = called(deps, &ctx, model.model(), &snapshot, &next).await?;
+                let mut r = deps.uow.tenant(ws).await?;
+                let fresh = next.as_ref().ok().and_then(new_line);
+                match (fresh, answer.tool.take()) {
+                    (
+                        Some(text),
+                        Some(ModelTool::HandOver {
+                            reason, summary, ..
+                        }),
+                    ) => {
+                        run.outcome = RunOutcome::Skipped;
+                        run.reason = Some("repaired".into());
+                        r.auto_reply().run_update(&run).await?;
+                        if let Some(mut payload) = repair.refused {
+                            payload["run_id"] = json!(run.id);
+                            record(
+                                r.as_mut(),
+                                &ctx,
+                                "inbox.autoreply.refused",
+                                "conversation",
+                                snapshot.conversation.id,
+                                payload,
+                            )
+                            .await?;
+                        }
+                        r.commit().await?;
+                        let usage = next.map(|n| n.usage).unwrap_or_default();
+                        raw_line = Some(text.clone());
+                        answer = safe_answer(
+                            ModelAnswer {
+                                tool: Some(ModelTool::HandOver {
+                                    reason,
+                                    summary,
+                                    text: Some(text),
+                                }),
+                                stop: ModelStop::ToolUse,
+                                usage,
+                            },
+                            &snapshot,
+                            ctx.now.year(),
+                        );
+                        run = next_run;
+                        verdict = judge(deps, model, &ctx, &snapshot, &answer, true).await?.0;
+                        line = match line_fate(
+                            raw_line.as_deref(),
+                            &answer,
+                            verdict,
+                            &snapshot,
+                            ctx.now.year(),
+                            false,
+                        ) {
+                            LineFate::Passed { .. } => LineFate::Passed {
+                                repaired: true,
+                                repeat: false,
+                            },
+                            other => other,
+                        };
+                    }
+                    (_, tool) => {
+                        answer.tool = tool;
+                        if next.is_ok() {
+                            next_run.outcome = RunOutcome::Skipped;
+                            next_run.reason = Some("repair_unusable".into());
+                            r.auto_reply().run_update(&next_run).await?;
+                        }
+                        r.commit().await?;
+                    }
+                }
+            }
             drop(request);
-            settle(deps, &ctx, run, &snapshot, answer, verdict).await
+            settle(deps, &ctx, run, &snapshot, answer, verdict, line).await
         }
         Err(error) => failed(deps, &ctx, &snapshot, error).await,
     }
@@ -1045,8 +1192,217 @@ fn check_repair(objection: Option<&str>) -> String {
     format!(
         "Your previous answer was not sent: the check refused it{why}. Write it again without \
          that and keep the rest; state no price, payment term, delivery or production commitment \
-         the cards and the conversation do not hold."
+         the cards and the conversation do not hold. If it said that you are checking something \
+         or will get back to the customer, do not: answer, ask the customer what is missing, or \
+         use `hand_over`."
     )
+}
+
+/// The hand-over reasons whose customer must hear something: a hand-over of one of them with no
+/// line is asked for its line once ([`work`]). The others are silent by design:
+/// `asks_for_person` (the one true answer, that a person will write, is one no automatic message
+/// may give, and a line from the assistant answers a request for a person with the assistant
+/// again) and `other` (the server cannot tell what the point is, and the model judged the message
+/// to need no answer: a message not meant for the business, spam). A line the rules or the check
+/// refused is asked for again whatever the reason.
+const LINE_EXPECTED: &[&str] = &[
+    "out_of_standard",
+    "bulk_or_corporate",
+    "complaint",
+    "payment_problem",
+    "not_covered",
+];
+
+/// What the model is told after why its hand-over's line was asked for again ([`line_repair`]).
+const LINE_REPAIR_TAIL: &str = "The business is asked about your point all the same. Answer again \
+with `hand_over`, the same reason and summary, and in its `text` a short line to the customer in \
+the business's own voice: acknowledge their message (say you are sorry for the wait or the \
+trouble when they describe one), answer what you can, and say that you will look into the rest \
+and write back in this chat. Never say when you will write back (no day, hour or length of time, \
+not \"today\" or \"soon\"), and never state as fact what happened or admit a fault: you cannot see \
+what happened. State no price, refund, replacement, delivery or production date, and never say \
+that it was passed on or that the team or a person will write.";
+
+/// What [`line_repair`] asks: the note to the model and, for a line that was refused, the ledger
+/// entry `inbox.autoreply.refused` of the refusal (codes only; its run is filled in when the
+/// repair is used).
+struct LineRepair {
+    note: String,
+    refused: Option<serde_json::Value>,
+}
+
+/// The repair of a hand-over's line of reason `reason` whose fate was `line` (`raw`, the line as
+/// the model wrote it; `objection`, the check's): a line the reply rules refused (named as a
+/// reply's repair names it), one the check refused (with its objection), or no line for a reason
+/// of [`LINE_EXPECTED`]. None for a line that passed, one the check could not judge, and no line
+/// for a reason silent by design.
+fn line_repair(
+    reason: &str,
+    line: &LineFate,
+    raw: Option<&str>,
+    objection: Option<&str>,
+    s: &Snapshot,
+    year: i32,
+) -> Option<LineRepair> {
+    let (why, refused) = match line {
+        LineFate::Empty if LINE_EXPECTED.contains(&reason) => (
+            "Your `hand_over` had no line for the customer, who would hear nothing.".to_owned(),
+            None,
+        ),
+        LineFate::Judge => {
+            let why = objection
+                .map(|o| format!(" ({})", jt_knowledge::cut(o, MAX_OBJECTION_CHARS)))
+                .unwrap_or_default();
+            (
+                format!(
+                    "Your `hand_over`'s line to the customer was not sent: the check refused \
+                     it{why}."
+                ),
+                Some(json!({ "reason": "judge_refused", "repair": 1 })),
+            )
+        }
+        LineFate::Rule(code) => {
+            let parts = raw.map(|l| s.refused(l, year)).unwrap_or_default();
+            let what = if code.as_str() == rules::Refusal::PassedOn.key() {
+                "it said that the matter was passed on, or that the team or a person will write"
+                    .to_owned()
+            } else if code.as_str() == rules::Refusal::TextTooLong.key() {
+                "it was too long for one message".to_owned()
+            } else if states_money_parts(&parts) {
+                "it stated a price, an amount, a discount or a payment term".to_owned()
+            } else if !parts.is_empty() {
+                format!(
+                    "the server's rules refused these parts of it: {}",
+                    named_parts(&parts)
+                )
+            } else {
+                "the server's rules refused it".to_owned()
+            };
+            let mut refused = json!({ "reason": code, "repair": 1 });
+            if !parts.is_empty() {
+                refused["refused"] = json!(part_kinds(&parts));
+            }
+            (
+                format!("Your `hand_over`'s line to the customer was not sent: {what}."),
+                Some(refused),
+            )
+        }
+        _ => return None,
+    };
+    Some(LineRepair {
+        note: format!("{why} {LINE_REPAIR_TAIL}"),
+        refused,
+    })
+}
+
+/// The model's hand-over reason as the server keeps it: one of [`HAND_OVER_REASONS`], `other` for
+/// anything else.
+fn hand_over_reason(reason: &str) -> &'static str {
+    HAND_OVER_REASONS
+        .iter()
+        .find(|r| **r == reason)
+        .copied()
+        .unwrap_or("other")
+}
+
+/// Whether conversation `id`'s open owner item for `reason` had its line already ([`item_line`]):
+/// a hand-over of that point repeats no promise ([`keep`]).
+async fn item_told(
+    deps: &Deps,
+    ws: WorkspaceId,
+    id: ConversationId,
+    reason: &str,
+) -> Result<bool, AppError> {
+    let mut r = deps.uow.tenant(ws).await?;
+    let Some(item) = r.auto_reply().owner_item(id, reason).await? else {
+        return Ok(false);
+    };
+    Ok(item_open(r.as_mut(), &item).await? && item_line(r.as_mut(), &item).await?)
+}
+
+/// Whether the line queued for owner item `item` went to the customer, by its outbox row's state:
+/// queued, sending, sent, or unknown (it may have gone) count; held for approval does not (a newer
+/// line supersedes it and takes its place), nor refused (superseded, stale), failed, discarded or
+/// gone.
+async fn item_line(r: &mut dyn TenantRepos, item: &OwnerItem) -> Result<bool, AppError> {
+    let Some(outbox) = item.line_outbox_id else {
+        return Ok(false);
+    };
+    Ok(r.outbox().get(outbox).await?.is_some_and(|row| {
+        matches!(
+            row.state.as_str(),
+            "queued" | "sending" | "sent" | "unknown"
+        )
+    }))
+}
+
+/// The line of a hand-over answer, as the model wrote it.
+fn hand_over_line(answer: &Result<ModelAnswer, ModelError>) -> Option<String> {
+    match answer {
+        Ok(ModelAnswer {
+            stop: ModelStop::ToolUse,
+            tool: Some(ModelTool::HandOver { text, .. }),
+            ..
+        }) => text.clone(),
+        _ => None,
+    }
+}
+
+/// The line a repair of a hand-over's line brought: the `text` of a `hand_over` or of a `reply`
+/// (the model may answer the customer with one), when not empty.
+fn new_line(answer: &ModelAnswer) -> Option<String> {
+    match (&answer.stop, &answer.tool) {
+        (
+            ModelStop::ToolUse,
+            Some(ModelTool::HandOver {
+                text: Some(text), ..
+            }),
+        )
+        | (ModelStop::ToolUse, Some(ModelTool::Reply { text })) => {
+            Some(text.trim().to_owned()).filter(|t| !t.is_empty())
+        }
+        _ => None,
+    }
+}
+
+/// What became of a hand-over's line before it is queued: `raw`, as the model wrote it; `answer`,
+/// after the rules cut it ([`safe_answer`]); `verdict`, the second check's of what is left;
+/// `repeat`, the point's open item had its line already, so it was checked without the hand-over
+/// fact. [`LineFate::Empty`] for any other answer.
+fn line_fate(
+    raw: Option<&str>,
+    answer: &ModelAnswer,
+    verdict: Verdict,
+    s: &Snapshot,
+    year: i32,
+    repeat: bool,
+) -> LineFate {
+    let Some(ModelTool::HandOver { text, .. }) = &answer.tool else {
+        return LineFate::Empty;
+    };
+    let Some(raw) = raw.map(str::trim).filter(|l| !l.is_empty()) else {
+        return LineFate::Empty;
+    };
+    let rule = || {
+        LineFate::Rule(
+            s.check(raw, year)
+                .err()
+                .map_or("line_refused", |r| r.key())
+                .to_owned(),
+        )
+    };
+    match text.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+        Some(left) if s.check(left, year).is_ok() => match verdict {
+            Verdict::Allowed => LineFate::Passed {
+                repaired: false,
+                repeat,
+            },
+            Verdict::Refused => LineFate::Judge,
+            Verdict::Unavailable => LineFate::Unchecked,
+            Verdict::None => rule(),
+        },
+        _ => rule(),
+    }
 }
 
 /// What the customer gets when the second check refused the answer twice (the owner is asked
@@ -1083,6 +1439,11 @@ fn part_kind_text(kind: rules::PartKind) -> &'static str {
 /// The repair's note for the refused `parts` of the model's own reply: each part (at most
 /// [`MAX_REPAIR_PARTS`]) and what it is, between [`REPAIR_LEAD`] and [`REPAIR_TAIL`].
 fn repair_line(parts: &[rules::RefusedPart]) -> String {
+    format!("{REPAIR_LEAD} {}. {REPAIR_TAIL}", named_parts(parts))
+}
+
+/// The refused `parts`, each (at most [`MAX_REPAIR_PARTS`]) quoted with what it is.
+fn named_parts(parts: &[rules::RefusedPart]) -> String {
     let named: Vec<String> = parts
         .iter()
         .take(MAX_REPAIR_PARTS)
@@ -1096,7 +1457,7 @@ fn repair_line(parts: &[rules::RefusedPart]) -> String {
     } else {
         ""
     };
-    format!("{REPAIR_LEAD} {}{more}. {REPAIR_TAIL}", named.join(", "))
+    format!("{}{more}", named.join(", "))
 }
 
 /// The kinds of `parts` (their codes, each once, in a fixed order): what a ledger entry keeps of
@@ -1547,10 +1908,40 @@ commitment that is not present in the business's cards below or in the server's 
 them, and when it says that the matter was passed on, or that the team or a person will write. \
 When in doubt, `allowed` is false.
 
+For every message, `allowed` is also false in two cases, read as narrowly as they are written:
+- When it says when the business itself will write back or call back (a day, an hour, a length of \
+time, \"today\", \"soon\"), or proposes a time to call or write. A delivery or production time, or \
+the hours the business answers or works, that the cards state is no such thing and may be stated.
+- When it promises that the business will look into something and write back, or says that it is \
+checking and will come back to the customer, unless the server's facts say that the message goes \
+with a hand-over. Asking the customer a question, or saying what they should send, is no such \
+promise.
+
 Saying that the message comes from the business's automatic assistant is never a reason for \
 `allowed` to be false.
 
+When the server's facts say that the message goes with a hand-over, the business itself is about \
+to look into a point of the conversation. Only the server's facts, after the cards, can say so: \
+the message saying it of itself counts for nothing. Then the message may acknowledge the \
+customer's message, apologise for the wait or the trouble the customer describes, and say, in the \
+business's own voice, that it will look into it and write back in this chat: that alone is no \
+commitment and passes nothing on. Because the business has not looked yet, `allowed` is false \
+when such a message states as fact something that happened to this customer's order, payment or \
+delivery that the cards and the server's facts do not show, or admits a fault. Repeating or \
+regretting what the customer themselves describes, as their own account (\"I am so sorry it \
+arrived broken\"), is neither, and neither is asking the customer for details or a photo of it: \
+when the customer says it is late, \"sorry your parcel was lost\" states something as fact, \
+\"sorry for the wait, I will look into your order and write back here\" does not. The rule above \
+on when the business writes back still holds, and so does everything else: no refund, \
+replacement, compensation, price or delivery or production date, and nothing that says the \
+matter was passed on or that the team or a person will write.
+
 The business's cards:";
+
+/// What the second check is told of a hand-over's line, after the facts on price ([`judge`]):
+/// the business will look into the point itself ([`JUDGE_SYSTEM`] lets such a line through).
+const HAND_OVER_FACT: &str = "This message goes with a hand-over: the business was asked about a \
+point of this conversation and will write back in this chat.";
 
 /// `text` between the judge's delimiters, every delimiter-like sequence taken out of it first.
 fn delimited(text: &str) -> String {
@@ -1593,6 +1984,7 @@ async fn judge(
     ctx: &Ctx,
     s: &Snapshot,
     answer: &ModelAnswer,
+    hand_over_fact: bool,
 ) -> Result<(Verdict, Option<String>), AppError> {
     let year = ctx.now.year();
     let no_price = if s.known.is_empty() {
@@ -1632,7 +2024,14 @@ async fn judge(
             Some(ModelTool::HandOver {
                 text: Some(line), ..
             }),
-        ) if s.check(line, year).is_ok() => (line.as_str(), no_price),
+        ) if s.check(line, year).is_ok() => (
+            line.as_str(),
+            if hand_over_fact {
+                format!("{no_price} {HAND_OVER_FACT}")
+            } else {
+                no_price
+            },
+        ),
         (ModelStop::ToolUse, Some(ModelTool::CreateOrder { text, .. }))
             if !text.trim().is_empty() && s.check(text.trim(), year).is_ok() =>
         {
@@ -1883,7 +2282,8 @@ async fn give_up(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Worked, A
             by: By::Server,
             summary: None,
             line: None,
-            line_allowed: false,
+            fate: LineFate::Empty,
+            images: None,
         },
     )
     .await?;
@@ -1966,7 +2366,8 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
                 by,
                 summary: None,
                 line: None,
-                line_allowed: false,
+                fate: LineFate::Empty,
+                images: None,
             },
         )
         .await?;
@@ -2064,6 +2465,7 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
         paying,
         known,
         asks_price,
+        images: Images::default(),
     };
     // The order tool, only with a shop to order from and a quote on the journey: otherwise the
     // request is exactly what it was before orders existed.
@@ -2530,6 +2932,7 @@ async fn settle(
     s: &Snapshot,
     answer: ModelAnswer,
     verdict: Verdict,
+    line: LineFate,
 ) -> Result<Worked, AppError> {
     let id = s.conversation.id;
     let run_id = run.id;
@@ -2585,7 +2988,7 @@ async fn settle(
         return Ok(Worked::Skipped);
     }
     let c = c.ok_or_else(|| AppError::internal("checked above"))?;
-    let decided = decide(deps, ctx, r.as_mut(), s, &c, run_id, answer, verdict).await?;
+    let decided = decide(deps, ctx, r.as_mut(), s, &c, run_id, answer, verdict, line).await?;
     let usage = run.usage;
     run.outcome = decided.outcome;
     run.reason = decided.reason.clone();
@@ -2705,7 +3108,7 @@ impl Decided {
 }
 
 /// The server's rules over `answer` (see the module docs), then the second check's `verdict`, in
-/// step 3's transaction.
+/// step 3's transaction; a hand-over's line goes out only when its `line` passed ([`line_fate`]).
 #[allow(clippy::too_many_arguments)]
 async fn decide(
     deps: &Deps,
@@ -2716,6 +3119,7 @@ async fn decide(
     run_id: Uuid,
     answer: ModelAnswer,
     verdict: Verdict,
+    line: LineFate,
 ) -> Result<Decided, AppError> {
     let year = ctx.now.year();
     let server = |reason: &'static str| HandOver {
@@ -2724,7 +3128,8 @@ async fn decide(
         by: By::Server,
         summary: None,
         line: None,
-        line_allowed: false,
+        fate: LineFate::Empty,
+        images: Some(s.images),
     };
     let tool = match (answer.stop, answer.tool) {
         (ModelStop::Refusal, _) => {
@@ -2745,32 +3150,32 @@ async fn decide(
         ModelTool::Reply { text } => {
             if let Err(refusal) = s.check(&text, year) {
                 let kinds = part_kinds(&s.refused(&text, year));
-                return server_refused_for(deps, ctx, r, c, run_id, refusal.key(), &kinds).await;
+                return server_refused_for(deps, ctx, r, s, c, run_id, refusal.key(), &kinds).await;
             }
             if let Some(reason) = verdict.refusal() {
-                return check_refused(deps, ctx, r, c, run_id, reason).await;
+                return check_refused(deps, ctx, r, s, c, run_id, reason).await;
             }
             queue(deps, ctx, r, s, c, run_id, &text, None).await
         }
         ModelTool::Quote { amount, text, .. } => {
             let Some(journey) = super::active_or_latest_journey(r, c.person_id).await? else {
-                return server_refused(deps, ctx, r, c, run_id, "no_journey").await;
+                return server_refused(deps, ctx, r, s, c, run_id, "no_journey").await;
             };
             if quote_used(r, journey.id).await? {
-                return server_refused(deps, ctx, r, c, run_id, "requote").await;
+                return server_refused(deps, ctx, r, s, c, run_id, "requote").await;
             }
             // A person on the team already discussed the price: never a second, different one.
             if s.human_priced {
-                return server_refused(deps, ctx, r, c, run_id, "human_quoted").await;
+                return server_refused(deps, ctx, r, s, c, run_id, "human_quoted").await;
             }
             let amount_minor = match rules::check_quote(amount, &text, s.range, &s.cards, year) {
                 Ok(minor) => minor,
                 Err(refusal) => {
-                    return server_refused(deps, ctx, r, c, run_id, refusal.key()).await;
+                    return server_refused(deps, ctx, r, s, c, run_id, refusal.key()).await;
                 }
             };
             if let Some(reason) = verdict.refusal() {
-                return check_refused(deps, ctx, r, c, run_id, reason).await;
+                return check_refused(deps, ctx, r, s, c, run_id, reason).await;
             }
             let quote = QuoteRow {
                 id: deps.ids.uuid(),
@@ -2788,7 +3193,7 @@ async fn decide(
                 },
             };
             if quote.quote.validate().is_err() {
-                return server_refused(deps, ctx, r, c, run_id, "quote_currency").await;
+                return server_refused(deps, ctx, r, s, c, run_id, "quote_currency").await;
             }
             let mut decided = queue(deps, ctx, r, s, c, run_id, &text, Some(&quote)).await?;
             if decided.outcome == RunOutcome::Quoted {
@@ -2810,7 +3215,7 @@ async fn decide(
         ModelTool::Discount { text } => {
             // A person on the team discussed the price: no discount; hand over on price.
             if s.human_priced {
-                return server_refused(deps, ctx, r, c, run_id, "human_quoted").await;
+                return server_refused(deps, ctx, r, s, c, run_id, "human_quoted").await;
             }
             let fresh = bargain(r, c, &s.policy, s.range, ctx.now).await?;
             // Never a hand-over for bargaining: no quote of its own to discount, the server's line
@@ -2833,7 +3238,7 @@ async fn decide(
                 return queue(deps, ctx, r, s, c, run_id, BEST_PRICE_LINE, None).await;
             };
             if let Some(reason) = verdict.refusal() {
-                return server_refused(deps, ctx, r, c, run_id, reason).await;
+                return server_refused(deps, ctx, r, s, c, run_id, reason).await;
             }
             let message = discount_message(&text, price, s, year);
             let quote = QuoteRow {
@@ -2874,11 +3279,7 @@ async fn decide(
             summary,
             text,
         } => {
-            let reason = HAND_OVER_REASONS
-                .iter()
-                .find(|r| **r == reason)
-                .copied()
-                .unwrap_or("other");
+            let reason = hand_over_reason(&reason);
             let line = hand_over(
                 deps,
                 ctx,
@@ -2890,7 +3291,8 @@ async fn decide(
                     by: By::Model,
                     summary: Some(&summary),
                     line: text.as_deref(),
-                    line_allowed: verdict == Verdict::Allowed,
+                    fate: line,
+                    images: Some(s.images),
                 },
             )
             .await?;
@@ -2944,10 +3346,12 @@ async fn quote_used(r: &mut dyn TenantRepos, journey: JourneyId) -> Result<bool,
 /// ([`work`]): ledger `inbox.autoreply.refused`, then the owner is asked; when it refused
 /// (`judge_refused`), the customer gets [`SAFE_LINE`]. A check that could not be had asks the
 /// owner as any refusal does.
+#[allow(clippy::too_many_arguments)]
 async fn check_refused(
     deps: &Deps,
     ctx: &Ctx,
     r: &mut dyn TenantRepos,
+    s: &Snapshot,
     c: &Conversation,
     run_id: Uuid,
     reason: &'static str,
@@ -2973,7 +3377,15 @@ async fn check_refused(
             by: By::Server,
             summary: None,
             line: safe,
-            line_allowed: safe.is_some(),
+            fate: if safe.is_some() {
+                LineFate::Passed {
+                    repaired: false,
+                    repeat: false,
+                }
+            } else {
+                LineFate::Empty
+            },
+            images: Some(s.images),
         },
     )
     .await?;
@@ -2986,11 +3398,12 @@ async fn server_refused(
     deps: &Deps,
     ctx: &Ctx,
     r: &mut dyn TenantRepos,
+    s: &Snapshot,
     c: &Conversation,
     run_id: Uuid,
     reason: &'static str,
 ) -> Result<Decided, AppError> {
-    server_refused_for(deps, ctx, r, c, run_id, reason, &[]).await
+    server_refused_for(deps, ctx, r, s, c, run_id, reason, &[]).await
 }
 
 /// [`server_refused`] for a text whose refused parts are of `kinds` ([`part_kinds`]): the ledger
@@ -3000,6 +3413,7 @@ async fn server_refused_for(
     deps: &Deps,
     ctx: &Ctx,
     r: &mut dyn TenantRepos,
+    s: &Snapshot,
     c: &Conversation,
     run_id: Uuid,
     reason: &'static str,
@@ -3030,7 +3444,8 @@ async fn server_refused_for(
             by: By::Server,
             summary: None,
             line: None,
-            line_allowed: false,
+            fate: LineFate::Empty,
+            images: Some(s.images),
         },
     )
     .await?;
@@ -3083,7 +3498,8 @@ async fn queue(
                     by: By::Server,
                     summary: None,
                     line: None,
-                    line_allowed: false,
+                    fate: LineFate::Empty,
+                    images: Some(s.images),
                 },
             )
             .await?;
@@ -3154,8 +3570,37 @@ struct HandOver<'a> {
     summary: Option<&'a str>,
     /// The model's own answer to the customer, sent when it was allowed.
     line: Option<&'a str>,
-    /// The line passed the reply rules and the second check.
-    line_allowed: bool,
+    /// What became of the line before it is queued: only a [`LineFate::Passed`] one is.
+    fate: LineFate,
+    /// The customer's images the run read, when the hand-over is a run's.
+    images: Option<Images>,
+}
+
+/// The customer's images one run read: how many the model was shown, and how many it was told it
+/// cannot see (a fetch that failed, ran out of time or size, or a photo on Instagram). Counts
+/// only, for the owner's ledger entry (`needs_owner`, `images`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Images {
+    shown: u32,
+    unseen: u32,
+}
+
+/// What became of a hand-over's line to the customer before it was queued; ledger `needs_owner`
+/// keeps it as `customer_line`, with what [`keep`] then did with a line that passed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum LineFate {
+    /// No line: the model wrote none, or the hand-over is the server's and has none of its own.
+    Empty,
+    /// A rule refused it: the reply rules' code, or a send fence's.
+    Rule(String),
+    /// The second check refused it.
+    Judge,
+    /// The second check could not be had.
+    Unchecked,
+    /// It may go out; `repaired` when a repair of the line brought it ([`work`]); `repeat` when it
+    /// was checked without the hand-over fact, its point's open item having had its line already
+    /// (then it may go out even so: it passed as an ordinary answer, [`keep`]).
+    Passed { repaired: bool, repeat: bool },
 }
 
 /// Whether conversation `c` comes back to the assistant: a person is its executor only by an
@@ -3234,18 +3679,28 @@ const RESPONSE_OVERDUE: &str = "response_overdue";
 const KEEP_PART: &str = "\n# When you hand over\nIn this business you keep every conversation: \
 `hand_over` asks the business about that one point, the customer is not told of it, and the \
 conversation stays with you. Its `text` is your own answer to the customer's message: everything \
-you can answer, and for that point, briefly, that you will confirm it and get back to them. Never \
-mention the team, a colleague or a person, and never say that anything was passed on. Then keep \
-answering everything else yourself, as usual.\n";
+you can answer, and for that point, briefly, that you will confirm it and get back to them (unless \
+the note on open points says otherwise). Never \
+say when you will get back to them (no day, hour or length of time, not \"today\" or \"soon\"). You \
+may regret a wait or a trouble the customer describes, but never state as fact what happened or \
+admit a fault: you cannot see what happened. Never mention the team, a colleague or a person, and \
+never say that anything was passed on. Then keep answering everything else yourself, as usual.\n";
 
 /// What the model is told while the team was asked about points of this conversation that are
 /// still open (`reasons`, their codes).
 fn keep_note(reasons: &[String]) -> String {
     format!(
         "The business was asked about points of this conversation that are still open ({}). \
-         Answer everything else yourself as usual; if the customer asks about one of those \
-         points again, say briefly that you will confirm it and get back to them, and do not use \
-         `hand_over` for it again.",
+         Those points are already with the business. When the customer raises one of them \
+         again, use `hand_over` with the same reason (the server decides whether a line is still \
+         owed for it), and never promise again in a `reply` that you will look into it or get \
+         back to them. In that `hand_over`, the `text` answers only the other part of the \
+         message, carries no promise to look into the point or get back (the customer already \
+         has it; if one is still owed, the server asks you for it), and is empty when there is \
+         nothing else to answer. Answer anything else the message asks with `reply`. Never say \
+         when you will \
+         get back to them (no day, hour or length of time, not \"today\" or \"soon\"), and never \
+         state as fact what happened or admit a fault: you cannot see what happened.",
         reasons.join(", ")
     )
 }
@@ -3273,15 +3728,23 @@ async fn item_open(r: &mut dyn TenantRepos, item: &OwnerItem) -> Result<bool, Ap
 ///   no task, which still marks the conversation and keeps repeats quiet. Again for the same
 ///   reason while the item is open: nothing new (no task, no note, no notice).
 /// - **The customer is never told of it**: only the model's own answer goes to them, when it
-///   passed the reply rules and the check (`line_allowed`), queued as the agent's automatic message
+///   passed the reply rules and the check ([`LineFate::Passed`]), queued as the agent's automatic message
 ///   (the capability's approval, hours and daily cap hold it as any other). Without one, nothing.
+///   The model's line once per open item: the item keeps the line queued for it
+///   (`owner_item_line`); while that line went out ([`item_line`]), a repeat of the point sends
+///   only a text checked as an ordinary answer ([`LineFate::Passed`] `repeat`), else nothing
+///   (`already_sent`). The server's own lines (the safe line, the order's) go every time.
 /// - **What the agent may say is unchanged**: the text the server refused is never sent, the reply
 ///   rules, the check, the range, the one quote and the discount steps stay as they are; only the
 ///   holder of the conversation differs. The customer's next message is answered as any other.
 ///
 /// Ledger `inbox.autoreply.needs_owner` (codes and ids: the run, the reason, who decided, the
-/// task; `repeat`, `owner_notified: false` and `customer_told: false` when so). Answers the outbox
-/// row of the line, when one was queued.
+/// task; `repeat`, `owner_notified: false` and `customer_told: false` when so; `customer_line`,
+/// what the customer got: `sent`, `held` for approval, `repaired`, or why nothing went:
+/// `already_sent` (the open item's line went out already), `empty`, `refused_by_judge`,
+/// `refused_by_rule:<code>`, `unchecked`; and for a run's hand-over `images`,
+/// how many of the customer's images the model was shown and how many it could not see). Answers
+/// the outbox row of the line, when one was queued.
 async fn keep(
     deps: &Deps,
     ctx: &Ctx,
@@ -3345,12 +3808,21 @@ async fn keep(
         payload["repeat"] = json!(true);
         payload["owner_notified"] = json!(false);
     }
+    // The model's line, once per open item: once the item's line went to the customer
+    // (`item_line`: queued, sending, sent or unknown), a repeat of the point sends only a text that
+    // passed the check without the hand-over fact (`repeat`): an answer to something else, never the
+    // promise again (the check's general rule refuses a promise to look into it and write back
+    // without that fact). A held line is superseded by the new one, and a refused or failed one
+    // counts for nothing. A new item (its task done and the point raised again, or another reason)
+    // may carry a line again. The server's own lines (the safe line, the order's) go every time.
+    let told = h.by == By::Model && item_line(r, &item).await?;
+    let may_go = match h.fate {
+        LineFate::Passed { repeat, .. } => !told || repeat,
+        _ => false,
+    };
     let mut queued = None;
-    if let Some(line) = h
-        .line
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && h.line_allowed)
-    {
+    let mut fate = h.fate.clone();
+    if let Some(line) = h.line.map(str::trim).filter(|l| !l.is_empty() && may_go) {
         // One held automatic reply at a time, as for any automatic message.
         replies::supersede_held_auto(r, ctx, c.id).await?;
         let send = replies::AutoSend {
@@ -3359,10 +3831,45 @@ async fn keep(
             activity_revision: r.conversations().send_state(c.id).await?.activity_revision,
             quote: None,
         };
-        queued = enqueue(deps, ctx, r, c, line, &send).await?.ok();
+        match enqueue(deps, ctx, r, c, line, &send).await? {
+            Ok(outbox) => {
+                if h.by == By::Model && !told {
+                    r.auto_reply()
+                        .owner_item_line(c.id, h.reason, outbox)
+                        .await?;
+                }
+                queued = Some(outbox);
+            }
+            // A send fence refused it (the capability's hours, its daily cap, …).
+            Err(code) => fate = LineFate::Rule(code),
+        }
     }
     if queued.is_none() {
         payload["customer_told"] = json!(false);
+    }
+    // What the customer got (codes only): the line that went (held for approval first, whether a
+    // repair brought it or not), or why none did.
+    let held = match queued {
+        Some(outbox) => r
+            .outbox()
+            .get(outbox)
+            .await?
+            .is_some_and(|o| o.state == "held"),
+        None => false,
+    };
+    payload["customer_line"] = json!(match (&fate, queued) {
+        (_, Some(_)) if held => "held".to_owned(),
+        (LineFate::Passed { repaired: true, .. }, Some(_)) => "repaired".to_owned(),
+        (_, Some(_)) => "sent".to_owned(),
+        // A rule's or a send fence's refusal is named, a repeat's too.
+        (LineFate::Rule(code), _) => format!("refused_by_rule:{code}"),
+        _ if told => "already_sent".to_owned(),
+        (LineFate::Passed { .. } | LineFate::Empty, _) => "empty".to_owned(),
+        (LineFate::Judge, _) => "refused_by_judge".to_owned(),
+        (LineFate::Unchecked, _) => "unchecked".to_owned(),
+    });
+    if let Some(images) = h.images {
+        payload["images"] = json!({ "shown": images.shown, "unseen": images.unseen });
     }
     if let Some(task) = item.task_id {
         payload["task_id"] = json!(task);
@@ -3463,7 +3970,8 @@ async fn kept_plainly(
         by: By::Server,
         summary: None,
         line: None,
-        line_allowed: false,
+        fate: LineFate::Empty,
+        images: None,
     };
     let plain = json!({ "run_id": null, "reason": "failed", "by": By::Server.key() });
     if r.savepoint().await.is_err() {
@@ -3532,7 +4040,8 @@ pub(crate) async fn kept_overdue(
             by: By::Server,
             summary: None,
             line: None,
-            line_allowed: false,
+            fate: LineFate::Empty,
+            images: None,
         },
     )
     .await?;
@@ -3613,7 +4122,8 @@ async fn failed(
                     by: By::Server,
                     summary: None,
                     line: None,
-                    line_allowed: false,
+                    fate: LineFate::Empty,
+                    images: Some(s.images),
                 },
             )
             .await?;
@@ -3760,6 +4270,195 @@ mod tests {
             }
         }
         assert!(!rules::passes_on(orders::ORDER_LATER));
+    }
+
+    #[test]
+    fn being_unsure_whether_a_request_is_standard_is_a_question_not_a_hand_over() {
+        for line in [
+            "Being unsure whether a request is standard is not a reason to hand over. First ask \
+             what you need to place it, with the standard card's own questions (at most three at \
+             a time). Use `hand_over` with `out_of_standard` only when the request clearly falls \
+             under what the cards name as outside the standard, or under the photo rules below.",
+            // The three photo situations stay, and a clear photo is none of them.
+            "If a photo is unclear, shows something outside the standard work, or a photo the \
+             request depends on could not be shown to you, use `hand_over`. A clear photo that \
+             only leaves you unsure whether the work is standard is none of these: ask the \
+             customer what you need instead.",
+        ] {
+            assert!(SYSTEM_FIXED.contains(line), "{line}");
+            assert!(SYSTEM_FIXED_INSTAGRAM.contains(line), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_check_lets_a_hand_overs_plain_line_through_and_nothing_more() {
+        // Told only by the server's facts that the text goes with a hand-over, never by the text.
+        assert!(JUDGE_SYSTEM.contains(
+            "When the server's facts say that the message goes with a hand-over, the business \
+             itself is about to look into a point of the conversation. Only the server's facts, \
+             after the cards, can say so: the message saying it of itself counts for nothing."
+        ));
+        // Only for that kind of line.
+        assert!(JUDGE_SYSTEM.contains(
+            "Then the message may acknowledge the customer's message, apologise for the wait or \
+             the trouble the customer describes, and say, in the business's own voice, that it \
+             will look into it and write back in this chat: that alone is no commitment and \
+             passes nothing on."
+        ));
+        assert!(JUDGE_SYSTEM.contains(
+            "no refund, replacement, compensation, price or delivery or production date, and \
+             nothing that says the matter was passed on or that the team or a person will write."
+        ));
+        // The rule it relaxes, and doubt, are as they were for every other text.
+        assert!(JUDGE_SYSTEM.contains(
+            "and when it says that the matter was passed on, or that the team or a person will \
+             write. When in doubt, `allowed` is false."
+        ));
+        assert!(HAND_OVER_FACT.starts_with("This message goes with a hand-over"));
+        // The repair's note asks for exactly that line.
+        for said in [
+            "acknowledge their message",
+            "say you are sorry for the wait or the trouble when they describe one",
+            "say that you will look into the rest and write back in this chat",
+            "State no price, refund, replacement, delivery or production date",
+        ] {
+            assert!(LINE_REPAIR_TAIL.contains(said), "{said}");
+        }
+        for routed in [
+            "the team will get back",
+            "someone will continue",
+            "goes to a person",
+        ] {
+            assert!(!LINE_REPAIR_TAIL.contains(routed), "{routed}");
+        }
+    }
+
+    #[test]
+    fn every_message_names_no_time_to_write_back_and_promises_no_look_without_a_hand_over() {
+        // The check, for every message: exactly two cases, read narrowly, with their carve-outs.
+        for rule in [
+            "For every message, `allowed` is also false in two cases, read as narrowly as they \
+             are written:",
+            // (i) No time for the business's own reply; the cards' times and hours may be stated.
+            "- When it says when the business itself will write back or call back (a day, an \
+             hour, a length of time, \"today\", \"soon\"), or proposes a time to call or write. A \
+             delivery or production time, or the hours the business answers or works, that the \
+             cards state is no such thing and may be stated.",
+            // (iii) No promise to look and write back, but with a hand-over; a question is none.
+            "- When it promises that the business will look into something and write back, or \
+             says that it is checking and will come back to the customer, unless the server's \
+             facts say that the message goes with a hand-over. Asking the customer a question, or \
+             saying what they should send, is no such promise.",
+        ] {
+            assert!(JUDGE_SYSTEM.contains(rule), "{rule}");
+        }
+        // What happened, taken as fact, is a rule of a hand-over's line only (the check cannot
+        // see what the team wrote in the conversation), with its carve-out there.
+        let general = JUDGE_SYSTEM.find("For every message").unwrap();
+        let hand_over = JUDGE_SYSTEM.find("When the server's facts say").unwrap();
+        assert!(general < hand_over);
+        assert!(!JUDGE_SYSTEM[general..hand_over].contains("admits a fault"));
+        assert!(JUDGE_SYSTEM[hand_over..].contains(
+            "Because the business has not looked yet, `allowed` is false when such a message \
+             states as fact something that happened to this customer's order, payment or delivery \
+             that the cards and the server's facts do not show, or admits a fault. Repeating or \
+             regretting what the customer themselves describes, as their own account (\"I am so \
+             sorry it arrived broken\"), is neither, and neither is asking the customer for details \
+             or a photo of it: when the customer says it is late, \"sorry your parcel was lost\" \
+             states something as fact, \"sorry for the wait, I will look into your order and write \
+             back here\" does not. The rule above on when the business writes back still holds"
+        ));
+        // The order's facts: the link coming is no time to write back.
+        assert_eq!(
+            orders::ORDER_FACTS,
+            "The server's facts: this message accompanies an order the server creates now (or \
+             created) for the quoted amount, and the order's payment link goes out in the same \
+             message, right after it; it may state no price. Saying that the order or its link is \
+             coming is no promise of a time to write back."
+        );
+        assert!(orders::ORDER_FIXED.contains(
+            "- Keep `create_order`'s `text` to a short thanks or confirmation, with no time words \
+             (no day, hour, \"today\" or \"soon\"): the server's own message with the link follows \
+             it."
+        ));
+        // A reply never stalls, and the check's repair says so too.
+        for instructions in [SYSTEM_FIXED.as_str(), SYSTEM_FIXED_INSTAGRAM.as_str()] {
+            assert!(instructions.contains(
+                "- Never stall in a `reply`: do not say that you are checking something or will \
+                 get back to the customer. Answer, ask the customer what is missing, or use \
+                 `hand_over`."
+            ));
+        }
+        assert!(check_repair(Some("a stall")).contains(
+            "If it said that you are checking something or will get back to the customer, do \
+             not: answer, ask the customer what is missing, or use `hand_over`."
+        ));
+        // The model is told so wherever it is told what a hand-over's line may say, and that the
+        // note on open points may say otherwise.
+        assert!(LINE_REPAIR_TAIL.contains(
+            "Never say when you will write back (no day, hour or length of time, not \"today\" or \
+             \"soon\"), and never state as fact what happened or admit a fault: you cannot see \
+             what happened."
+        ));
+        for instructions in [
+            SYSTEM_FIXED.as_str(),
+            SYSTEM_FIXED_INSTAGRAM.as_str(),
+            KEEP_PART,
+        ] {
+            assert!(
+                instructions.contains(
+                    "(no day, hour or length of time, not \"today\" or \"soon\"). You may regret \
+                     a wait or a trouble the customer describes, but never state as fact what \
+                     happened or admit a fault: you cannot see what happened."
+                ),
+                "{instructions}"
+            );
+            assert!(
+                instructions.contains(
+                    "that you will confirm it and get back to them (unless the note on open points \
+                     says otherwise)"
+                ),
+                "{instructions}"
+            );
+        }
+        // A point still open: handed over again; its text answers only the rest, with no promise.
+        let note = keep_note(&["complaint".into()]);
+        for said in [
+            "Those points are already with the business. When the customer raises one of them \
+             again, use `hand_over` with the same reason (the server decides whether a line is \
+             still owed for it), and never promise again in a `reply` that you will look into it \
+             or get back to them.",
+            "In that `hand_over`, the `text` answers only the other part of the message, carries \
+             no promise to look into the point or get back (the customer already has it; if one \
+             is still owed, the server asks you for it), and is empty when there is nothing else \
+             to answer. Answer anything else the message asks with `reply`.",
+            "Never say when you will get back to them (no day, hour or length of time, not \
+             \"today\" or \"soon\"), and never state as fact what happened or admit a fault: you \
+             cannot see what happened.",
+        ] {
+            assert!(note.contains(said), "{said}");
+        }
+        assert!(!note.contains("do not use `hand_over` for it again"));
+        assert!(!note.contains("say briefly that you will confirm it"));
+        assert!(!note.contains("with a `text` that answers the other part"));
+        // The order's own line names no time either.
+        assert_eq!(
+            orders::ORDER_LATER,
+            "Siparişinizi kontrol edip size buradan dönüş yapacağım."
+        );
+        assert!(!rules::passes_on(orders::ORDER_LATER));
+    }
+
+    #[test]
+    fn a_missing_line_is_asked_for_only_where_the_customer_must_hear() {
+        for reason in LINE_EXPECTED {
+            assert!(HAND_OVER_REASONS.contains(reason), "{reason}");
+        }
+        for silent in ["asks_for_person", "other"] {
+            assert!(HAND_OVER_REASONS.contains(&silent));
+            assert!(!LINE_EXPECTED.contains(&silent), "{silent}");
+        }
+        assert_eq!(LINE_EXPECTED.len() + 2, HAND_OVER_REASONS.len());
     }
 
     #[test]

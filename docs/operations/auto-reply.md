@@ -139,7 +139,27 @@ window (Instagram's standard messaging window; no message tag is used). Where th
   or with no usable answer, the customer gets "Mesajınızı aldım, bu konuyu netleştirip size
   buradan döneceğim." and the owner is asked (`judge_refused`). A check that could not be had
   asks the owner (`judge_unavailable`). The check is a model call like any other: recorded,
-  counted and paid for.
+  counted and paid for. For every message, the check also refuses two things, read narrowly:
+  saying when the business itself will write back or call back, or proposing a time to (a
+  delivery or production time, or the hours the business answers or works, that the cards state
+  may be stated); and promising that the business will look into something and write back, or
+  saying it is checking and will come back, unless the facts say the text goes with a hand-over
+  (asking the customer a question, or saying what they should send, is no such promise). The model
+  is told never to stall in a reply (answer, ask what is missing, or hand over), and so is the
+  check's repair note. A hand-over's line is checked as one: the server's facts (never the text
+  itself) tell the check the text goes with a hand-over, and it lets through a line that
+  acknowledges the message, apologises for the wait or the trouble the customer describes and
+  says, in the business's own voice, that it will look into it and write back in this chat. Such a
+  line, the business not having looked yet, may not state as fact what happened to the order, the
+  payment or the delivery, or admit a fault (repeating or regretting what the customer describes,
+  as their own account, and asking for details or a photo are fine); this is a rule of hand-over
+  lines only, as the check cannot see what the team wrote in the conversation. A refund, a
+  replacement, a price, a date and anything passed on are still refused. The model is told the
+  same in its instructions, its `hand_over` tool, the repair's note and the note on the open
+  points. An order's line is checked with facts saying the order is created and its payment link
+  goes out in the same message, so saying the link is coming is no promise of a time; the model
+  keeps that line to a short thanks or confirmation. The safe line and the order's own line below
+  are the server's, never checked.
 - **The assistant answers first; a person is the second factor.** It answers every customer
   message that is the latest one of a conversation it serves, whatever a person wrote before (in
   the panel or from the phone's Business App), unless a person has taken the conversation over:
@@ -242,21 +262,52 @@ create or whose link could not go, and the response-time job) does instead:
   or a person will write. What the customer gets is the model's own answer in the hand-over's
   `text` (everything it can answer, and for that point, briefly, that it will confirm it and get
   back to them), sent as the agent's automatic message when it passes the rules and the check
-  (its sentences that pass, when some do not); without one, nothing. A hand-over the server
-  decides (a refusal, a model failure, the limits, the working hours, the response-time job)
-  sends nothing to the customer.
+  (its sentences that pass, when some do not); without one, nothing. A line the rules or the
+  check refused, or none at all for `out_of_standard`, `bulk_or_corporate`, `complaint`,
+  `payment_problem` or `not_covered`, is asked for once more in the same run, with why (one more
+  model call and its check, only within the tick's time and the day's limits, and only when the
+  run asked nothing else again); the new line is checked like any and goes out under the same
+  hand-over, and refused again, nothing goes. `asks_for_person` and `other` with no line stay
+  silent by design: no automatic line may say that a person will write, and a point the model
+  could not name may need no answer. **The model's line, once per open item:** the owner item
+  keeps the line queued for it (`auto_reply_owner_items.line_outbox_id`), and what became of
+  that outbox row decides. Queued, sending, sent or unknown (it may have gone): a repeat of the
+  point sends no other promise. Its text, when it has one, goes through the line's rules and the
+  check without the hand-over fact, so an answer to something else the cards support goes out,
+  and a promise to look into it and write back does not (the check's rule for every message); it
+  is never asked for again (`customer_line`: `sent`, the rule's code when a rule or a send fence
+  stopped it, or `already_sent`). Held for approval: the repeat's line supersedes
+  it and takes its place. Refused (superseded, stale at approval or at the send), failed or
+  discarded: the repeat may send a line as a first one would. A new item (the task done and the
+  point raised again, or another reason) may carry a line again. The server's own lines go
+  every time, as before: the safe line after a reply the check refused twice, and the order's
+  line. Any other hand-over the server decides (a refusal, a model failure, the limits, the
+  working hours, the response-time job) sends nothing to the customer.
 - **The conversation stays the agent's** and the customer's next message is answered as any
   other. The model is told, in the cached workspace part, that a hand-over asks the business about
   one point and keeps the conversation, and, in the conversation's note, which points are still
-  open, so it answers everything else and does not hand the same point over again.
+  open: those are already with the business, so when the customer raises one again it uses
+  `hand_over` with the same reason (the server decides whether a line is still owed), never
+  promises again in a reply, and answers anything else the message asks with a reply. The
+  hand-over's text then answers only the other part of the message, carries no promise to look
+  into the point or get back (the customer already has it; when one is still owed, the server asks
+  for it), and is empty when there is nothing else to answer: a text that promises again is refused
+  whole.
 
 What the agent may say does not change: a price only through `quote` and within the range, the
 one automatic quote per journey, nothing the cards do not say, the discount steps, the second
 check, and no quote after a person on the team priced. Whatever the server refuses is still never
 sent; only the holder of the conversation differs. The day's limits and spend are counted as
-before (the run that would have handed over is still a `handed_over` run; the line is not a
-model call). Ledger `inbox.autoreply.needs_owner` (`run_id`, `reason`, `by`, `task_id`;
-`repeat`, `owner_notified: false`, `customer_told: false` when no answer went out) takes the place
+before: the run that would have handed over is still a `handed_over` run. Sending a hand-over's
+line costs no model call of its own; asking for it again costs one more model call and its check,
+each a run of its own, and the first answer's run is then `skipped` (`repaired`), as a reply's
+repair is. Ledger `inbox.autoreply.needs_owner` (`run_id`, `reason`, `by`, `task_id`;
+`repeat`, `owner_notified: false`, `customer_told: false` when no answer went out;
+`customer_line`, what the customer got: `sent`, `held` for approval (whether a repair brought it
+or not), `repaired`, or why nothing went: `already_sent` (the open item had its line), `empty`,
+`refused_by_judge`, `refused_by_rule:<code>`, `unchecked`; and for a run's
+hand-over `images`, `{shown, unseen}`: how many of the customer's photos the model saw and how many
+it was told it cannot see) takes the place
 of `inbox.autoreply.handed_over`. The response-time job hands no served conversation over: it asks
 the owner once for the customer's latest message (`response_overdue`), and not at all while
 another item is open on the conversation. A take-over, a lost journey and a departing member
@@ -415,8 +466,8 @@ optional. Kurallar then shows "Sipariş: {host} üzerinden ödeme bağlantısı"
   Marking the journey won stays a person's act: Jeeta sees no payment.
 - On a refusal, an outage, an unknown outcome or a failed check, the owner is asked
   (`order_rejected`, `order_auth`, `order_unavailable`, `order_unknown`, …), the customer gets
-  "Siparişinizi kontrol edip kısa süre içinde size dönüş yapacağım." ("I will check your order and
-  get back to you shortly."), and a journey note names the code and says to
+  "Siparişinizi kontrol edip size buradan dönüş yapacağım." ("I will check your order and get back
+  to you here.", no time given), and a journey note names the code and says to
   look in the shop for `jeeta_ref {id}`. After the call, only the tool's own refusal counts as
   "nothing was done"; any other status (`408`, `409`, `425`, `429`, a `5xx`, …), a timeout or a
   broken connection is an unknown outcome. A take-over during the call, or a send fence's refusal,
