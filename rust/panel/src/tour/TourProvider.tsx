@@ -325,7 +325,9 @@ export function TourProvider({ person, children }: { person: string; children: R
   const shown = running && content && running.key === content.key ? running : null;
 
   // One polite live region for as long as the panel is open, said into: that a tour opened (once),
-  // then each step's words as it comes; nothing when it closes.
+  // then each step's words as it comes. When it closes the region is emptied, which is not read
+  // out (it relays additions only): nothing lingers for a reader browsing the page later, and the
+  // next tour's first words are new text, read even when they are the same words.
   const [said, setSaid] = useState('');
   const lastSaid = useRef<{ run: number; at: number } | null>(null);
   const shownRun = shown?.run;
@@ -333,6 +335,7 @@ export function TourProvider({ person, children }: { person: string; children: R
   useEffect(() => {
     if (!shown || !content) {
       lastSaid.current = null;
+      setSaid('');
       return;
     }
     const at = shown.at >= 0 ? content.steps[shown.at] : null;
@@ -348,7 +351,7 @@ export function TourProvider({ person, children }: { person: string; children: R
     <PlaceContext.Provider value={mark}>
       <TourContext.Provider value={api}>
         {children}
-        <div aria-live="polite" aria-atomic="true" data-tour-said="" className="sr-only">{said}</div>
+        <div aria-live="polite" aria-atomic="true" aria-relevant="additions text" data-tour-said="" className="sr-only">{said}</div>
         {shown && content && createPortal(
           <TourLayer
             title={step ? step.title : content.purpose.title}
