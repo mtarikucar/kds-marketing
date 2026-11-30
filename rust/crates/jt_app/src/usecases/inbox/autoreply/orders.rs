@@ -101,16 +101,25 @@ const WHATSAPP_PHONE: &str = "phone (only if different from this WhatsApp number
 /// How the order asks for the phone on Instagram, where the conversation has no number: one the
 /// customer writes is required.
 const INSTAGRAM_PHONE: &str = "phone number (Instagram shows none)";
+/// How the order asks for the phone on WhatsApp when the customer has no number of their own
+/// there (known by their user id): one the customer writes is required, as on Instagram.
+const WHATSAPP_NO_PHONE: &str = "phone number (WhatsApp shows none for this customer)";
 
 /// [`ORDER_FIXED`] on Instagram ([`order_fixed`]).
 static ORDER_FIXED_INSTAGRAM: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| ORDER_FIXED.replace(WHATSAPP_PHONE, INSTAGRAM_PHONE));
 
+/// [`ORDER_FIXED`] on WhatsApp for a customer without a number of their own ([`order_fixed`]).
+static ORDER_FIXED_WHATSAPP_NO_PHONE: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| ORDER_FIXED.replace(WHATSAPP_PHONE, WHATSAPP_NO_PHONE));
+
 /// What follows the fixed instructions when the order is offered on conversation channel
-/// `channel`: [`ORDER_FIXED`], asking on Instagram for the phone number itself.
-pub fn order_fixed(channel: Channel) -> &'static str {
+/// `channel`, the conversation having its own phone number (`own_phone`) or not: [`ORDER_FIXED`],
+/// asking for the phone number itself on Instagram and wherever there is none.
+pub fn order_fixed(channel: Channel, own_phone: bool) -> &'static str {
     match channel {
         Channel::InstagramDm => ORDER_FIXED_INSTAGRAM.as_str(),
+        _ if !own_phone => ORDER_FIXED_WHATSAPP_NO_PHONE.as_str(),
         _ => ORDER_FIXED,
     }
 }
@@ -331,19 +340,34 @@ async fn order_quote(
 }
 
 /// The phone number conversation `c` is with: its last inbound phone identity, else the person's
-/// one active phone.
-async fn own_phone(r: &mut dyn TenantRepos, c: &Conversation) -> Result<Option<String>, AppError> {
+/// one active phone. None when the last customer message came by another identity (a WhatsApp
+/// customer known by their user id): a phone from elsewhere (a form, a merge) is not the one they
+/// write from, and the order asks for it instead.
+pub(crate) async fn own_phone(
+    r: &mut dyn TenantRepos,
+    c: &Conversation,
+) -> Result<Option<String>, AppError> {
     let last = r
         .conversations()
         .send_state(c.id)
         .await?
         .last_inbound_identity_id;
-    let phones: Vec<Identity> = r
+    let identities: Vec<Identity> = r
         .identities()
         .list(c.person_id)
         .await?
         .into_iter()
-        .filter(|i| i.active && i.channel == IdentityChannel::Phone)
+        .filter(|i| i.active)
+        .collect();
+    if identities
+        .iter()
+        .any(|i| Some(i.id) == last && i.channel != IdentityChannel::Phone)
+    {
+        return Ok(None);
+    }
+    let phones: Vec<Identity> = identities
+        .into_iter()
+        .filter(|i| i.channel == IdentityChannel::Phone)
         .collect();
     Ok(phones
         .iter()

@@ -2738,16 +2738,18 @@ async fn an_erased_user_id_beside_a_number_suppresses_the_message() {
     );
 }
 
-/// The WhatsApp Business app's events about a customer known without their number cannot be
-/// filed yet: an echo without `to` (with `to_user_id`), a history message whose thread is no
-/// number and an app contact without one each settle on their first sweep, with their reason
-/// in the ledger, and the next sweep finds nothing left.
+/// The WhatsApp Business app's events about a customer known without their number that cannot
+/// be filed: an echo with neither a usable `to` nor a well-formed `to_user_id`, a history
+/// message whose thread is no number and an app contact without one each settle on their first
+/// sweep, with their reason in the ledger, and the next sweep finds nothing left.
 #[tokio::test]
 async fn number_less_business_app_events_are_given_up_at_once() {
+    // An echo with neither a usable number nor a well-formed user id (one with an id is filed:
+    // `an_app_echo_to_a_user_id_is_filed_between_the_customers_messages`).
     let mut echo = business_app(0);
     let e = echo.payload["echo"].as_object_mut().unwrap();
     e.remove("to");
-    e.insert("to_user_id".into(), json!(ADA_USER));
+    e.insert("to_user_id".into(), json!("not an id"));
     let mut history = business_app(1);
     history.payload.as_object_mut().unwrap().remove("thread");
     let m = history.payload["history_message"].as_object_mut().unwrap();
@@ -2830,4 +2832,486 @@ async fn an_app_contact_removal_is_recorded_whatever_its_number() {
             "{number:?}"
         );
     }
+}
+
+// ---- What the business writes from the phone app to a customer known by their user id ----
+
+/// The business's number on the phone app (synthetic).
+const BUSINESS_NUMBER: &str = "905550000000";
+
+/// What the business wrote from the WhatsApp Business app at `at` (Unix seconds), as the webhook
+/// stores it: to the customer's number (`to`) and/or their user id (`to_user_id`).
+fn echo_to(id: &str, number: Option<&str>, user: Option<&str>, at: u32) -> InboundEventDraft {
+    let mut echo = json!({"from": BUSINESS_NUMBER, "id": id, "timestamp": at.to_string(),
+        "type": "text", "text": {"body": format!("Reply {id}")}});
+    if let Some(n) = number {
+        echo["to"] = json!(n);
+    }
+    if let Some(u) = user {
+        echo["to_user_id"] = json!(u);
+    }
+    let written = time::OffsetDateTime::from_unix_timestamp(i64::from(at)).unwrap();
+    InboundEventDraft {
+        external_id: id.to_owned(),
+        kind: EventKind::MessageEcho,
+        payload: json!({"echo": echo, "occurred_at": written
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap()}),
+        occurred_at: Some(written),
+    }
+}
+
+/// A message of the customer's, by number or (`number` none) by user id alone, at `at`.
+fn customer_message(id: &str, number: Option<&str>, at: u32) -> InboundEventDraft {
+    let user = if number.is_some() {
+        None
+    } else {
+        Some(ADA_USER)
+    };
+    whatsapp(
+        json!([contact_of("Test Ada", number, user)]),
+        json!([text_message(id, number, user, at)]),
+    )
+    .remove(0)
+}
+
+/// The messages of the only conversation, in time order: (direction, author, external id).
+fn thread(w: &World) -> Vec<(Direction, Author, String)> {
+    let mut messages = w.uow.snapshot().inbox.messages;
+    messages.sort_by_key(|m| (m.at, m.id));
+    messages
+        .into_iter()
+        .map(|m| (m.direction, m.author, m.external_id.unwrap_or_default()))
+        .collect()
+}
+
+/// Production's order: a customer writes by user id alone, the owner answers from the phone app
+/// 44 minutes later (`to_user_id`, no `to`), the customer writes again 10 minutes after that;
+/// all three consumed in one sweep, in the order received. One person known by the id, one
+/// conversation holding the three in time order (the owner's answer, outbound from the app,
+/// between the two), the conversation ours at the end with the second message as its latest.
+#[tokio::test]
+async fn an_app_echo_to_a_user_id_is_filed_between_the_customers_messages() {
+    let w = world().await;
+    let c = cap(&w, "whatsapp_cloud").await;
+    let t = 1_790_000_000;
+    let first = put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        customer_message("wamid.TEST-ID-1", None, t),
+        0,
+    )
+    .await;
+    let echo = put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        echo_to("wamid.TEST-ECHO-ID", None, Some(ADA_USER), t + 44 * 60),
+        1,
+    )
+    .await;
+    let second = put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        customer_message("wamid.TEST-ID-2", None, t + 54 * 60),
+        2,
+    )
+    .await;
+    assert_eq!(run(&w).await.failed, 0);
+    for id in [first, echo, second] {
+        assert_eq!(
+            consumption_of(&w, id).outcome.map(|o| o.outcome),
+            Some("consumed".into())
+        );
+    }
+    let s = w.uow.snapshot().inbox;
+    assert_eq!(s.people.len(), 1);
+    assert_eq!(
+        identities_of(&w, s.people[0].id),
+        vec![(IdentityChannel::WhatsAppUser, ADA_USER.to_owned())]
+    );
+    assert_eq!(s.conversations.len(), 1);
+    assert_eq!(
+        thread(&w),
+        [
+            (
+                Direction::Inbound,
+                Author::Customer,
+                "wamid.TEST-ID-1".to_owned()
+            ),
+            (
+                Direction::Outbound,
+                Author::BusinessApp,
+                "wamid.TEST-ECHO-ID".to_owned()
+            ),
+            (
+                Direction::Inbound,
+                Author::Customer,
+                "wamid.TEST-ID-2".to_owned()
+            ),
+        ]
+    );
+    let conv = &s.conversations[0];
+    assert_eq!(conv.state, ConvState::Ours);
+    let latest = s
+        .messages
+        .iter()
+        .find(|m| m.external_id.as_deref() == Some("wamid.TEST-ID-2"))
+        .unwrap();
+    assert_eq!(conv.last_inbound_at, Some(latest.at));
+    assert_eq!(
+        s.conversation_send_states[&conv.id].last_inbound_identity_id,
+        s.message_senders.get(&latest.id).copied()
+    );
+    assert_eq!(
+        conv.last_outbound_at,
+        s.messages
+            .iter()
+            .find(|m| m.external_id.as_deref() == Some("wamid.TEST-ECHO-ID"))
+            .map(|m| m.at)
+    );
+}
+
+/// An echo that answers the customer's latest message turns the conversation `theirs`, by number
+/// or by user id alike; one that arrives after a newer customer message, though written before
+/// it, leaves the conversation `ours`: the number path's rule (the echo answers only when it is
+/// at or after the latest inbound), kept for the id.
+#[tokio::test]
+async fn an_app_echo_by_user_id_answers_as_one_by_number_does() {
+    let t = 1_790_000_000;
+    for by_number in [true, false] {
+        let number = by_number.then_some(ADA_NUMBER);
+        let (to, user) = if by_number {
+            (Some(ADA_NUMBER), None)
+        } else {
+            (None, Some(ADA_USER))
+        };
+        // In order: the echo answers the customer.
+        let w = world().await;
+        let c = cap(&w, "whatsapp_cloud").await;
+        put(
+            &w,
+            Some(c),
+            Provider::Meta,
+            customer_message("wamid.TEST-A-1", number, t),
+            0,
+        )
+        .await;
+        put(
+            &w,
+            Some(c),
+            Provider::Meta,
+            echo_to("wamid.TEST-A-ECHO", to, user, t + 60),
+            1,
+        )
+        .await;
+        assert_eq!(run(&w).await.failed, 0);
+        let s = w.uow.snapshot().inbox;
+        assert_eq!(s.people.len(), 1, "by number: {by_number}");
+        assert_eq!(
+            s.conversations[0].state,
+            ConvState::Theirs,
+            "by number: {by_number}"
+        );
+        // Out of order: written before the customer's newer message, arriving after it.
+        let w = world().await;
+        let c = cap(&w, "whatsapp_cloud").await;
+        put(
+            &w,
+            Some(c),
+            Provider::Meta,
+            customer_message("wamid.TEST-B-1", number, t),
+            0,
+        )
+        .await;
+        put(
+            &w,
+            Some(c),
+            Provider::Meta,
+            customer_message("wamid.TEST-B-2", number, t + 120),
+            1,
+        )
+        .await;
+        put(
+            &w,
+            Some(c),
+            Provider::Meta,
+            echo_to("wamid.TEST-B-ECHO", to, user, t + 60),
+            2,
+        )
+        .await;
+        assert_eq!(run(&w).await.failed, 0);
+        let s = w.uow.snapshot().inbox;
+        assert_eq!(s.conversations.len(), 1, "by number: {by_number}");
+        assert_eq!(
+            s.conversations[0].state,
+            ConvState::Ours,
+            "by number: {by_number}"
+        );
+        assert_eq!(
+            thread(&w).iter().map(|m| m.2.as_str()).collect::<Vec<_>>(),
+            ["wamid.TEST-B-1", "wamid.TEST-B-ECHO", "wamid.TEST-B-2"],
+            "by number: {by_number}"
+        );
+    }
+}
+
+/// An echo to someone not met yet starts their person and a conversation with nothing owed, by
+/// user id as by number; a repeated echo is a duplicate.
+#[tokio::test]
+async fn an_app_echo_to_an_unknown_user_id_starts_a_quiet_conversation() {
+    let w = world().await;
+    let c = cap(&w, "whatsapp_cloud").await;
+    let draft = echo_to("wamid.TEST-NEW-ECHO", None, Some(ADA_USER), 1_790_000_000);
+    let id = put(&w, Some(c), Provider::Meta, draft.clone(), 0).await;
+    assert_eq!(run(&w).await.failed, 0);
+    assert_eq!(
+        consumption_of(&w, id).outcome.map(|o| o.outcome),
+        Some("consumed".into())
+    );
+    let s = w.uow.snapshot().inbox;
+    assert_eq!(
+        identities_of(&w, s.people[0].id),
+        vec![(IdentityChannel::WhatsAppUser, ADA_USER.to_owned())]
+    );
+    assert_eq!(s.conversations[0].state, ConvState::Open);
+    assert_eq!(s.conversations[0].last_inbound_at, None);
+    // The same message again, under another event: a duplicate, nothing added.
+    let mut again = draft;
+    again.external_id = "wamid.TEST-NEW-ECHO:again".into();
+    let id = put(&w, Some(c), Provider::Meta, again, 1).await;
+    assert_eq!(run(&w).await.failed, 0);
+    assert_eq!(
+        consumption_of(&w, id).outcome.map(|o| o.outcome),
+        Some("duplicate".into())
+    );
+    assert_eq!(w.uow.snapshot().inbox.messages.len(), 1);
+}
+
+/// An echo carrying both the number and the user id is the number's, the id linked to that
+/// person; when the id is already another person's, the echo stays the number's, the id stays
+/// where it is and a merge is suggested.
+#[tokio::test]
+async fn an_app_echo_with_number_and_user_id_is_the_numbers() {
+    let t = 1_790_000_000;
+    // Linked.
+    let w = world().await;
+    let c = cap(&w, "whatsapp_cloud").await;
+    put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        customer_message("wamid.TEST-L-1", Some(ADA_NUMBER), t),
+        0,
+    )
+    .await;
+    put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        echo_to(
+            "wamid.TEST-L-ECHO",
+            Some(ADA_NUMBER),
+            Some(ADA_USER),
+            t + 60,
+        ),
+        1,
+    )
+    .await;
+    assert_eq!(run(&w).await.failed, 0);
+    let s = w.uow.snapshot().inbox;
+    assert_eq!(s.people.len(), 1);
+    let mut ids = identities_of(&w, s.people[0].id);
+    ids.sort_by(|a, b| a.1.cmp(&b.1));
+    assert_eq!(
+        ids,
+        vec![
+            (IdentityChannel::Phone, format!("+{ADA_NUMBER}")),
+            (IdentityChannel::WhatsAppUser, ADA_USER.to_owned()),
+        ]
+    );
+    // Split: the number's person and the id's are two.
+    let w = world().await;
+    let c = cap(&w, "whatsapp_cloud").await;
+    put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        customer_message("wamid.TEST-S-1", Some(ADA_NUMBER), t),
+        0,
+    )
+    .await;
+    put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        customer_message("wamid.TEST-S-2", None, t + 30),
+        1,
+    )
+    .await;
+    put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        echo_to(
+            "wamid.TEST-S-ECHO",
+            Some(ADA_NUMBER),
+            Some(ADA_USER),
+            t + 60,
+        ),
+        2,
+    )
+    .await;
+    assert_eq!(run(&w).await.failed, 0);
+    let s = w.uow.snapshot().inbox;
+    assert_eq!(s.people.len(), 2);
+    let owner_of = |channel: IdentityChannel| {
+        s.identities
+            .iter()
+            .find(|i| i.channel == channel)
+            .unwrap()
+            .person_id
+    };
+    let (by_number, by_user) = (
+        owner_of(IdentityChannel::Phone),
+        owner_of(IdentityChannel::WhatsAppUser),
+    );
+    let echo = s
+        .messages
+        .iter()
+        .find(|m| m.external_id.as_deref() == Some("wamid.TEST-S-ECHO"))
+        .unwrap();
+    let conversation = s
+        .conversations
+        .iter()
+        .find(|c| c.id == echo.conversation_id)
+        .unwrap();
+    assert_eq!(conversation.person_id, by_number);
+    assert_eq!(
+        identities_of(&w, by_user),
+        vec![(IdentityChannel::WhatsAppUser, ADA_USER.to_owned())]
+    );
+    assert!(s.merges.iter().any(|m| {
+        [m.source_id, m.target_id].contains(&by_number)
+            && [m.source_id, m.target_id].contains(&by_user)
+    }));
+}
+
+/// Erasing a customer known only by their user id masks what the owner wrote them from the app
+/// as well as their own messages.
+#[tokio::test]
+async fn erasing_a_customer_known_by_their_user_id_masks_the_apps_echo() {
+    let w = world().await;
+    let c = cap(&w, "whatsapp_cloud").await;
+    let t = 1_790_000_000;
+    put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        customer_message("wamid.TEST-E-1", None, t),
+        0,
+    )
+    .await;
+    put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        echo_to("wamid.TEST-E-ECHO", None, Some(ADA_USER), t + 60),
+        1,
+    )
+    .await;
+    assert_eq!(run(&w).await.failed, 0);
+    let person = w.uow.snapshot().inbox.people[0].id;
+    jt_app::usecases::inbox::erasure::erase(
+        &w.deps,
+        &w.owner_ctx,
+        person,
+        jt_app::usecases::inbox::erasure::EraseInput { confirm: true },
+    )
+    .await
+    .unwrap();
+    let s = w.uow.snapshot();
+    let echo = s
+        .inbound_events
+        .iter()
+        .find(|e| e.event.external_id == "wamid.TEST-E-ECHO")
+        .unwrap();
+    let text = echo.event.payload.to_string();
+    assert!(!text.contains(ADA_USER), "{text}");
+    assert!(!text.contains("Reply wamid"), "{text}");
+    assert!(echo.raw.is_none());
+    assert!(s.inbox.messages.iter().all(|m| m.body.is_empty()));
+}
+
+/// A customer the release before met by number only (it kept the id beside the number in the
+/// stored message, not as an identity) is answered from the phone app by their id alone: the
+/// echo finds them by the number stored beside the id, as their own message would, lands on
+/// their conversation and links the id to them. One person, both identities.
+#[tokio::test]
+async fn an_app_echo_by_user_id_finds_a_customer_met_by_number() {
+    let w = world().await;
+    let c = cap(&w, "whatsapp_cloud").await;
+    let t = 1_790_000_000;
+    let both = whatsapp(
+        json!([contact_of("Test Ada", Some(ADA_NUMBER), Some(ADA_USER))]),
+        json!([text_message(
+            "wamid.TEST-OLD-1",
+            Some(ADA_NUMBER),
+            Some(ADA_USER),
+            t
+        )]),
+    )
+    .remove(0);
+    put(&w, Some(c), Provider::Meta, both, 0).await;
+    assert_eq!(run(&w).await.failed, 0);
+    // As the release before consumed it: the number only.
+    w.uow.edit(|s| {
+        s.inbox
+            .identities
+            .retain(|i| i.channel != IdentityChannel::WhatsAppUser);
+    });
+    let person = w.uow.snapshot().inbox.people[0].id;
+    let conv = w.uow.snapshot().inbox.conversations[0].id;
+    put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        echo_to("wamid.TEST-OLD-ECHO", None, Some(ADA_USER), t + 60),
+        1,
+    )
+    .await;
+    assert_eq!(run(&w).await.failed, 0);
+    let s = w.uow.snapshot().inbox;
+    assert_eq!(s.people.len(), 1);
+    assert_eq!(s.conversations.len(), 1);
+    let echo = s
+        .messages
+        .iter()
+        .find(|m| m.external_id.as_deref() == Some("wamid.TEST-OLD-ECHO"))
+        .unwrap();
+    assert_eq!(echo.conversation_id, conv);
+    assert_eq!(echo.author, Author::BusinessApp);
+    let mut ids = identities_of(&w, person);
+    ids.sort_by(|a, b| a.1.cmp(&b.1));
+    assert_eq!(
+        ids,
+        vec![
+            (IdentityChannel::Phone, format!("+{ADA_NUMBER}")),
+            (IdentityChannel::WhatsAppUser, ADA_USER.to_owned()),
+        ]
+    );
+    // A later message by the id alone is theirs too.
+    put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        customer_message("wamid.TEST-OLD-2", None, t + 120),
+        2,
+    )
+    .await;
+    assert_eq!(run(&w).await.failed, 0);
+    let s = w.uow.snapshot().inbox;
+    assert_eq!((s.people.len(), s.conversations.len()), (1, 1));
 }

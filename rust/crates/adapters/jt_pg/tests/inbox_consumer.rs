@@ -210,6 +210,93 @@ async fn an_older_message_leaves_a_closed_conversation_closed() {
     assert_eq!(r.messages().list(conv, 10).await.unwrap().len(), 2);
 }
 
+/// On PostgreSQL, production's order: a customer known only by their user id writes, the owner
+/// answers from the WhatsApp Business app by that id (`to_user_id`, no `to`), the customer writes
+/// again; consumed in one sweep. One person, one conversation, the owner's answer filed as the
+/// app's outbound between the two, the conversation ours with the second message latest.
+#[tokio::test]
+async fn an_app_echo_to_a_user_id_is_filed_between_the_customers_messages() {
+    const USER: &str = "TR.1000000000000000001";
+    let (_db, uow, deps, ws, cap) = setup().await;
+    let customer = |id: &str, written: &str| {
+        let mut e = event(ws, cap, id);
+        e.payload["message"].as_object_mut().unwrap().remove("from");
+        e.payload["message"]["from_user_id"] = json!(USER);
+        e.payload["contact"] = json!({"profile": {"name": "Test Ada"}, "user_id": USER});
+        e.payload["occurred_at"] = json!(written);
+        e
+    };
+    // Created in the order received: the sweep lists by (received_at, id).
+    let first = customer("wamid.TEST-PG-ID-1", "2026-10-22T08:06:00Z");
+    let mut echo = event(ws, cap, "wamid.TEST-PG-ECHO");
+    echo.kind = EventKind::MessageEcho;
+    echo.payload = json!({
+        "echo": {"from": "905550000000", "id": "wamid.TEST-PG-ECHO", "type": "text",
+            "text": {"body": "Reply"}, "to_user_id": USER},
+        "occurred_at": "2026-10-22T08:50:00Z",
+    });
+    let mut r = uow.tenant(ws).await.unwrap();
+    for e in [
+        first,
+        echo,
+        customer("wamid.TEST-PG-ID-2", "2026-10-22T09:00:00Z"),
+    ] {
+        r.inbound_events().insert_if_new(e, None).await.unwrap();
+    }
+    r.commit().await.unwrap();
+    let report = consumer::consume_workspace(&deps, ws, FIXED_NOW).await;
+    assert_eq!((report.failed, report.changed), (0, 3), "{report:?}");
+    let mut r = uow.tenant(ws).await.unwrap();
+    let people = r.people().search("", 100, 0).await.unwrap();
+    assert_eq!(people.len(), 1);
+    let identities = r.identities().list(people[0].id).await.unwrap();
+    assert_eq!(identities.len(), 1);
+    assert_eq!(
+        identities[0].channel,
+        jt_inbox::IdentityChannel::WhatsAppUser
+    );
+    let convs = r
+        .conversations()
+        .list(Some(people[0].id), 100)
+        .await
+        .unwrap();
+    assert_eq!(convs.len(), 1);
+    assert_eq!(convs[0].state, jt_inbox::ConvState::Ours);
+    let mut messages = r.messages().list(convs[0].id, 100).await.unwrap();
+    messages.sort_by_key(|m| (m.at, m.id));
+    let thread: Vec<_> = messages
+        .iter()
+        .map(|m| {
+            (
+                m.direction,
+                m.author,
+                m.external_id.clone().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        thread,
+        [
+            (
+                jt_inbox::Direction::Inbound,
+                jt_inbox::Author::Customer,
+                "wamid.TEST-PG-ID-1".to_owned()
+            ),
+            (
+                jt_inbox::Direction::Outbound,
+                jt_inbox::Author::BusinessApp,
+                "wamid.TEST-PG-ECHO".to_owned()
+            ),
+            (
+                jt_inbox::Direction::Inbound,
+                jt_inbox::Author::Customer,
+                "wamid.TEST-PG-ID-2".to_owned()
+            ),
+        ]
+    );
+    assert_eq!(convs[0].last_inbound_at, Some(messages[2].at));
+}
+
 #[tokio::test]
 async fn claim_effect_completion_rollback_and_retry() {
     let (db, uow, deps, ws, cap) = setup().await;
