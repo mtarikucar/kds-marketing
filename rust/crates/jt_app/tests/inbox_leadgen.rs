@@ -90,6 +90,19 @@ async fn put(w: &World, cap: CapabilityId, id: &str) -> InboundEvent {
 async fn run(w: &World) -> jt_app::usecases::jobs::JobReport {
     consumer::consume_workspace(&w.deps, w.ws, w.owner_ctx.now).await
 }
+/// [`run`] `seconds` later: after a failure, once it is due again.
+async fn run_after(w: &World, seconds: i64) -> jt_app::usecases::jobs::JobReport {
+    consumer::consume_workspace(&w.deps, w.ws, w.owner_ctx.now + Duration::seconds(seconds)).await
+}
+/// The consumption rows: only the failure's, when one failed.
+fn only_failed(w: &World) -> bool {
+    let s = w.uow.snapshot();
+    s.inbox.consumption.len() == 1
+        && s.inbox.consumption[0]
+            .outcome
+            .as_ref()
+            .is_some_and(|o| o.outcome == "failed")
+}
 async fn existing(w: &World, channel: &str, value: &str) -> Person {
     people::create(&w.deps, &w.owner_ctx, serde_json::from_value(json!({"display_name":"Existing","source":"import","identities":[{"channel":channel,"value":value}]})).unwrap()).await.unwrap().person
 }
@@ -203,10 +216,10 @@ async fn leadgen_attribution_written_atomically_once() {
     assert!(failed.inbox.attribution.is_empty());
     assert!(failed.inbox.tasks.is_empty());
     assert!(failed.inbox.events.is_empty());
-    assert!(failed.inbox.consumption.is_empty());
+    assert!(only_failed(&w));
     assert_eq!(failed.ledger.len(), before.ledger.len());
     connector.push_leadgen(Ok(lead()));
-    assert_eq!(run(&w).await.changed, 1);
+    assert_eq!(run_after(&w, 5).await.changed, 1);
     let s = w.uow.snapshot();
     let a = &s.inbox.attribution[0];
     assert_eq!(a.journey_id, s.inbox.journeys[0].id);
@@ -217,7 +230,7 @@ async fn leadgen_attribution_written_atomically_once() {
     assert_eq!(a.adset_id, None);
     assert_eq!(a.campaign_id.as_deref(), Some("9999999999"));
     assert_eq!(a.form_id.as_deref(), Some("7777777777"));
-    assert_eq!(run(&w).await.touched, 0);
+    assert_eq!(run_after(&w, 10).await.touched, 0);
     assert_eq!(w.uow.snapshot().inbox.attribution.len(), 1);
 }
 
@@ -229,9 +242,9 @@ async fn leadgen_failure_rolls_back_claim() {
         "secret-provider-error",
     )));
     assert_eq!(run(&w).await.failed, 1);
-    assert!(w.uow.snapshot().inbox.consumption.is_empty());
+    assert!(only_failed(&w));
     connector.push_leadgen(Ok(lead()));
-    assert_eq!(run(&w).await.changed, 1);
+    assert_eq!(run_after(&w, 5).await.changed, 1);
 }
 
 #[tokio::test]
@@ -304,11 +317,11 @@ async fn leadgen_split_returns_conflict_ids_and_merge_suggestion() {
     assert_eq!(run(&w).await.failed, 1);
     assert_eq!(w.uow.snapshot().inbox.merges.len(), 1);
     assert_eq!(w.uow.snapshot().ledger.len(), failed.ledger.len());
-    // A caller retries the unclaimed event with a single resolved identity.
+    // Retried once due, with a single resolved identity: the split resolved, it is consumed.
     let mut one = lead();
     one.fields.remove("phone_number");
     connector.push_leadgen(Ok(one));
-    assert_eq!(run(&w).await.changed, 1);
+    assert_eq!(run_after(&w, 5).await.changed, 1);
     assert_eq!(w.uow.snapshot().inbox.people.len(), 2);
 }
 
@@ -468,7 +481,7 @@ async fn leadgen_rejects_mismatched_page_and_submission_without_effects() {
     connector.push_leadgen(Ok(wrong));
     assert_eq!(run(&w).await.failed, 1);
     assert!(w.uow.snapshot().inbox.people.is_empty());
-    assert!(w.uow.snapshot().inbox.consumption.is_empty());
+    assert!(only_failed(&w));
 }
 
 #[tokio::test]

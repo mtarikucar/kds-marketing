@@ -339,9 +339,24 @@ async fn claim_effect_completion_rollback_and_retry() {
     assert!(s.inbox.events.is_empty());
     assert!(s.inbox.conversations.is_empty());
     assert!(s.inbox.identities.is_empty());
-    assert!(s.inbox.consumption.is_empty());
+    // Nothing is left behind but the failure, due again five seconds on.
+    let failed_at = w.owner_ctx.now + Duration::minutes(1);
+    assert_eq!(s.inbox.consumption.len(), 1);
+    let row = &s.inbox.consumption[0];
+    assert_eq!(
+        (
+            row.outcome.as_ref().map(|o| o.outcome.as_str()),
+            row.attempts,
+            row.retry_at
+        ),
+        (Some("failed"), 1, Some(failed_at + Duration::seconds(5)))
+    );
     assert_eq!(s.ledger.len(), ledger);
-    assert_eq!(run(&w).await.changed, 1);
+    assert_eq!(run(&w).await.changed, 0, "not due yet");
+    assert_eq!(
+        run_at(&w, failed_at + Duration::seconds(5)).await.changed,
+        1
+    );
     assert_eq!(w.uow.snapshot().inbox.messages.len(), 1);
 }
 #[tokio::test]
@@ -1362,6 +1377,14 @@ async fn whatsapp_number_is_the_newest_number_stored_with_the_user_id() {
 }
 
 #[tokio::test]
+async fn failing_consumption_backs_off_and_is_given_up() {
+    jt_testkit::inbox_contract::failing_consumption_backs_off_and_is_given_up(std::sync::Arc::new(
+        jt_testkit::fakes::InMemoryUow::new(),
+    ))
+    .await;
+}
+
+#[tokio::test]
 async fn mail_subject_is_the_newest_received_mail_of_the_capability() {
     jt_testkit::inbox_contract::mail_subject_is_the_newest_received_mail_of_the_capability(
         std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new()),
@@ -1443,7 +1466,10 @@ async fn deferred_is_abandoned_after_seven_days() {
     assert_eq!(row.retry_at, None);
     let abandoned = w.entries("inbox.event.abandoned");
     assert_eq!(abandoned.len(), 1);
-    assert_eq!(abandoned[0].payload, json!({ "event_id": id }));
+    assert_eq!(
+        abandoned[0].payload,
+        json!({ "event_id": id, "state": "message" })
+    );
     // Abandoned is final.
     run_at(&w, w.owner_ctx.now + Duration::days(9)).await;
     assert_eq!(w.entries("inbox.event.abandoned").len(), 1);
@@ -3314,4 +3340,277 @@ async fn an_app_echo_by_user_id_finds_a_customer_met_by_number() {
     assert_eq!(run(&w).await.failed, 0);
     let s = w.uow.snapshot().inbox;
     assert_eq!((s.people.len(), s.conversations.len()), (1, 1));
+}
+
+// ---- An event whose consumption keeps failing ----
+
+/// A WhatsApp message whose sender's number cannot be read: its consumption fails every time.
+fn unreadable_number(id: &str) -> InboundEventDraft {
+    let mut draft = customer_message(id, Some(ADA_NUMBER), 1_790_000_000);
+    draft.payload["message"]["from"] = json!("not-a-number");
+    draft
+}
+
+/// The consumption row of `id` as (outcome, attempts, retry_at).
+fn row(w: &World, id: InboundEventId) -> (String, u32, Option<time::OffsetDateTime>) {
+    let r = consumption_of(w, id);
+    (
+        r.outcome.map(|o| o.outcome).unwrap_or_default(),
+        r.attempts,
+        r.retry_at,
+    )
+}
+
+/// An event that consumes writes what it always wrote: consumed, no attempt, no retry time.
+#[tokio::test]
+async fn an_event_that_consumes_writes_what_it_always_wrote() {
+    let w = world().await;
+    let c = cap(&w, "whatsapp_cloud").await;
+    let id = put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        customer_message("wamid.TEST-OK-1", Some(ADA_NUMBER), 1_790_000_000),
+        0,
+    )
+    .await;
+    assert_eq!(run(&w).await.failed, 0);
+    let r = consumption_of(&w, id);
+    assert_eq!(
+        r.outcome.as_ref().map(|o| o.outcome.as_str()),
+        Some("consumed")
+    );
+    assert_eq!(
+        r.outcome.map(|o| o.consumed_at),
+        Some(w.owner_ctx.now + Duration::minutes(1))
+    );
+    assert_eq!((r.attempts, r.retry_at), (0, None));
+}
+
+/// A failing event backs off (5 seconds twice, then a minute, ...), is not tried before it is
+/// due, and once its cause is fixed (here a Messenger account reconnected, which gives the
+/// capability its account id back) it is consumed at its next try, inside the week.
+#[tokio::test]
+async fn a_failing_event_backs_off_and_is_consumed_once_fixed() {
+    let w = world().await;
+    let c = cap(&w, "messenger").await;
+    let account = |id: Option<String>| {
+        w.uow.edit(|s| {
+            for stored in s.capabilities.iter_mut().filter(|k| k.capability.id == c) {
+                stored.capability.external_id = id.clone();
+            }
+        });
+    };
+    account(None);
+    let id = put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        meta("messenger_messaging").remove(0),
+        0,
+    )
+    .await;
+    let t1 = w.owner_ctx.now + Duration::minutes(1);
+    assert_eq!(run_at(&w, t1).await.failed, 1);
+    assert_eq!(
+        row(&w, id),
+        ("failed".into(), 1, Some(t1 + Duration::seconds(5)))
+    );
+    // Not due: left alone.
+    let r = run_at(&w, t1 + Duration::seconds(4)).await;
+    assert_eq!((r.touched, r.failed), (0, 0));
+    // Due: tried, failing again.
+    let t2 = t1 + Duration::seconds(5);
+    assert_eq!(run_at(&w, t2).await.failed, 1);
+    assert_eq!(
+        row(&w, id),
+        ("failed".into(), 2, Some(t2 + Duration::seconds(5)))
+    );
+    let t3 = t2 + Duration::seconds(5);
+    assert_eq!(run_at(&w, t3).await.failed, 1);
+    assert_eq!(
+        row(&w, id),
+        ("failed".into(), 3, Some(t3 + Duration::minutes(1)))
+    );
+    // Reconnected: the next try consumes it.
+    account(Some(c.to_string()));
+    assert_eq!(run_at(&w, t3 + Duration::minutes(1)).await.changed, 1);
+    assert_eq!(row(&w, id).0, "consumed");
+    assert_eq!(w.uow.snapshot().inbox.messages.len(), 1);
+}
+
+/// A new process makes every failing event due at once: a fix it carries applies on its first
+/// sweep, not an hour later.
+#[tokio::test]
+async fn a_new_process_retries_failing_events_at_once() {
+    let w = world().await;
+    let c = cap(&w, "messenger").await;
+    w.uow.edit(|s| {
+        for stored in s.capabilities.iter_mut().filter(|k| k.capability.id == c) {
+            stored.capability.external_id = None;
+        }
+    });
+    let id = put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        meta("messenger_messaging").remove(0),
+        0,
+    )
+    .await;
+    let mut at = w.owner_ctx.now + Duration::minutes(1);
+    // Nine failures: due again in an hour.
+    for _ in 0..9 {
+        run_at(&w, at).await;
+        at = row(&w, id).2.unwrap();
+    }
+    let failed_at = consumption_of(&w, id).outcome.unwrap().consumed_at;
+    assert_eq!(at, failed_at + Duration::hours(1));
+    w.uow.edit(|s| {
+        for stored in s.capabilities.iter_mut().filter(|k| k.capability.id == c) {
+            stored.capability.external_id = Some(c.to_string());
+        }
+    });
+    let restart = failed_at + Duration::minutes(2);
+    let released = jobs::release_failing_inbox_events(&w.deps, restart).await;
+    assert_eq!(released.changed, 1);
+    assert_eq!(run_at(&w, restart).await.changed, 1);
+    assert_eq!(row(&w, id).0, "consumed");
+}
+
+/// Seven days after its receipt a failing event is given up on, once: outcome `abandoned`, one
+/// `inbox.event.abandoned` saying it was failing and is a customer's message, nothing written
+/// again by later sweeps or failures.
+#[tokio::test]
+async fn an_event_failing_for_a_week_is_abandoned_once() {
+    let w = world().await;
+    let c = cap(&w, "whatsapp_cloud").await;
+    let id = put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        unreadable_number("wamid.TEST-WEEK-1"),
+        0,
+    )
+    .await;
+    assert_eq!(run(&w).await.failed, 1);
+    let week = w.owner_ctx.now + Duration::days(7) + Duration::seconds(1);
+    let r = run_at(&w, week).await;
+    assert_eq!((r.failed, r.touched), (0, 0), "{r:?}");
+    assert_eq!(row(&w, id).0, "abandoned");
+    let abandoned = w.entries("inbox.event.abandoned");
+    assert_eq!(abandoned.len(), 1);
+    assert_eq!(
+        abandoned[0].payload,
+        json!({ "event_id": id, "reason": "failing", "state": "message" })
+    );
+    run_at(&w, week + Duration::days(1)).await;
+    assert_eq!(w.entries("inbox.event.abandoned").len(), 1);
+    assert_eq!(row(&w, id).0, "abandoned");
+}
+
+/// People who manage the inbox are told of customer messages that could not be processed: a
+/// message failing for more than 15 minutes, and one given up on for 48 hours after (an
+/// unreadable sender's included); never an echo, a member without `inbox.manage` or an agent.
+/// `events.list` with `unprocessed` lists exactly those events.
+#[tokio::test]
+async fn people_who_manage_the_inbox_are_told_of_unprocessed_messages() {
+    let mut w = world().await;
+    jt_testkit::flows::activate_workspace(&w.deps, w.ws).await;
+    w.owner_ctx.permissions = jt_tenancy::SystemRole::Owner.permissions();
+    let c = cap(&w, "whatsapp_cloud").await;
+    let failing = put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        unreadable_number("wamid.TEST-TOLD-1"),
+        0,
+    )
+    .await;
+    let mut echo = business_app(0);
+    echo.payload["echo"].as_object_mut().unwrap().remove("id");
+    echo.external_id = "test-told-echo".into();
+    put(&w, Some(c), Provider::Meta, echo, 1).await;
+    let unreadable = whatsapp(
+        json!([contact_of("Test Bora", None, Some("not an id"))]),
+        json!([text_message(
+            "wamid.TEST-TOLD-2",
+            None,
+            Some("not an id"),
+            1_790_000_000
+        )]),
+    )
+    .remove(0);
+    let given_up = put(&w, Some(c), Provider::Meta, unreadable, 2).await;
+    run(&w).await;
+    let told = |at: time::OffsetDateTime, ctx: &jt_app::ctx::Ctx| {
+        let (deps, ctx) = (w.deps.clone(), support::at(ctx, at));
+        async move {
+            jt_app::usecases::work::pending(&deps, &ctx)
+                .await
+                .unwrap()
+                .items
+                .into_iter()
+                .filter_map(|i| match i.kind {
+                    jt_app::usecases::work::WorkKind::UnprocessedMessages { count } => Some(count),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+    let now = w.owner_ctx.now;
+    // The unreadable sender at once; the failing message once it has failed for 15 minutes.
+    assert_eq!(told(now + Duration::minutes(15), &w.owner_ctx).await, [1]);
+    assert_eq!(told(now + Duration::minutes(16), &w.owner_ctx).await, [2]);
+    // Never to a member without inbox.manage, nor to an agent.
+    let rep = w.member("rep").await;
+    assert!(
+        !rep.permissions
+            .contains(&jt_tenancy::Permission::InboxManage)
+    );
+    assert!(told(now + Duration::minutes(16), &rep).await.is_empty());
+    let agent = w
+        .agent(&["workspace.read", "inbox.manage", "inbox.work"])
+        .await;
+    assert!(
+        agent
+            .permissions
+            .contains(&jt_tenancy::Permission::InboxManage)
+    );
+    assert!(told(now + Duration::minutes(16), &agent).await.is_empty());
+    // events.list names the two messages, not the echo still to be tried.
+    let listed = jt_app::usecases::events::list(
+        &w.deps,
+        &w.owner_ctx,
+        jt_app::usecases::events::List {
+            unprocessed: Some(true),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let mut ids: Vec<_> = listed.events.iter().map(|e| e.id).collect();
+    ids.sort();
+    let all = jt_app::usecases::events::list(&w.deps, &w.owner_ctx, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(all.events.len(), 3);
+    // The echo fails too (no id): listed as unprocessed, but never counted as a message.
+    assert!(ids.len() == 3 && [failing, given_up].iter().all(|id| ids.contains(id)));
+    // The unreadable sender's message is told of for 48 hours after it was given up on.
+    let given_up_at = consumption_of(&w, given_up).outcome.unwrap().consumed_at;
+    assert_eq!(
+        told(given_up_at + Duration::hours(47), &w.owner_ctx).await,
+        [2]
+    );
+    // The failing one is given up on after a week, and told of for 48 hours more.
+    let week = now + Duration::days(7) + Duration::seconds(1);
+    run_at(&w, week).await;
+    assert_eq!(row(&w, failing).0, "abandoned");
+    assert_eq!(told(week + Duration::hours(47), &w.owner_ctx).await, [1]);
+    assert!(
+        told(week + Duration::hours(48), &w.owner_ctx)
+            .await
+            .is_empty()
+    );
 }

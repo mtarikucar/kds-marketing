@@ -53,9 +53,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Read the workspace's inbound events, newest first, acknowledged ones \
                           included unless include_processed is false, optionally of one provider \
                           (meta, netgsm, x) or one kind (message, message_echo, status, \
-                          lead_gen, call_event, consent), at most limit (default 50, at most \
-                          200). Returns {events, next}: when next is not null, pass its \
-                          before_at and before_id for the older page. [risk: READ]",
+                          lead_gen, call_event, consent), or only those the inbox could not \
+                          process (unprocessed true: failing or given up on), at most limit \
+                          (default 50, at most 200). Returns {events, next}: when next is not \
+                          null, pass its before_at and before_id for the older page. \
+                          [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<ListArgs>,
             run: list,
@@ -106,6 +108,8 @@ struct ListArgs {
     #[serde(default)]
     #[schemars(schema_with = "provider_schema")]
     provider: Option<String>,
+    /// Only events the inbox could not process (failing, or given up on); false unless set.
+    unprocessed: Option<bool>,
 }
 
 /// The schema of `jeeta.events.ack`; the arguments are read as [`Ack`].

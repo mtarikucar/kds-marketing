@@ -898,6 +898,7 @@ export type WorkKind =
   /** Qualified prospects waiting for promotion into the inbox. */
   | { kind: 'prospects_to_promote'; count: number }
   /** Open journeys without an owner; `oldest_journey_id` has waited longest. */
+  | { kind: 'unprocessed_messages'; count: number }
   | { kind: 'ownerless_journeys'; count: number; oldest_journey_id: Uuid | null }
   /** Assignments past their SLA after the last reassignment. */
   | { kind: 'assignment_stalled'; count: number }

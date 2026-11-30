@@ -372,6 +372,7 @@ fn ids(events: &[InboundEvent]) -> Vec<InboundEventId> {
 fn query(order: EventOrder) -> EventQuery {
     EventQuery {
         pending_only: false,
+        unprocessed: false,
         provider: None,
         kind: None,
         order,
@@ -454,6 +455,7 @@ async fn events_are_listed_by_query_in_either_order_and_counted() {
     assert_eq!(
         list(EventQuery {
             pending_only: true,
+            unprocessed: false,
             ..query(OLDEST)
         })
         .await,
@@ -462,6 +464,7 @@ async fn events_are_listed_by_query_in_either_order_and_counted() {
     assert_eq!(
         list(EventQuery {
             pending_only: true,
+            unprocessed: false,
             ..query(EventOrder::OldestFirst {
                 after: Some((e1.received_at, e1.id))
             })

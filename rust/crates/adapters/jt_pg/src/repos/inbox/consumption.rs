@@ -3,7 +3,10 @@ use crate::uow::PgTenantRepos;
 use async_trait::async_trait;
 use jt_app::{
     error::AppError,
-    ports::inbox::{ConsumptionOutcome, ConsumptionRepo, DEFERRAL_GIVE_UP},
+    ports::inbox::{
+        Abandoned, ConsumptionOutcome, ConsumptionRepo, DEFERRAL_GIVE_UP,
+        UNPROCESSED_ABANDONED_FOR, UNPROCESSED_FAILING_AFTER,
+    },
 };
 use jt_connector::InboundEventId;
 use time::OffsetDateTime;
@@ -31,14 +34,109 @@ impl ConsumptionRepo for PgTenantRepos {
         &mut self,
         consumer: &str,
         now: OffsetDateTime,
-    ) -> Result<Vec<InboundEventId>, AppError> {
+    ) -> Result<Vec<Abandoned>, AppError> {
         let ws = self.workspace_id();
-        let abandoned: Vec<uuid::Uuid> = sqlx::query_scalar("update event_consumption c set outcome='abandoned',retry_at=null from inbound_events e where c.workspace_id=$1 and c.consumer=$2 and c.outcome='deferred' and e.workspace_id=c.workspace_id and e.id=c.event_id and e.received_at < $3 returning c.event_id")
-            .bind(ws.as_uuid()).bind(consumer).bind(now - DEFERRAL_GIVE_UP)
-            .fetch_all(self.tx.conn()).await.map_err(|e| map_sqlx(e,"abandon deferred events"))?;
-        sqlx::query("update event_consumption set outcome='retry_due' where workspace_id=$1 and consumer=$2 and outcome='deferred' and (retry_at is null or retry_at <= $3)")
+        // Given up on: a deferred or failing event received before the cut-off, its time of
+        // abandonment kept (how long people are told of it, `unprocessed_messages`).
+        let abandoned: Vec<(uuid::Uuid, bool, bool)> = sqlx::query_as(
+            "with gone as (select c.event_id, c.outcome = 'failed' as failing, \
+             e.kind = 'message' as message from event_consumption c join inbound_events e \
+             on e.workspace_id = c.workspace_id and e.id = c.event_id \
+             where c.workspace_id = $1 and c.consumer = $2 \
+             and c.outcome in ('deferred', 'failed') and e.received_at < $3 for update of c) \
+             update event_consumption c set outcome = 'abandoned', retry_at = null, \
+             consumed_at = $4 from gone where c.workspace_id = $1 and c.consumer = $2 \
+             and c.event_id = gone.event_id returning gone.event_id, gone.failing, gone.message",
+        )
+        .bind(ws.as_uuid())
+        .bind(consumer)
+        .bind(now - DEFERRAL_GIVE_UP)
+        .bind(now)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "abandon deferred events"))?;
+        sqlx::query("update event_consumption set outcome='retry_due' where workspace_id=$1 and consumer=$2 and outcome in ('deferred', 'failed') and (retry_at is null or retry_at <= $3)")
             .bind(ws.as_uuid()).bind(consumer).bind(now)
             .execute(self.tx.conn()).await.map_err(|e| map_sqlx(e,"release due deferrals"))?;
-        Ok(abandoned.into_iter().map(InboundEventId).collect())
+        Ok(abandoned
+            .into_iter()
+            .map(|(id, failing, message)| Abandoned {
+                event_id: InboundEventId(id),
+                failing,
+                message,
+            })
+            .collect())
+    }
+    async fn record_failure(
+        &mut self,
+        consumer: &str,
+        id: InboundEventId,
+        now: OffsetDateTime,
+    ) -> Result<(), AppError> {
+        let ws = self.workspace_id();
+        reference(self.tx.conn(), ws, "inbound_events", id.as_uuid()).await?;
+        // The schedule of `jt_app::ports::inbox::failure_due`, by the attempt this is: 5 seconds
+        // for the first two, then 1 to 32 minutes doubling, then an hour.
+        sqlx::query(
+            "insert into event_consumption \
+             (workspace_id, consumer, event_id, consumed_at, outcome, attempts, retry_at) \
+             values ($1, $2, $3, $4, 'failed', 1, $4 + interval '5 seconds') \
+             on conflict (workspace_id, consumer, event_id) do update set \
+             consumed_at = excluded.consumed_at, outcome = 'failed', \
+             attempts = event_consumption.attempts + 1, \
+             retry_at = excluded.consumed_at + case \
+             when event_consumption.attempts + 1 <= 2 then interval '5 seconds' \
+             when event_consumption.attempts + 1 <= 8 \
+             then make_interval(mins => 1 << (event_consumption.attempts + 1 - 3)) \
+             else interval '1 hour' end \
+             where event_consumption.outcome is null \
+             or event_consumption.outcome in ('retry_due', 'failed')",
+        )
+        .bind(ws.as_uuid())
+        .bind(consumer)
+        .bind(id.as_uuid())
+        .bind(now)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "record a failed consumption"))?;
+        Ok(())
+    }
+    async fn release_failures(
+        &mut self,
+        consumer: &str,
+        now: OffsetDateTime,
+    ) -> Result<u32, AppError> {
+        let done = sqlx::query(
+            "update event_consumption set retry_at = $3 \
+             where workspace_id = $1 and consumer = $2 and outcome = 'failed'",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(consumer)
+        .bind(now)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "release failing events"))?;
+        Ok(u32::try_from(done.rows_affected()).unwrap_or(u32::MAX))
+    }
+    async fn unprocessed_messages(
+        &mut self,
+        consumer: &str,
+        now: OffsetDateTime,
+    ) -> Result<u32, AppError> {
+        let n: i64 = sqlx::query_scalar(
+            "select count(*) from event_consumption c join inbound_events e \
+             on e.workspace_id = c.workspace_id and e.id = c.event_id \
+             where c.workspace_id = $1 and c.consumer = $2 and e.kind = 'message' \
+             and ((c.outcome = 'failed' and e.received_at < $3) \
+             or (c.outcome = 'abandoned' and c.consumed_at > $4))",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(consumer)
+        .bind(now - UNPROCESSED_FAILING_AFTER)
+        .bind(now - UNPROCESSED_ABANDONED_FOR)
+        .fetch_one(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "count unprocessed messages"))?;
+        Ok(u32::try_from(n).unwrap_or(u32::MAX))
     }
 }

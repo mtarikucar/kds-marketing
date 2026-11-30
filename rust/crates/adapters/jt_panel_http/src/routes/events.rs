@@ -29,8 +29,8 @@ pub async fn pending(
 }
 
 /// `200` with one page of events, newest first, processed ones included unless
-/// `include_processed=false`: `?limit=&before_at=&before_id=&include_processed=&kind=&provider=`
-/// ([`List`]).
+/// `include_processed=false`, only those the inbox could not process when `unprocessed=true`:
+/// `?limit=&before_at=&before_id=&include_processed=&kind=&provider=&unprocessed=` ([`List`]).
 pub async fn list(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

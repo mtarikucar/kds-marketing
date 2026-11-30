@@ -191,6 +191,7 @@ async fn erased_identity_replay_is_scrubbed_before_storage() {
         r.inbound_events()
             .list(jt_app::ports::EventQuery {
                 pending_only: false,
+                unprocessed: false,
                 provider: None,
                 kind: None,
                 order: jt_app::ports::EventOrder::NewestFirst { before: None },

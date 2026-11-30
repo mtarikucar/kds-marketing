@@ -286,12 +286,24 @@ pub fn spawn(deps: Arc<Deps>, intervals: Intervals) -> Scheduler {
                 jitter(job.name(), intervals.first_run_jitter)
             },
         };
-        let run: Run = Arc::new(move |deps: Arc<Deps>, now| {
-            Box::pin(async move { job.run(&deps, now).await })
-        });
-        scheduler.add(Arc::clone(&deps), schedule, run);
+        scheduler.add(Arc::clone(&deps), schedule, runner(job));
     }
     scheduler
+}
+
+/// How `job` runs in this process. The first `inbox_consume` makes every failing inbound event
+/// due first: the process may carry the fix for what made them fail.
+fn runner(job: Job) -> Run {
+    let first = Arc::new(std::sync::atomic::AtomicBool::new(job == Job::InboxConsume));
+    Arc::new(move |deps: Arc<Deps>, now| {
+        let first = Arc::clone(&first);
+        Box::pin(async move {
+            if first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                jt_app::usecases::jobs::release_failing_inbox_events(&deps, now).await;
+            }
+            job.run(&deps, now).await
+        })
+    })
 }
 
 /// One run of a job, at the time given, with the shared ports.
@@ -699,6 +711,61 @@ mod tests {
             assert!(jitter(job.name(), i.first_run_jitter) <= i.first_run_jitter);
             assert_eq!(jitter(job.name(), Duration::ZERO), Duration::ZERO);
         }
+    }
+
+    /// The first `inbox_consume` of a process tries a failing event at once, though it is not due
+    /// yet; the next one leaves it until it is.
+    #[tokio::test]
+    async fn the_first_inbox_consume_of_a_process_retries_failing_events() {
+        use jt_app::ports::UnitOfWork;
+        use jt_connector::{EventKind, InboundEvent, InboundEventId, Provider};
+        let uow = Arc::new(InMemoryUow::new());
+        let f = jt_testkit::inbox_contract::Fixture::new(uow.clone()).await;
+        let cap = f.account("whatsapp_cloud", "5555555555").await;
+        let now = jt_testkit::fakes::FIXED_NOW;
+        // A message whose sender's number cannot be read: it fails each time it is tried.
+        let event = InboundEvent {
+            id: InboundEventId::new_v7(),
+            workspace_id: f.ws,
+            capability_id: Some(cap),
+            provider: Provider::Meta,
+            kind: EventKind::Message,
+            external_id: "wamid.TEST-RESTART".into(),
+            payload: serde_json::json!({"message": {"from": "not-a-number",
+                "id": "wamid.TEST-RESTART", "type": "text", "text": {"body": "x"}}}),
+            received_at: now,
+            processed_at: None,
+        };
+        let mut r = uow.tenant(f.ws).await.unwrap();
+        r.inbound_events()
+            .insert_if_new(event.clone(), None)
+            .await
+            .unwrap();
+        r.consumption()
+            .record_failure("inbox@2", event.id, now)
+            .await
+            .unwrap();
+        r.commit().await.unwrap();
+        let attempts = || {
+            uow.snapshot()
+                .inbox
+                .consumption
+                .iter()
+                .find(|c| c.event_id == event.id)
+                .map(|c| c.attempts)
+        };
+        let deps = Arc::new(deps(uow.clone()));
+        let run = runner(Job::InboxConsume);
+        // Due in five seconds; the first run tries it now, and it fails again.
+        run(Arc::clone(&deps), now).await;
+        assert_eq!(attempts(), Some(2));
+        // The next run, still before it is due, leaves it.
+        run(Arc::clone(&deps), now + time::Duration::seconds(1)).await;
+        assert_eq!(attempts(), Some(2));
+        // Another job never releases anything.
+        let other = runner(Job::SnoozeWake);
+        other(Arc::clone(&deps), now + time::Duration::seconds(2)).await;
+        assert_eq!(attempts(), Some(2));
     }
 
     #[tokio::test]

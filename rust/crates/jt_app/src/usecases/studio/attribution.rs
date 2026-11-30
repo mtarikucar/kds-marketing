@@ -298,6 +298,7 @@ async fn acquisition_pages(
             .inbound_events()
             .list(EventQuery {
                 pending_only: false,
+                unprocessed: false,
                 provider: Some(Provider::Meta),
                 kind: Some(EventKind::LeadGen),
                 order: EventOrder::OldestFirst { after },

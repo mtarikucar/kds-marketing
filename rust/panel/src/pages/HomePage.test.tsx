@@ -32,6 +32,22 @@ it('links all four inbox work kinds to actionable destinations', async () => {
 });
 
 
+it('says how many customer messages could not be processed, with nothing to open', async () => {
+  mockFetch({
+    'GET /api/auth/me': me,
+    'GET /api/workspace': workspace,
+    'GET /api/work/pending': { ...pendingOverdue, items: [
+      { kind: 'unprocessed_messages', count: 2, priority: 1, hint: 'private hint' },
+    ] },
+  });
+  renderAt('/');
+  const text = await screen.findByText('2 müşteri mesajı işlenemedi.');
+  expect(within(text.closest('li')!).queryByRole('link')).not.toBeInTheDocument();
+  expect(screen.queryByText('private hint')).not.toBeInTheDocument();
+  expect(i18n.t('home.pending.unprocessed_messages', { lng: 'en', count: 1, n: 1 })).toBe('1 customer message could not be processed.');
+  expect(i18n.t('home.pending.unprocessed_messages', { lng: 'en', count: 3, n: 3 })).toBe('3 customer messages could not be processed.');
+});
+
 it('opens the relevant research, prospect, distribution and outreach work instead of capabilities', async () => {
   const campaignId = 'campaign/with a space';
   const cases: { item: WorkItem; href: string }[] = [

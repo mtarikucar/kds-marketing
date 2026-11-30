@@ -44,6 +44,12 @@ describe('the home log’s wording of ledger actions', () => {
     expect(codes.filter(code => !ASSEMBLED.has(code) && !COMING.has(code) && !RETIRED.has(code) && !source.includes(`"${code}"`))).toEqual([]);
   });
 
+  it('says an abandoned customer message as one, any other abandoned event as a record', () => {
+    const copy = renderHook(() => useHomeCopy()).result.current;
+    expect(copy.action('inbox.event.abandoned', { event_id: 'e1', state: 'message' })).toBe('bir müşteri mesajını işleyemedi');
+    expect(copy.action('inbox.event.abandoned', { event_id: 'e1', reason: 'failing' })).toBe('gelen bir kaydı işleyemedi');
+  });
+
   it('words a send result by how it ended', () => {
     const copy = renderHook(() => useHomeCopy()).result.current;
     const words = (state?: string) => copy.action('inbox.reply.result', state ? { state } : {});

@@ -47,6 +47,10 @@
 //!   `ProspectsToPromote` (3): qualified prospects not promoted yet, only for a
 //!   caller holding `prospects.work` while the frame has prospecting on (spec
 //!   2026-10-30-leads-pool-outreach-design.md §3.17);
+//! - `UnprocessedMessages` (1): customer messages the inbox could not process (failing for more
+//!   than `UNPROCESSED_FAILING_AFTER`, or given up less than `UNPROCESSED_ABANDONED_FOR` ago),
+//!   for a person holding `inbox.manage`, never an agent: it clears itself as they are processed
+//!   or age out, and an agent reads them with `events.list` (`unprocessed`);
 //! - `OwnerlessJourneys` (2): every open journey without an owner, whatever the cause (nobody
 //!   eligible, the manual mode, a v1 import, a manager's unassignment), with the longest-open
 //!   one, and `AssignmentStalled` (2): assignments past their SLA after the last reassignment,
@@ -371,6 +375,11 @@ pub enum WorkKind {
     ProspectsToPromote {
         count: u32,
     },
+    /// `count` customer messages could not be processed: failing for a while, or given up on in
+    /// the last two days. For people only.
+    UnprocessedMessages {
+        count: u32,
+    },
     /// `count` open journeys have no owner; `oldest_journey_id` has waited longest.
     OwnerlessJourneys {
         count: u32,
@@ -442,6 +451,7 @@ impl WorkKind {
             WorkKind::ConnectConnector { .. } => "connector.start_oauth",
             WorkKind::ReconnectConnector { .. } => "connector.reconnect",
             WorkKind::InboundEvents { .. } => "events.ack",
+            WorkKind::UnprocessedMessages { .. } => "events.list",
             WorkKind::VoiceBridgeOffline { .. } => "calls.bridge.register",
             WorkKind::PhoneOffline { .. } => "devices.bridge.register",
             WorkKind::ResearchDue { .. } => "prospects.create",
@@ -572,6 +582,18 @@ async fn pending_as_seen(
     };
     // The knowledge base's own items (design §5.2), each only to a caller who can clear it.
     let knowledge_items = knowledge_items(repos.as_mut(), ctx, &knowledge).await?;
+    // Customer messages the inbox could not process, for a person who manages it.
+    let unprocessed = if matches!(ctx.actor, Actor::Human { .. })
+        && ctx.permissions.contains(&Permission::InboxManage)
+        && actionable(&WorkKind::UnprocessedMessages { count: 0 })
+    {
+        repos
+            .consumption()
+            .unprocessed_messages(super::inbox::consumer::CONSUMER, ctx.now)
+            .await?
+    } else {
+        0
+    };
     // Ownerless and stalled journeys, for who may assign them.
     let distribution = if ctx.permissions.contains(&Permission::InboxManage)
         && status_exemption("inbox.journeys.assign_owner").allows(status)
@@ -1078,6 +1100,15 @@ async fn pending_as_seen(
                     .into(),
             });
         }
+    }
+    if unprocessed > 0 {
+        items.push(WorkItem {
+            kind: WorkKind::UnprocessedMessages { count: unprocessed },
+            priority: 1,
+            hint: "Customer messages could not be processed: read them with jeeta.events.list \
+                   (unprocessed true)."
+                .into(),
+        });
     }
     if let Some((ownerless, stalled)) = distribution {
         if ownerless.count > 0 {

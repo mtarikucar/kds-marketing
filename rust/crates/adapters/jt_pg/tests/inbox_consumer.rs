@@ -322,7 +322,6 @@ async fn claim_effect_completion_rollback_and_retry() {
         "messages",
         "journeys",
         "journey_events",
-        "event_consumption",
         "ledger_entries",
     ] {
         let count: i64 = sqlx::query_scalar(&format!("select count(*) from {table}"))
@@ -331,10 +330,24 @@ async fn claim_effect_completion_rollback_and_retry() {
             .unwrap();
         assert_eq!(count, 0, "{table} must roll back");
     }
+    // Nothing is left behind but the failure, due again five seconds on.
+    let failed: Vec<(Option<String>, i32)> =
+        sqlx::query_as("select outcome, attempts from event_consumption")
+            .fetch_all(tx.conn())
+            .await
+            .unwrap();
+    assert_eq!(failed, [(Some("failed".to_owned()), 1)]);
     drop(tx);
     sqlx::raw_sql("drop trigger if exists fail_consumption on event_consumption; drop function if exists fail_consumption();").execute(&db.pool).await.unwrap();
     assert_eq!(
         consumer::consume_workspace(&deps, ws, FIXED_NOW)
+            .await
+            .touched,
+        0,
+        "not due yet"
+    );
+    assert_eq!(
+        consumer::consume_workspace(&deps, ws, FIXED_NOW + time::Duration::seconds(5))
             .await
             .changed,
         1
@@ -400,6 +413,15 @@ async fn whatsapp_number_is_the_newest_number_stored_with_the_user_id() {
     jt_testkit::inbox_contract::whatsapp_number_is_the_newest_number_stored_with_the_user_id(
         std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone())),
     )
+    .await;
+}
+
+#[tokio::test]
+async fn failing_consumption_backs_off_and_is_given_up() {
+    let db = jt_testkit::TestDb::new().await;
+    jt_testkit::inbox_contract::failing_consumption_backs_off_and_is_given_up(std::sync::Arc::new(
+        jt_pg::PgUnitOfWork::new(db.pool.clone()),
+    ))
     .await;
 }
 

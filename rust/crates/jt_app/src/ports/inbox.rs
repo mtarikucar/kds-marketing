@@ -472,18 +472,70 @@ pub trait ConsumptionRepo: Send + Sync {
         event_id: InboundEventId,
         outcome: ConsumptionOutcome,
     ) -> Result<(), AppError>;
-    /// Makes `consumer`'s deferred events whose retry is due at `now` claimable and listable
-    /// again (outcome `retry_due`), and gives up on those received more than
-    /// [`DEFERRAL_GIVE_UP`] before `now` (outcome `abandoned`), answering their ids. A deferral
-    /// recorded before migration 0015 has no retry time and is due at once.
+    /// Makes `consumer`'s deferred and failing events whose retry is due at `now` claimable and
+    /// listable again (outcome `retry_due`), and gives up on those received more than
+    /// [`DEFERRAL_GIVE_UP`] before `now` (outcome `abandoned`, `consumed_at` now), answering
+    /// them. A deferral recorded before migration 0015 has no retry time and is due at once.
     async fn release_due_deferrals(
         &mut self,
         consumer: &str,
         now: OffsetDateTime,
-    ) -> Result<Vec<InboundEventId>, AppError>;
+    ) -> Result<Vec<Abandoned>, AppError>;
+    /// Records that consuming `event_id` failed at `now` (its transaction rolled back, so no
+    /// claim was left): outcome `failed`, one more attempt, due again at [`failure_due`]. Written
+    /// in a transaction of its own. Only an event with no outcome yet, one due again
+    /// (`retry_due`) or one failing already is touched; a settled one is left as it is.
+    async fn record_failure(
+        &mut self,
+        consumer: &str,
+        event_id: InboundEventId,
+        now: OffsetDateTime,
+    ) -> Result<(), AppError>;
+    /// Makes every failing event of `consumer` due at `now` (a new process may carry the fix),
+    /// answering how many.
+    async fn release_failures(
+        &mut self,
+        consumer: &str,
+        now: OffsetDateTime,
+    ) -> Result<u32, AppError>;
+    /// How many customer messages (`message` events) `consumer` could not process at `now`: those
+    /// failing and received more than [`UNPROCESSED_FAILING_AFTER`] ago, and those given up less
+    /// than [`UNPROCESSED_ABANDONED_FOR`] ago.
+    async fn unprocessed_messages(
+        &mut self,
+        consumer: &str,
+        now: OffsetDateTime,
+    ) -> Result<u32, AppError>;
 }
 
-/// How long a deferred event is retried before it is abandoned.
+/// An event [`ConsumptionRepo::release_due_deferrals`] gave up on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Abandoned {
+    pub event_id: InboundEventId,
+    /// It was failing, not deferred.
+    pub failing: bool,
+    /// It is a `message` event: a customer's message.
+    pub message: bool,
+}
+
+/// How long a customer message must have been failing before people are told.
+pub const UNPROCESSED_FAILING_AFTER: time::Duration = time::Duration::minutes(15);
+
+/// How long people are told of a customer message given up on (there is no way to dismiss it).
+pub const UNPROCESSED_ABANDONED_FOR: time::Duration = time::Duration::hours(48);
+
+/// When an event whose consumption failed for the `attempts`-th time at `at` is due again: the
+/// first two failures after five seconds (a database blip), then 1, 2, 4, 8, 16 and 32 minutes,
+/// then every hour.
+pub fn failure_due(at: OffsetDateTime, attempts: u32) -> OffsetDateTime {
+    at + match attempts {
+        0..=2 => time::Duration::seconds(5),
+        n @ 3..=8 => time::Duration::minutes(1 << (n - 3)),
+        _ => time::Duration::hours(1),
+    }
+}
+
+/// How long a deferred or failing event is retried before it is abandoned, from its receipt.
 pub const DEFERRAL_GIVE_UP: time::Duration = time::Duration::days(7);
 
 /// When a deferral recorded at `at`, the `attempts`-th, is due again: an hour per deferral, at

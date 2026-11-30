@@ -76,7 +76,8 @@ pub struct Pending {
 
 /// `events.list`: at most `limit` events, before the event `(before_at, before_id)` (both or
 /// neither), processed ones included unless `include_processed` is `false`, of one provider or
-/// one kind when named. The panel's query and the MCP tool's arguments alike.
+/// one kind when named, only those the inbox could not process when `unprocessed`. The panel's
+/// query and the MCP tool's arguments alike.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct List {
@@ -100,6 +101,9 @@ pub struct List {
     /// Only events of this provider (`meta`, `netgsm`, `x`).
     #[serde(default)]
     pub provider: Option<Provider>,
+    /// Only events the inbox could not process (failing, or given up on) when `true`.
+    #[serde(default)]
+    pub unprocessed: Option<bool>,
 }
 
 /// `events.ack`: the events to mark processed, 1 to [`MAX_ACK_IDS`] ids (a repeated id counts
@@ -200,6 +204,7 @@ pub async fn pending(
     let limit = page_size(input.limit);
     let query = EventQuery {
         pending_only: true,
+        unprocessed: false,
         provider: None,
         kind: None,
         order: EventOrder::OldestFirst { after },
@@ -230,6 +235,7 @@ pub async fn list(
     let limit = page_size(input.limit);
     let query = EventQuery {
         pending_only: input.include_processed == Some(false),
+        unprocessed: input.unprocessed == Some(true),
         provider: input.provider,
         kind: input.kind,
         order: EventOrder::NewestFirst { before },

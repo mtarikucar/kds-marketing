@@ -11,7 +11,7 @@ use crate::{
     },
 };
 use jt_capability::{Capability, StoredStatus};
-use jt_connector::{EventKind, InboundEvent, Provider};
+use jt_connector::{EventKind, InboundEvent, InboundEventId, Provider};
 use jt_inbox::*;
 use jt_ledger::Actor;
 use jt_tenancy::{WorkspaceId, WorkspaceStatus};
@@ -24,11 +24,14 @@ const PBX_ACTIVITY: &str = "inbox.pbx_activity";
 /// The longest sender name kept from a provider, in characters.
 const MAX_SENDER_NAME: usize = 200;
 
-/// Sweep with a cursor even after failures; the next sweep starts over to retry rollbacks.
+/// Sweep with a cursor even after failures. An event whose consumption fails (its transaction
+/// rolled back) is recorded as failing and backs off
+/// ([`failure_due`](crate::ports::inbox::failure_due)): it is tried again when due, and given up
+/// on with the deferrals (`DEFERRAL_GIVE_UP` after its receipt).
 pub async fn consume_workspace(deps: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> JobReport {
     let mut report = JobReport::default();
     if let Err(e) = release_deferrals(deps, ws, now).await {
-        warn(ws, &e);
+        warn(ws, None, &e);
         report.failed += 1;
     }
     let mut cursor = None;
@@ -49,7 +52,7 @@ pub async fn consume_workspace(deps: &Deps, ws: WorkspaceId, now: OffsetDateTime
         let events = match page {
             Ok(events) => events,
             Err(e) => {
-                warn(ws, &e);
+                warn(ws, None, &e);
                 report.failed += 1;
                 break;
             }
@@ -65,15 +68,43 @@ pub async fn consume_workspace(deps: &Deps, ws: WorkspaceId, now: OffsetDateTime
                 Ok(_) => report.skipped += 1,
                 Err(e) => {
                     report.failed += 1;
-                    warn(ws, &e);
+                    warn(ws, Some(event.id), &e);
+                    if let Err(e) = failed(deps, ws, event.id, now).await {
+                        warn(ws, Some(event.id), &e);
+                    }
                 }
             }
         }
     }
     report
 }
-/// Makes the deferred events whose retry is due claimable again, and gives up on those older
-/// than `DEFERRAL_GIVE_UP` (C5): each abandoned event writes `inbox.event.abandoned` once.
+/// Records, in a transaction of its own, that consuming `event` failed at `now`.
+async fn failed(
+    deps: &Deps,
+    ws: WorkspaceId,
+    event: InboundEventId,
+    now: OffsetDateTime,
+) -> Result<(), AppError> {
+    let mut r = deps.uow.tenant(ws).await?;
+    r.consumption().record_failure(CONSUMER, event, now).await?;
+    r.commit().await
+}
+/// Makes every failing event of `ws` due at `now`: run once when a process starts, which may
+/// carry the fix for what made them fail.
+pub async fn release_failures(
+    deps: &Deps,
+    ws: WorkspaceId,
+    now: OffsetDateTime,
+) -> Result<u32, AppError> {
+    let mut r = deps.uow.tenant(ws).await?;
+    let n = r.consumption().release_failures(CONSUMER, now).await?;
+    r.commit().await?;
+    Ok(n)
+}
+/// Makes the deferred and failing events whose retry is due claimable again, and gives up on
+/// those older than `DEFERRAL_GIVE_UP` (C5): each abandoned event writes `inbox.event.abandoned`
+/// once, saying when it was failing (`reason: "failing"`) and when it is a customer's message
+/// (`state: "message"`).
 async fn release_deferrals(
     deps: &Deps,
     ws: WorkspaceId,
@@ -91,22 +122,37 @@ async fn release_deferrals(
         now,
         agent_connection_id: None,
     };
-    for id in abandoned {
+    for gone in abandoned {
+        let mut payload = json!({ "event_id": gone.event_id });
+        if gone.failing {
+            payload["reason"] = json!("failing");
+        }
+        if gone.message {
+            payload["state"] = json!("message");
+        }
         record(
             r.as_mut(),
             &ctx,
             "inbox.event.abandoned",
             "inbound_event",
-            id,
-            json!({ "event_id": id }),
+            gone.event_id,
+            payload,
         )
         .await?;
     }
     r.commit().await
 }
-fn warn(ws: WorkspaceId, e: &AppError) {
-    // Adapter errors can contain SQL or personal data: only a structured code reaches logs.
-    tracing::warn!(job="inbox_consume",workspace_id=%ws,code=e.code.as_str(),"inbound consumption failed");
+fn warn(ws: WorkspaceId, event: Option<InboundEventId>, e: &AppError) {
+    // Adapter errors can contain SQL or personal data: only a structured code and the event's
+    // id reach logs.
+    match event {
+        Some(event) => {
+            tracing::warn!(job="inbox_consume",workspace_id=%ws,event_id=%event,code=e.code.as_str(),"inbound consumption failed")
+        }
+        None => {
+            tracing::warn!(job="inbox_consume",workspace_id=%ws,code=e.code.as_str(),"inbound consumption failed")
+        }
+    }
 }
 /// Trusted system entry point; transport callers must use the authenticated event intake.
 pub async fn consume_event(
@@ -611,13 +657,17 @@ async fn abandon(
     event: &InboundEvent,
     reason: &str,
 ) -> Result<&'static str, AppError> {
+    let mut payload = json!({ "event_id": event.id, "reason": reason });
+    if event.kind == EventKind::Message {
+        payload["state"] = json!("message");
+    }
     record(
         r,
         ctx,
         "inbox.event.abandoned",
         "inbound_event",
         event.id,
-        json!({ "event_id": event.id, "reason": reason }),
+        payload,
     )
     .await?;
     Ok("abandoned")

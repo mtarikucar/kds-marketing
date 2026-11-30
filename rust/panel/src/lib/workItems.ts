@@ -30,6 +30,8 @@ export function workItemText(t: TFunction, item: WorkItem, tiktokWaiting = false
         count: item.count,
         n: item.count >= INBOUND_EVENTS_COUNT_CAP ? `${INBOUND_EVENTS_COUNT_CAP}+` : String(item.count),
       });
+    case 'unprocessed_messages':
+      return t('home.pending.unprocessed_messages', { count: item.count, n: item.count });
     default:
       return t(`home.pending.${item.kind}`);
   }
@@ -104,6 +106,8 @@ export function workItemLink(item: WorkItem, tiktokWaiting = false): string | nu
     case 'personalization_due':
       return `/outreach/${encodeURIComponent(item.campaign_id)}`;
     case 'inbound_events':
+    // Nothing to open: the messages are read by an agent (`events.list`, unprocessed).
+    case 'unprocessed_messages':
       return null;
     default:
       return '/capabilities';

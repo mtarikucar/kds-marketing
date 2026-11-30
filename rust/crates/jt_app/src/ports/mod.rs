@@ -1351,6 +1351,9 @@ pub const MAX_EVENT_PAGE: u32 = 500;
 pub struct EventQuery {
     /// Only events not yet processed.
     pub pending_only: bool,
+    /// Only events the inbox could not process: its consumption (`inbox@2`) is failing or was
+    /// given up (`failed`, `abandoned`).
+    pub unprocessed: bool,
     /// Only events of this provider.
     pub provider: Option<Provider>,
     /// Only events of this kind (compared by key, so an `Unknown` kind matches its own key).

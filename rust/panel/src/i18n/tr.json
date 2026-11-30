@@ -787,6 +787,8 @@
       "reconnect_connector": "{{name}} yeniden bağlanmalı: sağlayıcı girişini artık kabul etmiyor.",
       "inbound_events_one": "{{n}} gelen olay (mesaj, durum, form, arama, izin) ajanınızın işlemesini bekliyor.",
       "inbound_events_other": "{{n}} gelen olay (mesaj, durum, form, arama, izin) ajanınızın işlemesini bekliyor.",
+      "unprocessed_messages_one": "{{n}} müşteri mesajı işlenemedi.",
+      "unprocessed_messages_other": "{{n}} müşteri mesajı işlenemedi.",
       "open": "Aç",
       "priority": "Öncelik {{priority}}",
       "reconnect": "Yeniden bağla",

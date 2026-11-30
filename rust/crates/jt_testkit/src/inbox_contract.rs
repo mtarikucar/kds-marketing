@@ -12,7 +12,7 @@ use jt_inbox::*;
 use jt_tenancy::{Email, Permission, SystemRole, UserId, WorkspaceId, WorkspaceStatus};
 use serde_json::json;
 use std::sync::Arc;
-use time::Duration;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 pub struct Fixture {
@@ -1656,6 +1656,197 @@ pub async fn whatsapp_number_is_the_newest_number_stored_with_the_user_id(
             .await
             .unwrap(),
         None
+    );
+}
+
+/// A consumption that fails is recorded as failing and backs off, never touching a settled event:
+/// not listed for consumption before its retry time, listed after it on the schedule of
+/// `failure_due` (5 seconds twice, then 1 to 32 minutes, then hourly); made due at once by
+/// `release_failures`; given up on with the deferrals seven days after its receipt, answered
+/// once as failing and as a customer message when it is one. `unprocessed_messages` counts the
+/// customer messages failing for more than 15 minutes and those given up on less than 48 hours
+/// ago, never another kind.
+pub async fn failing_consumption_backs_off_and_is_given_up(uow: Arc<dyn UnitOfWork>) {
+    use jt_app::ports::inbox::{Abandoned, ConsumptionOutcome, failure_due};
+    const C: &str = "inbox@2";
+    let f = Fixture::new(uow.clone()).await;
+    let cap = f.capability().await;
+    let t0 = FIXED_NOW;
+    let event =
+        |n: u32, kind: EventKind, provider: Provider, received: OffsetDateTime| InboundEvent {
+            id: InboundEventId::new_v7(),
+            workspace_id: f.ws,
+            capability_id: Some(cap),
+            provider,
+            kind,
+            external_id: format!("test-failing-{n}"),
+            payload: json!({"message": {"id": format!("test-failing-{n}")}}),
+            received_at: received,
+            processed_at: None,
+        };
+    let failing = event(1, EventKind::Message, Provider::Meta, t0);
+    let settled = event(2, EventKind::Message, Provider::Meta, t0);
+    let status = event(3, EventKind::Status, Provider::Meta, t0);
+    let lead = event(4, EventKind::LeadGen, Provider::Meta, t0);
+    let mut r = uow.tenant(f.ws).await.unwrap();
+    for e in [&failing, &settled, &status, &lead] {
+        r.inbound_events()
+            .insert_if_new(e.clone(), None)
+            .await
+            .unwrap();
+    }
+    // `settled` consumed, `lead` deferred.
+    for (e, outcome) in [(&settled, "consumed"), (&lead, "deferred")] {
+        assert!(r.consumption().try_claim(C, e.id).await.unwrap());
+        r.consumption()
+            .record(
+                C,
+                e.id,
+                ConsumptionOutcome {
+                    consumed_at: t0,
+                    outcome: outcome.into(),
+                },
+            )
+            .await
+            .unwrap();
+    }
+    r.commit().await.unwrap();
+    // Listed for consumption at `at`, after releasing what is due then.
+    let listed = |at: OffsetDateTime| {
+        let uow = uow.clone();
+        async move {
+            let mut r = uow.tenant(f.ws).await.unwrap();
+            r.consumption().release_due_deferrals(C, at).await.unwrap();
+            let ids: Vec<InboundEventId> = r
+                .inbound_events()
+                .list_for_consumer(C, None, 100)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|e| e.id)
+                .collect();
+            r.commit().await.unwrap();
+            ids
+        }
+    };
+    let fail = |id: InboundEventId, at: OffsetDateTime| {
+        let uow = uow.clone();
+        async move {
+            let mut r = uow.tenant(f.ws).await.unwrap();
+            r.consumption().record_failure(C, id, at).await.unwrap();
+            r.commit().await.unwrap();
+        }
+    };
+    // A settled event is never touched: still settled, never listed again.
+    fail(settled.id, t0).await;
+    assert!(!listed(t0 + Duration::days(1)).await.contains(&settled.id));
+    // Each failure is due again on the schedule, not before. A claim of a due event that fails
+    // again rolls back to `retry_due` and is recorded as the next failure.
+    let mut at = t0;
+    for attempt in 1..=9u32 {
+        fail(failing.id, at).await;
+        let due = failure_due(at, attempt);
+        assert!(
+            !listed(due - Duration::seconds(1))
+                .await
+                .contains(&failing.id),
+            "attempt {attempt}"
+        );
+        assert!(listed(due).await.contains(&failing.id), "attempt {attempt}");
+        at = due;
+    }
+    assert_eq!(failure_due(t0, 1), t0 + Duration::seconds(5));
+    assert_eq!(failure_due(t0, 2), t0 + Duration::seconds(5));
+    assert_eq!(failure_due(t0, 3), t0 + Duration::minutes(1));
+    assert_eq!(failure_due(t0, 8), t0 + Duration::minutes(32));
+    assert_eq!(failure_due(t0, 9), t0 + Duration::hours(1));
+    // The lead form's deferral keeps its own rule: listed on every sweep.
+    assert!(listed(at).await.contains(&lead.id));
+    // One more failure is due in an hour; `release_failures` makes it due now.
+    fail(failing.id, at).await;
+    assert!(
+        !listed(at + Duration::minutes(1))
+            .await
+            .contains(&failing.id)
+    );
+    let mut r = uow.tenant(f.ws).await.unwrap();
+    assert_eq!(
+        r.consumption()
+            .release_failures(C, at + Duration::minutes(1))
+            .await
+            .unwrap(),
+        1
+    );
+    r.commit().await.unwrap();
+    assert!(
+        listed(at + Duration::minutes(1))
+            .await
+            .contains(&failing.id)
+    );
+    // A failing status counts for nobody; the failing message counts once it has failed for
+    // more than 15 minutes since its receipt.
+    fail(failing.id, at).await;
+    fail(status.id, at).await;
+    let count = |now: OffsetDateTime| {
+        let uow = uow.clone();
+        async move {
+            let mut r = uow.tenant(f.ws).await.unwrap();
+            r.consumption().unprocessed_messages(C, now).await.unwrap()
+        }
+    };
+    assert_eq!(count(t0 + Duration::minutes(15)).await, 0);
+    assert_eq!(count(t0 + Duration::minutes(16)).await, 1);
+    // Seven days after its receipt it is given up on, once, as failing and as a message; the
+    // status as failing only.
+    let gone_at = t0 + Duration::days(7) + Duration::seconds(1);
+    let mut r = uow.tenant(f.ws).await.unwrap();
+    let mut gone = r
+        .consumption()
+        .release_due_deferrals(C, gone_at)
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    gone.sort_by_key(|a| a.event_id);
+    let mut expected = vec![
+        Abandoned {
+            event_id: failing.id,
+            failing: true,
+            message: true,
+        },
+        Abandoned {
+            event_id: status.id,
+            failing: true,
+            message: false,
+        },
+    ];
+    expected.sort_by_key(|a| a.event_id);
+    assert_eq!(gone, expected);
+    let mut r = uow.tenant(f.ws).await.unwrap();
+    assert!(
+        r.consumption()
+            .release_due_deferrals(C, gone_at + Duration::days(1))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    r.commit().await.unwrap();
+    // Given up on: never touched again, never listed, and counted for 48 hours.
+    fail(failing.id, gone_at).await;
+    assert!(
+        !listed(gone_at + Duration::days(1))
+            .await
+            .contains(&failing.id)
+    );
+    assert_eq!(count(gone_at + Duration::hours(47)).await, 1);
+    assert_eq!(count(gone_at + Duration::hours(48)).await, 0);
+    // Another workspace sees none of it.
+    let mut o = uow.tenant(f.other).await.unwrap();
+    assert_eq!(
+        o.consumption()
+            .unprocessed_messages(C, gone_at + Duration::hours(1))
+            .await
+            .unwrap(),
+        0
     );
 }
 
