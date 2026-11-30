@@ -6199,12 +6199,11 @@ async fn a_price_sent_from_the_instagram_app_turns_a_later_quote_into_a_hand_ove
     assert_eq!(reasons(&t, "inbox.autoreply.needs_owner"), ["human_quoted"]);
 }
 
-/// The automatic reply's lateness is ours, not Meta's: an event consumed hours after we
-/// received it (a retry that waited, a fix deployed for a shape that failed before) is no
-/// conversation to answer now, whenever Meta says it was written. Nothing is scheduled for it,
-/// and nothing is sent for it later either.
+/// The conversation's newest message is answered whatever its age: one consumed three hours
+/// after we received it (a consumer outage) is scheduled at consumption and its reply is sent,
+/// as before older messages could be filed late.
 #[tokio::test]
-async fn a_message_consumed_hours_after_we_received_it_is_not_answered() {
+async fn the_newest_message_consumed_hours_after_we_received_it_is_answered() {
     let t = setup().await;
     let mut draft = meta_drafts("whatsapp_messages").remove(0);
     draft.payload["occurred_at"] = json!(FIXED_NOW_T.format(&Rfc3339).unwrap());
@@ -6212,18 +6211,53 @@ async fn a_message_consumed_hours_after_we_received_it_is_not_answered() {
     let late = FIXED_NOW_T + Duration::hours(3);
     let report = jobs::run_inbox_consume(&t.w.deps, late).await;
     assert_eq!(report.failed, 0, "{report:?}");
-    let s = t.w.uow.snapshot();
-    assert_eq!(s.inbox.messages.len(), 1);
-    assert!(s.auto_reply.queue.is_empty(), "nothing is scheduled");
-    job(&t, late + Duration::minutes(1)).await;
-    job(&t, late + Duration::minutes(20)).await;
-    assert!(texts_sent(&t).is_empty());
-    assert!(t.model.requests().is_empty());
-    assert!(t.w.uow.snapshot().inbox.outbox.is_empty());
+    let c = conversation(&t);
+    assert!(due_for(&t, c.id), "scheduled");
+    t.model.answer(reply("Merhaba! Nasıl yardımcı olabilirim?"));
+    t.meta.push_send_text(accepted());
+    let report = job(&t, late + AUTOREPLY_SETTLE).await;
+    assert_eq!(report.changed, 1, "{report:?}");
+    assert_eq!(texts_sent(&t), ["Merhaba! Nasıl yardımcı olabilirim?"]);
 }
 
-/// A message Meta delivers twenty minutes after the customer wrote it is fresh to us: received
-/// and consumed at once, it is answered as any other.
+/// The late path alone keeps a reply from being scheduled: a message older than the
+/// conversation's newest and consumed three hours after we received it is filed in its place,
+/// the conversation answered since stays `theirs`, and nothing is scheduled or sent for it.
+#[tokio::test]
+async fn an_older_message_consumed_hours_after_we_received_it_is_not_answered() {
+    let t = setup().await;
+    inbound_received_at(
+        &t,
+        "wamid.TEST-SAT-B",
+        "Fiyatı nedir?",
+        FIXED_NOW_T + Duration::seconds(3),
+        FIXED_NOW_T + Duration::seconds(4),
+        consumed_at(4),
+    )
+    .await;
+    t.model.answer(reply("Merhaba! Hangi ürün için?"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(4)).await;
+    let c = conversation(&t);
+    assert_eq!(c.state, ConvState::Theirs);
+    let late = FIXED_NOW_T + Duration::hours(3);
+    inbound_received_at(
+        &t,
+        "wamid.TEST-SAT-A",
+        "Merhaba",
+        FIXED_NOW_T,
+        FIXED_NOW_T + Duration::seconds(5),
+        late,
+    )
+    .await;
+    assert_eq!(conversation(&t).state, ConvState::Theirs);
+    assert!(!due_for(&t, c.id), "nothing is scheduled");
+    job(&t, late + AUTOREPLY_SETTLE).await;
+    job(&t, late + Duration::minutes(20)).await;
+    assert_eq!(texts_sent(&t), ["Merhaba! Hangi ürün için?"]);
+}
+
+/// A message Meta delivers twenty minutes after the customer wrote it is answered as any other.
 #[tokio::test]
 async fn a_message_meta_delivers_late_is_answered() {
     let t = setup().await;
@@ -6249,22 +6283,20 @@ async fn a_message_meta_delivers_late_is_answered() {
     assert_eq!(texts_sent(&t), ["Merhaba! Nasıl yardımcı olabilirim?"]);
 }
 
-/// An Instagram direct message, under the same rule: delivered twenty minutes late by Meta it is
-/// answered; consumed hours after we received it, it is not.
+/// An Instagram direct message, alike: delivered twenty minutes late by Meta, or consumed three
+/// hours after we received it while it is the conversation's newest, it is answered.
 #[tokio::test]
-async fn an_instagram_message_is_late_by_our_receipt_too() {
-    for (written, received, consumed, answered) in [
+async fn an_instagram_message_is_answered_whatever_its_age() {
+    for (written, received, consumed) in [
         (
             FIXED_NOW_T - Duration::minutes(20),
             FIXED_NOW_T,
             consumed_at(0),
-            true,
         ),
         (
             FIXED_NOW_T,
             FIXED_NOW_T + Duration::seconds(2),
             FIXED_NOW_T + Duration::hours(3),
-            false,
         ),
     ] {
         let t = setup_with(true, true).await;
@@ -6283,24 +6315,12 @@ async fn an_instagram_message_is_late_by_our_receipt_too() {
         let report = jobs::run_inbox_consume(&t.w.deps, consumed).await;
         assert_eq!(report.failed, 0, "{report:?}");
         let c = conversation_on(&t, ig);
-        let scheduled =
-            t.w.uow
-                .snapshot()
-                .auto_reply
-                .queue
-                .iter()
-                .any(|(_, q)| q.conversation_id == c.id && q.due_at.is_some());
-        assert_eq!(scheduled, answered, "written {written}");
+        assert!(due_for(&t, c.id), "written {written}");
         t.model
             .answer(reply("Merhaba! Kaç kişilik bir figür düşünüyorsunuz?"));
         t.meta.push_send_text(accepted());
         job(&t, consumed + AUTOREPLY_SETTLE).await;
-        job(&t, consumed + Duration::minutes(20)).await;
-        assert_eq!(
-            texts_sent(&t).len(),
-            usize::from(answered),
-            "written {written}"
-        );
+        assert_eq!(texts_sent(&t).len(), 1, "written {written}");
     }
 }
 

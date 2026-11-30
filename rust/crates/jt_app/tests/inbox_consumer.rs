@@ -2788,3 +2788,46 @@ async fn number_less_business_app_events_are_given_up_at_once() {
         assert!(s.people.is_empty() && s.messages.is_empty(), "{reason}");
     }
 }
+
+/// A removal of an app contact needs no number a person could be filed under: one saved under a
+/// short or service number, or under none, is recorded as before.
+#[tokio::test]
+async fn an_app_contact_removal_is_recorded_whatever_its_number() {
+    for number in [Some("1234"), Some("9055511100012345678"), None] {
+        let w = world().await;
+        let c = cap(&w, "whatsapp_cloud").await;
+        let mut removal = business_app(6);
+        assert_eq!(removal.payload["state_sync"]["action"], "remove");
+        let contact = removal.payload["state_sync"]["contact"]
+            .as_object_mut()
+            .unwrap();
+        match number {
+            Some(n) => {
+                contact.insert("phone_number".into(), json!(n));
+            }
+            None => {
+                contact.remove("phone_number");
+            }
+        }
+        let id = put(&w, Some(c), Provider::Meta, removal, 0).await;
+        assert_eq!(run(&w).await.failed, 0, "{number:?}");
+        assert_eq!(
+            consumption_of(&w, id).outcome.map(|o| o.outcome),
+            Some("consumed".into()),
+            "{number:?}"
+        );
+        let ledger = w.uow.snapshot().ledger;
+        assert!(
+            ledger
+                .iter()
+                .any(|e| e.entry.action.as_str() == "inbox.whatsapp_contact_removed"),
+            "{number:?}"
+        );
+        assert!(
+            !ledger
+                .iter()
+                .any(|e| e.entry.action.as_str() == "inbox.event.abandoned"),
+            "{number:?}"
+        );
+    }
+}

@@ -192,11 +192,8 @@ pub async fn consume_event(
         .await?;
     r.commit().await?;
     // Never part of consuming the message: a failure to schedule is logged, the message stays.
-    // An event consumed long after we received it (a retry that waited, a fix deployed for its
-    // shape) is no conversation to answer now: nothing is sent for it. Measured from our
-    // receipt, not the provider's clock: a message Meta delivers late is fresh to us.
-    let fresh = now - event.received_at <= crate::ports::reply_model::RECONCILE_MAX_AGE;
-    if let Some(id) = scheduled.filter(|_| outcome == "consumed" && fresh) {
+    // Whatever its age: a message filed late (`consumed_late`) never asks for a reply.
+    if let Some(id) = scheduled.filter(|_| outcome == "consumed") {
         super::autoreply::mark_due_after(deps, event.workspace_id, id, now).await;
     }
     Ok(outcome)
@@ -629,21 +626,6 @@ async fn abandon(
 fn a_number(value: Option<&str>) -> Option<&str> {
     value.filter(|v| normalise(IdentityChannel::Phone, v).is_ok())
 }
-/// Whether `value`, an identity of kind `channel`, belongs to an erased person.
-async fn erased(
-    r: &mut dyn TenantRepos,
-    channel: IdentityChannel,
-    value: &str,
-) -> Result<bool, AppError> {
-    let Ok(value) = normalise(channel, value) else {
-        return Ok(false);
-    };
-    match super::erasure::check_identity(r, channel, &value).await {
-        Ok(()) => Ok(false),
-        Err(e) if e.details["reason"] == "erased_identity" => Ok(true),
-        Err(e) => Err(e),
-    }
-}
 /// The person `content`'s sender is, matched or created: by the sender's identity (the first,
 /// which picks the person when the others are someone else's: a merge is suggested, nothing is
 /// taken), and for a WhatsApp sender by their business-scoped user id too, so a customer known
@@ -675,7 +657,6 @@ async fn contact(
             .await?
             .is_none()
             && let Some(number) = r.inbound_events().whatsapp_number(cap.id, &id).await?
-            && !erased(r, IdentityChannel::Phone, &number).await?
         {
             identities.insert(0, one(IdentityChannel::Phone, &number));
         }
@@ -1785,13 +1766,13 @@ async fn app_contact(
     cap: &Capability,
 ) -> Result<&'static str, AppError> {
     let item = &event.payload["state_sync"];
-    // An app contact without a number (a customer known by their user id) is not filed yet:
-    // given up, never retried.
-    let Some(number) = a_number(text(&item["contact"], "phone_number")) else {
-        return abandon(r, ctx, event, "app_contact_without_number").await;
-    };
     match text(item, "action") {
         Some("add") => {
+            // An app contact without a number a person can be filed under (a customer known by
+            // their user id) is not filed yet: given up, never retried.
+            let Some(number) = a_number(text(&item["contact"], "phone_number")) else {
+                return abandon(r, ctx, event, "app_contact_without_number").await;
+            };
             let name = text(&item["contact"], "full_name")
                 .or_else(|| text(&item["contact"], "first_name"))
                 .unwrap_or_default();
