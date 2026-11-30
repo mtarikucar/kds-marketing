@@ -745,7 +745,10 @@ pub async fn deferred_events_retry_with_backoff_then_abandon(uow: Arc<dyn UnitOf
             .consumption()
             .release_due_deferrals("inbox@2", at)
             .await
-            .unwrap();
+            .unwrap()
+            .into_iter()
+            .map(|a| a.event_id)
+            .collect();
         r.commit().await.unwrap();
         out
     }

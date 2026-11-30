@@ -787,6 +787,8 @@
       "reconnect_connector": "{{name}} must be reconnected: its provider no longer accepts its login.",
       "inbound_events_one": "{{n}} inbound event (a message, status, lead, call or consent change) awaits your agent.",
       "inbound_events_other": "{{n}} inbound events (messages, statuses, leads, calls, consent changes) await your agent.",
+      "unprocessed_messages_one": "{{n}} customer message could not be processed.",
+      "unprocessed_messages_other": "{{n}} customer messages could not be processed.",
       "open": "Open",
       "priority": "Priority {{priority}}",
       "reconnect": "Reconnect",

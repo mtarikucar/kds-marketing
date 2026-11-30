@@ -271,6 +271,15 @@ impl InboundEventRepo for MemTenant {
             .filter(|e| {
                 e.workspace_id == ws
                     && (!query.pending_only || e.processed_at.is_none())
+                    && (!query.unprocessed
+                        || self.state().inbox.consumption.iter().any(|c| {
+                            c.workspace_id == ws
+                                && c.event_id == e.id
+                                && c.consumer == "inbox@2"
+                                && c.outcome.as_ref().is_some_and(|o| {
+                                    o.outcome == "failed" || o.outcome == "abandoned"
+                                })
+                        }))
                     && query.provider.is_none_or(|p| e.provider == p)
                     && query.kind.as_ref().is_none_or(|k| e.kind.key() == k.key())
                     && match query.order {

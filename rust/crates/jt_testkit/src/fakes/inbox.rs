@@ -1606,43 +1606,62 @@ impl ConsumptionRepo for MemTenant {
         &mut self,
         consumer: &str,
         now: OffsetDateTime,
-    ) -> Result<Vec<InboundEventId>, AppError> {
+    ) -> Result<Vec<Abandoned>, AppError> {
         let ws = self.ws;
         let cutoff = now - jt_app::ports::inbox::DEFERRAL_GIVE_UP;
-        let received: std::collections::BTreeMap<InboundEventId, OffsetDateTime> = self
+        let events: std::collections::BTreeMap<InboundEventId, (OffsetDateTime, bool)> = self
             .state()
             .inbound_events
             .iter()
             .filter(|r| r.event.workspace_id == ws)
-            .map(|r| (r.event.id, r.event.received_at))
+            .map(|r| {
+                (
+                    r.event.id,
+                    (r.event.received_at, r.event.kind == EventKind::Message),
+                )
+            })
             .collect();
-        let deferred = |r: &StoredConsumption| {
+        let waiting = |r: &StoredConsumption| {
             r.workspace_id == ws
                 && r.consumer == consumer
-                && r.outcome.as_ref().is_some_and(|o| o.outcome == "deferred")
+                && r.outcome
+                    .as_ref()
+                    .is_some_and(|o| o.outcome == "deferred" || o.outcome == "failed")
         };
-        let abandoned: Vec<InboundEventId> = self
+        // A failing event is given up only once it has also failed a few times.
+        let given_up = |r: &StoredConsumption| {
+            r.outcome.as_ref().is_some_and(|o| o.outcome == "deferred")
+                || r.attempts >= jt_app::ports::inbox::FAILURE_GIVE_UP_ATTEMPTS
+        };
+        let abandoned: Vec<Abandoned> = self
             .state()
             .inbox
             .consumption
             .iter()
-            .filter(|r| deferred(r) && received.get(&r.event_id).is_some_and(|at| *at < cutoff))
-            .map(|r| r.event_id)
+            .filter(|r| {
+                waiting(r)
+                    && given_up(r)
+                    && events.get(&r.event_id).is_some_and(|(at, _)| *at < cutoff)
+            })
+            .map(|r| Abandoned {
+                event_id: r.event_id,
+                failing: r.outcome.as_ref().is_some_and(|o| o.outcome == "failed"),
+                message: events.get(&r.event_id).is_some_and(|(_, m)| *m),
+            })
             .collect();
+        let gone: Vec<InboundEventId> = abandoned.iter().map(|a| a.event_id).collect();
         let due: Vec<InboundEventId> = self
             .state()
             .inbox
             .consumption
             .iter()
             .filter(|r| {
-                deferred(r)
-                    && !abandoned.contains(&r.event_id)
-                    && r.retry_at.is_none_or(|t| t <= now)
+                waiting(r) && !gone.contains(&r.event_id) && r.retry_at.is_none_or(|t| t <= now)
             })
             .map(|r| r.event_id)
             .collect();
         let consumer = consumer.to_owned();
-        let (gone, ready) = (abandoned.clone(), due);
+        let ready = due;
         self.tx.write(move |s| {
             for r in s
                 .inbox
@@ -1650,20 +1669,151 @@ impl ConsumptionRepo for MemTenant {
                 .iter_mut()
                 .filter(|r| r.workspace_id == ws && r.consumer == consumer)
             {
-                let set = |r: &mut StoredConsumption, outcome: &str| {
-                    if let Some(o) = r.outcome.as_mut() {
-                        o.outcome = outcome.into();
-                    }
-                };
                 if gone.contains(&r.event_id) {
-                    set(r, "abandoned");
+                    if let Some(o) = r.outcome.as_mut() {
+                        o.outcome = "abandoned".into();
+                        o.consumed_at = now;
+                    }
                     r.retry_at = None;
-                } else if ready.contains(&r.event_id) {
-                    set(r, "retry_due");
+                } else if ready.contains(&r.event_id)
+                    && let Some(o) = r.outcome.as_mut()
+                {
+                    o.outcome = "retry_due".into();
                 }
             }
         });
         Ok(abandoned)
+    }
+    async fn record_failure(
+        &mut self,
+        consumer: &str,
+        id: InboundEventId,
+        now: OffsetDateTime,
+    ) -> Result<(), AppError> {
+        self.call(|t| {
+            let ws = t.ws;
+            let received = t
+                .state()
+                .inbound_events
+                .iter()
+                .find(|r| r.event.workspace_id == ws && r.event.id == id)
+                .map(|r| r.event.received_at);
+            found(received.is_some())?;
+            // Due again by its age (`failure_due`); `attempts` only counts.
+            let due = jt_app::ports::inbox::failure_due(now, received.expect("checked event"));
+            let existing = t
+                .state()
+                .inbox
+                .consumption
+                .iter()
+                .find(|r| r.workspace_id == ws && r.consumer == consumer && r.event_id == id)
+                .cloned();
+            // A settled event is left as it is.
+            if existing.as_ref().is_some_and(|r| {
+                r.outcome
+                    .as_ref()
+                    .is_some_and(|o| o.outcome != "retry_due" && o.outcome != "failed")
+            }) {
+                return Ok(());
+            }
+            let consumer = consumer.to_owned();
+            t.tx.write(move |s| {
+                let failed = || ConsumptionOutcome {
+                    consumed_at: now,
+                    outcome: "failed".into(),
+                };
+                match s
+                    .inbox
+                    .consumption
+                    .iter_mut()
+                    .find(|r| r.workspace_id == ws && r.consumer == consumer && r.event_id == id)
+                {
+                    Some(r) => {
+                        r.attempts += 1;
+                        r.outcome = Some(failed());
+                        r.retry_at = Some(due);
+                    }
+                    None => s.inbox.consumption.push(StoredConsumption {
+                        workspace_id: ws,
+                        consumer: consumer.clone(),
+                        event_id: id,
+                        outcome: Some(failed()),
+                        attempts: 1,
+                        retry_at: Some(due),
+                    }),
+                }
+            });
+            Ok(())
+        })
+    }
+    async fn release_failures(
+        &mut self,
+        consumer: &str,
+        now: OffsetDateTime,
+    ) -> Result<u32, AppError> {
+        let ws = self.ws;
+        let failing = |r: &StoredConsumption| {
+            r.workspace_id == ws
+                && r.consumer == consumer
+                && r.outcome.as_ref().is_some_and(|o| o.outcome == "failed")
+        };
+        let n = self
+            .state()
+            .inbox
+            .consumption
+            .iter()
+            .filter(|r| failing(r))
+            .count();
+        let consumer = consumer.to_owned();
+        self.tx.write(move |s| {
+            for r in s.inbox.consumption.iter_mut().filter(|r| {
+                r.workspace_id == ws
+                    && r.consumer == consumer
+                    && r.outcome.as_ref().is_some_and(|o| o.outcome == "failed")
+            }) {
+                r.retry_at = Some(now);
+            }
+        });
+        Ok(u32::try_from(n).unwrap_or(u32::MAX))
+    }
+    async fn unprocessed_messages(
+        &mut self,
+        consumer: &str,
+        now: OffsetDateTime,
+    ) -> Result<u32, AppError> {
+        let ws = self.ws;
+        let state = self.state();
+        let n = state
+            .inbox
+            .consumption
+            .iter()
+            .filter(|r| r.workspace_id == ws && r.consumer == consumer)
+            .filter(|r| {
+                let Some(event) = state
+                    .inbound_events
+                    .iter()
+                    .map(|s| &s.event)
+                    .find(|e| e.workspace_id == ws && e.id == r.event_id)
+                else {
+                    return false;
+                };
+                event.kind == EventKind::Message
+                    && r.outcome
+                        .as_ref()
+                        .is_some_and(|o| match o.outcome.as_str() {
+                            "failed" => {
+                                event.received_at
+                                    < now - jt_app::ports::inbox::UNPROCESSED_FAILING_AFTER
+                            }
+                            "abandoned" => {
+                                o.consumed_at
+                                    > now - jt_app::ports::inbox::UNPROCESSED_ABANDONED_FOR
+                            }
+                            _ => false,
+                        })
+            })
+            .count();
+        Ok(u32::try_from(n).unwrap_or(u32::MAX))
     }
 }
 #[async_trait]

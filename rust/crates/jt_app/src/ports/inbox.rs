@@ -472,18 +472,89 @@ pub trait ConsumptionRepo: Send + Sync {
         event_id: InboundEventId,
         outcome: ConsumptionOutcome,
     ) -> Result<(), AppError>;
-    /// Makes `consumer`'s deferred events whose retry is due at `now` claimable and listable
-    /// again (outcome `retry_due`), and gives up on those received more than
-    /// [`DEFERRAL_GIVE_UP`] before `now` (outcome `abandoned`), answering their ids. A deferral
-    /// recorded before migration 0015 has no retry time and is due at once.
+    /// Makes `consumer`'s deferred and failing events whose retry is due at `now` claimable and
+    /// listable again (outcome `retry_due`), and gives up on those received more than
+    /// [`DEFERRAL_GIVE_UP`] before `now` (outcome `abandoned`, `consumed_at` now), answering
+    /// them: a deferred one on its age alone, a failing one once it has also failed
+    /// [`FAILURE_GIVE_UP_ATTEMPTS`] times (an event already old when it first fails is tried a
+    /// few times first). A deferral recorded before migration 0015 has no retry time and is due
+    /// at once.
     async fn release_due_deferrals(
         &mut self,
         consumer: &str,
         now: OffsetDateTime,
-    ) -> Result<Vec<InboundEventId>, AppError>;
+    ) -> Result<Vec<Abandoned>, AppError>;
+    /// Records that consuming `event_id` failed at `now` (its transaction rolled back, so no
+    /// claim was left): outcome `failed`, one more attempt (for information: the schedule does
+    /// not read it), due again at [`failure_due`] of its age. Written in a transaction of its
+    /// own. Only an event with no outcome yet, one due again (`retry_due`) or one failing already
+    /// is touched; a settled one is left as it is.
+    async fn record_failure(
+        &mut self,
+        consumer: &str,
+        event_id: InboundEventId,
+        now: OffsetDateTime,
+    ) -> Result<(), AppError>;
+    /// Makes every failing event of `consumer` due at `now` (a new process may carry the fix),
+    /// answering how many.
+    async fn release_failures(
+        &mut self,
+        consumer: &str,
+        now: OffsetDateTime,
+    ) -> Result<u32, AppError>;
+    /// How many customer messages (`message` events) `consumer` could not process at `now`: those
+    /// failing and received more than [`UNPROCESSED_FAILING_AFTER`] ago, and those given up less
+    /// than [`UNPROCESSED_ABANDONED_FOR`] ago.
+    async fn unprocessed_messages(
+        &mut self,
+        consumer: &str,
+        now: OffsetDateTime,
+    ) -> Result<u32, AppError>;
 }
 
-/// How long a deferred event is retried before it is abandoned.
+/// An event [`ConsumptionRepo::release_due_deferrals`] gave up on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Abandoned {
+    pub event_id: InboundEventId,
+    /// It was failing, not deferred.
+    pub failing: bool,
+    /// It is a `message` event: a customer's message.
+    pub message: bool,
+}
+
+/// How long a customer message must have been failing before people are told.
+pub const UNPROCESSED_FAILING_AFTER: time::Duration = time::Duration::minutes(15);
+
+/// How long people are told of a customer message given up on (there is no way to dismiss it).
+pub const UNPROCESSED_ABANDONED_FOR: time::Duration = time::Duration::hours(48);
+
+/// The longest wait before a failing event is tried again.
+pub const FAILURE_RETRY_MAX: time::Duration = time::Duration::minutes(15);
+
+/// How many failures a failing event older than [`DEFERRAL_GIVE_UP`] needs before it is given up.
+pub const FAILURE_GIVE_UP_ATTEMPTS: u32 = 3;
+
+/// When an event received at `received_at` whose consumption failed at `failed_at` is due again,
+/// by its age then (never by how often it failed): under [`RECONCILE_MAX_AGE`] five seconds
+/// later, else after an eighth of its age, at most [`FAILURE_RETRY_MAX`].
+///
+/// The young bound is the late path's own (`RECONCILE_MAX_AGE`, the consumer's `sat_on`) on
+/// purpose, so the two cannot drift apart: while an event is young enough that its customer
+/// message would still take the normal path (reopen, answer), and while an owner's phone echo
+/// may still keep an automatic reply from going out unseen, it is tried again at once.
+///
+/// [`RECONCILE_MAX_AGE`]: crate::ports::reply_model::RECONCILE_MAX_AGE
+pub fn failure_due(failed_at: OffsetDateTime, received_at: OffsetDateTime) -> OffsetDateTime {
+    let age = failed_at - received_at;
+    failed_at
+        + if age < crate::ports::reply_model::RECONCILE_MAX_AGE {
+            time::Duration::seconds(5)
+        } else {
+            (age / 8_i32).min(FAILURE_RETRY_MAX)
+        }
+}
+
+/// How long a deferred or failing event is retried before it is abandoned, from its receipt.
 pub const DEFERRAL_GIVE_UP: time::Duration = time::Duration::days(7);
 
 /// When a deferral recorded at `at`, the `attempts`-th, is due again: an hour per deferral, at

@@ -1768,6 +1768,23 @@ pub async fn run_inbox_consume(deps: &Deps, now: OffsetDateTime) -> JobReport {
     finish(Job::InboxConsume, report)
 }
 
+/// Makes every failing inbound event due at `now`, in every workspace that receives events
+/// (`inbox::consumer::release_failures`): run once when a process starts, before its first
+/// `inbox_consume`, since a new process may carry the fix for what made them fail.
+pub async fn release_failing_inbox_events(deps: &Deps, now: OffsetDateTime) -> JobReport {
+    let mut report = JobReport::default();
+    for ws in workspaces(deps, Job::InboxConsume, RECEIVING, &mut report).await {
+        match super::inbox::consumer::release_failures(deps, ws, now).await {
+            Ok(n) => report.changed += u64::from(n),
+            Err(e) => {
+                report.failed += 1;
+                tracing::warn!(job = Job::InboxConsume.name(), workspace_id = %ws, code = e.code.as_str(), "failing events not released");
+            }
+        }
+    }
+    report
+}
+
 /// Answers the conversations whose automatic reply is due (`inbox::autoreply`), in every workspace
 /// holding one (found with one platform-wide read), through the registry's model; without one
 /// (`ConnectorRegistry::reply_model`) nothing runs.

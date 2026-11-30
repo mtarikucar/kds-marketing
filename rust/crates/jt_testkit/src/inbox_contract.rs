@@ -12,7 +12,7 @@ use jt_inbox::*;
 use jt_tenancy::{Email, Permission, SystemRole, UserId, WorkspaceId, WorkspaceStatus};
 use serde_json::json;
 use std::sync::Arc;
-use time::Duration;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 pub struct Fixture {
@@ -1657,6 +1657,496 @@ pub async fn whatsapp_number_is_the_newest_number_stored_with_the_user_id(
             .unwrap(),
         None
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Failing consumption (inbox@2): the schedule, the give-up, the startup release and what is
+// listed and counted as unprocessed
+// ---------------------------------------------------------------------------------------------
+
+const FAILING_CONSUMER: &str = "inbox@2";
+
+/// Stores a `kind` event of `ws` on `cap`, named `name`, received at `received`.
+async fn failing_event(
+    uow: &Arc<dyn UnitOfWork>,
+    ws: WorkspaceId,
+    cap: Option<CapabilityId>,
+    name: &str,
+    kind: EventKind,
+    received: OffsetDateTime,
+) -> InboundEventId {
+    let e = InboundEvent {
+        id: InboundEventId::new_v7(),
+        workspace_id: ws,
+        capability_id: cap,
+        provider: Provider::Meta,
+        kind,
+        external_id: format!("test-failing-{name}"),
+        payload: json!({"message": {"id": format!("test-failing-{name}")}}),
+        received_at: received,
+        processed_at: None,
+    };
+    let mut r = uow.tenant(ws).await.unwrap();
+    r.inbound_events()
+        .insert_if_new(e.clone(), None)
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    e.id
+}
+
+/// Records that `consumer` failed to consume `id` at `at`.
+async fn fail_at(
+    uow: &Arc<dyn UnitOfWork>,
+    ws: WorkspaceId,
+    consumer: &str,
+    id: InboundEventId,
+    at: OffsetDateTime,
+) {
+    let mut r = uow.tenant(ws).await.unwrap();
+    r.consumption()
+        .record_failure(consumer, id, at)
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+}
+
+/// Claims `id` for `consumer` and records `outcome` at `at`.
+async fn settle_at(
+    uow: &Arc<dyn UnitOfWork>,
+    ws: WorkspaceId,
+    consumer: &str,
+    id: InboundEventId,
+    outcome: &str,
+    at: OffsetDateTime,
+) {
+    let mut r = uow.tenant(ws).await.unwrap();
+    assert!(r.consumption().try_claim(consumer, id).await.unwrap());
+    r.consumption()
+        .record(
+            consumer,
+            id,
+            ConsumptionOutcome {
+                consumed_at: at,
+                outcome: outcome.into(),
+            },
+        )
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+}
+
+/// What `consumer` gives up on in `ws` when it releases what is due at `at`, by event id.
+async fn given_up_at(
+    uow: &Arc<dyn UnitOfWork>,
+    ws: WorkspaceId,
+    consumer: &str,
+    at: OffsetDateTime,
+) -> Vec<Abandoned> {
+    let mut r = uow.tenant(ws).await.unwrap();
+    let mut gone = r
+        .consumption()
+        .release_due_deferrals(consumer, at)
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    gone.sort_by_key(|a| a.event_id);
+    gone
+}
+
+/// The events `consumer` lists in `ws` at `at`, once what is due then is released.
+async fn listed_at(
+    uow: &Arc<dyn UnitOfWork>,
+    ws: WorkspaceId,
+    consumer: &str,
+    at: OffsetDateTime,
+) -> Vec<InboundEventId> {
+    given_up_at(uow, ws, consumer, at).await;
+    let mut r = uow.tenant(ws).await.unwrap();
+    let ids = r
+        .inbound_events()
+        .list_for_consumer(consumer, None, 100)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.id)
+        .collect();
+    r.commit().await.unwrap();
+    ids
+}
+
+/// `id`, failing since `at`, is due again exactly `wait` later: not listed a millisecond before,
+/// listed then.
+async fn due_after(
+    uow: &Arc<dyn UnitOfWork>,
+    ws: WorkspaceId,
+    id: InboundEventId,
+    at: OffsetDateTime,
+    wait: Duration,
+    what: &str,
+) {
+    let before = at + wait - Duration::milliseconds(1);
+    assert!(
+        !listed_at(uow, ws, FAILING_CONSUMER, before)
+            .await
+            .contains(&id),
+        "{what}: listed before it is due"
+    );
+    assert!(
+        listed_at(uow, ws, FAILING_CONSUMER, at + wait)
+            .await
+            .contains(&id),
+        "{what}: not listed once due"
+    );
+}
+
+/// A failing event is due again by its age when it failed, never by how often it failed: under
+/// 15 minutes (`RECONCILE_MAX_AGE`, the late path's own bound) five seconds later whatever the
+/// count, from 15 minutes on an eighth of its age, at most 15 minutes (`failure_due`). Not listed
+/// for consumption before then, listed from then.
+pub async fn failing_consumption_is_due_again_by_its_age(uow: Arc<dyn UnitOfWork>) {
+    use jt_app::ports::reply_model::RECONCILE_MAX_AGE;
+    let f = Fixture::new(uow.clone()).await;
+    let cap = Some(f.capability().await);
+    let t0 = FIXED_NOW;
+    assert_eq!(RECONCILE_MAX_AGE, Duration::minutes(15));
+    // (what, its age when it fails, how long after that it is due again)
+    let schedule = [
+        ("new", Duration::ZERO, Duration::seconds(5)),
+        (
+            "just under 15 minutes old",
+            Duration::minutes(15) - Duration::seconds(1),
+            Duration::seconds(5),
+        ),
+        (
+            "15 minutes old",
+            Duration::minutes(15),
+            Duration::milliseconds(112_500),
+        ),
+        (
+            "an hour old",
+            Duration::hours(1),
+            Duration::milliseconds(450_000),
+        ),
+        ("2 hours old", Duration::hours(2), Duration::minutes(15)),
+        ("3 days old", Duration::days(3), Duration::minutes(15)),
+    ];
+    for (n, (what, age, wait)) in schedule.into_iter().enumerate() {
+        assert_eq!(failure_due(t0, t0 - age), t0 + wait, "{what}");
+        let id = failing_event(
+            &uow,
+            f.ws,
+            cap,
+            &format!("age-{n}"),
+            EventKind::Message,
+            t0 - age,
+        )
+        .await;
+        fail_at(&uow, f.ws, FAILING_CONSUMER, id, t0).await;
+        due_after(&uow, f.ws, id, t0, wait, what).await;
+    }
+    // Under 15 minutes: five seconds whatever the count, six failures in a row.
+    let young = failing_event(&uow, f.ws, cap, "young", EventKind::Message, t0).await;
+    let mut at = t0;
+    for attempt in 1..=6 {
+        fail_at(&uow, f.ws, FAILING_CONSUMER, young, at).await;
+        let what = format!("failure {attempt}");
+        due_after(&uow, f.ws, young, at, Duration::seconds(5), &what).await;
+        at += Duration::seconds(5);
+    }
+    // The same event once 20 minutes old: by its age, whatever the count.
+    let at = t0 + Duration::minutes(20);
+    fail_at(&uow, f.ws, FAILING_CONSUMER, young, at).await;
+    let wait = Duration::milliseconds(150_000);
+    due_after(&uow, f.ws, young, at, wait, "failure 7").await;
+}
+
+/// A failing event is given up on once it was received more than seven days ago and has failed
+/// three times: one already that old when it first fails is not given up on at its first or
+/// second failure and is at its third; one failing since its receipt is given up on seven days
+/// after it. A deferred event keeps its own rule (its age alone). Each is answered once, as
+/// failing and as a customer message when it is one, and never touched or listed again; a
+/// failure never touches a settled event.
+pub async fn failing_consumption_is_given_up_after_a_week_and_three_failures(
+    uow: Arc<dyn UnitOfWork>,
+) {
+    const C: &str = FAILING_CONSUMER;
+    let f = Fixture::new(uow.clone()).await;
+    let cap = Some(f.capability().await);
+    let t0 = FIXED_NOW;
+    let week_ago = t0 - Duration::days(8);
+    let old = failing_event(&uow, f.ws, cap, "old", EventKind::Message, week_ago).await;
+    let deferred = failing_event(&uow, f.ws, cap, "deferred", EventKind::Message, week_ago).await;
+    let young = failing_event(&uow, f.ws, cap, "young", EventKind::Message, t0).await;
+    let status = failing_event(&uow, f.ws, cap, "status", EventKind::Status, t0).await;
+    let settled = failing_event(&uow, f.ws, cap, "settled", EventKind::Message, t0).await;
+    settle_at(&uow, f.ws, C, settled, "consumed", t0).await;
+    settle_at(&uow, f.ws, C, deferred, "deferred", t0).await;
+    let gone = |event_id: InboundEventId, failing: bool, message: bool| Abandoned {
+        event_id,
+        failing,
+        message,
+    };
+    let sorted = |mut v: Vec<Abandoned>| {
+        v.sort_by_key(|a| a.event_id);
+        v
+    };
+    // Older than a week at its first failure: tried again at its first and second failures,
+    // given up on at its third. The deferred one goes at once, on its age alone.
+    fail_at(&uow, f.ws, C, old, t0).await;
+    assert_eq!(
+        given_up_at(&uow, f.ws, C, t0 + Duration::seconds(1)).await,
+        [gone(deferred, false, true)]
+    );
+    let second = t0 + Duration::minutes(15);
+    fail_at(&uow, f.ws, C, old, second).await;
+    assert!(
+        given_up_at(&uow, f.ws, C, second + Duration::seconds(1))
+            .await
+            .is_empty()
+    );
+    let third = t0 + Duration::minutes(30);
+    fail_at(&uow, f.ws, C, old, third).await;
+    assert_eq!(
+        given_up_at(&uow, f.ws, C, third + Duration::seconds(1)).await,
+        [gone(old, true, true)]
+    );
+    // Failing since its receipt: given up on seven days after it, not before.
+    let mut at = t0 + Duration::minutes(1);
+    for _ in 0..3 {
+        fail_at(&uow, f.ws, C, young, at).await;
+        fail_at(&uow, f.ws, C, status, at).await;
+        at += Duration::seconds(5);
+    }
+    let almost = t0 + Duration::days(7) - Duration::seconds(1);
+    assert!(given_up_at(&uow, f.ws, C, almost).await.is_empty());
+    // Both were due, so tried again: failing again.
+    fail_at(&uow, f.ws, C, young, almost).await;
+    fail_at(&uow, f.ws, C, status, almost).await;
+    let week = t0 + Duration::days(7) + Duration::seconds(1);
+    assert_eq!(
+        given_up_at(&uow, f.ws, C, week).await,
+        sorted(vec![gone(young, true, true), gone(status, true, false)])
+    );
+    // Once: never again, never touched by a failure, never listed; the settled one neither.
+    assert!(
+        given_up_at(&uow, f.ws, C, week + Duration::days(1))
+            .await
+            .is_empty()
+    );
+    for id in [young, old, settled] {
+        fail_at(&uow, f.ws, C, id, week).await;
+    }
+    let listed = listed_at(&uow, f.ws, C, week + Duration::days(2)).await;
+    for id in [young, old, deferred, status, settled] {
+        assert!(!listed.contains(&id));
+    }
+    assert!(
+        given_up_at(&uow, f.ws, C, week + Duration::days(2))
+            .await
+            .is_empty()
+    );
+}
+
+/// One event of `inbox@2` in each outcome, and two failing elsewhere ([`unprocessed_fixture`]).
+struct Unprocessed {
+    f: Fixture,
+    t0: OffsetDateTime,
+    /// A customer message received a day before `t0`, failing since `t0` (due 15 minutes on).
+    failing: InboundEventId,
+    /// A status received a day (less a second) before `t0`, failing since `t0`.
+    failing_status: InboundEventId,
+    /// A customer message received at `t0`, failing since `t0` (due five seconds on).
+    recent: InboundEventId,
+    /// A customer message received eight days before `t0`, deferred, given up on at `t0`.
+    abandoned: InboundEventId,
+    /// Deferred at `t0`: due an hour on.
+    deferred: InboundEventId,
+    /// Deferred two hours before `t0`, so made due again (`retry_due`) at `t0`.
+    retry_due: InboundEventId,
+    consumed: InboundEventId,
+    /// No consumption row.
+    untouched: InboundEventId,
+    /// Failing since `t0` for another consumer only (due 15 minutes on).
+    other_consumer: InboundEventId,
+    /// Failing since `t0` in the other workspace (due 15 minutes on).
+    other_workspace: InboundEventId,
+}
+
+const OTHER_CONSUMER: &str = "test-other@1";
+
+async fn unprocessed_fixture(uow: &Arc<dyn UnitOfWork>) -> Unprocessed {
+    const C: &str = FAILING_CONSUMER;
+    let f = Fixture::new(uow.clone()).await;
+    let cap = Some(f.capability().await);
+    let t0 = FIXED_NOW;
+    let day_ago = t0 - Duration::days(1);
+    let message = EventKind::Message;
+    let ev = async |name: &str, kind: EventKind, received: OffsetDateTime| {
+        failing_event(uow, f.ws, cap, name, kind, received).await
+    };
+    let abandoned = ev("abandoned", message.clone(), t0 - Duration::days(8)).await;
+    let failing = ev("failing", message.clone(), day_ago).await;
+    let failing_status = ev(
+        "failing-status",
+        EventKind::Status,
+        day_ago + Duration::seconds(1),
+    )
+    .await;
+    let other_consumer = ev("other-consumer", message.clone(), day_ago).await;
+    let recent = ev("recent", message.clone(), t0).await;
+    let deferred = ev("deferred", message.clone(), t0).await;
+    let retry_due = ev("retry-due", message.clone(), t0).await;
+    let consumed = ev("consumed", message.clone(), t0).await;
+    let untouched = ev("untouched", message.clone(), t0).await;
+    let other_workspace =
+        failing_event(uow, f.other, None, "other-workspace", message, day_ago).await;
+    settle_at(uow, f.ws, C, consumed, "consumed", t0).await;
+    settle_at(uow, f.ws, C, deferred, "deferred", t0).await;
+    let two_hours_ago = t0 - Duration::hours(2);
+    settle_at(uow, f.ws, C, retry_due, "deferred", two_hours_ago).await;
+    settle_at(uow, f.ws, C, abandoned, "deferred", two_hours_ago).await;
+    let gone = given_up_at(uow, f.ws, C, t0).await;
+    assert_eq!(gone.len(), 1);
+    for id in [failing, failing_status, recent] {
+        fail_at(uow, f.ws, C, id, t0).await;
+    }
+    fail_at(uow, f.ws, OTHER_CONSUMER, other_consumer, t0).await;
+    fail_at(uow, f.other, C, other_workspace, t0).await;
+    Unprocessed {
+        f,
+        t0,
+        failing,
+        failing_status,
+        recent,
+        abandoned,
+        deferred,
+        retry_due,
+        consumed,
+        untouched,
+        other_consumer,
+        other_workspace,
+    }
+}
+
+/// The release a new process makes (`release_failures`) makes due exactly the failing events of
+/// its consumer in its workspace: deferred, due-again, settled and abandoned ones, another
+/// consumer's and another workspace's are left as they were.
+pub async fn releasing_failures_touches_only_failing_events(uow: Arc<dyn UnitOfWork>) {
+    const C: &str = FAILING_CONSUMER;
+    let u = unprocessed_fixture(&uow).await;
+    let (ws, now) = (u.f.ws, u.t0 + Duration::minutes(1));
+    // Not due yet without the release.
+    let listed = listed_at(&uow, ws, C, u.t0 + Duration::seconds(4)).await;
+    for id in [u.failing, u.failing_status, u.recent] {
+        assert!(!listed.contains(&id));
+    }
+    let mut r = uow.tenant(ws).await.unwrap();
+    assert_eq!(r.consumption().release_failures(C, now).await.unwrap(), 3);
+    r.commit().await.unwrap();
+    let listed = listed_at(&uow, ws, C, now).await;
+    for id in [
+        u.failing,
+        u.failing_status,
+        u.recent,
+        u.retry_due,
+        u.untouched,
+    ] {
+        assert!(listed.contains(&id));
+    }
+    for id in [u.deferred, u.consumed, u.abandoned] {
+        assert!(!listed.contains(&id));
+    }
+    // Another consumer's failure and another workspace's keep their own time.
+    assert!(
+        !listed_at(&uow, ws, OTHER_CONSUMER, now)
+            .await
+            .contains(&u.other_consumer)
+    );
+    assert!(
+        !listed_at(&uow, u.f.other, C, now)
+            .await
+            .contains(&u.other_workspace)
+    );
+    // The deferred one keeps its own time too.
+    assert!(
+        listed_at(&uow, ws, C, u.t0 + Duration::hours(1))
+            .await
+            .contains(&u.deferred)
+    );
+}
+
+/// The events `inbox@2` could not process are its failing and abandoned ones, in their own
+/// workspace only: `events.list`'s `unprocessed` filter lists exactly those, in either order and
+/// with the other filters, and `unprocessed_messages` counts the customer messages among them,
+/// a failing one once received more than 15 minutes ago and an abandoned one for 48 hours.
+pub async fn unprocessed_events_are_the_failing_and_abandoned(uow: Arc<dyn UnitOfWork>) {
+    use jt_app::ports::{EventOrder, EventQuery};
+    const C: &str = FAILING_CONSUMER;
+    let u = unprocessed_fixture(&uow).await;
+    let list = async |ws: WorkspaceId, query: EventQuery| {
+        let mut r = uow.tenant(ws).await.unwrap();
+        let ids: Vec<InboundEventId> = r
+            .inbound_events()
+            .list(query)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
+        r.commit().await.unwrap();
+        ids
+    };
+    let query = |order: EventOrder| EventQuery {
+        pending_only: false,
+        unprocessed: true,
+        provider: None,
+        kind: None,
+        order,
+        limit: 50,
+    };
+    let oldest = query(EventOrder::OldestFirst { after: None });
+    let newest = query(EventOrder::NewestFirst { before: None });
+    let expected = [u.abandoned, u.failing, u.failing_status, u.recent];
+    assert_eq!(list(u.f.ws, oldest.clone()).await, expected);
+    let mut reversed = expected;
+    reversed.reverse();
+    assert_eq!(list(u.f.ws, newest).await, reversed);
+    assert_eq!(
+        list(
+            u.f.ws,
+            EventQuery {
+                kind: Some(EventKind::Status),
+                pending_only: true,
+                ..oldest.clone()
+            }
+        )
+        .await,
+        [u.failing_status]
+    );
+    assert!(
+        list(
+            u.f.ws,
+            EventQuery {
+                provider: Some(Provider::Netgsm),
+                ..oldest.clone()
+            }
+        )
+        .await
+        .is_empty()
+    );
+    assert_eq!(list(u.f.other, oldest).await, [u.other_workspace]);
+    // Counted: customer messages only, the recent one from 15 minutes after its receipt, the
+    // abandoned one for 48 hours after it was given up on.
+    let count = async |ws: WorkspaceId, now: OffsetDateTime| {
+        let mut r = uow.tenant(ws).await.unwrap();
+        r.consumption().unprocessed_messages(C, now).await.unwrap()
+    };
+    let t0 = u.t0;
+    assert_eq!(count(u.f.ws, t0 + Duration::minutes(15)).await, 2);
+    assert_eq!(count(u.f.ws, t0 + Duration::minutes(16)).await, 3);
+    assert_eq!(count(u.f.ws, t0 + Duration::hours(48)).await, 2);
+    assert_eq!(count(u.f.other, t0 + Duration::minutes(16)).await, 1);
 }
 
 // ---------------------------------------------------------------------------------------------

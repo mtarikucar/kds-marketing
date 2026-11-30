@@ -67,6 +67,7 @@ async fn external_ids(deps: &Deps, ws: WorkspaceId) -> Vec<String> {
     t.inbound_events()
         .list(EventQuery {
             pending_only: false,
+            unprocessed: false,
             provider: None,
             kind: None,
             order: EventOrder::OldestFirst { after: None },

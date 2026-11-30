@@ -78,6 +78,10 @@ async fn setup() -> World {
     }
 }
 async fn run(w: &World) -> jt_app::usecases::jobs::JobReport {
+    run_at(w, FIXED_NOW).await
+}
+/// [`run`] at `at`.
+async fn run_at(w: &World, at: time::OffsetDateTime) -> jt_app::usecases::jobs::JobReport {
     w.connector
         .push_leadgen(Ok(jt_app::ports::connectors::LeadGenRecord {
             leadgen_id: "lead".into(),
@@ -88,7 +92,7 @@ async fn run(w: &World) -> jt_app::usecases::jobs::JobReport {
             created_time: Some(FIXED_NOW - Duration::days(1)),
             fields: [("email".into(), vec!["lead@example.test".into()])].into(),
         }));
-    consumer::consume_workspace(&w.deps, w.f.ws, FIXED_NOW).await
+    consumer::consume_workspace(&w.deps, w.f.ws, at).await
 }
 
 #[tokio::test]
@@ -105,7 +109,6 @@ async fn leadgen_attribution_written_atomically_once() {
         "journey_events",
         "journey_attribution",
         "tasks",
-        "event_consumption",
     ] {
         let count: i64 = sqlx::query_scalar(&format!("select count(*) from {table}"))
             .fetch_one(tx.conn())
@@ -119,11 +122,21 @@ async fn leadgen_attribution_written_atomically_once() {
             .await
             .unwrap();
     assert_eq!(count, 0);
+    // Nothing is left behind but the failure, due again five seconds on.
+    let failed: Vec<(Option<String>, i32)> =
+        sqlx::query_as("select outcome, attempts from event_consumption")
+            .fetch_all(tx.conn())
+            .await
+            .unwrap();
+    assert_eq!(failed, [(Some("failed".to_owned()), 1)]);
     drop(tx);
     sqlx::raw_sql("drop trigger reject_lead_completion on event_consumption; drop function reject_lead_completion();").execute(&w.db.pool).await.unwrap();
-    assert_eq!(run(&w).await.changed, 1);
     assert_eq!(
-        consumer::consume_workspace(&w.deps, w.f.ws, FIXED_NOW)
+        run_at(&w, FIXED_NOW + Duration::seconds(5)).await.changed,
+        1
+    );
+    assert_eq!(
+        consumer::consume_workspace(&w.deps, w.f.ws, FIXED_NOW + Duration::seconds(10))
             .await
             .touched,
         0
@@ -225,7 +238,9 @@ async fn leadgen_split_returns_conflict_ids_and_merge_suggestion() {
     for (channel, value) in [("email", "lead@example.test"), ("phone", "05321234567")] {
         people::create(&w.deps, &ctx, serde_json::from_value(json!({"display_name":"Lead","source":"import","identities":[{"channel":channel,"value":value}]})).unwrap()).await.unwrap();
     }
-    for _ in 0..2 {
+    // Each try fails on the split and is due again five seconds on.
+    for attempt in 0..2i64 {
+        let at = FIXED_NOW + Duration::seconds(5 * attempt);
         w.connector
             .push_leadgen(Ok(jt_app::ports::connectors::LeadGenRecord {
                 leadgen_id: "lead".into(),
@@ -241,7 +256,7 @@ async fn leadgen_split_returns_conflict_ids_and_merge_suggestion() {
                 .into(),
             }));
         assert_eq!(
-            consumer::consume_workspace(&w.deps, w.f.ws, FIXED_NOW)
+            consumer::consume_workspace(&w.deps, w.f.ws, at)
                 .await
                 .failed,
             1
@@ -250,6 +265,18 @@ async fn leadgen_split_returns_conflict_ids_and_merge_suggestion() {
         let suggestions = r.merges().list_all().await.unwrap();
         assert_eq!(suggestions.len(), 1);
         assert_eq!(suggestions[0].status, "suggested");
+        // Not listed before it is due, listed once it is (read only: rolled back).
+        assert!(
+            r.inbound_events()
+                .list_for_consumer(consumer::CONSUMER, None, 10)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        r.consumption()
+            .release_due_deferrals(consumer::CONSUMER, at + Duration::seconds(5))
+            .await
+            .unwrap();
         assert_eq!(
             r.inbound_events()
                 .list_for_consumer(consumer::CONSUMER, None, 10)
@@ -263,9 +290,13 @@ async fn leadgen_split_returns_conflict_ids_and_merge_suggestion() {
         assert_eq!(pending.merges.len(), 1);
         assert!(pending.tasks_due.is_empty());
     }
-    assert_eq!(run(&w).await.changed, 1); // the same event with only its email identity
+    // The same event with only its email identity, once due again.
     assert_eq!(
-        consumer::consume_workspace(&w.deps, w.f.ws, FIXED_NOW)
+        run_at(&w, FIXED_NOW + Duration::seconds(10)).await.changed,
+        1
+    );
+    assert_eq!(
+        consumer::consume_workspace(&w.deps, w.f.ws, FIXED_NOW + Duration::seconds(15))
             .await
             .touched,
         0

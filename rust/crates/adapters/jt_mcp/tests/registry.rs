@@ -944,7 +944,8 @@ fn event_tools_read_with_workspace_read_and_acknowledge_with_capabilities_manage
             "include_processed",
             "kind",
             "limit",
-            "provider"
+            "provider",
+            "unprocessed"
         ]
         .map(String::from)
         .into()

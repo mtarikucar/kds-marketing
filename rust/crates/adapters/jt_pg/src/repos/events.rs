@@ -280,6 +280,10 @@ impl InboundEventRepo for PgTenantRepos {
                      and ($3::text is null or provider = $3) \
                      and ($4::text is null or kind = $4) \
                      and ($5::timestamptz is null or (received_at, id) > ($5, $6)) \
+                     and (not $8 or exists (select 1 from event_consumption c \
+                     where c.workspace_id = inbound_events.workspace_id \
+                     and c.event_id = inbound_events.id and c.consumer = 'inbox@2' \
+                     and c.outcome in ('failed', 'abandoned'))) \
                      order by received_at, id limit $7"
                 ),
                 after,
@@ -292,6 +296,10 @@ impl InboundEventRepo for PgTenantRepos {
                      and ($3::text is null or provider = $3) \
                      and ($4::text is null or kind = $4) \
                      and ($5::timestamptz is null or (received_at, id) < ($5, $6)) \
+                     and (not $8 or exists (select 1 from event_consumption c \
+                     where c.workspace_id = inbound_events.workspace_id \
+                     and c.event_id = inbound_events.id and c.consumer = 'inbox@2' \
+                     and c.outcome in ('failed', 'abandoned'))) \
                      order by received_at desc, id desc limit $7"
                 ),
                 before,
@@ -305,6 +313,7 @@ impl InboundEventRepo for PgTenantRepos {
             .bind(cursor.map(|(at, _)| at))
             .bind(cursor.map(|(_, id)| id.as_uuid()))
             .bind(i64::from(query.limit.clamp(1, MAX_EVENT_PAGE)))
+            .bind(query.unprocessed)
             .fetch_all(self.tx.conn())
             .await
             .map_err(|e| map_sqlx(e, "list inbound events"))?;
