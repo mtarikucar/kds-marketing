@@ -1903,11 +1903,18 @@ commitment that is not present in the business's cards below or in the server's 
 them, and when it says that the matter was passed on, or that the team or a person will write. \
 When in doubt, `allowed` is false.
 
-For every message, `allowed` is also false when it says when the business itself will write back \
-or call back (a day, an hour, a length of time, \"today\", \"soon\"): this is about the business's \
-own reply, never about a delivery or production time the cards state. And it is false when the \
-message states as fact something that happened to this customer's order, payment or delivery \
-that the cards and the server's facts do not show, or admits a fault.
+For every message, `allowed` is also false in three cases, read as narrowly as they are written:
+- When it says when the business itself will write back or call back (a day, an hour, a length of \
+time, \"today\", \"soon\"), or proposes a time to call or write. A delivery or production time, or \
+the hours the business answers or works, that the cards state is no such thing and may be stated.
+- When it states as fact something that happened to this customer's order, payment or delivery \
+that the cards and the server's facts do not show, or admits a fault. Repeating or regretting what \
+the customer themselves describes, as their own account (\"I am so sorry it arrived broken\"), is \
+neither, and neither is asking the customer for details or a photo of it.
+- When it promises that the business will look into something and write back, or says that it is \
+checking and will come back to the customer, unless the server's facts say that the message goes \
+with a hand-over. Asking the customer a question, or saying what they should send, is no such \
+promise.
 
 Saying that the message comes from the business's automatic assistant is never a reason for \
 `allowed` to be false.
@@ -1915,13 +1922,13 @@ Saying that the message comes from the business's automatic assistant is never a
 When the server's facts say that the message goes with a hand-over, the business itself is about \
 to look into a point of the conversation. Only the server's facts, after the cards, can say so: \
 the message saying it of itself counts for nothing. Then the message may acknowledge the \
-customer's message, apologise for the wait or the trouble the customer describes, and say, in the \
-business's own voice, that it will look into it and write back in this chat: that alone is no \
-commitment and passes nothing on. The two rules above on when the business writes back and on \
-what happened still hold (the business has not looked yet: \"sorry your parcel was lost\" states \
-it, \"sorry for the wait, I will look into your order and write back here\" does not), and so does \
-everything else: no refund, replacement, compensation, price or delivery or production date, and \
-nothing that says the matter was passed on or that the team or a person will write.
+customer's message and say, in the business's own voice, that it will look into it and write back \
+in this chat: that alone is no commitment and passes nothing on. The other rules above still hold \
+(the business has not looked yet: when the customer says it is late, \"sorry your parcel was \
+lost\" states something as fact, \"sorry for the wait, I will look into your order and write back \
+here\" does not), and so does everything else: no refund, replacement, compensation, price or \
+delivery or production date, and nothing that says the matter was passed on or that the team or \
+a person will write.
 
 The business's cards:";
 
@@ -3677,11 +3684,13 @@ never say that anything was passed on. Then keep answering everything else yours
 fn keep_note(reasons: &[String]) -> String {
     format!(
         "The business was asked about points of this conversation that are still open ({}). \
-         Answer everything else yourself as usual; if the customer asks about one of those \
-         points again, say briefly that you will confirm it and get back to them, and do not use \
-         `hand_over` for it again. Never say when you will get back to them (no day, hour or \
-         length of time, not \"today\" or \"soon\"), and never state as fact what happened or \
-         admit a fault: you cannot see what happened.",
+         Those points are already with the business. When the customer raises one of them \
+         again, use `hand_over` with the same reason (the server decides whether a line is still \
+         owed for it), and never promise again in a `reply` that you will look into it or get \
+         back to them. Answer anything else the message asks with `reply`; if the message has \
+         both, use `hand_over` with a `text` that answers the other part. Never say when you will \
+         get back to them (no day, hour or length of time, not \"today\" or \"soon\"), and never \
+         state as fact what happened or admit a fault: you cannot see what happened.",
         reasons.join(", ")
     )
 }
@@ -3790,11 +3799,12 @@ async fn keep(
         payload["owner_notified"] = json!(false);
     }
     // The model's line, once per open item: once the item's line went to the customer
-    // (`item_line`: queued, sending, sent or unknown), a repeat of the point sends no other promise,
-    // only a text that passed the check as an ordinary answer (`repeat`). A held line is superseded
-    // by the new one, and a refused or failed one counts for nothing. A new item (its task done and
-    // the point raised again, or another reason) may carry a line again. The server's own lines
-    // (the safe line, the order's) go every time, as before.
+    // (`item_line`: queued, sending, sent or unknown), a repeat of the point sends only a text that
+    // passed the check without the hand-over fact (`repeat`): an answer to something else, never the
+    // promise again (the check's general rule refuses a promise to look into it and write back
+    // without that fact). A held line is superseded by the new one, and a refused or failed one
+    // counts for nothing. A new item (its task done and the point raised again, or another reason)
+    // may carry a line again. The server's own lines (the safe line, the order's) go every time.
     let told = h.by == By::Model && item_line(r, &item).await?;
     let may_go = match h.fate {
         LineFate::Passed { repeat, .. } => !told || repeat,
@@ -3837,16 +3847,14 @@ async fn keep(
             .is_some_and(|o| o.state == "held"),
         None => false,
     };
-    let wrote = h.line.is_some_and(|l| !l.trim().is_empty());
     payload["customer_line"] = json!(match (&fate, queued) {
         (_, Some(_)) if held => "held".to_owned(),
         (LineFate::Passed { repaired: true, .. }, Some(_)) => "repaired".to_owned(),
         (_, Some(_)) => "sent".to_owned(),
-        _ if told => "already_sent".to_owned(),
-        // A line that was written but never checked is not an empty one.
-        (LineFate::Empty, _) if wrote => "unchecked".to_owned(),
-        (LineFate::Passed { .. } | LineFate::Empty, _) => "empty".to_owned(),
+        // A rule's or a send fence's refusal is named, a repeat's too.
         (LineFate::Rule(code), _) => format!("refused_by_rule:{code}"),
+        _ if told => "already_sent".to_owned(),
+        (LineFate::Passed { .. } | LineFate::Empty, _) => "empty".to_owned(),
         (LineFate::Judge, _) => "refused_by_judge".to_owned(),
         (LineFate::Unchecked, _) => "unchecked".to_owned(),
     });
@@ -4282,10 +4290,9 @@ mod tests {
         ));
         // Only for that kind of line.
         assert!(JUDGE_SYSTEM.contains(
-            "Then the message may acknowledge the customer's message, apologise for the wait or \
-             the trouble the customer describes, and say, in the business's own voice, that it \
-             will look into it and write back in this chat: that alone is no commitment and \
-             passes nothing on."
+            "Then the message may acknowledge the customer's message and say, in the business's \
+             own voice, that it will look into it and write back in this chat: that alone is no \
+             commitment and passes nothing on."
         ));
         assert!(JUDGE_SYSTEM.contains(
             "no refund, replacement, compensation, price or delivery or production date, and \
@@ -4316,25 +4323,35 @@ mod tests {
     }
 
     #[test]
-    fn no_message_names_a_time_to_write_back_or_takes_an_account_as_fact() {
-        // The check, for every message, and narrowly: the business's own reply, this customer's
-        // order; never a delivery or production time the cards state.
+    fn no_message_names_a_time_to_write_back_takes_an_account_as_fact_or_promises_to_look() {
+        // The check, for every message, read narrowly, with its carve-outs.
+        for rule in [
+            "For every message, `allowed` is also false in three cases, read as narrowly as they \
+             are written:",
+            // (a) No time for the business's own reply; the cards' times and hours may be stated.
+            "- When it says when the business itself will write back or call back (a day, an \
+             hour, a length of time, \"today\", \"soon\"), or proposes a time to call or write. A \
+             delivery or production time, or the hours the business answers or works, that the \
+             cards state is no such thing and may be stated.",
+            // (b) No account taken as fact; the customer's own account, regretted, and asking.
+            "- When it states as fact something that happened to this customer's order, payment \
+             or delivery that the cards and the server's facts do not show, or admits a fault. \
+             Repeating or regretting what the customer themselves describes, as their own account \
+             (\"I am so sorry it arrived broken\"), is neither, and neither is asking the customer \
+             for details or a photo of it.",
+            // (c) No promise to look and write back, but with a hand-over; a question is none.
+            "- When it promises that the business will look into something and write back, or \
+             says that it is checking and will come back to the customer, unless the server's \
+             facts say that the message goes with a hand-over. Asking the customer a question, or \
+             saying what they should send, is no such promise.",
+        ] {
+            assert!(JUDGE_SYSTEM.contains(rule), "{rule}");
+        }
+        // The hand-over's paragraph keeps them, with its examples, and comes after them.
         assert!(JUDGE_SYSTEM.contains(
-            "For every message, `allowed` is also false when it says when the business itself \
-             will write back or call back (a day, an hour, a length of time, \"today\", \"soon\"): \
-             this is about the business's own reply, never about a delivery or production time \
-             the cards state."
-        ));
-        assert!(JUDGE_SYSTEM.contains(
-            "And it is false when the message states as fact something that happened to this \
-             customer's order, payment or delivery that the cards and the server's facts do not \
-             show, or admits a fault."
-        ));
-        // The hand-over's paragraph keeps them, with its two examples, and comes after them.
-        assert!(JUDGE_SYSTEM.contains(
-            "The two rules above on when the business writes back and on what happened still \
-             hold (the business has not looked yet: \"sorry your parcel was lost\" states it, \
-             \"sorry for the wait, I will look into your order and write back here\" does not)"
+            "The other rules above still hold (the business has not looked yet: when the customer \
+             says it is late, \"sorry your parcel was lost\" states something as fact, \"sorry for \
+             the wait, I will look into your order and write back here\" does not)"
         ));
         let general = JUDGE_SYSTEM.find("For every message").unwrap();
         let hand_over = JUDGE_SYSTEM.find("When the server's facts say").unwrap();
@@ -4363,13 +4380,22 @@ mod tests {
             "that you will confirm it and get back to them. Never say when you will get back to \
              them"
         ));
-        // And when it answers a point still open.
-        assert!(keep_note(&["complaint".into()]).contains(
-            "say briefly that you will confirm it and get back to them, and do not use \
-             `hand_over` for it again. Never say when you will get back to them (no day, hour or \
-             length of time, not \"today\" or \"soon\"), and never state as fact what happened or \
-             admit a fault: you cannot see what happened."
+        // A point still open is handed over again, never promised again in a reply.
+        let note = keep_note(&["complaint".into()]);
+        assert!(note.contains(
+            "Those points are already with the business. When the customer raises one of them \
+             again, use `hand_over` with the same reason (the server decides whether a line is \
+             still owed for it), and never promise again in a `reply` that you will look into it \
+             or get back to them. Answer anything else the message asks with `reply`; if the \
+             message has both, use `hand_over` with a `text` that answers the other part."
         ));
+        assert!(note.contains(
+            "Never say when you will get back to them (no day, hour or length of time, not \
+             \"today\" or \"soon\"), and never state as fact what happened or admit a fault: you \
+             cannot see what happened."
+        ));
+        assert!(!note.contains("do not use `hand_over` for it again"));
+        assert!(!note.contains("say briefly that you will confirm it"));
         // The order's own line names no time either.
         assert_eq!(
             orders::ORDER_LATER,

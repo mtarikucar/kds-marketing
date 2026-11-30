@@ -7132,30 +7132,60 @@ async fn the_safe_line_goes_again_for_another_refused_message_while_its_item_is_
     assert_eq!(customer_lines(&t), ["sent", "sent"]);
 }
 
-/// A reply about a point still open goes through the ordinary check: the model is told of the
-/// open point (and not to say when it will write back), and the check gets no hand-over fact.
+/// On a conversation whose point is still open, a reply answering another question goes through
+/// the ordinary check (no hand-over fact) and out; the model is told the point is already with the
+/// business, to hand it over again when it is raised, and never to promise again in a reply.
 #[tokio::test]
-async fn a_reply_on_an_open_point_is_checked_as_any_reply() {
+async fn a_reply_to_another_question_on_an_open_point_is_checked_as_any_reply() {
     let t = setup().await;
     inbound(&t, 0, 0).await;
     t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
     t.meta.push_send_text(accepted());
     job(&t, due(0)).await;
-    says(&t, "wamid.TEST-AGAIN-2", 600, "Bir haber var mı?").await;
-    let answer = "Henüz bir gelişme yok, netleşince size buradan döneceğim.";
+    says(&t, "wamid.TEST-AGAIN-2", 600, "Bu arada mavisi de var mı?").await;
+    let answer = "Evet, mavi renk de yapıyoruz.";
     t.model.answer(reply(answer));
     t.meta.push_send_text(accepted());
     job(&t, due(600)).await;
     let note = note_of(&t, 1);
-    assert!(note.contains("(complaint)"), "{note}");
-    assert!(
-        note.contains("Never say when you will get back to them"),
-        "{note}"
-    );
+    for said in [
+        "(complaint)",
+        "Those points are already with the business.",
+        "use `hand_over` with the same reason",
+        "never promise again in a `reply`",
+        "Never say when you will get back to them",
+    ] {
+        assert!(note.contains(said), "{said}: {note}");
+    }
     let judged = t.model.judged();
     assert_eq!(judged.len(), 2);
     assert!(!judged[1].facts.contains("goes with a hand-over"));
     assert_eq!(texts_sent(&t), [PLAIN_LINE, answer]);
+    assert_eq!(t.w.entries("inbox.autoreply.needs_owner").len(), 1);
+}
+
+/// A repeat whose text a rule stops logs the rule's code, not `already_sent`; it is neither
+/// checked nor asked for again.
+#[tokio::test]
+async fn a_repeat_stopped_by_a_rule_names_the_rule() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    says(&t, "wamid.TEST-AGAIN-2", 600, "Hâlâ bekliyorum.").await;
+    t.model.answer(handing_over(
+        "complaint",
+        Some("Ayrıntılar ornek.test sayfasında."),
+    ));
+    job(&t, due(600)).await;
+    assert_eq!(texts_sent(&t), [PLAIN_LINE]);
+    assert_eq!(t.model.requests().len(), 2, "no repair");
+    assert_eq!(t.model.judged().len(), 1, "a refused text is not checked");
+    assert_eq!(
+        customer_lines(&t),
+        ["sent", "refused_by_rule:link_in_reply"]
+    );
 }
 
 /// A repaired line held for approval is `held`, not `repaired`.
