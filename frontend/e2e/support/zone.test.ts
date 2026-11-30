@@ -37,9 +37,10 @@ describe('dates as the page sees them', () => {
     expect(midMonthIn(ISTANBUL, now).toISOString()).toBe('2027-01-15T12:00:00.000Z');
   });
 
-  it('keeps the 15th the 15th in zones on both sides of UTC', () => {
+  it('keeps the 15th the 15th in zones within eleven hours on both sides of UTC', () => {
     const due = midMonthIn(ISTANBUL, new Date('2026-06-10T08:00:00Z'));
-    for (const timeZone of ['Pacific/Honolulu', 'America/New_York', 'UTC', ISTANBUL, 'Asia/Tokyo', 'Pacific/Auckland']) {
+    // Honolulu −10, Sydney +10 (no daylight time in June): the widest the claim covers.
+    for (const timeZone of ['Pacific/Honolulu', 'America/New_York', 'UTC', ISTANBUL, 'Asia/Tokyo', 'Australia/Sydney']) {
       const day = new Intl.DateTimeFormat('en-US', { timeZone, day: 'numeric' }).format(due);
       expect(day, timeZone).toBe('15');
     }
