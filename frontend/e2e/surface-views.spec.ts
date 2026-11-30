@@ -41,6 +41,7 @@
  */
 import { test, expect } from './support/fixtures';
 import { apiUrl } from './support/config';
+import { midMonthIn } from './support/zone';
 
 /** The lazy view chunks pay a Vite on-demand transform on first mount. */
 const LAZY = { timeout: 20_000 };
@@ -214,12 +215,15 @@ test('the Takvim view shows a real task chip inside the agenda, at desktop width
   app,
   api,
   workspace,
+  timezoneId,
 }) => {
-  // Mid-month at noon, so no timezone or month-boundary rounding can move the
-  // task into a month the view is not showing. The page opens on the current
-  // month and the agenda lists only current-month days.
-  const now = new Date();
-  const due = new Date(now.getFullYear(), now.getMonth(), 15, 12, 0, 0);
+  // Mid-month, so no timezone or month-boundary rounding can move the task
+  // into a month the view is not showing. The page opens on the current month
+  // IN ITS ZONE (the config's `timezoneId`) and the agenda lists only that
+  // month's days, so the month is the page's, not the runner's: CI runs in UTC,
+  // and in the last three hours of every month the two are different months.
+  expect(timezoneId, 'playwright.config.ts pins the browser time zone').toBeTruthy();
+  const due = midMonthIn(timezoneId!);
   const title = `Takvim görevi ${stamp()}`;
 
   const created = await api.post(apiUrl('/marketing/tasks'), {
