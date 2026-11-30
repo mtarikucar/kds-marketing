@@ -118,6 +118,8 @@ function useMedia(query: string): boolean {
 type Place = { kind: 'builtin'; id: TourId } | { kind: 'module'; module: WorkspaceModule };
 
 interface Running {
+  /** This opening of a tour (a replay is another). */
+  run: number;
   key: string;
   version: string;
   /** The step shown, as an index into the tour's steps; -1: its purpose alone. */
@@ -139,22 +141,49 @@ interface TourApi {
 const TourContext = createContext<TourApi | null>(null);
 const PlaceContext = createContext<((place: Place) => () => void) | null>(null);
 
+/** What a page's content waits for: shown once loaded, gone while it failed with nothing to show. */
+interface Loaded {
+  data?: unknown;
+  isError: boolean;
+}
+
+/**
+ * Whether a page's content is shown, from the queries it waits for: `ready` once each has its
+ * data, `failed` while one failed with nothing to show (its error, or a gate, is shown instead).
+ */
+export function pageShown(...queries: Loaded[]): { ready: boolean; failed: boolean } {
+  return {
+    ready: queries.every((query) => query.data !== undefined),
+    failed: queries.some((query) => query.isError && query.data === undefined),
+  };
+}
+
 /**
  * A page says it is open, and which tour is its own: drawn only where the module's own page is
- * (not over its gate, its forbidden state or a single item opened by a link).
+ * (not over its gate, its forbidden state or a single item opened by a link), and counted only
+ * once the page's content is shown (`ready`, see `pageShown`), never over its loading, its error
+ * or a gate its data answered with (`failed`). Once shown, a reload of the content (another filter,
+ * a search) keeps it.
  */
-export function TourHere(props: { tour: TourId } | { module: WorkspaceModule }) {
+export function TourHere(props: ({ tour: TourId } | { module: WorkspaceModule }) & { ready?: boolean; failed?: boolean }) {
   const mark = useContext(PlaceContext);
   const latest = useRef(props);
   latest.current = props;
+  const ready = props.ready ?? true;
+  const failed = props.failed ?? false;
+  const [shown, setShown] = useState(ready);
+  useEffect(() => {
+    if (ready) setShown(true);
+  }, [ready]);
+  const open = (shown || ready) && !failed;
   const key = 'tour' in props
     ? props.tour
     : JSON.stringify([props.module.blueprint.id, props.module.blueprint.version, props.module.blueprint.name, props.module.blueprint.description, props.module.blueprint.workflow]);
   useEffect(() => {
-    if (!mark) return undefined;
+    if (!mark || !open) return undefined;
     const p = latest.current;
     return mark('tour' in p ? { kind: 'builtin', id: p.tour } : { kind: 'module', module: p.module });
-  }, [mark, key]);
+  }, [mark, key, open]);
   return null;
 }
 
@@ -188,10 +217,12 @@ export function TourProvider({ person, children }: { person: string; children: R
   };
 
   /** Starts `tour`; an automatic start leaves the focus in a field the person is typing in. */
+  const runs = useRef(0);
   const start = useCallback((tour: TourContent, automatic: boolean) => {
     const at = tour.steps.findIndex((step) => !!findAnchor(step.anchors));
     const focused = document.activeElement;
     set({
+      run: ++runs.current,
       key: tour.key,
       version: tour.version,
       at,
@@ -292,12 +323,32 @@ export function TourProvider({ person, children }: { person: string; children: R
 
   const api = useMemo<TourApi>(() => ({ available: !!content, replay }), [content, replay]);
   const shown = running && content && running.key === content.key ? running : null;
+
+  // One polite live region for as long as the panel is open, said into: that a tour opened (once),
+  // then each step's words as it comes; nothing when it closes.
+  const [said, setSaid] = useState('');
+  const lastSaid = useRef<{ run: number; at: number } | null>(null);
+  const shownRun = shown?.run;
+  const shownAt = shown?.at;
+  useEffect(() => {
+    if (!shown || !content) {
+      lastSaid.current = null;
+      return;
+    }
+    const at = shown.at >= 0 ? content.steps[shown.at] : null;
+    const before = lastSaid.current;
+    lastSaid.current = { run: shown.run, at: shown.at };
+    if (!before || before.run !== shown.run) setSaid(t('tour.announce', { title: at ? at.title : content.purpose.title }));
+    else if (before.at !== shown.at && at) setSaid(`${at.title}. ${at.body}`);
+    // Said when the tour opens or its step changes, not when its words are read again.
+  }, [shownRun, shownAt]);
   const step = shown && shown.at >= 0 ? content?.steps[shown.at] : undefined;
 
   return (
     <PlaceContext.Provider value={mark}>
       <TourContext.Provider value={api}>
         {children}
+        <div aria-live="polite" aria-atomic="true" data-tour-said="" className="sr-only">{said}</div>
         {shown && content && createPortal(
           <TourLayer
             title={step ? step.title : content.purpose.title}
@@ -519,7 +570,6 @@ function TourLayer({
         style={style}
       >
         {/* Opened over a field being typed in, it does not take the focus: it says it is there. */}
-        {!takeFocus && <p role="status" className="sr-only">{t('tour.announce', { title })}</p>}
         {!purpose && counted.total > 1 && <p className="text-xs text-foreground">{t('tour.progress', { n: counted.n, total: counted.total })}</p>}
         <h2 id={titleId} className="mt-1 break-words font-display text-base font-medium [overflow-wrap:anywhere]">{title}</h2>
         <p id={bodyId} className="mt-1 break-words text-sm leading-6 text-foreground [overflow-wrap:anywhere]">{body}</p>

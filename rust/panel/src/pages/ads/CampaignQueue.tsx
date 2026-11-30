@@ -17,6 +17,7 @@ import {
   useAdsKey,
 } from './CampaignShared';
 import { OpenCampaignDialog } from './OpenCampaignDialog';
+import { TourHere, pageShown } from '@/tour/TourProvider';
 
 function CampaignRow({ campaign: c }: { campaign: Campaign }) {
   const { t, i18n } = useTranslation();
@@ -84,6 +85,7 @@ export function CampaignQueue({ manage }: { manage: boolean }) {
   const held = heldByCampaigns(allOpen, currency);
   return (
     <div className="min-w-0 space-y-5">
+      <TourHere tour="ads" {...pageShown(open)} />
       <div data-tour="ads-tools" className="flex flex-wrap items-end justify-between gap-3">
         <label className="text-sm">
           {t('adCampaigns.platform')}

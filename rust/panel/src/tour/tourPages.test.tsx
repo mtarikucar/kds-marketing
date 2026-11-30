@@ -5,7 +5,9 @@ import type { ModulesOut } from '@/api/modules';
 import { PERMISSIONS, type MeOut, type Permission } from '@/api/types';
 import { me, workspace } from '@/test/fixtures';
 import { legacyModules } from '@/test/modules';
-import { mockFetch, renderAt } from '@/test/render';
+import { emptyKnowledge } from '@/test/knowledge';
+import { postsAnswers } from '@/test/postsPage';
+import { delayed, mockFetch, renderAt, withStatus, type FetchRoutes } from '@/test/render';
 import { tourEnv } from './TourProvider';
 
 // The tours on the panel's own pages: a page says it is open by drawing its TourHere, so a tour
@@ -25,6 +27,28 @@ const custom: ModulesOut = {
   ],
 };
 
+/** What each page's content waits for, answered: the pages open with their content shown. */
+const CONTENT: Record<string, unknown> = {
+  'GET /api/knowledge': emptyKnowledge,
+  'GET /api/inbox/conversations': { items: [], next_cursor: null },
+  'GET /api/inbox/people': [],
+  'GET /api/ads/campaigns': { campaigns: [], next_before: null },
+  'GET /api/prospects': { items: [], next: null },
+  'GET /api/outreach/campaigns': { items: [], next: null },
+  'GET /api/calls': [],
+  'GET /api/budget/items': [],
+  'GET /api/team': [],
+  'GET /api/roles': [],
+  'GET /api/capabilities': [],
+  'GET /api/agents': [],
+  'GET /api/api-keys': [],
+};
+
+/** Every answer a page needs to open with its content, with `extra` over them. */
+function answers(extra: FetchRoutes = {}, who: MeOut = member()): FetchRoutes {
+  return { ...postsAnswers(), ...CONTENT, 'GET /api/auth/me': who, 'GET /api/workspace': workspace, 'GET /api/workspace/modules': custom, ...extra };
+}
+
 /** A member who may open everything, or everything but `without`. */
 function member(without: Permission[] = []): MeOut {
   return { ...me, memberships: me.memberships.map((m) => ({ ...m, permissions: PERMISSIONS.filter((p) => !without.includes(p)) })) };
@@ -41,7 +65,7 @@ async function noTour() {
 
 describe('the tours of the panel’s pages', () => {
   it('give every entry of the menu a tour its page draws', async () => {
-    mockFetch({ 'GET /api/auth/me': member(), 'GET /api/workspace': workspace, 'GET /api/workspace/modules': custom });
+    mockFetch(answers());
     const menu = renderAt('/onboarding');
     await screen.findByRole('link', { name: 'Kargo takibi' });
     const hrefs = Array.from(document.querySelectorAll('aside nav a[href]')).map((a) => a.getAttribute('href') ?? '');
@@ -50,7 +74,7 @@ describe('the tours of the panel’s pages', () => {
     expect(hrefs.length, hrefs.join(' ')).toBeGreaterThanOrEqual(15);
     const without: string[] = [];
     for (const href of hrefs) {
-      mockFetch({ 'GET /api/auth/me': member(), 'GET /api/workspace': workspace, 'GET /api/workspace/modules': custom });
+      mockFetch(answers());
       const page = renderAt(href);
       try {
         await screen.findByRole('button', { name: tr.tour.replay }, { timeout: 4000 });
@@ -67,6 +91,40 @@ describe('the tours of the panel’s pages', () => {
       // Started by itself, with nothing on the screen (jsdom draws nothing): a page that said it
       // was open would get its purpose card at once.
       Object.assign(tourEnv, { autoStart: true, pollMs: 5, waitMs: 40, settleMs: 0, afterDialogMs: 0 });
+    });
+
+    // Each page waits for its content: when it fails (an error shown, or a gate its data answered
+    // with), the page draws no tour.
+    it.each([
+      ['/knowledge', 'GET /api/knowledge'],
+      ['/inbox', 'GET /api/inbox/conversations'],
+      ['/posts', 'GET /api/content/posts'],
+      ['/ads', 'GET /api/ads/campaigns'],
+      ['/people', 'GET /api/inbox/people'],
+      ['/prospects', 'GET /api/prospects'],
+      ['/outreach', 'GET /api/outreach/campaigns'],
+      ['/calls', 'GET /api/calls'],
+      ['/modules', 'GET /api/workspace/modules'],
+      ['/budget', 'GET /api/budget/items'],
+      ['/users', 'GET /api/team'],
+      ['/capabilities', 'GET /api/capabilities'],
+      ['/agents', 'GET /api/agents'],
+      ['/team/distribution', 'GET /api/distribution'],
+      ['/billing', 'GET /api/billing'],
+    ])('has none on %s when its content fails to load', async (href, endpoint) => {
+      mockFetch(answers({ [endpoint]: withStatus(500, { code: 'INTERNAL', message: 'down', details: {} }) }));
+      renderAt(href);
+      await screen.findAllByRole('heading', { level: 1 });
+      await noTour();
+    });
+
+    it('has none while its content is still loading, and its tour once it has come', async () => {
+      mockFetch(answers({ 'GET /api/knowledge': delayed(600, emptyKnowledge) }));
+      renderAt('/knowledge');
+      await screen.findByRole('heading', { level: 1, name: tr.knowledge.title });
+      // Longer than a tour waits before showing its purpose alone: nothing over the skeleton.
+      await noTour();
+      expect(await screen.findByRole('button', { name: tr.tour.replay }, { timeout: 3000 })).toBeInTheDocument();
     });
 
     it('has none over a module’s gate', async () => {

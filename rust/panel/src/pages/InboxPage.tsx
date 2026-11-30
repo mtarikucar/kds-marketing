@@ -17,7 +17,7 @@ import { InboxConversation } from './InboxConversation';
 import { InboxJourneyPanel } from './InboxJourneyPanel';
 import { Deadline, conversationClass, journeyClass, useInboxKey } from './InboxShared';
 import { PersonMessage } from './inbox/PersonMessage';
-import { TourHere } from '@/tour/TourProvider';
+import { TourHere, pageShown } from '@/tour/TourProvider';
 
 /** The surface badge of a row (spec §9): a direct message, a comment, relayed mail. */
 function surfaceKey(row: InboxConversationRow): 'private' | 'comment' | 'relay' {
@@ -154,7 +154,7 @@ export function InboxPage() {
   const listHidden = hasSelection && !queueExpanded;
   return (
     <div className="flex min-w-0 flex-col lg:h-[calc(100dvh-61px)] lg:min-h-[36rem]">
-      <TourHere tour="inbox" />
+      <TourHere tour="inbox" {...pageShown(rows)} />
       <header className="flex min-w-0 flex-wrap items-center gap-3 border-b border-border px-4 py-2.5">
         <h1 className="font-display text-xl font-medium">{t('inbox.title')}</h1>
         <label data-tour="inbox-search" className="relative min-w-[12rem] max-w-md flex-1">

@@ -23,7 +23,7 @@ import { Chips, PostsTable, TableSkeleton } from './posts/PostsTable';
 import { useInvalidatePosts, useMedia, usePostDetail, usePosts, useRowDetails } from './posts/queries';
 import { SettingsSheet } from './posts/SettingsSheet';
 import { SpecialDays } from './posts/SpecialDays';
-import { TourHere } from '@/tour/TourProvider';
+import { TourHere, pageShown } from '@/tour/TourProvider';
 
 /**
  * The studio of one production (design 2026-11-29 §11), drawn in place of the table: its own
@@ -272,7 +272,7 @@ export function PostsPage() {
 
   return (
     <>
-      <TourHere tour="posts" />
+      <TourHere tour="posts" {...pageShown(posts)} />
       <PageHeader title={t('postsPage.title')} description={t('postsPage.subtitle')} actions={header} />
       <div className="flex min-w-0 flex-col gap-[18px] [overflow-wrap:anywhere]">
         <AgentLine rows={listed} />

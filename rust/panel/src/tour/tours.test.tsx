@@ -31,7 +31,7 @@ const custom: ModulesOut = {
 
 describe('the tours', () => {
   it('are each drawn by the page they belong to', () => {
-    const undrawn = TOUR_IDS.filter((id) => !code.includes(`<TourHere tour="${id}" />`));
+    const undrawn = TOUR_IDS.filter((id) => !new RegExp(`<TourHere tour="${id}"[\\s/]`).test(code));
     expect(undrawn).toEqual([]);
     expect(code).toContain('<TourHere module={module} />');
   });

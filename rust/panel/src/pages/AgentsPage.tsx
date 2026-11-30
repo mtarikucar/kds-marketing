@@ -19,7 +19,7 @@ import { useAgentCopy } from './agents/copy';
 import { ConnectAgentDialog, KEYS_KEY } from './agents/keys';
 import { agentsOf, groupCounts, type Agent, type Group } from './agents/model';
 import { tabClass } from './prospects/PoolHeader';
-import { TourHere } from '@/tour/TourProvider';
+import { TourHere, pageShown } from '@/tour/TourProvider';
 
 /** How many of the agents' latest ledger entries an opened row looks through for its actions. */
 const LEDGER_LOOK = 200;
@@ -155,7 +155,7 @@ export function AgentsPage() {
 
   return (
     <>
-      <TourHere tour="agents" />
+      <TourHere tour="agents" {...pageShown(connections, ...(canKeys ? [keys] : []))} />
       <PageHeader title={copy('title')} description={copy('description')} actions={agents.length > 0 ? connect : null} />
       <QueryState query={connections}>
         {canKeys ? <QueryState query={keys}>{list}</QueryState> : list}

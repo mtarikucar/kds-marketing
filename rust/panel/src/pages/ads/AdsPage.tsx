@@ -13,7 +13,6 @@ import { can } from '@/lib/roles';
 import { StudioReadStatus, useOverviewWindow, useStudioKey } from '../StudioShared';
 import { PaidActions } from './PaidActions';
 import { PendingBudgetMoves } from './PendingBudgetMoves';
-import { TourHere } from '@/tour/TourProvider';
 
 export function AdsPage() {
   const { t } = useTranslation();
@@ -32,7 +31,6 @@ export function AdsPage() {
     {!allowed ? <p role="alert">{t('studio.forbidden')}</p> : <>
       <ModuleStatusLine module="ads" />
       {campaign ? <CampaignPage key={campaign} id={campaign} manage={manage} /> : <>
-      <TourHere tour="ads" />
       <nav data-tour="ads-tabs" className="flex flex-wrap gap-2" aria-label={t('modulePages.ads')}>
         <Button variant={legacy ? 'ghost' : 'secondary'} aria-pressed={!legacy} onClick={() => setParams({})}>{t('adCampaigns.queue')}</Button>
         <Button variant={legacy ? 'secondary' : 'ghost'} aria-pressed={legacy} className="h-auto min-h-9 whitespace-normal py-2 text-start" onClick={() => setParams({ tab: 'external' })}>{t('adCampaigns.legacy')}</Button>

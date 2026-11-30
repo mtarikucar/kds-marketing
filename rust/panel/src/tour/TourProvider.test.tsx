@@ -141,6 +141,8 @@ function harness(path: string, page: ReactNode = <PeoplePage />, module: Workspa
 }
 
 const card = (name: string) => screen.findByRole('dialog', { name });
+/** What the tours' live region says now. */
+const said = () => document.querySelector('[data-tour-said]')?.textContent ?? null;
 const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 const noCard = async () => {
   // Longer than the engine waits before it starts.
@@ -306,12 +308,30 @@ describe('a module tour', () => {
     expect(document.querySelector('[data-tour-card]')).toBeNull();
     const opened = await screen.findByRole('dialog', { name: people.search.title }, { timeout: 3000 });
     expect(input).toHaveFocus();
-    expect(within(opened).getByRole('status')).toHaveTextContent(people.search.title);
+    expect(opened).toBeInTheDocument();
+    expect(said()).toBe(tr.tour.announce.replace('{{title}}', people.search.title));
     // Typing (Space and Enter too) goes into the field, never through the tour.
     await user.type(input, 'ad {Enter}');
     expect(input.value).toBe('ad ');
     expect(screen.getByRole('dialog', { name: people.search.title })).toBeInTheDocument();
     expect(seenOf(PERSON, 'people', '1')).toBeNull();
+  });
+
+  it('says, in one live region there all along, that the tour opened, then each step once, nothing on closing', async () => {
+    const user = userEvent.setup();
+    harness('/people');
+    // The region is there before the tour, empty.
+    const region = document.querySelector('[data-tour-said]')!;
+    expect(region.textContent).toBe('');
+    const first = await card(people.search.title);
+    expect(region.textContent).toBe(tr.tour.announce.replace('{{title}}', people.search.title));
+    await user.click(within(first).getByRole('button', { name: tr.tour.next }));
+    await card(people.list.title);
+    expect(region.textContent).toBe(`${people.list.title}. ${people.list.body}`);
+    await user.click(screen.getByRole('button', { name: tr.tour.done }));
+    await waitFor(() => expect(document.querySelector('[data-tour-card]')).toBeNull());
+    expect(region.textContent).toBe(`${people.list.title}. ${people.list.body}`);
+    expect(region.isConnected).toBe(true);
   });
 
   it('shows its purpose alone where the page is open with none of its elements', async () => {

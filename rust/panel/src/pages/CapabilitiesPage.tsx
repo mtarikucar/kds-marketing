@@ -67,7 +67,7 @@ import {
   PHONE_REFRESH_MS,
   invalidateCapabilities,
 } from './capabilities/queries';
-import { TourHere } from '@/tour/TourProvider';
+import { TourHere, pageShown } from '@/tour/TourProvider';
 
 type Filter = KindGroup | 'all';
 
@@ -323,7 +323,7 @@ export function CapabilitiesPage() {
 
   return (
     <>
-      <TourHere tour="capabilities" />
+      <TourHere tour="capabilities" {...pageShown(all, listed)} />
       <WorkspaceHeader scene={firstConnection ? undefined : 'connections'}
         title={copy('title')}
         description={copy('description')}

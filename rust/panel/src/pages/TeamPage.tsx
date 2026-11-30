@@ -37,6 +37,7 @@ import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { can, roleLabel } from '@/lib/roles';
 import { TeamTabs } from './LeadsShared';
+import { TourHere, pageShown } from '@/tour/TourProvider';
 
 const TEAM_KEY = ['team'] as const;
 const ROLES_KEY = ['roles'] as const;
@@ -278,6 +279,8 @@ export function TeamPage({ embedded = false }: { embedded?: boolean } = {}) {
 
   return (
     <>
+      {/* Ekip's tour: the team section is drawn by Kullanıcılar, its list is the page's content. */}
+      <TourHere tour="users" {...pageShown(team, roles)} />
       <PageHeader embedded={embedded}
         title={t('team.title')}
         description={t('team.description')}

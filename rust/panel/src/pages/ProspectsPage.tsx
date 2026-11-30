@@ -47,7 +47,7 @@ import { usePoolPurposes, usePoolSegments } from './prospects/segments';
 import { useTaskCopy } from './research/copy';
 import { useAllTasks, useSegmentNames } from './research/data';
 import { taskName } from './research/words';
-import { TourHere } from '@/tour/TourProvider';
+import { TourHere, pageShown } from '@/tour/TourProvider';
 
 export { promoteOutcomeText } from './prospects/words';
 export { segmentOptions, type SegmentOption } from './prospects/segments';
@@ -375,7 +375,7 @@ export function ProspectsPage() {
 
   return (
     <div className="flex min-w-0 flex-col lg:h-[calc(100dvh-61px)] lg:min-h-[36rem]">
-      <TourHere tour="prospects" />
+      <TourHere tour="prospects" {...pageShown(list)} />
       <PoolHeader
         className={cn(prospectId && 'hidden lg:flex')}
         actions={

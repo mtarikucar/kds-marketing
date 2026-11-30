@@ -10,7 +10,7 @@ import { Button, EmptyState, Field, Input, PageHeader } from '@/components/ui';
 import { formatDateTime } from '@/lib/format';
 import { personName } from '@/lib/people';
 import { can } from '@/lib/roles';
-import { TourHere } from '@/tour/TourProvider';
+import { TourHere, pageShown } from '@/tour/TourProvider';
 
 /** People per page; the server pages with limit/offset in (created_at, id) order. */
 export const PEOPLE_PAGE = 50;
@@ -34,7 +34,7 @@ export function PeoplePage() {
   const first = page * PEOPLE_PAGE + 1;
   return (
     <>
-      <TourHere tour="people" />
+      <TourHere tour="people" {...pageShown(people)} />
       <PageHeader title={t('people.title')} description={t('people.description')} />
       <section className="min-w-0 border-y border-border bg-surface">
         <div className="flex flex-col">
