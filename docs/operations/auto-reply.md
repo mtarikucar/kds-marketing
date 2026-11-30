@@ -139,7 +139,11 @@ window (Instagram's standard messaging window; no message tag is used). Where th
   or with no usable answer, the customer gets "Mesajınızı aldım, bu konuyu netleştirip size
   buradan döneceğim." and the owner is asked (`judge_refused`). A check that could not be had
   asks the owner (`judge_unavailable`). The check is a model call like any other: recorded,
-  counted and paid for.
+  counted and paid for. A hand-over's line is checked as one: the check is told the text goes
+  with a hand-over, and lets through a line that only acknowledges the message, apologises for a
+  delay or a problem the customer describes and says, in the business's own voice, that it will
+  look into it and write back in this chat; a refund, a replacement, a price, a date or anything
+  passed on is still refused.
 - **The assistant answers first; a person is the second factor.** It answers every customer
   message that is the latest one of a conversation it serves, whatever a person wrote before (in
   the panel or from the phone's Business App), unless a person has taken the conversation over:
@@ -242,9 +246,15 @@ create or whose link could not go, and the response-time job) does instead:
   or a person will write. What the customer gets is the model's own answer in the hand-over's
   `text` (everything it can answer, and for that point, briefly, that it will confirm it and get
   back to them), sent as the agent's automatic message when it passes the rules and the check
-  (its sentences that pass, when some do not); without one, nothing. A hand-over the server
-  decides (a refusal, a model failure, the limits, the working hours, the response-time job)
-  sends nothing to the customer.
+  (its sentences that pass, when some do not); without one, nothing. A line the rules or the
+  check refused, or none at all for `out_of_standard`, `bulk_or_corporate`, `complaint`,
+  `payment_problem` or `not_covered`, is asked for once more in the same run, with why (one more
+  model call and its check, only within the tick's time and the day's limits, and only when the
+  run asked nothing else again); the new line is checked like any and goes out under the same
+  hand-over, and refused again, nothing goes. `asks_for_person` and `other` with no line stay
+  silent by design: no automatic line may say that a person will write, and a point the model
+  could not name may need no answer. A hand-over the server decides (a refusal, a model failure,
+  the limits, the working hours, the response-time job) sends nothing to the customer.
 - **The conversation stays the agent's** and the customer's next message is answered as any
   other. The model is told, in the cached workspace part, that a hand-over asks the business about
   one point and keeps the conversation, and, in the conversation's note, which points are still
@@ -255,8 +265,13 @@ one automatic quote per journey, nothing the cards do not say, the discount step
 check, and no quote after a person on the team priced. Whatever the server refuses is still never
 sent; only the holder of the conversation differs. The day's limits and spend are counted as
 before (the run that would have handed over is still a `handed_over` run; the line is not a
-model call). Ledger `inbox.autoreply.needs_owner` (`run_id`, `reason`, `by`, `task_id`;
-`repeat`, `owner_notified: false`, `customer_told: false` when no answer went out) takes the place
+model call, but asking for it again is: the first answer's run is then `skipped` (`repaired`), as
+a reply's repair is). Ledger `inbox.autoreply.needs_owner` (`run_id`, `reason`, `by`, `task_id`;
+`repeat`, `owner_notified: false`, `customer_told: false` when no answer went out;
+`customer_line`, what the customer got: `sent`, `held` for approval, `repaired`, or why nothing
+went: `empty`, `refused_by_judge`, `refused_by_rule:<code>`, `unchecked`; and for a run's
+hand-over `images`, `{shown, unseen}`: how many of the customer's photos the model saw and how many
+it was told it cannot see) takes the place
 of `inbox.autoreply.handed_over`. The response-time job hands no served conversation over: it asks
 the owner once for the customer's latest message (`response_overdue`), and not at all while
 another item is open on the conversation. A take-over, a lost journey and a departing member

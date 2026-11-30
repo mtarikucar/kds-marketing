@@ -602,11 +602,11 @@ pub(super) async fn decide(
     let year = ctx.now.year();
     let shop = match shop(deps, r).await? {
         Ok(shop) => shop,
-        Err(_) => return server_refused(deps, ctx, r, c, run_id, "order_unavailable").await,
+        Err(_) => return server_refused(deps, ctx, r, s, c, run_id, "order_unavailable").await,
     };
     let Some(journey) = crate::usecases::inbox::active_or_latest_journey(r, c.person_id).await?
     else {
-        return server_refused(deps, ctx, r, c, run_id, "no_auto_quote").await;
+        return server_refused(deps, ctx, r, s, c, run_id, "no_auto_quote").await;
     };
     // One order per journey: a created one's link is sent again; one being confirmed goes on
     // below; anything else is a person's.
@@ -620,11 +620,11 @@ pub(super) async fn decide(
             .clone()
             .filter(|_| existing.state == OrderState::Created);
         let Some(url) = url else {
-            return server_refused(deps, ctx, r, c, run_id, "order_exists").await;
+            return server_refused(deps, ctx, r, s, c, run_id, "order_exists").await;
         };
         let line = match checked_line(&text, s, verdict, year) {
             Ok(line) => line,
-            Err(reason) => return server_refused(deps, ctx, r, c, run_id, reason).await,
+            Err(reason) => return server_refused(deps, ctx, r, s, c, run_id, reason).await,
         };
         let mut decided = queue(
             deps,
@@ -660,11 +660,11 @@ pub(super) async fn decide(
         return Ok(decided);
     }
     if shop.capability.policy.requires_human_approval {
-        return server_refused(deps, ctx, r, c, run_id, "order_needs_approval").await;
+        return server_refused(deps, ctx, r, s, c, run_id, "order_needs_approval").await;
     }
     let quote = match order_quote(r, journey.id, &shop.template.currency, ctx.now).await? {
         Ok(found) => found,
-        Err(reason) => return server_refused(deps, ctx, r, c, run_id, reason).await,
+        Err(reason) => return server_refused(deps, ctx, r, s, c, run_id, reason).await,
     };
     // What the customer wrote in this journey.
     let messages = r.messages().recent(c.id, ORDER_HISTORY).await?;
@@ -683,7 +683,7 @@ pub(super) async fn decide(
                 .await?
                 > 0
             {
-                return server_refused(deps, ctx, r, c, run_id, "order_details").await;
+                return server_refused(deps, ctx, r, s, c, run_id, "order_details").await;
             }
             let mut decided =
                 queue(deps, ctx, r, s, c, run_id, &order::ask(&missing), None).await?;
@@ -706,7 +706,7 @@ pub(super) async fn decide(
     };
     if answer == Answer::PersonWrote {
         // A person on the team is in the conversation: nothing is ordered, it is theirs.
-        return server_refused(deps, ctx, r, c, run_id, "order_person_wrote").await;
+        return server_refused(deps, ctx, r, s, c, run_id, "order_person_wrote").await;
     }
     if !(same && answer == Answer::Confirmed) {
         // The summary (again, or anew): nothing is ordered until the customer confirms it.
@@ -714,7 +714,7 @@ pub(super) async fn decide(
             .as_ref()
             .is_some_and(|o| o.summaries >= MAX_SUMMARIES)
         {
-            return server_refused(deps, ctx, r, c, run_id, "order_details").await;
+            return server_refused(deps, ctx, r, s, c, run_id, "order_details").await;
         }
         let text = order::summary(
             &checked,
@@ -786,14 +786,14 @@ pub(super) async fn decide(
         .await?
         >= cap
     {
-        return server_refused(deps, ctx, r, c, run_id, "order_limit").await;
+        return server_refused(deps, ctx, r, s, c, run_id, "order_limit").await;
     }
     let line = match checked_line(&text, s, verdict, year) {
         Ok(line) => line,
-        Err(reason) => return server_refused(deps, ctx, r, c, run_id, reason).await,
+        Err(reason) => return server_refused(deps, ctx, r, s, c, run_id, reason).await,
     };
     let Some(sealed) = r.capabilities().read_sealed(shop.capability.id).await? else {
-        return server_refused(deps, ctx, r, c, run_id, "order_unavailable").await;
+        return server_refused(deps, ctx, r, s, c, run_id, "order_unavailable").await;
     };
     row.state = OrderState::Calling;
     row.run_id = run_id;
@@ -1006,7 +1006,8 @@ async fn hand_over_failed(
                     by: By::Server,
                     summary: Some(&text),
                     line: Some(ORDER_LATER),
-                    line_allowed: true,
+                    fate: LineFate::Passed { repaired: false },
+                    images: None,
                 },
             )
             .await
@@ -1156,7 +1157,8 @@ async fn finish_order(
                                     by: By::Server,
                                     summary: Some(&text),
                                     line: None,
-                                    line_allowed: false,
+                                    fate: LineFate::Empty,
+                                    images: None,
                                 },
                             )
                             .await?
