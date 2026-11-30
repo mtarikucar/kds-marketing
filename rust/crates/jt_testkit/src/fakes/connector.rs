@@ -102,6 +102,30 @@ impl InboundEventRepo for MemTenant {
             .and_then(|e| e.payload["subject"].as_str().map(str::to_owned)))
     }
 
+    async fn whatsapp_number(
+        &mut self,
+        capability: CapabilityId,
+        user_id: &str,
+    ) -> Result<Option<String>, AppError> {
+        Ok(self
+            .state()
+            .inbound_events
+            .iter()
+            .map(|s| &s.event)
+            .filter(|e| {
+                e.workspace_id == self.ws
+                    && e.capability_id == Some(capability)
+                    && e.provider == Provider::Meta
+                    && e.kind == EventKind::Message
+                    && e.payload["contact"]["user_id"].as_str() == Some(user_id)
+                    && e.payload["contact"]["wa_id"]
+                        .as_str()
+                        .is_some_and(|n| !n.is_empty())
+            })
+            .max_by_key(|e| (e.received_at, e.id))
+            .and_then(|e| e.payload["contact"]["wa_id"].as_str().map(str::to_owned)))
+    }
+
     async fn list_for_consumer(
         &mut self,
         consumer: &str,

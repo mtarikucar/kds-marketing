@@ -1805,3 +1805,153 @@ async fn basis_recorded_in_fence_snapshot() {
     );
     assert!(s.inbox.outbox.iter().all(|o| o.state == "sent"));
 }
+
+// ---- A WhatsApp customer known by their business-scoped user id ----
+
+const USER_ID: &str = "TR.1000000000000000001";
+
+/// The person of conversation `id` known by their WhatsApp user id only: their number becomes
+/// that id, as a customer who never gave it is kept.
+fn by_user_id_only(w: &World, id: ConversationId) -> IdentityId {
+    let mut identity = None;
+    w.uow.edit(|s| {
+        let p = s
+            .inbox
+            .conversations
+            .iter()
+            .find(|c| c.id == id)
+            .unwrap()
+            .person_id;
+        for i in s.inbox.identities.iter_mut().filter(|i| i.person_id == p) {
+            i.channel = IdentityChannel::WhatsAppUser;
+            i.value_normalized = USER_ID.into();
+            i.value_display = USER_ID.into();
+            identity = Some(i.id);
+        }
+    });
+    identity.unwrap()
+}
+
+/// A second identity of kind `channel` and `value` for the person of conversation `id`.
+async fn add_identity(
+    w: &World,
+    id: ConversationId,
+    channel: IdentityChannel,
+    value: &str,
+) -> IdentityId {
+    let mut r = w.uow.tenant(w.ws).await.unwrap();
+    let p = r.conversations().get(id).await.unwrap().unwrap().person_id;
+    let identity = Identity {
+        id: IdentityId::new_v7(),
+        workspace_id: w.ws,
+        person_id: p,
+        channel,
+        value_normalized: value.into(),
+        value_display: value.into(),
+        active: true,
+        first_seen_at: w.owner_ctx.now + time::Duration::seconds(1),
+    };
+    r.identities().insert(identity.clone()).await.unwrap();
+    r.commit().await.unwrap();
+    identity.id
+}
+
+/// The last customer message of conversation `id` came from `sender`.
+async fn last_from(w: &World, id: ConversationId, sender: IdentityId) {
+    let m = Message {
+        id: MessageId::new_v7(),
+        workspace_id: w.ws,
+        conversation_id: id,
+        direction: Direction::Inbound,
+        author: Author::Customer,
+        body: "by user id".into(),
+        external_id: Some("inbound-user-id".into()),
+        status: MsgStatus::Received,
+        cost_minor: None,
+        at: w.owner_ctx.now,
+    };
+    let mut r = w.uow.tenant(w.ws).await.unwrap();
+    r.messages().insert_if_new(m.clone()).await.unwrap();
+    r.messages()
+        .record_inbound_sender(m.id, sender)
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+}
+
+fn sent_to(c: &ScriptedConnector) -> Vec<String> {
+    c.calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            jt_testkit::fakes::ConnectorCall::SendText { recipient_id, .. } => Some(recipient_id),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A customer known only by their WhatsApp user id is answered at that id (the Meta adapter
+/// names it `recipient`).
+#[tokio::test]
+async fn a_customer_without_a_number_is_answered_at_their_user_id() {
+    let (w, id, c) = setup().await;
+    by_user_id_only(&w, id);
+    c.push_send_text(accepted());
+    replies::reply(&w.deps, &w.owner_ctx, id, input(None))
+        .await
+        .unwrap();
+    assert_eq!(sent_to(&c), [USER_ID]);
+}
+
+/// Whichever way the customer last wrote, a customer with one number is answered at it; with
+/// several numbers and a last message by user id, at that id.
+#[tokio::test]
+async fn a_customer_with_a_number_is_answered_at_it_and_at_the_id_only_when_the_numbers_are_unsure()
+{
+    let (w, id, c) = setup().await;
+    let user = add_identity(&w, id, IdentityChannel::WhatsAppUser, USER_ID).await;
+    c.push_send_text(Ok(SendReceipt {
+        provider_id: "provider-user-1".into(),
+        cost_minor: None,
+    }));
+    replies::reply(&w.deps, &w.owner_ctx, id, input(None))
+        .await
+        .unwrap();
+    last_from(&w, id, user).await;
+    c.push_send_text(Ok(SendReceipt {
+        provider_id: "provider-user-2".into(),
+        cost_minor: None,
+    }));
+    replies::reply(&w.deps, &w.owner_ctx, id, input(Some("second")))
+        .await
+        .unwrap();
+    add_second_phone(&w, id).await;
+    c.push_send_text(Ok(SendReceipt {
+        provider_id: "provider-user-3".into(),
+        cost_minor: None,
+    }));
+    replies::reply(&w.deps, &w.owner_ctx, id, input(Some("third")))
+        .await
+        .unwrap();
+    assert_eq!(sent_to(&c), ["+905321234567", "+905321234567", USER_ID]);
+}
+
+/// A customer without a number known by two user ids and no last message is not guessed at:
+/// the existing `ambiguous_reply_recipient`, and nothing is sent.
+#[tokio::test]
+async fn two_user_ids_and_no_last_sender_are_ambiguous() {
+    let (w, id, c) = setup().await;
+    by_user_id_only(&w, id);
+    add_identity(
+        &w,
+        id,
+        IdentityChannel::WhatsAppUser,
+        "TR.1000000000000000002",
+    )
+    .await;
+    c.push_send_text(accepted());
+    let e = replies::reply(&w.deps, &w.owner_ctx, id, input(None))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "ambiguous_reply_recipient");
+    assert!(c.calls().is_empty());
+}

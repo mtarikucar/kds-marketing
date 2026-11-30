@@ -337,10 +337,7 @@ pub(crate) async fn resolve(r: &mut dyn TenantRepos, mut id: PersonId) -> Result
 async fn normalize(r: &mut dyn TenantRepos, input: &IdentityInput) -> Result<String, AppError> {
     let value =
         normalise(input.channel, &input.value).map_err(|_| invalid("value", "invalid identity"))?;
-    if matches!(
-        input.channel,
-        IdentityChannel::Phone | IdentityChannel::Email
-    ) {
+    if input.channel.is_shared() {
         return Ok(value);
     }
     let id = input

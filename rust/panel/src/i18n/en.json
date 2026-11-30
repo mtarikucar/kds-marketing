@@ -2451,7 +2451,8 @@
       "sms": "SMS",
       "email": "Email",
       "webchat": "Web chat",
-      "phone": "Phone"
+      "phone": "Phone",
+      "whatsapp_user": "WhatsApp"
     },
     "clearSearch": "Clear search",
     "noMatchBody": "Try another name or company, or clear your search.",

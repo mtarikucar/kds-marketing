@@ -90,6 +90,26 @@ impl InboundEventRepo for PgTenantRepos {
         Ok(subject.flatten())
     }
 
+    async fn whatsapp_number(
+        &mut self,
+        capability: CapabilityId,
+        user_id: &str,
+    ) -> Result<Option<String>, AppError> {
+        let number: Option<Option<String>> = sqlx::query_scalar(
+            "select payload->'contact'->>'wa_id' from inbound_events where workspace_id=$1 \
+             and capability_id=$2 and provider='meta' and kind='message' \
+             and payload->'contact'->>'user_id'=$3 and payload->'contact'->>'wa_id' <> '' \
+             order by received_at desc, id desc limit 1",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(capability.as_uuid())
+        .bind(user_id)
+        .fetch_optional(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read a WhatsApp number"))?;
+        Ok(number.flatten())
+    }
+
     async fn list_for_consumer(
         &mut self,
         consumer: &str,

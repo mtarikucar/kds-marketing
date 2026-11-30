@@ -101,6 +101,60 @@ async fn two_concurrent_first_messages_one_person_journey() {
             .is_empty()
     );
 }
+/// A WhatsApp customer who writes without their number (a username, `from_user_id`, no `from`)
+/// is consumed on PostgreSQL too: a person by their user id with the message's sender recorded,
+/// and a later message carrying both links the number to that person, in one conversation.
+#[tokio::test]
+async fn a_whatsapp_message_without_a_number_is_its_customer_s() {
+    const USER: &str = "TR.1000000000000000001";
+    let (_db, uow, deps, ws, cap) = setup().await;
+    let mut only = event(ws, cap, "wamid.TEST-PG-ID-1");
+    only.payload["message"]
+        .as_object_mut()
+        .unwrap()
+        .remove("from");
+    only.payload["message"]["from_user_id"] = json!(USER);
+    only.payload["contact"] =
+        json!({"profile": {"name": "Test Ada", "username": "ada.test"}, "user_id": USER});
+    let mut both = event(ws, cap, "wamid.TEST-PG-ID-2");
+    both.payload["message"]["from_user_id"] = json!(USER);
+    both.payload["contact"]["user_id"] = json!(USER);
+    for e in [only, both] {
+        let mut r = uow.tenant(ws).await.unwrap();
+        r.inbound_events().insert_if_new(e, None).await.unwrap();
+        r.commit().await.unwrap();
+        let report = consumer::consume_workspace(&deps, ws, FIXED_NOW).await;
+        assert_eq!((report.failed, report.changed), (0, 1), "{report:?}");
+    }
+    let mut r = uow.tenant(ws).await.unwrap();
+    let people = r.people().search("", 100, 0).await.unwrap();
+    assert_eq!(people.len(), 1);
+    let identities = r.identities().list(people[0].id).await.unwrap();
+    let mut kinds: Vec<_> = identities.iter().map(|i| i.channel).collect();
+    kinds.sort_by_key(|k| format!("{k:?}"));
+    assert_eq!(
+        kinds,
+        [
+            jt_inbox::IdentityChannel::Phone,
+            jt_inbox::IdentityChannel::WhatsAppUser
+        ]
+    );
+    let convs = r
+        .conversations()
+        .list(Some(people[0].id), 100)
+        .await
+        .unwrap();
+    assert_eq!(convs.len(), 1);
+    assert_eq!(r.messages().list(convs[0].id, 100).await.unwrap().len(), 2);
+    let bound = r
+        .conversations()
+        .send_state(convs[0].id)
+        .await
+        .unwrap()
+        .last_inbound_identity_id;
+    assert!(identities.iter().any(|i| Some(i.id) == bound));
+}
+
 #[tokio::test]
 async fn claim_effect_completion_rollback_and_retry() {
     let (db, uow, deps, ws, cap) = setup().await;
@@ -196,6 +250,15 @@ async fn call_correlation_has_an_indexed_receipt_time_bound() {
         plan.contains("Index Cond") && plan.contains("call_unique_id ="),
         "{plan}"
     );
+}
+
+#[tokio::test]
+async fn whatsapp_number_is_the_newest_number_stored_with_the_user_id() {
+    let db = jt_testkit::TestDb::new().await;
+    jt_testkit::inbox_contract::whatsapp_number_is_the_newest_number_stored_with_the_user_id(
+        std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone())),
+    )
+    .await;
 }
 
 #[tokio::test]

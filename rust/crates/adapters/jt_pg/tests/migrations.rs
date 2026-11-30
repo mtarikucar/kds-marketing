@@ -54,8 +54,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0059_content_studio_redaction`.
-const MIGRATIONS: i64 = 59;
+/// Migrations `0001_foundation` through `0060_whatsapp_user_erasure`.
+const MIGRATIONS: i64 = 60;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -273,6 +273,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0060_whatsapp_user_erasure",
         "0059_content_studio_redaction",
         "0058_content_studio",
         "0057_prospect_purpose",
@@ -1400,6 +1401,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0057_prospect_purpose.up.sql"),
         include_str!("../../../../migrations/0058_content_studio.up.sql"),
         include_str!("../../../../migrations/0059_content_studio_redaction.up.sql"),
+        include_str!("../../../../migrations/0060_whatsapp_user_erasure.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1437,6 +1439,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0060_whatsapp_user_erasure.down.sql"),
         include_str!("../../../../migrations/0059_content_studio_redaction.down.sql"),
         include_str!("../../../../migrations/0058_content_studio.down.sql"),
         include_str!("../../../../migrations/0057_prospect_purpose.down.sql"),
@@ -2546,6 +2549,153 @@ async fn inbox_public_down_refuses_while_rows_need_the_wider_checks() {
         assert!(wide(
             check_definition(&db.pool, "inbound_events_provider_check").await
         ));
+    }
+}
+
+/// `0060_whatsapp_user_erasure` lets erasure find and mask a WhatsApp customer known by their
+/// business-scoped user id: once migrated up, the mask blanks `from_user_id`,
+/// `recipient_user_id` and `previous_user_id` (a bare `user_id`, a member's in our payloads,
+/// stays) and the matcher finds the person by a message's, a contact's and a status's user id;
+/// its down puts back schema 59's functions, and both repeat. Functions only: the rows of the
+/// people, identities and events stay exactly as they were.
+#[tokio::test]
+async fn whatsapp_user_erasure_matches_and_masks_the_user_id_and_changes_no_row() {
+    use jt_app::ports::UnitOfWork;
+    use jt_inbox::{Identity, IdentityChannel, IdentityId};
+    const USER: &str = "TR.1000000000000000001";
+    let db = TestDb::new().await; // already migrated up, 0060 included
+    let dir = migrations_dir();
+    let up = std::fs::read_to_string(dir.join("0060_whatsapp_user_erasure.up.sql")).unwrap();
+    let down = std::fs::read_to_string(dir.join("0060_whatsapp_user_erasure.down.sql")).unwrap();
+    let uow = std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone()));
+    let f = jt_testkit::inbox_contract::Fixture::new(uow.clone()).await;
+    let cap = f.account("whatsapp_cloud", "5555555555").await;
+    let person = f.insert_person("By user id").await;
+    let mut r = uow.tenant(f.ws).await.unwrap();
+    r.identities()
+        .insert(Identity {
+            id: IdentityId::new_v7(),
+            workspace_id: f.ws,
+            person_id: person.id,
+            channel: IdentityChannel::WhatsAppUser,
+            value_normalized: USER.into(),
+            value_display: USER.into(),
+            active: true,
+            first_seen_at: jt_testkit::fakes::FIXED_NOW,
+        })
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    let payloads = [
+        serde_json::json!({"message": {"from_user_id": USER, "id": "wamid.M1"}}),
+        serde_json::json!({"message": {"id": "wamid.M2"}, "contact": {"user_id": USER}}),
+        serde_json::json!({"status": {"id": "wamid.S1", "recipient_user_id": USER}}),
+    ];
+    let mut tx = TenantTx::begin(&db.pool, f.ws).await.unwrap();
+    for (n, payload) in payloads.iter().enumerate() {
+        sqlx::query(
+            "insert into inbound_events(id,workspace_id,capability_id,provider,external_id,kind,payload,received_at)              values($1,$2,$3,'meta',$4,'message',$5,now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(f.ws.as_uuid())
+        .bind(cap.as_uuid())
+        .bind(format!("wamid.TEST-USER-{n}"))
+        .bind(payload)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let rows = || {
+        let pool = db.pool.clone();
+        async move {
+            let mut tx = TenantTx::begin(&pool, f.ws).await.unwrap();
+            let mut all = vec![];
+            for table in ["people", "identities", "inbound_events"] {
+                let v: serde_json::Value = sqlx::query_scalar(&format!(
+                    "select coalesce(jsonb_agg(to_jsonb(t) order by t.id), '[]') from {table} t                      where workspace_id = $1"
+                ))
+                .bind(f.ws.as_uuid())
+                .fetch_one(tx.conn())
+                .await
+                .unwrap();
+                all.push(v);
+            }
+            all
+        }
+    };
+    // Whether the functions are this migration's: each payload names the person, and the mask
+    // takes the user ids and leaves a member's `user_id`.
+    let current = || {
+        let pool = db.pool.clone();
+        let payloads = payloads.clone();
+        async move {
+            let mut tx = TenantTx::begin(&pool, f.ws).await.unwrap();
+            let mut found = vec![];
+            for payload in &payloads {
+                // The matcher answers null, not false, when nothing names the person.
+                let hit: Option<bool> =
+                    sqlx::query_scalar("select inbox_event_person($1,$2,$3,$4)")
+                        .bind(f.ws.as_uuid())
+                        .bind(cap.as_uuid())
+                        .bind(payload)
+                        .bind(person.id.as_uuid())
+                        .fetch_one(tx.conn())
+                        .await
+                        .unwrap();
+                found.push(hit == Some(true));
+            }
+            let masked: serde_json::Value = sqlx::query_scalar("select inbox_mask_personal($1)")
+                .bind(
+                    serde_json::json!({"from_user_id": USER, "recipient_user_id": USER,
+                    "previous_user_id": USER, "user_id": "member-1"}),
+                )
+                .fetch_one(tx.conn())
+                .await
+                .unwrap();
+            let theirs = serde_json::json!({"from_user_id": "", "recipient_user_id": "",
+                "previous_user_id": "", "user_id": "member-1"});
+            match (found.iter().all(|f| *f), found.iter().any(|f| *f)) {
+                (true, _) if masked == theirs => true,
+                (false, false) if masked["from_user_id"] == USER => false,
+                _ => panic!("a mix of the two: {found:?} {masked}"),
+            }
+        }
+    };
+    let before = rows().await;
+    assert!(current().await);
+    for _ in 0..2 {
+        sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
+        assert!(!current().await);
+        assert_eq!(rows().await, before);
+    }
+    for _ in 0..2 {
+        sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
+        assert!(current().await);
+        assert_eq!(rows().await, before);
+    }
+    // Every statement of both files replaces a function: nothing else is written.
+    for sql in [&up, &down] {
+        let statements = sql
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("--"))
+            .filter(|l| {
+                l.starts_with("create")
+                    || l.starts_with("alter")
+                    || l.starts_with("insert")
+                    || l.starts_with("update")
+                    || l.starts_with("delete")
+                    || l.starts_with("drop")
+                    || l.starts_with("do ")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            statements,
+            [
+                "create or replace function inbox_mask_personal(v jsonb) returns jsonb language plpgsql immutable as $$",
+                "create or replace function inbox_event_person(ws uuid, cap uuid, p jsonb, person uuid)",
+            ]
+        );
     }
 }
 

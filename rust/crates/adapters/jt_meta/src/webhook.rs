@@ -380,11 +380,7 @@ fn messages(value: &mut Value, push: &mut Push<'_>) {
         let Some(wamid) = id(&message["id"]) else {
             continue;
         };
-        let contact = contacts
-            .iter()
-            .find(|c| c["wa_id"] == message["from"])
-            .cloned()
-            .unwrap_or(Value::Null);
+        let contact = contact_of(&contacts, &message);
         let occurred_at = from_seconds(&message["timestamp"]);
         push(
             wamid,
@@ -406,6 +402,23 @@ fn messages(value: &mut Value, push: &mut Push<'_>) {
             occurred_at,
         );
     }
+}
+
+/// The contact of `message` among a `messages` change's `contacts`: the one with its number
+/// (`wa_id` = `from`), else, for a customer who wrote without their number, the one with its
+/// business-scoped user id (`user_id` = `from_user_id`); `null` when none is that sender's. A
+/// field absent on both sides never pairs: another sender's contact is never taken.
+fn contact_of(contacts: &[Value], message: &Value) -> Value {
+    let pairs = |field: &str, key: &str| {
+        let wanted = message[key].as_str().filter(|v| !v.is_empty())?;
+        contacts
+            .iter()
+            .find(|c| c[field].as_str() == Some(wanted))
+            .cloned()
+    };
+    pairs("wa_id", "from")
+        .or_else(|| pairs("user_id", "from_user_id"))
+        .unwrap_or(Value::Null)
 }
 
 /// The items of a `history` change of `number`: each chunk's refusals, its messages, then the

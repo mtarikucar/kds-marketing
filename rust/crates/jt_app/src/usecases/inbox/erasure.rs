@@ -250,6 +250,12 @@ pub fn mask_personal(value: &mut Value) {
                             | "phone_number"
                             | "full_name"
                             | "first_name"
+                            // A WhatsApp customer's business-scoped user id (0060); a bare
+                            // `user_id` is a member's in our own payloads, and a contact's
+                            // goes with `contact`.
+                            | "from_user_id"
+                            | "recipient_user_id"
+                            | "previous_user_id"
                     )
                 {
                     *value = json!("");
@@ -324,6 +330,13 @@ pub fn event_identities(
         ("/sender/id", namespace),
         ("/recipient/id", namespace),
         ("/status/recipient_id", Some(IdentityChannel::Phone)),
+        // A WhatsApp customer's business-scoped user id, with or without their number (0060).
+        ("/message/from_user_id", Some(IdentityChannel::WhatsAppUser)),
+        ("/contact/user_id", Some(IdentityChannel::WhatsAppUser)),
+        (
+            "/status/recipient_user_id",
+            Some(IdentityChannel::WhatsAppUser),
+        ),
         // A number onboarded beside the WhatsApp Business app: its shared history (the thread is
         // the customer's number), what the business wrote from the app, and the app's contacts.
         ("/thread", Some(IdentityChannel::Phone)),
@@ -347,7 +360,7 @@ pub fn event_identities(
                 }
             }
         } else if let Ok(v) = normalise(channel, candidate) {
-            let v = if channel == IdentityChannel::Phone {
+            let v = if channel.is_shared() {
                 v
             } else {
                 let Some(account) = cap.and_then(|c| c.external_id.as_deref()) else {

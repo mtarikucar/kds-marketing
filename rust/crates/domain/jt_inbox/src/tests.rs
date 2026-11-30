@@ -132,6 +132,35 @@ fn opaque_ids_are_account_scoped() {
     }
 }
 
+/// A WhatsApp business-scoped user id is kept whole and unscoped, never taken for a phone
+/// number, and stored as `whatsapp_user`.
+#[test]
+fn a_whatsapp_user_id_is_its_own_shared_identity() {
+    let id = normalise(IdentityChannel::WhatsAppUser, "  TR.1234567890123456789  ").unwrap();
+    assert_eq!(id, "TR.1234567890123456789");
+    assert!(IdentityChannel::WhatsAppUser.is_shared());
+    assert!(IdentityChannel::Phone.is_shared() && IdentityChannel::Email.is_shared());
+    assert!(!IdentityChannel::Messenger.is_shared());
+    assert!(is_whatsapp_user_id("TR.1234567890123456789"));
+    assert!(is_whatsapp_user_id("US.ENT.11815799212886844830"));
+    assert!(!is_whatsapp_user_id("+905551111111"));
+    assert!(!is_whatsapp_user_id("905551111111"));
+    for raw in ["", "TR1234", "TR. 123", "TR.12/3"] {
+        assert_eq!(
+            normalise(IdentityChannel::WhatsAppUser, raw),
+            Err(IdentityError::Invalid),
+            "{raw:?}"
+        );
+    }
+    let long = format!("TR.{}", "1".repeat(MAX_WHATSAPP_USER_ID));
+    assert!(normalise(IdentityChannel::WhatsAppUser, &long).is_err());
+    assert_eq!(
+        serde_json::to_value(IdentityChannel::WhatsAppUser).unwrap(),
+        json!("whatsapp_user")
+    );
+    round_trip(IdentityChannel::WhatsAppUser);
+}
+
 #[test]
 fn channel_for_every_messaging_kind() {
     for kind in KINDS

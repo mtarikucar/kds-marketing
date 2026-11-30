@@ -357,6 +357,23 @@ step 5's fence and recovery set, and only with the owner's review:
 
 The studio's tables (0058) stay with what the agents wrote; the release before reads none of it.
 
+### Release note: WhatsApp user ids 0060 (going back to the release before it)
+
+`0060_whatsapp_user_erasure` replaces two functions and changes no table and no row:
+`inbox_event_person` also finds a person by a WhatsApp business-scoped user id
+(`message.from_user_id`, `contact.user_id`, `status.recipient_user_id`), and
+`inbox_mask_personal` also masks `from_user_id`, `recipient_user_id` and `previous_user_id`. The
+release before refuses a database holding it (`VersionMissing`). To go back, after step 5's fence
+and recovery set, and only with the owner's review:
+
+1. Check that the release wrote no identity of the new kind:
+   `select count(*) from identities where channel = 'whatsapp_user'` is 0. Otherwise decide with
+   the owner first: the release before does not know the kind, cannot read those rows, and fails
+   wherever it lists the people who hold them. No down removes them.
+2. As the schema owner, in one transaction: run `rust/migrations/0060_whatsapp_user_erasure.down.sql`,
+   then `delete from _sqlx_migrations where version = 60`. The down itself refuses nothing.
+3. Switch `current` to the release before and start it once; its migrator sees 59 applied.
+
 ### Release note: Studio timestamps become RFC 3339 text
 
 From the release carrying `jt_studio::time_compat`, every Studio timestamp is written, and

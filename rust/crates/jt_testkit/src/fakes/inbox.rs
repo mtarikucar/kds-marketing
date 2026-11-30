@@ -866,7 +866,12 @@ impl MessageRepo for MemTenant {
                     i.workspace_id == ws && i.id == sender && i.person_id == c.person_id && i.active
                 })
                 .ok_or_else(|| AppError::not_found("no matching inbound sender"))?;
+            // A WhatsApp customer may write by their business-scoped user id, without their
+            // number.
+            let by_user_id =
+                c.kind_key == "whatsapp_cloud" && i.channel == IdentityChannel::WhatsAppUser;
             if conversation_channel(&c.kind_key).map(|ch| ch.identity_channel()) != Some(i.channel)
+                && !by_user_id
             {
                 return Err(AppError::not_found("no matching inbound sender"));
             }

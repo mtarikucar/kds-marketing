@@ -16,6 +16,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use jt_connector::{ConnectorError, Credential, EventKind, ProbeResult, Provider};
+/// Whether a WhatsApp recipient is a business-scoped user id rather than a number, for the Meta
+/// adapter's send (`recipient` or `to`).
+pub use jt_inbox::is_whatsapp_user_id;
 /// The kinds a [`PublicEnvelope`] names, for the adapters that build one.
 pub use jt_inbox::{PublicKind, SubjectKind};
 use jt_tenancy::WorkspaceId;

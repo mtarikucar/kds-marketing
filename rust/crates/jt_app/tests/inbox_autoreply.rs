@@ -6198,3 +6198,25 @@ async fn a_price_sent_from_the_instagram_app_turns_a_later_quote_into_a_hand_ove
     asked_the_owner(&t);
     assert_eq!(reasons(&t, "inbox.autoreply.needs_owner"), ["human_quoted"]);
 }
+
+/// A customer message consumed long after it was written (a retry that waited, a fix deployed
+/// for a shape that failed before) is no conversation to answer now: no automatic reply is
+/// scheduled for it, and nothing is sent for it later either.
+#[tokio::test]
+async fn a_message_consumed_long_after_it_was_written_is_not_answered() {
+    let t = setup().await;
+    let mut draft = meta_drafts("whatsapp_messages").remove(0);
+    draft.payload["occurred_at"] = json!(FIXED_NOW_T.format(&Rfc3339).unwrap());
+    put(&t, draft, FIXED_NOW_T + Duration::seconds(2)).await;
+    let late = FIXED_NOW_T + Duration::hours(3);
+    let report = jobs::run_inbox_consume(&t.w.deps, late).await;
+    assert_eq!(report.failed, 0, "{report:?}");
+    let s = t.w.uow.snapshot();
+    assert_eq!(s.inbox.messages.len(), 1);
+    assert!(s.auto_reply.queue.is_empty(), "nothing is scheduled");
+    job(&t, late + Duration::minutes(1)).await;
+    job(&t, late + Duration::minutes(20)).await;
+    assert!(texts_sent(&t).is_empty());
+    assert!(t.model.requests().is_empty());
+    assert!(t.w.uow.snapshot().inbox.outbox.is_empty());
+}

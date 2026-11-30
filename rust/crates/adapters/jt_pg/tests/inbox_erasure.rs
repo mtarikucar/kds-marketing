@@ -829,6 +829,22 @@ async fn provider_erasure_payload(kind: &str, provider: Provider, payload: Value
     cap.external_id = Some("page".into());
     let mut r = w.deps.uow.tenant(ws).await.unwrap();
     r.capabilities().insert(cap.clone(), None).await.unwrap();
+    if kind == "whatsapp_cloud" {
+        // A WhatsApp customer's business-scoped user id: kept as Meta gives it, not scoped.
+        r.identities()
+            .insert(Identity {
+                id: IdentityId::new_v7(),
+                workspace_id: ws,
+                person_id: w.person,
+                channel: IdentityChannel::WhatsAppUser,
+                value_normalized: USER_ID.into(),
+                value_display: USER_ID.into(),
+                active: true,
+                first_seen_at: FIXED_NOW,
+            })
+            .await
+            .unwrap();
+    }
     if kind == "messenger" {
         r.identities()
             .insert(Identity {
@@ -913,6 +929,121 @@ async fn erasure_scrubs_whatsapp_business_app_history_echoes_and_contacts() {
     }
 }
 
+/// A WhatsApp customer's business-scoped user id (synthetic).
+const USER_ID: &str = "TR.1000000000000000001";
+
+/// A WhatsApp customer who wrote without their number is found by their user id (0060): the
+/// message by `from_user_id`, the contact by its `user_id`, a status by `recipient_user_id`, and
+/// erasing the person scrubs each, the profile name and username with them.
+#[tokio::test]
+async fn erasure_scrubs_a_whatsapp_customer_known_by_their_user_id() {
+    for payload in [
+        json!({"message":{"from_user_id":USER_ID,"id":"wamid.U1","timestamp":"1790000000","type":"text","text":{"body":"private by id"}},"contact":{"profile":{"name":"Private Person","username":"private.user"},"user_id":USER_ID},"occurred_at":"2026-09-21T13:33:20Z"}),
+        json!({"message":{"id":"wamid.U2","timestamp":"1790000000","type":"text","text":{"body":"private by contact"}},"contact":{"user_id":USER_ID}}),
+        json!({"status":{"id":"wamid.S1","status":"delivered","recipient_user_id":USER_ID,"timestamp":"1790000000"}}),
+    ] {
+        let p = provider_erasure_payload("whatsapp_cloud", Provider::Meta, payload).await;
+        assert!(!p.to_string().contains("1000000000000000001"), "{p}");
+        assert!(!p.to_string().to_lowercase().contains("private"), "{p}");
+    }
+}
+
+/// Another customer's user id is no match: their event stays whole, raw included.
+#[tokio::test]
+async fn erasure_leaves_another_whatsapp_user_id_alone() {
+    let w = setup().await;
+    let ws = w.ctx.workspace_id;
+    let mut cap = Capability::new(
+        CapabilityId::new_v7(),
+        ws,
+        NewCapability {
+            kind_key: "whatsapp_cloud".into(),
+            name: "WhatsApp".into(),
+            ..Default::default()
+        },
+        FIXED_NOW,
+    )
+    .unwrap();
+    cap.external_id = Some("number".into());
+    let payload = json!({"message":{"from_user_id":"TR.1000000000000000002","id":"wamid.O1","type":"text","text":{"body":"kept"}},"contact":{"user_id":"TR.1000000000000000002"}});
+    let id = InboundEventId::new_v7();
+    let mut r = w.deps.uow.tenant(ws).await.unwrap();
+    r.capabilities().insert(cap.clone(), None).await.unwrap();
+    r.identities()
+        .insert(Identity {
+            id: IdentityId::new_v7(),
+            workspace_id: ws,
+            person_id: w.person,
+            channel: IdentityChannel::WhatsAppUser,
+            value_normalized: USER_ID.into(),
+            value_display: USER_ID.into(),
+            active: true,
+            first_seen_at: FIXED_NOW,
+        })
+        .await
+        .unwrap();
+    r.inbound_events()
+        .insert_if_new(
+            InboundEvent {
+                id,
+                workspace_id: ws,
+                capability_id: Some(cap.id),
+                provider: Provider::Meta,
+                external_id: "other-customer".into(),
+                kind: EventKind::Message,
+                payload: payload.clone(),
+                received_at: FIXED_NOW,
+                processed_at: None,
+            },
+            Some(b"other raw".to_vec()),
+        )
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    erase(&w).await;
+    let mut tx = TenantTx::begin(&w.db.pool, ws).await.unwrap();
+    let (stored, raw): (Value, Option<Vec<u8>>) =
+        sqlx::query_as("select payload,raw from inbound_events where workspace_id=$1 and id=$2")
+            .bind(ws.as_uuid())
+            .bind(id.as_uuid())
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+    assert_eq!(stored, payload);
+    assert_eq!(raw.as_deref(), Some(&b"other raw"[..]));
+}
+
+/// A customer's user id in a ledger payload reads masked, the contact's with the contact; a
+/// member's own `user_id` stays as it is (the mask never takes a bare `user_id`).
+#[tokio::test]
+async fn a_ledger_payload_keeps_a_member_s_user_id_and_masks_a_customer_s() {
+    let w = setup().await;
+    let ws = w.ctx.workspace_id;
+    let payload = json!({"person_id":w.person,"user_id":"member-1","from_user_id":USER_ID,
+        "contact":{"user_id":USER_ID},"status":{"recipient_user_id":USER_ID},
+        "system":{"previous_user_id":USER_ID}});
+    let mut tx = TenantTx::begin(&w.db.pool, ws).await.unwrap();
+    sqlx::query("insert into ledger_entries(workspace_id,at,actor_kind,actor_component,action,payload) values($1,now(),'system','test','inbox.test',$2)").bind(ws.as_uuid()).bind(&payload).execute(tx.conn()).await.unwrap();
+    tx.commit().await.unwrap();
+    erase(&w).await;
+    let mut r = w.deps.uow.tenant(ws).await.unwrap();
+    let rows = r
+        .ledger()
+        .list(LedgerFilter {
+            action_prefix: Some("inbox.test".into()),
+            limit: 100,
+            actor_kind: None,
+            agent_connection_id: None,
+            before_id: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    let read = &rows[0].entry.payload;
+    assert_eq!(read["user_id"], "member-1");
+    assert!(!read.to_string().contains("1000000000000000001"), "{read}");
+}
+
 /// The database's mask and the use cases' mask are one: the same keys, at any depth.
 #[tokio::test]
 async fn the_sql_mask_masks_what_the_rust_mask_masks() {
@@ -929,6 +1060,9 @@ async fn the_sql_mask_masks_what_the_rust_mask_masks() {
         "public": {"author": {"id": "5150", "name": "a"}, "external_id": "c-1", "text": "?"},
         "provider_item": {"id": "c-1"}, "username": "a", "userName": "A", "customerName": "A",
         "message": "string text", "entry": {"message": {"id": "m", "text": {"body": "hi"}}},
+        // A WhatsApp customer's business-scoped user id (0060); a bare `user_id` is a member's.
+        "wa": {"from_user_id": USER_ID, "recipient_user_id": USER_ID,
+            "previous_user_id": USER_ID, "user_id": "member-1"},
     });
     let in_sql: Value = sqlx::query_scalar("select inbox_mask_personal($1)")
         .bind(&sample)
@@ -938,6 +1072,9 @@ async fn the_sql_mask_masks_what_the_rust_mask_masks() {
     let mut in_rust = sample.clone();
     erasure::mask_personal(&mut in_rust);
     assert_eq!(in_sql, in_rust);
+    assert_eq!(in_sql["wa"]["user_id"], "member-1");
+    assert_eq!(in_sql["wa"]["from_user_id"], "");
+    assert_eq!(in_sql["wa"]["previous_user_id"], "");
 }
 
 #[tokio::test]
