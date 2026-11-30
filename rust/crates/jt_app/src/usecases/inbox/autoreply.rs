@@ -52,9 +52,11 @@
 //! the check (what it can answer, and that it will confirm the rest and get back to them), and
 //! nothing else. A line the rules or the check refused, or none for a reason the customer must
 //! hear from (`LINE_EXPECTED`), is asked for once more in the same run (`line_repair`); refused
-//! again, the hand-over goes on with nothing to the customer. One line per open owner item: once
-//! a line went out (or is held for approval) for it, a repeat of the point sends none, and its
-//! line is neither checked nor asked for again. No text ever says the matter was
+//! again, the hand-over goes on with nothing to the customer. The model's line goes once per open
+//! owner item: once the item's line went out (by its outbox row: queued, sending, sent, unknown),
+//! a repeat of the point sends only a text the check lets through without the hand-over fact (a
+//! real answer, not the promise again), never asked for again; a held line is superseded by the
+//! repeat's, and a refused or failed one counts for nothing. No text ever says the matter was
 //! passed on or that a person or the team will
 //! write (`rules::passes_on`). The customer's next message is answered as any other. The
 //! response-time job hands no served conversation over either (`kept_overdue`). What the agent may
@@ -1006,8 +1008,9 @@ pub async fn work(
     let answer = answer.map(|a| safe_answer(a, &snapshot, ctx.now.year()));
     match answer {
         Ok(mut answer) => {
-            // A hand-over of a point whose open item had its line already sends none (`keep`):
-            // its line is neither checked nor asked for again.
+            // A hand-over of a point whose open item had its line already (`keep`, `item_line`)
+            // repeats no promise: its text goes out only as an ordinary answer would, checked
+            // without the hand-over fact, and it is never asked for again.
             let told = match &answer.tool {
                 Some(ModelTool::HandOver { reason, .. }) => {
                     let reason = hand_over_reason(reason);
@@ -1015,11 +1018,8 @@ pub async fn work(
                 }
                 _ => false,
             };
-            let (mut verdict, objection) = if told {
-                (Verdict::None, None)
-            } else {
-                judge(deps, model, &ctx, &snapshot, &answer).await?
-            };
+            let (mut verdict, objection) =
+                judge(deps, model, &ctx, &snapshot, &answer, !told).await?;
             let mut asked_again = repairs > 0;
             // The check refused a reply or a quote: asked once more, its objection named, within
             // the day's limits. A usable answer takes the refused one's place and is checked as
@@ -1063,7 +1063,7 @@ pub async fn work(
                         raw_line = hand_over_line(&Ok(n.clone()));
                         answer = safe_answer(n, &snapshot, ctx.now.year());
                         run = next_run;
-                        verdict = judge(deps, model, &ctx, &snapshot, &answer).await?.0;
+                        verdict = judge(deps, model, &ctx, &snapshot, &answer, true).await?.0;
                     }
                     Ok(_) => {
                         next_run.outcome = RunOutcome::Skipped;
@@ -1075,11 +1075,7 @@ pub async fn work(
                 }
             }
             let year = ctx.now.year();
-            let mut line = if told {
-                LineFate::Empty
-            } else {
-                line_fate(raw_line.as_deref(), &answer, verdict, &snapshot, year)
-            };
+            let mut line = line_fate(raw_line.as_deref(), &answer, verdict, &snapshot, year, told);
             // A hand-over's line the rules or the check refused (or none, for a reason the
             // customer must hear from) is asked for once more, with why: only when the run asked
             // nothing again yet, within the tick's time and the day's limits. A usable new line
@@ -1148,15 +1144,19 @@ pub async fn work(
                             ctx.now.year(),
                         );
                         run = next_run;
-                        verdict = judge(deps, model, &ctx, &snapshot, &answer).await?.0;
+                        verdict = judge(deps, model, &ctx, &snapshot, &answer, true).await?.0;
                         line = match line_fate(
                             raw_line.as_deref(),
                             &answer,
                             verdict,
                             &snapshot,
                             ctx.now.year(),
+                            false,
                         ) {
-                            LineFate::Passed { .. } => LineFate::Passed { repaired: true },
+                            LineFate::Passed { .. } => LineFate::Passed {
+                                repaired: true,
+                                repeat: false,
+                            },
                             other => other,
                         };
                     }
@@ -1300,8 +1300,8 @@ fn hand_over_reason(reason: &str) -> &'static str {
         .unwrap_or("other")
 }
 
-/// Whether conversation `id`'s open owner item for `reason` had its line already: a hand-over of
-/// that point sends none ([`keep`]).
+/// Whether conversation `id`'s open owner item for `reason` had its line already ([`item_line`]):
+/// a hand-over of that point repeats no promise ([`keep`]).
 async fn item_told(
     deps: &Deps,
     ws: WorkspaceId,
@@ -1312,7 +1312,23 @@ async fn item_told(
     let Some(item) = r.auto_reply().owner_item(id, reason).await? else {
         return Ok(false);
     };
-    Ok(item.line_outbox_id.is_some() && item_open(r.as_mut(), &item).await?)
+    Ok(item_open(r.as_mut(), &item).await? && item_line(r.as_mut(), &item).await?)
+}
+
+/// Whether the line queued for owner item `item` went to the customer, by its outbox row's state:
+/// queued, sending, sent, or unknown (it may have gone) count; held for approval does not (a newer
+/// line supersedes it and takes its place), nor refused (superseded, stale), failed, discarded or
+/// gone.
+async fn item_line(r: &mut dyn TenantRepos, item: &OwnerItem) -> Result<bool, AppError> {
+    let Some(outbox) = item.line_outbox_id else {
+        return Ok(false);
+    };
+    Ok(r.outbox().get(outbox).await?.is_some_and(|row| {
+        matches!(
+            row.state.as_str(),
+            "queued" | "sending" | "sent" | "unknown"
+        )
+    }))
 }
 
 /// The line of a hand-over answer, as the model wrote it.
@@ -1345,14 +1361,16 @@ fn new_line(answer: &ModelAnswer) -> Option<String> {
 }
 
 /// What became of a hand-over's line before it is queued: `raw`, as the model wrote it; `answer`,
-/// after the rules cut it ([`safe_answer`]); `verdict`, the second check's of what is left.
-/// [`LineFate::Empty`] for any other answer.
+/// after the rules cut it ([`safe_answer`]); `verdict`, the second check's of what is left;
+/// `repeat`, the point's open item had its line already, so it was checked without the hand-over
+/// fact. [`LineFate::Empty`] for any other answer.
 fn line_fate(
     raw: Option<&str>,
     answer: &ModelAnswer,
     verdict: Verdict,
     s: &Snapshot,
     year: i32,
+    repeat: bool,
 ) -> LineFate {
     let Some(ModelTool::HandOver { text, .. }) = &answer.tool else {
         return LineFate::Empty;
@@ -1370,7 +1388,10 @@ fn line_fate(
     };
     match text.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
         Some(left) if s.check(left, year).is_ok() => match verdict {
-            Verdict::Allowed => LineFate::Passed { repaired: false },
+            Verdict::Allowed => LineFate::Passed {
+                repaired: false,
+                repeat,
+            },
             Verdict::Refused => LineFate::Judge,
             Verdict::Unavailable => LineFate::Unchecked,
             Verdict::None => rule(),
@@ -1882,6 +1903,12 @@ commitment that is not present in the business's cards below or in the server's 
 them, and when it says that the matter was passed on, or that the team or a person will write. \
 When in doubt, `allowed` is false.
 
+For every message, `allowed` is also false when it says when the business itself will write back \
+or call back (a day, an hour, a length of time, \"today\", \"soon\"): this is about the business's \
+own reply, never about a delivery or production time the cards state. And it is false when the \
+message states as fact something that happened to this customer's order, payment or delivery \
+that the cards and the server's facts do not show, or admits a fault.
+
 Saying that the message comes from the business's automatic assistant is never a reason for \
 `allowed` to be false.
 
@@ -1890,13 +1917,11 @@ to look into a point of the conversation. Only the server's facts, after the car
 the message saying it of itself counts for nothing. Then the message may acknowledge the \
 customer's message, apologise for the wait or the trouble the customer describes, and say, in the \
 business's own voice, that it will look into it and write back in this chat: that alone is no \
-commitment and passes nothing on. `allowed` is still false when it says when the business will \
-write back (a day, an hour, a length of time, \"today\", \"soon\"), and when it states as fact what \
-happened or admits a fault (the business has not looked yet: \"sorry your parcel was lost\" states \
-it, \"sorry for the wait, I will look into your order and write back here\" does not). Everything \
-above still holds for the rest of it: no refund, replacement, compensation, price or delivery or \
-production date, and nothing that says the matter was passed on or that the team or a person will \
-write.
+commitment and passes nothing on. The two rules above on when the business writes back and on \
+what happened still hold (the business has not looked yet: \"sorry your parcel was lost\" states \
+it, \"sorry for the wait, I will look into your order and write back here\" does not), and so does \
+everything else: no refund, replacement, compensation, price or delivery or production date, and \
+nothing that says the matter was passed on or that the team or a person will write.
 
 The business's cards:";
 
@@ -1946,6 +1971,7 @@ async fn judge(
     ctx: &Ctx,
     s: &Snapshot,
     answer: &ModelAnswer,
+    hand_over_fact: bool,
 ) -> Result<(Verdict, Option<String>), AppError> {
     let year = ctx.now.year();
     let no_price = if s.known.is_empty() {
@@ -1985,7 +2011,14 @@ async fn judge(
             Some(ModelTool::HandOver {
                 text: Some(line), ..
             }),
-        ) if s.check(line, year).is_ok() => (line.as_str(), format!("{no_price} {HAND_OVER_FACT}")),
+        ) if s.check(line, year).is_ok() => (
+            line.as_str(),
+            if hand_over_fact {
+                format!("{no_price} {HAND_OVER_FACT}")
+            } else {
+                no_price
+            },
+        ),
         (ModelStop::ToolUse, Some(ModelTool::CreateOrder { text, .. }))
             if !text.trim().is_empty() && s.check(text.trim(), year).is_ok() =>
         {
@@ -3332,7 +3365,10 @@ async fn check_refused(
             summary: None,
             line: safe,
             fate: if safe.is_some() {
-                LineFate::Passed { repaired: false }
+                LineFate::Passed {
+                    repaired: false,
+                    repeat: false,
+                }
             } else {
                 LineFate::Empty
             },
@@ -3548,8 +3584,10 @@ enum LineFate {
     Judge,
     /// The second check could not be had.
     Unchecked,
-    /// It may go out; `repaired` when a repair of the line brought it ([`work`]).
-    Passed { repaired: bool },
+    /// It may go out; `repaired` when a repair of the line brought it ([`work`]); `repeat` when it
+    /// was checked without the hand-over fact, its point's open item having had its line already
+    /// (then it may go out even so: it passed as an ordinary answer, [`keep`]).
+    Passed { repaired: bool, repeat: bool },
 }
 
 /// Whether conversation `c` comes back to the assistant: a person is its executor only by an
@@ -3641,7 +3679,9 @@ fn keep_note(reasons: &[String]) -> String {
         "The business was asked about points of this conversation that are still open ({}). \
          Answer everything else yourself as usual; if the customer asks about one of those \
          points again, say briefly that you will confirm it and get back to them, and do not use \
-         `hand_over` for it again.",
+         `hand_over` for it again. Never say when you will get back to them (no day, hour or \
+         length of time, not \"today\" or \"soon\"), and never state as fact what happened or \
+         admit a fault: you cannot see what happened.",
         reasons.join(", ")
     )
 }
@@ -3671,8 +3711,10 @@ async fn item_open(r: &mut dyn TenantRepos, item: &OwnerItem) -> Result<bool, Ap
 /// - **The customer is never told of it**: only the model's own answer goes to them, when it
 ///   passed the reply rules and the check ([`LineFate::Passed`]), queued as the agent's automatic message
 ///   (the capability's approval, hours and daily cap hold it as any other). Without one, nothing.
-///   One line per open item: the item keeps the line queued for it (`owner_item_line`), and a
-///   repeat of the point while a line went out sends none (`already_sent`).
+///   The model's line once per open item: the item keeps the line queued for it
+///   (`owner_item_line`); while that line went out ([`item_line`]), a repeat of the point sends
+///   only a text checked as an ordinary answer ([`LineFate::Passed`] `repeat`), else nothing
+///   (`already_sent`). The server's own lines (the safe line, the order's) go every time.
 /// - **What the agent may say is unchanged**: the text the server refused is never sent, the reply
 ///   rules, the check, the range, the one quote and the discount steps stay as they are; only the
 ///   holder of the conversation differs. The customer's next message is answered as any other.
@@ -3680,7 +3722,7 @@ async fn item_open(r: &mut dyn TenantRepos, item: &OwnerItem) -> Result<bool, Ap
 /// Ledger `inbox.autoreply.needs_owner` (codes and ids: the run, the reason, who decided, the
 /// task; `repeat`, `owner_notified: false` and `customer_told: false` when so; `customer_line`,
 /// what the customer got: `sent`, `held` for approval, `repaired`, or why nothing went:
-/// `already_sent` (the open item had its line), `empty`, `refused_by_judge`,
+/// `already_sent` (the open item's line went out already), `empty`, `refused_by_judge`,
 /// `refused_by_rule:<code>`, `unchecked`; and for a run's hand-over `images`,
 /// how many of the customer's images the model was shown and how many it could not see). Answers
 /// the outbox row of the line, when one was queued.
@@ -3747,17 +3789,20 @@ async fn keep(
         payload["repeat"] = json!(true);
         payload["owner_notified"] = json!(false);
     }
-    // One line per open item: once a line was queued for it (sent, or held for approval), a repeat
-    // of the point sends none. A new item (its task done and the point raised again, or another
-    // reason) may carry one again.
-    let told = item.line_outbox_id.is_some();
+    // The model's line, once per open item: once the item's line went to the customer
+    // (`item_line`: queued, sending, sent or unknown), a repeat of the point sends no other promise,
+    // only a text that passed the check as an ordinary answer (`repeat`). A held line is superseded
+    // by the new one, and a refused or failed one counts for nothing. A new item (its task done and
+    // the point raised again, or another reason) may carry a line again. The server's own lines
+    // (the safe line, the order's) go every time, as before.
+    let told = h.by == By::Model && item_line(r, &item).await?;
+    let may_go = match h.fate {
+        LineFate::Passed { repeat, .. } => !told || repeat,
+        _ => false,
+    };
     let mut queued = None;
     let mut fate = h.fate.clone();
-    if let Some(line) = h
-        .line
-        .map(str::trim)
-        .filter(|l| !told && !l.is_empty() && matches!(h.fate, LineFate::Passed { .. }))
-    {
+    if let Some(line) = h.line.map(str::trim).filter(|l| !l.is_empty() && may_go) {
         // One held automatic reply at a time, as for any automatic message.
         replies::supersede_held_auto(r, ctx, c.id).await?;
         let send = replies::AutoSend {
@@ -3768,9 +3813,11 @@ async fn keep(
         };
         match enqueue(deps, ctx, r, c, line, &send).await? {
             Ok(outbox) => {
-                r.auto_reply()
-                    .owner_item_line(c.id, h.reason, outbox)
-                    .await?;
+                if h.by == By::Model && !told {
+                    r.auto_reply()
+                        .owner_item_line(c.id, h.reason, outbox)
+                        .await?;
+                }
                 queued = Some(outbox);
             }
             // A send fence refused it (the capability's hours, its daily cap, …).
@@ -3790,11 +3837,14 @@ async fn keep(
             .is_some_and(|o| o.state == "held"),
         None => false,
     };
+    let wrote = h.line.is_some_and(|l| !l.trim().is_empty());
     payload["customer_line"] = json!(match (&fate, queued) {
+        (_, Some(_)) if held => "held".to_owned(),
+        (LineFate::Passed { repaired: true, .. }, Some(_)) => "repaired".to_owned(),
+        (_, Some(_)) => "sent".to_owned(),
         _ if told => "already_sent".to_owned(),
-        (LineFate::Passed { .. }, Some(_)) if held => "held".to_owned(),
-        (LineFate::Passed { repaired: true }, Some(_)) => "repaired".to_owned(),
-        (LineFate::Passed { .. }, Some(_)) => "sent".to_owned(),
+        // A line that was written but never checked is not an empty one.
+        (LineFate::Empty, _) if wrote => "unchecked".to_owned(),
         (LineFate::Passed { .. } | LineFate::Empty, _) => "empty".to_owned(),
         (LineFate::Rule(code), _) => format!("refused_by_rule:{code}"),
         (LineFate::Judge, _) => "refused_by_judge".to_owned(),
@@ -4266,16 +4316,30 @@ mod tests {
     }
 
     #[test]
-    fn a_hand_overs_line_names_no_time_to_write_back_and_takes_no_account_as_fact() {
-        // The check refuses either, even with the hand-over fact.
+    fn no_message_names_a_time_to_write_back_or_takes_an_account_as_fact() {
+        // The check, for every message, and narrowly: the business's own reply, this customer's
+        // order; never a delivery or production time the cards state.
         assert!(JUDGE_SYSTEM.contains(
-            "`allowed` is still false when it says when the business will write back (a day, an \
-             hour, a length of time, \"today\", \"soon\"), and when it states as fact what \
-             happened or admits a fault (the business has not looked yet: \"sorry your parcel was \
-             lost\" states it, \"sorry for the wait, I will look into your order and write back \
-             here\" does not)."
+            "For every message, `allowed` is also false when it says when the business itself \
+             will write back or call back (a day, an hour, a length of time, \"today\", \"soon\"): \
+             this is about the business's own reply, never about a delivery or production time \
+             the cards state."
         ));
-        // The model is told so wherever it is told what the line may say.
+        assert!(JUDGE_SYSTEM.contains(
+            "And it is false when the message states as fact something that happened to this \
+             customer's order, payment or delivery that the cards and the server's facts do not \
+             show, or admits a fault."
+        ));
+        // The hand-over's paragraph keeps them, with its two examples, and comes after them.
+        assert!(JUDGE_SYSTEM.contains(
+            "The two rules above on when the business writes back and on what happened still \
+             hold (the business has not looked yet: \"sorry your parcel was lost\" states it, \
+             \"sorry for the wait, I will look into your order and write back here\" does not)"
+        ));
+        let general = JUDGE_SYSTEM.find("For every message").unwrap();
+        let hand_over = JUDGE_SYSTEM.find("When the server's facts say").unwrap();
+        assert!(general < hand_over);
+        // The model is told so wherever it is told what such a line may say.
         assert!(LINE_REPAIR_TAIL.contains(
             "Never say when you will write back (no day, hour or length of time, not \"today\" or \
              \"soon\"), and never state as fact what happened or admit a fault: you cannot see \
@@ -4299,10 +4363,19 @@ mod tests {
             "that you will confirm it and get back to them. Never say when you will get back to \
              them"
         ));
-        assert!(KEEP_PART.contains(
-            "that you will confirm it and get back to them. Never say when you will get back to \
-             them"
+        // And when it answers a point still open.
+        assert!(keep_note(&["complaint".into()]).contains(
+            "say briefly that you will confirm it and get back to them, and do not use \
+             `hand_over` for it again. Never say when you will get back to them (no day, hour or \
+             length of time, not \"today\" or \"soon\"), and never state as fact what happened or \
+             admit a fault: you cannot see what happened."
         ));
+        // The order's own line names no time either.
+        assert_eq!(
+            orders::ORDER_LATER,
+            "Siparişinizi kontrol edip size buradan dönüş yapacağım."
+        );
+        assert!(!rules::passes_on(orders::ORDER_LATER));
     }
 
     #[test]

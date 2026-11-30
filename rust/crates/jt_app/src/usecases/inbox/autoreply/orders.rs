@@ -129,7 +129,7 @@ pub const ORDER_LINK: &str =
     "Siparişiniz oluşturuldu. Ödemeyi kartla ya da havaleyle bu bağlantıdan yapabilirsiniz:";
 /// The fixed line to the customer when the order could not be created: the agent will get back
 /// to them (it never says the matter was passed on).
-pub const ORDER_LATER: &str = "Siparişinizi kontrol edip kısa süre içinde size dönüş yapacağım.";
+pub const ORDER_LATER: &str = "Siparişinizi kontrol edip size buradan dönüş yapacağım.";
 /// The second check's facts for the model's line that goes with the link.
 pub const ORDER_FACTS: &str = "The server's facts: this message accompanies an order the server \
 creates for the quoted amount; it may state no price.";
@@ -1006,7 +1006,10 @@ async fn hand_over_failed(
                     by: By::Server,
                     summary: Some(&text),
                     line: Some(ORDER_LATER),
-                    fate: LineFate::Passed { repaired: false },
+                    fate: LineFate::Passed {
+                        repaired: false,
+                        repeat: false,
+                    },
                     images: None,
                 },
             )
