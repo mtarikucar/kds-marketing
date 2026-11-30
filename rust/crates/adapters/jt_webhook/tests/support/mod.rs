@@ -570,6 +570,17 @@ impl InboundEventRepo for FailingTenant {
             .await
     }
 
+    async fn whatsapp_number(
+        &mut self,
+        capability: CapabilityId,
+        user_id: &str,
+    ) -> Result<Option<String>, AppError> {
+        self.0
+            .inbound_events()
+            .whatsapp_number(capability, user_id)
+            .await
+    }
+
     async fn list_for_consumer(
         &mut self,
         consumer: &str,
