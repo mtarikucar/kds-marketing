@@ -626,6 +626,25 @@ async fn abandon(
 fn a_number(value: Option<&str>) -> Option<&str> {
     value.filter(|v| normalise(IdentityChannel::Phone, v).is_ok())
 }
+/// The number an earlier stored message of `cap` carried beside the business-scoped user id
+/// `user`, when no identity knows the id yet: a customer first met by number, before their id
+/// was recorded, is found by it. `None` once the id is known, or when it was never stored beside a
+/// number. For an inbound message and the business app's echo alike.
+async fn number_beside(
+    r: &mut dyn TenantRepos,
+    cap: &Capability,
+    user: &str,
+) -> Result<Option<String>, AppError> {
+    let id = normalise(IdentityChannel::WhatsAppUser, user).map_err(|_| malformed())?;
+    if r.people()
+        .find_by_identity(IdentityChannel::WhatsAppUser, &id)
+        .await?
+        .is_some()
+    {
+        return Ok(None);
+    }
+    r.inbound_events().whatsapp_number(cap.id, &id).await
+}
 /// The person `content`'s sender is, matched or created: by the sender's identity (the first,
 /// which picks the person when the others are someone else's: a merge is suggested, nothing is
 /// taken), and for a WhatsApp sender by their business-scoped user id too, so a customer known
@@ -649,17 +668,10 @@ async fn contact(
     if let Some(user) = &content.user_id {
         identities.push(one(IdentityChannel::WhatsAppUser, user));
     }
-    if content.identity == IdentityChannel::WhatsAppUser {
-        let id =
-            normalise(IdentityChannel::WhatsAppUser, &content.sender).map_err(|_| malformed())?;
-        if r.people()
-            .find_by_identity(IdentityChannel::WhatsAppUser, &id)
-            .await?
-            .is_none()
-            && let Some(number) = r.inbound_events().whatsapp_number(cap.id, &id).await?
-        {
-            identities.insert(0, one(IdentityChannel::Phone, &number));
-        }
+    if content.identity == IdentityChannel::WhatsAppUser
+        && let Some(number) = number_beside(r, cap, &content.sender).await?
+    {
+        identities.insert(0, one(IdentityChannel::Phone, &number));
     }
     Ok(people::match_or_create(
         deps,
@@ -1680,8 +1692,10 @@ async fn history(
 /// `EventKind::MessageEcho` with `{echo}`): an outbound message authored `business_app` in the
 /// person's conversation (one with nothing owed is started when there is none). The person is
 /// the customer's number's (`to`), else, for a customer known without their number, their
-/// business-scoped user id's (`to_user_id`); with both, the number's, the id linked to them as
-/// for an inbound message carrying both (a merge suggested when they are two people). Neither
+/// business-scoped user id's (`to_user_id`), or the number an earlier message carried beside
+/// that id when no identity knows it yet (`number_beside`, as for an inbound message); with both,
+/// the number's, the id linked to them as for an inbound message carrying both (a merge
+/// suggested when they are two people). Neither
 /// usable: given up (`app_echo_without_number`), never retried. Deduplicated by
 /// its `wamid` only, against every message filed (what Jeeta sent included, once its send
 /// recorded the `wamid`): the business typed it on the phone, so a send of Jeeta's in flight with
@@ -1701,7 +1715,14 @@ async fn app_echo(
         return Err(malformed());
     };
     let user = text(e, "to_user_id").filter(|u| is_whatsapp_user_id(u));
-    let customer: Vec<(IdentityChannel, &str)> = match (a_number(text(e, "to")), user) {
+    let number = a_number(text(e, "to"));
+    // Addressed by id alone: the number stored beside the id, when no identity knows it yet,
+    // finds the customer as it does for their inbound message.
+    let stored = match (number, user) {
+        (None, Some(user)) => number_beside(r, cap, user).await?,
+        _ => None,
+    };
+    let customer: Vec<(IdentityChannel, &str)> = match (number.or(stored.as_deref()), user) {
         (Some(number), user) => std::iter::once((IdentityChannel::Phone, number))
             .chain(user.map(|u| (IdentityChannel::WhatsAppUser, u)))
             .collect(),

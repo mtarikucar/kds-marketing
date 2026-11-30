@@ -2074,7 +2074,10 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
     };
     let mut fixed = system_fixed(channel).to_owned();
     if let Some(offer) = &order {
-        fixed.push_str(orders::order_fixed(channel));
+        let own_phone = orders::own_phone(r.as_mut(), &snapshot.conversation)
+            .await?
+            .is_some();
+        fixed.push_str(orders::order_fixed(channel, own_phone));
         if let Some(reference) = &offer.done {
             system_workspace.push_str(&orders::done_part(reference));
         }
@@ -3889,10 +3892,19 @@ mod tests {
                 .replace("Instagram", "WhatsApp"),
             whatsapp
         );
-        // The order asks Instagram for the phone itself: there is no number to fall back on.
-        assert_eq!(orders::order_fixed(Channel::WhatsApp), orders::ORDER_FIXED);
-        let order = orders::order_fixed(Channel::InstagramDm);
-        assert!(!order.contains("WhatsApp"));
-        assert!(order.contains("full name, email, phone number"));
+        // The order asks Instagram for the phone itself: there is no number to fall back on; so
+        // does WhatsApp for a customer without a number of their own.
+        assert_eq!(
+            orders::order_fixed(Channel::WhatsApp, true),
+            orders::ORDER_FIXED
+        );
+        for own_phone in [true, false] {
+            let order = orders::order_fixed(Channel::InstagramDm, own_phone);
+            assert!(!order.contains("WhatsApp"));
+            assert!(order.contains("full name, email, phone number"));
+        }
+        let order = orders::order_fixed(Channel::WhatsApp, false);
+        assert!(order.contains("full name, email, phone number (WhatsApp shows none"));
+        assert!(!order.contains("only if different"));
     }
 }

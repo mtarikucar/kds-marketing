@@ -6476,3 +6476,96 @@ async fn the_automatic_reply_sees_the_owners_app_answer_to_a_user_id() {
     assert_eq!(texts_sent(&t), ["Rica ederim, başka bir sorunuz var mı?"]);
     assert_eq!(recipients(&t), [USER]);
 }
+
+/// A customer known only by their WhatsApp user id, writing `body` as message `wamid` at `tick`,
+/// consumed then.
+async fn inbound_by_id(t: &T, wamid: &str, body: &str, tick: i64) {
+    const USER: &str = "TR.1000000000000000001";
+    let received = FIXED_NOW_T + Duration::seconds(tick);
+    let draft = InboundEventDraft {
+        external_id: wamid.to_owned(),
+        kind: jt_connector::EventKind::Message,
+        payload: json!({
+            "message": {"from_user_id": USER, "id": wamid,
+                "timestamp": received.unix_timestamp().to_string(), "type": "text",
+                "text": {"body": body}},
+            "contact": {"profile": {"name": "Deneme Kişi"}, "user_id": USER},
+            "occurred_at": received.format(&Rfc3339).unwrap(),
+        }),
+        occurred_at: Some(received),
+    };
+    put(t, draft, received).await;
+    let report = jobs::run_inbox_consume(&t.w.deps, consumed_at(tick)).await;
+    assert_eq!(report.failed, 0, "{report:?}");
+}
+
+/// A customer known only by their user id has no WhatsApp number of their own: the order asks
+/// them for the phone (as on Instagram), and never fills it in with a phone the person holds
+/// from elsewhere (a form) while they write by id; the order waits for the number they give.
+#[tokio::test]
+async fn an_order_asks_a_customer_known_by_their_user_id_for_the_phone() {
+    for phone_from_a_form in [false, true] {
+        let mut t = setup().await;
+        let _shop = with_shop(&mut t).await;
+        inbound_by_id(
+            &t,
+            "wamid.TEST-ID-ORDER-1",
+            "Merhaba, fiyat alabilir miyim?",
+            0,
+        )
+        .await;
+        t.model
+            .answer(quote(1_500, "Teklifimiz 1.500 TL, 7 gün geçerli."));
+        t.meta.push_send_text(accepted());
+        job(&t, due(0)).await;
+        if phone_from_a_form {
+            let person = conversation(&t).person_id;
+            jt_app::usecases::inbox::people::add_identity(
+                &t.w.deps,
+                &t.w.owner_ctx,
+                person,
+                jt_app::usecases::inbox::people::IdentityInput {
+                    channel: IdentityChannel::Phone,
+                    value: "05559999999".into(),
+                    capability_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        }
+        inbound_by_id(&t, "wamid.TEST-ID-ORDER-2", DETAILS, 60).await;
+        t.model.answer(create_order(fields(), ""));
+        t.meta.push_send_text(order_receipt(60));
+        job(&t, due(60)).await;
+        let requests = t.model.requests();
+        let offered = &requests[1].system_fixed;
+        assert!(
+            offered.contains("phone number (WhatsApp shows none for this customer)"),
+            "phone from a form: {phone_from_a_form}"
+        );
+        assert!(!offered.contains("only if different from this WhatsApp number"));
+        // No summary with a phone: the phone is asked for.
+        let sent = texts_sent(&t);
+        let last = sent.last().unwrap();
+        assert!(last.contains("telefon numaranız"), "{last}");
+        assert!(!sent.iter().any(|s| s.contains("905559999999")), "{sent:?}");
+        assert!(orders(&t).iter().all(|o| o.reference.is_none()));
+    }
+}
+
+/// A customer who writes by number is offered the order as before: their WhatsApp number stands
+/// in for the phone.
+#[tokio::test]
+async fn an_order_on_whatsapp_by_number_still_uses_the_number() {
+    let mut t = setup().await;
+    let _shop = with_shop(&mut t).await;
+    quoted_then_accepted(&t).await;
+    summarised(&t).await;
+    let requests = t.model.requests();
+    assert!(
+        requests[1]
+            .system_fixed
+            .contains("phone (only if different from this WhatsApp number)")
+    );
+    assert!(texts_sent(&t)[1].contains("Telefon: +905551111111"));
+}
