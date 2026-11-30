@@ -34,6 +34,11 @@ function clock(iso: string, language: string): string {
     sameDay ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(date);
 }
 
+/** A phrase read on its own, as a sentence: its first letter a capital (Turkish "i" → "İ"). */
+function sentence(phrase: string, language: string): string {
+  return phrase.charAt(0).toLocaleUpperCase(language === 'tr' ? 'tr-TR' : 'en-GB') + phrase.slice(1);
+}
+
 /** Pending work first (what needs someone), then the ledger as a running log. */
 export function WorkFeed({ copy, pending, log, logAvailable, actorName, moduleName, className }: Props) {
   const { t } = useTranslation();
@@ -79,12 +84,17 @@ export function WorkFeed({ copy, pending, log, logAvailable, actorName, moduleNa
         : <ol className="flex flex-col" aria-label={copy('tabLog')}>
           {log.map(row => {
             const module = ledgerModule(row.entry.action);
-            const phrase = copy.action(row.entry.action, row.entry.payload);
+            const actor = row.entry.actor;
+            // Done by the person reading: said to them ("Sen bir modül ekledin"), or, where the
+            // phrase's subject is not who did it, the phrase alone ("Bir paylaşım planlandı").
+            const own = actor.kind === 'human' && actor.user_id === session.data?.user_id ? copy.own(row.entry.action, row.entry.payload) : null;
+            const phrase = own ? own.phrase : copy.action(row.entry.action, row.entry.payload);
+            const named = !own || own.subject;
             return <li key={row.id} className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-2 border-b border-border/60 py-1.5 text-xs last:border-0">
               <time dateTime={row.entry.at} className="tabular-nums text-muted-foreground">{clock(row.entry.at, language)}</time>
               <span className="min-w-0">
-                <span className="font-medium">{actorName(row)}</span>{' '}
-                {phrase ?? <code className="text-[11px] text-muted-foreground">{row.entry.action}</code>}
+                {named && <><span className="font-medium">{actorName(row)}</span>{' '}</>}
+                {phrase === null ? <code className="text-[11px] text-muted-foreground">{row.entry.action}</code> : named ? phrase : sentence(phrase, language)}
                 <span className="text-muted-foreground"> · <span className={cn('me-1 inline-block h-1.5 w-1.5 rounded-full align-middle', moduleTone(module).dot)} aria-hidden="true" />{module ? moduleName(module) : copy('workspace')}</span>
               </span>
             </li>;
