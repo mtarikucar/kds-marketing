@@ -485,35 +485,9 @@ const actionsEn: Record<string, string> = {
 /** The actions each table words, for the test that holds them to the server's names. */
 export const actionCodes = { tr: Object.keys(actionsTr), en: Object.keys(actionsEn) };
 
-/**
- * A phrase of two clauses said of the person reading ("Sen …"): only the clauses that are theirs
- * change ("kurallar izin vermedi" stays the rules').
- */
-const youTr: Record<string, string> = {
-  'bir notu eklemedi, nedenini yazdı': 'bir notu eklemedin, nedenini yazdın',
-  'bir mesaj gönderdi, sonucu belirsiz': 'bir mesaj gönderdin, sonucu belirsiz',
-  'bir mesaj göndermek istedi, kurallar izin vermedi': 'bir mesaj göndermek istedin, kurallar izin vermedi',
-  'arama yapmak istedi, kurallar izin vermedi': 'arama yapmak istedin, kurallar izin vermedi',
-};
-
-/**
- * A Turkish action said of the person reading: after "Sen" its past tense takes the second person
- * ("bir modül ekledi" → "bir modül ekledin"); a phrase in another tense stays as it is.
- */
-export function secondPersonTr(phrase: string): string {
-  return youTr[phrase] ?? (/(dı|di|du|dü|tı|ti|tu|tü)$/u.test(phrase) ? `${phrase}n` : phrase);
-}
-
-/** The Turkish phrases worded for the person reading, for the test that holds them to the table. */
-export const youPhrasesTr = Object.keys(youTr);
-
-/** Every Turkish action phrase, for the test of the person's own lines. */
-export const phrasesTr = Object.values(actionsTr);
-
 export type HomeCopyKey = keyof typeof tr;
 export type HomeCopy = ((key: HomeCopyKey, vars?: Record<string, string | number>) => string) & {
-  /** The action in words, after who did it; `you`: done by the person reading ("Sen …"). */
-  action: (code: string, payload?: unknown, you?: boolean) => string | null;
+  action: (code: string, payload?: unknown) => string | null;
   isTurkish: boolean;
 };
 
@@ -524,10 +498,9 @@ export function useHomeCopy(): HomeCopy {
   const actions = isTurkish ? actionsTr : actionsEn;
   const copy = ((key: HomeCopyKey, vars: Record<string, string | number> = {}) =>
     table[key].replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name] ?? ''))) as HomeCopy;
-  copy.action = (code, payload, you = false) => {
+  copy.action = (code, payload) => {
     const state = payload !== null && typeof payload === 'object' ? (payload as { state?: unknown }).state : null;
-    const phrase = (typeof state === 'string' ? actions[`${code}:${state}`] : undefined) ?? actions[code] ?? null;
-    return phrase !== null && you && isTurkish ? secondPersonTr(phrase) : phrase;
+    return (typeof state === 'string' ? actions[`${code}:${state}`] : undefined) ?? actions[code] ?? null;
   };
   copy.isTurkish = isTurkish;
   return copy;

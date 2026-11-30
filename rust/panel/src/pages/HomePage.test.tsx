@@ -140,21 +140,6 @@ it('shows ad campaign proposals and held campaigns with encoded campaign links',
   expect(within(list).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual(['/ads?campaign=ad%2Fone', '/ads?campaign=ad-two']);
 });
 
-it('says the person’s own records to them, and a colleague’s in the third person', async () => {
-  const entry = (id: string, userId: string) => ({ id, entry: { at: new Date().toISOString(), actor: { kind: 'human', user_id: userId }, action: 'modules.installed', result: {} } });
-  mockFetch({
-    'GET /api/auth/me': me,
-    'GET /api/work/pending': { ...pendingOverdue, items: [] },
-    'GET /api/ledger': [entry('l1', me.user_id), entry('l2', 'someone-else')],
-  });
-  renderAt('/');
-  await userEvent.click(await screen.findByRole('button', { name: 'Günlük' }));
-  const rows = within(await screen.findByRole('list', { name: 'Günlük' })).getAllByRole('listitem');
-  expect(rows[0]).toHaveTextContent('Sen bir modül ekledin');
-  expect(rows[1]).toHaveTextContent('bir modül ekledi ·');
-  expect(rows[1]).not.toHaveTextContent('Sen');
-});
-
 it('says the three modules’ records and the budget’s in words, under their module', async () => {
   const entry = (id: string, action: string) => ({ id, entry: { at: new Date().toISOString(), actor: { kind: 'system' }, action, result: {} } });
   mockFetch({
