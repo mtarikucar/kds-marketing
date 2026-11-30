@@ -2451,7 +2451,8 @@
       "sms": "SMS",
       "email": "E-posta",
       "webchat": "Web sohbeti",
-      "phone": "Telefon"
+      "phone": "Telefon",
+      "whatsapp_user": "WhatsApp"
     },
     "clearSearch": "Aramayı temizle",
     "noMatchBody": "Başka bir ad veya şirket deneyin ya da aramayı temizleyin.",

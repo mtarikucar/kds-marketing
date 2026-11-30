@@ -193,6 +193,11 @@ pub(crate) async fn check_identity(
 /// `inbox_mask_personal`, a public item's envelope loses its `author` and `provider_item` whole,
 /// the providers' names (`username`, `userName`, `customerName`) and a string-valued `message`
 /// (Facebook's comment text; WhatsApp's `message` is an object, masked within).
+/// The bare keys that name a WhatsApp customer inside a `system` message or a `context` object:
+/// their new user id, their new number (older system messages), and Meta's customer and identity
+/// fields.
+const WHATSAPP_INNER: [&str; 4] = ["user_id", "new_wa_id", "customer", "identity"];
+
 pub fn mask_personal(value: &mut Value) {
     match value {
         Value::Object(map) => {
@@ -250,9 +255,34 @@ pub fn mask_personal(value: &mut Value) {
                             | "phone_number"
                             | "full_name"
                             | "first_name"
+                            // A WhatsApp customer's business-scoped user id and parent id
+                            // (0060), by every name Meta gives them; a bare `user_id` is a
+                            // member's in our own payloads (a contact's goes with `contact`,
+                            // a system message's and a context's below).
+                            | "from_user_id"
+                            | "recipient_user_id"
+                            | "previous_user_id"
+                            | "to_user_id"
+                            | "parent_user_id"
+                            | "from_parent_user_id"
+                            | "to_parent_user_id"
+                            | "recipient_parent_user_id"
+                            | "previous_parent_user_id"
+                            | "recipient_participant_user_id"
                     )
                 {
                     *value = json!("");
+                } else if matches!(key.as_str(), "system" | "context") && value.is_object() {
+                    // A WhatsApp system message (a number or a user id changed) and a shared
+                    // history message's context name the customer by bare keys (0060).
+                    mask_personal(value);
+                    if let Some(inner) = value.as_object_mut() {
+                        for (k, v) in inner.iter_mut() {
+                            if WHATSAPP_INNER.contains(&k.as_str()) {
+                                *v = json!("");
+                            }
+                        }
+                    }
                 } else {
                     mask_personal(value);
                 }
@@ -324,6 +354,28 @@ pub fn event_identities(
         ("/sender/id", namespace),
         ("/recipient/id", namespace),
         ("/status/recipient_id", Some(IdentityChannel::Phone)),
+        // A WhatsApp customer's business-scoped user id, with or without their number (0060):
+        // their message, its contact, a status, and beside the WhatsApp Business app what the
+        // business wrote them, their history and the app's contact.
+        ("/message/from_user_id", Some(IdentityChannel::WhatsAppUser)),
+        ("/contact/user_id", Some(IdentityChannel::WhatsAppUser)),
+        ("/echo/to_user_id", Some(IdentityChannel::WhatsAppUser)),
+        (
+            "/history_message/from_user_id",
+            Some(IdentityChannel::WhatsAppUser),
+        ),
+        (
+            "/history_message/to_user_id",
+            Some(IdentityChannel::WhatsAppUser),
+        ),
+        (
+            "/state_sync/contact/user_id",
+            Some(IdentityChannel::WhatsAppUser),
+        ),
+        (
+            "/status/recipient_user_id",
+            Some(IdentityChannel::WhatsAppUser),
+        ),
         // A number onboarded beside the WhatsApp Business app: its shared history (the thread is
         // the customer's number), what the business wrote from the app, and the app's contacts.
         ("/thread", Some(IdentityChannel::Phone)),
@@ -347,7 +399,7 @@ pub fn event_identities(
                 }
             }
         } else if let Ok(v) = normalise(channel, candidate) {
-            let v = if channel == IdentityChannel::Phone {
+            let v = if channel.is_shared() {
                 v
             } else {
                 let Some(account) = cap.and_then(|c| c.external_id.as_deref()) else {

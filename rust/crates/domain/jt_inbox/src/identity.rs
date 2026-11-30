@@ -69,6 +69,22 @@ pub enum IdentityChannel {
     InstagramCommenter,
     /// An account-scoped Facebook commenter id; not a Messenger id.
     FacebookCommenter,
+    /// A WhatsApp user's business-scoped user id (`contacts[].user_id`,
+    /// `messages[].from_user_id`, e.g. `US.1000000000000000009`): Meta's id of one user for one
+    /// business portfolio, the same on every number of the portfolio. A customer with a WhatsApp
+    /// username may write with it alone, without their number. Not scoped further: like a phone
+    /// number it means one person wherever the workspace meets it.
+    #[serde(rename = "whatsapp_user")]
+    WhatsAppUser,
+}
+
+impl IdentityChannel {
+    /// Whether a value of this kind names one person on its own, so it is stored and matched as
+    /// it is (a phone number, an e-mail address, a WhatsApp business-scoped user id); the other
+    /// kinds are account-scoped ids ([`scope_opaque`]).
+    pub const fn is_shared(self) -> bool {
+        matches!(self, Self::Phone | Self::Email | Self::WhatsAppUser)
+    }
 }
 
 /// The contact channel of a messaging or telephone capability; `None` for other kinds.
@@ -160,7 +176,30 @@ pub fn normalise(channel: IdentityChannel, raw: &str) -> Result<String, Identity
                 Ok(raw.to_owned())
             }
         }
+        // A business-scoped user id: a country code, a dot and up to 128 letters and digits (a
+        // parent id has `ENT.` after the dot); kept exactly, as Meta requires it back whole.
+        IdentityChannel::WhatsAppUser => {
+            if raw.is_empty()
+                || raw.chars().count() > MAX_WHATSAPP_USER_ID
+                || !raw.contains('.')
+                || raw.chars().any(|c| !c.is_ascii_alphanumeric() && c != '.')
+            {
+                Err(IdentityError::Invalid)
+            } else {
+                Ok(raw.to_owned())
+            }
+        }
     }
+}
+
+/// The longest WhatsApp business-scoped user id taken: a country code, `ENT.` for a parent id,
+/// and up to 128 letters and digits, with room to spare.
+pub const MAX_WHATSAPP_USER_ID: usize = 160;
+
+/// Whether `recipient` is a WhatsApp business-scoped user id rather than a phone number: the id
+/// always holds a dot after its country code, a normalised number ([`normalise`]) never does.
+pub fn is_whatsapp_user_id(recipient: &str) -> bool {
+    normalise(IdentityChannel::WhatsAppUser, recipient).is_ok()
 }
 
 /// Scope a normalised opaque id to a capability's canonical provider account external id.

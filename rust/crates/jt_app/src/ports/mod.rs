@@ -1401,6 +1401,15 @@ pub trait InboundEventRepo: Send + Sync {
         message_id: &str,
     ) -> Result<Option<String>, AppError>;
 
+    /// The number (`contact.wa_id`) the newest WhatsApp message `capability` received carried
+    /// beside the business-scoped user id `user_id` (`contact.user_id`); `None` when no stored
+    /// message names both. Erasure masks both with the rest of the payload.
+    async fn whatsapp_number(
+        &mut self,
+        capability: CapabilityId,
+        user_id: &str,
+    ) -> Result<Option<String>, AppError>;
+
     /// Consumer-specific traversal, oldest (received_at,id) first; filters claims BEFORE limit,
     /// ignoring processed_at. Restart without a cursor each sweep so rolled-back events retry.
     /// Includes inbox@2 Meta LeadGen rows previously marked deferred, matching try_claim.

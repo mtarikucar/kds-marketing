@@ -1646,6 +1646,11 @@ async fn recipient(
         .send_state(c.id)
         .await?
         .last_inbound_identity_id;
+    if cap.kind_key == "whatsapp_cloud"
+        && let Some(user) = whatsapp_user(r, c, binding).await?
+    {
+        return Ok(user);
+    }
     let prefix = cap.external_id.as_ref().map(|id| format!("{id}:"));
     let mut candidates = r
         .identities()
@@ -1683,6 +1688,48 @@ async fn recipient(
         return Err(invalid("ambiguous_reply_recipient"));
     }
     Ok(first.1)
+}
+
+/// Where a WhatsApp reply in `c` goes when the numbers alone do not say it. When the last
+/// customer message came by the customer's business-scoped user id (they wrote without their
+/// number), the reply goes to that id (Meta's `recipient`, since July 2026), whatever numbers
+/// the person holds: a number never tied to the id (a stale one, one from a form) is not the
+/// customer's WhatsApp. A person with no number at all is answered at their one id; several
+/// ids and no last sender are `ambiguous_reply_recipient`, as several numbers are. `None` leaves
+/// the choice to the numbers: a last message by number, or a person with a number.
+async fn whatsapp_user(
+    r: &mut dyn TenantRepos,
+    c: &Conversation,
+    binding: Option<IdentityId>,
+) -> Result<Option<String>, AppError> {
+    let live: Vec<_> = r
+        .identities()
+        .list(c.person_id)
+        .await?
+        .into_iter()
+        .filter(|i| i.active)
+        .collect();
+    let of = |channel: IdentityChannel| -> Vec<&Identity> {
+        live.iter().filter(|i| i.channel == channel).collect()
+    };
+    let (phones, users) = (
+        of(IdentityChannel::Phone),
+        of(IdentityChannel::WhatsAppUser),
+    );
+    if let Some(bound) = users.iter().find(|i| Some(i.id) == binding) {
+        return Ok(Some(bound.value_normalized.clone()));
+    }
+    if !phones.is_empty() || binding.is_some() {
+        return Ok(None);
+    }
+    match users.as_slice() {
+        [] => Ok(None),
+        [one] => Ok(Some(one.value_normalized.clone())),
+        _ => Err(AppError::validation(
+            "reply recipient cannot be determined",
+            json!({"reason":"ambiguous_reply_recipient"}),
+        )),
+    }
 }
 
 /// Claim at most once. A sending or terminal entry is never put to the provider again.

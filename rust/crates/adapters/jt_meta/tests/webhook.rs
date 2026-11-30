@@ -105,6 +105,53 @@ fn whatsapp_messages_route_by_number_and_keep_the_wamid() {
     );
 }
 
+/// A customer with a WhatsApp username may write without their number: the message has
+/// `from_user_id` and no `from`, the contact `user_id` and no `wa_id`. Each message keeps its own
+/// sender's contact, by number when it has one, else by user id; a message whose sender has no
+/// contact in the batch takes none (never another sender's).
+#[test]
+fn whatsapp_messages_without_a_number_pair_with_their_own_contact() {
+    let body = json!({
+        "object": "whatsapp_business_account",
+        "entry": [{"id": "4444444444", "changes": [{"field": "messages", "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {"display_phone_number": "905550000000", "phone_number_id": "5555555555"},
+            "contacts": [
+                {"profile": {"name": "Test Bora", "username": "bora.test"}, "user_id": "TR.1000000000000000002"},
+                {"profile": {"name": "Test Ada", "username": "ada.test"}, "user_id": "TR.1000000000000000001"},
+                {"profile": {"name": "Test Cem"}, "wa_id": "905551110003", "user_id": "TR.1000000000000000003"},
+            ],
+            "messages": [
+                {"from_user_id": "TR.1000000000000000001", "id": "wamid.TEST-NO-NUMBER-1",
+                    "timestamp": "1790000000", "type": "text", "text": {"body": "Bir"}},
+                {"from_user_id": "TR.1000000000000000002", "id": "wamid.TEST-NO-NUMBER-2",
+                    "timestamp": "1790000001", "type": "text", "text": {"body": "İki"}},
+                {"from": "905551110003", "from_user_id": "TR.1000000000000000003",
+                    "id": "wamid.TEST-NO-NUMBER-3", "timestamp": "1790000002", "type": "text",
+                    "text": {"body": "Üç"}},
+                {"from_user_id": "TR.1000000000000000004", "id": "wamid.TEST-NO-NUMBER-4",
+                    "timestamp": "1790000003", "type": "text", "text": {"body": "Dört"}},
+            ],
+        }}]}],
+    });
+    let events = parse(body.to_string().as_bytes()).unwrap();
+    let names: Vec<_> = events
+        .iter()
+        .map(|e| e.event.payload["contact"]["profile"]["name"].as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [Some("Test Ada"), Some("Test Bora"), Some("Test Cem"), None]
+    );
+    assert!(events[3].event.payload["contact"].is_null());
+    assert_eq!(
+        events[0].event.payload["contact"]["user_id"],
+        "TR.1000000000000000001"
+    );
+    assert_eq!(events[0].event.occurred_at, at(1_790_000_000));
+    assert!(events.iter().all(|e| e.external_account_id == "5555555555"));
+}
+
 #[test]
 fn whatsapp_statuses_are_one_event_per_state() {
     let events = parsed("whatsapp_statuses.json");

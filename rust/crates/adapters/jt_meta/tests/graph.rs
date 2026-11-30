@@ -2613,6 +2613,50 @@ async fn whatsapp_send_body() {
     );
 }
 
+/// A customer known only by their WhatsApp business-scoped user id is sent to by `recipient`
+/// with no `to` (Meta's Messages API since July 2026); a number keeps `to`. Images alike.
+#[tokio::test]
+async fn whatsapp_sends_to_a_user_id_by_recipient() {
+    let r = rig().await;
+    let m = &r.mock;
+    m.on(
+        "POST",
+        "/fb/v19.0/5555555555/messages",
+        ok(json!({
+            "messaging_product": "whatsapp",
+            "messages": [ { "id": "wamid.TEST-SENT-USER" } ],
+        })),
+    );
+    let receipt = r
+        .meta
+        .send_text(
+            &wa_cred(Some("4444444444")),
+            &public("whatsapp_cloud", Some(PHONE)),
+            "TR.1000000000000000001",
+            "Merhaba",
+        )
+        .await
+        .unwrap();
+    assert_eq!(receipt.provider_id, "wamid.TEST-SENT-USER");
+    let sent = m.request("POST", "/fb/v19.0/5555555555/messages");
+    assert_eq!(
+        sent.json(),
+        json!({
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "recipient": "TR.1000000000000000001",
+            "type": "text",
+            "text": { "preview_url": false, "body": "Merhaba" },
+        })
+    );
+    assert_eq!(
+        jt_meta::whatsapp_address("US.ENT.1000000000000000010"),
+        "recipient"
+    );
+    assert_eq!(jt_meta::whatsapp_address("905551111111"), "to");
+    assert_eq!(jt_meta::whatsapp_address("+905551111111"), "to");
+}
+
 #[tokio::test]
 async fn sender_name_reads_the_profile_by_kind() {
     let r = rig().await;

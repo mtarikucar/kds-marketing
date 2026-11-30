@@ -54,8 +54,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0059_content_studio_redaction`.
-const MIGRATIONS: i64 = 59;
+/// Migrations `0001_foundation` through `0060_whatsapp_user_erasure`.
+const MIGRATIONS: i64 = 60;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -273,6 +273,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0060_whatsapp_user_erasure",
         "0059_content_studio_redaction",
         "0058_content_studio",
         "0057_prospect_purpose",
@@ -1400,6 +1401,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0057_prospect_purpose.up.sql"),
         include_str!("../../../../migrations/0058_content_studio.up.sql"),
         include_str!("../../../../migrations/0059_content_studio_redaction.up.sql"),
+        include_str!("../../../../migrations/0060_whatsapp_user_erasure.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1437,6 +1439,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0060_whatsapp_user_erasure.down.sql"),
         include_str!("../../../../migrations/0059_content_studio_redaction.down.sql"),
         include_str!("../../../../migrations/0058_content_studio.down.sql"),
         include_str!("../../../../migrations/0057_prospect_purpose.down.sql"),
@@ -2547,6 +2550,440 @@ async fn inbox_public_down_refuses_while_rows_need_the_wider_checks() {
             check_definition(&db.pool, "inbound_events_provider_check").await
         ));
     }
+}
+
+/// `0060_whatsapp_user_erasure` lets erasure find and mask a WhatsApp customer known by their
+/// business-scoped user id: once migrated up, the matcher finds the person by a message's, a
+/// contact's, a status's and an app echo's user id, and the mask blanks the ids by their
+/// names (a bare `user_id`, a member's in our payloads, stays) and the bare ones inside a
+/// `system` message. Its down is refused while a `whatsapp_user` identity is stored, changing
+/// nothing; without one it puts back schema 59's functions, and both repeat. Functions only:
+/// the rows of the people, identities and events stay exactly as they were.
+#[tokio::test]
+async fn whatsapp_user_erasure_matches_and_masks_the_user_id_and_changes_no_row() {
+    use jt_app::ports::UnitOfWork;
+    use jt_inbox::{Identity, IdentityChannel, IdentityId};
+    const USER: &str = "TR.1000000000000000001";
+    let db = TestDb::new().await; // already migrated up, 0060 included
+    let dir = migrations_dir();
+    let up = std::fs::read_to_string(dir.join("0060_whatsapp_user_erasure.up.sql")).unwrap();
+    let down = std::fs::read_to_string(dir.join("0060_whatsapp_user_erasure.down.sql")).unwrap();
+    let uow = std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone()));
+    let f = jt_testkit::inbox_contract::Fixture::new(uow.clone()).await;
+    let cap = f.account("whatsapp_cloud", "5555555555").await;
+    let person = f.insert_person("By user id").await;
+    let identity = IdentityId::new_v7();
+    let mut r = uow.tenant(f.ws).await.unwrap();
+    r.identities()
+        .insert(Identity {
+            id: identity,
+            workspace_id: f.ws,
+            person_id: person.id,
+            channel: IdentityChannel::WhatsAppUser,
+            value_normalized: USER.into(),
+            value_display: USER.into(),
+            active: true,
+            first_seen_at: jt_testkit::fakes::FIXED_NOW,
+        })
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    let payloads = [
+        serde_json::json!({"message": {"from_user_id": USER, "id": "wamid.M1"}}),
+        serde_json::json!({"message": {"id": "wamid.M2"}, "contact": {"user_id": USER}}),
+        serde_json::json!({"status": {"id": "wamid.S1", "recipient_user_id": USER}}),
+        serde_json::json!({"echo": {"id": "wamid.E1", "to_user_id": USER}}),
+    ];
+    let mut tx = TenantTx::begin(&db.pool, f.ws).await.unwrap();
+    for (n, payload) in payloads.iter().enumerate() {
+        sqlx::query(
+            "insert into inbound_events(id,workspace_id,capability_id,provider,external_id,kind,payload,received_at) \
+             values($1,$2,$3,'meta',$4,'message',$5,now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(f.ws.as_uuid())
+        .bind(cap.as_uuid())
+        .bind(format!("wamid.TEST-USER-{n}"))
+        .bind(payload)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let rows = || {
+        let pool = db.pool.clone();
+        async move {
+            let mut tx = TenantTx::begin(&pool, f.ws).await.unwrap();
+            let mut all = vec![];
+            for table in ["people", "identities", "inbound_events"] {
+                let v: serde_json::Value = sqlx::query_scalar(&format!(
+                    "select coalesce(jsonb_agg(to_jsonb(t) order by t.id), '[]') from {table} t \
+                     where workspace_id = $1"
+                ))
+                .bind(f.ws.as_uuid())
+                .fetch_one(tx.conn())
+                .await
+                .unwrap();
+                all.push(v);
+            }
+            all
+        }
+    };
+    // Whether each payload names the person (the matcher answers null, not false, for none).
+    let found = || {
+        let pool = db.pool.clone();
+        let payloads = payloads.clone();
+        async move {
+            let mut tx = TenantTx::begin(&pool, f.ws).await.unwrap();
+            let mut found = vec![];
+            for payload in &payloads {
+                let hit: Option<bool> =
+                    sqlx::query_scalar("select inbox_event_person($1,$2,$3,$4)")
+                        .bind(f.ws.as_uuid())
+                        .bind(cap.as_uuid())
+                        .bind(payload)
+                        .bind(person.id.as_uuid())
+                        .fetch_one(tx.conn())
+                        .await
+                        .unwrap();
+                found.push(hit == Some(true));
+            }
+            found
+        }
+    };
+    // Whether the mask is this migration's (`true`) or schema 59's (`false`); a mix fails.
+    let current = || {
+        let pool = db.pool.clone();
+        async move {
+            let masked: serde_json::Value = sqlx::query_scalar("select inbox_mask_personal($1)")
+                .bind(serde_json::json!({"from_user_id": USER, "to_user_id": USER,
+                    "user_id": "member-1",
+                    "system": {"type": "user_changed_user_id", "user_id": USER}}))
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            let theirs = serde_json::json!({"from_user_id": "", "to_user_id": "",
+                "user_id": "member-1",
+                "system": {"type": "user_changed_user_id", "user_id": ""}});
+            match masked["from_user_id"].as_str() {
+                Some("") if masked == theirs => true,
+                Some(USER) if masked["system"]["user_id"] == USER => false,
+                _ => panic!("a mix of the two: {masked}"),
+            }
+        }
+    };
+    assert!(current().await);
+    assert_eq!(found().await, [true; 4]);
+    // While the identity is stored, the down is refused and changes nothing.
+    let refused = sqlx::raw_sql(&down)
+        .execute(&db.pool)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.contains("whatsapp user erasure rollback refused"),
+        "{refused}"
+    );
+    assert!(current().await);
+    assert_eq!(found().await, [true; 4]);
+    // Without it, the down and the up each run twice, and no row changes.
+    let mut tx = TenantTx::begin(&db.pool, f.ws).await.unwrap();
+    sqlx::query("delete from identities where workspace_id = $1 and id = $2")
+        .bind(f.ws.as_uuid())
+        .bind(identity.as_uuid())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let before = rows().await;
+    for _ in 0..2 {
+        sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
+        assert!(!current().await);
+        assert_eq!(rows().await, before);
+    }
+    for _ in 0..2 {
+        sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
+        assert!(current().await);
+        assert_eq!(rows().await, before);
+    }
+    // The up replaces two functions; the down checks, then replaces the same two.
+    let statements = |sql: &str| {
+        sql.lines()
+            .filter(|l| {
+                [
+                    "create", "alter", "insert", "update", "delete", "drop", "do ",
+                ]
+                .iter()
+                .any(|s| l.starts_with(s))
+            })
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let functions = [
+        "create or replace function inbox_mask_personal(v jsonb) returns jsonb language plpgsql immutable as $$",
+        "create or replace function inbox_event_person(ws uuid, cap uuid, p jsonb, person uuid)",
+    ];
+    assert_eq!(statements(&up), functions);
+    assert_eq!(
+        statements(&down),
+        [
+            "do $$ declare previous text; has_rows boolean; begin",
+            functions[0],
+            functions[1],
+        ]
+    );
+}
+
+/// Going back to the release before 0060 as `docs/operations/deployment.md` says, on a database
+/// holding a person known by number and id, a person known only by id, and a merge that moved an
+/// id: the documented transaction runs; afterwards no identity names a kind the release before
+/// does not know (each row reads with its strict channel set), nothing references a removed
+/// row, the merge's record no longer names it, and the functions and version are schema 59's.
+/// The release then migrates up again.
+#[tokio::test]
+async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads() {
+    use jt_app::ports::UnitOfWork;
+    use jt_app::usecases::inbox::{consumer, merge};
+    use jt_connector::{EventKind, InboundEvent, InboundEventId, Provider};
+    /// The identity kinds of the release before 0060, as its `IdentityChannel` reads them.
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    #[allow(dead_code)]
+    enum Before {
+        Phone,
+        Email,
+        InstagramDm,
+        Messenger,
+        Webchat,
+        InstagramCommenter,
+        FacebookCommenter,
+    }
+    #[derive(serde::Deserialize)]
+    #[allow(dead_code)]
+    struct BeforeIdentity {
+        id: Uuid,
+        person_id: Uuid,
+        channel: Before,
+        value_normalized: String,
+    }
+    let db = TestDb::new().await;
+    let uow = std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone()));
+    let f = jt_testkit::inbox_contract::Fixture::new(uow.clone()).await;
+    let cap = f.account("whatsapp_cloud", "5555555555").await;
+    let deps = jt_testkit::fakes::deps(uow.clone());
+    let at = jt_testkit::fakes::FIXED_NOW;
+    // A message from `number` and/or `user`, consumed at once.
+    let message = |id: &str, number: Option<&str>, user: Option<&str>| {
+        let mut m = serde_json::json!({"id": id, "timestamp": "1790000000", "type": "text",
+            "text": {"body": "Merhaba"}});
+        let mut c = serde_json::json!({"profile": {"name": "Test"}});
+        if let Some(n) = number {
+            m["from"] = serde_json::json!(n);
+            c["wa_id"] = serde_json::json!(n);
+        }
+        if let Some(u) = user {
+            m["from_user_id"] = serde_json::json!(u);
+            c["user_id"] = serde_json::json!(u);
+        }
+        InboundEvent {
+            id: InboundEventId::new_v7(),
+            workspace_id: f.ws,
+            capability_id: Some(cap),
+            provider: Provider::Meta,
+            external_id: id.into(),
+            kind: EventKind::Message,
+            payload: serde_json::json!({"message": m, "contact": c}),
+            received_at: at,
+            processed_at: None,
+        }
+    };
+    for event in [
+        // Known by both.
+        message(
+            "wamid.TEST-BACK-1",
+            Some("905551110001"),
+            Some("TR.1000000000000000001"),
+        ),
+        // Known only by id.
+        message("wamid.TEST-BACK-2", None, Some("TR.1000000000000000002")),
+        // Met by number, then by id alone, then by both: two people and a merge suggestion.
+        message("wamid.TEST-BACK-3", Some("905551110003"), None),
+        message("wamid.TEST-BACK-4", None, Some("TR.1000000000000000003")),
+        message(
+            "wamid.TEST-BACK-5",
+            Some("905551110003"),
+            Some("TR.1000000000000000003"),
+        ),
+    ] {
+        let mut r = uow.tenant(f.ws).await.unwrap();
+        r.inbound_events().insert_if_new(event, None).await.unwrap();
+        r.commit().await.unwrap();
+        let report = consumer::consume_workspace(&deps, f.ws, at).await;
+        assert_eq!(report.failed, 0, "{report:?}");
+    }
+    let owner = jt_app::ctx::Ctx {
+        workspace_id: f.ws,
+        actor: jt_ledger::Actor::Human { user_id: f.user },
+        permissions: jt_tenancy::SystemRole::Owner.permissions(),
+        role_key: Some("owner".into()),
+        now: at,
+        agent_connection_id: None,
+    };
+    let suggestion = merge::list(&deps, &owner)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|m| m.status == "suggested")
+        .expect("a merge suggestion");
+    let by_number: Uuid = {
+        let mut tx = TenantTx::begin(&db.pool, f.ws).await.unwrap();
+        sqlx::query_scalar(
+            "select person_id from identities where workspace_id = $1 and value_normalized = $2",
+        )
+        .bind(f.ws.as_uuid())
+        .bind("+905551110003")
+        .fetch_one(tx.conn())
+        .await
+        .unwrap()
+    };
+    // One open journey each: the one met by id alone is won first, so the merge may go.
+    let by_id = if suggestion.source_id.as_uuid() == by_number {
+        suggestion.target_id
+    } else {
+        suggestion.source_id
+    };
+    let journey = uow
+        .tenant(f.ws)
+        .await
+        .unwrap()
+        .journeys()
+        .open_for(by_id)
+        .await
+        .unwrap()
+        .expect("an open journey");
+    jt_app::usecases::inbox::journeys::report(
+        &deps,
+        &owner,
+        journey.id,
+        serde_json::from_value(serde_json::json!({"kind": "won", "idempotency_key": "won",
+            "payload": {"product": "Test", "amount_minor": 100, "currency": "TRY"}}))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    merge::apply(
+        &deps,
+        &owner,
+        suggestion.id,
+        serde_json::from_value(serde_json::json!({ "keep": by_number })).unwrap(),
+    )
+    .await
+    .unwrap();
+    let user_ids: Vec<Uuid> = {
+        let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
+        sqlx::query_scalar("select id from identities where channel = 'whatsapp_user'")
+            .fetch_all(tx.conn())
+            .await
+            .unwrap()
+    };
+    assert_eq!(user_ids.len(), 3);
+    // The merge's record names the id it moved, and messages and conversations name the ids.
+    let named: (bool, i64) = {
+        let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
+        sqlx::query_as(
+            "select exists(select 1 from merges m, jsonb_array_elements(m.moved_snapshot->'identities') e              where (e->>'id')::uuid = any($1)),              (select count(*) from messages where sender_identity_id = any($1))              + (select count(*) from conversations where last_inbound_identity_id = any($1))",
+        )
+        .bind(&user_ids)
+        .fetch_one(tx.conn())
+        .await
+        .unwrap()
+    };
+    assert!(named.0, "the merge moved an id");
+    assert!(named.1 >= 2, "{named:?}");
+
+    // The documented transaction, its `\i` line read from the file it names.
+    let docs = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
+    )
+    .unwrap();
+    let note = &docs[docs
+        .find("### Release note: WhatsApp user ids 0060")
+        .expect("the 0060 release note")..];
+    let start = note.find("```sql\n").unwrap() + "```sql\n".len();
+    let block = &note[start..start + note[start..].find("```").unwrap()];
+    let include = "\\i rust/migrations/0060_whatsapp_user_erasure.down.sql";
+    assert!(block.contains(include), "{block}");
+    let down =
+        std::fs::read_to_string(migrations_dir().join("0060_whatsapp_user_erasure.down.sql"))
+            .unwrap();
+    sqlx::raw_sql(&block.replace(include, &down))
+        .execute(&db.pool)
+        .await
+        .unwrap();
+
+    let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
+    let identities: Vec<serde_json::Value> = sqlx::query_scalar(
+        "select to_jsonb(i) from identities i where workspace_id = $1 order by id",
+    )
+    .bind(f.ws.as_uuid())
+    .fetch_all(tx.conn())
+    .await
+    .unwrap();
+    let read: Vec<BeforeIdentity> = identities
+        .into_iter()
+        .map(|v| serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("{e}: {v}")))
+        .collect();
+    let mut numbers: Vec<_> = read.iter().map(|i| i.value_normalized.as_str()).collect();
+    numbers.sort_unstable();
+    assert_eq!(numbers, ["+905551110001", "+905551110003"]);
+    let references: i64 = sqlx::query_scalar(
+        "select (select count(*) from messages where sender_identity_id = any($1)) \
+         + (select count(*) from conversations where last_inbound_identity_id = any($1))",
+    )
+    .bind(&user_ids)
+    .fetch_one(tx.conn())
+    .await
+    .unwrap();
+    assert_eq!(references, 0);
+    let snapshots: Vec<serde_json::Value> =
+        sqlx::query_scalar("select moved_snapshot from merges where workspace_id = $1")
+            .bind(f.ws.as_uuid())
+            .fetch_all(tx.conn())
+            .await
+            .unwrap();
+    for snapshot in &snapshots {
+        for id in &user_ids {
+            assert!(
+                !snapshot.to_string().contains(&id.to_string()),
+                "{snapshot}"
+            );
+        }
+    }
+    // The person known only by id is still there, with no identity.
+    let people: i64 = sqlx::query_scalar(
+        "select count(*) from people p where p.workspace_id = $1 and p.merged_into is null \
+         and not exists (select 1 from identities i where i.person_id = p.id)",
+    )
+    .bind(f.ws.as_uuid())
+    .fetch_one(tx.conn())
+    .await
+    .unwrap();
+    assert_eq!(people, 1);
+    let version: i64 = sqlx::query_scalar("select max(version) from _sqlx_migrations")
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(version, MIGRATIONS - 1);
+    let masked: serde_json::Value =
+        sqlx::query_scalar("select inbox_mask_personal('{\"from_user_id\":\"x\"}')")
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+    assert_eq!(masked, serde_json::json!({ "from_user_id": "x" }));
+    drop(tx);
+    // The release can be deployed again: its migrator applies 0060 once more.
+    jt_pg::migrate_up(&db.pool).await.unwrap();
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
 }
 
 /// `0025_inbox_public_erasure` puts the erasure additions of `0019_inbox_public` and

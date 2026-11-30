@@ -37,6 +37,17 @@ pub const MAX_MESSENGER_TEXT: usize = 2000;
 /// {text}}`, at most 1000 bytes), refused (`Permission`) before anything is sent when its grant
 /// lacks `instagram_business_manage_messages`. Without a Meta kind, `Permanent` ("kind_key
 /// missing") before anything is sent.
+/// The Messages API field a WhatsApp send names its customer in: `recipient` for a
+/// business-scoped user id (a customer known without their number, supported since July 2026),
+/// `to` for a phone number. A user id holds a dot after its country code; a number never does.
+pub fn whatsapp_address(recipient: &str) -> &'static str {
+    if jt_app::ports::connectors::is_whatsapp_user_id(recipient.trim()) {
+        "recipient"
+    } else {
+        "to"
+    }
+}
+
 pub(crate) async fn send_text(
     connector: &MetaConnector,
     cred: &Credential,
@@ -97,19 +108,20 @@ pub(crate) async fn send_text(
                     "a WhatsApp text is at most {MAX_WHATSAPP_TEXT} characters"
                 )));
             }
+            let mut body = json!({
+                "messaging_product": "whatsapp",
+                "recipient_type": "individual",
+                "type": "text",
+                "text": { "preview_url": false, "body": text_body },
+            });
+            body[whatsapp_address(recipient)] = json!(recipient);
             let answer = connector
                 .graph_post(
                     &app,
                     token,
                     &[node(phone_number_id)?, "messages"],
                     &[],
-                    json!({
-                        "messaging_product": "whatsapp",
-                        "recipient_type": "individual",
-                        "to": recipient,
-                        "type": "text",
-                        "text": { "preview_url": false, "body": text_body },
-                    }),
+                    body,
                 )
                 .await?;
             let id = answer["messages"]
@@ -240,19 +252,20 @@ pub(crate) async fn send_image(
     if !caption.trim().is_empty() {
         body["caption"] = json!(caption);
     }
+    let mut message = json!({
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "type": "image",
+        "image": body,
+    });
+    message[whatsapp_address(recipient)] = json!(recipient);
     let answer = connector
         .graph_post(
             &app,
             token,
             &[node(phone_number_id)?, "messages"],
             &[],
-            json!({
-                "messaging_product": "whatsapp",
-                "recipient_type": "individual",
-                "to": recipient,
-                "type": "image",
-                "image": body,
-            }),
+            message,
         )
         .await?;
     let id = answer["messages"]

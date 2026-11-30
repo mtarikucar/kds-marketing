@@ -192,6 +192,7 @@ pub async fn consume_event(
         .await?;
     r.commit().await?;
     // Never part of consuming the message: a failure to schedule is logged, the message stays.
+    // Whatever its age: a message filed late (`consumed_late`) never asks for a reply.
     if let Some(id) = scheduled.filter(|_| outcome == "consumed") {
         super::autoreply::mark_due_after(deps, event.workspace_id, id, now).await;
     }
@@ -492,6 +493,12 @@ fn malformed() -> AppError {
 }
 struct Content {
     sender: String,
+    /// The kind of identity `sender` is: the channel's, or [`IdentityChannel::WhatsAppUser`]
+    /// for a WhatsApp customer who wrote without their number.
+    identity: IdentityChannel,
+    /// A WhatsApp sender's business-scoped user id beside their number (`message.from_user_id`,
+    /// else `contact.user_id`).
+    user_id: Option<String>,
     body: String,
     external_id: String,
     name: String,
@@ -534,11 +541,28 @@ fn whatsapp_body(m: &Value) -> Option<String> {
 fn decode(event: &InboundEvent, channel: Channel, echo: bool) -> Result<Content, AppError> {
     let p = &event.payload;
     let whatsapp;
+    let mut identity = channel.identity_channel();
+    let mut user_id = None;
     let (sender, body, id, name) = match (event.provider, channel) {
+        // A customer with a WhatsApp username may write without their number: their
+        // business-scoped user id (`from_user_id`, the contact's `user_id`) is then the sender.
         (Provider::Meta, Channel::WhatsApp) => {
             whatsapp = whatsapp_body(&p["message"]);
+            let user = text(&p["message"], "from_user_id").or(text(&p["contact"], "user_id"));
+            let sender = match text(&p["message"], "from") {
+                // The id beside a number is kept only when it reads as one: an id of a shape not
+                // known never keeps a message with a number from its customer.
+                Some(number) => {
+                    user_id = user.filter(|u| is_whatsapp_user_id(u)).map(str::to_owned);
+                    Some(number)
+                }
+                None => {
+                    identity = IdentityChannel::WhatsAppUser;
+                    user
+                }
+            };
             (
-                text(&p["message"], "from"),
+                sender,
                 whatsapp.as_deref(),
                 text(&p["message"], "id"),
                 p["contact"]["profile"]["name"].as_str(),
@@ -571,11 +595,43 @@ fn decode(event: &InboundEvent, channel: Channel, echo: bool) -> Result<Content,
     };
     Ok(Content {
         sender: sender.ok_or_else(malformed)?.into(),
+        identity,
+        user_id,
         body: body.unwrap_or_default().into(),
         external_id: id.ok_or_else(malformed)?.into(),
         name: name.map(clean_name).unwrap_or_default(),
     })
 }
+/// Gives `event` up at once, as the deferral path gives up: its outcome is `abandoned` and
+/// `inbox.event.abandoned` names `reason`. For an event that can never be filed, so it is never
+/// retried on every sweep.
+async fn abandon(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    event: &InboundEvent,
+    reason: &str,
+) -> Result<&'static str, AppError> {
+    record(
+        r,
+        ctx,
+        "inbox.event.abandoned",
+        "inbound_event",
+        event.id,
+        json!({ "event_id": event.id, "reason": reason }),
+    )
+    .await?;
+    Ok("abandoned")
+}
+/// `value` when a person can be filed under it as a phone number.
+fn a_number(value: Option<&str>) -> Option<&str> {
+    value.filter(|v| normalise(IdentityChannel::Phone, v).is_ok())
+}
+/// The person `content`'s sender is, matched or created: by the sender's identity (the first,
+/// which picks the person when the others are someone else's: a merge is suggested, nothing is
+/// taken), and for a WhatsApp sender by their business-scoped user id too, so a customer known
+/// by both is one person. A sender known only by that id whom no identity names yet is matched
+/// by the number an earlier stored message of this number carried with the same id (a customer
+/// first met by number, before their id was recorded), and the id is attached to that person.
 async fn contact(
     deps: &Deps,
     ctx: &Ctx,
@@ -584,17 +640,34 @@ async fn contact(
     channel: Channel,
     content: &Content,
 ) -> Result<Person, AppError> {
+    let one = |channel: IdentityChannel, value: &str| people::IdentityInput {
+        channel,
+        value: value.to_owned(),
+        capability_id: Some(cap.id),
+    };
+    let mut identities = vec![one(content.identity, &content.sender)];
+    if let Some(user) = &content.user_id {
+        identities.push(one(IdentityChannel::WhatsAppUser, user));
+    }
+    if content.identity == IdentityChannel::WhatsAppUser {
+        let id =
+            normalise(IdentityChannel::WhatsAppUser, &content.sender).map_err(|_| malformed())?;
+        if r.people()
+            .find_by_identity(IdentityChannel::WhatsAppUser, &id)
+            .await?
+            .is_none()
+            && let Some(number) = r.inbound_events().whatsapp_number(cap.id, &id).await?
+        {
+            identities.insert(0, one(IdentityChannel::Phone, &number));
+        }
+    }
     Ok(people::match_or_create(
         deps,
         ctx,
         r,
         people::CreateInput {
             display_name: content.name.clone(),
-            identities: vec![people::IdentityInput {
-                channel: channel.identity_channel(),
-                value: content.sender.clone(),
-                capability_id: Some(cap.id),
-            }],
+            identities,
             source: Source::Channel(channel),
         },
         Some(0),
@@ -734,6 +807,26 @@ async fn message(
     if r.journeys().event_by_key(&key).await?.is_some() {
         return Ok("duplicate");
     }
+    // A WhatsApp `system` message (a customer's number or user id changed) is no customer's
+    // text: it is settled here, and the change it names is not followed yet.
+    if event.provider == Provider::Meta
+        && channel == Channel::WhatsApp
+        && text(&event.payload["message"], "type") == Some("system")
+    {
+        return Ok("system_message");
+    }
+    // A WhatsApp message without a number whose sender cannot be read (no user id, or one of a
+    // shape not known) can never be filed: it is given up at once, as the deferral path gives
+    // up, never retried on every sweep.
+    if event.provider == Provider::Meta
+        && channel == Channel::WhatsApp
+        && text(&event.payload["message"], "from").is_none()
+        && !text(&event.payload["message"], "from_user_id")
+            .or(text(&event.payload["contact"], "user_id"))
+            .is_some_and(is_whatsapp_user_id)
+    {
+        return abandon(r, ctx, event, "unreadable_whatsapp_sender").await;
+    }
     let mut content = decode(event, channel, false)?;
     if content.name.is_empty()
         && let Some(name) = sender_name
@@ -742,8 +835,8 @@ async fn message(
     }
     super::erasure::check_identity(
         r,
-        channel.identity_channel(),
-        &sender_key(cap, channel, &content.sender)?,
+        content.identity,
+        &identity_key(cap, content.identity, &content.sender)?,
     )
     .await?;
     // Check message identity before reopening or fencing: replay has no domain effects.
@@ -755,7 +848,23 @@ async fn message(
         return Ok("duplicate");
     }
     let person = contact(deps, ctx, r, cap, channel, &content).await?;
-    let conv = conversation(deps, ctx, r, event, cap, person.id).await?;
+    // A customer message we sat on (consumed long after we received it: a retry that waited, a
+    // fix deployed for its shape) and older than the newest this conversation already has is
+    // filed in its place and changes nothing else: not the state, a snooze, the revision, the
+    // executor, a journey or an outreach sequence. An ordinary delivery out of order, received
+    // just now, is a message like any other.
+    let at = activity_at(event);
+    let sat_on = ctx.now - event.received_at > crate::ports::reply_model::RECONCILE_MAX_AGE;
+    let earlier = r
+        .conversations()
+        .find(person.id, cap.id)
+        .await?
+        .filter(|c| sat_on && c.last_inbound_at.is_some_and(|last| at < last));
+    let late = earlier.is_some();
+    let conv = match earlier {
+        Some(conv) => conv,
+        None => conversation(deps, ctx, r, event, cap, person.id).await?,
+    };
     let inserted = r
         .messages()
         .insert_if_new(Message {
@@ -768,21 +877,20 @@ async fn message(
             external_id: Some(content.external_id),
             status: MsgStatus::Received,
             cost_minor: None,
-            at: activity_at(event),
+            at,
         })
         .await?;
     let Some(message_id) = inserted else {
         return Ok("duplicate");
     };
-    let normalized = sender_key(cap, channel, &content.sender)?;
+    let normalized = identity_key(cap, content.identity, &content.sender)?;
     let sender = r
         .identities()
         .list(person.id)
         .await?
         .into_iter()
         .find(|identity| {
-            identity.channel == channel.identity_channel()
-                && identity.value_normalized == normalized
+            identity.channel == content.identity && identity.value_normalized == normalized
         })
         .ok_or_else(|| AppError::internal("matched inbound identity missing"))?;
     r.messages()
@@ -798,6 +906,9 @@ async fn message(
     // fetched here, so the message is never held up by its file.
     if channel == Channel::WhatsApp && event.provider == Provider::Meta {
         super::media::record_inbound(deps, r, cap.id, message_id, &event.payload, ctx.now).await?;
+    }
+    if late {
+        return Ok("consumed_late");
     }
     r.conversations().lock_for_person(person.id).await?;
     let j = journey(deps, ctx, r, &person).await?;
@@ -838,17 +949,26 @@ async fn outbound(
         .filter(|m| m.direction == Direction::Outbound))
 }
 fn sender_key(cap: &Capability, channel: Channel, sender: &str) -> Result<String, AppError> {
-    let normalized = normalise(channel.identity_channel(), sender).map_err(|_| malformed())?;
-    Ok(match channel.identity_channel() {
-        IdentityChannel::Phone | IdentityChannel::Email => normalized,
-        _ => scope_opaque(
-            cap.external_id
-                .as_deref()
-                .filter(|id| !id.is_empty())
-                .ok_or_else(malformed)?,
-            &normalized,
-        ),
-    })
+    identity_key(cap, channel.identity_channel(), sender)
+}
+/// The stored key of `sender` as an identity of kind `identity` on `cap`: normalised, and an
+/// account-scoped id scoped to the capability's account.
+fn identity_key(
+    cap: &Capability,
+    identity: IdentityChannel,
+    sender: &str,
+) -> Result<String, AppError> {
+    let normalized = normalise(identity, sender).map_err(|_| malformed())?;
+    if identity.is_shared() {
+        return Ok(normalized);
+    }
+    Ok(scope_opaque(
+        cap.external_id
+            .as_deref()
+            .filter(|id| !id.is_empty())
+            .ok_or_else(malformed)?,
+        &normalized,
+    ))
 }
 async fn echo(
     deps: &Deps,
@@ -993,6 +1113,8 @@ async fn call(
     }
     let content = Content {
         sender: sender.ok_or_else(malformed)?,
+        identity: IdentityChannel::Phone,
+        user_id: None,
         body: String::new(),
         external_id: String::new(),
         name: String::new(),
@@ -1467,8 +1589,13 @@ async fn history(
         return Ok("consumed");
     }
     let m = &p["history_message"];
-    let (Some(wamid), Some(customer)) = (text(m, "id"), text(p, "thread")) else {
+    let Some(wamid) = text(m, "id") else {
         return Err(malformed());
+    };
+    // A shared history thread with a customer known without their number is not filed yet:
+    // given up, never retried.
+    let Some(customer) = a_number(text(p, "thread")) else {
+        return abandon(r, ctx, event, "app_history_without_number").await;
     };
     if r.messages()
         .find_by_external_id(cap.id, wamid)
@@ -1542,8 +1669,13 @@ async fn app_echo(
     cap: &Capability,
 ) -> Result<&'static str, AppError> {
     let e = &event.payload["echo"];
-    let (Some(wamid), Some(customer)) = (text(e, "id"), text(e, "to")) else {
+    let Some(wamid) = text(e, "id") else {
         return Err(malformed());
+    };
+    // What the business wrote from the app to a customer known without their number (`to`
+    // omitted, `to_user_id` given) is not filed yet: given up, never retried.
+    let Some(customer) = a_number(text(e, "to")) else {
+        return abandon(r, ctx, event, "app_echo_without_number").await;
     };
     if r.messages()
         .find_by_external_id(cap.id, wamid)
@@ -1634,11 +1766,13 @@ async fn app_contact(
     cap: &Capability,
 ) -> Result<&'static str, AppError> {
     let item = &event.payload["state_sync"];
-    let Some(number) = text(&item["contact"], "phone_number") else {
-        return Err(malformed());
-    };
     match text(item, "action") {
         Some("add") => {
+            // An app contact without a number a person can be filed under (a customer known by
+            // their user id) is not filed yet: given up, never retried.
+            let Some(number) = a_number(text(&item["contact"], "phone_number")) else {
+                return abandon(r, ctx, event, "app_contact_without_number").await;
+            };
             let name = text(&item["contact"], "full_name")
                 .or_else(|| text(&item["contact"], "first_name"))
                 .unwrap_or_default();

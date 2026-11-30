@@ -1566,6 +1566,99 @@ pub async fn mail_subject_is_the_newest_received_mail_of_the_capability(uow: Arc
     );
 }
 
+/// The number a WhatsApp customer's business-scoped user id came with: the newest stored
+/// message of the capability whose contact carries both. A contact without a number, a status,
+/// another user id, another capability and another workspace say nothing.
+pub async fn whatsapp_number_is_the_newest_number_stored_with_the_user_id(
+    uow: Arc<dyn UnitOfWork>,
+) {
+    const USER: &str = "TR.1000000000000000001";
+    const OTHER: &str = "TR.1000000000000000002";
+    let f = Fixture::new(uow.clone()).await;
+    let (number, other) = (f.capability().await, f.capability().await);
+    let at = |s: i64| FIXED_NOW + Duration::seconds(s);
+    let mut r = uow.tenant(f.ws).await.unwrap();
+    for (n, (capability, kind, contact, received)) in [
+        (
+            number,
+            EventKind::Message,
+            json!({"user_id":USER,"wa_id":"905551110001"}),
+            at(0),
+        ),
+        (
+            number,
+            EventKind::Message,
+            json!({"user_id":USER,"wa_id":"905551110002"}),
+            at(1),
+        ),
+        (number, EventKind::Message, json!({"user_id":USER}), at(2)),
+        (
+            number,
+            EventKind::Message,
+            json!({"user_id":USER,"wa_id":""}),
+            at(3),
+        ),
+        (
+            number,
+            EventKind::Status,
+            json!({"user_id":USER,"wa_id":"905551110003"}),
+            at(4),
+        ),
+        (
+            other,
+            EventKind::Message,
+            json!({"user_id":OTHER,"wa_id":"905551110004"}),
+            at(0),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let event = InboundEvent {
+            id: InboundEventId::new_v7(),
+            workspace_id: f.ws,
+            capability_id: Some(capability),
+            provider: Provider::Meta,
+            kind,
+            external_id: format!("wamid.TEST-NUMBER-{n}"),
+            payload: json!({"message":{"id":format!("wamid.TEST-NUMBER-{n}")},"contact":contact}),
+            received_at: received,
+            processed_at: None,
+        };
+        r.inbound_events().insert_if_new(event, None).await.unwrap();
+    }
+    r.commit().await.unwrap();
+    let mut r = uow.tenant(f.ws).await.unwrap();
+    let events = r.inbound_events();
+    assert_eq!(
+        events
+            .whatsapp_number(number, USER)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("905551110002")
+    );
+    assert_eq!(events.whatsapp_number(number, OTHER).await.unwrap(), None);
+    assert_eq!(events.whatsapp_number(other, USER).await.unwrap(), None);
+    assert_eq!(
+        events
+            .whatsapp_number(other, OTHER)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("905551110004")
+    );
+    drop(r);
+    let mut o = uow.tenant(f.other).await.unwrap();
+    assert_eq!(
+        o.inbound_events()
+            .whatsapp_number(number, USER)
+            .await
+            .unwrap(),
+        None
+    );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Public items, subjects and cursors (migration 0019)
 // ---------------------------------------------------------------------------------------------

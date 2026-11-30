@@ -18,6 +18,7 @@ pub fn identity_hash(channel: IdentityChannel, normalized: &str) -> String {
         IdentityChannel::Webchat => "webchat",
         IdentityChannel::InstagramCommenter => "instagram_commenter",
         IdentityChannel::FacebookCommenter => "facebook_commenter",
+        IdentityChannel::WhatsAppUser => "whatsapp_user",
     };
     let mut hash = Sha256::new();
     hash.update(namespace.as_bytes());

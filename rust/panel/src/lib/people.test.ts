@@ -34,6 +34,16 @@ describe('personName', () => {
     expect(personName(t, unnamed)).toBe('Messenger kişisi');
   });
 
+  it('names a WhatsApp customer known only by their user id by the channel and its end', () => {
+    const unnamed = { ...person, display_name: '' };
+    expect(personName(t, unnamed, [identity('whatsapp_user', 'TR.1234567890123456789')])).toBe('WhatsApp kişisi · …6789');
+  });
+
+  it('names a contact of a kind it does not know without an id', () => {
+    const unnamed = { ...person, display_name: '', first_touch: { ...person.first_touch, source: 'import' as const } };
+    expect(personName(t, unnamed, [identity('some_new_kind', '12345678')])).toBe('Adsız kişi');
+  });
+
   it('never shows an id, whatever is missing', () => {
     const imported = { ...person, display_name: '', first_touch: { ...person.first_touch, source: 'import' as const } };
     expect(personName(t, imported)).toBe('Adsız kişi');
