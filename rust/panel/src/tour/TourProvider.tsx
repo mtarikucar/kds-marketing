@@ -126,8 +126,8 @@ interface Running {
   at: number;
   /** Some step (not only the purpose) was shown. */
   stepped: boolean;
-  /** The card took the focus when it opened (it did not, over a field the person is typing in). */
-  focused: boolean;
+  /** It opened by itself (a first visit), not asked for from the "?". */
+  automatic: boolean;
   /** Where the focus goes back to when it closes from inside the card. */
   returnTo: HTMLElement | null;
 }
@@ -216,7 +216,7 @@ export function TourProvider({ person, children }: { person: string; children: R
     setRunning(next);
   };
 
-  /** Starts `tour`; an automatic start leaves the focus in a field the person is typing in. */
+  /** Starts `tour`; whether the card takes the focus is decided when it is drawn (`TourLayer`). */
   const runs = useRef(0);
   const start = useCallback((tour: TourContent, automatic: boolean) => {
     const at = tour.steps.findIndex((step) => !!findAnchor(step.anchors));
@@ -227,7 +227,7 @@ export function TourProvider({ person, children }: { person: string; children: R
       version: tour.version,
       at,
       stepped: at >= 0,
-      focused: !automatic || !editing(focused),
+      automatic,
       returnTo: focused instanceof HTMLElement ? focused : null,
     });
   }, []);
@@ -354,11 +354,13 @@ export function TourProvider({ person, children }: { person: string; children: R
         <div aria-live="polite" aria-atomic="true" aria-relevant="additions text" data-tour-said="" className="sr-only">{said}</div>
         {shown && content && createPortal(
           <TourLayer
+            // Each opening its own card: a replay is drawn, and takes the focus, afresh.
+            key={shown.run}
             title={step ? step.title : content.purpose.title}
             body={step ? step.body : content.purpose.body}
             steps={content.steps}
             at={shown.at}
-            takeFocus={shown.focused}
+            automatic={shown.automatic}
             onNext={forward}
             onBack={backward}
             onSkip={finish}
@@ -399,7 +401,7 @@ function TourLayer({
   body,
   steps,
   at,
-  takeFocus,
+  automatic,
   onNext,
   onBack,
   onSkip,
@@ -411,7 +413,7 @@ function TourLayer({
   body: string;
   steps: TourContent['steps'];
   at: number;
-  takeFocus: boolean;
+  automatic: boolean;
   onNext: () => void;
   onBack: () => void;
   onSkip: () => void;
@@ -443,10 +445,14 @@ function TourLayer({
   const purpose = at < 0;
   const last = purpose || !counted.more;
 
-  // The focus moves into the card when it opens: not when it opened over a field being typed in.
-  useEffect(() => {
-    if (takeFocus) primary.current?.focus({ preventScroll: true });
-  }, [takeFocus]);
+  // The focus moves into the card in the same commit that draws it, never a moment after: no one
+  // (a key pressed, a click) finds the card drawn and the focus still elsewhere. Whether to take it
+  // is decided then too, not when the start was decided a render earlier: an automatic start leaves
+  // the focus in a field the person is typing in, even one they went into meanwhile.
+  useLayoutEffect(() => {
+    if (!automatic || !editing(document.activeElement)) primary.current?.focus({ preventScroll: true });
+    // Once, when this opening's card is drawn (it is keyed by the opening).
+  }, []);
 
   // Each step brings its element into view when it is not.
   useEffect(() => {

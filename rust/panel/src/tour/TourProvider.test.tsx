@@ -189,6 +189,20 @@ describe('a module tour', () => {
     await noCard();
   });
 
+  it('has the focus in its card the moment the card is drawn, never a moment later', async () => {
+    // Read when the card enters the page (a mutation observer runs right after the commit that
+    // draws it): what anything that sees the card sees, the test above and a person alike.
+    let focusedWhenDrawn: Element | null | undefined;
+    const observer = new MutationObserver(() => {
+      if (focusedWhenDrawn === undefined && document.querySelector('[data-tour-card]')) focusedWhenDrawn = document.activeElement;
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    harness('/people');
+    const first = await card(people.search.title);
+    observer.disconnect();
+    expect(focusedWhenDrawn).toBe(within(first).getByRole('button', { name: tr.tour.next }));
+  });
+
   it('closes on Geç, counted as seen', async () => {
     const user = userEvent.setup();
     harness('/people');
