@@ -142,7 +142,7 @@ fn a_whatsapp_user_id_is_its_own_shared_identity() {
     assert!(IdentityChannel::Phone.is_shared() && IdentityChannel::Email.is_shared());
     assert!(!IdentityChannel::Messenger.is_shared());
     assert!(is_whatsapp_user_id("TR.1234567890123456789"));
-    assert!(is_whatsapp_user_id("US.ENT.11815799212886844830"));
+    assert!(is_whatsapp_user_id("US.ENT.1000000000000000010"));
     assert!(!is_whatsapp_user_id("+905551111111"));
     assert!(!is_whatsapp_user_id("905551111111"));
     for raw in ["", "TR1234", "TR. 123", "TR.12/3"] {

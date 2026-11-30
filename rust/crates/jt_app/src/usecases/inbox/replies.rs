@@ -1692,10 +1692,11 @@ async fn recipient(
 
 /// Where a WhatsApp reply in `c` goes when the numbers alone do not say it. When the last
 /// customer message came by the customer's business-scoped user id (they wrote without their
-/// number), the reply goes to their one number (`to`), else to that id (Meta's `recipient`,
-/// since July 2026). A person with no number at all is answered at their one id; several ids
-/// and no last sender are `ambiguous_reply_recipient`, as several numbers are. `None` leaves the
-/// choice to the numbers: a last message by number, or a person with a number.
+/// number), the reply goes to that id (Meta's `recipient`, since July 2026), whatever numbers
+/// the person holds: a number never tied to the id (a stale one, one from a form) is not the
+/// customer's WhatsApp. A person with no number at all is answered at their one id; several
+/// ids and no last sender are `ambiguous_reply_recipient`, as several numbers are. `None` leaves
+/// the choice to the numbers: a last message by number, or a person with a number.
 async fn whatsapp_user(
     r: &mut dyn TenantRepos,
     c: &Conversation,
@@ -1716,10 +1717,7 @@ async fn whatsapp_user(
         of(IdentityChannel::WhatsAppUser),
     );
     if let Some(bound) = users.iter().find(|i| Some(i.id) == binding) {
-        return Ok(Some(match phones.as_slice() {
-            [one] => one.value_normalized.clone(),
-            _ => bound.value_normalized.clone(),
-        }));
+        return Ok(Some(bound.value_normalized.clone()));
     }
     if !phones.is_empty() || binding.is_some() {
         return Ok(None);

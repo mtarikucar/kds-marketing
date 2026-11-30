@@ -70,7 +70,7 @@ pub enum IdentityChannel {
     /// An account-scoped Facebook commenter id; not a Messenger id.
     FacebookCommenter,
     /// A WhatsApp user's business-scoped user id (`contacts[].user_id`,
-    /// `messages[].from_user_id`, e.g. `US.13491208655302741918`): Meta's id of one user for one
+    /// `messages[].from_user_id`, e.g. `US.1000000000000000009`): Meta's id of one user for one
     /// business portfolio, the same on every number of the portfolio. A customer with a WhatsApp
     /// username may write with it alone, without their number. Not scoped further: like a phone
     /// number it means one person wherever the workspace meets it.

@@ -192,9 +192,10 @@ pub async fn consume_event(
         .await?;
     r.commit().await?;
     // Never part of consuming the message: a failure to schedule is logged, the message stays.
-    // A message consumed long after it was written (a retry that waited, a fix deployed for its
-    // shape) is no conversation to answer now: nothing is sent for it.
-    let fresh = now - activity_at(event) <= crate::ports::reply_model::RECONCILE_MAX_AGE;
+    // An event consumed long after we received it (a retry that waited, a fix deployed for its
+    // shape) is no conversation to answer now: nothing is sent for it. Measured from our
+    // receipt, not the provider's clock: a message Meta delivers late is fresh to us.
+    let fresh = now - event.received_at <= crate::ports::reply_model::RECONCILE_MAX_AGE;
     if let Some(id) = scheduled.filter(|_| outcome == "consumed" && fresh) {
         super::autoreply::mark_due_after(deps, event.workspace_id, id, now).await;
     }
@@ -604,6 +605,22 @@ fn decode(event: &InboundEvent, channel: Channel, echo: bool) -> Result<Content,
         name: name.map(clean_name).unwrap_or_default(),
     })
 }
+/// Whether `value`, an identity of kind `channel` besides the sender's own, belongs to an erased
+/// person: it is then left out, never a reason to drop the message.
+async fn erased(
+    r: &mut dyn TenantRepos,
+    channel: IdentityChannel,
+    value: &str,
+) -> Result<bool, AppError> {
+    let Ok(value) = normalise(channel, value) else {
+        return Ok(false);
+    };
+    match super::erasure::check_identity(r, channel, &value).await {
+        Ok(()) => Ok(false),
+        Err(e) if e.details["reason"] == "erased_identity" => Ok(true),
+        Err(e) => Err(e),
+    }
+}
 /// The person `content`'s sender is, matched or created: by the sender's identity (the first,
 /// which picks the person when the others are someone else's: a merge is suggested, nothing is
 /// taken), and for a WhatsApp sender by their business-scoped user id too, so a customer known
@@ -635,6 +652,7 @@ async fn contact(
             .await?
             .is_none()
             && let Some(number) = r.inbound_events().whatsapp_number(cap.id, &id).await?
+            && !erased(r, IdentityChannel::Phone, &number).await?
         {
             identities.insert(0, one(IdentityChannel::Phone, &number));
         }
@@ -793,11 +811,39 @@ async fn message(
     {
         return Ok("system_message");
     }
+    // A WhatsApp message without a number whose sender cannot be read (no user id, or one of a
+    // shape not known) can never be filed: it is given up at once, as the deferral path gives
+    // up, never retried on every sweep.
+    if event.provider == Provider::Meta
+        && channel == Channel::WhatsApp
+        && text(&event.payload["message"], "from").is_none()
+        && !text(&event.payload["message"], "from_user_id")
+            .or(text(&event.payload["contact"], "user_id"))
+            .is_some_and(is_whatsapp_user_id)
+    {
+        record(
+            r,
+            ctx,
+            "inbox.event.abandoned",
+            "inbound_event",
+            event.id,
+            json!({ "event_id": event.id, "reason": "unreadable_whatsapp_sender" }),
+        )
+        .await?;
+        return Ok("abandoned");
+    }
     let mut content = decode(event, channel, false)?;
     if content.name.is_empty()
         && let Some(name) = sender_name
     {
         content.name = name.to_owned();
+    }
+    // An erased customer's user id beside a live number is left out, as a malformed one is:
+    // the message is its number's.
+    if let Some(user) = content.user_id.clone()
+        && erased(r, IdentityChannel::WhatsAppUser, &user).await?
+    {
+        content.user_id = None;
     }
     super::erasure::check_identity(
         r,
@@ -814,7 +860,20 @@ async fn message(
         return Ok("duplicate");
     }
     let person = contact(deps, ctx, r, cap, channel, &content).await?;
-    let conv = conversation(deps, ctx, r, event, cap, person.id).await?;
+    // A customer message older than the newest this conversation already has (a retry that
+    // waited, a delivery out of order) is filed in its place and changes nothing else: not the
+    // state, a snooze, the revision, the executor, a journey or an outreach sequence.
+    let at = activity_at(event);
+    let earlier = r
+        .conversations()
+        .find(person.id, cap.id)
+        .await?
+        .filter(|c| c.last_inbound_at.is_some_and(|last| at < last));
+    let late = earlier.is_some();
+    let conv = match earlier {
+        Some(conv) => conv,
+        None => conversation(deps, ctx, r, event, cap, person.id).await?,
+    };
     let inserted = r
         .messages()
         .insert_if_new(Message {
@@ -827,7 +886,7 @@ async fn message(
             external_id: Some(content.external_id),
             status: MsgStatus::Received,
             cost_minor: None,
-            at: activity_at(event),
+            at,
         })
         .await?;
     let Some(message_id) = inserted else {
@@ -856,6 +915,9 @@ async fn message(
     // fetched here, so the message is never held up by its file.
     if channel == Channel::WhatsApp && event.provider == Provider::Meta {
         super::media::record_inbound(deps, r, cap.id, message_id, &event.payload, ctx.now).await?;
+    }
+    if late {
+        return Ok("consumed_late");
     }
     r.conversations().lock_for_person(person.id).await?;
     let j = journey(deps, ctx, r, &person).await?;

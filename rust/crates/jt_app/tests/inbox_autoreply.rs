@@ -6199,11 +6199,12 @@ async fn a_price_sent_from_the_instagram_app_turns_a_later_quote_into_a_hand_ove
     assert_eq!(reasons(&t, "inbox.autoreply.needs_owner"), ["human_quoted"]);
 }
 
-/// A customer message consumed long after it was written (a retry that waited, a fix deployed
-/// for a shape that failed before) is no conversation to answer now: no automatic reply is
-/// scheduled for it, and nothing is sent for it later either.
+/// The automatic reply's lateness is ours, not Meta's: an event consumed hours after we
+/// received it (a retry that waited, a fix deployed for a shape that failed before) is no
+/// conversation to answer now, whenever Meta says it was written. Nothing is scheduled for it,
+/// and nothing is sent for it later either.
 #[tokio::test]
-async fn a_message_consumed_long_after_it_was_written_is_not_answered() {
+async fn a_message_consumed_hours_after_we_received_it_is_not_answered() {
     let t = setup().await;
     let mut draft = meta_drafts("whatsapp_messages").remove(0);
     draft.payload["occurred_at"] = json!(FIXED_NOW_T.format(&Rfc3339).unwrap());
@@ -6219,4 +6220,86 @@ async fn a_message_consumed_long_after_it_was_written_is_not_answered() {
     assert!(texts_sent(&t).is_empty());
     assert!(t.model.requests().is_empty());
     assert!(t.w.uow.snapshot().inbox.outbox.is_empty());
+}
+
+/// A message Meta delivers twenty minutes after the customer wrote it is fresh to us: received
+/// and consumed at once, it is answered as any other.
+#[tokio::test]
+async fn a_message_meta_delivers_late_is_answered() {
+    let t = setup().await;
+    let mut draft = meta_drafts("whatsapp_messages").remove(0);
+    let written = FIXED_NOW_T - Duration::minutes(20);
+    draft.payload["occurred_at"] = json!(written.format(&Rfc3339).unwrap());
+    put(&t, draft, FIXED_NOW_T).await;
+    let report = jobs::run_inbox_consume(&t.w.deps, consumed_at(0)).await;
+    assert_eq!(report.failed, 0, "{report:?}");
+    assert!(
+        t.w.uow
+            .snapshot()
+            .auto_reply
+            .queue
+            .iter()
+            .any(|(_, q)| q.due_at.is_some()),
+        "scheduled"
+    );
+    t.model.answer(reply("Merhaba! Nasıl yardımcı olabilirim?"));
+    t.meta.push_send_text(accepted());
+    let report = job(&t, due(0)).await;
+    assert_eq!(report.changed, 1, "{report:?}");
+    assert_eq!(texts_sent(&t), ["Merhaba! Nasıl yardımcı olabilirim?"]);
+}
+
+/// An Instagram direct message, under the same rule: delivered twenty minutes late by Meta it is
+/// answered; consumed hours after we received it, it is not.
+#[tokio::test]
+async fn an_instagram_message_is_late_by_our_receipt_too() {
+    for (written, received, consumed, answered) in [
+        (
+            FIXED_NOW_T - Duration::minutes(20),
+            FIXED_NOW_T,
+            consumed_at(0),
+            true,
+        ),
+        (
+            FIXED_NOW_T,
+            FIXED_NOW_T + Duration::seconds(2),
+            FIXED_NOW_T + Duration::hours(3),
+            false,
+        ),
+    ] {
+        let t = setup_with(true, true).await;
+        let ig = instagram_account(&t).await;
+        turn_on_for(&t, &[ig]).await;
+        let mut draft = meta_drafts("instagram_messaging")
+            .into_iter()
+            .find(|d| d.kind == jt_connector::EventKind::Message)
+            .unwrap();
+        draft.payload["messaging"]["message"]["mid"] = json!(IG_MID);
+        draft.payload["messaging"]["message"]["text"] =
+            json!("Merhaba, figür yaptırmak istiyorum.");
+        draft.external_id = IG_MID.to_owned();
+        draft.payload["occurred_at"] = json!(written.format(&Rfc3339).unwrap());
+        put_on(&t, ig, draft, received).await;
+        let report = jobs::run_inbox_consume(&t.w.deps, consumed).await;
+        assert_eq!(report.failed, 0, "{report:?}");
+        let c = conversation_on(&t, ig);
+        let scheduled =
+            t.w.uow
+                .snapshot()
+                .auto_reply
+                .queue
+                .iter()
+                .any(|(_, q)| q.conversation_id == c.id && q.due_at.is_some());
+        assert_eq!(scheduled, answered, "written {written}");
+        t.model
+            .answer(reply("Merhaba! Kaç kişilik bir figür düşünüyorsunuz?"));
+        t.meta.push_send_text(accepted());
+        job(&t, consumed + AUTOREPLY_SETTLE).await;
+        job(&t, consumed + Duration::minutes(20)).await;
+        assert_eq!(
+            texts_sent(&t).len(),
+            usize::from(answered),
+            "written {written}"
+        );
+    }
 }

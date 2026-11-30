@@ -360,19 +360,62 @@ The studio's tables (0058) stay with what the agents wrote; the release before r
 ### Release note: WhatsApp user ids 0060 (going back to the release before it)
 
 `0060_whatsapp_user_erasure` replaces two functions and changes no table and no row:
-`inbox_event_person` also finds a person by a WhatsApp business-scoped user id
-(`message.from_user_id`, `contact.user_id`, `status.recipient_user_id`), and
-`inbox_mask_personal` also masks `from_user_id`, `recipient_user_id` and `previous_user_id`. The
-release before refuses a database holding it (`VersionMissing`). To go back, after step 5's fence
-and recovery set, and only with the owner's review:
+`inbox_event_person` also finds a person by a WhatsApp business-scoped user id, and
+`inbox_mask_personal` also masks it. The release also stores a new identity kind,
+`whatsapp_user`, within minutes of the deploy: every consumed WhatsApp message carrying a user id
+beside its number adds one. The release before does not know the kind and cannot read such a
+row: it fails on those people when it consumes their messages, answers them, shows them, merges
+them and erases them. Its migrator also refuses a database holding 0060 (`VersionMissing`).
 
-1. Check that the release wrote no identity of the new kind:
-   `select count(*) from identities where channel = 'whatsapp_user'` is 0. Otherwise decide with
-   the owner first: the release before does not know the kind, cannot read those rows, and fails
-   wherever it lists the people who hold them. No down removes them.
-2. As the schema owner, in one transaction: run `rust/migrations/0060_whatsapp_user_erasure.down.sql`,
-   then `delete from _sqlx_migrations where version = 60`. The down itself refuses nothing.
-3. Switch `current` to the release before and start it once; its migrator sees 59 applied.
+To go back, after step 5's fence and recovery set, and only with the owner's review, run this
+with `psql` as the schema owner from a checkout of this release (the `\i` path is the
+repository's), in one transaction. The 0060 down refuses to run while a `whatsapp_user` row is
+stored, so the order matters: first every reference to those rows, then the rows, then the down,
+then the version.
+
+```sql
+begin;
+select set_config('app.platform', 'on', true);
+lock table identities in share row exclusive mode;
+create temporary table gone on commit drop as
+    select id, workspace_id from identities where channel = 'whatsapp_user';
+-- The two foreign keys to identities: a message's sender and a conversation's latest sender.
+update messages m set sender_identity_id = null from gone g
+    where m.workspace_id = g.workspace_id and m.sender_identity_id = g.id;
+update conversations c set last_inbound_identity_id = null from gone g
+    where c.workspace_id = g.workspace_id and c.last_inbound_identity_id = g.id;
+-- A merge's record of the identities it moved, which its undo puts back by id.
+update merges m set moved_snapshot = jsonb_set(m.moved_snapshot, '{identities}', coalesce(
+        (select jsonb_agg(e) from jsonb_array_elements(m.moved_snapshot->'identities') e
+         where not exists (select 1 from gone g
+                           where g.workspace_id = m.workspace_id and g.id::text = e->>'id')),
+        '[]'::jsonb))
+    where jsonb_typeof(m.moved_snapshot->'identities') = 'array'
+      and exists (select 1 from jsonb_array_elements(m.moved_snapshot->'identities') e
+                  join gone g on g.workspace_id = m.workspace_id and g.id::text = e->>'id');
+delete from identities i using gone g where i.workspace_id = g.workspace_id and i.id = g.id;
+\i rust/migrations/0060_whatsapp_user_erasure.down.sql
+delete from _sqlx_migrations where version = 60;
+commit;
+```
+
+A refusal or any error rolls all of it back. Then switch `current` to the release before and
+start it once; its migrator sees 59 applied.
+
+What is lost is the link between a person and their WhatsApp user id:
+
+- A person known by both their number and their id keeps the number. Their messages that came
+  by id keep their text but no longer name a sender, and replies go to the number again (the
+  release before sends to numbers only).
+- A person known only by their id is left with no identity. The release before shows them under
+  their name, or as a WhatsApp contact ("WhatsApp kişisi") without one, and refuses to answer them
+  (`reply_recipient_unavailable`). Their next message without a number fails on every sweep
+  again, as it did before 0060. A message from them with a number makes a new person by that
+  number, not linked to the old one.
+- Erasure in the release before cannot find their messages that came by id only. Erase anyone
+  who asked to be erased before going back.
+- Erasure tombstones of the kind stay (`erased_identities`); the release before never reads
+  them.
 
 ### Release note: Studio timestamps become RFC 3339 text
 

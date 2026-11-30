@@ -1,14 +1,18 @@
 -- A WhatsApp customer who writes with a username may come without their number, known only by
 -- their business-scoped user id (`messages[].from_user_id`, `contacts[].user_id`, a status's
 -- `recipient_user_id`); the inbox keeps it as an identity of kind `whatsapp_user`. Erasure must
--- find and mask such a customer's stored events too: `inbox_event_person` also matches the
--- user id of a message, its contact and a status in the `whatsapp_user` namespace (unscoped), and
--- `inbox_mask_personal` also masks `from_user_id`, `recipient_user_id` and `previous_user_id`
--- (a `contact.user_id` goes with `contact`, masked whole; a bare `user_id` is left alone: the
--- ledger's own payloads name members by it). `jt_app::usecases::inbox::erasure` holds the same
--- paths and keys. Both functions are replaced as 0025 (`inbox_mask_personal`) and 0043
--- (`inbox_event_person`) wrote them, these additions aside. Functions only: no table and no row
--- changes. Repeatable.
+-- find and mask such a customer's stored events too:
+-- - `inbox_event_person` also matches, in the `whatsapp_user` namespace (unscoped), the user id
+--   of a message, its contact and a status, and beside the WhatsApp Business app of an echo
+--   (`to_user_id`), a history message and an app contact;
+-- - `inbox_mask_personal` also masks the id and the parent id by every name Meta gives them
+--   (`from_user_id`, `recipient_user_id`, `previous_user_id`, `to_user_id`, `parent_user_id`,
+--   ...) and, inside a `system` message or a `context` object, the bare `user_id`, `new_wa_id`,
+--   `customer` and `identity`. A `contact.user_id` goes with `contact`, masked whole; a bare
+--   `user_id` elsewhere is left alone: the ledger's own payloads name members by it.
+-- `jt_app::usecases::inbox::erasure` holds the same paths and keys. Both functions are replaced
+-- as 0025 (`inbox_mask_personal`) and 0043 (`inbox_event_person`) wrote them, these additions
+-- aside. Functions only: no table and no row changes. Repeatable.
 create or replace function inbox_mask_personal(v jsonb) returns jsonb language plpgsql immutable as $$
 declare result jsonb; k text; item jsonb;
 begin
@@ -22,9 +26,18 @@ begin
                 'raw','row','recording','crm_id','internal_num','destination',
                 'author','provider_item','username','userName','customerName',
                 'thread','phone_number','full_name','first_name',
-                'from_user_id','recipient_user_id','previous_user_id'])
+                'from_user_id','recipient_user_id','previous_user_id','to_user_id','parent_user_id',
+                'from_parent_user_id','to_parent_user_id','recipient_parent_user_id',
+                'previous_parent_user_id','recipient_participant_user_id'])
                 or (k = 'message' and jsonb_typeof(item) = 'string') then
                 result := result || jsonb_build_object(k, '');
+            elsif k in ('system', 'context') and jsonb_typeof(item) = 'object' then
+                -- A WhatsApp system message (a number or a user id changed) and a shared history
+                -- message's context name the customer by bare keys.
+                result := result || jsonb_build_object(k, inbox_mask_personal(item) || coalesce(
+                    (select jsonb_object_agg(inner_key, '""'::jsonb) from jsonb_object_keys(item) inner_key
+                     where inner_key = any(array['user_id','new_wa_id','customer','identity'])),
+                    '{}'::jsonb));
             else result := result || jsonb_build_object(k, inbox_mask_personal(item)); end if;
         end loop;
         return result;
@@ -80,6 +93,12 @@ returns boolean language sql stable as $$
             -- written with or without the number, its contact, a status's recipient.
             (p#>>'{message,from_user_id}', 'whatsapp_user'),
             (p#>>'{contact,user_id}', 'whatsapp_user'),
+            -- Beside the WhatsApp Business app: what the business wrote them, their history, the
+            -- app's contact.
+            (p#>>'{echo,to_user_id}', 'whatsapp_user'),
+            (p#>>'{history_message,from_user_id}', 'whatsapp_user'),
+            (p#>>'{history_message,to_user_id}', 'whatsapp_user'),
+            (p#>>'{state_sync,contact,user_id}', 'whatsapp_user'),
             (p#>>'{status,recipient_user_id}', 'whatsapp_user'),
             -- A number onboarded beside the WhatsApp Business app (0024): its shared history (the
             -- thread is the customer's number), what the business wrote from the app, and the

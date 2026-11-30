@@ -941,9 +941,14 @@ async fn erasure_scrubs_a_whatsapp_customer_known_by_their_user_id() {
         json!({"message":{"from_user_id":USER_ID,"id":"wamid.U1","timestamp":"1790000000","type":"text","text":{"body":"private by id"}},"contact":{"profile":{"name":"Private Person","username":"private.user"},"user_id":USER_ID},"occurred_at":"2026-09-21T13:33:20Z"}),
         json!({"message":{"id":"wamid.U2","timestamp":"1790000000","type":"text","text":{"body":"private by contact"}},"contact":{"user_id":USER_ID}}),
         json!({"status":{"id":"wamid.S1","status":"delivered","recipient_user_id":USER_ID,"timestamp":"1790000000"}}),
+        // A system message: the customer's id changed; the new id sits under a bare key.
+        json!({"message":{"from_user_id":USER_ID,"id":"wamid.Y1","type":"system","system":{"body":"User changed from private","type":"user_changed_user_id","user_id":"TR.1000000000000000009","previous_user_id":USER_ID}}}),
+        // What the business wrote them from the WhatsApp Business app, without their number.
+        json!({"echo":{"id":"wamid.E2","to_user_id":USER_ID,"type":"text","text":{"body":"private echo"}}}),
     ] {
         let p = provider_erasure_payload("whatsapp_cloud", Provider::Meta, payload).await;
         assert!(!p.to_string().contains("1000000000000000001"), "{p}");
+        assert!(!p.to_string().contains("1000000000000000009"), "{p}");
         assert!(!p.to_string().to_lowercase().contains("private"), "{p}");
     }
 }
@@ -1048,7 +1053,7 @@ async fn a_ledger_payload_keeps_a_member_s_user_id_and_masks_a_customer_s() {
 #[tokio::test]
 async fn the_sql_mask_masks_what_the_rust_mask_masks() {
     let db = TestDb::new().await;
-    let sample = json!({
+    let mut sample = json!({
         "thread": "905321234567", "phone_number": "905321234567", "full_name": "A B",
         "first_name": "A", "business_number": "905550000000", "kind": "history",
         "history_message": {"from": "905321234567", "to": "905550000000", "id": "wamid.1",
@@ -1060,10 +1065,22 @@ async fn the_sql_mask_masks_what_the_rust_mask_masks() {
         "public": {"author": {"id": "5150", "name": "a"}, "external_id": "c-1", "text": "?"},
         "provider_item": {"id": "c-1"}, "username": "a", "userName": "A", "customerName": "A",
         "message": "string text", "entry": {"message": {"id": "m", "text": {"body": "hi"}}},
-        // A WhatsApp customer's business-scoped user id (0060); a bare `user_id` is a member's.
-        "wa": {"from_user_id": USER_ID, "recipient_user_id": USER_ID,
-            "previous_user_id": USER_ID, "user_id": "member-1"},
     });
+    // A WhatsApp customer's business-scoped user id (0060); a bare `user_id` is a member's.
+    let parent = "TR.ENT.1000000000000000001";
+    sample["wa"] = json!({"from_user_id": USER_ID, "recipient_user_id": USER_ID,
+        "previous_user_id": USER_ID, "user_id": "member-1", "to_user_id": USER_ID,
+        "parent_user_id": parent, "from_parent_user_id": parent, "to_parent_user_id": parent,
+        "recipient_parent_user_id": parent, "previous_parent_user_id": parent,
+        "recipient_participant_user_id": USER_ID});
+    // A system message names the new id and number by bare keys; so may a history message's
+    // context. A `system` that is no object (our own payloads) is no concern.
+    sample["wa"]["message"] = json!({"type": "system", "from_user_id": USER_ID, "system": {
+        "body": "User changed", "type": "user_changed_user_id", "user_id": USER_ID,
+        "previous_user_id": USER_ID, "wa_id": "905551110001", "new_wa_id": "905551110002",
+        "customer": "905551110001", "identity": "abc"}});
+    sample["wa"]["history_message"] = json!({"context": {"id": "wamid.C1", "user_id": USER_ID}});
+    sample["wa"]["ours"] = json!({"system": true, "user_id": "member-1"});
     let in_sql: Value = sqlx::query_scalar("select inbox_mask_personal($1)")
         .bind(&sample)
         .fetch_one(&db.pool)
@@ -1073,8 +1090,19 @@ async fn the_sql_mask_masks_what_the_rust_mask_masks() {
     erasure::mask_personal(&mut in_rust);
     assert_eq!(in_sql, in_rust);
     assert_eq!(in_sql["wa"]["user_id"], "member-1");
-    assert_eq!(in_sql["wa"]["from_user_id"], "");
-    assert_eq!(in_sql["wa"]["previous_user_id"], "");
+    assert_eq!(
+        in_sql["wa"]["ours"],
+        json!({"system": true, "user_id": "member-1"})
+    );
+    assert_eq!(
+        in_sql["wa"]["message"]["system"]["type"],
+        "user_changed_user_id"
+    );
+    assert_eq!(in_sql["wa"]["history_message"]["context"]["id"], "wamid.C1");
+    let text = in_sql.to_string();
+    assert!(!text.contains("1000000000000000001"), "{text}");
+    assert!(!text.contains("90555111000"), "{text}");
+    assert!(!text.contains("abc"), "{text}");
 }
 
 #[tokio::test]

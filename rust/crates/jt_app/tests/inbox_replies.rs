@@ -1856,8 +1856,9 @@ async fn add_identity(
     identity.id
 }
 
-/// The last customer message of conversation `id` came from `sender`.
-async fn last_from(w: &World, id: ConversationId, sender: IdentityId) {
+/// The last customer message of conversation `id`, `external`, came from `sender` (at the
+/// conversation's latest inbound time, the newest of those).
+async fn last_from(w: &World, id: ConversationId, sender: IdentityId, external: &str) {
     let m = Message {
         id: MessageId::new_v7(),
         workspace_id: w.ws,
@@ -1865,7 +1866,7 @@ async fn last_from(w: &World, id: ConversationId, sender: IdentityId) {
         direction: Direction::Inbound,
         author: Author::Customer,
         body: "by user id".into(),
-        external_id: Some("inbound-user-id".into()),
+        external_id: Some(external.into()),
         status: MsgStatus::Received,
         cost_minor: None,
         at: w.owner_ctx.now,
@@ -1902,11 +1903,11 @@ async fn a_customer_without_a_number_is_answered_at_their_user_id() {
     assert_eq!(sent_to(&c), [USER_ID]);
 }
 
-/// Whichever way the customer last wrote, a customer with one number is answered at it; with
-/// several numbers and a last message by user id, at that id.
+/// A customer whose last message came by number is answered at that number (`to`); once their
+/// last message came by user id, at that id (`recipient`), even with one number on the person
+/// (it may never have been tied to the id) and with several.
 #[tokio::test]
-async fn a_customer_with_a_number_is_answered_at_it_and_at_the_id_only_when_the_numbers_are_unsure()
-{
+async fn the_reply_goes_where_the_last_message_came_from() {
     let (w, id, c) = setup().await;
     let user = add_identity(&w, id, IdentityChannel::WhatsAppUser, USER_ID).await;
     c.push_send_text(Ok(SendReceipt {
@@ -1916,7 +1917,7 @@ async fn a_customer_with_a_number_is_answered_at_it_and_at_the_id_only_when_the_
     replies::reply(&w.deps, &w.owner_ctx, id, input(None))
         .await
         .unwrap();
-    last_from(&w, id, user).await;
+    last_from(&w, id, user, "inbound-by-id").await;
     c.push_send_text(Ok(SendReceipt {
         provider_id: "provider-user-2".into(),
         cost_minor: None,
@@ -1932,7 +1933,28 @@ async fn a_customer_with_a_number_is_answered_at_it_and_at_the_id_only_when_the_
     replies::reply(&w.deps, &w.owner_ctx, id, input(Some("third")))
         .await
         .unwrap();
-    assert_eq!(sent_to(&c), ["+905321234567", "+905321234567", USER_ID]);
+    // The customer writes again by number: the reply goes back to it.
+    let phone = w
+        .uow
+        .snapshot()
+        .inbox
+        .identities
+        .iter()
+        .find(|i| i.value_normalized == "+905321234567")
+        .unwrap()
+        .id;
+    last_from(&w, id, phone, "inbound-by-number").await;
+    c.push_send_text(Ok(SendReceipt {
+        provider_id: "provider-user-4".into(),
+        cost_minor: None,
+    }));
+    replies::reply(&w.deps, &w.owner_ctx, id, input(Some("fourth")))
+        .await
+        .unwrap();
+    assert_eq!(
+        sent_to(&c),
+        ["+905321234567", USER_ID, USER_ID, "+905321234567"]
+    );
 }
 
 /// A customer without a number known by two user ids and no last message is not guessed at:

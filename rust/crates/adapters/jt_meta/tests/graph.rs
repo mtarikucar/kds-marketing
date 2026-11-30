@@ -2650,7 +2650,7 @@ async fn whatsapp_sends_to_a_user_id_by_recipient() {
         })
     );
     assert_eq!(
-        jt_meta::whatsapp_address("US.ENT.11815799212886844830"),
+        jt_meta::whatsapp_address("US.ENT.1000000000000000010"),
         "recipient"
     );
     assert_eq!(jt_meta::whatsapp_address("905551111111"), "to");

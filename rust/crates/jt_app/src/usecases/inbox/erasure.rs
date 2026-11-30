@@ -193,6 +193,11 @@ pub(crate) async fn check_identity(
 /// `inbox_mask_personal`, a public item's envelope loses its `author` and `provider_item` whole,
 /// the providers' names (`username`, `userName`, `customerName`) and a string-valued `message`
 /// (Facebook's comment text; WhatsApp's `message` is an object, masked within).
+/// The bare keys that name a WhatsApp customer inside a `system` message or a `context` object:
+/// their new user id, their new number (older system messages), and Meta's customer and identity
+/// fields.
+const WHATSAPP_INNER: [&str; 4] = ["user_id", "new_wa_id", "customer", "identity"];
+
 pub fn mask_personal(value: &mut Value) {
     match value {
         Value::Object(map) => {
@@ -250,15 +255,34 @@ pub fn mask_personal(value: &mut Value) {
                             | "phone_number"
                             | "full_name"
                             | "first_name"
-                            // A WhatsApp customer's business-scoped user id (0060); a bare
-                            // `user_id` is a member's in our own payloads, and a contact's
-                            // goes with `contact`.
+                            // A WhatsApp customer's business-scoped user id and parent id
+                            // (0060), by every name Meta gives them; a bare `user_id` is a
+                            // member's in our own payloads (a contact's goes with `contact`,
+                            // a system message's and a context's below).
                             | "from_user_id"
                             | "recipient_user_id"
                             | "previous_user_id"
+                            | "to_user_id"
+                            | "parent_user_id"
+                            | "from_parent_user_id"
+                            | "to_parent_user_id"
+                            | "recipient_parent_user_id"
+                            | "previous_parent_user_id"
+                            | "recipient_participant_user_id"
                     )
                 {
                     *value = json!("");
+                } else if matches!(key.as_str(), "system" | "context") && value.is_object() {
+                    // A WhatsApp system message (a number or a user id changed) and a shared
+                    // history message's context name the customer by bare keys (0060).
+                    mask_personal(value);
+                    if let Some(inner) = value.as_object_mut() {
+                        for (k, v) in inner.iter_mut() {
+                            if WHATSAPP_INNER.contains(&k.as_str()) {
+                                *v = json!("");
+                            }
+                        }
+                    }
                 } else {
                     mask_personal(value);
                 }
@@ -330,9 +354,24 @@ pub fn event_identities(
         ("/sender/id", namespace),
         ("/recipient/id", namespace),
         ("/status/recipient_id", Some(IdentityChannel::Phone)),
-        // A WhatsApp customer's business-scoped user id, with or without their number (0060).
+        // A WhatsApp customer's business-scoped user id, with or without their number (0060):
+        // their message, its contact, a status, and beside the WhatsApp Business app what the
+        // business wrote them, their history and the app's contact.
         ("/message/from_user_id", Some(IdentityChannel::WhatsAppUser)),
         ("/contact/user_id", Some(IdentityChannel::WhatsAppUser)),
+        ("/echo/to_user_id", Some(IdentityChannel::WhatsAppUser)),
+        (
+            "/history_message/from_user_id",
+            Some(IdentityChannel::WhatsAppUser),
+        ),
+        (
+            "/history_message/to_user_id",
+            Some(IdentityChannel::WhatsAppUser),
+        ),
+        (
+            "/state_sync/contact/user_id",
+            Some(IdentityChannel::WhatsAppUser),
+        ),
         (
             "/status/recipient_user_id",
             Some(IdentityChannel::WhatsAppUser),
@@ -444,12 +483,23 @@ pub async fn scrub_inbound(
             erased = true;
         }
     }
+    // A WhatsApp message from a live number may carry the user id of a customer who was
+    // erased: that id alone is taken out, and the message stays its number's.
+    let numbered = payload
+        .pointer("/message/from")
+        .and_then(Value::as_str)
+        .is_some_and(|n| !n.trim().is_empty());
+    let mut stripped = false;
     if !erased {
         for (channel, value) in event_identities(cap.as_ref(), payload) {
             if r.erasure()
                 .is_erased_identity(channel, &identity_hash(channel, &value))
                 .await?
             {
+                if numbered && channel == IdentityChannel::WhatsAppUser {
+                    stripped = true;
+                    continue;
+                }
                 erased = true;
                 break;
             }
@@ -458,6 +508,12 @@ pub async fn scrub_inbound(
     if erased {
         mask_personal(payload);
         payload["erased_identity"] = json!(true);
+    } else if stripped {
+        for pointer in ["/message/from_user_id", "/contact/user_id"] {
+            if let Some(id) = payload.pointer_mut(pointer) {
+                *id = json!("");
+            }
+        }
     }
-    Ok(erased)
+    Ok(erased || stripped)
 }

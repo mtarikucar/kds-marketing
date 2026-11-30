@@ -1,5 +1,19 @@
 -- Reverts 0060_whatsapp_user_erasure: `inbox_mask_personal` as 0025 wrote it and
--- `inbox_event_person` as 0043 wrote it. Functions only: no table and no row changes. Repeatable.
+-- `inbox_event_person` as 0043 wrote it. The release before does not know the `whatsapp_user`
+-- identity kind and cannot read such a row: while one is stored the rollback is refused, before
+-- anything changes, and this migration stays (docs/operations/deployment.md gives the data step
+-- that comes first). The table is locked while it is checked. Functions only otherwise: no
+-- table and no row changes. Repeatable.
+do $$ declare previous text; has_rows boolean; begin
+    previous := current_setting('app.platform', true);
+    perform set_config('app.platform', 'on', true);
+    lock table identities in share row exclusive mode;
+    select exists(select 1 from identities where channel = 'whatsapp_user') into has_rows;
+    if has_rows then
+        raise exception 'whatsapp user erasure rollback refused: identities holds whatsapp_user rows that the release before cannot read';
+    end if;
+    perform set_config('app.platform', coalesce(previous, ''), true);
+end $$;
 create or replace function inbox_mask_personal(v jsonb) returns jsonb language plpgsql immutable as $$
 declare result jsonb; k text; item jsonb;
 begin
