@@ -1,0 +1,122 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "4444444444",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": { "display_phone_number": "905550000000", "phone_number_id": "5555555555" },
+            "contacts": [ { "profile": { "name": "Ayşe Örnek" }, "wa_id": "905551111111" } ],
+            "messages": [
+              {
+                "from": "905551111111",
+                "id": "wamid.TEST-TEXT-1",
+                "timestamp": "1790000300",
+                "type": "text",
+                "text": { "body": "Vazonuz kaç cm?" }
+              },
+              {
+                "from": "905551111111",
+                "id": "wamid.TEST-LOCATION-1",
+                "timestamp": "1790000301",
+                "type": "location",
+                "location": { "latitude": 41.0082, "longitude": 28.9784, "name": "Örnek Atölye", "address": "Örnek Sk. No:1, Kadıköy, İstanbul", "url": "https://example.invalid/place" }
+              },
+              {
+                "from": "905551111111",
+                "id": "wamid.TEST-CONTACTS-1",
+                "timestamp": "1790000302",
+                "type": "contacts",
+                "contacts": [
+                  {
+                    "name": { "formatted_name": "Mehmet Örnek", "first_name": "Mehmet", "last_name": "Örnek" },
+                    "phones": [ { "phone": "+90 555 222 33 44", "wa_id": "905552223344", "type": "CELL" } ],
+                    "emails": [ { "email": "mehmet@example.invalid", "type": "WORK" } ],
+                    "org": { "company": "Örnek Ltd" }
+                  }
+                ]
+              },
+              {
+                "from": "905551111111",
+                "id": "wamid.TEST-REACTION-1",
+                "timestamp": "1790000303",
+                "type": "reaction",
+                "reaction": { "message_id": "wamid.TEST-ECHO-TEXT-1", "emoji": "❤️" }
+              },
+              {
+                "from": "905551111111",
+                "id": "wamid.TEST-REACTION-2",
+                "timestamp": "1790000304",
+                "type": "reaction",
+                "reaction": { "message_id": "wamid.TEST-ECHO-TEXT-1", "emoji": "" }
+              },
+              {
+                "from": "905551111111",
+                "id": "wamid.TEST-ORDER-1",
+                "timestamp": "1790000305",
+                "type": "order",
+                "order": {
+                  "catalog_id": "7777777777",
+                  "text": "Hediye paketi olsun",
+                  "product_items": [
+                    { "product_retailer_id": "VAZO-01", "quantity": 2, "item_price": 450, "currency": "TRY" },
+                    { "product_retailer_id": "TABAK-07", "quantity": 1, "item_price": 99.9, "currency": "TRY" }
+                  ]
+                }
+              },
+              {
+                "from": "905551111111",
+                "id": "wamid.TEST-FORM-1",
+                "timestamp": "1790000306",
+                "type": "interactive",
+                "interactive": {
+                  "type": "nfm_reply",
+                  "nfm_reply": {
+                    "name": "flow",
+                    "body": "Sent",
+                    "response_json": "{\"flow_token\":\"INVENTED-FLOW-TOKEN\",\"olcu\":\"30 cm\",\"adet\":2}"
+                  }
+                }
+              },
+              {
+                "from": "905551111111",
+                "id": "wamid.TEST-UNSUPPORTED-1",
+                "timestamp": "1790000307",
+                "type": "unsupported",
+                "errors": [ { "code": 131051, "title": "Message type unknown", "message": "Message type unknown" } ]
+              }
+            ]
+          }
+        },
+        {
+          "field": "smb_message_echoes",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": { "display_phone_number": "905550000000", "phone_number_id": "5555555555" },
+            "message_echoes": [
+              {
+                "from": "905550000000",
+                "to": "905551111111",
+                "id": "wamid.TEST-ECHO-TEXT-1",
+                "timestamp": "1790000290",
+                "type": "text",
+                "text": { "body": "Merhaba, 30 cm ve 450 TL" }
+              },
+              {
+                "from": "905550000000",
+                "to": "905551111111",
+                "id": "wamid.TEST-ECHO-LOCATION-1",
+                "timestamp": "1790000291",
+                "type": "location",
+                "location": { "latitude": 41.0082, "longitude": 28.9784, "name": "Örnek Atölye" }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -248,6 +248,26 @@ pub trait MessageRepo: Send + Sync {
     /// (`usecases::inbox::media::backfill`): its file's marker in place of nothing. The
     /// conversation's revision and times stay: nothing happened in it.
     async fn fill_blank_body(&mut self, id: MessageId, body: &str) -> Result<bool, AppError>;
+    /// Gives message `id`, one the provider knows (it has a provider id, `external_id`) whose
+    /// body is exactly `expected`, the text `body`, and answers `true`; any other message (its
+    /// body changed meanwhile, no provider id, another workspace's, none of that id) is left as
+    /// it is and answers `false`. For what the provider says of a message after it was stored
+    /// (`usecases::inbox::consumer`): its sender deleted it (its body `[deleted]`), the business
+    /// edited it from the WhatsApp Business app. Nothing else of the message changes, and the
+    /// conversation's revision, order and times stay.
+    async fn replace_body(
+        &mut self,
+        id: MessageId,
+        expected: &str,
+        body: &str,
+    ) -> Result<bool, AppError>;
+    /// Gives message `id`, one the provider knows (it has a provider id), the body `deleted`
+    /// whatever its body is now, and answers `true`; one whose body is `deleted` already, one
+    /// without a provider id, another workspace's or none of that id is left as it is and answers
+    /// `false`. For a message its sender deleted (`usecases::inbox::consumer`): a body filled in
+    /// meanwhile (`MessageRepo::fill_blank_body`, by a page read) never survives the deletion.
+    /// Nothing else of the message changes, and the conversation's revision, order and times stay.
+    async fn delete_body(&mut self, id: MessageId, deleted: &str) -> Result<bool, AppError>;
 }
 
 #[async_trait]

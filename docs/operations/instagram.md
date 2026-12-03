@@ -125,13 +125,57 @@ latest 20 messages only, so an older file ends `failed` `expired`.
 | `file` | `[document]` | `document`, a download only |
 | `share`, `ig_post` | `[shared post: title]` (`[shared post]` without one) | its image, when Meta gives its address |
 | `reel`, `ig_reel` | `[reel: title]` (`[reel]`) | its video, when Meta gives its address |
-| `story_mention` | `[story mention]` | nothing: Meta's terms forbid storing its media |
+| `story_mention` | `[story mention]` | nothing: Meta's terms forbid storing its media (it can be looked at from the thread, below) |
 | a reply to the business's story (`reply_to.story`) | `[story reply]`, the text after it | nothing, as a mention |
 | Messenger link (`fallback`) | `[link: title]` | nothing |
 | view-once (`ephemeral`), `is_unsupported`, a template, a type not known | `[unsupported]` | nothing |
 
 A message received before this release with no text is given its marker, and its files are
 fetched, the first time its page is read in the panel; never for a person who was erased.
+
+### Stories, looked at from the thread
+
+A story mention and a story reply keep the story's address in their stored event only
+(`attachments[].payload.url` of the `story_mention`, `reply_to.story.url`). Meta's terms let the
+address be kept, forbid storing or caching the media, and ask for a placeholder once the story no
+longer renders (deleted, or past its 24 hours). So the panel offers "Hikâyeyi gör" on such a
+message: only when a person who may read the conversation (`inbox.work`) presses it, the server
+reads the address in memory (`GET /api/inbox/messages/{message_id}/story`, `inbox.message_story`,
+panel only): on Meta's media hosts only, over HTTPS, with no token, no redirect and no fresh
+address asked of Meta, at most 25 MiB, within 20 s. It answers the bytes themselves, from the
+panel's own origin, with the type they are (a JPEG, PNG, WebP or GIF image, or a video), never
+cached (`Cache-Control: no-store`) and never written to the file store; the address itself is
+never in the answer, so the browser never learns it. Each look is recorded (`inbox.story.opened`,
+the message and whether it was a mention or a reply, never the address). A story the address no
+longer serves, or bytes that are no image or video, is `CONFLICT` `story_unavailable`, and the
+panel says quietly "Bu hikâye artık görüntülenemiyor." At most 4 stories are read at once in the
+process; a look beyond them is `UPSTREAM_UNAVAILABLE` `story_busy` and the panel says to try again
+shortly, with a button that asks once more. Nothing is read for an erased person or
+from a masked event. A story is never shown to the automatic replies' model, and not to an agent
+over MCP in this release.
+
+Why through the server rather than handing the address to the browser: the panel's own policy
+(`frame-ancestors 'none'` only) would let an `<img>` load Meta's CDN directly, but the address
+would then sit in our answers' bodies and in each browser's history and network log, and each
+person's browser would call Meta's CDN itself; read by the server, the address never leaves it,
+the same host and size rules as every other Meta media fetch apply, and each look is recorded.
+
+### Unsent messages
+
+A customer who unsends a message (or the business, from the Instagram or Messenger app) makes Meta
+send its `mid` again with `message.is_deleted: true`. It is stored as `<mid>:deleted` (a `Status`
+of the message, never the message itself) and the message stored for that `mid` is deleted: its
+text becomes `[deleted]` ("Müşteri bu mesajı sildi", or "Bu mesajı sildin" for the business's own),
+its files' rows end `deleted` (`unsent`) and their bytes go from the store, and its stored event is
+masked as a person's erasure masks one (marked `unsent`, its raw delivery body removed: migration
+`0062_chat_content_every_kind`), so neither its text nor its attachments' addresses can be read
+again. A deletion for a message never stored stores nothing itself (an event not yet filed is
+masked and never filed); a message that comes after its deletion (Meta retried a delivery that
+failed on our side) finds it by its key and is filed as `[deleted]`, with no file, its event
+masked, opening no window and asking no reply. A deletion delivered twice is one. The raw body of
+the deletion's message's delivery is removed from whichever event of that delivery holds it (the
+events received with it at the same instant). A deletion opens no automatic reply and no reply window, and changes nothing already
+sent; the conversation's state, order and times stay.
 
 **Unverified (staging only):** whether `GET /{message-id}?fields=attachments` answers on
 `graph.instagram.com` (Meta's Instagram Login page shows only `id,created_time,from,to,message`);

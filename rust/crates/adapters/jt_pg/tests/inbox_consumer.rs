@@ -469,3 +469,21 @@ async fn blank_bodies_are_filled_once() {
     )))
     .await;
 }
+
+#[tokio::test]
+async fn bodies_are_replaced_only_from_what_they_were() {
+    let db = jt_testkit::TestDb::new().await;
+    jt_testkit::inbox_contract::bodies_are_replaced_only_from_what_they_were(Arc::new(
+        jt_pg::PgUnitOfWork::new(db.pool.clone()),
+    ))
+    .await;
+}
+
+#[tokio::test]
+async fn an_unsent_events_payload_is_masked_once() {
+    let db = jt_testkit::TestDb::new().await;
+    jt_testkit::inbox_contract::an_unsent_events_payload_is_masked_once(Arc::new(
+        jt_pg::PgUnitOfWork::new(db.pool.clone()),
+    ))
+    .await;
+}

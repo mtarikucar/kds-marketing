@@ -4040,3 +4040,303 @@ pub async fn blank_bodies_are_filled_once(uow: Arc<dyn UnitOfWork>) {
         updated
     );
 }
+
+/// A message the provider knows takes a new body only from the body it has (`MessageRepo::
+/// replace_body`), and the deleted mark whatever its body is (`MessageRepo::delete_body`): a body
+/// changed meanwhile (for an edit), a message without a provider id, another workspace's or an
+/// unknown one is left as it is; nothing else of the message changes and the conversation's time
+/// does not move.
+pub async fn bodies_are_replaced_only_from_what_they_were(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow).await;
+    let cap = f.capability().await;
+    let p = f.insert_person("Ornek").await;
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let c = t
+        .conversations()
+        .upsert_on_inbound(f.conversation(p.id, cap))
+        .await
+        .unwrap();
+    let known = Message {
+        external_id: Some("provider-known".into()),
+        body: "Merhaba, 450 TL".into(),
+        ..f.message(c.id)
+    };
+    let ours = Message {
+        external_id: None,
+        body: "Merhaba".into(),
+        ..f.message(c.id)
+    };
+    t.messages().insert_if_new(known.clone()).await.unwrap();
+    t.messages().insert_if_new(ours.clone()).await.unwrap();
+    t.commit().await.unwrap();
+    let updated = {
+        let mut t = f.uow.tenant(f.ws).await.unwrap();
+        t.conversations()
+            .get(c.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .updated_at
+    };
+
+    let mut t = f.uow.tenant(f.other).await.unwrap();
+    assert!(
+        !t.messages()
+            .replace_body(known.id, "Merhaba, 450 TL", "[deleted]")
+            .await
+            .unwrap()
+    );
+    drop(t);
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    assert!(
+        !t.messages()
+            .replace_body(known.id, "Merhaba", "[deleted]")
+            .await
+            .unwrap(),
+        "not the body it has"
+    );
+    assert!(
+        !t.messages()
+            .replace_body(ours.id, "Merhaba", "[deleted]")
+            .await
+            .unwrap(),
+        "no provider id"
+    );
+    assert!(
+        !t.messages()
+            .replace_body(MessageId::new_v7(), "x", "[deleted]")
+            .await
+            .unwrap()
+    );
+    assert!(
+        t.messages()
+            .replace_body(known.id, "Merhaba, 450 TL", "Merhaba, 500 TL")
+            .await
+            .unwrap()
+    );
+    assert!(
+        t.messages()
+            .replace_body(known.id, "Merhaba, 500 TL", "[deleted]")
+            .await
+            .unwrap()
+    );
+    t.commit().await.unwrap();
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    assert_eq!(
+        t.messages().get(known.id).await.unwrap().unwrap(),
+        Message {
+            body: "[deleted]".into(),
+            ..known
+        }
+    );
+    assert_eq!(t.messages().get(ours.id).await.unwrap().unwrap(), ours);
+    assert_eq!(
+        t.conversations()
+            .get(c.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .updated_at,
+        updated
+    );
+    drop(t);
+
+    // A deletion (`MessageRepo::delete_body`) marks a message whatever its body is now, once;
+    // never one without a provider id, nor another workspace's.
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let shared = Message {
+        external_id: Some("provider-shared".into()),
+        body: "[shared post: Yeni sezon]".into(),
+        ..f.message(c.id)
+    };
+    t.messages().insert_if_new(shared.clone()).await.unwrap();
+    t.commit().await.unwrap();
+    let updated = {
+        let mut t = f.uow.tenant(f.ws).await.unwrap();
+        t.conversations()
+            .get(c.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .updated_at
+    };
+    let mut t = f.uow.tenant(f.other).await.unwrap();
+    assert!(
+        !t.messages()
+            .delete_body(shared.id, "[deleted]")
+            .await
+            .unwrap()
+    );
+    drop(t);
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    assert!(
+        !t.messages()
+            .delete_body(ours.id, "[deleted]")
+            .await
+            .unwrap()
+    );
+    assert!(
+        t.messages()
+            .delete_body(shared.id, "[deleted]")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !t.messages()
+            .delete_body(shared.id, "[deleted]")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !t.messages()
+            .delete_body(known.id, "[deleted]")
+            .await
+            .unwrap()
+    );
+    t.commit().await.unwrap();
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    assert_eq!(
+        t.messages().get(shared.id).await.unwrap().unwrap(),
+        Message {
+            body: "[deleted]".into(),
+            ..shared
+        }
+    );
+    assert_eq!(t.messages().get(ours.id).await.unwrap().unwrap(), ours);
+    assert_eq!(
+        t.conversations()
+            .get(c.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .updated_at,
+        updated
+    );
+}
+
+/// The event of a message its sender deleted is masked once (`InboundEventRepo::mask_unsent`):
+/// its payload as an erasure masks one, marked `unsent`, and its delivery's raw body gone, which
+/// the delivery's first event holds (its siblings share its receive time); nothing else of it
+/// changes, and another delivery keeps its raw body. Again, another workspace's, or an unknown
+/// one: nothing.
+pub async fn an_unsent_events_payload_is_masked_once(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow).await;
+    let cap = f.capability().await;
+    let payload = json!({"messaging": {
+        "sender": {"id": "3000000000000001"},
+        "recipient": {"id": "17841400000000001"},
+        "timestamp": 1790000040000u64,
+        "message": {"mid": "m_1", "text": "Bunun fiyatı 450 TL mi?",
+            "attachments": [{"type": "image", "payload": {"url": "https://lookaside.fbsbx.com/x"}}]}
+    }});
+    let event = |external: &str, payload: serde_json::Value, at| InboundEvent {
+        id: InboundEventId::new_v7(),
+        workspace_id: f.ws,
+        provider: Provider::Meta,
+        capability_id: Some(cap),
+        external_id: external.into(),
+        kind: EventKind::Message,
+        payload,
+        received_at: at,
+        processed_at: Some(FIXED_NOW),
+    };
+    let later = FIXED_NOW + Duration::seconds(5);
+    // The delivery's raw body is kept beside its first event (`m_0`), not beside `m_1`.
+    let first = event(
+        "m_0",
+        json!({"messaging": {"message": {"mid": "m_0", "text": "x"}}}),
+        FIXED_NOW,
+    );
+    let deleted = event("m_1", payload.clone(), FIXED_NOW);
+    let sibling = event(
+        "m_2",
+        json!({"messaging": {"message": {"mid": "m_2", "text": "x"}}}),
+        FIXED_NOW,
+    );
+    let apart = event(
+        "m_3",
+        json!({"messaging": {"message": {"mid": "m_3", "text": "y"}}}),
+        later,
+    );
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    for (e, raw) in [
+        (&first, Some(b"one delivery naming m_1".to_vec())),
+        (&deleted, None),
+        (&sibling, None),
+        (&apart, Some(b"another delivery".to_vec())),
+    ] {
+        t.inbound_events()
+            .insert_if_new(e.clone(), raw)
+            .await
+            .unwrap();
+    }
+    t.commit().await.unwrap();
+
+    let mut t = f.uow.tenant(f.other).await.unwrap();
+    assert!(!t.inbound_events().mask_unsent(deleted.id).await.unwrap());
+    drop(t);
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    assert!(
+        !t.inbound_events()
+            .mask_unsent(InboundEventId::new_v7())
+            .await
+            .unwrap()
+    );
+    assert!(t.inbound_events().mask_unsent(deleted.id).await.unwrap());
+    assert!(!t.inbound_events().mask_unsent(deleted.id).await.unwrap());
+    t.commit().await.unwrap();
+
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let masked = t
+        .inbound_events()
+        .find_external(Provider::Meta, "m_1")
+        .await
+        .unwrap()
+        .unwrap();
+    let mut expected = payload;
+    jt_app::usecases::inbox::erasure::mask_personal(&mut expected);
+    expected["unsent"] = json!(true);
+    assert_eq!(
+        masked,
+        InboundEvent {
+            payload: expected,
+            ..deleted.clone()
+        }
+    );
+    assert!(!masked.payload.to_string().contains("450"));
+    assert!(!masked.payload.to_string().contains("lookaside"));
+    // The others keep their payloads.
+    assert_eq!(
+        t.inbound_events()
+            .find_external(Provider::Meta, "m_3")
+            .await
+            .unwrap()
+            .unwrap(),
+        apart
+    );
+    assert_eq!(
+        t.inbound_events()
+            .find_external(Provider::Meta, "m_2")
+            .await
+            .unwrap()
+            .unwrap(),
+        sibling
+    );
+    // No raw body of that delivery is left; another delivery's stays.
+    assert_eq!(
+        t.inbound_events()
+            .purge_raw_before(FIXED_NOW + Duration::seconds(1))
+            .await
+            .unwrap(),
+        0,
+        "the delivery of m_1 keeps no raw body"
+    );
+    assert_eq!(
+        t.inbound_events()
+            .purge_raw_before(later + Duration::seconds(1))
+            .await
+            .unwrap(),
+        1,
+        "another delivery keeps its own"
+    );
+}

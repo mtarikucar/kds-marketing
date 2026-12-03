@@ -253,6 +253,47 @@ impl InboundEventRepo for PgTenantRepos {
         }
     }
 
+    async fn mask_unsent(&mut self, id: InboundEventId) -> Result<bool, AppError> {
+        let ws = self.workspace_id();
+        // The raw body is a whole delivery, kept once per delivery and workspace beside the first
+        // event it stored, whose siblings share its `received_at` (`usecases::webhook`): the
+        // raw body of every event of the provider received at that instant goes, whichever of
+        // them holds it (found through `inbound_events_raw_received_idx`; the guard lets a raw
+        // body be removed at any time).
+        sqlx::query(
+            "update inbound_events set raw = null where workspace_id = $1 and raw is not null \
+             and (provider, received_at) = (select provider, received_at from inbound_events \
+              where workspace_id = $1 and id = $2 and coalesce(payload->>'unsent', '') <> 'true')",
+        )
+        .bind(ws.as_uuid())
+        .bind(id.as_uuid())
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "remove an unsent message's raw delivery"))?;
+        // The guard lets exactly this event's payload be masked so while the setting names it
+        // (`0062_chat_content_every_kind`); the setting is cleared again at once.
+        sqlx::query("select set_config('jeeta.unsent_event_id', $1, true)")
+            .bind(id.to_string())
+            .execute(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "scope an unsent message's masking"))?;
+        let done = sqlx::query(
+            "update inbound_events set raw = null, \
+             payload = inbox_mask_personal(payload) || '{\"unsent\": true}'::jsonb \
+             where workspace_id = $1 and id = $2 and coalesce(payload->>'unsent', '') <> 'true'",
+        )
+        .bind(ws.as_uuid())
+        .bind(id.as_uuid())
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "mask an unsent message's event"));
+        sqlx::query("select set_config('jeeta.unsent_event_id', '', true)")
+            .execute(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "scope an unsent message's masking"))?;
+        Ok(done?.rows_affected() == 1)
+    }
+
     async fn purge_raw_before(&mut self, cutoff: OffsetDateTime) -> Result<u64, AppError> {
         let ws = self.workspace_id();
         let done = sqlx::query(

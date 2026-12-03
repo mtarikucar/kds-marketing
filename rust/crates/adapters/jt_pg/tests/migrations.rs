@@ -54,8 +54,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0061_chat_files_every_channel`.
-const MIGRATIONS: i64 = 61;
+/// Migrations `0001_foundation` through `0062_chat_content_every_kind`.
+const MIGRATIONS: i64 = 62;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -273,6 +273,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0062_chat_content_every_kind",
         "0061_chat_files_every_channel",
         "0060_whatsapp_user_erasure",
         "0059_content_studio_redaction",
@@ -1404,6 +1405,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0059_content_studio_redaction.up.sql"),
         include_str!("../../../../migrations/0060_whatsapp_user_erasure.up.sql"),
         include_str!("../../../../migrations/0061_chat_files_every_channel.up.sql"),
+        include_str!("../../../../migrations/0062_chat_content_every_kind.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1441,6 +1443,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0062_chat_content_every_kind.down.sql"),
         include_str!("../../../../migrations/0061_chat_files_every_channel.down.sql"),
         include_str!("../../../../migrations/0060_whatsapp_user_erasure.down.sql"),
         include_str!("../../../../migrations/0059_content_studio_redaction.down.sql"),
@@ -2909,6 +2912,13 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "chat content 0062",
+        "0062_chat_content_every_kind",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -4856,11 +4866,19 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     }
     t.commit().await.unwrap();
 
-    // As `docs/operations/deployment.md` says, then once more: the down repeats.
+    // As `docs/operations/deployment.md` says (0062 first: it is the newer), then once more: the
+    // down repeats.
     let docs = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "chat content 0062",
+        "0062_chat_content_every_kind",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -4869,7 +4887,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 1);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 2);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<(Uuid, String)> = sqlx::query_as(
         "select id, kind from message_media where workspace_id = $1 order by position",
@@ -4895,7 +4913,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     assert!(refused.is_err(), "0055's kinds are back");
     drop(tx);
 
-    // The release deployed again: its migrator applies 0061 once more, which repeats.
+    // The release deployed again: its migrator applies 0061 (and 0062) once more, which repeats.
     jt_pg::migrate_up(&db.pool).await.unwrap();
     sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
     assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
@@ -4923,4 +4941,97 @@ async fn going_back_as_documented(pool: &PgPool, docs: &str, title: &str, name: 
         .execute(pool)
         .await
         .unwrap();
+}
+
+/// `0062_chat_content_every_kind` takes a file whose message its sender deleted (`deleted`,
+/// `unsent`) and lets exactly an unsent event's mask through the guard. Its down deletes those
+/// rows (the release before cannot read the reason), puts back 0055's reasons (`unsent` is
+/// refused again) and 0008's guard (the mask is refused again) and 0060's mask; it repeats, and
+/// the up runs again over it.
+#[tokio::test]
+async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
+    use jt_app::ports::UnitOfWork;
+    use jt_app::ports::message_media::{MediaReason, MediaState, MessageMediaRow};
+    use jt_testkit::message_media_contract::{pending, stored};
+    let db = TestDb::new().await; // already migrated up, 0062 included
+    let dir = migrations_dir();
+    let up = std::fs::read_to_string(dir.join("0062_chat_content_every_kind.up.sql")).unwrap();
+    let down = std::fs::read_to_string(dir.join("0062_chat_content_every_kind.down.sql")).unwrap();
+    let uow = std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone()));
+    let f = jt_testkit::inbox_contract::Fixture::new(uow.clone()).await;
+    let cap = f.capability().await;
+    let person = f.insert_person("Ornek").await;
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    let c = t
+        .conversations()
+        .upsert_on_inbound(f.conversation(person.id, cap))
+        .await
+        .unwrap();
+    let m = f.message(c.id);
+    t.messages().insert_if_new(m.clone()).await.unwrap();
+    let kept = stored(pending(cap, m.id, 0, 0), 1, 10);
+    let unsent = MessageMediaRow {
+        state: MediaState::Deleted,
+        reason: Some(MediaReason::Unsent),
+        deleted_at: Some(jt_testkit::fakes::FIXED_NOW),
+        provider_media_id: None,
+        ..pending(cap, m.id, 1, 0)
+    };
+    for row in [&kept, &unsent] {
+        assert!(
+            t.message_media().insert_if_new(row).await.unwrap(),
+            "{row:?}"
+        );
+    }
+    t.commit().await.unwrap();
+
+    let docs = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
+    )
+    .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "chat content 0062",
+        "0062_chat_content_every_kind",
+    )
+    .await;
+    sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 1);
+    let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
+    let left: Vec<Uuid> = sqlx::query_scalar(
+        "select id from message_media where workspace_id = $1 order by position",
+    )
+    .bind(f.ws.as_uuid())
+    .fetch_all(tx.conn())
+    .await
+    .unwrap();
+    assert_eq!(left, [kept.id]);
+    let refused = sqlx::query(
+        "update message_media set state = 'deleted', reason = 'unsent', deleted_at = now(), \
+         file_id = null, mime = null, sha256 = null, stored_at = null where id = $1",
+    )
+    .bind(kept.id)
+    .execute(tx.conn())
+    .await;
+    assert!(refused.is_err(), "0055's reasons are back");
+    drop(tx);
+    let masked: serde_json::Value =
+        sqlx::query_scalar("select inbox_mask_personal('{\"response_json\": \"x\"}'::jsonb)")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(masked["response_json"], "x", "0060's mask is back");
+
+    // The release deployed again: its migrator applies 0062 once more, which repeats.
+    jt_pg::migrate_up(&db.pool).await.unwrap();
+    sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    assert!(t.message_media().insert_if_new(&unsent).await.unwrap());
+    assert_eq!(
+        t.message_media().get(kept.id).await.unwrap(),
+        Some(kept.clone())
+    );
+    t.commit().await.unwrap();
 }

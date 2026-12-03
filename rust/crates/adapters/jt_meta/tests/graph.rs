@@ -4901,3 +4901,83 @@ async fn instagram_login_probe_says_whether_insights_are_granted() {
         .await;
     assert_eq!(p.facts["insights"], json!(true));
 }
+
+/// A story is read from its address alone: no token, no redirect, no fresh address asked for, on
+/// Meta's media hosts only; once the address no longer serves it, it is gone.
+#[tokio::test]
+async fn a_story_is_read_from_its_address_alone_and_is_gone_once_it_no_longer_serves() {
+    let r = rig().await;
+    let m = &r.mock;
+    let story = m.base("/cdn/ig_messaging_cdn/?asset_id=5&signature=s");
+    m.on(
+        "GET",
+        "/cdn/ig_messaging_cdn/",
+        raw(200, "\u{ff}\u{d8}").with_header("content-type", "image/jpeg"),
+    );
+    let ig = public("instagram_dm", Some(IG));
+    let media = r
+        .meta
+        .fetch_story(&ig, story.as_str(), 1024)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(media.mime, "image/jpeg");
+    let download = m.request("GET", "/cdn/ig_messaging_cdn/");
+    assert_eq!(
+        download.bearer(),
+        None,
+        "no token goes to a story's address"
+    );
+    assert_eq!(download.param("access_token"), None);
+    assert_eq!(m.recorded().len(), 1);
+
+    // An expired story (a refusal, a redirect): gone, and Graph is never asked for it again.
+    m.clear();
+    let expired = m.base("/cdn/expired?oe=1");
+    m.on("GET", "/cdn/expired", raw(403, "URL signature expired"));
+    let moved = m.base("/cdn/moved");
+    m.on(
+        "GET",
+        "/cdn/moved",
+        raw(302, "").with_header("location", m.base("/cdn/elsewhere").as_str()),
+    );
+    for address in [expired.as_str(), moved.as_str()] {
+        let e = r.meta.fetch_story(&ig, address, 1024).await;
+        assert_eq!(kind_of(e), "permanent", "{address}");
+    }
+    assert!(m.requests("GET", "/cdn/elsewhere").is_empty());
+    assert!(
+        m.recorded().iter().all(|q| q.path.starts_with("/cdn/")),
+        "only the addresses were asked: {:?}",
+        m.recorded()
+    );
+
+    // Off Meta's media hosts, nothing is asked at all; larger than allowed is refused.
+    m.clear();
+    for address in [
+        "https://media.example.invalid/story.jpg",
+        "http://lookaside.fbsbx.com/story.jpg",
+        "https://user:pass@scontent.xx.fbcdn.net/story.jpg",
+        "",
+    ] {
+        let e = r.meta.fetch_story(&ig, address, 1024).await;
+        assert_eq!(kind_of(e), "permanent", "{address}");
+    }
+    assert!(m.recorded().is_empty());
+    let e = r
+        .meta
+        .fetch_story(&ig, story.as_str(), 1)
+        .await
+        .unwrap_err();
+    assert!(format!("{e:?}").contains("too large"), "{e:?}");
+    // Another kind asks nothing.
+    m.clear();
+    assert_eq!(
+        r.meta
+            .fetch_story(&public("whatsapp_cloud", Some(PHONE)), story.as_str(), 1024)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(m.recorded().is_empty());
+}

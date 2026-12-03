@@ -1,5 +1,5 @@
-//! `message_media` (migrations `0055_message_media`, `0061_chat_files_every_channel`): the files
-//! of chat messages.
+//! `message_media` (migrations `0055_message_media`, `0061_chat_files_every_channel`,
+//! `0062_chat_content_every_kind`): the files of chat messages.
 //! The table's checks and composite foreign keys hold the rules of
 //! `jt_app::ports::message_media`; a write that breaks one, or names a message or capability of no
 //! row of the workspace, is `INTERNAL`.
@@ -372,5 +372,38 @@ impl MessageMediaRepo for PgTenantRepos {
         .await
         .map_err(|e| map_sqlx(e, "list kept message media"))?;
         Ok(found.into_iter().map(FileId).collect())
+    }
+
+    async fn delete_for_message(
+        &mut self,
+        message: MessageId,
+        reason: MediaReason,
+        at: OffsetDateTime,
+    ) -> Result<Vec<FileId>, AppError> {
+        if reason.fails() {
+            return Err(invalid());
+        }
+        let rows: Vec<(Option<Uuid>, String, String)> = sqlx::query_as(
+            "with targets as ( \
+                 select id, file_id, state, source from message_media \
+                 where workspace_id = $1 and message_id = $2 and state <> 'deleted') \
+             update message_media mm set filename = '', provider_media_id = null, \
+                 state = 'deleted', reason = $3, deleted_at = $4, file_id = null, mime = null, \
+                 sha256 = null, stored_at = null, next_attempt_at = null \
+             from targets t where mm.workspace_id = $1 and mm.id = t.id \
+             returning t.file_id, t.state, t.source",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(message.as_uuid())
+        .bind(reason.key())
+        .bind(at)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| refused(e, "delete a message's media"))?;
+        Ok(rows
+            .into_iter()
+            .filter(|(_, state, source)| state == "stored" && source == "provider")
+            .filter_map(|(file, _, _)| file.map(FileId))
+            .collect())
     }
 }

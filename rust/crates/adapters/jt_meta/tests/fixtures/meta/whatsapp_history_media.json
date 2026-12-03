@@ -1,0 +1,72 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "4444444444",
+      "changes": [
+        {
+          "field": "history",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": { "display_phone_number": "905550000000", "phone_number_id": "5555555555" },
+            "history": [
+              {
+                "metadata": { "phase": 0, "chunk_order": 1, "progress": 100 },
+                "threads": [
+                  {
+                    "id": "905551111111",
+                    "messages": [
+                      {
+                        "from": "905551111111",
+                        "id": "wamid.TEST-HISTORY-PHOTO-1",
+                        "timestamp": "1789990000",
+                        "type": "media_placeholder",
+                        "history_context": { "status": "READ" }
+                      },
+                      {
+                        "from": "905551111111",
+                        "id": "wamid.TEST-HISTORY-PLACE-1",
+                        "timestamp": "1789990001",
+                        "type": "location",
+                        "location": { "latitude": 41.0, "longitude": 29.0 },
+                        "history_context": { "status": "READ" }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "4444444444",
+      "changes": [
+        {
+          "field": "history",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": { "display_phone_number": "905550000000", "phone_number_id": "5555555555" },
+            "messages": [
+              {
+                "from": "905551111111",
+                "id": "wamid.TEST-HISTORY-PHOTO-1",
+                "timestamp": "1789990000",
+                "type": "image",
+                "image": { "caption": "Bunun gibi", "mime_type": "image/jpeg", "sha256": "INVENTED", "id": "1500000000000201" }
+              },
+              {
+                "from": "905550000000",
+                "id": "wamid.TEST-HISTORY-OWN-1",
+                "timestamp": "1789990002",
+                "type": "image",
+                "image": { "mime_type": "image/jpeg", "sha256": "INVENTED", "id": "1500000000000202" }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

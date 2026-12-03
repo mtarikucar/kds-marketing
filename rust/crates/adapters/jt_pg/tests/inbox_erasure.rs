@@ -1082,6 +1082,11 @@ async fn the_sql_mask_masks_what_the_rust_mask_masks() {
         "customer": "905551110001", "identity": "abc"}});
     sample["wa"]["history_message"] = json!({"context": {"id": "wamid.C1", "user_id": USER_ID}});
     sample["wa"]["ours"] = json!({"system": true, "user_id": "member-1"});
+    // A form's answers and an order's items (0062).
+    sample["wa"]["form"] = json!({"type": "interactive", "interactive": {"type": "nfm_reply",
+        "nfm_reply": {"name": "flow", "body": "Sent", "response_json": "{\"il\":\"Kadikoy\"}"}}});
+    sample["wa"]["order"] = json!({"type": "order", "order": {"catalog_id": "7", "text": "Not",
+        "product_items": [{"product_retailer_id": "VAZO-01", "quantity": 2}]}});
     let in_sql: Value = sqlx::query_scalar("select inbox_mask_personal($1)")
         .bind(&sample)
         .fetch_one(&db.pool)
@@ -1104,6 +1109,81 @@ async fn the_sql_mask_masks_what_the_rust_mask_masks() {
     assert!(!text.contains("1000000000000000001"), "{text}");
     assert!(!text.contains("90555111000"), "{text}");
     assert!(!text.contains("abc"), "{text}");
+    assert!(!text.contains("Kadikoy"), "{text}");
+    assert!(!text.contains("VAZO-01"), "{text}");
+    assert_eq!(in_sql["wa"]["order"]["order"]["catalog_id"], "7");
+}
+
+/// The guard lets an unsent message's event be masked (0062) only as `mask_unsent` masks it:
+/// the event the transaction's setting names, its payload masked and marked `unsent`, its raw
+/// body removed. Any other change of the payload is refused, with the setting or without it.
+#[tokio::test]
+async fn an_unsent_events_mask_is_the_only_payload_change_the_guard_lets_through() {
+    let w = setup().await;
+    let ws = w.ctx.workspace_id;
+    let payload = json!({"messaging": {"message": {"mid": "m_9", "text": "Private"}}});
+    let id = event(&w, ws, "m_9", payload.clone(), b"raw").await;
+    let other = event(&w, ws, "m_10", payload.clone(), b"raw two").await;
+    let masked = {
+        let mut p = payload.clone();
+        erasure::mask_personal(&mut p);
+        p["unsent"] = json!(true);
+        p
+    };
+    for (setting, target, new_payload, raw_null) in [
+        // No setting.
+        (None, id, masked.clone(), true),
+        // The setting names another event.
+        (Some(other), id, masked.clone(), true),
+        // Not the mask: the text kept, or another mark.
+        (
+            Some(id),
+            id,
+            json!({"messaging": {"message": {"mid": "m_9", "text": "Private"}}, "unsent": true}),
+            true,
+        ),
+        (Some(id), id, json!({"person_id": "x"}), true),
+        // The raw body kept.
+        (Some(id), id, masked.clone(), false),
+    ] {
+        let mut tx = TenantTx::begin(&w.db.pool, ws).await.unwrap();
+        if let Some(named) = setting {
+            sqlx::query("select set_config('jeeta.unsent_event_id', $1, true)")
+                .bind(named.to_string())
+                .execute(tx.conn())
+                .await
+                .unwrap();
+        }
+        let sql = if raw_null {
+            "update inbound_events set payload=$3, raw=null where workspace_id=$1 and id=$2"
+        } else {
+            "update inbound_events set payload=$3 where workspace_id=$1 and id=$2"
+        };
+        let err = sqlx::query(sql)
+            .bind(ws.as_uuid())
+            .bind(target.as_uuid())
+            .bind(&new_payload)
+            .execute(tx.conn())
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("append-only"),
+            "{new_payload}: {err}"
+        );
+    }
+    let mut tx = TenantTx::begin(&w.db.pool, ws).await.unwrap();
+    sqlx::query("select set_config('jeeta.unsent_event_id', $1, true)")
+        .bind(id.to_string())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    sqlx::query("update inbound_events set payload=$3, raw=null where workspace_id=$1 and id=$2")
+        .bind(ws.as_uuid())
+        .bind(id.as_uuid())
+        .bind(&masked)
+        .execute(tx.conn())
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

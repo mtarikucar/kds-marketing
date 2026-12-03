@@ -583,3 +583,112 @@ pub async fn every_channels_files_keep_the_rules(uow: Arc<dyn UnitOfWork>) {
         assert_eq!(e.code, ErrorCode::Internal, "{row:?}");
     }
 }
+
+/// A message its sender deleted (`0062_chat_content_every_kind`): each of its rows not yet
+/// `deleted` ends `deleted` with the reason given (`unsent`), losing its name, media id, file and
+/// types; a row deleted before keeps its own reason; only the files the store held for the inbox
+/// (from the provider) are answered, never an upload's; another workspace changes nothing; a
+/// reason only a `failed` row gives is refused; a second call changes nothing more.
+pub async fn a_deleted_messages_files_end_deleted(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow).await;
+    let cap = f.capability().await;
+    let (_, message) = thread(&f, cap, "Ornek").await;
+    let (_, other_message) = thread(&f, cap, "Baska").await;
+    let photo = stored(pending(cap, message, 0, 0), 1, 100);
+    let waiting = MessageMediaRow {
+        kind: MediaKind::Document,
+        filename: "teklif.pdf".into(),
+        ..pending(cap, message, 1, 0)
+    };
+    let upload = MessageMediaRow {
+        direction: MediaDirection::Outbound,
+        source: MediaSource::Upload,
+        ..stored(pending(cap, message, 2, 0), 1, 50)
+    };
+    let gone_before = MessageMediaRow {
+        state: MediaState::Deleted,
+        reason: Some(MediaReason::Retention),
+        deleted_at: Some(at(2)),
+        provider_media_id: None,
+        ..pending(cap, message, 3, 0)
+    };
+    let untouched = stored(pending(cap, other_message, 0, 0), 1, 70);
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    for row in [&photo, &waiting, &upload, &gone_before, &untouched] {
+        assert!(
+            t.message_media().insert_if_new(row).await.unwrap(),
+            "{row:?}"
+        );
+    }
+    t.commit().await.unwrap();
+
+    // Another workspace's bundle sees no rows of it.
+    let mut t = f.uow.tenant(f.other).await.unwrap();
+    assert!(
+        t.message_media()
+            .delete_for_message(message, MediaReason::Unsent, at(9))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    t.commit().await.unwrap();
+
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let e = t
+        .message_media()
+        .delete_for_message(message, MediaReason::Expired, at(9))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Internal);
+    drop(t);
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let gone = t
+        .message_media()
+        .delete_for_message(message, MediaReason::Unsent, at(9))
+        .await
+        .unwrap();
+    assert_eq!(gone, [photo.file_id.unwrap()]);
+    assert!(
+        t.message_media()
+            .delete_for_message(message, MediaReason::Unsent, at(10))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    t.commit().await.unwrap();
+
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let rows = t.message_media().for_messages(&[message]).await.unwrap();
+    assert_eq!(rows.len(), 4);
+    for row in &rows {
+        assert_eq!(row.state, MediaState::Deleted, "{row:?}");
+        assert_eq!(
+            (
+                row.file_id,
+                row.provider_media_id.as_deref(),
+                row.filename.as_str(),
+                row.mime.as_deref(),
+                row.sha256.as_deref(),
+                row.next_attempt_at
+            ),
+            (None, None, "", None, None, None),
+            "{row:?}"
+        );
+        if row.id == gone_before.id {
+            assert_eq!(
+                (row.reason, row.deleted_at),
+                (Some(MediaReason::Retention), Some(at(2)))
+            );
+        } else {
+            assert_eq!(
+                (row.reason, row.deleted_at),
+                (Some(MediaReason::Unsent), Some(at(9))),
+                "{row:?}"
+            );
+        }
+    }
+    assert_eq!(
+        t.message_media().get(untouched.id).await.unwrap(),
+        Some(untouched)
+    );
+}

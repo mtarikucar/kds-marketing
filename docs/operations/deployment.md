@@ -444,6 +444,34 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: chat content 0062 (going back to the release before it)
+
+`0062_chat_content_every_kind` lets a file whose message its sender deleted end `deleted` with the
+reason `unsent`, lets the guard of `inbound_events` mask exactly such a message's event (as an
+erasure masks one, marked `unsent`), and masks a WhatsApp form's answers and an order's items with
+a person's erasure. The release before cannot read a row of reason `unsent` (it fails on a page
+that shows one), and its migrator refuses a database holding 0062 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, and only with the owner's review, as the
+schema owner from a checkout of this release, in one transaction (before 0061's, when going back
+further):
+
+```sql
+begin;
+\i rust/migrations/0062_chat_content_every_kind.down.sql
+delete from _sqlx_migrations where version = 62;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 61 applied.
+
+What is lost: the rows of the files whose messages were deleted (their bytes were already gone).
+Their messages keep the body `[deleted]`, and messages of the new kinds keep their markers
+(`[location: …]`, `[contact: …]`, `[reaction: …]`, `[order]`, `[form reply]`), which the release
+before shows as text. The events masked `unsent` stay masked. A story is no longer opened from the
+thread (the release before has no such route). A WhatsApp reaction taken back is stored by the
+release before as an empty message again.
+
 ### Release note: failing inbound events (going back to the release before it)
 
 This release adds no migration. It records an inbound event whose consumption fails as `failed`

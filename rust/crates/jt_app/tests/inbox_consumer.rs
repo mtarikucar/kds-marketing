@@ -1986,8 +1986,8 @@ async fn a_phone_app_echo_is_matched_by_its_wamid_only() {
 async fn business_app_contacts_become_people_and_a_removal_erases_nobody() {
     let w = world().await;
     let c = cap(&w, "whatsapp_cloud").await;
-    put(&w, Some(c), Provider::Meta, business_app(5), 0).await;
-    put(&w, Some(c), Provider::Meta, business_app(6), 1).await;
+    put(&w, Some(c), Provider::Meta, business_app(6), 0).await;
+    put(&w, Some(c), Provider::Meta, business_app(7), 1).await;
     assert_eq!(run(&w).await.failed, 0);
     let s = w.uow.snapshot();
     assert_eq!(s.inbox.people.len(), 1);
@@ -2805,7 +2805,7 @@ async fn number_less_business_app_events_are_given_up_at_once() {
     let m = history.payload["history_message"].as_object_mut().unwrap();
     m.remove("from");
     m.insert("from_user_id".into(), json!(ADA_USER));
-    let mut contact = business_app(5);
+    let mut contact = business_app(6);
     let k = contact.payload["state_sync"]["contact"]
         .as_object_mut()
         .unwrap();
@@ -2848,7 +2848,7 @@ async fn an_app_contact_removal_is_recorded_whatever_its_number() {
     for number in [Some("1234"), Some("9055511100012345678"), None] {
         let w = world().await;
         let c = cap(&w, "whatsapp_cloud").await;
-        let mut removal = business_app(6);
+        let mut removal = business_app(7);
         assert_eq!(removal.payload["state_sync"]["action"], "remove");
         let contact = removal.payload["state_sync"]["contact"]
             .as_object_mut()
@@ -3842,6 +3842,22 @@ async fn people_who_manage_the_inbox_are_told_of_unprocessed_messages() {
 #[tokio::test]
 async fn blank_bodies_are_filled_once() {
     jt_testkit::inbox_contract::blank_bodies_are_filled_once(std::sync::Arc::new(
+        jt_testkit::fakes::InMemoryUow::default(),
+    ))
+    .await;
+}
+
+#[tokio::test]
+async fn bodies_are_replaced_only_from_what_they_were() {
+    jt_testkit::inbox_contract::bodies_are_replaced_only_from_what_they_were(std::sync::Arc::new(
+        jt_testkit::fakes::InMemoryUow::default(),
+    ))
+    .await;
+}
+
+#[tokio::test]
+async fn an_unsent_events_payload_is_masked_once() {
+    jt_testkit::inbox_contract::an_unsent_events_payload_is_masked_once(std::sync::Arc::new(
         jt_testkit::fakes::InMemoryUow::default(),
     ))
     .await;

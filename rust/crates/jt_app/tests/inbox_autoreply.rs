@@ -7451,3 +7451,121 @@ async fn the_owners_entry_counts_the_photos_the_model_saw_and_could_not_see() {
     assert_eq!(owner["images"], json!({ "shown": 1, "unseen": 1 }));
     assert_eq!(owner["customer_line"], "sent");
 }
+
+/// A customer's reaction to the automatic reply's own message opens a run as any message does,
+/// and the model is told what it is and which message it answers, quoted from its start.
+#[tokio::test]
+async fn a_reaction_is_answered_as_before_and_the_model_is_told_which_message_it_answers() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(reply("Merhaba, buyurun."));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    let mut reaction = meta_drafts("whatsapp_messages").remove(0);
+    let m = &mut reaction.payload["message"];
+    m["id"] = json!("wamid.TEST-REACTION-9");
+    m["type"] = json!("reaction");
+    m.as_object_mut().unwrap().remove("text");
+    m["reaction"] = json!({"message_id": "wamid.TEST-AUTO-1", "emoji": "👍"});
+    reaction.external_id = "wamid.TEST-REACTION-9".into();
+    let received = FIXED_NOW_T + Duration::seconds(60);
+    reaction.payload["occurred_at"] = json!(received.format(&Rfc3339).unwrap());
+    put(&t, reaction, received).await;
+    jobs::run_inbox_consume(&t.w.deps, consumed_at(60)).await;
+    t.model.answer(reply("Rica ederim!"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(60)).await;
+    let requests = t.model.requests();
+    assert_eq!(requests.len(), 2, "the reaction opened a run as before");
+    let last = requests[1].history.last().unwrap();
+    assert_eq!(last.speaker, Speaker::Customer);
+    let Part::Text { text } = &last.parts[0] else {
+        panic!("a text part");
+    };
+    assert_eq!(
+        text,
+        "[reaction: 👍]\n[A reaction: the customer reacted with this emoji to the business's \
+         earlier message that starts \"Merhaba, buyurun.\".]"
+    );
+}
+
+/// The customer unsends Instagram message `mid` at `tick` (Meta's webhook again for its `mid`,
+/// `is_deleted`), consumed then.
+async fn unsend_instagram(t: &T, cap: CapabilityId, mid: &str, tick: i64) {
+    let received = FIXED_NOW_T + Duration::seconds(tick);
+    let draft = InboundEventDraft {
+        external_id: format!("{mid}:deleted"),
+        kind: jt_connector::EventKind::Status,
+        payload: json!({
+            "messaging": {
+                "sender": { "id": IG_CUSTOMER },
+                "recipient": { "id": IG_ACCOUNT },
+                "timestamp": 1_790_000_500_000u64,
+                "message": { "mid": mid, "is_deleted": true }
+            },
+            "occurred_at": received.format(&Rfc3339).unwrap(),
+        }),
+        occurred_at: None,
+    };
+    put_on(t, cap, draft, received).await;
+    let report = jobs::run_inbox_consume(&t.w.deps, consumed_at(tick)).await;
+    assert_eq!(report.failed, 0, "{report:?}");
+}
+
+/// A customer who unsends their only message before the run is not answered: no model call,
+/// nothing sent, nothing handed over.
+#[tokio::test]
+async fn a_message_the_customer_unsent_before_the_run_is_not_answered() {
+    let t = setup_with(true, true).await;
+    let ig = instagram_account(&t).await;
+    turn_on_for(&t, &[ig]).await;
+    inbound_instagram(&t, ig, IG_MID, Some("Fiyat alabilir miyim?"), 0).await;
+    unsend_instagram(&t, ig, IG_MID, 2).await;
+    job(&t, due(0)).await;
+    job(&t, due(2) + Duration::minutes(5)).await;
+    assert!(t.model.requests().is_empty());
+    assert!(texts_sent(&t).is_empty());
+    assert_eq!(
+        reasons(&t, "inbox.autoreply.skipped"),
+        ["nothing_to_answer"]
+    );
+    assert!(t.w.ledger("inbox.autoreply.handed_over").is_empty());
+    assert!(runs(&t).is_empty());
+}
+
+/// A customer who writes twice and unsends one is answered on the other: the model reads the
+/// unsent one as deleted, with nothing of it.
+#[tokio::test]
+async fn when_one_of_two_messages_is_unsent_the_reply_answers_the_other() {
+    let t = setup_with(true, true).await;
+    let ig = instagram_account(&t).await;
+    turn_on_for(&t, &[ig]).await;
+    inbound_instagram(&t, ig, IG_MID, Some("İlk mesajım: gizli bilgi"), 0).await;
+    let second = "aWdfZAG1faXRlbTpURVNULUlHLTEw";
+    inbound_instagram(&t, ig, second, Some("Figür yaptırmak istiyorum."), 1).await;
+    unsend_instagram(&t, ig, IG_MID, 2).await;
+    t.model.answer(reply("Merhaba! Kaç kişilik olsun?"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(1)).await;
+    let requests = t.model.requests();
+    assert_eq!(requests.len(), 1);
+    let last = requests[0].history.last().unwrap();
+    assert_eq!(last.speaker, Speaker::Customer);
+    let texts: Vec<&str> = last
+        .parts
+        .iter()
+        .filter_map(|p| match p {
+            Part::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "[The customer deleted a message here: what it said is not known.]",
+            "Figür yaptırmak istiyorum."
+        ]
+    );
+    assert!(!format!("{:?}", requests[0].history).contains("gizli"));
+    assert_eq!(texts_sent(&t), ["Merhaba! Kaç kişilik olsun?"]);
+}

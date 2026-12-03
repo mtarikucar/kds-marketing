@@ -1383,8 +1383,8 @@ async fn business_app_history_contacts_and_echoes_are_stored_processed() {
     assert_eq!(pending.len(), 2, "{pending:?}");
     assert!(pending.contains(&"wamid.live") && pending.contains(&"mid.echo"));
     // Every business-app event of the number is stored (the refusal names another number,
-    // which no workspace holds).
-    assert_eq!(stored.len(), 2 + 7);
+    // which no workspace holds), the file of a history placeholder among them.
+    assert_eq!(stored.len(), 2 + 8);
     assert!(
         stored
             .iter()

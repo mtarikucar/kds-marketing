@@ -4,7 +4,7 @@ fn inbox_routes_are_registered_for_both_reads_and_mutations() {
         .iter()
         .filter(|(_, path)| path.starts_with("/api/inbox/"))
         .collect();
-    assert_eq!(routes.len(), 51);
+    assert_eq!(routes.len(), 52);
     for route in [
         ("POST", "/api/inbox/items/{item_id}/hide"),
         ("POST", "/api/inbox/items/{item_id}/delete"),
@@ -31,6 +31,7 @@ fn inbox_routes_are_registered_for_both_reads_and_mutations() {
         ("GET", "/api/inbox/conversations"),
         ("GET", "/api/inbox/conversations/{conversation_id}"),
         ("GET", "/api/inbox/conversations/{conversation_id}/messages"),
+        ("GET", "/api/inbox/messages/{message_id}/story"),
         (
             "POST",
             "/api/inbox/conversations/{conversation_id}/take-over",

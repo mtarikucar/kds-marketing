@@ -19,6 +19,7 @@ pub mod people;
 pub mod public;
 pub mod quotes;
 pub mod replies;
+pub mod story;
 pub mod tasks;
 
 use crate::{ctx::Ctx, error::AppError, ports::TenantRepos};

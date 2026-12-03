@@ -447,3 +447,123 @@ async fn a_quote_or_appointment_that_opens_a_conversation_still_needs_a_strategy
     assert!(state.inbox.outbox.is_empty());
     assert!(state.inbox.quotes.is_empty());
 }
+
+/// The story a message is about is opened in the panel only (`inbox.message_story`): its bytes
+/// inline, of the type they are, never cached and framed by nothing, the address it was read from
+/// in neither the body nor a header; a story no longer there is a structured `CONFLICT`. MCP has
+/// no such tool.
+#[tokio::test]
+async fn a_story_is_opened_in_the_panel_as_its_bytes_and_never_offered_to_an_agent() {
+    use jt_app::ports::connectors::Media;
+    use jt_connector::{EventKind, InboundEvent, InboundEventId};
+    let connector = Arc::new(ScriptedConnector::new(Provider::Meta));
+    let s = served(ScriptedRegistry::new().with_connector(connector.clone())).await;
+    let (deps, ws, app, cookie) = (&s.deps, s.ws, &s.app, s.cookie.as_str());
+    let now = deps.clock.now();
+    let mut dm = Capability::new(
+        CapabilityId::new_v7(),
+        ws,
+        NewCapability {
+            kind_key: "instagram_dm".into(),
+            name: "Instagram".into(),
+            ..Default::default()
+        },
+        now,
+    )
+    .unwrap();
+    dm.external_id = Some("17841400000000001".into());
+    dm.status = StoredStatus::Verified;
+    dm.last_verified_at = Some(now);
+    let sealed = deps
+        .seal
+        .seal(
+            ws,
+            &serde_json::to_vec(&Credential::OAuth {
+                access_token: "private-token".into(),
+                refresh_token: None,
+                expires_at: None,
+                scopes: vec![],
+            })
+            .unwrap(),
+        )
+        .unwrap();
+    let address = "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=5&signature=INVENTED";
+    let mut r = deps.uow.tenant(ws).await.unwrap();
+    let cap = dm.id;
+    r.capabilities().insert(dm, Some(sealed)).await.unwrap();
+    r.inbound_events()
+        .insert_if_new(
+            InboundEvent {
+                id: InboundEventId::new_v7(),
+                workspace_id: ws,
+                capability_id: Some(cap),
+                provider: Provider::Meta,
+                external_id: "aWdfc3Rvcnk=".into(),
+                kind: EventKind::Message,
+                payload: json!({"messaging": {
+                    "sender": {"id": "3000000000000001"},
+                    "recipient": {"id": "17841400000000001"},
+                    "timestamp": 1790000040000u64,
+                    "message": {"mid": "aWdfc3Rvcnk=", "attachments": [
+                        {"type": "story_mention", "payload": {"url": address}}
+                    ]}
+                }}),
+                received_at: now,
+                processed_at: None,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    let report = jt_app::usecases::jobs::run_inbox_consume(deps, now).await;
+    assert_eq!(report.failed, 0, "{report:?}");
+    let message = s
+        .uow
+        .snapshot()
+        .inbox
+        .messages
+        .into_iter()
+        .find(|m| m.body == "[story mention]")
+        .expect("the story mention is filed");
+
+    let jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 4, b'J', b'F'];
+    connector.push_story(Ok(Some(Media {
+        mime: "image/jpeg".into(),
+        data: jpeg.clone(),
+    })));
+    let path = format!("/api/inbox/messages/{}/story", message.id);
+    let resp = send(app, panel(Method::GET, &path, cookie, None)).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let headers = resp.headers().clone();
+    assert_eq!(headers[header::CONTENT_TYPE], "image/jpeg");
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store, private");
+    let policy = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+    assert!(
+        policy.contains("sandbox") && policy.contains("frame-ancestors 'none'"),
+        "{policy}"
+    );
+    assert_eq!(headers["x-content-type-options"], "nosniff");
+    assert!(
+        headers
+            .values()
+            .all(|v| !v.to_str().unwrap_or_default().contains("lookaside")),
+        "{headers:?}"
+    );
+    let body = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    assert_eq!(body.as_ref(), jpeg.as_slice());
+    assert_eq!(connector.story_calls()[0].1, address);
+
+    connector.push_story(Err(jt_connector::ConnectorError::permanent(
+        "the media file is no longer served",
+    )));
+    let (status, gone) = answer(send(app, panel(Method::GET, &path, cookie, None)).await).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{gone}");
+    assert_eq!(gone["details"]["reason"], "story_unavailable");
+    assert!(!gone.to_string().contains("lookaside"), "{gone}");
+    assert!(
+        jt_mcp::registry()
+            .iter()
+            .all(|tool| tool.use_case != "inbox.message_story")
+    );
+}

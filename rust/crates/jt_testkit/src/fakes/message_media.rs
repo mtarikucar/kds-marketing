@@ -1,5 +1,5 @@
-//! The in-memory chat media, with the constraints migrations `0055_message_media` and
-//! `0061_chat_files_every_channel` enforce: a row keeps the rules of
+//! The in-memory chat media, with the constraints migrations `0055_message_media`,
+//! `0061_chat_files_every_channel` and `0062_chat_content_every_kind` enforce: a row keeps the rules of
 //! `jt_app::ports::message_media` (`media_row_valid`), names a message and a capability of the
 //! bundle's workspace only, holds one position of its message, and its id is
 //! unique. Locks are not modelled: races are tested on PostgreSQL.
@@ -278,6 +278,41 @@ impl MessageMediaRepo for MemTenant {
         found.sort();
         found.dedup();
         Ok(found)
+    }
+
+    async fn delete_for_message(
+        &mut self,
+        message: MessageId,
+        reason: MediaReason,
+        at: OffsetDateTime,
+    ) -> Result<Vec<FileId>, AppError> {
+        if reason.fails() {
+            return Err(AppError::internal("invalid message media row"));
+        }
+        let gone: Vec<FileId> = self
+            .media_rows()
+            .filter(|r| r.message_id == message && r.owns_bytes())
+            .filter_map(|r| r.file_id)
+            .collect();
+        let ws = self.ws;
+        self.tx.write(move |s: &mut MemState| {
+            for (w, r) in s.message_media.iter_mut() {
+                if *w != ws || r.message_id != message || r.state == MediaState::Deleted {
+                    continue;
+                }
+                r.filename = String::new();
+                r.provider_media_id = None;
+                r.next_attempt_at = None;
+                r.state = MediaState::Deleted;
+                r.reason = Some(reason);
+                r.deleted_at = Some(at);
+                r.file_id = None;
+                r.mime = None;
+                r.sha256 = None;
+                r.stored_at = None;
+            }
+        });
+        Ok(gone)
     }
 }
 

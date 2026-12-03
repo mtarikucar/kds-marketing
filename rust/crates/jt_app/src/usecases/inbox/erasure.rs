@@ -269,6 +269,9 @@ pub fn mask_personal(value: &mut Value) {
                             | "recipient_parent_user_id"
                             | "previous_parent_user_id"
                             | "recipient_participant_user_id"
+                            // A WhatsApp form's answers and an order's items (0062).
+                            | "response_json"
+                            | "product_items"
                     )
                 {
                     *value = json!("");

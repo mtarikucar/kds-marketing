@@ -735,7 +735,8 @@ impl MessageRepo for MemTenant {
         external_id: &str,
     ) -> Result<Option<Message>, AppError> {
         let s = self.state();
-        Ok(s.inbox
+        let found = s
+            .inbox
             .messages
             .iter()
             .filter(|m| {
@@ -748,7 +749,16 @@ impl MessageRepo for MemTenant {
                     })
             })
             .min_by_key(|m| (m.at, m.id))
-            .cloned())
+            .cloned();
+        // A test's change of another bundle, made right after this read
+        // (`InMemoryUow::after_message_lookup`).
+        if found.is_some() {
+            let hook = super::state::lock(&self.tx.after_message_lookup).take();
+            if let Some(hook) = hook {
+                self.tx.write(move |s| hook(s));
+            }
+        }
+        Ok(found)
     }
     async fn echo_candidates(
         &mut self,
@@ -1079,6 +1089,53 @@ impl MessageRepo for MemTenant {
             return Ok(false);
         }
         let body = body.to_owned();
+        self.tx.write(move |s| {
+            if let Some(r) = s
+                .inbox
+                .messages
+                .iter_mut()
+                .find(|r| r.workspace_id == ws && r.id == id)
+            {
+                r.body = body.clone();
+            }
+        });
+        Ok(true)
+    }
+    async fn replace_body(
+        &mut self,
+        id: MessageId,
+        expected: &str,
+        body: &str,
+    ) -> Result<bool, AppError> {
+        let ws = self.ws;
+        let found = self.state().inbox.messages.iter().any(|r| {
+            r.workspace_id == ws && r.id == id && r.body == expected && r.external_id.is_some()
+        });
+        if !found {
+            return Ok(false);
+        }
+        let body = body.to_owned();
+        self.tx.write(move |s| {
+            if let Some(r) = s
+                .inbox
+                .messages
+                .iter_mut()
+                .find(|r| r.workspace_id == ws && r.id == id)
+            {
+                r.body = body.clone();
+            }
+        });
+        Ok(true)
+    }
+    async fn delete_body(&mut self, id: MessageId, deleted: &str) -> Result<bool, AppError> {
+        let ws = self.ws;
+        let found = self.state().inbox.messages.iter().any(|r| {
+            r.workspace_id == ws && r.id == id && r.body != deleted && r.external_id.is_some()
+        });
+        if !found {
+            return Ok(false);
+        }
+        let body = deleted.to_owned();
         self.tx.write(move |s| {
             if let Some(r) = s
                 .inbox

@@ -6,32 +6,52 @@ import {
   AtSign,
   CircleSlash,
   Clapperboard,
+  ClipboardList,
+  Contact,
+  Eye,
   FileText,
   FileX,
   ImageOff,
   Link as LinkIcon,
+  MapPin,
   Mic,
   MicOff,
   Play,
   Reply,
   Share2,
+  ShoppingBag,
+  SmilePlus,
+  Trash2,
   VideoOff,
   type LucideIcon,
 } from 'lucide-react';
 import * as api from '@/api/inbox';
+import { isApiError } from '@/api/client';
 import type { InboxAttachment, InboxMessage } from '@/api/types';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui';
 
 /*
  * A chat message's stored text starts with a marker line when it carries a file or content the
- * channel sends without words: `[image]`, `[document: teklif.pdf]`, `[story mention]`, … (English,
- * stored as data). The caption or the customer's text follows on the next line. The thread never
- * shows the raw marker: the file itself stands for a file marker, a quiet localised label for the
- * rest.
+ * channel sends without words: `[image]`, `[document: teklif.pdf]`, `[story mention]`,
+ * `[location: Atölye]`, `[reaction: 👍]`, … (English, stored as data). The caption or the
+ * customer's text follows on the next line. The thread never shows the raw marker: the file itself
+ * stands for a file marker, a quiet localised label for the rest.
  */
 
 type FileMarker = 'image' | 'video' | 'audio' | 'sticker' | 'document';
-type ContentMarker = 'story mention' | 'story reply' | 'shared post' | 'reel' | 'link' | 'unsupported';
+type ContentMarker =
+  | 'story mention'
+  | 'story reply'
+  | 'shared post'
+  | 'reel'
+  | 'link'
+  | 'unsupported'
+  | 'location'
+  | 'contact'
+  | 'reaction'
+  | 'order'
+  | 'form reply'
+  | 'deleted';
 export interface Marker {
   name: FileMarker | ContentMarker;
   title: string | null;
@@ -39,9 +59,9 @@ export interface Marker {
 
 const FILE_MARKERS: ReadonlySet<string> = new Set<FileMarker>(['image', 'video', 'audio', 'sticker', 'document']);
 /** Markers that may carry `: <title>`; any other marker with a title is not a marker. */
-const TITLED: ReadonlySet<string> = new Set(['document', 'shared post', 'reel', 'link']);
+const TITLED: ReadonlySet<string> = new Set(['document', 'shared post', 'reel', 'link', 'location', 'contact', 'reaction']);
 const MARKER_LINE =
-  /^\[(image|video|audio|sticker|document|story mention|story reply|shared post|reel|link|unsupported)(?::\s*(.*))?\]$/;
+  /^\[(image|video|audio|sticker|document|story mention|story reply|shared post|reel|link|unsupported|location|contact|reaction|order|form reply|deleted)(?::\s*(.*))?\]$/;
 
 /** The marker on the first line of `body`, if it is one, and the text after that line. */
 export function readMarker(body: string): { marker: Marker | null; rest: string } {
@@ -52,6 +72,8 @@ export function readMarker(body: string): { marker: Marker | null; rest: string 
   const name = found[1] as Marker['name'];
   const title = found[2]?.trim() || null;
   if (found[2] !== undefined && !TITLED.has(name)) return { marker: null, rest: body };
+  // A reaction names its emoji; a deleted message says nothing more.
+  if (name === 'reaction' && !title) return { marker: null, rest: body };
   return { marker: { name, title }, rest: end === -1 ? '' : body.slice(end + 1) };
 }
 
@@ -67,6 +89,12 @@ const MARKER_KEY = {
   reel: 'reel',
   link: 'link',
   unsupported: 'unsupported',
+  location: 'location',
+  contact: 'contact',
+  reaction: 'reaction',
+  order: 'order',
+  'form reply': 'formReply',
+  deleted: 'deleted',
 } as const;
 
 const MARKER_ICON: Record<Marker['name'], LucideIcon> = {
@@ -81,12 +109,24 @@ const MARKER_ICON: Record<Marker['name'], LucideIcon> = {
   reel: Clapperboard,
   link: LinkIcon,
   unsupported: CircleSlash,
+  location: MapPin,
+  contact: Contact,
+  reaction: SmilePlus,
+  order: ShoppingBag,
+  'form reply': ClipboardList,
+  deleted: Trash2,
 };
 
 function markerText(t: TFunction, marker: Marker, direction: InboxMessage['direction']): string {
   // A story mention is the customer's on an inbound message, the business's own (echoed from its
-  // Instagram app) on an outbound one. "Hikâyeye yanıt" reads true either way.
-  if (marker.name === 'story mention' && direction === 'outbound') return t('inbox.marker.storyMentionOwn');
+  // Instagram app) on an outbound one. "Hikâyeye yanıt" reads true either way. A reaction and a
+  // deletion say who did it the same way.
+  const own = direction === 'outbound';
+  if (marker.name === 'story mention' && own) return t('inbox.marker.storyMentionOwn');
+  if (marker.name === 'deleted') return t(own ? 'inbox.marker.deletedOwn' : 'inbox.marker.deleted');
+  if (marker.name === 'reaction') {
+    return t(own ? 'inbox.marker.reactionOwn' : 'inbox.marker.reaction', { emoji: marker.title ?? '' });
+  }
   if (FILE_MARKERS.has(marker.name)) {
     const what =
       marker.name === 'document' && marker.title
@@ -95,16 +135,61 @@ function markerText(t: TFunction, marker: Marker, direction: InboxMessage['direc
     return t('inbox.marker.noFile', { what });
   }
   const key = MARKER_KEY[marker.name as ContentMarker];
-  if (marker.title && (key === 'sharedPost' || key === 'reel' || key === 'link')) {
+  if (marker.title && (key === 'sharedPost' || key === 'reel' || key === 'link' || key === 'location' || key === 'contact')) {
     return t(`inbox.marker.${key}Titled`, { title: marker.title });
   }
   return t(`inbox.marker.${key}`);
 }
 
+/** A place's coordinates as the server stores them: `<latitude>, <longitude>`, plain decimals. */
+const COORDINATES = /^(-?\d{1,2}(?:\.\d+)?), (-?\d{1,3}(?:\.\d+)?)$/;
+
+/**
+ * Where a map shows `lat`, `lng`: OpenStreetMap's own page, with a marker (no account, no key, no
+ * tracking parameters; the coordinates are the only thing in it).
+ */
+export function mapUrl(lat: string, lng: string): string {
+  const q = `mlat=${encodeURIComponent(lat)}&mlon=${encodeURIComponent(lng)}`;
+  return `https://www.openstreetmap.org/?${q}#map=16/${encodeURIComponent(lat)}/${encodeURIComponent(lng)}`;
+}
+
+/** A place's text (its address) and its coordinates as a link that opens a map in a new tab. */
+function PlaceText({ rest, place }: { rest: string; place: string }) {
+  const { t } = useTranslation();
+  const lines = rest.split('\n');
+  const last = lines[lines.length - 1]?.trim() ?? '';
+  const found = COORDINATES.exec(last);
+  const lat = found ? Number(found[1]) : NaN;
+  const lng = found ? Number(found[2]) : NaN;
+  const valid = !!found && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  const text = (valid ? lines.slice(0, -1) : lines).join('\n').trim();
+  return (
+    <>
+      {text !== '' && <p className="my-1.5 whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{text}</p>}
+      {valid && found && (
+        <p className="my-1.5 text-sm">
+          <a
+            href={mapUrl(found[1]!, found[2]!)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={t('inbox.marker.openMap', { place: place || last })}
+            className="inline-flex items-center gap-1 text-primary underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {last}
+          </a>
+        </p>
+      )}
+    </>
+  );
+}
+
 /**
  * The words of a message in the thread: a quiet label where the marker line says what came (a
- * story mention, a shared post, a file that was not kept, …), then the text. A message with
- * neither words nor files says that its content cannot be shown rather than stay an empty bubble.
+ * story mention, a shared post, a place, a reaction, a deleted message, a file that was not
+ * kept, …), then the text. A place's coordinates open a map; a story can be looked at when the
+ * person asks. A message with neither words nor files says that its content cannot be shown
+ * rather than stay an empty bubble.
  */
 export function MessageText({ message }: { message: InboxMessage }) {
   const { t } = useTranslation();
@@ -114,17 +199,122 @@ export function MessageText({ message }: { message: InboxMessage }) {
   if (marker && !(FILE_MARKERS.has(marker.name) && hasFiles)) label = marker;
   else if (!marker && !hasFiles && !message.body.trim()) label = { name: 'unsupported', title: null };
   const Icon = label ? MARKER_ICON[label.name] : null;
+  // A deleted message keeps nothing to show; an order or a form keeps an empty line where the
+  // customer wrote nothing.
+  const text = marker?.name === 'deleted' ? '' : marker?.name === 'order' || marker?.name === 'form reply' ? rest.replace(/^\n+/, '') : rest;
+  const story = marker && (marker.name === 'story mention' || marker.name === 'story reply');
   return (
     <>
       {label && Icon && (
-        <p className="my-1.5 flex items-center gap-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+        <p className="my-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
           <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{markerText(t, label, message.direction)}</span>
+          {story && <StoryViewer messageId={message.id} />}
         </p>
       )}
-      {rest.trim() !== '' && (
-        <p className="my-1.5 whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{rest}</p>
+      {marker?.name === 'location' ? (
+        <PlaceText rest={rest} place={marker.title ?? ''} />
+      ) : (
+        text.trim() !== '' && (
+          <p className="my-1.5 whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{text}</p>
+        )
       )}
+    </>
+  );
+}
+
+/**
+ * The story a message is about, looked at only when the person asks: the server reads it now for
+ * this one look (never kept), and the panel shows it as a picture or a video from memory. Once the
+ * story is gone (deleted, or past its day), it says so quietly.
+ */
+function StoryViewer({ messageId }: { messageId: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState<{ url: string; video: boolean } | null>(null);
+  const [gone, setGone] = useState(false);
+  // Too many stories are being read right now: asked again only when the person presses it.
+  const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    let url: string | null = null;
+    setGone(false);
+    setBusy(false);
+    api
+      .messageStory(messageId, controller.signal)
+      .then((blob) => {
+        const type = blob.type.toLowerCase();
+        if (!type.startsWith('image/') && !type.startsWith('video/')) {
+          setGone(true);
+          return;
+        }
+        url = URL.createObjectURL(blob);
+        setShown({ url, video: type.startsWith('video/') });
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (isApiError(err) && err.code === 'UPSTREAM_UNAVAILABLE') setBusy(true);
+        else setGone(true);
+      });
+    return () => {
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+      setShown(null);
+    };
+  }, [open, messageId, attempt]);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="inline-flex items-center gap-1 rounded-md px-1 text-xs text-primary underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        {t('inbox.story.view')}
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-md">
+          <DialogTitle className="sr-only">{t('inbox.story.title')}</DialogTitle>
+          {gone ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">{t('inbox.story.gone')}</p>
+          ) : busy ? (
+            <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-muted-foreground">
+              <p>{t('inbox.story.busy')}</p>
+              <button
+                type="button"
+                onClick={() => setAttempt((n) => n + 1)}
+                className="rounded-md px-2 py-1 text-xs text-primary underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {t('inbox.story.retry')}
+              </button>
+            </div>
+          ) : shown ? (
+            shown.video ? (
+              <video
+                src={shown.url}
+                controls
+                playsInline
+                aria-label={t('inbox.story.title')}
+                onError={() => setGone(true)}
+                className="max-h-[80dvh] w-full rounded-md bg-black object-contain"
+              />
+            ) : (
+              <img
+                src={shown.url}
+                alt={t('inbox.story.title')}
+                onError={() => setGone(true)}
+                className="max-h-[80dvh] w-full rounded-md object-contain"
+              />
+            )
+          ) : (
+            <p className="py-6 text-center text-sm text-muted-foreground" aria-busy="true">
+              {t('inbox.story.loading')}
+            </p>
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

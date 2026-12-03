@@ -1,6 +1,6 @@
 //! The chat media's repository contracts (`jt_testkit::message_media_contract`) against
-//! PostgreSQL (migrations `0055_message_media`, `0061_chat_files_every_channel`), row-level
-//! security binding.
+//! PostgreSQL (migrations `0055_message_media`, `0061_chat_files_every_channel`,
+//! `0062_chat_content_every_kind`), row-level security binding.
 
 use std::sync::Arc;
 
@@ -33,4 +33,11 @@ async fn every_channels_files_keep_the_rules() {
     let db = TestDb::new().await;
     let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
     jt_testkit::message_media_contract::every_channels_files_keep_the_rules(uow).await;
+}
+
+#[tokio::test]
+async fn a_deleted_messages_files_end_deleted() {
+    let db = TestDb::new().await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::message_media_contract::a_deleted_messages_files_end_deleted(uow).await;
 }

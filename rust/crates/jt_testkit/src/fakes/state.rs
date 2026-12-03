@@ -454,6 +454,7 @@ pub struct InMemoryUow {
     capability_after_list: Arc<Mutex<Option<StoredCapability>>>,
     budget_item_after_list: Arc<Mutex<Option<BudgetItem>>>,
     after_call_insert: Arc<Mutex<Option<CallInsertHook>>>,
+    after_message_lookup: Arc<Mutex<Option<CallInsertHook>>>,
     bundle_seq: Arc<AtomicU64>,
     lock_journal: Arc<Mutex<Vec<(u64, &'static str)>>>,
     /// How many reads of open owner items were made ([`InMemoryUow::owner_item_reads`]).
@@ -482,6 +483,13 @@ impl InMemoryUow {
     /// that bundle: something that changes right after the first call fence passed.
     pub fn after_call_insert(&self, hook: impl Fn(&mut MemState) + Send + Sync + 'static) {
         *lock(&self.after_call_insert) = Some(Arc::new(hook));
+    }
+
+    /// Runs `hook` on the tables inside the bundle that next looks a message up by its provider
+    /// id (`MessageRepo::find_by_external_id`), as a write of that bundle right after the read:
+    /// something another bundle changed between that read and what follows it.
+    pub fn after_message_lookup(&self, hook: impl Fn(&mut MemState) + Send + Sync + 'static) {
+        *lock(&self.after_message_lookup) = Some(Arc::new(hook));
     }
 
     /// The advisory locks bundles took, in order: `(bundle, lock)` with `lock` `"inbox"`
@@ -600,6 +608,7 @@ pub(super) struct MemTx {
     capability_after_list: Arc<Mutex<Option<StoredCapability>>>,
     budget_item_after_list: Arc<Mutex<Option<BudgetItem>>>,
     pub(super) after_call_insert: Arc<Mutex<Option<CallInsertHook>>>,
+    pub(super) after_message_lookup: Arc<Mutex<Option<CallInsertHook>>>,
     bundle: u64,
     lock_journal: Arc<Mutex<Vec<(u64, &'static str)>>>,
     owner_item_reads: Arc<AtomicUsize>,
@@ -663,6 +672,7 @@ impl MemTx {
             capability_after_list: Arc::clone(&uow.capability_after_list),
             budget_item_after_list: Arc::clone(&uow.budget_item_after_list),
             after_call_insert: Arc::clone(&uow.after_call_insert),
+            after_message_lookup: Arc::clone(&uow.after_message_lookup),
             bundle: uow.bundle_seq.fetch_add(1, Ordering::SeqCst) + 1,
             lock_journal: Arc::clone(&uow.lock_journal),
             owner_item_reads: Arc::clone(&uow.owner_item_reads),

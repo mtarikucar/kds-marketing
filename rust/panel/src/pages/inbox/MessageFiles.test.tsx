@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockFetch, renderAt } from '@/test/render';
@@ -476,5 +476,201 @@ describe('Every kind of chat file in the thread', () => {
     expect(screen.getByText('Sesli mesaj · Dosya alınıyor…')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /oynat/ })).not.toBeInTheDocument();
     expect(calls.some((c) => c.path.includes('/media'))).toBe(false);
+  });
+});
+
+describe('Every kind of chat content in the thread', () => {
+  it('shows a place with its address and its coordinates as a map link that opens in a new tab', async () => {
+    mockFetch(
+      thread([
+        {
+          ...base,
+          id: 'm-place',
+          body: '[location: Örnek Atölye]\nÖrnek Sk. No:1, Kadıköy\n41.0082, 28.9784',
+          at: '2026-10-23T10:00:00Z',
+          attachments: [],
+        },
+        { ...base, id: 'm-bare', body: '[location]\n-33.5, 151', at: '2026-10-23T10:01:00Z', attachments: [] },
+      ]),
+    );
+    renderAt('/inbox/conv-1');
+    const list = await screen.findByRole('list', { name: 'Mesajlar' });
+    expect(await within(list).findByText('Konum: Örnek Atölye')).toBeInTheDocument();
+    expect(within(list).getByText('Örnek Sk. No:1, Kadıköy')).toBeInTheDocument();
+    const map = within(list).getByRole('link', { name: 'Örnek Atölye haritada aç' });
+    expect(map).toHaveAttribute(
+      'href',
+      'https://www.openstreetmap.org/?mlat=41.0082&mlon=28.9784#map=16/41.0082/28.9784',
+    );
+    expect(map).toHaveAttribute('target', '_blank');
+    expect(map).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(map).toHaveTextContent('41.0082, 28.9784');
+    expect(within(list).getByText('Konum')).toBeInTheDocument();
+    expect(within(list).getByRole('link', { name: '-33.5, 151 haritada aç' })).toBeInTheDocument();
+    expect(within(list).queryByText(/\[location/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['[contact: Mehmet Örnek]\nMehmet Örnek: +90 555 222 33 44', 'Kişi kartı: Mehmet Örnek', 'Mehmet Örnek: +90 555 222 33 44'],
+    ['[order]\nHediye paketi olsun\n2 x VAZO-01 450 TRY', 'Sipariş', 'Hediye paketi olsun\n2 x VAZO-01 450 TRY'],
+    ['[order]\n\n2 x VAZO-01 450 TRY', 'Sipariş', '2 x VAZO-01 450 TRY'],
+    ['[form reply]\nSent\nolcu: 30 cm', 'Form yanıtı', 'Sent\nolcu: 30 cm'],
+    ['[reaction: 👍]', 'Tepki verdi: 👍', null],
+  ])('reads %j as a quiet label, with its text', async (body, label, text) => {
+    mockFetch(thread([{ ...base, id: 'm-content', body, at: '2026-10-23T10:00:00Z', attachments: [] }]));
+    renderAt('/inbox/conv-1');
+    const list = await screen.findByRole('list', { name: 'Mesajlar' });
+    expect(await within(list).findByText(label)).toBeInTheDocument();
+    expect(within(list).queryByText(/\[(contact|order|form reply|reaction)/)).not.toBeInTheDocument();
+    if (text) {
+      expect(within(list).getByText((_, el) => el?.tagName === 'P' && el.textContent === text)).toBeInTheDocument();
+    }
+  });
+
+  it('says who deleted a message and who reacted, by its direction, and shows nothing of it', async () => {
+    const own = { ...base, direction: 'outbound', author: 'business_app', status: 'sent' };
+    mockFetch(
+      thread([
+        {
+          ...base,
+          id: 'm-gone',
+          body: '[deleted]',
+          at: '2026-10-23T10:00:00Z',
+          attachments: [file({ state: 'deleted', reason: 'unsent', file_id: null })],
+        },
+        { ...own, id: 'm-mine', body: '[deleted]', at: '2026-10-23T10:01:00Z', attachments: [] },
+        { ...own, id: 'm-like', body: '[reaction: ❤️]', at: '2026-10-23T10:02:00Z', attachments: [] },
+      ]),
+    );
+    renderAt('/inbox/conv-1');
+    const list = await screen.findByRole('list', { name: 'Mesajlar' });
+    expect(await within(list).findByText('Müşteri bu mesajı sildi')).toBeInTheDocument();
+    expect(within(list).getByText('Mesaj silindi')).toBeInTheDocument();
+    const mine = within(list).getByText('Bu mesajı sildin');
+    expect(mine.closest('li')).toHaveClass('ml-auto');
+    expect(within(list).getByText('Tepki verdin: ❤️')).toBeInTheDocument();
+    expect(within(list).queryByText(/\[deleted\]/)).not.toBeInTheDocument();
+  });
+
+  it('labels the new markers in English too', async () => {
+    await i18n.changeLanguage('en');
+    try {
+      const own = { ...base, direction: 'outbound', author: 'business_app', status: 'sent', attachments: [] };
+      mockFetch(
+        thread([
+          { ...base, id: 'm-1', body: '[location: Shop]\n41.0, 29.0', at: '2026-10-23T10:00:00Z', attachments: [] },
+          { ...base, id: 'm-2', body: '[contact: Ali]', at: '2026-10-23T10:01:00Z', attachments: [] },
+          { ...base, id: 'm-3', body: '[reaction: 👍]', at: '2026-10-23T10:02:00Z', attachments: [] },
+          { ...base, id: 'm-4', body: '[order]', at: '2026-10-23T10:03:00Z', attachments: [] },
+          { ...base, id: 'm-5', body: '[form reply]', at: '2026-10-23T10:04:00Z', attachments: [] },
+          { ...base, id: 'm-6', body: '[deleted]', at: '2026-10-23T10:05:00Z', attachments: [] },
+          { ...own, id: 'm-7', body: '[deleted]', at: '2026-10-23T10:06:00Z' },
+        ]),
+      );
+      renderAt('/inbox/conv-1');
+      const list = await screen.findByRole('list', { name: 'Messages' });
+      expect(await within(list).findByText('Location: Shop')).toBeInTheDocument();
+      expect(within(list).getByRole('link', { name: 'Open Shop on a map' })).toBeInTheDocument();
+      expect(within(list).getByText('Contact card: Ali')).toBeInTheDocument();
+      expect(within(list).getByText('Reacted 👍')).toBeInTheDocument();
+      expect(within(list).getByText('Order')).toBeInTheDocument();
+      expect(within(list).getByText('Form reply')).toBeInTheDocument();
+      expect(within(list).getByText('The customer deleted this message')).toBeInTheDocument();
+      expect(within(list).getByText('You deleted this message')).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('tr');
+    }
+  });
+});
+
+describe('A story in the thread', () => {
+  /** Serves the story route with `answer`, the rest as `mockFetch` does; the calls made. */
+  function withStory(answer: () => Response) {
+    const calls = mockFetch(
+      thread([
+        { ...base, id: 'm-story', body: '[story mention]', at: '2026-10-23T10:00:00Z', attachments: [] },
+        { ...base, id: 'm-reply', body: '[story reply]\nÇok güzel', at: '2026-10-23T10:01:00Z', attachments: [] },
+      ]),
+    );
+    const rest = globalThis.fetch;
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (raw.endsWith('/story')) {
+          asked.push(raw);
+          return answer();
+        }
+        return rest(input, init);
+      }),
+    );
+    return { calls, asked };
+  }
+
+  // jsdom has no object addresses: these stand in for them while these tests run.
+  beforeAll(() => {
+    Object.defineProperty(URL, 'createObjectURL', { value: vi.fn(() => 'blob:story-1'), configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
+  });
+  afterAll(() => {
+    Reflect.deleteProperty(URL, 'createObjectURL');
+    Reflect.deleteProperty(URL, 'revokeObjectURL');
+  });
+
+  it('is looked at only when the person asks, from the panel itself, and shown as a picture', async () => {
+    const { asked } = withStory(
+      () => new Response(new Uint8Array([0xff, 0xd8, 0xff]), { status: 200, headers: { 'content-type': 'image/jpeg' } }),
+    );
+    renderAt('/inbox/conv-1');
+    const list = await screen.findByRole('list', { name: 'Mesajlar' });
+    expect(await within(list).findByText('Hikâyesinde senden bahsetti')).toBeInTheDocument();
+    expect(within(list).getAllByRole('button', { name: 'Hikâyeyi gör' })).toHaveLength(2);
+    expect(asked).toEqual([]);
+    await userEvent.click(within(list).getAllByRole('button', { name: 'Hikâyeyi gör' })[0]!);
+    const dialog = await screen.findByRole('dialog');
+    const picture = await within(dialog).findByRole('img', { name: 'Hikâye' });
+    expect(picture).toHaveAttribute('src', 'blob:story-1');
+    expect(asked).toEqual(['/api/inbox/messages/m-story/story']);
+  });
+
+  it('says to try again shortly while too many stories are being read, then shows it', async () => {
+    let busy = true;
+    const { asked } = withStory(() => {
+      if (busy) {
+        busy = false;
+        return new Response(
+          JSON.stringify({ code: 'UPSTREAM_UNAVAILABLE', message: 'busy', details: { reason: 'story_busy', retryable: true } }),
+          { status: 503, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(new Uint8Array([0xff, 0xd8, 0xff]), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+    });
+    renderAt('/inbox/conv-1');
+    const list = await screen.findByRole('list', { name: 'Mesajlar' });
+    await userEvent.click((await within(list).findAllByRole('button', { name: 'Hikâyeyi gör' }))[0]!);
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Şu an çok sayıda hikâye açılıyor. Birazdan yeniden dene.')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Bu hikâye artık görüntülenemiyor.')).not.toBeInTheDocument();
+    expect(asked).toHaveLength(1);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yeniden dene' }));
+    expect(await within(dialog).findByRole('img', { name: 'Hikâye' })).toBeInTheDocument();
+    expect(asked).toHaveLength(2);
+  });
+
+  it('says quietly that a story is no longer available once it is gone', async () => {
+    withStory(
+      () =>
+        new Response(JSON.stringify({ code: 'CONFLICT', message: 'gone', details: { reason: 'story_unavailable' } }), {
+          status: 409,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    renderAt('/inbox/conv-1');
+    const list = await screen.findByRole('list', { name: 'Mesajlar' });
+    await userEvent.click((await within(list).findAllByRole('button', { name: 'Hikâyeyi gör' }))[1]!);
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Bu hikâye artık görüntülenemiyor.')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('img')).not.toBeInTheDocument();
   });
 });

@@ -179,4 +179,36 @@ impl MessageRepo for PgTenantRepos {
         .map_err(|e| map_sqlx(e, "fill a blank message body"))?;
         Ok(done.rows_affected() == 1)
     }
+    async fn replace_body(
+        &mut self,
+        id: MessageId,
+        expected: &str,
+        body: &str,
+    ) -> Result<bool, AppError> {
+        let done = sqlx::query(
+            "update messages set body=$4 where workspace_id=$1 and id=$2 and body=$3 \
+             and external_id is not null",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(id.as_uuid())
+        .bind(expected)
+        .bind(body)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "replace a message body"))?;
+        Ok(done.rows_affected() == 1)
+    }
+    async fn delete_body(&mut self, id: MessageId, deleted: &str) -> Result<bool, AppError> {
+        let done = sqlx::query(
+            "update messages set body=$3 where workspace_id=$1 and id=$2 and body<>$3 \
+             and external_id is not null",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(id.as_uuid())
+        .bind(deleted)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "delete a message body"))?;
+        Ok(done.rows_affected() == 1)
+    }
 }

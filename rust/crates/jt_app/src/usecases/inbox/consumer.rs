@@ -4,7 +4,9 @@ use crate::{
     ctx::Ctx,
     error::AppError,
     ports::{
-        CapabilityFilter, TenantRepos, inbox::ConsumptionOutcome, message_media::MediaDirection,
+        CapabilityFilter, TenantRepos,
+        inbox::ConsumptionOutcome,
+        message_media::{MediaDirection, MediaReason},
     },
     usecases::{
         Deps,
@@ -224,6 +226,7 @@ pub async fn consume_event(
         agent_connection_id: None,
     };
     let mut scheduled = None;
+    let mut gone = Vec::new();
     let outcome = match route(
         deps,
         &ctx,
@@ -233,6 +236,7 @@ pub async fn consume_event(
         name.as_deref(),
         subject.as_ref(),
         &mut scheduled,
+        &mut gone,
     )
     .await
     {
@@ -271,6 +275,13 @@ pub async fn consume_event(
         )
         .await?;
     r.commit().await?;
+    // The files of a message deleted after it was stored go once that is committed (best effort:
+    // the store's daily sweep deletes a file no row keeps).
+    for file in gone {
+        if deps.files.delete(event.workspace_id, file).await.is_err() {
+            tracing::warn!(job="inbox_consume",workspace_id=%event.workspace_id,event_id=%event.id,code="unsent_file_delete_failed","inbound consumption failed");
+        }
+    }
     // Never part of consuming the message: a failure to schedule is logged, the message stays.
     // Whatever its age: a message filed late (`consumed_late`) never asks for a reply.
     if let Some(id) = scheduled.filter(|_| outcome == "consumed") {
@@ -288,6 +299,7 @@ async fn route(
     sender_name: Option<&str>,
     subject: Option<&crate::ports::connectors::SubjectFacts>,
     scheduled: &mut Option<ConversationId>,
+    gone: &mut Vec<jt_studio::FileId>,
 ) -> Result<&'static str, AppError> {
     // TikTok's webhooks are about the account and its posts, never a conversation: the intake
     // takes their effect (`webhook::receive_tiktok`); here they are done with, never deferred.
@@ -304,6 +316,11 @@ async fn route(
     // Scrubbed mail delivery facts remain useful; they must reconcile uncertain sends.
     if erased && !(event.provider == Provider::Mail && event.kind == EventKind::Status) {
         return Ok("erased_identity_drop");
+    }
+    // A message deleted before it was filed (its event masked, `InboundEventRepo::mask_unsent`)
+    // is never filed.
+    if event.payload["unsent"] == true {
+        return Ok("unsent");
     }
     // The owner's own notices (their inbox and Sent copies, an answer to one) are never a
     // conversation.
@@ -383,7 +400,7 @@ async fn route(
             EventKind::ContactSync => return app_contact(deps, ctx, r, event, &cap).await,
             EventKind::AccountUpdate => return account_update(ctx, r, event, &cap).await,
             EventKind::MessageEcho if event.payload.get("echo").is_some() => {
-                return app_echo(deps, ctx, r, event, &cap).await;
+                return app_echo(deps, ctx, r, event, &cap, gone).await;
             }
             _ => {}
         }
@@ -414,7 +431,7 @@ async fn route(
             if event.provider == Provider::Meta
                 && matches!(channel, Channel::Messenger | Channel::InstagramDm) =>
         {
-            echo(deps, ctx, r, event, &cap, channel).await
+            echo(deps, ctx, r, event, &cap, channel, gone).await
         }
         EventKind::Status
             if event.provider == Provider::Meta
@@ -423,6 +440,9 @@ async fn route(
                     Channel::WhatsApp | Channel::Messenger | Channel::InstagramDm
                 ) =>
         {
+            if event.payload["messaging"]["message"]["is_deleted"] == true {
+                return unsent(ctx, r, event, &cap, gone).await;
+            }
             status(r, event, &cap).await
         }
         EventKind::CallEvent if event.provider == Provider::Netgsm && channel == Channel::Phone => {
@@ -612,6 +632,261 @@ pub(crate) const LINK_MARKER: &str = "[link";
 /// The first line of a message whose content cannot be read here: a view-once photo or video, a
 /// message the provider says it does not support, a type no one knows.
 pub(crate) const UNSUPPORTED_MARKER: &str = "[unsupported]";
+/// The first line of a WhatsApp message sharing a place (`[location: name]` with the place's
+/// name, else `[location]`): its address on the next line when it has one, then its coordinates
+/// on a line of their own as `<latitude>, <longitude>`.
+pub(crate) const LOCATION_MARKER: &str = "[location";
+/// The first line of a WhatsApp message sharing contact cards (`[contact: name]`, the first
+/// card's name): one line per card after it, its name, numbers and email ([`MAX_CONTACTS`]).
+pub(crate) const CONTACT_MARKER: &str = "[contact";
+/// The first line of a WhatsApp reaction, `[reaction: <emoji>]`: alone, the message it answers
+/// named only in its event (`reaction.message_id`).
+pub(crate) const REACTION_MARKER: &str = "[reaction";
+/// The first line of an order sent from a WhatsApp catalog: the customer's own text on the second
+/// line (empty when they wrote none and items follow), then one line per item
+/// (`<quantity> x <product id> <price> <currency>`, [`MAX_ORDER_ITEMS`]).
+pub(crate) const ORDER_MARKER: &str = "[order]";
+/// The first line of the answers to a WhatsApp form (a Flow's `nfm_reply`): the form's own label
+/// on the second line (empty when it has none and answers follow), then one `field: answer` line
+/// per answer ([`MAX_FORM_ANSWERS`]).
+pub(crate) const FORM_REPLY_MARKER: &str = "[form reply]";
+/// The whole body of a message its sender deleted after it was stored (a customer who unsent it
+/// on Instagram or Messenger, the business deleting it from the WhatsApp Business app): nothing of
+/// what it said is kept.
+pub(crate) const DELETED_MARKER: &str = "[deleted]";
+
+/// The most contact cards one message lists; the rest are counted.
+pub(crate) const MAX_CONTACTS: usize = 5;
+/// The most numbers, and emails, listed for one contact card.
+const MAX_CONTACT_FIELDS: usize = 3;
+/// The most items one order lists; the rest are counted.
+pub(crate) const MAX_ORDER_ITEMS: usize = 20;
+/// The most answers one form reply lists.
+pub(crate) const MAX_FORM_ANSWERS: usize = 20;
+/// The longest field name of a form answer kept, in characters.
+const MAX_FORM_KEY: usize = 60;
+/// The longest emoji of a reaction kept, in characters.
+const MAX_EMOJI: usize = 16;
+
+/// `text` as one line: every space, tab or line end a single space, any other control character
+/// gone, trimmed, at most `max` characters.
+fn one_line(text: &str, max: usize) -> String {
+    let line: String = text
+        .chars()
+        .filter_map(|c| {
+            if c.is_whitespace() {
+                Some(' ')
+            } else if c.is_control() {
+                None
+            } else {
+                Some(c)
+            }
+        })
+        .collect();
+    let line: String = line.trim().chars().take(max).collect();
+    line.trim_end().to_owned()
+}
+
+/// The most digits on either side of a number's decimal point a payload's number may have.
+const MAX_NUMBER_DIGITS: usize = 15;
+
+/// A number a payload gives as a JSON number or a string of one, as given (a string trimmed),
+/// when it is a plain decimal: an optional sign, 1 to [`MAX_NUMBER_DIGITS`] digits, and
+/// optionally a point and 1 to [`MAX_NUMBER_DIGITS`] more (so at most a few dozen characters).
+/// Anything else (an exponent, a long run of digits, any other character) is dropped.
+fn number_as_given(v: &Value) -> Option<String> {
+    let given = match v {
+        Value::Number(n) => n.to_string(),
+        Value::String(s) => s.trim().to_owned(),
+        _ => return None,
+    };
+    let unsigned = given.strip_prefix(['-', '+']).unwrap_or(&given);
+    let (whole, fraction) = match unsigned.split_once('.') {
+        Some((whole, fraction)) => (whole, Some(fraction)),
+        None => (unsigned, None),
+    };
+    let digits = |part: &str| {
+        (1..=MAX_NUMBER_DIGITS).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit())
+    };
+    (digits(whole) && fraction.is_none_or(digits)).then_some(given)
+}
+
+/// A WhatsApp `location` object as stored (see [`LOCATION_MARKER`]): the coordinates only when
+/// both read as numbers within their ranges; no address is built from them here.
+fn location_body(l: &Value) -> String {
+    let mut lines = vec![titled(LOCATION_MARKER, text(l, "name"))];
+    if let Some(address) = text(l, "address").map(|a| one_line(a, MAX_SENDER_NAME)) {
+        lines.push(address);
+    }
+    let within = |v: &Option<String>, max: f64| {
+        v.as_deref()
+            .and_then(|v| v.parse::<f64>().ok())
+            .is_some_and(|v| v.abs() <= max)
+    };
+    let (lat, lng) = (
+        number_as_given(&l["latitude"]),
+        number_as_given(&l["longitude"]),
+    );
+    if within(&lat, 90.0)
+        && within(&lng, 180.0)
+        && let (Some(lat), Some(lng)) = (lat, lng)
+    {
+        lines.push(format!("{lat}, {lng}"));
+    }
+    lines.retain(|l| !l.is_empty());
+    lines.join("\n")
+}
+
+/// A contact card's name: its `formatted_name`, else its first and last names.
+fn contact_name(c: &Value) -> Option<String> {
+    let name = &c["name"];
+    let full = text(name, "formatted_name")
+        .map(str::to_owned)
+        .or_else(|| {
+            let parts: Vec<&str> = ["first_name", "last_name"]
+                .iter()
+                .filter_map(|k| text(name, k))
+                .collect();
+            (!parts.is_empty()).then(|| parts.join(" "))
+        })?;
+    Some(one_line(&full, MAX_SENDER_NAME)).filter(|n| !n.is_empty())
+}
+
+/// WhatsApp `contacts` cards as stored (see [`CONTACT_MARKER`]): each card's line names it, then
+/// its numbers (`phone`, else `wa_id`) and its emails, at most [`MAX_CONTACT_FIELDS`] of each; past
+/// [`MAX_CONTACTS`] cards, how many more there are.
+fn contacts_body(cards: &[Value]) -> String {
+    let mut lines = vec![titled(
+        CONTACT_MARKER,
+        cards.first().and_then(contact_name).as_deref(),
+    )];
+    for card in cards.iter().take(MAX_CONTACTS) {
+        let mut fields: Vec<String> = card["phones"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| text(p, "phone").or(text(p, "wa_id")))
+            .map(|p| one_line(p, 40))
+            .take(MAX_CONTACT_FIELDS)
+            .collect();
+        fields.extend(
+            card["emails"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|e| text(e, "email"))
+                .map(|e| one_line(e, MAX_SENDER_NAME))
+                .take(MAX_CONTACT_FIELDS),
+        );
+        fields.retain(|f| !f.is_empty());
+        let line = match (contact_name(card), fields.is_empty()) {
+            (Some(name), true) => name,
+            (Some(name), false) => format!("{name}: {}", fields.join(", ")),
+            (None, false) => fields.join(", "),
+            (None, true) => continue,
+        };
+        lines.push(line);
+    }
+    if cards.len() > MAX_CONTACTS {
+        lines.push(format!("+{} more", cards.len() - MAX_CONTACTS));
+    }
+    lines.join("\n")
+}
+
+/// A WhatsApp `order` as stored (see [`ORDER_MARKER`]): the customer's text, then each item as
+/// `<quantity> x <product id> <price> <currency>`, past [`MAX_ORDER_ITEMS`] how many more.
+fn order_body(o: &Value) -> String {
+    let note = text(o, "text")
+        .map(|t| one_line(t, MAX_ORDER_TEXT))
+        .unwrap_or_default();
+    let all = o["product_items"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut items: Vec<String> = all
+        .iter()
+        .take(MAX_ORDER_ITEMS)
+        .filter_map(|item| {
+            let id = one_line(text(item, "product_retailer_id")?, 100);
+            let quantity = number_as_given(&item["quantity"]).unwrap_or_else(|| "1".into());
+            let mut line = format!("{quantity} x {id}");
+            if let Some(price) = number_as_given(&item["item_price"]) {
+                line.push(' ');
+                line.push_str(&price);
+                if let Some(currency) = text(item, "currency").map(|c| one_line(c, 8)) {
+                    line.push(' ');
+                    line.push_str(&currency);
+                }
+            }
+            Some(line)
+        })
+        .collect();
+    if all.len() > MAX_ORDER_ITEMS {
+        items.push(format!("+{} more", all.len() - MAX_ORDER_ITEMS));
+    }
+    match (note.is_empty(), items.is_empty()) {
+        (true, true) => ORDER_MARKER.to_owned(),
+        (false, true) => format!("{ORDER_MARKER}\n{note}"),
+        _ => format!("{ORDER_MARKER}\n{note}\n{}", items.join("\n")),
+    }
+}
+
+/// The longest text of an order kept, in characters.
+const MAX_ORDER_TEXT: usize = 1_000;
+
+/// Whether a form field named `key` may hold a secret a form passes around (a Flow's
+/// `flow_token`, any other token, a password): never stored.
+fn secret_field(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    ["token", "secret", "password", "passwd"]
+        .iter()
+        .any(|word| key.contains(word))
+}
+
+/// A WhatsApp form's answers (`interactive.nfm_reply`) as stored (see [`FORM_REPLY_MARKER`]): its
+/// `body`, then each answer of `response_json` when it parses as a flat object, `field: answer`,
+/// by field name: a text, a number or a yes/no; a nested value, an empty one and a secret's field
+/// ([`secret_field`]) are left out; at most [`MAX_FORM_ANSWERS`].
+fn form_reply_body(reply: &Value) -> String {
+    let label = text(reply, "body")
+        .map(|b| one_line(b, MAX_SENDER_NAME))
+        .unwrap_or_default();
+    let parsed: Option<serde_json::Map<String, Value>> = reply["response_json"]
+        .as_str()
+        .and_then(|raw| serde_json::from_str(raw).ok());
+    let answers: Vec<String> = parsed
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| !secret_field(key))
+        .filter_map(|(key, value)| {
+            let value = match value {
+                Value::String(s) => one_line(&s, MAX_SENDER_NAME),
+                Value::Number(n) => n.to_string(),
+                Value::Bool(b) => b.to_string(),
+                _ => return None,
+            };
+            let key = one_line(&key, MAX_FORM_KEY);
+            (!key.is_empty() && !value.is_empty()).then(|| format!("{key}: {value}"))
+        })
+        .take(MAX_FORM_ANSWERS)
+        .collect();
+    match (label.is_empty(), answers.is_empty()) {
+        (true, true) => FORM_REPLY_MARKER.to_owned(),
+        (false, true) => format!("{FORM_REPLY_MARKER}\n{label}"),
+        _ => format!("{FORM_REPLY_MARKER}\n{label}\n{}", answers.join("\n")),
+    }
+}
+
+/// The emoji of a WhatsApp `reaction`, cleaned; `None` when it has none (the reaction was taken
+/// back).
+fn reaction_emoji(m: &Value) -> Option<String> {
+    text(&m["reaction"], "emoji")
+        .map(|e| one_line(e, MAX_EMOJI))
+        .filter(|e| !e.is_empty())
+}
+
+/// Whether WhatsApp message object `m` is a reaction taken back: a `reaction` with no emoji. It
+/// stores nothing.
+pub(crate) fn reaction_removed(m: &Value) -> bool {
+    m["type"] == "reaction" && reaction_emoji(m).is_none()
+}
 
 /// `marker`, then `text` (trimmed) on the next line when there is any.
 fn with_text(marker: &str, text: Option<&str>) -> String {
@@ -630,10 +905,23 @@ fn titled(prefix: &str, title: Option<&str>) -> String {
     }
 }
 
-/// The text a WhatsApp message object `m` of a person (a customer's `message`, or the business
-/// app's `echo`) is stored with: a text's body, a button's or a list item's title; for a file
-/// its marker ([`IMAGE_MARKER`], [`DOCUMENT_MARKER`], [`AUDIO_MARKER`], [`VIDEO_MARKER`],
-/// [`STICKER_MARKER`]) and its caption. `None` for anything else.
+/// The WhatsApp message types that are no content of their own and store no message: a
+/// notice that the customer's number or id changed (`system`), what the WhatsApp Business app
+/// says of an earlier message (`revoke`, `edit`: `app_echo` applies them to it), and a shared
+/// history's place for a file sent after it (`media_placeholder`: the file's own webhook fills
+/// it in, `history_media`).
+const NOT_CONTENT: [&str; 4] = ["system", "revoke", "edit", "media_placeholder"];
+
+/// The text a WhatsApp message object `m` of a person (a customer's `message`, the business
+/// app's `echo`, a shared history's message, an edit's new content) is stored with: a text's
+/// body, a button's or a list item's title; for a file its marker ([`IMAGE_MARKER`],
+/// [`DOCUMENT_MARKER`], [`AUDIO_MARKER`], [`VIDEO_MARKER`], [`STICKER_MARKER`]) and its caption; a
+/// place ([`LOCATION_MARKER`]), contact cards ([`CONTACT_MARKER`]), a reaction
+/// ([`REACTION_MARKER`]), an order ([`ORDER_MARKER`]) or a form's answers
+/// ([`FORM_REPLY_MARKER`]) as their markers describe; [`UNSUPPORTED_MARKER`] for a message the
+/// provider does not support and any other type. `None` for a message with no type, a reaction
+/// taken back, and the types that are no content ([`NOT_CONTENT`]). Every text taken from the
+/// payload is one line, without control characters, of a bounded length.
 fn whatsapp_body(m: &Value) -> Option<String> {
     let plain = m["text"]["body"]
         .as_str()
@@ -644,13 +932,26 @@ fn whatsapp_body(m: &Value) -> Option<String> {
         return Some(plain.to_owned());
     }
     let kind = m["type"].as_str()?;
+    if NOT_CONTENT.contains(&kind) {
+        return None;
+    }
     let marker = match kind {
         "image" => IMAGE_MARKER.to_owned(),
         "video" => VIDEO_MARKER.to_owned(),
         "audio" => AUDIO_MARKER.to_owned(),
         "sticker" => STICKER_MARKER.to_owned(),
         "document" => titled(DOCUMENT_MARKER, text(&m["document"], "filename")),
-        _ => return None,
+        "location" => return Some(location_body(&m["location"])),
+        "contacts" => {
+            let cards = m["contacts"].as_array().map_or(&[][..], Vec::as_slice);
+            return Some(contacts_body(cards));
+        }
+        "reaction" => return reaction_emoji(m).map(|e| format!("{REACTION_MARKER}: {e}]")),
+        "order" => return Some(order_body(&m["order"])),
+        "interactive" if m["interactive"]["nfm_reply"].is_object() => {
+            return Some(form_reply_body(&m["interactive"]["nfm_reply"]));
+        }
+        _ => return Some(UNSUPPORTED_MARKER.to_owned()),
     };
     Some(with_text(&marker, text(&m[kind], "caption")))
 }
@@ -699,12 +1000,16 @@ fn direct_body(m: &Value) -> Option<String> {
     }
 }
 
-/// Whether a Meta message's stored event `payload` was masked because its sender was erased:
-/// marked so when it arrived after the erasure (`erased_identity`, `erasure::scrub_inbound`), or
-/// masked by the person's erasure itself (`ErasureRepo::scrub` writes the person's id into it,
-/// which no Meta webhook payload carries). Nothing is read from such an event any more.
+/// Whether a Meta message's stored event `payload` was masked: because its sender was erased
+/// (marked so when it arrived after the erasure, `erased_identity`, `erasure::scrub_inbound`; or
+/// masked by the person's erasure itself, `ErasureRepo::scrub` writing the person's id into it,
+/// which no Meta webhook payload carries), or because its message was deleted after it was
+/// stored (`unsent`, `InboundEventRepo::mask_unsent`). Nothing is read from such an event any
+/// more.
 pub(crate) fn masked_by_erasure(payload: &Value) -> bool {
-    payload["erased_identity"] == true || payload.get("person_id").is_some()
+    payload["erased_identity"] == true
+        || payload.get("person_id").is_some()
+        || payload["unsent"] == true
 }
 
 /// The text a Meta message's stored event `payload` reads as, whatever its channel: an
@@ -727,7 +1032,7 @@ pub(crate) fn event_body(payload: &Value) -> Option<String> {
 
 /// Every marker a stored body's first line may be (see the markers above): exactly one of the
 /// plain ones, or a prefix and its `: title]`.
-const MARKERS: [&str; 11] = [
+const MARKERS: [&str; 17] = [
     IMAGE_MARKER,
     AUDIO_MARKER,
     VIDEO_MARKER,
@@ -735,19 +1040,21 @@ const MARKERS: [&str; 11] = [
     STORY_MENTION_MARKER,
     STORY_REPLY_MARKER,
     UNSUPPORTED_MARKER,
+    ORDER_MARKER,
+    FORM_REPLY_MARKER,
+    DELETED_MARKER,
     DOCUMENT_MARKER,
     SHARED_POST_MARKER,
     REEL_MARKER,
     LINK_MARKER,
+    LOCATION_MARKER,
+    CONTACT_MARKER,
+    REACTION_MARKER,
 ];
 
-/// What a person wrote in a stored message `body`: the body without its marker line, when its
-/// first line is one of the [`MARKERS`] (a file's, a story's, a shared post's or link's, whose
-/// titles and names are no one's words here). What the server reads a person's words for (a
-/// price stated, a discount asked, an order's details) reads this, never the marker.
-pub(crate) fn written_text(body: &str) -> &str {
-    let (first, rest) = body.split_once('\n').unwrap_or((body, ""));
-    let marked = MARKERS.iter().any(|marker| {
+/// The marker of [`MARKERS`] the line `first` is, if it is one.
+pub(crate) fn marker_of(first: &str) -> Option<&'static str> {
+    MARKERS.into_iter().find(|marker| {
         first.strip_prefix(marker).is_some_and(|tail| {
             if marker.ends_with(']') {
                 tail.is_empty()
@@ -755,8 +1062,25 @@ pub(crate) fn written_text(body: &str) -> &str {
                 tail == "]" || (tail.starts_with(": ") && tail.ends_with(']'))
             }
         })
-    });
-    if marked { rest } else { body }
+    })
+}
+
+/// What a person wrote in a stored message `body`, when its first line is one of the [`MARKERS`]:
+/// a file's caption, the text with a story reply or a shared post or link (whose titles and names
+/// are no one's words here); an order's own text (its second line), never its items; a form's
+/// answers (from its third line), never the form's label; nothing at all of a place, contact
+/// cards, a reaction or a deleted message, which carry no words of the person's own. Any other
+/// body is all theirs. What the server reads a person's words for (a price stated, a discount
+/// asked, an order's details) reads this, never the marker.
+pub(crate) fn written_text(body: &str) -> &str {
+    let (first, rest) = body.split_once('\n').unwrap_or((body, ""));
+    match marker_of(first) {
+        None => body,
+        Some(ORDER_MARKER) => rest.split_once('\n').map_or(rest, |(note, _)| note),
+        Some(FORM_REPLY_MARKER) => rest.split_once('\n').map_or("", |(_, answers)| answers),
+        Some(LOCATION_MARKER | CONTACT_MARKER | REACTION_MARKER | DELETED_MARKER) => "",
+        Some(_) => rest,
+    }
 }
 
 fn decode(event: &InboundEvent, channel: Channel, echo: bool) -> Result<Content, AppError> {
@@ -1054,6 +1378,13 @@ async fn message(
     {
         return Ok("system_message");
     }
+    // A reaction taken back (no emoji) stores nothing: the reaction it removes stays what it was.
+    if event.provider == Provider::Meta
+        && channel == Channel::WhatsApp
+        && reaction_removed(&event.payload["message"])
+    {
+        return Ok("reaction_removed");
+    }
     // A WhatsApp message without a number whose sender cannot be read (no user id, or one of a
     // shape not known) can never be filed: it is given up at once, as the deferral path gives
     // up, never retried on every sweep.
@@ -1087,6 +1418,14 @@ async fn message(
         return Ok("duplicate");
     }
     let person = contact(deps, ctx, r, cap, channel, &content).await?;
+    // A message whose deletion came first is filed deleted: nothing of it is kept, no window
+    // opens and nothing is answered.
+    let deleted = event.provider == Provider::Meta
+        && matches!(channel, Channel::Messenger | Channel::InstagramDm)
+        && deletion_seen(r, &content.external_id, DELETED_SUFFIX).await?;
+    if deleted {
+        content.body = DELETED_MARKER.to_owned();
+    }
     // A customer message we sat on (consumed long after we received it: a retry that waited, a
     // fix deployed for its shape) and older than the newest this conversation already has is
     // filed in its place and changes nothing else: not the state, a snooze, the revision, the
@@ -1102,6 +1441,7 @@ async fn message(
     let late = earlier.is_some();
     let conv = match earlier {
         Some(conv) => conv,
+        None if deleted => quiet_conversation(deps, ctx, r, cap, person.id).await?,
         None => conversation(deps, ctx, r, event, cap, person.id).await?,
     };
     let inserted = r
@@ -1135,6 +1475,10 @@ async fn message(
     r.messages()
         .record_inbound_sender(message_id, sender.id)
         .await?;
+    if deleted {
+        r.inbound_events().mask_unsent(event.id).await?;
+        return Ok("unsent");
+    }
     // The email's files, stored when it was polled, are the message's and the person's.
     if channel == Channel::Email {
         r.mail_files()
@@ -1232,6 +1576,7 @@ async fn echo(
     event: &InboundEvent,
     cap: &Capability,
     channel: Channel,
+    gone: &mut Vec<jt_studio::FileId>,
 ) -> Result<&'static str, AppError> {
     let content = decode(event, channel, true)?;
     if outbound(r, cap, &content.external_id).await?.is_some() {
@@ -1267,6 +1612,8 @@ async fn echo(
         .messages()
         .echo_candidates(conv.id, &sent_text, event.received_at, false)
         .await?;
+    // The business unsent it before its echo came: it is deleted as soon as it is filed.
+    let deleted = deletion_seen(r, &content.external_id, DELETED_SUFFIX).await?;
     match candidates.as_slice() {
         [sent] => {
             // Only bind the provider id. Receipt finalization owns status/cost/outbox transitions.
@@ -1274,10 +1621,15 @@ async fn echo(
                 .set_status(
                     sent.id,
                     sent.status.clone(),
-                    Some(content.external_id),
+                    Some(content.external_id.clone()),
                     sent.cost_minor,
                 )
                 .await?;
+            if deleted {
+                let bound = r.messages().get(sent.id).await?;
+                let kinds = [EventKind::MessageEcho];
+                delete_message(ctx, r, bound, &content.external_id, &kinds, gone).await?;
+            }
             return Ok("consumed");
         }
         [] => {}
@@ -1291,13 +1643,21 @@ async fn echo(
             conversation_id: conv.id,
             direction: Direction::Outbound,
             author: Author::System,
-            body: content.body,
+            body: if deleted {
+                DELETED_MARKER.to_owned()
+            } else {
+                content.body
+            },
             external_id: Some(content.external_id),
             status: MsgStatus::Sent,
             cost_minor: None,
             at: activity_at(event),
         })
         .await?;
+    if deleted {
+        r.inbound_events().mask_unsent(event.id).await?;
+        return Ok("unsent");
+    }
     // What the business sent from the Instagram or Messenger app: its files, fetched by the media
     // job from the addresses the echo names.
     if let Some(message_id) = inserted {
@@ -1315,6 +1675,123 @@ async fn echo(
     }
     Ok("consumed")
 }
+/// The key suffix of the event that says an Instagram or Messenger message was deleted by its
+/// sender (`<mid>:deleted`, `jt_meta::webhook`).
+const DELETED_SUFFIX: &str = ":deleted";
+/// The key suffix of the event that says the business deleted a message from the WhatsApp
+/// Business app (`<original wamid>:revoked`, `jt_meta::webhook`).
+const REVOKED_SUFFIX: &str = ":revoked";
+
+/// Whether the deletion of the message of provider id `external` was already received: its
+/// event (`<external><suffix>`, [`DELETED_SUFFIX`] or [`REVOKED_SUFFIX`]) is stored, whether or
+/// not it was consumed. A message that arrives after its deletion (Meta retried a delivery that
+/// failed on our side, or delivered them out of order) is then filed as deleted.
+async fn deletion_seen(
+    r: &mut dyn TenantRepos,
+    external: &str,
+    suffix: &str,
+) -> Result<bool, AppError> {
+    Ok(r.inbound_events()
+        .find_external(Provider::Meta, &format!("{external}{suffix}"))
+        .await?
+        .is_some())
+}
+
+/// An Instagram or Messenger message deleted by its sender after it was sent (Meta's `messages`
+/// webhook again for its `mid`, with `message.is_deleted`; `Status`, `<mid>:deleted`): the message
+/// stored for that `mid` (on the capability, else on its comments' surface, where a private
+/// reply is filed) is deleted here as [`delete_message`] says. Nothing else changes: no window
+/// opens, no reply is asked for, the conversation's state and times stay.
+async fn unsent(
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    event: &InboundEvent,
+    cap: &Capability,
+    gone: &mut Vec<jt_studio::FileId>,
+) -> Result<&'static str, AppError> {
+    let Some(mid) = text(&event.payload["messaging"]["message"], "mid") else {
+        return Err(malformed());
+    };
+    let mut found = r.messages().find_by_external_id(cap.id, mid).await?;
+    if found.is_none()
+        && let Some(surface) = super::public::surface_capability(r, cap).await?
+        && surface.id != cap.id
+    {
+        found = r.messages().find_by_external_id(surface.id, mid).await?;
+    }
+    delete_message(
+        ctx,
+        r,
+        found,
+        mid,
+        &[EventKind::Message, EventKind::MessageEcho],
+        gone,
+    )
+    .await
+}
+
+/// Deletes message `found` (provider id `external`), when there is one and its person is not
+/// erased: its body becomes [`DELETED_MARKER`] whatever it is by now (`MessageRepo::delete_body`:
+/// nothing else of it or its conversation changes), its files' rows end `deleted` (`unsent`), their bytes going once
+/// the consumer commits (`gone`), and its stored event (found by `external`, when it is of one of
+/// the `kinds`; for a message filed from a WhatsApp shared history, its `history:` and
+/// `history-media:` events) is masked as an erasure masks one (`InboundEventRepo::mask_unsent`),
+/// so nothing it said or carried can be read again; an event not yet filed is then never filed.
+/// With no message stored, only the event of `external` is masked, when it is of the `kinds`:
+/// nothing is stored.
+async fn delete_message(
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    found: Option<Message>,
+    external: &str,
+    kinds: &[EventKind],
+    gone: &mut Vec<jt_studio::FileId>,
+) -> Result<&'static str, AppError> {
+    if let Some(m) = &found {
+        let conv = r
+            .conversations()
+            .get(m.conversation_id)
+            .await?
+            .ok_or_else(|| AppError::internal("a stored message has no conversation"))?;
+        if r.erasure().get(conv.person_id).await?.is_some() {
+            return Ok("erased_identity_drop");
+        }
+        // Whatever its body is by now (a page read may have filled a blank one meanwhile).
+        r.messages().delete_body(m.id, DELETED_MARKER).await?;
+        gone.extend(
+            r.message_media()
+                .delete_for_message(m.id, MediaReason::Unsent, ctx.now)
+                .await?,
+        );
+    }
+    // The message's own event; and, for a message filed from a WhatsApp Business app's shared
+    // history, its history event and its file's (keyed apart from a live message's).
+    let mut keys = vec![(external.to_owned(), kinds)];
+    if found.is_some() {
+        keys.push((format!("history:{external}"), &[EventKind::History][..]));
+        keys.push((
+            format!("history-media:{external}"),
+            &[EventKind::History][..],
+        ));
+    }
+    for (key, kinds) in keys {
+        if let Some(original) = r
+            .inbound_events()
+            .find_external(Provider::Meta, &key)
+            .await?
+            && kinds.contains(&original.kind)
+            && !masked_by_erasure(&original.payload)
+        {
+            r.inbound_events().mask_unsent(original.id).await?;
+        }
+    }
+    Ok(if found.is_some() {
+        "consumed"
+    } else {
+        "unsent_unknown"
+    })
+}
+
 async fn status(
     r: &mut dyn TenantRepos,
     event: &InboundEvent,
@@ -1831,27 +2308,15 @@ fn same_number(a: &str, b: &str) -> bool {
     !a.is_empty() && a == b
 }
 
-/// The text of a WhatsApp item (`text.body`, else a media item's caption); empty for anything
-/// else (a media placeholder of the history among them: the inbox keeps no media).
-fn whatsapp_text(item: &Value) -> String {
-    item["text"]["body"]
-        .as_str()
-        .or_else(|| {
-            item["type"]
-                .as_str()
-                .and_then(|kind| item[kind]["caption"].as_str())
-        })
-        .unwrap_or_default()
-        .to_owned()
-}
-
 /// A message of a WhatsApp Business app's shared history (`EventKind::History`,
 /// `{history_message, thread, business_number}`): filed in the person's conversation at its own
-/// time, from the customer, or from the business (`business_app`) when the business sent it.
-/// The past is owed nothing: a conversation it creates is open with no inbound activity, no
-/// journey event is written, no window opens. A message already filed (its `wamid`, by a live
-/// webhook or an earlier delivery) is not filed again. A chunk's progress and a refusal to share
-/// are recorded (`inbox.whatsapp_history`), the refusal under its code.
+/// time, from the customer, or from the business (`business_app`) when the business sent it,
+/// stored as a live message's text is ([`whatsapp_body`]; a placeholder for a file with no text,
+/// until its file comes: [`history_media`]), a file it names by its media id recorded for the
+/// media job. The past is owed nothing: a conversation it creates is open with no inbound
+/// activity, no journey event is written, no window opens. A message already filed (its `wamid`,
+/// by a live webhook or an earlier delivery) is not filed again. A chunk's progress and a refusal
+/// to share are recorded (`inbox.whatsapp_history`), the refusal under its code.
 async fn history(
     deps: &Deps,
     ctx: &Ctx,
@@ -1889,6 +2354,9 @@ async fn history(
         .await?;
         return Ok("consumed");
     }
+    if p["history_media"] == true {
+        return history_media(deps, ctx, r, event, cap).await;
+    }
     let m = &p["history_message"];
     let Some(wamid) = text(m, "id") else {
         return Err(malformed());
@@ -1909,6 +2377,8 @@ async fn history(
         || text(m, "from")
             .zip(text(p, "business_number"))
             .is_some_and(|(from, business)| same_number(from, business));
+    // The business deleted it from the app before its history came: filed deleted, keeping nothing.
+    let deleted = from_business && deletion_seen(r, wamid, REVOKED_SUFFIX).await?;
     let source = Source::Channel(Channel::WhatsApp);
     let person = app_person(deps, ctx, r, cap, customer, "", source).await?;
     let conv = quiet_conversation(deps, ctx, r, cap, person.id).await?;
@@ -1925,7 +2395,11 @@ async fn history(
             conversation_id: conv.id,
             direction,
             author,
-            body: whatsapp_text(m),
+            body: if deleted {
+                DELETED_MARKER.to_owned()
+            } else {
+                whatsapp_body(m).unwrap_or_default()
+            },
             external_id: Some(wamid.to_owned()),
             status,
             cost_minor: None,
@@ -1950,6 +2424,68 @@ async fn history(
             .record_inbound_sender(message_id, sender.id)
             .await?;
     }
+    if deleted {
+        r.inbound_events().mask_unsent(event.id).await?;
+        return Ok("unsent");
+    }
+    // A file the history message names by its media id (a placeholder names none: its file comes
+    // in a webhook of its own, `history_media`), fetched by the media job.
+    let files = super::media::whatsapp_file(m).into_iter().collect();
+    let media_direction = match direction {
+        Direction::Inbound => MediaDirection::Inbound,
+        Direction::Outbound => MediaDirection::Outbound,
+    };
+    super::media::record(deps, r, cap.id, message_id, media_direction, files, ctx.now).await?;
+    Ok("consumed")
+}
+
+/// The file of a shared history message sent as a placeholder (`media_placeholder`), named in a
+/// webhook of its own after the history (`EventKind::History`, `{history_message, history_media:
+/// true}`, the message's `wamid` and its file's media id; Meta sends it for messages of about the
+/// last 14 days): recorded on the message already filed for that `wamid`, to be fetched by the
+/// media job by its media id, as any WhatsApp file is; and the message, stored with no text,
+/// reads as what it carries ([`whatsapp_body`]: the file's marker and caption). Deferred while
+/// that message is not filed yet; nothing is done for an erased person's message.
+async fn history_media(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    event: &InboundEvent,
+    cap: &Capability,
+) -> Result<&'static str, AppError> {
+    let m = &event.payload["history_message"];
+    let Some(wamid) = text(m, "id") else {
+        return Err(malformed());
+    };
+    let Some(message) = r.messages().find_by_external_id(cap.id, wamid).await? else {
+        return Ok("deferred");
+    };
+    let conv = r
+        .conversations()
+        .get(message.conversation_id)
+        .await?
+        .ok_or_else(|| AppError::internal("a stored message has no conversation"))?;
+    if r.erasure().get(conv.person_id).await?.is_some() {
+        return Ok("erased_identity_drop");
+    }
+    // A deleted message never takes a file: what came for it is masked too.
+    if message.body == DELETED_MARKER {
+        r.inbound_events().mask_unsent(event.id).await?;
+        return Ok("unsent");
+    }
+    let Some(file) = super::media::whatsapp_file(m) else {
+        return Ok("not_media");
+    };
+    let direction = match message.direction {
+        Direction::Inbound => MediaDirection::Inbound,
+        Direction::Outbound => MediaDirection::Outbound,
+    };
+    super::media::record(deps, r, cap.id, message.id, direction, vec![file], ctx.now).await?;
+    if message.body.trim().is_empty()
+        && let Some(body) = whatsapp_body(m)
+    {
+        r.messages().fill_blank_body(message.id, &body).await?;
+    }
     Ok("consumed")
 }
 
@@ -1970,14 +2506,25 @@ async fn history(
 /// the conversation was owed a reply, the business answered from the phone: the conversation
 /// turns `theirs` and the customer's messages it answered leave `events.pending`
 /// ([`settle_answered`]), so no agent answers again. Nothing else reacts to it.
+///
+/// Two echoes are about an earlier message instead ([`app_revoke`], [`app_edit`]): the business
+/// deleted (`revoke`) or edited (`edit`) what it sent. A reaction the business took back stores
+/// nothing.
 async fn app_echo(
     deps: &Deps,
     ctx: &Ctx,
     r: &mut dyn TenantRepos,
     event: &InboundEvent,
     cap: &Capability,
+    gone: &mut Vec<jt_studio::FileId>,
 ) -> Result<&'static str, AppError> {
     let e = &event.payload["echo"];
+    match text(e, "type") {
+        Some("revoke") => return app_revoke(ctx, r, e, cap, gone).await,
+        Some("edit") => return app_edit(r, e, cap).await,
+        _ if reaction_removed(e) => return Ok("reaction_removed"),
+        _ => {}
+    }
     let Some(wamid) = text(e, "id") else {
         return Err(malformed());
     };
@@ -2003,7 +2550,14 @@ async fn app_echo(
     {
         return Ok("duplicate");
     }
-    let body = whatsapp_body(e).unwrap_or_default();
+    // The business deleted it from the app before its echo came: filed deleted, keeping nothing,
+    // and answering nothing.
+    let deleted = deletion_seen(r, wamid, REVOKED_SUFFIX).await?;
+    let body = if deleted {
+        DELETED_MARKER.to_owned()
+    } else {
+        whatsapp_body(e).unwrap_or_default()
+    };
     let source = Source::Channel(Channel::WhatsApp);
     let person = app_person_by(deps, ctx, r, cap, &customer, "", source).await?;
     let conv = quiet_conversation(deps, ctx, r, cap, person.id).await?;
@@ -2026,6 +2580,10 @@ async fn app_echo(
     let Some(message_id) = inserted else {
         return Ok("duplicate");
     };
+    if deleted {
+        r.inbound_events().mask_unsent(event.id).await?;
+        return Ok("unsent");
+    }
     // The file the business sent from the app, fetched by the media job by its media id.
     let files = super::media::event_files(&event.payload);
     super::media::record(
@@ -2045,6 +2603,60 @@ async fn app_echo(
             .update_state(conv.id, ConvState::Theirs, Some(at))
             .await?;
         settle_answered(ctx, r, cap, conv.id, at).await?;
+    }
+    Ok("consumed")
+}
+
+/// The business deleted, from the WhatsApp Business app, a message it sent (`smb_message_echoes`,
+/// `type: revoke`, `revoke.original_message_id`): the outbound message of that id is deleted as
+/// [`delete_message`] says (its body `[deleted]`, its files gone, its echo's event masked). One
+/// never stored stores nothing (only an echo's event of that id is masked). Nothing else changes.
+async fn app_revoke(
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    e: &Value,
+    cap: &Capability,
+    gone: &mut Vec<jt_studio::FileId>,
+) -> Result<&'static str, AppError> {
+    let Some(original) = text(&e["revoke"], "original_message_id") else {
+        return Ok("unsent_unknown");
+    };
+    let found = outbound(r, cap, original).await?;
+    delete_message(ctx, r, found, original, &[EventKind::MessageEcho], gone).await
+}
+
+/// The business edited, from the WhatsApp Business app, a message it sent (`smb_message_echoes`,
+/// `type: edit`, `edit.original_message_id`, the new content in `edit.message`): the outbound
+/// message of that id takes the new content's text, as a message of its kind is stored
+/// ([`whatsapp_body`]), once (`MessageRepo::replace_body`, from the body it has now). A deleted
+/// message stays deleted; an edit with no readable content, or of a message never stored,
+/// changes nothing. WhatsApp edits a text or a caption only: a file the message carries stays the
+/// one it had, never fetched again.
+async fn app_edit(
+    r: &mut dyn TenantRepos,
+    e: &Value,
+    cap: &Capability,
+) -> Result<&'static str, AppError> {
+    let edit = &e["edit"];
+    let Some(original) = text(edit, "original_message_id") else {
+        return Ok("edit_unknown");
+    };
+    let Some(m) = outbound(r, cap, original).await? else {
+        return Ok("edit_unknown");
+    };
+    let conv = r
+        .conversations()
+        .get(m.conversation_id)
+        .await?
+        .ok_or_else(|| AppError::internal("a stored message has no conversation"))?;
+    if r.erasure().get(conv.person_id).await?.is_some() {
+        return Ok("erased_identity_drop");
+    }
+    let Some(body) = whatsapp_body(&edit["message"]).filter(|b| !b.trim().is_empty()) else {
+        return Ok("edit_unknown");
+    };
+    if m.body != DELETED_MARKER && m.body != body {
+        r.messages().replace_body(m.id, &m.body, &body).await?;
     }
     Ok("consumed")
 }
@@ -2173,4 +2785,273 @@ async fn account_update(
         crate::usecases::connector::authorization_removed(r, ctx, id, &reason, occurred_at).await?;
     }
     Ok("consumed")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wa(kind: &str, value: Value) -> Value {
+        let mut m = json!({"from": "905551111111", "id": "wamid.X", "type": kind});
+        m[kind] = value;
+        m
+    }
+
+    #[test]
+    fn a_place_reads_as_its_name_address_and_coordinates_as_given() {
+        let full = wa(
+            "location",
+            json!({"latitude": 41.0082, "longitude": 28.9784, "name": "Atölye\nÖrnek",
+                   "address": "Örnek Sk. 1,\r\nKadıköy", "url": "https://example.invalid/x"}),
+        );
+        assert_eq!(
+            whatsapp_body(&full).unwrap(),
+            "[location: AtölyeÖrnek]\nÖrnek Sk. 1,  Kadıköy\n41.0082, 28.9784"
+        );
+        // No name, coordinates as strings; no address is built and no link is kept.
+        let bare = wa("location", json!({"latitude": "-33.5", "longitude": "151"}));
+        assert_eq!(whatsapp_body(&bare).unwrap(), "[location]\n-33.5, 151");
+        // Coordinates out of range or not numbers are left out.
+        for (lat, lng) in [
+            (json!(91), json!(10)),
+            (json!(10), json!(-181)),
+            (json!("1e3"), json!(1)),
+            (json!("NaN"), json!(1)),
+            (json!(null), json!(1)),
+        ] {
+            let m = wa("location", json!({"latitude": lat, "longitude": lng}));
+            assert_eq!(whatsapp_body(&m).unwrap(), "[location]");
+        }
+        assert_eq!(written_text(&whatsapp_body(&full).unwrap()), "");
+    }
+
+    #[test]
+    fn a_number_from_a_payload_is_a_short_plain_decimal_or_nothing() {
+        for (given, kept) in [
+            (json!(41.0082), Some("41.0082")),
+            (json!(-33), Some("-33")),
+            (json!("  28.9784 "), Some("28.9784")),
+            (json!("+1.5"), Some("+1.5")),
+            (
+                json!("999999999999999.999999999999999"),
+                Some("999999999999999.999999999999999"),
+            ),
+        ] {
+            assert_eq!(number_as_given(&given).as_deref(), kept, "{given}");
+        }
+        for dropped in [
+            json!("1".repeat(16)),
+            json!(format!("1.{}", "5".repeat(16))),
+            json!("9".repeat(10_000)),
+            json!("1e3"),
+            json!(1e300),
+            json!("1.2.3"),
+            json!("--1"),
+            json!("."),
+            json!("1."),
+            json!(".5"),
+            json!("NaN"),
+            json!("0x10"),
+            json!(""),
+            json!(true),
+            json!(null),
+        ] {
+            assert_eq!(number_as_given(&dropped), None, "{dropped}");
+        }
+        // An order's item with a number out of shape keeps its line without it.
+        let order = json!({"type": "order", "order": {"product_items": [
+            {"product_retailer_id": "A", "quantity": "9".repeat(500), "item_price": "1".repeat(500), "currency": "TRY"}
+        ]}});
+        assert_eq!(whatsapp_body(&order).unwrap(), "[order]\n\n1 x A");
+    }
+
+    #[test]
+    fn contact_cards_read_as_one_line_each_and_are_cut_with_a_count() {
+        let card = |name: &str, phone: &str| json!({"name": {"formatted_name": name}, "phones": [{"phone": phone, "wa_id": "905552223344", "type": "CELL"}]});
+        let one = wa(
+            "contacts",
+            json!([{
+                "name": {"first_name": "Mehmet", "last_name": "Örnek"},
+                "phones": [{"phone": "+90 555 222 33 44"}, {"wa_id": "905553334455"}],
+                "emails": [{"email": "mehmet@example.invalid"}],
+                "org": {"company": "Örnek Ltd"}
+            }]),
+        );
+        assert_eq!(
+            whatsapp_body(&one).unwrap(),
+            "[contact: Mehmet Örnek]\nMehmet Örnek: +90 555 222 33 44, 905553334455, mehmet@example.invalid"
+        );
+        let many: Vec<Value> = (0..8)
+            .map(|i| card(&format!("Kişi {i}"), &format!("+90 555 000 00 0{i}")))
+            .collect();
+        let body = whatsapp_body(&wa("contacts", Value::Array(many))).unwrap();
+        let lines: Vec<&str> = body.lines().collect();
+        assert_eq!(lines[0], "[contact: Kişi 0]");
+        assert_eq!(lines.len(), 1 + MAX_CONTACTS + 1);
+        assert_eq!(*lines.last().unwrap(), "+3 more");
+        assert_eq!(written_text(&body), "");
+        assert_eq!(
+            whatsapp_body(&wa("contacts", json!([]))).unwrap(),
+            "[contact]"
+        );
+    }
+
+    #[test]
+    fn a_reaction_names_its_emoji_and_one_taken_back_stores_nothing() {
+        let like = wa("reaction", json!({"message_id": "wamid.Y", "emoji": "👍"}));
+        assert_eq!(whatsapp_body(&like).unwrap(), "[reaction: 👍]");
+        assert!(!reaction_removed(&like));
+        assert_eq!(written_text("[reaction: 👍]"), "");
+        for gone in [
+            wa("reaction", json!({"message_id": "wamid.Y", "emoji": ""})),
+            wa("reaction", json!({"message_id": "wamid.Y"})),
+        ] {
+            assert_eq!(whatsapp_body(&gone), None);
+            assert!(reaction_removed(&gone));
+        }
+    }
+
+    #[test]
+    fn an_orders_own_text_is_the_customers_words_and_its_items_are_not() {
+        let order = wa(
+            "order",
+            json!({"catalog_id": "1", "text": "Hediye paketi\nolsun",
+            "product_items": [
+                {"product_retailer_id": "VAZO-01", "quantity": 2, "item_price": 450, "currency": "TRY"},
+                {"product_retailer_id": "TABAK-7", "quantity": "1", "item_price": "99.90", "currency": "TRY"}
+            ]}),
+        );
+        let body = whatsapp_body(&order).unwrap();
+        assert_eq!(
+            body,
+            "[order]\nHediye paketi olsun\n2 x VAZO-01 450 TRY\n1 x TABAK-7 99.90 TRY"
+        );
+        assert_eq!(written_text(&body), "Hediye paketi olsun");
+        // Without a text of their own, the second line stays empty: no item is ever their words.
+        let silent = wa(
+            "order",
+            json!({"product_items": [{"product_retailer_id": "VAZO-01", "quantity": 3, "item_price": 1500, "currency": "TRY"}]}),
+        );
+        let body = whatsapp_body(&silent).unwrap();
+        assert_eq!(body, "[order]\n\n3 x VAZO-01 1500 TRY");
+        assert_eq!(written_text(&body), "");
+        assert_eq!(whatsapp_body(&wa("order", json!({}))).unwrap(), "[order]");
+        let note_only = whatsapp_body(&wa("order", json!({"text": "Fiyat?"}))).unwrap();
+        assert_eq!(note_only, "[order]\nFiyat?");
+        assert_eq!(written_text(&note_only), "Fiyat?");
+        let items: Vec<Value> = (0..25)
+            .map(|i| json!({"product_retailer_id": format!("P{i}"), "quantity": 1}))
+            .collect();
+        let long = whatsapp_body(&wa("order", json!({"product_items": items}))).unwrap();
+        assert_eq!(long.lines().count(), 2 + MAX_ORDER_ITEMS + 1);
+        assert!(long.ends_with("+5 more"));
+    }
+
+    #[test]
+    fn a_forms_answers_are_flat_bounded_and_never_a_token() {
+        let reply = json!({"from": "905551111111", "id": "wamid.X", "type": "interactive",
+            "interactive": {"type": "nfm_reply", "nfm_reply": {"name": "flow", "body": "Sent",
+                "response_json": "{\"flow_token\":\"SECRET-FLOW\",\"olcu\":\"30 cm\\nyuvarlak\",\"adet\":2,\"hediye\":true,\"secim\":[\"a\"],\"adres\":{\"il\":\"İstanbul\"},\"bos\":\"\",\"access_token\":\"SECRET\"}"}}});
+        let body = whatsapp_body(&reply).unwrap();
+        assert_eq!(
+            body,
+            "[form reply]\nSent\nadet: 2\nhediye: true\nolcu: 30 cm yuvarlak"
+        );
+        assert!(!body.contains("SECRET"));
+        assert_eq!(
+            written_text(&body),
+            "adet: 2\nhediye: true\nolcu: 30 cm yuvarlak"
+        );
+        // A body that is not JSON, or not an object, gives no answers; a reply without a label
+        // keeps its second line empty.
+        for raw in ["not json", "[1,2]", "\"x\""] {
+            let mut r = reply.clone();
+            r["interactive"]["nfm_reply"]["response_json"] = json!(raw);
+            assert_eq!(whatsapp_body(&r).unwrap(), "[form reply]\nSent");
+            assert_eq!(written_text("[form reply]\nSent"), "");
+        }
+        let mut r = reply.clone();
+        r["interactive"]["nfm_reply"]["body"] = Value::Null;
+        r["interactive"]["nfm_reply"]["response_json"] = json!("{\"a\":\"b\"}");
+        assert_eq!(whatsapp_body(&r).unwrap(), "[form reply]\n\na: b");
+        let answers: serde_json::Map<String, Value> =
+            (0..30).map(|i| (format!("k{i:02}"), json!(i))).collect();
+        r["interactive"]["nfm_reply"]["response_json"] = json!(Value::Object(answers).to_string());
+        let body = whatsapp_body(&r).unwrap();
+        assert_eq!(body.lines().count(), 2 + MAX_FORM_ANSWERS);
+    }
+
+    #[test]
+    fn anything_else_is_unsupported_and_what_is_no_content_stores_no_text() {
+        for kind in [
+            "unsupported",
+            "ephemeral",
+            "some_new_type",
+            "request_welcome",
+        ] {
+            assert_eq!(
+                whatsapp_body(&json!({"type": kind})).as_deref(),
+                Some("[unsupported]"),
+                "{kind}"
+            );
+        }
+        let other_interactive =
+            json!({"type": "interactive", "interactive": {"type": "call_permission_reply"}});
+        assert_eq!(
+            whatsapp_body(&other_interactive).as_deref(),
+            Some("[unsupported]")
+        );
+        for kind in NOT_CONTENT {
+            assert_eq!(whatsapp_body(&json!({"type": kind})), None, "{kind}");
+        }
+        assert_eq!(whatsapp_body(&json!({})), None);
+        // What was read before reads as it did.
+        assert_eq!(
+            whatsapp_body(&json!({"type": "text", "text": {"body": "Merhaba"}})).as_deref(),
+            Some("Merhaba")
+        );
+        assert_eq!(
+            whatsapp_body(&json!({"type": "button", "button": {"text": "Evet"}})).as_deref(),
+            Some("Evet")
+        );
+    }
+
+    #[test]
+    fn written_text_keeps_only_the_persons_words_for_every_marker() {
+        for (body, words) in [
+            ("Merhaba, 2.500 TL olur mu?", "Merhaba, 2.500 TL olur mu?"),
+            ("[image]\n2.500 TL", "2.500 TL"),
+            ("[document: fiyat 900 TL.pdf]", ""),
+            ("[story reply]\nBu ne kadar?", "Bu ne kadar?"),
+            ("[location: Mağaza 2500]\nCadde 1500\n41.0, 29.0", ""),
+            ("[location]", ""),
+            ("[contact: Ali]\nAli: +90 555 2500", ""),
+            ("[reaction: 👍]", ""),
+            ("[deleted]", ""),
+            (
+                "[order]\n1000 TL'ye olur mu\n2 x A 450 TRY",
+                "1000 TL'ye olur mu",
+            ),
+            ("[order]\n\n2 x A 450 TRY", ""),
+            ("[form reply]\nSent\nbutce: 3000", "butce: 3000"),
+            ("[form reply]\nSent", ""),
+            // A first line that only looks like a marker is the person's own.
+            ("[deleted] ama değil", "[deleted] ama değil"),
+            ("[order]x\n1", "[order]x\n1"),
+            ("[location 1500]\nx", "[location 1500]\nx"),
+        ] {
+            assert_eq!(written_text(body), words, "{body}");
+        }
+    }
+
+    #[test]
+    fn a_deleted_or_erased_event_reads_as_nothing() {
+        let event = json!({"message": {"type": "text", "text": {"body": "Merhaba"}}});
+        assert_eq!(event_body(&event).as_deref(), Some("Merhaba"));
+        for mark in ["unsent", "erased_identity"] {
+            let mut masked = event.clone();
+            masked[mark] = json!(true);
+            assert_eq!(event_body(&masked), None, "{mark}");
+        }
+    }
 }

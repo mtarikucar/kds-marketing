@@ -104,9 +104,36 @@ connected on staging to staging, whatever the app's callback URL is.
   service window opens, and no agent is asked to answer (the events are stored already
   processed). Contacts become people (source "İçe aktarma"); a contact removed in the app changes
   nobody.
+- **The history's files.** A file in the shared history comes first as a placeholder
+  (`media_placeholder`): the message is filed with no text. Meta then sends, under the same
+  `history` field, a message of its own per file (`value.messages[]`: the placeholder's `wamid`
+  and the file's media id; only for messages of about the last 14 days). Each that names the
+  customer (a `to`, or a `from` that is not the business's own number) is stored
+  (`history-media:<wamid>`), and its file is recorded on the message already filed, fetched by
+  the media job by its media id as any WhatsApp file, and the message reads as the file's marker
+  and caption. One whose message is not filed yet waits and is tried again; nothing is recorded
+  for an erased person. A file of the business's own that names no customer is left out (an
+  erasure could not find it).
 - **What the business sends from the phone** appears in the thread as "İşletme · WhatsApp
   Business uygulaması". When it answers the customer's last message, the conversation is no
   longer waiting for a reply, so the agent does not answer again.
+- **What the business deletes or edits from the phone.** An echo of `type: revoke`
+  (`revoke.original_message_id`) deletes the message it names, when it is one the business sent:
+  its text becomes `[deleted]` ("Bu mesajı sildin" in the thread), its files end `deleted`
+  (`unsent`) and their bytes go, and the echo's stored event is masked as an erasure masks one.
+  An echo of `type: edit` (`edit.original_message_id`, the new content in `edit.message`) gives
+  that message the new content's text, stored as any message of its kind; WhatsApp edits a text
+  or a caption only, so the file a message carries stays the one it had. A deleted message is
+  never edited back; an edit of a message never stored stores nothing. Neither becomes a message
+  of its own, opens a window or changes the conversation's state. A deletion is stored under the
+  id of what it deletes (`<wamid>:revoked`, so two deliveries of it are one): when it comes
+  before the echo or the history message it deletes, that message is filed as `[deleted]`, with
+  no file, its event masked, answering nothing. A history message deleted before its file came
+  never takes the file (the file's event is masked too).
+
+  **Known limit:** edits are applied in the order they arrive. An older edit that arrives after a
+  newer one wins, until the next edit; Jeeta keeps no time of the edit it applied, and finding the
+  earlier edits of a message would mean reading every stored echo of the number.
 
 ## 5. Chat files
 
@@ -127,10 +154,30 @@ the thread says a file was there.
 | video | `[video]`, its caption on the next line | `video` (MP4, QuickTime, 3GP, WebM), at most 25 MiB |
 | document | `[document: name]`, its caption on the next line | `document` (PDF, an image, Word/Excel/PowerPoint old and new, plain text, CSV, vCard), at most 10 MiB, a download only |
 
-Location, contacts, reactions, orders, interactive flows and the history's media are not files and
-are stored as before. A file's type is its bytes', never what Meta names. Files from Meta (a
+A file's type is its bytes', never what Meta names. Files from Meta (a
 customer's and the business app's) are kept 180 days, at most 500 MiB a workspace a day, and go
 with the person's erasure.
+
+## 5a. Content that is not a file
+
+What a customer (or the business, from the app) sends that is no file is stored as readable text:
+a marker line, then what Meta sent, every text on one line, without control characters, of a
+bounded length. Nothing is followed or fetched for any of these.
+
+| What was sent | The message's text |
+|---|---|
+| location (`location`) | `[location: <name>]` (or `[location]`), its address on the next line when it has one, then its coordinates as `<latitude>, <longitude>` as Meta gave them; Meta's `url` is not kept. The panel opens the coordinates on OpenStreetMap (`https://www.openstreetmap.org/?mlat=…&mlon=…`) in a new tab |
+| contact cards (`contacts`) | `[contact: <first card's name>]`, then one line per card, `<name>: <numbers>, <emails>` (at most 3 of each); past 5 cards `+N more` |
+| reaction (`reaction`) | `[reaction: <emoji>]`, a message of its own, inbound, as before; a reaction taken back (no emoji) stores nothing |
+| order from the catalog (`order`) | `[order]`, the customer's own note on the next line (empty when they wrote none and items follow), then one line per item, `<quantity> x <product id> <price> <currency>`; past 20 items `+N more` |
+| form reply (`interactive.nfm_reply`) | `[form reply]`, the form's own label on the next line (empty when it has none and answers follow), then one `field: answer` line per answer of `response_json` (a flat object only, by field name, at most 20; a nested value, an empty one and any field named like a token, a secret or a password, such as `flow_token`, are left out) |
+| not supported by WhatsApp (`unsupported`), or any type Jeeta does not know | `[unsupported]` |
+
+What a person wrote, for the automatic replies' own checks, is an order's note and a form's
+answers, never an order's items, a place, a contact card or a reaction. A person's erasure masks
+a form's answers and an order's items in the stored events too (`0062_chat_content_every_kind`).
+A message stored before this release with no text (a place, a contact card, ...) reads as its
+marker the first time its conversation is read.
 
 ## 6. Disconnection
 
