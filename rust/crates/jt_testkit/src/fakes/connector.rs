@@ -241,6 +241,47 @@ impl InboundEventRepo for MemTenant {
         })
     }
 
+    async fn mask_unsent(&mut self, id: InboundEventId) -> Result<bool, AppError> {
+        let ws = self.ws;
+        let open = self.state().inbound_events.iter().any(|s| {
+            s.event.workspace_id == ws && s.event.id == id && s.event.payload["unsent"] != true
+        });
+        if !open {
+            return Ok(false);
+        }
+        // The raw body is a whole delivery, kept beside the first event it stored, whose siblings
+        // share its `received_at`: every event of the provider received at that instant loses it.
+        let delivery = self
+            .state()
+            .inbound_events
+            .iter()
+            .find(|s| s.event.workspace_id == ws && s.event.id == id)
+            .map(|s| (s.event.provider, s.event.received_at));
+        self.tx.write(move |s| {
+            if let Some((provider, received_at)) = delivery {
+                for copy in s.inbound_events.iter_mut().filter(|s| {
+                    s.event.workspace_id == ws
+                        && s.event.provider == provider
+                        && s.event.received_at == received_at
+                }) {
+                    copy.raw = None;
+                }
+            }
+            if let Some(stored) = s
+                .inbound_events
+                .iter_mut()
+                .find(|s| s.event.workspace_id == ws && s.event.id == id)
+            {
+                jt_app::usecases::inbox::erasure::mask_personal(&mut stored.event.payload);
+                if let Value::Object(fields) = &mut stored.event.payload {
+                    fields.insert("unsent".to_owned(), Value::Bool(true));
+                }
+                stored.raw = None;
+            }
+        });
+        Ok(true)
+    }
+
     async fn purge_raw_before(&mut self, cutoff: OffsetDateTime) -> Result<u64, AppError> {
         let ws = self.ws;
         let purgeable = move |s: &StoredInboundEvent| {

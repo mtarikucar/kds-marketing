@@ -1745,7 +1745,8 @@
         "erased": "The file was erased",
         "retention": "The file was kept as long as allowed",
         "file_too_large": "The file is too large",
-        "too_many_files": "The file was not kept"
+        "too_many_files": "The file was not kept",
+        "unsent": "The message was deleted"
       },
       "attach": "Add a photo",
       "attached": "Attached photo",
@@ -1799,7 +1800,18 @@
       "reelTitled": "Reel: {{title}}",
       "link": "Link",
       "linkTitled": "Link: {{title}}",
-      "unsupported": "Content that cannot be shown"
+      "unsupported": "Content that cannot be shown",
+      "location": "Location",
+      "locationTitled": "Location: {{title}}",
+      "openMap": "Open {{place}} on a map",
+      "contact": "Contact card",
+      "contactTitled": "Contact card: {{title}}",
+      "reaction": "Reacted {{emoji}}",
+      "reactionOwn": "You reacted {{emoji}}",
+      "order": "Order",
+      "formReply": "Form reply",
+      "deleted": "The customer deleted this message",
+      "deletedOwn": "You deleted this message"
     },
     "reply": "Your reply",
     "send": "Send reply",
@@ -2113,6 +2125,14 @@
       "browseQueues": "Queues and people search",
       "emptyQueueHint": "Choose another queue or search for a person. New conversations arrive here from connected customer channels.",
       "chooseHint": "Choose a conversation from a queue. Search for a person to find earlier conversations."
+    },
+    "story": {
+      "view": "View the story",
+      "title": "Story",
+      "loading": "Loading the story…",
+      "gone": "This story is no longer available.",
+      "busy": "Many stories are being opened right now. Try again shortly.",
+      "retry": "Try again"
     }
   },
   "studio": {

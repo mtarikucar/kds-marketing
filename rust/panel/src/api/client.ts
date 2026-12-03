@@ -134,6 +134,26 @@ export async function request<T>(method: Method, path: string, options: RequestO
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+/**
+ * GETs `path` and returns its body as it is (an image or a video the server reads for one look),
+ * never parsed; a failure is an `ApiError` as for `request`.
+ */
+export async function requestBlob(path: string, options: { signal?: AbortSignal } = {}): Promise<Blob> {
+  let res: Response;
+  try {
+    res = await fetch(path, { method: 'GET', credentials: 'same-origin', signal: options.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    throw new ApiError('NETWORK', err instanceof Error ? err.message : 'network error', {}, 0);
+  }
+  if (!res.ok) {
+    const error = await errorFrom(res);
+    if (res.status === 401) onUnauthorized(loginPathFor(path));
+    throw error;
+  }
+  return res.blob();
+}
+
 /** A path segment, escaped. */
 export function seg(value: string): string {
   return encodeURIComponent(value);

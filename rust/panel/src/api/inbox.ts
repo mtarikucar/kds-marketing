@@ -1,4 +1,4 @@
-import { request, seg } from './client';
+import { request, requestBlob, seg } from './client';
 import type {
   InboxConversationRow,
   InboxContext,
@@ -31,6 +31,9 @@ export const listMessages = (id: string, cursor?: string) =>
 /** A file of message `id` (`index`, from 0), with an address that lives a few minutes. */
 export const messageMedia = (id: string, index: number) =>
   request<import('./types').InboxMediaOut>('GET', `${root}/messages/${seg(id)}/media`, { query: { index } });
+/** The story message `id` is about, read now for one look (never kept): an image or a video. */
+export const messageStory = (id: string, signal?: AbortSignal) =>
+  requestBlob(`${root}/messages/${seg(id)}/story`, { signal });
 export const conversationAction = (
   id: string,
   action: 'take-over' | 'hand-to-agent' | 'unsnooze' | 'close',

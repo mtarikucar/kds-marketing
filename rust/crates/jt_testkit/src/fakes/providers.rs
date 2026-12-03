@@ -541,6 +541,11 @@ pub struct ScriptedConnector {
     /// is kept apart from [`ScriptedConnector::calls`].
     webhook_media: Script<Result<Option<Media>, ConnectorError>>,
     webhook_media_calls: Mutex<Vec<WebhookMediaCall>>,
+    /// Stories answer from here, `Ok(None)` when the script runs dry; what was asked for (the
+    /// capability's kind, the address and the largest size allowed) is kept apart from
+    /// [`ScriptedConnector::calls`].
+    story: Script<Result<Option<Media>, ConnectorError>>,
+    story_calls: Mutex<Vec<(String, String, usize)>>,
     /// The WhatsApp Business app's one-time sharing answers from here, `Ok(None)` (the trait's
     /// default) when nothing is queued; the requests (their `public`'s external id, and what was
     /// asked) are kept apart from [`ScriptedConnector::calls`] (see
@@ -668,6 +673,8 @@ impl ScriptedConnector {
             media_calls: Mutex::default(),
             webhook_media: Script::default(),
             webhook_media_calls: Mutex::default(),
+            story: Script::default(),
+            story_calls: Mutex::default(),
             app_sync: Script::default(),
             app_sync_calls: Mutex::default(),
             set_status: Script::default(),
@@ -927,6 +934,16 @@ impl ScriptedConnector {
     /// The files named by a webhook's address asked for so far, in order.
     pub fn webhook_media_calls(&self) -> Vec<WebhookMediaCall> {
         lock(&self.webhook_media_calls).clone()
+    }
+
+    pub fn push_story(&self, result: Result<Option<Media>, ConnectorError>) {
+        self.story.push(result);
+    }
+
+    /// The stories asked for so far, in order: the capability's kind, the address and the
+    /// largest size allowed.
+    pub fn story_calls(&self) -> Vec<(String, String, usize)> {
+        lock(&self.story_calls).clone()
     }
 
     pub fn push_app_sync(&self, result: Result<Option<SendReceipt>, ConnectorError>) {
@@ -1338,6 +1355,20 @@ impl MessagingSender for ScriptedConnector {
             max_bytes,
         });
         self.webhook_media.try_next().unwrap_or(Ok(None))
+    }
+
+    async fn fetch_story(
+        &self,
+        public: &Value,
+        url: &str,
+        max_bytes: usize,
+    ) -> Result<Option<Media>, ConnectorError> {
+        lock(&self.story_calls).push((
+            public["kind_key"].as_str().unwrap_or_default().to_owned(),
+            url.to_owned(),
+            max_bytes,
+        ));
+        self.story.try_next().unwrap_or(Ok(None))
     }
 }
 

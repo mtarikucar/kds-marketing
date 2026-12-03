@@ -277,6 +277,15 @@ impl MessagingSender for MetaConnector {
     ) -> Result<Option<Media>, ConnectorError> {
         messaging::fetch_webhook_media(self, cred, public, file, max_bytes).await
     }
+
+    async fn fetch_story(
+        &self,
+        public: &Value,
+        url: &str,
+        max_bytes: usize,
+    ) -> Result<Option<Media>, ConnectorError> {
+        messaging::fetch_story(self, public, url, max_bytes).await
+    }
 }
 
 #[async_trait]

@@ -443,8 +443,9 @@ fn each_hint_names_the_kinds_that_may_hold_its_account() {
 /// A number onboarded beside the WhatsApp Business app: what the business sends from the app
 /// (`smb_message_echoes`), the history it shares (`history`: each message, each chunk's
 /// progress, a refusal) and its contacts (`smb_app_state_sync`), each routed by its number. A
-/// history message is keyed apart from a live message of the same `wamid`; a media item sent
-/// after its placeholder, an item without its id and a non-contact state are left out.
+/// history message is keyed apart from a live message of the same `wamid`, and so is the file of
+/// a placeholder sent after it (`history-media:`); an item without its id and a non-contact state
+/// are left out.
 #[test]
 fn business_app_echoes_history_and_contacts_route_by_number() {
     let events = parsed("whatsapp_business_app.json");
@@ -473,6 +474,11 @@ fn business_app_echoes_history_and_contacts_route_by_number() {
             w(
                 "5555555555",
                 "history-chunk:5555555555:0:1",
+                EventKind::History
+            ),
+            w(
+                "5555555555",
+                "history-media:wamid.TEST-HIST-3",
                 EventKind::History
             ),
             w(
@@ -526,17 +532,21 @@ fn business_app_echoes_history_and_contacts_route_by_number() {
     assert_eq!(chunk.payload["messages"], 3);
     assert_eq!(chunk.occurred_at, None);
 
-    let added = &events[5].event;
+    let file = &events[5].event;
+    assert_eq!(file.payload["history_media"], true);
+    assert_eq!(file.payload["history_message"]["image"]["id"], "777");
+
+    let added = &events[6].event;
     assert_eq!(
         added.payload["state_sync"]["contact"]["full_name"],
         "Ayşe Yılmaz"
     );
     assert_eq!(added.occurred_at, at(1_790_000_200));
-    assert_eq!(events[6].event.payload["state_sync"]["action"], "remove");
+    assert_eq!(events[7].event.payload["state_sync"]["action"], "remove");
 
-    let declined = &events[7].event;
+    let declined = &events[8].event;
     assert_eq!(declined.payload["history_error"]["code"], 2_593_109);
-    // Every event of one change shares its origin; the media item made none.
+    // Every event of one change shares its origin.
     assert_eq!(
         events[0].origin,
         Origin {
@@ -549,13 +559,20 @@ fn business_app_echoes_history_and_contacts_route_by_number() {
             entry: 0,
             change: Some(1)
         }));
-    assert!(events[5..7].iter().all(|e| e.origin
+    assert_eq!(
+        events[5].origin,
+        Origin {
+            entry: 0,
+            change: Some(2)
+        }
+    );
+    assert!(events[6..8].iter().all(|e| e.origin
         == Origin {
             entry: 0,
             change: Some(3)
         }));
     assert_eq!(
-        events[7].origin,
+        events[8].origin,
         Origin {
             entry: 1,
             change: Some(0)
@@ -929,4 +946,104 @@ fn unknown_fields_ignored() {
         event.event.payload["provider_item"]["unexpected"]["added"],
         "later by Meta"
     );
+}
+
+#[test]
+fn a_message_its_sender_unsent_is_a_status_of_its_mid() {
+    let events = parsed("instagram_unsent.json");
+    assert_eq!(
+        keys(&events),
+        [
+            (
+                "17841400000000001".to_owned(),
+                KIND_HINT_INSTAGRAM,
+                "aWdfZAG1faXRlbTpURVNULUlHLVBIT1RP:deleted".to_owned(),
+                EventKind::Status
+            ),
+            (
+                "17841400000000001".to_owned(),
+                KIND_HINT_INSTAGRAM,
+                "aWdfZAG1faXRlbTpURVNULUlHLU5FVkVSLVNUT1JFRA==:deleted".to_owned(),
+                EventKind::Status
+            ),
+        ]
+    );
+    // The item as sent, under `messaging`: never keyed as the message itself.
+    assert_eq!(
+        events[0].event.payload["messaging"]["message"]["is_deleted"],
+        true
+    );
+    assert_eq!(events[0].event.occurred_at, at(1_790_000_500));
+}
+
+#[test]
+fn whatsapp_places_reactions_orders_forms_and_the_apps_edits_are_messages_and_echoes() {
+    let events = parsed("whatsapp_content.json");
+    let kinds: Vec<(String, EventKind)> = events
+        .iter()
+        .map(|e| (e.event.external_id.clone(), e.event.kind.clone()))
+        .collect();
+    assert_eq!(kinds.len(), 10);
+    assert!(
+        kinds[..8]
+            .iter()
+            .all(|(id, kind)| id.starts_with("wamid.TEST-") && *kind == EventKind::Message)
+    );
+    let changes = parsed("whatsapp_app_changes.json");
+    assert_eq!(
+        keys(&changes)
+            .into_iter()
+            .map(|(_, _, id, kind)| (id, kind))
+            .collect::<Vec<_>>(),
+        [
+            ("wamid.TEST-ECHO-EDIT-1".to_owned(), EventKind::MessageEcho),
+            (
+                "wamid.TEST-ECHO-PHOTO-1:revoked".to_owned(),
+                EventKind::MessageEcho
+            ),
+        ]
+    );
+    assert_eq!(
+        changes[1].event.payload["echo"]["revoke"]["original_message_id"],
+        "wamid.TEST-ECHO-PHOTO-1"
+    );
+}
+
+#[test]
+fn a_shared_historys_files_after_it_are_events_of_their_own_when_they_name_the_customer() {
+    let events = parsed("whatsapp_history_media.json");
+    let ids: Vec<&str> = events
+        .iter()
+        .map(|e| e.event.external_id.as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "history:wamid.TEST-HISTORY-PHOTO-1",
+            "history:wamid.TEST-HISTORY-PLACE-1",
+            "history-chunk:5555555555:0:1",
+            "history-media:wamid.TEST-HISTORY-PHOTO-1",
+        ],
+        "the business's own file names no customer and is left out"
+    );
+    let media = &events[3];
+    assert_eq!(media.event.kind, EventKind::History);
+    assert_eq!(media.external_account_id, "5555555555");
+    assert_eq!(media.event.payload["history_media"], true);
+    assert_eq!(
+        media.event.payload["history_message"]["image"]["id"],
+        "1500000000000201"
+    );
+    assert_eq!(media.event.payload["business_number"], "905550000000");
+    assert_eq!(media.event.occurred_at, at(1_789_990_000));
+    // An item of another type, or without its file's id or its own, is left out.
+    let body = json!({"object": "whatsapp_business_account", "entry": [{"id": "1", "changes": [{
+    "field": "history",
+    "value": {"metadata": {"display_phone_number": "905550000000", "phone_number_id": "5555555555"},
+        "messages": [
+            {"from": "905551111111", "id": "wamid.A", "type": "text", "text": {"body": "x"}},
+            {"from": "905551111111", "id": "wamid.B", "type": "image", "image": {}},
+            {"from": "905551111111", "type": "image", "image": {"id": "1"}}
+        ]}}]}]});
+    assert!(parse(body.to_string().as_bytes()).unwrap().is_empty());
 }

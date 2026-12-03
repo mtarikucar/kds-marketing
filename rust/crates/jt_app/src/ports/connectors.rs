@@ -1540,6 +1540,24 @@ pub trait MessagingSender: Send + Sync {
         let _ = (cred, public, file, max_bytes);
         Ok(None)
     }
+    /// The story a provider's webhook named by `url` (an Instagram story mention's
+    /// `attachments[].payload.url`, a story reply's `reply_to.story.url`) on the capability
+    /// (`public` as [`Connector::probe`] gets it), read in memory for one person to look at: at
+    /// most `max_bytes`, else an error before more is read. The adapter follows the address only
+    /// when it is on one of the provider's media hosts, sends it no credential, follows no
+    /// redirect and never asks the provider for a fresh one: a story the address no longer
+    /// serves (deleted, or past its day) is `Permanent`. `None`, the default, for a provider or a
+    /// kind without stories. What comes back, and the address, are never stored, cached, logged
+    /// or quoted in an error.
+    async fn fetch_story(
+        &self,
+        public: &Value,
+        url: &str,
+        max_bytes: usize,
+    ) -> Result<Option<Media>, ConnectorError> {
+        let _ = (public, url, max_bytes);
+        Ok(None)
+    }
 }
 
 /// A file a provider's signature-verified webhook named only by an address

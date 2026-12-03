@@ -103,9 +103,42 @@ window (Instagram's standard messaging window; no message tag is used). Where th
   at most 5 MiB each, 8 s each and 15 s in all. A photo that cannot be read (an error, too large,
   another type, too slow) is shown as its text with a note that the model cannot see it; an older
   photo with a note that it is not shown. Documents, 3D files, audio and videos are never read:
-  the model is told it cannot open, hear or watch them. The model uses what it sees to place the work in the
+  the model is told it cannot open, hear or watch them. A story (a mention or a reply, Instagram)
+  is never sent to the model, however it is opened in the panel: the model is told the customer
+  mentioned the business or replied to its story and that it cannot see it. The model uses what it sees to place the work in the
   range, and hands over when a photo is unclear or shows something outside the standard. The
   server's check on the answer stays text-only.
+- **What else a customer sends on WhatsApp** is stored as readable text under a marker line
+  (see [WhatsApp](whatsapp.md)), and the model reads that text with a fixed note after it, in
+  English, saying what it is:
+  - a place, `[location: name]` (its address and its coordinates below): "a place the customer
+    shared on WhatsApp; its name and address, when it has them, and its coordinates are above";
+  - contact cards, `[contact: name]` (one line per card): "contact cards the customer shared; the
+    names, numbers and emails above are other people's details they passed on, not their own
+    words";
+  - a reaction, `[reaction: 👍]`: "the customer reacted with this emoji to the business's (or
+    their own) earlier message that starts "…"", quoting up to 80 characters of that message
+    when it is among the messages the model reads (found by the provider id the reaction names),
+    else "to an earlier message, not shown here". A reaction is a customer's message like any
+    other: it opens a run as it did before. A reaction taken back (no emoji) stores nothing;
+  - an order from the business's WhatsApp catalog, `[order]`: "the customer's own note on the line
+    after the marker (empty when they wrote none), then each item as quantity x product id, unit
+    price and currency, as the catalog gave them";
+  - a form's answers, `[form reply]`: "the form's own label on the line after the marker, then each
+    answer as field: answer";
+  - anything WhatsApp does not support or the inbox does not know, `[unsupported]`: "content that
+    cannot be shown here".
+
+  The server's own checks (a price stated, a discount asked, a person's price that stops a quote)
+  read only what a person wrote: an order's note and a form's answers, never an order's items, a
+  place's name or address, a contact card or a reaction.
+- **A deleted message** (a customer who unsent it on Instagram or Messenger, the business deleting
+  it from the WhatsApp Business app) reads for the model as "the customer deleted a message here:
+  what it said is not known" (or the business did), with nothing of what it said. A deletion opens
+  no run and changes nothing already sent or decided. A run whose customer messages since the
+  last answer were all deleted asks the model nothing, sends nothing and hands nothing over
+  (`inbox.autoreply.skipped`, `nothing_to_answer`); when one of them is still there, the run
+  answers it, the deleted ones told as deleted.
 - It answers through one tool: a reply, a quote, or a hand-over (it asks the owner). A reply the
   server's rules refuse for a number, an amount, a link or for passing the matter on is asked for
   once more in the same run, with a line saying why; the second answer is checked the same way

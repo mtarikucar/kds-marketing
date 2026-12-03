@@ -564,3 +564,30 @@ pub(crate) async fn fetch_webhook_media(
         data,
     }))
 }
+
+/// The story `url` names (an Instagram story mention's or story reply's address, from the stored
+/// event of a signature-verified webhook), for one person to look at, on an `instagram_dm` or
+/// `messenger` capability: read without a token and without following a redirect, only when it is
+/// on one of [`WEBHOOK_MEDIA_HOSTS`] ([`webhook_media_host`]), at most `max_bytes`. Meta lets no
+/// one keep a story's media and asks for a placeholder once it no longer renders: no fresh address
+/// is asked for, and an address that no longer serves it (or is not on such a host) is
+/// `Permanent`. The type is the download's. `None` for another kind, without a call.
+pub(crate) async fn fetch_story(
+    connector: &MetaConnector,
+    public: &Value,
+    url: &str,
+    max_bytes: usize,
+) -> Result<Option<Media>, ConnectorError> {
+    if !matches!(kind_of(public)?, "instagram_dm" | "messenger") {
+        return Ok(None);
+    }
+    let url = Url::parse(url.trim())
+        .ok()
+        .filter(|url| webhook_media_host(connector, url))
+        .ok_or_else(not_served)?;
+    let (kind, data) = connector.download(url, None, max_bytes).await?;
+    Ok(Some(Media {
+        mime: kind.unwrap_or_default(),
+        data,
+    }))
+}

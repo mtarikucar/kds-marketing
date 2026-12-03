@@ -503,7 +503,9 @@ async fn business_account_and_business_app_events_reach_the_number() {
     .await;
     assert_eq!(status, StatusCode::OK);
     let events = w.events_of(w.ws);
-    assert_eq!(events.len(), 1 + 7);
+    // The account update, then the app's events of the number (the file of a history
+    // placeholder among them).
+    assert_eq!(events.len(), 1 + 8);
     assert!(
         events
             .iter()

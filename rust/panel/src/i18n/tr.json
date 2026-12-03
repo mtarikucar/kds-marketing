@@ -1745,7 +1745,8 @@
         "erased": "Dosya silindi",
         "retention": "Saklama süresi doldu",
         "file_too_large": "Dosya çok büyük",
-        "too_many_files": "Dosya alınmadı"
+        "too_many_files": "Dosya alınmadı",
+        "unsent": "Mesaj silindi"
       },
       "attach": "Fotoğraf ekle",
       "attached": "Eklenen fotoğraf",
@@ -1799,7 +1800,18 @@
       "reelTitled": "Reels: {{title}}",
       "link": "Bağlantı",
       "linkTitled": "Bağlantı: {{title}}",
-      "unsupported": "Gösterilemeyen içerik"
+      "unsupported": "Gösterilemeyen içerik",
+      "location": "Konum",
+      "locationTitled": "Konum: {{title}}",
+      "openMap": "{{place}} haritada aç",
+      "contact": "Kişi kartı",
+      "contactTitled": "Kişi kartı: {{title}}",
+      "reaction": "Tepki verdi: {{emoji}}",
+      "reactionOwn": "Tepki verdin: {{emoji}}",
+      "order": "Sipariş",
+      "formReply": "Form yanıtı",
+      "deleted": "Müşteri bu mesajı sildi",
+      "deletedOwn": "Bu mesajı sildin"
     },
     "reply": "Yanıtınız",
     "send": "Yanıt gönder",
@@ -2113,6 +2125,14 @@
       "browseQueues": "Kuyruklar ve kişi araması",
       "emptyQueueHint": "Başka bir kuyruk seçin veya bir kişiyi arayın. Yeni görüşmeler bağlı müşteri kanallarından buraya gelir.",
       "chooseHint": "Kuyruktan bir görüşme seçin. Kişi aramasıyla geçmiş görüşmelere de ulaşabilirsiniz."
+    },
+    "story": {
+      "view": "Hikâyeyi gör",
+      "title": "Hikâye",
+      "loading": "Hikâye yükleniyor…",
+      "gone": "Bu hikâye artık görüntülenemiyor.",
+      "busy": "Şu an çok sayıda hikâye açılıyor. Birazdan yeniden dene.",
+      "retry": "Yeniden dene"
     }
   },
   "studio": {

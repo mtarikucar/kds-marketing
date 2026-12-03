@@ -228,6 +228,33 @@ pub async fn message_media(
         .await?,
     )
 }
+/// The story a message is about (`inbox.message_story`), read now for the person asking: its
+/// bytes inline, of the type they are (an image or a video), from the panel's own origin, never
+/// cached; the address it was read from is never in the answer. A story no longer there to see
+/// is `CONFLICT` `story_unavailable`.
+pub async fn message_story(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<jt_app::usecases::inbox::MessageId>,
+) -> Result<axum::response::Response, ApiError> {
+    use axum::http::header;
+    use axum::response::IntoResponse;
+    let story = jt_app::usecases::inbox::story::open(&state.deps, &ctx, id).await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, story.mime),
+            (header::CACHE_CONTROL, "no-store, private".to_owned()),
+            (header::CONTENT_DISPOSITION, "inline".to_owned()),
+            // Shown only as an image or a video: nothing in it may run, load or be framed.
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; sandbox; frame-ancestors 'none'".to_owned(),
+            ),
+        ],
+        story.bytes,
+    )
+        .into_response())
+}
 pub async fn take_over(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

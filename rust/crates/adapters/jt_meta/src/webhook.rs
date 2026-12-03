@@ -28,13 +28,15 @@
 //! |---|---|---|---|
 //! | WhatsApp `messages[]` (text, button, interactive, a click-to-WhatsApp referral, …) | `Message` | the `wamid` | `{message, contact}` (the sender's `contacts[]` entry, or `null`) |
 //! | WhatsApp `statuses[]` | `Status` | `<wamid>:<status>` | `{status}` |
-//! | WhatsApp `smb_message_echoes`: `message_echoes[]` (what the business sent from the WhatsApp Business app) | `MessageEcho` | the `wamid` | `{echo}` |
+//! | WhatsApp `smb_message_echoes`: `message_echoes[]` (what the business sent from the WhatsApp Business app) | `MessageEcho` | the `wamid`; for a deletion (`type: revoke`), `<original wamid>:revoked` | `{echo}` |
 //! | WhatsApp `history`: each `history[].threads[].messages[]` | `History` | `history:<wamid>` | `{history_message, thread, business_number}` (the thread's id is the customer's number; the business's number is the change's `display_phone_number`) |
 //! | WhatsApp `history`: each `history[]` chunk's `metadata` | `History` | `history-chunk:<number>:<phase>:<chunk_order>` | `{history_chunk, messages}` (how many of its messages became events) |
 //! | WhatsApp `history`: each `history[].errors[]` (the business declined to share) | `History` | `history-error:<number>:<code>` | `{history_error}` |
+//! | WhatsApp `history`: each `messages[]` sent after the history with the file of a placeholder (`media_placeholder`), when it names the customer | `History` | `history-media:<wamid>` | `{history_message, history_media: true, business_number}` |
 //! | WhatsApp `smb_app_state_sync`: each `state_sync[]` of `type: contact` | `ContactSync` | `contact-sync:<number>:<contact's phone>:<action>:<timestamp>` | `{state_sync}` |
 //! | WhatsApp `account_update` naming an `event` | `AccountUpdate` | `account-update:<account>:<event>:<entry's time>` | `{account_update}` (the change's `value`) |
 //! | Messenger / Instagram `messaging[].message` | `Message`, or `MessageEcho` when `is_echo` | the `mid` | `{messaging}` |
+//! | Messenger / Instagram `messaging[].message` with `is_deleted` (its sender unsent it) | `Status` | `<mid>:deleted` | `{messaging}` |
 //! | Messenger / Instagram `messaging[].postback` | `Message` | its `mid`, else `postback:<sender>:<timestamp>` | `{messaging}` |
 //! | Messenger / Instagram `messaging[].delivery.mids[]` | `Status` | `<mid>:delivered` | `{mid, watermark, sender, recipient}` |
 //! | Page `changes[field = leadgen]` | `LeadGen` | `leadgen:<leadgen_id>` | `{leadgen}` (the change's `value`) |
@@ -58,8 +60,8 @@
 //! first.
 //!
 //! Anything else in a known object (read watermarks, reactions, standby messages, other change
-//! fields, other WhatsApp fields, the media of a history placeholder sent after it under
-//! `history`'s `value.messages[]`: the inbox keeps no media; a `feed` change about anything but a
+//! fields, other WhatsApp fields, a history file that does not name the customer; a `feed` change
+//! about anything but a
 //! comment, such as a post, a visitor's post, a reaction or a share; a comment hidden, unhidden or
 //! blocked, which the business did and records where it did it; Instagram's `mentions`) is left
 //! out, and so is an item missing its id. `occurred_at` comes from the item's own time (WhatsApp's seconds, Messenger's
@@ -338,8 +340,16 @@ fn whatsapp_entry(index: usize, mut entry: Value, out: &mut Vec<ParsedEvent>) {
                     let Some(wamid) = id(&echo["id"]) else {
                         continue;
                     };
+                    // A deletion is keyed by the message it deletes, so whatever files that
+                    // message later finds it (and two deliveries of it are one).
+                    let key = match id(&echo["revoke"]["original_message_id"]) {
+                        Some(original) if echo["type"] == "revoke" => {
+                            format!("{original}:revoked")
+                        }
+                        _ => wamid,
+                    };
                     let at = from_seconds(&echo["timestamp"]);
-                    push(wamid, EventKind::MessageEcho, object([("echo", echo)]), at);
+                    push(key, EventKind::MessageEcho, object([("echo", echo)]), at);
                 }
             }
             "history" => history(&number, &mut value, &mut push),
@@ -422,9 +432,11 @@ fn contact_of(contacts: &[Value], message: &Value) -> Value {
 }
 
 /// The items of a `history` change of `number`: each chunk's refusals, its messages, then the
-/// chunk's progress. The media of a placeholder (`value.messages[]`) is left out.
+/// chunk's progress; and the files of earlier placeholders (`value.messages[]`,
+/// [`history_media`]).
 fn history(number: &str, value: &mut Value, push: &mut Push<'_>) {
     let business = value["metadata"]["display_phone_number"].clone();
+    history_media(value, &business, push);
     for mut chunk in take_array(value, "history") {
         for error in take_array(&mut chunk, "errors") {
             let code = id(&error["code"]).unwrap_or_default();
@@ -466,6 +478,57 @@ fn history(number: &str, value: &mut Value, push: &mut Push<'_>) {
             EventKind::History,
             object([("history_chunk", metadata), ("messages", json!(filed))]),
             None,
+        );
+    }
+}
+
+/// The WhatsApp message types a shared history's file may be.
+const HISTORY_MEDIA_TYPES: [&str; 5] = ["image", "video", "audio", "document", "sticker"];
+
+/// The files of a shared history's placeholders (`media_placeholder`), sent after the history
+/// under `history` as `value.messages[]`: each a message of one of [`HISTORY_MEDIA_TYPES`] naming
+/// its `wamid` (the placeholder's) and its file (`<type>.id`), and naming the customer: a `to`, or
+/// a `from` that is not the business's own number (`business`, the change's
+/// `display_phone_number`), so a person's erasure finds it. One `History` event each,
+/// `history-media:<wamid>`, `{history_message, history_media: true, business_number}`.
+fn history_media(value: &mut Value, business: &Value, push: &mut Push<'_>) {
+    let digits = |v: &Value| {
+        v.as_str()
+            .unwrap_or_default()
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect::<String>()
+    };
+    let own = digits(business);
+    for message in take_array(value, "messages") {
+        let Some(wamid) = id(&message["id"]) else {
+            continue;
+        };
+        let Some(kind) = message["type"]
+            .as_str()
+            .filter(|t| HISTORY_MEDIA_TYPES.contains(t))
+        else {
+            continue;
+        };
+        if id(&message[kind]["id"]).is_none() {
+            continue;
+        }
+        let from = digits(&message["from"]);
+        let names_customer =
+            id(&message["to"]).is_some() || (!from.is_empty() && (own.is_empty() || from != own));
+        if !names_customer {
+            continue;
+        }
+        let at = from_seconds(&message["timestamp"]);
+        push(
+            format!("history-media:{wamid}"),
+            EventKind::History,
+            object([
+                ("history_message", message),
+                ("history_media", Value::Bool(true)),
+                ("business_number", business.clone()),
+            ]),
+            at,
         );
     }
 }
@@ -524,6 +587,16 @@ fn messaging_entry(index: usize, mut entry: Value, hint: &'static str, out: &mut
             let Some(mid) = id(&event["message"]["mid"]) else {
                 continue;
             };
+            // Its sender deleted (unsent) a message sent earlier: Meta names its `mid` again.
+            if event["message"]["is_deleted"] == true {
+                push(
+                    format!("{mid}:deleted"),
+                    EventKind::Status,
+                    object([("messaging", event)]),
+                    at,
+                );
+                continue;
+            }
             let kind = if event["message"]["is_echo"] == true {
                 EventKind::MessageEcho
             } else {

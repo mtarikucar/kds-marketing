@@ -1454,6 +1454,15 @@ pub trait InboundEventRepo: Send + Sync {
         id: InboundEventId,
         at: OffsetDateTime,
     ) -> Result<bool, AppError>;
+    /// Masks event `id`, a Meta message's whose sender deleted it after sending it: its payload
+    /// masked as a person's erasure masks one (`erasure::mask_personal`, the SQL
+    /// `inbox_mask_personal`), marked `unsent: true`, and the raw body of its delivery removed
+    /// (kept beside the delivery's first event, it is removed from every event of the provider
+    /// received at the same instant); answers `true`. An
+    /// event already marked so, or none of that id in the workspace, is left as it is and
+    /// answers `false`. Nothing else of the event changes (`0062_chat_content_every_kind` lets
+    /// exactly this through the table's guard).
+    async fn mask_unsent(&mut self, id: InboundEventId) -> Result<bool, AppError>;
     /// Removes the raw body of every event received before `cutoff` (the rest of each event
     /// stays) and returns how many bodies were removed.
     async fn purge_raw_before(&mut self, cutoff: OffsetDateTime) -> Result<u64, AppError>;

@@ -93,7 +93,7 @@
                 "id": "wamid.TEST-HIST-3",
                 "timestamp": "1789900120",
                 "type": "image",
-                "image": { "caption": "media of a placeholder: left out", "mime_type": "image/jpeg", "sha256": "x", "id": "777" }
+                "image": { "caption": "Bunun gibi", "mime_type": "image/jpeg", "sha256": "x", "id": "777" }
               }
             ]
           }

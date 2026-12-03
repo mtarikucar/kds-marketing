@@ -139,13 +139,19 @@ keyed!(
         Erased => "erased",
         /// Kept as long as the retention allows, then deleted.
         Retention => "retention",
+        /// Its message was deleted by its sender after it was sent (a customer who unsent it on
+        /// Instagram or Messenger, the business deleting it from the WhatsApp Business app).
+        Unsent => "unsent",
     }
 );
 
 impl MediaReason {
     /// Whether a `failed` row may give this reason (the others are a `deleted` row's).
     pub fn fails(self) -> bool {
-        !matches!(self, MediaReason::Erased | MediaReason::Retention)
+        !matches!(
+            self,
+            MediaReason::Erased | MediaReason::Retention | MediaReason::Unsent
+        )
     }
 }
 
@@ -315,4 +321,17 @@ pub trait MessageMediaRepo: Send + Sync {
     ) -> Result<ErasedFiles, AppError>;
     /// The ids among `ids` a stored row names: the files the store keeps for chat messages.
     async fn kept(&mut self, ids: &[FileId]) -> Result<Vec<FileId>, AppError>;
+    /// Message `message`'s sender deleted it: each of its rows not yet `deleted` becomes `deleted`
+    /// at `at` with `reason` (a `deleted` row's: [`MediaReason::fails`] is false; another is
+    /// `INTERNAL`), losing its name, media id, file and types. Answers the files whose bytes may
+    /// go once the bundle commits: those the store held for the inbox
+    /// ([`MessageMediaRow::owns_bytes`]); an upload's or a library material's file is never
+    /// among them (their own records keep them). A message of another workspace, or none, has
+    /// no rows: nothing changes.
+    async fn delete_for_message(
+        &mut self,
+        message: MessageId,
+        reason: MediaReason,
+        at: OffsetDateTime,
+    ) -> Result<Vec<FileId>, AppError>;
 }

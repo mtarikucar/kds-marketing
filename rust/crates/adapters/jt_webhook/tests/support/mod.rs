@@ -609,6 +609,9 @@ impl InboundEventRepo for FailingTenant {
     ) -> Result<bool, AppError> {
         self.0.inbound_events().mark_processed(id, at).await
     }
+    async fn mask_unsent(&mut self, id: InboundEventId) -> Result<bool, AppError> {
+        self.0.inbound_events().mask_unsent(id).await
+    }
     async fn purge_raw_before(&mut self, cutoff: OffsetDateTime) -> Result<u64, AppError> {
         self.0.inbound_events().purge_raw_before(cutoff).await
     }

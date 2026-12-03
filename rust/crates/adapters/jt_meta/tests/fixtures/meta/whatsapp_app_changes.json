@@ -1,0 +1,38 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "4444444444",
+      "changes": [
+        {
+          "field": "smb_message_echoes",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": { "display_phone_number": "905550000000", "phone_number_id": "5555555555" },
+            "message_echoes": [
+              {
+                "from": "905550000000",
+                "to": "905551111111",
+                "id": "wamid.TEST-ECHO-EDIT-1",
+                "timestamp": "1790000400",
+                "type": "edit",
+                "edit": {
+                  "original_message_id": "wamid.TEST-ECHO-TEXT-1",
+                  "message": { "type": "text", "text": { "body": "Merhaba, 30 cm ve 500 TL" } }
+                }
+              },
+              {
+                "from": "905550000000",
+                "to": "905551111111",
+                "id": "wamid.TEST-ECHO-REVOKE-1",
+                "timestamp": "1790000401",
+                "type": "revoke",
+                "revoke": { "original_message_id": "wamid.TEST-ECHO-PHOTO-1" }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -24,3 +24,9 @@ async fn every_channels_files_keep_the_rules() {
     let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
     jt_testkit::message_media_contract::every_channels_files_keep_the_rules(uow).await;
 }
+
+#[tokio::test]
+async fn a_deleted_messages_files_end_deleted() {
+    let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
+    jt_testkit::message_media_contract::a_deleted_messages_files_end_deleted(uow).await;
+}

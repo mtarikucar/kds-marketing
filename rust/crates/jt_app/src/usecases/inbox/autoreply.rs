@@ -109,7 +109,8 @@ use uuid::Uuid;
 use std::collections::HashMap;
 
 use super::consumer::{
-    AUDIO_MARKER, DOCUMENT_MARKER, IMAGE_MARKER, LINK_MARKER, REEL_MARKER, SHARED_POST_MARKER,
+    AUDIO_MARKER, CONTACT_MARKER, DELETED_MARKER, DOCUMENT_MARKER, FORM_REPLY_MARKER, IMAGE_MARKER,
+    LINK_MARKER, LOCATION_MARKER, ORDER_MARKER, REACTION_MARKER, REEL_MARKER, SHARED_POST_MARKER,
     STICKER_MARKER, STORY_MENTION_MARKER, STORY_REPLY_MARKER, UNSUPPORTED_MARKER, VIDEO_MARKER,
     written_text,
 };
@@ -268,6 +269,64 @@ const LINK_NOTE: &str = "[A shared link: you cannot open it.]";
 /// What the model is told after the marker of content that cannot be read here.
 const UNSUPPORTED_NOTE: &str = "[Content that cannot be shown here (a view-once photo or video, or a kind not supported): \
 you cannot see it.]";
+
+/// What the model is told after a shared place's marker.
+const LOCATION_NOTE: &str = "[A place the customer shared on WhatsApp: its name and address, when \
+it has them, and its coordinates (latitude, longitude) are above.]";
+/// What the model is told after shared contact cards' marker.
+const CONTACT_NOTE: &str = "[Contact cards the customer shared on WhatsApp: the names, numbers and \
+emails above are other people's details they passed on, not their own words.]";
+/// What the model is told after an order's marker.
+const ORDER_NOTE: &str = "[An order the customer sent from the business's WhatsApp catalog: their \
+own note on the line after the marker (empty when they wrote none), then each item as quantity x \
+product id, unit price and currency, as the catalog gave them.]";
+/// What the model is told after a form reply's marker.
+const FORM_REPLY_NOTE: &str = "[The customer's answers to a WhatsApp form: the form's own label \
+on the line after the marker, then each answer as field: answer.]";
+/// What the model is told in place of a message the customer deleted.
+const CUSTOMER_DELETED: &str = "[The customer deleted a message here: what it said is not known.]";
+/// What the model is told in place of a message the business deleted.
+const BUSINESS_DELETED: &str =
+    "[The business deleted a message it had sent here: what it said is not known.]";
+/// The most characters of the message a reaction answers quoted to the model.
+const REACTION_QUOTE_CHARS: usize = 80;
+
+/// Whether every message of the customer's since the business's last message that went out (sent,
+/// delivered) is one they deleted (`[deleted]`), and there is at least one: then a run has
+/// nothing to answer and neither asks the model nor sends nor hands over. When one of them is
+/// still there, the run answers as usual, the deleted ones told as deleted.
+fn only_deleted_since_answer(messages: &[Message]) -> bool {
+    let since: Vec<&Message> = messages
+        .iter()
+        .rev()
+        .take_while(|m| {
+            !(m.direction == Direction::Outbound
+                && matches!(m.status, MsgStatus::Sent | MsgStatus::Delivered))
+        })
+        .filter(|m| m.direction == Direction::Inbound)
+        .collect();
+    !since.is_empty() && since.iter().all(|m| m.body.trim() == DELETED_MARKER)
+}
+
+/// What the model is told after a reaction's marker: the message it answers, a short start of it
+/// quoted, when that message is in the conversation (`quoted`: who wrote it and its start).
+fn reaction_note(quoted: Option<&(Speaker, String)>) -> String {
+    match quoted {
+        Some((speaker, start)) => {
+            let whose = match speaker {
+                Speaker::Business => "the business's",
+                Speaker::Customer => "their own",
+            };
+            format!(
+                "[A reaction: the customer reacted with this emoji to {whose} earlier message \
+                 that starts \"{start}\".]"
+            )
+        }
+        None => "[A reaction: the customer reacted with this emoji to an earlier message, not \
+                 shown here.]"
+            .to_owned(),
+    }
+}
 
 /// The longest summary kept in a hand-over's note, in characters.
 const MAX_SUMMARY_CHARS: usize = 2_000;
@@ -923,7 +982,7 @@ pub async fn work(
     };
     // The customer's latest images, read now, without a lock, and held for this call only.
     let seen = see(deps, ws, &looking, deadline).await;
-    request.history = history(&looking.messages, &seen);
+    request.history = history(&looking.messages, &seen, &looking.reactions);
     let count = |shown: bool| {
         let n = seen
             .values()
@@ -2199,6 +2258,9 @@ struct Looking {
     messages: Vec<Message>,
     images: Vec<(MessageId, Option<ImageSource>)>,
     access: Option<(jt_connector::Credential, serde_json::Value)>,
+    /// The messages a customer's WhatsApp reactions answer, by the reaction's id: who wrote the
+    /// message reacted to and a short start of it ([`reactions`]).
+    reactions: HashMap<MessageId, (Speaker, String)>,
 }
 
 /// Where a customer's photo is read from for the model, in memory.
@@ -2411,10 +2473,12 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
         return Ok(Prepared::Done(Worked::HandedOver));
     }
     let messages = r.messages().recent(id, MAX_HISTORY).await?;
-    let history = history(&messages, &HashMap::new());
+    let history = history(&messages, &HashMap::new(), &HashMap::new());
+    // The customer deleted everything they wrote since the last answer: nothing is left to answer.
     if history
         .last()
         .is_none_or(|t| t.speaker != Speaker::Customer)
+        || only_deleted_since_answer(&messages)
     {
         idle(r.as_mut(), row).await?;
         record(
@@ -2543,9 +2607,11 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
 /// one). And, when one is to be read from the provider, the capability's credential. Nothing is
 /// fetched here.
 ///
-/// On Instagram and Messenger (`channel`) a customer's message stored before what it carried was
+/// On the Meta chat channels (`channel`) a customer's message stored before what it carried was
 /// read has no text at all: it reads here as its event does (`consumer::event_body`: a photo's
-/// [`IMAGE_MARKER`], a voice message's marker, ...), in the model's copy only.
+/// [`IMAGE_MARKER`], a voice message's marker, a WhatsApp place's [`LOCATION_MARKER`], ...), in
+/// the model's copy only. And a customer's WhatsApp reaction is told with the message it answers
+/// ([`reactions`]).
 async fn looking(
     deps: &Deps,
     r: &mut dyn TenantRepos,
@@ -2553,7 +2619,10 @@ async fn looking(
     channel: Channel,
     mut messages: Vec<Message>,
 ) -> Result<Looking, AppError> {
-    if matches!(channel, Channel::InstagramDm | Channel::Messenger) {
+    if matches!(
+        channel,
+        Channel::InstagramDm | Channel::Messenger | Channel::WhatsApp
+    ) {
         for m in messages
             .iter_mut()
             .filter(|m| m.direction == Direction::Inbound && m.body.trim().is_empty())
@@ -2616,11 +2685,72 @@ async fn looking(
     } else {
         None
     };
+    let reactions = if channel == Channel::WhatsApp {
+        reactions(r, &messages).await?
+    } else {
+        HashMap::new()
+    };
     Ok(Looking {
         messages,
         images,
         access,
+        reactions,
     })
+}
+
+/// The messages the customer's WhatsApp reactions among `messages` answer (a message stored with
+/// [`REACTION_MARKER`]): the one its event names (`reaction.message_id`, found among `messages`
+/// by its provider id), by the reaction's id, with who wrote it and the start of what it says
+/// (at most [`REACTION_QUOTE_CHARS`], on one line). A reaction whose message is not among them,
+/// or whose event was masked, answers none.
+async fn reactions(
+    r: &mut dyn TenantRepos,
+    messages: &[Message],
+) -> Result<HashMap<MessageId, (Speaker, String)>, AppError> {
+    let mut out = HashMap::new();
+    for m in messages
+        .iter()
+        .filter(|m| m.direction == Direction::Inbound && m.body.starts_with(REACTION_MARKER))
+    {
+        let Some(external) = &m.external_id else {
+            continue;
+        };
+        let Some(event) = r
+            .inbound_events()
+            .find_external(jt_connector::Provider::Meta, external)
+            .await?
+            .filter(|e| !super::consumer::masked_by_erasure(&e.payload))
+        else {
+            continue;
+        };
+        let Some(target) = event.payload["message"]["reaction"]["message_id"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+        else {
+            continue;
+        };
+        let Some(answered) = messages
+            .iter()
+            .find(|o| o.id != m.id && o.external_id.as_deref() == Some(target))
+        else {
+            continue;
+        };
+        let speaker = match answered.direction {
+            Direction::Inbound => Speaker::Customer,
+            Direction::Outbound => Speaker::Business,
+        };
+        let line = answered
+            .body
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut start: String = line.chars().take(REACTION_QUOTE_CHARS).collect();
+        if line.chars().count() > REACTION_QUOTE_CHARS {
+            start.push('…');
+        }
+        out.insert(m.id, (speaker, start.replace('"', "'")));
+    }
+    Ok(out)
 }
 
 /// Where the provider serves the first photo a customer's message's event `payload` names
@@ -2723,7 +2853,11 @@ async fn see(
 /// cannot see it. Any other file or content (a document, an audio, a video, a sticker, a story,
 /// a shared post or link) stays its marker, with a note of what the model cannot do with it
 /// ([`note`]).
-pub(crate) fn history(messages: &[Message], seen: &HashMap<MessageId, Seen>) -> Vec<Turn> {
+pub(crate) fn history(
+    messages: &[Message],
+    seen: &HashMap<MessageId, Seen>,
+    reactions: &HashMap<MessageId, (Speaker, String)>,
+) -> Vec<Turn> {
     let mut turns: Vec<Turn> = Vec::new();
     for m in messages {
         let speaker = match m.direction {
@@ -2740,6 +2874,17 @@ pub(crate) fn history(messages: &[Message], seen: &HashMap<MessageId, Seen>) -> 
         let parts = match (speaker, body.is_empty()) {
             (Speaker::Customer, true) => vec![text(NO_TEXT.to_owned())],
             (Speaker::Business, true) => continue,
+            // A deleted message is told as deleted, with nothing of what it said.
+            (Speaker::Customer, false) if body == DELETED_MARKER => {
+                vec![text(CUSTOMER_DELETED.to_owned())]
+            }
+            (Speaker::Business, false) if body == DELETED_MARKER => {
+                vec![text(BUSINESS_DELETED.to_owned())]
+            }
+            (Speaker::Customer, false) if body.starts_with(REACTION_MARKER) => vec![text(format!(
+                "{body}\n{}",
+                reaction_note(reactions.get(&m.id))
+            ))],
             (Speaker::Customer, false) if body.starts_with(IMAGE_MARKER) => match seen.get(&m.id) {
                 Some(Seen::Image(image)) => vec![
                     Part::Image {
@@ -2783,6 +2928,10 @@ fn note(body: &str) -> Option<&'static str> {
         (REEL_MARKER, SHARED_NOTE),
         (LINK_MARKER, LINK_NOTE),
         (UNSUPPORTED_MARKER, UNSUPPORTED_NOTE),
+        (LOCATION_MARKER, LOCATION_NOTE),
+        (CONTACT_MARKER, CONTACT_NOTE),
+        (ORDER_MARKER, ORDER_NOTE),
+        (FORM_REPLY_MARKER, FORM_REPLY_NOTE),
     ]
     .into_iter()
     .find(|(marker, _)| {
@@ -4282,6 +4431,7 @@ mod tests {
                 message(Direction::Inbound, "Fiyat?", MsgStatus::Received),
             ],
             &HashMap::new(),
+            &HashMap::new(),
         );
         assert_eq!(out.len(), 3);
         assert_eq!(out[0].speaker, Speaker::Customer);
@@ -4289,6 +4439,87 @@ mod tests {
         assert_eq!(out[1].speaker, Speaker::Business);
         assert_eq!(texts(&out[1]), vec!["Hoş geldiniz"]);
         assert_eq!(out[2].speaker, Speaker::Customer);
+    }
+
+    #[test]
+    fn the_model_is_told_what_each_kind_of_content_is() {
+        let reaction = message(Direction::Inbound, "[reaction: 👍]", MsgStatus::Received);
+        let lost = message(Direction::Inbound, "[reaction: 😮]", MsgStatus::Received);
+        let mut reactions = HashMap::new();
+        reactions.insert(
+            reaction.id,
+            (Speaker::Business, "Merhaba, 30 cm ve 450 TL".to_owned()),
+        );
+        let out = history(
+            &[
+                message(Direction::Inbound, "Merhaba", MsgStatus::Received),
+                message(Direction::Outbound, "[deleted]", MsgStatus::Sent),
+                message(Direction::Inbound, "[deleted]", MsgStatus::Received),
+                reaction.clone(),
+                lost,
+                message(
+                    Direction::Inbound,
+                    "[location: Atölye]\n41.0, 29.0",
+                    MsgStatus::Received,
+                ),
+                message(
+                    Direction::Inbound,
+                    "[contact: Ali]\nAli: +90",
+                    MsgStatus::Received,
+                ),
+                message(
+                    Direction::Inbound,
+                    "[order]\n\n2 x VAZO-01 450 TRY",
+                    MsgStatus::Received,
+                ),
+                message(
+                    Direction::Inbound,
+                    "[form reply]\nSent\nolcu: 30 cm",
+                    MsgStatus::Received,
+                ),
+            ],
+            &HashMap::new(),
+            &reactions,
+        );
+        assert_eq!(texts(&out[0]), vec!["Merhaba"]);
+        assert_eq!(texts(&out[1]), vec![BUSINESS_DELETED]);
+        let told = texts(&out[2]);
+        assert_eq!(told[0], CUSTOMER_DELETED);
+        assert!(!told[0].contains("[deleted]"));
+        assert_eq!(
+            told[1],
+            "[reaction: 👍]\n[A reaction: the customer reacted with this emoji to the business's \
+             earlier message that starts \"Merhaba, 30 cm ve 450 TL\".]"
+        );
+        assert!(
+            told[2].ends_with("to an earlier message, not shown here.]"),
+            "{}",
+            told[2]
+        );
+        assert_eq!(
+            told[3],
+            format!("[location: Atölye]\n41.0, 29.0\n{LOCATION_NOTE}")
+        );
+        assert!(told[4].ends_with(CONTACT_NOTE));
+        assert!(told[5].ends_with(ORDER_NOTE));
+        assert!(told[6].ends_with(FORM_REPLY_NOTE));
+        // A reaction is the customer's turn like any message: it is answered as before.
+        assert_eq!(out.last().unwrap().speaker, Speaker::Customer);
+    }
+
+    #[test]
+    fn a_marker_no_customer_typed_is_never_read_as_their_price() {
+        let year = 2026;
+        let order = "[order]\n\n2 x VAZO-01 1500 TRY";
+        assert!(!rules::states_money(written_text(order), year));
+        assert!(!bargains(written_text(order), year, 200_000));
+        let place = "[location: Mağaza]\nCadde No: 1500\n41.0, 29.0";
+        assert!(!rules::states_money(written_text(place), year));
+        let contact = "[contact: Ali]\nAli: +90 555 150 00 00";
+        assert!(!rules::states_money(written_text(contact), year));
+        let noted = "[order]\n1.000 TL olur mu?\n2 x VAZO-01 1500 TRY";
+        assert_eq!(written_text(noted), "1.000 TL olur mu?");
+        assert!(rules::states_money(written_text(noted), year));
     }
 
     #[test]

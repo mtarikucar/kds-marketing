@@ -46,9 +46,12 @@
 //!   A file that is not there to open is `CONFLICT` `media_unavailable`, saying why.
 //! - **Older messages.** A message stored before its channel's files were kept has no row; the
 //!   first read of its page records them when its event still names them (`backfill`), and the
-//!   job fetches them if the provider still serves them (`failed` `expired` when it does not). An
-//!   Instagram or Messenger message stored then with no text at all is given its marker then too
+//!   job fetches them if the provider still serves them (`failed` `expired` when it does not). A
+//!   chat message stored then with no text at all (an Instagram or Messenger attachment, a
+//!   WhatsApp place, contact card, order or form reply) is given its marker then too
 //!   (`MessageRepo::fill_blank_body`), so the thread says what it carried.
+//! - **Deleted by its sender.** A message its sender deleted after it was sent (`consumer`) keeps
+//!   no file: its rows end `deleted` (`unsent`) and their bytes go.
 //!
 //! No log line, ledger entry or error names a file, an address, a token or a media id: codes only.
 
@@ -682,9 +685,10 @@ pub(crate) struct Backfilled {
 pub const CHAT_KINDS: [&str; 3] = ["whatsapp_cloud", "messenger", "instagram_dm"];
 
 /// Whether a message stored with `body` in a conversation of kind `kind` may name in its event a
-/// file or content it has no row for: one that starts with a file's marker; or, on Instagram and
-/// Messenger, one with no text at all (stored so before its attachments were read). A WhatsApp
-/// message with no text is a location, a contact card, a reaction or the like: never looked at.
+/// file or content it has no row for: one that starts with a file's marker; or one of a Meta chat
+/// channel ([`CHAT_KINDS`]) with no text at all, stored so before what it carried was read (an
+/// Instagram or Messenger attachment; a WhatsApp place, contact card, order, form reply or the
+/// like, which then reads as its marker).
 fn may_carry_files(body: &str, kind: &str) -> bool {
     [
         IMAGE_MARKER,
@@ -695,7 +699,7 @@ fn may_carry_files(body: &str, kind: &str) -> bool {
     ]
     .iter()
     .any(|marker| body.starts_with(marker))
-        || (body.trim().is_empty() && matches!(kind, "messenger" | "instagram_dm"))
+        || (body.trim().is_empty() && CHAT_KINDS.contains(&kind))
 }
 
 /// The capability a file of message event `event` is fetched with: the event's own, when it is
