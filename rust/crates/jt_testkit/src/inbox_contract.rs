@@ -3954,3 +3954,89 @@ pub async fn auto_reply_owner_item_claimed_once(uow: Arc<dyn UnitOfWork>) {
         Some(mine)
     );
 }
+
+/// A message stored with no text (empty, or spaces only) takes a text once
+/// (`MessageRepo::fill_blank_body`); one that has text, another workspace's, or an unknown one is
+/// left as it is; the conversation's time does not move.
+pub async fn blank_bodies_are_filled_once(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow).await;
+    let cap = f.capability().await;
+    let p = f.insert_person("Ornek").await;
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let c = t
+        .conversations()
+        .upsert_on_inbound(f.conversation(p.id, cap))
+        .await
+        .unwrap();
+    let blank = Message {
+        body: " \n".into(),
+        external_id: Some("provider-blank".into()),
+        ..f.message(c.id)
+    };
+    let text = f.message(c.id);
+    t.messages().insert_if_new(blank.clone()).await.unwrap();
+    t.messages().insert_if_new(text.clone()).await.unwrap();
+    t.commit().await.unwrap();
+    let updated = {
+        let mut t = f.uow.tenant(f.ws).await.unwrap();
+        t.conversations()
+            .get(c.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .updated_at
+    };
+
+    let mut t = f.uow.tenant(f.other).await.unwrap();
+    assert!(
+        !t.messages()
+            .fill_blank_body(blank.id, "[image]")
+            .await
+            .unwrap()
+    );
+    drop(t);
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    assert!(
+        t.messages()
+            .fill_blank_body(blank.id, "[image]")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !t.messages()
+            .fill_blank_body(blank.id, "[audio]")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !t.messages()
+            .fill_blank_body(text.id, "[audio]")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !t.messages()
+            .fill_blank_body(MessageId::new_v7(), "[audio]")
+            .await
+            .unwrap()
+    );
+    t.commit().await.unwrap();
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    assert_eq!(
+        t.messages().get(blank.id).await.unwrap().unwrap().body,
+        "[image]"
+    );
+    assert_eq!(
+        t.messages().get(text.id).await.unwrap().unwrap().body,
+        "Hello"
+    );
+    assert_eq!(
+        t.conversations()
+            .get(c.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .updated_at,
+        updated
+    );
+}

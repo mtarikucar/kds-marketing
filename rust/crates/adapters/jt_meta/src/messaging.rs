@@ -4,9 +4,13 @@
 //! name,username` (Instagram, on `graph.instagram.com` for an Instagram Login token). The
 //! one-time sharing of a WhatsApp Business app's contacts or history:
 //! `POST /{phone_number_id}/smb_app_data` ([`request_app_sync`]). A media file a person sent to a
-//! WhatsApp number: `GET /{media-id}`, then its address ([`fetch_media`]).
+//! WhatsApp number: `GET /{media-id}`, then its address ([`fetch_media`]). A file an Instagram or
+//! Messenger webhook named by its address: that address on Meta's media CDN, without a token,
+//! else a fresh one read from the message (`GET /{message-id}?fields=attachments`,
+//! [`fetch_webhook_media`]).
 
-use jt_app::ports::connectors::{AppSync, Media, SendReceipt};
+use jt_app::ports::connectors::{AppSync, Media, SendReceipt, WebhookMedia};
+use jt_app::ports::message_media::MediaKind;
 use jt_connector::{ConnectorError, Credential};
 use serde_json::{Value, json};
 use url::Url;
@@ -395,4 +399,168 @@ pub(crate) async fn fetch_media(
     let (kind, data) = connector.download(url, Some(token), max_bytes).await?;
     let mime = text(&answer["mime_type"]).or(kind).unwrap_or_default();
     Ok(Some(Media { mime, data }))
+}
+
+/// The hosts an address a webhook named may be on, an exact name or (with a leading dot) any
+/// name under it: where Meta serves Instagram's and Messenger's attachments. Each is on the
+/// egress client's fixed tier for the `meta` connector (`jt_outbound::FIXED_HOSTS`).
+pub(crate) const WEBHOOK_MEDIA_HOSTS: [&str; 4] = [
+    "lookaside.fbsbx.com",
+    "cdn.fbsbx.com",
+    ".cdninstagram.com",
+    ".fbcdn.net",
+];
+
+/// Whether `url`, an address a webhook (or Graph's answer about a message) named, may be read:
+/// HTTPS on port 443 to one of [`WEBHOOK_MEDIA_HOSTS`], without a user or a password. A test
+/// double's Graph host is taken too, only while the Graph base is not HTTPS (a production base
+/// always is). Nothing is sent to an address that is not one.
+fn webhook_media_host(connector: &MetaConnector, url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    let graph = &connector.bases().graph;
+    if graph.scheme() != "https"
+        && graph.host_str() == Some(host)
+        && graph.port_or_known_default() == url.port_or_known_default()
+        && url.scheme() == graph.scheme()
+    {
+        return true;
+    }
+    let host = host.to_ascii_lowercase();
+    url.scheme() == "https"
+        && url.port_or_known_default() == Some(443)
+        && WEBHOOK_MEDIA_HOSTS
+            .iter()
+            .any(|allowed| match allowed.strip_prefix('.') {
+                Some(domain) => host.ends_with(allowed) && host.len() > domain.len() + 1,
+                None => host == *allowed,
+            })
+}
+
+/// `id` when it can be a message's id in a Graph path: 1 to 512 letters, digits, `_`, `-`, `=`
+/// or `.`, not starting with a dot (Instagram's ids are base64, with `=`).
+fn message_node(id: &str) -> Result<&str, ConnectorError> {
+    let ok = !id.is_empty()
+        && id.len() <= 512
+        && !id.starts_with('.')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'=' | b'.'));
+    if ok {
+        Ok(id)
+    } else {
+        Err(ConnectorError::permanent("not a valid message id"))
+    }
+}
+
+/// The address Graph's answer gives for message attachment `a` when it is a file of `kind`, by
+/// what the answer says it is: an image's `image_data.url`; a video's `video_data.url`; an
+/// audio's or a document's `file_url`, an audio's only with an `audio/` type, a document's only
+/// when the answer names neither an image nor a video. `None` when it is not that kind or names
+/// no address: nothing is guessed.
+fn fresh_address(a: &Value, kind: MediaKind) -> Option<String> {
+    let mime = a["mime_type"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let image = !a["image_data"].is_null();
+    let video = !a["video_data"].is_null();
+    match kind {
+        MediaKind::Image if image && !video => text(&a["image_data"]["url"]),
+        MediaKind::Video if video && !image => text(&a["video_data"]["url"]),
+        MediaKind::Audio if !image && !video && mime.starts_with("audio/") => text(&a["file_url"]),
+        MediaKind::Document if !image && !video && !mime.starts_with("audio/") => {
+            text(&a["file_url"])
+        }
+        _ => None,
+    }
+}
+
+/// `Permanent`: no address serves the file any more.
+fn not_served() -> ConnectorError {
+    ConnectorError::permanent("the media file is no longer served")
+}
+
+/// The file `file` names, one a person sent to an `instagram_dm` or `messenger` capability or the
+/// business sent from its phone (see the module docs):
+///
+/// 1. the webhook's address, when it is on one of [`WEBHOOK_MEDIA_HOSTS`]
+///    ([`webhook_media_host`]), read without a token (Meta's media addresses are signed);
+/// 2. once it no longer serves the file (any answer but a success, a server's error or a throttle;
+///    a redirect is never followed) or when it is not such an address: the message read again with
+///    the capability's own token, `GET /{message-id}?fields=attachments` (Graph with a Page token,
+///    `graph.instagram.com` with an Instagram Login token), and its attachment at `file.index`'s
+///    fresh address ([`fresh_address`]), taken only when the answer names exactly as many
+///    attachments as the webhook did (`file.attachments`) and that one is of the row's kind;
+///    held to the same hosts and read without a token. Graph keeps only a conversation's latest messages readable this way;
+///    an answer without a usable address is `Permanent`.
+///
+/// At most `max_bytes` (by the answer's `size`, or as it is read), else `Permanent` "too large".
+/// The type is the download's. `None` for another kind, or a credential that is not a Page's, a
+/// user's or an Instagram Login one, without a call.
+pub(crate) async fn fetch_webhook_media(
+    connector: &MetaConnector,
+    cred: &Credential,
+    public: &Value,
+    file: &WebhookMedia,
+    max_bytes: usize,
+) -> Result<Option<Media>, ConnectorError> {
+    if !matches!(kind_of(public)?, "instagram_dm" | "messenger") {
+        return Ok(None);
+    }
+    let cred = match MetaCred::of(cred, "read a message's file")? {
+        cred @ (MetaCred::Page { .. } | MetaCred::User { .. } | MetaCred::Instagram { .. }) => cred,
+        MetaCred::WhatsApp { .. } => return Ok(None),
+    };
+    if let Some(url) = Url::parse(file.url.trim())
+        .ok()
+        .filter(|url| webhook_media_host(connector, url))
+    {
+        match connector.download(url, None, max_bytes).await {
+            Ok((kind, data)) => {
+                return Ok(Some(Media {
+                    mime: kind.unwrap_or_default(),
+                    data,
+                }));
+            }
+            Err(ConnectorError::Permanent { reason, .. }) if !reason.contains("too large") => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let id = message_node(file.message_id.trim())?;
+    let query = [("fields", "attachments")];
+    let answer = match cred {
+        MetaCred::Instagram { token } => connector.instagram_get(token, &[id], &query).await?,
+        MetaCred::Page { token, .. } | MetaCred::User { token } => {
+            let app = connector.graph_app()?;
+            connector.graph_get(&app, token, &[id], &query).await?
+        }
+        MetaCred::WhatsApp { .. } => return Ok(None),
+    };
+    // The answer's attachments must be the webhook's, one for one: an answer that names more or
+    // fewer (it may leave out what is no file) is not taken, so no file is mistaken for another.
+    let all = answer["attachments"]["data"]
+        .as_array()
+        .filter(|all| all.len() == usize::from(file.attachments))
+        .ok_or_else(not_served)?;
+    let attachment = all.get(usize::from(file.index)).ok_or_else(not_served)?;
+    let size = attachment["size"]
+        .as_u64()
+        .or_else(|| attachment["size"].as_str().and_then(|s| s.parse().ok()));
+    if size.is_some_and(|size| size > max_bytes as u64) {
+        return Err(ConnectorError::permanent("the media file is too large"));
+    }
+    let url = fresh_address(attachment, file.kind)
+        .and_then(|url| Url::parse(&url).ok())
+        .filter(|url| webhook_media_host(connector, url))
+        .ok_or_else(not_served)?;
+    let (kind, data) = connector.download(url, None, max_bytes).await?;
+    Ok(Some(Media {
+        mime: kind.unwrap_or_default(),
+        data,
+    }))
 }

@@ -17,7 +17,8 @@ use jt_app::ports::message_media::{MediaKind, MediaReason, MediaState, MessageMe
 use jt_app::usecases::inbox::conversations::{self, MessagesInput};
 use jt_app::usecases::inbox::erasure;
 use jt_app::usecases::inbox::media::{
-    self, BACKOFF_MINUTES, Hand, MAX_ATTEMPTS, MAX_IMAGE_BYTES, MediaInput, RETENTION,
+    self, BACKOFF_MINUTES, Hand, MAX_ATTEMPTS, MAX_CHAT_IMAGE_BYTES, MAX_IMAGE_BYTES, MediaInput,
+    RETENTION,
 };
 use jt_app::usecases::jobs;
 use jt_capability::{Capability, CapabilityId, NewCapability, StoredStatus};
@@ -254,10 +255,10 @@ async fn a_customers_photo_is_recorded_with_its_message_then_fetched_and_shown()
     t.meta.push_media(Ok(Some(media("image/jpeg", &photo))));
     let report = job(&t, later(1)).await;
     assert_eq!((report.changed, report.failed), (1, 0), "{report:?}");
-    // Fetched by its media id, within an image's limit.
+    // Fetched by its media id, within a chat image's limit.
     assert_eq!(
         t.meta.media_calls(),
-        [("1500000000000001".to_owned(), MAX_IMAGE_BYTES as usize)]
+        [("1500000000000001".to_owned(), MAX_CHAT_IMAGE_BYTES as usize)]
     );
     let kept = row(&t);
     assert_eq!(kept.state, MediaState::Stored);
@@ -385,7 +386,7 @@ async fn an_expired_or_too_large_file_says_so() {
         "the media file is too large",
     )));
     let mut oversized = jpeg();
-    oversized.resize(MAX_IMAGE_BYTES as usize + 1, 0);
+    oversized.resize(MAX_CHAT_IMAGE_BYTES as usize + 1, 0);
     t.meta.push_media(Ok(Some(media("image/jpeg", &oversized))));
     job(&t, later(1)).await;
     let reasons: Vec<_> = ["wamid.old", "wamid.big", "wamid.huge"]

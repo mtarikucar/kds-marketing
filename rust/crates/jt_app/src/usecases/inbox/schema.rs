@@ -50,7 +50,7 @@ pub fn input(action: &str) -> Value {
             &[],
         ),
         "message_media" => object(
-            json!({"index":{"type":["integer","null"],"minimum":0,"maximum":9,"default":0}}),
+            json!({"index":{"type":["integer","null"],"minimum":0,"maximum":9,"default":0,"description":"Which of the message's attachments (messages_list's attachments[].index). An image comes back as image content within 5 MiB; an audio, a video, a document or an email's file as its facts and a url that lives 10 minutes."}}),
             &[],
         ),
         "snooze" => object(

@@ -1,6 +1,7 @@
-//! The in-memory chat media, with the constraints migration `0055_message_media` enforces: a row
-//! keeps the rules of `jt_app::ports::message_media` (`media_row_valid`), names a message and a
-//! capability of the bundle's workspace only, holds one position of its message, and its id is
+//! The in-memory chat media, with the constraints migrations `0055_message_media` and
+//! `0061_chat_files_every_channel` enforce: a row keeps the rules of
+//! `jt_app::ports::message_media` (`media_row_valid`), names a message and a capability of the
+//! bundle's workspace only, holds one position of its message, and its id is
 //! unique. Locks are not modelled: races are tested on PostgreSQL.
 
 use std::collections::BTreeSet;
@@ -8,8 +9,8 @@ use std::collections::BTreeSet;
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::message_media::{
-    ErasedFiles, MAX_MEDIA_PAGE, MediaDirection, MediaReason, MediaSource, MediaState,
-    MessageMediaRepo, MessageMediaRow, media_row_valid,
+    ErasedFiles, MAX_MEDIA_PAGE, MediaReason, MediaSource, MediaState, MessageMediaRepo,
+    MessageMediaRow, media_row_valid,
 };
 use jt_inbox::{MessageId, PersonId};
 use jt_studio::FileId;
@@ -132,6 +133,7 @@ impl MessageMediaRepo for MemTenant {
                             direction: old.direction,
                             kind: old.kind,
                             source: old.source,
+                            locator: old.locator,
                             material_id: old.material_id,
                             created_at: old.created_at,
                             ..row.clone()
@@ -180,7 +182,7 @@ impl MessageMediaRepo for MemTenant {
             .media_rows()
             .filter(|r| {
                 r.state == MediaState::Stored
-                    && r.direction == MediaDirection::Inbound
+                    && r.source == MediaSource::Provider
                     && r.stored_at.is_some_and(|at| at <= before)
             })
             .cloned()
@@ -190,11 +192,11 @@ impl MessageMediaRepo for MemTenant {
         Ok(rows)
     }
 
-    async fn inbound_bytes_since(&mut self, since: OffsetDateTime) -> Result<u64, AppError> {
+    async fn provider_bytes_since(&mut self, since: OffsetDateTime) -> Result<u64, AppError> {
         Ok(self
             .media_rows()
             .filter(|r| {
-                r.direction == MediaDirection::Inbound && r.stored_at.is_some_and(|at| at >= since)
+                r.source == MediaSource::Provider && r.stored_at.is_some_and(|at| at >= since)
             })
             .filter_map(|r| r.size_bytes)
             .sum())

@@ -242,6 +242,12 @@ pub trait MessageRepo: Send + Sync {
         author: Author,
         body: &str,
     ) -> Result<(), AppError>;
+    /// Gives message `id`, stored with no text at all (a body that is empty or only spaces), the
+    /// text `body`, and answers `true`; a message that has text, or none of that id, is left as
+    /// it is and answers `false`. For a chat message stored before what it carried was read
+    /// (`usecases::inbox::media::backfill`): its file's marker in place of nothing. The
+    /// conversation's revision and times stay: nothing happened in it.
+    async fn fill_blank_body(&mut self, id: MessageId, body: &str) -> Result<bool, AppError>;
 }
 
 #[async_trait]

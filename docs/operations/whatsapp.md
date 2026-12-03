@@ -108,7 +108,31 @@ connected on staging to staging, whatever the app's callback URL is.
   Business uygulaması". When it answers the customer's last message, the conversation is no
   longer waiting for a reply, so the agent does not answer again.
 
-## 5. Disconnection
+## 5. Chat files
+
+What a customer sends, and what the business sends from the WhatsApp Business app
+(`smb_message_echoes`), is stored with its message; its file is fetched by the `inbox_media` job
+(every 15 s) by the media id the webhook names (`GET /{media-id}`, then its address on
+`lookaside.fbsbx.com` with the number's token), checked by its bytes, kept in the workspace's file
+store, listed on the message and opened in the panel (an image, an audio or a video inline, a
+document as a download) or by an agent (`jeeta.inbox.message_media`). Meta's media ids expire after
+7 days, a media address after 5 minutes; a file Meta no longer serves ends `failed` `expired` and
+the thread says a file was there.
+
+| What was sent | The message's text | The file kept as |
+|---|---|---|
+| photo | `[image]`, its caption on the next line | `image` (JPEG, PNG, WebP), at most 8 MiB |
+| sticker (static or animated WebP) | `[sticker]` | `image` (`image/webp`) |
+| voice message, audio | `[audio]` | `audio` (Ogg/Opus, MP3, M4A, AAC, AMR, WAV), at most 16 MiB |
+| video | `[video]`, its caption on the next line | `video` (MP4, QuickTime, 3GP, WebM), at most 25 MiB |
+| document | `[document: name]`, its caption on the next line | `document` (PDF, an image, Word/Excel/PowerPoint old and new, plain text, CSV, vCard), at most 10 MiB, a download only |
+
+Location, contacts, reactions, orders, interactive flows and the history's media are not files and
+are stored as before. A file's type is its bytes', never what Meta names. Files from Meta (a
+customer's and the business app's) are kept 180 days, at most 500 MiB a workspace a day, and go
+with the person's erasure.
+
+## 6. Disconnection
 
 `account_update` `PARTNER_REMOVED` (with Meta's `disconnection_info.reason`) or
 `ACCOUNT_OFFBOARDED` turns every number of that WhatsApp Business Account in the workspace
@@ -117,7 +141,7 @@ entry `connector.authorization_removed`. Meta's page: the Deregister API cannot 
 number; the business disconnects in the app (Settings → Account → Business Platform → Disconnect
 Account).
 
-## 6. Limits (Meta's page)
+## 7. Limits (Meta's page)
 
 20 messages per second for a number on both the app and the Cloud API; no group chats; no
 disappearing or view-once messages, live locations, broadcast lists, calls or catalogs through

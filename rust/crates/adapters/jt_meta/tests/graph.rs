@@ -10,6 +10,7 @@ use jt_app::ports::connectors::{
     AdBudgetWriter, AppSync, Connector, InsightsReader, InstagramApp, LeadGenFetcher,
     MessagingSender, OAuthApp, OAuthFlow, OAuthProvider, PublishRequest, Publisher,
 };
+use jt_app::ports::message_media::MediaKind;
 use jt_connector::{
     ConnectorError, Credential, FACEBOOK_COMMENT_SCOPES, INSTAGRAM_COMMENT_SCOPES, Provider,
 };
@@ -2851,6 +2852,329 @@ async fn fetch_media_sends_the_token_to_no_host_but_metas() {
         "{:?}",
         m.recorded()
     );
+}
+
+/// A file an Instagram or Messenger webhook named by `url`, of message `mid`, at `index`.
+fn named(url: &str, mid: &str, index: u8) -> jt_app::ports::connectors::WebhookMedia {
+    named_as(url, mid, index, MediaKind::Image, 1)
+}
+
+/// As [`named`], of `kind`, among `attachments` the webhook named for the message.
+fn named_as(
+    url: &str,
+    mid: &str,
+    index: u8,
+    kind: MediaKind,
+    attachments: u8,
+) -> jt_app::ports::connectors::WebhookMedia {
+    jt_app::ports::connectors::WebhookMedia {
+        url: url.to_owned(),
+        message_id: mid.to_owned(),
+        index,
+        kind,
+        attachments,
+    }
+}
+
+/// An Instagram message id as Meta gives one: base64, `=` included.
+const IG_MID: &str = "aWdfZAG1faXRlbTpURVNULUlHLVBIT1RP=";
+
+#[tokio::test]
+async fn webhook_media_is_read_from_its_address_without_a_token() {
+    let r = rig().await;
+    let m = &r.mock;
+    let file = m.base("/cdn/ig_messaging_cdn/?asset_id=1&signature=s");
+    m.on(
+        "GET",
+        "/cdn/ig_messaging_cdn/",
+        raw(200, "\u{ff}\u{d8}").with_header("content-type", "image/jpeg"),
+    );
+    let ig = public("instagram_dm", Some(IG));
+    let media = r
+        .meta
+        .fetch_webhook_media(
+            &ig_login_cred(),
+            &ig,
+            &named(file.as_str(), IG_MID, 0),
+            1024,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(media.mime, "image/jpeg");
+    let download = m.request("GET", "/cdn/ig_messaging_cdn/");
+    assert_eq!(
+        download.bearer(),
+        None,
+        "no token goes to an address a webhook named"
+    );
+    assert_eq!(download.param("access_token"), None);
+    assert_eq!(download.param("signature"), Some("s"));
+    // Graph was not asked: the address served the file.
+    assert_eq!(m.recorded().len(), 1);
+
+    // Larger than allowed as it is read: too large, no fresh address asked for.
+    m.clear();
+    let e = r
+        .meta
+        .fetch_webhook_media(&ig_login_cred(), &ig, &named(file.as_str(), IG_MID, 0), 1)
+        .await
+        .unwrap_err();
+    assert!(format!("{e:?}").contains("too large"), "{e:?}");
+    assert!(m.requests("GET", &format!("/ig/{IG_MID}")).is_empty());
+
+    // WhatsApp and other kinds ask nothing.
+    m.clear();
+    assert_eq!(
+        r.meta
+            .fetch_webhook_media(
+                &wa_cred(None),
+                &public("whatsapp_cloud", Some(PHONE)),
+                &named(file.as_str(), "wamid.1", 0),
+                1024
+            )
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(m.recorded().is_empty());
+}
+
+#[tokio::test]
+async fn webhook_media_never_follows_an_address_off_metas_media_hosts() {
+    let r = rig().await;
+    let m = &r.mock;
+    // The message read again names no usable address either.
+    m.on(
+        "GET",
+        &format!("/ig/{IG_MID}"),
+        ok(json!({ "id": IG_MID, "attachments": { "data": [
+            { "id": "1", "mime_type": "image/jpeg", "image_data": { "url": "https://media.example.invalid/fresh.jpg" } }
+        ] } })),
+    );
+    let ig = public("instagram_dm", Some(IG));
+    for address in [
+        "https://media.example.invalid/file.jpg",
+        "https://lookaside.fbsbx.com.example.invalid/file.jpg",
+        "https://fbcdn.net/file.jpg",
+        "https://other.fbsbx.com/v/t59/file.mp4",
+        "https://evil.cdn.fbsbx.com/v/t59/file.mp4",
+        "https://graph.facebook.com/v19.0/me",
+        "http://lookaside.fbsbx.com/file.jpg",
+        "https://lookaside.fbsbx.com:8443/file.jpg",
+        "https://user:pass@scontent.xx.fbcdn.net/file.jpg",
+        "https://127.0.0.1/file.jpg",
+        "javascript:alert(1)",
+        "",
+    ] {
+        let e = r
+            .meta
+            .fetch_webhook_media(&ig_login_cred(), &ig, &named(address, IG_MID, 0), 1024)
+            .await;
+        assert_eq!(kind_of(e), "permanent", "{address}");
+    }
+    // Only the API was asked, with the account's token; no download was attempted anywhere.
+    for request in m.recorded() {
+        assert_eq!(request.path, format!("/ig/{IG_MID}"), "{}", request.line());
+        assert_eq!(request.param("fields"), Some("attachments"));
+        assert_eq!(request.bearer(), Some(IG_LOGIN_TOKEN));
+    }
+}
+
+#[tokio::test]
+async fn an_expired_webhook_address_is_replaced_by_the_messages_fresh_one_and_no_redirect_is_followed()
+ {
+    let r = rig().await;
+    let m = &r.mock;
+    let stale = m.base("/cdn/stale?oe=1");
+    // The stale address redirects elsewhere: never followed.
+    m.on(
+        "GET",
+        "/cdn/stale",
+        raw(302, "").with_header("location", m.base("/cdn/elsewhere").as_str()),
+    );
+    let fresh = m.base("/cdn/fresh?oh=2");
+    m.on(
+        "GET",
+        &format!("/ig/{IG_MID}"),
+        ok(json!({ "id": IG_MID, "attachments": { "data": [
+            { "id": "0", "mime_type": "image/jpeg", "image_data": { "url": "https://media.example.invalid/no.jpg" } },
+            { "id": "1", "mime_type": "video/mp4", "size": 6, "video_data": { "url": fresh.as_str() } }
+        ] } })),
+    );
+    m.on(
+        "GET",
+        "/cdn/fresh",
+        raw(200, "VIDEO!").with_header("content-type", "video/mp4"),
+    );
+    let ig = public("instagram_dm", Some(IG));
+    let media = r
+        .meta
+        .fetch_webhook_media(
+            &ig_login_cred(),
+            &ig,
+            &named_as(stale.as_str(), IG_MID, 1, MediaKind::Video, 2),
+            1024,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (media.mime.as_str(), media.data.as_slice()),
+        ("video/mp4", &b"VIDEO!"[..])
+    );
+    assert!(
+        m.requests("GET", "/cdn/elsewhere").is_empty(),
+        "a redirect is never followed"
+    );
+    let asked = m.request("GET", &format!("/ig/{IG_MID}"));
+    assert_eq!(asked.bearer(), Some(IG_LOGIN_TOKEN));
+    let download = m.request("GET", "/cdn/fresh");
+    assert_eq!(download.bearer(), None);
+    assert_eq!(download.param("access_token"), None);
+
+    // Larger than allowed by the answer's size: no download.
+    m.clear();
+    assert_eq!(
+        kind_of(
+            r.meta
+                .fetch_webhook_media(
+                    &ig_login_cred(),
+                    &ig,
+                    &named_as(stale.as_str(), IG_MID, 1, MediaKind::Video, 2),
+                    4
+                )
+                .await
+        ),
+        "permanent"
+    );
+    assert!(m.requests("GET", "/cdn/fresh").is_empty());
+
+    // An index the answer does not hold, or a message Graph no longer reads: expired.
+    m.clear();
+    assert_eq!(
+        kind_of(
+            r.meta
+                .fetch_webhook_media(
+                    &ig_login_cred(),
+                    &ig,
+                    &named_as(stale.as_str(), IG_MID, 5, MediaKind::Video, 2),
+                    1024
+                )
+                .await
+        ),
+        "permanent"
+    );
+    m.set("GET", &format!("/ig/{IG_MID}"), ok(json!({ "id": IG_MID })));
+    assert_eq!(
+        kind_of(
+            r.meta
+                .fetch_webhook_media(&ig_login_cred(), &ig, &named("", IG_MID, 0), 1024)
+                .await
+        ),
+        "permanent"
+    );
+    // A message id that is not one is refused before a call.
+    m.clear();
+    assert_eq!(
+        kind_of(
+            r.meta
+                .fetch_webhook_media(&ig_login_cred(), &ig, &named("", "../me", 0), 1024)
+                .await
+        ),
+        "permanent"
+    );
+    assert!(m.recorded().is_empty());
+}
+
+#[tokio::test]
+async fn a_messenger_files_fresh_address_is_read_through_graph_with_the_pages_token() {
+    let r = rig().await;
+    let m = &r.mock;
+    let fresh = m.base("/cdn/file.pdf?oh=3");
+    m.on(
+        "GET",
+        "/fb/v19.0/m_TEST-FILE-1",
+        ok(json!({ "id": "m_TEST-FILE-1", "attachments": { "data": [
+            { "id": "1", "mime_type": "application/pdf", "name": "teklif.pdf", "size": 8, "file_url": fresh.as_str() }
+        ] } })),
+    );
+    m.on(
+        "GET",
+        "/cdn/file.pdf",
+        raw(200, "%PDF-1.7").with_header("content-type", "application/pdf"),
+    );
+    let page = public("messenger", Some(PAGE));
+    let media = r
+        .meta
+        .fetch_webhook_media(
+            &page_cred(),
+            &page,
+            &named_as("", "m_TEST-FILE-1", 0, MediaKind::Document, 1),
+            1024,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(media.data, b"%PDF-1.7");
+    let asked = m.request("GET", "/fb/v19.0/m_TEST-FILE-1");
+    assert_graph_auth(&asked, PAGE_TOKEN);
+    assert_eq!(asked.param("fields"), Some("attachments"));
+    assert_eq!(m.request("GET", "/cdn/file.pdf").bearer(), None);
+}
+
+/// Graph's answer about a message is taken only when it names the webhook's attachments one for
+/// one and the file at the row's place is of the row's kind: an answer that leaves out a shared
+/// post (`[share, image]` answered with the image alone) or names a video where a photo was
+/// expected gives no address, and nothing is downloaded.
+#[tokio::test]
+async fn a_fresh_address_is_never_taken_for_another_attachment() {
+    let r = rig().await;
+    let m = &r.mock;
+    let fresh = m.base("/cdn/photo?oh=4");
+    m.on(
+        "GET",
+        &format!("/ig/{IG_MID}"),
+        ok(json!({ "id": IG_MID, "attachments": { "data": [
+            { "id": "1", "mime_type": "image/jpeg", "image_data": { "url": fresh.as_str() } }
+        ] } })),
+    );
+    m.on(
+        "GET",
+        "/cdn/photo",
+        raw(200, "JPEG").with_header("content-type", "image/jpeg"),
+    );
+    let ig = public("instagram_dm", Some(IG));
+    // The webhook named a shared post, then the photo (index 1): Graph lists the photo alone.
+    let shifted = named_as("", IG_MID, 1, MediaKind::Image, 2);
+    assert_eq!(
+        kind_of(
+            r.meta
+                .fetch_webhook_media(&ig_login_cred(), &ig, &shifted, 1024)
+                .await
+        ),
+        "permanent"
+    );
+    // One for one, but the row expects a video where Graph names an image.
+    let other_kind = named_as("", IG_MID, 0, MediaKind::Video, 1);
+    assert_eq!(
+        kind_of(
+            r.meta
+                .fetch_webhook_media(&ig_login_cred(), &ig, &other_kind, 1024)
+                .await
+        ),
+        "permanent"
+    );
+    assert!(m.requests("GET", "/cdn/photo").is_empty());
+    // One for one and of its kind: taken.
+    let right = named_as("", IG_MID, 0, MediaKind::Image, 1);
+    let media = r
+        .meta
+        .fetch_webhook_media(&ig_login_cred(), &ig, &right, 1024)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(media.data, b"JPEG");
 }
 
 // ---------------------------------------------------------------------------------------------

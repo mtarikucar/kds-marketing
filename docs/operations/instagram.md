@@ -97,3 +97,44 @@ the panel's return page connects the account (shown as Instagram + Instagram mes
 **Unverified:** whether the Instagram account must also allow access to its messages in its own
 app settings (Messages → Connected tools) under Instagram Login, as Facebook Login's messaging
 needs; check it on the first account if no message arrives.
+
+## 5. Files in direct messages (Instagram and Messenger)
+
+A direct message's attachments (`messaging.message.attachments[]`), whether the customer sent them
+or the business sent them from the Instagram or Messenger app (the echo), are stored with the
+message: its text starts with a marker naming the first one, the customer's text on the next line.
+Instagram's and Messenger's webhooks name a file only by an address on Meta's media CDN
+(`payload.url`), never a media id. The `inbox_media` job reads that address from the stored event
+(it is never copied anywhere else, and the person's erasure masks it), follows it only on one of
+Meta's media hosts (`lookaside.fbsbx.com`, `cdn.fbsbx.com` where Messenger serves voice clips and
+files, `*.cdninstagram.com`, `*.fbcdn.net`, the `meta` entries of the egress allowlist) over HTTPS
+with no token and no redirect, and checks the file by its bytes. When the address no longer serves it, the job asks Meta for the message again with the
+account's own token (`GET /{message-id}?fields=attachments`, on `graph.instagram.com` for an
+Instagram Login account, on Graph for a Page) and follows the fresh address the same way, taking
+it only when Meta's answer lists exactly the attachments the webhook named and the one at the
+file's place is of the file's kind (a photo's `image_data`, a video's `video_data`, an audio's or
+a document's `file_url`); otherwise nothing is guessed. Meta answers this for a conversation's
+latest 20 messages only, so an older file ends `failed` `expired`.
+
+| Attachment | The message's text | Kept as |
+|---|---|---|
+| `image` (a GIF too) | `[image]` | `image`, at most 8 MiB |
+| Messenger sticker (`sticker`, or an `image` with a `sticker_id`) | `[sticker]` | `image` |
+| `audio` (a voice message) | `[audio]` | `audio`, at most 16 MiB |
+| `video` | `[video]` | `video`, at most 25 MiB |
+| `file` | `[document]` | `document`, a download only |
+| `share`, `ig_post` | `[shared post: title]` (`[shared post]` without one) | its image, when Meta gives its address |
+| `reel`, `ig_reel` | `[reel: title]` (`[reel]`) | its video, when Meta gives its address |
+| `story_mention` | `[story mention]` | nothing: Meta's terms forbid storing its media |
+| a reply to the business's story (`reply_to.story`) | `[story reply]`, the text after it | nothing, as a mention |
+| Messenger link (`fallback`) | `[link: title]` | nothing |
+| view-once (`ephemeral`), `is_unsupported`, a template, a type not known | `[unsupported]` | nothing |
+
+A message received before this release with no text is given its marker, and its files are
+fetched, the first time its page is read in the panel; never for a person who was erased.
+
+**Unverified (staging only):** whether `GET /{message-id}?fields=attachments` answers on
+`graph.instagram.com` (Meta's Instagram Login page shows only `id,created_time,from,to,message`);
+without it an expired address ends `expired`. Whether Meta's answer lists the same attachments as
+the webhook (a shared post or a story mention left out would make the counts differ, and the file
+then ends `expired` rather than risk another's address).

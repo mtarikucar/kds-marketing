@@ -24,10 +24,10 @@ use jt_app::{
         },
     },
     usecases::files::{
-        DEVICE_FILE_LIMIT, HEAD_BYTES, OCTET_STREAM, STORED_LIMIT, filename_ok, streams,
-        validate_stored, validate_stored_head,
+        DEVICE_FILE_LIMIT, HEAD_BYTES, OCTET_STREAM, STORED_LIMIT, filename_ok, stored_limit,
+        streams, validate_stored, validate_stored_head,
     },
-    usecases::studio::files::{invalid, limit},
+    usecases::studio::files::invalid,
 };
 use jt_studio::FileId;
 use jt_tenancy::WorkspaceId;
@@ -235,7 +235,7 @@ impl DiskFiles {
         let (f, file) = self.open_checked(ws, id)?;
         let fits = match f.mime.as_str() {
             OCTET_STREAM => f.size_bytes <= DEVICE_FILE_LIMIT,
-            mime => limit(mime).is_ok_and(|max| f.size_bytes > 0 && f.size_bytes <= max),
+            mime => stored_limit(mime).is_some_and(|max| f.size_bytes > 0 && f.size_bytes <= max),
         };
         if !fits || !filename_ok(&f.filename) {
             return Err(storage());

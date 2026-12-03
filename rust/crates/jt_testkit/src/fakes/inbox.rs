@@ -1067,6 +1067,30 @@ impl MessageRepo for MemTenant {
             Ok(())
         })
     }
+    async fn fill_blank_body(&mut self, id: MessageId, body: &str) -> Result<bool, AppError> {
+        let ws = self.ws;
+        let blank = self
+            .state()
+            .inbox
+            .messages
+            .iter()
+            .any(|r| r.workspace_id == ws && r.id == id && r.body.trim().is_empty());
+        if !blank {
+            return Ok(false);
+        }
+        let body = body.to_owned();
+        self.tx.write(move |s| {
+            if let Some(r) = s
+                .inbox
+                .messages
+                .iter_mut()
+                .find(|r| r.workspace_id == ws && r.id == id)
+            {
+                r.body = body.clone();
+            }
+        });
+        Ok(true)
+    }
 }
 #[async_trait]
 impl JourneyRepo for MemTenant {

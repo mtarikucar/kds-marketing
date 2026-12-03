@@ -1,0 +1,66 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "4444444444",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": { "display_phone_number": "905550000000", "phone_number_id": "5555555555" },
+            "contacts": [ { "profile": { "name": "Ayşe Örnek" }, "wa_id": "905551111111" } ],
+            "messages": [
+              {
+                "from": "905551111111",
+                "id": "wamid.TEST-VOICE-1",
+                "timestamp": "1790000200",
+                "type": "audio",
+                "audio": { "mime_type": "audio/ogg; codecs=opus", "sha256": "INVENTED", "id": "1500000000000101", "voice": true }
+              },
+              {
+                "from": "905551111111",
+                "id": "wamid.TEST-VIDEO-1",
+                "timestamp": "1790000201",
+                "type": "video",
+                "video": { "caption": "Şöyle bir şey", "mime_type": "video/mp4", "sha256": "INVENTED", "id": "1500000000000102" }
+              },
+              {
+                "from": "905551111111",
+                "id": "wamid.TEST-STICKER-1",
+                "timestamp": "1790000202",
+                "type": "sticker",
+                "sticker": { "mime_type": "image/webp", "sha256": "INVENTED", "id": "1500000000000103", "animated": true }
+              }
+            ]
+          }
+        },
+        {
+          "field": "smb_message_echoes",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": { "display_phone_number": "905550000000", "phone_number_id": "5555555555" },
+            "message_echoes": [
+              {
+                "from": "905550000000",
+                "to": "905551111111",
+                "id": "wamid.TEST-ECHO-PHOTO-1",
+                "timestamp": "1790000210",
+                "type": "image",
+                "image": { "caption": "Hazır", "mime_type": "image/jpeg", "sha256": "INVENTED", "id": "1500000000000104" }
+              },
+              {
+                "from": "905550000000",
+                "to": "905551111111",
+                "id": "wamid.TEST-ECHO-DOC-1",
+                "timestamp": "1790000211",
+                "type": "document",
+                "document": { "filename": "fatura.pdf", "mime_type": "application/pdf", "sha256": "INVENTED", "id": "1500000000000105" }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

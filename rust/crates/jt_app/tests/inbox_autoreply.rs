@@ -1752,7 +1752,7 @@ async fn a_photo_that_cannot_be_fetched_or_read_is_text_the_model_is_told_it_can
     // Too large, or not an image by its bytes: the same.
     for (n, data) in [
         [JPEG, &vec![0; MAX_IMAGE_BYTES]].concat(),
-        b"GIF89a-invented".to_vec(),
+        b"%PDF-1.7 invented".to_vec(),
     ]
     .into_iter()
     .enumerate()
@@ -6138,29 +6138,64 @@ async fn only_a_served_kind_can_be_turned_on() {
 }
 
 #[tokio::test]
-async fn an_instagram_photo_is_one_the_model_is_told_it_cannot_see_and_is_never_fetched() {
+async fn an_instagram_photo_is_shown_to_the_model_from_its_events_address() {
     let t = setup_with(true, true).await;
     let ig = instagram_account(&t).await;
     turn_on_for(&t, &[ig]).await;
     inbound_instagram(&t, ig, IG_MID, None, 0).await;
-    // The inbound path stores it as it always did: no text.
-    assert_eq!(stored_bodies(&t), [""]);
+    // Stored with the photo's marker; the file waits for the media job.
+    assert_eq!(stored_bodies(&t), ["[image]"]);
+    t.meta.push_webhook_media(Ok(Some(media(JPEG))));
+    t.meta.push_send_text(accepted());
+    t.model.answer(reply("Çok güzel, hangi ölçüde olsun?"));
+    job(&t, due(0)).await;
+    // Read in memory from the address the event names, within the image's limit; no media id.
+    assert!(t.meta.media_calls().is_empty());
+    let calls = t.meta.webhook_media_calls();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].kind, "instagram_dm");
+    assert_eq!(calls[0].url, "https://cdn.example.test/invented.jpg");
+    assert_eq!(calls[0].message_id, IG_MID);
+    assert_eq!(calls[0].index, 0);
+    assert_eq!(calls[0].max_bytes, MAX_IMAGE_BYTES);
+    let parts = last_turn(&t, 0);
+    assert_eq!(parts.len(), 2);
+    let Part::Image { image } = &parts[0] else {
+        panic!("the image comes first");
+    };
+    assert_eq!(image.data, JPEG);
+    assert_eq!(text_of(&parts[1]), "[image]");
+    assert_eq!(texts_sent(&t), ["Çok güzel, hangi ölçüde olsun?"]);
+    // Nothing of the address is kept in the ledger.
+    let ledger = format!("{:?}", t.w.uow.snapshot().ledger);
+    assert!(!ledger.contains("cdn.example.test"));
+}
+
+#[tokio::test]
+async fn an_instagram_photo_stored_before_with_no_text_reads_as_one_and_an_unread_one_is_unseen() {
+    let t = setup_with(true, true).await;
+    let ig = instagram_account(&t).await;
+    turn_on_for(&t, &[ig]).await;
+    inbound_instagram(&t, ig, IG_MID, None, 0).await;
+    // As a message stored before what it carried was read: no text.
+    t.w.uow.edit(|s| {
+        for m in s.inbox.messages.iter_mut() {
+            m.body = String::new();
+        }
+    });
+    t.meta
+        .push_webhook_media(Err(jt_connector::ConnectorError::permanent("gone")));
     t.meta.push_send_text(accepted());
     t.model.answer(reply(
         "Fotoğrafı göremiyorum, ne istediğinizi yazar mısınız?",
     ));
     job(&t, due(0)).await;
-    assert!(t.meta.media_calls().is_empty(), "no address is followed");
     let parts = last_turn(&t, 0);
     assert_eq!(parts.len(), 1);
     let text = text_of(&parts[0]);
     assert!(text.starts_with("[image]\n"), "{text}");
     assert!(text.contains("could not be loaded"), "{text}");
-    assert_eq!(
-        stored_bodies(&t)[0],
-        "",
-        "the stored message is left as it is"
-    );
+    assert_eq!(stored_bodies(&t)[0], "", "the model's copy only");
 }
 
 #[tokio::test]

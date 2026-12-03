@@ -1,4 +1,5 @@
-//! `message_media` (migration `0055_message_media`): the images and documents of chat messages.
+//! `message_media` (migrations `0055_message_media`, `0061_chat_files_every_channel`): the files
+//! of chat messages.
 //! The table's checks and composite foreign keys hold the rules of
 //! `jt_app::ports::message_media`; a write that breaks one, or names a message or capability of no
 //! row of the workspace, is `INTERNAL`.
@@ -6,8 +7,8 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::message_media::{
-    ErasedFiles, MAX_MEDIA_PAGE, MediaDirection, MediaKind, MediaReason, MediaSource, MediaState,
-    MessageMediaRepo, MessageMediaRow, media_row_valid,
+    ErasedFiles, MAX_MEDIA_PAGE, MediaDirection, MediaKind, MediaLocator, MediaReason, MediaSource,
+    MediaState, MessageMediaRepo, MessageMediaRow, media_row_valid,
 };
 use jt_capability::CapabilityId;
 use jt_inbox::{MessageId, PersonId};
@@ -20,8 +21,8 @@ use crate::repos::stored;
 use crate::uow::PgTenantRepos;
 
 const COLUMNS: &str = "id, message_id, position, capability_id, direction, kind, source, \
-                       material_id, file_id, provider_media_id, declared_mime, mime, filename, \
-                       size_bytes, sha256, width, height, state, reason, attempts, \
+                       locator, material_id, file_id, provider_media_id, declared_mime, mime, \
+                       filename, size_bytes, sha256, width, height, state, reason, attempts, \
                        next_attempt_at, created_at, stored_at, deleted_at";
 
 #[derive(sqlx::FromRow)]
@@ -33,6 +34,7 @@ struct Record {
     direction: String,
     kind: String,
     source: String,
+    locator: String,
     material_id: Option<Uuid>,
     file_id: Option<Uuid>,
     provider_media_id: Option<String>,
@@ -68,6 +70,7 @@ impl Record {
             )?,
             kind: stored(MediaKind::parse(&self.kind), "message_media.kind")?,
             source: stored(MediaSource::parse(&self.source), "message_media.source")?,
+            locator: stored(MediaLocator::parse(&self.locator), "message_media.locator")?,
             material_id: self.material_id,
             file_id: self.file_id.map(FileId),
             provider_media_id: self.provider_media_id,
@@ -154,9 +157,9 @@ impl MessageMediaRepo for PgTenantRepos {
             "insert into message_media (workspace_id, id, message_id, position, capability_id, \
              direction, kind, source, material_id, file_id, provider_media_id, declared_mime, \
              mime, filename, size_bytes, sha256, width, height, state, reason, attempts, \
-             next_attempt_at, created_at, stored_at, deleted_at) \
+             next_attempt_at, created_at, stored_at, deleted_at, locator) \
              values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, \
-             $17, $18, $19, $20, $21, $22, $23, $24, $25) \
+             $17, $18, $19, $20, $21, $22, $23, $24, $25, $26) \
              on conflict (workspace_id, message_id, position) do nothing",
         )
         .bind(self.workspace_id().as_uuid())
@@ -184,6 +187,7 @@ impl MessageMediaRepo for PgTenantRepos {
         .bind(row.created_at)
         .bind(row.stored_at)
         .bind(row.deleted_at)
+        .bind(row.locator.key())
         .execute(self.tx.conn())
         .await
         .map_err(|e| {
@@ -283,7 +287,7 @@ impl MessageMediaRepo for PgTenantRepos {
     ) -> Result<Vec<MessageMediaRow>, AppError> {
         let sql = format!(
             "select {COLUMNS} from message_media where workspace_id = $1 and state = 'stored' \
-             and direction = 'inbound' and stored_at <= $2 order by stored_at, id limit $3"
+             and source = 'provider' and stored_at <= $2 order by stored_at, id limit $3"
         );
         let rows: Vec<Record> = sqlx::query_as(&sql)
             .bind(self.workspace_id().as_uuid())
@@ -295,16 +299,16 @@ impl MessageMediaRepo for PgTenantRepos {
         rows.into_iter().map(Record::into_row).collect()
     }
 
-    async fn inbound_bytes_since(&mut self, since: OffsetDateTime) -> Result<u64, AppError> {
+    async fn provider_bytes_since(&mut self, since: OffsetDateTime) -> Result<u64, AppError> {
         let total: i64 = sqlx::query_scalar(
             "select coalesce(sum(size_bytes), 0)::bigint from message_media \
-             where workspace_id = $1 and direction = 'inbound' and stored_at >= $2",
+             where workspace_id = $1 and source = 'provider' and stored_at >= $2",
         )
         .bind(self.workspace_id().as_uuid())
         .bind(since)
         .fetch_one(self.tx.conn())
         .await
-        .map_err(|e| map_sqlx(e, "count inbound message media bytes"))?;
+        .map_err(|e| map_sqlx(e, "count provider message media bytes"))?;
         Ok(u64::try_from(total).unwrap_or(0))
     }
 

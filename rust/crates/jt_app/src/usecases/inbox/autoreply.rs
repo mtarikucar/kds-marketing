@@ -108,12 +108,17 @@ use uuid::Uuid;
 
 use std::collections::HashMap;
 
-use super::consumer::{DOCUMENT_MARKER, IMAGE_MARKER};
+use super::consumer::{
+    AUDIO_MARKER, DOCUMENT_MARKER, IMAGE_MARKER, LINK_MARKER, REEL_MARKER, SHARED_POST_MARKER,
+    STICKER_MARKER, STORY_MENTION_MARKER, STORY_REPLY_MARKER, UNSUPPORTED_MARKER, VIDEO_MARKER,
+    written_text,
+};
 use super::{record, replies};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::TenantRepos;
 use crate::ports::compliance::QuoteRow;
+use crate::ports::message_media::{MediaKind, MediaState};
 use crate::ports::notices::NoticeKind;
 use crate::ports::reply_model::*;
 use crate::usecases::Deps;
@@ -244,6 +249,25 @@ const IMAGE_UNSEEN: &str = "[This photo could not be loaded: you cannot see it.]
 const IMAGE_EARLIER: &str = "[An earlier photo, not shown: only the latest ones are.]";
 /// What the model is told after a document's marker.
 const DOCUMENT_NOTE: &str = "[A file (a document, a 3D model or the like): you cannot open it.]";
+/// What the model is told after an audio's marker.
+const AUDIO_NOTE: &str = "[A voice message or other audio: you cannot hear it.]";
+/// What the model is told after a video's marker.
+const VIDEO_NOTE: &str = "[A video: you cannot watch it.]";
+/// What the model is told after a sticker's marker.
+const STICKER_NOTE: &str = "[A sticker: you cannot see it.]";
+/// What the model is told after a story mention's marker.
+const STORY_MENTION_NOTE: &str =
+    "[The customer mentioned the business in their Instagram story: you cannot see the story.]";
+/// What the model is told after a story reply's marker.
+const STORY_REPLY_NOTE: &str =
+    "[The customer replied to the business's Instagram story: you cannot see the story.]";
+/// What the model is told after a shared post's or reel's marker.
+const SHARED_NOTE: &str = "[A shared post or reel: you cannot see or watch it.]";
+/// What the model is told after a shared link's marker.
+const LINK_NOTE: &str = "[A shared link: you cannot open it.]";
+/// What the model is told after the marker of content that cannot be read here.
+const UNSUPPORTED_NOTE: &str = "[Content that cannot be shown here (a view-once photo or video, or a kind not supported): \
+you cannot see it.]";
 
 /// The longest summary kept in a hand-over's note, in characters.
 const MAX_SUMMARY_CHARS: usize = 2_000;
@@ -1763,7 +1787,7 @@ async fn bargain(
         .any(|m| {
             m.direction == Direction::Inbound
                 && m.at >= current.created_at
-                && bargains(&m.body, year, current.quote.amount_minor)
+                && bargains(written_text(&m.body), year, current.quote.amount_minor)
         });
     Ok(Some(Bargain {
         current: current.clone(),
@@ -2169,12 +2193,22 @@ enum Prepared {
 
 /// What the model is to see of the customer's images, read under the run's lock in [`prepare`]
 /// and fetched without it in [`see`]: the messages the history is made of, the latest images
-/// among them (at most [`MAX_IMAGES`]) by their media id (`None` when none is known), and the
-/// capability's credential and public fields to fetch them with.
+/// among them (at most [`MAX_IMAGES`]) by where each is read from (`None` when nowhere is known),
+/// and the capability's credential and public fields to fetch them from the provider with.
 struct Looking {
     messages: Vec<Message>,
-    images: Vec<(MessageId, Option<String>)>,
+    images: Vec<(MessageId, Option<ImageSource>)>,
     access: Option<(jt_connector::Credential, serde_json::Value)>,
+}
+
+/// Where a customer's photo is read from for the model, in memory.
+enum ImageSource {
+    /// The inbox's store, where the media job kept it.
+    Stored(jt_studio::FileId),
+    /// The provider's media API, by the media id its event names (WhatsApp).
+    MediaId(String),
+    /// The address its event names (Instagram, Messenger: `MessagingSender::fetch_webhook_media`).
+    Address(crate::ports::connectors::WebhookMedia),
 }
 
 /// An image of the customer's, as the run came to it.
@@ -2502,15 +2536,16 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
 }
 
 /// The latest of the customer's images among `messages` (stored with [`IMAGE_MARKER`]), at most
-/// [`MAX_IMAGES`], each by the media id of its inbound event (`payload.message.image.id`, found by
-/// the message's provider id); and, when there is one to fetch, the capability's credential.
-/// Nothing is fetched here.
+/// [`MAX_IMAGES`], each by where it is read from: the store, once the media job kept it (its first
+/// image, within [`MAX_IMAGE_BYTES`]); else the provider, by what its inbound event (found by the
+/// message's provider id) names: a WhatsApp media id, or an Instagram or Messenger address (the
+/// event's first image attachment, `attachments[].payload.url`, with the message's id for a fresh
+/// one). And, when one is to be read from the provider, the capability's credential. Nothing is
+/// fetched here.
 ///
-/// On Instagram (`channel`) a customer's photo is stored with no text, and its event names it only
-/// by an address (`attachments[].payload.url`), never a media id: such a message reads as
-/// [`IMAGE_MARKER`] here, in the model's copy only, with no media id, so the model is told it
-/// cannot see it ([`IMAGE_UNSEEN`]) rather than that it holds no text. The address is never
-/// followed.
+/// On Instagram and Messenger (`channel`) a customer's message stored before what it carried was
+/// read has no text at all: it reads here as its event does (`consumer::event_body`: a photo's
+/// [`IMAGE_MARKER`], a voice message's marker, ...), in the model's copy only.
 async fn looking(
     deps: &Deps,
     r: &mut dyn TenantRepos,
@@ -2518,7 +2553,7 @@ async fn looking(
     channel: Channel,
     mut messages: Vec<Message>,
 ) -> Result<Looking, AppError> {
-    if channel == Channel::InstagramDm {
+    if matches!(channel, Channel::InstagramDm | Channel::Messenger) {
         for m in messages
             .iter_mut()
             .filter(|m| m.direction == Direction::Inbound && m.body.trim().is_empty())
@@ -2526,34 +2561,53 @@ async fn looking(
             let Some(mid) = &m.external_id else {
                 continue;
             };
-            if r.inbound_events()
+            if let Some(body) = r
+                .inbound_events()
                 .find_external(jt_connector::Provider::Meta, mid)
                 .await?
-                .is_some_and(|event| direct_image(&event.payload))
+                .and_then(|event| super::consumer::event_body(&event.payload))
             {
-                m.body = IMAGE_MARKER.to_owned();
+                m.body = body;
             }
         }
     }
+    let latest: Vec<&Message> = messages
+        .iter()
+        .rev()
+        .filter(|m| m.direction == Direction::Inbound && m.body.starts_with(IMAGE_MARKER))
+        .take(MAX_IMAGES)
+        .collect();
+    let ids: Vec<MessageId> = latest.iter().map(|m| m.id).collect();
+    let rows = r.message_media().for_messages(&ids).await?;
     let mut images = Vec::new();
-    for m in messages.iter().rev() {
-        if images.len() == MAX_IMAGES {
-            break;
-        }
-        if m.direction != Direction::Inbound || !m.body.starts_with(IMAGE_MARKER) {
-            continue;
-        }
-        let media = match &m.external_id {
-            Some(wamid) => r
+    for m in latest {
+        let stored = rows
+            .iter()
+            .filter(|row| row.message_id == m.id && row.kind == MediaKind::Image)
+            .find(|row| {
+                row.state == MediaState::Stored
+                    && row
+                        .size_bytes
+                        .is_some_and(|size| size <= MAX_IMAGE_BYTES as u64)
+            })
+            .and_then(|row| row.file_id);
+        let source = match (stored, &m.external_id) {
+            (Some(file), _) => Some(ImageSource::Stored(file)),
+            (None, Some(external)) => r
                 .inbound_events()
-                .find_external(jt_connector::Provider::Meta, wamid)
+                .find_external(jt_connector::Provider::Meta, external)
                 .await?
-                .and_then(|event| media_id(&event.payload)),
-            None => None,
+                .and_then(|event| provider_image(&event.payload, external)),
+            (None, None) => None,
         };
-        images.push((m.id, media));
+        images.push((m.id, source));
     }
-    let access = if images.iter().any(|(_, media)| media.is_some()) {
+    let access = if images.iter().any(|(_, source)| {
+        matches!(
+            source,
+            Some(ImageSource::MediaId(_) | ImageSource::Address(_))
+        )
+    }) {
         r.capabilities()
             .read_sealed(capability.id)
             .await?
@@ -2569,26 +2623,25 @@ async fn looking(
     })
 }
 
-/// The media id of a WhatsApp image a customer sent, from its inbound event's payload; `None` for
-/// anything else, or once the sender was erased.
-fn media_id(payload: &serde_json::Value) -> Option<String> {
-    let m = &payload["message"];
-    if payload["erased_identity"] == true || m["type"] != "image" {
-        return None;
+/// Where the provider serves the first photo a customer's message's event `payload` names
+/// (`external`, the message's provider id): a WhatsApp image's media id, or an Instagram or
+/// Messenger image attachment's address; `None` for anything else, or once the sender was erased.
+fn provider_image(payload: &serde_json::Value, external: &str) -> Option<ImageSource> {
+    let first = super::media::event_files(payload)
+        .into_iter()
+        .find(|file| file.kind == MediaKind::Image)?;
+    match first.media_id {
+        Some(id) => Some(ImageSource::MediaId(id)),
+        None => {
+            let file = super::media::webhook_media(
+                payload,
+                external.to_owned(),
+                first.position,
+                MediaKind::Image,
+            );
+            (!file.url.is_empty()).then_some(ImageSource::Address(file))
+        }
     }
-    m["image"]["id"]
-        .as_str()
-        .filter(|id| !id.trim().is_empty())
-        .map(str::to_owned)
-}
-
-/// Whether an Instagram (or Messenger) direct message's inbound event carries a photo the customer
-/// sent (`messaging.message.attachments[].type` `image`); `false` once the sender was erased.
-fn direct_image(payload: &serde_json::Value) -> bool {
-    payload["erased_identity"] != true
-        && payload["messaging"]["message"]["attachments"]
-            .as_array()
-            .is_some_and(|all| all.iter().any(|a| a["type"] == "image"))
 }
 
 /// How long one image may take to fetch; one that takes longer is not shown.
@@ -2598,13 +2651,14 @@ const IMAGES_BUDGET: std::time::Duration = std::time::Duration::from_secs(15);
 /// No fetch starts with less time than this left (of the images' budget or the job's tick).
 const IMAGE_MIN_LEFT: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Fetches the images `looking` names, newest first, one after the other, outside any lock, into
-/// memory for one model call: never written anywhere, never logged. Each fetch gets only the time
-/// left of [`IMAGES_BUDGET`] (at most [`IMAGE_TIMEOUT`]), and none starts with less than
+/// Reads the images `looking` names, newest first, one after the other, outside any lock, into
+/// memory for one model call: from the store, or from the provider (by media id, or by the address
+/// the event names); never written anywhere, never logged. Each read gets only the time left of
+/// [`IMAGES_BUDGET`] (at most [`IMAGE_TIMEOUT`]), and none starts with less than
 /// [`IMAGE_MIN_LEFT`] left of it or before `deadline` (the job's tick). Each image is at most
 /// [`MAX_IMAGE_BYTES`], and all of them together at most [`MAX_IMAGES_BYTES`]. One that fails,
-/// takes too long, is over a size or is not a JPEG, PNG or WebP by its bytes, or is skipped, is
-/// [`Seen::Unseen`] (a log line with a code only).
+/// takes too long, is over a size or is not a JPEG, PNG, WebP or GIF by its bytes, or is skipped,
+/// is [`Seen::Unseen`] (a log line with a code only).
 async fn see(
     deps: &Deps,
     ws: WorkspaceId,
@@ -2615,25 +2669,38 @@ async fn see(
     let sender = deps.connectors.messaging(jt_connector::Provider::Meta);
     let stop = (std::time::Instant::now() + IMAGES_BUDGET).min(deadline);
     let mut total = 0usize;
-    for (message, media) in &looking.images {
+    for (message, source) in &looking.images {
         let left = stop.saturating_duration_since(std::time::Instant::now());
         let room = MAX_IMAGES_BYTES.saturating_sub(total).min(MAX_IMAGE_BYTES);
-        let image = match (media, &looking.access, &sender) {
-            (Some(media), Some((credential, public)), Some(sender))
-                if left >= IMAGE_MIN_LEFT && room > 0 =>
-            {
+        let data = match (source, &looking.access, &sender) {
+            _ if left < IMAGE_MIN_LEFT || room == 0 => None,
+            (Some(ImageSource::Stored(file)), _, _) => {
+                match tokio::time::timeout(left.min(IMAGE_TIMEOUT), deps.files.read(ws, *file))
+                    .await
+                {
+                    Ok(Ok(upload)) => Some(upload.bytes),
+                    _ => None,
+                }
+            }
+            (Some(ImageSource::MediaId(media)), Some((credential, public)), Some(sender)) => {
                 let fetch = sender.fetch_media(credential, public, media, room);
                 match tokio::time::timeout(left.min(IMAGE_TIMEOUT), fetch).await {
-                    Ok(Ok(Some(file))) if file.data.len() <= room => ImageType::sniff(&file.data)
-                        .map(|kind| Image {
-                            kind,
-                            data: file.data,
-                        }),
+                    Ok(Ok(Some(file))) => Some(file.data),
+                    _ => None,
+                }
+            }
+            (Some(ImageSource::Address(file)), Some((credential, public)), Some(sender)) => {
+                let fetch = sender.fetch_webhook_media(credential, public, file, room);
+                match tokio::time::timeout(left.min(IMAGE_TIMEOUT), fetch).await {
+                    Ok(Ok(Some(file))) => Some(file.data),
                     _ => None,
                 }
             }
             _ => None,
         };
+        let image = data
+            .filter(|data| data.len() <= room)
+            .and_then(|data| ImageType::sniff(&data).map(|kind| Image { kind, data }));
         match image {
             Some(image) => {
                 total += image.data.len();
@@ -2653,7 +2720,9 @@ async fn see(
 /// business's messages only those that went out (sent, delivered) are read: queued, held,
 /// refused, failed and uncertain ones never reached the customer. A customer's image is shown
 /// before its marker and caption when it was fetched (`seen`); otherwise the model is told it
-/// cannot see it. A document stays its marker, with a note that the model cannot open it.
+/// cannot see it. Any other file or content (a document, an audio, a video, a sticker, a story,
+/// a shared post or link) stays its marker, with a note of what the model cannot do with it
+/// ([`note`]).
 pub(crate) fn history(messages: &[Message], seen: &HashMap<MessageId, Seen>) -> Vec<Turn> {
     let mut turns: Vec<Turn> = Vec::new();
     for m in messages {
@@ -2681,9 +2750,10 @@ pub(crate) fn history(messages: &[Message], seen: &HashMap<MessageId, Seen>) -> 
                 Some(Seen::Unseen) => vec![text(format!("{body}\n{IMAGE_UNSEEN}"))],
                 None => vec![text(format!("{body}\n{IMAGE_EARLIER}"))],
             },
-            (Speaker::Customer, false) if body.starts_with(DOCUMENT_MARKER) => {
-                vec![text(format!("{body}\n{DOCUMENT_NOTE}"))]
-            }
+            (Speaker::Customer, false) => match note(body) {
+                Some(note) => vec![text(format!("{body}\n{note}"))],
+                None => vec![text(body.to_owned())],
+            },
             (_, false) => vec![text(body.to_owned())],
         };
         if turns.is_empty() && speaker == Speaker::Business {
@@ -2695,6 +2765,31 @@ pub(crate) fn history(messages: &[Message], seen: &HashMap<MessageId, Seen>) -> 
         }
     }
     turns
+}
+
+/// What the model is told after the marker a customer's message `body` starts with, when it
+/// carries what the model cannot see, hear or open: a document, an audio, a video, a sticker, a
+/// story mention or reply, a shared post, reel or link, or content that cannot be read here.
+/// `None` for a text (and a photo, which [`history`] shows or explains itself).
+fn note(body: &str) -> Option<&'static str> {
+    [
+        (DOCUMENT_MARKER, DOCUMENT_NOTE),
+        (AUDIO_MARKER, AUDIO_NOTE),
+        (VIDEO_MARKER, VIDEO_NOTE),
+        (STICKER_MARKER, STICKER_NOTE),
+        (STORY_MENTION_MARKER, STORY_MENTION_NOTE),
+        (STORY_REPLY_MARKER, STORY_REPLY_NOTE),
+        (SHARED_POST_MARKER, SHARED_NOTE),
+        (REEL_MARKER, SHARED_NOTE),
+        (LINK_MARKER, LINK_NOTE),
+        (UNSUPPORTED_MARKER, UNSUPPORTED_NOTE),
+    ]
+    .into_iter()
+    .find(|(marker, _)| {
+        body.strip_prefix(marker)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with([']', ':', '\n']))
+    })
+    .map(|(_, note)| note)
 }
 
 /// Whether message `m` of a conversation of kind `kind_key` is one a person of the business wrote
@@ -2731,7 +2826,7 @@ async fn human_priced(
         .filter(|m| {
             by_a_person(m, &c.kind_key)
                 && m.at >= journey.opened_at
-                && rules::states_money(&m.body, year)
+                && rules::states_money(written_text(&m.body), year)
         })
         .map(|m| m.id)
         .collect();
@@ -2804,7 +2899,7 @@ fn known_amounts(messages: &[Message], notes: &[String], year: i32) -> (Vec<i64>
             m.direction == Direction::Outbound
                 && matches!(m.status, MsgStatus::Sent | MsgStatus::Delivered)
         })
-        .map(|m| m.body.as_str())
+        .map(|m| written_text(&m.body))
         .chain(notes.iter().map(String::as_str))
         .collect();
     let mut known: Vec<i64> = texts
@@ -4605,5 +4700,29 @@ mod tests {
         let order = orders::order_fixed(Channel::WhatsApp, false);
         assert!(order.contains("full name, email, phone number (WhatsApp shows none"));
         assert!(!order.contains("only if different"));
+    }
+
+    #[test]
+    fn a_marker_lines_titles_and_names_are_no_ones_words() {
+        let year = 2026;
+        // A shared post's title and a document's name state money and ask for a discount; what
+        // the person wrote does not.
+        let share = "[shared post: %50 indirim, 2.500 TL yerine 1.250 TL]\nBuna bakar mısınız?";
+        assert!(bargains(share, year, 200_000));
+        assert!(!bargains(written_text(share), year, 200_000));
+        let document = "[document: fiyat_2500TL.pdf]";
+        assert!(rules::states_money(document, year));
+        assert!(!rules::states_money(written_text(document), year));
+        let link = "[link: Kampanya 999 TL]\nBunun fiyatı 1.500 TL";
+        assert_eq!(written_text(link), "Bunun fiyatı 1.500 TL");
+        assert!(rules::states_money(written_text(link), year));
+        // A body that only looks like a marker is the person's own words.
+        assert_eq!(written_text("[image] 2.500 TL"), "[image] 2.500 TL");
+        assert_eq!(
+            written_text("[fiyat: 2.500 TL]\nTamam"),
+            "[fiyat: 2.500 TL]\nTamam"
+        );
+        assert_eq!(written_text("[video]\nŞöyle"), "Şöyle");
+        assert_eq!(written_text("[audio]"), "");
     }
 }

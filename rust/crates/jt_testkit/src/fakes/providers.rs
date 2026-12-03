@@ -223,6 +223,18 @@ impl<T> Script<T> {
 // The scripted connector
 // ---------------------------------------------------------------------------------------------
 
+/// A file named by a webhook's address a [`ScriptedConnector`] was asked for
+/// (`MessagingSender::fetch_webhook_media`): the capability's kind, the address, the message's
+/// id, the file's index and the largest size allowed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WebhookMediaCall {
+    pub kind: String,
+    pub url: String,
+    pub message_id: String,
+    pub index: u8,
+    pub max_bytes: usize,
+}
+
 /// One call a [`ScriptedConnector`] received, with its arguments.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ConnectorCall {
@@ -524,6 +536,11 @@ pub struct ScriptedConnector {
     /// for (with the largest size allowed) are kept apart from [`ScriptedConnector::calls`].
     media: Script<Result<Option<Media>, ConnectorError>>,
     media_calls: Mutex<Vec<(String, usize)>>,
+    /// Files named by a webhook's address answer from here, `Ok(None)` when the script runs dry;
+    /// what was asked for (the address, the message's id, the index and the largest size allowed)
+    /// is kept apart from [`ScriptedConnector::calls`].
+    webhook_media: Script<Result<Option<Media>, ConnectorError>>,
+    webhook_media_calls: Mutex<Vec<WebhookMediaCall>>,
     /// The WhatsApp Business app's one-time sharing answers from here, `Ok(None)` (the trait's
     /// default) when nothing is queued; the requests (their `public`'s external id, and what was
     /// asked) are kept apart from [`ScriptedConnector::calls`] (see
@@ -649,6 +666,8 @@ impl ScriptedConnector {
             sender_name_calls: Mutex::default(),
             media: Script::default(),
             media_calls: Mutex::default(),
+            webhook_media: Script::default(),
+            webhook_media_calls: Mutex::default(),
             app_sync: Script::default(),
             app_sync_calls: Mutex::default(),
             set_status: Script::default(),
@@ -899,6 +918,15 @@ impl ScriptedConnector {
     /// The media ids asked for so far, each with the largest size allowed.
     pub fn media_calls(&self) -> Vec<(String, usize)> {
         lock(&self.media_calls).clone()
+    }
+
+    pub fn push_webhook_media(&self, result: Result<Option<Media>, ConnectorError>) {
+        self.webhook_media.push(result);
+    }
+
+    /// The files named by a webhook's address asked for so far, in order.
+    pub fn webhook_media_calls(&self) -> Vec<WebhookMediaCall> {
+        lock(&self.webhook_media_calls).clone()
     }
 
     pub fn push_app_sync(&self, result: Result<Option<SendReceipt>, ConnectorError>) {
@@ -1293,6 +1321,23 @@ impl MessagingSender for ScriptedConnector {
     ) -> Result<Option<Media>, ConnectorError> {
         lock(&self.media_calls).push((media_id.to_owned(), max_bytes));
         self.media.try_next().unwrap_or(Ok(None))
+    }
+
+    async fn fetch_webhook_media(
+        &self,
+        _cred: &Credential,
+        public: &Value,
+        file: &jt_app::ports::connectors::WebhookMedia,
+        max_bytes: usize,
+    ) -> Result<Option<Media>, ConnectorError> {
+        lock(&self.webhook_media_calls).push(WebhookMediaCall {
+            kind: public["kind_key"].as_str().unwrap_or_default().to_owned(),
+            url: file.url.clone(),
+            message_id: file.message_id.clone(),
+            index: file.index,
+            max_bytes,
+        });
+        self.webhook_media.try_next().unwrap_or(Ok(None))
     }
 }
 

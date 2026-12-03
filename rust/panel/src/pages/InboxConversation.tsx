@@ -13,7 +13,7 @@ import { InboxCompliance } from './InboxCompliance';
 import { InboxErasure } from './InboxErasure';
 import { InboxJourneyPanel } from './InboxJourneyPanel';
 import { InboxPublic } from './InboxPublic';
-import { MessageFiles, shownBody } from './inbox/MessageFiles';
+import { MessageFiles, MessageText } from './inbox/MessageFiles';
 import { ReplyAttach, type ReplyImage } from './inbox/ReplyAttach';
 import { uploadFile } from './content/uploads';
 import {
@@ -217,11 +217,7 @@ export function InboxConversation({ id }: { id: string }) {
                           </span>
                           <InboxTime at={message.at} />
                         </div>
-                        {(shownBody(message) || !message.attachments?.length) && (
-                          <p className="my-1.5 whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">
-                            {shownBody(message)}
-                          </p>
-                        )}
+                        <MessageText message={message} />
                         <MessageFiles message={message} />
                         {message.held ? (
                           <HeldActions outboxId={message.held} />

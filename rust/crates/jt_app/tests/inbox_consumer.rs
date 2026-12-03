@@ -3838,3 +3838,100 @@ async fn people_who_manage_the_inbox_are_told_of_unprocessed_messages() {
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn blank_bodies_are_filled_once() {
+    jt_testkit::inbox_contract::blank_bodies_are_filled_once(std::sync::Arc::new(
+        jt_testkit::fakes::InMemoryUow::default(),
+    ))
+    .await;
+}
+
+/// Messenger may echo a text Jeeta sent with a link along with a preview of it (a `fallback`
+/// attachment). Arriving before the send's receipt, the echo still binds to the send by its text,
+/// not by the marker the preview would give a stored body: exactly one outbound message, the
+/// send's own (its text unchanged), carrying the echo's `mid`, and no file is recorded for it.
+#[tokio::test]
+async fn an_echo_with_a_link_preview_binds_to_the_send_it_echoes() {
+    use jt_app::{
+        ports::connectors::SendReceipt,
+        usecases::inbox::{consumer, replies},
+    };
+    use jt_testkit::fakes::{ScriptedConnector, ScriptedRegistry};
+    use std::sync::Arc;
+    const SENT: &str = "Ürünümüz burada: https://example.invalid/urun";
+    let mut w = world().await;
+    jt_testkit::flows::activate_workspace(&w.deps, w.ws).await;
+    w.approve_strategy().await;
+    let c = cap(&w, "messenger").await;
+    let cred = jt_connector::Credential::PageToken {
+        page_id: c.to_string(),
+        token: "test".into(),
+    };
+    let sealed = w
+        .deps
+        .seal
+        .seal(w.ws, &serde_json::to_vec(&cred).unwrap())
+        .unwrap();
+    let mut r = w.uow.tenant(w.ws).await.unwrap();
+    let mut capability = r.capabilities().lock(c).await.unwrap().unwrap();
+    capability.status = jt_capability::StoredStatus::Verified;
+    capability.last_verified_at = Some(w.owner_ctx.now);
+    r.capabilities().update(capability).await.unwrap();
+    r.capabilities()
+        .set_sealed(c, Some(sealed), w.owner_ctx.now)
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        meta("messenger_messaging").remove(0),
+        0,
+    )
+    .await;
+    assert_eq!(run(&w).await.failed, 0);
+    let conv = w.uow.snapshot().inbox.conversations[0].id;
+    let connector = Arc::new(ScriptedConnector::new(Provider::Meta));
+    connector.push_send_text(Ok(SendReceipt {
+        provider_id: "m_TEST-ECHO-1".into(),
+        cost_minor: None,
+    }));
+    w.deps.connectors = Arc::new(ScriptedRegistry::new().with_connector(connector.clone()));
+    let mut echo = meta("messenger_messaging").remove(1);
+    let m = &mut echo.payload["messaging"]["message"];
+    m["text"] = json!(SENT);
+    m["attachments"] = json!([{
+        "type": "fallback", "payload": null, "title": "Ürün sayfası",
+        "URL": "https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.invalid%2Furun"
+    }]);
+    put(&w, Some(c), Provider::Meta, echo, 1).await;
+    let deps = w.deps.clone();
+    let ws = w.ws;
+    let now = w.owner_ctx.now + Duration::minutes(1);
+    connector.push_send_hook(move || async move {
+        assert_eq!(consumer::consume_workspace(&deps, ws, now).await.failed, 0);
+    });
+    let result = replies::reply(
+        &w.deps,
+        &w.owner_ctx,
+        conv,
+        serde_json::from_value(json!({"text": SENT, "intent": "reply"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.state, "sent");
+    let s = w.uow.snapshot();
+    let outbound: Vec<_> = s
+        .inbox
+        .messages
+        .iter()
+        .filter(|m| m.direction == Direction::Outbound)
+        .collect();
+    assert_eq!(outbound.len(), 1, "{outbound:?}");
+    assert_eq!(outbound[0].id, result.message_id);
+    assert_eq!(outbound[0].body, SENT);
+    assert_eq!(outbound[0].external_id.as_deref(), Some("m_TEST-ECHO-1"));
+    assert!(jt_testkit::fakes::media_of(&s, w.ws).is_empty());
+}

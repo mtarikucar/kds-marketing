@@ -22,10 +22,12 @@ const fn host(connector: &'static str, host: &'static str) -> AllowedHost {
 /// - `meta`: the Graph API (`graph.facebook.com`), the Instagram Graph API and Instagram login
 ///   (`graph.instagram.com`, `api.instagram.com`), the resumable media upload
 ///   (`rupload.facebook.com`), the download of a media file a person sent to a WhatsApp number
-///   (`lookaside.fbsbx.com`, the host of the `url` Graph names for a media id), and Meta's media
-///   CDN (`*.cdninstagram.com`, `*.fbcdn.net`: the hosts of the `media_url` and `thumbnail_url`
-///   Graph names for an Instagram post, numbered per region, hence wildcard entries; read
-///   without a token, their addresses being signed);
+///   (`lookaside.fbsbx.com`, the host of the `url` Graph names for a media id), the files and voice
+///   clips a person sends on Messenger (`cdn.fbsbx.com`, an exact name: the host of the
+///   `attachments[].payload.url` Messenger's webhook names for them, read without a token), and
+///   Meta's media CDN (`*.cdninstagram.com`, `*.fbcdn.net`: the hosts of the `media_url` and
+///   `thumbnail_url` Graph names for an Instagram post, numbered per region, hence wildcard
+///   entries; read without a token, their addresses being signed);
 /// - `netgsm`: SMS and the account API (`api.netgsm.com.tr`), WhatsApp
 ///   (`whatsappapi.netgsm.com.tr`), voice files (`sesdosya.netgsm.com.tr`) and the Netsantral
 ///   click-to-call endpoint (`crmsntrl.netgsm.com.tr:9111`, plain http: see the module docs);
@@ -47,6 +49,7 @@ pub const FIXED_HOSTS: &[AllowedHost] = &[
     host("meta", "api.instagram.com"),
     host("meta", "rupload.facebook.com"),
     host("meta", "lookaside.fbsbx.com"),
+    host("meta", "cdn.fbsbx.com"),
     host("meta", "*.cdninstagram.com"),
     host("meta", "*.fbcdn.net"),
     host("netgsm", "api.netgsm.com.tr"),
@@ -106,6 +109,7 @@ mod tests {
                 ("meta", "api.instagram.com"),
                 ("meta", "rupload.facebook.com"),
                 ("meta", "lookaside.fbsbx.com"),
+                ("meta", "cdn.fbsbx.com"),
                 ("meta", "*.cdninstagram.com"),
                 ("meta", "*.fbcdn.net"),
                 ("netgsm", "api.netgsm.com.tr"),
@@ -154,6 +158,10 @@ mod tests {
                 "meta",
                 "https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1",
             ),
+            (
+                "meta",
+                "https://cdn.fbsbx.com/v/t59.3654-21/1_audioclip.mp4",
+            ),
             ("netgsm", "https://api.netgsm.com.tr/sms/send/get"),
             ("netgsm", "https://whatsappapi.netgsm.com.tr/"),
             ("netgsm", "https://sesdosya.netgsm.com.tr/"),
@@ -200,6 +208,9 @@ mod tests {
             "https://crmsntrl.netgsm.com.tr/",
             "https://evil.graph.facebook.com/",
             "https://graph.facebook.com.evil.example/",
+            // An exact name is that name only: never another under its domain.
+            "https://evil.cdn.fbsbx.com/",
+            "https://other.fbsbx.com/",
             // A wildcard entry is every name under its own, never the name itself or a
             // look-alike ending with it.
             "https://cdninstagram.com/",

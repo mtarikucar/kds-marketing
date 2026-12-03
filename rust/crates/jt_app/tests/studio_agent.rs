@@ -2749,7 +2749,7 @@ async fn a_node_s_media_show_what_can_be_shown() {
         seen["url"]
             .as_str()
             .unwrap()
-            .ends_with(&proxy_file.file_id.to_string())
+            .ends_with(&format!("{}?purpose=preview", proxy_file.file_id))
     );
     let choices = n["choices"].as_array().unwrap();
     assert!(choices.contains(&json!(source.id)));
@@ -2774,7 +2774,7 @@ async fn a_node_s_media_show_what_can_be_shown() {
         seen["url"]
             .as_str()
             .unwrap()
-            .ends_with(&file.id.to_string())
+            .ends_with(&format!("{}?purpose=preview", file.id))
     );
     // The source's file gone from the store: no address, the read stands.
     jt_app::ports::files::FileStore::delete(&*w.d.files, w.f.ws, file.id)

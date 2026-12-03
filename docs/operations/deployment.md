@@ -417,6 +417,33 @@ What is lost is the link between a person and their WhatsApp user id:
 - Erasure tombstones of the kind stay (`erased_identities`); the release before never reads
   them.
 
+### Release note: chat files 0061 (going back to the release before it)
+
+`0061_chat_files_every_channel` widens `message_media`: the kinds `audio` and `video`, a file found
+by the address its inbound event names (`locator` `event`, Instagram and Messenger), and the
+provider's echo of a file the business sent (outbound, from the provider); and the release keeps
+a GIF (a WhatsApp sticker or photo among them) as an image. The release before reads none of
+these rows (it fails on a page that shows one), and its migrator refuses a database
+holding 0061 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, and only with the owner's review, as the
+schema owner from a checkout of this release, in one transaction:
+
+```sql
+begin;
+\i rust/migrations/0061_chat_files_every_channel.down.sql
+delete from _sqlx_migrations where version = 61;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 60 applied.
+
+What is lost: the rows of those files (the down deletes them). Their messages keep their text
+(`[audio]`, `[video]`, `[sticker]`, `[image]`, `[story mention]`, ...), which the release before
+shows as text with no file; their kept bytes go with the file store's daily sweep of files no row
+keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
+were.
+
 ### Release note: failing inbound events (going back to the release before it)
 
 This release adds no migration. It records an inbound event whose consumption fails as `failed`
