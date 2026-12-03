@@ -3,7 +3,9 @@ use super::{journeys, people, record};
 use crate::{
     ctx::Ctx,
     error::AppError,
-    ports::{CapabilityFilter, TenantRepos, inbox::ConsumptionOutcome},
+    ports::{
+        CapabilityFilter, TenantRepos, inbox::ConsumptionOutcome, message_media::MediaDirection,
+    },
     usecases::{
         Deps,
         connector::{adapter_public, open_credential},
@@ -581,17 +583,57 @@ struct Content {
     external_id: String,
     name: String,
 }
-/// The stored text of a WhatsApp image a person sent: this marker, then its caption on the next
-/// line when it has one. The image itself is recorded apart (`super::media`), fetched by the media
-/// job; the automatic replies read it from the provider, in memory, by the inbound event's media
-/// id.
+/// The first line of a stored message that carries a photo (an image file): this marker, then its
+/// caption or text on the next line when it has one. The file itself is recorded apart
+/// (`super::media`), fetched by the media job; the automatic replies read a customer's photo
+/// from the store or the provider, in memory.
 pub(crate) const IMAGE_MARKER: &str = "[image]";
-/// The stored text of a WhatsApp document a person sent: this marker (with the file's name,
-/// `[document: name]`, when it has one), then its caption on the next line when it has one.
+/// The first line of a stored message that carries a document: this marker (with the file's name,
+/// `[document: name]`, when it has one, else `[document]`), then its caption on the next line when
+/// it has one.
 pub(crate) const DOCUMENT_MARKER: &str = "[document";
+/// The first line of a stored message that carries an audio (a voice message among them).
+pub(crate) const AUDIO_MARKER: &str = "[audio]";
+/// The first line of a stored message that carries a video, its caption or text after it.
+pub(crate) const VIDEO_MARKER: &str = "[video]";
+/// The first line of a stored message that carries a sticker (kept as an image).
+pub(crate) const STICKER_MARKER: &str = "[sticker]";
+/// The first line of a message in which an Instagram customer mentioned the business in their
+/// story: its media is never kept (Meta lets no one store it).
+pub(crate) const STORY_MENTION_MARKER: &str = "[story mention]";
+/// The first line of a customer's reply to the business's story, their text after it.
+pub(crate) const STORY_REPLY_MARKER: &str = "[story reply]";
+/// The first line of a message sharing a post (`[shared post: title]` with its title).
+pub(crate) const SHARED_POST_MARKER: &str = "[shared post";
+/// The first line of a message sharing a reel (`[reel: title]` with its title).
+pub(crate) const REEL_MARKER: &str = "[reel";
+/// The first line of a Messenger message sharing a link, `[link: title]`.
+pub(crate) const LINK_MARKER: &str = "[link";
+/// The first line of a message whose content cannot be read here: a view-once photo or video, a
+/// message the provider says it does not support, a type no one knows.
+pub(crate) const UNSUPPORTED_MARKER: &str = "[unsupported]";
 
-/// The text a WhatsApp message of a person is stored with: a text's body, a button's or a list
-/// item's title, or for an image or a document its marker and its caption.
+/// `marker`, then `text` (trimmed) on the next line when there is any.
+fn with_text(marker: &str, text: Option<&str>) -> String {
+    match text.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(text) => format!("{marker}\n{text}"),
+        None => marker.to_owned(),
+    }
+}
+
+/// `[prefix: title]` with `title` cleaned to one line ([`clean_name`]), or `[prefix]` without
+/// one.
+fn titled(prefix: &str, title: Option<&str>) -> String {
+    match title.map(clean_name).filter(|t| !t.is_empty()) {
+        Some(title) => format!("{prefix}: {title}]"),
+        None => format!("{prefix}]"),
+    }
+}
+
+/// The text a WhatsApp message object `m` of a person (a customer's `message`, or the business
+/// app's `echo`) is stored with: a text's body, a button's or a list item's title; for a file
+/// its marker ([`IMAGE_MARKER`], [`DOCUMENT_MARKER`], [`AUDIO_MARKER`], [`VIDEO_MARKER`],
+/// [`STICKER_MARKER`]) and its caption. `None` for anything else.
 fn whatsapp_body(m: &Value) -> Option<String> {
     let plain = m["text"]["body"]
         .as_str()
@@ -601,24 +643,126 @@ fn whatsapp_body(m: &Value) -> Option<String> {
     if let Some(plain) = plain {
         return Some(plain.to_owned());
     }
-    let marker = match m["type"].as_str()? {
+    let kind = m["type"].as_str()?;
+    let marker = match kind {
         "image" => IMAGE_MARKER.to_owned(),
-        "document" => match text(&m["document"], "filename") {
-            Some(name) => format!("{DOCUMENT_MARKER}: {}]", clean_name(name)),
-            None => format!("{DOCUMENT_MARKER}]"),
-        },
+        "video" => VIDEO_MARKER.to_owned(),
+        "audio" => AUDIO_MARKER.to_owned(),
+        "sticker" => STICKER_MARKER.to_owned(),
+        "document" => titled(DOCUMENT_MARKER, text(&m["document"], "filename")),
         _ => return None,
     };
-    let kind = m["type"].as_str()?;
-    Some(match text(&m[kind], "caption") {
-        Some(caption) => format!("{marker}\n{}", caption.trim()),
-        None => marker,
-    })
+    Some(with_text(&marker, text(&m[kind], "caption")))
+}
+
+/// The marker of an Instagram or Messenger attachment `a` (see the markers above): a photo, a
+/// sticker (typed `sticker`, or an image with a `sticker_id`), a video, an audio, a file, a shared
+/// post or reel with its title, a story mention, a link with its title; anything else (a
+/// template, a view-once message, a link without a title, a type not known) is unsupported.
+fn attachment_marker(a: &Value) -> String {
+    let title = text(a, "title").or(text(&a["payload"], "title"));
+    match a["type"].as_str().unwrap_or_default() {
+        "image" if !a["payload"]["sticker_id"].is_null() => STICKER_MARKER.to_owned(),
+        "image" => IMAGE_MARKER.to_owned(),
+        "sticker" => STICKER_MARKER.to_owned(),
+        "video" => VIDEO_MARKER.to_owned(),
+        "audio" => AUDIO_MARKER.to_owned(),
+        "file" => format!("{DOCUMENT_MARKER}]"),
+        "share" | "ig_post" => titled(SHARED_POST_MARKER, title),
+        "reel" | "ig_reel" => titled(REEL_MARKER, title),
+        "story_mention" => STORY_MENTION_MARKER.to_owned(),
+        "fallback" if title.is_some() => titled(LINK_MARKER, title),
+        _ => UNSUPPORTED_MARKER.to_owned(),
+    }
+}
+
+/// The text an Instagram or Messenger item `m` (an event's `messaging`: a customer's message, a
+/// postback, or the echo of what the business sent) is stored with: its text (or a postback's
+/// title), after a marker when it carries more: its first attachment's ([`attachment_marker`]),
+/// else [`STORY_REPLY_MARKER`] for a reply to the business's story, else [`UNSUPPORTED_MARKER`]
+/// for a message the provider says it does not support. `None` for an item with neither.
+fn direct_body(m: &Value) -> Option<String> {
+    let message = &m["message"];
+    let plain = text(message, "text").or(text(&m["postback"], "title"));
+    let marker = match message["attachments"]
+        .as_array()
+        .and_then(|all| all.first())
+    {
+        Some(first) => Some(attachment_marker(first)),
+        None if message["reply_to"]["story"].is_object() => Some(STORY_REPLY_MARKER.to_owned()),
+        None if message["is_unsupported"] == true => Some(UNSUPPORTED_MARKER.to_owned()),
+        None => None,
+    };
+    match marker {
+        Some(marker) => Some(with_text(&marker, plain)),
+        None => plain.map(str::to_owned),
+    }
+}
+
+/// Whether a Meta message's stored event `payload` was masked because its sender was erased:
+/// marked so when it arrived after the erasure (`erased_identity`, `erasure::scrub_inbound`), or
+/// masked by the person's erasure itself (`ErasureRepo::scrub` writes the person's id into it,
+/// which no Meta webhook payload carries). Nothing is read from such an event any more.
+pub(crate) fn masked_by_erasure(payload: &Value) -> bool {
+    payload["erased_identity"] == true || payload.get("person_id").is_some()
+}
+
+/// The text a Meta message's stored event `payload` reads as, whatever its channel: an
+/// Instagram or Messenger item's ([`direct_body`]), a WhatsApp message's or the business app's
+/// echo's ([`whatsapp_body`]). `None` once its sender was erased ([`masked_by_erasure`]), or for an
+/// event with no text: never an empty text.
+pub(crate) fn event_body(payload: &Value) -> Option<String> {
+    if masked_by_erasure(payload) {
+        return None;
+    }
+    let body = if payload.get("messaging").is_some() {
+        direct_body(&payload["messaging"])
+    } else if payload.get("echo").is_some() {
+        whatsapp_body(&payload["echo"])
+    } else {
+        whatsapp_body(&payload["message"])
+    };
+    body.filter(|b| !b.trim().is_empty())
+}
+
+/// Every marker a stored body's first line may be (see the markers above): exactly one of the
+/// plain ones, or a prefix and its `: title]`.
+const MARKERS: [&str; 11] = [
+    IMAGE_MARKER,
+    AUDIO_MARKER,
+    VIDEO_MARKER,
+    STICKER_MARKER,
+    STORY_MENTION_MARKER,
+    STORY_REPLY_MARKER,
+    UNSUPPORTED_MARKER,
+    DOCUMENT_MARKER,
+    SHARED_POST_MARKER,
+    REEL_MARKER,
+    LINK_MARKER,
+];
+
+/// What a person wrote in a stored message `body`: the body without its marker line, when its
+/// first line is one of the [`MARKERS`] (a file's, a story's, a shared post's or link's, whose
+/// titles and names are no one's words here). What the server reads a person's words for (a
+/// price stated, a discount asked, an order's details) reads this, never the marker.
+pub(crate) fn written_text(body: &str) -> &str {
+    let (first, rest) = body.split_once('\n').unwrap_or((body, ""));
+    let marked = MARKERS.iter().any(|marker| {
+        first.strip_prefix(marker).is_some_and(|tail| {
+            if marker.ends_with(']') {
+                tail.is_empty()
+            } else {
+                tail == "]" || (tail.starts_with(": ") && tail.ends_with(']'))
+            }
+        })
+    });
+    if marked { rest } else { body }
 }
 
 fn decode(event: &InboundEvent, channel: Channel, echo: bool) -> Result<Content, AppError> {
     let p = &event.payload;
     let whatsapp;
+    let direct;
     let mut identity = channel.identity_channel();
     let mut user_id = None;
     let (sender, body, id, name) = match (event.provider, channel) {
@@ -648,9 +792,10 @@ fn decode(event: &InboundEvent, channel: Channel, echo: bool) -> Result<Content,
         }
         (Provider::Meta, Channel::Messenger | Channel::InstagramDm) => {
             let m = &p["messaging"];
+            direct = direct_body(m);
             (
                 text(&m[if echo { "recipient" } else { "sender" }], "id"),
-                text(&m["message"], "text").or(text(&m["postback"], "title")),
+                direct.as_deref(),
                 text(&m["message"], "mid")
                     .or(text(&m["postback"], "mid"))
                     .or(Some(event.external_id.as_str())),
@@ -996,10 +1141,26 @@ async fn message(
             .link_event_to_message(cap.id, &event.external_id, message_id, person.id)
             .await?;
     }
-    // A WhatsApp image or document is recorded to be fetched by the media job (`media`): never
-    // fetched here, so the message is never held up by its file.
-    if channel == Channel::WhatsApp && event.provider == Provider::Meta {
-        super::media::record_inbound(deps, r, cap.id, message_id, &event.payload, ctx.now).await?;
+    // The files a chat message carries (a WhatsApp file by its media id, an Instagram or
+    // Messenger attachment by its event's address) are recorded to be fetched by the media job
+    // (`media`): never fetched here, so the message is never held up by its file.
+    if event.provider == Provider::Meta
+        && matches!(
+            channel,
+            Channel::WhatsApp | Channel::Messenger | Channel::InstagramDm
+        )
+    {
+        let files = super::media::event_files(&event.payload);
+        super::media::record(
+            deps,
+            r,
+            cap.id,
+            message_id,
+            MediaDirection::Inbound,
+            files,
+            ctx.now,
+        )
+        .await?;
     }
     if late {
         return Ok("consumed_late");
@@ -1096,9 +1257,15 @@ async fn echo(
     let Some(conv) = r.conversations().find(person.id, cap.id).await? else {
         return Ok("deferred");
     };
+    // Bound to a send of Jeeta's by what was sent: its text, never the marker a link preview or
+    // another attachment the provider adds to the echo gives the stored body. Such an echo is
+    // the send itself: its message keeps its own text and no file is recorded for it.
+    let sent_text = text(&event.payload["messaging"]["message"], "text")
+        .map(str::to_owned)
+        .unwrap_or_else(|| content.body.clone());
     let candidates = r
         .messages()
-        .echo_candidates(conv.id, &content.body, event.received_at, false)
+        .echo_candidates(conv.id, &sent_text, event.received_at, false)
         .await?;
     match candidates.as_slice() {
         [sent] => {
@@ -1116,7 +1283,8 @@ async fn echo(
         [] => {}
         _ => return Ok("deferred"),
     }
-    r.messages()
+    let inserted = r
+        .messages()
         .insert_if_new(Message {
             id: MessageId::from(deps.ids.uuid()),
             workspace_id: ctx.workspace_id,
@@ -1130,6 +1298,21 @@ async fn echo(
             at: activity_at(event),
         })
         .await?;
+    // What the business sent from the Instagram or Messenger app: its files, fetched by the media
+    // job from the addresses the echo names.
+    if let Some(message_id) = inserted {
+        let files = super::media::event_files(&event.payload);
+        super::media::record(
+            deps,
+            r,
+            cap.id,
+            message_id,
+            MediaDirection::Outbound,
+            files,
+            ctx.now,
+        )
+        .await?;
+    }
     Ok("consumed")
 }
 async fn status(
@@ -1772,7 +1955,9 @@ async fn history(
 
 /// What the business sent from the WhatsApp Business app (`smb_message_echoes`,
 /// `EventKind::MessageEcho` with `{echo}`): an outbound message authored `business_app` in the
-/// person's conversation (one with nothing owed is started when there is none). The person is
+/// person's conversation (one with nothing owed is started when there is none), stored as an
+/// inbound message's text is (a file's marker and its caption), its file recorded to be fetched
+/// by its media id (`media`). The person is
 /// the customer's number's (`to`), else, for a customer known without their number, their
 /// business-scoped user id's (`to_user_id`), or the number an earlier message carried beside
 /// that id when no identity knows it yet (`number_beside`, as for an inbound message); with both,
@@ -1818,7 +2003,7 @@ async fn app_echo(
     {
         return Ok("duplicate");
     }
-    let body = whatsapp_text(e);
+    let body = whatsapp_body(e).unwrap_or_default();
     let source = Source::Channel(Channel::WhatsApp);
     let person = app_person_by(deps, ctx, r, cap, &customer, "", source).await?;
     let conv = quiet_conversation(deps, ctx, r, cap, person.id).await?;
@@ -1838,9 +2023,21 @@ async fn app_echo(
             at,
         })
         .await?;
-    if inserted.is_none() {
+    let Some(message_id) = inserted else {
         return Ok("duplicate");
-    }
+    };
+    // The file the business sent from the app, fetched by the media job by its media id.
+    let files = super::media::event_files(&event.payload);
+    super::media::record(
+        deps,
+        r,
+        cap.id,
+        message_id,
+        MediaDirection::Outbound,
+        files,
+        ctx.now,
+    )
+    .await?;
     let answered =
         conv.state == ConvState::Ours && conv.last_inbound_at.is_some_and(|inbound| at >= inbound);
     if answered {

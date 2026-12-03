@@ -460,3 +460,12 @@ async fn mail_subject_is_the_newest_received_mail_of_the_capability() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn blank_bodies_are_filled_once() {
+    let db = jt_testkit::TestDb::new().await;
+    jt_testkit::inbox_contract::blank_bodies_are_filled_once(Arc::new(jt_pg::PgUnitOfWork::new(
+        db.pool.clone(),
+    )))
+    .await;
+}

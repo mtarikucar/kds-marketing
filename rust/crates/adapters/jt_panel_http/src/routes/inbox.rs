@@ -208,8 +208,9 @@ pub async fn messages_list(
 ) -> Result<Json<Value>, ApiError> {
     to_json(&conversations::messages(&state.deps, &ctx, id, input).await?)
 }
-/// A file of a message, as an address the panel shows (an image, inline) or downloads (anything
-/// else), living a few minutes (`inbox.message_media`).
+/// A file of a message, as an address the panel shows (an image inline; an audio or a video
+/// played inline, by byte range) or downloads (a document, an email's file), living a few minutes
+/// (`inbox.message_media`).
 pub async fn message_media(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

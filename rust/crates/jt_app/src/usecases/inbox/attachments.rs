@@ -80,12 +80,16 @@ pub fn record_mime(mime: &str) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AttachmentKind {
-    /// A chat image, checked by its bytes: shown in the thread.
+    /// A chat image (a sticker or a GIF among them), checked by its bytes: shown in the thread.
     Image,
     /// A chat document, checked by its bytes: handed out as a download.
     Document,
     /// An email's file, of whatever it holds: handed out as a download only.
     File,
+    /// A chat audio (a voice message among them), checked by its bytes: played in the thread.
+    Audio,
+    /// A chat video, checked by its bytes: played in the thread.
+    Video,
 }
 
 /// Where a message's file stands, as the inbox lists it: an email file's state

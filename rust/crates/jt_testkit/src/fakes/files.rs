@@ -312,6 +312,20 @@ impl FileStore for MemoryFiles {
             .parse()
             .unwrap())
     }
+    /// A person's preview (byte ranges served), apart from a provider's address by its purpose.
+    async fn preview_url(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        _: OffsetDateTime,
+    ) -> Result<Url, AppError> {
+        self.read(ws, id).await?;
+        Ok(
+            format!("https://files.example.com/files/{id}?purpose=preview")
+                .parse()
+                .unwrap(),
+        )
+    }
     async fn attachment_url(
         &self,
         ws: WorkspaceId,

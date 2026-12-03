@@ -54,8 +54,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0060_whatsapp_user_erasure`.
-const MIGRATIONS: i64 = 60;
+/// Migrations `0001_foundation` through `0061_chat_files_every_channel`.
+const MIGRATIONS: i64 = 61;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -273,6 +273,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0061_chat_files_every_channel",
         "0060_whatsapp_user_erasure",
         "0059_content_studio_redaction",
         "0058_content_studio",
@@ -1402,6 +1403,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0058_content_studio.up.sql"),
         include_str!("../../../../migrations/0059_content_studio_redaction.up.sql"),
         include_str!("../../../../migrations/0060_whatsapp_user_erasure.up.sql"),
+        include_str!("../../../../migrations/0061_chat_files_every_channel.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1439,6 +1441,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0061_chat_files_every_channel.down.sql"),
         include_str!("../../../../migrations/0060_whatsapp_user_erasure.down.sql"),
         include_str!("../../../../migrations/0059_content_studio_redaction.down.sql"),
         include_str!("../../../../migrations/0058_content_studio.down.sql"),
@@ -2901,11 +2904,18 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
     assert!(named.0, "the merge moved an id");
     assert!(named.1 >= 2, "{named:?}");
 
-    // The documented transaction, its `\i` line read from the file it names.
+    // The documented transactions, newest first, each `\i` line read from the file it names.
     let docs = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "chat files 0061",
+        "0061_chat_files_every_channel",
+    )
+    .await;
     let note = &docs[docs
         .find("### Release note: WhatsApp user ids 0060")
         .expect("the 0060 release note")..];
@@ -2973,7 +2983,7 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         .fetch_one(tx.conn())
         .await
         .unwrap();
-    assert_eq!(version, MIGRATIONS - 1);
+    assert_eq!(version, 59);
     let masked: serde_json::Value =
         sqlx::query_scalar("select inbox_mask_personal('{\"from_user_id\":\"x\"}')")
             .fetch_one(tx.conn())
@@ -4796,4 +4806,121 @@ async fn prospect_purpose_backfills_only_what_a_standing_task_says_and_repeats()
     try_run(&db.pool, &up).await.unwrap();
     assert!(constraint_exists(&db.pool, "prospects_icp_key_check").await);
     assert_eq!(purposes(&db.pool, ws).await, expected);
+}
+
+/// `0061_chat_files_every_channel` keeps every row 0055 allowed and takes the new ones (an
+/// audio, a file found by its event's address, the provider's echo of a file, a GIF). Its down
+/// deletes exactly the rows the release before cannot read and keeps the others, drops the column and
+/// puts back 0055's checks (an audio is refused again); it repeats, and the up runs again over it.
+#[tokio::test]
+async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
+    use jt_app::ports::UnitOfWork;
+    use jt_app::ports::message_media::{MediaDirection, MediaKind, MessageMediaRow};
+    use jt_testkit::message_media_contract::{by_event, pending, stored};
+    let db = TestDb::new().await; // already migrated up, 0061 included
+    let dir = migrations_dir();
+    let up = std::fs::read_to_string(dir.join("0061_chat_files_every_channel.up.sql")).unwrap();
+    let down = std::fs::read_to_string(dir.join("0061_chat_files_every_channel.down.sql")).unwrap();
+    let uow = std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone()));
+    let f = jt_testkit::inbox_contract::Fixture::new(uow.clone()).await;
+    let cap = f.capability().await;
+    let person = f.insert_person("Ornek").await;
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    let c = t
+        .conversations()
+        .upsert_on_inbound(f.conversation(person.id, cap))
+        .await
+        .unwrap();
+    let m = f.message(c.id);
+    t.messages().insert_if_new(m.clone()).await.unwrap();
+    let image = pending(cap, m.id, 0, 0);
+    let audio = MessageMediaRow {
+        kind: MediaKind::Audio,
+        ..pending(cap, m.id, 1, 0)
+    };
+    let address = by_event(cap, m.id, 2);
+    let echo = MessageMediaRow {
+        direction: MediaDirection::Outbound,
+        ..stored(pending(cap, m.id, 3, 0), 1, 10)
+    };
+    let gif = MessageMediaRow {
+        mime: Some("image/gif".into()),
+        ..stored(pending(cap, m.id, 4, 0), 1, 10)
+    };
+    let jpeg = stored(pending(cap, m.id, 5, 0), 1, 10);
+    for row in [&image, &audio, &address, &echo, &gif, &jpeg] {
+        assert!(
+            t.message_media().insert_if_new(row).await.unwrap(),
+            "{row:?}"
+        );
+    }
+    t.commit().await.unwrap();
+
+    // As `docs/operations/deployment.md` says, then once more: the down repeats.
+    let docs = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
+    )
+    .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "chat files 0061",
+        "0061_chat_files_every_channel",
+    )
+    .await;
+    sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 1);
+    let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
+    let left: Vec<(Uuid, String)> = sqlx::query_as(
+        "select id, kind from message_media where workspace_id = $1 order by position",
+    )
+    .bind(f.ws.as_uuid())
+    .fetch_all(tx.conn())
+    .await
+    .unwrap();
+    assert_eq!(
+        left,
+        [
+            (image.id, "image".to_owned()),
+            (jpeg.id, "image".to_owned())
+        ]
+    );
+    drop(tx);
+    assert!(!column_exists(&db.pool, ("message_media", "locator")).await);
+    let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
+    let refused = sqlx::query("update message_media set kind = 'audio' where id = $1")
+        .bind(image.id)
+        .execute(tx.conn())
+        .await;
+    assert!(refused.is_err(), "0055's kinds are back");
+    drop(tx);
+
+    // The release deployed again: its migrator applies 0061 once more, which repeats.
+    jt_pg::migrate_up(&db.pool).await.unwrap();
+    sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
+    assert!(column_exists(&db.pool, ("message_media", "locator")).await);
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    assert_eq!(
+        t.message_media().get(image.id).await.unwrap(),
+        Some(image.clone())
+    );
+    assert!(t.message_media().insert_if_new(&audio).await.unwrap());
+    t.commit().await.unwrap();
+}
+
+/// Runs the SQL block of `docs`' release note `### Release note: {title}`, its `\i` line of
+/// migration `name`'s down replaced by that file.
+async fn going_back_as_documented(pool: &PgPool, docs: &str, title: &str, name: &str) {
+    let heading = format!("### Release note: {title}");
+    let note = &docs[docs.find(&heading).unwrap_or_else(|| panic!("{heading}"))..];
+    let start = note.find("```sql\n").unwrap() + "```sql\n".len();
+    let block = &note[start..start + note[start..].find("```").unwrap()];
+    let include = format!("\\i rust/migrations/{name}.down.sql");
+    assert!(block.contains(&include), "{block}");
+    let down = std::fs::read_to_string(migrations_dir().join(format!("{name}.down.sql"))).unwrap();
+    sqlx::raw_sql(&block.replace(&include, &down))
+        .execute(pool)
+        .await
+        .unwrap();
 }

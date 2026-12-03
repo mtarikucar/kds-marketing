@@ -1521,6 +1521,56 @@ pub trait MessagingSender: Send + Sync {
         let _ = (cred, public, media_id, max_bytes);
         Ok(None)
     }
+    /// The file a provider's webhook named only by an address (`file`: an Instagram or Messenger
+    /// attachment), one a person sent to the capability or the business sent from its phone
+    /// (`public` as [`Connector::probe`] gets it), read in memory: at most `max_bytes`, else an
+    /// error before more is read. The adapter follows the address only when it is on one of the
+    /// provider's media hosts, and sends it no credential; once the address no longer serves the
+    /// file, it may ask the provider for the message again (with the capability's credential, on
+    /// the provider's own API) for a fresh one. A file no address serves is `Permanent`. `None`,
+    /// the default, for a provider or a kind that gives none. What comes back, and the address,
+    /// are never stored, logged or quoted in an error.
+    async fn fetch_webhook_media(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        file: &WebhookMedia,
+        max_bytes: usize,
+    ) -> Result<Option<Media>, ConnectorError> {
+        let _ = (cred, public, file, max_bytes);
+        Ok(None)
+    }
+}
+
+/// A file a provider's signature-verified webhook named only by an address
+/// ([`MessagingSender::fetch_webhook_media`]): Instagram's and Messenger's
+/// `messaging.message.attachments[]`. Read from the stored inbound event when it is fetched,
+/// never kept apart from it; its `Debug` shows neither the address nor the message's id.
+#[derive(Clone, PartialEq, Eq)]
+pub struct WebhookMedia {
+    /// The address the webhook named (`attachments[].payload.url`); empty when the event no
+    /// longer holds one.
+    pub url: String,
+    /// The provider's id of the message that carried it (`mid`): what a fresh address is asked
+    /// for by.
+    pub message_id: String,
+    /// Its place among the message's attachments, from 0.
+    pub index: u8,
+    /// What the file is kept as: a fresh address is taken only for an attachment of that kind.
+    pub kind: crate::ports::message_media::MediaKind,
+    /// How many attachments the webhook named for the message: a fresh address is taken only
+    /// when the provider's answer names as many, so an attachment is never mistaken for another.
+    pub attachments: u8,
+}
+
+impl std::fmt::Debug for WebhookMedia {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WebhookMedia")
+            .field("index", &self.index)
+            .field("kind", &self.kind)
+            .field("attachments", &self.attachments)
+            .finish_non_exhaustive()
+    }
 }
 
 /// An image [`MessagingSender::send_image`] sends: where the provider fetches it and its type

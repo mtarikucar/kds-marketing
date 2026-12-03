@@ -7,7 +7,8 @@ use std::sync::Arc;
 use jt_app::error::ErrorCode;
 use jt_app::ports::UnitOfWork;
 use jt_app::ports::message_media::{
-    ErasedFiles, MediaDirection, MediaKind, MediaReason, MediaSource, MediaState, MessageMediaRow,
+    ErasedFiles, MediaDirection, MediaKind, MediaLocator, MediaReason, MediaSource, MediaState,
+    MessageMediaRow,
 };
 use jt_capability::CapabilityId;
 use jt_inbox::{MessageId, PersonId};
@@ -42,6 +43,7 @@ pub fn pending(
         direction: MediaDirection::Inbound,
         kind: MediaKind::Image,
         source: MediaSource::Provider,
+        locator: MediaLocator::MediaId,
         material_id: None,
         file_id: None,
         provider_media_id: Some(format!("15000000000000{minute:02}")),
@@ -190,11 +192,11 @@ pub async fn record_fetch_purge(uow: Arc<dyn UnitOfWork>) {
         [waiting.id]
     );
     assert_eq!(
-        t.message_media().inbound_bytes_since(at(5)).await.unwrap(),
+        t.message_media().provider_bytes_since(at(5)).await.unwrap(),
         1000
     );
     assert_eq!(
-        t.message_media().inbound_bytes_since(at(6)).await.unwrap(),
+        t.message_media().provider_bytes_since(at(6)).await.unwrap(),
         0
     );
     assert!(
@@ -438,7 +440,10 @@ pub async fn rows_are_workspace_scoped(uow: Arc<dyn UnitOfWork>) {
             .is_empty()
     );
     assert_eq!(
-        t.message_media().inbound_bytes_since(at(-1)).await.unwrap(),
+        t.message_media()
+            .provider_bytes_since(at(-1))
+            .await
+            .unwrap(),
         0
     );
     assert_eq!(
@@ -463,4 +468,118 @@ pub async fn rows_are_workspace_scoped(uow: Arc<dyn UnitOfWork>) {
         t.message_media().get(waiting.id).await.unwrap(),
         Some(waiting)
     );
+}
+
+/// A file found by its event's address (Instagram, Messenger): pending without a media id.
+pub fn by_event(capability: CapabilityId, message: MessageId, position: u8) -> MessageMediaRow {
+    MessageMediaRow {
+        locator: MediaLocator::Event,
+        provider_media_id: None,
+        declared_mime: "application/octet-stream".into(),
+        ..pending(capability, message, position, 0)
+    }
+}
+
+/// The files of every Meta chat channel (`0061_chat_files_every_channel`): an audio and a video
+/// are kept as an image is; a file found by its event's address waits without a media id and
+/// comes back as it was written; the provider's echo of a file the business sent (outbound, from
+/// the provider) is fetched, counted in the day's bytes, let go of after the retention and with
+/// the person's erasure as a customer's file is. A file found by its event's address that names a
+/// media id, or that is not the provider's, and an echo's row of no known kind are refused.
+pub async fn every_channels_files_keep_the_rules(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow).await;
+    let cap = f.capability().await;
+    let (person, message) = thread(&f, cap, "Ornek").await;
+    let audio = MessageMediaRow {
+        kind: MediaKind::Audio,
+        declared_mime: "audio/ogg".into(),
+        ..pending(cap, message, 0, 0)
+    };
+    let video = by_event(cap, message, 1);
+    let video = MessageMediaRow {
+        kind: MediaKind::Video,
+        ..video
+    };
+    let echo = MessageMediaRow {
+        direction: MediaDirection::Outbound,
+        ..stored(by_event(cap, message, 2), 1, 500)
+    };
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    for row in [&audio, &video, &echo] {
+        assert!(
+            t.message_media().insert_if_new(row).await.unwrap(),
+            "{row:?}"
+        );
+    }
+    t.commit().await.unwrap();
+
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    assert_eq!(
+        t.message_media().get(video.id).await.unwrap(),
+        Some(video.clone())
+    );
+    assert_eq!(
+        t.message_media().due(at(10), 10).await.unwrap(),
+        [audio.id, video.id]
+    );
+    // A save keeps the locator, whatever it is given.
+    t.message_media()
+        .save(&MessageMediaRow {
+            locator: MediaLocator::MediaId,
+            state: MediaState::Failed,
+            reason: Some(MediaReason::Expired),
+            ..video.clone()
+        })
+        .await
+        .unwrap();
+    let saved = t.message_media().get(video.id).await.unwrap().unwrap();
+    assert_eq!(
+        (saved.locator, saved.state),
+        (MediaLocator::Event, MediaState::Failed)
+    );
+    // The echo's bytes are the provider's: counted, purged and erased as a customer's are.
+    assert_eq!(
+        t.message_media().provider_bytes_since(at(1)).await.unwrap(),
+        500
+    );
+    assert_eq!(
+        t.message_media().due_for_purge(at(1), 10).await.unwrap(),
+        std::slice::from_ref(&echo)
+    );
+    t.commit().await.unwrap();
+
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let gone = t
+        .message_media()
+        .erase_person(person, at(30))
+        .await
+        .unwrap();
+    assert_eq!(gone.customer, [echo.file_id.unwrap()]);
+    assert!(gone.uploads.is_empty());
+    t.commit().await.unwrap();
+
+    let base = by_event(cap, message, 5);
+    let broken = [
+        // Found by its event's address, yet naming a media id.
+        MessageMediaRow {
+            provider_media_id: Some("1500000000000009".into()),
+            ..base.clone()
+        },
+        // Found by its event's address, yet an upload of the team's.
+        MessageMediaRow {
+            direction: MediaDirection::Outbound,
+            source: MediaSource::Upload,
+            ..stored(base.clone(), 1, 10)
+        },
+        // Pending by media id without one.
+        MessageMediaRow {
+            locator: MediaLocator::MediaId,
+            ..base.clone()
+        },
+    ];
+    for row in broken {
+        let mut t = f.uow.tenant(f.ws).await.unwrap();
+        let e = t.message_media().insert_if_new(&row).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Internal, "{row:?}");
+    }
 }

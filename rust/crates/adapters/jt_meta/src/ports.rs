@@ -267,6 +267,16 @@ impl MessagingSender for MetaConnector {
     ) -> Result<Option<Media>, ConnectorError> {
         messaging::fetch_media(self, cred, public, media_id, max_bytes).await
     }
+
+    async fn fetch_webhook_media(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        file: &jt_app::ports::connectors::WebhookMedia,
+        max_bytes: usize,
+    ) -> Result<Option<Media>, ConnectorError> {
+        messaging::fetch_webhook_media(self, cred, public, file, max_bytes).await
+    }
 }
 
 #[async_trait]

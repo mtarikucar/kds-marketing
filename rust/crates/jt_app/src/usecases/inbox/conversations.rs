@@ -261,12 +261,23 @@ pub async fn messages(
     let ids: Vec<_> = items.iter().map(|m| m.id).collect();
     let files = r.mail_files().for_messages(&ids).await?;
     let mut media = r.message_media().for_messages(&ids).await?;
-    // A customer's image or document stored before chat files were kept gets its row on the
-    // first read of its page, and the media job fetches it while the provider still serves it.
-    if !public && super::media::backfill(deps, r.as_mut(), &items, &media, ctx.now).await? > 0 {
-        media = r.message_media().for_messages(&ids).await?;
-        r.commit().await?;
-        r = deps.uow.tenant(ctx.workspace_id).await?;
+    // A file stored before its channel's files were kept gets its row on the first read of its
+    // page, and the media job fetches it while the provider still serves it; a message stored
+    // then with no text reads as what it carried.
+    if !public {
+        let filled =
+            super::media::backfill(deps, r.as_mut(), &conversation, &items, &media, ctx.now)
+                .await?;
+        if filled.recorded > 0 || !filled.bodies.is_empty() {
+            media = r.message_media().for_messages(&ids).await?;
+            r.commit().await?;
+            r = deps.uow.tenant(ctx.workspace_id).await?;
+            for (id, body) in filled.bodies {
+                if let Some(m) = items.iter_mut().find(|m| m.id == id) {
+                    m.body = body;
+                }
+            }
+        }
     }
     // The page's outbox rows in one read: which messages the automatic replies wrote, and which
     // of those wait for approval.

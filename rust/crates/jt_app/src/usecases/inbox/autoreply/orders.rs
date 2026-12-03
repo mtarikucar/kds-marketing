@@ -675,7 +675,7 @@ pub(super) async fn decide(
     let customer: Vec<&str> = messages
         .iter()
         .filter(|m| m.direction == Direction::Inbound && m.at >= journey.opened_at)
-        .map(|m| m.body.as_str())
+        .map(|m| super::super::consumer::written_text(&m.body))
         .collect();
     let phone = own_phone(r, c).await?;
     let checked = match order::check(&fields, &customer, phone.as_deref(), year) {

@@ -109,6 +109,7 @@ pub enum ImageType {
     Jpeg,
     Png,
     Webp,
+    Gif,
 }
 
 impl ImageType {
@@ -118,10 +119,11 @@ impl ImageType {
             ImageType::Jpeg => "image/jpeg",
             ImageType::Png => "image/png",
             ImageType::Webp => "image/webp",
+            ImageType::Gif => "image/gif",
         }
     }
 
-    /// The type of `data` by its first bytes; `None` for anything but JPEG, PNG and WebP. A
+    /// The type of `data` by its first bytes; `None` for anything but JPEG, PNG, WebP and GIF. A
     /// file's own name for its type is not trusted: the bytes decide.
     pub fn sniff(data: &[u8]) -> Option<ImageType> {
         if data.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -130,6 +132,8 @@ impl ImageType {
             Some(ImageType::Png)
         } else if data.len() >= 12 && data.starts_with(b"RIFF") && &data[8..12] == b"WEBP" {
             Some(ImageType::Webp)
+        } else if data.starts_with(b"GIF87a") || data.starts_with(b"GIF89a") {
+            Some(ImageType::Gif)
         } else {
             None
         }

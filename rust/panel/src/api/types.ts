@@ -1169,16 +1169,25 @@ export interface InboxMessage {
   automatic?: boolean;
   /** A reply held for approval: its outbox id, what approve and discard take. */
   held?: Uuid;
-  /** The files the message carries (an email's, a chat image or document), each by index. */
+  /**
+   * The files the message carries, each by index: an email's, and every chat file a customer or
+   * the business sent (photo, GIF, sticker, voice message or other audio, video, document).
+   */
   attachments?: InboxAttachment[];
 }
 /** `jt_app::usecases::inbox::attachments::AttachmentView`. */
 export interface InboxAttachment {
   index: number;
-  kind: 'image' | 'document' | 'file';
+  /**
+   * `image` covers GIFs (`image/gif`) and stickers (`image/webp`); `file` is an email's file. For
+   * `image`, `audio` and `video` the media address is inline and seekable; otherwise a download.
+   */
+  kind: 'image' | 'document' | 'file' | 'audio' | 'video';
   file_id: Uuid | null;
   filename: string;
+  /** What the sender claimed: never trusted. */
   declared_mime: string;
+  /** What the server found in the stored bytes (`audio/ogg`, `video/mp4`, `image/gif`, …). */
   mime: string | null;
   size_bytes: number | null;
   width: number | null;

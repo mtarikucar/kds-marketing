@@ -1,8 +1,10 @@
 //! What the workspace's file store (`ports::files::FileStore`) keeps: studio's media, checked by
 //! studio's own rules (`studio::files::validate_upload`), and the files a device bridge uploads
 //! (`devices::bridge`): a screenshot, which is a PNG image and so passes studio's rules, and a
-//! file pulled off a phone, which can be anything. Studio's flows check its own rules on every file
-//! they take, so a pulled file never becomes studio media.
+//! file pulled off a phone, which can be anything; and the audio and video files of chat messages
+//! (`usecases::inbox::media`, [`CHAT_TYPES`]) beside the images, MP4 and QuickTime videos studio
+//! keeps too. Studio's flows check its own rules on every file they take, so a pulled file or a
+//! chat's audio never becomes studio media.
 
 use crate::error::AppError;
 use crate::ports::connectors::MediaUpload;
@@ -33,6 +35,37 @@ pub const STORED_LIMIT: u64 = if DEVICE_FILE_LIMIT > VIDEO_LIMIT {
     VIDEO_LIMIT
 };
 
+/// The types the store keeps for chat files beside studio's: audio (a voice message among them)
+/// and the video containers studio does not take. The inbox's media job stores a file of one only
+/// once its bytes were found to be it (`usecases::inbox::media::check`), and the store checks
+/// them again ([`validate_stored`]). Studio's own rules (`studio::files::limit`) refuse every one,
+/// so none becomes studio media.
+pub const CHAT_TYPES: [&str; 8] = [
+    "audio/ogg",
+    "audio/mpeg",
+    "audio/mp4",
+    "audio/aac",
+    "audio/amr",
+    "audio/wav",
+    "video/3gpp",
+    "video/webm",
+];
+/// The most bytes of a file of one of [`CHAT_TYPES`] the store keeps: the inbox's largest chat
+/// video (`usecases::inbox::media::MAX_VIDEO_BYTES`).
+pub const CHAT_LIMIT: u64 = 25 * 1024 * 1024;
+
+/// The largest stored file of type `mime` the store serves: a pulled file's, studio's limit of
+/// its type, or a chat file's ([`CHAT_LIMIT`]); `None` for a type the store does not keep.
+pub fn stored_limit(mime: &str) -> Option<u64> {
+    if mime == OCTET_STREAM {
+        Some(DEVICE_FILE_LIMIT)
+    } else if CHAT_TYPES.contains(&mime) {
+        Some(CHAT_LIMIT)
+    } else {
+        limit(mime).ok()
+    }
+}
+
 /// Whether `name` can be a stored file's name: 1 to 255 bytes, no path separator, no control
 /// character, neither `.` nor `..`.
 pub fn filename_ok(name: &str) -> bool {
@@ -44,9 +77,22 @@ pub fn filename_ok(name: &str) -> bool {
 }
 
 /// `Ok` for a file the store keeps: a pulled file ([`OCTET_STREAM`], at most
-/// [`DEVICE_FILE_LIMIT`] bytes, empty too, with a [`filename_ok`] name), or what studio's
+/// [`DEVICE_FILE_LIMIT`] bytes, empty too, with a [`filename_ok`] name), a chat file of one of
+/// [`CHAT_TYPES`] (1 to [`CHAT_LIMIT`] bytes that are that type by their first bytes,
+/// `usecases::inbox::media::bytes_are`, with a [`filename_ok`] name), or what studio's
 /// `validate_upload` takes. Else studio's `VALIDATION` "invalid media".
 pub fn validate_stored(u: &MediaUpload) -> Result<(), AppError> {
+    if CHAT_TYPES.contains(&u.mime.as_str()) {
+        let size = u.bytes.len() as u64;
+        if size == 0
+            || size > CHAT_LIMIT
+            || !filename_ok(&u.filename)
+            || !crate::usecases::inbox::media::bytes_are(&u.mime, &u.bytes)
+        {
+            return Err(invalid());
+        }
+        return Ok(());
+    }
     if u.mime != OCTET_STREAM {
         return validate_upload(u);
     }

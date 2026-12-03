@@ -18,3 +18,9 @@ async fn rows_are_workspace_scoped() {
     let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
     jt_testkit::message_media_contract::rows_are_workspace_scoped(uow).await;
 }
+
+#[tokio::test]
+async fn every_channels_files_keep_the_rules() {
+    let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
+    jt_testkit::message_media_contract::every_channels_files_keep_the_rules(uow).await;
+}

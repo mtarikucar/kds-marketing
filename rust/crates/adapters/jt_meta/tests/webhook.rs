@@ -244,6 +244,71 @@ fn instagram_messages_route_by_the_instagram_account() {
     );
 }
 
+/// A direct message's attachments (Instagram and Messenger, the echoes of what the business sent
+/// from the phone included) and a WhatsApp file (a voice message, a video, a sticker, the business
+/// app's echoes) stay whole in their event's payload, each event keyed by its message's id: what
+/// the inbox reads its files and markers from.
+#[test]
+fn attachments_stay_whole_in_their_events() {
+    let ig = parsed("instagram_attachments.json");
+    assert_eq!(ig.len(), 10);
+    assert!(ig.iter().all(|e| e.kind_hint == KIND_HINT_INSTAGRAM));
+    let echo = ig.last().unwrap();
+    assert_eq!(echo.event.kind, EventKind::MessageEcho);
+    assert_eq!(
+        echo.event.external_id,
+        "aWdfZAG1faXRlbTpURVNULUlHLUVDSE8tUEhPVE8="
+    );
+    let photo = &ig[0].event;
+    assert_eq!(photo.kind, EventKind::Message);
+    assert_eq!(
+        photo.payload["messaging"]["message"]["attachments"][0]["payload"]["url"],
+        "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=17900000000000001&signature=INVENTED-SIGNATURE"
+    );
+    let reply = &ig[4].event;
+    assert_eq!(
+        reply.payload["messaging"]["message"]["reply_to"]["story"]["id"],
+        "17900000000000006"
+    );
+    assert_eq!(
+        ig[7].event.payload["messaging"]["message"]["is_unsupported"],
+        true
+    );
+
+    let page = parsed("messenger_attachments.json");
+    assert_eq!(page.len(), 7);
+    assert_eq!(
+        page[1].event.payload["messaging"]["message"]["attachments"][0]["payload"]["sticker_id"],
+        369239263222822u64
+    );
+    assert_eq!(page[6].event.kind, EventKind::MessageEcho);
+
+    let wa = parsed("whatsapp_media.json");
+    let kinds: Vec<_> = wa
+        .iter()
+        .map(|e| (e.event.external_id.as_str(), e.event.kind.clone()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("wamid.TEST-VOICE-1", EventKind::Message),
+            ("wamid.TEST-VIDEO-1", EventKind::Message),
+            ("wamid.TEST-STICKER-1", EventKind::Message),
+            ("wamid.TEST-ECHO-PHOTO-1", EventKind::MessageEcho),
+            ("wamid.TEST-ECHO-DOC-1", EventKind::MessageEcho),
+        ]
+    );
+    assert_eq!(wa[0].event.payload["message"]["audio"]["voice"], true);
+    assert_eq!(
+        wa[1].event.payload["message"]["video"]["caption"],
+        "Şöyle bir şey"
+    );
+    assert_eq!(
+        wa[3].event.payload["echo"]["image"]["id"],
+        "1500000000000104"
+    );
+}
+
 #[test]
 fn leadgen_changes_name_the_submission() {
     let events = parsed("page_leadgen.json");

@@ -22,14 +22,16 @@ client `rust/crates/adapters/jt_mcp_client`).
 
 The key goes into `/etc/jeeta/jeeta.env` (root:jeeta, 0640) as `JEETA_ANTHROPIC_API_KEY=...`,
 then `systemctl restart jeeta`. Requests go to `api.anthropic.com` only (the `anthropic` entry of
-`jt_outbound`'s fixed hosts), under a 20 s timeout. A customer's WhatsApp photo is read from Meta
-(`graph.facebook.com`, then `lookaside.fbsbx.com`, both `meta` entries of the fixed hosts); an
-Instagram photo is not read (see "Instagram").
+`jt_outbound`'s fixed hosts), under a 20 s timeout. A customer's photo is read from the inbox's
+own file store once the media job kept it; until then a WhatsApp photo is read from Meta
+(`graph.facebook.com`, then `lookaside.fbsbx.com`) and an Instagram photo from the address Meta's
+webhook named (`lookaside.fbsbx.com`, `*.cdninstagram.com` or `*.fbcdn.net`), all `meta` entries
+of the fixed hosts (see "Instagram").
 
 ## Turning it on for a workspace
 
-**Turning it on sends the account's customer messages, their text and (on WhatsApp) their
-photos, to Anthropic (the Claude API).** Photos can show faces and children. The owner's privacy
+**Turning it on sends the account's customer messages, their text and their photos (WhatsApp and
+Instagram), to Anthropic (the Claude API).** Photos can show faces and children. The owner's privacy
 notice must say so before the switch is turned on (see "Data protection").
 
 1. The workspace is `active` (a `pending_payment` workspace sends nothing), the inbox module is
@@ -63,12 +65,16 @@ window (Instagram's standard messaging window; no message tag is used). Where th
   (`text_too_long`: nothing goes to the customer and the owner is asked; there is no repair). The
   discounted quote and the payment link drop the model's line when the two would not fit; an order
   summary that does not fit (very long details) asks the owner.
-- **Photos are not read.** Instagram's webhook names a photo only by a CDN address
-  (`attachments[].payload.url`), not a media id the server can ask Meta for with the account's
-  token, and the server follows no address from a webhook. The inbound path stores such a message
-  with no text, as before; for the model it reads as `[image]` with the note that it cannot see it,
-  so the model answers in words or hands over when the request depends on the photo. Nothing about
-  the photo is fetched or sent to Anthropic.
+- **Photos are read as on WhatsApp.** Instagram's webhook names a photo only by an address on
+  Meta's media CDN (`attachments[].payload.url`), not a media id. The message is stored as `[image]`
+  (and the customer's text on the next line); the model is shown the photo read from the inbox's
+  store once the media job kept it, else from that address, in memory, with the same limits as a
+  WhatsApp photo. The address is followed only because it came in a signature-verified Meta
+  webhook, and only on one of Meta's media hosts (`lookaside.fbsbx.com`, `*.cdninstagram.com`,
+  `*.fbcdn.net`) over HTTPS, with no token. A message stored before this release with no text
+  reads for the model as its event does (`[image]`, `[audio]`, ...). A voice message, a video, a
+  sticker, a story mention or reply, a shared post or reel, and view-once content are never shown:
+  the model is told what it was and that it cannot see or hear it.
 - **The order's phone.** There is no number of the conversation to fall back on: the model asks
   for a phone number, and a missing one is asked for like any other missing detail.
 - **What a person sends from the Instagram app** comes back as Meta's echo and is stored as the
@@ -88,13 +94,16 @@ window (Instagram's standard messaging window; no message tag is used). Where th
   plus that time, and a message arriving during a run drops that answer and is answered instead. The model reads the fixed instructions,
   the workspace's cards, rules, notes and range, and the last 30 messages.
 - A customer's photo is stored as the text `[image]` (and its caption on the next line); a
-  document as `[document: name]` (and its caption). When the model is asked, the latest four of
-  the customer's photos in those messages are read from Meta by the inbound event's media id, in
-  memory only, and shown to the model as images in the customer's turn: JPEG, PNG or WebP by
-  their bytes, at most 5 MiB each, 8 s each and 15 s in all. A photo that cannot be read (an
-  error, too large, another type, too slow) is shown as its text with a note that the model cannot
-  see it; an older photo with a note that it is not shown. Documents and 3D files are never read:
-  the model is told it cannot open them. The model uses what it sees to place the work in the
+  document as `[document: name]` (and its caption); a voice message as `[audio]`, a video as
+  `[video]`, a sticker as `[sticker]` (see [WhatsApp](whatsapp.md) and [Instagram](instagram.md)
+  for every marker). When the model is asked, the latest four of the customer's photos in those
+  messages are read in memory only, from the inbox's file store once the media job kept them, else
+  from Meta (WhatsApp: by the inbound event's media id; Instagram: by the address the event names),
+  and shown to the model as images in the customer's turn: JPEG, PNG, WebP or GIF by their bytes,
+  at most 5 MiB each, 8 s each and 15 s in all. A photo that cannot be read (an error, too large,
+  another type, too slow) is shown as its text with a note that the model cannot see it; an older
+  photo with a note that it is not shown. Documents, 3D files, audio and videos are never read:
+  the model is told it cannot open, hear or watch them. The model uses what it sees to place the work in the
   range, and hands over when a photo is unclear or shows something outside the standard. The
   server's check on the answer stays text-only.
 - It answers through one tool: a reply, a quote, or a hand-over (it asks the owner). A reply the
@@ -529,11 +538,14 @@ shop capability: the tool is no longer offered and nothing else changes.
   name the job, the workspace, a code and Anthropic's `request-id`.
 - No photo anywhere: the feature never writes one to disk, the database, a log or the ledger. It
   lives in memory for one model call (a photo that cannot be shown logs the code `image_unseen`).
+  What the inbox keeps of a customer's files is the media job's (see [WhatsApp](whatsapp.md),
+  "Chat files"), under its own retention and erasure.
 
 ## Data protection
 
-Turning the feature on sends the customers' message text and photos to Anthropic, as a data
-processor. Photos can show faces and children. The owner's privacy notice must name Anthropic and
+Turning the feature on sends the customers' message text and photos (the latest four of a
+conversation, WhatsApp and Instagram alike) to Anthropic, as a data processor. Voice messages,
+videos, documents, stickers and stories are never sent. Photos can show faces and children. The owner's privacy notice must name Anthropic and
 say that photos are included (KVKK) before the feature is turned on.
 
 ## Turning it off

@@ -167,4 +167,16 @@ impl MessageRepo for PgTenantRepos {
         let parent = parent.ok_or_else(|| AppError::not_found("no such queued message"))?;
         super::touch_conversation(self, parent.into()).await
     }
+    async fn fill_blank_body(&mut self, id: MessageId, body: &str) -> Result<bool, AppError> {
+        let done = sqlx::query(
+            "update messages set body=$3 where workspace_id=$1 and id=$2 and body ~ '^\\s*$'",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(id.as_uuid())
+        .bind(body)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "fill a blank message body"))?;
+        Ok(done.rows_affected() == 1)
+    }
 }

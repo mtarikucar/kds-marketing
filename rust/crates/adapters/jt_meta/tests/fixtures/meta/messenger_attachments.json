@@ -1,0 +1,93 @@
+{
+  "object": "page",
+  "entry": [
+    {
+      "id": "1234567890",
+      "time": 1790000060000,
+      "messaging": [
+        {
+          "sender": { "id": "2000000000000001" },
+          "recipient": { "id": "1234567890" },
+          "timestamp": 1790000060000,
+          "message": {
+            "mid": "m_TEST-PHOTO-1",
+            "attachments": [
+              { "type": "image", "payload": { "url": "https://scontent.xx.fbcdn.net/v/t1.15752-9/INVENTED_n.jpg?_nc_cat=1&oh=INVENTED" } }
+            ]
+          }
+        },
+        {
+          "sender": { "id": "2000000000000001" },
+          "recipient": { "id": "1234567890" },
+          "timestamp": 1790000061000,
+          "message": {
+            "mid": "m_TEST-STICKER-1",
+            "sticker_id": 369239263222822,
+            "attachments": [
+              { "type": "image", "payload": { "url": "https://scontent.xx.fbcdn.net/v/t39.1997-6/INVENTED_n.png?_nc_cat=1", "sticker_id": 369239263222822 } }
+            ]
+          }
+        },
+        {
+          "sender": { "id": "2000000000000001" },
+          "recipient": { "id": "1234567890" },
+          "timestamp": 1790000062000,
+          "message": {
+            "mid": "m_TEST-AUDIO-1",
+            "attachments": [
+              { "type": "audio", "payload": { "url": "https://cdn.fbsbx.com/v/t59.3654-21/INVENTED_audioclip.mp4?_nc_cat=1&oh=INVENTED" } }
+            ]
+          }
+        },
+        {
+          "sender": { "id": "2000000000000001" },
+          "recipient": { "id": "1234567890" },
+          "timestamp": 1790000063000,
+          "message": {
+            "mid": "m_TEST-FILE-1",
+            "text": "Teklif ekte",
+            "attachments": [
+              { "type": "file", "payload": { "url": "https://cdn.fbsbx.com/v/t59.2708-21/INVENTED_teklif.pdf?_nc_cat=1&oh=INVENTED" } }
+            ]
+          }
+        },
+        {
+          "sender": { "id": "2000000000000001" },
+          "recipient": { "id": "1234567890" },
+          "timestamp": 1790000064000,
+          "message": {
+            "mid": "m_TEST-VIDEO-1",
+            "attachments": [
+              { "type": "video", "payload": { "url": "https://video.xx.fbcdn.net/v/t42.3356-2/INVENTED_n.mp4?_nc_cat=1&oh=INVENTED" } }
+            ]
+          }
+        },
+        {
+          "sender": { "id": "2000000000000001" },
+          "recipient": { "id": "1234567890" },
+          "timestamp": 1790000065000,
+          "message": {
+            "mid": "m_TEST-LINK-1",
+            "text": "https://example.invalid/urun",
+            "attachments": [
+              { "type": "fallback", "payload": null, "title": "Ürün sayfası", "URL": "https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.invalid%2Furun" }
+            ]
+          }
+        },
+        {
+          "sender": { "id": "1234567890" },
+          "recipient": { "id": "2000000000000001" },
+          "timestamp": 1790000066000,
+          "message": {
+            "mid": "m_TEST-ECHO-PHOTO-1",
+            "is_echo": true,
+            "app_id": 1,
+            "attachments": [
+              { "type": "image", "payload": { "url": "https://scontent.xx.fbcdn.net/v/t1.15752-9/INVENTED_echo_n.jpg?_nc_cat=1&oh=INVENTED" } }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

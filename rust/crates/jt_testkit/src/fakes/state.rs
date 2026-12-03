@@ -151,7 +151,7 @@ pub struct MemState {
     pub auto_reply: super::autoreply::MemAutoReply,
     /// The owner's email notices (`0049_owner_notices`).
     pub notices: Vec<(jt_tenancy::WorkspaceId, jt_app::ports::notices::NoticeRow)>,
-    /// Chat messages' images and documents (`0055_message_media`).
+    /// Chat messages' files (`0055_message_media`, `0061_chat_files_every_channel`).
     pub message_media: Vec<(
         jt_tenancy::WorkspaceId,
         jt_app::ports::message_media::MessageMediaRow,

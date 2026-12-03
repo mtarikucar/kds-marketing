@@ -115,14 +115,16 @@ pub use webhook::{
 /// The hosts the adapter reaches, exactly the `meta` entries of `jt_outbound::FIXED_HOSTS`: the
 /// Graph API, the Instagram Graph API, Instagram Login's token endpoint, the resumable media
 /// upload (not used in M1b; listed so a capability names every host its connector may reach),
-/// the download of a media file a person sent to a WhatsApp number, and Meta's media CDN, where
-/// an account's own post's image is read (`*.` is any name under it, never the name itself).
+/// the download of a media file a person sent to a WhatsApp number, the files and voice clips a
+/// person sends on Messenger (`cdn.fbsbx.com`), and Meta's media CDN, where an account's own
+/// post's image is read (`*.` is any name under it, never the name itself).
 pub const META_HOSTS: &[&str] = &[
     "graph.facebook.com",
     "graph.instagram.com",
     "api.instagram.com",
     "rupload.facebook.com",
     "lookaside.fbsbx.com",
+    "cdn.fbsbx.com",
     "*.cdninstagram.com",
     "*.fbcdn.net",
 ];
