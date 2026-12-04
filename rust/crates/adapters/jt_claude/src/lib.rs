@@ -201,16 +201,17 @@ pub fn tools() -> Value {
         },
         {
             "name": "quote",
-            "description": "Give the customer a price for a standard request, within the business's price range. The message must state exactly this amount and no other.",
+            "description": "Give the customer the price of their own standard request yourself, within the business's price range: no person needs to price it. The message must state exactly this amount and no other.",
             "strict": true,
             "input_schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["amount", "basis", "text"],
+                "required": ["amount", "basis", "text", "new_request"],
                 "properties": {
                     "amount": { "type": "integer", "description": "The price in whole units of the business's currency." },
                     "basis": { "type": "string", "description": "Why this amount, by the standard card's rules (for the business, not the customer)." },
-                    "text": { "type": "string", "description": "The message to the customer stating the amount, at most 1000 characters." }
+                    "text": { "type": "string", "description": "The message to the customer stating the amount, at most 1000 characters." },
+                    "new_request": { "type": "boolean", "description": "true when the customer's request changed since their last quote (another figure, more people, a pet added, a different style or size) and this quote prices the new request; false for their first quote or the same request." }
                 }
             }
         },
@@ -408,6 +409,8 @@ struct QuoteIn {
     #[serde(default)]
     basis: String,
     text: String,
+    #[serde(default)]
+    new_request: bool,
 }
 
 #[derive(Deserialize)]
@@ -449,6 +452,7 @@ fn tool_of(block: &Value) -> Option<ModelTool> {
                 amount: q.amount,
                 basis: q.basis,
                 text: q.text,
+                new_request: q.new_request,
             }),
         "discount" => serde_json::from_value::<ReplyIn>(input)
             .ok()

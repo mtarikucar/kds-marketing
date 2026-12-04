@@ -349,15 +349,12 @@ impl MetaConnector {
             .await
     }
 
-    /// GET the media file at `url` (the address Graph names for a media id, on
-    /// `lookaside.fbsbx.com`, or a post's image on Meta's media CDN: the egress allowlist keeps
-    /// it to Meta's hosts) with `token` as the bearer (none for the CDN, whose addresses are
-    /// signed), and its content type and bytes: at most `max_bytes`, else `Permanent` before more
-    /// is read. A redirect is not followed. No error quotes the bytes.
-    /// The file at `url` (no token) when it is an image of at most `max_bytes`: a response whose
-    /// type is a video's is dropped before its body is read ([`StoryImage::Video`]), one longer
-    /// than `max_bytes` (by its length, else as soon as its bytes pass it) too
-    /// ([`StoryImage::TooLarge`]). A refusal or a failure is an error, as [`Self::download`]'s.
+    /// GET the file at `url` (a story's address on Meta's media hosts, which the egress allowlist
+    /// keeps to; no token) when it is an image of at most `max_bytes`: a response whose type is a
+    /// video's is dropped before its body is read ([`StoryImage::Video`]), one longer than
+    /// `max_bytes` (by its length, else as soon as its bytes pass it) too
+    /// ([`StoryImage::TooLarge`]). A redirect is not followed. A refusal or a failure is an
+    /// error, as [`Self::download`]'s. No error quotes the bytes.
     pub(crate) async fn download_image(
         &self,
         url: Url,
@@ -416,6 +413,11 @@ impl MetaConnector {
         Ok(StoryImage::Image(Media { mime: kind, data }))
     }
 
+    /// GET the media file at `url` (the address Graph names for a media id, on
+    /// `lookaside.fbsbx.com`, or a post's image on Meta's media CDN: the egress allowlist keeps
+    /// it to Meta's hosts) with `token` as the bearer (none for the CDN, whose addresses are
+    /// signed), and its content type and bytes: at most `max_bytes`, else `Permanent` before more
+    /// is read. A redirect is not followed. No error quotes the bytes.
     pub(crate) async fn download(
         &self,
         url: Url,

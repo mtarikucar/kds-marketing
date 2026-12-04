@@ -269,12 +269,14 @@ pub struct OrderOffer {
 pub enum ModelTool {
     /// A message to the customer.
     Reply { text: String },
-    /// A quote: `amount` in whole units of the workspace's currency, what it rests on, and the
-    /// message stating it.
+    /// A quote: `amount` in whole units of the workspace's currency, what it rests on, the
+    /// message stating it, and whether it prices a request that changed since this customer's
+    /// last quote (`new_request`: another figure, more people, a different style or size).
     Quote {
         amount: i64,
         basis: String,
         text: String,
+        new_request: bool,
     },
     /// The conversation goes to a person: why (a code of [`HAND_OVER_REASONS`]), a summary for
     /// the person, and a line for the customer when the model wrote one.
@@ -306,11 +308,13 @@ impl std::fmt::Debug for ModelTool {
                 amount,
                 basis,
                 text,
+                new_request,
             } => f
                 .debug_struct("Quote")
                 .field("amount", amount)
                 .field("basis", basis)
                 .field("text", text)
+                .field("new_request", new_request)
                 .finish(),
             ModelTool::HandOver {
                 reason,

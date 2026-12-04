@@ -9,10 +9,11 @@
 //! or keyword answer, TikTok's automatic messages), a third-party tool and a late echo of Jeeta's
 //! own send all come back as echoes. An echo is a person's only when it is linked to no send of
 //! Jeeta's, no send of Jeeta's in the conversation with the same text was made within
-//! [`OWN_ECHO_WINDOW`] of it, it came more than [`AUTOMATION_GAP`] after the customer's message
-//! it follows (an automation answers within a second or two, a person does not), and its event
-//! carries no automation's marker ([`automation_marker`]). A Messenger echo is no person's: what
-//! its echoes look like is not known yet.
+//! [`OWN_ECHO_WINDOW`] of it (whatever became of that send: sent, in flight, of unknown outcome
+//! or failed), it came more than [`AUTOMATION_GAP`] after the customer's message it follows (an
+//! automation answers within a second or two, a person does not), and its event carries no
+//! automation's marker ([`automation_marker`]). A Messenger echo is no person's: what its echoes
+//! look like is not known yet.
 //!
 //! The consumer (whether an Instagram or TikTok echo answers the customer) and the automatic
 //! replies (whether a person is there, and how the model reads the business's messages) both read
@@ -22,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 
 use jt_connector::Provider;
 use jt_inbox::{
-    Author, Channel, Conversation, Direction, Message, MessageId, conversation_channel,
+    Author, Channel, Conversation, Direction, Message, MessageId, MsgStatus, conversation_channel,
 };
 use serde_json::Value;
 use time::{Duration, OffsetDateTime};
@@ -109,8 +110,12 @@ fn same_text(a: &str, b: &str) -> bool {
 pub(crate) struct Around {
     channel: Option<Channel>,
     messages: Vec<Message>,
-    /// Jeeta's own sends among the messages (an outbox row), `true` for an automatic reply's (its
-    /// intent names `auto_reply`).
+    /// Jeeta's own sends of the same time that no provider id is bound to yet (held, in flight, of
+    /// unknown outcome, failed): weighed for an echo's text ([`Echo::own_text_lately`]) and for
+    /// a person's reply on its way ([`Around::person_wrote_after`]), never shown as sent.
+    unbound: Vec<Message>,
+    /// Jeeta's own sends among the messages and the unbound ones (an outbox row), `true` for an
+    /// automatic reply's (its intent names `auto_reply`).
     sends: HashMap<MessageId, bool>,
     /// The echoes among the messages whose events carry an automation's marker.
     marked: HashSet<MessageId>,
@@ -119,29 +124,35 @@ pub(crate) struct Around {
 impl Around {
     /// Conversation `c`'s messages that arrived or left us since `from` (and [`OWN_ECHO_WINDOW`]
     /// before it, what the rule weighs a message at `from` against), the latest
-    /// [`MAX_INBOX_PAGE`]: one indexed read bounded by the time (`MessageRepo::sent_since`), then
-    /// [`Around::of`].
+    /// [`MAX_INBOX_PAGE`], and Jeeta's sends of the same time no provider id is bound to yet: two
+    /// indexed reads bounded by the time (`MessageRepo::sent_since`,
+    /// `MessageRepo::unbound_since`), then [`Around::of`].
     pub(crate) async fn read(
         r: &mut dyn TenantRepos,
         c: &Conversation,
         from: OffsetDateTime,
     ) -> Result<Around, AppError> {
-        let messages = r
+        let since = from - OWN_ECHO_WINDOW;
+        let messages = r.messages().sent_since(c.id, since, MAX_INBOX_PAGE).await?;
+        let unbound = r
             .messages()
-            .sent_since(c.id, from - OWN_ECHO_WINDOW, MAX_INBOX_PAGE)
+            .unbound_since(c.id, since, MAX_INBOX_PAGE)
             .await?;
-        Around::of(r, &c.kind_key, messages).await
+        Around::of(r, &c.kind_key, messages, unbound).await
     }
 
-    /// `messages` of a conversation of kind `kind_key`, with the outbox rows of its outbound ones
-    /// (one read) and the events of its echoes (one read).
+    /// `messages` of a conversation of kind `kind_key`, and Jeeta's sends no provider id is bound
+    /// to yet (`unbound`, weighed only), with the outbox rows of their outbound ones (one read)
+    /// and the events of the echoes (one read).
     pub(crate) async fn of(
         r: &mut dyn TenantRepos,
         kind_key: &str,
         messages: Vec<Message>,
+        unbound: Vec<Message>,
     ) -> Result<Around, AppError> {
         let outbound: Vec<MessageId> = messages
             .iter()
+            .chain(&unbound)
             .filter(|m| m.direction == Direction::Outbound)
             .map(|m| m.id)
             .collect();
@@ -192,6 +203,7 @@ impl Around {
         Ok(Around {
             channel: conversation_channel(kind_key),
             messages,
+            unbound,
             sends,
             marked,
         })
@@ -209,9 +221,17 @@ impl Around {
         Around {
             channel,
             messages,
+            unbound: Vec::new(),
             sends,
             marked,
         }
+    }
+
+    /// [`Around::of_parts`] with Jeeta's `unbound` sends (each in `sends` too), for a test.
+    #[cfg(test)]
+    pub(crate) fn with_unbound(mut self, unbound: Vec<Message>) -> Around {
+        self.unbound = unbound;
+        self
     }
 
     /// The messages read, in chronological order.
@@ -249,7 +269,7 @@ impl Around {
         let echo = Echo {
             linked: false,
             marked: self.marked.contains(&m.id),
-            own_text_lately: self.messages.iter().any(|o| {
+            own_text_lately: self.messages.iter().chain(&self.unbound).any(|o| {
                 o.id != m.id
                     && self.sends.contains_key(&o.id)
                     && (m.at - o.at).abs() <= OWN_ECHO_WINDOW
@@ -280,6 +300,20 @@ impl Around {
             .filter(|m| self.writer(m) == Some(Writer::Person))
             .map(|m| m.at)
             .max()
+    }
+
+    /// Whether a person of the business wrote after `after`: a message that went out and the rule
+    /// takes for a person's, or a reply of theirs from the panel still on its way (held, sending,
+    /// of unknown outcome; never one that failed or was refused, nor an automatic reply a person
+    /// approved).
+    pub(crate) fn person_wrote_after(&self, after: OffsetDateTime) -> bool {
+        self.person_last_at(Some(after)).is_some()
+            || self.unbound.iter().any(|m| {
+                m.at > after
+                    && matches!(m.author, Author::Human(_))
+                    && self.sends.get(&m.id) != Some(&true)
+                    && !matches!(m.status, MsgStatus::Failed | MsgStatus::Refused { .. })
+            })
     }
 }
 
@@ -499,6 +533,70 @@ mod tests {
             None,
             "handed back after it"
         );
+    }
+
+    /// The echo of a send of Jeeta's whose outcome is unknown (it timed out: no provider id bound
+    /// to it, never shown as sent) is no person's: the send is weighed whatever its status.
+    #[test]
+    fn the_echo_of_a_send_of_unknown_outcome_is_no_persons() {
+        let customer = at(Direction::Inbound, Author::Customer, "Fiyat?", 0);
+        let mut timed_out = at(
+            Direction::Outbound,
+            Author::Agent,
+            "Gerçekçi figür 6.000 TL'den başlıyor.",
+            30,
+        );
+        timed_out.status = jt_inbox::MsgStatus::Unknown;
+        let echo = at(
+            Direction::Outbound,
+            Author::System,
+            "Gerçekçi figür 6.000 TL'den başlıyor.",
+            50,
+        );
+        let around = Around::of_parts(
+            Some(Channel::InstagramDm),
+            vec![customer.clone(), echo.clone()],
+            [(timed_out.id, true)].into_iter().collect(),
+            HashSet::new(),
+        );
+        assert_eq!(around.writer(&echo), Some(Writer::Person), "unweighed");
+        let around = around.with_unbound(vec![timed_out]);
+        assert_eq!(around.writer(&echo), Some(Writer::Business));
+        assert_eq!(around.person_last_at(None), None);
+    }
+
+    /// A person's reply from the panel still on its way counts as their writing; one that failed,
+    /// and an automatic reply a person approved, do not.
+    #[test]
+    fn a_persons_reply_on_its_way_counts_as_their_writing() {
+        let user = jt_tenancy::UserId::new_v7();
+        let customer = at(Direction::Inbound, Author::Customer, "Merhaba", 0);
+        let reply = |status: jt_inbox::MsgStatus| {
+            let mut m = at(Direction::Outbound, Author::Human(user), "Bakıyorum", 60);
+            m.status = status;
+            m
+        };
+        for (status, auto, counts) in [
+            (jt_inbox::MsgStatus::Queued, false, true),
+            (jt_inbox::MsgStatus::Unknown, false, true),
+            (jt_inbox::MsgStatus::Failed, false, false),
+            (jt_inbox::MsgStatus::Queued, true, false),
+        ] {
+            let m = reply(status.clone());
+            let around = Around::of_parts(
+                Some(Channel::WhatsApp),
+                vec![customer.clone()],
+                [(m.id, auto)].into_iter().collect(),
+                HashSet::new(),
+            )
+            .with_unbound(vec![m]);
+            assert_eq!(
+                around.person_wrote_after(OffsetDateTime::UNIX_EPOCH),
+                counts,
+                "{status:?} auto {auto}"
+            );
+            assert!(!around.person_wrote_after(OffsetDateTime::UNIX_EPOCH + Duration::seconds(60)));
+        }
     }
 
     /// Meta's `app_id`, TikTok's automatic messages and a TikTok message sent through the API mark

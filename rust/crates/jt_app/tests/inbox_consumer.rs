@@ -3953,49 +3953,67 @@ async fn an_echo_with_a_link_preview_binds_to_the_send_it_echoes() {
 }
 
 /// What the business sent from the Messenger app answers nothing, as before: an echo is no proof
-/// that a person wrote (this one names the app that sent it, `app_id`), and what Messenger's
-/// echoes look like is not known yet. The conversation stays the agents', the customer's message
-/// stays their pending work, and the echo is filed as the business's.
+/// that a person wrote, and what Messenger's echoes look like is not known yet. Neither one that
+/// names the app that sent it (`app_id`) nor one that does not, a minute after the customer's
+/// message, turns the conversation theirs: the customer's message stays the agents' pending work,
+/// and the echo is filed as the business's.
 #[tokio::test]
 async fn a_messenger_echo_answers_nothing() {
-    let w = world().await;
-    let c = cap(&w, "messenger").await;
-    let asked = put(
-        &w,
-        Some(c),
-        Provider::Meta,
-        meta("messenger_messaging").remove(0),
-        0,
-    )
-    .await;
-    assert_eq!(run(&w).await.failed, 0);
-    // Left pending, as for an agent to answer.
-    w.uow.edit(move |s| {
-        for e in s.inbound_events.iter_mut() {
-            if e.event.id == asked {
-                e.event.processed_at = None;
+    for app_id in [true, false] {
+        let w = world().await;
+        let c = cap(&w, "messenger").await;
+        let mut asked = meta("messenger_messaging").remove(0);
+        asked.payload["occurred_at"] = json!(
+            w.owner_ctx
+                .now
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap()
+        );
+        let asked = put(&w, Some(c), Provider::Meta, asked, 0).await;
+        assert_eq!(run(&w).await.failed, 0);
+        // Left pending, as for an agent to answer.
+        w.uow.edit(move |s| {
+            for e in s.inbound_events.iter_mut() {
+                if e.event.id == asked {
+                    e.event.processed_at = None;
+                }
             }
+        });
+        let mut echo = meta("messenger_messaging").remove(1);
+        assert_eq!(echo.payload["messaging"]["message"]["app_id"], 1);
+        if !app_id {
+            echo.payload["messaging"]["message"]
+                .as_object_mut()
+                .unwrap()
+                .remove("app_id");
         }
-    });
-    let echo = meta("messenger_messaging").remove(1);
-    assert_eq!(echo.payload["messaging"]["message"]["app_id"], 1);
-    put(&w, Some(c), Provider::Meta, echo, 60).await;
-    assert_eq!(run(&w).await.failed, 0);
-    let s = w.uow.snapshot();
-    assert_eq!(s.inbox.conversations[0].state, ConvState::Ours);
-    let echo = s
-        .inbox
-        .messages
-        .iter()
-        .find(|m| m.direction == Direction::Outbound)
-        .unwrap();
-    assert_eq!(echo.author, Author::System);
-    assert!(
-        s.inbound_events
+        echo.payload["occurred_at"] = json!(
+            (w.owner_ctx.now + Duration::seconds(60))
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap()
+        );
+        put(&w, Some(c), Provider::Meta, echo, 60).await;
+        assert_eq!(run(&w).await.failed, 0);
+        let s = w.uow.snapshot();
+        assert_eq!(
+            s.inbox.conversations[0].state,
+            ConvState::Ours,
+            "app_id {app_id}"
+        );
+        let echo = s
+            .inbox
+            .messages
             .iter()
-            .any(|e| e.event.id == asked && e.event.processed_at.is_none()),
-        "still the agents' pending work"
-    );
+            .find(|m| m.direction == Direction::Outbound)
+            .unwrap();
+        assert_eq!(echo.author, Author::System);
+        assert!(
+            s.inbound_events
+                .iter()
+                .any(|e| e.event.id == asked && e.event.processed_at.is_none()),
+            "app_id {app_id}: still the agents' pending work"
+        );
+    }
 }
 
 /// An Instagram echo answers the customer only when a person wrote it, by the one rule: one

@@ -626,6 +626,8 @@ pub(crate) fn reason_words(code: Option<&str>) -> &'static str {
         "outside_active_hours" => "Çalışma saatleri dışında",
         "failed" => "Otomatik yanıt şu an yanıt üretemedi",
         "requote" => "Müşteri ikinci bir teklif istedi",
+        "quote_limit" => "Müşteriye üç teklif verildi, yenisi size soruluyor",
+        "requote_lower" => "Aynı istek için daha düşük bir teklif verilecekti",
         "human_quoted" => "Fiyatı ekipten biri konuşmuştu",
         "response_overdue" => "Müşteri zamanında yanıt alamadı",
         "text_too_long" => "Hazırlanan yanıt tek mesaja sığmadı",

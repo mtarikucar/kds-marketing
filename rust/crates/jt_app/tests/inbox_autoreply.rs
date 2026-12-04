@@ -264,6 +264,17 @@ fn quote(amount: i64, text: &str) -> ModelResult {
         amount,
         basis: "küçük tek parça".into(),
         text: text.into(),
+        new_request: false,
+    })
+}
+
+/// A quote of `amount` for a request that changed since the customer's last quote.
+fn new_quote(amount: i64, text: &str) -> ModelResult {
+    tool(ModelTool::Quote {
+        amount,
+        basis: "istek değişti".into(),
+        text: text.into(),
+        new_request: true,
     })
 }
 
@@ -655,8 +666,10 @@ async fn a_quote_above_the_range_is_not_sent_and_asks_the_owner() {
     assert_eq!(runs(&t)[0].outcome, RunOutcome::HandedOver);
 }
 
+/// For the same request a new quote is never lower than the last one: the model is asked again,
+/// told so, and the price it gave stands; nothing lower goes out.
 #[tokio::test]
-async fn a_second_quote_on_the_journey_asks_the_owner() {
+async fn an_unchanged_request_is_not_requoted_lower() {
     let t = setup().await;
     inbound(&t, 0, 0).await;
     t.model.answer(quote(1_250, "Teklifimiz 1.250 TL."));
@@ -664,11 +677,109 @@ async fn a_second_quote_on_the_journey_asks_the_owner() {
     job(&t, due(0)).await;
     inbound(&t, 2, 60).await;
     t.model.answer(quote(1_100, "Size özel 1.100 TL."));
+    let stands = "Teklifimiz 1.250 TL olarak geçerli; siparişe geçelim mi?";
+    t.model.answer(reply(stands));
+    t.meta.push_send_text(accepted());
     job(&t, due(60)).await;
-    assert_eq!(texts_sent(&t).len(), 1);
-    assert_eq!(t.w.uow.snapshot().inbox.quotes.len(), 1);
-    assert_eq!(reasons(&t, "inbox.autoreply.refused"), ["requote"]);
+    let note = t.model.requests()[2].system_note.clone().unwrap();
+    assert!(
+        note.contains("For the same request a new quote is never lower"),
+        "{note}"
+    );
+    assert_eq!(texts_sent(&t), ["Teklifimiz 1.250 TL.", stands]);
+    assert_eq!(t.w.uow.snapshot().inbox.quotes.len(), 1, "no lower quote");
+    assert_eq!(reasons(&t, "inbox.autoreply.refused"), ["requote_lower"]);
+    assert!(t.w.entries("inbox.autoreply.needs_owner").is_empty());
+    // Asked again and still lower: it is not sent, and the owner is asked why.
+    inbound_as(&t, "wamid.TEST-LOWER-2", 120).await;
+    t.model.answer(quote(1_000, "Size 1.000 TL."));
+    t.model.answer(quote(1_050, "Size 1.050 TL."));
+    t.model.answer(quote(1_080, "Size 1.080 TL."));
+    job(&t, due(120)).await;
+    assert_eq!(t.w.uow.snapshot().inbox.quotes.len(), 1, "no lower quote");
+    assert_eq!(texts_sent(&t).len(), 2);
+    assert_eq!(
+        reasons(&t, "inbox.autoreply.needs_owner"),
+        ["requote_lower"]
+    );
+}
+
+/// The customer's request changes (another figure, a different size): the assistant quotes the
+/// new request itself, without asking anyone, within the range, higher or lower than before.
+#[tokio::test]
+async fn a_changed_request_is_quoted_again_without_a_hand_over() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(quote(1_250, "Teklifimiz 1.250 TL."));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    inbound(&t, 2, 60).await;
+    t.model
+        .answer(new_quote(2_400, "İki parça için teklifimiz 2.400 TL."));
+    t.meta.push_send_text(accepted());
+    job(&t, due(60)).await;
+    inbound_as(&t, "wamid.TEST-SMALLER-1", 120).await;
+    t.model
+        .answer(new_quote(1_100, "Daha küçük boy için teklifimiz 1.100 TL."));
+    t.meta.push_send_text(accepted());
+    job(&t, due(120)).await;
+    assert_eq!(
+        texts_sent(&t),
+        [
+            "Teklifimiz 1.250 TL.",
+            "İki parça için teklifimiz 2.400 TL.",
+            "Daha küçük boy için teklifimiz 1.100 TL."
+        ]
+    );
+    let amounts: Vec<i64> =
+        t.w.uow
+            .snapshot()
+            .inbox
+            .quotes
+            .iter()
+            .map(|q| q.quote.amount_minor)
+            .collect();
+    assert_eq!(amounts, [125_000, 240_000, 110_000]);
+    assert!(reasons(&t, "inbox.autoreply.refused").is_empty());
+    assert!(t.w.entries("inbox.autoreply.needs_owner").is_empty());
+    // The model is told it prices the customer's request itself, and may quote a new one.
+    let fixed = &t.model.requests()[0].system_fixed;
+    assert!(
+        fixed.contains(
+            "You give this customer's own price yourself, with the `quote` tool: no \
+             person needs to price it."
+        ),
+        "{fixed}"
+    );
+    assert!(fixed.contains("give a new quote for the new request with `new_request` true"));
+}
+
+/// Three quotes in a journey are the most: a fourth, even for a changed request, asks the owner.
+#[tokio::test]
+async fn a_fourth_quote_asks_the_owner() {
+    let t = setup().await;
+    inbound(&t, 0, 0).await;
+    t.model.answer(quote(1_250, "Teklifimiz 1.250 TL."));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    for (i, (amount, text)) in [
+        (2_400, "İki parça için teklifimiz 2.400 TL."),
+        (3_500, "Üç parça için teklifimiz 3.500 TL."),
+        (4_500, "Dört parça için teklifimiz 4.500 TL."),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let tick = 60 * (i as i64 + 1);
+        inbound_as(&t, &format!("wamid.TEST-MORE-{i}"), tick).await;
+        t.model.answer(new_quote(amount, text));
+        t.meta.push_send_text(accepted());
+        job(&t, due(tick)).await;
+    }
+    assert_eq!(t.w.uow.snapshot().inbox.quotes.len(), 3);
+    assert_eq!(texts_sent(&t).len(), 3, "the fourth is not sent");
     asked_the_owner(&t);
+    assert_eq!(reasons(&t, "inbox.autoreply.needs_owner"), ["quote_limit"]);
 }
 
 #[tokio::test]
@@ -3900,6 +4011,11 @@ async fn the_last_attempt_keeps_to_the_runs_own_clock_not_the_ticks() {
         } else {
             assert!(texts_sent(&t).is_empty(), "the refused reply is not sent");
             asked_the_owner(&t);
+            assert_eq!(
+                reasons(&t, "inbox.autoreply.needs_owner"),
+                ["price_without_quote"],
+                "asked for the reply the rules refused"
+            );
         }
     }
 }
@@ -3927,6 +4043,10 @@ async fn the_last_attempt_and_the_check_keep_within_the_days_calls() {
     );
     assert!(texts_sent(&t).is_empty(), "the refused reply is not sent");
     asked_the_owner(&t);
+    assert_eq!(
+        reasons(&t, "inbox.autoreply.needs_owner"),
+        ["price_without_quote"]
+    );
     // The workspace's calls spent while the model thinks: the check is not made, and the reply
     // is not sent unchecked.
     let t = setup().await;
@@ -3959,6 +4079,16 @@ async fn the_last_attempt_and_the_check_keep_within_the_days_calls() {
     job(&t, due(0)).await;
     assert_eq!(t.model.requests().len(), 1);
     assert!(t.model.judged().is_empty(), "no check past the limit");
+    // The owner is asked for the limit itself, and the answer's run says so.
+    asked_the_owner(&t);
+    assert_eq!(
+        reasons(&t, "inbox.autoreply.needs_owner"),
+        ["limit_workspace"]
+    );
+    assert_eq!(
+        run_rows(&t).last().cloned(),
+        Some((RunOutcome::HandedOver, Some("limit_workspace".into())))
+    );
     assert!(
         !texts_sent(&t)
             .iter()
@@ -8618,6 +8748,133 @@ async fn after_a_persons_price_the_cards_prices_are_not_stated() {
         "{facts}"
     );
     assert!(facts.contains("8000 TRY"), "{facts}");
+}
+
+/// The assistant's own words give the customer no price of their own: after it said the cards'
+/// "from 6.000", a later "6.000 TL" for this customer's figure is no price already given, and the
+/// check is told only the cards' prices (it may state them for what the cards say they are for).
+/// Nor does an automation's echo give one: an amount an instant answer stated is refused by the
+/// rules in a reply.
+#[tokio::test]
+async fn the_assistants_and_an_automations_amounts_are_no_price_given_to_the_customer() {
+    let (t, ig) = studio().await;
+    customer_writes(&t, ig, "G-1", 0, "Gerçekçi figür kaça olur?").await;
+    let cards = "Gerçekçi figür 6.000 TL'den başlıyor, detaya göre 15.000 TL'ye kadar çıkıyor.";
+    t.model.answer(reply(cards));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    assert_eq!(texts_sent(&t), [cards]);
+    customer_writes(&t, ig, "G-2", 120, "Gerçekçi olsun, fotoğrafı da bu.").await;
+    t.model.answer(reply("Bu figür 6.000 TL olur."));
+    t.meta.push_send_text(accepted());
+    job(&t, due(120)).await;
+    let facts = &t.model.judged()[1].facts;
+    assert!(
+        facts.contains(jt_app::usecases::inbox::autoreply::CARD_PRICES),
+        "{facts}"
+    );
+    assert!(
+        !facts.contains("the business already gave this customer"),
+        "the assistant's own 6.000 is no price given: {facts}"
+    );
+    // An instant answer of the platform's states an amount; a reply repeating it is refused.
+    customer_writes(&t, ig, "G-3", 300, "Kampanya var mı?").await;
+    from_the_instagram_app(&t, ig, "G-AUTO", 302, "Kampanyada tüm figürler 4.999 TL!").await;
+    customer_writes(&t, ig, "G-4", 330, "Benimki de mi?").await;
+    t.model.answer(reply("Evet, seninki de 4.999 TL olur."));
+    t.model.answer(reply(
+        "Kampanya ayrıntısını kartlarımızda göremiyorum; hangi stil olsun?",
+    ));
+    t.meta.push_send_text(accepted());
+    let due = due_at(&t, ig).unwrap();
+    job(&t, due).await;
+    assert_eq!(
+        reasons(&t, "inbox.autoreply.refused"),
+        ["price_without_quote"],
+        "the rules refuse the automation's amount"
+    );
+    assert!(!texts_sent(&t).iter().any(|s| s.contains("4.999")));
+}
+
+/// After a person of the business priced this customer's figure (8.000), the assistant's own
+/// earlier "from 6.000" is no longer stateable: the rules refuse it in a reply, and the price
+/// the person gave passes again exactly.
+#[tokio::test]
+async fn after_a_persons_price_the_assistants_earlier_card_price_is_refused() {
+    let (t, ig) = studio().await;
+    customer_writes(&t, ig, "B-1", 0, "Gerçekçi figür kaça olur?").await;
+    let cards = "Gerçekçi figür 6.000 TL'den başlıyor, detaya göre 15.000 TL'ye kadar çıkıyor.";
+    t.model.answer(reply(cards));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    from_the_instagram_app(&t, ig, "B-OWNER", 120, "Senin fotoğrafınla 8.000 TL olur.").await;
+    customer_writes(&t, ig, "B-2", 180, "Fiyatı bir daha yazar mısın?").await;
+    t.model.answer(reply("Gerçekçi figür 6.000 TL."));
+    let given = "Senin figürün 8.000 TL.";
+    t.model.answer(reply(given));
+    t.meta.push_send_text(accepted());
+    job(&t, due(180)).await;
+    assert_eq!(
+        reasons(&t, "inbox.autoreply.refused"),
+        ["price_without_quote"],
+        "the rules refuse the assistant's earlier 6.000"
+    );
+    assert_eq!(texts_sent(&t).last().map(String::as_str), Some(given));
+    let facts = t.model.judged().last().unwrap().facts.clone();
+    assert!(facts.contains("8000 TRY"), "{facts}");
+    assert!(!facts.contains("6000 TRY"), "{facts}");
+}
+
+/// The echo of the assistant's reply whose send timed out (its outcome unknown, no provider id
+/// bound to it) comes 20 seconds later with no `app_id`: it is no person's. It does not answer
+/// the customer, opens no silence, and gives no price: the cards' prices stay open.
+#[tokio::test]
+async fn the_echo_of_a_send_that_timed_out_is_no_persons() {
+    let (t, ig) = studio().await;
+    quiet(&t, Some(30)).await;
+    customer_writes(&t, ig, "U-1", 0, "Gerçekçi figür kaça olur?").await;
+    let cards = "Gerçekçi figür 6.000 TL'den başlıyor; hangi stil olsun?";
+    t.model.answer(reply(cards));
+    t.meta
+        .push_send_text(Err(jt_connector::ConnectorError::unknown("timed out")));
+    job(&t, due(0)).await;
+    let sent =
+        t.w.uow
+            .snapshot()
+            .inbox
+            .messages
+            .into_iter()
+            .find(|m| m.body == cards)
+            .unwrap();
+    assert_eq!(sent.status, MsgStatus::Unknown);
+    assert_eq!(sent.external_id, None);
+    let before = conversation_on(&t, ig).state;
+    from_the_instagram_app(&t, ig, "U-ECHO", 27, cards).await;
+    assert_eq!(conversation_on(&t, ig).state, before, "it answers nothing");
+    customer_writes(&t, ig, "U-2", 120, "Stilize ne kadar?").await;
+    let due = due_at(&t, ig).unwrap();
+    assert!(
+        due <= consumed_at(120) + AUTOREPLY_SETTLE,
+        "no silence: {due}"
+    );
+    let stylised = "Stilize figür 3.499 TL.";
+    t.model.answer(reply(stylised));
+    t.meta.push_send_text(accepted());
+    job(&t, due).await;
+    assert_eq!(texts_sent(&t).last().map(String::as_str), Some(stylised));
+    let note = t.model.requests()[1]
+        .system_note
+        .clone()
+        .unwrap_or_default();
+    assert!(
+        !note.contains("A price was already given to this customer"),
+        "no person priced: {note}"
+    );
+    assert!(
+        !t.model.requests()[1]
+            .system_workspace
+            .contains("A person on the team already discussed the price")
+    );
 }
 
 /// The business shares one of its stories from the Instagram app, writes a line, and the

@@ -114,6 +114,7 @@ async fn a_request_sends_the_documented_headers_and_body() {
             amount: 1250,
             basis: "one small piece, unpainted".into(),
             text: "Teklifimiz 1.250 TL.".into(),
+            new_request: false,
         })
     );
     assert_eq!(answer.usage.input_tokens, 120);

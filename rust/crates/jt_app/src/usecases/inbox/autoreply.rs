@@ -77,7 +77,7 @@
 //! passed on or that a person or the team will
 //! write (`rules::passes_on`). The customer's next message is answered as any other. The
 //! response-time job hands no served conversation over either (`kept_overdue`). What the agent may
-//! say does not change: the rules, the check, the range, the one quote and the discount steps hold
+//! say does not change: the rules, the check, the range, the quotes and the discount steps hold
 //! as they do; only a person's own take-over (or a lost journey, or a departing member) changes who
 //! holds a conversation. A conversation an automatic
 //! hand-over gave to a person before (migration `0051_auto_reply_reenter`) comes back to the
@@ -101,9 +101,11 @@
 //!
 //! **What may be said of money.** A text that is not a quote may state the business's prices
 //! exactly as the price cards state them (a list price, a "from" price, a range: [`CARD_PRICES`])
-//! and a price the business already gave this customer (`known_amounts`,
-//! `rules::check_reply_known`); the price of this customer's own request is a quote
-//! ([`OWN_PRICE`]). The fixed instructions and the second check's facts say the same
+//! and a price the business already gave this customer (`given_prices`: one a person of the
+//! business wrote, by `presence`'s rule, a quote that went out, or the owner's notes on the
+//! customer; never the assistant's own words, an automation's or the business's other messages,
+//! whose amounts are no more than the cards' prices; `rules::check_reply_known`); the price of
+//! this customer's own request is a quote ([`OWN_PRICE`]). The fixed instructions and the second check's facts say the same
 //! (`reply_facts`); the server's rules let through only those amounts, the check reads the rest.
 //! The payment method may be named once the business named it.
 //!
@@ -276,10 +278,16 @@ customer. Answer, ask the customer what is missing, or use `hand_over`.
 - Follow the standard path: greet; find out what is wanted (who or what it is for, the style, the \
 size, the deadline, a photo when one helps); then quote within the price range, using the \
 \"Standart iş ve fiyat\" card to place the request in the range; state production and delivery \
-time only as the cards give them; then move to the order.
+time only as the cards give them; then move to the order. You give this customer's own price \
+yourself, with the `quote` tool: no person needs to price it.
 - Prices: in a `reply` you may state {card_prices} (unless the note on this conversation says \
 otherwise), and {given_prices}. {own_price}, with the `quote` tool, whose message states that one \
 amount: never in a `reply`.
+- A quote prices the request it was given for. When the customer's request changes (another \
+figure, more people, a pet added, a different style or size), give a new quote for the new \
+request with `new_request` true, within the price range. At most three quotes in a conversation: \
+after that, use `hand_over`. For the same request a new quote is never lower than the last one: a \
+lower price goes only through the business's own discount policy, when it has one.
 - {numbers}
 - Never mention a discount or a payment term outside what the business already said.
 - The ordinary steps of a sale are yours: confirming a design, choosing between options, saying \
@@ -1111,11 +1119,11 @@ struct Snapshot {
     /// The order tool is offered: a reply may ask for the payment method
     /// ([`rules::Reading::Ordering`]).
     ordering: bool,
-    /// The business named the payment method to this customer ([`known_amounts`]): a reply may
+    /// The business named the payment method to this customer ([`names_payment`]): a reply may
     /// too, as while ordering.
     paying: bool,
-    /// The prices the business already gave this customer, in minor units ([`known_amounts`]): a
-    /// reply may state them again.
+    /// The prices the business already gave this customer, in minor units ([`given_prices`]): a
+    /// person's or a quote's, which a reply may state again.
     known: Vec<i64>,
     /// The customer's latest messages ask about a price ([`asks_price`]).
     asks_price: bool,
@@ -1128,6 +1136,10 @@ struct Snapshot {
     /// quote that went out): the cards' prices may be stated. Otherwise only the prices given may
     /// ([`GIVEN_PRICES`]).
     cards_priced: bool,
+    /// The journey's quotes given to the customer ([`journey_quotes`]), oldest first: how many
+    /// the `quote` tool may still give ([`MAX_QUOTES`]) and the last price a new quote for the same
+    /// request may not go below.
+    quotes: Vec<GivenQuote>,
     /// Which of the run's drafts is the answer now: its model call's number, from 1.
     draft: u32,
     /// The drafts of this run the server's rules or the check refused, in order: what the owner's
@@ -1467,7 +1479,10 @@ pub async fn work(
                 && tokio::time::Instant::now() < run_end
                 && room_for(deps, &ctx, &snapshot, 2).await?
             {
-                request.system_note = Some(with_state(check_repair(objection.as_ref())));
+                request.system_note = Some(with_state(check_repair(
+                    objection.as_ref(),
+                    snapshot.cards_priced,
+                )));
                 asked_again = true;
                 asked += 1;
                 let next = unlabelled(model.answer(&request).await);
@@ -1762,19 +1777,28 @@ pub async fn work(
 /// which it may copy, and which must never reach a customer.
 fn without_sender_line(text: &str) -> String {
     let mut rest = text.trim_start();
-    // Each such line closes on its own line; one never closed is the model's own words.
-    while let Some(label) = rest.strip_prefix(SENDER_LINE_START) {
+    // Each such line closes on its own line (a colon after it is the label's too); one never
+    // closed is the model's own words.
+    while let Some(label) = SENDER_LINE_STARTS
+        .iter()
+        .find_map(|start| rest.strip_prefix(start))
+    {
         let line = label.split('\n').next().unwrap_or_default();
         match line.find(']') {
-            Some(close) => rest = label[close + 1..].trim_start(),
+            Some(close) => {
+                let after = &label[close + 1..];
+                let after = after.strip_prefix(':').unwrap_or(after);
+                rest = after.trim_start();
+            }
             None => break,
         }
     }
     rest.to_owned()
 }
 
-/// How every sender line of the history starts ([`sender_label`]).
-const SENDER_LINE_START: &str = "[The business's message";
+/// How every sender line of the history starts ([`sender_label`]), and the same with the
+/// typographic apostrophe a model may write it with.
+const SENDER_LINE_STARTS: [&str; 2] = ["[The business's message", "[The business\u{2019}s message"];
 
 /// The model's `answer` with every text it would send cleared of a leading sender line
 /// ([`without_sender_line`]), whichever tool carries it.
@@ -1822,16 +1846,20 @@ fn one_paragraph(text: &str) -> String {
 /// check gave one, and what to do about its kind ([`CheckCategory`]): for a price, the quote for
 /// this customer's own price or the cards' prices as they state them; for a commitment, only the
 /// cards' times; for a promise to write back, an answer or a question instead; and so on.
-fn check_repair(objection: Option<&Objection>) -> String {
+fn check_repair(objection: Option<&Objection>, cards: bool) -> String {
     let why = objection
         .and_then(|o| o.reason.as_deref())
         .map(|o| format!(" ({})", one_paragraph(o)))
         .unwrap_or_default();
     let what = match objection.and_then(|o| o.category) {
-        Some(CheckCategory::Price) => format!(
+        Some(CheckCategory::Price) if cards => format!(
             "It stated a price this message may not state. {OWN_PRICE}: answer with `quote` \
              (one amount, within the price range) when the customer is to get it now. Otherwise \
              state only {CARD_PRICES}, or no price at all."
+        ),
+        Some(CheckCategory::Price) => format!(
+            "It stated a price this message may not state. {OWN_PRICES_GIVEN} State only {GIVEN}, \
+             or no price at all."
         ),
         Some(CheckCategory::Commitment) => "It committed to a delivery or production time or \
              date the cards do not give. State only the times the cards give, as they give them; \
@@ -1964,6 +1992,8 @@ impl Refused {
                     "teklif metninde tutarı tam bir kez yazmadı ya da başka bir tutar yazdı"
                 }
                 "requote" => "ikinci bir teklif vermeye çalıştı",
+                "quote_limit" => "üç tekliften sonra yeni bir teklif vermeye çalıştı",
+                "requote_lower" => "aynı istek için öncekinden düşük bir teklif vermeye çalıştı",
                 "human_quoted" => "ekipten birinin fiyat konuştuğu sohbette teklif vermeye çalıştı",
                 "price_without_quote" if *money => {
                     "kartlarda olmayan bir tutarı teklif dışında yazdı"
@@ -2329,7 +2359,7 @@ fn line_fate(
                 repeat,
             },
             Verdict::Refused => LineFate::Judge,
-            Verdict::Unavailable => LineFate::Unchecked,
+            Verdict::Unavailable | Verdict::OverLimit(_) => LineFate::Unchecked,
             Verdict::None => rule(),
         },
         _ => rule(),
@@ -2355,6 +2385,19 @@ said. Digits are allowed only in the forms your instructions list; write any oth
 words. The price of this customer's own request is given only with `quote`; a price the cards \
 state you may state exactly as they state it, and a price the business already gave this customer \
 exactly as it gave it. Use `hand_over` only for a request outside the standard.";
+/// [`REPAIR_TAIL`] once a price was given to this customer (a person's, or a quote's): the cards'
+/// prices are no longer for a reply ([`Snapshot::cards_priced`]).
+const REPAIR_TAIL_GIVEN: &str = "Write your answer again without them and keep the rest of what \
+it said. Digits are allowed only in the forms your instructions list; write any other number in \
+words. A price was already given to this customer: state none of the cards' prices, only a price \
+the business already gave this customer, exactly as it gave it. Use `hand_over` only for a \
+request outside the standard.";
+/// What the model is told of this customer's own price once one was given (a person's, or a
+/// quote's): no card price, no new price ([`check_repair`]).
+const OWN_PRICES_GIVEN: &str = "A price was already given to this customer: the cards' prices are \
+no longer stated, and no new price is offered.";
+/// The prices a text may state once a price was given to this customer ([`check_repair`]).
+const GIVEN: &str = "a price the business already gave this customer, exactly as it gave it";
 
 /// What a refused part is, as the model is told.
 fn part_kind_text(kind: rules::PartKind) -> &'static str {
@@ -2369,9 +2412,16 @@ fn part_kind_text(kind: rules::PartKind) -> &'static str {
 }
 
 /// The repair's note for the refused `parts` of the model's own reply: each part (at most
-/// [`MAX_REPAIR_PARTS`]) and what it is, between [`REPAIR_LEAD`] and [`REPAIR_TAIL`].
-fn repair_line(parts: &[rules::RefusedPart]) -> String {
-    format!("{REPAIR_LEAD} {}. {REPAIR_TAIL}", named_parts(parts))
+/// [`MAX_REPAIR_PARTS`]) and what it is, between [`REPAIR_LEAD`] and [`REPAIR_TAIL`] (or, once a
+/// price was given to this customer and the cards' prices are closed (`cards` false),
+/// [`REPAIR_TAIL_GIVEN`]).
+fn repair_line(parts: &[rules::RefusedPart], cards: bool) -> String {
+    let tail = if cards {
+        REPAIR_TAIL
+    } else {
+        REPAIR_TAIL_GIVEN
+    };
+    format!("{REPAIR_LEAD} {}. {tail}", named_parts(parts))
 }
 
 /// The refused `parts`, each (at most [`MAX_REPAIR_PARTS`]) quoted with what it is.
@@ -2420,6 +2470,13 @@ discount or a payment term that neither the cards state nor the business gave th
 price of this customer's own request is given only with `quote` (one amount, within the price \
 range). Answer now with `quote`, with a `reply` that states no amount but the cards' prices \
 exactly as the cards state them, or, only for a request outside the standard, with `hand_over`.";
+/// [`MONEY_REPAIR`] once a price was given to this customer (a person's, or a quote's): no card
+/// price is suggested ([`Snapshot::cards_priced`]).
+const MONEY_REPAIR_GIVEN: &str = "Your previous answer was not sent: it stated a price, an amount, \
+a discount or a payment term the business did not give this customer. A price was already given \
+to this customer: the cards' prices are no longer stated, and no new price is offered. Answer now \
+with a `reply` that states no amount but a price the business already gave this customer, exactly \
+as it gave it, or, only for a request outside the standard, with `hand_over`.";
 /// What the model is told after a reply that passed the matter on ([`rules::passes_on`]).
 const PASSED_ON_REPAIR: &str = "Your previous answer was not sent: it said that the matter was \
 passed on, or that the team or a person will write. You keep this conversation: answer the \
@@ -2498,6 +2555,12 @@ fn sentences(text: &str) -> Vec<&str> {
 /// What the model is told when it asks for a discount with no quote of its own to discount.
 const NO_QUOTE_TO_DISCOUNT: &str = "There is no quote of yours to discount in this conversation. \
 If the customer asks for the price, use `quote`; otherwise answer in words, without bargaining.";
+/// What the model is told after a quote lower than the last one for the same request.
+const REQUOTE_LOWER_REPAIR: &str = "Your previous answer was not sent: it quoted this customer's \
+same request lower than the last quote they got. For the same request a new quote is never lower: \
+a lower price goes only through the business's own discount policy. Answer again: keep to the \
+price given, or, when the customer's request really changed (another figure, more people, a pet \
+added, a different style or size), quote the new request with `new_request` true.";
 /// What the model is told when it asks for a discount the customer did not ask for.
 const UNPROMPTED_DISCOUNT: &str = "The customer did not bargain: never offer a discount they did \
 not ask for. Answer their message.";
@@ -2532,13 +2595,29 @@ fn repair_note(answer: &ModelAnswer, s: &Snapshot, year: i32) -> Option<Repair> 
             let parts = s.refused(text, year);
             let money = states_money_parts(&parts);
             Some(Repair {
-                note: if money {
-                    MONEY_REPAIR.to_owned()
-                } else {
-                    repair_line(&parts)
+                note: match (money, s.cards_priced) {
+                    (true, true) => MONEY_REPAIR.to_owned(),
+                    (true, false) => MONEY_REPAIR_GIVEN.to_owned(),
+                    (false, cards) => repair_line(&parts, cards),
                 },
                 refused: Some((refusal.key(), part_kinds(&parts))),
                 money,
+            })
+        }
+        (
+            ModelStop::ToolUse,
+            Some(ModelTool::Quote {
+                amount,
+                new_request,
+                ..
+            }),
+        ) if quote_refusal(s, &s.quotes, amount.checked_mul(100), *new_request)
+            == Some("requote_lower") =>
+        {
+            Some(Repair {
+                note: REQUOTE_LOWER_REPAIR.to_owned(),
+                refused: Some(("requote_lower", Vec::new())),
+                money: false,
             })
         }
         (ModelStop::ToolUse, Some(ModelTool::Discount { .. })) if !s.human_priced => {
@@ -2665,14 +2744,24 @@ async fn bargain(
     let Some(journey) = r.journeys().open_for(c.person_id).await? else {
         return Ok(None);
     };
+    // Each automatic quote, and whether a discount's step gave it.
     let mut automatic = Vec::new();
     for q in r.quotes().list(journey.id).await? {
-        if r.auto_reply().run_by_quote(q.id).await?.is_some() {
-            automatic.push(q);
+        if let Some(run) = r.auto_reply().run_by_quote(q.id).await? {
+            let step = run
+                .reason
+                .as_deref()
+                .is_some_and(|r| r.starts_with("discount_"));
+            automatic.push((q, step));
         }
     }
-    automatic.sort_by_key(|q| (q.created_at, q.id));
-    let (Some(original), Some(current)) = (automatic.first(), automatic.last()) else {
+    automatic.sort_by_key(|(q, _)| (q.created_at, q.id));
+    // The steps are counted from the quote of the request as it now is: the latest the `quote`
+    // tool gave (a new request's quote starts them again), the current price the latest of all.
+    let (Some((original, _)), Some((current, _))) = (
+        automatic.iter().rev().find(|(_, step)| !step),
+        automatic.last(),
+    ) else {
         return Ok(None);
     };
     if current.quote.state != QuoteState::Sent
@@ -2810,17 +2899,22 @@ fn discount_message(lead: &str, price: i64, s: &Snapshot, year: i32) -> String {
     if s.fits(&both) { both } else { line }
 }
 
-/// Whether one more model call stays within the day's limits (see `prepare`).
-async fn within_limits(deps: &Deps, ctx: &Ctx, s: &Snapshot) -> Result<bool, AppError> {
-    room_for(deps, ctx, s, 1).await
-}
-
 /// Whether `calls` more model calls stay within the day's limits: a repair whose answer is
 /// checked takes two (the answer and its check), each counted as any call is.
 async fn room_for(deps: &Deps, ctx: &Ctx, s: &Snapshot, calls: u32) -> Result<bool, AppError> {
+    Ok(over_limit(deps, ctx, s, calls).await?.is_none())
+}
+
+/// The day's limit `calls` more model calls would pass (its code, `limit_*`), if any.
+async fn over_limit(
+    deps: &Deps,
+    ctx: &Ctx,
+    s: &Snapshot,
+    calls: u32,
+) -> Result<Option<&'static str>, AppError> {
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
     let today = today(r.as_mut(), &s.capability, Some(s.conversation.id), ctx.now).await?;
-    Ok(limit_after(today, calls).is_none())
+    Ok(limit_after(today, calls))
 }
 
 /// The day's model calls and spend so far, on `capability`'s local day at `now`: of
@@ -2950,14 +3044,17 @@ enum Verdict {
     Allowed,
     Refused,
     Unavailable,
+    /// Not asked: one more call would pass the day's limit with this code (`limit_*`).
+    OverLimit(&'static str),
 }
 
 impl Verdict {
-    /// The hand-over reason of a text the check did not allow.
+    /// The hand-over reason of a text the check did not allow: past a day's limit, that limit.
     fn refusal(self) -> Option<&'static str> {
         match self {
             Verdict::Refused => Some("judge_refused"),
             Verdict::Unavailable => Some("judge_unavailable"),
+            Verdict::OverLimit(limit) => Some(limit),
             Verdict::None | Verdict::Allowed => None,
         }
     }
@@ -3099,10 +3196,10 @@ async fn judge(
         text: delimited(text),
         max_tokens: JUDGE_MAX_TOKENS,
     };
-    // The check is a model call as any other: past the day's limits it is not asked, and nothing
-    // unchecked goes out.
-    if !within_limits(deps, ctx, s).await? {
-        return Ok((Verdict::Unavailable, None));
+    // The check is a model call as any other: past the day's limits it is not asked, nothing
+    // unchecked goes out, and the owner is asked for that limit.
+    if let Some(limit) = over_limit(deps, ctx, s, 1).await? {
+        return Ok((Verdict::OverLimit(limit), None));
     }
     let answered = model.judge(&request).await;
     let (verdict, usage) = match &answered {
@@ -3581,14 +3678,16 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
     let human_priced = human_priced(&around, journey.as_ref(), now.year());
     // A price was already given to this customer in the journey (a person's, or a quote that went
     // out): the cards' prices are no longer for the replies to state, only the prices given.
-    let quoted = match &journey {
-        Some(j) => quote_used(r.as_mut(), j.id).await?,
-        None => false,
+    let quotes = match &journey {
+        Some(j) => journey_quotes(r.as_mut(), j.id).await?,
+        None => Vec::new(),
     };
-    let cards_priced = !(human_priced || quoted);
+    let cards_priced = !human_priced && quotes.is_empty();
     let senders = Senders::of(&around, &messages);
     let customer_notes = customer_notes(r.as_mut(), &c).await?;
-    let (known, paying) = known_amounts(&messages, &customer_notes, now.year());
+    let quoted: Vec<i64> = quotes.iter().map(|q| q.amount_minor).collect();
+    let known = given_prices(&around, &customer_notes, &quoted, now.year());
+    let paying = names_payment(&messages, &customer_notes);
     let asks_price = history.last().is_some_and(|t| {
         let text: Vec<&str> = t
             .parts
@@ -3662,6 +3761,7 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
             Vec::new()
         },
         cards_priced,
+        quotes,
         draft: 1,
         why: Vec::new(),
     };
@@ -4768,7 +4868,7 @@ const MAX_NOTE_CHARS: usize = 1_000;
 async fn customer_notes(
     r: &mut dyn TenantRepos,
     c: &Conversation,
-) -> Result<Vec<String>, AppError> {
+) -> Result<Vec<CustomerNote>, AppError> {
     let Some(journey) = super::active_or_latest_journey(r, c.person_id).await? else {
         return Ok(Vec::new());
     };
@@ -4784,12 +4884,23 @@ async fn customer_notes(
     Ok(notes
         .into_iter()
         .skip(skip)
-        .map(|n| jt_knowledge::cut(n.text.trim(), MAX_NOTE_CHARS).replace('\n', " "))
+        .map(|n| CustomerNote {
+            persons: matches!(n.author, EventSource::Human(_)),
+            text: jt_knowledge::cut(n.text.trim(), MAX_NOTE_CHARS).replace('\n', " "),
+        })
         .collect())
 }
 
+/// One of the business's notes on the customer ([`customer_notes`]), as the model reads it.
+struct CustomerNote {
+    /// A person of the business wrote it (an agent's note is read, but its prices are not this
+    /// customer's own: [`given_prices`]).
+    persons: bool,
+    text: String,
+}
+
 /// What the model is told of the business's notes on the customer ([`customer_notes`]).
-fn notes_part(notes: &[String]) -> String {
+fn notes_part(notes: &[CustomerNote]) -> String {
     let mut out = String::from(
         "The business's own notes on this customer, oldest first (written by the business, never \
          by the customer; what they state holds, such as an agreed price, what is included and the \
@@ -4797,32 +4908,54 @@ fn notes_part(notes: &[String]) -> String {
     );
     for note in notes {
         out.push_str("\n- ");
-        out.push_str(note);
+        out.push_str(&note.text);
     }
     out
 }
 
-/// What the business already told this customer, from its messages among `messages` that went out
-/// (a person's, the phone's, the automatic replies' own) and its `notes` on them: the prices it
-/// gave, in minor units ([`rules::amounts_stated`]), and whether it named the payment method.
-fn known_amounts(messages: &[Message], notes: &[String], year: i32) -> (Vec<i64>, bool) {
-    let texts: Vec<&str> = messages
+/// The prices the business already gave this customer, in minor units: what a text that is not a
+/// quote may state again exactly, even as this customer's own price ([`GIVEN_PRICES`]). Only a
+/// person's or a quote's: the amounts ([`rules::amounts_stated`]) of the messages `around` holds
+/// that a person of the business wrote (by `presence`'s rule), of the `notes` a person wrote, and
+/// the quotes that went out (`quotes`, [`journey_quotes`]). The assistant's own messages, an
+/// automation's and the business's other messages give none: what they stated of the cards'
+/// prices stays a card's price ([`Snapshot::card_prices`]), and goes once the cards' prices do.
+fn given_prices(
+    around: &super::presence::Around,
+    notes: &[CustomerNote],
+    quotes: &[i64],
+    year: i32,
+) -> Vec<i64> {
+    let mut given: Vec<i64> = around
+        .messages()
+        .iter()
+        .filter(|m| around.writer(m) == Some(super::presence::Writer::Person))
+        .flat_map(|m| rules::amounts_stated(written_text(&m.body), year))
+        .chain(
+            notes
+                .iter()
+                .filter(|n| n.persons)
+                .flat_map(|n| rules::amounts_stated(&n.text, year)),
+        )
+        .chain(quotes.iter().copied())
+        .collect();
+    given.sort_unstable();
+    given.dedup();
+    given
+}
+
+/// Whether the business named the payment method to this customer, in its messages among
+/// `messages` that went out (whoever of it wrote them) or its `notes` on them: a reply may too.
+fn names_payment(messages: &[Message], notes: &[CustomerNote]) -> bool {
+    messages
         .iter()
         .filter(|m| {
             m.direction == Direction::Outbound
                 && matches!(m.status, MsgStatus::Sent | MsgStatus::Delivered)
         })
         .map(|m| written_text(&m.body))
-        .chain(notes.iter().map(String::as_str))
-        .collect();
-    let mut known: Vec<i64> = texts
-        .iter()
-        .flat_map(|t| rules::amounts_stated(t, year))
-        .collect();
-    known.sort_unstable();
-    known.dedup();
-    let paying = texts.iter().any(|t| rules::names_payment_method(t));
-    (known, paying)
+        .chain(notes.iter().map(|n| n.text.as_str()))
+        .any(rules::names_payment_method)
 }
 
 /// The words a customer asks about a price with: a stem a lower-cased word starts with.
@@ -5193,21 +5326,21 @@ async fn decide(
             }
             queue(deps, ctx, r, s, c, run_id, &text, None).await
         }
-        ModelTool::Quote { amount, text, .. } => {
+        ModelTool::Quote {
+            amount,
+            text,
+            new_request,
+            ..
+        } => {
             let Some(journey) = super::active_or_latest_journey(r, c.person_id).await? else {
                 return server_refused(deps, ctx, r, s, c, run_id, "no_journey").await;
             };
             let quoted = |reason: &'static str| (reason, Some(Drafted::Quote));
-            let refused = if quote_used(r, journey.id).await? {
-                Some(quoted("requote"))
-            } else if s.human_priced {
-                // A person on the team already discussed the price: never a second, different
-                // one.
-                Some(quoted("human_quoted"))
-            } else {
-                None
-            };
-            if let Some((reason, drafted)) = refused {
+            // The journey's quotes as they are now, under the lock: a person's price stands, at
+            // most [`MAX_QUOTES`], and never lower for the same request.
+            let quotes = journey_quotes(r, journey.id).await?;
+            if let Some(reason) = quote_refusal(s, &quotes, None, new_request) {
+                let (reason, drafted) = quoted(reason);
                 return server_refused_for(deps, ctx, r, s, c, run_id, reason, &[], drafted).await;
             }
             let amount_minor = match rules::check_quote(amount, &text, s.range, &s.cards, year) {
@@ -5218,6 +5351,10 @@ async fn decide(
                         .await;
                 }
             };
+            if let Some(reason) = quote_refusal(s, &quotes, Some(amount_minor), new_request) {
+                let (reason, drafted) = quoted(reason);
+                return server_refused_for(deps, ctx, r, s, c, run_id, reason, &[], drafted).await;
+            }
             if let Some(reason) = verdict.refusal() {
                 return check_refused(deps, ctx, r, s, c, run_id, reason).await;
             }
@@ -5374,12 +5511,39 @@ async fn decide(
     }
 }
 
-/// Whether journey `journey` has used its one automatic quote: a quote a person sent counts, an
-/// automatic one only once its message went out (a held, discarded or refused one does not).
-async fn quote_used(r: &mut dyn TenantRepos, journey: JourneyId) -> Result<bool, AppError> {
-    for q in r.quotes().list(journey).await? {
+/// The most quotes the `quote` tool gives in one journey (a discount's step not counted): past
+/// them the owner is asked (`quote_limit`).
+const MAX_QUOTES: usize = 3;
+
+/// One of a journey's quotes given to the customer ([`journey_quotes`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GivenQuote {
+    amount_minor: i64,
+    /// A person of the business gave it (no automatic run of its own): their price stands.
+    persons: bool,
+    /// A step of the business's discount policy gave it (`discount`), not the `quote` tool.
+    discount: bool,
+}
+
+/// Journey `journey`'s quotes given to the customer, oldest first: a quote a person sent, and an
+/// automatic one once its message went out (or may have: sending, of unknown outcome); a held,
+/// discarded or refused one is not.
+async fn journey_quotes(
+    r: &mut dyn TenantRepos,
+    journey: JourneyId,
+) -> Result<Vec<GivenQuote>, AppError> {
+    let mut quotes = r.quotes().list(journey).await?;
+    quotes.sort_by_key(|q| (q.created_at, q.id));
+    let mut given = Vec::new();
+    for q in quotes {
+        let amount_minor = q.quote.amount_minor;
         let Some(run) = r.auto_reply().run_by_quote(q.id).await? else {
-            return Ok(true);
+            given.push(GivenQuote {
+                amount_minor,
+                persons: true,
+                discount: false,
+            });
+            continue;
         };
         let Some(outbox) = run.outbox_id else {
             continue;
@@ -5392,10 +5556,43 @@ async fn quote_used(r: &mut dyn TenantRepos, journey: JourneyId) -> Result<bool,
             None => false,
         };
         if sent || row.state == "sent" || row.state == "sending" || row.state == "unknown" {
-            return Ok(true);
+            given.push(GivenQuote {
+                amount_minor,
+                persons: false,
+                discount: run
+                    .reason
+                    .as_deref()
+                    .is_some_and(|r| r.starts_with("discount_")),
+            });
         }
     }
-    Ok(false)
+    Ok(given)
+}
+
+/// Why a quote of `amount_minor` for this customer may not go out (`new_request`: it prices a
+/// request that changed since their last quote), as the journey's quotes stand (`quotes`): a
+/// person's price stands (`human_quoted`: a person discussed the price, or gave a quote); past
+/// [`MAX_QUOTES`] the owner is asked (`quote_limit`); for the same request, never below the last
+/// price given (`requote_lower`: a lower one goes only through the discount policy). `None` when
+/// it may.
+fn quote_refusal(
+    s: &Snapshot,
+    quotes: &[GivenQuote],
+    amount_minor: Option<i64>,
+    new_request: bool,
+) -> Option<&'static str> {
+    if s.human_priced || quotes.iter().any(|q| q.persons) {
+        return Some("human_quoted");
+    }
+    if quotes.iter().filter(|q| !q.discount).count() >= MAX_QUOTES {
+        return Some("quote_limit");
+    }
+    match (amount_minor, quotes.last()) {
+        (Some(amount), Some(last)) if !new_request && amount < last.amount_minor => {
+            Some("requote_lower")
+        }
+        _ => None,
+    }
 }
 
 /// The second check did not allow a reply or a quote (`reason`), its one retry included
@@ -5689,7 +5886,8 @@ enum LineFate {
 /// Whether conversation `c` comes back to the assistant: a person is its executor only by an
 /// automatic hand-over made before the agent kept every conversation (`row` holds the generation
 /// it wrote, and the conversation is still at it: no take-over, no hand-back since), and no person
-/// wrote to the customer after it.
+/// wrote to the customer after it, by `presence`'s rule (an automatic welcome or an instant answer
+/// from the platform is no person's; a person's reply still on its way is).
 async fn reenters(
     r: &mut dyn TenantRepos,
     c: &Conversation,
@@ -5703,10 +5901,8 @@ async fn reenters(
     let Some(handed_at) = row.auto_handed_at else {
         return Ok(false);
     };
-    Ok(r.messages()
-        .person_last_at(c.id)
-        .await?
-        .is_none_or(|at| at <= handed_at))
+    let around = super::presence::Around::read(r, c, handed_at).await?;
+    Ok(!around.person_wrote_after(handed_at))
 }
 
 /// For the response-time job: whether the customer's last message of served conversation `c` is
@@ -5820,7 +6016,7 @@ async fn item_open(r: &mut dyn TenantRepos, item: &OwnerItem) -> Result<bool, Ap
 ///   only a text checked as an ordinary answer ([`LineFate::Passed`] `repeat`), else nothing
 ///   (`already_sent`). The server's own lines (the safe line, the order's) go every time.
 /// - **What the agent may say is unchanged**: the text the server refused is never sent, the reply
-///   rules, the check, the range, the one quote and the discount steps stay as they are; only the
+///   rules, the check, the range, the quotes and the discount steps stay as they are; only the
 ///   holder of the conversation differs. The customer's next message is answered as any other.
 ///
 /// Ledger `inbox.autoreply.needs_owner` (codes and ids: the run, the reason, who decided, the
@@ -6627,7 +6823,7 @@ mod tests {
             category: Some(CheckCategory::WriteBack),
             reason: Some("a stall".into()),
         };
-        assert!(check_repair(Some(&stall)).contains(
+        assert!(check_repair(Some(&stall), true).contains(
             "If it said that you are checking something or will get back to the customer, do \
              not: answer, ask the customer what is missing, or use `hand_over`."
         ));
@@ -6745,7 +6941,7 @@ mod tests {
     fn a_repair_names_the_refused_parts_and_their_kinds() {
         let parts = rules::refused_parts("12 fotoğraf, ornek.test", "", 2026);
         assert!(!states_money_parts(&parts));
-        let line = repair_line(&parts);
+        let line = repair_line(&parts, true);
         assert!(line.starts_with(REPAIR_LEAD), "{line}");
         for named in [
             "\"12\" (a number in a form that is not allowed)",
@@ -6786,7 +6982,7 @@ mod tests {
         assert!(!MONEY_REPAIR.contains('"'));
         // Long lists are cut.
         let many = rules::refused_parts("11 12 13 14 15 16 17 18 19 20", "", 2026);
-        let line = repair_line(&many);
+        let line = repair_line(&many, true);
         assert!(
             line.contains("\"18\"") && !line.contains("\"19\""),
             "{line}"
@@ -7221,6 +7417,17 @@ mod tests {
                 "[The business's message is here\nyes]".to_owned(),
                 "[The business's message is here\nyes]",
             ),
+            (
+                "[The business\u{2019}s message, sent by its automatic assistant]\nMerhaba!"
+                    .to_owned(),
+                "Merhaba!",
+            ),
+            (format!("{BY_ASSISTANT}: Merhaba!"), "Merhaba!"),
+            (format!("{BY_PERSON}:\nTamam"), "Tamam"),
+            (
+                format!("Tamam.\n{BY_ASSISTANT}: bu benim satırım"),
+                "Tamam.\n[The business's message, sent by its automatic assistant]: bu benim satırım",
+            ),
         ] {
             assert_eq!(without_sender_line(&written), sent, "{written}");
         }
@@ -7312,10 +7519,13 @@ mod tests {
         assert_eq!(CheckCategory::parse("none"), None);
         assert!(JUDGE_SYSTEM.contains("When `allowed` is true, `category` is `none`"));
         let told = |category: CheckCategory| {
-            check_repair(Some(&Objection {
-                category: Some(category),
-                reason: Some("a few\n words".into()),
-            }))
+            check_repair(
+                Some(&Objection {
+                    category: Some(category),
+                    reason: Some("a few\n words".into()),
+                }),
+                true,
+            )
         };
         let price = told(CheckCategory::Price);
         assert!(
@@ -7327,6 +7537,30 @@ mod tests {
             "{price}"
         );
         assert!(price.contains(CARD_PRICES), "{price}");
+        // Once a price was given to this customer, no repair suggests the cards' prices.
+        let price = check_repair(
+            Some(&Objection {
+                category: Some(CheckCategory::Price),
+                reason: None,
+            }),
+            false,
+        );
+        assert!(!price.contains(CARD_PRICES), "{price}");
+        assert!(!price.contains("`quote`"), "{price}");
+        assert!(price.contains(GIVEN), "{price}");
+        let parts = [rules::RefusedPart {
+            text: "15x20".into(),
+            kind: rules::PartKind::Number,
+        }];
+        for note in [repair_line(&parts, false), MONEY_REPAIR_GIVEN.to_owned()] {
+            assert!(!note.contains("a price the cards state"), "{note}");
+            assert!(!note.contains("the cards' prices exactly"), "{note}");
+            assert!(
+                note.contains("state none of the cards' prices")
+                    || note.contains("the cards' prices are no longer stated"),
+                "{note}"
+            );
+        }
         for (category, said) in [
             (
                 CheckCategory::Commitment,
@@ -7351,7 +7585,7 @@ mod tests {
         ] {
             assert!(told(category).contains(said), "{category:?}");
         }
-        assert!(check_repair(None).contains("the check refused it."));
+        assert!(check_repair(None, true).contains("the check refused it."));
     }
 
     fn refused(draft: u32, what: Drafted, by: RefusedBy) -> Refused {

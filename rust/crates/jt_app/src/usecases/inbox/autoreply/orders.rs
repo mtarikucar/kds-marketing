@@ -464,7 +464,8 @@ async fn person_wrote(
     since: OffsetDateTime,
     kind_key: &str,
 ) -> Result<bool, AppError> {
-    let around = super::super::presence::Around::of(r, kind_key, messages.to_vec()).await?;
+    let around =
+        super::super::presence::Around::of(r, kind_key, messages.to_vec(), Vec::new()).await?;
     Ok(around
         .messages()
         .iter()
