@@ -22,8 +22,8 @@ use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 
 use crate::repos::{
-    agent_connections, api_keys, calls, capabilities, ledger, map_sqlx, memberships, roles,
-    workspaces,
+    agent_connections, api_keys, calls, capabilities, ledger, map_sqlx, mcp_oauth, memberships,
+    roles, workspaces,
 };
 use crate::tx::{PlatformTx, TenantTx, UserTx};
 
@@ -348,6 +348,10 @@ impl TenantRepos for PgTenantRepos {
         self
     }
 
+    fn mcp_oauth(&mut self) -> &mut dyn jt_app::ports::mcp_oauth::McpOAuthRepo {
+        self
+    }
+
     async fn savepoint(&mut self) -> Result<(), AppError> {
         sqlx::query("savepoint jt_savepoint")
             .execute(self.tx.conn())
@@ -642,6 +646,52 @@ impl PlatformRepos for PgPlatformRepos {
         key_hash: &str,
     ) -> Result<Option<ApiKeyRow>, AppError> {
         api_keys::find_by_hash(&mut self.tx, key_hash).await
+    }
+
+    async fn oauth_request_insert(
+        &mut self,
+        row: jt_app::ports::mcp_oauth::OAuthRequestRow,
+    ) -> Result<(), AppError> {
+        mcp_oauth::request_insert(&mut self.tx, row).await
+    }
+
+    async fn oauth_request_lock(
+        &mut self,
+        handle_hash: &str,
+    ) -> Result<Option<jt_app::ports::mcp_oauth::OAuthRequestRow>, AppError> {
+        mcp_oauth::request_lock(&mut self.tx, handle_hash).await
+    }
+
+    async fn oauth_request_update(
+        &mut self,
+        row: &jt_app::ports::mcp_oauth::OAuthRequestRow,
+    ) -> Result<(), AppError> {
+        mcp_oauth::request_update(&mut self.tx, row).await
+    }
+
+    async fn oauth_requests_purge(&mut self, before: OffsetDateTime) -> Result<u64, AppError> {
+        mcp_oauth::requests_purge(&mut self.tx, before).await
+    }
+
+    async fn oauth_request_delete(
+        &mut self,
+        id: jt_app::ports::mcp_oauth::OAuthRequestId,
+    ) -> Result<(), AppError> {
+        mcp_oauth::request_delete(&mut self.tx, id).await
+    }
+
+    async fn oauth_code_find_by_hash(
+        &mut self,
+        code_hash: &str,
+    ) -> Result<Option<jt_app::ports::mcp_oauth::OAuthCodeRow>, AppError> {
+        mcp_oauth::code_find_by_hash(&mut self.tx, code_hash).await
+    }
+
+    async fn oauth_token_find_by_hash(
+        &mut self,
+        token_hash: &str,
+    ) -> Result<Option<jt_app::ports::mcp_oauth::OAuthTokenRow>, AppError> {
+        mcp_oauth::token_find_by_hash(&mut self.tx, token_hash).await
     }
 
     async fn membership_find_by_invite_hash(

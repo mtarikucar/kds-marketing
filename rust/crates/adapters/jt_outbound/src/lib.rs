@@ -43,6 +43,7 @@
 
 mod allowlist;
 mod client;
+mod client_documents;
 mod dns_guard;
 mod fixed_hosts;
 mod public_host;
@@ -53,6 +54,10 @@ mod tenant_rebuild;
 
 pub use allowlist::AllowedHost;
 pub use client::{Egress, EgressError, EgressScope, Prepared};
+pub use client_documents::{
+    CLIENT_DOCUMENT_SCOPE, EgressClientDocuments, FETCH_TIMEOUT, FETCHES_PER_MINUTE,
+    MAX_DOCUMENT_BYTES, TrustedHostsError,
+};
 pub use dns_guard::resolve_public;
 pub use fixed_hosts::{FIXED_HOSTS, PLAIN_HTTP_EXCEPTIONS, allow_plain_http};
 pub use public_host::{

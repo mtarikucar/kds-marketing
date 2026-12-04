@@ -166,6 +166,8 @@ pub struct MemState {
     pub memberships: Vec<MembershipRow>,
     pub api_keys: Vec<ApiKeyRow>,
     pub agent_connections: Vec<AgentConnectionRow>,
+    /// The MCP endpoint's OAuth requests, grants, codes and tokens (`0064_mcp_oauth`).
+    pub mcp_oauth: super::mcp_oauth::MemOAuth,
     /// The keys' wake rows, each with its workspace and sealed token.
     pub agent_wakes: Vec<StoredWake>,
     pub ledger: Vec<LedgerRow>,
@@ -440,6 +442,9 @@ pub(super) fn actor_kind(actor: &Actor) -> &'static str {
 #[derive(Clone, Default)]
 pub struct InMemoryUow {
     studio_lock: Arc<tokio::sync::Mutex<()>>,
+    /// The OAuth rows' lock (`McpOAuthRepo::grant_lock`, `code_lock`, `token_lock`): one for
+    /// all, held to the end of the bundle, as Postgres holds its row locks.
+    oauth_lock: Arc<tokio::sync::Mutex<()>>,
     state: Arc<Mutex<MemState>>,
     ledger_seq: Arc<AtomicI64>,
     /// How many of the next `CapabilityRepo::set_sealed` calls fail
@@ -596,6 +601,8 @@ type Op = Box<dyn Fn(&mut MemState) + Send + Sync>;
 pub(super) struct MemTx {
     studio_lock: Arc<tokio::sync::Mutex<()>>,
     studio_guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+    oauth_lock: Arc<tokio::sync::Mutex<()>>,
+    oauth_guard: Option<tokio::sync::OwnedMutexGuard<()>>,
     shared: Arc<Mutex<MemState>>,
     ledger_seq: Arc<AtomicI64>,
     set_sealed_faults: Arc<AtomicUsize>,
@@ -645,6 +652,19 @@ impl MemTx {
         lock(&self.lock_journal).push((self.bundle, name));
     }
 
+    /// Takes the OAuth rows' lock until the bundle ends and, after waiting for it, refreshes the
+    /// working copy from what other bundles committed (replaying this bundle's own writes), as a
+    /// Postgres `select … for update` re-reads the row it waited for.
+    pub(super) async fn lock_oauth(&mut self) {
+        if self.oauth_guard.is_none() {
+            self.oauth_guard = Some(Arc::clone(&self.oauth_lock).lock_owned().await);
+            self.work = lock(&self.shared).clone();
+            for op in &self.ops {
+                op(&mut self.work);
+            }
+        }
+    }
+
     // Studio writes keep their lock until commit/drop, and refresh after waiting, so a fake
     // cannot hand two workers ownership of the same Sending attempt.
     pub(super) async fn lock_studio(&mut self) {
@@ -661,6 +681,8 @@ impl MemTx {
         MemTx {
             studio_lock: Arc::clone(&uow.studio_lock),
             studio_guard: None,
+            oauth_lock: Arc::clone(&uow.oauth_lock),
+            oauth_guard: None,
             shared: Arc::clone(&uow.state),
             ledger_seq: Arc::clone(&uow.ledger_seq),
             set_sealed_faults: Arc::clone(&uow.set_sealed_faults),

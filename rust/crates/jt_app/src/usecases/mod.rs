@@ -26,6 +26,7 @@ pub mod inbox;
 pub mod jobs;
 pub mod knowledge;
 pub mod ledger;
+pub mod mcp_oauth;
 pub mod modules;
 pub mod outreach;
 pub mod platform;

@@ -33,6 +33,7 @@ import { ModuleGate } from '@/layout/ModuleGate';
 import { LoginPage } from '@/pages/LoginPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { OAuthCallbackPage } from '@/pages/OAuthCallbackPage';
+import { OAuthConsentPage } from '@/pages/oauth/OAuthConsentPage';
 import { RegisterPage } from '@/pages/RegisterPage';
 import { KnowledgePage } from '@/pages/KnowledgePage';
 import { DistributionPage } from '@/pages/DistributionPage';
@@ -64,6 +65,9 @@ export const routes: RouteObject[] = [
           { path: '/login', element: <LoginPage /> },
           { path: '/register', element: <RegisterPage /> },
           { path: '/invite/:token', element: <AcceptInvitePage /> },
+          // Where the MCP endpoint's OAuth server asks a person to approve an agent client (a
+          // Claude connector); the server sends the browser here, not to an API path.
+          { path: '/oauth/consent', element: <OAuthConsentPage /> },
           { path: '/platform/login', element: <PlatformLoginPage /> },
         ],
       },

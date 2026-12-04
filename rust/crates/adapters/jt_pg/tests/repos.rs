@@ -1711,3 +1711,83 @@ async fn agent_wakes_round_trip_keep_the_token_apart_and_are_found_when_due() {
     );
     let _ = other_owner;
 }
+
+/// The MCP endpoint's OAuth grants over PostgreSQL (`0064_mcp_oauth`): the contracts the fake
+/// keeps too (`jt_testkit::mcp_oauth_contract`), and the two races only real row locks decide.
+mod mcp_oauth {
+    use std::sync::Arc;
+
+    use jt_pg::PgUnitOfWork;
+    use jt_testkit::TestDb;
+    use jt_testkit::mcp_oauth_contract as contract;
+
+    async fn uow(db: &TestDb) -> Arc<PgUnitOfWork> {
+        Arc::new(PgUnitOfWork::new(db.pool.clone()))
+    }
+
+    #[tokio::test]
+    async fn an_oauth_grant_lives_and_ends_as_the_contract_says() {
+        let db = TestDb::new().await;
+        contract::grant_lifecycle(uow(&db).await).await;
+    }
+
+    #[tokio::test]
+    async fn a_rotated_refresh_token_is_honoured_briefly_as_the_contract_says() {
+        let db = TestDb::new().await;
+        contract::refresh_grace(uow(&db).await).await;
+    }
+
+    #[tokio::test]
+    async fn oauth_tokens_stay_bounded_as_the_contract_says() {
+        let db = TestDb::new().await;
+        contract::tokens_stay_bounded(uow(&db).await).await;
+    }
+
+    #[tokio::test]
+    async fn an_approval_sweeps_old_codes_and_abandoned_grants_as_the_contract_says() {
+        let db = TestDb::new().await;
+        contract::approval_sweeps_old_codes_and_abandoned_grants(uow(&db).await).await;
+    }
+
+    #[tokio::test]
+    async fn revoking_an_oauth_grant_deletes_its_codes_and_tokens_as_the_contract_says() {
+        let db = TestDb::new().await;
+        contract::revocation_deletes_codes_and_tokens(uow(&db).await).await;
+    }
+
+    #[tokio::test]
+    async fn lost_refresh_responses_are_survived_as_the_contract_says() {
+        let db = TestDb::new().await;
+        contract::lost_responses_are_survived_over_many_rotations(uow(&db).await).await;
+    }
+
+    #[tokio::test]
+    async fn two_refresh_branches_in_use_revoke_the_grant_as_the_contract_says() {
+        let db = TestDb::new().await;
+        contract::two_branches_in_use_revoke_the_grant(uow(&db).await).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn two_concurrent_last_grace_uses_let_exactly_one_through() {
+        let db = TestDb::new().await;
+        contract::concurrent_last_grace_uses_one_succeeds(uow(&db).await).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn ten_concurrent_decisions_on_one_request_make_one_grant_without_stalling() {
+        let db = TestDb::new().await;
+        contract::concurrent_decisions_make_one_grant(uow(&db).await).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn two_concurrent_refreshes_of_one_token_both_succeed() {
+        let db = TestDb::new().await;
+        contract::concurrent_refreshes_both_succeed(uow(&db).await).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn two_concurrent_redemptions_of_one_code_let_exactly_one_through() {
+        let db = TestDb::new().await;
+        contract::concurrent_redemptions_one_succeeds(uow(&db).await).await;
+    }
+}

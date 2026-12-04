@@ -243,8 +243,9 @@ async fn studio_exact_catalog_and_gate_set() {
     // replies' orders of 0050_auto_reply_orders, and the brand tokens of 0053_studio_brand, and
     // the chat files of 0055_message_media, and the owner items of 0056_auto_reply_owner_items,
     // and the content studio's edit documents, their log, runs, models and model settings of
-    // 0058_content_studio.
-    assert_eq!(all_tables.len(), 124);
+    // 0058_content_studio, and the MCP endpoint's OAuth requests, grants, codes and tokens of
+    // 0064_mcp_oauth.
+    assert_eq!(all_tables.len(), 128);
 
     // All 33 Studio tables are tenant-scoped, including intelligence, productions, the brand
     // tokens and the content studio's.

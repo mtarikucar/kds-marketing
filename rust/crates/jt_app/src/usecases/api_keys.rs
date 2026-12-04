@@ -11,6 +11,11 @@
 //! Each authentication then narrows them to what the issuer still holds: a key acts with
 //! `scopes ∩ issuer's current permissions`, and only while the issuer is an active member of the
 //! key's workspace, so demoting or removing the issuer takes effect at the key's next call.
+//!
+//! A connection a person approved over OAuth (`usecases::mcp_oauth`) is backed by a key row of
+//! its own, which no bearer can present (its hash is of a value that never starts with
+//! [`KEY_PREFIX`]): the list shows it with its grant ([`KeySummary::oauth`]), and revoking it
+//! revokes the grant and every token of it.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -29,7 +34,8 @@ use super::{
 };
 use crate::ctx::Ctx;
 use crate::error::AppError;
-use crate::ports::{ApiKeyRow, ApiKeyStatus};
+use crate::ports::mcp_oauth::OAuthGrantId;
+use crate::ports::{ApiKeyRow, ApiKeyStatus, TenantRepos};
 
 /// What every API key starts with.
 pub const KEY_PREFIX: &str = "jt_live_";
@@ -103,6 +109,27 @@ pub struct KeySummary {
     pub last_used_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub revoked_at: Option<OffsetDateTime>,
+    /// Set when the key backs a connection a person approved over OAuth (a Claude connector):
+    /// which client, approved by whom and when.
+    pub oauth: Option<OAuthKeyInfo>,
+}
+
+/// The OAuth grant behind a key, as the key list shows it (`usecases::mcp_oauth`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OAuthKeyInfo {
+    pub grant_id: OAuthGrantId,
+    /// The client's identity: the URL of its metadata document.
+    pub client_id: String,
+    /// The host serving that document, which vouches for the client's name.
+    pub client_host: String,
+    pub client_name: String,
+    /// The MCP address the connection may use.
+    pub resource: String,
+    pub approved_by: UserId,
+    /// The approver's display name (else email) while they are a member here; `None` after.
+    pub approved_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub approved_at: OffsetDateTime,
 }
 
 impl From<ApiKeyRow> for KeySummary {
@@ -117,6 +144,7 @@ impl From<ApiKeyRow> for KeySummary {
             created_at: row.created_at,
             last_used_at: row.last_used_at,
             revoked_at: row.revoked_at,
+            oauth: None,
         }
     }
 }
@@ -207,19 +235,57 @@ pub async fn create(deps: &Deps, ctx: &Ctx, input: CreateKey) -> Result<KeyOut, 
     })
 }
 
-/// The workspace's keys, active and revoked, oldest first. Needs `api_keys.manage`.
+/// The workspace's keys, active and revoked, oldest first; a key backing an OAuth grant names
+/// it in `oauth`. Needs `api_keys.manage`.
 pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<Vec<KeySummary>, AppError> {
     ctx.require(Permission::ApiKeysManage)?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let keys = repos.api_keys().list().await?;
-    Ok(keys.into_iter().map(KeySummary::from).collect())
+    let grants = repos.mcp_oauth().grants().await?;
+    let members = if grants.is_empty() {
+        Vec::new()
+    } else {
+        repos.memberships().list().await?
+    };
+    let name_of = |user: UserId| {
+        members.iter().find(|m| m.user_id == Some(user)).map(|m| {
+            m.display_name
+                .clone()
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or_else(|| m.email.as_str().to_owned())
+        })
+    };
+    Ok(keys
+        .into_iter()
+        .map(|key| {
+            let oauth = grants
+                .iter()
+                .find(|g| g.api_key_id == key.id)
+                .map(|g| OAuthKeyInfo {
+                    grant_id: g.id,
+                    client_host: super::mcp_oauth::host_of(&g.client_id),
+                    client_id: g.client_id.clone(),
+                    client_name: g.client_name.clone(),
+                    resource: g.resource.clone(),
+                    approved_by: g.approved_by,
+                    approved_by_name: name_of(g.approved_by),
+                    approved_at: g.approved_at,
+                });
+            KeySummary {
+                oauth,
+                ..KeySummary::from(key)
+            }
+        })
+        .collect())
 }
 
 /// Revokes the key `key_id` at the context's time; it authenticates no more. Needs
 /// `api_keys.manage`.
 ///
 /// A key that is not this workspace's is `NOT_FOUND`; one already revoked is `CONFLICT`. Writes
-/// `api_keys.revoke` (payload `name`, `prefix`).
+/// `api_keys.revoke` (payload `name`, `prefix`). A key backing an OAuth grant also revokes the
+/// grant, deletes its codes and tokens, and writes `oauth.revoke` (payload `client_id`,
+/// `reason`).
 pub async fn revoke(deps: &Deps, ctx: &Ctx, key_id: ApiKeyId) -> Result<(), AppError> {
     ctx.require(Permission::ApiKeysManage)?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
@@ -233,6 +299,12 @@ pub async fn revoke(deps: &Deps, ctx: &Ctx, key_id: ApiKeyId) -> Result<(), AppE
     if key.status == ApiKeyStatus::Revoked {
         return Err(AppError::conflict("the API key is already revoked"));
     }
+    // A key backing an OAuth grant: the grant is locked first, then the key, then its tokens,
+    // the order every OAuth path keeps.
+    let grant = match repos.mcp_oauth().grant_by_key(key_id).await? {
+        Some(g) => repos.mcp_oauth().grant_lock(g.id).await?,
+        None => None,
+    };
     repos.api_keys().revoke(key_id, ctx.now).await?;
     repos
         .ledger()
@@ -244,6 +316,11 @@ pub async fn revoke(deps: &Deps, ctx: &Ctx, key_id: ApiKeyId) -> Result<(), AppE
             json!({ "name": key.name, "prefix": key.prefix }),
         )?)
         .await?;
+    if let Some(grant) = grant
+        && grant.revoked_at.is_none()
+    {
+        super::mcp_oauth::revoke_grant(repos.as_mut(), ctx, &grant).await?;
+    }
     repos.commit().await
 }
 
@@ -282,6 +359,27 @@ pub async fn authenticate(deps: &Deps, bearer: &str) -> Result<AgentPrincipal, A
 
     let now = deps.clock.now();
     let mut repos = deps.uow.tenant(key.workspace_id).await?;
+    let principal = principal_of_key(repos.as_mut(), &key, now).await?;
+    repos.commit().await?;
+    Ok(principal)
+}
+
+/// The principal acting through the active key `key` at `now`, in the bundle of its workspace:
+/// the issuer must still be an active member there, and the principal acts with the key's scopes
+/// the issuer's current role still grants, under that role's key. The key's `last_used_at` is set
+/// to `now` unless it is already less than [`LAST_USED_RESOLUTION`] old. A key that is not active,
+/// or an issuer who is no longer an active member, is `UNAUTHENTICATED` ([`INVALID_KEY`]).
+///
+/// The one rule an API key and an OAuth access token (`usecases::mcp_oauth`, through the key
+/// backing its grant) both resolve through.
+pub(crate) async fn principal_of_key(
+    repos: &mut dyn TenantRepos,
+    key: &ApiKeyRow,
+    now: OffsetDateTime,
+) -> Result<AgentPrincipal, AppError> {
+    if key.status != ApiKeyStatus::Active {
+        return Err(invalid_key());
+    }
     let membership = repos
         .memberships()
         .find_by_user(key.issued_by)
@@ -304,7 +402,6 @@ pub async fn authenticate(deps: &Deps, bearer: &str) -> Result<AgentPrincipal, A
     {
         repos.api_keys().touch_last_used(key.id, now).await?;
     }
-    repos.commit().await?;
     Ok(AgentPrincipal {
         workspace_id: key.workspace_id,
         api_key_id: key.id,

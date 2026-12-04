@@ -5,6 +5,7 @@ use std::sync::Arc;
 use jt_app::catalog::{self, UseCase};
 use jt_app::gate::StrategyGate;
 use jt_app::usecases::Deps;
+use jt_app::usecases::mcp_oauth::OAuthServer;
 use rmcp::model::Tool;
 
 use crate::registry::{ToolSpec, registry};
@@ -33,6 +34,10 @@ pub struct McpState {
     allowed_hosts: Arc<Vec<String>>,
     /// The API key each HTTP session belongs to, shared by every clone of this state.
     sessions: Arc<SessionKeys>,
+    /// The OAuth authorization server, when the deployment has a public base URL.
+    oauth: Option<Arc<OAuthServer>>,
+    /// The OAuth endpoints' rate limits, shared by every clone of this state.
+    limits: Arc<crate::oauth::Limits>,
 }
 
 impl McpState {
@@ -58,7 +63,36 @@ impl McpState {
             tools: Arc::new(tools),
             allowed_hosts: Arc::new(LOOPBACK_HOSTS.iter().map(|h| (*h).to_owned()).collect()),
             sessions: Arc::default(),
+            oauth: None,
+            limits: Arc::default(),
         }
+    }
+
+    /// The same state with an OAuth authorization server: the discovery documents, the
+    /// authorization and token endpoints are served ([`crate::oauth`]), and the MCP endpoint
+    /// takes OAuth access tokens beside API keys and answers `401` with a challenge naming its
+    /// metadata. Without one (no public base URL) those documents and endpoints answer `404` and
+    /// API keys are the only credential.
+    pub fn with_oauth(mut self, server: OAuthServer) -> McpState {
+        self.oauth = Some(Arc::new(server));
+        self
+    }
+
+    /// The same state with these rate limits for the OAuth endpoints instead of the defaults:
+    /// for tests.
+    pub fn with_limits(mut self, settings: crate::oauth::LimitSettings) -> McpState {
+        self.limits = Arc::new(crate::oauth::Limits::new(settings));
+        self
+    }
+
+    /// The OAuth authorization server, if the deployment has one.
+    pub fn oauth(&self) -> Option<&OAuthServer> {
+        self.oauth.as_deref()
+    }
+
+    /// The OAuth endpoints' rate limits.
+    pub(crate) fn limits(&self) -> &crate::oauth::Limits {
+        &self.limits
     }
 
     /// The same state with one more tool, backed by `use_case`, which need not be in the

@@ -27,6 +27,7 @@ pub mod knowledge;
 pub mod ledger;
 mod modules;
 pub mod oauth_callback;
+pub mod oauth_consent;
 pub mod ops;
 pub mod outreach;
 pub mod platform;
@@ -251,6 +252,8 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/auth/login"),
     ("POST", "/api/auth/logout"),
     ("GET", "/api/auth/me"),
+    ("GET", "/api/oauth/requests/{handle}"),
+    ("POST", "/api/oauth/requests/{handle}/decision"),
     ("POST", "/api/auth/switch-workspace"),
     ("GET", "/api/billing"),
     ("POST", "/api/billing/activate"),
@@ -1430,6 +1433,18 @@ pub fn api_routes() -> Vec<ApiRoute> {
         api_route("POST", "/auth/login", "auth.login", auth::login),
         api_route("POST", "/auth/logout", "auth.logout", auth::logout),
         api_route("GET", "/auth/me", "auth.me", auth::me),
+        api_route(
+            "GET",
+            "/oauth/requests/{handle}",
+            "auth.oauth_request",
+            oauth_consent::view,
+        ),
+        api_route(
+            "POST",
+            "/oauth/requests/{handle}/decision",
+            "auth.oauth_decide",
+            oauth_consent::decide,
+        ),
         api_route(
             "POST",
             "/auth/switch-workspace",

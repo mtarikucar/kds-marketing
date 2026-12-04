@@ -301,6 +301,10 @@ impl TenantRepos for MemTenant {
         self
     }
 
+    fn mcp_oauth(&mut self) -> &mut dyn jt_app::ports::mcp_oauth::McpOAuthRepo {
+        self
+    }
+
     async fn savepoint(&mut self) -> Result<(), AppError> {
         self.tx.savepoint();
         Ok(())
@@ -595,6 +599,15 @@ impl ApiKeyRepo for MemTenant {
             .collect();
         keys.sort_by_key(|k| (k.created_at, k.id));
         Ok(keys)
+    }
+
+    async fn find(&mut self, id: ApiKeyId) -> Result<Option<ApiKeyRow>, AppError> {
+        Ok(self
+            .state()
+            .api_keys
+            .iter()
+            .find(|k| k.workspace_id == self.ws && k.id == id)
+            .cloned())
     }
 
     async fn revoke(&mut self, id: ApiKeyId, at: OffsetDateTime) -> Result<(), AppError> {

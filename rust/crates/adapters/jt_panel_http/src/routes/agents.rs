@@ -23,8 +23,11 @@ pub async fn list(
 
 /// `200` with the signed-in user in the session's current workspace (`agents.whoami`): the same
 /// answer `jeeta.agent.whoami` gives an agent, with the human as the actor.
-pub async fn whoami(WorkspaceCtx(ctx): WorkspaceCtx) -> Result<Json<WhoAmI>, ApiError> {
-    Ok(Json(agents::whoami(&ctx)?))
+pub async fn whoami(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<WhoAmI>, ApiError> {
+    Ok(Json(agents::whoami(&state.deps, &ctx).await?))
 }
 
 /// `200` with every agent's wake state and what each kind of waiting work can expect.

@@ -214,8 +214,9 @@ impl ServerHandler for McpHandler {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("jeeta", env!("CARGO_PKG_VERSION")))
             .with_instructions(
-                "Jeeta workspace tools. Every tool acts in the workspace of the API key, with \
-                 the key's permissions; each description ends with the tool's risk.",
+                "Jeeta workspace tools. Every tool acts in the workspace of the credential (an \
+                 API key, or a connection a person approved over OAuth), with its permissions; \
+                 each description ends with the tool's risk.",
             )
     }
 

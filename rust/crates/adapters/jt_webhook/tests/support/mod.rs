@@ -533,6 +533,9 @@ impl TenantRepos for FailingTenant {
     fn notices(&mut self) -> &mut dyn jt_app::ports::notices::NoticeRepo {
         self.0.notices()
     }
+    fn mcp_oauth(&mut self) -> &mut dyn jt_app::ports::mcp_oauth::McpOAuthRepo {
+        self.0.mcp_oauth()
+    }
     async fn commit(self: Box<Self>) -> Result<(), AppError> {
         self.0.commit().await
     }

@@ -51,6 +51,36 @@ impl axum::serve::Listener for TimedListener {
     }
 }
 
+/// The address a connection came from, as the server's connect info: what the OAuth endpoints'
+/// rate limits key on (through [`peer_address`] and `jt_mcp::oauth::client_address`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Peer(pub SocketAddr);
+
+impl axum::extract::connect_info::Connected<axum::serve::IncomingStream<'_, TimedListener>>
+    for Peer
+{
+    fn connect_info(stream: axum::serve::IncomingStream<'_, TimedListener>) -> Self {
+        Peer(*stream.remote_addr())
+    }
+}
+
+/// Middleware: puts the connection's address (when the server recorded one) into the request's
+/// extensions as `jt_mcp::oauth::PeerAddr`, where the OAuth endpoints read it. Nothing is
+/// derived from headers here.
+pub async fn peer_address(
+    mut req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let peer = req
+        .extensions()
+        .get::<axum::extract::ConnectInfo<Peer>>()
+        .map(|info| info.0.0);
+    if let Some(addr) = peer {
+        req.extensions_mut().insert(jt_mcp::oauth::PeerAddr(addr));
+    }
+    next.run(req).await
+}
+
 /// A connection whose write, flush or shutdown fails with `TimedOut` once it has waited `timeout`
 /// for the other side; reads are as they are.
 pub struct TimedWrites<S> {

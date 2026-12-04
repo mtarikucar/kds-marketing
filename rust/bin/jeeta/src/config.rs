@@ -44,6 +44,18 @@ pub const COOKIE_SECURE: &str = "JEETA_COOKIE_SECURE";
 pub const SECRET_KEY: &str = "JEETA_SECRET_KEY";
 /// Public `host[:port]` values the MCP endpoint accepts in `Host`, comma-separated.
 pub const ALLOWED_HOSTS: &str = "JEETA_ALLOWED_HOSTS";
+/// The hosts trusted to serve the Client ID Metadata Documents of OAuth clients of the MCP
+/// endpoint (`jt_app::usecases::mcp_oauth`), comma-separated public host names (default
+/// [`DEFAULT_OAUTH_CLIENT_HOSTS`]). Only a document at an `https` URL on one of them is accepted
+/// as a client's identity, and the egress client that fetches them reaches nothing else.
+pub const OAUTH_CLIENT_HOSTS: &str = "JEETA_OAUTH_CLIENT_HOSTS";
+/// The trusted client-document host when [`OAUTH_CLIENT_HOSTS`] is unset: Claude's.
+pub const DEFAULT_OAUTH_CLIENT_HOSTS: &str = "claude.ai";
+/// The exact `client_id` URLs of the MCP endpoint's OAuth clients, comma-separated (optional).
+/// When set, only those are clients and nothing else is ever fetched, and
+/// [`OAUTH_CLIENT_HOSTS`] is not used; production should pin them once a real connection has
+/// been made (e.g. `https://claude.ai/oauth/mcp-oauth-client-metadata`).
+pub const OAUTH_CLIENT_IDS: &str = "JEETA_OAUTH_CLIENT_IDS";
 /// Explicit sole-operator recovery; requires both bootstrap credentials.
 pub const BOOTSTRAP_RESET: &str = "JEETA_PLATFORM_BOOTSTRAP_RESET";
 /// The first platform operator's email; set together with [`BOOTSTRAP_PASSWORD`].
@@ -167,6 +179,8 @@ const VARS: &[&str] = &[
     COOKIE_SECURE,
     SECRET_KEY,
     ALLOWED_HOSTS,
+    OAUTH_CLIENT_HOSTS,
+    OAUTH_CLIENT_IDS,
     BOOTSTRAP_RESET,
     BOOTSTRAP_EMAIL,
     BOOTSTRAP_PASSWORD,
@@ -411,6 +425,10 @@ pub struct Config {
     pub secret_key: SecretKey,
     /// Public `host[:port]` values for the MCP endpoint, on top of the loopback names.
     pub allowed_hosts: Vec<String>,
+    /// The hosts trusted to serve OAuth client metadata documents ([`OAUTH_CLIENT_HOSTS`]).
+    pub oauth_client_hosts: Vec<String>,
+    /// The pinned OAuth client ids ([`OAUTH_CLIENT_IDS`]); when set, the only clients.
+    pub oauth_client_ids: Option<Vec<String>>,
     pub bootstrap: Option<Bootstrap>,
     pub bootstrap_reset: bool,
     pub stdio_api_key: Option<String>,
@@ -447,6 +465,8 @@ impl fmt::Debug for Config {
             .field("cookie_secure", &self.cookie_secure)
             .field("secret_key", &self.secret_key)
             .field("allowed_hosts", &self.allowed_hosts)
+            .field("oauth_client_hosts", &self.oauth_client_hosts)
+            .field("oauth_client_ids", &self.oauth_client_ids)
             .field("bootstrap", &self.bootstrap)
             .field("stdio_api_key", &self.stdio_api_key.as_ref().map(|_| "***"))
             .field("log_filter", &"configured")
@@ -565,6 +585,13 @@ impl Config {
             ));
         }
 
+        let oauth_client_hosts = parse_oauth_client_hosts(
+            get(OAUTH_CLIENT_HOSTS).unwrap_or(DEFAULT_OAUTH_CLIENT_HOSTS),
+        )?;
+        let oauth_client_ids = get(OAUTH_CLIENT_IDS)
+            .map(parse_oauth_client_ids)
+            .transpose()?;
+
         let bootstrap_reset = match get(BOOTSTRAP_RESET).map(str::trim) {
             None | Some("0") => false,
             Some("1") => true,
@@ -671,6 +698,8 @@ impl Config {
             cookie_secure,
             secret_key,
             allowed_hosts,
+            oauth_client_hosts,
+            oauth_client_ids,
             bootstrap,
             bootstrap_reset,
             stdio_api_key,
@@ -1007,6 +1036,66 @@ fn parse_allowed_hosts(raw: Option<&str>) -> Result<Vec<String>, ConfigError> {
             }
         })
         .collect()
+}
+
+/// The pinned client ids of [`OAUTH_CLIENT_IDS`]: comma-separated `https` URLs on a public host
+/// name, on the default port, with a path and no user information, query or fragment; at least
+/// one. Anything else fails the start.
+fn parse_oauth_client_ids(raw: &str) -> Result<Vec<String>, ConfigError> {
+    let ids: Vec<String> = raw
+        .split(',')
+        .map(|id| id.trim().to_owned())
+        .filter(|id| !id.is_empty())
+        .collect();
+    let valid = |id: &String| {
+        Url::parse(id).is_ok_and(|u| {
+            u.scheme() == "https"
+                && u.username().is_empty()
+                && u.password().is_none()
+                && u.query().is_none()
+                && u.fragment().is_none()
+                && u.port().is_none()
+                && !matches!(u.path(), "" | "/")
+                && u.host_str().is_some_and(|h| {
+                    !h.starts_with('[')
+                        && h.parse::<IpAddr>().is_err()
+                        && jt_outbound::validate_public_host(h).is_ok()
+                })
+                && u.as_str() == id
+        })
+    };
+    if ids.is_empty() || !ids.iter().all(valid) {
+        return Err(ConfigError::new(
+            OAUTH_CLIENT_IDS,
+            "must name one or more https client_id URLs, comma-separated, without user \
+             information, port, query or fragment (e.g. \
+             https://claude.ai/oauth/mcp-oauth-client-metadata)",
+        ));
+    }
+    Ok(ids)
+}
+
+/// The trusted client-document hosts of [`OAUTH_CLIENT_HOSTS`]: comma-separated public host
+/// names, lower-cased, at least one (no scheme, port, path, user or IP address; a name only a
+/// private network resolves is refused too).
+fn parse_oauth_client_hosts(raw: &str) -> Result<Vec<String>, ConfigError> {
+    let hosts: Vec<String> = raw
+        .split(',')
+        .map(|h| h.trim().to_ascii_lowercase())
+        .filter(|h| !h.is_empty())
+        .collect();
+    let valid = |h: &String| {
+        h.parse::<IpAddr>().is_err()
+            && !h.contains([':', '/', '@'])
+            && jt_outbound::validate_public_host(h).is_ok()
+    };
+    if hosts.is_empty() || !hosts.iter().all(valid) {
+        return Err(ConfigError::new(
+            OAUTH_CLIENT_HOSTS,
+            "must name one or more public host names, comma-separated (e.g. claude.ai)",
+        ));
+    }
+    Ok(hosts)
 }
 
 /// Loads the first of `rust/.env` and `./.env` that exists into the process environment,
@@ -1817,6 +1906,60 @@ mod tests {
             PUBLIC_BASE_URL,
         ] {
             assert_eq!(listed[var], "", "{var} is a placeholder in .env.example");
+        }
+    }
+
+    #[test]
+    fn pinned_oauth_client_ids_are_exact_https_urls_or_the_start_fails() {
+        assert_eq!(Config::from_map(&with(&[])).unwrap().oauth_client_ids, None);
+        let config = Config::from_map(&with(&[(
+            OAUTH_CLIENT_IDS,
+            " https://claude.ai/oauth/mcp-oauth-client-metadata , https://claude.ai/oauth/claude-code-client-metadata ",
+        )]))
+        .unwrap();
+        assert_eq!(
+            config.oauth_client_ids.unwrap(),
+            [
+                "https://claude.ai/oauth/mcp-oauth-client-metadata",
+                "https://claude.ai/oauth/claude-code-client-metadata"
+            ]
+        );
+        for bad in [
+            "http://claude.ai/oauth/x",
+            "https://u@claude.ai/oauth/x",
+            "https://claude.ai/oauth/x?y=1",
+            "https://claude.ai/oauth/x#f",
+            "https://claude.ai:8443/oauth/x",
+            "https://claude.ai",
+            "https://localhost/oauth/x",
+            "https://10.0.0.1/oauth/x",
+            "https://CLAUDE.ai/oauth/x",
+            "claude.ai/oauth/x",
+            ",",
+        ] {
+            let err = Config::from_map(&with(&[(OAUTH_CLIENT_IDS, bad)])).unwrap_err();
+            assert_eq!(err.var, OAUTH_CLIENT_IDS, "{bad}");
+        }
+    }
+
+    #[test]
+    fn oauth_client_hosts_default_to_claude_and_take_public_names_only() {
+        let config = Config::from_map(&with(&[])).unwrap();
+        assert_eq!(config.oauth_client_hosts, ["claude.ai"]);
+        let config =
+            Config::from_map(&with(&[(OAUTH_CLIENT_HOSTS, " Claude.ai , example.com ")])).unwrap();
+        assert_eq!(config.oauth_client_hosts, ["claude.ai", "example.com"]);
+        for bad in [
+            "localhost",
+            "127.0.0.1",
+            "claude.ai:443",
+            "https://claude.ai",
+            "x.internal",
+            ",",
+            "a@claude.ai",
+        ] {
+            let err = Config::from_map(&with(&[(OAUTH_CLIENT_HOSTS, bad)])).unwrap_err();
+            assert_eq!(err.var, OAUTH_CLIENT_HOSTS, "{bad}");
         }
     }
 

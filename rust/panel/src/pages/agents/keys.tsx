@@ -233,6 +233,7 @@ export function ConnectAgent({ plaintext, missingKey }: { plaintext?: string; mi
     <>
       <CopyField label={copy('mcpUrl')} value={url} />
       <p className="text-caption text-muted-foreground">{copy('otherClients')}</p>
+      <p className="text-caption text-muted-foreground">{copy('claudeAi')}</p>
     </>
   );
   return (

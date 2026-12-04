@@ -1,6 +1,8 @@
 //! MCP adapter: the agent gate. An rmcp server over streamable HTTP ([`http_service`]) and
-//! stdio ([`run_stdio`]), authenticated by bearer API keys ([`auth`]), exposing one tool per
-//! use case of the catalog that has an MCP tool ([`registry()`]).
+//! stdio ([`run_stdio`]), authenticated by bearer API keys or OAuth access tokens ([`auth`]),
+//! exposing one tool per use case of the catalog that has an MCP tool ([`registry()`]). With a
+//! public base URL it is also the OAuth 2.1 authorization server of its own endpoint
+//! ([`oauth`]): discovery documents, authorization and token endpoints.
 //!
 //! Each HTTP session is bound to the key that created it ([`sessions`]).
 //!
@@ -14,13 +16,14 @@ pub mod auth;
 pub mod errors;
 pub mod handler;
 pub mod http;
+pub mod oauth;
 pub mod registry;
 pub mod sessions;
 mod state;
 pub mod stdio;
 mod tools;
 
-pub use http::{MCP_PATH, http_service};
+pub use http::{MCP_PATH, WORKSPACE_MCP_PATH, http_service};
 pub use registry::{
     NOT_YET_DEFINED, ToolFuture, ToolRun, ToolSpec, registry, registry_with, risk_tag,
 };

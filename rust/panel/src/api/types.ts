@@ -157,6 +157,53 @@ export interface KeySummary {
   created_at: Rfc3339;
   last_used_at: Rfc3339 | null;
   revoked_at: Rfc3339 | null;
+  /** Set when the key backs a connection a person approved over OAuth (a Claude connector). */
+  oauth?: OAuthKeyInfo | null;
+}
+
+/** `jt_app::usecases::api_keys::OAuthKeyInfo`: the grant behind a connector's key. */
+export interface OAuthKeyInfo {
+  grant_id: Uuid;
+  /** The URL of the client's metadata document: its identity. */
+  client_id: string;
+  /** The host serving that document, which vouches for the name. */
+  client_host: string;
+  client_name: string;
+  /** The MCP address the connection may use. */
+  resource: string;
+  approved_by: Uuid;
+  approved_by_name: string | null;
+  approved_at: Rfc3339;
+}
+
+/** `jt_app::usecases::mcp_oauth::ConsentView`: what the consent page shows. */
+export interface ConsentView {
+  client: { id: string; name: string; host: string };
+  redirect_host: string;
+  resource: string;
+  locked_slug: string | null;
+  requested: Permission[] | null;
+  workspaces: ConsentWorkspace[];
+  consent_token: string;
+  expires_at: Rfc3339;
+}
+
+/** `jt_app::usecases::mcp_oauth::ConsentWorkspace`. */
+export interface ConsentWorkspace {
+  id: Uuid;
+  name: string;
+  slug: string;
+  role_key: string;
+  /** What may be granted there. */
+  permissions: Permission[];
+}
+
+/** `jt_app::usecases::mcp_oauth::Decision`. */
+export interface ConsentDecision {
+  approve: boolean;
+  workspace_id?: Uuid;
+  permissions?: Permission[];
+  consent_token: string;
 }
 
 /** `jt_app::usecases::agents::AgentConnectionOut`. */
@@ -262,6 +309,8 @@ export interface WhoAmI {
   workspace_id: Uuid;
   role_key: string | null;
   permissions: Permission[];
+  /** What the caller authenticated with (`jt_app::usecases::agents::Credential`). */
+  credential?: { kind: 'session' | 'api_key' | 'oauth' | 'other' } & Record<string, unknown>;
 }
 
 /** `jt_ledger::Subject`. */

@@ -65,7 +65,7 @@ pub struct AgentConnectionOut {
     pub overdue: bool,
 }
 
-/// Who the caller is, where, and what it may do.
+/// Who the caller is, where, what it may do, and what it signed in with.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct WhoAmI {
     pub actor: Actor,
@@ -74,6 +74,29 @@ pub struct WhoAmI {
     pub role_key: Option<String>,
     /// The caller's permission keys (for an agent: its key's effective scopes).
     pub permissions: Vec<String>,
+    /// What the caller authenticated with.
+    pub credential: Credential,
+}
+
+/// What a caller authenticated with: a person's panel session, an API key, or an OAuth access
+/// token of a connection a person approved (a Claude connector). Never the secret itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Credential {
+    /// A person signed in to the panel.
+    Session,
+    /// An agent with an API key.
+    ApiKey { api_key_id: ApiKeyId },
+    /// An agent with an OAuth access token of the grant `grant_id`.
+    Oauth {
+        grant_id: crate::ports::mcp_oauth::OAuthGrantId,
+        client_id: String,
+        client_name: String,
+        /// The MCP address the token is bound to.
+        resource: String,
+    },
+    /// Anything else (a system component).
+    Other,
 }
 
 /// One tool call an agent made, as the ledger records it.
@@ -273,10 +296,40 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<Vec<AgentConnectionOut>, App
 }
 
 /// `agents.whoami`: the caller as its context describes it, the same for a user in the panel
-/// and an agent over MCP (only the actor differs: the human, or the agent on its issuer's
-/// authority). Reads nothing. Needs `workspace.read`.
-pub fn whoami(ctx: &Ctx) -> Result<WhoAmI, AppError> {
+/// and an agent over MCP (only the actor and the credential differ: the human with a session, or
+/// the agent on its issuer's authority with an API key or an OAuth access token). For an agent
+/// it reads its connection's key and whether that key backs an OAuth grant. Needs
+/// `workspace.read`.
+pub async fn whoami(deps: &Deps, ctx: &Ctx) -> Result<WhoAmI, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
+    let credential = match (&ctx.actor, ctx.agent_connection_id) {
+        (Actor::Human { .. }, _) => Credential::Session,
+        (Actor::Agent { .. }, Some(connection_id)) => {
+            let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+            let connection = repos
+                .agent_connections()
+                .find(connection_id)
+                .await?
+                .ok_or_else(|| AppError::internal("the caller's connection is missing"))?;
+            let grant = repos
+                .mcp_oauth()
+                .grant_by_key(connection.api_key_id)
+                .await?;
+            repos.commit().await?;
+            match grant {
+                Some(g) => Credential::Oauth {
+                    grant_id: g.id,
+                    client_id: g.client_id,
+                    client_name: g.client_name,
+                    resource: g.resource,
+                },
+                None => Credential::ApiKey {
+                    api_key_id: connection.api_key_id,
+                },
+            }
+        }
+        _ => Credential::Other,
+    };
     Ok(WhoAmI {
         actor: ctx.actor.clone(),
         workspace_id: ctx.workspace_id,
@@ -285,6 +338,7 @@ pub fn whoami(ctx: &Ctx) -> Result<WhoAmI, AppError> {
             .into_iter()
             .map(str::to_owned)
             .collect(),
+        credential,
     })
 }
 

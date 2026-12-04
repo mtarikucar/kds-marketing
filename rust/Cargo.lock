@@ -1810,6 +1810,7 @@ dependencies = [
  "jt_device_protocol",
  "jt_ledger",
  "jt_outreach",
+ "jt_panel_http",
  "jt_pg",
  "jt_prospects",
  "jt_strategy",
@@ -1823,6 +1824,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "url",
  "uuid",
 ]
 
@@ -1890,6 +1892,7 @@ dependencies = [
 name = "jt_outbound"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "http",
  "jt_app",
