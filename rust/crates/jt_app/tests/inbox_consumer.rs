@@ -3952,11 +3952,12 @@ async fn an_echo_with_a_link_preview_binds_to_the_send_it_echoes() {
     assert!(jt_testkit::fakes::media_of(&s, w.ws).is_empty());
 }
 
-/// What the business sent from the Messenger app after the customer's last message answers them,
-/// as the WhatsApp Business app's echo does: the conversation turns theirs, and the customer's
-/// message it answered leaves the agents' pending work.
+/// What the business sent from the Messenger app answers nothing, as before: an echo is no proof
+/// that a person wrote (this one names the app that sent it, `app_id`), and what Messenger's
+/// echoes look like is not known yet. The conversation stays the agents', the customer's message
+/// stays their pending work, and the echo is filed as the business's.
 #[tokio::test]
-async fn an_app_echo_after_the_customers_message_answers_it() {
+async fn a_messenger_echo_answers_nothing() {
     let w = world().await;
     let c = cap(&w, "messenger").await;
     let asked = put(
@@ -3968,10 +3969,6 @@ async fn an_app_echo_after_the_customers_message_answers_it() {
     )
     .await;
     assert_eq!(run(&w).await.failed, 0);
-    assert_eq!(
-        w.uow.snapshot().inbox.conversations[0].state,
-        ConvState::Ours
-    );
     // Left pending, as for an agent to answer.
     w.uow.edit(move |s| {
         for e in s.inbound_events.iter_mut() {
@@ -3980,19 +3977,12 @@ async fn an_app_echo_after_the_customers_message_answers_it() {
             }
         }
     });
-    put(
-        &w,
-        Some(c),
-        Provider::Meta,
-        meta("messenger_messaging").remove(1),
-        1,
-    )
-    .await;
+    let echo = meta("messenger_messaging").remove(1);
+    assert_eq!(echo.payload["messaging"]["message"]["app_id"], 1);
+    put(&w, Some(c), Provider::Meta, echo, 60).await;
     assert_eq!(run(&w).await.failed, 0);
     let s = w.uow.snapshot();
-    let conv = &s.inbox.conversations[0];
-    assert_eq!(conv.state, ConvState::Theirs);
-    assert!(conv.last_outbound_at.is_some());
+    assert_eq!(s.inbox.conversations[0].state, ConvState::Ours);
     let echo = s
         .inbox
         .messages
@@ -4003,6 +3993,73 @@ async fn an_app_echo_after_the_customers_message_answers_it() {
     assert!(
         s.inbound_events
             .iter()
-            .any(|e| e.event.id == asked && e.event.processed_at.is_some())
+            .any(|e| e.event.id == asked && e.event.processed_at.is_none()),
+        "still the agents' pending work"
     );
+}
+
+/// An Instagram echo answers the customer only when a person wrote it, by the one rule: one
+/// that came within five seconds of the customer's message (an instant reply), or that names the
+/// app that sent it (`app_id`), answers nothing; one written a minute later, unmarked, turns the
+/// conversation theirs and settles the customer's message.
+#[tokio::test]
+async fn an_instagram_echo_answers_the_customer_only_when_a_person_wrote_it() {
+    let at = |w: &World, secs: i64| {
+        json!(
+            (w.owner_ctx.now + Duration::seconds(secs))
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap()
+        )
+    };
+    for (gap, app_id, persons) in [(3, false, false), (60, true, false), (60, false, true)] {
+        let w = world().await;
+        let c = cap(&w, "instagram_dm").await;
+        let mut drafts = meta("instagram_messaging");
+        let mut asked = drafts.remove(0);
+        let mut echo = drafts
+            .into_iter()
+            .find(|d| d.kind == EventKind::MessageEcho)
+            .unwrap();
+        asked.payload["occurred_at"] = at(&w, 0);
+        let asked = put(&w, Some(c), Provider::Meta, asked, 0).await;
+        assert_eq!(run(&w).await.failed, 0);
+        w.uow.edit(move |s| {
+            for e in s.inbound_events.iter_mut() {
+                if e.event.id == asked {
+                    e.event.processed_at = None;
+                }
+            }
+        });
+        echo.payload["occurred_at"] = at(&w, gap);
+        if app_id {
+            echo.payload["messaging"]["message"]["app_id"] = json!(1);
+        }
+        put(&w, Some(c), Provider::Meta, echo, gap).await;
+        assert_eq!(run(&w).await.failed, 0);
+        let s = w.uow.snapshot();
+        let case = format!("{gap} s, app_id {app_id}");
+        assert_eq!(
+            s.inbox.conversations[0].state,
+            if persons {
+                ConvState::Theirs
+            } else {
+                ConvState::Ours
+            },
+            "{case}"
+        );
+        assert_eq!(
+            s.inbound_events
+                .iter()
+                .any(|e| e.event.id == asked && e.event.processed_at.is_some()),
+            persons,
+            "{case}"
+        );
+        assert!(
+            s.inbox
+                .messages
+                .iter()
+                .any(|m| m.direction == Direction::Outbound && m.author == Author::System),
+            "{case}: filed as the business's either way"
+        );
+    }
 }

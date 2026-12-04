@@ -45,6 +45,8 @@ import { knowledgeError } from './words';
 const PLACEHOLDER_KEYS = ['who_we_are', 'products_prices', 'voice', 'customers', 'post_ideas', 'who_we_seek', 'accounts_channels', 'references', 'reply_standard'] as const;
 type PlaceholderKey = (typeof PLACEHOLDER_KEYS)[number];
 const isPlaceholderKey = (key: string | null): key is PlaceholderKey => !!key && (PLACEHOLDER_KEYS as readonly string[]).includes(key);
+/** The price cards: the automatic reply states the amounts they write with a currency (`Live::price_texts`). */
+const PRICE_KEYS: readonly string[] = ['products_prices', 'reply_standard'];
 
 /** A card an agent filed into within this long reads "Yeni". */
 const NEW_FOR_MS = 24 * 3600 * 1000;
@@ -257,6 +259,7 @@ function CardEditor({
   };
   const changed = !base || title.trim() !== base.title || body.trim() !== base.body || !sameAttachments(attachments, base.attachments);
   const label = card ? t('knowledge.cards.editLabel', { title: card.title }) : t('knowledge.cards.newCard');
+  const priced = !!card?.key && PRICE_KEYS.includes(card.key);
 
   return (
     <form aria-label={label} className="flex flex-col gap-3" onSubmit={submit} noValidate>
@@ -273,9 +276,15 @@ function CardEditor({
           value={body}
           maxLength={LIMITS.cardBody}
           placeholder={placeholderOf(t, card?.key ?? null)}
+          aria-describedby={priced ? 'knowledge-card-prices' : undefined}
           onChange={(e) => setBody(e.target.value)}
           className="min-h-32 [field-sizing:content]"
         />
+        {priced && (
+          <p id="knowledge-card-prices" className="text-caption text-muted-foreground">
+            {t('knowledge.cards.pricesHelp')}
+          </p>
+        )}
       </div>
       {attachments.length > 0 && (
         <ul className="flex flex-wrap gap-2" aria-label={t('knowledge.cards.attachments')}>

@@ -17,7 +17,7 @@
 use std::fmt;
 
 use hmac::{Hmac, KeyInit, Mac};
-use jt_app::ports::connectors::MetaApp;
+use jt_app::ports::connectors::{Media, MetaApp, StoryImage};
 use jt_connector::{ConnectorError, Credential};
 use jt_outbound::{EgressError, EgressScope, Method, Response, StatusCode, header};
 use serde_json::Value;
@@ -354,6 +354,68 @@ impl MetaConnector {
     /// it to Meta's hosts) with `token` as the bearer (none for the CDN, whose addresses are
     /// signed), and its content type and bytes: at most `max_bytes`, else `Permanent` before more
     /// is read. A redirect is not followed. No error quotes the bytes.
+    /// The file at `url` (no token) when it is an image of at most `max_bytes`: a response whose
+    /// type is a video's is dropped before its body is read ([`StoryImage::Video`]), one longer
+    /// than `max_bytes` (by its length, else as soon as its bytes pass it) too
+    /// ([`StoryImage::TooLarge`]). A refusal or a failure is an error, as [`Self::download`]'s.
+    pub(crate) async fn download_image(
+        &self,
+        url: Url,
+        max_bytes: usize,
+    ) -> Result<StoryImage, ConnectorError> {
+        let mut response = self
+            .egress
+            .prepare(Method::GET, without_params(&url, &["access_token"]))
+            .send(SCOPE)
+            .await
+            .map_err(|e| egress_error(e, true))?;
+        let status = response.status();
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            return Err(ConnectorError::throttle(retry_after(response.headers())));
+        }
+        if !status.is_success() {
+            let reason = format!("HTTP {} for the media file", status.as_u16());
+            return Err(if status.is_server_error() {
+                ConnectorError::transient(reason)
+            } else {
+                ConnectorError::permanent(reason)
+            });
+        }
+        let kind = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.split(';').next().unwrap_or_default().trim().to_owned())
+            .unwrap_or_default();
+        if kind.to_ascii_lowercase().starts_with("video/") {
+            return Ok(StoryImage::Video);
+        }
+        if response
+            .content_length()
+            .is_some_and(|len| len > max_bytes as u64)
+        {
+            return Ok(StoryImage::TooLarge);
+        }
+        let mut data = Vec::new();
+        loop {
+            match response.chunk().await {
+                Ok(Some(chunk)) => {
+                    if data.len() + chunk.len() > max_bytes {
+                        return Ok(StoryImage::TooLarge);
+                    }
+                    data.extend_from_slice(&chunk);
+                }
+                Ok(None) => break,
+                Err(_) => {
+                    return Err(ConnectorError::transient(
+                        "the media file broke off in transit",
+                    ));
+                }
+            }
+        }
+        Ok(StoryImage::Image(Media { mime: kind, data }))
+    }
+
     pub(crate) async fn download(
         &self,
         url: Url,

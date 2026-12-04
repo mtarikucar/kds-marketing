@@ -224,6 +224,21 @@ pub fn amounts_stated(text: &str, year: i32) -> Vec<i64> {
     out
 }
 
+/// The amounts `text` states with a currency (a number right beside a currency word, code or
+/// symbol: `6.000 TL`, `₺3.499`), in minor units, each once, smallest first. A number with no
+/// currency beside it (a model's number, a percent, a count) and an amount in words (`6 bin`) are
+/// none: what the cards' prices are, as an automatic reply may state them.
+pub fn currency_amounts(text: &str, year: i32) -> Vec<i64> {
+    let mut out: Vec<i64> = scan(text, year)
+        .amounts
+        .iter()
+        .map(|(_, minor)| *minor)
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// Whether `text` names the payment method ([`PAYMENT_METHOD_STEMS`], `eft`): once the business
 /// did so to a customer, a reply to them may too ([`Reading::Ordering`]).
 pub fn names_payment_method(text: &str) -> bool {
@@ -2388,6 +2403,27 @@ mod tests {
         assert_eq!(normalise("２٧\u{200B}5０"), "2750");
         assert_eq!(normalise("İNDİRİM IŞIK"), "indirim ışık");
         assert_eq!(normalise("a\u{00A0}b"), "a b");
+    }
+
+    /// Only an amount written with its currency is one: a model's number, a percent or an amount
+    /// in words is none.
+    #[test]
+    fn a_currency_amount_is_a_number_beside_its_currency() {
+        assert_eq!(
+            currency_amounts(
+                "Gerçekçi figür 6.000 TL'den başlar, 15.000 TL'ye kadar; stilize ₺3.499.",
+                2026
+            ),
+            [349_900, 600_000, 1_500_000]
+        );
+        for none in [
+            "Model 4521 en çok sevilen figürümüz.",
+            "%50 indirim yok.",
+            "Yaklaşık 6 bin olur.",
+            "Üretim 7 gün, teslimat 7-9 gün.",
+        ] {
+            assert!(currency_amounts(none, 2026).is_empty(), "{none}");
+        }
     }
 
     /// "bu yüzden" (therefore) is an everyday word, neither a percent nor a hundred: a reply that

@@ -454,19 +454,21 @@ fn sent_at(row: &crate::ports::inbox::OutboxRow) -> OffsetDateTime {
         .unwrap_or(row.updated_at)
 }
 
-/// Whether a message written by a person on the team (in the panel, the phone's Business app or
-/// the Instagram or TikTok app: `by_a_person`, queued or sent; not one of TikTok's automatic
-/// messages) is in `messages` of a conversation of kind `kind_key` after `since`.
+/// Whether a message written by a person on the team (in the panel, queued or sent, or from the
+/// business's own app: by `presence`'s rule, never an automation's echo, the assistant's own
+/// messages or one a person approved) is in `messages` of a conversation of kind `kind_key` after
+/// `since`.
 async fn person_wrote(
     r: &mut dyn TenantRepos,
     messages: &[Message],
     since: OffsetDateTime,
     kind_key: &str,
 ) -> Result<bool, AppError> {
-    let automatic = crate::usecases::inbox::tiktok::automatic(r, kind_key, messages).await?;
-    Ok(messages
+    let around = super::super::presence::Around::of(r, kind_key, messages.to_vec()).await?;
+    Ok(around
+        .messages()
         .iter()
-        .any(|m| by_a_person(m, kind_key, &automatic) && m.at > since))
+        .any(|m| m.at > since && around.writer(m) == Some(super::super::presence::Writer::Person)))
 }
 
 /// Whether a person on the team wrote in order `o`'s conversation (queued or sent) after its

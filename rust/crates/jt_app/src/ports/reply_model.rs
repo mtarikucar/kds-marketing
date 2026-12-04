@@ -49,6 +49,10 @@ pub const AUTOREPLY_SETTLE_MAX: Duration = Duration::seconds(20);
 /// How long a run holds its conversation while it asks the model; a run that died is retried
 /// after it.
 pub const AUTOREPLY_LEASE: Duration = Duration::minutes(2);
+/// The longest one call of the model may take, connect to end of answer (the model's adapter
+/// bounds each request by it): a run starts another call only while one more answer and its
+/// check fit in its lease.
+pub const MODEL_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 /// How many model calls one queue row may take (a retry after a rate limit or an outage, a run
 /// that died after its call included) before the conversation goes to a person (`failed`).
 pub const AUTOREPLY_MAX_ATTEMPTS: u32 = 3;

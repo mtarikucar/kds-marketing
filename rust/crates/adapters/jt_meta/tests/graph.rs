@@ -4982,6 +4982,74 @@ async fn a_story_is_read_from_its_address_alone_and_is_gone_once_it_no_longer_se
     assert!(m.recorded().is_empty());
 }
 
+/// For the automatic replies' model a story is read only when it is an image within the bytes
+/// allowed: a video is told by its response's type, a larger file as too large, and an address
+/// that no longer serves it is gone, as for a person's look.
+#[tokio::test]
+async fn a_story_for_the_model_is_an_image_within_its_bytes_or_only_what_it_is() {
+    use jt_app::ports::connectors::StoryImage;
+    let r = rig().await;
+    let m = &r.mock;
+    let ig = public("instagram_dm", Some(IG));
+    m.on(
+        "GET",
+        "/cdn/image",
+        raw(200, "\u{ff}\u{d8}").with_header("content-type", "image/jpeg"),
+    );
+    m.on(
+        "GET",
+        "/cdn/video",
+        raw(200, "not read").with_header("content-type", "video/mp4"),
+    );
+    m.on("GET", "/cdn/gone", raw(404, "gone"));
+    let (image, video, gone) = (
+        m.base("/cdn/image"),
+        m.base("/cdn/video"),
+        m.base("/cdn/gone"),
+    );
+    let Some(StoryImage::Image(media)) = r
+        .meta
+        .fetch_story_image(&ig, image.as_str(), 1024)
+        .await
+        .unwrap()
+    else {
+        panic!("an image");
+    };
+    assert_eq!(media.mime, "image/jpeg");
+    assert_eq!(
+        r.meta
+            .fetch_story_image(&ig, video.as_str(), 1024)
+            .await
+            .unwrap(),
+        Some(StoryImage::Video)
+    );
+    assert_eq!(
+        kind_of(r.meta.fetch_story_image(&ig, gone.as_str(), 1024).await),
+        "permanent"
+    );
+    let large = m.base("/cdn/image");
+    assert_eq!(
+        r.meta
+            .fetch_story_image(&ig, large.as_str(), 1)
+            .await
+            .unwrap(),
+        Some(StoryImage::TooLarge)
+    );
+    assert!(
+        m.recorded().iter().all(|q| q.bearer().is_none()),
+        "no token goes to a story's address"
+    );
+    m.clear();
+    assert_eq!(
+        r.meta
+            .fetch_story_image(&public("whatsapp_cloud", Some(PHONE)), large.as_str(), 1024)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(m.recorded().is_empty());
+}
+
 // ---------------------------------------------------------------------------------------------
 // Sending files
 // ---------------------------------------------------------------------------------------------

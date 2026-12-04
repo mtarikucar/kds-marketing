@@ -12,7 +12,7 @@
 //! Messenger's `attachment.payload.url`).
 
 use jt_app::ports::connectors::{
-    AppSync, Media, OutboundFile, OutboundFileKind, SendReceipt, WebhookMedia,
+    AppSync, Media, OutboundFile, OutboundFileKind, SendReceipt, StoryImage, WebhookMedia,
 };
 use jt_app::ports::message_media::MediaKind;
 use jt_connector::{ConnectorError, Credential};
@@ -814,4 +814,23 @@ pub(crate) async fn fetch_story(
         mime: kind.unwrap_or_default(),
         data,
     }))
+}
+
+/// The story `url` names on the capability (`public`), read as [`fetch_story`] reads it, for the
+/// automatic replies' model: an image of at most `max_bytes`, else only what it is (a video by its
+/// response's type, none of its bytes read; too large as soon as that is known).
+pub(crate) async fn fetch_story_image(
+    connector: &MetaConnector,
+    public: &Value,
+    url: &str,
+    max_bytes: usize,
+) -> Result<Option<StoryImage>, ConnectorError> {
+    if !matches!(kind_of(public)?, "instagram_dm" | "messenger") {
+        return Ok(None);
+    }
+    let url = Url::parse(url.trim())
+        .ok()
+        .filter(|url| webhook_media_host(connector, url))
+        .ok_or_else(not_served)?;
+    connector.download_image(url, max_bytes).await.map(Some)
 }

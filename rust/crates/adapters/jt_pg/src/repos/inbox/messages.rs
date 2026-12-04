@@ -32,6 +32,16 @@ impl MessageRepo for PgTenantRepos {
         many!(sqlx::query_scalar("select to_jsonb(m) from (select * from messages where workspace_id=$1 and conversation_id=$2 order by at desc,id desc limit $3) m order by at,id").bind(self.workspace_id().as_uuid()).bind(id.as_uuid()).bind(i64::from(limit.clamp(1,500))),self,Message)
     }
 
+    async fn sent_since(
+        &mut self,
+        id: ConversationId,
+        since: time::OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<Message>, AppError> {
+        // The partial index `messages_conversation_latest` holds exactly these rows, newest first.
+        many!(sqlx::query_scalar("select to_jsonb(m) from (select * from messages where workspace_id=$1 and conversation_id=$2 and at>=$3 and (direction='inbound' or status in ('\"sent\"'::jsonb,'\"delivered\"'::jsonb)) order by at desc,id desc limit $4) m order by at,id").bind(self.workspace_id().as_uuid()).bind(id.as_uuid()).bind(since).bind(i64::from(limit.clamp(1,MAX_INBOX_PAGE))),self,Message)
+    }
+
     async fn latest_for(
         &mut self,
         conversations: &[ConversationId],

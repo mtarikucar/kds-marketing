@@ -149,6 +149,12 @@ async fn auto_reply_rows() {
 }
 
 #[tokio::test]
+async fn sent_since_and_events_by_their_ids() {
+    let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
+    jt_testkit::inbox_contract::sent_since_and_events_by_their_ids(uow).await;
+}
+
+#[tokio::test]
 async fn person_last_message_and_page_outbox() {
     let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
     jt_testkit::inbox_contract::person_last_message_and_page_outbox(uow).await;

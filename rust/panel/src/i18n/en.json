@@ -4687,8 +4687,9 @@
         "quiet": "Wait after someone on your team writes",
         "quietMinutes": "minutes",
         "quietHelp": "When you or someone on your team writes in a conversation (in the panel or from the app on your phone), the automatic reply stays silent in it this many minutes. When the time is up and the customer's message is still unanswered, it answers; if you answered, it sends nothing. 0 means it never waits.",
-        "autoReplyHelp": "Write in the “Standart iş ve fiyat” card how you price within the range. Requests outside the standard come to you. While it is on, customer messages, their photos and the conversation’s latest two documents (PDF, plain text or CSV, from Jeeta’s own store) are sent to Anthropic (Claude) to answer them. Voice messages, videos and other files are not sent.",
-        "autoReplyInvalid": "Enter both amounts; the lower one cannot be above the higher one. The wait is 0 to 1440 minutes."
+        "autoReplyHelp": "Write in the “Standart iş ve fiyat” card how you price within the range. Requests outside the standard come to you. While it is on, customer messages, their photos, the pictures of stories a customer answers or that are shared in the chat (read at that moment, never kept) and the conversation’s latest two documents (PDF, plain text or CSV, from Jeeta’s own store) are sent to Anthropic (Claude) to answer them. Voice messages, videos (video stories too) and other files are not sent.",
+        "autoReplyInvalid": "Enter both amounts; the lower one cannot be above the higher one.",
+        "quietInvalid": "Enter the wait as whole minutes from 0 to 1440; enter 0 if it should never wait."
       }
     },
     "goals": {
@@ -4728,6 +4729,7 @@
       "undo": "Undo",
       "archived": "This card was removed.",
       "tooMany": "At most 50 cards; remove one first.",
+      "pricesHelp": "Write prices in digits with their currency (e.g. 1,500 TL). The automatic reply counts only amounts you write that way as this card’s prices.",
       "placeholders": {
         "who_we_are": "What do you do, for whom, and what sets you apart?",
         "products_prices": "What do you sell, at what price, and what is included?",

@@ -1447,6 +1447,23 @@ pub trait InboundEventRepo: Send + Sync {
         provider: jt_connector::Provider,
         external_id: &str,
     ) -> Result<Option<InboundEvent>, AppError>;
+    /// The workspace's events of `provider` with any of the provider's ids `external_ids`, in no
+    /// particular order, without their raw bodies; none for an id the workspace holds no event
+    /// of. The default asks [`InboundEventRepo::find_external`] for each; a store answers in one
+    /// read.
+    async fn find_externals(
+        &mut self,
+        provider: jt_connector::Provider,
+        external_ids: &[String],
+    ) -> Result<Vec<InboundEvent>, AppError> {
+        let mut out = Vec::new();
+        for id in external_ids {
+            if let Some(event) = self.find_external(provider, id).await? {
+                out.push(event);
+            }
+        }
+        Ok(out)
+    }
     /// The events not yet processed, oldest (`received_at`, then id) first, at most `limit`
     /// (clamped to `1..=MAX_EVENT_PAGE`).
     async fn list_pending(&mut self, limit: u32) -> Result<Vec<InboundEvent>, AppError>;

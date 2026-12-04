@@ -1710,12 +1710,13 @@ fn identity_key(
 /// The echo of what the business sent on Instagram, Messenger or TikTok (`event`, on `cap`):
 /// bound to a send of Jeeta's when it is one (the provider's id, or the receipt of a TikTok send
 /// whose answer was lost), else filed as the business's own message (`System`), its files
-/// recorded. One a person of the business sent from the platform's own app that is newer than
+/// recorded. On Instagram and TikTok, one a person of the business sent from the platform's own
+/// app (by the one rule of `presence`: an echo is no proof that a person wrote) that is newer than
 /// the customer's last message answers them, as the WhatsApp Business app's echo does
 /// ([`app_echo`]): the conversation turns `theirs` (its activity moves, so a planned or running
 /// automatic reply is dropped) and the customer's messages it answered leave `events.pending`
-/// ([`settle_answered`]). TikTok's own automatic messages (`tiktok::is_automatic`) answer
-/// nothing: no person wrote them.
+/// ([`settle_answered`]). An automation's echo (a marker, an instant answer), a late echo of a
+/// send of Jeeta's, and any Messenger echo answer nothing.
 async fn echo(
     deps: &Deps,
     ctx: &Ctx,
@@ -1830,16 +1831,29 @@ async fn echo(
         r.inbound_events().mask_unsent(event.id).await?;
         return Ok("unsent");
     }
-    // A person answered from the platform's app: the conversation is theirs, as from the phone.
-    if inserted.is_some() && !super::tiktok::is_automatic(&event.payload) {
+    // A person answered from the Instagram or TikTok app (by `presence`'s rule: never an
+    // automation's answer, nor a late echo of a send of Jeeta's): the conversation is theirs, as
+    // from the phone. A Messenger echo changes nothing, as before.
+    if let Some(message_id) = inserted
+        && matches!(channel, Channel::InstagramDm | Channel::TiktokDm)
+    {
         let at = activity_at(event);
         let answered = conv.state == ConvState::Ours
             && conv.last_inbound_at.is_some_and(|inbound| at >= inbound);
         if answered {
-            r.conversations()
-                .update_state(conv.id, ConvState::Theirs, Some(at))
-                .await?;
-            settle_answered(ctx, r, cap, conv.id, at).await?;
+            let around = super::presence::Around::read(r, &conv, at).await?;
+            let persons = around
+                .messages()
+                .iter()
+                .find(|m| m.id == message_id)
+                .and_then(|m| around.writer(m))
+                == Some(super::presence::Writer::Person);
+            if persons {
+                r.conversations()
+                    .update_state(conv.id, ConvState::Theirs, Some(at))
+                    .await?;
+                settle_answered(ctx, r, cap, conv.id, at).await?;
+            }
         }
     }
     // What the business sent from the Instagram or Messenger app: its files, fetched by the media

@@ -290,6 +290,21 @@ describe('KnowledgePage', () => {
     await waitFor(() => expect(router.state.location.search).toBe(''));
   });
 
+  it('asks for prices in digits with their currency on the price cards only', async () => {
+    const user = userEvent.setup();
+    mockFetch(routes({}));
+    renderAt('/knowledge');
+    await page();
+    await user.click(cardButton('Ürünler ve fiyat'));
+    const prices = screen.getByRole('form', { name: i18n.t('knowledge.cards.editLabel', { title: 'Ürünler ve fiyat' }) });
+    expect(within(prices).getByLabelText(k.cards.bodyField)).toHaveAccessibleDescription(k.cards.pricesHelp);
+    expect(en.knowledge.cards.pricesHelp).toContain('digits with their currency');
+    await user.click(within(prices).getByRole('button', { name: k.cancel }));
+    await user.click(cardButton('Biz kimiz'));
+    const who = screen.getByRole('form', { name: i18n.t('knowledge.cards.editLabel', { title: 'Biz kimiz' }) });
+    expect(within(who).queryByText(k.cards.pricesHelp)).not.toBeInTheDocument();
+  });
+
   it('edits a card in place, sending only what changed at the revision read', async () => {
     const user = userEvent.setup();
     const calls = mockFetch(routes({ [`PATCH /api/knowledge/cards/${CARD_WHO}`]: knowledge.cards[0] }));
@@ -1038,7 +1053,15 @@ describe('KnowledgePage automatic replies', () => {
     await user.clear(wait);
     await user.type(wait, '2000');
     await user.click(within(dialog).getByRole('button', { name: k.save }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(k.rules.dialog.autoReplyInvalid);
+    // The wait's own message, not the range's.
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(k.rules.dialog.quietInvalid);
+    expect(within(dialog).queryByText(k.rules.dialog.autoReplyInvalid)).not.toBeInTheDocument();
+    expect(wait).toHaveAttribute('aria-invalid', 'true');
+    expect(writes(calls, 'PUT', '/api/knowledge/rules')).toHaveLength(0);
+    // An emptied field is refused, never saved as 0.
+    await user.clear(wait);
+    await user.click(within(dialog).getByRole('button', { name: k.save }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(k.rules.dialog.quietInvalid);
     expect(writes(calls, 'PUT', '/api/knowledge/rules')).toHaveLength(0);
     await user.clear(wait);
     await user.type(wait, '0');

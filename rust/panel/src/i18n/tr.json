@@ -4687,8 +4687,9 @@
         "quiet": "Ekibinden biri yazınca bekle",
         "quietMinutes": "dakika",
         "quietHelp": "Sen ya da ekibinden biri bir sohbete yazınca (panelden ya da telefondaki uygulamadan) otomatik yanıt o sohbette bu kadar dakika susar. Süre dolduğunda müşterinin mesajı hâlâ yanıtsızsa onu yanıtlar; sen yanıtladıysan bir şey göndermez. 0 yazarsan hiç beklemez.",
-        "autoReplyHelp": "Fiyatı nasıl vereceğini “Standart iş ve fiyat” kartına yaz. Standart dışı istekler sana gelir. Açıkken müşteri mesajları, fotoğrafları ve konuşmanın son iki belgesi (PDF, düz metin ya da CSV; Jeeta’nın kendi deposundan) yanıt için Anthropic’e (Claude) gönderilir. Sesli mesajlar, videolar ve diğer dosyalar gönderilmez.",
-        "autoReplyInvalid": "En az ve en çok tutarı yaz; en az, en çoktan büyük olamaz. Bekleme 0 ile 1440 dakika arasında olur."
+        "autoReplyHelp": "Fiyatı nasıl vereceğini “Standart iş ve fiyat” kartına yaz. Standart dışı istekler sana gelir. Açıkken müşteri mesajları, fotoğrafları, müşterinin yanıtladığı ya da sohbette paylaşılan hikâyelerin görselleri (o an okunur, saklanmaz) ve konuşmanın son iki belgesi (PDF, düz metin ya da CSV; Jeeta’nın kendi deposundan) yanıt için Anthropic’e (Claude) gönderilir. Sesli mesajlar, videolar (video hikâyeler de) ve diğer dosyalar gönderilmez.",
+        "autoReplyInvalid": "En az ve en çok tutarı yaz; en az, en çoktan büyük olamaz.",
+        "quietInvalid": "Bekleme süresini 0 ile 1440 arasında tam dakika olarak yaz; hiç beklemesin istiyorsan 0 yaz."
       }
     },
     "goals": {
@@ -4728,6 +4729,7 @@
       "undo": "Geri al",
       "archived": "Bu kart kaldırılmış.",
       "tooMany": "En çok 50 kart olabilir; önce birini kaldır.",
+      "pricesHelp": "Fiyatları rakamla ve para birimiyle yaz (ör. 1.500 TL). Otomatik yanıt yalnızca böyle yazdığın tutarları bu kartın fiyatı sayar.",
       "placeholders": {
         "who_we_are": "Ne yapıyorsun, kime, seni farklı kılan ne?",
         "products_prices": "Ne satıyorsun, fiyatı ne, neler dahil?",

@@ -840,6 +840,31 @@ impl MessageRepo for MemTenant {
         Ok(rows.into_iter().skip(skip).collect())
     }
 
+    async fn sent_since(
+        &mut self,
+        id: ConversationId,
+        since: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<Message>, AppError> {
+        let mut rows: Vec<_> = self
+            .state()
+            .inbox
+            .messages
+            .iter()
+            .filter(|m| {
+                m.workspace_id == self.ws
+                    && m.conversation_id == id
+                    && m.at >= since
+                    && (m.direction == Direction::Inbound
+                        || matches!(m.status, MsgStatus::Sent | MsgStatus::Delivered))
+            })
+            .cloned()
+            .collect();
+        rows.sort_by_key(|m| (m.at, m.id));
+        let skip = rows.len().saturating_sub(limit.clamp(1, 500) as usize);
+        Ok(rows.into_iter().skip(skip).collect())
+    }
+
     async fn latest_for(
         &mut self,
         conversations: &[ConversationId],

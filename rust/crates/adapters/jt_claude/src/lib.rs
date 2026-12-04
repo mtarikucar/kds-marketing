@@ -54,8 +54,9 @@ use zeroize::Zeroizing;
 pub const SCOPE: EgressScope = EgressScope::Connector("anthropic");
 /// The `anthropic-version` sent.
 pub const ANTHROPIC_VERSION: &str = "2023-06-01";
-/// How long one request may take, connect to end of body.
-pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long one request may take, connect to end of body: the use case's own bound on one call
+/// of the model, which it plans a run's calls by.
+pub const REQUEST_TIMEOUT: Duration = jt_app::ports::reply_model::MODEL_CALL_TIMEOUT;
 /// The model the automatic replies use unless the platform names another.
 pub const DEFAULT_MODEL: &str = "claude-haiku-5-5";
 /// How hard the model thinks.

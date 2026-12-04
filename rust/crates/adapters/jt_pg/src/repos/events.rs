@@ -206,6 +206,28 @@ impl InboundEventRepo for PgTenantRepos {
         record.map(EventRecord::into_event).transpose()
     }
 
+    async fn find_externals(
+        &mut self,
+        provider: Provider,
+        external_ids: &[String],
+    ) -> Result<Vec<InboundEvent>, AppError> {
+        if external_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        // The unique key `(workspace_id, provider, external_id)` serves it, once per id.
+        let records: Vec<EventRecord> = sqlx::query_as(&format!(
+            "select {COLUMNS} from inbound_events \
+             where workspace_id = $1 and provider = $2 and external_id = any($3)"
+        ))
+        .bind(self.workspace_id().as_uuid())
+        .bind(provider.key())
+        .bind(external_ids)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "find inbound events by their provider ids"))?;
+        records.into_iter().map(EventRecord::into_event).collect()
+    }
+
     async fn list_pending(&mut self, limit: u32) -> Result<Vec<InboundEvent>, AppError> {
         let ws = self.workspace_id();
         let records: Vec<EventRecord> = sqlx::query_as(&format!(

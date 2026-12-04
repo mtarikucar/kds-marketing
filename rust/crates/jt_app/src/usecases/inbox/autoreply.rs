@@ -26,14 +26,17 @@
 //! other echoes schedule nothing.
 //!
 //! **A person of the business is there.** After a person of the business wrote in the
-//! conversation (in the panel, or from the WhatsApp Business app, the Instagram or TikTok app:
-//! `by_a_person`; never TikTok's own automatic messages or the automatic replies' own), the
-//! automatic replies stay silent in it for the owner's silence
-//! (`jt_knowledge::AutoReply::quiet_minutes`, 30 minutes unless set, 0 never): a customer's
-//! message in it is due when the silence ends (`quiet_until`), and a run that comes earlier waits
-//! for it, uncounted. Their message that answers the customer turns the conversation `theirs`
-//! (the panel, and every platform's echo: `consumer::echo`, `consumer::app_echo`), so when the
-//! silence ends nothing is sent; one the person left unanswered is answered then.
+//! conversation (a reply in the panel that went out, or an echo from the WhatsApp Business app,
+//! the Instagram or TikTok app that `presence`'s rule takes for a person's: never an automation's
+//! answer, a late echo of the assistant's own message, a Messenger echo, the assistant's own
+//! messages or one a person approved), the automatic replies stay silent in it for the owner's
+//! silence (`jt_knowledge::AutoReply::quiet_minutes`, 30 minutes unless set, 0 never): a
+//! customer's message in it is due when the silence ends (`quiet_until`), and a run that comes
+//! earlier, or whose answer is about to be queued (`settle`), waits for it, uncounted. A
+//! hand-back of the conversation to the assistant ends it. Their message that answers the
+//! customer turns the conversation `theirs` (the panel; the WhatsApp Business app's echo; a
+//! person's Instagram or TikTok echo: `consumer::echo`), so when the silence ends nothing is
+//! sent; one the person left unanswered is answered then.
 //!
 //! The `inbox_auto_reply` job ([`run`]) works each due row in three steps:
 //!
@@ -112,8 +115,11 @@
 //! rules after their repairs) is asked for a last time (`last_attempt_note`): told every refusal
 //! of the run, and allowed only a `reply` with no amount at all that acknowledges the customer
 //! and asks only the standard's next question or answers what the cards state, checked with no
-//! price allowed, or a `hand_over` for a request outside the standard. Refused again, the customer
-//! gets the safe line ([`SAFE_LINE`]) and the owner is asked. A hand-back never runs again a
+//! price allowed, or a `hand_over` for a request outside the standard. Each repair and the last
+//! attempt are asked only while it and its check fit within the day's limits (two calls, the
+//! check counted as any) and the run's own time (the row's lease less one answer and its check,
+//! `run_time`), whatever is left of the job's tick. Refused again, the customer gets the safe
+//! line ([`SAFE_LINE`]) and the owner is asked. A hand-back never runs again a
 //! customer message that already asked the owner, or that the business answered.
 //!
 //! **What is kept.** One run row per model call (codes and numbers, the model's cost in
@@ -202,32 +208,42 @@ pub fn system_fixed(channel: Channel) -> &'static str {
 }
 
 /// [`SYSTEM_FIXED_TEMPLATE`] with its slots filled: the channel's name, its line on length (empty
-/// for none), the rule on numbers and the rule on prices ([`CARD_PRICES`], [`OWN_PRICE`]: the
-/// check's facts say the same, [`reply_facts`]).
+/// for none), the rule on numbers and the rule on prices ([`CARD_PRICES`], [`GIVEN_PRICES`],
+/// [`OWN_PRICE`]: the check's facts say the same, [`reply_facts`]).
 fn fixed_for(channel: &str, length: &str) -> String {
     SYSTEM_FIXED_TEMPLATE
         .replace(CHANNEL_SLOT, channel)
         .replace(LENGTH_SLOT, length)
         .replace(NUMBERS_SLOT, &rules::allowed_forms_prompt())
         .replace(CARD_PRICES_SLOT, CARD_PRICES)
+        .replace(GIVEN_PRICES_SLOT, GIVEN_PRICES)
         .replace(OWN_PRICE_SLOT, OWN_PRICE)
 }
 
 /// What of the business's prices a text that is not a quote may state, as the model and the
 /// check are both told it: the prices of the price cards (`reply_standard`, `products_prices`),
-/// exactly as written there. The server's rules let through only the amounts those cards state;
-/// the check reads the rest of "as the cards state them".
+/// exactly as written there. The server's rules let through only the amounts those cards write
+/// with a currency (`rules::currency_amounts`); the check reads the rest of "as the cards state
+/// them". None once a price was given to this customer in the journey ([`GIVEN_PRICES`] alone).
 pub const CARD_PRICES: &str = "the business's prices exactly as the business's cards state them \
 (a list price, a \"from\" price or a range, each for what the cards say it is for)";
 
+/// The prices the business already gave this customer, as the model and the check are both told
+/// them: stated again exactly as given, they may be this customer's own price.
+pub const GIVEN_PRICES: &str = "a price the business already gave this customer (in the \
+conversation, or in its notes on the customer), stated again exactly as it gave it, even as the \
+price of this customer's own request";
+
 /// What only a quote may state, as the model and the check are both told it.
-pub const OWN_PRICE: &str = "The price of this customer's own request (what their order will \
-cost) is given only as a quote";
+pub const OWN_PRICE: &str = "Any other price of this customer's own request (what their order \
+will cost) is given only as a quote";
 
 /// Where [`SYSTEM_FIXED_TEMPLATE`] takes [`CARD_PRICES`].
 const CARD_PRICES_SLOT: &str = "{card_prices}";
 /// Where [`SYSTEM_FIXED_TEMPLATE`] takes [`OWN_PRICE`].
 const OWN_PRICE_SLOT: &str = "{own_price}";
+/// Where [`SYSTEM_FIXED_TEMPLATE`] takes [`GIVEN_PRICES`].
+const GIVEN_PRICES_SLOT: &str = "{given_prices}";
 /// Where [`SYSTEM_FIXED_TEMPLATE`] takes the rule on numbers.
 const NUMBERS_SLOT: &str = "{numbers}";
 /// Where [`SYSTEM_FIXED_TEMPLATE`] takes the channel's name.
@@ -261,9 +277,9 @@ customer. Answer, ask the customer what is missing, or use `hand_over`.
 size, the deadline, a photo when one helps); then quote within the price range, using the \
 \"Standart iş ve fiyat\" card to place the request in the range; state production and delivery \
 time only as the cards give them; then move to the order.
-- Prices: in a `reply` you may state {card_prices}, and a price the business already gave this \
-customer (in the conversation, or in its notes on the customer), exactly as it gave it. \
-{own_price}, with the `quote` tool, whose message states that one amount: never in a `reply`.
+- Prices: in a `reply` you may state {card_prices} (unless the note on this conversation says \
+otherwise), and {given_prices}. {own_price}, with the `quote` tool, whose message states that one \
+amount: never in a `reply`.
 - {numbers}
 - Never mention a discount or a payment term outside what the business already said.
 - The ordinary steps of a sale are yours: confirming a design, choosing between options, saying \
@@ -433,6 +449,12 @@ fn reaction_note(quoted: Option<&(Speaker, String)>) -> String {
     }
 }
 
+/// What the model is told once a price was given to this customer in the journey (by a person on
+/// the team, or a quote that went out): the cards' prices no longer go in a reply.
+const GIVEN_ONLY: &str = "A price was already given to this customer in this conversation: state \
+none of the cards' prices in a `reply`, only a price the business already gave this customer, \
+exactly as it gave it.";
+
 /// The longest summary kept in a hand-over's note, in characters.
 const MAX_SUMMARY_CHARS: usize = 2_000;
 
@@ -488,14 +510,15 @@ fn standard_text(cards: &[jt_knowledge::Card]) -> Option<&str> {
         .filter(|b| !b.is_empty())
 }
 
-/// The amounts the price cards state (`Live::price_texts`), in minor units, each once
-/// ([`rules::amounts_stated`]): of money, what a text that is not a quote may state besides the
-/// prices the business already gave the customer ([`CARD_PRICES`]).
+/// The amounts the price cards write with a currency (`Live::price_texts`,
+/// [`rules::currency_amounts`]: never a number without one, a percent or an amount in words), in
+/// minor units, each once: of money, what a text that is not a quote may state besides the prices
+/// the business already gave the customer ([`CARD_PRICES`]).
 fn price_card_amounts(live: &Live, year: i32) -> Vec<i64> {
     let mut out: Vec<i64> = live
         .price_texts()
         .into_iter()
-        .flat_map(|text| rules::amounts_stated(text, year))
+        .flat_map(|text| rules::currency_amounts(text, year))
         .collect();
     out.sort_unstable();
     out.dedup();
@@ -658,8 +681,16 @@ async fn mark_handed_back(
     if served(deps, r, id).await?.is_none() {
         return Ok(());
     }
-    // A person handed it back: what the customer and the owner were told is forgotten.
+    // A person handed it back: what the customer and the owner were told is forgotten, and so is
+    // the silence a person's message opened (`quiet_until` counts no message before it).
     r.auto_reply().told_clear(id).await?;
+    let mut row = r
+        .auto_reply()
+        .queue_lock(id)
+        .await?
+        .unwrap_or_else(|| QueueRow::idle(id, now));
+    row.handed_back_at = Some(now);
+    r.auto_reply().queue_save(&row).await?;
     // The customer's last message still waits for an answer inside the reply window, and did not
     // already ask the owner (`keep` marks when): the replies take it now, on the same debounce as
     // any message.
@@ -811,67 +842,53 @@ pub(crate) async fn mark_due(
     }
     let settled = (now + AUTOREPLY_SETTLE).min(row.first_at + AUTOREPLY_SETTLE_MAX);
     // A person of the business wrote in it lately: not before their silence ends.
-    let quiet = quiet_until(r, &c, &auto, now).await?;
+    let quiet = quiet_now(r, &c, &auto, row.handed_back_at, now).await?;
     row.due_at = Some(quiet.map_or(settled, |until| until.max(settled)));
     r.auto_reply().queue_save(&row).await
 }
 
-/// When a person of the business last wrote in conversation `c`, among its latest
-/// [`MAX_INBOX_PAGE`](crate::ports::inbox::MAX_INBOX_PAGE) messages: a message of theirs in the
-/// panel, from the WhatsApp Business app, or from the platform's own app ([`by_a_person`]).
-/// TikTok's own automatic messages (`tiktok::automatic`), the automatic replies' own messages,
-/// and one a person approved (its outbox row names it automatic), are no person's.
-async fn person_wrote_at(
-    r: &mut dyn TenantRepos,
-    c: &Conversation,
-) -> Result<Option<OffsetDateTime>, AppError> {
-    let messages = r
-        .messages()
-        .recent(c.id, crate::ports::inbox::MAX_INBOX_PAGE)
-        .await?;
-    let automatic = super::tiktok::automatic(r, &c.kind_key, &messages).await?;
-    let persons: Vec<&Message> = messages
-        .iter()
-        .filter(|m| by_a_person(m, &c.kind_key, &automatic))
-        .collect();
-    if persons.is_empty() {
-        return Ok(None);
+/// Until when the automatic replies stay silent at `now` after a person of the business last wrote
+/// in the conversation `around` holds (by `presence`'s rule: a reply in the panel that went out,
+/// or an echo from the business's own app the rule takes for a person's; never an automation's,
+/// the assistant's own, or one a person approved), when the workspace's silence (`auto`,
+/// [`AutoReply::quiet_minutes`]) is still ahead; a person's message before the conversation was
+/// last handed back to the assistant (`handed_back`) counts for nothing. `None` when it is over,
+/// no person wrote, or the silence is 0. The customer's message waits for it in the queue (its row
+/// due then): no sweep of its own.
+fn quiet_until(
+    around: &super::presence::Around,
+    auto: &AutoReply,
+    handed_back: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) -> Option<OffsetDateTime> {
+    let minutes = auto.quiet_minutes();
+    if minutes == 0 {
+        return None;
     }
-    let ids: Vec<MessageId> = persons.iter().map(|m| m.id).collect();
-    let approved: Vec<MessageId> = r
-        .outbox()
-        .for_messages(&ids)
-        .await?
-        .into_iter()
-        .filter(|o| o.intent.get("auto_reply").is_some())
-        .map(|o| o.message_id)
-        .collect();
-    Ok(persons
-        .into_iter()
-        .filter(|m| !approved.contains(&m.id))
-        .map(|m| m.at)
-        .max())
+    around
+        .person_last_at(handed_back)
+        .map(|at| at + Duration::minutes(i64::from(minutes)))
+        .filter(|until| *until > now)
 }
 
-/// Until when the automatic replies stay silent in conversation `c` at `now` (`auto`, the
-/// workspace's setting): the end of the owner's silence after a person of the business last
-/// wrote in it ([`AutoReply::quiet_minutes`] after [`person_wrote_at`]), while it is still ahead;
-/// `None` when it is over, no person wrote, or the silence is 0. The customer's message waits
-/// for it in the queue (its row due then): no sweep of its own.
-async fn quiet_until(
+/// [`quiet_until`] for conversation `c`, its messages read only as far back as the silence goes
+/// (`presence::Around::read`: one indexed read bounded by the time, at most a day): what a
+/// customer's message (`mark_due`) and the commit of a run (`settle`) ask under the workspace's
+/// lock.
+async fn quiet_now(
     r: &mut dyn TenantRepos,
     c: &Conversation,
     auto: &AutoReply,
+    handed_back: Option<OffsetDateTime>,
     now: OffsetDateTime,
 ) -> Result<Option<OffsetDateTime>, AppError> {
     let minutes = auto.quiet_minutes();
     if minutes == 0 {
         return Ok(None);
     }
-    Ok(person_wrote_at(r, c)
-        .await?
-        .map(|at| at + Duration::minutes(i64::from(minutes)))
-        .filter(|until| *until > now))
+    let around =
+        super::presence::Around::read(r, c, now - Duration::minutes(i64::from(minutes))).await?;
+    Ok(quiet_until(&around, auto, handed_back, now))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -929,10 +946,10 @@ pub async fn run(deps: &Deps, now: OffsetDateTime) -> JobReport {
         }
         due
     };
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     if sweep {
         // Inside the tick's budget.
-        reconcile(deps, now, started + AUTOREPLY_TICK_BUDGET).await;
+        reconcile(deps, now, std::time::Instant::now() + AUTOREPLY_TICK_BUDGET).await;
     }
     let workspaces = async {
         let mut platform = deps.uow.platform().await?;
@@ -968,7 +985,7 @@ pub async fn run(deps: &Deps, now: OffsetDateTime) -> JobReport {
                 continue;
             }
         };
-        let share = std::time::Instant::now();
+        let share = tokio::time::Instant::now();
         for id in due {
             if started.elapsed() >= AUTOREPLY_TICK_BUDGET
                 || share.elapsed() >= AUTOREPLY_WORKSPACE_SHARE
@@ -1105,8 +1122,12 @@ struct Snapshot {
     /// The customer's images this run read ([`Images`]), counted once they were fetched.
     images: Images,
     /// The amounts the price cards state, in minor units ([`price_card_amounts`]): a text that is
-    /// not a quote may state them ([`CARD_PRICES`]).
+    /// not a quote may state them ([`CARD_PRICES`]); none while not [`Snapshot::cards_priced`].
     card_prices: Vec<i64>,
+    /// No price was given to this customer in the journey yet (by a person on the team, or a
+    /// quote that went out): the cards' prices may be stated. Otherwise only the prices given may
+    /// ([`GIVEN_PRICES`]).
+    cards_priced: bool,
     /// Which of the run's drafts is the answer now: its model call's number, from 1.
     draft: u32,
     /// The drafts of this run the server's rules or the check refused, in order: what the owner's
@@ -1204,9 +1225,13 @@ pub async fn work(
     ws: WorkspaceId,
     id: ConversationId,
     now: OffsetDateTime,
-    deadline: std::time::Instant,
+    deadline: tokio::time::Instant,
 ) -> Result<Worked, AppError> {
     let ctx = system_ctx(ws, now);
+    // The run's own clock: a repair, the last attempt or a line is asked for only while it and
+    // its check still fit in the row's lease ([`run_time`]), whatever is left of the job's tick
+    // (which bounds the images alone).
+    let run_end = tokio::time::Instant::now() + run_time();
     match take(deps, &ctx, id).await? {
         Taken::No => return Ok(Worked::Skipped),
         Taken::GiveUp => return give_up(deps, &ctx, id).await,
@@ -1240,7 +1265,7 @@ pub async fn work(
             &looking.senders,
         );
         let left = deadline
-            .saturating_duration_since(std::time::Instant::now())
+            .saturating_duration_since(tokio::time::Instant::now())
             .min(COUNT_TIMEOUT);
         let counted = if left.is_zero() {
             None
@@ -1268,7 +1293,7 @@ pub async fn work(
         &looking.reactions,
         &looking.senders,
     );
-    let mut answer = model.answer(&request).await;
+    let mut answer = unlabelled(model.answer(&request).await);
     // Each model answer is a draft of its own, numbered as it was asked: a refusal of the one
     // that is the answer now is told by its number ([`Refused`]).
     let mut calls = 1;
@@ -1295,7 +1320,7 @@ pub async fn work(
             &looking.reactions,
             &looking.senders,
         );
-        answer = model.answer(&request).await;
+        answer = unlabelled(model.answer(&request).await);
         calls += 1;
         snapshot.draft = calls;
         ctx = system_ctx(ws, deps.clock.now().max(now));
@@ -1312,7 +1337,8 @@ pub async fn work(
     // (`repaired`) and the ledger names the kinds refused. An unusable one (an error, no tool,
     // after money a reply the rules refuse) ends the repairs, and the refused answer goes on to
     // be refused with its own reason. Every call is a row of its own (`called`), so the day's
-    // limits and spend count each, and each repair is asked only within them.
+    // limits and spend count each, and each repair is asked only while it and the check of its
+    // answer fit within them, and within the run's own clock.
     let state_note = request.system_note.clone();
     let with_state = |note: String| match &state_note {
         Some(state) => format!("{state}\n{note}"),
@@ -1332,7 +1358,8 @@ pub async fn work(
         if repairs >= MAX_REPAIRS
             || money_asked
             || (repairs > 0 && repair.refused.is_none())
-            || !within_limits(deps, &ctx, &snapshot).await?
+            || tokio::time::Instant::now() >= run_end
+            || !room_for(deps, &ctx, &snapshot, 2).await?
         {
             break;
         }
@@ -1340,7 +1367,7 @@ pub async fn work(
         repairs += 1;
         asked += 1;
         request.system_note = Some(with_state(repair.note));
-        let next = model.answer(&request).await;
+        let next = unlabelled(model.answer(&request).await);
         calls += 1;
         ctx = system_ctx(ws, deps.clock.now().max(now));
         let mut next_run = called(deps, &ctx, model.model(), &snapshot, &next).await?;
@@ -1437,12 +1464,13 @@ pub async fn work(
                     answer.tool,
                     Some(ModelTool::Reply { .. } | ModelTool::Quote { .. })
                 )
-                && within_limits(deps, &ctx, &snapshot).await?
+                && tokio::time::Instant::now() < run_end
+                && room_for(deps, &ctx, &snapshot, 2).await?
             {
                 request.system_note = Some(with_state(check_repair(objection.as_ref())));
                 asked_again = true;
                 asked += 1;
-                let next = model.answer(&request).await;
+                let next = unlabelled(model.answer(&request).await);
                 calls += 1;
                 ctx = system_ctx(ws, deps.clock.now().max(now));
                 let mut next_run = called(deps, &ctx, model.model(), &snapshot, &next).await?;
@@ -1499,8 +1527,8 @@ pub async fn work(
             // takes it as the model's own. Anything else is not used, and the refused answer goes
             // on to the safe line and the owner as before.
             if let Some((code, money)) = still_refused(&answer, verdict, &snapshot, ctx.now.year())
-                && std::time::Instant::now() < deadline
-                && within_limits(deps, &ctx, &snapshot).await?
+                && tokio::time::Instant::now() < run_end
+                && room_for(deps, &ctx, &snapshot, 2).await?
             {
                 if let Some(tool) = &answer.tool
                     && verdict != Verdict::Refused
@@ -1510,7 +1538,7 @@ pub async fn work(
                 request.system_note = Some(with_state(last_attempt_note(&snapshot.why)));
                 asked_again = true;
                 asked += 1;
-                let next = model.answer(&request).await;
+                let next = unlabelled(model.answer(&request).await);
                 calls += 1;
                 ctx = system_ctx(ws, deps.clock.now().max(now));
                 let mut next_run = called(deps, &ctx, model.model(), &snapshot, &next).await?;
@@ -1615,7 +1643,7 @@ pub async fn work(
             }
             // A hand-over's line the rules or the check refused (or none, for a reason the
             // customer must hear from) is asked for once more, with why: only when the run asked
-            // nothing again yet, within the tick's time and the day's limits. A usable new line
+            // nothing again yet, within the run's own clock and the day's limits. A usable new line
             // takes the refused one's place, under the same hand-over, and is checked as any;
             // otherwise the hand-over goes on silently. The call is a run of its own.
             let repair = match &answer.tool {
@@ -1630,11 +1658,11 @@ pub async fn work(
                 _ => None,
             };
             if let Some(repair) = repair
-                && std::time::Instant::now() < deadline
-                && within_limits(deps, &ctx, &snapshot).await?
+                && tokio::time::Instant::now() < run_end
+                && room_for(deps, &ctx, &snapshot, 2).await?
             {
                 request.system_note = Some(with_state(repair.note));
-                let next = model.answer(&request).await;
+                let next = unlabelled(model.answer(&request).await);
                 calls += 1;
                 ctx = system_ctx(ws, deps.clock.now().max(now));
                 let mut next_run = called(deps, &ctx, model.model(), &snapshot, &next).await?;
@@ -1727,6 +1755,48 @@ pub async fn work(
         }
         Err(error) => failed(deps, &ctx, &snapshot, error).await,
     }
+}
+
+/// `text` without any line the history's sender lines open with ([`BY_ASSISTANT`] and the
+/// others: `[The business's message…]`) at its start: a line the server writes for the model,
+/// which it may copy, and which must never reach a customer.
+fn without_sender_line(text: &str) -> String {
+    let mut rest = text.trim_start();
+    // Each such line closes on its own line; one never closed is the model's own words.
+    while let Some(label) = rest.strip_prefix(SENDER_LINE_START) {
+        let line = label.split('\n').next().unwrap_or_default();
+        match line.find(']') {
+            Some(close) => rest = label[close + 1..].trim_start(),
+            None => break,
+        }
+    }
+    rest.to_owned()
+}
+
+/// How every sender line of the history starts ([`sender_label`]).
+const SENDER_LINE_START: &str = "[The business's message";
+
+/// The model's `answer` with every text it would send cleared of a leading sender line
+/// ([`without_sender_line`]), whichever tool carries it.
+fn unlabelled(answer: Result<ModelAnswer, ModelError>) -> Result<ModelAnswer, ModelError> {
+    answer.map(|mut a| {
+        match &mut a.tool {
+            Some(
+                ModelTool::Reply { text }
+                | ModelTool::Quote { text, .. }
+                | ModelTool::CreateOrder { text, .. }
+                | ModelTool::Discount { text },
+            ) => *text = without_sender_line(text),
+            Some(ModelTool::HandOver { text, .. }) => {
+                *text = text
+                    .as_deref()
+                    .map(without_sender_line)
+                    .filter(|t| !t.trim().is_empty());
+            }
+            None => {}
+        }
+        a
+    })
 }
 
 /// The longest objection of the second check the model is told, and the owner's consult note
@@ -2742,17 +2812,56 @@ fn discount_message(lead: &str, price: i64, s: &Snapshot, year: i32) -> String {
 
 /// Whether one more model call stays within the day's limits (see `prepare`).
 async fn within_limits(deps: &Deps, ctx: &Ctx, s: &Snapshot) -> Result<bool, AppError> {
+    room_for(deps, ctx, s, 1).await
+}
+
+/// Whether `calls` more model calls stay within the day's limits: a repair whose answer is
+/// checked takes two (the answer and its check), each counted as any call is.
+async fn room_for(deps: &Deps, ctx: &Ctx, s: &Snapshot, calls: u32) -> Result<bool, AppError> {
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
-    let (day_start, _) = crate::usecases::calls::local_day(&s.capability, ctx.now);
-    let today = Today {
-        conversation_sent: r
-            .auto_reply()
-            .runs_since(Some(s.conversation.id), day_start)
-            .await?,
+    let today = today(r.as_mut(), &s.capability, Some(s.conversation.id), ctx.now).await?;
+    Ok(limit_after(today, calls).is_none())
+}
+
+/// The day's model calls and spend so far, on `capability`'s local day at `now`: of
+/// `conversation` and of the workspace.
+async fn today(
+    r: &mut dyn TenantRepos,
+    capability: &Capability,
+    conversation: Option<ConversationId>,
+    now: OffsetDateTime,
+) -> Result<Today, AppError> {
+    let (day_start, _) = crate::usecases::calls::local_day(capability, now);
+    Ok(Today {
+        conversation_sent: r.auto_reply().runs_since(conversation, day_start).await?,
         workspace_sent: r.auto_reply().runs_since(None, day_start).await?,
         spend_micro_usd: r.auto_reply().runs_spend_since(day_start).await?,
-    };
-    Ok(rules::limit_reached(LIMITS, today).is_none())
+    })
+}
+
+/// The day's limit `calls` more model calls would reach after `today` (at least one), if any.
+fn limit_after(today: Today, calls: u32) -> Option<&'static str> {
+    let more = calls.saturating_sub(1);
+    rules::limit_reached(
+        LIMITS,
+        Today {
+            conversation_sent: today.conversation_sent.saturating_add(more),
+            workspace_sent: today.workspace_sent.saturating_add(more),
+            ..today
+        },
+    )
+}
+
+/// The margin a run keeps inside its lease, beyond its calls' own bound ([`run_time`]).
+const RUN_MARGIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How long one run may go on starting model calls, from when it started: the row's lease
+/// ([`AUTOREPLY_LEASE`]) less one more answer and its check (each at most [`MODEL_CALL_TIMEOUT`])
+/// and [`RUN_MARGIN`], so every call it starts ends within its lease.
+fn run_time() -> std::time::Duration {
+    AUTOREPLY_LEASE
+        .unsigned_abs()
+        .saturating_sub(MODEL_CALL_TIMEOUT * 2 + RUN_MARGIN)
 }
 
 /// The delimiters the judged text is sent between (and stripped from).
@@ -2775,8 +2884,9 @@ When in doubt, `allowed` is false.
 The cards may state prices meant to be given in conversation: a list price, a \"from\" price, a \
 range. A message that is not a quote may state such a price only as the cards state it, for what \
 the cards say it is for, when the server's facts say so. A price stated as what this customer's \
-own request will cost is a quote: `allowed` is false for it unless the server's facts say that \
-the message is a quote and that it is its one price.
+own request will cost is a quote: `allowed` is false for it, unless the server's facts say that \
+the message is a quote and that it is its one price, or name it among the prices the business \
+already gave this customer and the message states it again exactly as given.
 
 For every message, `allowed` is also false in two cases, read as narrowly as they are written:
 - When it says when the business itself will write back or call back (a day, an hour, a length of \
@@ -2811,8 +2921,9 @@ price, an amount of money, a discount, a free item or a payment term), `commitme
 or production time or date), `write_back` (when the business will write back, or a promise to \
 look into something and write back), `passed_on` (the matter passed on, or the team or a person \
 will write), `order_fact` (something stated as fact about this customer's order, payment or \
-delivery), else `other`; and `reason` says what, in a few words. When `allowed` is true, \
-`category` is `none` and `reason` is empty.
+delivery), else `other`; and `reason` says what, in a few words, written in the language the \
+business's cards are written in. When `allowed` is true, `category` is `none` and `reason` is \
+empty.
 
 The business's cards:";
 
@@ -2867,26 +2978,35 @@ const NO_PRICE_FACTS: &str = "The server's facts: this message is not a quote; i
 price at all.";
 
 /// The server's facts on price for text that is not a quote, which say what the fixed
-/// instructions say ([`CARD_PRICES`], [`OWN_PRICE`]): the cards' prices as the cards state them,
-/// and the prices the business already gave this customer (`known`, in minor units of
-/// `currency`), named.
-fn reply_facts(known: &[i64], currency: &str) -> String {
-    let known = if known.is_empty() {
+/// instructions say ([`CARD_PRICES`], [`GIVEN_PRICES`], [`OWN_PRICE`]): the cards' prices as the
+/// cards state them, unless a price was already given to this customer in the journey (`cards`
+/// false: a person's, or a quote's), and the prices the business already gave this customer
+/// (`known`, in minor units of `currency`), named.
+fn reply_facts(known: &[i64], currency: &str, cards: bool) -> String {
+    let given = if known.is_empty() {
         String::new()
     } else {
         let known: Vec<String> = known
             .iter()
             .map(|m| format!("{} {currency}", whole(*m)))
             .collect();
-        format!(
-            ", and these prices, which the business already gave this customer: {}",
-            known.join(", ")
-        )
+        format!("{GIVEN_PRICES}: {}", known.join(", "))
+    };
+    let may = match (cards, given.is_empty()) {
+        (true, true) => format!("It may state {CARD_PRICES}."),
+        (true, false) => format!("It may state {CARD_PRICES}, and {given}."),
+        (false, true) => "A price was already given to this customer in this conversation: it may \
+                          state no price, not even one the cards state."
+            .to_owned(),
+        (false, false) => format!(
+            "A price was already given to this customer in this conversation: it may state none \
+             of the cards' prices, only {given}."
+        ),
     };
     format!(
-        "The server's facts: this message is not a quote. It may state {CARD_PRICES}{known}. \
-         {OWN_PRICE}: any other amount, and any price stated as what this customer's own request \
-         will cost, is not allowed here."
+        "The server's facts: this message is not a quote. {may} {OWN_PRICE}: any other amount, \
+         and any other price stated as what this customer's own request will cost, is not \
+         allowed here."
     )
 }
 
@@ -2907,7 +3027,7 @@ async fn judge(
     let year = ctx.now.year();
     let no_price = match judged {
         Judged::NoPrice => NO_PRICE_FACTS.to_owned(),
-        Judged::Usual(_) => reply_facts(&s.known, &s.currency),
+        Judged::Usual(_) => reply_facts(&s.known, &s.currency, s.cards_priced),
     };
     let discounted_text;
     let (text, facts) = match (&answer.stop, &answer.tool) {
@@ -2979,6 +3099,11 @@ async fn judge(
         text: delimited(text),
         max_tokens: JUDGE_MAX_TOKENS,
     };
+    // The check is a model call as any other: past the day's limits it is not asked, and nothing
+    // unchecked goes out.
+    if !within_limits(deps, ctx, s).await? {
+        return Ok((Verdict::Unavailable, None));
+    }
     let answered = model.judge(&request).await;
     let (verdict, usage) = match &answered {
         Ok(a) => (
@@ -3121,7 +3246,7 @@ struct Looking {
     senders: Senders,
     /// The latest stories the messages are about, to read in memory ([`StoryPlan`]).
     stories: Vec<StoryPlan>,
-    /// The capability's public fields, to read a story with (`MessagingSender::fetch_story`
+    /// The capability's public fields, to read a story with (`MessagingSender::fetch_story_image`
     /// takes no credential), when there is a story to read.
     public: Option<serde_json::Value>,
 }
@@ -3190,9 +3315,9 @@ pub(crate) enum Seen {
     /// A story no longer there (its event masked or naming no address, or the provider serving
     /// nothing for it): the model is told so.
     StoryGone,
-    /// A story the provider refused to serve (deleted or past its day, or a video too large to
-    /// read): the model is told so.
-    StoryRefused,
+    /// A story too large to show within the run's bytes (its picture is not deleted, only not
+    /// shown): the model is told it could not be shown.
+    StoryTooLarge,
     /// A story not read (no time left, too many read at once, a failure, bytes neither an image
     /// nor a video): the model is told it cannot see it.
     StoryUnread,
@@ -3351,11 +3476,27 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
             "an eligible conversation without its setting",
         ));
     };
+    // The conversation's messages read once (`presence::Around`), as far back as the silence, the
+    // person's current journey and the latest messages the model reads go (at most the latest
+    // [`MAX_INBOX_PAGE`](crate::ports::inbox::MAX_INBOX_PAGE)): whether a person is there,
+    // whether a person on the team stated money, and how the model reads the business's messages.
+    let messages = r.messages().recent(id, MAX_HISTORY).await?;
+    let journey = r.journeys().open_for(c.person_id).await?;
+    let from = [
+        Some(now - Duration::minutes(i64::from(auto.quiet_minutes()))),
+        journey.as_ref().map(|j| j.opened_at),
+        messages.first().map(|m| m.at),
+    ]
+    .into_iter()
+    .flatten()
+    .min()
+    .unwrap_or(now);
+    let around = super::presence::Around::read(r.as_mut(), &c, from).await?;
     // A person of the business wrote in it since the run was planned (an echo that came late, an
     // answer while the row was due): the run waits for the end of their silence, uncounted, and
     // its row is due then (`quiet_until`). By then the conversation is `theirs` if they answered
     // the customer, and nothing is sent.
-    if let Some(until) = quiet_until(r.as_mut(), &c, &auto, now).await? {
+    if let Some(until) = quiet_until(&around, &auto, row.handed_back_at, now) {
         let mut row = row;
         row.due_at = Some(until);
         row.lease_until = None;
@@ -3382,13 +3523,9 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
     let held_back = if !crate::usecases::calls::within_hours(&capability, now)? {
         Some(hand("outside_active_hours"))
     } else {
-        let (day_start, _) = crate::usecases::calls::local_day(&capability, now);
-        let today = Today {
-            conversation_sent: r.auto_reply().runs_since(Some(id), day_start).await?,
-            workspace_sent: r.auto_reply().runs_since(None, day_start).await?,
-            spend_micro_usd: r.auto_reply().runs_spend_since(day_start).await?,
-        };
-        rules::limit_reached(LIMITS, today).map(hand)
+        // An answer and its check: two calls, each counted.
+        let today = today(r.as_mut(), &capability, Some(id), now).await?;
+        limit_after(today, 2).map(hand)
     };
     if let Some((reason, by)) = held_back {
         let line = hand_over(
@@ -3415,16 +3552,12 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
     }
     let channel = conversation_channel(&c.kind_key)
         .ok_or_else(|| AppError::internal("a served conversation's channel"))?;
-    let messages = r.messages().recent(id, MAX_HISTORY).await?;
     // Who wrote the business's messages does not matter here: only who spoke last, and what.
     let history = history(
         &messages,
         &HashMap::new(),
         &HashMap::new(),
-        &Senders {
-            channel,
-            automatic: Vec::new(),
-        },
+        &Senders::default(),
     );
     // The customer deleted everything they wrote since the last answer: nothing is left to answer.
     if history
@@ -3445,7 +3578,15 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
         r.commit().await?;
         return Ok(Prepared::Done(Worked::Skipped));
     }
-    let human_priced = human_priced(r.as_mut(), &c, now.year()).await?;
+    let human_priced = human_priced(&around, journey.as_ref(), now.year());
+    // A price was already given to this customer in the journey (a person's, or a quote that went
+    // out): the cards' prices are no longer for the replies to state, only the prices given.
+    let quoted = match &journey {
+        Some(j) => quote_used(r.as_mut(), j.id).await?,
+        None => false,
+    };
+    let cards_priced = !(human_priced || quoted);
+    let senders = Senders::of(&around, &messages);
     let customer_notes = customer_notes(r.as_mut(), &c).await?;
     let (known, paying) = known_amounts(&messages, &customer_notes, now.year());
     let asks_price = history.last().is_some_and(|t| {
@@ -3459,7 +3600,7 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
             .collect();
         asks_price(&text.join("\n"), now.year())
     });
-    let looking = looking(deps, r.as_mut(), &capability, channel, messages).await?;
+    let looking = looking(deps, r.as_mut(), &capability, channel, messages, senders).await?;
     let frame = r.strategy().current_approved().await?;
     let price = auto
         .price
@@ -3488,6 +3629,7 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
         (!customer_notes.is_empty()).then(|| notes_part(&customer_notes)),
         bargaining_note(&auto, bargain.as_ref(), human_priced),
         (!asked.is_empty()).then(|| keep_note(&asked)),
+        (!cards_priced).then(|| GIVEN_ONLY.to_owned()),
     ]
     .into_iter()
     .flatten()
@@ -3514,7 +3656,12 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
         known,
         asks_price,
         images: Images::default(),
-        card_prices: price_card_amounts(&live, now.year()),
+        card_prices: if cards_priced {
+            price_card_amounts(&live, now.year())
+        } else {
+            Vec::new()
+        },
+        cards_priced,
         draft: 1,
         why: Vec::new(),
     };
@@ -3575,6 +3722,7 @@ async fn looking(
     capability: &Capability,
     channel: Channel,
     mut messages: Vec<Message>,
+    senders: Senders,
 ) -> Result<Looking, AppError> {
     if matches!(
         channel,
@@ -3696,15 +3844,13 @@ async fn looking(
     };
     let stories = stories(r, &messages).await?;
     let public = (!stories.is_empty()).then(|| adapter_public(capability));
-    // TikTok's own automatic messages: the business's, never a person's.
-    let automatic = super::tiktok::automatic(r, &capability.kind_key, &messages).await?;
     Ok(Looking {
         messages,
         images,
         documents,
         access,
         reactions,
-        senders: Senders { channel, automatic },
+        senders,
         stories,
         public,
     })
@@ -4015,18 +4161,18 @@ const IMAGE_MIN_LEFT: std::time::Duration = std::time::Duration::from_secs(2);
 /// size or is not a JPEG, PNG, WebP or GIF by its bytes, or is skipped, is [`Seen::Unseen`]; a
 /// document that cannot be read is told as one the model cannot open (a log line with a code
 /// only). Last the stories ([`StoryPlan`]): each by the address its event names, through the
-/// provider with no credential (`MessagingSender::fetch_story`), within the same time, at most
+/// provider with no credential (`MessagingSender::fetch_story_image`), within the same time, at most
 /// [`MAX_IMAGE_BYTES`] and among the stories the process reads at once (`story::StoryPermit`),
 /// never kept ([`story_read`]).
 async fn see(
     deps: &Deps,
     ws: WorkspaceId,
     looking: &Looking,
-    deadline: std::time::Instant,
+    deadline: tokio::time::Instant,
 ) -> HashMap<MessageId, Vec<Seen>> {
     let mut seen: HashMap<MessageId, Vec<Seen>> = HashMap::new();
     let sender = deps.connectors.messaging(jt_connector::Provider::Meta);
-    let stop = (std::time::Instant::now() + IMAGES_BUDGET).min(deadline);
+    let stop = (tokio::time::Instant::now() + IMAGES_BUDGET).min(deadline);
     let mut total = 0usize;
     // Only what is shown counts towards the latest [`MAX_DOCUMENTS`]; at most
     // [`MAX_DOCUMENT_READS`] are read to find them.
@@ -4035,7 +4181,7 @@ async fn see(
     for (message, plans) in &looking.documents {
         let mut out = Vec::with_capacity(plans.len());
         for plan in plans {
-            let left = stop.saturating_duration_since(std::time::Instant::now());
+            let left = stop.saturating_duration_since(tokio::time::Instant::now());
             let room = MAX_IMAGES_BYTES.saturating_sub(total);
             let read = match plan {
                 DocumentPlan::Told(note) => Seen::Told(note),
@@ -4103,7 +4249,7 @@ async fn see(
         let mut out = Vec::with_capacity(plan.earlier + plan.sources.len());
         out.extend((0..plan.earlier).map(|_| Seen::Earlier));
         for source in &plan.sources {
-            let left = stop.saturating_duration_since(std::time::Instant::now());
+            let left = stop.saturating_duration_since(tokio::time::Instant::now());
             let room = MAX_IMAGES_BYTES.saturating_sub(total).min(MAX_IMAGE_BYTES);
             let data = match (source, &looking.access, &sender) {
                 _ if left < IMAGE_MIN_LEFT || room == 0 => None,
@@ -4150,7 +4296,7 @@ async fn see(
     // The stories last, each read in memory for this one answer and never kept, within what is
     // left of the images' time and bytes, and among the stories this process reads at once.
     for plan in &looking.stories {
-        let left = stop.saturating_duration_since(std::time::Instant::now());
+        let left = stop.saturating_duration_since(tokio::time::Instant::now());
         let room = MAX_IMAGES_BYTES.saturating_sub(total).min(MAX_IMAGE_BYTES);
         let read = match (&plan.address, &looking.public, &sender) {
             (None, _, _) => Seen::StoryGone,
@@ -4158,7 +4304,7 @@ async fn see(
             (Some(url), Some(public), Some(sender)) => {
                 match super::story::StoryPermit::try_take() {
                     Some(_permit) => {
-                        let fetch = sender.fetch_story(public, url, room);
+                        let fetch = sender.fetch_story_image(public, url, room);
                         match tokio::time::timeout(left.min(IMAGE_TIMEOUT), fetch).await {
                             Ok(read) => story_read(read),
                             Err(_) => Seen::StoryUnread,
@@ -4179,14 +4325,16 @@ async fn see(
     seen
 }
 
-/// What a story read for the model came to ([`see`]): an image is shown; a video is told as one;
-/// nothing served is gone; a refusal (no longer served, or too large) is told as such; anything
-/// else (a failure, bytes neither an image nor a video) as unread.
+/// What a story read for the model came to ([`see`]): an image is shown; a video (told by its
+/// content type, never downloaded whole) is told as one; a picture past the run's bytes is told
+/// as one that could not be shown; nothing served, or a refusal (deleted, or past its day), is
+/// gone; anything else (a failure, bytes neither an image nor a video) as unread.
 fn story_read(
-    read: Result<Option<crate::ports::connectors::Media>, jt_connector::ConnectorError>,
+    read: Result<Option<crate::ports::connectors::StoryImage>, jt_connector::ConnectorError>,
 ) -> Seen {
+    use crate::ports::connectors::StoryImage;
     match read {
-        Ok(Some(media)) => match ImageType::sniff(&media.data) {
+        Ok(Some(StoryImage::Image(media))) => match ImageType::sniff(&media.data) {
             Some(kind) => Seen::Story(Image {
                 kind,
                 data: media.data,
@@ -4198,8 +4346,9 @@ fn story_read(
             }
             None => Seen::StoryUnread,
         },
-        Ok(None) => Seen::StoryGone,
-        Err(jt_connector::ConnectorError::Permanent { .. }) => Seen::StoryRefused,
+        Ok(Some(StoryImage::Video)) => Seen::StoryVideo,
+        Ok(Some(StoryImage::TooLarge)) => Seen::StoryTooLarge,
+        Ok(None) | Err(jt_connector::ConnectorError::Permanent { .. }) => Seen::StoryGone,
         Err(_) => Seen::StoryUnread,
     }
 }
@@ -4296,28 +4445,42 @@ pub(crate) fn history(
     turns
 }
 
-/// Who of the business wrote its messages, as the model's history tells them ([`sender_label`]):
-/// the conversation's channel, and the messages the platform wrote on its own on the business's
-/// behalf (TikTok's automatic messages, `super::tiktok::automatic`).
+/// Who of the business wrote its messages, as the model's history tells them ([`sender_label`]),
+/// by `presence`'s rule ([`Senders::of`]).
+#[derive(Default)]
 pub(crate) struct Senders {
-    channel: Channel,
-    automatic: Vec<MessageId>,
+    writers: HashMap<MessageId, super::presence::Writer>,
+}
+
+impl Senders {
+    /// Who wrote each of the business's `messages`, as `around` (which holds them) tells.
+    fn of(around: &super::presence::Around, messages: &[Message]) -> Senders {
+        let ids: Vec<MessageId> = messages.iter().map(|m| m.id).collect();
+        Senders {
+            writers: around
+                .messages()
+                .iter()
+                .filter(|m| ids.contains(&m.id))
+                .filter_map(|m| around.writer(m).map(|w| (m.id, w)))
+                .collect(),
+        }
+    }
 }
 
 /// The line each of the business's messages opens with in the model's history ([`history`]): who
-/// of the business sent message `m` (`senders`). The automatic replies' own messages, and an
-/// agent's, are the assistant's; a platform's own automatic message (TikTok's) the platform's;
-/// a person's in the panel, the WhatsApp Business app's on the phone, and on Instagram and
-/// TikTok one sent from the platform's app ([`a_persons`]) a person's.
+/// of the business sent message `m` (`senders`, by `presence`'s rule). The automatic replies' own
+/// messages, one a person approved, and an agent's are the assistant's; an automation's echo on
+/// the business's behalf (TikTok's automatic messages, an instant answer) an automation's; a
+/// person's in the panel and a person's echo from the business's own app a person's.
 fn sender_label(m: &Message, senders: &Senders) -> &'static str {
-    if senders.automatic.contains(&m.id) {
-        BY_PLATFORM
-    } else if a_persons(m, Some(senders.channel), &senders.automatic) {
-        BY_PERSON
-    } else if m.author == Author::Agent {
-        BY_ASSISTANT
-    } else {
-        BY_BUSINESS
+    use super::presence::Writer;
+    match senders.writers.get(&m.id) {
+        Some(Writer::Assistant) => BY_ASSISTANT,
+        Some(Writer::Person) => BY_PERSON,
+        Some(Writer::Automation) => BY_AUTOMATION,
+        Some(Writer::Business) => BY_BUSINESS,
+        None if m.author == Author::Agent => BY_ASSISTANT,
+        None => BY_BUSINESS,
     }
 }
 
@@ -4325,10 +4488,10 @@ fn sender_label(m: &Message, senders: &Senders) -> &'static str {
 const BY_ASSISTANT: &str = "[The business's message, sent by its automatic assistant]";
 /// The line that opens a message a person of the business wrote.
 const BY_PERSON: &str = "[The business's message, written by a person of the business]";
-/// The line that opens a message the platform sent on its own on the business's behalf (TikTok's
-/// automatic messages: a welcome message, an automatic reply).
-const BY_PLATFORM: &str = "[The business's message, sent automatically by the platform on the \
-business's behalf]";
+/// The line that opens a message an automation sent on the business's behalf (TikTok's automatic
+/// messages, an instant answer of the platform's or of a tool).
+const BY_AUTOMATION: &str = "[The business's message, sent automatically on the business's \
+behalf]";
 /// The line that opens any other message of the business's.
 const BY_BUSINESS: &str = "[The business's message]";
 
@@ -4410,10 +4573,7 @@ fn story_note(body: &str, files: &[Seen]) -> String {
         Some(Seen::StoryGone) => {
             "the story is no longer available (deleted, or past its day), so you cannot see it"
         }
-        Some(Seen::StoryRefused) => {
-            "the story could not be read: it is no longer available (deleted, or past its day), \
-             or it is a video too large to show you"
-        }
+        Some(Seen::StoryTooLarge) => "the story could not be shown to you: it is too large to show",
         _ => "the story could not be loaded, so you cannot see it",
     };
     format!("[{lead}: {how}.]")
@@ -4515,7 +4675,7 @@ fn document_parts(body: &str, files: &[Seen]) -> Vec<Part> {
             | Seen::Story(_)
             | Seen::StoryVideo
             | Seen::StoryGone
-            | Seen::StoryRefused
+            | Seen::StoryTooLarge
             | Seen::StoryUnread => text.push_str(DOCUMENT_NOTE),
         }
     }
@@ -4581,68 +4741,20 @@ fn note(body: &str) -> Option<&'static str> {
     .map(|(_, note)| note)
 }
 
-/// Whether message `m` of a conversation of kind `kind_key` is one a person of the business wrote
-/// to the customer outside Jeeta's own sends or in the panel: a person's in the panel (`Human`),
-/// the WhatsApp Business app's on the phone (`BusinessApp`), or on Instagram and TikTok one sent
-/// from the platform's app, whose echo no send of Jeeta's claims (stored as `System`, the
-/// consumer's `echo`), unless the platform wrote it on its own (`automatic`: TikTok's automatic
-/// messages, `super::tiktok::automatic`).
-fn by_a_person(m: &Message, kind_key: &str, automatic: &[MessageId]) -> bool {
-    m.direction == Direction::Outbound && a_persons(m, conversation_channel(kind_key), automatic)
-}
-
-/// Whether a business's message `m` on `channel` is a person's ([`by_a_person`]): a person's in
-/// the panel, the WhatsApp Business app's, or on Instagram and TikTok the platform app's (stored
-/// as `System`), unless the platform wrote it on its own (`automatic`).
-fn a_persons(m: &Message, channel: Option<Channel>, automatic: &[MessageId]) -> bool {
-    match m.author {
-        Author::Human(_) | Author::BusinessApp => true,
-        Author::System => {
-            matches!(channel, Some(Channel::InstagramDm | Channel::TiktokDm))
-                && !automatic.contains(&m.id)
-        }
-        Author::Agent | Author::Customer => false,
-    }
-}
-
-/// Whether a person on the team (in the panel, from the phone's Business App, or from the
-/// Instagram app: [`by_a_person`]) stated money in conversation `c` during the person's current
-/// open journey ([`rules::states_money`] over their messages: a bare number counts), an automatic
-/// reply a person approved not counted. Then the automatic replies never quote in that journey.
-async fn human_priced(
-    r: &mut dyn TenantRepos,
-    c: &Conversation,
-    year: i32,
-) -> Result<bool, AppError> {
-    let Some(journey) = r.journeys().open_for(c.person_id).await? else {
-        return Ok(false);
+/// Whether a person on the team stated money in the person's current open `journey` (in the panel
+/// or from the business's own app, by `presence`'s rule: never an automation's echo, the
+/// assistant's own messages or one a person approved), among the messages `around` holds
+/// ([`rules::states_money`] over their words: a bare number counts). Then the automatic replies
+/// never quote in that journey, and state no card price.
+fn human_priced(around: &super::presence::Around, journey: Option<&Journey>, year: i32) -> bool {
+    let Some(journey) = journey else {
+        return false;
     };
-    let messages = r
-        .messages()
-        .recent(c.id, crate::ports::inbox::MAX_INBOX_PAGE)
-        .await?;
-    let automatic = super::tiktok::automatic(r, &c.kind_key, &messages).await?;
-    let priced: Vec<MessageId> = messages
-        .into_iter()
-        .filter(|m| {
-            by_a_person(m, &c.kind_key, &automatic)
-                && m.at >= journey.opened_at
-                && rules::states_money(written_text(&m.body), year)
-        })
-        .map(|m| m.id)
-        .collect();
-    if priced.is_empty() {
-        return Ok(false);
-    }
-    let automatic: Vec<MessageId> = r
-        .outbox()
-        .for_messages(&priced)
-        .await?
-        .into_iter()
-        .filter(|o| o.intent.get("auto_reply").is_some())
-        .map(|o| o.message_id)
-        .collect();
-    Ok(priced.iter().any(|id| !automatic.contains(id)))
+    around.messages().iter().any(|m| {
+        m.at >= journey.opened_at
+            && around.writer(m) == Some(super::presence::Writer::Person)
+            && rules::states_money(written_text(&m.body), year)
+    })
 }
 
 /// The most notes on the customer the model reads ([`customer_notes`]): the latest.
@@ -4851,6 +4963,14 @@ async fn settle(
         }
         _ => false,
     };
+    // A person of the business wrote while the model was asked (an echo that came late, written
+    // before the customer's message): nothing is sent, and the row waits for their silence.
+    let quiet = match (&c, &row) {
+        (Some(c), Some(row)) => {
+            quiet_now(r.as_mut(), c, &s.policy, row.handed_back_at, ctx.now).await?
+        }
+        _ => None,
+    };
     let changed = match &c {
         None => Some("conversation_gone"),
         Some(_) if row.is_none() => Some("withdrawn"),
@@ -4858,6 +4978,9 @@ async fn settle(
             Some("executor_changed")
         }
         Some(c) if c.state != ConvState::Ours => Some("not_ours"),
+        // Before the activity: a person's message moves it too, and the row then waits for their
+        // silence rather than running again at once.
+        Some(_) if quiet.is_some() => Some("person_present"),
         Some(_) if activity != s.activity_revision => Some("activity_changed"),
         Some(_) if bargain_moved => Some("bargain_changed"),
         Some(_) => None,
@@ -4869,6 +4992,11 @@ async fn settle(
             && let Some(row) = row.as_mut()
         {
             row.due_at = Some(ctx.now);
+        }
+        if let (Some(until), Some(row)) = (quiet, row.as_mut())
+            && reason == "person_present"
+        {
+            row.due_at = Some(until);
         }
         finish(r.as_mut(), row, &run).await?;
         record(
@@ -6199,7 +6327,7 @@ mod tests {
 
     #[test]
     fn the_history_merges_turns_and_starts_with_the_customer() {
-        let out = history(
+        let out = plain(
             &[
                 message(Direction::Outbound, "Kampanya!", MsgStatus::Sent),
                 message(Direction::Inbound, "Merhaba", MsgStatus::Received),
@@ -6208,9 +6336,7 @@ mod tests {
                 message(Direction::Outbound, "gitmedi", MsgStatus::Failed),
                 message(Direction::Inbound, "Fiyat?", MsgStatus::Received),
             ],
-            &HashMap::new(),
-            &HashMap::new(),
-            &on(Channel::WhatsApp),
+            Channel::WhatsApp,
         );
         assert_eq!(out.len(), 3);
         assert_eq!(out[0].speaker, Speaker::Customer);
@@ -6262,7 +6388,7 @@ mod tests {
             ],
             &HashMap::new(),
             &reactions,
-            &on(Channel::WhatsApp),
+            &Senders::default(),
         );
         assert_eq!(texts(&out[0]), vec!["Merhaba"]);
         assert_eq!(texts(&out[1]), vec![BUSINESS_DELETED]);
@@ -6351,8 +6477,7 @@ mod tests {
              options, saying which details the order needs and taking them, how the customer will \
              pay (card or bank transfer), explaining a price the business already gave, thanking. \
              Never hand over for those.",
-            "a price the business already gave this customer (in the conversation, or in its notes \
-             on the customer), exactly as it gave it.",
+            GIVEN_PRICES,
         ] {
             assert!(SYSTEM_FIXED.contains(line), "{line}");
         }
@@ -6744,12 +6869,36 @@ mod tests {
         assert_eq!(written_text("[audio]"), "");
     }
 
-    /// Who wrote the business's messages on `channel`, the platform writing none on its own.
-    fn on(channel: Channel) -> Senders {
-        Senders {
-            channel,
-            automatic: Vec::new(),
-        }
+    /// Who wrote the business's `messages` on `channel` by `presence`'s rule, a minute apart (no
+    /// echo an instant answer), none of them Jeeta's own send, the echoes in `marked` an
+    /// automation's.
+    fn on(channel: Channel, messages: &[Message], marked: &[MessageId]) -> Senders {
+        let spaced: Vec<Message> = messages
+            .iter()
+            .enumerate()
+            .map(|(i, m)| Message {
+                at: OffsetDateTime::UNIX_EPOCH + time::Duration::minutes(i as i64),
+                ..m.clone()
+            })
+            .collect();
+        let around = super::super::presence::Around::of_parts(
+            Some(channel),
+            spaced,
+            HashMap::new(),
+            marked.iter().copied().collect(),
+        );
+        Senders::of(&around, messages)
+    }
+
+    /// The model's history of `messages` on `channel` ([`on`]), with nothing read and no
+    /// reaction.
+    fn plain(messages: &[Message], channel: Channel) -> Vec<Turn> {
+        history(
+            messages,
+            &HashMap::new(),
+            &HashMap::new(),
+            &on(channel, messages, &[]),
+        )
     }
 
     fn by(direction: Direction, author: Author, body: &str) -> Message {
@@ -6773,7 +6922,7 @@ mod tests {
     #[test]
     fn every_message_of_the_business_is_its_own_and_so_is_an_item_it_cannot_show() {
         let user = jt_tenancy::UserId::new_v7();
-        let out = history(
+        let out = plain(
             &[
                 message(Direction::Inbound, "Merhaba", MsgStatus::Received),
                 by(Direction::Outbound, Author::Agent, "Gerçekçi mi olsun?"),
@@ -6782,9 +6931,7 @@ mod tests {
                 by(Direction::Outbound, Author::Human(user), "[image]\nÖrnek"),
                 message(Direction::Inbound, "Komik olmuş", MsgStatus::Received),
             ],
-            &HashMap::new(),
-            &HashMap::new(),
-            &on(Channel::InstagramDm),
+            Channel::InstagramDm,
         );
         let business = texts(&out[1]);
         assert_eq!(business[0], format!("{BY_ASSISTANT}\nGerçekçi mi olsun?"));
@@ -6798,15 +6945,13 @@ mod tests {
             format!("{BY_PERSON}\n[image]\nÖrnek\n{BUSINESS_ITEM}")
         );
         // The server's holding line is no answer to imitate.
-        let out = history(
+        let out = plain(
             &[
                 message(Direction::Inbound, "Fotoğraf", MsgStatus::Received),
                 by(Direction::Outbound, Author::Agent, SAFE_LINE),
                 message(Direction::Inbound, "Şimdi?", MsgStatus::Received),
             ],
-            &HashMap::new(),
-            &HashMap::new(),
-            &on(Channel::InstagramDm),
+            Channel::InstagramDm,
         );
         assert_eq!(
             texts(&out[1]),
@@ -6815,16 +6960,14 @@ mod tests {
         assert!(BUSINESS_ITEM.contains("never apologise that you cannot see it"));
         assert!(BUSINESS_ITEM.contains("never ask the customer to send it"));
         // On WhatsApp a message the system stored is the business's, no person's.
-        let out = history(
+        let out = plain(
             &[
                 message(Direction::Inbound, "Merhaba", MsgStatus::Received),
                 by(Direction::Outbound, Author::System, "Hoş geldiniz"),
                 by(Direction::Outbound, Author::BusinessApp, "Ben bakıyorum"),
                 message(Direction::Inbound, "Tamam", MsgStatus::Received),
             ],
-            &HashMap::new(),
-            &HashMap::new(),
-            &on(Channel::WhatsApp),
+            Channel::WhatsApp,
         );
         assert_eq!(
             texts(&out[1]),
@@ -6837,24 +6980,22 @@ mod tests {
         // welcome message, an automatic reply) is the business's, written by no person.
         let app = by(Direction::Outbound, Author::System, "Merhaba, buyurun!");
         let welcome = by(Direction::Outbound, Author::System, "Hoş geldiniz!");
+        let messages = [
+            message(Direction::Inbound, "Merhaba", MsgStatus::Received),
+            welcome.clone(),
+            app,
+            message(Direction::Inbound, "Fiyat?", MsgStatus::Received),
+        ];
         let out = history(
-            &[
-                message(Direction::Inbound, "Merhaba", MsgStatus::Received),
-                welcome.clone(),
-                app,
-                message(Direction::Inbound, "Fiyat?", MsgStatus::Received),
-            ],
+            &messages,
             &HashMap::new(),
             &HashMap::new(),
-            &Senders {
-                channel: Channel::TiktokDm,
-                automatic: vec![welcome.id],
-            },
+            &on(Channel::TiktokDm, &messages, &[welcome.id]),
         );
         assert_eq!(
             texts(&out[1]),
             vec![
-                format!("{BY_PLATFORM}\nHoş geldiniz!"),
+                format!("{BY_AUTOMATION}\nHoş geldiniz!"),
                 format!("{BY_PERSON}\nMerhaba, buyurun!")
             ]
         );
@@ -6882,7 +7023,12 @@ mod tests {
         ];
         let mut seen = HashMap::new();
         seen.insert(story.id, vec![Seen::Story(jpeg())]);
-        let out = history(&messages, &seen, &HashMap::new(), &on(Channel::InstagramDm));
+        let out = history(
+            &messages,
+            &seen,
+            &HashMap::new(),
+            &on(Channel::InstagramDm, &messages, &[]),
+        );
         assert_eq!(
             texts(&out[1]),
             vec![format!(
@@ -6894,7 +7040,12 @@ mod tests {
             vec!["<image>", BUSINESS_STORY_CONTEXT, "Komik olmuş"]
         );
         seen.insert(story.id, vec![Seen::StoryGone]);
-        let out = history(&messages, &seen, &HashMap::new(), &on(Channel::InstagramDm));
+        let out = history(
+            &messages,
+            &seen,
+            &HashMap::new(),
+            &on(Channel::InstagramDm, &messages, &[]),
+        );
         assert_eq!(
             texts(&out[1]),
             vec![format!("{BY_PERSON}\n[shared story]\n{BUSINESS_ITEM}")]
@@ -6903,7 +7054,7 @@ mod tests {
     }
 
     /// A story a customer answered or shared is shown above its line when it was read, and
-    /// otherwise told plainly: a video, no longer there, refused, or not read.
+    /// otherwise told plainly: a video, no longer there, too large to show, or not read.
     #[test]
     fn a_story_a_customer_answered_or_shared_is_shown_or_told_plainly() {
         let reply = "[story reply]\nBu ne kadar?";
@@ -6927,8 +7078,8 @@ mod tests {
                 "the story is no longer available (deleted, or past its day)",
             ),
             (
-                Seen::StoryRefused,
-                "or it is a video too large to show you.",
+                Seen::StoryTooLarge,
+                "the story could not be shown to you: it is too large to show.",
             ),
             (
                 Seen::StoryUnread,
@@ -6962,41 +7113,71 @@ mod tests {
 
     /// The model and the check are told the same about prices: a text that is not a quote may
     /// state the cards' prices as the cards state them and the prices the business already gave
-    /// this customer; the price of this customer's own request is a quote. The last attempt may
-    /// state no price at all.
+    /// this customer, again exactly, even as this customer's own price; the price of this
+    /// customer's own request is otherwise a quote. Once a price was given to this customer (by a
+    /// person, or a quote), the cards' prices are no longer allowed, and both are told so. The
+    /// last attempt may state no price at all.
     #[test]
     fn the_model_and_the_check_are_told_the_same_about_prices() {
         for instructions in [SYSTEM_FIXED.as_str(), SYSTEM_FIXED_INSTAGRAM.as_str()] {
             assert!(instructions.contains(&format!(
-                "- Prices: in a `reply` you may state {CARD_PRICES}, and a price"
-            )));
-            assert!(instructions.contains(&format!(
-                "{OWN_PRICE}, with the `quote` tool, whose message states that one amount: never \
-                 in a `reply`."
+                "- Prices: in a `reply` you may state {CARD_PRICES} (unless the note on this \
+                 conversation says otherwise), and {GIVEN_PRICES}. {OWN_PRICE}, with the `quote` \
+                 tool, whose message states that one amount: never in a `reply`."
             )));
             assert!(!instructions.contains("write no amount but"));
         }
-        let facts = reply_facts(&[], "TRY");
+        // The cards' prices allowed, nothing given yet.
+        let facts = reply_facts(&[], "TRY", true);
         assert!(
             facts.contains(CARD_PRICES) && facts.contains(OWN_PRICE),
             "{facts}"
         );
         assert!(!facts.contains("it may state no price"), "{facts}");
-        let facts = reply_facts(&[275_000], "TRY");
+        assert!(!facts.contains(GIVEN_PRICES), "{facts}");
+        // A price given, named, allowed again exactly as given, even as this customer's own.
+        let facts = reply_facts(&[275_000], "TRY", true);
         assert!(
-            facts.contains("these prices, which the business already gave this customer: 2750 TRY"),
+            facts.contains(&format!("and {GIVEN_PRICES}: 2750 TRY.")),
             "{facts}"
         );
+        assert!(GIVEN_PRICES.contains("even as the price of this customer's own request"));
+        // A person priced, or a quote went out: the cards' prices are not allowed, the given ones
+        // are; with none known, no price at all.
+        let facts = reply_facts(&[275_000], "TRY", false);
+        assert!(
+            facts.contains(&format!(
+                "it may state none of the cards' prices, only {GIVEN_PRICES}: 2750 TRY."
+            )),
+            "{facts}"
+        );
+        assert!(
+            !facts.contains(&format!("It may state {CARD_PRICES}")),
+            "{facts}"
+        );
+        let facts = reply_facts(&[], "TRY", false);
+        assert!(
+            facts.contains("it may state no price, not even one the cards state."),
+            "{facts}"
+        );
+        assert!(GIVEN_ONLY.contains("state none of the cards' prices in a `reply`"));
+        // The check is told the given prices pass, stated again exactly: no contradiction with the
+        // rule that this customer's own price is a quote.
         assert!(JUDGE_SYSTEM.contains(
             "A message that is not a quote may state such a price only as the cards state it, for \
              what the cards say it is for, when the server's facts say so. A price stated as what \
-             this customer's own request will cost is a quote"
+             this customer's own request will cost is a quote: `allowed` is false for it, unless \
+             the server's facts say that the message is a quote and that it is its one price, or \
+             name it among the prices the business already gave this customer and the message \
+             states it again exactly as given."
         ));
         assert!(NO_PRICE_FACTS.contains("it may state no price at all"));
-        // The cards' amounts pass the rules in a reply; any other amount does not.
+        // The cards' prices are the amounts they write with a currency, not every number: a model
+        // number, a percent, a day count or a word amount is none.
         let card = "Gerçekçi figür 6.000 TL'den başlar, detaya göre 15.000 TL'ye kadar çıkar; \
-                    stilize figür 3.499 TL sabittir. Üretim 7 gün, teslimat 7-9 gün.";
-        let cards = rules::amounts_stated(card, 2026);
+                    stilize figür 3.499 TL sabittir. Model 4521. Üretim 7 gün, teslimat 7-9 gün. \
+                    Yaklaşık 6 bin.";
+        let cards = rules::currency_amounts(card, 2026);
         assert_eq!(cards, [349_900, 600_000, 1_500_000]);
         for said in [
             "Gerçekçi figür 6.000 TL'den başlıyor, detaya göre 15.000 TL'ye kadar çıkıyor.",
@@ -7018,6 +7199,103 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    /// A sender line the model copied from the history never reaches the customer: every one at
+    /// the start of any tool's text is taken out, on its own line or before the words; the same
+    /// words later in the text, or a bracket never closed, are the model's own.
+    #[test]
+    fn a_sender_line_the_model_copied_is_taken_out_before_anything_is_sent() {
+        for (written, sent) in [
+            (format!("{BY_ASSISTANT}\nMerhaba!"), "Merhaba!"),
+            (format!("  {BY_PERSON}\n\n{BY_BUSINESS}\nTamam"), "Tamam"),
+            (
+                format!("{BY_AUTOMATION} Fiyatı 6.000 TL."),
+                "Fiyatı 6.000 TL.",
+            ),
+            (
+                format!("Merhaba\n{BY_ASSISTANT}"),
+                "Merhaba\n[The business's message, sent by its automatic assistant]",
+            ),
+            (
+                "[The business's message is here\nyes]".to_owned(),
+                "[The business's message is here\nyes]",
+            ),
+        ] {
+            assert_eq!(without_sender_line(&written), sent, "{written}");
+        }
+        let answer = |tool: ModelTool| ModelAnswer {
+            tool: Some(tool),
+            stop: ModelStop::ToolUse,
+            usage: Usage::default(),
+        };
+        let Ok(ModelAnswer {
+            tool: Some(ModelTool::Reply { text }),
+            ..
+        }) = unlabelled(Ok(answer(ModelTool::Reply {
+            text: format!("{BY_ASSISTANT}\nMerhaba"),
+        })))
+        else {
+            panic!("a reply");
+        };
+        assert_eq!(text, "Merhaba");
+        let Ok(ModelAnswer {
+            tool: Some(ModelTool::HandOver { text, .. }),
+            ..
+        }) = unlabelled(Ok(answer(ModelTool::HandOver {
+            reason: "not_covered".into(),
+            summary: String::new(),
+            text: Some(BY_ASSISTANT.into()),
+        })))
+        else {
+            panic!("a hand-over");
+        };
+        assert_eq!(text, None, "a line of nothing but the label is no line");
+    }
+
+    /// A story read for the model is shown when it is an image; a video is told as one, without
+    /// its bytes; one past the bytes is told as one that could not be shown (it is not gone);
+    /// nothing served, or a refusal, is gone; a failure is unread.
+    #[test]
+    fn a_story_read_for_the_model_is_told_as_what_it_came_to() {
+        use crate::ports::connectors::{Media, StoryImage};
+        let media = |mime: &str, data: Vec<u8>| Media {
+            mime: mime.into(),
+            data,
+        };
+        let told = |read| match story_read(read) {
+            Seen::Story(_) => "shown",
+            Seen::StoryVideo => "video",
+            Seen::StoryTooLarge => "too large",
+            Seen::StoryGone => "gone",
+            Seen::StoryUnread => "unread",
+            _ => "other",
+        };
+        let image = |m: Media| Ok(Some(StoryImage::Image(m)));
+        assert_eq!(told(image(media("image/jpeg", jpeg().data))), "shown");
+        assert_eq!(told(image(media("video/mp4", vec![0; 8]))), "video");
+        assert_eq!(told(Ok(Some(StoryImage::Video))), "video");
+        assert_eq!(told(Ok(Some(StoryImage::TooLarge))), "too large");
+        assert_eq!(told(Ok(None)), "gone");
+        assert_eq!(
+            told(Err(jt_connector::ConnectorError::permanent("gone"))),
+            "gone"
+        );
+        assert_eq!(
+            told(Err(jt_connector::ConnectorError::transient("timeout"))),
+            "unread"
+        );
+        assert_eq!(told(image(media("image/jpeg", vec![1, 2, 3]))), "unread");
+    }
+
+    /// The check writes its reason in the language of the business's cards, which the owner
+    /// reads in the consult note.
+    #[test]
+    fn the_checks_reason_is_written_in_the_language_of_the_cards() {
+        assert!(JUDGE_SYSTEM.contains(
+            "`reason` says what, in a few words, written in the language the business's cards are \
+             written in."
+        ));
     }
 
     /// The check names what it refused from a closed list, and is told to; a repair is told the

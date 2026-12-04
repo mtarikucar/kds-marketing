@@ -1940,7 +1940,7 @@ async fn no_image_is_fetched_once_the_ticks_time_is_nearly_spent() {
         t.w.ws,
         conversation(&t).id,
         due(0),
-        std::time::Instant::now() + std::time::Duration::from_secs(1),
+        tokio::time::Instant::now() + std::time::Duration::from_secs(1),
     )
     .await
     .unwrap();
@@ -3871,6 +3871,99 @@ async fn after_money_the_one_repair_names_nothing_and_a_reply_with_money_again_i
         t.model.judged()[0]
             .facts
             .contains("it may state no price at all")
+    );
+}
+
+/// The last attempt keeps to the run's own clock, not the job's tick: a model slow enough to
+/// spend the whole tick (25 s) leaves it its turn, since it and its check still fit in the row's
+/// lease; one slower than the run's time (80 s) leaves no repair and no last attempt to start,
+/// and the owner is asked.
+#[tokio::test(start_paused = true)]
+async fn the_last_attempt_keeps_to_the_runs_own_clock_not_the_ticks() {
+    for (slow, asked) in [(25, 3), (80, 1)] {
+        let t = setup().await;
+        says(&t, "wamid.TEST-SLOW-1", 0, "Fiyatı ne kadar?").await;
+        t.model.during_next(move || async move {
+            tokio::time::sleep(std::time::Duration::from_secs(slow)).await;
+        });
+        t.model.answer(reply("Bunun fiyatı 950 TL olur."));
+        t.model.answer(reply("Bunun fiyatı 950 TL olur, söz."));
+        t.model.answer(reply("Hangi ölçüde ve kaç parça olsun?"));
+        t.meta.push_send_text(accepted());
+        job(&t, due(0)).await;
+        assert_eq!(t.model.requests().len(), asked, "{slow} s");
+        if asked == 3 {
+            let last = t.model.requests()[2].system_note.clone().unwrap();
+            assert!(last.contains("last attempt"), "{last}");
+            assert_eq!(texts_sent(&t), ["Hangi ölçüde ve kaç parça olsun?"]);
+            assert!(t.w.entries("inbox.autoreply.needs_owner").is_empty());
+        } else {
+            assert!(texts_sent(&t).is_empty(), "the refused reply is not sent");
+            asked_the_owner(&t);
+        }
+    }
+}
+
+/// The day's limits count the check as a call: the last attempt is not asked for when fewer than
+/// two calls are left (it and its check), and a check past the limit is not made (another
+/// conversation spent the workspace's calls while the model was thinking): nothing unchecked
+/// goes out.
+#[tokio::test]
+async fn the_last_attempt_and_the_check_keep_within_the_days_calls() {
+    // One call left at the last attempt: not asked for.
+    let t = setup().await;
+    says(&t, "wamid.TEST-CAP-1", 0, "Fiyatı ne kadar?").await;
+    let id = conversation(&t).id;
+    earlier_runs(&t, id, PER_CONVERSATION_DAILY - 3, 0);
+    t.model.answer(reply("Bunun fiyatı 950 TL olur."));
+    t.model.answer(reply("Bunun fiyatı 950 TL olur, söz."));
+    t.model.answer(reply("Hangi ölçüde ve kaç parça olsun?"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    assert_eq!(
+        t.model.requests().len(),
+        2,
+        "the answer and its repair; no last attempt with one call left"
+    );
+    assert!(texts_sent(&t).is_empty(), "the refused reply is not sent");
+    asked_the_owner(&t);
+    // The workspace's calls spent while the model thinks: the check is not made, and the reply
+    // is not sent unchecked.
+    let t = setup().await;
+    says(&t, "wamid.TEST-CAP-2", 0, "Merhaba").await;
+    let uow = t.w.uow.clone();
+    let (ws, cap) = (t.w.ws, t.cap);
+    t.model.during_next(move || async move {
+        uow.edit(|st| {
+            for _ in 0..jt_app::ports::reply_model::PER_WORKSPACE_DAILY {
+                st.auto_reply.runs.push((
+                    ws,
+                    RunRow {
+                        id: Uuid::now_v7(),
+                        conversation_id: ConversationId::new_v7(),
+                        capability_id: cap,
+                        at: FIXED_NOW_T,
+                        model: "scripted-model".into(),
+                        outcome: RunOutcome::Replied,
+                        reason: None,
+                        usage: Usage::default(),
+                        outbox_id: None,
+                        quote_id: None,
+                    },
+                ));
+            }
+        });
+    });
+    t.model.answer(reply("Merhaba, nasıl yardımcı olabilirim?"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    assert_eq!(t.model.requests().len(), 1);
+    assert!(t.model.judged().is_empty(), "no check past the limit");
+    assert!(
+        !texts_sent(&t)
+            .iter()
+            .any(|s| s == "Merhaba, nasıl yardımcı olabilirim?"),
+        "nothing unchecked goes out"
     );
 }
 
@@ -6904,7 +6997,7 @@ async fn a_hand_over_line_with_a_link_the_cards_lack_is_asked_for_once() {
 }
 
 #[tokio::test]
-async fn no_line_is_asked_for_past_the_days_limit_or_the_ticks_time() {
+async fn no_line_is_asked_for_past_the_days_limit_but_past_the_ticks_time_it_is() {
     // The answer and its check reach the conversation's limit for the day.
     let t = setup().await;
     inbound(&t, 0, 0).await;
@@ -6918,13 +7011,16 @@ async fn no_line_is_asked_for_past_the_days_limit_or_the_ticks_time() {
     assert_eq!(t.model.requests().len(), 1, "no repair past the limit");
     assert!(texts_sent(&t).is_empty());
     assert_eq!(customer_lines(&t), ["refused_by_judge"]);
-    // The tick's time is spent.
+    // The tick's time is spent, the run's own is not: the line is asked for still, as the run's
+    // lease holds it and its check.
     let t = setup().await;
     inbound(&t, 0, 0).await;
     t.model
         .answer(handing_over("complaint", Some(PROMISING_LINE)));
     t.model
         .verdict(check_refuses("a delivery the cards do not give"));
+    t.model.answer(handing_over("complaint", Some(PLAIN_LINE)));
+    t.meta.push_send_text(accepted());
     let model: Arc<dyn jt_app::ports::reply_model::ReplyModel> = t.model.clone();
     let worked = jt_app::usecases::inbox::autoreply::work(
         &t.w.deps,
@@ -6932,7 +7028,7 @@ async fn no_line_is_asked_for_past_the_days_limit_or_the_ticks_time() {
         t.w.ws,
         conversation(&t).id,
         due(0),
-        std::time::Instant::now(),
+        tokio::time::Instant::now(),
     )
     .await
     .unwrap();
@@ -6940,9 +7036,12 @@ async fn no_line_is_asked_for_past_the_days_limit_or_the_ticks_time() {
         worked,
         jt_app::usecases::inbox::autoreply::Worked::HandedOver
     );
-    assert_eq!(t.model.requests().len(), 1, "no repair past the tick");
-    assert!(texts_sent(&t).is_empty());
-    assert_eq!(customer_lines(&t), ["refused_by_judge"]);
+    assert_eq!(
+        t.model.requests().len(),
+        2,
+        "the line is asked for on the run's own clock"
+    );
+    assert_eq!(texts_sent(&t), [PLAIN_LINE]);
 }
 
 #[tokio::test]
@@ -8270,7 +8369,12 @@ async fn studio() -> (T, CapabilityId) {
                 notify_email: None,
                 discount_preferred_pct: None,
                 discount_max_pct: None,
-                person_quiet_minutes: None,
+                // No silence after a person wrote: the studio's tests show what the assistant
+                // answers, not when. With the default (30 minutes, as in production) it would not
+                // answer at 16:37 at all, the owner having written at 16:16: the silence's own
+                // tests set it (`quiet`), and `the_conversation_of_the_day_with_the_default_silence`
+                // runs the day as production does.
+                person_quiet_minutes: Some(0),
             }),
         },
     )
@@ -8471,6 +8575,49 @@ async fn a_photo_its_price_a_style_and_a_rush_are_answered_without_a_hand_over()
         "the owner is never asked"
     );
     assert!(owner_items(&t).is_empty());
+}
+
+/// Once a person of the business gave this customer a price, the cards' prices no longer go in a
+/// reply: a card's price is refused by the rules and repaired, the price the person gave passes
+/// again exactly, and the check is told the same (no card's price, only the given one).
+#[tokio::test]
+async fn after_a_persons_price_the_cards_prices_are_not_stated() {
+    let (t, ig) = studio().await;
+    customer_writes(&t, ig, "P-1", 0, "Gerçekçi figür kaça olur?").await;
+    from_the_instagram_app(
+        &t,
+        ig,
+        "P-OWNER",
+        60,
+        "Senin fotoğrafınla gerçekçi figür 8.000 TL olur.",
+    )
+    .await;
+    customer_writes(&t, ig, "P-2", 120, "Stilize ne kadar peki?").await;
+    t.model.answer(reply("Stilize figür 3.499 TL."));
+    let given = "Sana verdiğimiz fiyat 8.000 TL; stil seçimini yazarsan ilerleyelim.";
+    t.model.answer(reply(given));
+    t.meta.push_send_text(accepted());
+    job(&t, due(120)).await;
+    assert_eq!(t.model.requests().len(), 2, "the card's price is repaired");
+    assert_eq!(
+        reasons(&t, "inbox.autoreply.refused"),
+        ["price_without_quote"]
+    );
+    assert_eq!(texts_sent(&t), [given]);
+    let note = t.model.requests()[0]
+        .system_note
+        .clone()
+        .unwrap_or_default();
+    assert!(
+        note.contains("state none of the cards' prices in a `reply`"),
+        "{note}"
+    );
+    let facts = &t.model.judged()[0].facts;
+    assert!(
+        facts.contains("it may state none of the cards' prices, only"),
+        "{facts}"
+    );
+    assert!(facts.contains("8000 TRY"), "{facts}");
 }
 
 /// The business shares one of its stories from the Instagram app, writes a line, and the
@@ -9079,4 +9226,323 @@ async fn an_approved_automatic_reply_opens_no_silence() {
     t.model.answer(reply("Tabii."));
     job(&t, due(60)).await;
     assert_eq!(t.model.requests().len(), 2, "answered at the settle time");
+    // The model reads it as its own message, not a person's.
+    let said = transcript(&t, 1);
+    assert!(
+        said.iter().any(|(who, text)| *who == Speaker::Business
+            && *text == "[The business's message, sent by its automatic assistant]\nMerhaba!"),
+        "{said:?}"
+    );
+    assert!(
+        !said
+            .iter()
+            .any(|(_, text)| text.contains("written by a person of the business")),
+        "{said:?}"
+    );
+}
+
+/// On Instagram an echo opens the silence only when a person wrote it, by the one rule: a late
+/// echo of the assistant's own message (unbound, the same words within ten minutes) is the
+/// business's, an instant answer (within five seconds of the customer's message) an
+/// automation's. Neither turns the conversation theirs nor keeps the assistant waiting, and the
+/// model reads each as what it is.
+#[tokio::test]
+async fn an_instagram_echo_opens_the_silence_only_when_a_person_wrote_it() {
+    let (t, ig) = studio().await;
+    quiet(&t, Some(30)).await;
+    customer_writes(&t, ig, "E-1", 0, "Merhaba, figür yapıyor musunuz?").await;
+    let answer = "Evet, yapıyoruz 😊 Gerçekçi mi stilize mi olsun?";
+    t.model.answer(reply(answer));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    assert_eq!(texts_sent(&t), [answer]);
+    // Its echo, seven minutes later, under an id of its own: the send was already bound.
+    from_the_instagram_app(&t, ig, "E-LATE-OWN", 420, answer).await;
+    // The customer writes; an instant answer comes two seconds later.
+    customer_writes(&t, ig, "E-2", 500, "Gerçekçi").await;
+    assert_eq!(
+        due_at(&t, ig),
+        Some(due(500)),
+        "the late echo of its own message keeps no one waiting"
+    );
+    from_the_instagram_app(&t, ig, "E-INSTANT", 502, "Mesajın için teşekkürler!").await;
+    assert_eq!(
+        conversation_on(&t, ig).state,
+        ConvState::Ours,
+        "the instant answer answers nothing"
+    );
+    customer_writes(&t, ig, "E-3", 530, "Fiyatı ne kadar?").await;
+    let due = due_at(&t, ig).unwrap();
+    assert!(
+        due <= consumed_at(530) + AUTOREPLY_SETTLE,
+        "no silence: {due}"
+    );
+    t.model.answer(reply("Harika! Kimin figürü olacak?"));
+    t.meta.push_send_text(accepted());
+    job(&t, due).await;
+    assert_eq!(t.model.requests().len(), 2);
+    let said = transcript(&t, 1);
+    for (label, text) in [
+        ("[The business's message]", answer),
+        (
+            "[The business's message, sent automatically on the business's behalf]",
+            "Mesajın için teşekkürler!",
+        ),
+    ] {
+        assert!(
+            said.iter().any(|(_, t)| *t == format!("{label}\n{text}")),
+            "{label}: {said:?}"
+        );
+    }
+    assert!(
+        !said
+            .iter()
+            .any(|(_, text)| text.contains("written by a person of the business")),
+        "{said:?}"
+    );
+}
+
+/// A person who hands the conversation back to the assistant ends the silence their own message
+/// opened: the customer's waiting message is answered then, and the next one at its settle time.
+#[tokio::test]
+async fn a_hand_back_ends_the_silence_a_persons_message_opened() {
+    let (t, ig) = studio().await;
+    quiet(&t, Some(30)).await;
+    customer_writes(&t, ig, "H-1", 0, "Merhaba").await;
+    from_the_instagram_app(&t, ig, "H-OWNER", 60, "Merhaba, buyurun").await;
+    assert_eq!(conversation_on(&t, ig).state, ConvState::Theirs);
+    customer_writes(&t, ig, "H-2", 120, "Fiyatı nedir?").await;
+    let silence = FIXED_NOW_T + Duration::seconds(60) + Duration::minutes(30);
+    assert_eq!(due_at(&t, ig), Some(silence));
+    let back = consumed_at(180);
+    conversations::hand_to_agent(
+        &t.w.deps,
+        &at(&t.w.owner_ctx, back),
+        conversation_on(&t, ig).id,
+    )
+    .await
+    .unwrap();
+    // Due at once (the burst's first message is long past), not at the silence's end.
+    assert!(
+        due_at(&t, ig).is_some_and(|due| due <= back + AUTOREPLY_SETTLE),
+        "{:?}",
+        due_at(&t, ig)
+    );
+    let answer = "Gerçekçi figür 6.000 TL'den başlıyor; hangi stil olsun?";
+    t.model.answer(reply(answer));
+    t.meta.push_send_text(accepted());
+    job(&t, back + AUTOREPLY_SETTLE).await;
+    assert_eq!(t.model.requests().len(), 1);
+    assert_eq!(texts_sent(&t), [answer]);
+    customer_writes(&t, ig, "H-3", 300, "Gerçekçi").await;
+    assert_eq!(
+        due_at(&t, ig),
+        Some(due(300)),
+        "the person's message is before the hand-back"
+    );
+}
+
+/// A person's message that comes while the model is answering (an echo that arrives late,
+/// written before the customer's message, so it answers nothing) is seen at the commit: nothing
+/// is sent, and the row waits for the silence.
+#[tokio::test]
+async fn a_person_who_wrote_while_the_model_answered_stops_the_send_at_the_commit() {
+    let (t, ig) = studio().await;
+    quiet(&t, Some(30)).await;
+    customer_writes(&t, ig, "C-1", 0, "Merhaba, fiyat alabilir miyim?").await;
+    let mut echo = meta_drafts("instagram_messaging")
+        .into_iter()
+        .find(|d| d.kind == jt_connector::EventKind::MessageEcho)
+        .unwrap();
+    let written = FIXED_NOW_T - Duration::seconds(5);
+    echo.payload["messaging"]["message"]["mid"] = json!("C-OWNER");
+    echo.payload["messaging"]["message"]["text"] = json!("Merhaba, hemen bakıyorum.");
+    echo.external_id = "C-OWNER".into();
+    echo.payload["occurred_at"] = json!(written.format(&Rfc3339).unwrap());
+    let (deps, ws) = (t.w.deps.clone(), t.w.ws);
+    t.model.during_next(move || async move {
+        let mut r = deps.uow.tenant(ws).await.unwrap();
+        r.inbound_events()
+            .insert_if_new(
+                InboundEvent {
+                    id: InboundEventId::new_v7(),
+                    workspace_id: ws,
+                    capability_id: Some(ig),
+                    provider: Provider::Meta,
+                    external_id: echo.external_id,
+                    kind: echo.kind,
+                    payload: echo.payload,
+                    received_at: FIXED_NOW_T + Duration::seconds(30),
+                    processed_at: None,
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        r.commit().await.unwrap();
+        jobs::run_inbox_consume(&deps, consumed_at(30)).await;
+    });
+    t.model.answer(reply("Tabii, kimin figürü olacak?"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    assert_eq!(t.model.requests().len(), 1);
+    assert_eq!(
+        conversation_on(&t, ig).state,
+        ConvState::Ours,
+        "not an answer"
+    );
+    assert!(texts_sent(&t).is_empty(), "nothing is sent");
+    assert_eq!(
+        runs(&t)[0].reason.as_deref(),
+        Some("person_present"),
+        "{:?}",
+        runs(&t)
+    );
+    assert_eq!(due_at(&t, ig), Some(written + Duration::minutes(30)));
+}
+
+/// Only a message that went out opens the silence: a reply from the panel that failed to send
+/// keeps no one waiting; one that went out does.
+#[tokio::test]
+async fn only_a_message_that_went_out_opens_the_silence() {
+    for (sent, waits) in [(false, false), (true, true)] {
+        let t = setup().await;
+        quiet(&t, Some(30)).await;
+        inbound(&t, 0, 0).await;
+        t.meta.push_send_text(if sent {
+            accepted()
+        } else {
+            Err(jt_connector::ConnectorError::permanent("refused"))
+        });
+        let _ = replies::reply(
+            &t.w.deps,
+            &at(&t.w.owner_ctx, consumed_at(10)),
+            conversation(&t).id,
+            serde_json::from_value(json!({"text": "Ben bakıyorum.", "intent": "reply"})).unwrap(),
+        )
+        .await;
+        inbound_as(&t, "wamid.TEST-AFTER-1", 60).await;
+        assert_eq!(conversation(&t).state, ConvState::Ours, "{sent}");
+        let due_at =
+            t.w.uow
+                .snapshot()
+                .auto_reply
+                .queue
+                .into_iter()
+                .find_map(|(_, q)| q.due_at)
+                .unwrap();
+        if waits {
+            assert_eq!(due_at, consumed_at(10) + Duration::minutes(30));
+        } else {
+            // At the burst's settle time, not after a silence.
+            assert!(due_at <= due(60), "{due_at}");
+        }
+    }
+}
+
+/// The day as production runs it, with the default silence: the owner wrote from the phone at
+/// 16:16, so the customer's 16:37 laugh gets no automatic answer; the owner answered it at
+/// 16:37:58, so the photo and its question at 16:39 wait for the owner's half hour; left
+/// unanswered, they are answered at 17:07:58, the drafts the check refuses repaired by their
+/// kind, and the owner is never asked.
+#[tokio::test]
+async fn the_conversation_of_the_day_with_the_default_silence() {
+    let (t, ig) = studio().await;
+    quiet(&t, None).await;
+    customer_writes(
+        &t,
+        ig,
+        "DD-1",
+        0,
+        "Merhaba, fotoğraftan figür yapıyor musunuz?",
+    )
+    .await;
+    t.model
+        .answer(reply("Evet, yapıyoruz 😊 Gerçekçi mi stilize mi olsun?"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    customer_writes(&t, ig, "DD-2", 120, "Gerçekçi").await;
+    t.model.answer(reply(
+        "Gerçekçi bir figür istediğini anladım. Kimin figürü olacak?",
+    ));
+    t.meta.push_send_text(accepted());
+    job(&t, due(120)).await;
+    assert_eq!(
+        t.model.requests().len(),
+        2,
+        "the assistant's own messages open no silence"
+    );
+    // 16:16, from the business's phone: a story, then a line.
+    business_shares_story(&t, ig, "DD-STORY", 600).await;
+    from_the_instagram_app(&t, ig, "DD-OWNER-1", 602, "Bunu da yeni bitirdik!").await;
+    // 16:37: the customer laughs; the assistant waits for the owner.
+    customer_writes(&t, ig, "DD-3", 1860, "Komik olmuş").await;
+    customer_writes(&t, ig, "DD-4", 1862, "😂😂").await;
+    job(&t, due(1862)).await;
+    assert_eq!(t.model.requests().len(), 2, "no automatic answer at 16:37");
+    // 16:37:58, from the business's phone: the owner answers.
+    from_the_instagram_app(
+        &t,
+        ig,
+        "DD-OWNER-2",
+        1880,
+        "Yav benim yerime yabancı cevap veriyor",
+    )
+    .await;
+    assert_eq!(conversation_on(&t, ig).state, ConvState::Theirs);
+    // 16:39: the photo and whether it is seen now wait for the owner's half hour.
+    instagram_item(
+        &t,
+        ig,
+        "DD-PHOTO",
+        1960,
+        false,
+        json!({ "attachments": [ { "type": "image", "payload": { "url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=INVENTED-DD" } } ] }),
+    )
+    .await;
+    customer_writes(&t, ig, "DD-5", 1969, "Şimdi görebiliyor musun fotoğrafı").await;
+    let until = FIXED_NOW_T + Duration::seconds(1880) + Duration::minutes(30);
+    assert_eq!(due_at(&t, ig), Some(until));
+    job(&t, due(1969)).await;
+    assert_eq!(t.model.requests().len(), 2, "the owner may still answer");
+    // 17:07:58: left unanswered, the assistant answers.
+    t.meta.push_webhook_media(Ok(Some(media(JPEG))));
+    t.meta.push_story(Ok(Some(media(JPEG))));
+    t.model.answer(reply(
+        "Evet, şimdi görüyorum! Bu fotoğraftan gerçekçi figürün 6.000 TL olur.",
+    ));
+    t.model.verdict(check_objects(
+        "price",
+        "states this customer's own price outside a quote",
+    ));
+    t.model.answer(reply(
+        "Evet görüyorum 😊 Fiyatı netleştirip sana buradan döneceğim.",
+    ));
+    t.model
+        .verdict(check_objects("write_back", "promises to write back"));
+    let asks = "Evet, şimdi görüyorum, çok net bir fotoğraf 😊 Kimin figürü olacak ve ne zamana \
+                lazım?";
+    t.model.answer(reply(asks));
+    t.meta.push_send_text(accepted());
+    job(&t, until).await;
+    assert_eq!(t.model.requests().len(), 5);
+    assert_eq!(texts_sent(&t).last().map(String::as_str), Some(asks));
+    assert!(!texts_sent(&t).iter().any(|s| s == SAFE_LINE));
+    assert!(t.w.entries("inbox.autoreply.needs_owner").is_empty());
+    assert!(owner_items(&t).is_empty());
+    // The owner's own words are the business's, written by a person.
+    let said = transcript(&t, 2);
+    for line in [
+        "Bunu da yeni bitirdik!",
+        "Yav benim yerime yabancı cevap veriyor",
+    ] {
+        assert!(
+            said.iter().any(|(who, text)| *who == Speaker::Business
+                && *text
+                    == format!(
+                        "[The business's message, written by a person of the business]\n{line}"
+                    )),
+            "{line}: {said:?}"
+        );
+    }
 }
