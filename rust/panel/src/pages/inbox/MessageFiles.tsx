@@ -10,6 +10,7 @@ import {
   Contact,
   Eye,
   FileText,
+  Forward,
   FileX,
   ImageOff,
   Link as LinkIcon,
@@ -34,7 +35,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui';
 /*
  * A chat message's stored text starts with a marker line when it carries a file or content the
  * channel sends without words: `[image]`, `[document: teklif.pdf]`, `[story mention]`,
- * `[location: Atölye]`, `[reaction: 👍]`, … (English, stored as data). The caption or the
+ * `[shared story]`, `[location: Atölye]`, `[reaction: 👍]`, … (English, stored as data). The caption or the
  * customer's text follows on the next line. The thread never shows the raw marker: the file itself
  * stands for a file marker, a quiet localised label for the rest. An email too large to read in
  * full starts with `[email too large]`, the text that could be read after it.
@@ -44,6 +45,7 @@ type FileMarker = 'image' | 'video' | 'audio' | 'sticker' | 'document';
 type ContentMarker =
   | 'story mention'
   | 'story reply'
+  | 'shared story'
   | 'shared post'
   | 'reel'
   | 'link'
@@ -64,7 +66,7 @@ const FILE_MARKERS: ReadonlySet<string> = new Set<FileMarker>(['image', 'video',
 /** Markers that may carry `: <title>`; any other marker with a title is not a marker. */
 const TITLED: ReadonlySet<string> = new Set(['document', 'shared post', 'reel', 'link', 'location', 'contact', 'reaction']);
 const MARKER_LINE =
-  /^\[(image|video|audio|sticker|document|story mention|story reply|shared post|reel|link|unsupported|location|contact|reaction|order|form reply|deleted|email too large)(?::\s*(.*))?\]$/;
+  /^\[(image|video|audio|sticker|document|story mention|story reply|shared story|shared post|reel|link|unsupported|location|contact|reaction|order|form reply|deleted|email too large)(?::\s*(.*))?\]$/;
 
 /** The marker on the first line of `body`, if it is one, and the text after that line. */
 export function readMarker(body: string): { marker: Marker | null; rest: string } {
@@ -88,6 +90,7 @@ export function shownBody(message: InboxMessage): string {
 const MARKER_KEY = {
   'story mention': 'storyMention',
   'story reply': 'storyReply',
+  'shared story': 'sharedStory',
   'shared post': 'sharedPost',
   reel: 'reel',
   link: 'link',
@@ -109,6 +112,7 @@ const MARKER_ICON: Record<Marker['name'], LucideIcon> = {
   document: FileX,
   'story mention': AtSign,
   'story reply': Reply,
+  'shared story': Forward,
   'shared post': Share2,
   reel: Clapperboard,
   link: LinkIcon,
@@ -124,10 +128,11 @@ const MARKER_ICON: Record<Marker['name'], LucideIcon> = {
 
 function markerText(t: TFunction, marker: Marker, direction: InboxMessage['direction']): string {
   // A story mention is the customer's on an inbound message, the business's own (echoed from its
-  // Instagram app) on an outbound one. "Hikâyeye yanıt" reads true either way. A reaction and a
-  // deletion say who did it the same way.
+  // Instagram app) on an outbound one; so is a story shared in the chat. "Hikâyeye yanıt" reads
+  // true either way. A reaction and a deletion say who did it the same way.
   const own = direction === 'outbound';
   if (marker.name === 'story mention' && own) return t('inbox.marker.storyMentionOwn');
+  if (marker.name === 'shared story' && own) return t('inbox.marker.sharedStoryOwn');
   if (marker.name === 'deleted') return t(own ? 'inbox.marker.deletedOwn' : 'inbox.marker.deleted');
   if (marker.name === 'reaction') {
     return t(own ? 'inbox.marker.reactionOwn' : 'inbox.marker.reaction', { emoji: marker.title ?? '' });
@@ -270,7 +275,8 @@ export function MessageText({ message }: { message: InboxMessage }) {
   // A deleted message keeps nothing to show; an order or a form keeps an empty line where the
   // customer wrote nothing.
   const text = marker?.name === 'deleted' ? '' : marker?.name === 'order' || marker?.name === 'form reply' ? rest.replace(/^\n+/, '') : rest;
-  const story = marker && (marker.name === 'story mention' || marker.name === 'story reply');
+  const story =
+    marker && (marker.name === 'story mention' || marker.name === 'story reply' || marker.name === 'shared story');
   return (
     <>
       {label && Icon && (

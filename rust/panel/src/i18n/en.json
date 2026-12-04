@@ -1850,6 +1850,8 @@
       "storyMention": "Mentioned you in their story",
       "storyMentionOwn": "You mentioned them in your story",
       "storyReply": "Reply to a story",
+      "sharedStory": "Shared a story",
+      "sharedStoryOwn": "You shared a story",
       "sharedPost": "Shared post",
       "sharedPostTitled": "Shared post: {{title}}",
       "reel": "Reel",

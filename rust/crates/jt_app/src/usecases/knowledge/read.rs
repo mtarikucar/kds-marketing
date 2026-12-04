@@ -664,6 +664,24 @@ impl Live {
             .collect()
     }
 
+    /// The live texts of the price cards (the standard card and "Ürünler ve fiyat"), one after
+    /// the other: where the prices an automatic reply may state as the cards state them come
+    /// from (`inbox::autoreply`).
+    pub(crate) fn price_texts(&self) -> Vec<&str> {
+        self.cards
+            .iter()
+            .filter(|c| {
+                c.is_live()
+                    && matches!(
+                        c.key.as_deref(),
+                        Some(k) if k == jt_knowledge::REPLY_STANDARD.0 || k == "products_prices"
+                    )
+            })
+            .map(|c| c.body.trim())
+            .filter(|b| !b.is_empty())
+            .collect()
+    }
+
     /// Every live card's title, text and links, as one text: what a link in an automatic reply
     /// must come from.
     pub(crate) fn card_texts(&self) -> String {

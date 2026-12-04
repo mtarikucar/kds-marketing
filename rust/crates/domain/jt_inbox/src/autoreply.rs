@@ -19,7 +19,8 @@
 //!   no payment word; a number beside a currency is an amount whatever its form;
 //! - **number words** that build an amount are refused: "bin" with any suffix, "buçuk" next to
 //!   "bin" or "yüz", a number word before "yüz" (any suffix), "yüz" before a number word, a tens
-//!   word with a case suffix ("elliye"); plain "yüz" (face) and "bir/iki/üç" before a noun stay;
+//!   word with a case suffix ("elliye"); plain "yüz" (face), "bu yüzden" (therefore) and
+//!   "bir/iki/üç" before a noun stay;
 //! - **the money lexicon** is refused, with any suffix: the currency words and symbols, indirim,
 //!   iskonto, kdv, yüzde, %, bedava, beleş, ücretsiz, yarı fiyat, yarı yarıya, taksit, peşin,
 //!   kapora, vade, ödeme, havale, nakit, iban, eft, hediye çeki.
@@ -889,6 +890,16 @@ fn is_yuz(w: &Word) -> bool {
     with_suffix(&w.stem, "yüz") || starts(&w.stem, "yüzlü")
 }
 
+/// The words before "yüzden" that make it "because of that" (`bu yüzden`, `o yüzden`, `ne
+/// yüzden`, `bunun yüzden`): no amount and no percent.
+const THEREFORE_BEFORE: &[&str] = &["bu", "şu", "o", "ne", "bunun", "şunun", "onun"];
+
+/// Whether `w` is "yüzden" after one of [`THEREFORE_BEFORE`] (`prev`): "therefore", never a
+/// hundred or a percent. "yüzden" anywhere else ("yüzden aşağı olmaz") stays an amount.
+fn therefore(prev: Option<&Word>, w: &Word) -> bool {
+    is(&w.stem, "yüzden") && prev.is_some_and(|p| is_any(&p.stem, THEREFORE_BEFORE))
+}
+
 /// The distributive forms of the numbers (`kırkar`, `beşer`, `yüzer`): an amount each.
 const DISTRIBUTIVE: &[&str] = &[
     "birer",
@@ -1159,7 +1170,10 @@ fn scan_in(text: &str, year: i32, reading: Reading) -> Scan {
         if is_currency(w) {
             out.currency.push(i);
         }
-        if is_term_in(w, reading)
+        // "bu yüzden" (therefore) is neither a percent (`yüzde…`) nor an amount (`yüz` and a
+        // case suffix).
+        let thus = therefore(prev, w);
+        if (is_term_in(w, reading) && !thus)
             || mixed_script(w)
             || (is(&w.stem, "yarı")
                 && next.is_some_and(|n| starts(&n.stem, "fiyat") || starts(&n.stem, "yarı")))
@@ -1187,7 +1201,7 @@ fn scan_in(text: &str, year: i32, reading: Reading) -> Scan {
                 && (prev.is_some_and(|p| is_bin(p) || is_yuz(p))
                     || next.is_some_and(|n| is_bin(n) || is_yuz(n))))
             || (is_number_word(w) && next.is_some_and(is_yuz))
-            || (is_yuz(w) && next.is_some_and(|n| is_number_word(n) || is_bin(n)))
+            || (!thus && is_yuz(w) && next.is_some_and(|n| is_number_word(n) || is_bin(n)))
         {
             out.terms.push(i);
             out.number_words.push(i);
@@ -2374,6 +2388,30 @@ mod tests {
         assert_eq!(normalise("２٧\u{200B}5０"), "2750");
         assert_eq!(normalise("İNDİRİM IŞIK"), "indirim ışık");
         assert_eq!(normalise("a\u{00A0}b"), "a b");
+    }
+
+    /// "bu yüzden" (therefore) is an everyday word, neither a percent nor a hundred: a reply that
+    /// says why a date cannot be met with it passes; "yüzden" anywhere else, and "yüzde", stay
+    /// money.
+    #[test]
+    fn bu_yuzden_is_therefore_and_no_percent_or_hundred() {
+        for text in [
+            "Üretim 7 gün, teslimat 7-9 gün sürüyor; bu yüzden yarına yetişmiyor.",
+            "O yüzden biraz zaman alıyor.",
+            "Ne yüzden soruyorsun?",
+            "Bu yüzden iki hafta sürer.",
+            "bu yuzden yarina yetismiyor",
+        ] {
+            assert_eq!(reply(text), Ok(()), "{text}");
+        }
+        for text in [
+            "Yüzden aşağı olmaz.",
+            "yüzde 10",
+            "Yüzdesi az.",
+            "iki yüzden fazla",
+        ] {
+            assert_eq!(reply(text), Err(Refusal::PriceWithoutQuote), "{text}");
+        }
     }
 
     #[test]

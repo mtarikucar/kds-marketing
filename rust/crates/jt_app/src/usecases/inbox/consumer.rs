@@ -629,6 +629,12 @@ pub(crate) const STICKER_MARKER: &str = "[sticker]";
 pub(crate) const STORY_MENTION_MARKER: &str = "[story mention]";
 /// The first line of a customer's reply to the business's story, their text after it.
 pub(crate) const STORY_REPLY_MARKER: &str = "[story reply]";
+/// The first line of a message that shares an Instagram story in the chat (`ig_story`: the
+/// business sharing one of its own stories from the Instagram app, or a customer sharing one),
+/// its text after it. Like a story mention, its media is never kept (Meta lets no one store a
+/// story's): the panel reads it when a person asks (`story`), the automatic replies' model in
+/// memory for one answer.
+pub(crate) const SHARED_STORY_MARKER: &str = "[shared story]";
 /// The first line of a message sharing a post (`[shared post: title]` with its title); the page
 /// it links to on the next line when its address is one ([`page_link`]), then the person's text.
 pub(crate) const SHARED_POST_MARKER: &str = "[shared post";
@@ -970,8 +976,9 @@ fn whatsapp_body(m: &Value) -> Option<String> {
 
 /// The marker of an Instagram or Messenger attachment `a` (see the markers above): a photo, a
 /// sticker (typed `sticker`, or an image with a `sticker_id`), a video, an audio, a file, a shared
-/// post or reel with its title, a story mention, a link with its title; anything else (a
-/// template, a view-once message, a link without a title, a type not known) is unsupported.
+/// post or reel with its title, a story mention, a shared story (`ig_story`), a link with its
+/// title; anything else (a template, a view-once message, a link without a title, a type not
+/// known) is unsupported.
 fn attachment_marker(a: &Value) -> String {
     let title = text(a, "title").or(text(&a["payload"], "title"));
     match a["type"].as_str().unwrap_or_default() {
@@ -984,6 +991,7 @@ fn attachment_marker(a: &Value) -> String {
         "share" | "ig_post" => titled(SHARED_POST_MARKER, title),
         "reel" | "ig_reel" => titled(REEL_MARKER, title),
         "story_mention" => STORY_MENTION_MARKER.to_owned(),
+        "ig_story" => SHARED_STORY_MARKER.to_owned(),
         "fallback" if title.is_some() => titled(LINK_MARKER, title),
         _ => UNSUPPORTED_MARKER.to_owned(),
     }
@@ -1098,7 +1106,7 @@ pub(crate) fn event_body(payload: &Value) -> Option<String> {
 
 /// Every marker a stored body's first line may be (see the markers above): exactly one of the
 /// plain ones, or a prefix and its `: title]`.
-const MARKERS: [&str; 18] = [
+const MARKERS: [&str; 19] = [
     IMAGE_MARKER,
     EMAIL_TOO_LARGE_MARKER,
     AUDIO_MARKER,
@@ -1106,6 +1114,7 @@ const MARKERS: [&str; 18] = [
     STICKER_MARKER,
     STORY_MENTION_MARKER,
     STORY_REPLY_MARKER,
+    SHARED_STORY_MARKER,
     UNSUPPORTED_MARKER,
     ORDER_MARKER,
     FORM_REPLY_MARKER,
@@ -3215,6 +3224,7 @@ mod tests {
             ("[image]\n2.500 TL", "2.500 TL"),
             ("[document: fiyat 900 TL.pdf]", ""),
             ("[story reply]\nBu ne kadar?", "Bu ne kadar?"),
+            ("[shared story]\nBuna bak", "Buna bak"),
             ("[location: Mağaza 2500]\nCadde 1500\n41.0, 29.0", ""),
             ("[location]", ""),
             ("[contact: Ali]\nAli: +90 555 2500", ""),
@@ -3234,6 +3244,38 @@ mod tests {
         ] {
             assert_eq!(written_text(body), words, "{body}");
         }
+    }
+
+    /// A story shared in the chat (`ig_story`), the business's from its Instagram app or a
+    /// customer's, reads as a shared story with any text after it: never as content that cannot
+    /// be shown.
+    #[test]
+    fn a_story_shared_in_the_chat_is_a_shared_story() {
+        let shared = |echo: bool, text: Option<&str>| {
+            let mut message = json!({
+                "mid": "m",
+                "attachments": [
+                    { "type": "ig_story", "payload": { "url": "https://lookaside.fbsbx.com/s" } }
+                ]
+            });
+            if echo {
+                message["is_echo"] = json!(true);
+            }
+            if let Some(text) = text {
+                message["text"] = json!(text);
+            }
+            json!({ "messaging": { "message": message } })
+        };
+        assert_eq!(
+            event_body(&shared(true, None)).as_deref(),
+            Some(SHARED_STORY_MARKER)
+        );
+        assert_eq!(
+            event_body(&shared(false, Some("Buna bak"))).as_deref(),
+            Some("[shared story]\nBuna bak")
+        );
+        assert_eq!(marker_of("[shared story]"), Some(SHARED_STORY_MARKER));
+        assert_eq!(marker_of("[shared story]: x"), None);
     }
 
     #[test]

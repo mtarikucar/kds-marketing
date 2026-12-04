@@ -396,14 +396,68 @@ pub struct JudgeRequest {
     pub max_tokens: u32,
 }
 
+/// What kind of thing the check refused a text for, as its `verdict` tool names it
+/// ([`CheckCategory::key`]): what a repair is told to do about it, and how the owner's consult
+/// note words what the refused draft tried.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckCategory {
+    /// A price, an amount of money, a discount, a free item or a payment term.
+    Price,
+    /// A delivery or production commitment: a time or a date.
+    Commitment,
+    /// A promise to look into something and write back, or when the business will write.
+    WriteBack,
+    /// That the matter was passed on, or that the team or a person will write.
+    PassedOn,
+    /// Something stated as fact about this customer's order, payment or delivery.
+    OrderFact,
+    /// Anything else.
+    Other,
+}
+
+impl CheckCategory {
+    /// Every category, in the order the `verdict` tool lists them.
+    pub const ALL: [CheckCategory; 6] = [
+        CheckCategory::Price,
+        CheckCategory::Commitment,
+        CheckCategory::WriteBack,
+        CheckCategory::PassedOn,
+        CheckCategory::OrderFact,
+        CheckCategory::Other,
+    ];
+
+    /// The category's code, as the `verdict` tool names it, e.g. `"write_back"`.
+    pub fn key(self) -> &'static str {
+        match self {
+            CheckCategory::Price => "price",
+            CheckCategory::Commitment => "commitment",
+            CheckCategory::WriteBack => "write_back",
+            CheckCategory::PassedOn => "passed_on",
+            CheckCategory::OrderFact => "order_fact",
+            CheckCategory::Other => "other",
+        }
+    }
+
+    /// The category of code `key`; `None` for any other code (`none`, the code of an allowed
+    /// text, among them).
+    pub fn parse(key: &str) -> Option<CheckCategory> {
+        CheckCategory::ALL.into_iter().find(|c| c.key() == key)
+    }
+}
+
 /// The check's answer: `allowed` only from a clear tool call (none on a refusal, a cut answer or
 /// no tool call).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JudgeAnswer {
     pub allowed: Option<bool>,
     /// When not allowed: what in the message is not, in the check's few words (none when it said
-    /// nothing). The model's own text may be quoted in it: never stored or logged.
+    /// nothing). The model's own text may be quoted in it: it is kept only in the owner's consult
+    /// note on the customer's journey (which the person's erasure empties), never logged and
+    /// never in the ledger.
     pub reason: Option<String>,
+    /// When not allowed: what kind of thing the message was refused for (none when the check
+    /// named none, or a code not known).
+    pub category: Option<CheckCategory>,
     pub usage: Usage,
 }
 

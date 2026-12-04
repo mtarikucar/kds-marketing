@@ -10,7 +10,7 @@ use std::sync::Arc;
 use jt_app::ports::UnitOfWork;
 use jt_app::ports::connectors::{InboundEventDraft, Media, SendReceipt};
 use jt_app::ports::reply_model::{
-    AUTOREPLY_BATCH, AUTOREPLY_MAX_ATTEMPTS, AUTOREPLY_SETTLE, AUTOREPLY_SETTLE_MAX,
+    AUTOREPLY_BATCH, AUTOREPLY_MAX_ATTEMPTS, AUTOREPLY_SETTLE, AUTOREPLY_SETTLE_MAX, CheckCategory,
     FAILED_CALL_ESTIMATE_MICRO_USD, ImageType, JudgeAnswer, MAX_IMAGE_BYTES, MAX_IMAGES_BYTES,
     ModelAnswer, ModelError, ModelStop, ModelTool, PER_CONVERSATION_DAILY, Part, RunOutcome,
     RunRow, Speaker, Usage, WORKSPACE_DAILY_SPEND_MICRO_USD,
@@ -397,7 +397,11 @@ async fn the_model_reads_the_conversation_as_alternating_turns_ending_with_the_c
     let Part::Text { text } = &second.history[1].parts[0] else {
         panic!("a text part");
     };
-    assert_eq!(text, "Merhaba, buyurun.");
+    // The business's own message, told as sent by its assistant.
+    assert_eq!(
+        text,
+        "[The business's message, sent by its automatic assistant]\nMerhaba, buyurun."
+    );
     // The workspace's part names the range and holds the standard card.
     assert!(second.system_workspace.contains("1000–5000 TRY"));
     assert!(second.system_workspace.contains("Standart iş ve fiyat"));
@@ -1256,6 +1260,7 @@ async fn a_text_the_check_refuses_is_not_sent_and_the_call_is_counted() {
     t.model.verdict(Ok(JudgeAnswer {
         allowed: Some(false),
         reason: None,
+        category: None,
         usage: Usage {
             input_tokens: 300,
             cost_micro_usd: 40,
@@ -1284,6 +1289,7 @@ async fn a_check_that_fails_or_answers_unclearly_hands_over() {
         Ok(JudgeAnswer {
             allowed: None,
             reason: None,
+            category: None,
             usage: Usage::default(),
         }),
     ] {
@@ -1314,6 +1320,7 @@ async fn a_hand_over_line_the_check_refuses_is_not_sent() {
     t.model.verdict(Ok(JudgeAnswer {
         allowed: Some(false),
         reason: None,
+        category: None,
         usage: Usage::default(),
     }));
     job(&t, due(0)).await;
@@ -3623,8 +3630,8 @@ async fn a_repair_with_no_tool_hands_over_with_the_refused_answers_reason() {
     job(&t, due(0)).await;
     assert_eq!(
         t.model.requests().len(),
-        2,
-        "an unusable repair ends the repairs"
+        3,
+        "an unusable repair ends the repairs; the last attempt is unusable too"
     );
     assert!(texts_sent(&t).is_empty());
     asked_the_owner(&t);
@@ -3645,6 +3652,7 @@ async fn a_repair_with_no_tool_hands_over_with_the_refused_answers_reason() {
         rows,
         [
             (RunOutcome::HandedOver, Some("price_without_quote".into())),
+            (RunOutcome::Skipped, Some("repair_unusable".into())),
             (RunOutcome::Skipped, Some("repair_unusable".into())),
         ]
     );
@@ -3758,9 +3766,15 @@ async fn a_reply_refused_after_two_repairs_asks_the_owner() {
     t.model.answer(reply("12 fotoğraf yeterli."));
     t.model.answer(reply("Bakın: ornek-dukkan.test"));
     t.model.answer(reply("15 fotoğraf da olur."));
-    t.model.answer(reply("Never asked: a third repair."));
+    // The last attempt, refused by the rules too.
+    t.model.answer(reply("16 fotoğraf da olur."));
     job(&t, due(0)).await;
-    assert_eq!(t.model.requests().len(), 3, "at most two repairs");
+    assert_eq!(
+        t.model.requests().len(),
+        4,
+        "at most two repairs, then the last attempt"
+    );
+    assert!(note_of(&t, 3).contains("last attempt"));
     assert!(texts_sent(&t).is_empty());
     asked_the_owner(&t);
     assert_eq!(
@@ -3793,36 +3807,47 @@ async fn a_reply_refused_after_two_repairs_asks_the_owner() {
             (RunOutcome::Skipped, Some("repaired".into())),
             (RunOutcome::Skipped, Some("repaired".into())),
             (RunOutcome::HandedOver, Some("price_without_quote".into())),
+            (RunOutcome::Skipped, Some("repair_unusable".into())),
         ]
     );
 }
 
+/// After money the one repair names nothing; a reply that states money again is not sent, and
+/// the last attempt asks what the standard still needs instead.
 #[tokio::test]
-async fn after_money_the_one_repair_names_nothing_and_a_reply_is_not_sent() {
+async fn after_money_the_one_repair_names_nothing_and_a_reply_with_money_again_is_not_sent() {
     let t = setup().await;
-    // The customer asks about the price: a reply in words is no answer to that.
     says(&t, "wamid.TEST-PRICE-1", 0, "Fiyatı ne kadar?").await;
     t.model.answer(reply("Bunun fiyatı 950 TL olur."));
-    t.model.answer(reply("Fiyat için size yazacağız."));
-    t.model
-        .answer(reply("Never asked: a second repair after money."));
+    t.model.answer(reply("Bunun fiyatı 950 TL olur, söz."));
+    t.model.answer(reply("Hangi ölçüde ve kaç parça olsun?"));
+    t.meta.push_send_text(accepted());
     job(&t, due(0)).await;
     let requests = t.model.requests();
-    assert_eq!(requests.len(), 2, "one repair after money");
+    assert_eq!(
+        requests.len(),
+        3,
+        "one repair after money, then the last attempt"
+    );
     let note = requests[1].system_note.clone().unwrap();
     assert!(note.contains("only with `quote`") && note.contains("`hand_over`"));
     for word in ["950", "TL", "\""] {
         assert!(!note.contains(word), "{word}: no part is named: {note}");
     }
-    assert!(texts_sent(&t).is_empty(), "a reply after money is not sent");
-    asked_the_owner(&t);
+    let last = requests[2].system_note.clone().unwrap();
+    assert!(last.contains("last attempt"), "{last}");
+    assert!(!last.contains("950"), "{last}");
     assert_eq!(
-        reasons(&t, "inbox.autoreply.needs_owner"),
-        ["price_without_quote"]
+        texts_sent(&t),
+        ["Hangi ölçüde ve kaç parça olsun?"],
+        "a reply with money again is not sent; the last attempt's question is"
     );
+    assert!(t.w.entries("inbox.autoreply.needs_owner").is_empty());
     let refused = payloads(&t, "inbox.autoreply.refused");
     assert_eq!(refused.len(), 1);
+    assert_eq!(refused[0]["reason"], "price_without_quote");
     assert_eq!(refused[0]["refused"], json!(["amount", "currency"]));
+    assert_eq!(refused[0]["last_attempt"], true);
     let rows: Vec<(RunOutcome, Option<String>)> = runs(&t)
         .into_iter()
         .map(|r| (r.outcome, r.reason))
@@ -3830,9 +3855,17 @@ async fn after_money_the_one_repair_names_nothing_and_a_reply_is_not_sent() {
     assert_eq!(
         rows,
         [
-            (RunOutcome::HandedOver, Some("price_without_quote".into())),
+            (RunOutcome::Skipped, Some("repaired".into())),
             (RunOutcome::Skipped, Some("repair_not_quote".into())),
+            (RunOutcome::Replied, None),
+            (RunOutcome::Skipped, Some("judge_allowed".into())),
         ]
+    );
+    // Checked with no price at all.
+    assert!(
+        t.model.judged()[0]
+            .facts
+            .contains("it may state no price at all")
     );
 }
 
@@ -5046,6 +5079,7 @@ async fn the_models_hand_over_asks_the_owner_and_the_agent_keeps_the_conversatio
     t.model.verdict(Ok(JudgeAnswer {
         allowed: Some(false),
         reason: Some("a promise to write back".into()),
+        category: None,
         usage: Usage::default(),
     }));
     job(&t, due(2 * HALF_HOUR)).await;
@@ -5519,6 +5553,7 @@ async fn without_a_journey_the_item_still_marks_the_conversation_and_keeps_repea
     t.model.verdict(Ok(JudgeAnswer {
         allowed: Some(false),
         reason: Some("a promise to write back".into()),
+        category: None,
         usage: Usage::default(),
     }));
     job(&t, due(HALF_HOUR)).await;
@@ -5807,6 +5842,7 @@ async fn the_checks_objection_is_asked_for_once_and_then_the_safe_line_goes() {
         Ok(JudgeAnswer {
             allowed: Some(false),
             reason: Some("a delivery date the cards do not give".into()),
+            category: None,
             usage: Usage::default(),
         })
     };
@@ -5843,7 +5879,11 @@ async fn the_checks_objection_is_asked_for_once_and_then_the_safe_line_goes() {
     t.model.verdict(refused());
     t.meta.push_send_text(accepted());
     job(&t, due(0)).await;
-    assert_eq!(t.model.requests().len(), 2, "one retry only");
+    assert_eq!(
+        t.model.requests().len(),
+        3,
+        "one retry, then the last attempt (unusable here)"
+    );
     assert_eq!(texts_sent(&t), [SAFE_LINE]);
     asked_the_owner(&t);
     assert_eq!(
@@ -6547,7 +6587,11 @@ async fn the_automatic_reply_sees_the_owners_app_answer_to_a_user_id() {
     let Part::Text { text } = &history[1].parts[0] else {
         panic!("a text part");
     };
-    assert_eq!(text, "Merhaba, fiyat listemizi gönderiyorum.");
+    assert_eq!(
+        text,
+        "[The business's message, written by a person of the business]\nMerhaba, fiyat \
+         listemizi gönderiyorum."
+    );
     assert_eq!(texts_sent(&t), ["Rica ederim, başka bir sorunuz var mı?"]);
     assert_eq!(recipients(&t), [USER]);
 }
@@ -6663,6 +6707,7 @@ fn check_refuses(why: &str) -> Result<JudgeAnswer, ModelError> {
     Ok(JudgeAnswer {
         allowed: Some(false),
         reason: Some(why.into()),
+        category: None,
         usage: Usage::default(),
     })
 }
@@ -8161,4 +8206,611 @@ async fn a_price_in_tiktoks_automatic_message_is_no_persons_but_one_from_the_tik
             .contains(person)
     );
     assert!(after_a_tiktok_price(None).await.contains(person));
+}
+
+// ---------------------------------------------------------------------------------------------
+// A figure studio's day on Instagram: the 2026-12-04 conversation, replayed
+// ---------------------------------------------------------------------------------------------
+
+/// The studio's standard card as its owner wrote it (reconstructed): the standard work, its
+/// prices as they are given in conversation, its times, the questions asked before a price, and
+/// what is not standard.
+const STUDIO_STANDARD: &str = "Standart iş: bir fotoğraftan ya da tariften tek bir figür.\n\
+Fiyat konuşmada verilir: gerçekçi figür 6.000 TL'den başlar, detaya göre 15.000 TL'ye kadar \
+çıkar; stilize figür 3.499 TL sabittir; diğer durumlarda aralık verilir.\n\
+Üretim 7 gün, teslimat 7-9 gün.\n\
+Fiyattan önce sor: kimin figürü olacak, stil (gerçekçi ya da stilize), fotoğraf, ne zamana \
+lazım.\n\
+Standart dışı, kişiye sorulur: figür dışı işler, toplu ya da kurumsal sipariş, ödeme ya da kargo \
+sorunu, şikâyet, 15.000 TL üzeri işler.";
+
+/// The studio's products and prices card.
+const STUDIO_PRICES: &str = "El boyaması figürler, müşterinin fotoğrafından.\n\
+Gerçekçi figür: 6.000 TL'den başlar, detaya göre 15.000 TL'ye kadar.\n\
+Stilize figür: 3.499 TL.";
+
+/// The studio's address for a story Instagram serves (invented).
+const STORY_URL: &str = "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=INVENTED-STORY";
+
+/// An MP4 file's first bytes, as a story that is a video starts.
+const MP4: &[u8] = &[
+    0, 0, 0, 0x18, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm', 0, 0, 2, 0, b'i', b's', b'o',
+    b'm', b'm', b'p', b'4', b'1',
+];
+
+/// The studio: an Instagram account the replies answer on, its range 3.499 to 15.000 TL, and
+/// its standard and price cards.
+async fn studio() -> (T, CapabilityId) {
+    let t = setup_with(true, true).await;
+    let ig = instagram_account(&t).await;
+    turn_on_for(&t, &[ig]).await;
+    let w = &t.w;
+    let k = read::knowledge_get(&w.deps, &w.owner_ctx).await.unwrap();
+    rules::rules_save(
+        &w.deps,
+        &w.owner_ctx,
+        rules::RulesInput {
+            expected_revision: k.rules.revision,
+            prohibitions: vec![],
+            ad_budget: None,
+            message_budget: None,
+            post_approval: false,
+            post_approval_accounts: None,
+            auto_reply: Some(AutoReplyInput {
+                capability_ids: vec![ig.as_uuid()],
+                min_minor: Some(349_900),
+                max_minor: Some(1_500_000),
+                notify_email: None,
+                discount_preferred_pct: None,
+                discount_max_pct: None,
+            }),
+        },
+    )
+    .await
+    .unwrap();
+    for (key, body) in [
+        ("reply_standard", STUDIO_STANDARD),
+        ("products_prices", STUDIO_PRICES),
+    ] {
+        let k = read::knowledge_get(&w.deps, &w.owner_ctx).await.unwrap();
+        let card = k
+            .cards
+            .iter()
+            .find(|c| c.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("the {key} card"));
+        cards::card_update(
+            &w.deps,
+            &w.owner_ctx,
+            card.id,
+            serde_json::from_value(json!({
+                "expected_revision": card.revision,
+                "body": body,
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    }
+    (t, ig)
+}
+
+/// An Instagram item `message` (its `mid` set to `mid`) at `tick` on `cap`, consumed then: the
+/// customer's when `echo` is false, else what the business sent from the Instagram app.
+async fn instagram_item(
+    t: &T,
+    cap: CapabilityId,
+    mid: &str,
+    tick: i64,
+    echo: bool,
+    mut message: serde_json::Value,
+) {
+    let kind = if echo {
+        jt_connector::EventKind::MessageEcho
+    } else {
+        jt_connector::EventKind::Message
+    };
+    let mut draft = meta_drafts("instagram_messaging")
+        .into_iter()
+        .find(|d| d.kind == kind)
+        .unwrap();
+    let at = FIXED_NOW_T + Duration::seconds(tick);
+    message["mid"] = json!(mid);
+    if echo {
+        message["is_echo"] = json!(true);
+    }
+    draft.payload["messaging"]["message"] = message;
+    draft.external_id = mid.to_owned();
+    draft.payload["occurred_at"] = json!(at.format(&Rfc3339).unwrap());
+    put_on(t, cap, draft, at).await;
+    let report = jobs::run_inbox_consume(&t.w.deps, consumed_at(tick)).await;
+    assert_eq!(report.failed, 0, "{report:?}");
+}
+
+/// The customer's text `body` as Instagram message `mid` at `tick`.
+async fn customer_writes(t: &T, cap: CapabilityId, mid: &str, tick: i64, body: &str) {
+    instagram_item(t, cap, mid, tick, false, json!({ "text": body })).await;
+}
+
+/// A story of the business's, shared by the business from the Instagram app into the chat
+/// (`ig_story`), as message `mid` at `tick`.
+async fn business_shares_story(t: &T, cap: CapabilityId, mid: &str, tick: i64) {
+    instagram_item(
+        t,
+        cap,
+        mid,
+        tick,
+        true,
+        json!({ "attachments": [ { "type": "ig_story", "payload": { "url": STORY_URL } } ] }),
+    )
+    .await;
+}
+
+/// The check refusing a text for `category` (`price`, `commitment`, `write_back`, `passed_on`,
+/// `order_fact`, `other`), saying `why`.
+fn check_objects(category: &str, why: &str) -> Result<JudgeAnswer, ModelError> {
+    Ok(JudgeAnswer {
+        allowed: Some(false),
+        reason: Some(why.into()),
+        category: Some(CheckCategory::parse(category).expect("a category")),
+        usage: Usage::default(),
+    })
+}
+
+/// Every text part of the model's `n`th request's history, turn by turn, with who spoke.
+fn transcript(t: &T, n: usize) -> Vec<(Speaker, String)> {
+    t.model.requests()[n]
+        .history
+        .iter()
+        .flat_map(|turn| {
+            turn.parts.iter().map(move |p| {
+                let text = match p {
+                    Part::Text { text } => text.clone(),
+                    Part::Image { .. } => "<image>".to_owned(),
+                    Part::Document { .. } => "<document>".to_owned(),
+                };
+                (turn.speaker, text)
+            })
+        })
+        .collect()
+}
+
+/// A customer sends a photo and asks its price, then chooses the realistic style, then needs
+/// it tomorrow: every answer is the assistant's own, from the cards' prices and times, and the
+/// owner is never asked. The price the cards state goes in a plain reply; the price of this
+/// customer's figure only as a quote; a rush the standard cannot meet is said plainly.
+#[tokio::test]
+async fn a_photo_its_price_a_style_and_a_rush_are_answered_without_a_hand_over() {
+    let (t, ig) = studio().await;
+    instagram_item(
+        &t,
+        ig,
+        "STUDIO-PHOTO",
+        0,
+        false,
+        json!({ "attachments": [ { "type": "image", "payload": { "url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=INVENTED-PHOTO" } } ] }),
+    )
+    .await;
+    customer_writes(&t, ig, "STUDIO-ASK", 3, "Bunun figürü kaça olur?").await;
+    t.meta.push_webhook_media(Ok(Some(media(JPEG))));
+    let cards_price = "Fotoğraf çok net 😊 Gerçekçi figür 6.000 TL'den başlıyor, detaya göre \
+                       15.000 TL'ye kadar çıkıyor; stilize figür 3.499 TL. Hangi stil olsun?";
+    t.model.answer(reply(cards_price));
+    t.meta.push_send_text(accepted());
+    job(&t, due(3)).await;
+    assert_eq!(
+        texts_sent(&t),
+        [cards_price],
+        "the cards' prices, in a reply"
+    );
+    let facts = &t.model.judged()[0].facts;
+    assert!(
+        facts.contains("as the business's cards state them"),
+        "{facts}"
+    );
+    // The style: a price for this customer's own figure is refused in a reply, and the repair
+    // names the quote.
+    customer_writes(&t, ig, "STUDIO-STYLE", 120, "Gerçekçi").await;
+    t.meta.push_webhook_media(Ok(Some(media(JPEG))));
+    t.model
+        .answer(reply("Bu fotoğraftan gerçekçi figürün 6.000 TL olur."));
+    t.model.verdict(check_objects(
+        "price",
+        "states this customer's own price outside a quote",
+    ));
+    t.model.answer(quote(
+        6_000,
+        "Bu fotoğraftan gerçekçi figürün 6.000 TL. Üretim 7 gün, teslimat 7-9 gün.",
+    ));
+    t.meta.push_send_text(accepted());
+    job(&t, due(120)).await;
+    let repair = note_of(&t, 2);
+    assert!(
+        repair.contains("states this customer's own price"),
+        "{repair}"
+    );
+    assert!(repair.contains("`quote`"), "{repair}");
+    assert_eq!(
+        t.w.uow.snapshot().inbox.quotes[0].quote.amount_minor,
+        600_000
+    );
+    // Tomorrow: twice a commitment the cards do not give, then the last attempt says plainly
+    // what the standard allows.
+    customer_writes(&t, ig, "STUDIO-RUSH", 240, "Yarına lazım").await;
+    t.meta.push_webhook_media(Ok(Some(media(JPEG))));
+    t.model.answer(reply("Yarın kargoya veririz, merak etme."));
+    t.model
+        .verdict(check_objects("commitment", "promises a delivery tomorrow"));
+    t.model.answer(reply("Hemen başlarız, yarına yetişir."));
+    t.model.verdict(check_objects(
+        "commitment",
+        "promises it will be ready tomorrow",
+    ));
+    let plainly = "Anladım. Üretim 7 gün, teslimat 7-9 gün sürüyor; bu yüzden yarına \
+                   yetişmiyor. Yine de sipariş vermek ister misin?";
+    t.model.answer(reply(plainly));
+    t.meta.push_send_text(accepted());
+    job(&t, due(240)).await;
+    let last = note_of(&t, 5);
+    assert!(last.contains("last attempt"), "{last}");
+    assert!(
+        last.contains("promises it will be ready tomorrow"),
+        "{last}"
+    );
+    assert_eq!(texts_sent(&t).last().map(String::as_str), Some(plainly));
+    assert!(!texts_sent(&t).iter().any(|s| s == SAFE_LINE));
+    assert!(
+        t.w.entries("inbox.autoreply.needs_owner").is_empty(),
+        "the owner is never asked"
+    );
+    assert!(owner_items(&t).is_empty());
+}
+
+/// The business shares one of its stories from the Instagram app, writes a line, and the
+/// customer laughs at it: the story is the business's (`[shared story]`, never `[unsupported]`),
+/// the model reads every message of the business as the business's and is shown the story for
+/// context, and it answers without apologising for not seeing it.
+#[tokio::test]
+async fn a_story_the_business_shared_is_read_as_the_businesss_and_answered() {
+    let (t, ig) = studio().await;
+    customer_writes(
+        &t,
+        ig,
+        "STUDIO-HELLO",
+        0,
+        "Merhaba, fotoğraftan figür yapıyor musunuz?",
+    )
+    .await;
+    t.model
+        .answer(reply("Evet, yapıyoruz 😊 Gerçekçi mi stilize mi olsun?"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    business_shares_story(&t, ig, "STUDIO-STORY", 600).await;
+    from_the_instagram_app(&t, ig, "STUDIO-LINE", 602, "Bunu da yeni bitirdik!").await;
+    let bodies = stored_bodies(&t);
+    assert!(bodies.contains(&"[shared story]".to_owned()), "{bodies:?}");
+    assert!(!bodies.iter().any(|b| b.starts_with("[unsupported]")));
+    // Nothing of a story is kept.
+    assert!(t.w.uow.snapshot().message_media.is_empty());
+    customer_writes(&t, ig, "STUDIO-LOL", 1260, "Komik olmuş").await;
+    customer_writes(&t, ig, "STUDIO-EMOJI", 1262, "😂😂").await;
+    t.meta.push_story(Ok(Some(media(JPEG))));
+    let answer = "Haha, çok sevindim 😄 Senin figürün için de bir fotoğraf gönderir misin?";
+    t.model.answer(reply(answer));
+    t.meta.push_send_text(accepted());
+    job(&t, due(1262)).await;
+    assert_eq!(texts_sent(&t).last().map(String::as_str), Some(answer));
+    // Read in memory from the address the business's own event names.
+    let stories = t.meta.story_calls();
+    assert_eq!(stories.len(), 1);
+    assert_eq!(stories[0].1, STORY_URL);
+    let said = transcript(&t, 1);
+    let business: Vec<&String> = said
+        .iter()
+        .filter(|(who, _)| *who == Speaker::Business)
+        .map(|(_, text)| text)
+        .collect();
+    assert_eq!(business.len(), 3, "{said:?}");
+    assert!(
+        business[0].starts_with("[The business's message, sent by its automatic assistant]"),
+        "{}",
+        business[0]
+    );
+    for own in &business[1..] {
+        assert!(
+            own.starts_with("[The business's message, written by a person of the business]"),
+            "{own}"
+        );
+    }
+    assert!(business[1].contains("[shared story]"), "{}", business[1]);
+    assert!(
+        business[1].contains("the business itself shared"),
+        "{}",
+        business[1]
+    );
+    assert!(!said.iter().any(|(_, text)| text.contains("[unsupported]")));
+    // The story's picture opens the customer's turn, marked as the business's.
+    let customer: Vec<&String> = said
+        .iter()
+        .skip_while(|(who, _)| *who != Speaker::Business)
+        .filter(|(who, _)| *who == Speaker::Customer)
+        .map(|(_, text)| text)
+        .collect();
+    assert_eq!(customer[0], "<image>", "{said:?}");
+    assert!(
+        customer[1].contains("the story the business itself shared"),
+        "{}",
+        customer[1]
+    );
+    let fixed = &t.model.requests()[1].system_fixed;
+    assert!(
+        fixed.contains("Never apologise that you cannot see something the business sent"),
+        "{fixed}"
+    );
+    assert!(t.w.entries("inbox.autoreply.needs_owner").is_empty());
+}
+
+/// A customer answers the business's story: the model is shown the story itself, or told
+/// plainly that it is a video or no longer there, and answers about it.
+#[tokio::test]
+async fn a_reply_to_the_businesss_story_shows_the_model_the_story() {
+    for (story, told) in [
+        (Ok(Some(media(JPEG))), "shown to you above this line"),
+        (
+            Ok(Some(Media {
+                mime: "video/mp4".into(),
+                data: MP4.to_vec(),
+            })),
+            "the story is a video",
+        ),
+        (Ok(None), "no longer available"),
+    ] {
+        let (t, ig) = studio().await;
+        instagram_item(
+            &t,
+            ig,
+            "STUDIO-REPLY",
+            0,
+            false,
+            json!({
+                "text": "Bu figür ne kadar?",
+                "reply_to": { "story": { "url": STORY_URL, "id": "17900000000000099" } }
+            }),
+        )
+        .await;
+        assert_eq!(stored_bodies(&t), ["[story reply]\nBu figür ne kadar?"]);
+        t.meta.push_story(story);
+        let answer = "Gerçekçi figürler 6.000 TL'den başlıyor; kimin figürü olacak?";
+        t.model.answer(reply(answer));
+        t.meta.push_send_text(accepted());
+        job(&t, due(0)).await;
+        assert_eq!(t.meta.story_calls()[0].1, STORY_URL, "{told}");
+        let parts = last_turn(&t, 0);
+        let text = text_of(parts.last().unwrap());
+        assert!(
+            text.starts_with("[story reply]\nBu figür ne kadar?"),
+            "{text}"
+        );
+        assert!(text.contains(told), "{told}: {text}");
+        assert!(!text.contains("you cannot see the story."), "{text}");
+        if told.starts_with("shown") {
+            assert!(matches!(parts[0], Part::Image { .. }), "{told}");
+        } else {
+            assert_eq!(parts.len(), 1, "{told}");
+        }
+        assert_eq!(texts_sent(&t), [answer], "{told}");
+        assert!(t.w.entries("inbox.autoreply.needs_owner").is_empty());
+    }
+}
+
+/// The day as it went: the business shared a story and wrote a line, the customer laughed at
+/// it, the assistant answered, the owner wrote from the phone, and the customer sent a photo and
+/// asked whether it is seen now. The drafts the check refuses (a price for this customer outside
+/// a quote, a promise to write back) are repaired by their kind, and the last attempt asks only
+/// what the standard still needs: the owner is never asked.
+#[tokio::test]
+async fn the_conversation_of_the_day_ends_without_a_hand_over() {
+    let (t, ig) = studio().await;
+    customer_writes(
+        &t,
+        ig,
+        "DAY-1",
+        0,
+        "Merhaba, fotoğraftan figür yapıyor musunuz?",
+    )
+    .await;
+    t.model
+        .answer(reply("Evet, yapıyoruz 😊 Gerçekçi mi stilize mi olsun?"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    customer_writes(&t, ig, "DAY-2", 120, "Gerçekçi").await;
+    t.model.answer(reply(
+        "Gerçekçi bir figür istediğini anladım. Kimin figürü olacak?",
+    ));
+    t.meta.push_send_text(accepted());
+    job(&t, due(120)).await;
+    // 16:16, from the business's phone: a story, then a line.
+    business_shares_story(&t, ig, "DAY-STORY", 600).await;
+    from_the_instagram_app(&t, ig, "DAY-OWNER-1", 602, "Bunu da yeni bitirdik!").await;
+    // 16:37: the customer laughs; the assistant answers.
+    customer_writes(&t, ig, "DAY-3", 1860, "Komik olmuş").await;
+    customer_writes(&t, ig, "DAY-4", 1862, "😂😂").await;
+    t.meta.push_story(Ok(Some(media(JPEG))));
+    t.model.answer(reply(
+        "Haha, güzel olmuş 😄 Kimin figürü olacak, fotoğrafını gönderir misin?",
+    ));
+    t.meta.push_send_text(accepted());
+    job(&t, due(1862)).await;
+    let laughed = transcript(&t, 2);
+    assert!(
+        !laughed
+            .iter()
+            .any(|(who, text)| *who == Speaker::Business && text.contains("[unsupported]")),
+        "{laughed:?}"
+    );
+    // 16:37:58, from the business's phone.
+    from_the_instagram_app(
+        &t,
+        ig,
+        "DAY-OWNER-2",
+        1880,
+        "Yav benim yerime yabancı cevap veriyor",
+    )
+    .await;
+    // 16:39: the photo, and whether it is seen now.
+    instagram_item(
+        &t,
+        ig,
+        "DAY-PHOTO",
+        1960,
+        false,
+        json!({ "attachments": [ { "type": "image", "payload": { "url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=INVENTED-DAY" } } ] }),
+    )
+    .await;
+    customer_writes(&t, ig, "DAY-5", 1969, "Şimdi görebiliyor musun fotoğrafı").await;
+    t.meta.push_webhook_media(Ok(Some(media(JPEG))));
+    t.meta.push_story(Ok(Some(media(JPEG))));
+    t.model.answer(reply(
+        "Evet, şimdi görüyorum! Bu fotoğraftan gerçekçi figürün 6.000 TL olur.",
+    ));
+    t.model.verdict(check_objects(
+        "price",
+        "states this customer's own price outside a quote",
+    ));
+    t.model.answer(reply(
+        "Evet görüyorum 😊 Fiyatı netleştirip sana buradan döneceğim.",
+    ));
+    t.model
+        .verdict(check_objects("write_back", "promises to write back"));
+    let asks = "Evet, şimdi görüyorum, çok net bir fotoğraf 😊 Kimin figürü olacak ve ne zamana \
+                lazım?";
+    t.model.answer(reply(asks));
+    t.meta.push_send_text(accepted());
+    job(&t, due(1969)).await;
+    assert_eq!(texts_sent(&t).last().map(String::as_str), Some(asks));
+    assert!(!texts_sent(&t).iter().any(|s| s == SAFE_LINE));
+    assert!(t.w.entries("inbox.autoreply.needs_owner").is_empty());
+    assert!(owner_items(&t).is_empty());
+    // Each repair was told its objection and what to do about its kind.
+    let repair = note_of(&t, 4);
+    assert!(
+        repair.contains("states this customer's own price"),
+        "{repair}"
+    );
+    assert!(repair.contains("`quote`"), "{repair}");
+    let last = note_of(&t, 5);
+    assert!(last.contains("promises to write back"), "{last}");
+    assert!(last.contains("last attempt"), "{last}");
+    // The owner's own words are the business's, written by a person.
+    let said = transcript(&t, 3);
+    assert!(
+        said.iter().any(|(who, text)| *who == Speaker::Business
+            && text.starts_with("[The business's message, written by a person of the business]")
+            && text.contains("Yav benim yerime")),
+        "{said:?}"
+    );
+}
+
+/// When even the last attempt is refused, the owner is asked as before, and the journey's
+/// consult note says why: what each refused draft tried and the check's objection, in one
+/// paragraph each. Neither the ledger nor the task holds the objections.
+#[tokio::test]
+async fn a_hand_over_after_refused_drafts_tells_the_owner_why_in_the_note_alone() {
+    let (t, ig) = studio().await;
+    customer_writes(&t, ig, "WHY-1", 0, "Bu figür yarına yetişir mi?").await;
+    t.model.answer(reply("Yarın kapında olur!"));
+    t.model.verdict(check_objects(
+        "commitment",
+        "promises\n a delivery tomorrow",
+    ));
+    t.model.answer(reply("Fiyatı netleştirip sana döneceğim."));
+    t.model
+        .verdict(check_objects("write_back", "promises to write back"));
+    t.model.answer(reply("Yarına yetişir, merak etme."));
+    t.model.verdict(check_objects(
+        "commitment",
+        "says it will be ready tomorrow",
+    ));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    assert_eq!(texts_sent(&t), [SAFE_LINE]);
+    asked_the_owner(&t);
+    let s = t.w.uow.snapshot();
+    let task = s
+        .inbox
+        .tasks
+        .iter()
+        .find(|x| x.status == TaskStatus::Open)
+        .unwrap();
+    assert_eq!(
+        task.title,
+        "Otomatik yanıt danışıyor: Hazırlanan yanıt denetimden geçmedi"
+    );
+    let note = &s.inbox.notes.last().unwrap().text;
+    assert!(
+        note.starts_with("Otomatik yanıt danışıyor: Hazırlanan yanıt denetimden geçmedi."),
+        "{note}"
+    );
+    for said in [
+        "promises a delivery tomorrow",
+        "promises to write back",
+        "says it will be ready tomorrow",
+        "teslim ya da üretim süresi",
+        "dönüş sözü",
+    ] {
+        assert!(note.contains(said), "{said}: {note}");
+    }
+    assert!(!note.contains("promises\n"), "one paragraph: {note}");
+    let ledger = format!("{:?}", s.ledger);
+    for said in ["promises", "write back", "ready tomorrow", "dönüş sözü"] {
+        assert!(!ledger.contains(said), "{said}");
+    }
+}
+
+/// A request the standard names as not standard still asks the owner after its refused drafts:
+/// the last attempt hands it over with its own reason and line, and the consult note holds the
+/// model's summary and why each draft was refused.
+#[tokio::test]
+async fn the_last_attempt_may_hand_over_a_request_outside_the_standard() {
+    let (t, ig) = studio().await;
+    customer_writes(
+        &t,
+        ig,
+        "BULK-1",
+        0,
+        "Şirketimiz için toplu figür siparişi vermek istiyoruz.",
+    )
+    .await;
+    t.model
+        .answer(reply("Tabii, hemen başlarız, yarın teslim ederiz."));
+    t.model
+        .verdict(check_objects("commitment", "promises delivery tomorrow"));
+    t.model
+        .answer(reply("Toplu siparişini bu hafta bitiririz."));
+    t.model
+        .verdict(check_objects("commitment", "promises this week"));
+    let line = "Toplu siparişin için bilgileri netleştirip sana buradan döneceğim.";
+    t.model.answer(tool(ModelTool::HandOver {
+        reason: "bulk_or_corporate".into(),
+        summary: "Toplu kurumsal figür siparişi istiyor.".into(),
+        text: Some(line.into()),
+    }));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    assert_eq!(t.model.requests().len(), 3);
+    assert_eq!(texts_sent(&t), [line]);
+    assert_eq!(
+        reasons(&t, "inbox.autoreply.needs_owner"),
+        ["bulk_or_corporate"]
+    );
+    // The line goes with the hand-over, and is checked as one.
+    assert!(t.model.judged()[2].facts.contains("goes with a hand-over"));
+    let s = t.w.uow.snapshot();
+    let note = &s.inbox.notes.last().unwrap().text;
+    assert!(
+        note.starts_with("Otomatik yanıt danışıyor: Toplu kurumsal figür siparişi istiyor."),
+        "{note}"
+    );
+    for said in ["promises delivery tomorrow", "promises this week"] {
+        assert!(note.contains(said), "{said}: {note}");
+    }
 }

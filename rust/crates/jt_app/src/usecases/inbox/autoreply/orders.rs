@@ -1037,6 +1037,7 @@ async fn hand_over_failed(
                         repeat: false,
                     },
                     images: None,
+                    why: Vec::new(),
                 },
             )
             .await
@@ -1188,6 +1189,7 @@ async fn finish_order(
                                     line: None,
                                     fate: LineFate::Empty,
                                     images: None,
+                                    why: Vec::new(),
                                 },
                             )
                             .await?

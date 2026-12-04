@@ -1850,6 +1850,8 @@
       "storyMention": "Hikâyesinde senden bahsetti",
       "storyMentionOwn": "Hikâyende ondan bahsettin",
       "storyReply": "Hikâyeye yanıt",
+      "sharedStory": "Bir hikâye paylaştı",
+      "sharedStoryOwn": "Bir hikâye paylaştın",
       "sharedPost": "Paylaşılan gönderi",
       "sharedPostTitled": "Paylaşılan gönderi: {{title}}",
       "reel": "Reels",

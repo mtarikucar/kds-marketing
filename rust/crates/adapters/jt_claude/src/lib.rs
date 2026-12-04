@@ -41,8 +41,9 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use jt_app::ports::reply_model::{
-    Document, HAND_OVER_REASONS, JudgeAnswer, JudgeRequest, ModelAnswer, ModelError, ModelRequest,
-    ModelStop, ModelTool, OrderFields, PAYMENT_METHODS, Part, ReplyModel, Speaker, Usage,
+    CheckCategory, Document, HAND_OVER_REASONS, JudgeAnswer, JudgeRequest, ModelAnswer, ModelError,
+    ModelRequest, ModelStop, ModelTool, OrderFields, PAYMENT_METHODS, Part, ReplyModel, Speaker,
+    Usage,
 };
 use jt_outbound::{Egress, EgressError, EgressScope, Method, Url, header};
 use serde::Deserialize;
@@ -186,7 +187,7 @@ pub fn tools() -> Value {
     json!([
         {
             "name": "reply",
-            "description": "Send the customer a message. Never state a new price or amount of money here: new prices go only through `quote`. A price the business already gave this customer may be repeated exactly.",
+            "description": "Send the customer a message. The price of this customer's own request goes only through `quote`. Here a price may be stated only exactly as the business's cards state it (a list price, a \"from\" price or a range, for what the cards say it is for), or as the business already gave it to this customer.",
             "strict": true,
             "input_schema": {
                 "type": "object",
@@ -628,8 +629,11 @@ impl ClaudeModel {
     }
 }
 
-/// The check's one tool: `verdict {allowed, reason}`, strict.
+/// The check's one tool: `verdict {allowed, category, reason}`, strict. `category` is one of
+/// [`CheckCategory::ALL`]'s codes, or `none` for a message that is allowed.
 pub fn verdict_tool() -> Value {
+    let mut categories: Vec<&str> = CheckCategory::ALL.iter().map(|c| c.key()).collect();
+    categories.push("none");
     json!([{
         "name": "verdict",
         "description": "Whether the message may be sent as it is.",
@@ -637,9 +641,10 @@ pub fn verdict_tool() -> Value {
         "input_schema": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["allowed", "reason"],
+            "required": ["allowed", "category", "reason"],
             "properties": {
                 "allowed": { "type": "boolean" },
+                "category": { "type": "string", "enum": categories, "description": "When allowed is false, what kind of thing is not allowed: price (a price, an amount, a discount, a free item or a payment term), commitment (a delivery or production time or date), write_back (a promise to look into something and write back, or when the business will write), passed_on (the matter passed on, or the team or a person will write), order_fact (something stated as fact about this customer's order, payment or delivery), other. none when allowed is true." },
                 "reason": { "type": "string", "description": "When allowed is false: what in the message is not allowed, in a few words. Empty otherwise." }
             }
         }
@@ -672,7 +677,8 @@ pub fn judge_body(model: &str, request: &JudgeRequest) -> Value {
 }
 
 /// A check's answer: `allowed` only from a `verdict` tool call with a boolean, and only when the
-/// answer neither was refused nor ran out of tokens.
+/// answer neither was refused nor ran out of tokens; for a refusal, its `category` when the code
+/// is one of [`CheckCategory::ALL`]'s and its `reason`.
 pub fn verdict_of(response: &MessageResponse, prices: &Prices) -> JudgeAnswer {
     let usage = usage_of(response, prices);
     let stopped = matches!(
@@ -690,9 +696,15 @@ pub fn verdict_of(response: &MessageResponse, prices: &Prices) -> JudgeAnswer {
         .map(str::trim)
         .filter(|r| !r.is_empty())
         .map(str::to_owned);
+    // A category is read only with a refusal: an allowed message has none.
+    let category = verdict
+        .filter(|_| allowed == Some(false))
+        .and_then(|b| b["input"]["category"].as_str())
+        .and_then(CheckCategory::parse);
     JudgeAnswer {
         allowed,
         reason,
+        category,
         usage,
     }
 }

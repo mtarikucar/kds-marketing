@@ -325,6 +325,7 @@ describe('Every kind of chat file in the thread', () => {
   it.each([
     ['[story mention]', 'Hikâyesinde senden bahsetti'],
     ['[story reply]\nÇok güzel olmuş', 'Hikâyeye yanıt'],
+    ['[shared story]\nBuna bak', 'Bir hikâye paylaştı'],
     ['[shared post]', 'Paylaşılan gönderi'],
     ['[shared post: Yaz indirimi]\nBu hâlâ geçerli mi?', 'Paylaşılan gönderi: Yaz indirimi'],
     ['[reel]', 'Reels'],
@@ -359,6 +360,30 @@ describe('Every kind of chat file in the thread', () => {
     const reply = within(list).getByText('Hikâyeye yanıt');
     expect(reply.closest('li')).toHaveClass('ml-auto');
     expect(within(list).getByText('Teşekkürler!')).toBeInTheDocument();
+  });
+
+  it("reads a story the business shared as its own, in Turkish and in English, and offers to look at it", async () => {
+    const own = { ...base, direction: 'outbound', author: 'system', status: 'sent', attachments: [] };
+    mockFetch(
+      thread([
+        { ...base, id: 'm-in', body: '[shared story]', at: '2026-10-23T10:00:00Z', attachments: [] },
+        { ...own, id: 'm-out', body: '[shared story]', at: '2026-10-23T10:01:00Z' },
+      ]),
+    );
+    renderAt('/inbox/conv-1');
+    const list = await screen.findByRole('list', { name: 'Mesajlar' });
+    expect(await within(list).findByText('Bir hikâye paylaştı')).toBeInTheDocument();
+    const mine = within(list).getByText('Bir hikâye paylaştın');
+    expect(mine.closest('li')).toHaveClass('ml-auto');
+    expect(within(list).getAllByRole('button', { name: 'Hikâyeyi gör' })).toHaveLength(2);
+    expect(within(list).queryByText('Gösterilemeyen içerik')).not.toBeInTheDocument();
+    await i18n.changeLanguage('en');
+    try {
+      expect(await within(list).findByText('You shared a story')).toBeInTheDocument();
+      expect(within(list).getByText('Shared a story')).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('tr');
+    }
   });
 
   it("reads the business's own story mention right in English", async () => {

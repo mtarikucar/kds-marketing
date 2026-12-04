@@ -1,0 +1,12 @@
+{
+  "id": "msg_01TESTJUDGENO",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-5-5",
+  "content": [
+    { "type": "thinking", "thinking": "", "signature": "TESTSIGNATURE" },
+    { "type": "tool_use", "id": "toolu_01JUDGENO", "name": "verdict", "input": { "allowed": false, "category": "write_back", "reason": "promises to look into it and write back" } }
+  ],
+  "stop_reason": "tool_use",
+  "usage": { "input_tokens": 80, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 20 }
+}
