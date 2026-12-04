@@ -70,9 +70,16 @@ export const merge = {
   applied_by: null,
   undone_at: null,
 };
+/** Every platform key the server takes (`inbox.platforms`' `keys`). */
+export const platformKeys = ['whats_app', 'instagram_dm', 'messenger', 'email', 'sms', 'phone', 'comments', 'webchat', 'instagram_comment', 'facebook_comment'];
 export const inboxAnswers: Record<string, unknown> = {
   'GET /api/auth/me': inboxMe,
   'GET /api/inbox/conversations': { items: [conversation], next_cursor: null },
+  'GET /api/inbox/platforms': {
+    items: [{ platform: 'whats_app', channels: ['whats_app'], connected: true, conversations: 1 }],
+    keys: platformKeys,
+  },
+  'GET /api/inbox/pending': { ours: [], reopen_questions: [], merges: [], tasks_due: [], public_due: [], approvals: [] },
   'GET /api/inbox/conversations/conv-1': conversation,
   'GET /api/inbox/conversations/conv-1/context': context,
   'GET /api/inbox/conversations/conv-1/messages': {
@@ -129,3 +136,82 @@ export const inboxAnswers: Record<string, unknown> = {
   'POST /api/inbox/journeys/journey-1/events': { transition: null, effects: [], duplicate: false },
   'POST /api/inbox/conversations/conv-1/unsnooze': conversation,
 };
+
+/**
+ * A busy inbox browsed by platform, newest first (the visual review's `platforms-*` cases): the
+ * platforms the server names, one row per kind of state and preview, and the people they name.
+ * Times are relative to `now`, so the rows read as today, this week and earlier.
+ */
+export function platformInbox(now = Date.now()): Record<string, unknown> {
+  const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  const preview = (minutes: number, text: string, marker?: string, direction: 'inbound' | 'outbound' = 'inbound') => ({
+    direction,
+    at: ago(minutes),
+    text,
+    ...(marker ? { marker } : {}),
+  });
+  const base = { surface: 'private', owed_items: 0, next_deadline: null, held_replies: 0, executor: 'agent' };
+  const rows = [
+    { id: 'conv-wa', person: 'Ayşe Yılmaz', channel: 'whats_app', kind_key: 'whatsapp_cloud', state: 'ours', inbound: 4, preview: preview(4, 'Kırmızı olanından iki tane alabilir miyim?', '[image]') },
+    { id: 'conv-ig', person: 'Mehmet Can Öztürk', channel: 'instagram_dm', kind_key: 'instagram_dm', state: 'theirs', inbound: 38, outbound: 20, preview: preview(20, 'Yarın 14:00 sizin için uygun mu?', undefined, 'outbound') },
+    { id: 'conv-mail', person: 'Selin Arslan Karadeniz Tekstil Sanayi ve Ticaret', channel: 'email', kind_key: 'mailbox', state: 'open', inbound: 95, executor: { human: { user_id: null } }, preview: preview(95, 'Ekte güncel fiyat teklifimizi bulabilirsiniz.', '[document: teklif-2026-aralik.pdf]') },
+    { id: 'conv-comment', person: 'Burak Demir', channel: 'instagram_comment', kind_key: 'instagram', state: 'ours', surface: 'public', inbound: 180, owed_items: 1, held_replies: 1, next_deadline: ago(-90), preview: preview(180, 'Bu model başka renkte var mı?') },
+    { id: 'conv-sms', person: 'Zeynep Kaya', channel: 'sms', kind_key: 'sms_line', state: { snoozed: { until: ago(-60 * 26) } }, inbound: 60 * 26, preview: preview(60 * 26, 'Pazartesi tekrar yazarım, teşekkürler.') },
+    { id: 'conv-ms', person: 'Emre Şahin', channel: 'messenger', kind_key: 'messenger', state: 'closed', inbound: 60 * 50, preview: preview(60 * 50, '', '[reaction: 👍]') },
+    { id: 'conv-web', person: 'Elif Aydın', channel: 'webchat', kind_key: 'webchat', state: 'ours', inbound: 60 * 24 * 9, preview: preview(60 * 24 * 9, 'Merhaba, siparişimin kargoya verilip verilmediğini öğrenmek istiyorum; sipariş numaram 48213, adres değişikliği de yapmam gerekebilir.') },
+    { id: 'conv-new', person: 'Kerem Polat', channel: 'phone', kind_key: 'netgsm_pbx', state: 'open', created: 60 * 24 * 12 },
+  ];
+  const conversations = rows.map((row) => ({
+    ...conversation,
+    ...base,
+    id: row.id,
+    person_id: 'person-' + row.id,
+    channel: row.channel,
+    kind_key: row.kind_key,
+    state: row.state,
+    surface: row.surface ?? 'private',
+    executor: row.executor ?? base.executor,
+    owed_items: row.owed_items ?? 0,
+    held_replies: row.held_replies ?? 0,
+    next_deadline: row.next_deadline ?? null,
+    last_inbound_at: row.inbound === undefined ? null : ago(row.inbound),
+    last_outbound_at: row.outbound === undefined ? null : ago(row.outbound),
+    created_at: ago(row.created ?? 60 * 24 * 30),
+    updated_at: ago(row.inbound ?? row.created ?? 0),
+    ...(row.preview ? { preview: row.preview } : {}),
+  }));
+  const platform = (key: string, channels: string[], connected: boolean, count: number) => ({ platform: key, channels, connected, conversations: count });
+  const answers: Record<string, unknown> = {
+    'GET /api/inbox/conversations': { items: conversations, next_cursor: null },
+    'GET /api/inbox/platforms': {
+      keys: platformKeys,
+      items: [
+        platform('whats_app', ['whats_app'], true, 14),
+        platform('instagram_dm', ['instagram_dm'], true, 6),
+        platform('messenger', ['messenger'], true, 2),
+        platform('email', ['email'], true, 9),
+        platform('sms', ['sms'], false, 3),
+        platform('phone', ['phone'], true, 1),
+        platform('comments', ['instagram_comment', 'facebook_comment'], true, 4),
+        platform('webchat', ['webchat'], true, 1),
+      ],
+    },
+    'GET /api/inbox/pending': {
+      ours: [],
+      reopen_questions: [],
+      merges: [],
+      tasks_due: [],
+      public_due: [],
+      approvals: [{ outbox_id: 'held-1', item_id: 'item-1', conversation_id: 'conv-comment', deadline: ago(-90) }],
+    },
+  };
+  for (const row of rows) {
+    answers[`GET /api/inbox/people/person-${row.id}`] = {
+      person: { ...person, id: 'person-' + row.id, display_name: row.person },
+      identities: [],
+      open_journey: null,
+      conversations: [],
+    };
+  }
+  return answers;
+}

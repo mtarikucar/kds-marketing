@@ -210,6 +210,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/inbox/people/{person_id}/erase"),
     ("POST", "/api/inbox/people/{person_id}/kind"),
     ("GET", "/api/inbox/conversations"),
+    ("GET", "/api/inbox/platforms"),
     ("GET", "/api/inbox/conversations/{conversation_id}"),
     ("GET", "/api/inbox/conversations/{conversation_id}/messages"),
     ("GET", "/api/inbox/messages/{message_id}/media"),
@@ -1259,6 +1260,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/inbox/conversations",
             "inbox.conversations.list",
             inbox::conversations_list,
+        ),
+        api_route(
+            "GET",
+            "/inbox/platforms",
+            "inbox.platforms",
+            inbox::platforms,
         ),
         api_route(
             "GET",

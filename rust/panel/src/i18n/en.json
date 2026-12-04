@@ -1700,12 +1700,35 @@
     "emailSubject": "Email subject",
     "title": "Inbox",
     "description": "Reply to conversations and manage journeys and follow-ups",
-    "queues": "Queues",
+    "platforms": "Platforms",
+    "platform": {
+      "all": "All",
+      "whats_app": "WhatsApp",
+      "instagram_dm": "Instagram",
+      "messenger": "Messenger",
+      "email": "Email",
+      "sms": "SMS",
+      "phone": "Phone",
+      "comments": "Comments",
+      "webchat": "Web chat",
+      "instagram_comment": "Instagram comments",
+      "facebook_comment": "Facebook comments"
+    },
+    "platformNotConnected": "Not connected",
+    "platformsRetry": "Platforms did not load, try again",
     "search": "Search people",
-    "empty": "No conversations in this queue.",
+    "empty": "No conversations yet.",
+    "emptyPlatform": "Nothing has arrived on {{platform}} yet. When it does, the newest shows here on top.",
+    "platformDisconnected": "{{platform}} is not connected. Once you connect it, its messages show here.",
+    "connectPlatform": "Connect a channel",
+    "emptyWaiting": "No conversation awaits a reply.",
+    "showEverything": "Show everything",
+    "waitingOnly": "Awaiting reply",
+    "approvalsCount": "Awaiting approval: {{count}}",
+    "previewOwn": "Outgoing message",
     "more": "Load more",
     "thread": "Conversation",
-    "choose": "Select a conversation.",
+    "choose": "Choose a conversation.",
     "noConversations": "This person has no conversations yet.",
     "taskNotFound": "Task not found.",
     "journey": "Journey",
@@ -1865,17 +1888,13 @@
     "note": "New note",
     "addNote": "Add note",
     "queue": {
-      "ours": "Ours",
-      "unassigned": "Unassigned",
-      "snoozed": "Snoozed",
       "all": "All"
     },
-    "state": {
-      "open": "Open",
-      "ours": "Awaiting our reply",
-      "theirs": "Awaiting their reply",
-      "closed": "Closed",
-      "snoozed": "Snoozed"
+    "mark": {
+      "ours": "Awaits reply",
+      "unassigned": "Unassigned",
+      "snoozedUntil": "Snoozed until {{time}}",
+      "closed": "Closed"
     },
     "actor": {
       "human": "Human",
@@ -2070,9 +2089,7 @@
     },
     "public": {
       "surface": {
-        "private": "DM",
-        "comment": "Comment",
-        "relay": "Amazon"
+                "relay": "Amazon"
       },
       "owed": "{{count}} waiting",
       "heldCount": "{{count}} awaiting approval",
@@ -2148,9 +2165,9 @@
     "noTasks": "No tasks yet. Add the next follow-up below.",
     "noNotes": "No notes yet. Add useful context for your team.",
     "ux": {
-      "browseQueues": "Queues and people search",
-      "emptyQueueHint": "Choose another queue or search for a person. New conversations arrive here from connected customer channels.",
-      "chooseHint": "Choose a conversation from a queue. Search for a person to find earlier conversations."
+      "chooseHint": "Choose a conversation from the list. Search for a person to find earlier conversations.",
+      "browsePlatforms": "Platforms and people search",
+      "emptyAllHint": "Messages from your connected channels show here, the latest on top."
     },
     "story": {
       "view": "View the story",
@@ -5559,13 +5576,13 @@
     "inbox": {
       "name": "Inbox",
       "purpose": "Run every conversation with your customers from one place.",
-      "queues": {
-        "title": "Queues",
-        "body": "Sorts conversations into groups; click one to see only those."
+      "platforms": {
+        "title": "Platforms",
+        "body": "Sorts messages by the platform they came on; All shows them together, newest on top."
       },
       "list": {
         "title": "Conversations",
-        "body": "Pick a conversation from the list to open and answer it."
+        "body": "Each row shows the latest message and what waits; pick one to answer it."
       },
       "search": {
         "title": "Find a person",

@@ -49,7 +49,8 @@ pub use erasure::identity_hash;
 pub use fence::{FenceCtx, FenceRefusal, SendIntent, may_send};
 pub use identity::{
     Channel, Identity, IdentityChannel, IdentityError, MAX_WHATSAPP_USER_ID, channel_for_kind,
-    conversation_channel, is_whatsapp_user_id, normalise, public_channel_for_kind, scope_opaque,
+    conversation_channel, is_whatsapp_user_id, kinds_for_channel, normalise,
+    public_channel_for_kind, scope_opaque,
 };
 pub use ids::{
     AssignmentId, ConsentId, ConversationId, IdentityId, JourneyEventId, JourneyId, MergeId,

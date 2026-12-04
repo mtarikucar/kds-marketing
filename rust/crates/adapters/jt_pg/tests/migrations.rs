@@ -55,8 +55,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0064_mcp_oauth`.
-const MIGRATIONS: i64 = 64;
+/// Migrations `0001_foundation` through `0065_inbox_latest_first`.
+const MIGRATIONS: i64 = 65;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -274,6 +274,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0065_inbox_latest_first",
         "0064_mcp_oauth",
         "0063_email_files_by_their_bytes",
         "0062_chat_content_every_kind",
@@ -1411,6 +1412,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0062_chat_content_every_kind.up.sql"),
         include_str!("../../../../migrations/0063_email_files_by_their_bytes.up.sql"),
         include_str!("../../../../migrations/0064_mcp_oauth.up.sql"),
+        include_str!("../../../../migrations/0065_inbox_latest_first.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1448,6 +1450,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0065_inbox_latest_first.down.sql"),
         include_str!("../../../../migrations/0064_mcp_oauth.down.sql"),
         include_str!("../../../../migrations/0063_email_files_by_their_bytes.down.sql"),
         include_str!("../../../../migrations/0062_chat_content_every_kind.down.sql"),
@@ -2919,6 +2922,13 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "inbox latest first 0065",
+        "0065_inbox_latest_first",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "MCP OAuth 0064", "0064_mcp_oauth").await;
     going_back_as_documented(
         &db.pool,
@@ -4890,6 +4900,13 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     going_back_as_documented(
         &db.pool,
         &docs,
+        "inbox latest first 0065",
+        "0065_inbox_latest_first",
+    )
+    .await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
         "email files 0063",
         "0063_email_files_by_their_bytes",
     )
@@ -4909,7 +4926,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 3);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 4);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<(Uuid, String)> = sqlx::query_as(
         "select id, kind from message_media where workspace_id = $1 order by position",
@@ -4935,7 +4952,8 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     assert!(refused.is_err(), "0055's kinds are back");
     drop(tx);
 
-    // The release deployed again: its migrator applies 0061 (and 0062, 0063) once more, which repeats.
+    // The release deployed again: its migrator applies 0061 (and 0062 to 0065) once more, which
+    // repeats.
     jt_pg::migrate_up(&db.pool).await.unwrap();
     sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
     assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
@@ -5014,6 +5032,13 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
     going_back_as_documented(
         &db.pool,
         &docs,
+        "inbox latest first 0065",
+        "0065_inbox_latest_first",
+    )
+    .await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
         "email files 0063",
         "0063_email_files_by_their_bytes",
     )
@@ -5026,7 +5051,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 2);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 3);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<Uuid> = sqlx::query_scalar(
         "select id from message_media where workspace_id = $1 order by position",
@@ -5052,7 +5077,8 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
             .unwrap();
     assert_eq!(masked["response_json"], "x", "0060's mask is back");
 
-    // The release deployed again: its migrator applies 0062 (and 0063) once more, which repeats.
+    // The release deployed again: its migrator applies 0062 (and 0063 to 0065) once more, which
+    // repeats.
     jt_pg::migrate_up(&db.pool).await.unwrap();
     sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
     assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
@@ -5111,12 +5137,19 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
     going_back_as_documented(
         &db.pool,
         &docs,
+        "inbox latest first 0065",
+        "0065_inbox_latest_first",
+    )
+    .await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
         "email files 0063",
         "0063_email_files_by_their_bytes",
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 1);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 2);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: i64 = sqlx::query_scalar("select count(*) from mail_files where workspace_id = $1")
         .bind(f.ws.as_uuid())
@@ -5134,7 +5167,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
     assert!(!column);
     drop(tx);
 
-    // The release deployed again: its migrator applies 0063 once more, which repeats.
+    // The release deployed again: its migrator applies 0063 (and 0065) once more, which repeats.
     jt_pg::migrate_up(&db.pool).await.unwrap();
     sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
     assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
@@ -5207,9 +5240,16 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "inbox latest first 0065",
+        "0065_inbox_latest_first",
+    )
+    .await;
     going_back_as_documented(&db.pool, &docs, "MCP OAuth 0064", "0064_mcp_oauth").await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 1);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 2);
     assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 4);
     let mut t = uow.tenant(ws).await.unwrap();
     let keys = t.api_keys().list().await.unwrap();
@@ -5218,9 +5258,79 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
     assert_eq!(status(backing.id), ApiKeyStatus::Revoked);
     assert_eq!(status(plain.id), ApiKeyStatus::Active);
 
-    // The release deployed again: its migrator applies 0064 once more, which repeats.
+    // The release deployed again: its migrator applies 0064 (and 0065) once more, which repeats.
     jt_pg::migrate_up(&db.pool).await.unwrap();
     sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
     assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
     assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL);
+}
+
+/// `0065_inbox_latest_first` adds the three indexes of the inbox's newest-first order and its
+/// previews, and changes no row. Its down drops them (the release before reads the same rows
+/// without them); it repeats, and the up runs again over it.
+#[tokio::test]
+async fn inbox_latest_first_goes_back_to_what_0064_reads() {
+    use jt_app::ports::UnitOfWork;
+    const INDEXES: [&str; 3] = [
+        "conversations_latest_first",
+        "conversations_kind_latest_first",
+        "messages_conversation_latest",
+    ];
+    let db = TestDb::new().await; // already migrated up, 0065 included
+    let dir = migrations_dir();
+    let up = std::fs::read_to_string(dir.join("0065_inbox_latest_first.up.sql")).unwrap();
+    let down = std::fs::read_to_string(dir.join("0065_inbox_latest_first.down.sql")).unwrap();
+    for index in INDEXES {
+        assert!(index_exists(&db.pool, index).await, "{index}");
+    }
+    let uow = std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone()));
+    let f = jt_testkit::inbox_contract::Fixture::new(uow.clone()).await;
+    let cap = f.capability().await;
+    let person = f.insert_person("Ornek").await;
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    let c = t
+        .conversations()
+        .upsert_on_inbound(f.conversation(person.id, cap))
+        .await
+        .unwrap();
+    t.messages().insert_if_new(f.message(c.id)).await.unwrap();
+    t.commit().await.unwrap();
+    let rows = |pool: PgPool| async move {
+        let mut tx = PlatformTx::begin(&pool).await.unwrap();
+        let n: (i64, i64) = sqlx::query_as(
+            "select (select count(*) from conversations), (select count(*) from messages)",
+        )
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+        n
+    };
+    let before = rows(db.pool.clone()).await;
+
+    let docs = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
+    )
+    .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "inbox latest first 0065",
+        "0065_inbox_latest_first",
+    )
+    .await;
+    sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 1);
+    for index in INDEXES {
+        assert!(!index_exists(&db.pool, index).await, "{index}");
+    }
+    assert_eq!(rows(db.pool.clone()).await, before, "the rows stay");
+
+    // The release deployed again: its migrator applies 0065 once more, which repeats.
+    jt_pg::migrate_up(&db.pool).await.unwrap();
+    sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
+    for index in INDEXES {
+        assert!(index_exists(&db.pool, index).await, "{index}");
+    }
+    assert_eq!(rows(db.pool.clone()).await, before);
 }

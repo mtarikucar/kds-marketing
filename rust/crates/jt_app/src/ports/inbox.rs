@@ -104,6 +104,63 @@ pub enum ConversationQueue {
     All,
 }
 
+/// The order of a conversation page, each with the conversation's id as the tie-breaker.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationOrder {
+    /// Oldest first by creation, `(created_at, id)` ascending: the order agents have always read.
+    #[default]
+    Created,
+    /// Newest first by [`Conversation::activity_at`] (the latest inbound message, else the latest
+    /// outbound one, else the creation), `(activity_at, id)` descending: the panel's inbox.
+    Latest,
+}
+
+/// What a conversation page lists: a queue, optionally only conversations on some capability
+/// kinds (a platform's, `jt_inbox::kinds_for_channel`), in an order. The cursor of a page is the
+/// last row's key in that order: `(created_at, id)` or `(activity_at, id)`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConversationListing {
+    /// The queue filter; `All` for every conversation.
+    pub queue: ConversationQueue,
+    /// Only conversations whose `kind_key` is one of these; `None` for every kind. An empty list
+    /// matches nothing.
+    pub kinds: Option<Vec<String>>,
+    /// The page's order.
+    pub order: ConversationOrder,
+}
+
+impl ConversationListing {
+    /// Every conversation of `queue`, oldest first by creation.
+    pub fn queue(queue: ConversationQueue) -> Self {
+        Self {
+            queue,
+            ..Self::default()
+        }
+    }
+}
+
+/// The number of characters of a message's body [`MessageRepo::latest_for`] reads at most.
+pub const LATEST_BODY_CHARS: usize = 400;
+
+/// A conversation's latest message as a list row previews it: when, which way, the start of its
+/// body (at most [`LATEST_BODY_CHARS`] characters) and whether the body went on past them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LatestMessage {
+    /// The conversation it is the latest message of.
+    pub conversation_id: ConversationId,
+    /// Whether the customer wrote it or the workspace did.
+    pub direction: Direction,
+    /// When it was written.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    /// The start of its body, as stored.
+    pub body: String,
+    /// Whether the stored body is longer than [`LATEST_BODY_CHARS`] characters, so `body` stops
+    /// short of its end.
+    pub cut: bool,
+}
+
 /// Send metadata deliberately separate from aggregate timestamps and public conversation DTOs.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConversationSendState {
@@ -126,13 +183,18 @@ pub trait ConversationRepo: Send + Sync {
         at: OffsetDateTime,
     ) -> Result<(), AppError>;
 
-    /// Stable ascending (created_at,id) keyset page; queue filtering precedes the limit.
+    /// Stable keyset page in `listing`'s order, after the row whose key in that order is `after`
+    /// (`(created_at, id)` ascending, or `(activity_at, id)` descending); the queue and kind
+    /// filters precede the limit.
     async fn page(
         &mut self,
-        queue: ConversationQueue,
+        listing: &ConversationListing,
         after: Option<(OffsetDateTime, ConversationId)>,
         limit: u32,
     ) -> Result<Vec<Conversation>, AppError>;
+    /// How many conversations the workspace has on each capability kind, in `kind_key` order;
+    /// a kind without one is left out.
+    async fn kind_counts(&mut self) -> Result<Vec<(String, u64)>, AppError>;
     /// All conversations for terminal/snooze effects, locked in id order; never page effects.
     async fn lock_for_person(&mut self, person: PersonId) -> Result<Vec<Conversation>, AppError>;
     async fn get(&mut self, id: ConversationId) -> Result<Option<Conversation>, AppError>;
@@ -193,6 +255,14 @@ pub trait MessageRepo: Send + Sync {
 
     /// Latest messages in chronological order.
     async fn recent(&mut self, id: ConversationId, limit: u32) -> Result<Vec<Message>, AppError>;
+    /// The latest message (by `(at, id)`) of each of `conversations` that arrived or left us, in
+    /// one read, in no particular order: inbound, or outbound and `Sent` or `Delivered` (never a
+    /// reply held for approval, a refused, failed or uncertain one, which the customer may never
+    /// have received); nothing for a conversation without one, or of an erased person.
+    async fn latest_for(
+        &mut self,
+        conversations: &[ConversationId],
+    ) -> Result<Vec<LatestMessage>, AppError>;
     /// When a person last wrote in conversation `id`: the time of its latest message authored
     /// `Author::Human` (in the panel) or `Author::BusinessApp` (from the phone), an automatic
     /// reply a person approved (its outbox row's intent holds `auto_reply`) not counted, however

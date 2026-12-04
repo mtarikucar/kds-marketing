@@ -5,7 +5,9 @@ use crate::{
     error::AppError,
     ports::{
         TenantRepos,
-        inbox::{ConversationQueue, OutboxRow},
+        inbox::{
+            ConversationListing, ConversationOrder, ConversationQueue, LatestMessage, OutboxRow,
+        },
     },
     usecases::{Deps, invalid},
 };
@@ -20,11 +22,20 @@ use serde_json::json;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+/// What `inbox.conversations.list` takes: a queue (default `ours`), optionally a platform
+/// (`super::platforms`: a channel's key or `comments`), an order (default `created`, oldest
+/// first; `latest`, newest inbound message first), and the opaque cursor of the page before.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ListInput {
     #[serde(default)]
     pub queue: ConversationQueue,
+    /// Only the conversations on this platform; every platform when absent.
+    #[serde(default)]
+    pub platform: Option<String>,
+    /// The page's order.
+    #[serde(default)]
+    pub order: ConversationOrder,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
@@ -98,6 +109,110 @@ pub struct ConversationView {
     pub held_replies: u32,
     #[serde(skip_serializing_if = "is_zero")]
     pub owner_items: u32,
+    /// The conversation's latest message, as a list row previews it (`inbox.conversations.list`
+    /// only); left out elsewhere, for a conversation without a message, and for an erased person.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview: Option<Preview>,
+}
+
+/// The number of characters a preview's text keeps at most, an ellipsis included.
+pub const PREVIEW_CHARS: usize = 120;
+
+/// The number of characters a preview's marker title (a document's name, a place's, a reel's
+/// title, …) keeps at most, an ellipsis included.
+pub const MARKER_TITLE_CHARS: usize = 60;
+
+/// A conversation's latest message as a list row shows it, on one line: who wrote it, when, the
+/// marker line it starts with when it is one (`[image]`, `[document: teklif.pdf]`, …, as stored,
+/// its title on one line and at most [`MARKER_TITLE_CHARS`] characters; the panel words it), and
+/// the person's own words in it (`consumer::written_text`), whitespace collapsed and at most
+/// [`PREVIEW_CHARS`] characters. Either ends with an ellipsis when it was shortened, here or by the
+/// repo's bounded read of the body.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct Preview {
+    /// Whether the customer wrote it or the workspace did.
+    pub direction: Direction,
+    /// When it was written.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    /// The marker line it starts with, its title bounded; left out for a plain message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marker: Option<String>,
+    /// The words in it on one line; empty when it has none of its own (a photo without a caption).
+    pub text: String,
+}
+
+impl Preview {
+    /// The preview of `latest`. A first line the bounded read cut inside a titled marker (a
+    /// document's name longer than the read) is still that marker, its title shortened.
+    pub fn of(latest: &LatestMessage) -> Self {
+        let body = latest.body.as_str();
+        let (first, rest) = match body.split_once('\n') {
+            Some((first, rest)) => (first.trim_end(), Some(rest)),
+            None => (body.trim_end(), None),
+        };
+        // The read stopped inside the first line: it has no end of its own.
+        let first_cut = latest.cut && rest.is_none();
+        let (marker, words) = if let Some(marker) = super::consumer::marker_of(first) {
+            let whole = match rest {
+                Some(rest) => format!("{first}\n{rest}"),
+                None => first.to_owned(),
+            };
+            let words = one_line(
+                super::consumer::written_text(&whole),
+                PREVIEW_CHARS,
+                latest.cut,
+            );
+            (Some(bounded_marker(marker, first, false)), words)
+        } else if let Some(marker) =
+            super::consumer::titled_marker_start(first).filter(|_| first_cut)
+        {
+            (Some(bounded_marker(marker, first, true)), String::new())
+        } else {
+            (None, one_line(body, PREVIEW_CHARS, latest.cut))
+        };
+        Self {
+            direction: latest.direction,
+            at: latest.at,
+            marker,
+            text: words,
+        }
+    }
+}
+
+/// The marker line `first` (of `marker`) with its title on one line and at most
+/// [`MARKER_TITLE_CHARS`] characters; `cut` when the read stopped inside the title, which then
+/// has no closing bracket and ends with an ellipsis.
+fn bounded_marker(marker: &str, first: &str, cut: bool) -> String {
+    if marker.ends_with(']') {
+        return marker.to_owned();
+    }
+    let tail = &first[marker.len()..];
+    let title = tail.strip_prefix(": ").unwrap_or(tail);
+    let title = if cut {
+        title
+    } else {
+        title.strip_suffix(']').unwrap_or(title)
+    };
+    format!("{marker}: {}]", one_line(title, MARKER_TITLE_CHARS, cut))
+}
+
+/// `text` on one line (every run of whitespace one space), at most `max` characters. A longer
+/// one is cut and ends with an ellipsis; so does one that was already cut before it came here
+/// (`cut`), however short what is left of it.
+fn one_line(text: &str, max: usize, cut: bool) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let count = line.chars().count();
+    if count <= max && !cut {
+        return line;
+    }
+    let mut short: String = line
+        .chars()
+        .take(max.saturating_sub(1).min(count))
+        .collect();
+    short.truncate(short.trim_end().len());
+    short.push('…');
+    short
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -148,6 +263,7 @@ pub(crate) async fn view(
         next_deadline,
         held_replies: u32::try_from(held_replies).unwrap_or(u32::MAX),
         owner_items,
+        preview: None,
         conversation,
     })
 }
@@ -175,35 +291,84 @@ fn cursor(raw: Option<&str>) -> Result<Option<(OffsetDateTime, Uuid)>, AppError>
 fn encode(at: OffsetDateTime, id: impl std::fmt::Display) -> String {
     format!("{}/{id}", at.unix_timestamp_nanos())
 }
+/// The prefix of a newest-first page's cursor, so a cursor is never read in the other order.
+const LATEST_CURSOR: char = 'l';
+/// A conversation page's cursor in `order`: `encode(created_at, id)` as always, or, newest
+/// first, [`LATEST_CURSOR`] and `encode(activity_at, id)`.
+fn listing_cursor(
+    order: ConversationOrder,
+    raw: Option<&str>,
+) -> Result<Option<(OffsetDateTime, Uuid)>, AppError> {
+    match order {
+        ConversationOrder::Created => cursor(raw),
+        ConversationOrder::Latest => cursor(
+            raw.map(|v| {
+                v.strip_prefix(LATEST_CURSOR)
+                    .ok_or_else(|| invalid("cursor", "invalid cursor"))
+            })
+            .transpose()?,
+        ),
+    }
+}
 fn limit(n: Option<u32>) -> u32 {
     n.unwrap_or(50).clamp(1, 499)
 }
+/// A page of conversations (`inbox.conversations.list`): `input`'s queue, platform and order
+/// (`ConversationRepo::page`), each with its view and its latest message's preview (one read for
+/// the page, `MessageRepo::latest_for`).
+///
+/// Newest first, a conversation that moves up between two pages (a new message) is not on the
+/// later pages (its key is now above the cursor) and shows at the top on the next read of the
+/// first page. Its key can also go down (a first inbound message whose provider time is older
+/// than our earlier outbound one, a merge undone writing an older `last_inbound_at` back, a state
+/// change that keeps an older `last_outbound_at`): such a row, already read on one page, can come
+/// again on the next. A reader keys the rows by id.
 pub async fn list(
     deps: &Deps,
     ctx: &Ctx,
     input: ListInput,
 ) -> Result<Page<ConversationView>, AppError> {
     ctx.require(Permission::InboxWork)?;
-    let after = cursor(input.cursor.as_deref())?.map(|(t, id)| (t, id.into()));
+    let listing = ConversationListing {
+        queue: input.queue,
+        kinds: input
+            .platform
+            .as_deref()
+            .map(super::platforms::parse)
+            .transpose()?
+            .map(super::platforms::Platform::kinds),
+        order: input.order,
+    };
+    let after =
+        listing_cursor(listing.order, input.cursor.as_deref())?.map(|(t, id)| (t, id.into()));
     let limit = limit(input.limit);
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
-    let mut items = r
-        .conversations()
-        .page(input.queue, after, limit + 1)
-        .await?;
+    let mut items = r.conversations().page(&listing, after, limit + 1).await?;
     let more = items.len() > limit as usize;
     items.truncate(limit as usize);
     let next_cursor = if more {
-        items.last().map(|r| encode(r.created_at, r.id))
+        items.last().map(|r| match listing.order {
+            ConversationOrder::Created => encode(r.created_at, r.id),
+            ConversationOrder::Latest => {
+                format!("{LATEST_CURSOR}{}", encode(r.activity_at(), r.id))
+            }
+        })
     } else {
         None
     };
     let held = super::context::held_replies(r.as_mut(), ctx.now).await?;
     let ids: Vec<ConversationId> = items.iter().map(|c| c.id).collect();
     let owner_items = r.auto_reply().owner_items_open_counts(&ids).await?;
+    let latest = r.messages().latest_for(&ids).await?;
     let mut views = Vec::with_capacity(items.len());
     for c in items {
-        views.push(view(r.as_mut(), c, &held, &owner_items).await?);
+        let preview = latest
+            .iter()
+            .find(|m| m.conversation_id == c.id)
+            .map(Preview::of);
+        let mut view = view(r.as_mut(), c, &held, &owner_items).await?;
+        view.preview = preview;
+        views.push(view);
     }
     Ok(Page {
         items: views,
@@ -497,4 +662,81 @@ async fn message_item(
         answer_state: item.answer.key(),
         visibility,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ports::inbox::LATEST_BODY_CHARS;
+
+    /// A latest message of `body` as the repo reads it: at most `LATEST_BODY_CHARS` characters,
+    /// `cut` when it was longer.
+    fn read(body: &str) -> LatestMessage {
+        LatestMessage {
+            conversation_id: ConversationId::new_v7(),
+            direction: Direction::Inbound,
+            at: OffsetDateTime::UNIX_EPOCH,
+            body: body.chars().take(LATEST_BODY_CHARS).collect(),
+            cut: body.chars().count() > LATEST_BODY_CHARS,
+        }
+    }
+
+    #[test]
+    fn a_marker_keeps_a_short_title_and_the_words_after_it() {
+        let p = Preview::of(&read("[document: teklif.pdf]\n  Ekte   teklif"));
+        assert_eq!(p.marker.as_deref(), Some("[document: teklif.pdf]"));
+        assert_eq!(p.text, "Ekte teklif");
+        let p = Preview::of(&read("[image]"));
+        assert_eq!(p.marker.as_deref(), Some("[image]"));
+        assert_eq!(p.text, "");
+    }
+
+    #[test]
+    fn a_long_marker_title_is_bounded_on_one_line() {
+        let title = "çok uzun bir dosya adı ".repeat(10);
+        let p = Preview::of(&read(&format!("[document: {title}]\nMerhaba")));
+        let marker = p.marker.unwrap();
+        let shown = marker
+            .strip_prefix("[document: ")
+            .and_then(|m| m.strip_suffix(']'))
+            .unwrap();
+        assert!(shown.chars().count() <= MARKER_TITLE_CHARS, "{shown}");
+        assert!(shown.chars().count() > MARKER_TITLE_CHARS - 3, "{shown}");
+        assert!(shown.ends_with('…'), "{shown}");
+        assert!(!shown.contains("  "));
+        assert_eq!(p.text, "Merhaba");
+    }
+
+    #[test]
+    fn a_first_line_the_read_cut_inside_its_marker_is_still_that_marker() {
+        let p = Preview::of(&read(&format!(
+            "[document: {}].pdf]\nsonrası",
+            "a".repeat(LATEST_BODY_CHARS)
+        )));
+        let marker = p.marker.unwrap();
+        assert!(marker.starts_with("[document: aaa"), "{marker}");
+        assert!(marker.ends_with("…]"), "{marker}");
+        assert_eq!(p.text, "");
+        // Not a marker at all: a bracket the read cut stays as words.
+        let p = Preview::of(&read(&format!(
+            "[not a marker {}",
+            "b".repeat(LATEST_BODY_CHARS)
+        )));
+        assert_eq!(p.marker, None);
+        assert!(p.text.starts_with("[not a marker bbb"));
+    }
+
+    #[test]
+    fn the_ellipsis_says_the_read_cut_the_text_even_when_what_is_left_is_short() {
+        // Words, then a long run of spaces past the read's bound: the collapsed rest is short.
+        let body = format!("Merhaba{}dünya", " ".repeat(LATEST_BODY_CHARS));
+        let p = Preview::of(&read(&body));
+        assert_eq!(p.text, "Merhaba…");
+        let whole = Preview::of(&read("Merhaba"));
+        assert_eq!(whole.text, "Merhaba");
+        let long = Preview::of(&read(&"kelime ".repeat(100)));
+        assert!(long.text.chars().count() <= PREVIEW_CHARS);
+        assert!(long.text.chars().count() > PREVIEW_CHARS - 3);
+        assert!(long.text.ends_with('…'));
+    }
 }

@@ -49,6 +49,36 @@ impl Channel {
     pub const fn is_public(self) -> bool {
         matches!(self, Self::InstagramComment | Self::FacebookComment)
     }
+
+    /// Every channel, in declaration order. A new variant is added here too (a test holds the
+    /// two together), so lists built from it, such as the inbox's platforms, take it at once.
+    pub const ALL: [Self; 9] = [
+        Self::WhatsApp,
+        Self::InstagramDm,
+        Self::Messenger,
+        Self::Sms,
+        Self::Email,
+        Self::Webchat,
+        Self::Phone,
+        Self::InstagramComment,
+        Self::FacebookComment,
+    ];
+}
+
+/// The capability kinds whose conversations are on `channel`: the inverse of
+/// [`conversation_channel`] (a test holds the two together).
+pub const fn kinds_for_channel(channel: Channel) -> &'static [&'static str] {
+    match channel {
+        Channel::WhatsApp => &["whatsapp_cloud"],
+        Channel::InstagramDm => &["instagram_dm"],
+        Channel::Messenger => &["messenger"],
+        Channel::Sms => &["sms_line"],
+        Channel::Email => &["mailbox"],
+        Channel::Webchat => &["webchat"],
+        Channel::Phone => &["netgsm_pbx"],
+        Channel::InstagramComment => &["instagram"],
+        Channel::FacebookComment => &["facebook_page"],
+    }
 }
 
 /// The namespace of an identity key; phone contacts share one namespace across channels.

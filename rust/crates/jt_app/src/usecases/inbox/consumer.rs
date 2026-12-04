@@ -1111,6 +1111,17 @@ const MARKERS: [&str; 18] = [
     REACTION_MARKER,
 ];
 
+/// The titled marker of [`MARKERS`] (`[document`, `[location`, …) the line `first` starts as,
+/// whether or not the line ends as one: for a line cut short inside the marker's title.
+pub(crate) fn titled_marker_start(first: &str) -> Option<&'static str> {
+    MARKERS.into_iter().find(|marker| {
+        !marker.ends_with(']')
+            && first
+                .strip_prefix(marker)
+                .is_some_and(|tail| tail.starts_with(": "))
+    })
+}
+
 /// The marker of [`MARKERS`] the line `first` is, if it is one.
 pub(crate) fn marker_of(first: &str) -> Option<&'static str> {
     MARKERS.into_iter().find(|marker| {

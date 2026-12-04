@@ -339,3 +339,17 @@ async fn request_keys_purge_expired() {
     let uow = std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone()));
     jt_testkit::inbox_contract::request_keys_purge_expired(uow).await;
 }
+
+#[tokio::test]
+async fn conversation_pages_by_platform_and_latest_first() {
+    let db = jt_testkit::TestDb::new().await;
+    let uow = std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::inbox_contract::conversation_pages_by_platform_and_latest_first(uow).await;
+}
+
+#[tokio::test]
+async fn latest_messages_of_a_page() {
+    let db = jt_testkit::TestDb::new().await;
+    let uow = std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::inbox_contract::latest_messages_of_a_page(uow).await;
+}

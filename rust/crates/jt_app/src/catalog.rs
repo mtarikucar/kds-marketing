@@ -391,6 +391,9 @@ pub static CATALOG: &[UseCase] = &[
     twin("inbox.pending", Exempt, "jeeta.inbox.pending", ("GET", "/api/inbox/pending"), Read),
     twin("inbox.context", Exempt, "jeeta.inbox.context", ("GET", "/api/inbox/conversations/{conversation_id}/context"), Read),
     twin("inbox.conversations.list", Exempt, "jeeta.inbox.conversations_list", ("GET", "/api/inbox/conversations"), Read),
+    // The platforms the panel's inbox is browsed by (`usecases::inbox::platforms`); an agent
+    // names a platform to `conversations_list` directly.
+    panel_only("inbox.platforms", Exempt, ("GET", "/api/inbox/platforms"), Read),
     twin("inbox.conversations.get", Exempt, "jeeta.inbox.conversations_get", ("GET", "/api/inbox/conversations/{conversation_id}"), Read),
     twin("inbox.messages.list", Exempt, "jeeta.inbox.messages_list", ("GET", "/api/inbox/conversations/{conversation_id}/messages"), Read),
     twin("inbox.message_media", Exempt, "jeeta.inbox.message_media", ("GET", "/api/inbox/messages/{message_id}/media"), Read),

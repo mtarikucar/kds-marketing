@@ -30,7 +30,7 @@ The repository records these service assignments in
 | Environment | Host | Service | Environment file |
 | --- | --- | --- | --- |
 | Staging | `staging.jeetagrowth.com` | `jeeta-staging.service` | `/etc/jeeta-staging/jeeta.env` |
-| Production Rust | `yeni.jeetagrowth.com` | `jeeta.service` | `/etc/jeeta/jeeta.env` |
+| Production Rust | `jeetagrowth.com` | `jeeta.service` | `/etc/jeeta/jeeta.env` |
 
 The [voice release plan](../superpowers/plans/2026-10-29-voice-sidecar-free-path-plan.md#task-e1-owner-ok-release-the-core-changes-staging-then-prod)
 documents the existing server-local sequence below. These scripts are outside

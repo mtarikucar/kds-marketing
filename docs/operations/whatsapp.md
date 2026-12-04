@@ -26,7 +26,7 @@ how to read what it reports. No key, secret or token belongs on this page, in Gi
 | `JEETA_META_WHATSAPP_CONFIG_ID` | the Facebook Login for Business configuration of WhatsApp Embedded Signup; without it the business-app choice is refused (`CONFLICT provider_product_not_enabled`, the panel says the configuration is missing) |
 | `JEETA_PUBLIC_BASE_URL` | this host's public address: the redirect URI and the webhook override are built from it |
 
-Hosts: `yeni.jeetagrowth.com` (`/etc/jeeta/jeeta.env`) and `staging.jeetagrowth.com`
+Hosts: `jeetagrowth.com` (`/etc/jeeta/jeeta.env`) and `staging.jeetagrowth.com`
 (`/etc/jeeta-staging/jeeta.env`). Each host has its own public base URL and may have its own verify
 token; nothing in the code names a host.
 

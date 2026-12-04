@@ -85,12 +85,16 @@ impl Fixture {
         p
     }
     pub async fn capability(&self) -> CapabilityId {
+        self.capability_of("sms_line").await
+    }
+    /// A capability of kind `kind`, declared in the fixture's workspace.
+    pub async fn capability_of(&self, kind: &str) -> CapabilityId {
         let c = Capability::new(
             CapabilityId::new_v7(),
             self.ws,
             NewCapability {
-                kind_key: "sms_line".into(),
-                name: "SMS".into(),
+                kind_key: kind.into(),
+                name: kind.into(),
                 ..NewCapability::default()
             },
             FIXED_NOW,
@@ -3837,7 +3841,11 @@ pub async fn auto_reply_owner_items(uow: Arc<dyn UnitOfWork>) {
         let mut t = uow.tenant(ws).await.unwrap();
         let mut ids = t
             .conversations()
-            .page(ConversationQueue::Ours, None, 50)
+            .page(
+                &ConversationListing::queue(ConversationQueue::Ours),
+                None,
+                50,
+            )
             .await
             .unwrap()
             .into_iter()
@@ -4508,4 +4516,383 @@ pub async fn an_unsent_events_payload_is_masked_once(uow: Arc<dyn UnitOfWork>) {
         1,
         "another delivery keeps its own"
     );
+}
+
+/// A conversation page by platform and newest first (`0065_inbox_latest_first`): ordered by
+/// `Conversation::activity_at` descending with the id as the tie-breaker (the latest inbound
+/// message, else the latest outbound one, else the creation), filtered by capability kind before
+/// the limit, paged by that key without a repeat, even when a conversation moves to the top
+/// between two pages; the creation order keeps its ascending pages with the same filter; the
+/// counts by kind are the workspace's alone.
+pub async fn conversation_pages_by_platform_and_latest_first(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow.clone()).await;
+    let at = |minutes: i64| FIXED_NOW + Duration::minutes(minutes);
+    let whatsapp = f.capability_of("whatsapp_cloud").await;
+    let sms = f.capability_of("sms_line").await;
+    let instagram = f.capability_of("instagram").await;
+    let facebook = f.capability_of("facebook_page").await;
+    // (capability, kind, created, latest inbound): one per person.
+    let plan = [
+        (whatsapp, "whatsapp_cloud", 0, 60),
+        (sms, "sms_line", 10, 180),
+        (instagram, "instagram", 20, 120),
+        (facebook, "facebook_page", 30, 180),
+        (whatsapp, "whatsapp_cloud", 40, 30),
+    ];
+    let mut ids = Vec::new();
+    for (i, (cap, kind, created, inbound)) in plan.into_iter().enumerate() {
+        let p = f.insert_person(&format!("Customer {i}")).await;
+        let mut t = uow.tenant(f.ws).await.unwrap();
+        t.people().set_write_time(at(created)).await.unwrap();
+        let c = t
+            .conversations()
+            .upsert_on_inbound(Conversation {
+                kind_key: kind.into(),
+                last_inbound_at: Some(at(inbound)),
+                ..f.conversation(p.id, cap)
+            })
+            .await
+            .unwrap();
+        t.commit().await.unwrap();
+        ids.push(c.id);
+    }
+    // Written to, never by the customer: its latest outbound message orders it.
+    let quiet = f.insert_person("Quiet").await;
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    let outbound = Conversation {
+        created_at: at(50),
+        updated_at: at(50),
+        last_inbound_at: None,
+        ..f.conversation(quiet.id, sms)
+    };
+    t.conversations()
+        .insert_for_send(outbound.clone())
+        .await
+        .unwrap();
+    let revision = t
+        .conversations()
+        .send_state(outbound.id)
+        .await
+        .unwrap()
+        .activity_revision;
+    t.conversations()
+        .record_outbound(outbound.id, revision, at(150))
+        .await
+        .unwrap();
+    t.commit().await.unwrap();
+    // Never written to at all: its creation orders it.
+    let silent = f.insert_person("Silent").await;
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    let created_only = Conversation {
+        created_at: at(55),
+        updated_at: at(55),
+        kind_key: "whatsapp_cloud".into(),
+        last_inbound_at: None,
+        ..f.conversation(silent.id, whatsapp)
+    };
+    t.conversations()
+        .insert_for_send(created_only.clone())
+        .await
+        .unwrap();
+    t.commit().await.unwrap();
+
+    let latest = |kinds: Option<Vec<&str>>| ConversationListing {
+        queue: ConversationQueue::All,
+        kinds: kinds.map(|k| k.into_iter().map(str::to_owned).collect()),
+        order: ConversationOrder::Latest,
+    };
+    let ws = f.ws;
+    let read = |listing: ConversationListing, after, limit| {
+        let uow = uow.clone();
+        async move {
+            let mut t = uow.tenant(ws).await.unwrap();
+            t.conversations()
+                .page(&listing, after, limit)
+                .await
+                .unwrap()
+        }
+    };
+    // The two at 180 minutes tie on the key: the greater id first.
+    let (first, second) = if ids[1] > ids[3] {
+        (ids[1], ids[3])
+    } else {
+        (ids[3], ids[1])
+    };
+    let expected = vec![
+        first,
+        second,
+        outbound.id,
+        ids[2],
+        ids[0],
+        created_only.id,
+        ids[4],
+    ];
+    let all = read(latest(None), None, 50).await;
+    assert_eq!(all.iter().map(|c| c.id).collect::<Vec<_>>(), expected);
+    // Page by page, two at a time: the same rows, none twice.
+    let mut paged = Vec::new();
+    let mut after = None;
+    loop {
+        let page = read(latest(None), after, 2).await;
+        after = page.last().map(|c| (c.activity_at(), c.id));
+        paged.extend(page.iter().map(|c| c.id));
+        if page.len() < 2 {
+            break;
+        }
+    }
+    assert_eq!(paged, expected);
+    // The comments of both public channels, newest first; filtered before the limit.
+    let comments = read(latest(Some(vec!["instagram", "facebook_page"])), None, 2).await;
+    assert_eq!(
+        comments.iter().map(|c| c.id).collect::<Vec<_>>(),
+        [ids[3], ids[2]]
+    );
+    let whatsapp_only = read(latest(Some(vec!["whatsapp_cloud"])), None, 50).await;
+    assert_eq!(
+        whatsapp_only.iter().map(|c| c.id).collect::<Vec<_>>(),
+        [ids[0], created_only.id, ids[4]]
+    );
+    assert!(read(latest(Some(vec![])), None, 50).await.is_empty());
+    // The creation order keeps its ascending pages, with the same filter.
+    let created = read(
+        ConversationListing {
+            kinds: Some(vec!["whatsapp_cloud".into()]),
+            ..ConversationListing::queue(ConversationQueue::All)
+        },
+        Some((at(0), ids[0])),
+        50,
+    )
+    .await;
+    assert_eq!(
+        created.iter().map(|c| c.id).collect::<Vec<_>>(),
+        [ids[4], created_only.id]
+    );
+
+    // A new message moves the oldest to the top between two pages: the later page does not show
+    // it again, nor repeat the first; the first page, read again, starts with it.
+    let page = read(latest(None), None, 3).await;
+    let cursor = page.last().map(|c| (c.activity_at(), c.id));
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    let mover = t.conversations().get(ids[4]).await.unwrap().unwrap();
+    t.conversations()
+        .upsert_on_inbound(Conversation {
+            kind_key: "whatsapp_cloud".into(),
+            last_inbound_at: Some(at(300)),
+            ..f.conversation(mover.person_id, whatsapp)
+        })
+        .await
+        .unwrap();
+    t.commit().await.unwrap();
+    let rest = read(latest(None), cursor, 50).await;
+    let rest: Vec<_> = rest.iter().map(|c| c.id).collect();
+    assert_eq!(rest, [ids[2], ids[0], created_only.id]);
+    assert!(page.iter().all(|c| !rest.contains(&c.id)));
+    assert_eq!(read(latest(None), None, 1).await[0].id, ids[4]);
+
+    // Counted by kind, in kind order; another workspace has none of them.
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    assert_eq!(
+        t.conversations().kind_counts().await.unwrap(),
+        [
+            ("facebook_page".to_owned(), 1),
+            ("instagram".to_owned(), 1),
+            ("sms_line".to_owned(), 2),
+            ("whatsapp_cloud".to_owned(), 3),
+        ]
+    );
+    drop(t);
+    let mut other = uow.tenant(f.other).await.unwrap();
+    assert!(
+        other
+            .conversations()
+            .kind_counts()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        other
+            .conversations()
+            .page(&latest(None), None, 50)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// The latest message of each of a page's conversations in one read (`0065_inbox_latest_first`):
+/// the newest by `(at, id)` that arrived or left us (inbound, or outbound and sent or delivered:
+/// never a reply held for approval, a refused or a failed one, nor one whose fate is unknown),
+/// its body cut to `LATEST_BODY_CHARS` characters and marked `cut` when it was longer; nothing for
+/// a conversation without such a message, for an erased person's, or for another workspace's.
+pub async fn latest_messages_of_a_page(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow.clone()).await;
+    let cap = f.capability().await;
+    let p = f.insert_person("Talker").await;
+    let q = f.insert_person("Erased").await;
+    let r = f.insert_person("Silent").await;
+    let mut unsent_people = Vec::new();
+    for i in 0..4 {
+        unsent_people.push(f.insert_person(&format!("Unsent {i}")).await);
+    }
+    let delivered_person = f.insert_person("Delivered").await;
+    let bound_people = [
+        f.insert_person("Bound 0").await,
+        f.insert_person("Bound 1").await,
+    ];
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    let conversation = |person: PersonId| f.conversation(person, cap);
+    let c = t
+        .conversations()
+        .upsert_on_inbound(conversation(p.id))
+        .await
+        .unwrap();
+    let d = t
+        .conversations()
+        .upsert_on_inbound(conversation(q.id))
+        .await
+        .unwrap();
+    let e = t
+        .conversations()
+        .upsert_on_inbound(conversation(r.id))
+        .await
+        .unwrap();
+    let long = "ş".repeat(LATEST_BODY_CHARS + 50);
+    let message = |conversation: ConversationId, minutes: i64, body: &str, direction| Message {
+        id: MessageId::new_v7(),
+        external_id: None,
+        body: body.into(),
+        direction,
+        author: if direction == Direction::Inbound {
+            Author::Customer
+        } else {
+            Author::Agent
+        },
+        status: if direction == Direction::Inbound {
+            MsgStatus::Received
+        } else {
+            MsgStatus::Sent
+        },
+        at: FIXED_NOW + Duration::minutes(minutes),
+        ..f.message(conversation)
+    };
+    let older = message(c.id, 1, "[image]\nCaption", Direction::Inbound);
+    let newest = message(c.id, 5, &long, Direction::Outbound);
+    let tied = message(c.id, 5, "tie", Direction::Inbound);
+    let theirs = message(d.id, 2, "Erase me", Direction::Inbound);
+    for m in [&older, &newest, &tied, &theirs] {
+        t.messages().insert_if_new(m.clone()).await.unwrap();
+    }
+    // A conversation whose newest row never left: held for approval (queued), refused by a fence,
+    // failed at the provider, or of unknown fate. Each previews the message before it.
+    let mut unsent = Vec::new();
+    for (person, status) in unsent_people.iter().zip([
+        MsgStatus::Queued,
+        MsgStatus::Refused {
+            reason: "suppressed".into(),
+        },
+        MsgStatus::Failed,
+        MsgStatus::Unknown,
+    ]) {
+        let conv = t
+            .conversations()
+            .upsert_on_inbound(conversation(person.id))
+            .await
+            .unwrap();
+        let before = message(conv.id, 1, "Fiyat nedir?", Direction::Inbound);
+        let sent = message(conv.id, 2, "Bakıyorum", Direction::Outbound);
+        let never = Message {
+            status,
+            ..message(conv.id, 9, "Merhaba, fiyat 900 TL", Direction::Outbound)
+        };
+        for m in [&before, &sent, &never] {
+            t.messages().insert_if_new(m.clone()).await.unwrap();
+        }
+        unsent.push((conv.id, sent));
+    }
+    // Delivered is a message that left us too.
+    let delivered_conv = t
+        .conversations()
+        .upsert_on_inbound(conversation(delivered_person.id))
+        .await
+        .unwrap();
+    let delivered = Message {
+        status: MsgStatus::Delivered,
+        ..message(delivered_conv.id, 3, "Kargoda", Direction::Outbound)
+    };
+    t.messages().insert_if_new(delivered.clone()).await.unwrap();
+    t.commit().await.unwrap();
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    t.people()
+        .set_erased(q.id, FIXED_NOW + Duration::minutes(10))
+        .await
+        .unwrap();
+    t.commit().await.unwrap();
+
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    let ids: Vec<ConversationId> = unsent.iter().map(|(id, _)| *id).collect();
+    let mut previews = t.messages().latest_for(&ids).await.unwrap();
+    previews.sort_by_key(|m| ids.iter().position(|id| *id == m.conversation_id));
+    assert_eq!(previews.len(), unsent.len(), "{previews:?}");
+    for (latest, (id, sent)) in previews.iter().zip(&unsent) {
+        assert_eq!(latest.conversation_id, *id);
+        assert_eq!(
+            latest.body, sent.body,
+            "the message before the one that never left"
+        );
+        assert_eq!(latest.at, sent.at);
+        assert!(!latest.cut);
+    }
+    let shown = t.messages().latest_for(&[delivered_conv.id]).await.unwrap();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].body, "Kargoda");
+    drop(t);
+
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    let latest = t.messages().latest_for(&[c.id, d.id, e.id]).await.unwrap();
+    let winner = if newest.id > tied.id { &newest } else { &tied };
+    assert_eq!(latest.len(), 1, "{latest:?}");
+    assert_eq!(latest[0].conversation_id, c.id);
+    assert_eq!(latest[0].direction, winner.direction);
+    assert_eq!(latest[0].at, winner.at);
+    let expected: String = winner.body.chars().take(LATEST_BODY_CHARS).collect();
+    assert_eq!(latest[0].body, expected);
+    assert_eq!(
+        latest[0].cut,
+        winner.body.chars().count() > LATEST_BODY_CHARS
+    );
+    assert!(t.messages().latest_for(&[]).await.unwrap().is_empty());
+    drop(t);
+    let mut other = uow.tenant(f.other).await.unwrap();
+    assert!(
+        other
+            .messages()
+            .latest_for(&[c.id])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // `cut` says the read stopped short: a body of exactly the bound is whole, one more is cut.
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    let mut bounded = Vec::new();
+    for (person, extra) in bound_people.iter().zip([0, 1]) {
+        let conv = t
+            .conversations()
+            .upsert_on_inbound(conversation(person.id))
+            .await
+            .unwrap();
+        let body = format!("[document: {}", "a".repeat(LATEST_BODY_CHARS + extra));
+        let body: String = body.chars().take(LATEST_BODY_CHARS + extra).collect();
+        t.messages()
+            .insert_if_new(message(conv.id, 1, &body, Direction::Inbound))
+            .await
+            .unwrap();
+        bounded.push(conv.id);
+    }
+    let read = t.messages().latest_for(&bounded).await.unwrap();
+    let of = |id: ConversationId| read.iter().find(|m| m.conversation_id == id).unwrap();
+    assert!(!of(bounded[0]).cut);
+    assert!(of(bounded[1]).cut);
+    assert_eq!(of(bounded[1]).body.chars().count(), LATEST_BODY_CHARS);
 }

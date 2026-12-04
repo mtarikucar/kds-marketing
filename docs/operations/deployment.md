@@ -220,7 +220,7 @@ The integrated sources define the following limits:
 
 Configure route-specific proxy body ceilings to preserve these limits; do not
 apply a small global ceiling that breaks the supported upload/MCP payloads.
-yeni.jeetagrowth.com and staging are behind Cloudflare: on the Free and Pro plans
+jeetagrowth.com and staging are behind Cloudflare: on the Free and Pro plans
 Cloudflare refuses a request body over 100 MB at the edge (`413`), before the
 server sees it. The device bridge's file uploads are held to 95 MiB for that
 reason (the bridge program refuses a larger one before sending it); its
@@ -477,6 +477,31 @@ What is lost: the rows of those files (the down deletes them). Their messages ke
 shows as text with no file; their kept bytes go with the file store's daily sweep of files no row
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
+
+### Release note: inbox latest first 0065 (going back to the release before it)
+
+`0065_inbox_latest_first` adds three indexes: two on `conversations` for the inbox's newest-first
+order (by the latest inbound message, else the latest outbound one, else the creation; across the
+workspace and per capability kind) and one on `messages` for each list row's preview of its latest
+message. It changes the schema only: no table or column, and no row is written, moved or removed.
+The release before does not use the indexes, and its migrator refuses a database holding 0065
+(`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, and only with the owner's review, as the
+schema owner from a checkout of this release, in one transaction (before 0064's, when going back
+further):
+
+```sql
+begin;
+\i rust/migrations/0065_inbox_latest_first.down.sql
+delete from _sqlx_migrations where version = 65;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 64 applied.
+
+What is lost: nothing but the indexes. The release before lists the inbox by queue, oldest
+conversation first, without previews.
 
 ### Release note: MCP OAuth 0064 (going back to the release before it)
 

@@ -186,3 +186,15 @@ async fn erasure_removes_a_redelivered_batchs_raw_body_naming_the_person() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn conversation_pages_by_platform_and_latest_first() {
+    let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
+    jt_testkit::inbox_contract::conversation_pages_by_platform_and_latest_first(uow).await;
+}
+
+#[tokio::test]
+async fn latest_messages_of_a_page() {
+    let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
+    jt_testkit::inbox_contract::latest_messages_of_a_page(uow).await;
+}

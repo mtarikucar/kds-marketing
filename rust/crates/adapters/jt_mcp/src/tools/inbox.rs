@@ -153,7 +153,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "inbox.conversations.list",
-            description: "conversations.list for workspace conversations. [risk: READ]",
+            description: "conversations.list for workspace conversations: a page of the queue (ours by default; unassigned, snoozed, all), oldest conversation first, as always. Optional: platform (a channel such as whats_app, instagram_dm, messenger, email, sms, phone, webchat, one public channel, or comments for both public channels) lists only that platform's conversations; order latest lists newest first by the latest inbound message (else the latest outbound one, else creation), a cursor then read with the same order (a conversation may come again on a later page: key rows by id). Each row carries preview: its latest message's direction, time, marker line when it starts with one ([image], [document: name], ...) and the words in it on one line, at most 120 characters; none for an erased person. [risk: READ]",
             permissions: &[Permission::InboxWork],
             schema: || Schema::try_from(schema::tool("conversations.list")).expect("inbox schema"),
             run: conversations_list,

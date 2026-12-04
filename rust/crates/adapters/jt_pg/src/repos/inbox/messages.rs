@@ -3,7 +3,7 @@ use crate::uow::PgTenantRepos;
 use async_trait::async_trait;
 use jt_app::{
     error::AppError,
-    ports::inbox::{MAX_INBOX_PAGE, MessageRepo},
+    ports::inbox::{LATEST_BODY_CHARS, LatestMessage, MAX_INBOX_PAGE, MessageRepo},
 };
 use jt_capability::CapabilityId;
 use jt_inbox::{Author, ConversationId, IdentityId, Message, MessageId, MsgStatus};
@@ -30,6 +30,22 @@ impl MessageRepo for PgTenantRepos {
 
     async fn recent(&mut self, id: ConversationId, limit: u32) -> Result<Vec<Message>, AppError> {
         many!(sqlx::query_scalar("select to_jsonb(m) from (select * from messages where workspace_id=$1 and conversation_id=$2 order by at desc,id desc limit $3) m order by at,id").bind(self.workspace_id().as_uuid()).bind(id.as_uuid()).bind(i64::from(limit.clamp(1,500))),self,Message)
+    }
+
+    async fn latest_for(
+        &mut self,
+        conversations: &[ConversationId],
+    ) -> Result<Vec<LatestMessage>, AppError> {
+        if conversations.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<uuid::Uuid> = conversations.iter().map(|c| c.as_uuid()).collect();
+        let chars = i32::try_from(LATEST_BODY_CHARS).unwrap_or(i32::MAX);
+        // One indexed step per conversation (`messages_conversation_latest`, newest first, holding
+        // only the messages that arrived or left us, by the same predicate); an erased person's
+        // conversations give nothing.
+        many!(sqlx::query_scalar("select jsonb_build_object('conversation_id',m.conversation_id,'direction',m.direction,'at',m.at,'body',left(m.body,$3),'cut',char_length(m.body)>$3) from conversations c join people p on p.workspace_id=c.workspace_id and p.id=c.person_id cross join lateral (select conversation_id,direction,at,body from messages where workspace_id=c.workspace_id and conversation_id=c.id and (direction='inbound' or status in ('\"sent\"'::jsonb,'\"delivered\"'::jsonb)) order by at desc,id desc limit 1) m where c.workspace_id=$1 and c.id=any($2) and p.erased_at is null")
+            .bind(self.workspace_id().as_uuid()).bind(&ids).bind(chars),self,LatestMessage)
     }
 
     async fn person_last_at(

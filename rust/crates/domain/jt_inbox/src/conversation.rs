@@ -89,6 +89,14 @@ impl Conversation {
         reopened
     }
 
+    /// When the conversation last moved, as the inbox orders it newest first: its latest inbound
+    /// message, else its latest outbound one, else its creation.
+    pub fn activity_at(&self) -> OffsetDateTime {
+        self.last_inbound_at
+            .or(self.last_outbound_at)
+            .unwrap_or(self.created_at)
+    }
+
     /// Record outbound contact, clear any snooze, and wait for their response.
     /// Sending a human reply never implicitly changes the executor or its generation.
     pub fn on_outbound(&mut self, now: OffsetDateTime) {
