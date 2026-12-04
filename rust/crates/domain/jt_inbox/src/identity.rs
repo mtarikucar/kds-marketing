@@ -16,6 +16,9 @@ pub enum Channel {
     InstagramDm,
     /// Messenger messages, matched within the provider account.
     Messenger,
+    /// TikTok direct messages to a business account (TikTok's Business Messaging API), matched
+    /// within the provider account.
+    TiktokDm,
     /// SMS messages, matched by phone number.
     Sms,
     /// Email messages, matched by email address.
@@ -38,6 +41,7 @@ impl Channel {
             Self::Email => IdentityChannel::Email,
             Self::InstagramDm => IdentityChannel::InstagramDm,
             Self::Messenger => IdentityChannel::Messenger,
+            Self::TiktokDm => IdentityChannel::TiktokDm,
             Self::Webchat => IdentityChannel::Webchat,
             Self::InstagramComment => IdentityChannel::InstagramCommenter,
             Self::FacebookComment => IdentityChannel::FacebookCommenter,
@@ -52,10 +56,11 @@ impl Channel {
 
     /// Every channel, in declaration order. A new variant is added here too (a test holds the
     /// two together), so lists built from it, such as the inbox's platforms, take it at once.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::WhatsApp,
         Self::InstagramDm,
         Self::Messenger,
+        Self::TiktokDm,
         Self::Sms,
         Self::Email,
         Self::Webchat,
@@ -72,6 +77,7 @@ pub const fn kinds_for_channel(channel: Channel) -> &'static [&'static str] {
         Channel::WhatsApp => &["whatsapp_cloud"],
         Channel::InstagramDm => &["instagram_dm"],
         Channel::Messenger => &["messenger"],
+        Channel::TiktokDm => &["tiktok_dm"],
         Channel::Sms => &["sms_line"],
         Channel::Email => &["mailbox"],
         Channel::Webchat => &["webchat"],
@@ -93,6 +99,9 @@ pub enum IdentityChannel {
     InstagramDm,
     /// An account-scoped Messenger id.
     Messenger,
+    /// A TikTok user's id as TikTok's Business Messaging API names the sender of a direct message
+    /// (`from_user.id` of a `PERSONAL_ACCOUNT`), scoped to the business account it wrote to.
+    TiktokDm,
     /// An account-scoped web chat id.
     Webchat,
     /// An account-scoped Instagram commenter id; not assumed to equal their direct-message id.
@@ -123,6 +132,7 @@ pub fn channel_for_kind(kind_key: &str) -> Option<Channel> {
         "whatsapp_cloud" => Some(Channel::WhatsApp),
         "instagram_dm" => Some(Channel::InstagramDm),
         "messenger" => Some(Channel::Messenger),
+        "tiktok_dm" => Some(Channel::TiktokDm),
         "sms_line" => Some(Channel::Sms),
         "mailbox" => Some(Channel::Email),
         "webchat" => Some(Channel::Webchat),
@@ -197,6 +207,7 @@ pub fn normalise(channel: IdentityChannel, raw: &str) -> Result<String, Identity
         }
         IdentityChannel::InstagramDm
         | IdentityChannel::Messenger
+        | IdentityChannel::TiktokDm
         | IdentityChannel::Webchat
         | IdentityChannel::InstagramCommenter
         | IdentityChannel::FacebookCommenter => {
@@ -234,8 +245,8 @@ pub fn is_whatsapp_user_id(recipient: &str) -> bool {
 
 /// Scope a normalised opaque id to a capability's canonical provider account external id.
 ///
-/// Call after [`normalise`] for every opaque namespace (Instagram, Messenger, web chat and the
-/// commenters), before storing or matching.
+/// Call after [`normalise`] for every opaque namespace (Instagram, Messenger, TikTok, web chat
+/// and the commenters), before storing or matching.
 /// Both arguments must already be validated; this preserves their case and content exactly.
 /// Phone numbers and email addresses are shared identities and must not be scoped this way.
 pub fn scope_opaque(external_id: &str, raw: &str) -> String {

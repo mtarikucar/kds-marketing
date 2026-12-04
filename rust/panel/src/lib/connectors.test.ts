@@ -6,6 +6,8 @@ describe('who renews a connection', () => {
   it('names X and TikTok as renewing themselves, the WhatsApp Business app sign-in as a person’s, the rest as tried', () => {
     expect(renewalOf('tiktok')).toBe('self');
     expect(renewalOf('tiktok_ads')).toBe('self');
+    // TikTok's direct messages: a one-day access token, renewed hourly by its year-long refresh token.
+    expect(renewalOf('tiktok_dm')).toBe('self');
     expect(renewalOf('x')).toBe('self');
     expect(renewalOf('whatsapp_cloud', 'whatsapp_business_app')).toBe('person');
     expect(renewalOf('whatsapp_cloud')).toBe('tries');

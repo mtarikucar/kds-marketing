@@ -202,6 +202,9 @@ pub const KINDS: &[CapabilityKind] = &[
     k(KindGroup::Messaging, "whatsapp_cloud"),
     k(KindGroup::Messaging, "instagram_dm"),
     k(KindGroup::Messaging, "messenger"),
+    // A TikTok business account's direct messages, through TikTok's Business Messaging API (its
+    // own app and sign-in, apart from the `tiktok` account that posts).
+    k(KindGroup::Messaging, "tiktok_dm"),
     k(KindGroup::Messaging, "sms_line"),
     k(KindGroup::Messaging, "mailbox"),
     k(KindGroup::Messaging, "webchat"),

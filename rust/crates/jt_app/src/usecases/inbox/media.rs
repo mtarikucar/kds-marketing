@@ -621,12 +621,16 @@ pub(crate) fn event_address(payload: &Value, position: u8) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The files the event `payload` of a Meta message names, whatever its channel: a customer's
-/// WhatsApp message (`message`), the WhatsApp Business app's echo (`echo`), or an Instagram or
-/// Messenger message or echo (`messaging`). None once the sender was erased.
+/// The files the event `payload` of a chat message names, whatever its channel: a customer's
+/// WhatsApp message (`message`), the WhatsApp Business app's echo (`echo`), an Instagram or
+/// Messenger message or echo (`messaging`), or a TikTok direct message (`super::tiktok::files`).
+/// None once the sender was erased.
 pub(crate) fn event_files(payload: &Value) -> Vec<InboundFile> {
     if super::consumer::masked_by_erasure(payload) {
         return Vec::new();
+    }
+    if super::tiktok::is_dm(payload) {
+        return super::tiktok::files(payload);
     }
     if payload.get("messaging").is_some() {
         return direct_files(payload);
@@ -1145,6 +1149,13 @@ fn unavailable(a: &AttachmentView) -> AppError {
 /// The chat channels a file is sent on (`MessagingSender::send_file`); email carries files as
 /// attachments ([`MAIL_FILES_KIND`]). Every other channel (SMS, a public conversation) takes none.
 pub const FILE_CHANNELS: [&str; 3] = ["whatsapp_cloud", "instagram_dm", "messenger"];
+/// The chat channels a file is sent on by handing the provider its bytes
+/// (`MessagingSender::send_upload`, read from the file store at the moment of the send): TikTok,
+/// whose image is uploaded first and then sent by the media id the upload answers. No address is
+/// minted for them.
+pub const UPLOAD_CHANNELS: [&str; 1] = ["tiktok_dm"];
+/// The most bytes of a TikTok image (TikTok's upload limit, 3 MB).
+pub const MAX_TIKTOK_IMAGE_BYTES: u64 = 3 * 1024 * 1024;
 /// The capability kind whose sends carry files as email attachments.
 pub const MAIL_FILES_KIND: &str = "mailbox";
 /// The chat channels an image named with `image` is sent on: every chat channel that sends files
@@ -1428,6 +1439,7 @@ pub struct SendAs {
 /// | Instagram | image JPEG, PNG | 8 MiB | no |
 /// | | video MP4, MOV, WebM; audio AAC, M4A, WAV | 25 MiB | no |
 /// | | file PDF | [`MAX_SENT_PDF_BYTES`] | no |
+/// | TikTok | image JPEG, PNG, where TikTok takes images in the conversation | [`MAX_TIKTOK_IMAGE_BYTES`] | no |
 /// | Messenger (unverified) | image JPEG, PNG, GIF | [`MAX_MESSENGER_IMAGE_BYTES`] | no |
 /// | | video MP4; audio MP3, AAC, M4A, WAV | 25 MiB | no |
 /// | | file PDF; Office, TXT | [`MAX_SENT_PDF_BYTES`]; [`MAX_SENT_OFFICE_BYTES`] | no |
@@ -1504,6 +1516,12 @@ pub fn channel_takes(kind_key: &str, s: &Sniffed, size: u64) -> Result<SendAs, &
             }
             (MediaKind::Document, "application/pdf") => {
                 goes(K::Document, false, MAX_SENT_PDF_BYTES)
+            }
+            _ => not_taken,
+        },
+        "tiktok_dm" => match (s.kind, mime) {
+            (MediaKind::Image, "image/jpeg" | "image/png") => {
+                goes(K::Image, false, MAX_TIKTOK_IMAGE_BYTES)
             }
             _ => not_taken,
         },
@@ -1967,6 +1985,12 @@ fn classify(e: &ConnectorError) -> Result<MediaReason, ()> {
         ConnectorError::Permanent { reason, .. } if reason.contains("too large") => {
             Ok(MediaReason::TooLarge)
         }
+        // The file's host is not one this server may reach (TikTok's download host before the
+        // operator allows it): unavailable, not expired.
+        ConnectorError::Permanent {
+            cause: Some(jt_connector::Cause::MediaUnfetched),
+            ..
+        } => Ok(MediaReason::Unavailable),
         ConnectorError::Permanent { .. } => Ok(MediaReason::Expired),
         _ => Err(()),
     }
@@ -2189,11 +2213,13 @@ fn give_up(row: &mut MessageMediaRow, reason: MediaReason) {
     row.next_attempt_at = None;
 }
 
-/// What a pending file is fetched by: its media id, or the address its event names (with the
-/// message's provider id, for a fresh one).
+/// What a pending file is fetched by: its media id, the address its event names (with the
+/// message's provider id, for a fresh one), or the conversation, message and media ids its event
+/// names (TikTok).
 enum Target {
     MediaId(String),
     Address(WebhookMedia),
+    Conversation(crate::ports::connectors::ConversationMedia),
 }
 
 /// What pending `row` is fetched by: its media id; or, for a file found by its event's address,
@@ -2221,7 +2247,21 @@ async fn target(
         .find_external(jt_connector::Provider::Meta, &external)
         .await?
     else {
-        return Ok(None);
+        // A TikTok message's file: its event is TikTok's, keyed by the message's id.
+        let Some(event) = r
+            .inbound_events()
+            .find_external(
+                jt_connector::Provider::Tiktok,
+                &format!("{}{external}", super::tiktok::DM_EVENT_PREFIX),
+            )
+            .await?
+        else {
+            return Ok(None);
+        };
+        return Ok(
+            super::tiktok::conversation_media(&event.payload, &external, row.kind)
+                .map(Target::Conversation),
+        );
     };
     if super::consumer::masked_by_erasure(&event.payload) {
         return Ok(None);
@@ -2286,6 +2326,13 @@ async fn fetch(
             tokio::time::timeout(
                 FETCH_TIMEOUT,
                 sender.fetch_webhook_media(credential, &public, file, limit),
+            )
+            .await
+        }
+        Target::Conversation(file) => {
+            tokio::time::timeout(
+                FETCH_TIMEOUT,
+                sender.fetch_conversation_media(credential, &public, file, limit),
             )
             .await
         }

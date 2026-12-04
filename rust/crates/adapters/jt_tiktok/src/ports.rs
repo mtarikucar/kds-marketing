@@ -5,16 +5,18 @@ use async_trait::async_trait;
 use jt_app::ports::connectors::{
     AccountMetrics, AdAccountLimits, AdBudgetWriter, AdCampaignWriter, AdDay, AdInsights, AdLevel,
     AdObjective, AdPlacement, AdSet, AdSetSpec, AdSpec, AdStatus, Asset, CampaignProviderState,
-    CampaignSpec, Connector, CreativeSpec, InsightsReader, LeadFormSpec, OAuthApp, OAuthProvider,
-    OwnPostsPage, OwnPostsQuery, PostMetrics, PublishReceipt, PublishRequest, PublishResolution,
-    Publisher, RecentPost, TiktokCreator,
+    CampaignSpec, ChatConversation, ChatRead, ChatReader, Connector, ConversationMedia,
+    CreativeSpec, InsightsReader, LeadFormSpec, Media, MessagingSender, OAuthApp, OAuthProvider,
+    OutboundUpload, OwnPostsPage, OwnPostsQuery, PostMetrics, PublishReceipt, PublishRequest,
+    PublishResolution, Publisher, RecentPost, SendReceipt, TiktokCreator,
 };
 use jt_connector::{ConnectorError, Credential, ProbeResult, Provider};
 use serde_json::Value;
 use time::Date;
+use time::OffsetDateTime;
 use url::Url;
 
-use crate::{TIKTOK_HOSTS, TiktokConnector, account, ads, insights, oauth, publish};
+use crate::{TIKTOK_HOSTS, TiktokConnector, account, ads, insights, messaging, oauth, publish};
 
 /// What this adapter does not do for an ad account of TikTok's: `what`, as a refusal.
 fn not_offered(what: &str) -> ConnectorError {
@@ -303,5 +305,74 @@ impl AdCampaignWriter for TiktokConnector {
         _placement: AdPlacement,
     ) -> Result<String, ConnectorError> {
         Err(not_offered("an ad preview"))
+    }
+}
+
+/// A business account's direct messages (`tiktok_dm`, see `crate::messaging`): a text, an image
+/// uploaded and sent by its media id, and a received image or video read through TikTok's download
+/// call. TikTok names the conversation, not the person: `recipient_id` is the conversation's id.
+#[async_trait]
+impl MessagingSender for TiktokConnector {
+    async fn send_text(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        recipient_id: &str,
+        text: &str,
+    ) -> Result<SendReceipt, ConnectorError> {
+        messaging::send_text(self, cred, public, recipient_id, text).await
+    }
+
+    async fn send_upload(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        recipient_id: &str,
+        file: &OutboundUpload,
+    ) -> Result<SendReceipt, ConnectorError> {
+        messaging::send_upload(self, cred, public, recipient_id, file).await
+    }
+
+    async fn fetch_conversation_media(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        file: &ConversationMedia,
+        max_bytes: usize,
+    ) -> Result<Option<Media>, ConnectorError> {
+        messaging::fetch_media(self, cred, public, file, max_bytes).await
+    }
+}
+
+/// The read-back of a business account's conversations (`tiktok_dm`, see `crate::messaging`):
+/// TikTok's webhooks only say that a conversation changed.
+#[async_trait]
+impl ChatReader for TiktokConnector {
+    async fn read_conversation(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        conversation_id: &str,
+    ) -> Result<ChatRead, ConnectorError> {
+        messaging::read_conversation(self, cred, public, conversation_id).await
+    }
+
+    async fn recent_conversations(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        since: OffsetDateTime,
+        limit: usize,
+    ) -> Result<Vec<ChatConversation>, ConnectorError> {
+        messaging::recent_conversations(self, cred, public, since, limit).await
+    }
+
+    async fn images_allowed(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        conversation_id: &str,
+    ) -> Result<bool, ConnectorError> {
+        messaging::conversation_takes_images(self, cred, public, conversation_id).await
     }
 }

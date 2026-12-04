@@ -54,6 +54,7 @@ const EXPECTED_PROVIDERS: &[(&str, Provider)] = &[
     ("mailbox", Provider::Mail),
     ("tiktok", Provider::Tiktok),
     ("tiktok_ads", Provider::Tiktok),
+    ("tiktok_dm", Provider::Tiktok),
     ("linkedin_member", Provider::Linkedin),
     ("linkedin_page", Provider::Linkedin),
     ("linkedin_ads", Provider::Linkedin),

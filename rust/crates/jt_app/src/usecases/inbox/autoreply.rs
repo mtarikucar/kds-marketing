@@ -3,8 +3,10 @@
 //! in Kurallar (the capabilities it answers on, each turned on by the owner; the price range) and
 //! what the knowledge cards say.
 //!
-//! **Channels** ([`AUTO_REPLY_KINDS`]). A WhatsApp number (`whatsapp_cloud`) and an Instagram
-//! account's direct messages (`instagram_dm`) are served alike, with two differences: the model is
+//! **Channels** ([`AUTO_REPLY_KINDS`]). A WhatsApp number (`whatsapp_cloud`), an Instagram
+//! account's direct messages (`instagram_dm`) and a TikTok business account's (`tiktok_dm`, which
+//! reads as Instagram does: no number of the conversation, the business's own messages from the
+//! TikTok app a person's) are served alike, with two differences: the model is
 //! told which channel it writes on ([`system_fixed`], and the order's phone: on Instagram there is
 //! no number of the conversation to fall back on), and an Instagram text must fit Instagram's one
 //! message (`rules::fits_channel`, in bytes), which the server checks on every automatic text
@@ -149,11 +151,17 @@ pub static SYSTEM_FIXED_INSTAGRAM: std::sync::LazyLock<String> =
 const INSTAGRAM_LENGTH: &str = " Instagram takes only short messages: keep every message under \
 600 characters.";
 
+/// [`SYSTEM_FIXED`] on TikTok: the channel named. TikTok takes 6,000 characters in one message,
+/// more than any automatic text holds, so no line on length.
+pub static SYSTEM_FIXED_TIKTOK: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| fixed_for("TikTok", ""));
+
 /// The fixed instructions for conversation channel `channel` ([`SYSTEM_FIXED`],
-/// [`SYSTEM_FIXED_INSTAGRAM`]).
+/// [`SYSTEM_FIXED_INSTAGRAM`], [`SYSTEM_FIXED_TIKTOK`]).
 pub fn system_fixed(channel: Channel) -> &'static str {
     match channel {
         Channel::InstagramDm => SYSTEM_FIXED_INSTAGRAM.as_str(),
+        Channel::TiktokDm => SYSTEM_FIXED_TIKTOK.as_str(),
         _ => SYSTEM_FIXED.as_str(),
     }
 }
@@ -3469,14 +3477,20 @@ fn note(body: &str) -> Option<&'static str> {
 
 /// Whether message `m` of a conversation of kind `kind_key` is one a person of the business wrote
 /// to the customer outside Jeeta's own sends or in the panel: a person's in the panel (`Human`),
-/// the WhatsApp Business app's on the phone (`BusinessApp`), or on Instagram one sent from the
-/// Instagram app, whose echo no send of Jeeta's claims (stored as `System`, the consumer's
-/// `echo`).
-fn by_a_person(m: &Message, kind_key: &str) -> bool {
+/// the WhatsApp Business app's on the phone (`BusinessApp`), or on Instagram and TikTok one sent
+/// from the platform's app, whose echo no send of Jeeta's claims (stored as `System`, the
+/// consumer's `echo`), unless the platform wrote it on its own (`automatic`: TikTok's automatic
+/// messages, `super::tiktok::automatic`).
+fn by_a_person(m: &Message, kind_key: &str, automatic: &[MessageId]) -> bool {
     m.direction == Direction::Outbound
         && match m.author {
             Author::Human(_) | Author::BusinessApp => true,
-            Author::System => conversation_channel(kind_key) == Some(Channel::InstagramDm),
+            Author::System => {
+                matches!(
+                    conversation_channel(kind_key),
+                    Some(Channel::InstagramDm | Channel::TiktokDm)
+                ) && !automatic.contains(&m.id)
+            }
             Author::Agent | Author::Customer => false,
         }
 }
@@ -3493,13 +3507,15 @@ async fn human_priced(
     let Some(journey) = r.journeys().open_for(c.person_id).await? else {
         return Ok(false);
     };
-    let priced: Vec<MessageId> = r
+    let messages = r
         .messages()
         .recent(c.id, crate::ports::inbox::MAX_INBOX_PAGE)
-        .await?
+        .await?;
+    let automatic = super::tiktok::automatic(r, &c.kind_key, &messages).await?;
+    let priced: Vec<MessageId> = messages
         .into_iter()
         .filter(|m| {
-            by_a_person(m, &c.kind_key)
+            by_a_person(m, &c.kind_key, &automatic)
                 && m.at >= journey.opened_at
                 && rules::states_money(written_text(&m.body), year)
         })

@@ -25,7 +25,7 @@ export const GOAL_GROUPS: Record<CapabilityGoal, readonly KindGroup[]> = {
 };
 export const GOAL_CONNECTIONS: Record<CapabilityGoal, readonly string[]> = {
   all: [],
-  messages: ['whatsapp_cloud', 'instagram_dm', 'messenger', 'mailbox', 'sms_line'],
+  messages: ['whatsapp_cloud', 'instagram_dm', 'messenger', 'tiktok_dm', 'mailbox', 'sms_line'],
   publishing: ['instagram', 'facebook_page', 'linkedin_page', 'linkedin_member', 'x', 'tiktok'],
   calls: ['netgsm_pbx'],
   devices: [],

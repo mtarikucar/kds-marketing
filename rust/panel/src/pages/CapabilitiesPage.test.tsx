@@ -407,6 +407,31 @@ describe('CapabilitiesPage', () => {
     expect(screen.queryByRole('textbox', { name: tr.capabilities.hooks.metaUrl })).not.toBeInTheDocument();
   });
 
+  it('shows the TikTok messaging webhook beside the posting one, registered by the operator through TikTok\'s API', async () => {
+    const dm = { url: 'https://panel.example.invalid/hooks/tiktok_dm', events: ['im_receive_msg', 'im_send_msg', 'im_referral_msg'] };
+    mockFetch({ ...routes, 'GET /api/connectors/hooks': { ...hooks, tiktok_dm: dm } });
+    renderAt('/capabilities');
+    await userEvent.click(await screen.findByRole('tab', { name: tr.capabilities.workbench.technicalTab }));
+    const field = await screen.findByRole('textbox', { name: tr.capabilities.hooks.tiktokDmUrl });
+    expect(field).toHaveValue(dm.url);
+    expect(screen.getByRole('heading', { name: tr.capabilities.hooks.tiktokDmTitle })).toBeInTheDocument();
+    expect(screen.getByText(/im_receive_msg, im_send_msg, im_referral_msg/)).toBeInTheDocument();
+    expect(screen.getByText(/TikTok'un webhook API/)).toBeInTheDocument();
+    // The posting app's address stays as it was.
+    expect(screen.getByRole('textbox', { name: tr.capabilities.hooks.tiktokUrl })).toHaveValue(hooks.tiktok?.url);
+  });
+
+  it('shows no TikTok messaging address while the platform has no TikTok messaging app', async () => {
+    for (const tiktok_dm of [null, undefined]) {
+      mockFetch({ ...routes, 'GET /api/connectors/hooks': { ...hooks, tiktok_dm } });
+      const view = renderAt('/capabilities');
+      await userEvent.click(await screen.findByRole('tab', { name: tr.capabilities.workbench.technicalTab }));
+      expect(await screen.findByText(tr.capabilities.hooks.netgsmHelp)).toBeInTheDocument();
+      expect(screen.queryByRole('textbox', { name: tr.capabilities.hooks.tiktokDmUrl })).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
   it('shows no TikTok address while the platform has no TikTok app', async () => {
     for (const tiktok of [null, undefined]) {
       mockFetch({ ...routes, 'GET /api/connectors/hooks': { ...hooks, tiktok } });

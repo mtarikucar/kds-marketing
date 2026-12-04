@@ -10,7 +10,7 @@
 //! | Meta | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 //! | NetGSM | ✓ | — (credentials by hand) | ✓ | — | — | — |
 //! | X | ✓ | ✓ | — | ✓ | — | — |
-//! | TikTok | ✓ | ✓ | — | ✓ | — | — |
+//! | TikTok | ✓ | ✓ | — | ✓ | messaging (a business account's direct messages, and their read-back, `chat_reader`) | ✓ |
 //! | LinkedIn | ✓ | ✓ | — | ✓ | — | — |
 //! | Google | ✓ | ✓ | — | — | — | ✓ |
 //!
@@ -29,9 +29,9 @@
 use std::sync::Arc;
 
 use jt_app::ports::connectors::{
-    AdBudgetWriter, AdCampaignWriter, Connector, ConnectorRegistry, ConsentSync, DeliveryReports,
-    InsightsReader, LeadGenFetcher, MailSender, MailboxPoller, MessagingSender, OAuthProvider,
-    PlatformAppConfig, PublicPoller, PublicSurface, Publisher, SmsSender, Telephony,
+    AdBudgetWriter, AdCampaignWriter, ChatReader, Connector, ConnectorRegistry, ConsentSync,
+    DeliveryReports, InsightsReader, LeadGenFetcher, MailSender, MailboxPoller, MessagingSender,
+    OAuthProvider, PlatformAppConfig, PublicPoller, PublicSurface, Publisher, SmsSender, Telephony,
 };
 use jt_app::ports::draft_model::DraftModel;
 use jt_app::ports::reply_model::ReplyModel;
@@ -177,7 +177,16 @@ impl ConnectorRegistry for ProviderRegistry {
     }
 
     fn messaging(&self, provider: Provider) -> Option<Arc<dyn MessagingSender>> {
-        (provider == Provider::Meta).then(|| self.meta.clone() as Arc<dyn MessagingSender>)
+        match provider {
+            Provider::Meta => Some(self.meta.clone()),
+            // A TikTok business account's direct messages (`tiktok_dm`).
+            Provider::Tiktok => Some(self.tiktok.clone()),
+            _ => None,
+        }
+    }
+
+    fn chat_reader(&self, provider: Provider) -> Option<Arc<dyn ChatReader>> {
+        (provider == Provider::Tiktok).then(|| self.tiktok.clone() as Arc<dyn ChatReader>)
     }
 
     fn ad_campaigns(&self, provider: Provider) -> Option<Arc<dyn AdCampaignWriter>> {
@@ -283,6 +292,8 @@ mod tests {
             // 2026-10-30-inbox-comments-marketplace-plan.md).
             ("public", registry.public(provider).is_some()),
             ("public_poller", registry.public_poller(provider).is_some()),
+            // The read-back of TikTok's direct message conversations.
+            ("chat_reader", registry.chat_reader(provider).is_some()),
         ]
         .into_iter()
         .filter_map(|(name, some)| some.then_some(name))
@@ -379,6 +390,8 @@ mod tests {
                     "oauth",
                     "publisher",
                     "insights",
+                    "messaging",
+                    "chat_reader",
                     "ads",
                     "ad_campaigns",
                 ],

@@ -174,7 +174,10 @@ async fn hosts_are_the_fixed_tiktok_entries() {
     assert_eq!(TIKTOK_HOSTS, fixed.as_slice());
     assert_eq!(r.tt.hosts(), fixed.as_slice());
     assert_eq!(r.tt.provider(), Provider::Tiktok);
-    assert_eq!(Provider::Tiktok.kinds(), ["tiktok", "tiktok_ads"]);
+    assert_eq!(
+        Provider::Tiktok.kinds(),
+        ["tiktok", "tiktok_ads", "tiktok_dm"]
+    );
     let production = TiktokBases::production();
     assert_eq!(production.api.as_str(), "https://open.tiktokapis.com/");
     assert_eq!(production.authorize.as_str(), "https://www.tiktok.com/");

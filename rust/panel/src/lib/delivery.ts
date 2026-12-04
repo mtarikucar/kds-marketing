@@ -29,7 +29,9 @@ type TiktokCase =
   | 'tiktokDomain'
   | 'tiktokPull'
   | 'tiktokSpam'
-  | 'tiktokMedia';
+  | 'tiktokMedia'
+  | 'tiktokDmBlocked'
+  | 'tiktokDmMedia';
 
 /** TikTok's error codes (its answers' `error.code`, a post's `fail_reason`) explained, first match wins. */
 const TIKTOK_CODES: [RegExp, TiktokCase][] = [
@@ -42,6 +44,10 @@ const TIKTOK_CODES: [RegExp, TiktokCase][] = [
   [/video_pull_failed|photo_pull_failed/, 'tiktokPull'],
   [/spam_risk_text|spam_risk\b/, 'tiktokSpam'],
   [/(file_format|duration|frame_rate|picture_size)_check_failed/, 'tiktokMedia'],
+  // Business Messaging: return code 40064, a message its direct message rules block; and an image
+  // TikTok takes in no message of the conversation (its capability check, before the upload).
+  [/(^|\D)40064(\D|$)/, 'tiktokDmBlocked'],
+  [/tiktok_media_unavailable/, 'tiktokDmMedia'],
 ];
 
 /** What TikTok says, by its own code. */

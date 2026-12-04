@@ -71,7 +71,7 @@ export const merge = {
   undone_at: null,
 };
 /** Every platform key the server takes (`inbox.platforms`' `keys`). */
-export const platformKeys = ['whats_app', 'instagram_dm', 'messenger', 'email', 'sms', 'phone', 'comments', 'webchat', 'instagram_comment', 'facebook_comment'];
+export const platformKeys = ['whats_app', 'instagram_dm', 'messenger', 'tiktok_dm', 'email', 'sms', 'phone', 'comments', 'webchat', 'instagram_comment', 'facebook_comment'];
 export const inboxAnswers: Record<string, unknown> = {
   'GET /api/auth/me': inboxMe,
   'GET /api/inbox/conversations': { items: [conversation], next_cursor: null },

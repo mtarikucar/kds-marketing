@@ -34,6 +34,7 @@ fn tiktok_app_of(app: &OAuthApp) -> Result<&TiktokApp, ConnectorError> {
         OAuthApp::Tiktok(tiktok) => Ok(tiktok),
         // (An advertiser's flow is taken before this is asked: see `authorize_url`, `exchange`.)
         OAuthApp::TiktokAds(_)
+        | OAuthApp::TiktokDm(_)
         | OAuthApp::Meta(_)
         | OAuthApp::Instagram(_)
         | OAuthApp::X(_)
@@ -60,6 +61,11 @@ pub(crate) fn authorize_url(
 ) -> Result<Url, ConnectorError> {
     if let OAuthApp::TiktokAds(ads) = app {
         return Ok(ads_authorize_url(connector, ads, redirect, state));
+    }
+    if let Some(dm) = crate::messaging::dm_app_of(app) {
+        return Ok(crate::messaging::authorize_url(
+            connector, dm, redirect, state,
+        ));
     }
     let tiktok = tiktok_app_of(app)?;
     let _ = pkce_challenge;
@@ -93,6 +99,9 @@ pub(crate) async fn exchange(
 ) -> Result<Credential, ConnectorError> {
     if let OAuthApp::TiktokAds(ads) = app {
         return ads_exchange(connector, ads, code).await;
+    }
+    if let Some(dm) = crate::messaging::dm_app_of(app) {
+        return crate::messaging::exchange(connector, dm, redirect, code).await;
     }
     let tiktok = tiktok_app_of(app)?;
     let _ = pkce_verifier;
@@ -205,6 +214,10 @@ pub(crate) async fn refresh(
 ) -> Result<Option<Credential>, ConnectorError> {
     if matches!(cred, Credential::OAuth { scopes, .. } if is_business(scopes)) {
         return Ok(None);
+    }
+    // A business account's messaging credential renews at TikTok's API for Business.
+    if matches!(cred, Credential::OAuth { scopes, .. } if crate::messaging::is_dm(scopes)) {
+        return crate::messaging::refresh(connector, cred).await;
     }
     let Credential::OAuth {
         refresh_token,
@@ -331,6 +344,11 @@ pub(crate) async fn revoke(
         && is_business(scopes)
     {
         return ads_revoke(connector, access_token).await;
+    }
+    // TikTok documents no revocation of a business account's messaging token: disconnecting
+    // forgets it, and the owner removes the app's access in TikTok.
+    if matches!(cred, Credential::OAuth { scopes, .. } if crate::messaging::is_dm(scopes)) {
+        return Ok(());
     }
     let held = crate::credential::token_of(cred, "be revoked")?;
     let expired = matches!(

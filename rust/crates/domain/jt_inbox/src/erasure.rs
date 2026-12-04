@@ -15,6 +15,7 @@ pub fn identity_hash(channel: IdentityChannel, normalized: &str) -> String {
         IdentityChannel::Email => "email",
         IdentityChannel::InstagramDm => "instagram_dm",
         IdentityChannel::Messenger => "messenger",
+        IdentityChannel::TiktokDm => "tiktok_dm",
         IdentityChannel::Webchat => "webchat",
         IdentityChannel::InstagramCommenter => "instagram_commenter",
         IdentityChannel::FacebookCommenter => "facebook_commenter",

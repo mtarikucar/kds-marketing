@@ -10,7 +10,9 @@ import { HOOKS_KEY } from './queries';
  * Where the providers deliver this workspace's events, to paste into each provider's dashboard:
  * the workspace's NetGSM callback URL per purpose (each carries the workspace's hook token, so the
  * page shows it only to who may manage capabilities), the platform's Meta webhook, whose verify
- * token is never shown, and, once the platform's TikTok app is configured, its TikTok webhook.
+ * token is never shown, and, once the platform's TikTok app is configured, its TikTok webhook; once
+ * the platform's TikTok Business Messaging app is configured, its own webhook too (the operator
+ * registers it through TikTok's webhook API, one for the whole app).
  */
 export function WebhookPanel() {
   const { t } = useTranslation();
@@ -58,6 +60,15 @@ export function WebhookPanel() {
                     <CopyField label={t('capabilities.hooks.tiktokUrl')} value={hooks.data.tiktok.url} />
                     <p className="text-caption text-muted-foreground">
                       {t('capabilities.hooks.tiktokHelp', { events: hooks.data.tiktok.events.join(', ') })}
+                    </p>
+                  </div>
+                )}
+                {hooks.data.tiktok_dm && (
+                  <div className="flex flex-col gap-2">
+                    <h4 className="text-sm font-medium text-foreground">{t('capabilities.hooks.tiktokDmTitle')}</h4>
+                    <CopyField label={t('capabilities.hooks.tiktokDmUrl')} value={hooks.data.tiktok_dm.url} />
+                    <p className="text-caption text-muted-foreground">
+                      {t('capabilities.hooks.tiktokDmHelp', { events: hooks.data.tiktok_dm.events.join(', ') })}
                     </p>
                   </div>
                 )}

@@ -460,6 +460,7 @@ pub(crate) async fn enqueue_in(
                 Channel::WhatsApp => "whatsapp_cloud",
                 Channel::Messenger => "messenger",
                 Channel::InstagramDm => "instagram_dm",
+                Channel::TiktokDm => super::tiktok::KIND,
                 _ => {
                     return Err(AppError::validation(
                         "unsupported send channel",
@@ -569,9 +570,28 @@ pub(crate) async fn enqueue_in(
     };
     let generation = auto.map_or(c.executor_generation, |a| a.expected_generation);
     let cap = capability(r, &c).await?;
+    // TikTok takes at most 6,000 characters in one message: a longer text is refused here, never
+    // cut.
+    if cap.kind_key == super::tiktok::KIND && text.chars().count() > super::tiktok::MAX_TEXT_CHARS {
+        return Err(AppError::validation(
+            "the text is too long for the channel",
+            json!({"field": "text", "reason": "text_too_long_for_channel"}),
+        ));
+    }
     // Files go on a channel that sends them, each one that may be sent and that the channel takes
     // as it is; the text becomes the file's caption, or a message of its own after it.
     let files = sendable_files(deps, ctx, r, &cap, public, named, &wanted).await?;
+    // TikTok takes images only where it said it does (the conversation's latest read): elsewhere
+    // the file is refused before anything is queued.
+    if cap.kind_key == super::tiktok::KIND
+        && !files.is_empty()
+        && super::tiktok::media_refused(r, &c).await?
+    {
+        return Err(super::media::file_refused(
+            named,
+            "tiktok_media_unavailable",
+        ));
+    }
     let parts = compose(&cap.kind_key, named, &files, text)?;
     text = parts.body;
     let caption = parts.caption;
@@ -591,6 +611,7 @@ pub(crate) async fn enqueue_in(
             public: Some((input.item_id, visibility)),
             count_cap: true,
             except: None,
+            adding: 1 + usize::from(text_part.is_some()),
             gate: send_gate(Some(use_case), opens_conversation),
             outreach: outreach.is_some(),
             test: test.is_some(),
@@ -1027,7 +1048,8 @@ struct Parts {
 /// `MAX_FILES_PER_SEND` holding at most `MAX_MAIL_FILES_BYTES` together; a public conversation,
 /// SMS and every other channel none (`files_not_supported_on_channel`). A chat file is fetched
 /// by the provider from the file store's public address: without a public base URL it is
-/// `CONFLICT` `public_base_url_not_configured`, as a TikTok pull is. Nothing when none is named.
+/// `CONFLICT` `public_base_url_not_configured`, as a TikTok pull is (a file uploaded to the
+/// provider, `super::media::UPLOAD_CHANNELS`, needs none). Nothing when none is named.
 async fn sendable_files(
     deps: &Deps,
     ctx: &Ctx,
@@ -1037,19 +1059,23 @@ async fn sendable_files(
     named: super::media::Named,
     wanted: &[super::media::FileInput],
 ) -> Result<Vec<super::media::SendableFile>, AppError> {
-    use super::media::{FILE_CHANNELS, MAIL_FILES_KIND, MAX_MAIL_FILES_BYTES, file_refused};
+    use super::media::{
+        FILE_CHANNELS, MAIL_FILES_KIND, MAX_MAIL_FILES_BYTES, UPLOAD_CHANNELS, file_refused,
+    };
     if wanted.is_empty() {
         return Ok(Vec::new());
     }
     let kind = cap.kind_key.as_str();
     let mail = kind == MAIL_FILES_KIND;
-    if public || !(mail || FILE_CHANNELS.contains(&kind)) {
+    // A file uploaded to the provider (TikTok) is read from the store, never fetched by address.
+    let upload = UPLOAD_CHANNELS.contains(&kind);
+    if public || !(mail || upload || FILE_CHANNELS.contains(&kind)) {
         return Err(file_refused(named, "files_not_supported_on_channel"));
     }
     if !mail && wanted.len() > 1 {
         return Err(file_refused(named, "too_many_files"));
     }
-    if !mail && deps.apps.public_base_url().is_none() {
+    if !mail && !upload && deps.apps.public_base_url().is_none() {
         return Err(AppError {
             code: ErrorCode::Conflict,
             message: "public base url not configured".into(),
@@ -1155,6 +1181,9 @@ struct Fencing<'a> {
     count_cap: bool,
     /// The row being claimed or approved, which is not in its own way (`reply_in_flight`).
     except: Option<Uuid>,
+    /// How many messages the send adds (TikTok's limits count each): two at enqueue and approval
+    /// when a file's text goes as a message of its own after it, else one.
+    adding: usize,
     /// The strategy gate the send is held to (`send_gate`): at enqueue from its use case, at
     /// claim and approval from what its intent records.
     gate: GateMode,
@@ -1186,6 +1215,16 @@ async fn fence_all(
         return Err(super::public::refusal(
             PublicRefusal::CommercialOnPublicSurface,
         ));
+    }
+    // TikTok's own limits on who may be written to and how often (`super::tiktok::window`),
+    // first: their reason is the one a person can act on. The message being claimed or approved
+    // is not counted against itself, nor what was queued after it.
+    if f.cap.kind_key == super::tiktok::KIND {
+        let claimed = match f.except {
+            Some(row) => r.outbox().get(row).await?.map(|row| row.message_id),
+            None => None,
+        };
+        super::tiktok::window(r, f.c, ctx.now, claimed, f.adding).await?;
     }
     let basis = fence(
         r,
@@ -1548,6 +1587,8 @@ enum Loaded {
     None,
     /// A chat file and its caption.
     Chat(crate::ports::connectors::OutboundFile, String),
+    /// A chat file whose bytes are handed to the provider (`super::media::UPLOAD_CHANNELS`).
+    Upload(crate::ports::connectors::OutboundUpload),
     /// An email's attachments.
     Mail(Vec<crate::ports::connectors::Attachment>),
 }
@@ -1710,6 +1751,7 @@ async fn claim(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<Claim, AppError> {
                 public: public.as_ref().map(|p| (Some(p.item_id), p.visibility)),
                 count_cap: false,
                 except: Some(row.id),
+                adding: 1,
                 gate: queued_gate(&row),
                 outreach: row.intent.get("outreach").is_some(),
                 test: row.intent.get("outreach_test").is_some(),
@@ -1786,7 +1828,7 @@ async fn claim(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<Claim, AppError> {
         Ok(p) => {
             let loaded =
                 match recheck_files(deps, ctx, r.as_mut(), &row.intent, &cap.kind_key).await {
-                    Ok(()) => load_files(deps, ctx, row.id, &row.intent).await,
+                    Ok(()) => load_files(deps, ctx, row.id, &row.intent, &cap.kind_key).await,
                     Err(e) => Err(e),
                 };
             match loaded {
@@ -1921,6 +1963,8 @@ async fn recipient(
         "mailbox" => IdentityChannel::Email,
         "instagram_dm" => IdentityChannel::InstagramDm,
         "messenger" => IdentityChannel::Messenger,
+        // A TikTok message goes to its conversation, which TikTok names, not to the person.
+        super::tiktok::KIND => return super::tiktok::recipient(r, c).await,
         _ => return Err(refused("unsupported_reply_channel")),
     };
     let binding = r
@@ -2080,6 +2124,17 @@ pub async fn send_step(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<ReplyOut, App
                 sms_filter(&p.row),
             )
             .await
+    } else if let Loaded::Upload(file) = &p.files {
+        deps.connectors
+            .messaging(p.provider)
+            .ok_or_else(|| AppError::internal("sender disappeared"))?
+            .send_upload(
+                &p.credential,
+                &adapter_public(&p.capability),
+                &p.recipient,
+                file,
+            )
+            .await
     } else if let Loaded::Chat(file, caption) = &p.files {
         deps.connectors
             .messaging(p.provider)
@@ -2186,15 +2241,17 @@ async fn recheck_files(
 /// What claimed send `send` (its `intent`) carries from the file store ([`Loaded`]), read now:
 /// a chat file's address, signed for this send and this file and served as the type its bytes
 /// were found to be, for [`super::media::SEND_URL_MINUTES`] minutes (`FileStore::send_url`,
-/// minted here and never stored); or an email's attachments, each with its stored name and its
-/// checked type. A file the store no longer keeps is `VALIDATION` `file_not_found` (the claim
-/// refuses the send); any other error of the store is returned as it is, and the claim lets the
-/// send wait for another turn.
+/// minted here and never stored); a file handed to its provider as bytes on a capability of kind
+/// `kind_key` that takes uploads (`super::media::UPLOAD_CHANNELS`: its bytes, read for this send
+/// only); or an email's attachments, each with its stored name and its checked type. A file the
+/// store no longer keeps is `VALIDATION` `file_not_found` (the claim refuses the send); any other
+/// error of the store is returned as it is, and the claim lets the send wait for another turn.
 async fn load_files(
     deps: &Deps,
     ctx: &Ctx,
     send: Uuid,
     intent: &Value,
+    kind_key: &str,
 ) -> Result<Loaded, AppError> {
     let Some((files, caption)) = queued_files(intent)? else {
         return Ok(Loaded::None);
@@ -2233,6 +2290,19 @@ async fn load_files(
     let [file] = files.as_slice() else {
         return Err(super::media::file_refused(named, "too_many_files"));
     };
+    if super::media::UPLOAD_CHANNELS.contains(&kind_key) {
+        let stored = deps
+            .files
+            .read(ctx.workspace_id, file.file_id)
+            .await
+            .map_err(gone)?;
+        return Ok(Loaded::Upload(crate::ports::connectors::OutboundUpload {
+            kind: file.send_as,
+            mime: file.mime.clone(),
+            filename: file.filename.clone(),
+            bytes: stored.bytes,
+        }));
+    }
     let expires = ctx.now + Duration::minutes(super::media::SEND_URL_MINUTES);
     let url = deps
         .files
@@ -2654,6 +2724,7 @@ pub(super) async fn approve_in(
             public: public.as_ref().map(|p| (Some(p.item_id), p.visibility)),
             count_cap: false,
             except: Some(row.id),
+            adding: 1 + usize::from(row.intent["text_part"].is_object()),
             gate: queued_gate(&row),
             outreach: false,
             test: false,

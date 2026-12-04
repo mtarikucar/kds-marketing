@@ -9,7 +9,7 @@ export const PROVIDER_KINDS: Record<Provider, readonly KindKey[]> = {
   netgsm: ['sms_line', 'netgsm_pbx'],
   x: ['x', 'x_ads'],
   mail: ['mailbox'],
-  tiktok: ['tiktok', 'tiktok_ads'],
+  tiktok: ['tiktok', 'tiktok_dm', 'tiktok_ads'],
   linkedin: ['linkedin_member', 'linkedin_page', 'linkedin_ads'],
   google: ['google_ads'],
 };
@@ -72,7 +72,8 @@ export function tokenNeedsExternalId(kind: string): boolean {
  * Who keeps a connection's access alive past its expiry, as the server's hourly renewal does it
  * (`jt_app::usecases::jobs::due_for_refresh`):
  * - `self`: X and TikTok, renewed every run whatever the expiry (their refresh tokens outlive the
- *   hours-long access tokens; TikTok's lasts a year, then TikTok asks for a new sign-in);
+ *   hours-long access tokens; TikTok's lasts a year, then TikTok asks for a new sign-in; TikTok's
+ *   direct messages, `tiktok_dm`, alike: a one-day access token, a year-long refresh token);
  * - `person`: a WhatsApp number connected through the WhatsApp Business app's sign-in, whose
  *   token is never renewed: a person signs in again when it ends;
  * - `tries`: any other kind, renewed in the week before its expiry when the provider gives a way

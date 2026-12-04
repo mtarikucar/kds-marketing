@@ -703,6 +703,7 @@
     "draftChanged": "The draft changed after it was shown to you. Go through it again before approving.",
     "missingPermission": "This needs the permission: {{permission}}.",
     "providerAppMissing": "This provider's platform app is not configured yet, so this kind of account cannot be connected for now.",
+    "providerAppMissingTiktokDm": "The TikTok messaging (Business Messaging) app is not set up on this server yet, so you cannot connect TikTok messages for now. Let the platform operator know.",
     "publicUrlMissing": "The platform's public address is not configured yet; connecting accounts and webhook addresses are unavailable for now.",
     "useSetCredentials": "This kind of account connects with credentials, not by signing in at the provider.",
     "accountMismatch": "The account you signed in with does not reach this capability's account.",
@@ -1068,6 +1069,7 @@
       "whatsapp_cloud": "WhatsApp Business",
       "instagram_dm": "Instagram messages",
       "messenger": "Messenger",
+      "tiktok_dm": "TikTok messages",
       "sms_line": "SMS line",
       "mailbox": "Mailbox",
       "webchat": "Web chat",
@@ -1297,7 +1299,8 @@
         "selfTiktok": "This connection renews itself; nothing needs doing. TikTok asks you to connect again about once a year.",
         "person": "This connection ends on {{at}}; it must be connected again then.",
         "tries": "Access ends on {{at}}. Jeeta tries to renew it before then; if it cannot, it asks you to connect again."
-      }
+      },
+      "tiktokDmAccess": "TikTok did not give access to this account's messages. Usually the account is not a business account (Business, Advanced Access), or the platform app's Business Messaging access is not approved yet. Switch the account to a business account in TikTok, then reconnect; if it persists, let the platform operator know."
     },
     "hooks": {
       "title": "Webhook addresses",
@@ -1317,7 +1320,10 @@
       "metaMissing": "The platform's Meta app is not configured yet; the Meta webhook address appears once it is.",
       "tiktokTitle": "TikTok",
       "tiktokUrl": "TikTok webhook address",
-      "tiktokHelp": "Enter it as the callback URL of the platform's TikTok app in TikTok's developer portal (the app's Webhooks). Jeeta acts on: {{events}}; other events are kept for the agent."
+      "tiktokHelp": "Enter it as the callback URL of the platform's TikTok app in TikTok's developer portal (the app's Webhooks). Jeeta acts on: {{events}}; other events are kept for the agent.",
+      "tiktokDmTitle": "TikTok messages",
+      "tiktokDmUrl": "TikTok messages webhook address",
+      "tiktokDmHelp": "The platform operator registers this address with the platform's TikTok messaging (Business Messaging) app through TikTok's webhook API (DIRECT_MESSAGE events, one address for the whole app); it is not entered in the posting app's developer portal. On these events Jeeta reads the messages back from TikTok: {{events}}."
     },
     "bridge": {
       "title": "Voice bridge",
@@ -1706,6 +1712,7 @@
       "whats_app": "WhatsApp",
       "instagram_dm": "Instagram",
       "messenger": "Messenger",
+      "tiktok_dm": "TikTok",
       "email": "Email",
       "sms": "SMS",
       "phone": "Phone",
@@ -1805,7 +1812,8 @@
         "file_one_of_file_or_material": "Choose a file or a library item for each file",
         "image_or_files": "Add the photo as a file, not beside files",
         "public_base_url_not_configured": "The server's public address is not set, so the provider cannot fetch the file. Tell your administrator.",
-        "animated_webp_not_a_sticker": "An animated WebP goes only as a 512×512 sticker"
+        "animated_webp_not_a_sticker": "An animated WebP goes only as a 512×512 sticker",
+        "tiktok_media_unavailable": "TikTok takes no image in this conversation; you can still send text."
       },
       "voice": "Voice message",
       "video": "Video",
@@ -1825,7 +1833,11 @@
         "total": "An email's files may hold at most {{max}} together.",
         "sticker": "An animated WebP goes only as a 512×512 sticker; this file cannot be sent."
       },
-      "textAfterWhatsApp": "No text goes under this file: your text goes as its own message once WhatsApp accepts the file. If WhatsApp then cannot fetch the file, its message turns “not sent”; the text may have gone by then."
+      "textAfterWhatsApp": "No text goes under this file: your text goes as its own message once WhatsApp accepts the file. If WhatsApp then cannot fetch the file, its message turns “not sent”; the text may have gone by then.",
+      "textAfterTiktok": "TikTok never carries an image and text in one message: your text goes as a message of its own once the image went; if the image does not go, neither does the text.",
+      "filesRefused": {
+        "tiktok_media_unavailable": "TikTok does not allow images in this conversation (a regional limit). You can still send text."
+      }
     },
     "marker": {
       "image": "Photo",
@@ -1914,7 +1926,11 @@
       "failedBecause": "Not sent: {{reason}}",
       "unknownBecause": "Delivery is uncertain; do not resend ({{reason}}).",
       "reason": {
-        "file_part_not_sent": "its file did not go, so this text was not sent"
+        "file_part_not_sent": "its file did not go, so this text was not sent",
+        "tiktok_media_unavailable": "TikTok takes no image in this conversation",
+        "tiktok_no_customer_message": "TikTok lets you write only to someone who wrote to you first",
+        "tiktok_message_limit": "TikTok's message limit is reached; it opens when the customer writes again",
+        "text_too_long_for_channel": "the text is too long for TikTok (at most 6,000 characters)"
       }
     },
     "status": {
@@ -1963,7 +1979,10 @@
       "workspace_inactive": "Sending is blocked because the workspace is inactive.",
       "strategy_required": "The agents do not know you yet. Write a few lines in the knowledge base first.",
       "unsupported_reply_channel": "This channel does not support replies.",
-      "connector_unavailable": "The channel connector is currently unavailable."
+      "connector_unavailable": "The channel connector is currently unavailable.",
+      "tiktok_no_customer_message": "TikTok lets a business write only to someone who wrote to it first; this person has not written to you on TikTok yet.",
+      "tiktok_message_limit": "TikTok's message limit is reached: at most 10 messages in the 48 hours after the customer's last message, then at most 3 until the customer writes again.",
+      "text_too_long_for_channel": "The text is too long for this channel (TikTok takes at most 6,000 characters); shorten it and send again."
     },
     "merges": {
       "title": "Merges",
@@ -1999,6 +2018,7 @@
         "whats_app": "WhatsApp",
         "messenger": "Messenger",
         "instagram_dm": "Instagram DM",
+        "tiktok_dm": "TikTok DM",
         "webchat": "Webchat"
       },
       "kinds": {
@@ -2089,7 +2109,7 @@
     },
     "public": {
       "surface": {
-                "relay": "Amazon"
+        "relay": "Amazon"
       },
       "owed": "{{count}} waiting",
       "heldCount": "{{count}} awaiting approval",
@@ -2494,6 +2514,7 @@
   "providerSetup": {
     "title": "Provider application setup",
     "missing": "Provider application is not configured",
+    "missingTiktokDm": "The TikTok messaging (Business Messaging) app is not set up on this server yet, so you cannot connect TikTok messages for now. Let the platform operator know.",
     "productNotEnabled": "This needs a provider product the platform's application has not been approved for yet (LinkedIn pages: the Community Management API). The operator enables it once the provider approves.",
     "help": "Register these callback addresses in the provider application. The operator configures app credentials and webhook verification.",
     "callback": "{{provider}} callback address",
@@ -2541,6 +2562,7 @@
       "whats_app": "WhatsApp",
       "instagram_dm": "Instagram",
       "messenger": "Messenger",
+      "tiktok_dm": "TikTok",
       "sms": "SMS",
       "email": "Email",
       "webchat": "Web chat",
@@ -2571,7 +2593,9 @@
     "tiktokDomain": "TikTok fetches media only from a domain verified for Jeeta's app, and Jeeta's media domain is not verified yet; nothing was posted. The platform operator verifies it in TikTok's developer portal (URL properties).",
     "tiktokPull": "TikTok could not download the media from Jeeta within an hour; nothing was posted. Have it prepared again.",
     "tiktokSpam": "TikTok flagged the post as spam or risky and will not publish it; change the caption before posting again.",
-    "tiktokMedia": "TikTok refused the media (its format, length, frame rate or picture size); check it against TikTok's requirements and post it again."
+    "tiktokMedia": "TikTok refused the media (its format, length, frame rate or picture size); check it against TikTok's requirements and post it again.",
+    "tiktokDmBlocked": "TikTok blocked the message under its messaging rules (usually the message limit: at most 10 messages in the 48 hours after the customer's last message, then at most 3 until they write again); try again once the customer writes.",
+    "tiktokDmMedia": "TikTok takes no image in this conversation (a regional limit); nothing was sent. You can write it as text."
   },
   "calls": {
     "title": "Calls",

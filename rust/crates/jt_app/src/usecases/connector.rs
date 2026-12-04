@@ -106,7 +106,9 @@ use super::capabilities::{
     CapabilityOut, append, capability_error, checked_external_id, checked_external_id_of, find,
     locked, not_retired, version_in_force,
 };
-use super::webhook::{META_HOOK_PATH, NETGSM_HOOK_PATH, TIKTOK_HOOK_PATH, netgsm_hook_token};
+use super::webhook::{
+    META_HOOK_PATH, NETGSM_HOOK_PATH, TIKTOK_DM_HOOK_PATH, TIKTOK_HOOK_PATH, netgsm_hook_token,
+};
 use super::{Deps, acting_user, hash_token, invalid, nothing_to_change};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
@@ -461,6 +463,10 @@ pub struct HooksOut {
     /// The platform's TikTok webhook (one for every workspace, as Meta's), when the platform's
     /// TikTok app is configured.
     pub tiktok: Option<TiktokHook>,
+    /// The platform's TikTok Business Messaging webhook (one for every workspace: the system
+    /// routes each delivery by its account), when the platform's TikTok Business Messaging app is
+    /// configured. TikTok takes it by API, once per app (`docs/operations/tiktok-messaging.md`).
+    pub tiktok_dm: Option<TiktokHook>,
 }
 
 /// The TikTok webhook's address, to be entered as the TikTok app's callback URL in TikTok's
@@ -479,6 +485,10 @@ pub const TIKTOK_HOOK_EVENTS: &[&str] = &[
     "post.publish.inbox_delivered",
     "post.publish.publicly_available",
 ];
+
+/// The TikTok Business Messaging events whose delivery has the conversation read back
+/// (`webhook::tiktok_dm_hint`); any other is acknowledged and dropped.
+pub const TIKTOK_DM_HOOK_EVENTS: &[&str] = &["im_receive_msg", "im_send_msg", "im_referral_msg"];
 
 /// The Meta webhook's address and where its verify token is set. The token itself is never
 /// shown.
@@ -636,8 +646,8 @@ pub async fn complete_oauth(
 
     // The public base URL first, as when the flow started; then the app and its adapter.
     let redirect = callback_url(deps.apps.as_ref(), callback)?;
-    let app =
-        oauth_app(deps.apps.as_ref(), flow.app).ok_or_else(|| app_not_configured(flow.provider))?;
+    let app = oauth_app(deps.apps.as_ref(), flow.app)
+        .ok_or_else(|| app_not_configured(flow.provider, Some(flow.app)))?;
     let oauth = deps
         .connectors
         .oauth(flow.provider)
@@ -1138,7 +1148,9 @@ pub fn flow_of(capability: &Capability) -> Option<OAuthFlow> {
 /// is a capability of the URL, not a sealed secret, but it lets anyone who holds it store events
 /// in the workspace: only who may manage capabilities sees it; and the platform's TikTok webhook
 /// ([`TIKTOK_HOOK_PATH`]) when the TikTok app is configured, with the events it acts on
-/// ([`TIKTOK_HOOK_EVENTS`]). Needs `capabilities.manage`.
+/// ([`TIKTOK_HOOK_EVENTS`]); and the TikTok Business Messaging webhook ([`TIKTOK_DM_HOOK_PATH`])
+/// when that app is configured, with the events whose delivery has a conversation read back
+/// ([`TIKTOK_DM_HOOK_EVENTS`]). Needs `capabilities.manage`.
 ///
 /// Without a configured public base URL there is no address to show: `CONFLICT` "public base url
 /// not configured" (`details.reason = "public_base_url_not_configured"`), whichever apps are
@@ -1175,10 +1187,21 @@ pub async fn hooks(deps: &Deps, ctx: &Ctx) -> Result<HooksOut, AppError> {
         }),
         None => None,
     };
+    let tiktok_dm = match apps.tiktok_dm_app() {
+        Some(_) => Some(TiktokHook {
+            url: public_url(apps, TIKTOK_DM_HOOK_PATH)?.to_string(),
+            events: TIKTOK_DM_HOOK_EVENTS
+                .iter()
+                .map(|e| (*e).to_owned())
+                .collect(),
+        }),
+        None => None,
+    };
     Ok(HooksOut {
         meta,
         netgsm,
         tiktok,
+        tiktok_dm,
     })
 }
 
@@ -1474,11 +1497,11 @@ async fn begin_oauth(
         None if dm_through_instagram => Some(OAuthCallback::Instagram),
         None => OAuthCallback::of_flow(provider, kind_key),
     }
-    .ok_or_else(|| app_not_configured(provider))?;
+    .ok_or_else(|| app_not_configured(provider, None))?;
     // The public base URL first: without it no flow can start, whichever apps are configured.
     let redirect = callback_url(deps.apps.as_ref(), callback)?;
-    let app =
-        oauth_app(deps.apps.as_ref(), callback).ok_or_else(|| app_not_configured(provider))?;
+    let app = oauth_app(deps.apps.as_ref(), callback)
+        .ok_or_else(|| app_not_configured(provider, Some(callback)))?;
     if kind_key == LINKEDIN_PAGE
         && matches!(&app, OAuthApp::Linkedin(linkedin) if !linkedin.organization_scopes)
     {
@@ -1631,6 +1654,7 @@ fn oauth_app(apps: &dyn PlatformAppConfig, app: OAuthCallback) -> Option<OAuthAp
         OAuthCallback::X => apps.x_app().map(OAuthApp::X),
         OAuthCallback::Tiktok => apps.tiktok_app().map(OAuthApp::Tiktok),
         OAuthCallback::TiktokAds => apps.tiktok_ads_app().map(OAuthApp::TiktokAds),
+        OAuthCallback::TiktokDm => apps.tiktok_dm_app().map(OAuthApp::TiktokDm),
         OAuthCallback::Linkedin => apps.linkedin_app().map(OAuthApp::Linkedin),
         OAuthCallback::Google => apps.google_app().map(OAuthApp::Google),
     }
@@ -1774,12 +1798,19 @@ fn nonce(deps: &Deps) -> [u8; NONCE_BYTES] {
 }
 
 /// `CONFLICT` "provider app not configured" for a flow of `provider`, naming the reason
-/// (`provider_app_not_configured`) and the provider in `details`.
-fn app_not_configured(provider: Provider) -> AppError {
+/// (`provider_app_not_configured`) and the provider in `details`, and the app the flow signs in
+/// with when it is known (`app`, [`OAuthCallback::key`]): TikTok has three apps (posting, ads,
+/// direct messages) and the panel tells the owner which one is missing.
+fn app_not_configured(provider: Provider, app: Option<OAuthCallback>) -> AppError {
+    let mut details =
+        json!({ "reason": "provider_app_not_configured", "provider": provider.key() });
+    if let Some(app) = app {
+        details["app"] = json!(app.key());
+    }
     AppError {
         code: ErrorCode::Conflict,
         message: APP_NOT_CONFIGURED.into(),
-        details: json!({ "reason": "provider_app_not_configured", "provider": provider.key() }),
+        details,
     }
 }
 

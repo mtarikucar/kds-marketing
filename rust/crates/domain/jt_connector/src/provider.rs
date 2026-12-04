@@ -16,7 +16,9 @@ pub enum Provider {
     X,
     /// SMTP and IMAP mailbox.
     Mail,
-    /// Posts on a TikTok account (Login Kit and the Content Posting API).
+    /// Posts on a TikTok account (Login Kit and the Content Posting API), a TikTok ad account
+    /// (the API for Business) and a business account's direct messages (the Business Messaging
+    /// API).
     Tiktok,
     /// Posts on a LinkedIn member's own feed and on the organization pages they administer.
     Linkedin,
@@ -55,8 +57,9 @@ const NETGSM_KINDS: &[&str] = &["sms_line", "netgsm_pbx"];
 /// The capability kinds X serves.
 const X_KINDS: &[&str] = &["x", "x_ads"];
 
-/// The capability kinds TikTok serves: an account that posts, and an ad account.
-const TIKTOK_KINDS: &[&str] = &["tiktok", "tiktok_ads"];
+/// The capability kinds TikTok serves: an account that posts, an ad account, and a business
+/// account's direct messages (TikTok's Business Messaging API).
+const TIKTOK_KINDS: &[&str] = &["tiktok", "tiktok_ads", "tiktok_dm"];
 
 /// The capability kinds LinkedIn serves: a member's own feed, an organization page, and an ad
 /// account.

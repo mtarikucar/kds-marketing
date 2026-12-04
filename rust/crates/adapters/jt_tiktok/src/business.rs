@@ -60,6 +60,21 @@ const DUPLICATE_CODE: i64 = 40050;
 /// The code of a call that worked only in part.
 const PARTIAL_CODE: i64 = 20001;
 
+/// The Business Messaging API's own "system error, retry the call" (official page "Business
+/// Messaging API return codes"): `Transient` for a messaging call only, the ads calls keeping
+/// their own table.
+const MESSAGING_SYSTEM_CODE: i64 = 51065;
+
+/// Which of TikTok's API for Business families a call belongs to: its return codes read the same
+/// but for the codes a family adds ([`MESSAGING_SYSTEM_CODE`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Family {
+    /// The Marketing API (ad accounts).
+    Ads,
+    /// The Business Messaging API (a business account's direct messages).
+    Messaging,
+}
+
 /// What a call carries. `Debug` shows its shape only.
 pub(crate) enum Payload<'a> {
     /// Nothing but the URL's query (a `GET`).
@@ -123,13 +138,29 @@ fn reason(status: StatusCode, json: Option<&Value>, secrets: &[&str]) -> String 
 
 /// The error an answer that is not a success maps to (the table in the crate docs; first match
 /// wins). `effect` says what a duplicate or a partial success means for the call.
+#[cfg(test)]
 pub(crate) fn classify(
     status: StatusCode,
     json: Option<&Value>,
     effect: Effect,
     secrets: &[&str],
 ) -> ConnectorError {
+    classify_in(Family::Ads, status, json, effect, secrets)
+}
+
+/// [`classify`] for a call of `family`: a messaging call's system error
+/// ([`MESSAGING_SYSTEM_CODE`]) is `Transient` before anything else is asked.
+pub(crate) fn classify_in(
+    family: Family,
+    status: StatusCode,
+    json: Option<&Value>,
+    effect: Effect,
+    secrets: &[&str],
+) -> ConnectorError {
     let code = json.and_then(code_of);
+    if family == Family::Messaging && code == Some(MESSAGING_SYSTEM_CODE) {
+        return ConnectorError::transient(reason(status, json, secrets));
+    }
     let reason = || reason(status, json, secrets);
     let is = |list: &[i64]| code.is_some_and(|c| list.contains(&c));
     if is(THROTTLE_CODES) || status == StatusCode::TOO_MANY_REQUESTS {
@@ -186,11 +217,13 @@ fn egress_error(e: EgressError, effect: Effect) -> ConnectorError {
     }
 }
 
-/// Reads `response`: the `data` of a success (`code` 0), else the error it maps to.
+/// Reads `response` of a call of `family`: the `data` of a success (`code` 0), else the error it
+/// maps to.
 async fn read(
     mut response: Response,
     effect: Effect,
     secrets: &[&str],
+    family: Family,
 ) -> Result<Value, ConnectorError> {
     let status = response.status();
     let lost = |what: &str| {
@@ -230,7 +263,7 @@ async fn read(
                 "TikTok's answer to a write carries no code: whether it took effect is unknown",
             ))
         }
-        (_, json) => Err(classify(status, json.as_ref(), effect, secrets)),
+        (_, json) => Err(classify_in(family, status, json.as_ref(), effect, secrets)),
     }
 }
 
@@ -251,6 +284,22 @@ impl TiktokConnector {
     /// secret, an authorization code) are taken out of any provider text quoted in an error.
     pub(crate) async fn business(
         &self,
+        method: Method,
+        url: Url,
+        token: Option<&str>,
+        payload: &Payload<'_>,
+        effect: Effect,
+        secrets: &[&str],
+    ) -> Result<Value, ConnectorError> {
+        self.business_in(Family::Ads, method, url, token, payload, effect, secrets)
+            .await
+    }
+
+    /// [`TiktokConnector::business`] for a call of `family` (its return codes, [`classify_in`]).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn business_in(
+        &self,
+        family: Family,
         method: Method,
         url: Url,
         token: Option<&str>,
@@ -304,7 +353,7 @@ impl TiktokConnector {
                 }
             };
             match request.send(SCOPE).await {
-                Ok(response) => return read(response, effect, &hidden).await,
+                Ok(response) => return read(response, effect, &hidden, family).await,
                 Err(EgressError::Transport(err)) if attempt < attempts => {
                     tracing::warn!(
                         attempt,
@@ -374,6 +423,48 @@ mod tests {
             )
             .reason(),
             Some("platform TikTok for Business app rejected: HTTP 200 40113: The app is blocked")
+        );
+    }
+
+    /// The Business Messaging API's return codes (official page "Business Messaging API return
+    /// codes"): 40001 no permission, 40002 a parameter error, 40007 no such object, 40100 too
+    /// many requests, 40105 an invalid token, 40908 an unsupported file type, 40064 a message
+    /// blocked by the direct message rules, 51065 a system error to retry.
+    #[test]
+    fn a_messaging_return_code_maps_onto_the_connector_errors() {
+        let kind = |code: i64, effect: Effect| {
+            classify_in(
+                Family::Messaging,
+                StatusCode::OK,
+                Some(&json!({"code": code, "message": "m", "request_id": "r"})),
+                effect,
+                &[],
+            )
+            .kind()
+        };
+        for (code, expected) in [
+            (40001, "permission"),
+            (40002, "permanent"),
+            (40007, "permanent"),
+            (40100, "throttle"),
+            (40105, "auth"),
+            (40908, "permanent"),
+            (40064, "permanent"),
+            (51065, "transient"),
+        ] {
+            assert_eq!(kind(code, Effect::Read), expected, "{code}");
+            assert_eq!(kind(code, Effect::Commit), expected, "{code}");
+        }
+        // The ads calls keep their own table: 51065 is not one of their codes.
+        assert_eq!(
+            classify(
+                StatusCode::OK,
+                Some(&json!({"code": 51065, "message": "m"})),
+                Effect::Read,
+                &[]
+            )
+            .kind(),
+            "permanent"
         );
     }
 

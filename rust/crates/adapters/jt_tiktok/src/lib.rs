@@ -4,7 +4,10 @@
 //! publishing status, and its public counters. And a TikTok ad account (`tiktok_ads`, design
 //! `docs/superpowers/specs/2026-11-11-reklam-platformlari-design.md` §3.3), reached through
 //! another API with another app: one-image carousel ads on TikTok itself, built switched off and
-//! then enabled (see "Ad campaigns").
+//! then enabled (see "Ad campaigns"). And a TikTok business account's direct messages
+//! (`tiktok_dm`, [`messaging`]), through the Business Messaging API with a third app: read back
+//! from TikTok ([`ChatReader`]), sent ([`MessagingSender`]), their webhooks read as hints
+//! ([`webhook_dm`]).
 //!
 //! [`TiktokConnector`] implements the connector ports of `jt_app` ([`Connector`],
 //! [`OAuthProvider`], [`Publisher`] with [`Publisher::resolve`] and [`Publisher::creator_info`],
@@ -221,7 +224,9 @@
 //! `facts.account_id` (the credential's own identity, never `public["external_id"]`), with its
 //! `display_name` and (best effort) `username`.
 //!
-//! **Kinds.** TikTok serves `tiktok` (an account that posts) and `tiktok_ads` (an ad account).
+//! **Kinds.** TikTok serves `tiktok` (an account that posts), `tiktok_ads` (an ad account) and
+//! `tiktok_dm` (a business account's direct messages, [`messaging`]: every operation of it
+//! refuses another kind and a credential that is not a messaging one).
 //! Posting, its status and the counters are the first's: every such operation refuses a `public`
 //! without it in `public["kind_key"]` (`Permanent`, "kind_key missing") and calls nothing.
 //! Campaigns are the ad account's: every such operation refuses another kind ("not a TikTok ad
@@ -335,8 +340,9 @@
 //! **Webhooks** ([`webhook`]): the body of a delivery, once the gate checked its signature, read
 //! into the event the use cases store and its effect; the crate sends nothing for them.
 //!
-//! **Not covered** (spec §4): direct messages and comments (no public API for Login Kit apps);
-//! of ads, video ads, lead forms and TikTok's Smart+ campaigns.
+//! **Not covered** (spec §4): comments (no public API for Login Kit apps); of ads, video ads,
+//! lead forms and TikTok's Smart+ campaigns; of direct messages, videos, Q&A cards, shared posts
+//! and the typing and read actions sent by the business (text and images only).
 //!
 //! [`Connector`]: jt_app::ports::connectors::Connector
 //! [`Connector::refresh`]: jt_app::ports::connectors::Connector::refresh
@@ -358,6 +364,8 @@
 //! [`InsightsReader::recent_posts`]: jt_app::ports::connectors::InsightsReader::recent_posts
 //! [`InsightsReader::own_posts`]: jt_app::ports::connectors::InsightsReader::own_posts
 //! [`ConnectorError`]: jt_connector::ConnectorError
+//! [`ChatReader`]: jt_app::ports::connectors::ChatReader
+//! [`MessagingSender`]: jt_app::ports::connectors::MessagingSender
 //! [`Credential::OAuth`]: jt_connector::Credential::OAuth
 
 mod account;
@@ -367,10 +375,12 @@ mod business;
 mod client;
 mod credential;
 mod insights;
+pub mod messaging;
 mod oauth;
 mod ports;
 mod publish;
 pub mod webhook;
+pub mod webhook_dm;
 
 use std::fmt;
 use std::sync::Arc;
@@ -381,7 +391,10 @@ use jt_outbound::Egress;
 use url::Url;
 
 /// The hosts the adapter reaches, exactly the `tiktok` entries of `jt_outbound::FIXED_HOSTS`: the
-/// Open API (with its token endpoint), the video upload, and the API for Business (ad accounts).
+/// Open API (with its token endpoint), the video upload, and the API for Business (ad accounts,
+/// and a business account's direct messages). The host a direct message's media download address
+/// is on is not named by TikTok's pages: until one is added here (and to the fixed tier) once a
+/// real download shows it, such a download is refused (`crate::messaging`).
 pub const TIKTOK_HOSTS: &[&str] = &[
     "open.tiktokapis.com",
     "open-upload.tiktokapis.com",

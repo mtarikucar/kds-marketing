@@ -73,6 +73,15 @@ const TABLE: Record<string, { accepts: Accepted[]; count: number; total?: number
       { mime: 'application/pdf', kind: 'document', max: PDF_MAX, caption: false, label: 'PDF' },
     ],
   },
+  // TikTok takes JPEG and PNG images of at most 3 MB through its upload (business-api
+  // `/business/message/media/upload/`), and a message carries an image or text, never both.
+  tiktok_dm: {
+    count: 1,
+    accepts: [
+      { mime: 'image/jpeg', kind: 'image', max: 3 * MiB, caption: false, label: 'JPEG' },
+      { mime: 'image/png', kind: 'image', max: 3 * MiB, caption: false, label: 'PNG' },
+    ],
+  },
   messenger: {
     count: 1,
     accepts: [

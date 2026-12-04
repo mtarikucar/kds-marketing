@@ -192,6 +192,17 @@ async fn put(t: &T, draft: InboundEventDraft, received: OffsetDateTime) {
 
 /// [`put`] on capability `cap`.
 async fn put_on(t: &T, cap: CapabilityId, draft: InboundEventDraft, received: OffsetDateTime) {
+    put_from(t, cap, Provider::Meta, draft, received).await;
+}
+
+/// Stores `draft` as `provider`'s event on capability `cap`, received at `received`.
+async fn put_from(
+    t: &T,
+    cap: CapabilityId,
+    provider: Provider,
+    draft: InboundEventDraft,
+    received: OffsetDateTime,
+) {
     let w = &t.w;
     let mut r = w.uow.tenant(w.ws).await.unwrap();
     r.inbound_events()
@@ -200,7 +211,7 @@ async fn put_on(t: &T, cap: CapabilityId, draft: InboundEventDraft, received: Of
                 id: InboundEventId::new_v7(),
                 workspace_id: w.ws,
                 capability_id: Some(cap),
-                provider: Provider::Meta,
+                provider,
                 external_id: draft.external_id,
                 kind: draft.kind,
                 payload: draft.payload,
@@ -8013,4 +8024,141 @@ async fn a_request_refused_again_without_its_pdf_asks_the_owner() {
     assert_eq!(t.model.requests().len(), 2);
     let asked: Vec<String> = owner_items(&t).into_iter().map(|i| i.reason).collect();
     assert_eq!(asked, ["model_rejected"]);
+}
+
+/// The fixture's TikTok business account's open id, its customer's TikTok id, and their
+/// conversation's id.
+const TT_BUSINESS: &str = "b1d2f34d-5b6c-78fb-91c2-cd345678912b";
+const TT_CUSTOMER: &str = "6000000000000000001";
+const TT_CONVERSATION: &str = "a1AbcBdeCfghDijkEF2b3+lmGn==";
+
+/// A TikTok business account (`tiktok_dm`) beside the fixture's number, with a scripted TikTok
+/// in the registry.
+async fn tiktok_account(t: &mut T) -> CapabilityId {
+    let tiktok = Arc::new(ScriptedConnector::new(Provider::Tiktok));
+    tiktok.push_send_text(Ok(SendReceipt {
+        provider_id: "m-auto-reply".into(),
+        cost_minor: None,
+    }));
+    t.w.deps.connectors = Arc::new(
+        ScriptedRegistry::new()
+            .with_connector(t.meta.clone())
+            .with_connector(tiktok)
+            .with_model(t.model.clone()),
+    );
+    let w = &t.w;
+    let mut cap = Capability::new(
+        CapabilityId::new_v7(),
+        w.ws,
+        NewCapability {
+            kind_key: "tiktok_dm".into(),
+            name: "Atölye TikTok".into(),
+            ..Default::default()
+        },
+        FIXED_NOW_T - Duration::days(2),
+    )
+    .unwrap();
+    cap.external_id = Some(TT_BUSINESS.into());
+    cap.status = StoredStatus::Verified;
+    cap.last_verified_at = Some(FIXED_NOW_T - Duration::days(1));
+    let cred = Credential::OAuth {
+        access_token: "private-token".into(),
+        refresh_token: None,
+        expires_at: None,
+        scopes: vec![format!("tiktok_dm:open_id:{TT_BUSINESS}")],
+    };
+    let sealed = w
+        .deps
+        .seal
+        .seal(w.ws, &serde_json::to_vec(&cred).unwrap())
+        .unwrap();
+    let id = cap.id;
+    let mut r = w.uow.tenant(w.ws).await.unwrap();
+    r.capabilities().insert(cap, Some(sealed)).await.unwrap();
+    r.commit().await.unwrap();
+    id
+}
+
+/// TikTok text message `id` of the fixture's TikTok conversation, as the read-back stores it: the
+/// customer's, or the business's (from the TikTok app, or TikTok's own automatic message of type
+/// `auto`), saying `body`, received at `tick` and consumed then.
+async fn tiktok_text(
+    t: &T,
+    cap: CapabilityId,
+    id: &str,
+    from_customer: bool,
+    body: &str,
+    auto: Option<&str>,
+    tick: i64,
+) {
+    let customer = json!({"id": TT_CUSTOMER, "role": "PERSONAL_ACCOUNT"});
+    let business = json!({"id": TT_BUSINESS, "role": "BUSINESS_ACCOUNT"});
+    let (sender, recipient) = if from_customer {
+        (customer, business)
+    } else {
+        (business, customer)
+    };
+    let at = FIXED_NOW_T + Duration::seconds(tick);
+    let mut payload = json!({
+        "surface": "tiktok_dm", "message_id": id, "tiktok_conversation": TT_CONVERSATION,
+        "sender": sender, "recipient": recipient, "type": "TEXT", "text": body,
+        "name": "Ayşe", "origin": "APP", "occurred_at": at.format(&Rfc3339).unwrap(),
+    });
+    if let Some(auto) = auto {
+        payload["auto_message_type"] = json!(auto);
+        payload["origin"] = json!("OTHERS");
+    }
+    let draft = InboundEventDraft {
+        external_id: format!("tiktok-dm:{id}"),
+        kind: if from_customer {
+            jt_connector::EventKind::Message
+        } else {
+            jt_connector::EventKind::MessageEcho
+        },
+        payload,
+        occurred_at: Some(at),
+    };
+    put_from(t, cap, Provider::Tiktok, draft, at).await;
+    let report = jobs::run_inbox_consume(&t.w.deps, consumed_at(tick)).await;
+    assert_eq!(report.failed, 0, "{report:?}");
+}
+
+/// The system part of the model's request once the customer asked about the price, TikTok's
+/// conversation having had the business's `answer` (an automatic message's type `auto`, or one
+/// sent from the TikTok app) in between.
+async fn after_a_tiktok_price(auto: Option<&str>) -> String {
+    let mut t = setup_with(true, true).await;
+    let tt = tiktok_account(&mut t).await;
+    turn_on_for(&t, &[tt]).await;
+    tiktok_text(&t, tt, "m-1", true, "Merhaba, fiyat nedir?", None, 0).await;
+    tiktok_text(
+        &t,
+        tt,
+        "m-answer",
+        false,
+        "Fiyatlarımız 2.500 TL'den başlar.",
+        auto,
+        30,
+    )
+    .await;
+    tiktok_text(&t, tt, "m-2", true, "Peki, ne zaman hazır olur?", None, 60).await;
+    t.model.answer(quote(1_250, "Teklifimiz 1.250 TL."));
+    job(&t, due(60)).await;
+    let requests = t.model.requests();
+    assert!(!requests.is_empty(), "the model is asked");
+    requests[0].system_workspace.clone()
+}
+
+/// TikTok's own automatic messages (a welcome message, an automatic reply: `auto_message_type`)
+/// are no person's: a price in one does not stop the automatic replies from quoting, as a price
+/// a person sent from the TikTok app does.
+#[tokio::test]
+async fn a_price_in_tiktoks_automatic_message_is_no_persons_but_one_from_the_tiktok_app_is() {
+    let person = "A person on the team already discussed the price in this conversation";
+    assert!(
+        !after_a_tiktok_price(Some("AUTO_REPLY"))
+            .await
+            .contains(person)
+    );
+    assert!(after_a_tiktok_price(None).await.contains(person));
 }

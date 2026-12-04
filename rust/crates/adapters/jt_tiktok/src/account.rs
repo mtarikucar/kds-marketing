@@ -84,6 +84,10 @@ pub(crate) async fn list_assets(
     if matches!(cred, Credential::OAuth { scopes, .. } if crate::ads::is_business(scopes)) {
         return crate::ads::list_assets(connector, cred).await;
     }
+    // A business account's messaging authorization reaches its direct messages.
+    if matches!(cred, Credential::OAuth { scopes, .. } if crate::messaging::is_dm(scopes)) {
+        return crate::messaging::list_assets(connector, cred).await;
+    }
     let token = token_of(cred, "list accounts")?;
     let me = identity(connector, token).await?;
     let mut public = Map::new();
@@ -116,6 +120,9 @@ pub(crate) async fn probe(
 ) -> ProbeResult {
     if public["kind_key"].as_str() == Some(crate::ads::ADS_KIND) {
         return crate::ads::probe(connector, cred, public).await;
+    }
+    if public["kind_key"].as_str() == Some(crate::messaging::DM_KIND) {
+        return crate::messaging::probe(connector, cred, public).await;
     }
     let started = Instant::now();
     let outcome = facts(connector, cred, public).await;

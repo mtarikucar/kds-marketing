@@ -357,12 +357,27 @@ async fn start_oauth_requires_a_configured_app_and_seals_the_pkce_verifier() {
             "linkedin_member" | "linkedin_page" => "linkedin",
             _ => "meta",
         };
+        // And the app the flow signs in with, so the panel names which one is missing.
+        let app = match kind {
+            "instagram" => "instagram",
+            "x" => "x",
+            "tiktok" => "tiktok",
+            "linkedin_member" | "linkedin_page" => "linkedin",
+            _ => "meta",
+        };
         assert_eq!(
             e.details,
-            json!({ "reason": "provider_app_not_configured", "provider": provider }),
+            json!({ "reason": "provider_app_not_configured", "provider": provider, "app": app }),
             "{kind}"
         );
     }
+    // TikTok's direct messages sign in with their own app: its absence names it.
+    let e = err(connector::start_oauth(&bare, o, start("tiktok_dm")).await);
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(
+        e.details,
+        json!({ "reason": "provider_app_not_configured", "provider": "tiktok", "app": "tiktok_dm" })
+    );
     // Instagram Login runs under the Instagram app; the other Meta kinds under the Meta app.
     let mut no_instagram = FakeAppConfig::with_all_apps();
     no_instagram.instagram = None;
@@ -532,6 +547,13 @@ async fn each_app_starts_and_exchanges_with_its_own_redirect_uri() {
             "tiktok-client-key",
             "https://panel.test/oauth/callback/tiktok",
         ),
+        // A business account's direct messages: their own app, their own redirect.
+        (
+            "tiktok_dm",
+            OAuthCallback::TiktokDm,
+            "tiktok-dm-app-id",
+            "https://panel.test/oauth/callback/tiktok_dm",
+        ),
         (
             "linkedin_member",
             OAuthCallback::Linkedin,
@@ -548,7 +570,7 @@ async fn each_app_starts_and_exchanges_with_its_own_redirect_uri() {
         );
         let oauth = match kind {
             "x" => &r.x_oauth,
-            "tiktok" => &r.tiktok_oauth,
+            "tiktok" | "tiktok_dm" => &r.tiktok_oauth,
             "linkedin_member" => &r.linkedin_oauth,
             _ => &r.meta_oauth,
         };
@@ -586,6 +608,7 @@ async fn each_app_starts_and_exchanges_with_its_own_redirect_uri() {
             ("x", Provider::X),
             ("tiktok", Provider::Tiktok),
             ("tiktok_ads", Provider::Tiktok),
+            ("tiktok_dm", Provider::Tiktok),
             ("linkedin", Provider::Linkedin),
             ("google", Provider::Google),
         ]
@@ -602,6 +625,11 @@ async fn each_app_starts_and_exchanges_with_its_own_redirect_uri() {
     assert_eq!(
         OAuthCallback::of_flow(Provider::Tiktok, "tiktok_ads"),
         Some(OAuthCallback::TiktokAds)
+    );
+    // And the third, a business account's direct messages (TikTok's Business Messaging API).
+    assert_eq!(
+        OAuthCallback::of_flow(Provider::Tiktok, "tiktok_dm"),
+        Some(OAuthCallback::TiktokDm)
     );
     assert_eq!(OAuthCallback::of_flow(Provider::Netgsm, "sms_line"), None);
     // Both LinkedIn kinds come back to the one LinkedIn callback.

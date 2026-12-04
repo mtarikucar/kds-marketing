@@ -34,7 +34,10 @@ use jt_app::ports::connectors::{
     PostMetrics, PrivateReceipt, PublicPoller, PublicSurface, PublicTarget, PublishReceipt,
     PublishRequest, PublishResolution, Publisher, RecentPost, Scheduled, SendReceipt,
     SmsConsentFilter, SmsSender, SubjectFacts, Telephony, TiktokAdsApp, TiktokApp, TiktokCreator,
-    Url, XApp,
+    TiktokDmApp, Url, XApp,
+};
+use jt_app::ports::connectors::{
+    ChatConversation, ChatRead, ChatReader, ConversationMedia, OutboundUpload,
 };
 use jt_connector::{ConnectorError, Credential, ProbeResult, Provider};
 use jt_tenancy::WorkspaceId;
@@ -60,6 +63,7 @@ pub struct FakeAppConfig {
     pub x: Option<XApp>,
     pub tiktok: Option<TiktokApp>,
     pub tiktok_ads: Option<TiktokAdsApp>,
+    pub tiktok_dm: Option<TiktokDmApp>,
     pub linkedin: Option<LinkedinApp>,
     pub google: Option<GoogleApp>,
     pub public_base_url: Option<Url>,
@@ -77,6 +81,7 @@ impl Default for FakeAppConfig {
             x: None,
             tiktok: None,
             tiktok_ads: None,
+            tiktok_dm: None,
             linkedin: None,
             google: None,
             public_base_url: Some(Url::parse(TEST_PUBLIC_BASE_URL).expect("a valid test URL")),
@@ -90,7 +95,7 @@ impl FakeAppConfig {
     /// Every app configured, with test values (`meta-app-id`/`meta-app-secret`, verify token
     /// `meta-verify-token`; `instagram-app-id`/`instagram-app-secret`;
     /// `x-client-id`/`x-client-secret`; `tiktok-client-key`/`tiktok-client-secret`;
-    /// `tiktok-ads-app-id`/`tiktok-ads-secret`;
+    /// `tiktok-ads-app-id`/`tiktok-ads-secret`; `tiktok-dm-app-id`/`tiktok-dm-secret`;
     /// `linkedin-client-id`/`linkedin-client-secret`, without the organization scopes;
     /// `google-client-id`/`google-client-secret`) and no optional Meta or LinkedIn settings.
     pub fn with_all_apps() -> Self {
@@ -122,6 +127,10 @@ impl FakeAppConfig {
             tiktok_ads: Some(TiktokAdsApp {
                 app_id: "tiktok-ads-app-id".into(),
                 secret: "tiktok-ads-secret".into(),
+            }),
+            tiktok_dm: Some(TiktokDmApp {
+                app_id: "tiktok-dm-app-id".into(),
+                secret: "tiktok-dm-secret".into(),
             }),
             linkedin: Some(LinkedinApp {
                 client_id: "linkedin-client-id".into(),
@@ -158,6 +167,10 @@ impl PlatformAppConfig for FakeAppConfig {
 
     fn tiktok_ads_app(&self) -> Option<TiktokAdsApp> {
         self.tiktok_ads.clone()
+    }
+
+    fn tiktok_dm_app(&self) -> Option<TiktokDmApp> {
+        self.tiktok_dm.clone()
     }
 
     fn linkedin_app(&self) -> Option<LinkedinApp> {
@@ -558,6 +571,25 @@ pub struct ScriptedConnector {
     /// [`ScriptedConnector::calls`].
     story: Script<Result<Option<Media>, ConnectorError>>,
     story_calls: Mutex<Vec<(String, String, usize)>>,
+    /// Files a conversation names by media id answer from here, `Ok(None)` when the script runs
+    /// dry; what was asked for (the ids, with the largest size allowed) is kept apart from
+    /// [`ScriptedConnector::calls`].
+    conversation_media: Script<Result<Option<Media>, ConnectorError>>,
+    conversation_media_calls: Mutex<Vec<(ConversationMedia, usize)>>,
+    /// Uploads (`MessagingSender::send_upload`) answer from the send script; what was sent (the
+    /// recipient and the file) is kept apart from [`ScriptedConnector::calls`].
+    upload_calls: Mutex<Vec<(String, OutboundUpload)>>,
+    /// Conversations read back answer from here, an empty read when the script runs dry; the
+    /// conversations asked for are kept apart from [`ScriptedConnector::calls`].
+    chat_read: Script<Result<ChatRead, ConnectorError>>,
+    chat_read_calls: Mutex<Vec<String>>,
+    /// The conversations listed as active answer from here, none when the script runs dry; what
+    /// was asked (since when, how many) is kept apart from [`ScriptedConnector::calls`].
+    chat_recent: Script<Result<Vec<ChatConversation>, ConnectorError>>,
+    chat_recent_calls: Mutex<Vec<(OffsetDateTime, usize)>>,
+    /// [`ChatReader::images_allowed`]'s answers; unscripted, an error (unknown).
+    chat_images: Script<Result<bool, ConnectorError>>,
+    chat_images_calls: Mutex<Vec<String>>,
     /// The WhatsApp Business app's one-time sharing answers from here, `Ok(None)` (the trait's
     /// default) when nothing is queued; the requests (their `public`'s external id, and what was
     /// asked) are kept apart from [`ScriptedConnector::calls`] (see
@@ -687,6 +719,15 @@ impl ScriptedConnector {
             webhook_media_calls: Mutex::default(),
             story: Script::default(),
             story_calls: Mutex::default(),
+            conversation_media: Script::default(),
+            conversation_media_calls: Mutex::default(),
+            upload_calls: Mutex::default(),
+            chat_read: Script::default(),
+            chat_read_calls: Mutex::default(),
+            chat_recent: Script::default(),
+            chat_recent_calls: Mutex::default(),
+            chat_images: Script::default(),
+            chat_images_calls: Mutex::default(),
             app_sync: Script::default(),
             app_sync_calls: Mutex::default(),
             set_status: Script::default(),
@@ -946,6 +987,49 @@ impl ScriptedConnector {
     /// The files named by a webhook's address asked for so far, in order.
     pub fn webhook_media_calls(&self) -> Vec<WebhookMediaCall> {
         lock(&self.webhook_media_calls).clone()
+    }
+
+    pub fn push_conversation_media(&self, result: Result<Option<Media>, ConnectorError>) {
+        self.conversation_media.push(result);
+    }
+
+    /// The files named within a conversation asked for so far, each with the largest size
+    /// allowed.
+    pub fn conversation_media_calls(&self) -> Vec<(ConversationMedia, usize)> {
+        lock(&self.conversation_media_calls).clone()
+    }
+
+    /// The uploads sent so far (`MessagingSender::send_upload`): the recipient and the file.
+    pub fn upload_calls(&self) -> Vec<(String, OutboundUpload)> {
+        lock(&self.upload_calls).clone()
+    }
+
+    pub fn push_chat_read(&self, result: Result<ChatRead, ConnectorError>) {
+        self.chat_read.push(result);
+    }
+
+    /// The conversations read back so far, in order.
+    pub fn chat_read_calls(&self) -> Vec<String> {
+        lock(&self.chat_read_calls).clone()
+    }
+
+    pub fn push_chat_recent(&self, result: Result<Vec<ChatConversation>, ConnectorError>) {
+        self.chat_recent.push(result);
+    }
+
+    /// The listings of active conversations asked for so far: since when, and how many at most.
+    pub fn chat_recent_calls(&self) -> Vec<(OffsetDateTime, usize)> {
+        lock(&self.chat_recent_calls).clone()
+    }
+
+    /// Scripts the next [`ChatReader::images_allowed`] answer.
+    pub fn push_chat_images(&self, result: Result<bool, ConnectorError>) {
+        self.chat_images.push(result);
+    }
+
+    /// The conversations [`ChatReader::images_allowed`] was asked about, in order.
+    pub fn chat_images_calls(&self) -> Vec<String> {
+        lock(&self.chat_images_calls).clone()
     }
 
     pub fn push_story(&self, result: Result<Option<Media>, ConnectorError>) {
@@ -1404,6 +1488,66 @@ impl MessagingSender for ScriptedConnector {
             max_bytes,
         ));
         self.story.try_next().unwrap_or(Ok(None))
+    }
+
+    async fn send_upload(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+        recipient_id: &str,
+        file: &OutboundUpload,
+    ) -> Result<SendReceipt, ConnectorError> {
+        lock(&self.upload_calls).push((recipient_id.to_owned(), file.clone()));
+        self.after_send().await;
+        // An upload answers from the same script as a text.
+        self.next(&self.send_text, "send_upload result")
+    }
+
+    async fn fetch_conversation_media(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+        file: &ConversationMedia,
+        max_bytes: usize,
+    ) -> Result<Option<Media>, ConnectorError> {
+        lock(&self.conversation_media_calls).push((file.clone(), max_bytes));
+        self.conversation_media.try_next().unwrap_or(Ok(None))
+    }
+}
+
+#[async_trait]
+impl ChatReader for ScriptedConnector {
+    async fn read_conversation(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+        conversation_id: &str,
+    ) -> Result<ChatRead, ConnectorError> {
+        lock(&self.chat_read_calls).push(conversation_id.to_owned());
+        self.chat_read.try_next().unwrap_or(Ok(ChatRead::default()))
+    }
+
+    async fn recent_conversations(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+        since: OffsetDateTime,
+        limit: usize,
+    ) -> Result<Vec<ChatConversation>, ConnectorError> {
+        lock(&self.chat_recent_calls).push((since, limit));
+        self.chat_recent.try_next().unwrap_or(Ok(Vec::new()))
+    }
+
+    async fn images_allowed(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+        conversation_id: &str,
+    ) -> Result<bool, ConnectorError> {
+        lock(&self.chat_images_calls).push(conversation_id.to_owned());
+        self.chat_images
+            .try_next()
+            .unwrap_or_else(|| Err(ConnectorError::permanent("images_allowed is unscripted")))
     }
 }
 
@@ -2140,6 +2284,13 @@ const PUBLISHING: &[Provider] = &[
 ];
 /// The providers whose adapters send direct messages and fetch lead-gen submissions (Meta).
 const META_ONLY: &[Provider] = &[Provider::Meta];
+
+/// The providers whose chat channels send messages ([`MessagingSender`]): Meta, and TikTok for
+/// a business account's direct messages.
+const MESSAGING: &[Provider] = &[Provider::Meta, Provider::Tiktok];
+
+/// The providers whose conversations are read back ([`ChatReader`]): TikTok.
+const CHAT_READERS: &[Provider] = &[Provider::Tiktok];
 /// The providers whose adapters build ad campaigns and switch their ads on and off (Meta,
 /// Google, LinkedIn, TikTok).
 const AD_PLATFORMS: &[Provider] = &[
@@ -2278,8 +2429,13 @@ impl ConnectorRegistry for ScriptedRegistry {
     }
 
     fn messaging(&self, provider: Provider) -> Option<Arc<dyn MessagingSender>> {
-        self.offered(provider, META_ONLY)
+        self.offered(provider, MESSAGING)
             .map(|c| c as Arc<dyn MessagingSender>)
+    }
+
+    fn chat_reader(&self, provider: Provider) -> Option<Arc<dyn ChatReader>> {
+        self.offered(provider, CHAT_READERS)
+            .map(|c| c as Arc<dyn ChatReader>)
     }
 
     fn ad_campaigns(&self, provider: Provider) -> Option<Arc<dyn AdCampaignWriter>> {

@@ -295,6 +295,9 @@ pub fn mask_personal(value: &mut Value) {
                             // A WhatsApp form's answers and an order's items (0062).
                             | "response_json"
                             | "product_items"
+                            // A TikTok direct message's conversation (0066): what reads the
+                            // person's messages back from TikTok.
+                            | "tiktok_conversation"
                     )
                 {
                     *value = json!("");

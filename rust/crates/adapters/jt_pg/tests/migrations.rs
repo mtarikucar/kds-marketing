@@ -55,8 +55,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0065_inbox_latest_first`.
-const MIGRATIONS: i64 = 65;
+/// Migrations `0001_foundation` through `0066_tiktok_direct_messages`.
+const MIGRATIONS: i64 = 66;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -274,6 +274,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0066_tiktok_direct_messages",
         "0065_inbox_latest_first",
         "0064_mcp_oauth",
         "0063_email_files_by_their_bytes",
@@ -1413,6 +1414,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0063_email_files_by_their_bytes.up.sql"),
         include_str!("../../../../migrations/0064_mcp_oauth.up.sql"),
         include_str!("../../../../migrations/0065_inbox_latest_first.up.sql"),
+        include_str!("../../../../migrations/0066_tiktok_direct_messages.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1450,6 +1452,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0066_tiktok_direct_messages.down.sql"),
         include_str!("../../../../migrations/0065_inbox_latest_first.down.sql"),
         include_str!("../../../../migrations/0064_mcp_oauth.down.sql"),
         include_str!("../../../../migrations/0063_email_files_by_their_bytes.down.sql"),
@@ -2922,6 +2925,13 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "TikTok direct messages 0066",
+        "0066_tiktok_direct_messages",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -4900,6 +4910,13 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     going_back_as_documented(
         &db.pool,
         &docs,
+        "TikTok direct messages 0066",
+        "0066_tiktok_direct_messages",
+    )
+    .await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
         "inbox latest first 0065",
         "0065_inbox_latest_first",
     )
@@ -4926,7 +4943,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 4);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 5);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<(Uuid, String)> = sqlx::query_as(
         "select id, kind from message_media where workspace_id = $1 order by position",
@@ -5032,6 +5049,13 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
     going_back_as_documented(
         &db.pool,
         &docs,
+        "TikTok direct messages 0066",
+        "0066_tiktok_direct_messages",
+    )
+    .await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
         "inbox latest first 0065",
         "0065_inbox_latest_first",
     )
@@ -5051,7 +5075,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 3);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 4);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<Uuid> = sqlx::query_scalar(
         "select id from message_media where workspace_id = $1 order by position",
@@ -5137,6 +5161,13 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
     going_back_as_documented(
         &db.pool,
         &docs,
+        "TikTok direct messages 0066",
+        "0066_tiktok_direct_messages",
+    )
+    .await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
         "inbox latest first 0065",
         "0065_inbox_latest_first",
     )
@@ -5149,7 +5180,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 2);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 3);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: i64 = sqlx::query_scalar("select count(*) from mail_files where workspace_id = $1")
         .bind(f.ws.as_uuid())
@@ -5243,13 +5274,20 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
     going_back_as_documented(
         &db.pool,
         &docs,
+        "TikTok direct messages 0066",
+        "0066_tiktok_direct_messages",
+    )
+    .await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
         "inbox latest first 0065",
         "0065_inbox_latest_first",
     )
     .await;
     going_back_as_documented(&db.pool, &docs, "MCP OAuth 0064", "0064_mcp_oauth").await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 2);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 3);
     assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 4);
     let mut t = uow.tenant(ws).await.unwrap();
     let keys = t.api_keys().list().await.unwrap();
@@ -5314,12 +5352,19 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
     going_back_as_documented(
         &db.pool,
         &docs,
+        "TikTok direct messages 0066",
+        "0066_tiktok_direct_messages",
+    )
+    .await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
         "inbox latest first 0065",
         "0065_inbox_latest_first",
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 1);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 2);
     for index in INDEXES {
         assert!(!index_exists(&db.pool, index).await, "{index}");
     }
@@ -5333,4 +5378,216 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
         assert!(index_exists(&db.pool, index).await, "{index}");
     }
     assert_eq!(rows(db.pool.clone()).await, before);
+}
+
+/// `0066_tiktok_direct_messages` lets a TikTok Business Messaging sign-in be a pending flow, and
+/// lets a person's erasure find a `tiktok_dm` capability's events (by `sender.id` and
+/// `recipient.id`, scoped to the account) and mask their conversation id. It writes no row. Its
+/// down is refused while a `tiktok_dm` identity is stored, keeps the widened check while such a
+/// flow is pending, and otherwise puts 0065's schema back; both repeat.
+#[tokio::test]
+async fn tiktok_direct_messages_goes_back_to_what_0065_reads() {
+    use jt_app::ports::UnitOfWork;
+    use jt_inbox::{Identity, IdentityChannel, IdentityId};
+    const CHECK_VIOLATION: &str = "23514";
+    let db = TestDb::new().await; // already migrated up, 0066 included
+    let dir = migrations_dir();
+    let up = std::fs::read_to_string(dir.join("0066_tiktok_direct_messages.up.sql")).unwrap();
+    let down = std::fs::read_to_string(dir.join("0066_tiktok_direct_messages.down.sql")).unwrap();
+    let uow = std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone()));
+    let f = jt_testkit::inbox_contract::Fixture::new(uow.clone()).await;
+    let cap = f.account("tiktok_dm", "biz-open-id-1").await;
+    let person = f.insert_person("TikTok customer").await;
+    let identity = IdentityId::new_v7();
+    let mut r = uow.tenant(f.ws).await.unwrap();
+    r.identities()
+        .insert(Identity {
+            id: identity,
+            workspace_id: f.ws,
+            person_id: person.id,
+            channel: IdentityChannel::TiktokDm,
+            value_normalized: "biz-open-id-1:user-1".into(),
+            value_display: "user-1".into(),
+            active: true,
+            first_seen_at: jt_testkit::fakes::FIXED_NOW,
+        })
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    // A customer's message and the business's own, as the adapter stores them.
+    let payloads = [
+        serde_json::json!({"surface": "tiktok_dm", "message_id": "m-1",
+            "tiktok_conversation": "conv-1", "type": "TEXT", "text": "Merhaba",
+            "sender": {"id": "user-1", "role": "PERSONAL_ACCOUNT"},
+            "recipient": {"id": "biz-open-id-1", "role": "BUSINESS_ACCOUNT"}}),
+        serde_json::json!({"surface": "tiktok_dm", "message_id": "m-2",
+            "tiktok_conversation": "conv-1", "type": "IMAGE", "image": {"media_id": "v1"},
+            "sender": {"id": "biz-open-id-1", "role": "BUSINESS_ACCOUNT"},
+            "recipient": {"id": "user-1", "role": "PERSONAL_ACCOUNT"}}),
+    ];
+    let mut tx = TenantTx::begin(&db.pool, f.ws).await.unwrap();
+    for (n, payload) in payloads.iter().enumerate() {
+        sqlx::query(
+            "insert into inbound_events(id,workspace_id,capability_id,provider,external_id,kind,payload,received_at) \
+             values($1,$2,$3,'tiktok',$4,'message',$5,now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(f.ws.as_uuid())
+        .bind(cap.as_uuid())
+        .bind(format!("tiktok-dm:m-{n}"))
+        .bind(payload)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let found = || {
+        let pool = db.pool.clone();
+        let payloads = payloads.clone();
+        async move {
+            let mut tx = TenantTx::begin(&pool, f.ws).await.unwrap();
+            let mut found = vec![];
+            for payload in &payloads {
+                let hit: Option<bool> =
+                    sqlx::query_scalar("select inbox_event_person($1,$2,$3,$4)")
+                        .bind(f.ws.as_uuid())
+                        .bind(cap.as_uuid())
+                        .bind(payload)
+                        .bind(person.id.as_uuid())
+                        .fetch_one(tx.conn())
+                        .await
+                        .unwrap();
+                found.push(hit == Some(true));
+            }
+            found
+        }
+    };
+    // Whether the mask takes the conversation id (`true`, this migration's) or keeps it (0065's).
+    let current = || {
+        let pool = db.pool.clone();
+        let first = payloads[0].clone();
+        async move {
+            let masked: serde_json::Value = sqlx::query_scalar("select inbox_mask_personal($1)")
+                .bind(&first)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            // Whatever the version, what names the person goes, and the ids of the message stay.
+            assert_eq!(masked["sender"], "");
+            assert_eq!(masked["text"], "");
+            assert_eq!(masked["message_id"], "m-1");
+            assert_eq!(masked["surface"], "tiktok_dm");
+            masked["tiktok_conversation"] == ""
+        }
+    };
+    let pending = |app: &'static str| {
+        let pool = db.pool.clone();
+        let (ws, owner) = (f.ws, f.user);
+        async move {
+            let mut tx = TenantTx::begin(&pool, ws).await.unwrap();
+            let result = sqlx::query(
+                "insert into oauth_pending(id,workspace_id,provider,kind_key,app,state_hash,\
+                 started_by,assets_public,expires_at,created_at) \
+                 values($1,$2,'tiktok','tiktok_dm',$3,$4,$5,'[]',now(),now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(ws.as_uuid())
+            .bind(app)
+            .bind(Uuid::now_v7().to_string())
+            .bind(owner.as_uuid())
+            .execute(tx.conn())
+            .await;
+            match result {
+                Ok(_) => {
+                    tx.commit().await.unwrap();
+                    None
+                }
+                Err(e) => {
+                    tx.rollback().await.unwrap();
+                    e.as_database_error()
+                        .and_then(|d| d.code())
+                        .map(|c| c.into_owned())
+                }
+            }
+        }
+    };
+    let clear = || {
+        let pool = db.pool.clone();
+        let ws = f.ws;
+        async move {
+            let mut tx = TenantTx::begin(&pool, ws).await.unwrap();
+            sqlx::query("delete from oauth_pending")
+                .execute(tx.conn())
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
+    };
+    assert!(current().await);
+    assert_eq!(found().await, [true; 2]);
+    assert_eq!(pending("tiktok_dm").await, None);
+    assert_eq!(
+        pending("tiktok_chat").await.as_deref(),
+        Some(CHECK_VIOLATION)
+    );
+    // While the identity is stored, the down is refused and changes nothing.
+    let refused = sqlx::raw_sql(&down)
+        .execute(&db.pool)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.contains("tiktok direct messages rollback refused"),
+        "{refused}"
+    );
+    assert!(current().await);
+    assert_eq!(found().await, [true; 2]);
+    let mut tx = TenantTx::begin(&db.pool, f.ws).await.unwrap();
+    sqlx::query("delete from identities where workspace_id = $1 and id = $2")
+        .bind(f.ws.as_uuid())
+        .bind(identity.as_uuid())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let rows = || {
+        let pool = db.pool.clone();
+        let ws = f.ws;
+        async move {
+            let mut tx = TenantTx::begin(&pool, ws).await.unwrap();
+            let v: serde_json::Value = sqlx::query_scalar(
+                "select coalesce(jsonb_agg(to_jsonb(t) order by t.id), '[]') from inbound_events t \
+                 where workspace_id = $1",
+            )
+            .bind(ws.as_uuid())
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+            v
+        }
+    };
+    let before = rows().await;
+    // Down while a flow is pending: the functions go back, the widened check stays.
+    for _ in 0..2 {
+        sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
+        assert!(!current().await);
+        assert_eq!(pending("tiktok_dm").await, None);
+        assert_eq!(rows().await, before);
+    }
+    // Down once none is pending: the check is 0042's again, twice over.
+    clear().await;
+    for _ in 0..2 {
+        sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
+        assert_eq!(pending("tiktok_dm").await.as_deref(), Some(CHECK_VIOLATION));
+        assert_eq!(pending("tiktok_ads").await, None);
+        clear().await;
+    }
+    // Up, twice: everything is back, and no row changed.
+    for _ in 0..2 {
+        sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
+        assert!(current().await);
+        assert_eq!(pending("tiktok_dm").await, None);
+        assert_eq!(rows().await, before);
+    }
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL);
 }

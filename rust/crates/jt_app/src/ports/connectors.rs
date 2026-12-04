@@ -158,6 +158,28 @@ impl fmt::Debug for TiktokAdsApp {
     }
 }
 
+/// The platform's TikTok Business Messaging app: a TikTok for Business developer app (registered
+/// at TikTok's API for Business portal, `business-api.tiktok.com`) that TikTok granted Business
+/// Messaging access, which a TikTok business account authorizes to read and send its direct
+/// messages. Another app than the TikTok app accounts post through (Login Kit); it may be the
+/// same developer app as the ads one ([`TiktokAdsApp`]) when TikTok granted that app Business
+/// Messaging too, configured apart all the same. Its secret also signs the webhooks TikTok sends
+/// for it. `Debug` masks the secret.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TiktokDmApp {
+    pub app_id: String,
+    pub secret: String,
+}
+
+impl fmt::Debug for TiktokDmApp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TiktokDmApp")
+            .field("app_id", &self.app_id)
+            .field("secret", &Masked)
+            .finish()
+    }
+}
+
 /// The platform's LinkedIn app (Sign In with LinkedIn using OpenID Connect, Share on LinkedIn
 /// and, once LinkedIn approves each, the Community Management API and the Advertising API).
 /// `Debug` masks the client secret.
@@ -228,6 +250,11 @@ pub trait PlatformAppConfig: Send + Sync {
     fn tiktok_ads_app(&self) -> Option<TiktokAdsApp> {
         None
     }
+    /// The TikTok Business Messaging app; `None` (the default) while it is not configured, and
+    /// then `tiktok_dm` cannot be connected and its webhook takes nothing.
+    fn tiktok_dm_app(&self) -> Option<TiktokDmApp> {
+        None
+    }
     /// The LinkedIn app; `None` (the default) while it is not configured.
     fn linkedin_app(&self) -> Option<LinkedinApp> {
         None
@@ -270,6 +297,7 @@ pub trait PlatformAppConfig: Send + Sync {
 /// | `x` | the X app | `x`, `x_ads` (the latter only with the ad scopes) | the same |
 /// | `tiktok` | the TikTok app | `tiktok` | `tiktok` |
 /// | `tiktok_ads` | the TikTok for Business app | `tiktok_ads` | `tiktok_ads` |
+/// | `tiktok_dm` | the TikTok Business Messaging app | `tiktok_dm` | `tiktok_dm` |
 /// | `linkedin` | the LinkedIn app | `linkedin_member`, `linkedin_page` (the latter only with the organization scopes) | the same |
 /// | `google` | the Google app | `google_ads` | `google_ads` |
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -280,6 +308,7 @@ pub enum OAuthCallback {
     X,
     Tiktok,
     TiktokAds,
+    TiktokDm,
     Linkedin,
     Google,
 }
@@ -293,13 +322,14 @@ impl OAuthCallback {
             OAuthCallback::X,
             OAuthCallback::Tiktok,
             OAuthCallback::TiktokAds,
+            OAuthCallback::TiktokDm,
             OAuthCallback::Linkedin,
             OAuthCallback::Google,
         ]
     }
 
     /// The redirect URI's last segment, also what is stored: `meta`, `instagram`, `x`, `tiktok`,
-    /// `tiktok_ads`, `linkedin` or `google`.
+    /// `tiktok_ads`, `tiktok_dm`, `linkedin` or `google`.
     pub fn key(self) -> &'static str {
         match self {
             OAuthCallback::Meta => "meta",
@@ -307,6 +337,7 @@ impl OAuthCallback {
             OAuthCallback::X => "x",
             OAuthCallback::Tiktok => "tiktok",
             OAuthCallback::TiktokAds => "tiktok_ads",
+            OAuthCallback::TiktokDm => "tiktok_dm",
             OAuthCallback::Linkedin => "linkedin",
             OAuthCallback::Google => "google",
         }
@@ -325,7 +356,9 @@ impl OAuthCallback {
         match self {
             OAuthCallback::Meta | OAuthCallback::Instagram => Provider::Meta,
             OAuthCallback::X => Provider::X,
-            OAuthCallback::Tiktok | OAuthCallback::TiktokAds => Provider::Tiktok,
+            OAuthCallback::Tiktok | OAuthCallback::TiktokAds | OAuthCallback::TiktokDm => {
+                Provider::Tiktok
+            }
             OAuthCallback::Linkedin => Provider::Linkedin,
             OAuthCallback::Google => Provider::Google,
         }
@@ -339,6 +372,7 @@ impl OAuthCallback {
             Provider::Meta => Some(OAuthCallback::Meta),
             Provider::X => Some(OAuthCallback::X),
             Provider::Tiktok if kind_key == "tiktok_ads" => Some(OAuthCallback::TiktokAds),
+            Provider::Tiktok if kind_key == "tiktok_dm" => Some(OAuthCallback::TiktokDm),
             Provider::Tiktok => Some(OAuthCallback::Tiktok),
             Provider::Linkedin => Some(OAuthCallback::Linkedin),
             Provider::Google => Some(OAuthCallback::Google),
@@ -358,13 +392,14 @@ pub enum OAuthApp {
     X(XApp),
     Tiktok(TiktokApp),
     TiktokAds(TiktokAdsApp),
+    TiktokDm(TiktokDmApp),
     Linkedin(LinkedinApp),
     Google(GoogleApp),
 }
 
 impl OAuthApp {
     /// The public client id: the Meta or Instagram app id, the X, LinkedIn or Google client id,
-    /// the TikTok client key, or the TikTok for Business app id.
+    /// the TikTok client key, or the TikTok for Business (ads or messaging) app id.
     pub fn client_id(&self) -> &str {
         match self {
             OAuthApp::Meta(app) => &app.app_id,
@@ -372,6 +407,7 @@ impl OAuthApp {
             OAuthApp::X(app) => &app.client_id,
             OAuthApp::Tiktok(app) => &app.client_key,
             OAuthApp::TiktokAds(app) => &app.app_id,
+            OAuthApp::TiktokDm(app) => &app.app_id,
             OAuthApp::Linkedin(app) => &app.client_id,
             OAuthApp::Google(app) => &app.client_id,
         }
@@ -385,6 +421,7 @@ impl OAuthApp {
             OAuthApp::X(app) => &app.client_secret,
             OAuthApp::Tiktok(app) => &app.client_secret,
             OAuthApp::TiktokAds(app) => &app.secret,
+            OAuthApp::TiktokDm(app) => &app.secret,
             OAuthApp::Linkedin(app) => &app.client_secret,
             OAuthApp::Google(app) => &app.client_secret,
         }
@@ -1575,6 +1612,146 @@ pub trait MessagingSender: Send + Sync {
         let _ = (public, url, max_bytes);
         Ok(None)
     }
+    /// Sends `file` to `recipient_id` by handing the provider its bytes (read from the file store
+    /// for this send, never stored apart): the channels whose provider takes an upload rather
+    /// than an address it fetches (TikTok's Business Messaging API: the image is uploaded first,
+    /// then sent by the media id the upload answers). A file the provider would refuse (its kind,
+    /// its type, its size, a conversation that takes none) is refused before anything is sent
+    /// (`Permanent`); the default refuses every upload.
+    async fn send_upload(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        recipient_id: &str,
+        file: &OutboundUpload,
+    ) -> Result<SendReceipt, ConnectorError> {
+        let _ = (cred, public, recipient_id, file);
+        Err(ConnectorError::permanent(
+            "this channel takes no uploaded files",
+        ))
+    }
+    /// The file a message of a conversation names by the provider's media id (`file`: TikTok's
+    /// conversation, message and media ids, which its download call takes together), one a
+    /// person sent to the capability or the business sent (`public` as [`Connector::probe`] gets
+    /// it), read in memory: at most `max_bytes`, else an error before more is read. `None`, the
+    /// default, for a provider or a kind that gives none. What comes back is never stored,
+    /// logged or quoted in an error.
+    async fn fetch_conversation_media(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        file: &ConversationMedia,
+        max_bytes: usize,
+    ) -> Result<Option<Media>, ConnectorError> {
+        let _ = (cred, public, file, max_bytes);
+        Ok(None)
+    }
+}
+
+/// Reads a chat channel's conversations back from its provider, for a channel whose webhooks are
+/// only a hint that something changed (TikTok's Business Messaging API: a delivery names the
+/// conversation, and its messages are read with the account's own token, never taken from the
+/// delivery).
+#[async_trait]
+pub trait ChatReader: Send + Sync {
+    /// The most recent messages of conversation `conversation_id` of the capability (`public` as
+    /// [`Connector::probe`] gets it), each an inbound event draft (a customer's
+    /// [`jt_connector::EventKind::Message`], the account's own
+    /// [`jt_connector::EventKind::MessageEcho`]) keyed by the provider's message id, told apart
+    /// by the account's own id; a message of neither side, or of another conversation, is left
+    /// out and counted ([`ChatRead::foreign`]).
+    async fn read_conversation(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        conversation_id: &str,
+    ) -> Result<ChatRead, ConnectorError>;
+    /// The capability's conversations the provider lists as active at or after `since`, newest
+    /// first, at most `limit`. A list the provider keeps apart that fails (TikTok's two
+    /// conversation types) leaves the other's conversations listed; all of them failing is the
+    /// error.
+    async fn recent_conversations(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        since: OffsetDateTime,
+        limit: usize,
+    ) -> Result<Vec<ChatConversation>, ConnectorError>;
+    /// Whether the business may send images in conversation `conversation_id`, as the provider
+    /// answers now.
+    async fn images_allowed(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        conversation_id: &str,
+    ) -> Result<bool, ConnectorError>;
+}
+
+/// What reading one conversation back found ([`ChatReader::read_conversation`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChatRead {
+    /// Its most recent messages, as inbound event drafts, oldest first.
+    pub drafts: Vec<InboundEventDraft>,
+    /// How many messages of the provider's answer were left out: written neither by nor to the
+    /// account, or naming another conversation than the one asked for (whose id came from an
+    /// untrusted hint).
+    pub foreign: usize,
+}
+
+/// A conversation a provider lists as active ([`ChatReader::recent_conversations`]): its id and
+/// when its last message was written. `Debug` leaves the id out.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ChatConversation {
+    pub id: String,
+    pub updated_at: OffsetDateTime,
+}
+
+impl fmt::Debug for ChatConversation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChatConversation")
+            .field("updated_at", &self.updated_at)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A file a message names by the provider's media id within a conversation
+/// ([`MessagingSender::fetch_conversation_media`]): read from the stored inbound event when it is
+/// fetched, never kept apart from it. Its `Debug` shows none of the ids.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ConversationMedia {
+    pub conversation_id: String,
+    pub message_id: String,
+    pub media_id: String,
+    /// What the file is kept as: an image or a video.
+    pub kind: crate::ports::message_media::MediaKind,
+}
+
+impl fmt::Debug for ConversationMedia {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ConversationMedia")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A file [`MessagingSender::send_upload`] sends: what it goes out as, the type its bytes were
+/// found to be, its name, and its bytes. `Debug` shows neither the name nor the bytes.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OutboundUpload {
+    pub kind: OutboundFileKind,
+    pub mime: String,
+    pub filename: String,
+    pub bytes: Vec<u8>,
+}
+
+impl fmt::Debug for OutboundUpload {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OutboundUpload")
+            .field("kind", &self.kind)
+            .field("mime", &self.mime)
+            .field("bytes", &self.bytes.len())
+            .finish_non_exhaustive()
+    }
 }
 
 /// The hosts an address a Meta webhook names may be on for its file to be fetched, an exact name
@@ -2401,6 +2578,12 @@ pub trait ConnectorRegistry: Send + Sync {
     }
     /// The public items' poll; `None`, the default, for a provider without one.
     fn public_poller(&self, provider: Provider) -> Option<Arc<dyn PublicPoller>> {
+        let _ = provider;
+        None
+    }
+    /// The read-back of a chat channel's conversations; `None`, the default, for a provider
+    /// whose webhooks carry its messages (Meta) or that has no chat channel.
+    fn chat_reader(&self, provider: Provider) -> Option<Arc<dyn ChatReader>> {
         let _ = provider;
         None
     }

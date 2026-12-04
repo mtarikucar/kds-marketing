@@ -263,6 +263,29 @@ describe('OAuthCallbackPage', () => {
     expect([...new URLSearchParams(completion[0].search).entries()]).toEqual([['state', 's'], ['code', 'the-code']]);
   });
 
+  it('completes a TikTok messages flow with its auth_code before any other code, and with code when TikTok names only that', async () => {
+    const path = '/api/connectors/oauth/callback/tiktok_dm';
+    for (const [search, code] of [
+      ['state=s&auth_code=the-auth-code', 'the-auth-code'],
+      ['state=s&code=not-the-code&auth_code=the-auth-code', 'the-auth-code'],
+      ['state=s&code=the-code', 'the-code'],
+    ]) {
+      const calls = mockFetch({
+        'GET /api/auth/me': me,
+        [`GET ${path}`]: {
+          pending_id: PENDING_ID,
+          assets: [{ kind_key: 'tiktok_dm', external_id: 'open-dm-1', name: '@figurunicaa', public: {} }],
+        },
+      });
+      const view = renderAt(`/oauth/callback/tiktok_dm?${search}`);
+      expect(await screen.findByRole('checkbox', { name: /@figurunicaa/ })).toBeInTheDocument();
+      const completion = calls.filter((c) => c.path === path);
+      expect(completion).toHaveLength(1);
+      expect([...new URLSearchParams(completion[0].search).entries()]).toEqual([['state', 's'], ['code', code]]);
+      view.unmount();
+    }
+  });
+
   it('refuses a callback address the panel does not know, without asking the API', async () => {
     const calls = mockFetch({ 'GET /api/auth/me': me });
     renderAt('/oauth/callback/netgsm?state=s&code=c');

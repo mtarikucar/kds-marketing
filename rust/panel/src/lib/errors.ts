@@ -125,6 +125,9 @@ export function errorMessage(t: TFunction, err: unknown): string {
     case 'person_merged':
     case 'executor_changed':
     case 'human_holds_conversation':
+    case 'tiktok_no_customer_message':
+    case 'tiktok_message_limit':
+    case 'text_too_long_for_channel':
     case 'capability_down':
     case 'owner_or_manager_required':
     case 'terminal':
@@ -157,7 +160,9 @@ export function errorMessage(t: TFunction, err: unknown): string {
     case 'version_moved':
       return t('errors.versionMoved');
     case 'provider_app_not_configured':
-      return t('errors.providerAppMissing');
+      // TikTok's direct messages run under their own app, which a server may lack while its
+      // posting app is set up.
+      return err.details.app === 'tiktok_dm' ? t('errors.providerAppMissingTiktokDm') : t('errors.providerAppMissing');
     case 'public_base_url_not_configured':
       return t('errors.publicUrlMissing');
     case 'use_set_credentials':

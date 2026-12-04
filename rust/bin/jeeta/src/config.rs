@@ -20,8 +20,8 @@ use std::str::FromStr;
 
 use axum::http::uri::Authority;
 use jt_app::ports::connectors::{
-    GoogleApp, InstagramApp, LinkedinApp, MetaApp, PlatformAppConfig, TiktokAdsApp, TiktokApp, Url,
-    XApp,
+    GoogleApp, InstagramApp, LinkedinApp, MetaApp, PlatformAppConfig, TiktokAdsApp, TiktokApp,
+    TiktokDmApp, Url, XApp,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -120,6 +120,14 @@ pub const TIKTOK_CLIENT_SECRET: &str = "JEETA_TIKTOK_CLIENT_SECRET";
 pub const TIKTOK_ADS_APP_ID: &str = "JEETA_TIKTOK_ADS_APP_ID";
 /// The TikTok for Business app's secret; set together with [`TIKTOK_ADS_APP_ID`].
 pub const TIKTOK_ADS_SECRET: &str = "JEETA_TIKTOK_ADS_SECRET";
+/// The platform's TikTok Business Messaging app (a TikTok for Business developer app TikTok
+/// granted Business Messaging access): its app id. Configured apart from the two apps above (it
+/// may hold the same values as the ads app when TikTok granted that app Business Messaging).
+/// Without it, `tiktok_dm` cannot be connected and `/hooks/tiktok_dm` takes nothing.
+pub const TIKTOK_DM_APP_ID: &str = "JEETA_TIKTOK_DM_APP_ID";
+/// The TikTok Business Messaging app's secret; set together with [`TIKTOK_DM_APP_ID`]. It also
+/// checks the signature of that app's webhooks, when TikTok signs them.
+pub const TIKTOK_DM_SECRET: &str = "JEETA_TIKTOK_DM_SECRET";
 /// The platform's LinkedIn app (Sign In with LinkedIn using OpenID Connect, Share on LinkedIn)
 /// client id.
 pub const LINKEDIN_CLIENT_ID: &str = "JEETA_LINKEDIN_CLIENT_ID";
@@ -208,6 +216,8 @@ const VARS: &[&str] = &[
     TIKTOK_CLIENT_SECRET,
     TIKTOK_ADS_APP_ID,
     TIKTOK_ADS_SECRET,
+    TIKTOK_DM_APP_ID,
+    TIKTOK_DM_SECRET,
     LINKEDIN_CLIENT_ID,
     LINKEDIN_CLIENT_SECRET,
     LINKEDIN_ORG_SCOPES,
@@ -309,6 +319,7 @@ pub struct EnvPlatformApps {
     x: Option<XApp>,
     tiktok: Option<TiktokApp>,
     tiktok_ads: Option<TiktokAdsApp>,
+    tiktok_dm: Option<TiktokDmApp>,
     linkedin: Option<LinkedinApp>,
     google: Option<GoogleApp>,
     public_base_url: Option<Url>,
@@ -320,7 +331,7 @@ pub struct EnvPlatformApps {
 
 impl EnvPlatformApps {
     /// The keys of the configured apps, for the start log: `meta`, `instagram`, `x`, `tiktok`,
-    /// `tiktok_ads`, `linkedin`, `google`.
+    /// `tiktok_ads`, `tiktok_dm`, `linkedin`, `google`.
     pub fn configured(&self) -> Vec<&'static str> {
         [
             ("meta", self.meta.is_some()),
@@ -328,6 +339,7 @@ impl EnvPlatformApps {
             ("x", self.x.is_some()),
             ("tiktok", self.tiktok.is_some()),
             ("tiktok_ads", self.tiktok_ads.is_some()),
+            ("tiktok_dm", self.tiktok_dm.is_some()),
             ("linkedin", self.linkedin.is_some()),
             ("google", self.google.is_some()),
         ]
@@ -345,6 +357,7 @@ impl fmt::Debug for EnvPlatformApps {
             .field("x", &self.x)
             .field("tiktok", &self.tiktok)
             .field("tiktok_ads", &self.tiktok_ads)
+            .field("tiktok_dm", &self.tiktok_dm)
             .field("linkedin", &self.linkedin)
             .field("google", &self.google)
             .field(
@@ -376,6 +389,10 @@ impl PlatformAppConfig for EnvPlatformApps {
 
     fn tiktok_ads_app(&self) -> Option<TiktokAdsApp> {
         self.tiktok_ads.clone()
+    }
+
+    fn tiktok_dm_app(&self) -> Option<TiktokDmApp> {
+        self.tiktok_dm.clone()
     }
 
     fn linkedin_app(&self) -> Option<LinkedinApp> {
@@ -822,6 +839,8 @@ fn parse_apps<'a>(get: &impl Fn(&str) -> Option<&'a str>) -> Result<EnvPlatformA
         });
     let tiktok_ads = pair(&get, TIKTOK_ADS_APP_ID, TIKTOK_ADS_SECRET)?
         .map(|(app_id, secret)| TiktokAdsApp { app_id, secret });
+    let tiktok_dm = pair(&get, TIKTOK_DM_APP_ID, TIKTOK_DM_SECRET)?
+        .map(|(app_id, secret)| TiktokDmApp { app_id, secret });
     let linkedin = match pair(&get, LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET)? {
         Some((client_id, client_secret)) => {
             let api_version = value(LINKEDIN_API_VERSION)
@@ -876,6 +895,7 @@ fn parse_apps<'a>(get: &impl Fn(&str) -> Option<&'a str>) -> Result<EnvPlatformA
         || x.is_some()
         || tiktok.is_some()
         || tiktok_ads.is_some()
+        || tiktok_dm.is_some()
         || linkedin.is_some()
         || google.is_some();
     if any_app && public_base_url.is_none() {
@@ -891,6 +911,7 @@ fn parse_apps<'a>(get: &impl Fn(&str) -> Option<&'a str>) -> Result<EnvPlatformA
         x,
         tiktok,
         tiktok_ads,
+        tiktok_dm,
         linkedin,
         google,
         public_base_url,
@@ -1460,6 +1481,8 @@ mod tests {
         (TIKTOK_CLIENT_SECRET, "TT-SECRET-SENTINEL"),
         (TIKTOK_ADS_APP_ID, "tta-id-1"),
         (TIKTOK_ADS_SECRET, "TTA-SECRET-SENTINEL"),
+        (TIKTOK_DM_APP_ID, "ttd-id-1"),
+        (TIKTOK_DM_SECRET, "TTD-SECRET-SENTINEL"),
         (LINKEDIN_CLIENT_ID, "li-id-1"),
         (LINKEDIN_CLIENT_SECRET, "LI-SECRET-SENTINEL"),
         (GOOGLE_CLIENT_ID, "g-id-1"),
@@ -1474,6 +1497,7 @@ mod tests {
         "IG-SECRET-SENTINEL",
         "X-SECRET-SENTINEL",
         "TT-SECRET-SENTINEL",
+        "TTD-SECRET-SENTINEL",
         "LI-SECRET-SENTINEL",
         "G-SECRET-SENTINEL",
     ];
@@ -1495,6 +1519,7 @@ mod tests {
                 "x",
                 "tiktok",
                 "tiktok_ads",
+                "tiktok_dm",
                 "linkedin",
                 "google"
             ]
@@ -1513,6 +1538,11 @@ mod tests {
         assert_eq!(
             (tiktok_ads.app_id.as_str(), tiktok_ads.secret.as_str()),
             ("tta-id-1", "TTA-SECRET-SENTINEL")
+        );
+        let tiktok_dm = all.apps.tiktok_dm_app().unwrap();
+        assert_eq!(
+            (tiktok_dm.app_id.as_str(), tiktok_dm.secret.as_str()),
+            ("ttd-id-1", "TTD-SECRET-SENTINEL")
         );
         let linkedin = all.apps.linkedin_app().unwrap();
         assert_eq!(
@@ -1584,6 +1614,8 @@ mod tests {
             ((TIKTOK_CLIENT_SECRET, "HALF-SENTINEL"), TIKTOK_CLIENT_KEY),
             ((TIKTOK_ADS_APP_ID, "tta-id-1"), TIKTOK_ADS_SECRET),
             ((TIKTOK_ADS_SECRET, "HALF-SENTINEL"), TIKTOK_ADS_APP_ID),
+            ((TIKTOK_DM_APP_ID, "ttd-id-1"), TIKTOK_DM_SECRET),
+            ((TIKTOK_DM_SECRET, "HALF-SENTINEL"), TIKTOK_DM_APP_ID),
             ((GOOGLE_CLIENT_ID, "g-id-1"), GOOGLE_CLIENT_SECRET),
             ((GOOGLE_CLIENT_SECRET, "HALF-SENTINEL"), GOOGLE_CLIENT_ID),
             ((LINKEDIN_CLIENT_ID, "li-id-1"), LINKEDIN_CLIENT_SECRET),
@@ -1687,6 +1719,8 @@ mod tests {
             (TIKTOK_CLIENT_SECRET, ""),
             (TIKTOK_ADS_APP_ID, ""),
             (TIKTOK_ADS_SECRET, ""),
+            (TIKTOK_DM_APP_ID, ""),
+            (TIKTOK_DM_SECRET, ""),
             (LINKEDIN_CLIENT_ID, ""),
             (LINKEDIN_CLIENT_SECRET, ""),
             (LINKEDIN_ORG_SCOPES, ""),
@@ -1779,6 +1813,7 @@ mod tests {
             &[(X_CLIENT_ID, "x"), (X_CLIENT_SECRET, "s")][..],
             &[(TIKTOK_CLIENT_KEY, "t"), (TIKTOK_CLIENT_SECRET, "s")][..],
             &[(TIKTOK_ADS_APP_ID, "a"), (TIKTOK_ADS_SECRET, "s")][..],
+            &[(TIKTOK_DM_APP_ID, "a"), (TIKTOK_DM_SECRET, "s")][..],
             &[(LINKEDIN_CLIENT_ID, "l"), (LINKEDIN_CLIENT_SECRET, "s")][..],
             &[(GOOGLE_CLIENT_ID, "g"), (GOOGLE_CLIENT_SECRET, "s")][..],
         ] {
@@ -1896,6 +1931,8 @@ mod tests {
             TIKTOK_VIDEO_PULL,
             TIKTOK_ADS_APP_ID,
             TIKTOK_ADS_SECRET,
+            TIKTOK_DM_APP_ID,
+            TIKTOK_DM_SECRET,
             LINKEDIN_CLIENT_ID,
             LINKEDIN_CLIENT_SECRET,
             LINKEDIN_ORG_SCOPES,

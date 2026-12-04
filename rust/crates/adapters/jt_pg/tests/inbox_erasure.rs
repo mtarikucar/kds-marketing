@@ -866,6 +866,22 @@ async fn provider_erasure_payload(kind: &str, provider: Provider, payload: Value
             .await
             .unwrap();
     }
+    if kind == "tiktok_dm" {
+        // A TikTok customer's id, scoped to the business account (0066).
+        r.identities()
+            .insert(Identity {
+                id: IdentityId::new_v7(),
+                workspace_id: ws,
+                person_id: w.person,
+                channel: IdentityChannel::TiktokDm,
+                value_normalized: scope_opaque("page", "customer-id"),
+                value_display: "customer-id".into(),
+                active: true,
+                first_seen_at: FIXED_NOW,
+            })
+            .await
+            .unwrap();
+    }
     if kind == "messenger" {
         r.identities()
             .insert(Identity {
@@ -933,6 +949,32 @@ async fn erasure_scrubs_netgsm_copied_rows_calls_and_recordings() {
         assert!(!p.to_string().contains("private"));
     }
 }
+/// A stored TikTok direct message (0066) names its customer by `sender.id` (their message) or
+/// `recipient.id` (the business's): erasing the person masks the event through the inbound
+/// events' guard, its words, the customer's ids and name, its file and the conversation's id with
+/// them, and drops its raw body.
+#[tokio::test]
+async fn erasure_masks_a_stored_tiktok_direct_message() {
+    let customer = json!({"id": "customer-id", "role": "PERSONAL_ACCOUNT"});
+    let business = json!({"id": "page", "role": "BUSINESS_ACCOUNT"});
+    for (sender, recipient) in [(&customer, &business), (&business, &customer)] {
+        let payload = json!({
+            "surface": "tiktok_dm", "message_id": "m-1",
+            "tiktok_conversation": "privateConversation==", "sender": sender,
+            "recipient": recipient, "type": "IMAGE", "text": "private words",
+            "image": {"media_id": "privateMedia="}, "link": "https://www.tiktok.com/private",
+            "name": "Private Person", "origin": "APP", "image_send": false,
+        });
+        let p = provider_erasure_payload("tiktok_dm", Provider::Tiktok, payload).await;
+        let text = p.to_string();
+        assert!(!text.contains("customer-id"), "{p}");
+        assert!(!text.to_lowercase().contains("private"), "{p}");
+        // What names no one stays: the surface and the message's type.
+        assert_eq!(p["surface"], "tiktok_dm", "{p}");
+        assert_eq!(p["type"], "IMAGE", "{p}");
+    }
+}
+
 /// A number onboarded beside the WhatsApp Business app brings the person's history (its thread
 /// is their number), what the business wrote them from the app, and the app's contact card:
 /// erasing the person scrubs each from the stored event.

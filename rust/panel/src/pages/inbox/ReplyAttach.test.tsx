@@ -176,6 +176,60 @@ describe('Attaching files to a reply', () => {
     expect(screen.getByText(/WhatsApp dosyayı kabul edince/)).toBeInTheDocument();
   });
 
+  it('takes one JPEG or PNG of at most 3 MB on TikTok, the text after it', async () => {
+    mockFetch(answers(on('tiktok_dm')));
+    renderAt('/inbox/conv-1');
+    const box = await screen.findByRole('textbox', { name: 'Yanıtınız' });
+    expect(screen.getByRole('button', { name: 'Dosya ekle' })).toBeEnabled();
+    await pickFromComputer(new File(['%PDF-1.7'], 'teklif.pdf', { type: 'application/pdf' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('JPEG, PNG');
+    const big = new File(['x'], 'buyuk.png', { type: 'image/png' });
+    Object.defineProperty(big, 'size', { value: 4 * 1024 * 1024 });
+    await pickFromComputer(big);
+    expect(await screen.findByRole('alert')).toHaveTextContent('en fazla 3 MB');
+    await pickFromComputer(new File(['x'], 'kupa.jpg', { type: 'image/jpeg' }));
+    expect(await screen.findByTestId('reply-attached')).toHaveTextContent('kupa.jpg');
+    // TikTok carries no text with an image: it goes as a message of its own after it.
+    await userEvent.type(box, 'Böyle olacak');
+    expect(screen.getByText(/TikTok bir mesajda görselle metni birlikte taşımaz/)).toBeInTheDocument();
+  });
+
+  it('turns the attach control off where TikTok takes no image, and says why', async () => {
+    mockFetch(
+      answers({
+        'GET /api/inbox/conversations/conv-1': { ...conversation, kind_key: 'tiktok_dm', files_refused: 'tiktok_media_unavailable' },
+      }),
+    );
+    renderAt('/inbox/conv-1');
+    await screen.findByRole('textbox', { name: 'Yanıtınız' });
+    const attach = screen.getByRole('button', { name: 'Dosya ekle' });
+    expect(attach).toBeDisabled();
+    const why = 'TikTok bu konuşmada görsel göndermeye izin vermiyor (bölgesel kısıt). Metin gönderebilirsin.';
+    expect(screen.getByText(why)).toBeInTheDocument();
+    expect(attach).toHaveAccessibleDescription(why);
+    // The text still goes.
+    expect(screen.getByRole('textbox', { name: 'Yanıtınız' })).toBeEnabled();
+  });
+
+  it('says why TikTok refused an image the server would not queue', async () => {
+    mockFetch(
+      answers({
+        ...on('tiktok_dm'),
+        'POST /api/studio/files': { id: 'file-1' },
+        'POST /api/inbox/conversations/conv-1/reply': withStatus(422, {
+          code: 'VALIDATION',
+          message: 'the file cannot be sent',
+          details: { field: 'files', reason: 'tiktok_media_unavailable' },
+        }),
+      }),
+    );
+    renderAt('/inbox/conv-1');
+    await screen.findByRole('textbox', { name: 'Yanıtınız' });
+    await pickFromComputer(new File(['x'], 'kupa.png', { type: 'image/png' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yanıt gönder' }));
+    expect(await screen.findByText('TikTok bu konuşmada görsel kabul etmiyor; metin gönderebilirsin.')).toBeInTheDocument();
+  });
+
   it('offers no attach control on SMS', async () => {
     mockFetch(answers(on('sms_line')));
     renderAt('/inbox/conv-1');

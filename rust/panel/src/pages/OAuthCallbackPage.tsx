@@ -69,10 +69,11 @@ interface Answer {
 
 /**
  * The callback addresses a flow comes back to, one per provider app (`connector::OAuthCallback`):
- * `meta` (Facebook Login), `instagram` (Instagram Login), `x`, `tiktok`, `tiktok_ads` (the TikTok
+ * `meta` (Facebook Login), `instagram` (Instagram Login), `x`, `tiktok`, `tiktok_dm` (the TikTok
+ * Business Messaging app, for a business account's direct messages), `tiktok_ads` (the TikTok
  * for Business app, for ad accounts), `linkedin` and `google`.
  */
-const CALLBACKS = ['meta', 'instagram', 'x', 'tiktok', 'tiktok_ads', 'linkedin', 'google'] as const;
+const CALLBACKS = ['meta', 'instagram', 'x', 'tiktok', 'tiktok_dm', 'tiktok_ads', 'linkedin', 'google'] as const;
 
 function isCallback(segment: string): boolean {
   return (CALLBACKS as readonly string[]).includes(segment);
@@ -218,8 +219,15 @@ export function OAuthCallbackPage() {
   const [answer] = useState<Answer>(() => ({
     state: params.get('state'),
     // TikTok's API for Business comes back with two values: the authorization code is
-    // `auth_code`; its `code` is another value and exchanges for nothing.
-    code: provider === 'tiktok_ads' ? params.get('auth_code') : params.get('code'),
+    // `auth_code`; its `code` is another value and exchanges for nothing. The Business Messaging
+    // sign-in (`tiktok_dm`) is exchanged at the API for Business too (`auth_code` in its token
+    // call), so its `auth_code` is preferred; one naming only `code` is taken.
+    code:
+      provider === 'tiktok_ads'
+        ? params.get('auth_code')
+        : provider === 'tiktok_dm'
+          ? (params.get('auth_code') ?? params.get('code'))
+          : params.get('code'),
     error: params.get('error'),
   }));
   // The flow this tab started, if it is the one coming back: its capability, if bound to one.

@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { FileText, Film, Music, Paperclip, X } from 'lucide-react';
 import * as m from '@/api/materials';
 import type { Material } from '@/api/materials';
+import type { InboxConversationRow } from '@/api/types';
 import {
   Dialog,
   DialogContent,
@@ -32,20 +33,25 @@ export const fileMime = (f: ReplyFile) => (f.kind === 'file' ? f.mime : f.materi
  * The reply box's attach control for a channel of kind `channel`: files from the computer, or the
  * library's materials, of what the channel takes (one on a chat channel, a few in an email). A
  * file whose type or size the channel does not take is refused here, before it is uploaded, with
- * why; each chosen file is shown with a way to drop it.
+ * why; each chosen file is shown with a way to drop it. Where the provider takes no file in this
+ * very conversation (`refused`, the server's `files_refused`: TikTok's regional limit on images),
+ * the control is off and says why; the text still goes.
  */
 export function ReplyAttach({
   channel,
   value,
   onChange,
   disabled,
+  refused,
 }: {
   channel: string;
   value: ReplyFile[];
   onChange: (files: ReplyFile[]) => void;
   disabled?: boolean;
+  refused?: InboxConversationRow['files_refused'] | null;
 }) {
   const { t } = useTranslation();
+  const why = useId();
   const input = useRef<HTMLInputElement>(null);
   const [library, setLibrary] = useState(false);
   const [refusal, setRefusal] = useState<
@@ -121,7 +127,25 @@ export function ReplyAttach({
           </IconButton>
         </span>
       ))}
-      {!full && (
+      {refused && (
+        <>
+          <IconButton
+            type="button"
+            size="sm"
+            variant="ghost"
+            aria-label={t('inbox.media.attach')}
+            aria-describedby={why}
+            title={t(`inbox.media.filesRefused.${refused}`)}
+            disabled
+          >
+            <Paperclip className="h-4 w-4" />
+          </IconButton>
+          <span id={why} className="text-xs text-muted-foreground">
+            {t(`inbox.media.filesRefused.${refused}`)}
+          </span>
+        </>
+      )}
+      {!full && !refused && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <IconButton type="button" size="sm" variant="ghost" aria-label={t('inbox.media.attach')} disabled={disabled}>

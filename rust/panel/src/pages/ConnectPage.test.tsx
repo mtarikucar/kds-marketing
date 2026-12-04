@@ -376,6 +376,43 @@ it('provider_missing_app_is_not_connection_success', async()=>{
   expect(screen.queryByText(tr.connect.result.verified)).not.toBeInTheDocument();
 });
 
+it('says the TikTok messaging app is not set up on this server when it is missing', async () => {
+  const user = userEvent.setup();
+  const assign = vi.spyOn(browser, 'assign').mockImplementation(() => {});
+  mockFetch({
+    'GET /api/auth/me': me,
+    'POST /api/connectors/oauth/start': withStatus(409, {
+      code: 'CONFLICT',
+      message: 'provider app not configured',
+      details: { reason: 'provider_app_not_configured', provider: 'tiktok', app: 'tiktok_dm' },
+    }),
+  });
+  renderAt('/connect?kind=tiktok_dm');
+  await user.click(await screen.findByRole('button', { name: i18n.t('connect.oauth.submit', { provider: 'TikTok' }) }));
+  expect(await screen.findByText(tr.providerSetup.missingTiktokDm)).toBeInTheDocument();
+  expect(screen.queryByText(tr.providerSetup.missing)).not.toBeInTheDocument();
+  expect(assign).not.toHaveBeenCalled();
+});
+
+it('offers TikTok messages under TikTok, connected by signing in', async () => {
+  const user = userEvent.setup();
+  const assign = vi.spyOn(browser, 'assign').mockImplementation(() => {});
+  const calls = mockFetch({
+    'GET /api/auth/me': me,
+    'POST /api/connectors/oauth/start': {
+      authorize_url: 'https://www.tiktok.com/v2/auth/authorize/?client_key=dm-app',
+      pending_id: 'pending-dm',
+      expires_at: '2026-10-23T10:30:00Z',
+    },
+  });
+  renderAt('/connect');
+  await screen.findByRole('heading', { level: 1, name: tr.connect.title });
+  await user.click(within(providerSection(tr.connect.providers.tiktok)).getByRole('button', { name: tr.capabilities.kinds.tiktok_dm }));
+  await user.click(await screen.findByRole('button', { name: i18n.t('connect.oauth.submit', { provider: 'TikTok' }) }));
+  await waitFor(() => expect(assign).toHaveBeenCalledWith('https://www.tiktok.com/v2/auth/authorize/?client_key=dm-app'));
+  expect(calls.find((c) => c.path === '/api/connectors/oauth/start')?.body).toMatchObject({ kind_key: 'tiktok_dm' });
+});
+
 it('reconnect_is_visible_and_says_alone_what_to_do',async()=>{
   mockFetch({'GET /api/auth/me':me,[`GET /api/capabilities/${PAGE_ID}`]:{...lostPage,capability:{...lostPage.capability,connector_public:{reconnect_required:true,access:{expires_at:'2026-10-24T12:00:00Z'}}}},
     'GET /api/connectors/hooks':{meta:{url:'https://public.jeeta.test/jeeta/hooks/meta',verify_token_hint:'operator'},netgsm:[]}});

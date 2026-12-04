@@ -1025,6 +1025,8 @@ fn studio_has_no_ai_media_or_trend_provider() {
             // plan 2026-10-30-inbox-comments-marketplace-plan.md, task F4.
             "PublicSurface",
             "PublicPoller",
+            // The read-back of TikTok's direct message conversations (`inbox::tiktok`).
+            "ChatReader",
             "ConnectorRegistry"
         ]
         .into_iter()
