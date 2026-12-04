@@ -87,6 +87,9 @@ pub struct Intervals {
     pub owner_notices: Duration,
     /// Fetches and stores customers' chat files; purges them past their retention.
     pub inbox_media: Duration,
+    /// Reads back the TikTok direct message conversations active lately (the safety net of the
+    /// Business Messaging webhooks).
+    pub tiktok_dm_poll: Duration,
     pub knowledge_settle: Duration,
     /// The longest random delay before each job's first run.
     pub first_run_jitter: Duration,
@@ -102,8 +105,8 @@ impl Default for Intervals {
     /// purge hourly, the call timers every second, the bridges' health checks and the phones'
     /// command expiry every minute, the device-file purge hourly, the comments backfill hourly,
     /// the expired request keys' purge daily, the agents' wakes every ten seconds, the knowledge
-    /// base's housekeeping every ten minutes, the automatic replies every three seconds; first runs
-    /// within 30 seconds of the start.
+    /// base's housekeeping every ten minutes, the automatic replies every three seconds, the
+    /// TikTok direct messages' poll every ten minutes; first runs within 30 seconds of the start.
     fn default() -> Self {
         Intervals {
             refresh_tokens: HOUR,
@@ -146,6 +149,7 @@ impl Default for Intervals {
             inbox_auto_reply: Duration::from_secs(3),
             owner_notices: Duration::from_secs(30),
             inbox_media: Duration::from_secs(15),
+            tiktok_dm_poll: 10 * MINUTE,
             first_run_jitter: Duration::from_secs(30),
         }
     }
@@ -195,6 +199,7 @@ impl Intervals {
             Job::InboxAutoReply => self.inbox_auto_reply,
             Job::OwnerNotices => self.owner_notices,
             Job::InboxMedia => self.inbox_media,
+            Job::TiktokDmPoll => self.tiktok_dm_poll,
         }
     }
 }
@@ -535,6 +540,7 @@ mod tests {
             inbox_auto_reply: every,
             owner_notices: every,
             inbox_media: every,
+            tiktok_dm_poll: every,
             first_run_jitter: Duration::ZERO,
         }
     }
@@ -676,6 +682,8 @@ mod tests {
         assert_eq!(Job::OwnerNotices.lock_name(), "jeeta.jobs.owner_notices");
         assert_eq!(i.of(Job::InboxMedia), Duration::from_secs(15));
         assert_eq!(Job::InboxMedia.lock_name(), "jeeta.jobs.inbox_media");
+        assert_eq!(i.of(Job::TiktokDmPoll), 10 * MINUTE);
+        assert_eq!(Job::TiktokDmPoll.lock_name(), "jeeta.jobs.tiktok_dm_poll");
         assert_eq!(
             Job::InboxAutoReply.lock_name(),
             "jeeta.jobs.inbox_auto_reply"

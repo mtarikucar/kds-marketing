@@ -683,6 +683,19 @@ describe('The inbox by platform', () => {
     expect(within(nav).queryByRole('button', { name: /Bizde|Atanmamış|Ertelenmiş|Onay bekleyenler/ })).not.toBeInTheDocument();
   });
 
+  it('lists TikTok after Messenger by its name and its own mark', async () => {
+    mockFetch({
+      ...inboxAnswers,
+      'GET /api/inbox/platforms': { items: [platform('whats_app'), platform('messenger'), platform('tiktok_dm', true, 2), platform('email')] },
+    });
+    renderAt('/inbox');
+    const nav = await screen.findByRole('navigation', { name: 'Platformlar' });
+    const tiktok = await within(nav).findByRole('button', { name: 'TikTok' });
+    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Tümü', 'WhatsApp', 'Messenger', 'TikTok', 'E-posta']);
+    // Its mark is TikTok's note, not the generic speech bubble a key without a mark gets.
+    expect(tiktok.querySelector('svg')).toHaveClass('lucide-tiktok-mark');
+  });
+
   it('filters by the platform chosen, keeps it in the address, and reads it back after a reload', async () => {
     const calls = mockFetch({ ...inboxAnswers, 'GET /api/inbox/platforms': { items: [platform('whats_app'), platform('comments')] } });
     const { router } = renderAt('/inbox');

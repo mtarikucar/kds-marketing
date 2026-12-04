@@ -51,7 +51,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "connector.start_oauth",
             description: "Start connecting an account through its provider's sign-in (OAuth): \
                           kind_key is a Meta kind (instagram, facebook_page, whatsapp_cloud, \
-                          instagram_dm, messenger, meta_ads), x, tiktok, linkedin_member (a \
+                          instagram_dm, messenger, meta_ads), x, tiktok, tiktok_dm (a TikTok \
+                          business account's direct messages, through the platform's TikTok \
+                          Business Messaging app: CONFLICT provider_app_not_configured with \
+                          details.app tiktok_dm while it is not set up), linkedin_member (a \
                           LinkedIn member's own feed), linkedin_page (an organization page; \
                           CONFLICT provider_product_not_enabled until the platform's LinkedIn app \
                           is approved for organizations) or google_ads (the Google Ads accounts \

@@ -6,6 +6,9 @@ screen first), reads the account's and its posts' counters, and receives TikTok'
 (spec `docs/superpowers/specs/2026-10-27-tiktok-linkedin-connectors-design.md` §2). The adapter is
 `rust/crates/adapters/jt_tiktok`; its crate docs hold the call table and the error mapping.
 
+Direct messages are another app's: the TikTok Business Messaging app and its own sign-in
+([`tiktok-messaging.md`](tiktok-messaging.md)). Nothing here changes for them.
+
 This page is for the operator: the two TikTok apps, the environment, what to register in TikTok's
 developer portal, how to move from the sandbox app to the production app, and what each error
 means. No key or secret belongs on this page, in Git or in a chat: they live in the hosts'
@@ -318,5 +321,8 @@ app), and signed bodies that are no webhook Jeeta knows.
 
 ## 11. Out of scope
 
-- Direct messages and comments: TikTok offers no public API for them to Login Kit apps.
+- Comments: TikTok offers no public API for them to Login Kit apps.
+- Direct messages: not through this app. They come into the inbox through TikTok's Business
+  Messaging API, with a separate TikTok for Business app and sign-in (`tiktok_dm`): see
+  [`tiktok-messaging.md`](tiktok-messaging.md).
 - Ads (`tiktok_ads`): a separate Marketing API app with its own review; spec phase S4.

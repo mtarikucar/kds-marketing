@@ -10,6 +10,7 @@ import {
   MessageSquareText,
   MessagesSquare,
   Phone,
+  createLucideIcon,
   type LucideIcon,
 } from 'lucide-react';
 import type { InboxConversationRow } from '@/api/types';
@@ -21,6 +22,21 @@ import type { InboxConversationRow } from '@/api/types';
  * mark and its name from `inbox.platform.<key>` when the copy has one.
  */
 
+/**
+ * TikTok's mark, drawn in the panel's icon language (24 × 24, a 2 px stroke in the current colour,
+ * as every lucide icon): lucide carries no brand icons, so the note is drawn here (the outline of
+ * Tabler's `brand-tiktok`, MIT).
+ */
+export const TiktokMark: LucideIcon = createLucideIcon('TiktokMark', [
+  [
+    'path',
+    {
+      d: 'M21 7.917v4.034a9.948 9.948 0 0 1 -5 -1.951v4.5a6.5 6.5 0 1 1 -8 -6.326v4.326a2.5 2.5 0 1 0 4 2v-11.5h4.083a6.005 6.005 0 0 0 4.917 4.917z',
+      key: 'tiktok-note',
+    },
+  ],
+]);
+
 /** The view of every platform at once: the default. */
 export const ALL_PLATFORMS = 'all';
 
@@ -29,6 +45,7 @@ const ICONS: Record<string, LucideIcon> = {
   whats_app: MessageCircle,
   instagram_dm: Instagram,
   messenger: Facebook,
+  tiktok_dm: TiktokMark,
   email: Mail,
   sms: MessageSquareText,
   phone: Phone,

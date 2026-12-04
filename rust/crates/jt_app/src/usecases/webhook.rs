@@ -92,6 +92,10 @@ pub const NETGSM_HOOK_PATH: &str = "/hooks/netgsm";
 /// every workspace: TikTok signs each delivery and the system routes it by account), under the
 /// public base URL.
 pub const TIKTOK_HOOK_PATH: &str = "/hooks/tiktok";
+/// Where TikTok's Business Messaging app delivers its webhooks (the callback URL registered for
+/// that app by TikTok's webhook API, one for every workspace: the system routes each delivery by
+/// its account), under the public base URL. Apart from [`TIKTOK_HOOK_PATH`], the posting app's.
+pub const TIKTOK_DM_HOOK_PATH: &str = "/hooks/tiktok_dm";
 /// The purpose of the workspace MAC key NetGSM hook tokens are computed under
 /// (`SecretBox::hmac_key`).
 pub const NETGSM_HOOK_PURPOSE: &str = "netgsm-hook";
@@ -286,12 +290,15 @@ pub async fn receive_tiktok(
     }
     let holders = {
         let mut platform = deps.uow.platform().await?;
+        // The posting app's events are about the accounts it issued: never a direct-message
+        // account, which another app holds (`tiktok_dm_hint`).
         let connected: Vec<_> = platform
             .capabilities_holding(Provider::Tiktok.kinds(), open_id)
             .await?
             .into_iter()
             .filter(|c| {
-                matches!(c.status, StoredStatus::Verified | StoredStatus::Unreachable)
+                c.kind_key != super::inbox::tiktok::KIND
+                    && matches!(c.status, StoredStatus::Verified | StoredStatus::Unreachable)
                     && c.last_verified_at.is_some()
             })
             .collect();
@@ -462,6 +469,99 @@ pub fn spawn_resolve(deps: std::sync::Arc<Deps>, hooked: HookedPublication) {
             ),
         }
     });
+}
+
+/// A conversation of a TikTok business account to read back now
+/// (`inbox::tiktok::spawn_read_back`): the workspace and the capability holding the account, and
+/// TikTok's id of the conversation as a webhook named it (untrusted: only TikTok's answer to the
+/// account's own token says what it holds). `Debug` leaves the conversation's id out.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TiktokDmRead {
+    pub workspace_id: WorkspaceId,
+    pub capability_id: CapabilityId,
+    pub conversation_id: String,
+}
+
+impl std::fmt::Debug for TiktokDmRead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TiktokDmRead")
+            .field("workspace_id", &self.workspace_id)
+            .field("capability_id", &self.capability_id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What became of a TikTok Business Messaging delivery ([`tiktok_dm_hint`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TiktokDmRouted {
+    /// The conversations to read back, one per workspace holding the account connected.
+    Read(Vec<TiktokDmRead>),
+    /// Routed nowhere: [`Delivery::Unrouted`] or [`Delivery::Inactive`].
+    Dropped(Delivery),
+}
+
+/// Routes a TikTok Business Messaging delivery that names account `open_id` and conversation
+/// `conversation_id` (`inbox::tiktok`): to every capability of kind `tiktok_dm` holding that
+/// account connected and `verified` now (sealed credentials, not retired:
+/// `PlatformRepos::capabilities_holding`; the poll reads the same ones, an `unreachable`
+/// capability's token being one TikTok refuses), in every workspace that takes routed events. Nothing
+/// is written: the delivery is a hint, and the gate has each conversation read back from TikTok
+/// once it answered. An account no workspace holds connected, or a conversation id that cannot be
+/// one, is [`Delivery::Unrouted`]; one whose holders' workspaces are all suspended
+/// [`Delivery::Inactive`].
+pub async fn tiktok_dm_hint(
+    deps: &Deps,
+    open_id: &str,
+    conversation_id: &str,
+) -> Result<TiktokDmRouted, AppError> {
+    use crate::ports::ops::WebhookOutcome;
+    let open_id = open_id.trim();
+    let dropped = |delivery| {
+        deps.ops_signals.webhook(WebhookOutcome::Unrouted);
+        Ok(TiktokDmRouted::Dropped(delivery))
+    };
+    if open_id.is_empty() || !super::inbox::tiktok::id_ok(conversation_id) {
+        return dropped(Delivery::Unrouted);
+    }
+    let mut platform = deps.uow.platform().await?;
+    let connected: Vec<_> = platform
+        .capabilities_holding(&[super::inbox::tiktok::KIND], open_id)
+        .await?
+        .into_iter()
+        .filter(|c| c.status == StoredStatus::Verified)
+        .collect();
+    if connected.is_empty() {
+        return dropped(Delivery::Unrouted);
+    }
+    let mut open: BTreeMap<WorkspaceId, bool> = BTreeMap::new();
+    let mut reads = Vec::new();
+    for c in connected {
+        let takes = match open.get(&c.workspace_id) {
+            Some(takes) => *takes,
+            None => {
+                let takes = platform
+                    .workspace_get(c.workspace_id)
+                    .await?
+                    .is_some_and(|w| takes_routed_events(w.status));
+                open.insert(c.workspace_id, takes);
+                takes
+            }
+        };
+        if takes {
+            reads.push(TiktokDmRead {
+                workspace_id: c.workspace_id,
+                capability_id: c.id,
+                conversation_id: conversation_id.to_owned(),
+            });
+        }
+    }
+    if reads.is_empty() {
+        return dropped(Delivery::Inactive);
+    }
+    for _ in &reads {
+        deps.ops_signals.webhook(WebhookOutcome::Accepted);
+    }
+    Ok(TiktokDmRouted::Read(reads))
 }
 
 /// Stores each of `events` of `provider` in the workspace that holds its account connected (a

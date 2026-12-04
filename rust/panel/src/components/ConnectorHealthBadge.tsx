@@ -58,14 +58,25 @@ export function ConnectorHealthBadge({ health }: { health: ConnectorHealth }) {
   );
 }
 
-/** What the provider said when the last probe failed, as one line under the health badge. */
+/**
+ * What the provider said when the last probe failed, as one line under the health badge; for a
+ * TikTok messages connection refused as a permission, also what TikTok most likely lacks (the
+ * account's or the app's Business Messaging access, or a business account).
+ */
 export function ConnectorHealthReason({ health }: { health: ConnectorHealth }) {
   const { t } = useTranslation();
   const view = healthView(health);
-  if (view.kind !== 'failed' || !view.reason) return null;
+  if (view.kind !== 'failed') return null;
+  const access = health.kind_key === 'tiktok_dm' && view.errorKind === 'permission';
+  if (!view.reason && !access) return null;
   return (
-    <p className="break-words text-caption text-muted-foreground" data-connector-reason="">
-      {t('capabilities.connector.reasonLine', { reason: view.reason })}
-    </p>
+    <>
+      {view.reason && (
+        <p className="break-words text-caption text-muted-foreground" data-connector-reason="">
+          {t('capabilities.connector.reasonLine', { reason: view.reason })}
+        </p>
+      )}
+      {access && <p className="break-words text-caption text-muted-foreground">{t('capabilities.connector.tiktokDmAccess')}</p>}
+    </>
   );
 }

@@ -301,9 +301,11 @@ async fn route(
     scheduled: &mut Option<ConversationId>,
     gone: &mut Vec<jt_studio::FileId>,
 ) -> Result<&'static str, AppError> {
-    // TikTok's webhooks are about the account and its posts, never a conversation: the intake
-    // takes their effect (`webhook::receive_tiktok`); here they are done with, never deferred.
-    if event.provider == Provider::Tiktok {
+    // The TikTok posting app's webhooks are about the account and its posts, never a
+    // conversation: the intake takes their effect (`webhook::receive_tiktok`); here they are done
+    // with, never deferred. A TikTok direct message read back from TikTok (`super::tiktok`) is
+    // filed as any channel's.
+    if event.provider == Provider::Tiktok && !super::tiktok::is_dm(&event.payload) {
         return Ok("not_inbox");
     }
     let mut erased = event.payload["erased_identity"] == true;
@@ -423,13 +425,17 @@ async fn route(
                     Channel::WhatsApp | Channel::Messenger | Channel::InstagramDm
                 ) | (Provider::Netgsm, Channel::Sms)
                     | (Provider::Mail, Channel::Email)
+                    | (Provider::Tiktok, Channel::TiktokDm)
             ) =>
         {
             message(deps, ctx, r, event, &cap, channel, sender_name, scheduled).await
         }
         EventKind::MessageEcho
-            if event.provider == Provider::Meta
-                && matches!(channel, Channel::Messenger | Channel::InstagramDm) =>
+            if matches!(
+                (event.provider, channel),
+                (Provider::Meta, Channel::Messenger | Channel::InstagramDm)
+                    | (Provider::Tiktok, Channel::TiktokDm)
+            ) =>
         {
             echo(deps, ctx, r, event, &cap, channel, gone).await
         }
@@ -1070,15 +1076,17 @@ pub(crate) fn masked_by_erasure(payload: &Value) -> bool {
         || payload["unsent"] == true
 }
 
-/// The text a Meta message's stored event `payload` reads as, whatever its channel: an
+/// The text a chat message's stored event `payload` reads as, whatever its channel: an
 /// Instagram or Messenger item's ([`direct_body`]), a WhatsApp message's or the business app's
-/// echo's ([`whatsapp_body`]). `None` once its sender was erased ([`masked_by_erasure`]), or for an
+/// echo's ([`whatsapp_body`]), a TikTok direct message's (`super::tiktok::body`). `None` once its sender was erased ([`masked_by_erasure`]), or for an
 /// event with no text: never an empty text.
 pub(crate) fn event_body(payload: &Value) -> Option<String> {
     if masked_by_erasure(payload) {
         return None;
     }
-    let body = if payload.get("messaging").is_some() {
+    let body = if super::tiktok::is_dm(payload) {
+        super::tiktok::body(payload)
+    } else if payload.get("messaging").is_some() {
         direct_body(&payload["messaging"])
     } else if payload.get("echo").is_some() {
         whatsapp_body(&payload["echo"])
@@ -1145,10 +1153,12 @@ pub(crate) fn marker_of(first: &str) -> Option<&'static str> {
 pub(crate) fn written_text(body: &str) -> &str {
     let (first, rest) = body.split_once('\n').unwrap_or((body, ""));
     match marker_of(first) {
-        // A shared post's or reel's page address is no one's words.
+        // A shared post's or reel's page address is no one's words (a TikTok post's too).
         Some(SHARED_POST_MARKER | REEL_MARKER) => {
             let (second, after) = rest.split_once('\n').unwrap_or((rest, ""));
-            if page_link(second).as_deref() == Some(second) {
+            if page_link(second).as_deref() == Some(second)
+                || super::tiktok::post_link(second).as_deref() == Some(second)
+            {
                 after
             } else {
                 rest
@@ -1203,6 +1213,17 @@ fn decode(event: &InboundEvent, channel: Channel, echo: bool) -> Result<Content,
                     .or(text(&m["postback"], "mid"))
                     .or(Some(event.external_id.as_str())),
                 None,
+            )
+        }
+        // A TikTok direct message read back from TikTok (`super::tiktok`): its writer, or for
+        // the business's own message its reader, by TikTok's id; the customer's display name.
+        (Provider::Tiktok, Channel::TiktokDm) => {
+            direct = super::tiktok::body(p);
+            (
+                text(&p[if echo { "recipient" } else { "sender" }], "id"),
+                direct.as_deref(),
+                text(p, "message_id"),
+                text(p, "name"),
             )
         }
         (Provider::Mail, Channel::Email) => {
@@ -1599,6 +1620,21 @@ async fn message(
         )
         .await?;
     }
+    // A TikTok image or video: found by its event, fetched by the media job through TikTok's
+    // download call.
+    if event.provider == Provider::Tiktok && channel == Channel::TiktokDm {
+        let files = super::tiktok::files(&event.payload);
+        super::media::record(
+            deps,
+            r,
+            cap.id,
+            message_id,
+            MediaDirection::Inbound,
+            files,
+            ctx.now,
+        )
+        .await?;
+    }
     if late {
         return Ok("consumed_late");
     }
@@ -1701,23 +1737,48 @@ async fn echo(
     let sent_text = text(&event.payload["messaging"]["message"], "text")
         .map(str::to_owned)
         .unwrap_or_else(|| content.body.clone());
+    // A TikTok message TikTok says was sent through its API (`origin: API`) may be a send of ours
+    // whose answer was lost (`unknown`): its echo is the evidence that settles it, as a receipt
+    // would. Any other echo binds only a send whose outcome is known.
+    let uncertain = channel == Channel::TiktokDm
+        && super::tiktok::is_dm(&event.payload)
+        && event.payload["origin"] == "API";
     let candidates = r
         .messages()
-        .echo_candidates(conv.id, &sent_text, event.received_at, false)
+        .echo_candidates(conv.id, &sent_text, event.received_at, uncertain)
         .await?;
     // The business unsent it before its echo came: it is deleted as soon as it is filed.
     let deleted = deletion_seen(r, &content.external_id, DELETED_SUFFIX).await?;
     match candidates.as_slice() {
         [sent] => {
-            // Only bind the provider id. Receipt finalization owns status/cost/outbox transitions.
-            r.messages()
-                .set_status(
-                    sent.id,
-                    sent.status.clone(),
-                    Some(content.external_id.clone()),
-                    sent.cost_minor,
+            if sent.status == MsgStatus::Unknown {
+                let Some(row) = r.outbox().for_message(sent.id).await? else {
+                    return Ok("deferred");
+                };
+                super::replies::record_result_in(
+                    deps,
+                    ctx,
+                    r,
+                    row.id,
+                    Ok(crate::ports::connectors::SendReceipt {
+                        provider_id: content.external_id.clone(),
+                        cost_minor: None,
+                    }),
+                    true,
                 )
                 .await?;
+            } else {
+                // Only bind the provider id. Receipt finalization owns status/cost/outbox
+                // transitions.
+                r.messages()
+                    .set_status(
+                        sent.id,
+                        sent.status.clone(),
+                        Some(content.external_id.clone()),
+                        sent.cost_minor,
+                    )
+                    .await?;
+            }
             if deleted {
                 let bound = r.messages().get(sent.id).await?;
                 let kinds = [EventKind::MessageEcho];

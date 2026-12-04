@@ -6,6 +6,26 @@ import { callbackErrorMessage, errorMessage, oauthProviderErrorMessage } from '.
 
 const t = i18n.t.bind(i18n);
 
+describe('the TikTok direct messages refusals', () => {
+  it('says what TikTok allows, in the panel words', () => {
+    expect(errorMessage(t, new ApiError('FORBIDDEN', 'x', { reason: 'tiktok_no_customer_message' }, 403))).toBe(
+      tr.inbox.fence.tiktok_no_customer_message,
+    );
+    expect(errorMessage(t, new ApiError('FORBIDDEN', 'x', { reason: 'tiktok_message_limit' }, 403))).toBe(
+      tr.inbox.fence.tiktok_message_limit,
+    );
+    expect(
+      errorMessage(t, new ApiError('VALIDATION', 'x', { field: 'text', reason: 'text_too_long_for_channel' }, 422)),
+    ).toBe(tr.inbox.fence.text_too_long_for_channel);
+    expect(
+      errorMessage(
+        t,
+        new ApiError('CONFLICT', 'x', { reason: 'provider_app_not_configured', provider: 'tiktok', app: 'tiktok_dm' }, 409),
+      ),
+    ).toBe(tr.errors.providerAppMissingTiktokDm);
+  });
+});
+
 describe('errorMessage', () => {
   it('uses the panel copy for each code, never the server message', () => {
     expect(errorMessage(t, new ApiError('FORBIDDEN', 'forbidden', {}, 403))).toBe(tr.errors.FORBIDDEN);

@@ -25,8 +25,8 @@ use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use jt_app::ports::connectors::{
-    InstagramApp, MediaUpload, MetaApp, PlatformAppConfig, TiktokAdsApp, TiktokApp, TiktokPost,
-    TiktokPostMode, XApp,
+    InstagramApp, MediaUpload, MetaApp, PlatformAppConfig, TiktokAdsApp, TiktokApp, TiktokDmApp,
+    TiktokPost, TiktokPostMode, XApp,
 };
 use jt_connector::Credential;
 use jt_outbound::{Egress, FIXED_HOSTS};
@@ -60,6 +60,10 @@ pub const VIDEO_ID: &str = "7300000000000000001";
 /// The platform's TikTok for Business app of the tests, and its secret (never in an error).
 pub const ADS_APP_ID: &str = "7300000000000000900";
 pub const ADS_SECRET: &str = "tt-ads-SECRET-test";
+
+/// The platform's TikTok Business Messaging app of the tests, and its secret (never in an error).
+pub const DM_APP_ID: &str = "7300000000000000950";
+pub const DM_SECRET: &str = "tt-dm-SECRET-test";
 
 pub const TOKEN: &str = "/api/v2/oauth/token/";
 pub const REVOKE: &str = "/api/v2/oauth/revoke/";
@@ -512,6 +516,7 @@ pub fn script_video(mock: &Mock) {
 pub struct TestApps {
     pub tiktok: Option<TiktokApp>,
     pub tiktok_ads: Option<TiktokAdsApp>,
+    pub tiktok_dm: Option<TiktokDmApp>,
 }
 
 impl Default for TestApps {
@@ -521,6 +526,10 @@ impl Default for TestApps {
             tiktok_ads: Some(TiktokAdsApp {
                 app_id: ADS_APP_ID.into(),
                 secret: ADS_SECRET.into(),
+            }),
+            tiktok_dm: Some(TiktokDmApp {
+                app_id: DM_APP_ID.into(),
+                secret: DM_SECRET.into(),
             }),
         }
     }
@@ -545,6 +554,10 @@ impl PlatformAppConfig for TestApps {
 
     fn tiktok_ads_app(&self) -> Option<TiktokAdsApp> {
         self.tiktok_ads.clone()
+    }
+
+    fn tiktok_dm_app(&self) -> Option<TiktokDmApp> {
+        self.tiktok_dm.clone()
     }
 
     fn public_base_url(&self) -> Option<Url> {

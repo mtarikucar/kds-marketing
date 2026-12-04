@@ -11,6 +11,7 @@
 //! | `POST /hooks/meta` | `200 EVENT_RECEIVED` once every event is stored or dropped; see **Meta** below |
 //! | `POST /hooks/netgsm/{workspace_id}/{token}/{purpose}` | `202` once every event is stored; see **NetGSM** below |
 //! | `POST /hooks/tiktok` | `200` once the event is stored or dropped; see **TikTok** below |
+//! | `POST /hooks/tiktok_dm` | `200` once the delivery is routed or dropped; see **TikTok direct messages** below |
 //! | `GET`, `POST /u/{workspace_id}/{token}/{mac}` | a commercial email's one-click unsubscribe; see [`links`] |
 //! | `GET`, `HEAD /c/{workspace_id}/{token}/{link}/{mac}` | an outreach email's click redirect; see [`links`] |
 //!
@@ -71,6 +72,32 @@
 //! moved is read back in a task of its own (`webhook::spawn_resolve`). A database failure is
 //! `500`: TikTok redelivers.
 //!
+//! **TikTok direct messages** (the Business Messaging app's webhooks, `/hooks/tiktok_dm`; TikTok
+//! documents no signature for them, `jt_app::usecases::inbox::tiktok`): no TikTok Business
+//! Messaging app configured is `401` before the body is read; a body over [`TIKTOK_BODY_LIMIT`]
+//! is `413`; a `TikTok-Signature` header, when one comes, is checked over the raw body before
+//! anything is parsed, as the posting app's (HMAC-SHA256 under the messaging app's secret,
+//! `jt_connector::TIKTOK_SIGNATURE_TOLERANCE`). Since a delivery is only ever a hint (nothing of it
+//! is taken but the account and the conversation to read back with the account's own token), a
+//! signature that is malformed, not the body's or stale does not refuse it: it is taken as an
+//! unsigned one, counted ([`counters`]`().badly_signed_tiktok_dm`) and warned of at most once a
+//! minute, so a secret rotated at TikTok, or a signing scheme TikTok changed, never drops real
+//! messages. A delivery without the header is counted ([`counters`]`().unsigned_tiktok_dm`, a line
+//! a minute). With [`TIKTOK_DM_REQUIRE_SIGNATURE`] on (off in this build), a delivery without a
+//! valid signature is `401` instead, counted ([`counters`]`().rejected_tiktok_dm`, as a missing
+//! app is) and warned of at most once a minute. Nothing of a delivery is stored, neither an event
+//! nor its body: it only names the account (`user_openid`) and, for a message event
+//! (`jt_tiktok::webhook_dm`), the conversation to read back. A body the parser does not know, one
+//! naming another app, an event that names no conversation (a read receipt, a message from the
+//! EEA, a setting's change) and an account no active workspace holds connected and verified are
+//! `200`, counted ([`counters`]`().dropped_tiktok_dm`) and dropped. Otherwise the conversation is
+//! read back from TikTok with the account's own token in a task of its own, once answered
+//! (`jt_app::usecases::inbox::tiktok::spawn_read_back`: at most a few at once, one per
+//! conversation, at most `MAX_HINT_READS_PER_MINUTE` a minute per account), its messages stored
+//! once each; a hint past those bounds is `200`, counted ([`counters`]`().throttled_tiktok_dm`) and
+//! dropped (the poll reads its conversation). A database failure while routing is `500`: TikTok
+//! redelivers.
+//!
 //! Replays store nothing new (Review Focus 2): events are unique per workspace, provider and
 //! provider id (TikTok's: the event's identity, `jt_tiktok::webhook`). No answer, log line or
 //! counter carries a body, an account id, a signature or a secret.
@@ -80,6 +107,9 @@ mod meta;
 mod netgsm;
 mod raw;
 mod tiktok;
+mod tiktok_dm;
+
+pub use tiktok_dm::TIKTOK_DM_REQUIRE_SIGNATURE;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -87,7 +117,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use axum::Router;
 use axum::routing::{get, post};
 use jt_app::usecases::Deps;
-use jt_app::usecases::webhook::{META_HOOK_PATH, NETGSM_HOOK_PATH, TIKTOK_HOOK_PATH};
+use jt_app::usecases::webhook::{
+    META_HOOK_PATH, NETGSM_HOOK_PATH, TIKTOK_DM_HOOK_PATH, TIKTOK_HOOK_PATH,
+};
 
 /// The largest Meta delivery read (WhatsApp Cloud API payloads reach 3 MB); a larger one is
 /// `413`.
@@ -114,6 +146,20 @@ static UNPARSEABLE_TIKTOK: AtomicU64 = AtomicU64::new(0);
 /// TikTok deliveries refused before anything was stored (`401`): no app, no signature header, or
 /// a signature malformed, not the body's, or stale.
 static REJECTED_TIKTOK: AtomicU64 = AtomicU64::new(0);
+/// TikTok direct message deliveries refused (`401`): no messaging app, or (with
+/// [`TIKTOK_DM_REQUIRE_SIGNATURE`] on) no valid signature.
+static REJECTED_TIKTOK_DM: AtomicU64 = AtomicU64::new(0);
+/// TikTok direct message deliveries that came without a signature header (each only a hint).
+static UNSIGNED_TIKTOK_DM: AtomicU64 = AtomicU64::new(0);
+/// TikTok direct message deliveries whose signature header was malformed, not the body's, or
+/// stale, taken as unsigned hints all the same.
+static BADLY_SIGNED_TIKTOK_DM: AtomicU64 = AtomicU64::new(0);
+/// TikTok direct message deliveries acknowledged and dropped: unparseable, for another app,
+/// naming no conversation, or for an account no active workspace holds connected.
+static DROPPED_TIKTOK_DM: AtomicU64 = AtomicU64::new(0);
+/// TikTok direct message hints dropped before a read-back: the account's read-backs of the minute
+/// spent, or the read-backs full.
+static THROTTLED_TIKTOK_DM: AtomicU64 = AtomicU64::new(0);
 
 /// What the gate has dropped since the process started (process metrics: they reset at every
 /// start and are never stored).
@@ -137,6 +183,19 @@ pub struct Counters {
     /// TikTok deliveries refused (`401`): no TikTok app, no signature header, a signature
     /// malformed, not the body's, or stale.
     pub rejected_tiktok: u64,
+    /// TikTok direct message deliveries refused (`401`): no messaging app, or (with
+    /// [`TIKTOK_DM_REQUIRE_SIGNATURE`] on) no valid signature.
+    pub rejected_tiktok_dm: u64,
+    /// TikTok direct message deliveries that came without a signature header.
+    pub unsigned_tiktok_dm: u64,
+    /// TikTok direct message deliveries whose signature was malformed, not the body's, or stale
+    /// (taken as unsigned hints).
+    pub badly_signed_tiktok_dm: u64,
+    /// TikTok direct message deliveries acknowledged and dropped.
+    pub dropped_tiktok_dm: u64,
+    /// TikTok direct message hints dropped before a read-back (an account's minute spent, or the
+    /// read-backs full).
+    pub throttled_tiktok_dm: u64,
 }
 
 /// The counters now.
@@ -149,6 +208,11 @@ pub fn counters() -> Counters {
         unrouted_tiktok: UNROUTED_TIKTOK.load(Ordering::Relaxed),
         unparseable_tiktok: UNPARSEABLE_TIKTOK.load(Ordering::Relaxed),
         rejected_tiktok: REJECTED_TIKTOK.load(Ordering::Relaxed),
+        rejected_tiktok_dm: REJECTED_TIKTOK_DM.load(Ordering::Relaxed),
+        unsigned_tiktok_dm: UNSIGNED_TIKTOK_DM.load(Ordering::Relaxed),
+        badly_signed_tiktok_dm: BADLY_SIGNED_TIKTOK_DM.load(Ordering::Relaxed),
+        dropped_tiktok_dm: DROPPED_TIKTOK_DM.load(Ordering::Relaxed),
+        throttled_tiktok_dm: THROTTLED_TIKTOK_DM.load(Ordering::Relaxed),
     }
 }
 
@@ -168,6 +232,7 @@ pub fn router(state: WebhookState) -> Router {
             post(netgsm::receive),
         )
         .route(TIKTOK_HOOK_PATH, post(tiktok::receive))
+        .route(TIKTOK_DM_HOOK_PATH, post(tiktok_dm::receive))
         .route(
             links::UNSUBSCRIBE_ROUTE,
             get(links::unsubscribe_page).post(links::unsubscribe),

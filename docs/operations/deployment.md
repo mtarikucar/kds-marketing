@@ -478,6 +478,65 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: TikTok direct messages 0066 (going back to the release before it)
+
+`0066_tiktok_direct_messages` changes one constraint and replaces two functions, and writes, moves
+or removes no row: `oauth_pending.app` accepts `tiktok_dm` (a TikTok Business Messaging sign-in
+under way), `inbox_mask_personal` also masks a TikTok direct message's conversation id
+(`tiktok_conversation`), and `inbox_event_person` finds a person in a `tiktok_dm` capability's
+events. The release also stores, once an account is connected, a new capability kind
+(`tiktok_dm`), conversations of that kind and a new identity kind (`tiktok_dm`): every TikTok
+customer who writes adds one. The release before does not know the identity kind and cannot read
+such a row: it fails on those people when it shows them, answers them, merges them and erases
+them. Its migrator also refuses a database holding 0066 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, and only with the owner's review, run this
+with `psql` as the schema owner from a checkout of this release (the `\i` path is the
+repository's), in one transaction (before 0065's, when going back further). The 0066 down refuses
+to run while a `tiktok_dm` identity is stored, so the order matters: first every reference to
+those rows, then the rows, then the down, then the version.
+
+```sql
+begin;
+select set_config('app.platform', 'on', true);
+lock table identities in share row exclusive mode;
+create temporary table gone on commit drop as
+    select id, workspace_id from identities where channel = 'tiktok_dm';
+-- The two foreign keys to identities: a message's sender and a conversation's latest sender.
+update messages m set sender_identity_id = null from gone g
+    where m.workspace_id = g.workspace_id and m.sender_identity_id = g.id;
+update conversations c set last_inbound_identity_id = null from gone g
+    where c.workspace_id = g.workspace_id and c.last_inbound_identity_id = g.id;
+-- A merge's record of the identities it moved, which its undo puts back by id.
+update merges m set moved_snapshot = jsonb_set(m.moved_snapshot, '{identities}', coalesce(
+        (select jsonb_agg(e) from jsonb_array_elements(m.moved_snapshot->'identities') e
+         where not exists (select 1 from gone g
+                           where g.workspace_id = m.workspace_id and g.id::text = e->>'id')),
+        '[]'::jsonb))
+    where jsonb_typeof(m.moved_snapshot->'identities') = 'array'
+      and exists (select 1 from jsonb_array_elements(m.moved_snapshot->'identities') e
+                  join gone g on g.workspace_id = m.workspace_id and g.id::text = e->>'id');
+delete from identities i using gone g where i.workspace_id = g.workspace_id and i.id = g.id;
+\i rust/migrations/0066_tiktok_direct_messages.down.sql
+delete from _sqlx_migrations where version = 66;
+commit;
+```
+
+A refusal or any error rolls all of it back. A TikTok sign-in started in the last half hour keeps
+the widened constraint (the down leaves it while such a flow is pending); run the transaction again
+once the purge job deleted it. Then switch `current` to the release before and start it once; its
+migrator sees 65 applied.
+
+What is lost is the link between a person and their TikTok id:
+
+- A person known only by their TikTok id is left with no identity. The release before shows them
+  under their name, and their conversation without a channel it knows; it neither reads nor answers
+  TikTok messages (it serves no `tiktok_dm` capability: probes and refreshes of one find no
+  adapter, and the inbox consumer leaves TikTok events alone).
+- Erase anyone who asked to be erased before going back: the release before's erasure does not
+  find their TikTok events.
+- Erasure tombstones of the kind stay (`erased_identities`); the release before never reads them.
+
 ### Release note: inbox latest first 0065 (going back to the release before it)
 
 `0065_inbox_latest_first` adds three indexes: two on `conversations` for the inbox's newest-first

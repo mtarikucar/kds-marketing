@@ -111,16 +111,25 @@ const WHATSAPP_NO_PHONE: &str = "phone number (WhatsApp shows none for this cust
 static ORDER_FIXED_INSTAGRAM: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| ORDER_FIXED.replace(WHATSAPP_PHONE, INSTAGRAM_PHONE));
 
+/// How the order asks for the phone on TikTok, where the conversation has no number: one the
+/// customer writes is required.
+const TIKTOK_PHONE: &str = "phone number (TikTok shows none)";
+
+/// [`ORDER_FIXED`] on TikTok ([`order_fixed`]).
+static ORDER_FIXED_TIKTOK: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| ORDER_FIXED.replace(WHATSAPP_PHONE, TIKTOK_PHONE));
+
 /// [`ORDER_FIXED`] on WhatsApp for a customer without a number of their own ([`order_fixed`]).
 static ORDER_FIXED_WHATSAPP_NO_PHONE: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| ORDER_FIXED.replace(WHATSAPP_PHONE, WHATSAPP_NO_PHONE));
 
 /// What follows the fixed instructions when the order is offered on conversation channel
 /// `channel`, the conversation having its own phone number (`own_phone`) or not: [`ORDER_FIXED`],
-/// asking for the phone number itself on Instagram and wherever there is none.
+/// asking for the phone number itself on Instagram, on TikTok and wherever there is none.
 pub fn order_fixed(channel: Channel, own_phone: bool) -> &'static str {
     match channel {
         Channel::InstagramDm => ORDER_FIXED_INSTAGRAM.as_str(),
+        Channel::TiktokDm => ORDER_FIXED_TIKTOK.as_str(),
         _ if !own_phone => ORDER_FIXED_WHATSAPP_NO_PHONE.as_str(),
         _ => ORDER_FIXED,
     }
@@ -446,12 +455,18 @@ fn sent_at(row: &crate::ports::inbox::OutboxRow) -> OffsetDateTime {
 }
 
 /// Whether a message written by a person on the team (in the panel, the phone's Business app or
-/// the Instagram app: `by_a_person`, queued or sent) is in `messages` of a conversation of kind
-/// `kind_key` after `since`.
-fn person_wrote(messages: &[Message], since: OffsetDateTime, kind_key: &str) -> bool {
-    messages
+/// the Instagram or TikTok app: `by_a_person`, queued or sent; not one of TikTok's automatic
+/// messages) is in `messages` of a conversation of kind `kind_key` after `since`.
+async fn person_wrote(
+    r: &mut dyn TenantRepos,
+    messages: &[Message],
+    since: OffsetDateTime,
+    kind_key: &str,
+) -> Result<bool, AppError> {
+    let automatic = crate::usecases::inbox::tiktok::automatic(r, kind_key, messages).await?;
+    Ok(messages
         .iter()
-        .any(|m| by_a_person(m, kind_key) && m.at > since)
+        .any(|m| by_a_person(m, kind_key, &automatic) && m.at > since))
 }
 
 /// Whether a person on the team wrote in order `o`'s conversation (queued or sent) after its
@@ -476,7 +491,7 @@ async fn person_after_summary(r: &mut dyn TenantRepos, o: &OrderRow) -> Result<b
         .messages()
         .recent(o.conversation_id, ORDER_HISTORY)
         .await?;
-    Ok(person_wrote(&messages, shown.at, &kind_key))
+    person_wrote(r, &messages, shown.at, &kind_key).await
 }
 
 /// Whether anything was written to the customer in order `o`'s conversation (by anyone, queued or
@@ -512,6 +527,7 @@ async fn only_harmless_since(
         return Ok(false);
     };
     let provider = c.and_then(|c| jt_connector::provider_for_kind(&c.kind_key));
+    let kind_key = c.map(|c| c.kind_key.as_str()).unwrap_or_default();
     let messages = r
         .messages()
         .recent(o.conversation_id, ORDER_HISTORY)
@@ -523,7 +539,10 @@ async fn only_harmless_since(
         let received = match (provider, &m.external_id) {
             (Some(provider), Some(id)) => r
                 .inbound_events()
-                .find_external(provider, id)
+                .find_external(
+                    provider,
+                    &crate::usecases::inbox::tiktok::event_external_id(kind_key, id),
+                )
                 .await?
                 .map(|e| e.received_at),
             _ => None,
@@ -555,7 +574,7 @@ async fn answer_to(
     let Some(shown) = r.messages().get(row.message_id).await? else {
         return Ok(Answer::NotConfirmed);
     };
-    if person_wrote(messages, shown.at, kind_key) {
+    if person_wrote(r, messages, shown.at, kind_key).await? {
         return Ok(Answer::PersonWrote);
     }
     if row.state != "sent" {
@@ -572,7 +591,10 @@ async fn answer_to(
         let received = match (provider, &m.external_id) {
             (Some(provider), Some(id)) => r
                 .inbound_events()
-                .find_external(provider, id)
+                .find_external(
+                    provider,
+                    &crate::usecases::inbox::tiktok::event_external_id(kind_key, id),
+                )
                 .await?
                 .map(|e| e.received_at),
             _ => None,

@@ -64,6 +64,19 @@ describe('failureText', () => {
     expect(failureText(t, 'permanent: x: spam_risk_text')).toBe('spam_risk_text');
   });
 
+  it("explains TikTok's direct message refusals, before the error kind", () => {
+    // TikTok's return code 40064: the message is blocked by its direct message rules.
+    expect(failureText(t, 'permanent: tiktok: HTTP 200 40064: The message is blocked due to limitation of direct message rules')).toBe(
+      tr.failure.tiktokDmBlocked,
+    );
+    // An image TikTok takes in no message of this conversation (its capability check, asked right before the upload).
+    expect(failureText(t, 'permanent: tiktok: tiktok_media_unavailable: TikTok takes no image in this conversation')).toBe(
+      tr.failure.tiktokDmMedia,
+    );
+    // A number that is not TikTok's code there (an HTTP status, an id) is not one.
+    expect(failureText(t, 'permanent: tiktok: HTTP 400 140064: no')).toBe('HTTP 400 140064: no');
+  });
+
   it('explains an error kind or stable reason without a known code', () => {
     expect(failureText(t, 'auth: meta: the credential was refused')).toBe(tr.failure.reconnect);
     expect(failureText(t, 'throttle: x')).toBe(tr.failure.throttled);
@@ -74,6 +87,16 @@ describe('failureText', () => {
     expect(failureText(t, 'permanent: meta: HTTP 400 (#100): Invalid parameter')).toBe('HTTP 400 (#100): Invalid parameter');
     expect(failureText(t, 'permanent: media: VALIDATION file_too_large')).toBe('media: VALIDATION file_too_large');
     expect(failureText(t, 'mystery')).toBe('mystery');
+  });
+});
+
+describe('a TikTok send refused before it went', () => {
+  it('names TikTok\'s rule in the owner\'s words', () => {
+    for (const reason of ['tiktok_media_unavailable', 'tiktok_no_customer_message', 'tiktok_message_limit'] as const) {
+      expect(deliveryText(t, { status: { refused: { reason } }, failure_reason: null })).toBe(
+        i18n.t('inbox.delivery.refused', { reason: tr.inbox.delivery.reason[reason] }),
+      );
+    }
   });
 });
 

@@ -10,7 +10,7 @@ import { QueryState } from '@/components/QueryState';
 import { Badge, Button, Callout, Input, Textarea } from '@/components/ui';
 import { InboxTime, selectClass, useInboxKey, useInboxMutation } from './InboxShared';
 
-const channels: ContactChannel[] = ['email', 'sms', 'phone', 'whats_app', 'messenger', 'instagram_dm', 'webchat'];
+const channels: ContactChannel[] = ['email', 'sms', 'phone', 'whats_app', 'messenger', 'instagram_dm', 'tiktok_dm', 'webchat'];
 export function ChannelField({ value, onChange, sending = false }: { value: ContactChannel; onChange: (value: ContactChannel) => void; sending?: boolean }) {
   const { t } = useTranslation();
   return <label className="flex min-w-0 flex-col gap-2 text-sm">{t('inbox.compliance.channel')}<select className={selectClass} value={value} onChange={e => onChange(e.target.value as ContactChannel)}>

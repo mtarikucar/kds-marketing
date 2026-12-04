@@ -7,7 +7,7 @@ type Identity = InboxPersonOut['identities'][number];
  * The contact channels a person can come through (`jt_inbox::Channel`, `IdentityChannel`):
  * `whatsapp_user` is a WhatsApp customer known by their user id, without their number.
  */
-const CHANNELS = ['whats_app', 'instagram_dm', 'messenger', 'sms', 'email', 'webchat', 'phone', 'whatsapp_user'] as const;
+const CHANNELS = ['whats_app', 'instagram_dm', 'messenger', 'tiktok_dm', 'sms', 'email', 'webchat', 'phone', 'whatsapp_user'] as const;
 type ChannelKey = (typeof CHANNELS)[number];
 
 function isChannel(channel: string): channel is ChannelKey {

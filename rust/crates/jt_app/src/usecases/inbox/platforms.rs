@@ -19,10 +19,11 @@ pub const COMMENTS: &str = "comments";
 
 /// The private channels that lead the list, in the inbox's order; the comments follow them, then
 /// every other private channel in [`Channel::ALL`] order.
-const LEADING: [Channel; 6] = [
+const LEADING: [Channel; 7] = [
     Channel::WhatsApp,
     Channel::InstagramDm,
     Channel::Messenger,
+    Channel::TiktokDm,
     Channel::Email,
     Channel::Sms,
     Channel::Phone,
@@ -196,6 +197,7 @@ mod tests {
                 "whats_app",
                 "instagram_dm",
                 "messenger",
+                "tiktok_dm",
                 "email",
                 "sms",
                 "phone",
@@ -218,7 +220,12 @@ mod tests {
             Platform::parse("instagram_comment").map(Platform::kinds),
             Some(vec!["instagram".to_owned()])
         );
-        for unknown in ["", "WhatsApp", "x", "tiktok", "instagram"] {
+        // TikTok's direct messages are a platform of their own, apart from the posting account.
+        assert_eq!(
+            Platform::parse("tiktok_dm").map(Platform::kinds),
+            Some(vec!["tiktok_dm".to_owned()])
+        );
+        for unknown in ["", "WhatsApp", "x", "tiktok", "instagram", "TikTok"] {
             assert_eq!(Platform::parse(unknown), None, "{unknown:?}");
         }
     }

@@ -39,7 +39,7 @@ export function messageLine(t: TFunction, cap: Cap | null, language: string): st
 }
 
 /** The channel each kind the automatic replies serve is named by, in this order. */
-const AUTO_REPLY_CHANNELS: Record<string, string> = { whatsapp_cloud: 'WhatsApp', instagram_dm: 'Instagram' };
+const AUTO_REPLY_CHANNELS: Record<string, string> = { whatsapp_cloud: 'WhatsApp', instagram_dm: 'Instagram', tiktok_dm: 'TikTok' };
 
 /** The channel an automatic-reply account is on ("WhatsApp", "Instagram"), or its kind. */
 export function autoReplyChannel(kind: string): string {

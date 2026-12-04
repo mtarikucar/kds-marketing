@@ -99,6 +99,7 @@ fn channel_key(channel: Channel) -> &'static str {
         Channel::WhatsApp => "whats_app",
         Channel::InstagramDm => "instagram_dm",
         Channel::Messenger => "messenger",
+        Channel::TiktokDm => "tiktok_dm",
         Channel::Sms => "sms",
         Channel::Email => "email",
         Channel::Webchat => "webchat",

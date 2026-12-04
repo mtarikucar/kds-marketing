@@ -621,6 +621,7 @@ export const KINDS = [
   { group: 'messaging', key: 'whatsapp_cloud' },
   { group: 'messaging', key: 'instagram_dm' },
   { group: 'messaging', key: 'messenger' },
+  { group: 'messaging', key: 'tiktok_dm' },
   { group: 'messaging', key: 'sms_line' },
   { group: 'messaging', key: 'mailbox' },
   { group: 'messaging', key: 'webchat' },
@@ -1093,12 +1094,15 @@ export interface TiktokHook {
 
 /**
  * `jt_app::usecases::connector::HooksOut`; `meta` and `tiktok` are `null` while the platform has
- * no Meta or TikTok app (`tiktok` is absent from a server that predates TikTok's webhooks).
+ * no Meta or TikTok app (`tiktok` is absent from a server that predates TikTok's webhooks);
+ * `tiktok_dm` is the TikTok Business Messaging app's webhook, `null` while that app is not
+ * configured (absent from a server that predates TikTok direct messages).
  */
 export interface HooksOut {
   meta: MetaHook | null;
   netgsm: NetgsmHook[];
   tiktok?: TiktokHook | null;
+  tiktok_dm?: TiktokHook | null;
 }
 
 /** `jt_app::usecases::connector::PbxCallMode`. */
@@ -1209,6 +1213,11 @@ export interface InboxConversationRow {
   owner_items?: number;
   /** The latest message (inbox.conversations.list only); absent without one and for an erased person. */
   preview?: InboxPreview;
+  /**
+   * Why no file can be sent in this conversation (inbox.conversations.get only): TikTok refuses
+   * images in it (its capability check; a regional limit). Absent when files may go.
+   */
+  files_refused?: 'tiktok_media_unavailable';
 }
 export interface InboxMessage {
   id: Uuid;
@@ -1534,7 +1543,7 @@ export interface InboxReportOut {
 }
 
 // Mirrors usecases/inbox/schema.rs; both transports validate these same request fields.
-export type ContactChannel = 'sms' | 'email' | 'phone' | 'whats_app' | 'messenger' | 'instagram_dm' | 'webchat';
+export type ContactChannel = 'sms' | 'email' | 'phone' | 'whats_app' | 'messenger' | 'instagram_dm' | 'tiktok_dm' | 'webchat';
 export type SendChannel = Exclude<ContactChannel, 'phone' | 'webchat'>;
 export type SendIntent = 'reply' | 'commercial';
 export interface ConsentInput {

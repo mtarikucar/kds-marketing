@@ -397,6 +397,7 @@ pub fn rules(channel: Channel) -> Option<PublicRules> {
         Channel::WhatsApp
         | Channel::InstagramDm
         | Channel::Messenger
+        | Channel::TiktokDm
         | Channel::Sms
         | Channel::Email
         | Channel::Webchat

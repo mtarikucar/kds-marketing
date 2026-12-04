@@ -37,6 +37,7 @@ fn phone_channels_share_one_identity() {
         (Channel::Email, IdentityChannel::Email),
         (Channel::InstagramDm, IdentityChannel::InstagramDm),
         (Channel::Messenger, IdentityChannel::Messenger),
+        (Channel::TiktokDm, IdentityChannel::TiktokDm),
         (Channel::Webchat, IdentityChannel::Webchat),
         (
             Channel::InstagramComment,
@@ -120,6 +121,7 @@ fn opaque_ids_are_account_scoped() {
     for channel in [
         IdentityChannel::InstagramDm,
         IdentityChannel::Messenger,
+        IdentityChannel::TiktokDm,
         IdentityChannel::Webchat,
         IdentityChannel::InstagramCommenter,
         IdentityChannel::FacebookCommenter,
@@ -171,6 +173,7 @@ fn channel_for_every_messaging_kind() {
             "whatsapp_cloud" => Channel::WhatsApp,
             "instagram_dm" => Channel::InstagramDm,
             "messenger" => Channel::Messenger,
+            "tiktok_dm" => Channel::TiktokDm,
             "sms_line" => Channel::Sms,
             "mailbox" => Channel::Email,
             "webchat" => Channel::Webchat,
@@ -322,6 +325,7 @@ fn serde_round_trips_preserve_variants_and_populated_records() {
         Channel::WhatsApp,
         Channel::InstagramDm,
         Channel::Messenger,
+        Channel::TiktokDm,
         Channel::Sms,
         Channel::Email,
         Channel::Webchat,

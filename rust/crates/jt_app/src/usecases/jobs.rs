@@ -158,11 +158,12 @@ pub enum Job {
     InboxAutoReply,
     OwnerNotices,
     InboxMedia,
+    TiktokDmPoll,
 }
 
 impl Job {
     /// Every job.
-    pub const ALL: [Job; 40] = [
+    pub const ALL: [Job; 41] = [
         Job::RefreshTokens,
         Job::RefreshTenantHosts,
         Job::ProbeAll,
@@ -203,6 +204,7 @@ impl Job {
         Job::InboxAutoReply,
         Job::OwnerNotices,
         Job::InboxMedia,
+        Job::TiktokDmPoll,
     ];
 
     /// The job's name, e.g. `"probe_all"`: in its lock's name, its log lines and its ledger
@@ -249,6 +251,7 @@ impl Job {
             Job::InboxAutoReply => "inbox_auto_reply",
             Job::OwnerNotices => "owner_notices",
             Job::InboxMedia => "inbox_media",
+            Job::TiktokDmPoll => "tiktok_dm_poll",
         }
     }
 
@@ -300,6 +303,7 @@ impl Job {
             Job::InboxAutoReply => run_inbox_auto_reply(deps, now).await,
             Job::OwnerNotices => run_owner_notices(deps, now).await,
             Job::InboxMedia => run_inbox_media(deps, now).await,
+            Job::TiktokDmPoll => run_tiktok_dm_poll(deps, now).await,
         }
     }
 }
@@ -929,6 +933,44 @@ async fn netgsm_workspaces(
             Vec::new()
         }
     }
+}
+
+/// The safety net of TikTok's direct messages (`inbox::tiktok`): in every workspace that takes
+/// routed events (`active`, `pending_payment`) and holds a verified `tiktok_dm` capability, each
+/// such capability's conversations TikTok lists as active within `inbox::tiktok::POLL_WINDOW` of
+/// `now` that changed since they were last read, at most `inbox::tiktok::MAX_POLLED_CONVERSATIONS`
+/// of them a run (half the newest, half the oldest: `inbox::tiktok::poll_capability`), read back
+/// and their messages stored once (a webhook's read-back of the same messages stores nothing
+/// twice). The provider is asked with no transaction open. Bounded: per capability and run, one
+/// listing (TikTok's two conversation types) and at most that many reads.
+///
+/// `touched` counts the conversations read, `changed` the messages newly stored, `skipped` the
+/// conversations not changed since and the messages already there, `failed` the listings and
+/// reads that failed.
+pub async fn run_tiktok_dm_poll(deps: &Deps, now: OffsetDateTime) -> JobReport {
+    let job = Job::TiktokDmPoll;
+    let mut report = JobReport::default();
+    if deps.connectors.chat_reader(Provider::Tiktok).is_none() {
+        return finish(job, report);
+    }
+    let kind = super::inbox::tiktok::KIND;
+    for ws in netgsm_workspaces(deps, job, RECEIVING, kind, &mut report).await {
+        let capabilities = match live_connector_capabilities(deps, ws).await {
+            Ok(capabilities) => capabilities,
+            Err(e) => {
+                report.failed += 1;
+                step_failed(job, ws, None, &Failure::App(e));
+                continue;
+            }
+        };
+        for c in capabilities
+            .into_iter()
+            .filter(|c| c.kind_key == kind && c.status == StoredStatus::Verified)
+        {
+            super::inbox::tiktok::poll_capability(deps, ws, c.id, now, &mut report).await;
+        }
+    }
+    finish(job, report)
 }
 
 /// How far back the PBX's call records are read on each poll.

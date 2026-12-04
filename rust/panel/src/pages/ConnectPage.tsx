@@ -298,7 +298,9 @@ function OAuthPanel({ kind, capability }: { kind: string; capability: Capability
         )}
         {choosesNumber && <WhatsAppNumberChoice value={number} onChange={setNumber} />}
         {isApiError(start.error) && start.error.code === 'CONFLICT' && start.error.details.reason === 'provider_app_not_configured' ? (
-          <Callout tone="warning">{t('providerSetup.missing')}</Callout>
+          <Callout tone="warning">
+            {t(start.error.details.app === 'tiktok_dm' ? 'providerSetup.missingTiktokDm' : 'providerSetup.missing')}
+          </Callout>
         ) : isApiError(start.error) && start.error.code === 'CONFLICT' && start.error.details.reason === 'provider_product_not_enabled' ? (
           <Callout tone="warning">
             {flow ? t('connect.whatsapp.notEnabled') : t('providerSetup.productNotEnabled')}

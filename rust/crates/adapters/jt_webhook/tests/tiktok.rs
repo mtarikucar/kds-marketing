@@ -233,6 +233,32 @@ async fn what_cannot_be_routed_is_acknowledged_and_stored_nowhere() {
     assert!(after.unrouted_tiktok >= before.unrouted_tiktok + 3);
 }
 
+/// The posting app's events are about the accounts it issued: one naming an account a workspace
+/// holds only as a direct-message account (another app's sign-in) is routed nowhere, and that
+/// capability is left as it was; held by both, only the posting capability takes it.
+#[tokio::test]
+async fn a_posting_event_is_never_routed_to_a_direct_message_account() {
+    let w = World::new().await;
+    let dm = w.connected(w.ws, "tiktok_dm", OPEN_ID).await;
+    let before = counters().unrouted_tiktok;
+    let raw = body("authorization.removed", json!({ "reason": 1 }));
+    assert_eq!(send(&w.app(), signed(&raw)).await.status(), StatusCode::OK);
+    assert!(w.stored().is_empty());
+    assert!(counters().unrouted_tiktok > before);
+    let held = capability(&w, dm).await;
+    assert_eq!(held.status, StoredStatus::Verified);
+    assert_ne!(held.connector_public["reconnect_required"], true);
+    // A posting account of the same open id beside it takes the event; the other does not.
+    let posting = w.connected(w.ws, "tiktok", OPEN_ID).await;
+    assert_eq!(send(&w.app(), signed(&raw)).await.status(), StatusCode::OK);
+    let events = w.events_of(w.ws);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].capability_id, Some(posting));
+    let held = capability(&w, dm).await;
+    assert_eq!(held.status, StoredStatus::Verified);
+    assert_ne!(held.connector_public["reconnect_required"], true);
+}
+
 /// A database that cannot store the event is `500`: TikTok redelivers.
 #[tokio::test]
 async fn a_storage_failure_is_a_server_error_for_tiktok_to_redeliver() {

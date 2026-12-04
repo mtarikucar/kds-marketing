@@ -275,7 +275,13 @@ export function InboxConversation({ id }: { id: string }) {
                 </label>
                 {textAfter && (
                   <p className="text-xs text-muted-foreground">
-                    {t(row.kind_key === 'whatsapp_cloud' ? 'inbox.media.textAfterWhatsApp' : 'inbox.media.textAfter')}
+                    {t(
+                      row.kind_key === 'whatsapp_cloud'
+                        ? 'inbox.media.textAfterWhatsApp'
+                        : row.kind_key === 'tiktok_dm'
+                          ? 'inbox.media.textAfterTiktok'
+                          : 'inbox.media.textAfter',
+                    )}
                   </p>
                 )}
                 {fileRefusal ? (
@@ -302,6 +308,7 @@ export function InboxConversation({ id }: { id: string }) {
                   {fileTable ? (
                     <ReplyAttach
                       channel={row.kind_key}
+                      refused={row.files_refused ?? null}
                       value={files}
                       onChange={(next) => {
                         send.reset();

@@ -113,6 +113,12 @@ pub struct ConversationView {
     /// only); left out elsewhere, for a conversation without a message, and for an erased person.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview: Option<Preview>,
+    /// Why a file cannot be sent in the conversation now, when the channel itself says so
+    /// (`inbox.conversations.get` only): `tiktok_media_unavailable` when TikTok answered, at the
+    /// conversation's latest read, that it takes no image there (`super::tiktok::media_refused`).
+    /// Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files_refused: Option<&'static str>,
 }
 
 /// The number of characters a preview's text keeps at most, an ellipsis included.
@@ -264,6 +270,7 @@ pub(crate) async fn view(
         held_replies: u32::try_from(held_replies).unwrap_or(u32::MAX),
         owner_items,
         preview: None,
+        files_refused: None,
         conversation,
     })
 }
@@ -388,7 +395,13 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Conversat
         .auto_reply()
         .owner_items_open_counts(&[conversation.id])
         .await?;
-    view(r.as_mut(), conversation, &held, &owner_items).await
+    let refused = conversation.kind_key == super::tiktok::KIND
+        && super::tiktok::media_refused(r.as_mut(), &conversation).await?;
+    let mut out = view(r.as_mut(), conversation, &held, &owner_items).await?;
+    if refused {
+        out.files_refused = Some("tiktok_media_unavailable");
+    }
+    Ok(out)
 }
 pub async fn messages(
     deps: &Deps,

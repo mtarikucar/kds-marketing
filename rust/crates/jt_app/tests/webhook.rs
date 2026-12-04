@@ -1170,7 +1170,7 @@ async fn hooks_urls_use_public_base_and_per_purpose_tokens() {
     let mut w = world().await;
     // Without a Meta or a TikTok app there is no Meta or TikTok hook to show.
     let out = connector::hooks(&w.deps, &w.owner_ctx).await.unwrap();
-    assert_eq!((out.meta, out.tiktok), (None, None));
+    assert_eq!((out.meta, out.tiktok, out.tiktok_dm), (None, None, None));
 
     w.deps.apps = Arc::new(FakeAppConfig {
         public_base_url: Some("https://jeeta.example/panel/".parse().unwrap()),
@@ -1210,6 +1210,13 @@ async fn hooks_urls_use_public_base_and_per_purpose_tokens() {
                 .map(String::from)
                 .to_vec(),
             }),
+            // The TikTok Business Messaging app's own webhook, apart from the posting app's.
+            tiktok_dm: Some(TiktokHook {
+                url: "https://jeeta.example/panel/hooks/tiktok_dm".into(),
+                events: ["im_receive_msg", "im_send_msg", "im_referral_msg"]
+                    .map(String::from)
+                    .to_vec(),
+            }),
         }
     );
     assert_eq!(out.netgsm.len(), 5);
@@ -1224,6 +1231,7 @@ async fn hooks_urls_use_public_base_and_per_purpose_tokens() {
     assert_eq!(NETGSM_HOOK_PATH, "/hooks/netgsm");
     assert_eq!(TIKTOK_HOOK_PATH, "/hooks/tiktok");
     assert!(!wire(&out).contains("tiktok-client-secret"));
+    assert!(!wire(&out).contains("tiktok-dm-secret"));
     // The verify token itself is never shown.
     assert!(!wire(&out).contains("meta-verify-token"));
     assert!(!wire(&out).contains("meta-app-secret"));
