@@ -220,7 +220,7 @@ The integrated sources define the following limits:
 
 Configure route-specific proxy body ceilings to preserve these limits; do not
 apply a small global ceiling that breaks the supported upload/MCP payloads.
-yeni.jeetagrowth.com and staging are behind Cloudflare: on the Free and Pro plans
+jeetagrowth.com and staging are behind Cloudflare: on the Free and Pro plans
 Cloudflare refuses a request body over 100 MB at the edge (`413`), before the
 server sees it. The device bridge's file uploads are held to 95 MiB for that
 reason (the bridge program refuses a larger one before sending it); its

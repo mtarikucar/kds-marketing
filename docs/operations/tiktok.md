@@ -45,7 +45,7 @@ The values live in the service's environment file, `root:root` 0600, never print
 
 | Host | File | Service |
 |---|---|---|
-| `yeni.jeetagrowth.com` (production) | `/etc/jeeta/jeeta.env` | `jeeta.service` |
+| `jeetagrowth.com` (production) | `/etc/jeeta/jeeta.env` | `jeeta.service` |
 | `staging.jeetagrowth.com` | `/etc/jeeta-staging/jeeta.env` | `jeeta-staging.service` |
 
 At start the binary logs one line `provider apps: ...` with `providers=` the configured apps: it
@@ -58,18 +58,19 @@ key and the secret must be the same app's, and the app whose webhooks a host rec
 
 | When | URI |
 |---|---|
-| now | `https://yeni.jeetagrowth.com/oauth/callback/tiktok` |
-| now | `https://staging.jeetagrowth.com/oauth/callback/tiktok` |
-| until v1 is stopped | `https://jeetagrowth.com/api/marketing/social/oauth/tiktok/callback` (v1's) |
-| at the jeetagrowth.com cutover to Rust (`docs/operations/v1-cutover.md`) | `https://jeetagrowth.com/oauth/callback/tiktok`, added before the DNS switch; v1's removed once v1 is stopped |
+| production | `https://jeetagrowth.com/oauth/callback/tiktok` |
+| staging | `https://staging.jeetagrowth.com/oauth/callback/tiktok` |
+
+Production moved from `yeni.jeetagrowth.com` to `jeetagrowth.com` on 2026-11-12, and the `yeni`
+host was removed on 2026-12-04 (no site, no certificate, no DNS record): an app that still lists a
+`yeni.jeetagrowth.com` or v1 (`/api/marketing/social/oauth/tiktok/callback`) URI should drop it.
 
 **Webhook callback URL** (the app's Webhooks section): `https://<host>/hooks/tiktok`. TikTok sends
 an app's events to the one callback URL registered for that app
 (<https://developers.tiktok.com/doc/webhooks-overview>), so each app points at the host that runs
 with its keys:
 
-- the production app: `https://yeni.jeetagrowth.com/hooks/tiktok` until the cutover, then
-  `https://jeetagrowth.com/hooks/tiktok`;
+- the production app: `https://jeetagrowth.com/hooks/tiktok`;
 - the sandbox app, while it is used: `https://staging.jeetagrowth.com/hooks/tiktok`.
 
 A host that receives another app's webhooks answers `401` (the signature is the other app's
@@ -241,7 +242,7 @@ early.
 **Before turning the switch on** (on staging first, then production):
 
 1. In the portal, on the app the host runs with: Content Posting API → URL properties → add the
-   file store's host (the host of `JEETA_PUBLIC_BASE_URL`, e.g. `yeni.jeetagrowth.com`) as a
+   file store's host (the host of `JEETA_PUBLIC_BASE_URL`, e.g. `jeetagrowth.com`) as a
    domain (DNS TXT record, which covers its paths) or the URL prefix `https://<host>/files/`, and
    see it verified. Photo posts need the same property, so a working photo post shows it is in
    place.
