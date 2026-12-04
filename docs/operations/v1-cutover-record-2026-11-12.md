@@ -44,6 +44,24 @@ branch after the switch. Nothing on the default branch refers to them.
 - Reconnect each workspace's provider accounts on `jeetagrowth.com`.
 - Register the second workspace and run its leads-only import.
 - Move the Meta app's callback address to production once App Review ends.
-- Update the callback addresses in the NetGSM panel, then remove `yeni.jeetagrowth.com`.
+- Update the callback addresses in the NetGSM panel. (`yeni.jeetagrowth.com` itself was removed on
+  2026-12-04: see below.)
 - Decide what happens to the test workspaces on production.
-- Close the v1 archive after its retention period.
+- Close the v1 archive after its retention period (2027-02-10).
+
+## After the switch
+
+- **2026-12-04, `yeni.jeetagrowth.com` removed.** Two weeks of its access log showed no request but
+  scanners and the server's own readiness probe, and the production database names it nowhere.
+  Its Nginx site, certificate and DNS record are gone, and so is its line in the backup fence's
+  host list, in the upgrade's post-check and in `JEETA_ALLOWED_HOSTS`.
+- **2026-12-04, v1 removed.** The v1 stack had been started again by hand on 2026-12-03 (not
+  routed by Nginx). Until it was stopped it polled the two real workspaces' mailboxes over IMAP
+  (38 messages, read by UID by the Rust system too, so none was taken from it), ran the ad budget
+  autopilot in shadow mode only (no budget changed), sent three internal digest emails to
+  workspace owners, and sent nothing to any customer. Its API, panel, database, Redis, volumes,
+  images, source checkout and older dumps were removed from the host. A final full dump, checked
+  by restoring it and comparing row counts, is kept beside the cutover recovery set, root-only,
+  until the archive closes; whatever is still to be carried over (the second workspace's leads and
+  the content listed by the owner) is read from that dump.
+- **2026-12-04, `api.jeetagrowth.com` removed** from DNS: no site claimed the name.
