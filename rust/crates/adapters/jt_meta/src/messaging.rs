@@ -404,12 +404,7 @@ pub(crate) async fn fetch_media(
 /// The hosts an address a webhook named may be on, an exact name or (with a leading dot) any
 /// name under it: where Meta serves Instagram's and Messenger's attachments. Each is on the
 /// egress client's fixed tier for the `meta` connector (`jt_outbound::FIXED_HOSTS`).
-pub(crate) const WEBHOOK_MEDIA_HOSTS: [&str; 4] = [
-    "lookaside.fbsbx.com",
-    "cdn.fbsbx.com",
-    ".cdninstagram.com",
-    ".fbcdn.net",
-];
+pub(crate) use jt_app::ports::connectors::WEBHOOK_MEDIA_HOSTS;
 
 /// Whether `url`, an address a webhook (or Graph's answer about a message) named, may be read:
 /// HTTPS on port 443 to one of [`WEBHOOK_MEDIA_HOSTS`], without a user or a password. A test

@@ -406,4 +406,17 @@ impl MessageMediaRepo for PgTenantRepos {
             .filter_map(|(file, _, _)| file.map(FileId))
             .collect())
     }
+
+    async fn remove_given_up(&mut self, id: Uuid) -> Result<bool, AppError> {
+        let done = sqlx::query(
+            "delete from message_media where workspace_id = $1 and id = $2 \
+             and state = 'failed' and reason = 'expired' and locator = 'event'",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(id)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "remove a given-up media row"))?;
+        Ok(done.rows_affected() == 1)
+    }
 }

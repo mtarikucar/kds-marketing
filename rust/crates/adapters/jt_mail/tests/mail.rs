@@ -595,6 +595,93 @@ async fn poison_mail_is_rejected_without_blocking_the_next_uid() {
     task.await.unwrap();
 }
 
+/// An email over the size limit is never downloaded whole: its first bytes are read, and it is
+/// filed as an email from its headers and the text they hold, marked `too_large`, with no file
+/// listed and no file's bytes; the cursor moves past it.
+#[tokio::test]
+async fn a_too_large_email_is_filed_with_its_text_and_no_file() {
+    let mut big = b"From: Ada <ada@example.com>\r\nTo: support@example.com\r\nSubject: Photos\r\nMessage-ID: <big@example.com>\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHere are the photos of the order.\r\n--b\r\nContent-Type: image/jpeg; name=a.jpg\r\nContent-Transfer-Encoding: base64\r\n\r\n".to_vec();
+    big.extend(std::iter::repeat_n(b'Q', 400 * 1024));
+    let messages = vec![
+        (1, 11 * 1024 * 1024, big),
+        (2, BODY.len() as u32, BODY.to_vec()),
+    ];
+    let (port, task) = imap_messages(false, 77, messages, 1).await;
+    let (events, cursor) = MailboxPoller::poll(
+        &connector(),
+        workspace(),
+        &credential(465, port, MailTls::Implicit),
+        &json!({"external_id":"account"}),
+        &MailboxCursor::reading_history(),
+    )
+    .await
+    .unwrap();
+    let large = &events[0];
+    assert_eq!(large.draft.kind, EventKind::Message);
+    assert_eq!(large.draft.payload["too_large"], true);
+    assert_eq!(large.draft.payload["from"], "ada@example.com");
+    assert_eq!(large.draft.payload["subject"], "Photos");
+    assert_eq!(
+        large.draft.payload["text"],
+        "Here are the photos of the order."
+    );
+    assert_eq!(large.draft.payload["attachments"], json!([]));
+    assert!(large.attachments.is_empty());
+    assert_eq!(events[1].draft.kind, EventKind::Message);
+    assert!(events[1].draft.payload.get("too_large").is_none());
+    assert_eq!(cursor.mailboxes["INBOX"].last_uid, 2);
+    task.await.unwrap();
+}
+
+/// An email over the size limit whose first bytes do not fit what is left of the poll's budget
+/// is not lost: the poll stops before it, the cursor stays before it, and the next poll files it.
+#[tokio::test]
+async fn a_too_large_email_past_the_polls_budget_is_filed_on_the_next_poll() {
+    let big = [&BODY[..BODY.len() - 7], b"Uzun\r\n"].concat();
+    let messages = vec![
+        (1, 10 * 1024 * 1024, BODY.to_vec()),
+        (2, 10 * 1024 * 1024 - 100 * 1024, BODY.to_vec()),
+        (3, 11 * 1024 * 1024, big),
+    ];
+    let (port, task) = imap_messages(false, 77, messages, 2).await;
+    let cred = credential(465, port, MailTls::Implicit);
+    let public = json!({"external_id":"account"});
+    let (first, cursor) = MailboxPoller::poll(
+        &connector(),
+        workspace(),
+        &cred,
+        &public,
+        &MailboxCursor::reading_history(),
+    )
+    .await
+    .unwrap();
+    let inbox: Vec<_> = first
+        .iter()
+        .filter(|m| m.draft.payload["mailbox"] == "INBOX")
+        .collect();
+    assert_eq!(
+        inbox.len(),
+        2,
+        "{:?}",
+        first
+            .iter()
+            .map(|m| &m.draft.external_id)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(cursor.mailboxes["INBOX"].last_uid, 2);
+    let (next, cursor) = MailboxPoller::poll(&connector(), workspace(), &cred, &public, &cursor)
+        .await
+        .unwrap();
+    let large = next
+        .iter()
+        .find(|m| m.draft.external_id.ends_with(":3"))
+        .unwrap();
+    assert_eq!(large.draft.kind, EventKind::Message);
+    assert_eq!(large.draft.payload["too_large"], true);
+    assert_eq!(cursor.mailboxes["INBOX"].last_uid, 3);
+    task.await.unwrap();
+}
+
 #[tokio::test]
 async fn socket_resolution_has_a_deadline() {
     let egress = Egress::with_test_lookup(&[], |_, _| Box::pin(std::future::pending()));

@@ -50,10 +50,30 @@ pub struct Approval {
     #[serde(with = "time::serde::rfc3339::option")]
     pub deadline: Option<OffsetDateTime>,
 }
+/// One of a person's recent conversations as the context shows it: the conversation and its
+/// latest messages, each with its files.
 #[derive(Debug, Serialize)]
 pub struct RecentConversation {
     pub conversation: Conversation,
-    pub messages: Vec<Message>,
+    pub messages: Vec<RecentMessage>,
+}
+
+/// A recent message as the context shows it: the message and its files, listed as
+/// `inbox.messages.list` lists them (the same `AttachmentView`, the same indices
+/// `inbox.message_media` takes).
+#[derive(Debug, Serialize)]
+pub struct RecentMessage {
+    #[serde(flatten)]
+    pub message: Message,
+    pub attachments: Vec<super::attachments::AttachmentView>,
+}
+
+impl std::ops::Deref for RecentMessage {
+    type Target = Message;
+
+    fn deref(&self) -> &Message {
+        &self.message
+    }
 }
 /// What the frame says for answering in this conversation: who the business is (from the
 /// owner's cards once the knowledge base is seeded, design 2026-11-19 §4.12), the segments, and
@@ -452,14 +472,31 @@ pub async fn context(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Conte
     recent.retain(|c| c.person_id == person.id);
     recent.sort_by_key(|c| std::cmp::Reverse((c.updated_at, c.id)));
     recent.truncate(10);
-    let mut recent_conversations = Vec::new();
+    let mut latest = Vec::new();
     for c in recent {
         let messages = r.messages().recent(c.id, 3).await?;
-        recent_conversations.push(RecentConversation {
-            conversation: c,
-            messages,
-        });
+        latest.push((c, messages));
     }
+    // Every listed message's files in two reads, whatever the number of conversations.
+    let ids: Vec<MessageId> = latest
+        .iter()
+        .flat_map(|(_, messages)| messages.iter().map(|m| m.id))
+        .collect();
+    let files = r.mail_files().for_messages(&ids).await?;
+    let media = r.message_media().for_messages(&ids).await?;
+    let recent_conversations = latest
+        .into_iter()
+        .map(|(conversation, messages)| RecentConversation {
+            conversation,
+            messages: messages
+                .into_iter()
+                .map(|message| RecentMessage {
+                    attachments: super::media::views(message.id, &files, &media),
+                    message,
+                })
+                .collect(),
+        })
+        .collect();
     let mut prohibitions = Vec::new();
     if journey
         .as_ref()

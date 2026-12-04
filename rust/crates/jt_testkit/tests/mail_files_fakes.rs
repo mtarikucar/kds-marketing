@@ -19,3 +19,9 @@ async fn rows_are_workspace_scoped() {
     let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
     jt_testkit::mail_files_contract::rows_are_workspace_scoped(uow).await;
 }
+
+#[tokio::test]
+async fn a_shown_type_is_kept_on_inbound_rows_only() {
+    let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
+    jt_testkit::mail_files_contract::a_shown_type_is_kept_on_inbound_rows_only(uow).await;
+}

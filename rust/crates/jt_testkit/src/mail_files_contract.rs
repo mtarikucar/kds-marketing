@@ -38,6 +38,7 @@ pub fn inbound(capability: CapabilityId, event: &str, minute: i64, size: u64) ->
         person_id: None,
         filename: "teklif.pdf".into(),
         declared_mime: "application/pdf".into(),
+        mime: None,
         size_bytes: size,
         sha256: Some(hash('a')),
         created_at: at(minute),
@@ -59,6 +60,7 @@ pub fn staged(minute: i64, expires: i64) -> MailFileRow {
         person_id: None,
         filename: "katalog.pdf".into(),
         declared_mime: "application/pdf".into(),
+        mime: None,
         size_bytes: 2048,
         sha256: Some(hash('b')),
         created_at: at(minute),
@@ -510,4 +512,57 @@ pub async fn rows_are_workspace_scoped(uow: Arc<dyn UnitOfWork>) {
     let mut t = f.uow.tenant(f.ws).await.unwrap();
     assert_eq!(t.mail_files().get(mine.id).await.unwrap(), Some(mine));
     assert_eq!(t.mail_files().get(upload.id).await.unwrap(), Some(upload));
+}
+
+/// An inbound file names the type its bytes are when it is one the inbox shows
+/// (`0063_email_files_by_their_bytes`), and reads back with it; a type outside them, or one named
+/// on a skipped or an outbound row, is refused (`INTERNAL`).
+pub async fn a_shown_type_is_kept_on_inbound_rows_only(uow: Arc<dyn UnitOfWork>) {
+    use jt_app::ports::mail_files::SHOWN_TYPES;
+    let f = Fixture::new(uow).await;
+    let cap = f.capability().await;
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let mut kept = Vec::new();
+    for (i, mime) in SHOWN_TYPES.iter().enumerate() {
+        let row = MailFileRow {
+            mime: Some((*mime).into()),
+            ..inbound(cap, "imap:a:1", i as i64, 10)
+        };
+        t.mail_files().insert(row.clone()).await.unwrap();
+        kept.push(row);
+    }
+    t.commit().await.unwrap();
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    for row in &kept {
+        assert_eq!(
+            t.mail_files().get(row.id).await.unwrap().as_ref(),
+            Some(row)
+        );
+    }
+    drop(t);
+    for refused in [
+        MailFileRow {
+            mime: Some("text/html".into()),
+            ..inbound(cap, "imap:a:2", 0, 10)
+        },
+        MailFileRow {
+            mime: Some("image/svg+xml".into()),
+            ..inbound(cap, "imap:a:2", 0, 10)
+        },
+        MailFileRow {
+            mime: Some("image/jpeg".into()),
+            state: MailFileState::Skipped,
+            skip_reason: Some(SkipReason::DailyLimit),
+            sha256: None,
+            ..inbound(cap, "imap:a:2", 0, 10)
+        },
+        MailFileRow {
+            mime: Some("image/jpeg".into()),
+            ..staged(0, 10)
+        },
+    ] {
+        let mut t = f.uow.tenant(f.ws).await.unwrap();
+        let e = t.mail_files().insert(refused.clone()).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Internal, "{refused:?}");
+    }
 }

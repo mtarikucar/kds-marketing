@@ -268,7 +268,7 @@ pub async fn messages(
         let filled =
             super::media::backfill(deps, r.as_mut(), &conversation, &items, &media, ctx.now)
                 .await?;
-        if filled.recorded > 0 || !filled.bodies.is_empty() {
+        if filled.recorded > 0 || filled.removed > 0 || !filled.bodies.is_empty() {
             media = r.message_media().for_messages(&ids).await?;
             r.commit().await?;
             r = deps.uow.tenant(ctx.workspace_id).await?;

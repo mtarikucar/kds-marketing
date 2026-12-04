@@ -120,10 +120,22 @@ impl PgTenantRepos {
         }
         sqlx::query("select set_config('jeeta.erasure','on',true), set_config('jeeta.erasure_person_id',$1,true)")
             .bind(person.to_string()).execute(self.tx.conn()).await.map_err(|e|map_sqlx(e,"scope erasure"))?;
-        // Raw is a complete delivery batch, often copied onto several parsed events. Purge every
-        // copy in this tenant, but change parsed payloads ONLY for the matching person.
-        sqlx::query("update inbound_events set raw=null where workspace_id=$1 and raw in (select raw from inbound_events where workspace_id=$1 and inbox_event_person(workspace_id,capability_id,payload,$2))")
+        // Raw is a complete delivery batch: kept once per delivery beside the first event it
+        // stored, whose siblings share its provider and `received_at` (`usecases::webhook`), and
+        // in older rows copied onto several parsed events. Purge every copy in this tenant, and
+        // the raw body of every delivery one of the person's events came in, whichever of its
+        // events holds it (the guard lets a raw body be removed at any time); but change parsed
+        // payloads ONLY for the matching person.
+        sqlx::query("update inbound_events set raw=null where workspace_id=$1 and raw is not null and (raw in (select raw from inbound_events where workspace_id=$1 and raw is not null and inbox_event_person(workspace_id,capability_id,payload,$2)) or (provider,received_at) in (select provider,received_at from inbound_events where workspace_id=$1 and inbox_event_person(workspace_id,capability_id,payload,$2)))")
             .bind(ws.as_uuid()).bind(person.as_uuid()).execute(self.tx.conn()).await.map_err(|e|map_sqlx(e,"erase raw batches"))?;
+        // A redelivered batch: the person's event was a duplicate (stored at the first delivery's
+        // time), while a new event of someone else in it keeps the raw body, which still holds the
+        // person's message. Any raw body of the tenant that contains one of the person's identity
+        // values as stored (a number without its `+`, as Meta writes it), of at least
+        // `RAW_IDENTITY_MIN` bytes, goes too: an exact byte substring, no pattern. A false
+        // positive costs only a debugging copy.
+        sqlx::query("update inbound_events e set raw=null where e.workspace_id=$1 and e.raw is not null and exists (select 1 from identities i where i.workspace_id=$1 and i.person_id=$2 and octet_length(ltrim(i.value_normalized,'+'))>=$3 and position(convert_to(ltrim(i.value_normalized,'+'),'UTF8') in e.raw)>0)")
+            .bind(ws.as_uuid()).bind(person.as_uuid()).bind(jt_app::usecases::inbox::erasure::RAW_IDENTITY_MIN as i32).execute(self.tx.conn()).await.map_err(|e|map_sqlx(e,"erase raw bodies naming the person"))?;
         for statement in [
             "update inbound_events set raw=null,payload=inbox_mask_personal(payload)||jsonb_build_object('person_id',$2::uuid::text) where workspace_id=$1 and inbox_event_person(workspace_id,capability_id,payload,$2)",
             "update probe_runs set facts=jsonb_build_object('person_id',$2::uuid::text) where workspace_id=$1 and facts->>'person_id'=$2::uuid::text",

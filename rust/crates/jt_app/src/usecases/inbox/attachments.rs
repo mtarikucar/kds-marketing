@@ -1,8 +1,13 @@
 //! Email attachments (spec 2026-10-30-leads-pool-outreach-design.md §3.15, §4.4): the files of
 //! inbound email, kept within caps; what the inbox lists of them. The bytes live in the file store
-//! (`ports::files::FileStore`), always as `application/octet-stream`, under their `mail_files`
-//! row's id; no event payload, intent, ledger entry or log line ever holds them, and no log line
-//! names a file.
+//! (`ports::files::FileStore`) under their `mail_files` row's id: an inbound file whose bytes are
+//! an image, an audio or a video as the chat files are checked (`media::shown_type`) with that
+//! type (`mail_files.mime`, migration `0063_email_files_by_their_bytes`), shown or played inline
+//! like a chat file's; every other file as `application/octet-stream`, a download only. The kind
+//! the inbox lists is read from the row's `mime`, so a file kept before 0063 (`mime` null, its
+//! bytes kept as `application/octet-stream`, which the store never retypes under its id) stays a
+//! download. No event payload, intent, ledger entry or log line ever holds the bytes, and no log
+//! line names a file.
 
 use std::collections::BTreeSet;
 
@@ -80,15 +85,18 @@ pub fn record_mime(mime: &str) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AttachmentKind {
-    /// A chat image (a sticker or a GIF among them), checked by its bytes: shown in the thread.
+    /// An image (a chat's sticker or GIF among them; an email's photo), checked by its bytes:
+    /// shown in the thread.
     Image,
     /// A chat document, checked by its bytes: handed out as a download.
     Document,
-    /// An email's file, of whatever it holds: handed out as a download only.
+    /// An email's file that is not an image, an audio or a video by its bytes (and every email
+    /// file kept before `0063_email_files_by_their_bytes`): handed out as a download only.
     File,
-    /// A chat audio (a voice message among them), checked by its bytes: played in the thread.
+    /// An audio (a chat's voice message among them; an email's), checked by its bytes: played in
+    /// the thread.
     Audio,
-    /// A chat video, checked by its bytes: played in the thread.
+    /// A video (a chat's or an email's), checked by its bytes: played in the thread.
     Video,
 }
 
@@ -142,15 +150,26 @@ pub struct AttachmentView {
     pub skip_reason: Option<SkipReason>,
 }
 
+/// The kind an email's file is listed as: by the type its bytes were kept as (`mime`), an image,
+/// an audio or a video; any other, and none, a file.
+pub(crate) fn mail_kind(row: &MailFileRow) -> AttachmentKind {
+    match row.mime.as_deref() {
+        Some(m) if m.starts_with("image/") => AttachmentKind::Image,
+        Some(m) if m.starts_with("audio/") => AttachmentKind::Audio,
+        Some(m) if m.starts_with("video/") => AttachmentKind::Video,
+        _ => AttachmentKind::File,
+    }
+}
+
 /// An email's file as the inbox lists it (its index set by the caller).
 pub(crate) fn mail_view(row: &MailFileRow) -> AttachmentView {
     AttachmentView {
         index: 0,
-        kind: AttachmentKind::File,
+        kind: mail_kind(row),
         file_id: Some(row.id).filter(|_| row.state.holds_bytes()),
         filename: row.filename.clone(),
         declared_mime: row.declared_mime.clone(),
-        mime: None,
+        mime: row.mime.clone(),
         size_bytes: Some(row.size_bytes),
         width: None,
         height: None,
@@ -242,10 +261,23 @@ impl PolledFiles {
                     None
                 };
                 let id = FileId(deps.ids.uuid());
+                // An image, an audio or a video by its bytes is kept with its type (shown or
+                // played inline, under the store's own name for it); anything else as bytes.
+                let shown = match skip {
+                    Some(_) => None,
+                    None => super::media::shown_type(&file.bytes),
+                };
                 let sha256 = match skip {
                     Some(_) => None,
                     None => {
                         self.stored.push(id);
+                        let (mime, filename) = match &shown {
+                            Some(checked) => (
+                                checked.mime.clone(),
+                                super::media::stored_name(&checked.mime),
+                            ),
+                            None => (OCTET_STREAM.to_owned(), store_name(&file.filename)),
+                        };
                         let kept = deps
                             .files
                             .put(
@@ -253,8 +285,8 @@ impl PolledFiles {
                                 id,
                                 MediaUpload {
                                     bytes: file.bytes,
-                                    mime: OCTET_STREAM.into(),
-                                    filename: store_name(&file.filename),
+                                    mime,
+                                    filename,
                                 },
                             )
                             .await?;
@@ -288,6 +320,7 @@ impl PolledFiles {
                     person_id: None,
                     filename: record_name(&file.filename),
                     declared_mime: record_mime(&file.declared_mime),
+                    mime: shown.map(|checked| checked.mime),
                     size_bytes: size,
                     sha256,
                     created_at: now,

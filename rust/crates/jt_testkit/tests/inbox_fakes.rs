@@ -125,6 +125,12 @@ async fn erasure_refuses_held_replies() {
 }
 
 #[tokio::test]
+async fn erasure_removes_the_raw_body_a_sibling_event_shares() {
+    let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
+    jt_testkit::inbox_contract::erasure_removes_the_raw_body_a_sibling_event_shares(uow).await;
+}
+
+#[tokio::test]
 async fn undo_reads_a_version_1_snapshot() {
     let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
     jt_testkit::inbox_merge_contract::undo_reads_a_version_1_snapshot(uow).await;
@@ -170,4 +176,13 @@ async fn auto_reply_owner_items() {
 async fn auto_reply_owner_item_claimed_once() {
     let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
     jt_testkit::inbox_contract::auto_reply_owner_item_claimed_once(uow).await;
+}
+
+#[tokio::test]
+async fn erasure_removes_a_redelivered_batchs_raw_body_naming_the_person() {
+    let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
+    jt_testkit::inbox_contract::erasure_removes_a_redelivered_batchs_raw_body_naming_the_person(
+        uow,
+    )
+    .await;
 }

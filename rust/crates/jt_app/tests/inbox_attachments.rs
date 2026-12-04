@@ -195,6 +195,7 @@ async fn caps_skip_with_reason() {
             person_id: None,
             filename: "earlier.bin".into(),
             declared_mime: "application/octet-stream".into(),
+            mime: None,
             size_bytes: MAX_INBOUND_DAILY_BYTES - 100 - MAX_INBOUND_FILES as u64,
             sha256: Some("0".repeat(64)),
             created_at: w.owner_ctx.now - Duration::hours(23),
@@ -496,6 +497,158 @@ async fn the_store_sweep_keeps_mail_files() {
     assert_eq!(stored_ids(&files, w.ws), [rows[0].id]);
 }
 
+/// A JPEG's first bytes with a frame header naming 640x480 pixels; the rest is invented.
+fn jpeg() -> Vec<u8> {
+    let mut out = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, b'J', b'F'];
+    out.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x11, 0x08, 0x01, 0xE0, 0x02, 0x80]);
+    out.extend_from_slice(b"INVENTED-PIXELS");
+    out
+}
+
+/// An email's photo is what its bytes are, whatever the email called it: kept with its type
+/// under the store's own name, listed as an image, shown inline to a person and handed to an
+/// agent as image content. A page that calls itself a JPEG, and a PDF, stay files: kept as bytes,
+/// downloads only.
+#[tokio::test]
+async fn an_emails_photo_is_kept_listed_and_opened_as_an_image() {
+    use jt_app::usecases::inbox::media::{self, Hand, MediaInput};
+    let (w, c, mail, files) = setup().await;
+    poll(
+        &w,
+        &mail,
+        vec![email(
+            1,
+            vec![
+                attachment("IMG_0001.bin", "application/octet-stream", &jpeg()),
+                attachment("teklif.pdf", "application/pdf", PDF),
+                attachment(
+                    "photo.jpg",
+                    "image/jpeg",
+                    b"<html><script>x</script></html>",
+                ),
+            ],
+        )],
+    )
+    .await;
+    let rows = mail_rows(&w);
+    let by_name = |name: &str| rows.iter().find(|r| r.filename == name).unwrap().clone();
+    let (photo, pdf, page) = (
+        by_name("IMG_0001.bin"),
+        by_name("teklif.pdf"),
+        by_name("photo.jpg"),
+    );
+    assert_eq!(photo.mime.as_deref(), Some("image/jpeg"));
+    assert_eq!(pdf.mime, None);
+    assert_eq!(page.mime, None);
+    {
+        let kept = files.files.lock().unwrap();
+        assert_eq!(kept[&(w.ws, photo.id)].mime, "image/jpeg");
+        assert_eq!(kept[&(w.ws, photo.id)].filename, "image.jpg");
+        assert_eq!(kept[&(w.ws, pdf.id)].mime, "application/octet-stream");
+        assert_eq!(kept[&(w.ws, page.id)].mime, "application/octet-stream");
+    }
+    let listed = conversations::messages(
+        &w.deps,
+        &w.owner_ctx,
+        c,
+        MessagesInput {
+            cursor: None,
+            limit: None,
+        },
+    )
+    .await
+    .unwrap();
+    let item = listed
+        .items
+        .iter()
+        .find(|m| m.message.external_id.as_deref() == Some("<m1@example.invalid>"))
+        .unwrap();
+    let kinds: Vec<_> = item
+        .attachments
+        .iter()
+        .map(|a| serde_json::to_value(a.kind).unwrap())
+        .collect();
+    assert_eq!(kinds, [json!("image"), json!("file"), json!("file")]);
+    let message = photo.message_id.unwrap();
+    // To an agent: the image itself.
+    let opened = media::open(
+        &w.deps,
+        &w.owner_ctx,
+        message,
+        MediaInput { index: Some(0) },
+        Hand::Content,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        opened.image.as_ref().map(|(_, mime)| mime.as_str()),
+        Some("image/jpeg")
+    );
+    // To a person: an inline address, never the attachment download.
+    let shown = media::open(
+        &w.deps,
+        &w.owner_ctx,
+        message,
+        MediaInput { index: Some(0) },
+        Hand::Address,
+    )
+    .await
+    .unwrap();
+    assert!(!shown.url.unwrap().contains("purpose=attachment"));
+    // The page stays a download.
+    let downloaded = media::open(
+        &w.deps,
+        &w.owner_ctx,
+        message,
+        MediaInput { index: Some(2) },
+        Hand::Address,
+    )
+    .await
+    .unwrap();
+    assert!(downloaded.url.unwrap().ends_with("?purpose=attachment"));
+}
+
+/// An email too large to be read whole is filed under its marker with the text that could be
+/// read, no file kept, and read as the person's own words after it.
+#[tokio::test]
+async fn a_too_large_email_is_filed_under_its_marker() {
+    let (w, c, mail, _) = setup().await;
+    let mut big = email(1, vec![]);
+    big.draft.payload["too_large"] = json!(true);
+    big.draft.payload["text"] = json!("Fotoğraflar ekte");
+    let mut empty = email(2, vec![]);
+    empty.draft.payload["too_large"] = json!(true);
+    empty.draft.payload["text"] = json!("");
+    poll(&w, &mail, vec![big, empty]).await;
+    let listed = conversations::messages(
+        &w.deps,
+        &w.owner_ctx,
+        c,
+        MessagesInput {
+            cursor: None,
+            limit: None,
+        },
+    )
+    .await
+    .unwrap();
+    let body = |id: &str| {
+        listed
+            .items
+            .iter()
+            .find(|m| m.message.external_id.as_deref() == Some(id))
+            .unwrap()
+            .message
+            .body
+            .clone()
+    };
+    assert_eq!(
+        body("<m1@example.invalid>"),
+        "[email too large]\nFotoğraflar ekte"
+    );
+    assert_eq!(body("<m2@example.invalid>"), "[email too large]");
+    assert!(mail_rows(&w).is_empty());
+}
+
 #[tokio::test]
 async fn an_emails_file_opens_as_a_download_and_is_recorded() {
     use jt_app::usecases::inbox::media::{self, Hand, MediaInput};
@@ -573,4 +726,57 @@ async fn erasing_the_person_deletes_their_email_files() {
         (row.state, row.filename.as_str()),
         (MailFileState::Deleted, "")
     );
+}
+
+/// `inbox.context` lists each recent message's files as `inbox.messages.list` does: the same
+/// views, the same indices `inbox.message_media` takes.
+#[tokio::test]
+async fn the_context_lists_each_recent_messages_files() {
+    use jt_app::usecases::inbox::context;
+    let (w, c, mail, _) = setup().await;
+    poll(
+        &w,
+        &mail,
+        vec![email(
+            1,
+            vec![
+                attachment("IMG_0001.bin", "application/octet-stream", &jpeg()),
+                attachment("teklif.pdf", "application/pdf", PDF),
+            ],
+        )],
+    )
+    .await;
+    let out = context::context(&w.deps, &w.owner_ctx, c).await.unwrap();
+    let listed = conversations::messages(
+        &w.deps,
+        &w.owner_ctx,
+        c,
+        MessagesInput {
+            cursor: None,
+            limit: None,
+        },
+    )
+    .await
+    .unwrap();
+    let in_list = listed
+        .items
+        .iter()
+        .find(|m| m.message.external_id.as_deref() == Some("<m1@example.invalid>"))
+        .unwrap();
+    let json = serde_json::to_value(&out).unwrap();
+    let recent = json["recent_conversations"][0]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["external_id"] == "<m1@example.invalid>")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        recent["attachments"],
+        serde_json::to_value(&in_list.attachments).unwrap()
+    );
+    assert_eq!(recent["attachments"][0]["index"], 0);
+    assert_eq!(recent["attachments"][0]["kind"], "image");
+    assert_eq!(recent["attachments"][1]["index"], 1);
+    assert_eq!(recent["attachments"][1]["kind"], "file");
 }

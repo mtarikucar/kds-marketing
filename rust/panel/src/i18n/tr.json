@@ -1803,6 +1803,7 @@
       "unsupported": "Gösterilemeyen içerik",
       "location": "Konum",
       "locationTitled": "Konum: {{title}}",
+      "openShared": "Bağlantıyı aç",
       "openMap": "{{place}} haritada aç",
       "contact": "Kişi kartı",
       "contactTitled": "Kişi kartı: {{title}}",
@@ -1811,7 +1812,8 @@
       "order": "Sipariş",
       "formReply": "Form yanıtı",
       "deleted": "Müşteri bu mesajı sildi",
-      "deletedOwn": "Bu mesajı sildin"
+      "deletedOwn": "Bu mesajı sildin",
+      "emailTooLarge": "E-posta çok büyüktü: yalnızca okunabilen metni var, dosyaları saklanmadı"
     },
     "reply": "Yanıtınız",
     "send": "Yanıt gönder",
@@ -4615,7 +4617,7 @@
         "discount": "Pazarlık indirimi",
         "discountPreferred": "tercihen %",
         "discountMax": "en fazla %",
-        "autoReplyHelp": "Fiyatı nasıl vereceğini “Standart iş ve fiyat” kartına yaz. Standart dışı istekler sana gelir. Açıkken müşteri mesajları ve fotoğrafları yanıt için Anthropic’e (Claude) gönderilir.",
+        "autoReplyHelp": "Fiyatı nasıl vereceğini “Standart iş ve fiyat” kartına yaz. Standart dışı istekler sana gelir. Açıkken müşteri mesajları, fotoğrafları ve konuşmanın son iki belgesi (PDF, düz metin ya da CSV; Jeeta’nın kendi deposundan) yanıt için Anthropic’e (Claude) gönderilir. Sesli mesajlar, videolar ve diğer dosyalar gönderilmez.",
         "autoReplyInvalid": "En az ve en çok tutarı yaz; en az, en çoktan büyük olamaz."
       }
     },

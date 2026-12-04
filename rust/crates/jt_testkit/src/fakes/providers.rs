@@ -2333,6 +2333,8 @@ pub struct ScriptedModel {
     hooks: Mutex<VecDeque<ModelHook>>,
     verdicts: Mutex<VecDeque<JudgeResult>>,
     judged: Mutex<Vec<jt_app::ports::reply_model::JudgeRequest>>,
+    counts: Mutex<VecDeque<Result<u32, jt_app::ports::reply_model::ModelError>>>,
+    counted: Mutex<Vec<jt_app::ports::reply_model::ModelRequest>>,
 }
 
 /// What a [`ScriptedModel`] answers one check with.
@@ -2368,6 +2370,16 @@ impl ScriptedModel {
         lock(&self.verdicts).push_back(verdict);
     }
 
+    /// Queues `count` for the next token count (a count past the script answers 1,000 tokens).
+    pub fn count(&self, count: Result<u32, jt_app::ports::reply_model::ModelError>) {
+        lock(&self.counts).push_back(count);
+    }
+
+    /// The requests whose tokens were counted so far, oldest first.
+    pub fn counted(&self) -> Vec<jt_app::ports::reply_model::ModelRequest> {
+        lock(&self.counted).clone()
+    }
+
     /// The checks asked so far, oldest first.
     pub fn judged(&self) -> Vec<jt_app::ports::reply_model::JudgeRequest> {
         lock(&self.judged).clone()
@@ -2392,6 +2404,14 @@ impl jt_app::ports::reply_model::ReplyModel for ScriptedModel {
             stop: jt_app::ports::reply_model::ModelStop::NoTool,
             usage: Default::default(),
         }))
+    }
+
+    async fn count_tokens(
+        &self,
+        request: &jt_app::ports::reply_model::ModelRequest,
+    ) -> Result<u32, jt_app::ports::reply_model::ModelError> {
+        lock(&self.counted).push(request.clone());
+        lock(&self.counts).pop_front().unwrap_or(Ok(1_000))
     }
 
     async fn judge(&self, request: &jt_app::ports::reply_model::JudgeRequest) -> JudgeResult {

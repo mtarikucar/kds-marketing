@@ -1,5 +1,5 @@
 //! The mail files' repository contracts (`jt_testkit::mail_files_contract`) against PostgreSQL
-//! (migration `0028_mail_files`), row-level security binding.
+//! (migrations `0028_mail_files`, `0063_email_files_by_their_bytes`), row-level security binding.
 
 use std::sync::Arc;
 
@@ -26,4 +26,11 @@ async fn rows_are_workspace_scoped() {
     let db = TestDb::new().await;
     let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
     jt_testkit::mail_files_contract::rows_are_workspace_scoped(uow).await;
+}
+
+#[tokio::test]
+async fn a_shown_type_is_kept_on_inbound_rows_only() {
+    let db = TestDb::new().await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::mail_files_contract::a_shown_type_is_kept_on_inbound_rows_only(uow).await;
 }

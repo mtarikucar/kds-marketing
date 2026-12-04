@@ -54,8 +54,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0062_chat_content_every_kind`.
-const MIGRATIONS: i64 = 62;
+/// Migrations `0001_foundation` through `0063_email_files_by_their_bytes`.
+const MIGRATIONS: i64 = 63;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -273,6 +273,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0063_email_files_by_their_bytes",
         "0062_chat_content_every_kind",
         "0061_chat_files_every_channel",
         "0060_whatsapp_user_erasure",
@@ -1406,6 +1407,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0060_whatsapp_user_erasure.up.sql"),
         include_str!("../../../../migrations/0061_chat_files_every_channel.up.sql"),
         include_str!("../../../../migrations/0062_chat_content_every_kind.up.sql"),
+        include_str!("../../../../migrations/0063_email_files_by_their_bytes.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1443,6 +1445,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0063_email_files_by_their_bytes.down.sql"),
         include_str!("../../../../migrations/0062_chat_content_every_kind.down.sql"),
         include_str!("../../../../migrations/0061_chat_files_every_channel.down.sql"),
         include_str!("../../../../migrations/0060_whatsapp_user_erasure.down.sql"),
@@ -2912,6 +2915,13 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "email files 0063",
+        "0063_email_files_by_their_bytes",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -4875,6 +4885,13 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     going_back_as_documented(
         &db.pool,
         &docs,
+        "email files 0063",
+        "0063_email_files_by_their_bytes",
+    )
+    .await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
         "chat content 0062",
         "0062_chat_content_every_kind",
     )
@@ -4887,7 +4904,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 2);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 3);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<(Uuid, String)> = sqlx::query_as(
         "select id, kind from message_media where workspace_id = $1 order by position",
@@ -4913,7 +4930,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     assert!(refused.is_err(), "0055's kinds are back");
     drop(tx);
 
-    // The release deployed again: its migrator applies 0061 (and 0062) once more, which repeats.
+    // The release deployed again: its migrator applies 0061 (and 0062, 0063) once more, which repeats.
     jt_pg::migrate_up(&db.pool).await.unwrap();
     sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
     assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
@@ -4992,12 +5009,19 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
     going_back_as_documented(
         &db.pool,
         &docs,
+        "email files 0063",
+        "0063_email_files_by_their_bytes",
+    )
+    .await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
         "chat content 0062",
         "0062_chat_content_every_kind",
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 1);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 2);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<Uuid> = sqlx::query_scalar(
         "select id from message_media where workspace_id = $1 order by position",
@@ -5023,7 +5047,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
             .unwrap();
     assert_eq!(masked["response_json"], "x", "0060's mask is back");
 
-    // The release deployed again: its migrator applies 0062 once more, which repeats.
+    // The release deployed again: its migrator applies 0062 (and 0063) once more, which repeats.
     jt_pg::migrate_up(&db.pool).await.unwrap();
     sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
     assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
@@ -5034,4 +5058,85 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
         Some(kept.clone())
     );
     t.commit().await.unwrap();
+}
+
+/// `0063_email_files_by_their_bytes` lets an inbound email file name the type its bytes are
+/// (`mail_files.mime`, an image, audio or video type only, never on a skipped or outbound row),
+/// and changes no row.
+/// Its down drops the column (the release before lists every email file as a download, and its
+/// download address serves any stored file as bytes); it repeats, and the up runs again over it.
+#[tokio::test]
+async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
+    use jt_app::ports::UnitOfWork;
+    use jt_testkit::mail_files_contract::inbound;
+    let db = TestDb::new().await; // already migrated up, 0063 included
+    let dir = migrations_dir();
+    let up = std::fs::read_to_string(dir.join("0063_email_files_by_their_bytes.up.sql")).unwrap();
+    let down =
+        std::fs::read_to_string(dir.join("0063_email_files_by_their_bytes.down.sql")).unwrap();
+    let uow = std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone()));
+    let f = jt_testkit::inbox_contract::Fixture::new(uow.clone()).await;
+    let cap = f.capability().await;
+    let photo = jt_app::ports::mail_files::MailFileRow {
+        mime: Some("image/jpeg".into()),
+        ..inbound(cap, "imap:1", 0, 10)
+    };
+    let pdf = inbound(cap, "imap:1", 1, 10);
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    t.mail_files().insert(photo.clone()).await.unwrap();
+    t.mail_files().insert(pdf.clone()).await.unwrap();
+    t.commit().await.unwrap();
+    // Only a shown type, on an inbound row that holds bytes.
+    let mut tx = TenantTx::begin(&db.pool, f.ws).await.unwrap();
+    for mime in ["text/html", "image/svg+xml", "application/pdf"] {
+        let refused = sqlx::query("update mail_files set mime = $2 where id = $1")
+            .bind(pdf.id.0)
+            .bind(mime)
+            .execute(tx.conn())
+            .await;
+        assert!(refused.is_err(), "{mime}");
+        tx = TenantTx::begin(&db.pool, f.ws).await.unwrap();
+    }
+    drop(tx);
+
+    let docs = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
+    )
+    .unwrap();
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "email files 0063",
+        "0063_email_files_by_their_bytes",
+    )
+    .await;
+    sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 1);
+    let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
+    let left: i64 = sqlx::query_scalar("select count(*) from mail_files where workspace_id = $1")
+        .bind(f.ws.as_uuid())
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(left, 2, "the rows stay");
+    let column: bool = sqlx::query_scalar(
+        "select exists(select 1 from information_schema.columns \
+         where table_name = 'mail_files' and column_name = 'mime')",
+    )
+    .fetch_one(tx.conn())
+    .await
+    .unwrap();
+    assert!(!column);
+    drop(tx);
+
+    // The release deployed again: its migrator applies 0063 once more, which repeats.
+    jt_pg::migrate_up(&db.pool).await.unwrap();
+    sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    assert_eq!(
+        t.mail_files().get(photo.id).await.unwrap().unwrap().mime,
+        None
+    );
+    assert_eq!(t.mail_files().get(pdf.id).await.unwrap(), Some(pdf.clone()));
 }

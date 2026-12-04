@@ -1,4 +1,4 @@
-//! `mail_files` (migration `0028_mail_files`): the records of email attachments. The table's
+//! `mail_files` (migrations `0028_mail_files`, `0063_email_files_by_their_bytes`): the records of email attachments. The table's
 //! checks and composite foreign keys hold the rules of `jt_app::ports::mail_files`; a write that
 //! breaks one, or names a capability, message or person of no row of the workspace, is
 //! `INTERNAL`.
@@ -19,8 +19,8 @@ use crate::repos::stored;
 use crate::uow::PgTenantRepos;
 
 const COLUMNS: &str = "id, direction, state, skip_reason, capability_id, event_external_id, \
-                       message_id, person_id, filename, declared_mime, size_bytes, sha256, \
-                       created_at, expires_at, deleted_at";
+                       message_id, person_id, filename, declared_mime, mime, size_bytes, \
+                       sha256, created_at, expires_at, deleted_at";
 
 /// The states whose rows stand for bytes the store holds.
 const HOLDING: &str = "('stored', 'staged', 'attached')";
@@ -37,6 +37,7 @@ struct Record {
     person_id: Option<Uuid>,
     filename: String,
     declared_mime: String,
+    mime: Option<String>,
     size_bytes: i64,
     sha256: Option<String>,
     created_at: OffsetDateTime,
@@ -63,6 +64,7 @@ impl Record {
             person_id: self.person_id.map(PersonId::from),
             filename: self.filename,
             declared_mime: self.declared_mime,
+            mime: self.mime,
             size_bytes: stored(u64::try_from(self.size_bytes).ok(), "mail_files.size_bytes")?,
             sha256: self.sha256,
             created_at: self.created_at,
@@ -127,8 +129,8 @@ impl MailFileRepo for PgTenantRepos {
         sqlx::query(
             "insert into mail_files (workspace_id, id, direction, state, skip_reason, \
              capability_id, event_external_id, message_id, person_id, filename, declared_mime, \
-             size_bytes, sha256, created_at, expires_at, deleted_at) \
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+             mime, size_bytes, sha256, created_at, expires_at, deleted_at) \
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
         )
         .bind(self.workspace_id().as_uuid())
         .bind(row.id.0)
@@ -141,6 +143,7 @@ impl MailFileRepo for PgTenantRepos {
         .bind(row.person_id.map(|p| p.as_uuid()))
         .bind(&row.filename)
         .bind(&row.declared_mime)
+        .bind(row.mime.as_deref())
         .bind(size)
         .bind(row.sha256.as_deref())
         .bind(row.created_at)

@@ -3217,6 +3217,175 @@ pub async fn erasure_refuses_held_replies(uow: Arc<dyn UnitOfWork>) {
     }
 }
 
+/// Erasing a person removes the raw body of the delivery their event came in, though the body is
+/// kept beside the delivery's first event (another person's) and their own event, a sibling of
+/// the same provider and receive time, holds none; the first event keeps its payload, and another
+/// delivery keeps its raw body.
+pub async fn erasure_removes_the_raw_body_a_sibling_event_shares(uow: Arc<dyn UnitOfWork>) {
+    use jt_app::usecases::inbox::erasure;
+    let f = Fixture::new(uow.clone()).await;
+    let cap = f.capability().await;
+    let p = f.insert_person("Customer").await;
+    let event = |external: &str, payload: serde_json::Value, at| InboundEvent {
+        id: InboundEventId::new_v7(),
+        workspace_id: f.ws,
+        provider: Provider::Meta,
+        capability_id: Some(cap),
+        external_id: external.into(),
+        kind: EventKind::Message,
+        payload,
+        received_at: at,
+        processed_at: Some(FIXED_NOW),
+    };
+    let first = event(
+        "m_0",
+        json!({"messaging": {"message": {"mid": "m_0", "text": "someone else"}}}),
+        FIXED_NOW,
+    );
+    let theirs = event(
+        "m_1",
+        json!({"person_id": p.id, "messaging": {"message": {"mid": "m_1", "text": "Private"}}}),
+        FIXED_NOW,
+    );
+    let apart = event(
+        "m_2",
+        json!({"messaging": {"message": {"mid": "m_2", "text": "another delivery"}}}),
+        FIXED_NOW + Duration::seconds(5),
+    );
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    for (e, raw) in [
+        (&first, Some(b"one delivery: Private".to_vec())),
+        (&theirs, None),
+        (&apart, Some(b"another delivery".to_vec())),
+    ] {
+        t.inbound_events()
+            .insert_if_new(e.clone(), raw)
+            .await
+            .unwrap();
+    }
+    t.commit().await.unwrap();
+    let ctx = jt_app::ctx::Ctx {
+        workspace_id: f.ws,
+        actor: jt_ledger::Actor::Human { user_id: f.user },
+        permissions: SystemRole::Owner.permissions(),
+        role_key: Some("owner".into()),
+        now: FIXED_NOW + Duration::hours(1),
+        agent_connection_id: None,
+    };
+    erasure::erase(
+        &deps(uow.clone()),
+        &ctx,
+        p.id,
+        erasure::EraseInput { confirm: true },
+    )
+    .await
+    .unwrap();
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    // The first event keeps its payload: it is not the person's.
+    assert_eq!(
+        t.inbound_events()
+            .find_external(Provider::Meta, "m_0")
+            .await
+            .unwrap()
+            .unwrap(),
+        first
+    );
+    // Only the other delivery's raw body is left to purge.
+    assert_eq!(
+        t.inbound_events()
+            .purge_raw_before(FIXED_NOW + Duration::days(1))
+            .await
+            .unwrap(),
+        1
+    );
+}
+
+/// Erasing a person removes the raw body of a redelivered batch whose own event of the person was
+/// a duplicate (not stored again) while someone else's new event of it keeps the body, which
+/// still holds the person's number: a raw body that contains one of the person's identity values
+/// as stored (the number without its `+`) goes; another body stays.
+pub async fn erasure_removes_a_redelivered_batchs_raw_body_naming_the_person(
+    uow: Arc<dyn UnitOfWork>,
+) {
+    use jt_app::usecases::inbox::erasure;
+    let f = Fixture::new(uow.clone()).await;
+    let cap = f.capability().await;
+    let p = f.insert_person("Customer").await;
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    t.identities()
+        .insert(Identity {
+            id: IdentityId::new_v7(),
+            workspace_id: f.ws,
+            person_id: p.id,
+            channel: IdentityChannel::Phone,
+            value_normalized: "+905321234567".into(),
+            value_display: "0532 123 45 67".into(),
+            active: true,
+            first_seen_at: FIXED_NOW,
+        })
+        .await
+        .unwrap();
+    t.commit().await.unwrap();
+    let event = |external: &str, at| InboundEvent {
+        id: InboundEventId::new_v7(),
+        workspace_id: f.ws,
+        provider: Provider::Meta,
+        capability_id: Some(cap),
+        external_id: external.into(),
+        kind: EventKind::Message,
+        payload: json!({"message": {"id": external, "from": "905559999999", "text": "x"}}),
+        received_at: at,
+        processed_at: Some(FIXED_NOW),
+    };
+    // The redelivery: the person's message again (a duplicate, not stored) beside a new one of
+    // someone else, which keeps the whole body.
+    let redelivered = event("wamid.other", FIXED_NOW + Duration::seconds(30));
+    let unrelated = event("wamid.unrelated", FIXED_NOW + Duration::seconds(60));
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    for (e, raw) in [
+        (
+            &redelivered,
+            br#"{"messages":[{"from":"905321234567","text":"Private"},{"from":"905559999999"}]}"#
+                .to_vec(),
+        ),
+        (
+            &unrelated,
+            br#"{"messages":[{"from":"905559999999"}]}"#.to_vec(),
+        ),
+    ] {
+        t.inbound_events()
+            .insert_if_new(e.clone(), Some(raw))
+            .await
+            .unwrap();
+    }
+    t.commit().await.unwrap();
+    let ctx = jt_app::ctx::Ctx {
+        workspace_id: f.ws,
+        actor: jt_ledger::Actor::Human { user_id: f.user },
+        permissions: SystemRole::Owner.permissions(),
+        role_key: Some("owner".into()),
+        now: FIXED_NOW + Duration::hours(1),
+        agent_connection_id: None,
+    };
+    erasure::erase(
+        &deps(uow.clone()),
+        &ctx,
+        p.id,
+        erasure::EraseInput { confirm: true },
+    )
+    .await
+    .unwrap();
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    // Only the unrelated delivery's raw body is left to purge.
+    assert_eq!(
+        t.inbound_events()
+            .purge_raw_before(FIXED_NOW + Duration::days(1))
+            .await
+            .unwrap(),
+        1
+    );
+}
+
 /// The automatic replies' rows (`0047_inbox_auto_reply`): one queue row per conversation, saved
 /// over and removed; the takeable ones (due and free, or a lapsed lease) and the workspaces
 /// holding one; the runs counted (sent ones

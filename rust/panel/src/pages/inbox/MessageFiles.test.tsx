@@ -420,6 +420,73 @@ describe('Every kind of chat file in the thread', () => {
     expect(await within(list).findByRole('img', { name: 'Fotoğraf' })).toBeInTheDocument();
   });
 
+  it("opens a shared reel's page address in a new tab and still shows the customer's text", async () => {
+    mockFetch(
+      thread([
+        {
+          ...base,
+          id: 'm-reel',
+          body: '[reel: Atölyeden]\nhttps://www.instagram.com/reel/DInvented01/\nBunun gibi',
+          at: '2026-10-23T10:00:00Z',
+          attachments: [],
+        },
+      ]),
+    );
+    renderAt('/inbox/conv-1');
+    const list = await screen.findByRole('list', { name: 'Mesajlar' });
+    const link = await within(list).findByRole('link', { name: 'Bağlantıyı aç' });
+    expect(link).toHaveAttribute('href', 'https://www.instagram.com/reel/DInvented01/');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(within(list).getByText('Bunun gibi')).toBeInTheDocument();
+    expect(within(list).queryByText(/DInvented01/)).not.toBeInTheDocument();
+  });
+
+  it('never makes a link of a line that is not exactly an allowed page address', async () => {
+    const odd = [
+      'https://instagram.com.evil.example/reel/x/',
+      'javascript:alert(1)',
+      'http://www.instagram.com/reel/x/',
+      'https://www.instagram.com/reel/x/?q=1',
+      'https://www.instagram.com/reel/x/#top',
+      'https://evil.example/https://www.instagram.com/',
+      `https://www.instagram.com/${'a'.repeat(200)}`,
+    ];
+    mockFetch(
+      thread(
+        odd.map((line, i) => ({
+          ...base,
+          id: `m-${i}`,
+          body: `[shared post]\n${line}\nMüşteri yazısı ${i}`,
+          at: `2026-10-23T10:0${i}:00Z`,
+          attachments: [],
+        })),
+      ),
+    );
+    renderAt('/inbox/conv-1');
+    const list = await screen.findByRole('list', { name: 'Mesajlar' });
+    expect(await within(list).findByText(/Müşteri yazısı 6/)).toBeInTheDocument();
+    expect(within(list).queryByRole('link', { name: 'Bağlantıyı aç' })).not.toBeInTheDocument();
+    for (const line of odd) {
+      expect(list.querySelector(`a[href="${CSS.escape(line)}"]`)).toBeNull();
+      expect(within(list).getByText((_, el) => el?.tagName === 'P' && !!el.textContent?.includes(line))).toBeInTheDocument();
+    }
+  });
+
+  it('opens a shared address in English too', async () => {
+    await i18n.changeLanguage('en');
+    try {
+      mockFetch(
+        thread([{ ...base, id: 'm-p', body: '[shared post]\nhttps://fb.watch/abc', at: '2026-10-23T10:00:00Z', attachments: [] }]),
+      );
+      renderAt('/inbox/conv-1');
+      const list = await screen.findByRole('list', { name: 'Messages' });
+      expect(await within(list).findByRole('link', { name: 'Open the link' })).toHaveAttribute('href', 'https://fb.watch/abc');
+    } finally {
+      await i18n.changeLanguage('tr');
+    }
+  });
+
   it('says a file was named but not kept instead of showing the raw marker', async () => {
     mockFetch(
       thread([
@@ -577,6 +644,88 @@ describe('Every kind of chat content in the thread', () => {
       expect(within(list).getByText('Form reply')).toBeInTheDocument();
       expect(within(list).getByText('The customer deleted this message')).toBeInTheDocument();
       expect(within(list).getByText('You deleted this message')).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('tr');
+    }
+  });
+});
+
+/** An email conversation: its files arrive as chat files do, by what their bytes are. */
+function emailThread(items: unknown[]) {
+  return {
+    ...thread(items),
+    'GET /api/inbox/conversations/conv-1': { ...conversationOf(), kind_key: 'mailbox' },
+  };
+}
+function conversationOf() {
+  return inboxAnswers['GET /api/inbox/conversations/conv-1'] as Record<string, unknown>;
+}
+const emailPhoto = { filename: 'kupa.jpg', width: null, height: null } as const;
+const emailClip = { ...clip, filename: 'kupa.mp4', width: null, height: null } as const;
+
+describe('Files of an email in the thread', () => {
+  it('shows a photo sent by email through the photo path, not as a download', async () => {
+    const calls = mockFetch({
+      ...emailThread([
+        {
+          ...base,
+          id: 'm-mail',
+          body: 'Merhaba, kupa bu şekilde olsun.',
+          at: '2026-10-23T10:00:00Z',
+          attachments: [file(emailPhoto)],
+        },
+      ]),
+      ...media('m-mail', emailPhoto),
+    });
+    renderAt('/inbox/conv-1');
+    const list = await screen.findByRole('list', { name: 'Mesajlar' });
+    const photo = await within(list).findByRole('img', { name: 'Fotoğraf' });
+    expect(photo).toHaveAttribute('src', 'https://files.example/files/m-mail?signature=x');
+    expect(within(list).getByText('Merhaba, kupa bu şekilde olsun.')).toBeInTheDocument();
+    expect(within(list).queryByRole('button', { name: /kupa\.jpg/ })).not.toBeInTheDocument();
+    expect(calls.find((c) => c.path === '/api/inbox/messages/m-mail/media')?.search).toBe('?index=0');
+  });
+
+  it('plays a video sent by email in its place, asked for only on play', async () => {
+    const calls = mockFetch({
+      ...emailThread([
+        { ...base, id: 'm-mail', body: 'Video ekte.', at: '2026-10-23T10:00:00Z', attachments: [file(emailClip)] },
+      ]),
+      ...media('m-mail', emailClip),
+    });
+    renderAt('/inbox/conv-1');
+    const list = await screen.findByRole('list', { name: 'Mesajlar' });
+    // An email's file keeps its name: the player is named by it.
+    const button = await within(list).findByRole('button', { name: /kupa\.mp4/ });
+    expect(calls.some((c) => c.path.endsWith('/media'))).toBe(false);
+    await userEvent.click(button);
+    await waitFor(() =>
+      expect(list.querySelector('video')).toHaveAttribute('src', 'https://files.example/files/m-mail?signature=x'),
+    );
+  });
+
+  it('says quietly that an email was too large to read in full, and shows the text that was read', async () => {
+    mockFetch(
+      emailThread([{ ...base, id: 'm-big', body: '[email too large]\nHello', at: '2026-10-23T10:00:00Z', attachments: [] }]),
+    );
+    renderAt('/inbox/conv-1');
+    const list = await screen.findByRole('list', { name: 'Mesajlar' });
+    expect(
+      await within(list).findByText('E-posta çok büyüktü: yalnızca okunabilen metni var, dosyaları saklanmadı'),
+    ).toBeInTheDocument();
+    expect(within(list).getByText('Hello')).toBeInTheDocument();
+    expect(within(list).queryByText(/\[email too large\]/)).not.toBeInTheDocument();
+  });
+
+  it('says it in English too', async () => {
+    await i18n.changeLanguage('en');
+    try {
+      mockFetch(emailThread([{ ...base, id: 'm-big', body: '[email too large]', at: '2026-10-23T10:00:00Z', attachments: [] }]));
+      renderAt('/inbox/conv-1');
+      const list = await screen.findByRole('list', { name: 'Messages' });
+      expect(
+        await within(list).findByText('Email too large: only the text that could be read is here; its files were not kept'),
+      ).toBeInTheDocument();
     } finally {
       await i18n.changeLanguage('tr');
     }

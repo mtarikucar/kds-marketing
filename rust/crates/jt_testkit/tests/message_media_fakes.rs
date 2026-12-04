@@ -30,3 +30,10 @@ async fn a_deleted_messages_files_end_deleted() {
     let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
     jt_testkit::message_media_contract::a_deleted_messages_files_end_deleted(uow).await;
 }
+
+#[tokio::test]
+async fn only_a_given_up_file_found_by_its_event_is_removed() {
+    let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
+    jt_testkit::message_media_contract::only_a_given_up_file_found_by_its_event_is_removed(uow)
+        .await;
+}

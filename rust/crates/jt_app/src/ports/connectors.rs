@@ -1560,6 +1560,54 @@ pub trait MessagingSender: Send + Sync {
     }
 }
 
+/// The hosts an address a Meta webhook names may be on for its file to be fetched, an exact name
+/// or (with a leading dot) any name under it: where Meta serves Instagram's and Messenger's
+/// attachments. The Meta adapter follows an address only on one of them (each is on the egress
+/// client's fixed tier for the `meta` connector); the inbox records a file only for an
+/// attachment whose address is on one ([`is_webhook_media_address`]): a shared reel or post that
+/// names a page (`https://www.instagram.com/reel/…`) is a link, not a file.
+pub const WEBHOOK_MEDIA_HOSTS: [&str; 4] = [
+    "lookaside.fbsbx.com",
+    "cdn.fbsbx.com",
+    ".cdninstagram.com",
+    ".fbcdn.net",
+];
+
+/// Whether `address` is one a file can be fetched from: `https://`, on one of
+/// [`WEBHOOK_MEDIA_HOSTS`] (a wildcard entry's own name never counts), on port 443 or none, with
+/// no user or password. Read as text: the rule the Meta adapter's own check of a parsed address
+/// keeps.
+pub fn is_webhook_media_address(address: &str) -> bool {
+    let Some(rest) = address.trim().strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if authority.contains('@') {
+        return false;
+    }
+    let host = match authority.split_once(':') {
+        Some((host, "443")) => host,
+        Some(_) => return false,
+        None => authority.as_str(),
+    };
+    WEBHOOK_MEDIA_HOSTS
+        .iter()
+        .any(|allowed| match allowed.strip_prefix('.') {
+            Some(domain) => {
+                host.ends_with(allowed)
+                    && host.len() > domain.len() + 1
+                    && host
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+            }
+            None => host == *allowed,
+        })
+}
+
 /// A file a provider's signature-verified webhook named only by an address
 /// ([`MessagingSender::fetch_webhook_media`]): Instagram's and Messenger's
 /// `messaging.message.attachments[]`. Read from the stored inbound event when it is fetched,
@@ -2312,6 +2360,35 @@ pub trait ConnectorRegistry: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file is fetched only from an address on one of Meta's media hosts, over HTTPS, without
+    /// a user, a password or another port; a page or a look-alike is not one.
+    #[test]
+    fn only_a_media_hosts_address_is_a_files() {
+        for yes in [
+            "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1",
+            "https://cdn.fbsbx.com/v/t59/1.mp4",
+            "https://scontent-ams2-1.cdninstagram.com/v/1.jpg",
+            "https://video.xx.fbcdn.net:443/v/1.mp4",
+            "https://LOOKASIDE.FBSBX.COM/x",
+        ] {
+            assert!(is_webhook_media_address(yes), "{yes}");
+        }
+        for no in [
+            "https://www.instagram.com/reel/DInvented01/",
+            "https://facebook.com/x",
+            "http://lookaside.fbsbx.com/x",
+            "https://lookaside.fbsbx.com:8443/x",
+            "https://user@lookaside.fbsbx.com/x",
+            "https://cdninstagram.com/x",
+            "https://evilcdninstagram.com/x",
+            "https://fbcdn.net.evil.example/x",
+            "https://evil.cdn.fbsbx.com/x",
+            "",
+        ] {
+            assert!(!is_webhook_media_address(no), "{no}");
+        }
+    }
 
     #[test]
     fn app_secrets_are_masked_in_debug() {

@@ -123,8 +123,8 @@ latest 20 messages only, so an older file ends `failed` `expired`.
 | `audio` (a voice message) | `[audio]` | `audio`, at most 16 MiB |
 | `video` | `[video]` | `video`, at most 25 MiB |
 | `file` | `[document]` | `document`, a download only |
-| `share`, `ig_post` | `[shared post: title]` (`[shared post]` without one) | its image, when Meta gives its address |
-| `reel`, `ig_reel` | `[reel: title]` (`[reel]`) | its video, when Meta gives its address |
+| `share`, `ig_post` | `[shared post: title]` (`[shared post]` without one), then its page's address on the next line when it names one | its image, when its address is on one of Meta's media hosts |
+| `reel`, `ig_reel` | `[reel: title]` (`[reel]`), then its page's address on the next line when it names one | its video, when its address is on one of Meta's media hosts |
 | `story_mention` | `[story mention]` | nothing: Meta's terms forbid storing its media (it can be looked at from the thread, below) |
 | a reply to the business's story (`reply_to.story`) | `[story reply]`, the text after it | nothing, as a mention |
 | Messenger link (`fallback`) | `[link: title]` | nothing |
@@ -132,6 +132,18 @@ latest 20 messages only, so an older file ends `failed` `expired`.
 
 A message received before this release with no text is given its marker, and its files are
 fetched, the first time its page is read in the panel; never for a person who was erased.
+
+**A shared reel or post is a link, not a file**, unless its address is on one of Meta's media hosts
+(the rule the fetch keeps, decided by the address, whatever the attachment's type). With an
+Instagram Login account a shared reel names its page (`https://www.instagram.com/reel/<code>/`):
+no file is recorded for it, and the page's address is kept on the line after the marker, only
+when it is `https` on `instagram.com`, `www.instagram.com`, `facebook.com`, `www.facebook.com` or
+`fb.watch`, without its query, one line of at most 200 characters (any other address is not
+kept). The panel shows it as a link that opens in a new tab; the automatic replies' model is told
+it is a link to a reel or post it cannot open. A message stored before with the marker alone gains
+the address the first time its page is read, from its event (never for an erased person); in the
+same read, a file row the release before recorded for such a page and gave up on (`failed`,
+`expired`, found by its event) is removed, so the thread no longer says a file was lost.
 
 ### Stories, looked at from the thread
 

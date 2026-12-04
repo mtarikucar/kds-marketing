@@ -89,11 +89,40 @@ pub(super) fn scrub(s: &mut MemState, ws: WorkspaceId, person: PersonId) {
         .filter(|e| matched.contains(&e.event.id))
         .filter_map(|e| e.raw.clone())
         .collect();
+    // A delivery's raw body is kept beside its first event only; its siblings share its provider
+    // and receive time, so every delivery one of the person's events came in loses its raw body.
+    let deliveries: Vec<_> = s
+        .inbound_events
+        .iter()
+        .filter(|e| matched.contains(&e.event.id))
+        .map(|e| (e.event.provider, e.event.received_at))
+        .collect();
+    // A raw body holding one of the person's identity values as stored (a number without its
+    // `+`), as `jt_pg` finds a redelivered batch's.
+    let values: Vec<Vec<u8>> = identities
+        .iter()
+        .map(|i| {
+            i.value_normalized
+                .trim_start_matches('+')
+                .as_bytes()
+                .to_vec()
+        })
+        .filter(|v| v.len() >= jt_app::usecases::inbox::erasure::RAW_IDENTITY_MIN)
+        .collect();
+    let names = |raw: &[u8]| {
+        values
+            .iter()
+            .any(|v| raw.windows(v.len()).any(|w| w == v.as_slice()))
+    };
     for e in &mut s.inbound_events {
         if e.event.workspace_id != ws {
             continue;
         }
-        if e.raw.as_ref().is_some_and(|raw| batches.contains(raw)) {
+        if e.raw
+            .as_ref()
+            .is_some_and(|raw| batches.contains(raw) || names(raw))
+            || deliveries.contains(&(e.event.provider, e.event.received_at))
+        {
             e.raw = None;
         }
         if matched.contains(&e.event.id) {

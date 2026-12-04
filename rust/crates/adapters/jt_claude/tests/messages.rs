@@ -9,9 +9,10 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
+use base64::Engine as _;
 use jt_app::ports::reply_model::{
-    Image, ImageType, JudgeRequest, ModelError, ModelRequest, ModelStop, ModelTool, OrderOffer,
-    Part, ReplyModel, Speaker, Turn,
+    Document, Image, ImageType, JudgeRequest, ModelError, ModelRequest, ModelStop, ModelTool,
+    OrderOffer, Part, ReplyModel, Speaker, Turn,
 };
 use jt_claude::{ApiKey, ClaudeBases, ClaudeModel, DEFAULT_MODEL};
 use jt_outbound::{Egress, FIXED_HOSTS, Url};
@@ -290,6 +291,51 @@ async fn an_image_goes_as_a_base64_block_in_the_customers_turn() {
     );
     assert_eq!(content[1]["text"], "[image] bu olsun");
     assert_eq!(content[1]["cache_control"], json!({"type": "ephemeral"}));
+}
+
+/// A PDF the customer sent goes as a `document` block, base64 without line breaks, before the
+/// text of its message in the customer's turn, with no beta header; its usage is priced from what
+/// the API reports, as any request's.
+#[tokio::test]
+async fn a_pdf_goes_as_a_base64_document_block_before_its_text() {
+    let (model, seen) = mock(
+        200,
+        vec![],
+        include_str!("fixtures/messages_tool_use_200.json"),
+    )
+    .await;
+    let mut request = request();
+    let document = Document {
+        data: b"%PDF-1.7 PRIVATE".repeat(8),
+    };
+    // Its Debug never shows the bytes.
+    assert_eq!(format!("{document:?}"), "Document { bytes: 128 }");
+    request.history[2].parts = vec![Part::Document { document }, text("[document: teklif.pdf]")];
+    let answer = model.answer(&request).await.unwrap();
+    assert!(answer.usage.cost_micro_usd > 0);
+    let requests = seen.requests.lock().unwrap();
+    let body: Value = serde_json::from_str(&requests[0].2).unwrap();
+    let content = &body["messages"][2]["content"];
+    let data = content[0]["source"]["data"].as_str().unwrap();
+    assert!(!data.contains('\n'));
+    assert_eq!(
+        content[0],
+        json!({
+            "type": "document",
+            "source": {
+                "type": "base64",
+                "media_type": "application/pdf",
+                "data": base64::engine::general_purpose::STANDARD.encode(b"%PDF-1.7 PRIVATE".repeat(8)),
+            }
+        })
+    );
+    assert_eq!(content[1]["text"], "[document: teklif.pdf]");
+    assert!(!requests[0].2.contains("PRIVATE"));
+    assert!(
+        !format!("{:?}", requests[0].1)
+            .to_ascii_lowercase()
+            .contains("anthropic-beta")
+    );
 }
 
 #[tokio::test]
