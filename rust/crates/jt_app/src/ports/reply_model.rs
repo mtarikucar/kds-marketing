@@ -99,9 +99,38 @@ pub const MAX_IMAGES: usize = 4;
 /// The largest image the model is shown, in bytes (3.5 MiB: about 4.7 MB in base64); a larger one
 /// is left out, and the model told.
 pub const MAX_IMAGE_BYTES: usize = 7 << 19;
-/// The most bytes of images one request carries, all together (12 MiB); an image past it is left
-/// out, and the model told. The request then stays well inside the provider's size limit.
+/// The most bytes of the customer's files one request carries, all together (12 MiB): its
+/// documents ([`MAX_DOCUMENTS`] at most [`MAX_DOCUMENT_BYTES`] each, read first) and its images
+/// share it; a file past it is left out, and the model told. The request then stays well inside
+/// the provider's size limit (base64 makes it about 16 MB).
 pub const MAX_IMAGES_BYTES: usize = 12 << 20;
+/// The most documents of a customer the model is shown at once: the latest ones of the
+/// conversation (a PDF as a document, a plain-text or CSV file as quoted text).
+pub const MAX_DOCUMENTS: usize = 2;
+/// The largest PDF the model is shown, in bytes (2 MiB); a larger one is left out, and the model
+/// told.
+pub const MAX_DOCUMENT_BYTES: usize = 2 << 20;
+/// The most pages a PDF's bytes may show for the model to be shown it: a cheap first filter
+/// (`autoreply::pdf_pages`), which a PDF can get under; a PDF longer than this, or whose pages
+/// cannot be counted from its bytes, is left out, and the model told. Each page costs input
+/// tokens for its text and for an image of it (Anthropic's PDF support page: typically 1,500 to
+/// 3,000 text tokens a page, depending on its density, and at most 1,568 for its image). What
+/// bounds a request's cost is its token count ([`MAX_DOCUMENT_REQUEST_TOKENS`]).
+pub const MAX_DOCUMENT_PAGES: usize = 5;
+/// The most input tokens a request that carries documents may have, the whole request counted
+/// by the provider ([`ReplyModel::count_tokens`]) before it is sent: one over it is sent without
+/// its documents, the model told they were too long to read. About two short PDFs on top of
+/// the instructions, the workspace's part and the history.
+pub const MAX_DOCUMENT_REQUEST_TOKENS: u32 = 40_000;
+/// The longest a request's token count may take (within the run's time); one that takes longer
+/// is not had, and the request goes without its documents.
+pub const COUNT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// The most characters of a plain-text or CSV file the model is shown, quoted as the file's
+/// content; the rest is cut, and the model told.
+pub const MAX_TEXT_FILE_CHARS: usize = 4_000;
+/// The most bytes of a plain-text or CSV file read to show it ([`MAX_TEXT_FILE_CHARS`] of
+/// UTF-8 fit in it).
+pub const MAX_TEXT_FILE_READ: usize = 16 * 1024;
 
 /// The image types the model reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,6 +186,27 @@ impl std::fmt::Debug for Image {
     }
 }
 
+/// A PDF a customer sent, held in memory for one request: never stored or logged. Its `Debug`
+/// shows its size alone.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Document {
+    /// The PDF's bytes (`%PDF-` by its first bytes).
+    pub data: Vec<u8>,
+}
+
+impl Document {
+    /// The media type, as the model's provider names it.
+    pub const MIME: &'static str = "application/pdf";
+}
+
+impl std::fmt::Debug for Document {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Document")
+            .field("bytes", &self.data.len())
+            .finish()
+    }
+}
+
 /// A piece of a turn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Part {
@@ -166,6 +216,10 @@ pub enum Part {
     /// An image the customer sent (only ever in a customer's turn).
     Image {
         image: Image,
+    },
+    /// A PDF the customer sent (only ever in a customer's turn, before the text of its message).
+    Document {
+        document: Document,
     },
 }
 
@@ -359,6 +413,9 @@ pub trait ReplyModel: Send + Sync {
     /// The model's id, recorded on each run.
     fn model(&self) -> &str;
     async fn answer(&self, request: &ModelRequest) -> Result<ModelAnswer, ModelError>;
+    /// The input tokens `request` would have, as the provider counts them (free of charge, rate
+    /// limited): asked once before a request that carries documents is sent.
+    async fn count_tokens(&self, request: &ModelRequest) -> Result<u32, ModelError>;
     /// The check of a text ([`JudgeRequest`]).
     async fn judge(&self, request: &JudgeRequest) -> Result<JudgeAnswer, ModelError>;
 }

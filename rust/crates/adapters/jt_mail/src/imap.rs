@@ -299,7 +299,39 @@ pub(crate) async fn poll(
                 }
                 processed = true;
                 if size > MAX_MESSAGE_BYTES {
-                    events.push(bind(rejected(uid, "message_too_large"), uid));
+                    // Never downloaded whole: its first bytes only, filed with its headers and
+                    // what of its text they hold, marked too large, with no file
+                    // (`parse::too_large`); when they name no sender, its rejection as before.
+                    let take = parse::TOO_LARGE_PREFIX;
+                    if take > budget {
+                        break;
+                    }
+                    budget = budget.saturating_sub(take);
+                    let query = format!("(UID BODY.PEEK[]<0.{take}>)");
+                    let draft =
+                        bounded(async {
+                            let mut stream = session
+                                .uid_fetch(uid.to_string(), query)
+                                .await
+                                .map_err(error)?;
+                            let mut draft = None;
+                            while let Some(fetch) = stream.try_next().await.map_err(error)? {
+                                if fetch.uid != Some(uid) || draft.is_some() {
+                                    continue;
+                                }
+                                draft = fetch.body().filter(|body| body.len() <= take).and_then(
+                                    |body| {
+                                        parse::too_large(
+                                            account, mailbox, validity, uid, body, is_sent,
+                                        )
+                                    },
+                                );
+                            }
+                            Ok(draft)
+                        })
+                        .await?;
+                    let draft = draft.unwrap_or_else(|| rejected(uid, "message_too_large"));
+                    events.push(bind(draft, uid));
                     remaining -= 1;
                     position.last_uid = uid;
                     continue;

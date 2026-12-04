@@ -225,6 +225,23 @@ pub fn check(kind: MediaKind, declared: &str, data: &[u8]) -> Result<Checked, Me
     Err(MediaReason::NotAllowed)
 }
 
+/// What an email's file is by its bytes, when it is one the inbox shows or plays: an image, an
+/// audio or a video exactly as [`check`] takes a chat file of that kind (the same types, the same
+/// bounds of bytes and pixels; the name and the declared type count for nothing). `None` for
+/// every other file, which stays a download (an HTML page, an SVG drawing, a PDF among them).
+pub fn shown_type(data: &[u8]) -> Option<Checked> {
+    let kind = if ImageType::sniff(data).is_some() {
+        MediaKind::Image
+    } else if audio_type(data).is_some() {
+        MediaKind::Audio
+    } else if video_type(data).is_some() {
+        MediaKind::Video
+    } else {
+        return None;
+    };
+    check(kind, "", data).ok()
+}
+
 /// Whether `data` is plain text: UTF-8 (a byte order mark allowed), not empty, with no control
 /// character but a tab, a line's end or a page break, and not markup (its first character that
 /// is not a space is not `<`), so neither HTML nor SVG nor XML passes as text.
@@ -532,7 +549,8 @@ pub(crate) fn whatsapp_file(m: &Value) -> Option<InboundFile> {
 /// `sticker_id`) and a shared post (`share`, `ig_post`: its image) an image; a video and a reel
 /// (`reel`, `ig_reel`) a video; an audio (a voice message) an audio; a `file` a document. A story
 /// mention is never kept (Meta lets no one store its media), nor a link, a template, a view-once
-/// message or a type not known.
+/// message or a type not known. Whatever its type, an attachment is a file only when its address
+/// is one a file is fetched from ([`direct_files`]).
 fn attachment_kind(a: &Value) -> Option<MediaKind> {
     Some(match a["type"].as_str()? {
         "image" | "sticker" | "share" | "ig_post" => MediaKind::Image,
@@ -554,8 +572,11 @@ fn attachment_url(a: &Value) -> Option<&str> {
 /// The files an Instagram or Messenger message's event payload (`{messaging}`, a customer's
 /// message or the echo of one the business sent) carries: each of its first
 /// [`MAX_MEDIA_PER_MESSAGE`] `message.attachments` that is a file to keep ([`attachment_kind`])
-/// and names an address, at its place among them, found by that address. None once the sender
-/// was erased.
+/// and names an address on one of Meta's media hosts
+/// (`ports::connectors::is_webhook_media_address`, the rule the fetch keeps), at its place among
+/// them, found by that address. A shared reel or post whose address is a page
+/// (`https://www.instagram.com/reel/…`) is a link, not a file: no row (its message keeps the
+/// link, `consumer::page_link`). None once the sender was erased.
 pub(crate) fn direct_files(payload: &Value) -> Vec<InboundFile> {
     if super::consumer::masked_by_erasure(payload) {
         return Vec::new();
@@ -567,7 +588,8 @@ pub(crate) fn direct_files(payload: &Value) -> Vec<InboundFile> {
         .take(usize::from(MAX_MEDIA_PER_MESSAGE))
         .enumerate()
         .filter_map(|(position, a)| {
-            attachment_url(a)?;
+            attachment_url(a)
+                .filter(|url| crate::ports::connectors::is_webhook_media_address(url))?;
             Some(InboundFile {
                 kind: attachment_kind(a)?,
                 position: u8::try_from(position).ok()?,
@@ -677,8 +699,11 @@ fn pending_row(
 pub(crate) struct Backfilled {
     /// The rows it recorded.
     pub recorded: u32,
-    /// The messages that had no text and now read as what they carried, with that text.
+    /// The messages that had no text and now read as what they carried, with that text (and the
+    /// shared posts and reels that gained their page address, with their new text).
     pub bodies: Vec<(MessageId, String)>,
+    /// The given-up file rows it removed: a shared post's or reel's page, never a file.
+    pub removed: u32,
 }
 
 /// The kinds of conversation whose messages' events may name files: the Meta chat channels.
@@ -746,8 +771,12 @@ async fn file_capability(
 /// masked by an erasure, on the capability that fetches them ([`file_capability`]: the event's,
 /// as the consumer records them); and gives a message stored with no text the text its event reads
 /// as (`consumer::event_body`: its markers), through `MessageRepo::fill_blank_body`, which changes
-/// no message that has text. Nothing is looked up for any other conversation. The caller
-/// commits.
+/// no message that has text; and gives a shared post or reel stored before its page address was
+/// kept that address, on the line after its marker, when its event still names it
+/// (`consumer::page_link`), removing the file row given up on for its page
+/// (`MessageMediaRepo::remove_given_up`): only a shared post or reel that holds such a row and no
+/// stored or pending one is looked up for it. Nothing is looked up for any other conversation. The
+/// caller commits.
 pub(crate) async fn backfill(
     deps: &Deps,
     r: &mut dyn TenantRepos,
@@ -795,6 +824,87 @@ pub(crate) async fn backfill(
             && let Some(body) = super::consumer::event_body(&event.payload)
             && r.messages().fill_blank_body(m.id, &body).await?
         {
+            out.bodies.push((m.id, body));
+        }
+    }
+    // A shared post or reel the release before stored recorded a file row for its address, which
+    // its media job gave up on (`failed`, `expired`, found by its event) when the address was a
+    // page. Such a message, and only such a one (it holds no stored or pending row: a real file),
+    // is looked up: a given-up row whose event's address at its position is not on one of Meta's
+    // media hosts goes (a page, never a file), and the message gains the page's address on the
+    // line after its marker when its event still names it (only that line is added,
+    // `MessageRepo::replace_body`, from the body it has now). After that read nothing of it is
+    // left to look up. A message stored by this release has its address already and no such
+    // row; one whose given-up row is a real file on a media host (its address expired) is looked
+    // up again on each read, as is one whose event is gone or masked: nothing on the page tells
+    // those apart from a page's without the event.
+    for m in messages {
+        let (first, rest) = m.body.split_once('\n').unwrap_or((&m.body, ""));
+        if !matches!(
+            super::consumer::marker_of(first),
+            Some(super::consumer::SHARED_POST_MARKER | super::consumer::REEL_MARKER)
+        ) {
+            continue;
+        }
+        let linked = rest
+            .lines()
+            .next()
+            .is_some_and(|second| super::consumer::page_link(second).as_deref() == Some(second));
+        let given_up: Vec<&MessageMediaRow> = held
+            .iter()
+            .filter(|row| {
+                row.message_id == m.id
+                    && row.state == MediaState::Failed
+                    && row.reason == Some(MediaReason::Expired)
+                    && row.locator == MediaLocator::Event
+            })
+            .collect();
+        let holds_a_file = held.iter().any(|row| {
+            row.message_id == m.id && matches!(row.state, MediaState::Stored | MediaState::Pending)
+        });
+        if given_up.is_empty() || holds_a_file {
+            continue;
+        }
+        let Some(external) = m.external_id.as_deref() else {
+            continue;
+        };
+        let Some(event) = r
+            .inbound_events()
+            .find_external(jt_connector::Provider::Meta, external)
+            .await?
+        else {
+            continue;
+        };
+        if super::consumer::masked_by_erasure(&event.payload) {
+            continue;
+        }
+        for row in given_up {
+            if event_address(&event.payload, row.position).is_some_and(|address| {
+                !crate::ports::connectors::is_webhook_media_address(&address)
+            }) && r.message_media().remove_given_up(row.id).await?
+            {
+                out.removed += 1;
+            }
+        }
+        if linked {
+            continue;
+        }
+        let Some(read) = super::consumer::event_body(&event.payload) else {
+            continue;
+        };
+        let Some((marker, after)) = read.split_once('\n') else {
+            continue;
+        };
+        let (link, _) = after.split_once('\n').unwrap_or((after, ""));
+        if marker != first || super::consumer::page_link(link).as_deref() != Some(link) {
+            continue;
+        }
+        let body = if rest.is_empty() {
+            format!("{first}\n{link}")
+        } else {
+            format!("{first}\n{link}\n{rest}")
+        };
+        if r.messages().replace_body(m.id, &m.body, &body).await? {
             out.bodies.push((m.id, body));
         }
     }
@@ -885,7 +995,7 @@ pub struct Opened {
     pub attachment: AttachmentView,
     /// A short-lived address of the workspace's own: inline for an image, an audio or a video (an
     /// audio's and a video's served by byte range, so a player can seek), a download for a
-    /// document or an email's file. Absent when the image itself is handed over.
+    /// document or an email's other file. Absent when the image itself is handed over.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     #[serde(
@@ -1585,7 +1695,7 @@ async fn fetch_one(
 
 /// The name a stored image, audio or video of type `mime` is kept under (the store takes a name;
 /// never a customer's).
-fn stored_name(mime: &str) -> String {
+pub(crate) fn stored_name(mime: &str) -> String {
     match mime {
         "image/png" => "image.png",
         "image/webp" => "image.webp",

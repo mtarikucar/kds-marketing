@@ -1,4 +1,13 @@
 //! Atomic person erasure. Financial references remain attached to an anonymous tombstone.
+//!
+//! **Raw webhook bodies.** A delivery's raw body is kept once, beside the first event it stored;
+//! the erasure removes it from every event that holds a copy of a raw body one of the person's
+//! events holds, from every event of a delivery one of the person's events came in (the same
+//! provider and receive time), and from every event whose raw body contains one of the person's
+//! identity values as stored ([`RAW_IDENTITY_MIN`] bytes at least; a phone number without its
+//! `+`, as Meta writes it): the last finds a redelivered batch whose own event of the person was a
+//! duplicate. What none of them finds (a raw body naming the person only in another form, such as
+//! a number written another way) goes with the raw bodies' 30-day retention.
 use crate::{
     ctx::Ctx,
     error::AppError,
@@ -10,6 +19,10 @@ use jt_ledger::Actor;
 use jt_tenancy::Permission;
 use serde::Deserialize;
 use serde_json::{Value, json};
+
+/// The fewest bytes an identity value must have for the erasure to remove every raw body that
+/// contains it: shorter ones would match unrelated bodies too often.
+pub const RAW_IDENTITY_MIN: usize = 8;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

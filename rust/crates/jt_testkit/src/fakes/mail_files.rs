@@ -333,6 +333,7 @@ fn placeholder() -> MailFileRow {
         person_id: None,
         filename: String::new(),
         declared_mime: String::new(),
+        mime: None,
         size_bytes: 0,
         sha256: None,
         created_at: OffsetDateTime::UNIX_EPOCH,

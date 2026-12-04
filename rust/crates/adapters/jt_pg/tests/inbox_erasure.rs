@@ -60,6 +60,17 @@ async fn setup() -> World {
     }
 }
 async fn event(w: &World, ws: WorkspaceId, id: &str, payload: Value, raw: &[u8]) -> InboundEventId {
+    event_at(w, ws, id, payload, raw, FIXED_NOW).await
+}
+/// Stores an event with its own raw body, received at `at` (one delivery is one receive time).
+async fn event_at(
+    w: &World,
+    ws: WorkspaceId,
+    id: &str,
+    payload: Value,
+    raw: &[u8],
+    at: time::OffsetDateTime,
+) -> InboundEventId {
     let event = InboundEvent {
         id: InboundEventId::new_v7(),
         workspace_id: ws,
@@ -72,7 +83,7 @@ async fn event(w: &World, ws: WorkspaceId, id: &str, payload: Value, raw: &[u8])
         external_id: id.into(),
         kind: EventKind::Message,
         payload,
-        received_at: FIXED_NOW,
+        received_at: at,
         processed_at: None,
     };
     let id = event.id;
@@ -115,7 +126,16 @@ async fn erasure_nulls_matching_raw_preserves_unrelated_parsed_data() {
         b"shared raw batch private body",
     )
     .await;
-    let c = event(&w, ws, "other-batch", other.clone(), b"unrelated raw").await;
+    // Another delivery, received at another time.
+    let c = event_at(
+        &w,
+        ws,
+        "other-batch",
+        other.clone(),
+        b"unrelated raw",
+        FIXED_NOW + time::Duration::seconds(1),
+    )
+    .await;
     let (other_ws, _) = w.db.seed_workspace("unrelated").await;
     event(
         &w,
@@ -1388,12 +1408,14 @@ async fn mail_bounce_for_erased_person_is_scrubbed() {
     for status in ["failed", "complaint"] {
         event(&w, ws, status, json!({"message_id":"<original@example.com>","status":status,"from":"mailer-daemon@example.com","to":"support@example.com","text":"Private bounce"}), b"private@example.com original body").await;
     }
-    let other = event(
+    // Another delivery, received at another time.
+    let other = event_at(
         &w,
         ws,
         "unrelated-bounce",
         json!({"message_id":"<unrelated@example.com>","status":"failed","text":"Unrelated bounce"}),
         b"unrelated body",
+        FIXED_NOW + time::Duration::seconds(1),
     )
     .await;
     erase(&w).await;

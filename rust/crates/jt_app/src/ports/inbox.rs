@@ -253,7 +253,9 @@ pub trait MessageRepo: Send + Sync {
     /// body changed meanwhile, no provider id, another workspace's, none of that id) is left as
     /// it is and answers `false`. For what the provider says of a message after it was stored
     /// (`usecases::inbox::consumer`): its sender deleted it (its body `[deleted]`), the business
-    /// edited it from the WhatsApp Business app. Nothing else of the message changes, and the
+    /// edited it from the WhatsApp Business app; and for a shared post or reel stored before its
+    /// page address was kept, which gains it on a page read (`usecases::inbox::media::backfill`).
+    /// Nothing else of the message changes, and the
     /// conversation's revision, order and times stay.
     async fn replace_body(
         &mut self,

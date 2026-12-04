@@ -1,7 +1,9 @@
 //! Mail files' persistence (spec 2026-10-30-leads-pool-outreach-design.md §3.15, §4.4, §6.1): one
-//! row per email attachment Jeeta keeps or decided not to keep (`0028_mail_files`). The bytes live
-//! in the file store (`ports::files::FileStore`) under the row's id; the row holds what the inbox
-//! shows of them and where they belong.
+//! row per email attachment Jeeta keeps or decided not to keep (`0028_mail_files`,
+//! `0063_email_files_by_their_bytes`). The bytes live in the file store
+//! (`ports::files::FileStore`) under the row's id; the row holds what the inbox shows of them
+//! (the type an inbound file's bytes were found to be, when it is shown inline: [`SHOWN_TYPES`])
+//! and where they belong.
 //!
 //! An inbound file is recorded when its email is polled (`stored`, or `skipped` with a reason when
 //! a cap refused it) and linked to its message and person when the email is consumed; an outbound
@@ -29,6 +31,27 @@ use crate::error::AppError;
 
 /// The most rows one [`MailFileRepo::due_for_purge`] returns.
 pub const MAX_MAIL_FILE_PAGE: u32 = 500;
+
+/// The types an inbound email's file is kept as when its bytes are one of them
+/// (`usecases::inbox::media::shown_type`, migration `0063_email_files_by_their_bytes`): the
+/// images, audio and video the chat files are checked as. Shown or played inline; every other
+/// email file is kept as `application/octet-stream` and only ever handed out as a download.
+pub const SHOWN_TYPES: [&str; 14] = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "audio/ogg",
+    "audio/amr",
+    "audio/wav",
+    "audio/mpeg",
+    "audio/aac",
+    "audio/mp4",
+    "video/mp4",
+    "video/quicktime",
+    "video/3gpp",
+    "video/webm",
+];
 
 /// Whether a file came in with an email or goes out with one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -156,9 +179,14 @@ pub struct MailFileRow {
     pub person_id: Option<PersonId>,
     /// The name the email gave the file (at most 255 characters); blank once erased.
     pub filename: String,
-    /// The type the email or the uploader gave the file; the store keeps every mail file as
-    /// `application/octet-stream`.
+    /// The type the email or the uploader gave the file: never trusted.
     pub declared_mime: String,
+    /// The type an inbound file's bytes were found to be, when it is one of [`SHOWN_TYPES`]: the
+    /// store keeps it as that type, and the inbox shows or plays it. `None` for every other file
+    /// (and every file kept before `0063_email_files_by_their_bytes`), which the store keeps as
+    /// `application/octet-stream`, a download only.
+    #[serde(default)]
+    pub mime: Option<String>,
     pub size_bytes: u64,
     /// The bytes' SHA-256 (lowercase hex) when the store held them.
     pub sha256: Option<String>,
@@ -200,6 +228,11 @@ pub fn mail_file_row_valid(row: &MailFileRow) -> bool {
         && (row.state != MailFileState::Attached || row.message_id.is_some())
         && row.filename.chars().count() <= 255
         && row.declared_mime.chars().count() <= 255
+        && row.mime.as_deref().is_none_or(|m| {
+            SHOWN_TYPES.contains(&m)
+                && row.direction == MailFileDirection::Inbound
+                && row.state != MailFileState::Skipped
+        })
         && i64::try_from(row.size_bytes).is_ok()
         && hash_ok
 }

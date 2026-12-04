@@ -623,9 +623,11 @@ pub(crate) const STICKER_MARKER: &str = "[sticker]";
 pub(crate) const STORY_MENTION_MARKER: &str = "[story mention]";
 /// The first line of a customer's reply to the business's story, their text after it.
 pub(crate) const STORY_REPLY_MARKER: &str = "[story reply]";
-/// The first line of a message sharing a post (`[shared post: title]` with its title).
+/// The first line of a message sharing a post (`[shared post: title]` with its title); the page
+/// it links to on the next line when its address is one ([`page_link`]), then the person's text.
 pub(crate) const SHARED_POST_MARKER: &str = "[shared post";
-/// The first line of a message sharing a reel (`[reel: title]` with its title).
+/// The first line of a message sharing a reel (`[reel: title]` with its title); the page it
+/// links to on the next line when its address is one ([`page_link`]), then the person's text.
 pub(crate) const REEL_MARKER: &str = "[reel";
 /// The first line of a Messenger message sharing a link, `[link: title]`.
 pub(crate) const LINK_MARKER: &str = "[link";
@@ -654,6 +656,10 @@ pub(crate) const FORM_REPLY_MARKER: &str = "[form reply]";
 /// on Instagram or Messenger, the business deleting it from the WhatsApp Business app): nothing of
 /// what it said is kept.
 pub(crate) const DELETED_MARKER: &str = "[deleted]";
+/// The first line of an email too large to be read whole (over the mail adapter's bound on a
+/// message): the text that could be read from its first bytes follows on the next lines, when
+/// there is any; none of its files was kept.
+pub(crate) const EMAIL_TOO_LARGE_MARKER: &str = "[email too large]";
 
 /// The most contact cards one message lists; the rest are counted.
 pub(crate) const MAX_CONTACTS: usize = 5;
@@ -977,6 +983,53 @@ fn attachment_marker(a: &Value) -> String {
     }
 }
 
+/// The hosts a shared post's or reel's page address may be on to be kept ([`page_link`]).
+pub(crate) const PAGE_LINK_HOSTS: [&str; 5] = [
+    "instagram.com",
+    "www.instagram.com",
+    "facebook.com",
+    "www.facebook.com",
+    "fb.watch",
+];
+/// The longest page address kept, in bytes.
+pub(crate) const MAX_PAGE_LINK: usize = 200;
+
+/// The page `address` names, as a message keeps it on the line after a shared post's or reel's
+/// marker: `https://` on one of [`PAGE_LINK_HOSTS`] (no user, password or port), its path of
+/// letters, digits and `-._~/%` only, without its query or fragment, at most [`MAX_PAGE_LINK`]
+/// bytes; `None` for any other address, which is never kept.
+pub(crate) fn page_link(address: &str) -> Option<String> {
+    let rest = address.trim().strip_prefix("https://")?;
+    let end = rest.find(['?', '#']).unwrap_or(rest.len());
+    let rest = &rest[..end];
+    let (host, path) = match rest.find('/') {
+        Some(at) => (&rest[..at], &rest[at..]),
+        None => (rest, ""),
+    };
+    let host = host.to_ascii_lowercase();
+    if !PAGE_LINK_HOSTS.contains(&host.as_str())
+        || !path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~/%".contains(&b))
+    {
+        return None;
+    }
+    let link = format!("https://{host}{path}");
+    (link.len() <= MAX_PAGE_LINK).then_some(link)
+}
+
+/// The page a shared post or reel attachment `a` (`share`, `ig_post`, `reel`, `ig_reel`) links
+/// to ([`page_link`] of its `payload.url`); `None` for another attachment, and for one whose
+/// address is not a page (a media host's: then it is a file).
+fn shared_link(a: &Value) -> Option<String> {
+    matches!(
+        a["type"].as_str(),
+        Some("share" | "ig_post" | "reel" | "ig_reel")
+    )
+    .then(|| page_link(a["payload"]["url"].as_str()?))
+    .flatten()
+}
+
 /// The text an Instagram or Messenger item `m` (an event's `messaging`: a customer's message, a
 /// postback, or the echo of what the business sent) is stored with: its text (or a postback's
 /// title), after a marker when it carries more: its first attachment's ([`attachment_marker`]),
@@ -989,7 +1042,12 @@ fn direct_body(m: &Value) -> Option<String> {
         .as_array()
         .and_then(|all| all.first())
     {
-        Some(first) => Some(attachment_marker(first)),
+        // A shared post or reel keeps the page it links to on the line after its marker, when
+        // its address is one ([`page_link`]).
+        Some(first) => Some(match shared_link(first) {
+            Some(link) => format!("{}\n{link}", attachment_marker(first)),
+            None => attachment_marker(first),
+        }),
         None if message["reply_to"]["story"].is_object() => Some(STORY_REPLY_MARKER.to_owned()),
         None if message["is_unsupported"] == true => Some(UNSUPPORTED_MARKER.to_owned()),
         None => None,
@@ -1032,8 +1090,9 @@ pub(crate) fn event_body(payload: &Value) -> Option<String> {
 
 /// Every marker a stored body's first line may be (see the markers above): exactly one of the
 /// plain ones, or a prefix and its `: title]`.
-const MARKERS: [&str; 17] = [
+const MARKERS: [&str; 18] = [
     IMAGE_MARKER,
+    EMAIL_TOO_LARGE_MARKER,
     AUDIO_MARKER,
     VIDEO_MARKER,
     STICKER_MARKER,
@@ -1066,8 +1125,8 @@ pub(crate) fn marker_of(first: &str) -> Option<&'static str> {
 }
 
 /// What a person wrote in a stored message `body`, when its first line is one of the [`MARKERS`]:
-/// a file's caption, the text with a story reply or a shared post or link (whose titles and names
-/// are no one's words here); an order's own text (its second line), never its items; a form's
+/// a file's caption, the text with a story reply or a shared post or link (whose titles and names,
+/// and a shared post's or reel's page address, are no one's words here); an order's own text (its second line), never its items; a form's
 /// answers (from its third line), never the form's label; nothing at all of a place, contact
 /// cards, a reaction or a deleted message, which carry no words of the person's own. Any other
 /// body is all theirs. What the server reads a person's words for (a price stated, a discount
@@ -1075,6 +1134,15 @@ pub(crate) fn marker_of(first: &str) -> Option<&'static str> {
 pub(crate) fn written_text(body: &str) -> &str {
     let (first, rest) = body.split_once('\n').unwrap_or((body, ""));
     match marker_of(first) {
+        // A shared post's or reel's page address is no one's words.
+        Some(SHARED_POST_MARKER | REEL_MARKER) => {
+            let (second, after) = rest.split_once('\n').unwrap_or((rest, ""));
+            if page_link(second).as_deref() == Some(second) {
+                after
+            } else {
+                rest
+            }
+        }
         None => body,
         Some(ORDER_MARKER) => rest.split_once('\n').map_or(rest, |(note, _)| note),
         Some(FORM_REPLY_MARKER) => rest.split_once('\n').map_or("", |(_, answers)| answers),
@@ -1126,12 +1194,26 @@ fn decode(event: &InboundEvent, channel: Channel, echo: bool) -> Result<Content,
                 None,
             )
         }
-        (Provider::Mail, Channel::Email) => (
-            text(p, "from"),
-            text(p, "text"),
-            text(p, "message_id").or(Some(event.external_id.as_str())),
-            text(p, "name"),
-        ),
+        (Provider::Mail, Channel::Email) => {
+            // An email too large to be read whole is filed under its marker, with the text that
+            // could be read after it.
+            if p["too_large"] == true {
+                let read = text(p, "text").unwrap_or_default();
+                direct = Some(if read.trim().is_empty() {
+                    EMAIL_TOO_LARGE_MARKER.to_owned()
+                } else {
+                    format!("{EMAIL_TOO_LARGE_MARKER}\n{read}")
+                });
+            } else {
+                direct = text(p, "text").map(str::to_owned);
+            }
+            (
+                text(p, "from"),
+                direct.as_deref(),
+                text(p, "message_id").or(Some(event.external_id.as_str())),
+                text(p, "name"),
+            )
+        }
         (Provider::Netgsm, Channel::Sms) => (
             text(p, "from"),
             text(p, "text"),
@@ -2790,6 +2872,44 @@ async fn account_update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A shared post's or reel's page is kept only on Instagram's and Facebook's own hosts, over
+    /// HTTPS, without its query, one line of plain path characters, bounded; and it is no one's
+    /// words.
+    #[test]
+    fn a_page_link_is_kept_only_in_its_allowed_shape_and_is_no_ones_words() {
+        assert_eq!(
+            page_link(" https://WWW.instagram.com/reel/DInvented01/?igsh=x#y ").as_deref(),
+            Some("https://www.instagram.com/reel/DInvented01/")
+        );
+        assert_eq!(
+            page_link("https://fb.watch/abc-1/").as_deref(),
+            Some("https://fb.watch/abc-1/")
+        );
+        for no in [
+            "http://www.instagram.com/reel/x/",
+            "https://instagram.com.evil.example/reel/x/",
+            "https://user@instagram.com/reel/x/",
+            "https://instagram.com:8443/reel/x/",
+            "https://www.instagram.com/reel/x\"onmouseover=\"a/",
+            "https://www.instagram.com/reel/x y/",
+            "javascript:alert(1)",
+            "https://lookaside.fbsbx.com/ig_messaging_cdn/",
+        ] {
+            assert_eq!(page_link(no), None, "{no}");
+        }
+        let long = format!("https://www.instagram.com/{}", "a".repeat(MAX_PAGE_LINK));
+        assert_eq!(page_link(&long), None);
+        assert_eq!(
+            written_text("[reel: X]\nhttps://www.instagram.com/reel/D1/\n450 TL olur mu"),
+            "450 TL olur mu"
+        );
+        assert_eq!(
+            written_text("[shared post]\nhttps://www.instagram.com/p/D1/"),
+            ""
+        );
+        assert_eq!(written_text("[reel: X]\nBunun gibi"), "Bunun gibi");
+    }
 
     fn wa(kind: &str, value: Value) -> Value {
         let mut m = json!({"from": "905551111111", "id": "wamid.X", "type": kind});

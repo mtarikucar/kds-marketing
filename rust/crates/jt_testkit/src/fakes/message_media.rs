@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::message_media::{
-    ErasedFiles, MAX_MEDIA_PAGE, MediaReason, MediaSource, MediaState, MessageMediaRepo,
-    MessageMediaRow, media_row_valid,
+    ErasedFiles, MAX_MEDIA_PAGE, MediaLocator, MediaReason, MediaSource, MediaState,
+    MessageMediaRepo, MessageMediaRow, media_row_valid,
 };
 use jt_inbox::{MessageId, PersonId};
 use jt_studio::FileId;
@@ -313,6 +313,21 @@ impl MessageMediaRepo for MemTenant {
             }
         });
         Ok(gone)
+    }
+
+    async fn remove_given_up(&mut self, id: Uuid) -> Result<bool, AppError> {
+        let given_up = self.media_row(id).is_some_and(|r| {
+            r.state == MediaState::Failed
+                && r.reason == Some(MediaReason::Expired)
+                && r.locator == MediaLocator::Event
+        });
+        if given_up {
+            let ws = self.ws;
+            self.tx.write(move |s: &mut MemState| {
+                s.message_media.retain(|(w, r)| *w != ws || r.id != id);
+            });
+        }
+        Ok(given_up)
     }
 }
 

@@ -908,3 +908,252 @@ async fn an_orphan_echo_with_a_file_still_waits_and_keeps_no_row() {
     assert!(t.w.uow.snapshot().inbox.messages.is_empty());
     assert!(all_rows(&t).is_empty());
 }
+
+/// The fixture's shared reel (`ig_reel`), its address set to `url`, with the customer's `text`.
+fn reel(url: &str, text: Option<&str>) -> InboundEventDraft {
+    let mut draft = drafts("instagram_attachments")
+        .into_iter()
+        .find(|d| d.payload["messaging"]["message"]["attachments"][0]["type"] == "ig_reel")
+        .unwrap();
+    let m = &mut draft.payload["messaging"]["message"];
+    m["attachments"][0]["payload"]["url"] = json!(url);
+    if let Some(text) = text {
+        m["text"] = json!(text);
+    }
+    draft
+}
+
+const REEL_MID: &str = "aWdfZAG1faXRlbTpURVNULUlHLVJFRUw=";
+
+/// A shared reel whose address is a page is a link, not a file: no row, and its page kept on the
+/// line after its marker without its query, the customer's own text after it. The same reel on
+/// a media host is a file, as before.
+#[tokio::test]
+async fn a_shared_reel_that_names_a_page_is_a_link_not_a_file() {
+    let t = setup().await;
+    let ig = capability(&t, "instagram_dm", IG_ACCOUNT).await;
+    put(
+        &t,
+        ig,
+        reel(
+            "https://www.instagram.com/reel/DInvented01/?igsh=INVENTED",
+            Some("Bunun gibi"),
+        ),
+        0,
+    )
+    .await;
+    consume(&t).await;
+    assert_eq!(
+        message(&t, REEL_MID).body,
+        "[reel: Atölyeden]\nhttps://www.instagram.com/reel/DInvented01/\nBunun gibi"
+    );
+    assert!(all_rows(&t).is_empty());
+    assert_eq!(listed(&t, REEL_MID).await["attachments"], json!([]));
+
+    // On a media host, a file.
+    let t = setup().await;
+    let ig = capability(&t, "instagram_dm", IG_ACCOUNT).await;
+    put(
+        &t,
+        ig,
+        reel(
+            "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1&signature=INVENTED",
+            None,
+        ),
+        0,
+    )
+    .await;
+    consume(&t).await;
+    assert_eq!(message(&t, REEL_MID).body, "[reel: Atölyeden]");
+    let rows = rows_of(&t, REEL_MID);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].kind, MediaKind::Video);
+
+    // Any other address: neither a file nor a link.
+    let t = setup().await;
+    let ig = capability(&t, "instagram_dm", IG_ACCOUNT).await;
+    put(&t, ig, reel("https://evil.example/reel/x", None), 0).await;
+    consume(&t).await;
+    assert_eq!(message(&t, REEL_MID).body, "[reel: Atölyeden]");
+    assert!(all_rows(&t).is_empty());
+}
+
+/// A shared reel stored before its page was kept (with the file row the release before gave up
+/// on) gains it on a page read, from its event; an erased person's gains nothing.
+#[tokio::test]
+async fn a_reel_stored_before_gains_its_link_on_read_unless_its_person_was_erased() {
+    for erased in [false, true] {
+        let t = setup().await;
+        let ig = capability(&t, "instagram_dm", IG_ACCOUNT).await;
+        put(
+            &t,
+            ig,
+            reel(
+                "https://www.instagram.com/reel/DInvented01/",
+                Some("Bunun gibi"),
+            ),
+            0,
+        )
+        .await;
+        consume(&t).await;
+        // As the release before stored it: the marker and the text, no link, and a file row it
+        // gave up on.
+        let id = message(&t, REEL_MID).id;
+        t.w.uow.edit(|s| {
+            for m in s.inbox.messages.iter_mut().filter(|m| m.id == id) {
+                m.body = "[reel: Atölyeden]\nBunun gibi".into();
+            }
+        });
+        given_up_row(&t, ig, REEL_MID).await;
+        if erased {
+            erase_the_person(&t).await;
+        }
+        let view = listed(&t, REEL_MID).await;
+        if erased {
+            assert!(!view["body"].as_str().unwrap().contains("instagram.com"));
+            assert!(!message(&t, REEL_MID).body.contains("instagram.com"));
+        } else {
+            let expected =
+                "[reel: Atölyeden]\nhttps://www.instagram.com/reel/DInvented01/\nBunun gibi";
+            assert_eq!(view["body"], expected);
+            assert_eq!(message(&t, REEL_MID).body, expected);
+            // Once.
+            listed(&t, REEL_MID).await;
+            assert_eq!(message(&t, REEL_MID).body, expected);
+        }
+    }
+}
+
+/// A file row the release before recorded for a shared reel and gave up on (`failed`,
+/// `expired`, found by its event), for message `external`, at position 0.
+async fn given_up_row(t: &T, cap: CapabilityId, external: &str) -> MessageMediaRow {
+    let row = MessageMediaRow {
+        kind: MediaKind::Video,
+        state: MediaState::Failed,
+        reason: Some(MediaReason::Expired),
+        next_attempt_at: None,
+        ..jt_testkit::message_media_contract::by_event(cap, message(t, external).id, 0)
+    };
+    let mut r = t.w.uow.tenant(t.w.ws).await.unwrap();
+    assert!(r.message_media().insert_if_new(&row).await.unwrap());
+    r.commit().await.unwrap();
+    row
+}
+
+/// A page read removes the file row given up on for a shared reel whose event names a page, in
+/// the pass that gives it its address; a reel on a media host keeps its row, failed or not; a
+/// second read does nothing more; an erased person's rows are left as the erasure left them.
+#[tokio::test]
+async fn a_page_read_removes_the_lost_file_of_a_reels_page_and_nothing_else() {
+    for erased in [false, true] {
+        let t = setup().await;
+        let ig = capability(&t, "instagram_dm", IG_ACCOUNT).await;
+        put(
+            &t,
+            ig,
+            reel("https://www.instagram.com/reel/DInvented01/", None),
+            0,
+        )
+        .await;
+        let hosted = "aWdfZAG1faXRlbTpURVNULUlHLUhPU1RFRA==";
+        let mut other = reel(
+            "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1&signature=INVENTED",
+            None,
+        );
+        other.external_id = hosted.into();
+        other.payload["messaging"]["message"]["mid"] = json!(hosted);
+        put(&t, ig, other, 1).await;
+        consume(&t).await;
+        // As the release before left them: no address, the page's file given up on; and the
+        // hosted reel's own file given up on too.
+        let id = message(&t, REEL_MID).id;
+        t.w.uow.edit(|s| {
+            for m in s.inbox.messages.iter_mut().filter(|m| m.id == id) {
+                m.body = "[reel: Atölyeden]".into();
+            }
+        });
+        let lost = given_up_row(&t, ig, REEL_MID).await;
+        let hosted_row = rows_of(&t, hosted).remove(0);
+        t.w.uow.edit(|s| {
+            for (_, r) in s
+                .message_media
+                .iter_mut()
+                .filter(|(_, r)| r.id == hosted_row.id)
+            {
+                r.state = MediaState::Failed;
+                r.reason = Some(MediaReason::Expired);
+                r.next_attempt_at = None;
+            }
+        });
+        if erased {
+            erase_the_person(&t).await;
+        }
+        let before = all_rows(&t);
+        listed(&t, REEL_MID).await;
+        let after = all_rows(&t);
+        if erased {
+            assert_eq!(after, before, "an erased person's rows stay as they were");
+            continue;
+        }
+        assert!(after.iter().all(|r| r.id != lost.id), "the page's row went");
+        let kept = after.iter().find(|r| r.id == hosted_row.id).unwrap();
+        assert_eq!(kept.state, MediaState::Failed);
+        assert_eq!(
+            message(&t, REEL_MID).body,
+            "[reel: Atölyeden]\nhttps://www.instagram.com/reel/DInvented01/"
+        );
+        // A second read changes nothing.
+        listed(&t, REEL_MID).await;
+        assert_eq!(all_rows(&t), after);
+    }
+}
+
+/// A shared reel that holds a stored or pending file, or no given-up row, is never looked up on
+/// a page read: its event would give it a link, yet its body stays as it is, read after read.
+#[tokio::test]
+async fn a_reel_with_nothing_to_gain_is_not_looked_up() {
+    for state in [Some(MediaState::Stored), Some(MediaState::Pending), None] {
+        let t = setup().await;
+        let ig = capability(&t, "instagram_dm", IG_ACCOUNT).await;
+        put(
+            &t,
+            ig,
+            reel("https://www.instagram.com/reel/DInvented01/", None),
+            0,
+        )
+        .await;
+        consume(&t).await;
+        let id = message(&t, REEL_MID).id;
+        t.w.uow.edit(|s| {
+            for m in s.inbox.messages.iter_mut().filter(|m| m.id == id) {
+                m.body = "[reel: Atölyeden]".into();
+            }
+        });
+        if let Some(state) = state {
+            let row = given_up_row(&t, ig, REEL_MID).await;
+            let mut row2 = MessageMediaRow {
+                id: uuid::Uuid::now_v7(),
+                position: 1,
+                ..row
+            };
+            row2.state = state;
+            row2.reason = None;
+            if state == MediaState::Stored {
+                row2.file_id = Some(jt_studio::FileId::new_v7());
+                row2.mime = Some("video/mp4".into());
+                row2.size_bytes = Some(10);
+                row2.sha256 = Some("a".repeat(64));
+                row2.stored_at = Some(FIXED_NOW);
+            }
+            let mut r = t.w.uow.tenant(t.w.ws).await.unwrap();
+            assert!(r.message_media().insert_if_new(&row2).await.unwrap());
+            r.commit().await.unwrap();
+        }
+        let before = all_rows(&t);
+        for _ in 0..2 {
+            listed(&t, REEL_MID).await;
+            assert_eq!(message(&t, REEL_MID).body, "[reel: Atölyeden]", "{state:?}");
+            assert_eq!(all_rows(&t), before, "{state:?}");
+        }
+    }
+}

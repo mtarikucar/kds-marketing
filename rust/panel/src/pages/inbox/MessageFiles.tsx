@@ -13,6 +13,7 @@ import {
   FileX,
   ImageOff,
   Link as LinkIcon,
+  MailWarning,
   MapPin,
   Mic,
   MicOff,
@@ -35,7 +36,8 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui';
  * channel sends without words: `[image]`, `[document: teklif.pdf]`, `[story mention]`,
  * `[location: Atölye]`, `[reaction: 👍]`, … (English, stored as data). The caption or the
  * customer's text follows on the next line. The thread never shows the raw marker: the file itself
- * stands for a file marker, a quiet localised label for the rest.
+ * stands for a file marker, a quiet localised label for the rest. An email too large to read in
+ * full starts with `[email too large]`, the text that could be read after it.
  */
 
 type FileMarker = 'image' | 'video' | 'audio' | 'sticker' | 'document';
@@ -51,7 +53,8 @@ type ContentMarker =
   | 'reaction'
   | 'order'
   | 'form reply'
-  | 'deleted';
+  | 'deleted'
+  | 'email too large';
 export interface Marker {
   name: FileMarker | ContentMarker;
   title: string | null;
@@ -61,7 +64,7 @@ const FILE_MARKERS: ReadonlySet<string> = new Set<FileMarker>(['image', 'video',
 /** Markers that may carry `: <title>`; any other marker with a title is not a marker. */
 const TITLED: ReadonlySet<string> = new Set(['document', 'shared post', 'reel', 'link', 'location', 'contact', 'reaction']);
 const MARKER_LINE =
-  /^\[(image|video|audio|sticker|document|story mention|story reply|shared post|reel|link|unsupported|location|contact|reaction|order|form reply|deleted)(?::\s*(.*))?\]$/;
+  /^\[(image|video|audio|sticker|document|story mention|story reply|shared post|reel|link|unsupported|location|contact|reaction|order|form reply|deleted|email too large)(?::\s*(.*))?\]$/;
 
 /** The marker on the first line of `body`, if it is one, and the text after that line. */
 export function readMarker(body: string): { marker: Marker | null; rest: string } {
@@ -95,6 +98,7 @@ const MARKER_KEY = {
   order: 'order',
   'form reply': 'formReply',
   deleted: 'deleted',
+  'email too large': 'emailTooLarge',
 } as const;
 
 const MARKER_ICON: Record<Marker['name'], LucideIcon> = {
@@ -115,6 +119,7 @@ const MARKER_ICON: Record<Marker['name'], LucideIcon> = {
   order: ShoppingBag,
   'form reply': ClipboardList,
   deleted: Trash2,
+  'email too large': MailWarning,
 };
 
 function markerText(t: TFunction, marker: Marker, direction: InboxMessage['direction']): string {
@@ -151,6 +156,49 @@ const COORDINATES = /^(-?\d{1,2}(?:\.\d+)?), (-?\d{1,3}(?:\.\d+)?)$/;
 export function mapUrl(lat: string, lng: string): string {
   const q = `mlat=${encodeURIComponent(lat)}&mlon=${encodeURIComponent(lng)}`;
   return `https://www.openstreetmap.org/?${q}#map=16/${encodeURIComponent(lat)}/${encodeURIComponent(lng)}`;
+}
+
+/**
+ * The page address a shared reel's or post's marker may carry on the next line, exactly as the
+ * server writes one: `https://`, one of Instagram's or Facebook's own hosts, a path of plain URL
+ * characters (perhaps none), no query, no fragment, at most 200 characters. Nothing else stored in
+ * a message is ever shown as a link.
+ */
+const SHARED_ADDRESS =
+  /^https:\/\/(?:www\.instagram\.com|instagram\.com|www\.facebook\.com|facebook\.com|fb\.watch)(?:\/[A-Za-z0-9\-._~\/%]*)?$/;
+
+/** `line` when it is a shared reel's or post's page address ([`SHARED_ADDRESS`]); else `null`. */
+export function sharedAddress(line: string): string | null {
+  return line.length <= 200 && SHARED_ADDRESS.test(line) ? line : null;
+}
+
+/** A shared reel's or post's text: its page address (when it is one) as a link, then the rest. */
+function SharedText({ rest }: { rest: string }) {
+  const { t } = useTranslation();
+  const end = rest.indexOf('\n');
+  const first = end === -1 ? rest : rest.slice(0, end);
+  const address = sharedAddress(first);
+  const text = address ? (end === -1 ? '' : rest.slice(end + 1)) : rest;
+  return (
+    <>
+      {address && (
+        <p className="my-1.5 text-sm">
+          <a
+            href={address}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-primary underline underline-offset-2 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <LinkIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {t('inbox.marker.openShared')}
+          </a>
+        </p>
+      )}
+      {text.trim() !== '' && (
+        <p className="my-1.5 whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{text}</p>
+      )}
+    </>
+  );
 }
 
 /** A place's text (its address) and its coordinates as a link that opens a map in a new tab. */
@@ -214,6 +262,8 @@ export function MessageText({ message }: { message: InboxMessage }) {
       )}
       {marker?.name === 'location' ? (
         <PlaceText rest={rest} place={marker.title ?? ''} />
+      ) : marker?.name === 'reel' || marker?.name === 'shared post' ? (
+        <SharedText rest={rest} />
       ) : (
         text.trim() !== '' && (
           <p className="my-1.5 whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{text}</p>

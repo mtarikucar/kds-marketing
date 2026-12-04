@@ -692,3 +692,56 @@ pub async fn a_deleted_messages_files_end_deleted(uow: Arc<dyn UnitOfWork>) {
         Some(untouched)
     );
 }
+
+/// Only a file given up on as expired and found by its event's address is removed
+/// (`remove_given_up`): one found by a media id, one failed for another reason, a pending or a
+/// stored one stay; another workspace's call removes nothing; a second call finds nothing.
+pub async fn only_a_given_up_file_found_by_its_event_is_removed(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow).await;
+    let cap = f.capability().await;
+    let (_, message) = thread(&f, cap, "Ornek").await;
+    let given_up = |row: MessageMediaRow, reason| MessageMediaRow {
+        state: MediaState::Failed,
+        reason: Some(reason),
+        provider_media_id: None,
+        next_attempt_at: None,
+        ..row
+    };
+    let reel = given_up(by_event(cap, message, 0), MediaReason::Expired);
+    let by_id = given_up(pending(cap, message, 1, 0), MediaReason::Expired);
+    let refused = given_up(by_event(cap, message, 2), MediaReason::NotAllowed);
+    let waiting = by_event(cap, message, 3);
+    let kept = stored(pending(cap, message, 4, 0), 1, 100);
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    for row in [&reel, &by_id, &refused, &waiting, &kept] {
+        assert!(
+            t.message_media().insert_if_new(row).await.unwrap(),
+            "{row:?}"
+        );
+    }
+    t.commit().await.unwrap();
+    let mut other = f.uow.tenant(f.other).await.unwrap();
+    assert!(
+        !other
+            .message_media()
+            .remove_given_up(reel.id)
+            .await
+            .unwrap()
+    );
+    drop(other);
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    for row in [&by_id, &refused, &waiting, &kept] {
+        assert!(!t.message_media().remove_given_up(row.id).await.unwrap());
+    }
+    assert!(t.message_media().remove_given_up(reel.id).await.unwrap());
+    assert!(!t.message_media().remove_given_up(reel.id).await.unwrap());
+    t.commit().await.unwrap();
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    assert_eq!(t.message_media().get(reel.id).await.unwrap(), None);
+    for row in [&by_id, &refused, &waiting, &kept] {
+        assert_eq!(
+            t.message_media().get(row.id).await.unwrap().as_ref(),
+            Some(row)
+        );
+    }
+}

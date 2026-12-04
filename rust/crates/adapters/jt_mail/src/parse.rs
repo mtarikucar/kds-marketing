@@ -78,27 +78,59 @@ fn attachment(mail: &ParsedMail<'_>) -> bool {
             .contains_key("filename")
         || mail.ctype.params.contains_key("name")
 }
+/// Whether `mail` is a part with no name and no `attachment` disposition that is still a file of
+/// the message: anything but text, a multipart container or an enclosed message (an image an
+/// HTML body shows inline through `cid:`, among them). Its body is never rendered: the message's
+/// text stays its plain text.
+fn unnamed_file(mail: &ParsedMail<'_>) -> bool {
+    let mime = mail.ctype.mimetype.as_str();
+    !(mime.starts_with("text/") || mime.starts_with("multipart/") || mime.starts_with("message/"))
+}
+
+/// The name an unnamed part (`unnamed_file`) is listed with: `inline-<n>` (its place among the
+/// message's files, from 1) with the extension of its declared type when it is a common one.
+fn unnamed_name(mime: &str, n: usize) -> String {
+    let ext = match mime {
+        "image/jpeg" | "image/jpg" | "image/pjpeg" => ".jpg",
+        "image/png" => ".png",
+        "image/gif" => ".gif",
+        "image/webp" => ".webp",
+        "application/pdf" => ".pdf",
+        "audio/mpeg" => ".mp3",
+        "audio/ogg" => ".ogg",
+        "video/mp4" => ".mp4",
+        _ => "",
+    };
+    format!("inline-{n}{ext}")
+}
+
 /// The parts of a message: its text and HTML bodies, and its attachments, each as the payload
 /// lists it (`filename`, `declared_mime`, `size`) and, at the same position, with its bytes.
+/// When `files` is off (an email too large to be read whole, cut short), no file is read: only
+/// the text.
 struct Parts {
     text: Vec<String>,
     html: Vec<String>,
     attachments: Vec<Value>,
     files: Vec<InboundAttachment>,
+    keep_files: bool,
 }
 
 fn parts(mail: &ParsedMail<'_>, out: &mut Parts, depth: usize) -> Result<(), ConnectorError> {
     if depth > 30 {
         return Err(invalid());
     }
-    if attachment(mail) {
+    if attachment(mail) || unnamed_file(mail) {
+        if !out.keep_files {
+            return Ok(());
+        }
         let name = mail
             .get_content_disposition()
             .params
             .get("filename")
             .cloned()
             .or_else(|| mail.ctype.params.get("name").cloned())
-            .unwrap_or_default();
+            .unwrap_or_else(|| unnamed_name(&mail.ctype.mimetype, out.files.len() + 1));
         let bytes = mail.get_body_raw().map_err(|_| invalid())?;
         out.attachments
             .push(json!({"filename":name, "declared_mime":mail.ctype.mimetype,
@@ -242,18 +274,100 @@ pub(crate) fn polled(
     is_sent: bool,
 ) -> Result<PolledMail, ConnectorError> {
     let mail = bounded_parse(raw)?;
+    read(account, mailbox, validity, uid, &mail, is_sent, true)
+}
+
+/// The most bytes of an email over the size limit (`MAX_MESSAGE_BYTES`) the poller reads: its
+/// start, which holds its headers and, in most mail, its text before its files.
+pub(crate) const TOO_LARGE_PREFIX: usize = 256 * 1024;
+
+/// The longest text kept of an email over the size limit, in characters.
+pub(crate) const TOO_LARGE_TEXT_CHARS: usize = 20_000;
+
+/// An email over the size limit, from `prefix`, the first bytes of it ([`TOO_LARGE_PREFIX`] at
+/// most): filed like any email ([`polled`]), from its headers and whatever of its text the prefix
+/// holds (at most [`TOO_LARGE_TEXT_CHARS`]; its end may be cut short where the prefix ends),
+/// with no file and no file listed, and marked `too_large: true` (the inbox files it under the
+/// marker `[email too large]`). When the prefix cannot be read as a message at all, its header
+/// block alone; `None` when even that cannot be read, or when an email names no sender (then the
+/// poller keeps its `message_too_large` rejection). A bounce, a complaint or the sent folder's
+/// copy is filed by what it reports, as [`polled`] files it, when it names the message it is
+/// about; else `None` too.
+pub(crate) fn too_large(
+    account: &str,
+    mailbox: &str,
+    validity: u32,
+    uid: u32,
+    prefix: &[u8],
+    is_sent: bool,
+) -> Option<PolledMail> {
+    let prefix = &prefix[..prefix.len().min(TOO_LARGE_PREFIX)];
+    let whole = bounded_parse(prefix)
+        .ok()
+        .and_then(|mail| read(account, mailbox, validity, uid, &mail, is_sent, false).ok());
+    let mut polled = match whole {
+        Some(polled) => polled,
+        None => {
+            let end = prefix
+                .windows(4)
+                .position(|w| w == b"\r\n\r\n")
+                .map(|at| at + 4)
+                .or_else(|| {
+                    prefix
+                        .windows(2)
+                        .position(|w| w == b"\n\n")
+                        .map(|at| at + 2)
+                })?;
+            let headers = bounded_parse(&prefix[..end]).ok()?;
+            read(account, mailbox, validity, uid, &headers, is_sent, false).ok()?
+        }
+    };
+    // An email to file needs its sender; a status (a bounce, a complaint, the sent folder's copy)
+    // the message it is about.
+    let needed = if polled.draft.kind == EventKind::Message {
+        "from"
+    } else {
+        "message_id"
+    };
+    if polled.draft.payload[needed].is_null() {
+        return None;
+    }
+    polled.attachments.clear();
+    if polled.draft.kind == EventKind::Message {
+        let text = polled.draft.payload["text"].as_str().unwrap_or_default();
+        let kept: String = text.chars().take(TOO_LARGE_TEXT_CHARS).collect();
+        polled.draft.payload["text"] = json!(kept.trim_end());
+        polled.draft.payload["attachments"] = json!([]);
+        polled.draft.payload["too_large"] = json!(true);
+    }
+    Some(polled)
+}
+
+/// The event of the parsed email `mail` (see [`polled`]); its files are read only when
+/// `keep_files` is on.
+fn read(
+    account: &str,
+    mailbox: &str,
+    validity: u32,
+    uid: u32,
+    mail: &ParsedMail<'_>,
+    is_sent: bool,
+    keep_files: bool,
+) -> Result<PolledMail, ConnectorError> {
     let mut found = Parts {
         text: Vec::new(),
         html: Vec::new(),
         attachments: Vec::new(),
         files: Vec::new(),
+        keep_files,
     };
-    parts(&mail, &mut found, 0)?;
+    parts(mail, &mut found, 0)?;
     let Parts {
         text: mut texts,
         html,
         attachments,
         files,
+        ..
     } = found;
     if texts.iter().all(|text| text.trim().is_empty()) {
         texts.clear();
@@ -262,7 +376,7 @@ pub(crate) fn polled(
         }
     }
     let text = texts.join("\n");
-    let date = header(&mail, "Date");
+    let date = header(mail, "Date");
     let occurred_at = date
         .as_deref()
         .and_then(|d| mailparse::dateparse(d).ok())
@@ -276,17 +390,17 @@ pub(crate) fn polled(
         .as_ref()
         .and_then(|single| display_name(single.display_name.as_deref(), &single.addr));
     let from = sender.map(|single| single.addr);
-    let subject = header(&mail, "Subject").unwrap_or_default();
+    let subject = header(mail, "Subject").unwrap_or_default();
     // `name` (the sender's display name) is one of the keys erasure masks, like `from`.
-    let mut payload = json!({"from":from, "name":name, "to":header(&mail,"To"), "subject":subject,
-        "text":text, "message_id":header(&mail,"Message-ID"), "in_reply_to":header(&mail,"In-Reply-To"),
+    let mut payload = json!({"from":from, "name":name, "to":header(mail,"To"), "subject":subject,
+        "text":text, "message_id":header(mail,"Message-ID"), "in_reply_to":header(mail,"In-Reply-To"),
         "date":date, "attachments":attachments, "mailbox":mailbox, "account_id":account});
     // What tells a machine's message and the owner's own notices apart (`inbox::notices`): kept
     // only when present, so other mail's payload is unchanged.
-    if let Some(v) = header(&mail, "Auto-Submitted") {
+    if let Some(v) = header(mail, "Auto-Submitted") {
         payload["auto_submitted"] = json!(v);
     }
-    if let Some(v) = header(&mail, "X-Jeeta-Notice") {
+    if let Some(v) = header(mail, "X-Jeeta-Notice") {
         payload["jeeta_notice"] = json!(v);
     }
     if mail.ctype.mimetype == "multipart/report" {
@@ -303,7 +417,7 @@ pub(crate) fn polled(
             .get("report-type")
             .is_some_and(|t| t.eq_ignore_ascii_case("feedback-report"))
     {
-        let feedback = find_part(&mail, "message/feedback-report").ok_or_else(invalid)?;
+        let feedback = find_part(mail, "message/feedback-report").ok_or_else(invalid)?;
         let body = feedback.get_body_raw().map_err(|_| invalid())?;
         let report = bounded_parse(&body)?;
         let feedback_type = header(&report, "Feedback-Type").ok_or_else(invalid)?;
@@ -311,24 +425,24 @@ pub(crate) fn polled(
             .iter()
             .any(|kind| feedback_type.trim().eq_ignore_ascii_case(kind))
         {
-            let original = original_id(&mail).ok_or_else(invalid)?;
+            let original = original_id(mail).ok_or_else(invalid)?;
             kind = EventKind::Status;
             payload = json!({"status":"complaint","message_id":original,"mailbox":mailbox,"account_id":account,"date":date});
         } else {
             kind = EventKind::Unknown("mail_feedback".into());
             payload = json!({"mailbox":mailbox,"account_id":account});
         }
-    } else if let Some(dsn) = find_part(&mail, "message/delivery-status") {
+    } else if let Some(dsn) = find_part(mail, "message/delivery-status") {
         let status = dsn.get_body().map_err(|_| invalid())?;
         if status
             .lines()
             .any(|l| l.trim().eq_ignore_ascii_case("Action: failed"))
         {
             // A bounce's own Message-ID cannot reconcile the original outbound message.
-            let original = original_id(&mail).ok_or_else(invalid)?;
+            let original = original_id(mail).ok_or_else(invalid)?;
             kind = EventKind::Status;
             payload = json!({"status":"failed", "message_id":original, "mailbox":mailbox,
-                "account_id":account, "from":header(&mail,"From"), "to":header(&mail,"To"), "date":date});
+                "account_id":account, "from":header(mail,"From"), "to":header(mail,"To"), "date":date});
         }
     } else if ["unsubscribe", "withdraw consent", "withdrawal"]
         .iter()
@@ -375,6 +489,65 @@ mod tests {
         for key in ["auto_submitted", "jeeta_notice", "report"] {
             assert!(plain.payload.get(key).is_none(), "{key}");
         }
+    }
+
+    /// The first bytes of a bounce or a complaint over the size limit are filed by what they
+    /// report, never as an email: a `failed` or `complaint` status of the original message.
+    #[test]
+    fn a_too_large_bounce_or_complaint_is_filed_by_what_it_reports() {
+        for (raw, status) in [
+            (
+                &include_bytes!("../tests/fixtures/bounce.eml")[..],
+                "failed",
+            ),
+            (
+                &include_bytes!("../tests/fixtures/complaint.eml")[..],
+                "complaint",
+            ),
+        ] {
+            let polled =
+                super::too_large("support@example.com", "INBOX", 7, 1, raw, false).unwrap();
+            assert_eq!(polled.draft.kind, jt_connector::EventKind::Status);
+            assert_eq!(polled.draft.payload["status"], status);
+            assert!(polled.draft.payload.get("too_large").is_none());
+            assert!(polled.attachments.is_empty());
+        }
+    }
+
+    /// An image an HTML body shows inline (`cid:`), with no name and no `attachment`
+    /// disposition, is kept as a file of the message, named after its type; the body stays the
+    /// plain text, and an enclosed message or a text part is never taken for a file.
+    #[test]
+    fn an_unnamed_inline_image_is_a_file_of_its_message() {
+        let raw = b"From: ada@example.com\r\nTo: support@example.com\r\nMessage-ID: <a@example.com>\r\nSubject: Photo\r\nContent-Type: multipart/related; boundary=r\r\n\r\n--r\r\nContent-Type: multipart/alternative; boundary=a\r\n\r\n--a\r\nContent-Type: text/plain\r\n\r\nSee the photo\r\n--a\r\nContent-Type: text/html\r\n\r\n<p>See <img src=\"cid:p1\"></p>\r\n--a--\r\n--r\r\nContent-Type: image/png\r\nContent-ID: <p1>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--r\r\nContent-Type: text/calendar\r\n\r\nBEGIN:VCALENDAR\r\n--r--\r\n";
+        let polled = super::polled("support@example.com", "INBOX", 7, 1, raw, false).unwrap();
+        assert_eq!(polled.draft.payload["text"], "See the photo");
+        assert_eq!(polled.attachments.len(), 1);
+        assert_eq!(polled.attachments[0].filename, "inline-1.png");
+        assert_eq!(polled.attachments[0].declared_mime, "image/png");
+        assert_eq!(polled.attachments[0].bytes, b"\x89PNG\r\n\x1a\n");
+        assert_eq!(
+            polled.draft.payload["attachments"],
+            serde_json::json!([{"filename": "inline-1.png", "declared_mime": "image/png", "size": 8}])
+        );
+    }
+
+    /// The first bytes of an email over the size limit, cut inside its file: filed with its
+    /// headers and text, marked too large, no file; bytes that name no sender are not.
+    #[test]
+    fn a_too_large_emails_start_is_its_text_and_no_file() {
+        let raw = b"From: Ada <ada@example.com>\r\nTo: support@example.com\r\nMessage-ID: <a@example.com>\r\nSubject: Big\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nHello\r\n--b\r\nContent-Type: application/pdf; name=x.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLj";
+        let polled = super::too_large("support@example.com", "INBOX", 7, 1, raw, false).unwrap();
+        assert_eq!(polled.draft.kind, jt_connector::EventKind::Message);
+        assert_eq!(polled.draft.payload["too_large"], true);
+        assert_eq!(polled.draft.payload["text"], "Hello");
+        assert_eq!(polled.draft.payload["name"], "Ada");
+        assert_eq!(polled.draft.payload["attachments"], serde_json::json!([]));
+        assert!(polled.attachments.is_empty());
+        assert!(super::too_large("support@example.com", "INBOX", 7, 1, b"", false).is_none());
+        assert!(
+            super::too_large("support@example.com", "INBOX", 7, 1, b"garbage", false).is_none()
+        );
     }
 
     #[test]

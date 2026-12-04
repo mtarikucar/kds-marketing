@@ -40,8 +40,12 @@ SEARCH overruns that reserve, one bounded fetch still makes progress before yiel
 ESEARCH minimum remains eligible for fetching immediately. If no UID is selected yet, overflow
 bisection can finish beyond the soft time budget, still subject to the 20-search limit. Completed
 polls drop their session without waiting for LOGOUT.
-Mail over 10 MiB or malformed/excessively complex MIME produces a metadata-only `mail_rejected`
-event and advances that UID, so one poison message cannot block later mail. A byte ceiling below
+Mail over 10 MiB is never downloaded whole: its first 256 KiB are fetched (`BODY.PEEK[]<0.N>`,
+counted against the poll budget) and it is filed as an ordinary email from its headers and the
+text they hold (at most 20,000 characters), marked `too_large: true`, with no attachment listed
+or kept; the inbox files it under the marker `[email too large]`. When those bytes name no
+sender, and for malformed/excessively complex MIME, a metadata-only `mail_rejected` event is
+produced. Either way the UID advances, so one poison message cannot block later mail. A byte ceiling below
 the protocol parser also limits dishonest server responses. Persist the returned cursor atomically with the event drafts. Changed
 UIDVALIDITY starts a new generation. The cursor advances to the highest processed UID or the
 end of a fully scanned empty range, never past UIDNEXT-1 or across an unprocessed selected UID.
@@ -54,7 +58,10 @@ the standalone `parse_message` helper retains the legacy format.
 status with the stable Message-ID. Failed DSNs use the original message's ID. Explicit withdrawal
 requests emit consent events; a newsletter's List-Unsubscribe advertisement alone does not
 withdraw anyone's consent. HTML-only mail receives a bounded HTML-to-text fallback; a plain-text
-alternative takes precedence. Attachments enter events as filename/size only, never their contents.
+alternative takes precedence. Attachments enter events as filename/size only, never their contents. A part with no name and
+no `attachment` disposition that is not text, a multipart container or an enclosed message (an
+image an HTML body shows through `cid:`) is an attachment too, named `inline-<n>` with its type's
+extension; the HTML body is never rendered and no `cid:` reference is resolved.
 Outbound encoded MIME is also capped at 10 MiB before connecting so Sent copies remain pollable.
 
 Errors use adapter-owned messages, never server replies. Credential Debug masks login/password.

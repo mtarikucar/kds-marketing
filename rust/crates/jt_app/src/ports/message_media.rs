@@ -334,4 +334,11 @@ pub trait MessageMediaRepo: Send + Sync {
         reason: MediaReason,
         at: OffsetDateTime,
     ) -> Result<Vec<FileId>, AppError>;
+    /// Removes row `id` and answers `true` only when it is a file given up on as one the
+    /// provider does not serve (`failed`, `expired`) that was found by its event's address
+    /// (`locator` `event`): one the release before recorded for a shared reel or post that names
+    /// a page, never a file (`usecases::inbox::media::backfill` decides that from the event).
+    /// Such a row holds no bytes. Any other row, another workspace's or none of that id is left
+    /// as it is and answers `false`.
+    async fn remove_given_up(&mut self, id: Uuid) -> Result<bool, AppError>;
 }

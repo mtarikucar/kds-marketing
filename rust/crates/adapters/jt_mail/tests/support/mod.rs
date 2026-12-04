@@ -415,17 +415,25 @@ pub async fn imap_with_mode(
                         if is_body {
                             tokio::time::sleep(mode.body_delay).await;
                             assert!(
-                                *size <= 10 * 1024 * 1024,
-                                "oversized body must not be downloaded"
-                            );
-                            assert!(
                                 command.contains("BODY.PEEK[]<0."),
                                 "body retrieval must be bounded"
                             );
+                            // The partial fetch's length: `<0.N>`.
+                            let asked: usize = command
+                                .split("<0.")
+                                .nth(1)
+                                .and_then(|rest| rest.split('>').next())
+                                .and_then(|n| n.parse().ok())
+                                .unwrap();
+                            assert!(
+                                *size <= 10 * 1024 * 1024 || asked <= 256 * 1024,
+                                "oversized body must not be downloaded"
+                            );
+                            let body = &body[..body.len().min(asked)];
                             reply(
                                 &mut stream,
                                 &format!(
-                                    "* 1 FETCH (UID {uid} RFC822.SIZE {size} BODY[] {{{}}}\r\n",
+                                    "* 1 FETCH (UID {uid} RFC822.SIZE {size} BODY[]<0> {{{}}}\r\n",
                                     body.len()
                                 ),
                             )

@@ -1803,6 +1803,7 @@
       "unsupported": "Content that cannot be shown",
       "location": "Location",
       "locationTitled": "Location: {{title}}",
+      "openShared": "Open the link",
       "openMap": "Open {{place}} on a map",
       "contact": "Contact card",
       "contactTitled": "Contact card: {{title}}",
@@ -1811,7 +1812,8 @@
       "order": "Order",
       "formReply": "Form reply",
       "deleted": "The customer deleted this message",
-      "deletedOwn": "You deleted this message"
+      "deletedOwn": "You deleted this message",
+      "emailTooLarge": "Email too large: only the text that could be read is here; its files were not kept"
     },
     "reply": "Your reply",
     "send": "Send reply",
@@ -4615,7 +4617,7 @@
         "discount": "Bargaining discount",
         "discountPreferred": "preferably %",
         "discountMax": "at most %",
-        "autoReplyHelp": "Write in the “Standart iş ve fiyat” card how you price within the range. Requests outside the standard come to you. While it is on, customer messages and their photos are sent to Anthropic (Claude) to answer them.",
+        "autoReplyHelp": "Write in the “Standart iş ve fiyat” card how you price within the range. Requests outside the standard come to you. While it is on, customer messages, their photos and the conversation’s latest two documents (PDF, plain text or CSV, from Jeeta’s own store) are sent to Anthropic (Claude) to answer them. Voice messages, videos and other files are not sent.",
         "autoReplyInvalid": "Enter both amounts; the lower one cannot be above the higher one."
       }
     },

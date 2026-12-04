@@ -11,7 +11,12 @@
 //! order, [`tools_for`]), [`tool_choice`], and the conversation as alternating `user` /
 //! `assistant` turns ending with the customer's, its last block carrying the second breakpoint. An
 //! image a customer sent is an `image` block with its bytes in base64 (`source.type: base64`), in
-//! the customer's turn; it is never logged. No sampling parameter (`temperature`, `top_p`,
+//! the customer's turn; a PDF a customer sent a `document` block the same way
+//! (`media_type: application/pdf`, before the text of its message; no beta header); neither is
+//! ever logged. A document's pages are priced as input tokens like any other: the usage the API
+//! reports counts them. Before a request that carries documents is sent, its input tokens are
+//! counted (`POST {base}/v1/messages/count_tokens`, the same headers, the request's body without
+//! `max_tokens` and `output_config`: [`count_body`]; free of charge, answered `{input_tokens}`). No sampling parameter (`temperature`, `top_p`,
 //! `top_k`), no thinking budget and no assistant prefill is ever sent.
 //!
 //! The answer's content blocks are read by their `type` (a `thinking` block may come first): the
@@ -36,8 +41,8 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use jt_app::ports::reply_model::{
-    HAND_OVER_REASONS, JudgeAnswer, JudgeRequest, ModelAnswer, ModelError, ModelRequest, ModelStop,
-    ModelTool, OrderFields, PAYMENT_METHODS, Part, ReplyModel, Speaker, Usage,
+    Document, HAND_OVER_REASONS, JudgeAnswer, JudgeRequest, ModelAnswer, ModelError, ModelRequest,
+    ModelStop, ModelTool, OrderFields, PAYMENT_METHODS, Part, ReplyModel, Speaker, Usage,
 };
 use jt_outbound::{Egress, EgressError, EgressScope, Method, Url, header};
 use serde::Deserialize;
@@ -335,6 +340,14 @@ pub fn request_body(model: &str, request: &ModelRequest) -> Value {
                             "data": STANDARD.encode(&image.data),
                         }
                     }),
+                    Part::Document { document } => json!({
+                        "type": "document",
+                        "source": {
+                            "type": "base64",
+                            "media_type": Document::MIME,
+                            "data": STANDARD.encode(&document.data),
+                        }
+                    }),
                 })
                 .collect();
             json!({ "role": role, "content": content })
@@ -516,19 +529,58 @@ impl ReplyModel for ClaudeModel {
         Ok(answer_of(&body, &self.prices, request.order.is_some()))
     }
 
+    async fn count_tokens(&self, request: &ModelRequest) -> Result<u32, ModelError> {
+        let counted: TokenCount = self
+            .post_to(
+                "v1/messages/count_tokens",
+                &count_body(&self.model, request),
+            )
+            .await?;
+        Ok(counted.input_tokens)
+    }
+
     async fn judge(&self, request: &JudgeRequest) -> Result<JudgeAnswer, ModelError> {
         let body = self.post(&judge_body(&self.model, request)).await?;
         Ok(verdict_of(&body, &self.prices))
     }
 }
 
+/// The answer of the token counting endpoint: the request's input tokens.
+#[derive(Deserialize)]
+struct TokenCount {
+    input_tokens: u32,
+}
+
+/// The body that counts the tokens of `request` to `model` (`POST /v1/messages/count_tokens`):
+/// the request's own body ([`request_body`]: the model, the system blocks, the tools, the tool
+/// choice and the messages, documents and images included) without what only a message takes
+/// (`max_tokens`, `output_config`).
+pub fn count_body(model: &str, request: &ModelRequest) -> Value {
+    let mut body = request_body(model, request);
+    if let Some(fields) = body.as_object_mut() {
+        fields.remove("max_tokens");
+        fields.remove("output_config");
+    }
+    body
+}
+
 impl ClaudeModel {
     /// Sends `body` to the Messages endpoint and reads a `2xx` answer (see the crate docs).
     async fn post(&self, body: &Value) -> Result<MessageResponse, ModelError> {
+        self.post_to("v1/messages", body).await
+    }
+
+    /// Sends `body` to the endpoint `path` (under the API's base) with the key and the version,
+    /// and reads a `2xx` answer as `T`; a status is an error as [`error_of_status`] maps it.
+    async fn post_to<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> Result<T, ModelError> {
         let url = self
             .bases
             .anthropic
-            .join("v1/messages")
+            .join(path)
             .map_err(|_| ModelError::Rejected { status: None })?;
         let sent = self
             .egress
@@ -567,7 +619,7 @@ impl ClaudeModel {
             tracing::warn!(status, request_id = %request_id, "the model refused a request");
             return Err(error_of_status(status, retry_after.as_deref()));
         }
-        response.json::<MessageResponse>().await.map_err(|_| {
+        response.json::<T>().await.map_err(|_| {
             tracing::warn!(status, request_id = %request_id, "the model's answer did not parse");
             ModelError::Unavailable {
                 status: Some(status),

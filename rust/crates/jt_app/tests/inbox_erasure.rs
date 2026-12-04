@@ -403,7 +403,9 @@ async fn erasure_scrubs_the_whatsapp_business_apps_history_echoes_and_contacts()
             ),
         ]
     };
-    let insert = |shapes: Vec<(String, EventKind, serde_json::Value)>| {
+    // Each call is a delivery of its own, received at its own instant (a delivery's events share
+    // their receive time, and erasure removes the raw body of each delivery the person's came in).
+    let insert = |shapes: Vec<(String, EventKind, serde_json::Value)>, seconds: i64| {
         let w = &w;
         async move {
             let mut r = w.uow.tenant(w.ws).await.unwrap();
@@ -418,7 +420,7 @@ async fn erasure_scrubs_the_whatsapp_business_apps_history_echoes_and_contacts()
                             external_id: id.clone(),
                             kind,
                             payload,
-                            received_at: w.owner_ctx.now,
+                            received_at: w.owner_ctx.now + time::Duration::seconds(seconds),
                             processed_at: Some(w.owner_ctx.now),
                         },
                         Some(format!("raw {id}").into_bytes()),
@@ -429,8 +431,8 @@ async fn erasure_scrubs_the_whatsapp_business_apps_history_echoes_and_contacts()
             r.commit().await.unwrap();
         }
     };
-    insert(shapes("a", "905321234567")).await;
-    insert(shapes("b", "905339999999")).await;
+    insert(shapes("a", "905321234567"), 0).await;
+    insert(shapes("b", "905339999999"), 1).await;
     erasure::erase(
         &w.deps,
         &w.owner_ctx,
@@ -439,7 +441,7 @@ async fn erasure_scrubs_the_whatsapp_business_apps_history_echoes_and_contacts()
     )
     .await
     .unwrap();
-    insert(shapes("c", "905321234567")).await;
+    insert(shapes("c", "905321234567"), 2).await;
 
     let s = w.uow.snapshot();
     assert_eq!(s.inbound_events.len(), 12);

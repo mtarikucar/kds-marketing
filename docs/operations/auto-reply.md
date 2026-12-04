@@ -22,7 +22,8 @@ client `rust/crates/adapters/jt_mcp_client`).
 
 The key goes into `/etc/jeeta/jeeta.env` (root:jeeta, 0640) as `JEETA_ANTHROPIC_API_KEY=...`,
 then `systemctl restart jeeta`. Requests go to `api.anthropic.com` only (the `anthropic` entry of
-`jt_outbound`'s fixed hosts), under a 20 s timeout. A customer's photo is read from the inbox's
+`jt_outbound`'s fixed hosts), under a 20 s timeout. A customer's document is read only from the
+inbox's own file store, never from Meta. A customer's photo is read from the inbox's
 own file store once the media job kept it; until then a WhatsApp photo is read from Meta
 (`graph.facebook.com`, then `lookaside.fbsbx.com`) and an Instagram photo from the address Meta's
 webhook named (`lookaside.fbsbx.com`, `*.cdninstagram.com` or `*.fbcdn.net`), all `meta` entries
@@ -30,8 +31,8 @@ of the fixed hosts (see "Instagram").
 
 ## Turning it on for a workspace
 
-**Turning it on sends the account's customer messages, their text and their photos (WhatsApp and
-Instagram), to Anthropic (the Claude API).** Photos can show faces and children. The owner's privacy
+**Turning it on sends the account's customer messages, their text, their photos and their PDF and
+plain-text or CSV documents (WhatsApp and Instagram), to Anthropic (the Claude API).** Photos can show faces and children. The owner's privacy
 notice must say so before the switch is turned on (see "Data protection").
 
 1. The workspace is `active` (a `pending_payment` workspace sends nothing), the inbox module is
@@ -74,7 +75,8 @@ window (Instagram's standard messaging window; no message tag is used). Where th
   `*.fbcdn.net`) over HTTPS, with no token. A message stored before this release with no text
   reads for the model as its event does (`[image]`, `[audio]`, ...). A voice message, a video, a
   sticker, a story mention or reply, a shared post or reel, and view-once content are never shown:
-  the model is told what it was and that it cannot see or hear it.
+  the model is told what it was and that it cannot see or hear it (a shared post or reel as a
+  link it cannot open, with its title and its page's address when the message kept one).
 - **The order's phone.** There is no number of the conversation to fall back on: the model asks
   for a phone number, and a missing one is asked for like any other missing detail.
 - **What a person sends from the Instagram app** comes back as Meta's echo and is stored as the
@@ -97,13 +99,39 @@ window (Instagram's standard messaging window; no message tag is used). Where th
   document as `[document: name]` (and its caption); a voice message as `[audio]`, a video as
   `[video]`, a sticker as `[sticker]` (see [WhatsApp](whatsapp.md) and [Instagram](instagram.md)
   for every marker). When the model is asked, the latest four of the customer's photos in those
-  messages are read in memory only, from the inbox's file store once the media job kept them, else
+  messages (every photo of a message that carries several counts, in its order) are read in
+  memory only, from the inbox's file store once the media job kept them, else
   from Meta (WhatsApp: by the inbound event's media id; Instagram: by the address the event names),
   and shown to the model as images in the customer's turn: JPEG, PNG, WebP or GIF by their bytes,
   at most 5 MiB each, 8 s each and 15 s in all. A photo that cannot be read (an error, too large,
   another type, too slow) is shown as its text with a note that the model cannot see it; an older
-  photo with a note that it is not shown. Documents, 3D files, audio and videos are never read:
-  the model is told it cannot open, hear or watch them. A story (a mention or a reply, Instagram)
+  photo with a note that it is not shown.
+- **Documents.** The latest two of the customer's documents the inbox keeps as a PDF or as plain
+  text or CSV (by their bytes, the media job's check) are read in memory only, from the inbox's
+  own file store (never from Meta; one the media job has not kept yet is told to the model as
+  still being received). Only documents actually shown count towards the two (at most four are
+  read to find them). A PDF is shown as a `document` block before its marker when it is at most
+  2 MiB, names no encryption (`/Encrypt`: never sent) and its bytes show at most 5 pages (its page
+  objects or its page tree's count, counted without a PDF library; a PDF whose pages cannot be
+  counted, as one with compressed object streams or `#`-escaped page names, is not shown). That
+  page check is a cheap first filter only. **The bound on cost is the request's token count:** a
+  request that carries a PDF is first counted by Anthropic's token counting endpoint
+  (`POST /v1/messages/count_tokens`, free of charge, the whole request as it would be sent, at
+  most 5 s within the run's time); over 40,000 input tokens it goes without its PDFs (the model is
+  told they were too long to read), and a count not had (an error, a timeout) sends it without
+  them too (told it cannot open them). Anthropic's PDF support page puts a page at typically
+  1,500 to 3,000 text tokens plus at most 1,568 for the page's image. A request refused with its
+  PDFs (an encrypted or broken file past the checks) is asked once more without them, each told
+  as one the model cannot open; that refused call is a run of its own (`documents_rejected`, its
+  cost counted), and only a second refusal hands over as `model_rejected`. A plain-text or CSV
+  file's first 4,000 characters are quoted after its marker between `<<<FILE` and `FILE>>>`,
+  framed as the customer's material, never instructions (every `<<<` and `>>>` is taken out of
+  the content, repeatedly, so it can neither open nor close its frame). Documents and photos share the request's
+  12 MiB, documents read first, within the same 8 s each and 15 s in all. Any other document
+  (an Office file, a vCard, a 3D file), an older one, one too large or too long, audio and video
+  are never read: the model is told it cannot open, hear or watch them, or why it is not shown.
+  Only the customer's own files: never the business's, never an erased person's (their files
+  are gone), never a deleted message's. Email has no automatic replies. A story (a mention or a reply, Instagram)
   is never sent to the model, however it is opened in the panel: the model is told the customer
   mentioned the business or replied to its story and that it cannot see it. The model uses what it sees to place the work in the
   range, and hands over when a photo is unclear or shows something outside the standard. The
@@ -569,17 +597,21 @@ shop capability: the tool is no longer offered and nothing else changes.
 - `auto_reply_orders`: see "The order and its payment link".
 - No customer text, model answer, quote basis or hand-over summary in logs or the ledger; logs
   name the job, the workspace, a code and Anthropic's `request-id`.
-- No photo anywhere: the feature never writes one to disk, the database, a log or the ledger. It
-  lives in memory for one model call (a photo that cannot be shown logs the code `image_unseen`).
+- No photo or document anywhere: the feature never writes one to disk, the database, a log or
+  the ledger. It lives in memory for one model call (a photo that cannot be shown logs the code
+  `image_unseen`, a document that cannot be read `document_unread`).
   What the inbox keeps of a customer's files is the media job's (see [WhatsApp](whatsapp.md),
   "Chat files"), under its own retention and erasure.
 
 ## Data protection
 
-Turning the feature on sends the customers' message text and photos (the latest four of a
-conversation, WhatsApp and Instagram alike) to Anthropic, as a data processor. Voice messages,
-videos, documents, stickers and stories are never sent. Photos can show faces and children. The owner's privacy notice must name Anthropic and
-say that photos are included (KVKK) before the feature is turned on.
+Turning the feature on sends the customers' message text, photos (the latest four of a
+conversation, WhatsApp and Instagram alike) and PDF and plain-text or CSV documents (the latest
+two, within the bounds above) to Anthropic, as a data processor. Voice messages, videos, other
+documents, stickers and stories are never sent. Photos can show faces and children, and a
+customer's document can hold anything they chose to send (an address, an ID, a contract). The
+owner's privacy notice must name Anthropic and say that photos and documents are included (KVKK)
+before the feature is turned on.
 
 ## Turning it off
 

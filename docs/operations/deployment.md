@@ -444,6 +444,36 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: email files 0063 (going back to the release before it)
+
+`0063_email_files_by_their_bytes` adds `mail_files.mime`: an inbound email file whose bytes are an
+image, an audio or a video (checked as a chat file is) is kept in the file store with that type and
+shown or played in the thread; every other email file stays a download. It changes the schema
+only: no row is written, moved or removed. The release before does
+not read the column, and its migrator refuses a database holding 0063 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, and only with the owner's review, as the
+schema owner from a checkout of this release, in one transaction (before 0062's, when going back
+further):
+
+```sql
+begin;
+\i rust/migrations/0063_email_files_by_their_bytes.down.sql
+delete from _sqlx_migrations where version = 63;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 62 applied.
+
+What is lost: the type of the email files kept since; the release before lists them as files and
+hands them out as downloads (its download address serves any stored file as
+`application/octet-stream`), so a photo is downloaded rather than shown. An email too large to be
+read whole, filed since as `[email too large]` with its text, keeps that body, which the release
+before shows as text; the release before rejects such an email again (`mail_rejected`). A shared reel or post keeps
+its page address on the line after its marker, which the release before shows as text; the
+given-up file rows of shared reels and posts that a page read removed are not put back (they were
+never files), and the release before records a lost file for each new one again.
+
 ### Release note: chat content 0062 (going back to the release before it)
 
 `0062_chat_content_every_kind` lets a file whose message its sender deleted end `deleted` with the
