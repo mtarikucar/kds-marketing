@@ -42,7 +42,7 @@ branch after the switch. Nothing on the default branch refers to them.
 ## Open after the switch
 
 - Reconnect each workspace's provider accounts on `jeetagrowth.com`.
-- Register the second workspace and run its leads-only import.
+- Activate the second workspace (registered and imported on 2026-12-04, see below).
 - Move the Meta app's callback address to production once App Review ends.
 - Update the callback addresses in the NetGSM panel. (`yeni.jeetagrowth.com` itself was removed on
   2026-12-04: see below.)
@@ -65,3 +65,11 @@ branch after the switch. Nothing on the default branch refers to them.
   until the archive closes; whatever is still to be carried over (the second workspace's leads and
   the content listed by the owner) is read from that dump.
 - **2026-12-04, `api.jeetagrowth.com` removed** from DNS: no site claimed the name.
+- **2026-12-04, the second workspace moved.** Its owner registered on the Rust system with the
+  same owner address as in v1, and its leads-only import ran from a fresh export of the final
+  dump (572 leads: the v1 workspace's 575 less 3 deleted or merged ones), after a clean dry run:
+  572 imported, 5 coalesced onto another lead's person by a shared identity, 1 identity invalid
+  and skipped, none conflicting, erased or opted out, no follow-up task due. Result: 567 people,
+  568 journeys (550 new, 7 contacted, 2 unreachable, 8 lost and 1 won, both closed), 572 notes.
+  The working copy of the export was shredded; the archived one stays with the v1 archive. The
+  workspace still waits for activation.
