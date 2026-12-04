@@ -12,6 +12,8 @@ import type {
   InboxPendingOut,
   InboxPerson,
   InboxPersonOut,
+  InboxOrder,
+  InboxPlatform,
   InboxQueue,
   InboxReplyOut,
   InboxReportOut,
@@ -22,8 +24,13 @@ import type {
 const root = '/api/inbox';
 const conv = (id: string) => `${root}/conversations/${seg(id)}`;
 const journey = (id: string) => `${root}/journeys/${seg(id)}`;
-export const listConversations = (queue: InboxQueue, cursor?: string) =>
-  request<InboxPageOut<InboxConversationRow>>('GET', `${root}/conversations`, { query: { queue, cursor } });
+/** A page of conversations: a queue, optionally one platform, in an order (the server's default: oldest first). */
+export const listConversations = (
+  params: { queue: InboxQueue; platform?: string; order?: InboxOrder },
+  cursor?: string,
+) => request<InboxPageOut<InboxConversationRow>>('GET', `${root}/conversations`, { query: { ...params, cursor } });
+/** The platforms the workspace has, connected or with a conversation, in the inbox's order, and every platform key the server takes. */
+export const listPlatforms = () => request<{ items: InboxPlatform[]; keys?: string[] }>('GET', `${root}/platforms`);
 export const getConversation = (id: string) => request<InboxConversationRow>('GET', conv(id));
 export const getContext = (id: string) => request<InboxContext>('GET', `${conv(id)}/context`);
 export const listMessages = (id: string, cursor?: string) =>

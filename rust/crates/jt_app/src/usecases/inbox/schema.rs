@@ -1,6 +1,17 @@
 //! Shared JSON schemas for the request bodies/queries used on both inbox surfaces.
 use serde_json::{Value, json};
 
+/// The platform keys `conversations.list` takes, and `null` for none
+/// (`super::platforms::keys`).
+fn platform_keys() -> Value {
+    let mut keys: Vec<Value> = super::platforms::keys()
+        .into_iter()
+        .map(Value::String)
+        .collect();
+    keys.push(Value::Null);
+    Value::Array(keys)
+}
+
 fn object(properties: Value, required: &[&str]) -> Value {
     json!({"type":"object","additionalProperties":false,"properties":properties,"required":required})
 }
@@ -47,7 +58,7 @@ pub fn input(action: &str) -> Value {
             &["channel", "text", "intent"],
         ),
         "conversations.list" => object(
-            json!({"queue":{"type":"string","enum":["ours","unassigned","snoozed","all"],"default":"ours"},"cursor":{"type":["string","null"]},"limit":{"type":["integer","null"],"minimum":1,"maximum":499,"default":50}}),
+            json!({"queue":{"type":"string","enum":["ours","unassigned","snoozed","all"],"default":"ours"},"platform":{"type":["string","null"],"enum":platform_keys(),"description":"Only the conversations on this platform: a channel (whats_app, instagram_dm, messenger, email, sms, phone, webchat, or one public channel, instagram_comment or facebook_comment), or comments for both public channels. Absent: every platform."},"order":{"type":"string","enum":["created","latest"],"default":"created","description":"created: oldest conversation first by creation (the default, as always). latest: newest first by the conversation's latest inbound message (else its latest outbound one, else its creation); a conversation a new message moves up is not on the later pages and shows at the top when the first page is read again; the key can also go down (an older message time written back), so a conversation already read may come again on a later page: key the rows by id."},"cursor":{"type":["string","null"],"description":"The next_cursor of the page before, read with the same order."},"limit":{"type":["integer","null"],"minimum":1,"maximum":499,"default":50}}),
             &[],
         ),
         "messages.list" => object(

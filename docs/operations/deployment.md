@@ -478,6 +478,31 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: inbox latest first 0065 (going back to the release before it)
+
+`0065_inbox_latest_first` adds three indexes: two on `conversations` for the inbox's newest-first
+order (by the latest inbound message, else the latest outbound one, else the creation; across the
+workspace and per capability kind) and one on `messages` for each list row's preview of its latest
+message. It changes the schema only: no table or column, and no row is written, moved or removed.
+The release before does not use the indexes, and its migrator refuses a database holding 0065
+(`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, and only with the owner's review, as the
+schema owner from a checkout of this release, in one transaction (before 0064's, when going back
+further):
+
+```sql
+begin;
+\i rust/migrations/0065_inbox_latest_first.down.sql
+delete from _sqlx_migrations where version = 65;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 64 applied.
+
+What is lost: nothing but the indexes. The release before lists the inbox by queue, oldest
+conversation first, without previews.
+
 ### Release note: MCP OAuth 0064 (going back to the release before it)
 
 `0064_mcp_oauth` adds four tables: the MCP endpoint's pending OAuth authorization requests

@@ -146,6 +146,26 @@ function markerText(t: TFunction, marker: Marker, direction: InboxMessage['direc
   return t(`inbox.marker.${key}`);
 }
 
+/**
+ * A list row's one line for a conversation's latest message (the `preview` of
+ * inbox.conversations.list): its marker worded as the thread words it, a file by what it is
+ * ("Fotoğraf", never `[image]`), then the words in it. A first line that only looks like a marker
+ * stays as written.
+ */
+export function previewLine(
+  t: TFunction,
+  preview: { marker?: string | null; text: string; direction: InboxMessage['direction'] },
+): string {
+  const marker = preview.marker ? readMarker(preview.marker).marker : null;
+  if (!marker) return [preview.marker, preview.text].filter(Boolean).join(' ');
+  const label = FILE_MARKERS.has(marker.name)
+    ? marker.name === 'document' && marker.title
+      ? t('inbox.marker.documentTitled', { title: marker.title })
+      : t(`inbox.marker.${marker.name as FileMarker}`)
+    : markerText(t, marker, preview.direction);
+  return preview.text ? `${label} · ${preview.text}` : label;
+}
+
 /** A place's coordinates as the server stores them: `<latitude>, <longitude>`, plain decimals. */
 const COORDINATES = /^(-?\d{1,2}(?:\.\d+)?), (-?\d{1,3}(?:\.\d+)?)$/;
 

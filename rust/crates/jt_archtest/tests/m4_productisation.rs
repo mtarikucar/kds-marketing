@@ -278,7 +278,7 @@ const POST_M4_REMOVED: [(&str, &str); 5] = [
     ("studio.policy_set", "jeeta.studio.policy_set"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 69] = [
+const POST_M4_PANEL_ONLY: [&str; 70] = [
     // The MCP endpoint's OAuth consent page (`usecases::mcp_oauth`): a person's, never an agent's.
     "auth.oauth_request",
     "auth.oauth_decide",
@@ -358,6 +358,9 @@ const POST_M4_PANEL_ONLY: [&str; 69] = [
     // A story read for one person's look, never kept and never an agent's
     // (`usecases::inbox::story`).
     "inbox.message_story",
+    // The platforms the panel's inbox is browsed by; an agent names one to
+    // `jeeta.inbox.conversations_list` (`usecases::inbox::platforms`).
+    "inbox.platforms",
 ];
 
 fn baseline(key: &str) -> BTreeSet<String> {

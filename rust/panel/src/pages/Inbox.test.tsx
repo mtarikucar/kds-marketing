@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
@@ -256,26 +256,10 @@ describe('Inbox', () => {
     await waitFor(() => expect(calls.find((c) => c.path.endsWith('/undo'))?.body).toEqual({ confirm: true }));
   });
 
-  it('queue_switching_and_unsnooze', async () => {
+  it('unsnoozes a snoozed conversation', async () => {
     const snoozed = { ...conversation, state: { snoozed: { until: '2026-12-01T09:00:00Z' } } };
     const calls = await openConversation({ ...inboxAnswers, 'GET /api/inbox/conversations/conv-1': snoozed });
     const user = userEvent.setup();
-    for (const [label, queue] of [
-      ['Atanmamış', 'unassigned'],
-      ['Ertelenmiş', 'snoozed'],
-      ['Hepsi', 'all'],
-      ['Bizde', 'ours'],
-    ]) {
-      await user.click(screen.getByRole('button', { name: label }));
-      await waitFor(() =>
-        expect(
-          calls.some(
-            (c) =>
-              c.path === '/api/inbox/conversations' && new URLSearchParams(c.search).get('queue') === queue,
-          ),
-        ).toBe(true),
-      );
-    }
     await user.click(screen.getByRole('button', { name: 'Ertelemeyi kaldır' }));
     await waitFor(() =>
       expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/unsnooze'))).toBe(true),
@@ -381,11 +365,11 @@ it('keeps existing follow-up work visible while secondary forms open on demand a
   expect(screen.getByLabelText('Görev başlığı')).toHaveValue('Taslak takip işi');
 });
 
-it('lets the compact queue browser retain search text and resets it closed after selecting another record', async () => {
+it('lets the compact platform browser retain search text and resets it closed after selecting another record', async () => {
   mockFetch(inboxAnswers);
   const { router } = renderAt('/inbox/conv-1');
   await screen.findByRole('textbox', { name: 'Yanıtınız' });
-  const browser = screen.getByRole('button', { name: 'Kuyruklar ve kişi araması' });
+  const browser = screen.getByRole('button', { name: 'Platformlar ve kişi araması' });
   expect(browser).toHaveAttribute('aria-expanded', 'false');
   const user = userEvent.setup();
   await user.click(browser);
@@ -582,17 +566,23 @@ describe('The inbox list, with comments', () => {
     { ...publicConversation, id: 'conv-c', next_deadline: inHours(30), held_replies: 1 },
   ];
 
-  it('list_shows_surface_badges', async () => {
+  it('marks each row in Tümü with its platform and counts what the comments owe', async () => {
     mockFetch({ ...inboxAnswers, 'GET /api/inbox/conversations': { items: rows, next_cursor: null } });
     renderAt('/inbox');
-    await screen.findAllByText('Deniz Örnek');
-    expect(screen.getByText('DM')).toBeInTheDocument();
-    expect(screen.getAllByText('Yorum')).toHaveLength(2);
-    expect(screen.getByText('1 bekleyen')).toBeInTheDocument();
-    expect(screen.getByText('1 onay bekliyor')).toBeInTheDocument();
+    const list = await screen.findByRole('region', { name: 'Tümü' });
+    await within(list).findAllByText('Deniz Örnek');
+    const links = within(list).getAllByTestId('conversation-row');
+    expect(links.map((a) => a.textContent)).toEqual([
+      expect.stringContaining('· WhatsApp'),
+      expect.stringContaining('· Yorumlar'),
+      expect.stringContaining('· Yorumlar'),
+    ]);
+    expect(within(list).getByText('1 bekleyen')).toBeInTheDocument();
+    expect(within(list).getByText('1 onay bekliyor')).toBeInTheDocument();
+    expect(within(list).queryByText('DM')).not.toBeInTheDocument();
   });
 
-  it('marks a conversation the agent keeps that needs the owner, in the default queue', async () => {
+  it('marks a conversation the agent keeps that needs the owner, in the newest-first list of everything', async () => {
     const kept = { ...rows[0], id: 'conv-kept', executor: 'agent', state: 'theirs', owner_items: 1 };
     const calls = mockFetch({ ...inboxAnswers, 'GET /api/inbox/conversations': { items: [kept, rows[0]], next_cursor: null } });
     renderAt('/inbox');
@@ -601,7 +591,8 @@ describe('The inbox list, with comments', () => {
     expect(marks).toHaveLength(1);
     expect(marks[0]).toHaveTextContent('Seni bekliyor');
     expect(marks[0].closest('a')).toHaveAttribute('href', '/inbox/conv-kept');
-    expect(calls.some((c) => c.method === 'GET' && c.path === '/api/inbox/conversations' && c.search.includes('queue=ours'))).toBe(true);
+    const read = calls.find((c) => c.method === 'GET' && c.path === '/api/inbox/conversations');
+    expect(Object.fromEntries(new URLSearchParams(read?.search))).toEqual({ queue: 'all', order: 'latest' });
   });
 
   it('deadline_countdown_turns_red_under_two_hours', async () => {
@@ -614,7 +605,7 @@ describe('The inbox list, with comments', () => {
     expect(deadlines[1]).toHaveTextContent(/^1 gün \d+ sa kaldı$/);
   });
 
-  it('approvals_queue_lists_held_replies', async () => {
+  it('opens the held replies from one control in the list header that shows their count', async () => {
     mockFetch({
       ...inboxAnswers,
       'GET /api/inbox/pending': {
@@ -623,14 +614,302 @@ describe('The inbox list, with comments', () => {
         merges: [],
         tasks_due: [],
         public_due: [],
-        approvals: [{ outbox_id: 'held-1', conversation_id: 'conv-2', item_id: '1', deadline: inHours(5) }],
+        approvals: [
+          { outbox_id: 'held-1', conversation_id: 'conv-2', item_id: '1', deadline: inHours(5) },
+          { outbox_id: 'held-2', conversation_id: 'conv-1', item_id: '2', deadline: null },
+        ],
+      },
+    });
+    renderAt('/inbox?platform=whats_app');
+    const user = userEvent.setup();
+    const control = await screen.findByTestId('approvals-control');
+    expect(control).toHaveAccessibleName('Onay bekleyenler: 2');
+    expect(control).toHaveAttribute('aria-pressed', 'false');
+    // Not a category: the platforms stay the only navigation.
+    const nav = screen.getByRole('navigation', { name: 'Platformlar' });
+    expect(within(nav).queryByText('Onay bekleyenler')).not.toBeInTheDocument();
+    await user.click(control);
+    expect(control).toHaveAttribute('aria-pressed', 'true');
+    const approval = (await screen.findAllByTestId('approval'))[0];
+    expect(approval).toHaveAttribute('href', '/inbox/conv-2?platform=whats_app');
+    expect(within(approval).getByTestId('deadline')).toHaveTextContent(/kaldı$/);
+    expect(screen.getByRole('region', { name: 'Onay bekleyenler' })).toBeInTheDocument();
+    // A platform closes the held replies again.
+    await user.click(within(nav).getByRole('button', { name: 'Tümü' }));
+    expect(await screen.findByRole('region', { name: 'Tümü' })).toBeInTheDocument();
+    expect(screen.queryByTestId('approval')).not.toBeInTheDocument();
+  });
+
+  it('shows no approvals control while nothing waits for approval', async () => {
+    mockFetch(inboxAnswers);
+    renderAt('/inbox');
+    await screen.findAllByTestId('conversation-row');
+    expect(screen.queryByTestId('approvals-control')).not.toBeInTheDocument();
+  });
+});
+
+describe('The inbox by platform', () => {
+  const platform = (key: string, connected = true, conversations = 1) => ({ platform: key, channels: [key], connected, conversations });
+  const row = (id: string, extra: Record<string, unknown> = {}) => ({
+    ...conversation,
+    id,
+    surface: 'private',
+    channel: 'whats_app',
+    owed_items: 0,
+    next_deadline: null,
+    held_replies: 0,
+    ...extra,
+  });
+  const preview = (body: Partial<{ marker: string; text: string; direction: string }>) => ({
+    direction: 'inbound',
+    at: '2026-10-23T10:00:00Z',
+    text: '',
+    ...body,
+  });
+  const reads = (calls: { method: string; path: string; search: string }[]) =>
+    calls.filter((c) => c.method === 'GET' && c.path === '/api/inbox/conversations').map((c) => Object.fromEntries(new URLSearchParams(c.search)));
+
+  it('lists Tümü and then the platforms the server names, in its order, a new one included', async () => {
+    mockFetch({
+      ...inboxAnswers,
+      'GET /api/inbox/platforms': { items: [platform('whats_app'), platform('email', false, 3), platform('comments'), platform('x_dm', true, 0)] },
+    });
+    renderAt('/inbox');
+    const nav = await screen.findByRole('navigation', { name: 'Platformlar' });
+    await within(nav).findByRole('button', { name: /^Yorumlar/ });
+    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Tümü', 'WhatsApp', 'E-posta (Bağlı değil)', 'Yorumlar', 'x dm']);
+    expect(within(nav).getByRole('button', { name: 'Tümü' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(nav).queryByRole('button', { name: /Instagram/ })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole('button', { name: /Bizde|Atanmamış|Ertelenmiş|Onay bekleyenler/ })).not.toBeInTheDocument();
+  });
+
+  it('filters by the platform chosen, keeps it in the address, and reads it back after a reload', async () => {
+    const calls = mockFetch({ ...inboxAnswers, 'GET /api/inbox/platforms': { items: [platform('whats_app'), platform('comments')] } });
+    const { router } = renderAt('/inbox');
+    const user = userEvent.setup();
+    const nav = await screen.findByRole('navigation', { name: 'Platformlar' });
+    await user.click(await within(nav).findByRole('button', { name: 'Yorumlar' }));
+    await waitFor(() => expect(reads(calls)).toContainEqual({ queue: 'all', order: 'latest', platform: 'comments' }));
+    expect(within(nav).getByRole('button', { name: 'Yorumlar' })).toHaveAttribute('aria-pressed', 'true');
+    expect(router.state.location.search).toBe('?platform=comments');
+    expect(await screen.findByRole('region', { name: 'Yorumlar' })).toBeInTheDocument();
+    // A row keeps the platform on its link, so the list stays where it was.
+    const link = (await screen.findAllByTestId('conversation-row'))[0];
+    expect(link).toHaveAttribute('href', '/inbox/conv-1?platform=comments');
+    // Inside one platform a row carries no platform mark.
+    expect(link.textContent).not.toContain('· WhatsApp');
+    // Back to everything: the parameter goes.
+    await user.click(within(nav).getByRole('button', { name: 'Tümü' }));
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+
+    // A reload of a deep link: the conversation opens and the platform is still the one chosen.
+    const again = mockFetch({ ...inboxAnswers, 'GET /api/inbox/platforms': { items: [platform('whats_app'), platform('comments')] } });
+    renderAt('/inbox/conv-1?platform=comments');
+    await screen.findByRole('textbox', { name: 'Yanıtınız' });
+    await waitFor(() => expect(reads(again)).toContainEqual({ queue: 'all', order: 'latest', platform: 'comments' }));
+  });
+
+  it('is worked with the keyboard: a platform is chosen with Enter, a row opened from the list', async () => {
+    const calls = mockFetch({ ...inboxAnswers, 'GET /api/inbox/platforms': { items: [platform('whats_app'), platform('sms')] } });
+    const { router } = renderAt('/inbox');
+    const user = userEvent.setup();
+    const nav = await screen.findByRole('navigation', { name: 'Platformlar' });
+    const sms = await within(nav).findByRole('button', { name: 'SMS' });
+    sms.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(reads(calls)).toContainEqual({ queue: 'all', order: 'latest', platform: 'sms' }));
+    expect(sms).toHaveAttribute('aria-pressed', 'true');
+    const link = (await screen.findAllByTestId('conversation-row'))[0];
+    link.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/inbox/conv-1'));
+    expect(router.state.location.search).toBe('?platform=sms');
+  });
+
+  it('refreshes only the head of the list every 30 seconds and puts a conversation that moved on top', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const [a, b, c, d, e, f] = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => row('conv-' + id, { preview: preview({ text: id.toUpperCase() }) }));
+      const head = 'GET /api/inbox/conversations?queue=all&order=latest';
+      const answers: Record<string, unknown> = {
+        ...inboxAnswers,
+        [head]: { items: [a, b], next_cursor: 'l2/conv-b' },
+        'GET /api/inbox/conversations?queue=all&order=latest&cursor=l2%2Fconv-b': { items: [c, d], next_cursor: 'l2/conv-d' },
+        'GET /api/inbox/conversations?queue=all&order=latest&cursor=l2%2Fconv-d': { items: [e, f], next_cursor: null },
+      };
+      const calls = mockFetch(answers);
+      renderAt('/inbox');
+      const order = () => screen.getAllByTestId('preview').map((p) => p.textContent);
+      await screen.findByText('A');
+      fireEvent.click(await screen.findByRole('button', { name: 'Daha fazla yükle' }));
+      await screen.findByText('D');
+      fireEvent.click(await screen.findByRole('button', { name: 'Daha fazla yükle' }));
+      await screen.findByText('F');
+      expect(order()).toEqual(['A', 'B', 'C', 'D', 'E', 'F']);
+      // F's customer writes again: the head of the list has it on top.
+      answers[head] = { items: [{ ...f, last_inbound_at: new Date().toISOString(), preview: preview({ text: 'Bir sorum daha var' }) }, a], next_cursor: 'l2/conv-a' };
+      const before = reads(calls).length;
+      await vi.advanceTimersByTimeAsync(30_000);
+      await waitFor(() => expect(order()).toEqual(['Bir sorum daha var', 'A', 'B', 'C', 'D', 'E']));
+      // One request, for the head; the three loaded pages stay.
+      expect(reads(calls).slice(before)).toEqual([{ queue: 'all', order: 'latest' }]);
+      expect(screen.queryByRole('button', { name: 'Daha fazla yükle' })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a conversation once when the next page repeats it, as the later read has it', async () => {
+    const a = row('conv-a', { preview: preview({ text: 'A' }) });
+    const b = row('conv-b', { preview: preview({ text: 'B' }) });
+    const c = row('conv-c', { preview: preview({ text: 'C' }) });
+    const calls = mockFetch({
+      ...inboxAnswers,
+      'GET /api/inbox/conversations?queue=all&order=latest': { items: [a, b], next_cursor: 'l2/conv-b' },
+      // B's time went down meanwhile (an older message time written back): it comes again, lower.
+      'GET /api/inbox/conversations?queue=all&order=latest&cursor=l2%2Fconv-b': {
+        items: [{ ...b, preview: preview({ text: 'B, daha eski' }) }, c],
+        next_cursor: null,
       },
     });
     renderAt('/inbox');
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Onay bekleyenler' }));
-    const approval = await screen.findByTestId('approval');
-    expect(approval).toHaveAttribute('href', '/inbox/conv-2');
-    expect(within(approval).getByTestId('deadline')).toHaveTextContent(/kaldı$/);
+    await screen.findByText('A');
+    await user.click(await screen.findByRole('button', { name: 'Daha fazla yükle' }));
+    await screen.findByText('C');
+    expect(screen.getAllByTestId('preview').map((p) => p.textContent)).toEqual(['A', 'B, daha eski', 'C']);
+    expect(reads(calls).at(-1)).toEqual({ queue: 'all', order: 'latest', cursor: 'l2/conv-b' });
+  });
+
+  it('previews the latest message in words, never as its stored marker', async () => {
+    const rows = [
+      row('p-image', { preview: preview({ marker: '[image]', text: 'Kırmızı olanı' }) }),
+      row('p-photo', { preview: preview({ marker: '[image]' }) }),
+      row('p-doc', { preview: preview({ marker: '[document: teklif.pdf]' }) }),
+      row('p-reaction', { preview: preview({ marker: '[reaction: 👍]' }) }),
+      row('p-deleted', { preview: preview({ marker: '[deleted]' }) }),
+      row('p-story', { preview: preview({ marker: '[story mention]' }) }),
+      row('p-reel', { preview: preview({ marker: '[reel: Yeni sezon]' }) }),
+      row('p-place', { preview: preview({ marker: '[location: Atölye]' }) }),
+      row('p-big', { preview: preview({ marker: '[email too large]', text: 'Merhaba' }) }),
+      row('p-ours', { preview: preview({ direction: 'outbound', text: 'Yarın 14:00 uygun' }) }),
+      row('p-brackets', { preview: preview({ marker: '[not a marker]', text: 've devamı' }) }),
+      row('p-none', {}),
+    ];
+    mockFetch({ ...inboxAnswers, 'GET /api/inbox/conversations': { items: rows, next_cursor: null } });
+    renderAt('/inbox');
+    await screen.findByText('Fotoğraf · Kırmızı olanı');
+    const previews = screen.getAllByTestId('preview');
+    expect(previews.map((p) => p.textContent)).toEqual([
+      'Fotoğraf · Kırmızı olanı',
+      'Fotoğraf',
+      'Belge: teklif.pdf',
+      'Tepki verdi: 👍',
+      'Müşteri bu mesajı sildi',
+      'Hikâyesinde senden bahsetti',
+      'Reels: Yeni sezon',
+      'Konum: Atölye',
+      'E-posta çok büyüktü: yalnızca okunabilen metni var, dosyaları saklanmadı · Merhaba',
+      'Yarın 14:00 uygun',
+      '[not a marker] ve devamı',
+      'WhatsApp',
+    ]);
+    expect(document.body.textContent).not.toMatch(/\[(image|document|reaction|deleted)/);
+    expect(within(previews[9]).getByLabelText('Giden mesaj')).toBeInTheDocument();
+    expect(within(previews[0]).queryByLabelText('Giden mesaj')).not.toBeInTheDocument();
+  });
+
+  it('marks state on the row quietly, only where it applies', async () => {
+    const soon = new Date(Date.now() + 30 * 60_000).toISOString();
+    const rows = [
+      row('s-ours', { state: 'ours' }),
+      row('s-unassigned', { state: 'theirs', executor: { human: { user_id: null } } }),
+      row('s-snoozed', { state: { snoozed: { until: '2026-12-01T09:00:00Z' } } }),
+      row('s-closed', { state: 'closed', executor: { human: { user_id: null } } }),
+      row('s-held', { state: 'theirs', held_replies: 1, next_deadline: soon }),
+      row('s-quiet', { state: 'theirs' }),
+    ];
+    mockFetch({ ...inboxAnswers, 'GET /api/inbox/conversations': { items: rows, next_cursor: null } });
+    renderAt('/inbox');
+    await waitFor(() => expect(screen.getAllByTestId('conversation-row')).toHaveLength(6));
+    const links = screen.getAllByTestId('conversation-row');
+    const marks = (link: HTMLElement) =>
+      Array.from(link.querySelectorAll('[data-testid^="mark"], [data-testid="deadline"], [data-testid="needs-you"]')).map((m) => m.textContent);
+    expect(marks(links[0])).toEqual(['Yanıt bekliyor']);
+    expect(marks(links[1])).toEqual(['Atanmamış']);
+    expect(marks(links[2])).toEqual([expect.stringMatching(/^Ertelendi: 1 Ara/)]);
+    expect(marks(links[3])).toEqual(['Kapalı']);
+    expect(marks(links[4])).toEqual(['1 onay bekliyor', expect.stringMatching(/kaldı$/)]);
+    expect(within(links[4]).getByTestId('deadline')).toHaveAttribute('data-urgent', 'true');
+    expect(marks(links[5])).toEqual([]);
+  });
+
+  it('offers one filter, off by default: only the conversations waiting for a reply', async () => {
+    const calls = mockFetch({
+      ...inboxAnswers,
+      'GET /api/inbox/conversations?queue=ours&order=latest': { items: [], next_cursor: null },
+    });
+    const { router } = renderAt('/inbox');
+    const user = userEvent.setup();
+    const toggle = await screen.findByRole('button', { name: 'Yanıt bekleyenler' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await user.click(toggle);
+    await waitFor(() => expect(reads(calls)).toContainEqual({ queue: 'ours', order: 'latest' }));
+    expect(router.state.location.search).toBe('?waiting=1');
+    expect(await screen.findByText('Yanıt bekleyen konuşma yok.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Hepsini göster' }));
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+  });
+
+  it('says nothing has arrived yet on a connected platform with no conversation', async () => {
+    mockFetch({
+      ...inboxAnswers,
+      'GET /api/inbox/platforms': { items: [platform('whats_app'), platform('email', true, 0)] },
+      'GET /api/inbox/conversations?queue=all&platform=email&order=latest': { items: [], next_cursor: null },
+      'GET /api/inbox/conversations?queue=all&platform=sms&order=latest': { items: [], next_cursor: null },
+    });
+    renderAt('/inbox?platform=email');
+    expect(await screen.findByText('E-posta üzerinden henüz mesaj gelmedi. Geldiğinde en yenisi burada en üstte görünür.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Kanal bağla' })).not.toBeInTheDocument();
+  });
+
+  it('says a platform that is not connected is so, and where to connect it', async () => {
+    mockFetch({
+      ...inboxAnswers,
+      'GET /api/inbox/conversations?queue=all&platform=sms&order=latest': { items: [], next_cursor: null },
+    });
+    renderAt('/inbox?platform=sms');
+    expect(await screen.findByText('SMS bağlı değil. Bağladığında gelen mesajlar burada görünür.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Kanal bağla' })).toHaveAttribute('href', '/capabilities');
+    // A platform the workspace does not have still shows as the chosen one.
+    const nav = screen.getByRole('navigation', { name: 'Platformlar' });
+    const sms = within(nav).getByRole('button', { name: /^SMS/ });
+    expect(sms).toHaveAttribute('aria-pressed', 'true');
+    expect(sms).toHaveTextContent('SMS (Bağlı değil)');
+  });
+
+  it('does not say a platform is not connected before the platforms are known', async () => {
+    mockFetch({
+      ...inboxAnswers,
+      'GET /api/inbox/platforms': withStatus(500, { code: 'INTERNAL', message: 'down', details: {} }),
+      'GET /api/inbox/conversations?queue=all&platform=sms&order=latest': { items: [], next_cursor: null },
+    });
+    renderAt('/inbox?platform=sms');
+    expect(await screen.findByTestId('list-empty')).toHaveTextContent('Henüz konuşma yok.');
+    await screen.findByRole('button', { name: 'Platformlar yüklenemedi, yeniden dene' });
+    expect(screen.queryByText(/bağlı değil/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Kanal bağla' })).not.toBeInTheDocument();
+  });
+
+  it('falls back to Tümü for a platform the server does not know, and drops it from the address', async () => {
+    const calls = mockFetch({ ...inboxAnswers });
+    const { router } = renderAt('/inbox?platform=tiktok&waiting=1');
+    const nav = await screen.findByRole('navigation', { name: 'Platformlar' });
+    await waitFor(() => expect(router.state.location.search).toBe('?waiting=1'));
+    expect(within(nav).getByRole('button', { name: 'Tümü' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(nav).queryByRole('button', { name: /tiktok/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(reads(calls)).toContainEqual({ queue: 'ours', order: 'latest' }));
+    expect(reads(calls).some((q) => q.platform === 'tiktok')).toBe(false);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

@@ -4,7 +4,7 @@ use crate::{
     error::AppError,
     ports::{
         TenantRepos,
-        inbox::{ConversationQueue, MergeRow, TaskQueue},
+        inbox::{ConversationListing, ConversationQueue, MergeRow, TaskQueue},
     },
     usecases::Deps,
 };
@@ -287,7 +287,11 @@ pub(crate) async fn all_conversations(
     loop {
         let rows = r
             .conversations()
-            .page(ConversationQueue::All, after, 500)
+            .page(
+                &ConversationListing::queue(ConversationQueue::All),
+                after,
+                500,
+            )
             .await?;
         let more = rows.len() == 500;
         after = rows.last().map(|c| (c.created_at, c.id));

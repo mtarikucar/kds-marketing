@@ -502,7 +502,7 @@ impl ConversationRepo for MemTenant {
 
     async fn page(
         &mut self,
-        queue: ConversationQueue,
+        listing: &ConversationListing,
         after: Option<(OffsetDateTime, ConversationId)>,
         limit: u32,
     ) -> Result<Vec<Conversation>, AppError> {
@@ -518,14 +518,26 @@ impl ConversationRepo for MemTenant {
                         && super::autoreply::item_open(&state.inbox.tasks, self.ws, i)
                 })
         };
+        // The row's key in the listing's order, as the pg repo's `order by` reads it.
+        let key = |r: &Conversation| match listing.order {
+            ConversationOrder::Created => (r.created_at, r.id),
+            ConversationOrder::Latest => (r.activity_at(), r.id),
+        };
         let mut rows: Vec<_> = state
             .inbox
             .conversations
             .iter()
             .filter(|r| {
                 r.workspace_id == self.ws
-                    && after.is_none_or(|key| (r.created_at, r.id) > key)
-                    && match queue {
+                    && after.is_none_or(|at| match listing.order {
+                        ConversationOrder::Created => key(r) > at,
+                        ConversationOrder::Latest => key(r) < at,
+                    })
+                    && listing
+                        .kinds
+                        .as_ref()
+                        .is_none_or(|kinds| kinds.contains(&r.kind_key))
+                    && match listing.queue {
                         ConversationQueue::All => true,
                         ConversationQueue::Ours => r.state == ConvState::Ours || asks_owner(r),
                         ConversationQueue::Unassigned => {
@@ -537,9 +549,21 @@ impl ConversationRepo for MemTenant {
             })
             .cloned()
             .collect();
-        rows.sort_by_key(|r| (r.created_at, r.id));
+        rows.sort_by_key(key);
+        if listing.order == ConversationOrder::Latest {
+            rows.reverse();
+        }
         rows.truncate(limit.clamp(1, MAX_INBOX_PAGE) as usize);
         Ok(rows)
+    }
+    async fn kind_counts(&mut self) -> Result<Vec<(String, u64)>, AppError> {
+        let mut counts = std::collections::BTreeMap::<String, u64>::new();
+        for r in &self.state().inbox.conversations {
+            if r.workspace_id == self.ws {
+                *counts.entry(r.kind_key.clone()).or_default() += 1;
+            }
+        }
+        Ok(counts.into_iter().collect())
     }
     async fn lock_for_person(&mut self, person: PersonId) -> Result<Vec<Conversation>, AppError> {
         let mut rows: Vec<_> = self
@@ -814,6 +838,45 @@ impl MessageRepo for MemTenant {
         rows.sort_by_key(|m| (m.at, m.id));
         let skip = rows.len().saturating_sub(limit.clamp(1, 500) as usize);
         Ok(rows.into_iter().skip(skip).collect())
+    }
+
+    async fn latest_for(
+        &mut self,
+        conversations: &[ConversationId],
+    ) -> Result<Vec<LatestMessage>, AppError> {
+        let s = self.state();
+        Ok(s.inbox
+            .conversations
+            .iter()
+            .filter(|c| {
+                // Nothing for a conversation of an erased person, as the pg repo's join.
+                c.workspace_id == self.ws
+                    && conversations.contains(&c.id)
+                    && s.inbox.people.iter().any(|p| {
+                        p.workspace_id == self.ws && p.id == c.person_id && p.erased_at.is_none()
+                    })
+            })
+            .filter_map(|c| {
+                s.inbox
+                    .messages
+                    .iter()
+                    .filter(|m| {
+                        // Only what arrived or left us, as the pg repo's predicate.
+                        m.workspace_id == self.ws
+                            && m.conversation_id == c.id
+                            && (m.direction == Direction::Inbound
+                                || matches!(m.status, MsgStatus::Sent | MsgStatus::Delivered))
+                    })
+                    .max_by_key(|m| (m.at, m.id))
+            })
+            .map(|m| LatestMessage {
+                conversation_id: m.conversation_id,
+                direction: m.direction,
+                at: m.at,
+                body: m.body.chars().take(LATEST_BODY_CHARS).collect(),
+                cut: m.body.chars().count() > LATEST_BODY_CHARS,
+            })
+            .collect())
     }
 
     async fn person_last_at(

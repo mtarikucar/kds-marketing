@@ -49,7 +49,7 @@ export interface TourDef {
 export const TOURS: Record<TourId, TourDef> = {
   home: { version: 1, steps: [{ name: 'agents' }, { name: 'work' }, { name: 'calendar' }] },
   knowledge: { version: 1, steps: [{ name: 'composer' }, { name: 'rules' }, { name: 'cards' }, { name: 'proposals' }] },
-  inbox: { version: 1, steps: [{ name: 'queues' }, { name: 'list' }, { name: 'search' }] },
+  inbox: { version: 2, steps: [{ name: 'platforms' }, { name: 'list' }, { name: 'search' }] },
   posts: { version: 1, steps: [{ name: 'composer' }, { name: 'filters' }, { name: 'list' }, { name: 'tools' }] },
   studio: {
     version: 1,

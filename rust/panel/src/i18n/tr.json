@@ -1700,12 +1700,35 @@
     "emailSubject": "E-posta konusu",
     "title": "Gelen kutusu",
     "description": "Konuşmaları yanıtlayın, yolculukları ve takip işlerini yönetin",
-    "queues": "Kuyruklar",
+    "platforms": "Platformlar",
+    "platform": {
+      "all": "Tümü",
+      "whats_app": "WhatsApp",
+      "instagram_dm": "Instagram",
+      "messenger": "Messenger",
+      "email": "E-posta",
+      "sms": "SMS",
+      "phone": "Telefon",
+      "comments": "Yorumlar",
+      "webchat": "Web sohbeti",
+      "instagram_comment": "Instagram yorumları",
+      "facebook_comment": "Facebook yorumları"
+    },
+    "platformNotConnected": "Bağlı değil",
+    "platformsRetry": "Platformlar yüklenemedi, yeniden dene",
     "search": "Kişi ara",
-    "empty": "Bu kuyrukta konuşma yok.",
+    "empty": "Henüz konuşma yok.",
+    "emptyPlatform": "{{platform}} üzerinden henüz mesaj gelmedi. Geldiğinde en yenisi burada en üstte görünür.",
+    "platformDisconnected": "{{platform}} bağlı değil. Bağladığında gelen mesajlar burada görünür.",
+    "connectPlatform": "Kanal bağla",
+    "emptyWaiting": "Yanıt bekleyen konuşma yok.",
+    "showEverything": "Hepsini göster",
+    "waitingOnly": "Yanıt bekleyenler",
+    "approvalsCount": "Onay bekleyenler: {{count}}",
+    "previewOwn": "Giden mesaj",
     "more": "Daha fazla yükle",
     "thread": "Konuşma",
-    "choose": "Bir konuşma seçin.",
+    "choose": "Bir konuşma seç.",
     "noConversations": "Bu kişinin henüz konuşması yok.",
     "taskNotFound": "Görev bulunamadı.",
     "journey": "Yolculuk",
@@ -1865,17 +1888,13 @@
     "note": "Yeni not",
     "addNote": "Not ekle",
     "queue": {
-      "ours": "Bizde",
-      "unassigned": "Atanmamış",
-      "snoozed": "Ertelenmiş",
       "all": "Hepsi"
     },
-    "state": {
-      "open": "Açık",
-      "ours": "Yanıt bizde",
-      "theirs": "Karşı taraf bekleniyor",
-      "closed": "Kapalı",
-      "snoozed": "Ertelenmiş"
+    "mark": {
+      "ours": "Yanıt bekliyor",
+      "unassigned": "Atanmamış",
+      "snoozedUntil": "Ertelendi: {{time}}",
+      "closed": "Kapalı"
     },
     "actor": {
       "human": "İnsan",
@@ -2070,9 +2089,7 @@
     },
     "public": {
       "surface": {
-        "private": "DM",
-        "comment": "Yorum",
-        "relay": "Amazon"
+                "relay": "Amazon"
       },
       "owed": "{{count}} bekleyen",
       "heldCount": "{{count}} onay bekliyor",
@@ -2148,9 +2165,9 @@
     "noTasks": "Henüz görev yok. Sıradaki takip işini aşağıdan ekleyin.",
     "noNotes": "Henüz not yok. Ekibiniz için yararlı bilgileri ekleyin.",
     "ux": {
-      "browseQueues": "Kuyruklar ve kişi araması",
-      "emptyQueueHint": "Başka bir kuyruk seçin veya bir kişiyi arayın. Yeni görüşmeler bağlı müşteri kanallarından buraya gelir.",
-      "chooseHint": "Kuyruktan bir görüşme seçin. Kişi aramasıyla geçmiş görüşmelere de ulaşabilirsiniz."
+      "chooseHint": "Listeden bir konuşma seç. Kişi aramasıyla geçmiş görüşmelere de ulaşabilirsin.",
+      "browsePlatforms": "Platformlar ve kişi araması",
+      "emptyAllHint": "Bağladığın kanallardan gelen mesajlar burada görünür; en son gelen en üstte."
     },
     "story": {
       "view": "Hikâyeyi gör",
@@ -5559,13 +5576,13 @@
     "inbox": {
       "name": "Gelen kutusu",
       "purpose": "Müşterilerinle bütün konuşmalarını tek yerden yürütürsün.",
-      "queues": {
-        "title": "Kuyruklar",
-        "body": "Konuşmaları gruplara ayırır; birine tıklayınca yalnız onları görürsün."
+      "platforms": {
+        "title": "Platformlar",
+        "body": "Mesajları geldikleri platforma göre ayırır; Tümü'nde hepsi bir arada, en yenisi üstte."
       },
       "list": {
         "title": "Konuşmalar",
-        "body": "Bir konuşmayı açıp yanıtlamak için listeden seç."
+        "body": "Her satır son mesajı ve bekleyen işi gösterir; yanıtlamak için birini seç."
       },
       "search": {
         "title": "Kişi ara",

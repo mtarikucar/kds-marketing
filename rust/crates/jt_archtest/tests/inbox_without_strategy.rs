@@ -567,3 +567,123 @@ async fn a_story_is_opened_in_the_panel_as_its_bytes_and_never_offered_to_an_age
             .all(|tool| tool.use_case != "inbox.message_story")
     );
 }
+
+/// What an agent's `jeeta.inbox.conversations_list` previews (owner request 2026-12-04), end to
+/// end over MCP: a conversation whose newest message is a reply held for approval previews the
+/// message before it (the held reply never left; the row counts it in `held_replies`), and an
+/// erased person's row carries no preview at all.
+#[tokio::test]
+async fn the_agents_list_previews_only_what_arrived_or_left_and_nothing_of_an_erased_person() {
+    use jt_inbox::{Author, Direction, Message, MessageId, MsgStatus};
+    let connector = Arc::new(ScriptedConnector::new(Provider::Meta));
+    let s = served(ScriptedRegistry::new().with_connector(connector.clone())).await;
+    let (deps, ws, app) = (&s.deps, s.ws, &s.app);
+    let (key, session) = (s.key.as_str(), s.session.as_str());
+    let line = CapabilityId::new_v7();
+    let person = |name: &str, phone: &str| {
+        mcp::call_tool(
+            app,
+            key,
+            session,
+            "jeeta.inbox.people_create",
+            json!({"display_name":name,"identities":[{"channel":"phone","value":phone}],"source":"form"}),
+        )
+    };
+    let ada = person_of(&person("Ada", "05321234567").await);
+    let bo = person_of(&person("Bo", "05327654321").await);
+    let held = conversation(deps, ws, line, ada).await;
+    let erased = conversation(deps, ws, line, bo).await;
+    // Each customer has written; Ada's conversation then holds an automatic reply for a person's
+    // approval, stored as the held path stores one (a queued message, its outbox row `held`).
+    let mut r = deps.uow.tenant(ws).await.unwrap();
+    let now = deps.clock.now();
+    let message = |conversation, direction, author, body: &str, status, at| Message {
+        id: MessageId::new_v7(),
+        workspace_id: ws,
+        conversation_id: conversation,
+        direction,
+        author,
+        body: body.into(),
+        external_id: None,
+        status,
+        cost_minor: None,
+        at,
+    };
+    for (conversation, body) in [(held, "Fiyat nedir?"), (erased, "Beni silin")] {
+        r.messages()
+            .insert_if_new(message(
+                conversation,
+                Direction::Inbound,
+                Author::Customer,
+                body,
+                MsgStatus::Received,
+                now,
+            ))
+            .await
+            .unwrap();
+    }
+    let reply = message(
+        held,
+        Direction::Outbound,
+        Author::Agent,
+        "Merhaba, fiyat 900 TL",
+        MsgStatus::Queued,
+        now + time::Duration::minutes(1),
+    );
+    r.messages().insert_if_new(reply.clone()).await.unwrap();
+    r.outbox()
+        .insert(jt_app::ports::inbox::OutboxRow {
+            id: deps.ids.uuid(),
+            workspace_id: ws,
+            conversation_id: held,
+            message_id: reply.id,
+            capability_id: line,
+            intent: json!({"intent": "reply", "text": reply.body, "auto_reply": {}}),
+            expected_generation: 0,
+            fence_snapshot: None,
+            conversation_merged: false,
+            state: "held".into(),
+            attempts: 0,
+            last_error: None,
+            created_at: reply.at,
+            updated_at: reply.at,
+        })
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+    let erasure = mcp::tool_result(
+        app,
+        key,
+        session,
+        "jeeta.inbox.people_erase",
+        json!({"person_id":bo,"confirm":true}),
+    )
+    .await;
+    assert_ne!(erasure["isError"], true, "{erasure}");
+
+    let listed = mcp::call_tool(
+        app,
+        key,
+        session,
+        "jeeta.inbox.conversations_list",
+        json!({"queue":"all","order":"latest"}),
+    )
+    .await;
+    let row = |id: ConversationId| {
+        listed["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == json!(id))
+            .cloned()
+            .unwrap_or_else(|| panic!("{listed}"))
+    };
+    let shown = row(held);
+    assert_eq!(shown["held_replies"], 1, "{shown}");
+    assert_eq!(shown["preview"]["direction"], "inbound", "{shown}");
+    assert_eq!(shown["preview"]["text"], "Fiyat nedir?", "{shown}");
+    assert!(!listed.to_string().contains("900 TL"), "{listed}");
+    let gone = row(erased);
+    assert!(gone.get("preview").is_none(), "{gone}");
+    assert!(!listed.to_string().contains("Beni silin"), "{listed}");
+}

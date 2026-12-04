@@ -429,7 +429,7 @@ async fn conversation_view_has_surface_owed_items_next_deadline_and_held_replies
                 .unwrap()
         )
     );
-    // The list answers the same views.
+    // The list answers the same views, with the preview of the latest message besides.
     let page = serde_json::to_value(
         conversations::list(
             &r.w.deps,
@@ -440,13 +440,14 @@ async fn conversation_view_has_surface_owed_items_next_deadline_and_held_replies
         .unwrap(),
     )
     .unwrap();
-    let listed = page["items"]
+    let mut listed = page["items"]
         .as_array()
         .unwrap()
         .iter()
         .find(|c| c["id"] == json!(q1.conversation_id))
         .unwrap()
         .clone();
+    listed.as_object_mut().unwrap().remove("preview");
     assert_eq!(listed, view);
 }
 

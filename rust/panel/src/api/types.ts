@@ -1149,6 +1149,22 @@ export type CommentStatus = 'off' | 'reconnect' | 'on';
 
 // Inbox: Rust domain serde enums are externally tagged, not `{ kind: … }` objects.
 export type InboxQueue = 'ours' | 'unassigned' | 'snoozed' | 'all';
+/** A conversation page's order: oldest first by creation, or newest first by the latest inbound message. */
+export type InboxOrder = 'created' | 'latest';
+/** A platform the workspace has (`inbox.platforms`): a channel's key (`whats_app`, …) or `comments`. */
+export interface InboxPlatform {
+  platform: string;
+  channels: string[];
+  connected: boolean;
+  conversations: number;
+}
+/** A conversation's latest message on one line: its marker line as stored (the panel words it) and the words in it. */
+export interface InboxPreview {
+  direction: 'inbound' | 'outbound';
+  at: Rfc3339;
+  marker?: string;
+  text: string;
+}
 export type InboxSource = { channel: string } | 'meta_ads' | 'import' | 'form' | 'repeat';
 export type InboxActor = 'system' | 'agent' | { human: Uuid };
 /** Who wrote a message: an actor of the workspace, the customer, or the business itself from the WhatsApp Business app on its phone. */
@@ -1191,6 +1207,8 @@ export interface InboxConversationRow {
   held_replies?: number;
   /** Open tasks the automatic replies left the owner while the agent keeps the conversation. */
   owner_items?: number;
+  /** The latest message (inbox.conversations.list only); absent without one and for an erased person. */
+  preview?: InboxPreview;
 }
 export interface InboxMessage {
   id: Uuid;

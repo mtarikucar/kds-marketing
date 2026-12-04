@@ -193,6 +193,13 @@ pub async fn conversations_list(
 ) -> Result<Json<Value>, ApiError> {
     to_json(&conversations::list(&state.deps, &ctx, input).await?)
 }
+/// The platforms the workspace has (`inbox.platforms`), in the inbox's order.
+pub async fn platforms(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<Value>, ApiError> {
+    to_json(&jt_app::usecases::inbox::platforms::list(&state.deps, &ctx).await?)
+}
 pub async fn conversations_get(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

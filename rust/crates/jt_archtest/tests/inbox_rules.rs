@@ -404,8 +404,9 @@ fn inbox_catalog_schemas_match_both_surfaces() {
         .iter()
         .filter(|r| r.id.starts_with("inbox."))
         .collect();
-    assert_eq!(rows.len(), 52);
-    // A story is read for a person in the panel only: no tool, no schema of one.
+    assert_eq!(rows.len(), 53);
+    // A story is read for a person in the panel only, and the platforms are the panel's: no
+    // tool, no schema of one.
     for row in rows.into_iter().filter(|r| !r.panel_only) {
         let tool = tools.iter().find(|t| Some(t.name) == row.mcp_tool).unwrap();
         assert_eq!(

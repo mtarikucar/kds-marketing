@@ -101,6 +101,37 @@ fn public_channels_map_to_their_kinds_and_namespaces() {
     }
 }
 
+/// `Channel::ALL` lists every channel once, and `kinds_for_channel` is the inverse of
+/// `conversation_channel`: each kind it names is on that channel, and every kind above is named.
+#[test]
+fn every_channel_is_listed_and_its_kinds_map_back_to_it() {
+    // A match with no wildcard: a new channel fails to compile here until it is placed.
+    let index = |c: Channel| match c {
+        Channel::WhatsApp => 0,
+        Channel::InstagramDm => 1,
+        Channel::Messenger => 2,
+        Channel::Sms => 3,
+        Channel::Email => 4,
+        Channel::Webchat => 5,
+        Channel::Phone => 6,
+        Channel::InstagramComment => 7,
+        Channel::FacebookComment => 8,
+    };
+    for (at, channel) in Channel::ALL.into_iter().enumerate() {
+        assert_eq!(index(channel), at, "{channel:?}");
+        assert!(!kinds_for_channel(channel).is_empty(), "{channel:?}");
+        for kind in kinds_for_channel(channel) {
+            assert_eq!(conversation_channel(kind), Some(channel), "{kind}");
+        }
+    }
+    for (channel, kind, ..) in PUBLIC {
+        assert!(kinds_for_channel(channel).contains(&kind), "{kind}");
+    }
+    for (channel, kind) in PRIVATE {
+        assert!(kinds_for_channel(channel).contains(&kind), "{kind}");
+    }
+}
+
 #[test]
 fn new_namespaces_are_opaque() {
     for (_, _, namespace, _) in PUBLIC {

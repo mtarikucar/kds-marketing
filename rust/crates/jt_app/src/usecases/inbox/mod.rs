@@ -16,6 +16,7 @@ pub mod merge;
 mod moderation;
 pub mod notices;
 pub mod people;
+pub mod platforms;
 pub mod public;
 pub mod quotes;
 pub mod replies;

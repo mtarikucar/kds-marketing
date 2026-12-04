@@ -3,13 +3,19 @@ use crate::uow::PgTenantRepos;
 use async_trait::async_trait;
 use jt_app::{
     error::AppError,
-    ports::inbox::{ConversationQueue, ConversationRepo, ConversationSendState, MAX_INBOX_PAGE},
+    ports::inbox::{
+        ConversationListing, ConversationOrder, ConversationQueue, ConversationRepo,
+        ConversationSendState, MAX_INBOX_PAGE,
+    },
 };
 use jt_capability::CapabilityId;
 use jt_inbox::{ConvState, Conversation, ConversationId, Executor, PersonId};
 use time::OffsetDateTime;
 
 pub(super) const ROW: &str = "to_jsonb(c) || jsonb_build_object('state', case when state='snoozed' then jsonb_build_object('snoozed',jsonb_build_object('until',snoozed_until)) else to_jsonb(state) end, 'executor',case when executor_kind='agent' then '\"agent\"'::jsonb else jsonb_build_object('human',jsonb_build_object('user_id',executor_user_id)) end)";
+/// [`Conversation::activity_at`] in SQL: the newest-first order of the inbox, as the indexes of
+/// `0065_inbox_latest_first` hold it.
+const ACTIVITY_AT: &str = "coalesce(last_inbound_at,last_outbound_at,created_at)";
 fn state_columns(state: &ConvState) -> (&'static str, Option<OffsetDateTime>) {
     match state {
         ConvState::Open => ("open", None),
@@ -58,7 +64,7 @@ impl ConversationRepo for PgTenantRepos {
 
     async fn page(
         &mut self,
-        queue: ConversationQueue,
+        listing: &ConversationListing,
         after: Option<(OffsetDateTime, ConversationId)>,
         limit: u32,
     ) -> Result<Vec<Conversation>, AppError> {
@@ -68,7 +74,7 @@ impl ConversationRepo for PgTenantRepos {
             "state='ours' or (executor_kind='agent' and state in ('open','theirs') and exists (select 1 from auto_reply_owner_items i where i.workspace_id=c.workspace_id and i.conversation_id=c.id and {}))",
             crate::repos::autoreply::OWNER_ITEM_OPEN
         );
-        let filter = match queue {
+        let filter = match listing.queue {
             ConversationQueue::All => "true",
             ConversationQueue::Ours => ours.as_str(),
             ConversationQueue::Unassigned => {
@@ -76,8 +82,46 @@ impl ConversationRepo for PgTenantRepos {
             }
             ConversationQueue::Snoozed => "state='snoozed'",
         };
-        many!(sqlx::query_scalar(&format!("select {ROW} from conversations c where workspace_id=$1 and ({filter}) and ($2::timestamptz is null or (created_at,id)>($2,$3)) order by created_at,id limit $4"))
-            .bind(self.workspace_id().as_uuid()).bind(after.map(|v|v.0)).bind(after.map(|v|v.1.as_uuid())).bind(i64::from(limit.clamp(1,MAX_INBOX_PAGE))),self,Conversation)
+        // The newest-first key is `Conversation::activity_at`, the expression the indexes of
+        // `0065_inbox_latest_first` hold.
+        let (key, after_cmp, direction) = match listing.order {
+            ConversationOrder::Created => ("created_at", ">", "asc"),
+            ConversationOrder::Latest => (ACTIVITY_AT, "<", "desc"),
+        };
+        // A platform of one kind compares by equality, so the planner reads
+        // `conversations_kind_latest_first` in its order (an `= any(array)` on a column after the
+        // leading one would make it sort or scan the workspace); only one of several kinds (the
+        // comments) takes the array. Three statements, each fixed text.
+        let kinds = match listing.kinds.as_deref() {
+            None => "true",
+            Some([_]) => "kind_key=$5",
+            Some(_) => "kind_key=any($5)",
+        };
+        let sql = format!(
+            "select {ROW} from conversations c where workspace_id=$1 and ({filter}) and {kinds} and ($2::timestamptz is null or ({key},id){after_cmp}($2,$3)) order by {key} {direction},id {direction} limit $4"
+        );
+        let query = sqlx::query_scalar(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(after.map(|v| v.0))
+            .bind(after.map(|v| v.1.as_uuid()))
+            .bind(i64::from(limit.clamp(1, MAX_INBOX_PAGE)));
+        let query = match listing.kinds.as_deref() {
+            None => query,
+            Some([one]) => query.bind(one.as_str()),
+            Some(many) => query.bind(many),
+        };
+        many!(query, self, Conversation)
+    }
+    async fn kind_counts(&mut self) -> Result<Vec<(String, u64)>, AppError> {
+        let rows: Vec<(String, i64)> = sqlx::query_as("select kind_key,count(*) from conversations where workspace_id=$1 group by kind_key order by kind_key")
+            .bind(self.workspace_id().as_uuid())
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "count conversations by kind"))?;
+        Ok(rows
+            .into_iter()
+            .map(|(kind, n)| (kind, u64::try_from(n).unwrap_or(0)))
+            .collect())
     }
     async fn lock_for_person(&mut self, person: PersonId) -> Result<Vec<Conversation>, AppError> {
         many!(sqlx::query_scalar(&format!("select {ROW} from conversations c where workspace_id=$1 and person_id=$2 order by id for update"))

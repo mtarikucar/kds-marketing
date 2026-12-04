@@ -4,6 +4,7 @@
  *
  * PANEL_URL=http://127.0.0.1:5180 node design-review/inbox.cjs
  * REVIEW_CASE=consent REVIEW_WIDTHS=390 REVIEW_DIR=/tmp/inbox-review node design-review/inbox.cjs
+ * REVIEW_LANGUAGE=tr sets the panel's language for every case (default: each case's own, else en).
  * Screenshots and results.json are written outside the repository by default.
  */
 const fs = require('node:fs');
@@ -17,6 +18,7 @@ const output = process.env.REVIEW_DIR || '/tmp/jeeta-inbox-review';
 const widths = (process.env.REVIEW_WIDTHS || '1440,390').split(',').map(Number);
 const selected = process.env.REVIEW_CASE;
 const theme = process.env.REVIEW_THEME || 'light';
+const language = process.env.REVIEW_LANGUAGE;
 fs.mkdirSync(output, { recursive: true });
 
 function fixture(file) {
@@ -26,7 +28,9 @@ function fixture(file) {
   return module.exports;
 }
 const { workspace, USER_ID } = fixture(path.join(panel, 'src/test/fixtures.ts'));
-const { inboxAnswers, inboxMe, conversation, context, person, journey, merge } = fixture(path.join(panel, 'src/test/inbox.ts'));
+const { inboxAnswers, inboxMe, conversation, context, person, journey, merge, platformInbox } = fixture(path.join(panel, 'src/test/inbox.ts'));
+// The workspace has the modules installed that a migrated one has, as the component tests assume.
+const { legacyModules } = fixture(path.join(panel, 'src/test/modules.ts'));
 const copy = value => structuredClone(value);
 const owner = { ...inboxMe, memberships: inboxMe.memberships.map(member => ({ ...member, permissions: [...member.permissions, 'calls.work', 'calls.manage'] })) };
 const rep = { ...owner, memberships: owner.memberships.map(member => ({ ...member, role_key: 'rep', permissions: ['workspace.read', 'inbox.work', 'calls.work'] })) };
@@ -75,7 +79,7 @@ function publicFixtures(extra = {}) {
   };
 }
 function defaults() {
-  return { ...copy(inboxAnswers), 'GET /api/auth/me': copy(owner), 'GET /api/workspace': workspace, 'GET /api/inbox/pending': copy(pending),
+  return { ...copy(inboxAnswers), 'GET /api/auth/me': copy(owner), 'GET /api/workspace': workspace, 'GET /api/workspace/modules': copy(legacyModules), 'GET /api/inbox/pending': copy(pending),
     'GET /api/inbox/journeys/journey-1/quotes': copy(quotes), 'GET /api/inbox/journeys/journey-1': { journey, events: [], notes: [], tasks: [], appointments: copy(appointments) },
     'GET /api/inbox/commissions': copy(commissionRows), 'GET /api/calls': [copy(call)], 'GET /api/calls/policy': copy(policy),
     'GET /api/calls/call-1': { call: copy(call), turns: [{ seq: 1, kind: { kind: 'utterance' }, text: 'Evet, buyurun.', at: call.started_at, meta: {} }, { seq: 2, kind: { kind: 'say', by: 'agent' }, text: 'Randevunuz yarın 14:00.', at: call.started_at, meta: { latency_ms: 950 } }] },
@@ -83,7 +87,8 @@ function defaults() {
 }
 
 const scenarios = [];
-const scenario = (name, url, overrides, run) => scenarios.push({ name, url, overrides, run });
+// `options.lang` is the case's language (else en); `options.tour` lets the module tour show.
+const scenario = (name, url, overrides, run, options = {}) => scenarios.push({ name, url, overrides, run, ...options });
 const exactButton = (page, name) => page.getByRole('button', { name, exact: true });
 async function focusReturns(page, trigger) {
   await page.waitForFunction(node => document.activeElement === node, await trigger.elementHandle(), { timeout: 2000 });
@@ -116,11 +121,10 @@ async function dialogCheck(ctx, trigger, submit, phrase) {
   return dialog;
 }
 
-scenario('queues-search-approvals', '/inbox', {}, async ctx => {
-  await ctx.capture('queues');
-  await exactButton(ctx.page, 'Awaiting approval').click();
-  await ctx.page.getByText('No reply awaits approval.').waitFor();
-  await ctx.capture('approvals-empty');
+scenario('platforms-search-approvals', '/inbox', {}, async ctx => {
+  await ctx.page.getByTestId('conversation-row').first().waitFor();
+  assert.equal(await ctx.page.getByTestId('approvals-control').count(), 0, 'No approvals control while nothing waits');
+  await ctx.capture('platforms');
   await ctx.page.getByLabel('Search people').fill('nobody');
   await ctx.page.getByText('No matching people.').waitFor();
   await ctx.capture('search-empty');
@@ -128,10 +132,70 @@ scenario('queues-search-approvals', '/inbox', {}, async ctx => {
   assert.equal(await ctx.page.getByLabel('Search people').inputValue(), '');
 });
 scenario('approvals-populated', '/inbox', { 'GET /api/inbox/pending': { ...pending, approvals: [{ outbox_id: 'held-1', conversation_id: 'conv-1', deadline: '2099-01-02T10:00:00Z' }] } }, async ctx => {
-  await exactButton(ctx.page, 'Awaiting approval').click();
+  await ctx.page.getByTestId('approvals-control').click();
   await ctx.page.getByTestId('approval').waitFor();
   await ctx.capture('approval-link');
   assert((await ctx.page.getByTestId('approval').getAttribute('href')).endsWith('/conv-1'));
+});
+// The inbox by platform, newest first (owner request 2026-12-04), in the owner's language: every
+// platform the server names, rows with their previews and state marks, one platform chosen and
+// kept across a reload, an empty connected platform, one not connected, the waiting filter and
+// the held replies' control.
+scenario('platforms-latest-first', '/inbox', platformInbox(), async ctx => {
+  const all = ctx.data['GET /api/inbox/conversations'];
+  const comments = new Set(['instagram_comment', 'facebook_comment']);
+  ctx.data['GET /api/inbox/conversations'] = ({ url }) => {
+    const platform = url.searchParams.get('platform');
+    const queue = url.searchParams.get('queue');
+    assert.equal(url.searchParams.get('order'), 'latest', 'The panel reads newest first');
+    return { ...all, items: all.items.filter(row => (!platform || (platform === 'comments' ? comments.has(row.channel) : row.channel === platform)) && (queue !== 'ours' || row.state === 'ours')) };
+  };
+  const platform = name => ctx.page.getByTestId('platform').filter({ hasText: new RegExp('^' + name) });
+  await ctx.page.getByTestId('conversation-row').nth(7).waitFor();
+  await ctx.page.locator('[data-tour-card]').waitFor();
+  await ctx.capture('tour');
+  await exactButton(ctx.page, 'Geç').click();
+  await ctx.page.locator('[data-tour-card]').waitFor({ state: 'detached' });
+  assert.deepEqual(await ctx.page.getByTestId('platform').allTextContents(), ['Tümü', 'WhatsApp', 'Instagram', 'Messenger', 'E-posta', 'SMS (Bağlı değil)', 'Telefon', 'Yorumlar', 'Web sohbeti']);
+  await ctx.page.getByText('Fotoğraf · Kırmızı olanından iki tane alabilir miyim?').waitFor();
+  ctx.checks.push('Tümü lists every platform in order; a photo previews as Fotoğraf');
+  await ctx.capture('all');
+  await platform('WhatsApp').click();
+  await ctx.page.waitForURL(/[?]platform=whats_app$/);
+  const rowsAre = count => ctx.page.waitForFunction(n => document.querySelectorAll('[data-testid="conversation-row"]').length === n, count);
+  await rowsAre(1);
+  await ctx.page.reload(); await rowsAre(1);
+  assert.equal(await platform('WhatsApp').getAttribute('aria-pressed'), 'true', 'The platform survives a reload');
+  ctx.checks.push('the chosen platform is kept in the address and read back after a reload');
+  await ctx.capture('whats-app');
+  await platform('Yorumlar').click(); await ctx.page.getByTestId('mark-held').waitFor();
+  await ctx.capture('comments');
+  await platform('Web sohbeti').click(); await rowsAre(1);
+  ctx.data['GET /api/inbox/conversations'] = { items: [], next_cursor: null };
+  await platform('Telefon').click(); await ctx.page.getByTestId('list-empty').waitFor();
+  await ctx.capture('connected-empty');
+  await platform('SMS').click(); await ctx.page.getByText('SMS bağlı değil.', { exact: false }).waitFor();
+  await ctx.capture('not-connected');
+  ctx.data['GET /api/inbox/conversations'] = ({ url }) => ({ ...all, items: all.items.filter(row => url.searchParams.get('queue') !== 'ours' || row.state === 'ours') });
+  await platform('Tümü').click(); await ctx.page.getByTestId('conversation-row').nth(7).waitFor();
+  await ctx.page.getByRole('button', { name: 'Yanıt bekleyenler', exact: true }).click();
+  await ctx.page.waitForURL(/[?]waiting=1$/);
+  await rowsAre(3);
+  await ctx.capture('waiting-only');
+  await ctx.page.getByRole('button', { name: 'Yanıt bekleyenler', exact: true }).click();
+  await ctx.page.getByTestId('approvals-control').click(); await ctx.page.getByTestId('approval').waitFor();
+  await ctx.capture('approvals');
+  await ctx.page.getByTestId('approval').click(); await ctx.page.waitForURL(/\/inbox\/conv-comment/);
+  ctx.data['GET /api/inbox/conversations/conv-comment'] = all.items.find(row => row.id === 'conv-comment');
+}, { lang: 'tr', tour: true });
+// The platforms' read fails: the list still works and the strip offers to read them again.
+scenario('platforms-read-error', '/inbox', {}, async ctx => {
+  const healthy = ctx.data['GET /api/inbox/platforms']; ctx.data['GET /api/inbox/platforms'] = failure();
+  await ctx.page.reload(); await ctx.page.getByTestId('conversation-row').first().waitFor();
+  const retry = ctx.page.getByRole('button', { name: 'Platforms did not load, try again', exact: true });
+  await retry.waitFor({ timeout: 15000 }); await ctx.capture('read-error');
+  ctx.data['GET /api/inbox/platforms'] = healthy; await retry.click();
+  await retry.waitFor({ state: 'detached' }); await ctx.capture('read-recovered');
 });
 scenario('thread-controls', '/inbox/conv-1', {}, async ctx => {
   await ctx.page.getByRole('textbox', { name: 'Your reply', exact: true }).waitFor();
@@ -408,7 +472,6 @@ for (const [name, url, key, setup] of [
   ['person', '/inbox?person=person-1', 'GET /api/inbox/people/person-1'], ['journey', '/inbox?person=person-1', 'GET /api/inbox/journeys/journey-1'],
   ['consents', '/inbox?person=person-1', 'GET /api/inbox/people/person-1/consents', page => openSection(page, 'Consent and suppressions')],
   ['quotes', '/inbox?person=person-1', 'GET /api/inbox/journeys/journey-1/quotes', page => openSection(page, 'Quotes')],
-  ['approvals', '/inbox', 'GET /api/inbox/pending', page => exactButton(page, 'Awaiting approval').click()],
   ['tasks', '/inbox?task=missing', 'GET /api/inbox/tasks'],
   ['commissions', '/inbox/commissions', 'GET /api/inbox/commissions'], ['merges', '/inbox/merges', 'GET /api/inbox/merges'],
   ['calls', '/calls', 'GET /api/calls'], ['policy', '/calls', 'GET /api/calls/policy'], ['call-detail', '/calls/call-1', 'GET /api/calls/call-1'], ['people', '/people', 'GET /api/inbox/people'],
@@ -435,7 +498,10 @@ for (const [name, url, key, value] of [['people', '/people', 'GET /api/inbox/peo
   for (const item of scenarios.filter(item => !selected || selected.split(',').some(name => item.name.includes(name)))) {
     for (const width of widths) {
       const page = await browser.newPage({ viewport: { width, height: width < 600 ? 844 : 1100 }, reducedMotion: 'reduce' });
-      await page.addInitScript(value => { localStorage.setItem('jeeta-panel-language', 'en'); localStorage.setItem('jeeta-panel-theme', value); }, theme);
+      await page.addInitScript(([lang, value, tourOff]) => {
+        localStorage.setItem('jeeta-panel-language', lang); localStorage.setItem('jeeta-panel-theme', value);
+        if (tourOff) localStorage.setItem(tourOff, '1');
+      }, [language || item.lang || 'en', theme, item.tour ? null : `jeeta.tour:${USER_ID}:off`]);
       page.setDefaultTimeout(6000);
       page.setDefaultNavigationTimeout(30000);
       const result = { case: item.name, width, theme, captures: [], checks: [], runtimeErrors: [], unhandledAPI: [] };
