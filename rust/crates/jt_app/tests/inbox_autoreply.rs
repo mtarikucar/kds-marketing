@@ -148,6 +148,9 @@ async fn turn_on_for(t: &T, capabilities: &[CapabilityId]) {
                 notify_email: None,
                 discount_preferred_pct: None,
                 discount_max_pct: None,
+                // No silence after a person wrote, as before it existed: the tests of the silence
+                // set it themselves.
+                person_quiet_minutes: Some(0),
             }),
         },
     )
@@ -450,6 +453,7 @@ async fn with_the_setting_off_or_the_standard_card_empty_nothing_runs() {
                 notify_email: None,
                 discount_preferred_pct: None,
                 discount_max_pct: None,
+                person_quiet_minutes: None,
             }),
         },
     )
@@ -2365,6 +2369,7 @@ async fn no_mailbox_or_the_setting_off_sends_nothing_and_keeps_nothing() {
                 notify_email: Some(false),
                 discount_preferred_pct: None,
                 discount_max_pct: None,
+                person_quiet_minutes: None,
             }),
         },
     )
@@ -4204,6 +4209,7 @@ async fn discount_policy(
                 notify_email: None,
                 discount_preferred_pct: preferred,
                 discount_max_pct: largest,
+                person_quiet_minutes: None,
             }),
         },
     )
@@ -6181,6 +6187,7 @@ async fn only_a_served_kind_can_be_turned_on() {
                 notify_email: None,
                 discount_preferred_pct: None,
                 discount_max_pct: None,
+                person_quiet_minutes: None,
             }),
         },
     )
@@ -8263,6 +8270,7 @@ async fn studio() -> (T, CapabilityId) {
                 notify_email: None,
                 discount_preferred_pct: None,
                 discount_max_pct: None,
+                person_quiet_minutes: None,
             }),
         },
     )
@@ -8813,4 +8821,262 @@ async fn the_last_attempt_may_hand_over_a_request_outside_the_standard() {
     for said in ["promises delivery tomorrow", "promises this week"] {
         assert!(note.contains(said), "{said}: {note}");
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// A person of the business is there: the assistant waits
+// ---------------------------------------------------------------------------------------------
+
+/// Sets how long the automatic replies stay silent after a person of the business wrote, in
+/// minutes (`None`: as never set, the default).
+async fn quiet(t: &T, minutes: Option<u32>) {
+    let ws = t.w.ws;
+    t.w.uow.edit(move |st| {
+        for s in &mut st.knowledge.settings {
+            if s.workspace_id == ws
+                && let Some(a) = s.auto_reply.as_mut()
+            {
+                a.person_quiet_minutes = minutes;
+            }
+        }
+    });
+}
+
+/// When the conversation on `cap`'s queue row is due, if it is.
+fn due_at(t: &T, cap: CapabilityId) -> Option<OffsetDateTime> {
+    let c = conversation_on(t, cap);
+    t.w.uow
+        .snapshot()
+        .auto_reply
+        .queue
+        .into_iter()
+        .find(|(_, q)| q.conversation_id == c.id)
+        .and_then(|(_, q)| q.due_at)
+}
+
+/// The day's first part: the customer asked, the assistant answered; at 16:16 the owner shared
+/// a story and wrote a line from the Instagram app; at 16:37 the customer laughed at it.
+async fn the_owner_wrote_at_16_16(minutes: Option<u32>) -> (T, CapabilityId) {
+    let (t, ig) = studio().await;
+    quiet(&t, minutes).await;
+    customer_writes(
+        &t,
+        ig,
+        "Q-1",
+        0,
+        "Merhaba, fotoğraftan figür yapıyor musunuz?",
+    )
+    .await;
+    t.model
+        .answer(reply("Evet, yapıyoruz 😊 Gerçekçi mi stilize mi olsun?"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(0)).await;
+    assert_eq!(
+        texts_sent(&t).len(),
+        1,
+        "the assistant's own message opens no silence"
+    );
+    business_shares_story(&t, ig, "Q-STORY", 600).await;
+    from_the_instagram_app(&t, ig, "Q-OWNER-1", 602, "Bunu da yeni bitirdik!").await;
+    customer_writes(&t, ig, "Q-2", 1860, "Komik olmuş").await;
+    customer_writes(&t, ig, "Q-3", 1862, "😂😂").await;
+    (t, ig)
+}
+
+/// The end of a silence of `minutes` after the owner's 16:16 line.
+fn silence_after_16_16(minutes: i64) -> OffsetDateTime {
+    FIXED_NOW_T + Duration::seconds(602) + Duration::minutes(minutes)
+}
+
+/// The day as it went, with the default silence: the owner wrote from the phone at 16:16, so
+/// the customer's 16:37 message gets no automatic answer at 16:37; the owner left it unanswered,
+/// so when the half hour ends (16:46) the assistant answers it.
+#[tokio::test]
+async fn after_the_owner_wrote_from_the_phone_the_assistant_waits_then_answers_what_is_left() {
+    let (t, ig) = the_owner_wrote_at_16_16(None).await;
+    let k = read::knowledge_get(&t.w.deps, &t.w.owner_ctx)
+        .await
+        .unwrap();
+    assert_eq!(k.rules.auto_reply.person_quiet_minutes, 30, "the default");
+    assert_eq!(due_at(&t, ig), Some(silence_after_16_16(30)));
+    job(&t, due(1862)).await;
+    assert_eq!(t.model.requests().len(), 1, "no automatic answer at 16:37");
+    t.meta.push_story(Ok(Some(media(JPEG))));
+    let answer = "Haha, çok sevindim 😄 Senin figürün için de bir fotoğraf gönderir misin?";
+    t.model.answer(reply(answer));
+    t.meta.push_send_text(accepted());
+    job(&t, silence_after_16_16(30) - Duration::seconds(1)).await;
+    assert_eq!(t.model.requests().len(), 1, "not before the silence ends");
+    job(&t, silence_after_16_16(30)).await;
+    assert_eq!(t.model.requests().len(), 2);
+    assert_eq!(texts_sent(&t).last().map(String::as_str), Some(answer));
+    assert!(t.w.entries("inbox.autoreply.needs_owner").is_empty());
+}
+
+/// The owner answered the customer within the silence (16:37:58, from the Instagram app): the
+/// conversation turns theirs, so when the silence ends the assistant sends nothing; the
+/// customer's next message waits half an hour from the owner's last line, and is answered then
+/// if the owner leaves it.
+#[tokio::test]
+async fn when_the_owner_answered_within_the_silence_the_assistant_sends_nothing() {
+    let (t, ig) = the_owner_wrote_at_16_16(Some(30)).await;
+    from_the_instagram_app(
+        &t,
+        ig,
+        "Q-OWNER-2",
+        1880,
+        "Yav benim yerime yabancı cevap veriyor",
+    )
+    .await;
+    assert_eq!(conversation_on(&t, ig).state, ConvState::Theirs);
+    job(&t, due(1862)).await;
+    job(&t, silence_after_16_16(30)).await;
+    assert_eq!(
+        t.model.requests().len(),
+        1,
+        "nothing after the owner answered"
+    );
+    assert!(texts_sent(&t).len() == 1);
+    assert!(reasons(&t, "inbox.autoreply.skipped").contains(&"not_ours".to_owned()));
+    // 16:39: the photo and its question wait for the owner, half an hour from 16:37:58.
+    instagram_item(
+        &t,
+        ig,
+        "Q-PHOTO",
+        1960,
+        false,
+        json!({ "attachments": [ { "type": "image", "payload": { "url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=INVENTED-Q" } } ] }),
+    )
+    .await;
+    customer_writes(&t, ig, "Q-4", 1969, "Şimdi görebiliyor musun fotoğrafı").await;
+    let until = FIXED_NOW_T + Duration::seconds(1880) + Duration::minutes(30);
+    assert_eq!(due_at(&t, ig), Some(until));
+    job(&t, due(1969)).await;
+    assert_eq!(t.model.requests().len(), 1);
+    t.meta.push_webhook_media(Ok(Some(media(JPEG))));
+    t.meta.push_story(Ok(Some(media(JPEG))));
+    let asks = "Evet, şimdi görüyorum 😊 Kimin figürü olacak ve ne zamana lazım?";
+    t.model.answer(reply(asks));
+    t.meta.push_send_text(accepted());
+    job(&t, until).await;
+    assert_eq!(t.model.requests().len(), 2);
+    assert_eq!(texts_sent(&t).last().map(String::as_str), Some(asks));
+}
+
+/// A run planned before the person's message came (an echo that arrives late) waits for the
+/// silence, uncounted, and the owner's later answer leaves it nothing to send.
+#[tokio::test]
+async fn a_run_due_before_a_late_echo_waits_for_the_silence() {
+    let (t, ig) = studio().await;
+    quiet(&t, Some(30)).await;
+    customer_writes(&t, ig, "L-1", 0, "Merhaba, fiyat alabilir miyim?").await;
+    // The owner's line was written before the customer's message but arrives after it.
+    let mut echo = meta_drafts("instagram_messaging")
+        .into_iter()
+        .find(|d| d.kind == jt_connector::EventKind::MessageEcho)
+        .unwrap();
+    let written = FIXED_NOW_T - Duration::seconds(5);
+    echo.payload["messaging"]["message"]["mid"] = json!("L-OWNER");
+    echo.payload["messaging"]["message"]["text"] = json!("Merhaba, hemen bakıyorum.");
+    echo.external_id = "L-OWNER".into();
+    echo.payload["occurred_at"] = json!(written.format(&Rfc3339).unwrap());
+    put_on(&t, ig, echo, FIXED_NOW_T + Duration::seconds(2)).await;
+    jobs::run_inbox_consume(&t.w.deps, consumed_at(2)).await;
+    assert_eq!(
+        conversation_on(&t, ig).state,
+        ConvState::Ours,
+        "not an answer"
+    );
+    job(&t, due(0)).await;
+    assert!(t.model.requests().is_empty());
+    assert_eq!(due_at(&t, ig), Some(written + Duration::minutes(30)));
+    assert!(reasons(&t, "inbox.autoreply.skipped").contains(&"person_present".to_owned()));
+    let row =
+        t.w.uow
+            .snapshot()
+            .auto_reply
+            .queue
+            .into_iter()
+            .map(|(_, q)| q)
+            .next()
+            .unwrap();
+    assert_eq!(row.attempts, 0, "the wait is no attempt");
+    t.model.answer(reply("Tabii, kimin figürü olacak?"));
+    t.meta.push_send_text(accepted());
+    job(&t, written + Duration::minutes(30)).await;
+    assert_eq!(texts_sent(&t), ["Tabii, kimin figürü olacak?"]);
+}
+
+/// With the silence at 0 the assistant answers the customer's 16:37 message at once, as before
+/// the silence existed.
+#[tokio::test]
+async fn with_no_silence_the_assistant_answers_at_once_as_before() {
+    let (t, ig) = the_owner_wrote_at_16_16(Some(0)).await;
+    assert_eq!(due_at(&t, ig), Some(due(1862)));
+    t.meta.push_story(Ok(Some(media(JPEG))));
+    t.model.answer(reply("Haha, çok sevindim 😄"));
+    t.meta.push_send_text(accepted());
+    job(&t, due(1862)).await;
+    assert_eq!(t.model.requests().len(), 2);
+    assert_eq!(texts_sent(&t).len(), 2);
+}
+
+/// TikTok's own automatic messages (a welcome message, an automatic reply) are no person's: they
+/// neither answer the customer nor open the silence. A message sent from the TikTok app does
+/// both.
+#[tokio::test]
+async fn tiktoks_automatic_messages_open_no_silence_and_its_apps_do() {
+    for (auto, waits) in [(Some("WELCOME_MESSAGE"), false), (None, true)] {
+        let mut t = setup_with(true, true).await;
+        let tt = tiktok_account(&mut t).await;
+        turn_on_for(&t, &[tt]).await;
+        quiet(&t, Some(30)).await;
+        tiktok_text(&t, tt, "m-1", true, "Merhaba", None, 0).await;
+        tiktok_text(&t, tt, "m-business", false, "Hoş geldiniz!", auto, 30).await;
+        let state = conversation_on(&t, tt).state;
+        assert_eq!(
+            state,
+            if waits {
+                ConvState::Theirs
+            } else {
+                ConvState::Ours
+            },
+            "{auto:?}"
+        );
+        tiktok_text(&t, tt, "m-2", true, "Fiyat nedir?", None, 60).await;
+        t.model.answer(reply("Merhaba, neyin fiyatını soruyorsun?"));
+        job(&t, due(60)).await;
+        assert_eq!(t.model.requests().len(), usize::from(!waits), "{auto:?}");
+        if waits {
+            assert_eq!(
+                due_at(&t, tt),
+                Some(FIXED_NOW_T + Duration::seconds(30) + Duration::minutes(30))
+            );
+        }
+    }
+}
+
+/// An automatic reply a person approved is the assistant's, not theirs: it opens no silence.
+#[tokio::test]
+async fn an_approved_automatic_reply_opens_no_silence() {
+    let t = setup().await;
+    quiet(&t, Some(30)).await;
+    require_approval(&t);
+    inbound(&t, 0, 0).await;
+    t.model.answer(reply("Merhaba!"));
+    job(&t, due(0)).await;
+    let row = t.w.uow.snapshot().inbox.outbox[0].clone();
+    t.meta.push_send_text(accepted());
+    public::approve(
+        &t.w.deps,
+        &at(&t.w.owner_ctx, due(0)),
+        row.id,
+        public::ApproveInput { text: None },
+    )
+    .await
+    .unwrap();
+    inbound(&t, 2, 60).await;
+    t.model.answer(reply("Tabii."));
+    job(&t, due(60)).await;
+    assert_eq!(t.model.requests().len(), 2, "answered at the settle time");
 }

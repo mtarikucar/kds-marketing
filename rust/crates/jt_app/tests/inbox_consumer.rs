@@ -3951,3 +3951,58 @@ async fn an_echo_with_a_link_preview_binds_to_the_send_it_echoes() {
     assert_eq!(outbound[0].external_id.as_deref(), Some("m_TEST-ECHO-1"));
     assert!(jt_testkit::fakes::media_of(&s, w.ws).is_empty());
 }
+
+/// What the business sent from the Messenger app after the customer's last message answers them,
+/// as the WhatsApp Business app's echo does: the conversation turns theirs, and the customer's
+/// message it answered leaves the agents' pending work.
+#[tokio::test]
+async fn an_app_echo_after_the_customers_message_answers_it() {
+    let w = world().await;
+    let c = cap(&w, "messenger").await;
+    let asked = put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        meta("messenger_messaging").remove(0),
+        0,
+    )
+    .await;
+    assert_eq!(run(&w).await.failed, 0);
+    assert_eq!(
+        w.uow.snapshot().inbox.conversations[0].state,
+        ConvState::Ours
+    );
+    // Left pending, as for an agent to answer.
+    w.uow.edit(move |s| {
+        for e in s.inbound_events.iter_mut() {
+            if e.event.id == asked {
+                e.event.processed_at = None;
+            }
+        }
+    });
+    put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        meta("messenger_messaging").remove(1),
+        1,
+    )
+    .await;
+    assert_eq!(run(&w).await.failed, 0);
+    let s = w.uow.snapshot();
+    let conv = &s.inbox.conversations[0];
+    assert_eq!(conv.state, ConvState::Theirs);
+    assert!(conv.last_outbound_at.is_some());
+    let echo = s
+        .inbox
+        .messages
+        .iter()
+        .find(|m| m.direction == Direction::Outbound)
+        .unwrap();
+    assert_eq!(echo.author, Author::System);
+    assert!(
+        s.inbound_events
+            .iter()
+            .any(|e| e.event.id == asked && e.event.processed_at.is_some())
+    );
+}

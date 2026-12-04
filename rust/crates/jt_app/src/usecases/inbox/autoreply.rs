@@ -21,13 +21,24 @@
 //!
 //! **When.** `mark_due` runs right after the inbound consumer committed a customer's message, in a
 //! transaction of its own: when the conversation may be served (`eligible`) it upserts the
-//! conversation's
-//! queue row, due [`AUTOREPLY_SETTLE`] after the last message and never later than
+//! conversation's queue row, due [`AUTOREPLY_SETTLE`] after the last message and never later than
 //! [`AUTOREPLY_SETTLE_MAX`] after the first. Shared history, the business app's own messages and
-//! other echoes schedule nothing. The `inbox_auto_reply` job ([`run`]) works each due row in
-//! three steps:
+//! other echoes schedule nothing.
 //!
-//! 1. **Locked.** Every condition again, then the capability's working hours (outside them the
+//! **A person of the business is there.** After a person of the business wrote in the
+//! conversation (in the panel, or from the WhatsApp Business app, the Instagram or TikTok app:
+//! `by_a_person`; never TikTok's own automatic messages or the automatic replies' own), the
+//! automatic replies stay silent in it for the owner's silence
+//! (`jt_knowledge::AutoReply::quiet_minutes`, 30 minutes unless set, 0 never): a customer's
+//! message in it is due when the silence ends (`quiet_until`), and a run that comes earlier waits
+//! for it, uncounted. Their message that answers the customer turns the conversation `theirs`
+//! (the panel, and every platform's echo: `consumer::echo`, `consumer::app_echo`), so when the
+//! silence ends nothing is sent; one the person left unanswered is answered then.
+//!
+//! The `inbox_auto_reply` job ([`run`]) works each due row in three steps:
+//!
+//! 1. **Locked.** Every condition again (and a person's silence), then the capability's working
+//!    hours (outside them the
 //!    owner is asked, `outside_active_hours`) and the day's limits
 //!    ([`PER_CONVERSATION_DAILY`], [`PER_WORKSPACE_DAILY`], [`WORKSPACE_DAILY_SPEND_MICRO_USD`],
 //!    counted from the runs over the capability's local day: `limit_*`). Then the request is
@@ -735,8 +746,9 @@ pub(crate) async fn mark_due_after(
 
 /// After a customer's message in conversation `id` is stored, in the consumer's transaction: when
 /// the conversation may be answered automatically, its queue row is due [`AUTOREPLY_SETTLE`] from
-/// `now`, but never later than [`AUTOREPLY_SETTLE_MAX`] after the burst's first message. Nothing
-/// without a model or with the setting off.
+/// `now`, but never later than [`AUTOREPLY_SETTLE_MAX`] after the burst's first message; and
+/// while a person of the business wrote in it within the owner's silence, not before that
+/// silence ends ([`quiet_until`]). Nothing without a model or with the setting off.
 pub(crate) async fn mark_due(
     deps: &Deps,
     r: &mut dyn TenantRepos,
@@ -797,8 +809,69 @@ pub(crate) async fn mark_due(
             row.attempts = 0;
         }
     }
-    row.due_at = Some((now + AUTOREPLY_SETTLE).min(row.first_at + AUTOREPLY_SETTLE_MAX));
+    let settled = (now + AUTOREPLY_SETTLE).min(row.first_at + AUTOREPLY_SETTLE_MAX);
+    // A person of the business wrote in it lately: not before their silence ends.
+    let quiet = quiet_until(r, &c, &auto, now).await?;
+    row.due_at = Some(quiet.map_or(settled, |until| until.max(settled)));
     r.auto_reply().queue_save(&row).await
+}
+
+/// When a person of the business last wrote in conversation `c`, among its latest
+/// [`MAX_INBOX_PAGE`](crate::ports::inbox::MAX_INBOX_PAGE) messages: a message of theirs in the
+/// panel, from the WhatsApp Business app, or from the platform's own app ([`by_a_person`]).
+/// TikTok's own automatic messages (`tiktok::automatic`), the automatic replies' own messages,
+/// and one a person approved (its outbox row names it automatic), are no person's.
+async fn person_wrote_at(
+    r: &mut dyn TenantRepos,
+    c: &Conversation,
+) -> Result<Option<OffsetDateTime>, AppError> {
+    let messages = r
+        .messages()
+        .recent(c.id, crate::ports::inbox::MAX_INBOX_PAGE)
+        .await?;
+    let automatic = super::tiktok::automatic(r, &c.kind_key, &messages).await?;
+    let persons: Vec<&Message> = messages
+        .iter()
+        .filter(|m| by_a_person(m, &c.kind_key, &automatic))
+        .collect();
+    if persons.is_empty() {
+        return Ok(None);
+    }
+    let ids: Vec<MessageId> = persons.iter().map(|m| m.id).collect();
+    let approved: Vec<MessageId> = r
+        .outbox()
+        .for_messages(&ids)
+        .await?
+        .into_iter()
+        .filter(|o| o.intent.get("auto_reply").is_some())
+        .map(|o| o.message_id)
+        .collect();
+    Ok(persons
+        .into_iter()
+        .filter(|m| !approved.contains(&m.id))
+        .map(|m| m.at)
+        .max())
+}
+
+/// Until when the automatic replies stay silent in conversation `c` at `now` (`auto`, the
+/// workspace's setting): the end of the owner's silence after a person of the business last
+/// wrote in it ([`AutoReply::quiet_minutes`] after [`person_wrote_at`]), while it is still ahead;
+/// `None` when it is over, no person wrote, or the silence is 0. The customer's message waits
+/// for it in the queue (its row due then): no sweep of its own.
+async fn quiet_until(
+    r: &mut dyn TenantRepos,
+    c: &Conversation,
+    auto: &AutoReply,
+    now: OffsetDateTime,
+) -> Result<Option<OffsetDateTime>, AppError> {
+    let minutes = auto.quiet_minutes();
+    if minutes == 0 {
+        return Ok(None);
+    }
+    Ok(person_wrote_at(r, c)
+        .await?
+        .map(|at| at + Duration::minutes(i64::from(minutes)))
+        .filter(|until| *until > now))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3278,6 +3351,28 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
             "an eligible conversation without its setting",
         ));
     };
+    // A person of the business wrote in it since the run was planned (an echo that came late, an
+    // answer while the row was due): the run waits for the end of their silence, uncounted, and
+    // its row is due then (`quiet_until`). By then the conversation is `theirs` if they answered
+    // the customer, and nothing is sent.
+    if let Some(until) = quiet_until(r.as_mut(), &c, &auto, now).await? {
+        let mut row = row;
+        row.due_at = Some(until);
+        row.lease_until = None;
+        row.attempts = 0;
+        r.auto_reply().queue_save(&row).await?;
+        record(
+            r.as_mut(),
+            ctx,
+            "inbox.autoreply.skipped",
+            "conversation",
+            id,
+            json!({ "reason": "person_present" }),
+        )
+        .await?;
+        r.commit().await?;
+        return Ok(Prepared::Done(Worked::Skipped));
+    }
     let capability = r
         .capabilities()
         .find(c.capability_id)

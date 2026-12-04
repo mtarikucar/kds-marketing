@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from '@/i18n/config';
 import tr from '@/i18n/tr.json';
+import en from '@/i18n/en.json';
 import type { KnowledgeOut } from '@/api/knowledge';
 import type { MeOut, NeedWake, WakesOut } from '@/api/types';
 import { me, repMe } from '@/test/fixtures';
@@ -1021,6 +1022,48 @@ describe('KnowledgePage automatic replies', () => {
     expect(writes(calls, 'PUT', '/api/knowledge/rules')[0].body).toMatchObject({
       auto_reply: { capability_ids: [WHATSAPP_ID], discount_preferred_pct: 5, discount_max_pct: 10 },
     });
+  });
+
+  it('saves how long the automatic reply waits after someone on the team writes, and refuses more than a day', async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(routes({ 'PUT /api/knowledge/rules': onRules }, { ...knowledge, rules: onRules }));
+    renderAt('/knowledge');
+    await page();
+    await user.click(screen.getByRole('button', { name: k.rules.editLabel }));
+    const dialog = await screen.findByRole('dialog', { name: k.rules.title });
+    const section = within(dialog).getByRole('region', { name: k.rules.dialog.autoReply });
+    const wait = within(section).getByLabelText(k.rules.dialog.quiet);
+    expect(wait).toHaveValue(30);
+    expect(wait).toHaveAccessibleDescription(k.rules.dialog.quietHelp);
+    await user.clear(wait);
+    await user.type(wait, '2000');
+    await user.click(within(dialog).getByRole('button', { name: k.save }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(k.rules.dialog.autoReplyInvalid);
+    expect(writes(calls, 'PUT', '/api/knowledge/rules')).toHaveLength(0);
+    await user.clear(wait);
+    await user.type(wait, '0');
+    await user.click(within(dialog).getByRole('button', { name: k.save }));
+    await waitFor(() => expect(writes(calls, 'PUT', '/api/knowledge/rules')).toHaveLength(1));
+    expect(writes(calls, 'PUT', '/api/knowledge/rules')[0].body).toMatchObject({
+      auto_reply: { capability_ids: [WHATSAPP_ID], person_quiet_minutes: 0 },
+    });
+  });
+
+  it('reads the wait in English too', async () => {
+    const user = userEvent.setup();
+    await i18n.changeLanguage('en');
+    try {
+      mockFetch(routes({}, { ...knowledge, rules: onRules }));
+      renderAt('/knowledge');
+      await screen.findByRole('heading', { level: 1, name: en.knowledge.title });
+      await user.click(await screen.findByRole('button', { name: en.knowledge.rules.editLabel }));
+      const dialog = await screen.findByRole('dialog', { name: en.knowledge.rules.title });
+      expect(within(dialog).getByLabelText(en.knowledge.rules.dialog.quiet)).toHaveValue(30);
+      expect(en.knowledge.rules.dialog.quiet).toBe('Wait after someone on your team writes');
+      expect(within(dialog).getByText('minutes')).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('tr');
+    }
   });
 
   it('shows no email line and no checkbox without a verified mailbox', async () => {

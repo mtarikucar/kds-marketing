@@ -4684,8 +4684,11 @@
         "discount": "Pazarlık indirimi",
         "discountPreferred": "tercihen %",
         "discountMax": "en fazla %",
+        "quiet": "Ekibinden biri yazınca bekle",
+        "quietMinutes": "dakika",
+        "quietHelp": "Sen ya da ekibinden biri bir sohbete yazınca (panelden ya da telefondaki uygulamadan) otomatik yanıt o sohbette bu kadar dakika susar. Süre dolduğunda müşterinin mesajı hâlâ yanıtsızsa onu yanıtlar; sen yanıtladıysan bir şey göndermez. 0 yazarsan hiç beklemez.",
         "autoReplyHelp": "Fiyatı nasıl vereceğini “Standart iş ve fiyat” kartına yaz. Standart dışı istekler sana gelir. Açıkken müşteri mesajları, fotoğrafları ve konuşmanın son iki belgesi (PDF, düz metin ya da CSV; Jeeta’nın kendi deposundan) yanıt için Anthropic’e (Claude) gönderilir. Sesli mesajlar, videolar ve diğer dosyalar gönderilmez.",
-        "autoReplyInvalid": "En az ve en çok tutarı yaz; en az, en çoktan büyük olamaz."
+        "autoReplyInvalid": "En az ve en çok tutarı yaz; en az, en çoktan büyük olamaz. Bekleme 0 ile 1440 dakika arasında olur."
       }
     },
     "goals": {

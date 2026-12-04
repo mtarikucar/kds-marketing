@@ -462,8 +462,7 @@ async fn a_refusal_is_read_with_its_category_and_an_allowed_message_has_none() {
         verdict.reason.as_deref(),
         Some("promises to look into it and write back")
     );
-    let requests = seen.requests.lock().unwrap();
-    let body: Value = serde_json::from_str(&requests[0].2).unwrap();
+    let body: Value = serde_json::from_str(&seen.requests.lock().unwrap()[0].2).unwrap();
     let schema = &body["tools"][0]["input_schema"];
     assert_eq!(schema["required"], json!(["allowed", "category", "reason"]));
     assert_eq!(

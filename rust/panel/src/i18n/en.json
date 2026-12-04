@@ -4684,8 +4684,11 @@
         "discount": "Bargaining discount",
         "discountPreferred": "preferably %",
         "discountMax": "at most %",
+        "quiet": "Wait after someone on your team writes",
+        "quietMinutes": "minutes",
+        "quietHelp": "When you or someone on your team writes in a conversation (in the panel or from the app on your phone), the automatic reply stays silent in it this many minutes. When the time is up and the customer's message is still unanswered, it answers; if you answered, it sends nothing. 0 means it never waits.",
         "autoReplyHelp": "Write in the “Standart iş ve fiyat” card how you price within the range. Requests outside the standard come to you. While it is on, customer messages, their photos and the conversation’s latest two documents (PDF, plain text or CSV, from Jeeta’s own store) are sent to Anthropic (Claude) to answer them. Voice messages, videos and other files are not sent.",
-        "autoReplyInvalid": "Enter both amounts; the lower one cannot be above the higher one."
+        "autoReplyInvalid": "Enter both amounts; the lower one cannot be above the higher one. The wait is 0 to 1440 minutes."
       }
     },
     "goals": {

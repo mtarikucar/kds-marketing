@@ -1707,6 +1707,15 @@ fn identity_key(
         &normalized,
     ))
 }
+/// The echo of what the business sent on Instagram, Messenger or TikTok (`event`, on `cap`):
+/// bound to a send of Jeeta's when it is one (the provider's id, or the receipt of a TikTok send
+/// whose answer was lost), else filed as the business's own message (`System`), its files
+/// recorded. One a person of the business sent from the platform's own app that is newer than
+/// the customer's last message answers them, as the WhatsApp Business app's echo does
+/// ([`app_echo`]): the conversation turns `theirs` (its activity moves, so a planned or running
+/// automatic reply is dropped) and the customer's messages it answered leave `events.pending`
+/// ([`settle_answered`]). TikTok's own automatic messages (`tiktok::is_automatic`) answer
+/// nothing: no person wrote them.
 async fn echo(
     deps: &Deps,
     ctx: &Ctx,
@@ -1820,6 +1829,18 @@ async fn echo(
     if deleted {
         r.inbound_events().mask_unsent(event.id).await?;
         return Ok("unsent");
+    }
+    // A person answered from the platform's app: the conversation is theirs, as from the phone.
+    if inserted.is_some() && !super::tiktok::is_automatic(&event.payload) {
+        let at = activity_at(event);
+        let answered = conv.state == ConvState::Ours
+            && conv.last_inbound_at.is_some_and(|inbound| at >= inbound);
+        if answered {
+            r.conversations()
+                .update_state(conv.id, ConvState::Theirs, Some(at))
+                .await?;
+            settle_answered(ctx, r, cap, conv.id, at).await?;
+        }
     }
     // What the business sent from the Instagram or Messenger app: its files, fetched by the media
     // job from the addresses the echo names.
@@ -2827,11 +2848,13 @@ async fn app_edit(
 /// How many of a conversation's latest messages [`settle_answered`] looks through.
 const ANSWERED_SCAN: u32 = 50;
 
-/// The customer's messages of conversation `conv` that the business answered from the phone (at
-/// or before `answered_at`) and that still wait in `events.pending`, marked processed: the owner
-/// replied, so no agent is put to them afterwards (owner decision 2026-11-03: the conversation
-/// goes `theirs` and the agent stays out). Each is found by its `wamid`, among the latest
-/// [`ANSWERED_SCAN`] messages; one already processed keeps its time.
+/// The customer's messages of conversation `conv` that the business answered from the phone or
+/// the platform's app (at or before `answered_at`) and that still wait in `events.pending`,
+/// marked processed: the owner replied, so no agent is put to them afterwards (owner decision
+/// 2026-11-03: the conversation goes `theirs` and the agent stays out). Each is found by its
+/// provider id (a `wamid`, a `mid`, or a TikTok message's id under its event's prefix,
+/// `tiktok::event_external_id`), among the latest [`ANSWERED_SCAN`] messages; one already
+/// processed keeps its time.
 async fn settle_answered(
     ctx: &Ctx,
     r: &mut dyn TenantRepos,
@@ -2846,10 +2869,13 @@ async fn settle_answered(
         if m.direction != Direction::Inbound || m.at > answered_at {
             continue;
         }
-        if let Some(e) = r
-            .inbound_events()
-            .find_external(Provider::Meta, wamid)
-            .await?
+        let provider = if cap.kind_key == super::tiktok::KIND {
+            Provider::Tiktok
+        } else {
+            Provider::Meta
+        };
+        let key = super::tiktok::event_external_id(&cap.kind_key, wamid);
+        if let Some(e) = r.inbound_events().find_external(provider, &key).await?
             && e.processed_at.is_none()
             && e.capability_id == Some(cap.id)
         {

@@ -200,6 +200,8 @@ function AutoReplyField({
   onNotify,
   discount,
   onDiscount,
+  quiet,
+  onQuiet,
   invalid,
 }: {
   auto: AutoReplyView;
@@ -213,6 +215,8 @@ function AutoReplyField({
   onNotify: (on: boolean) => void;
   discount: [number, number];
   onDiscount: (discount: [number, number]) => void;
+  quiet: number;
+  onQuiet: (minutes: number) => void;
   invalid: boolean;
 }) {
   const { t } = useTranslation();
@@ -269,6 +273,26 @@ function AutoReplyField({
           />
         </div>
       )}
+      {on && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Label htmlFor="knowledge-quiet">{t('knowledge.rules.dialog.quiet')}</Label>
+          <Input
+            id="knowledge-quiet"
+            className="w-20"
+            type="number"
+            min={0}
+            max={MAX_QUIET_MINUTES}
+            value={quiet}
+            disabled={!auto.available}
+            aria-describedby="knowledge-quiet-help"
+            onChange={(e) => onQuiet(wholeNumber(e.target.value))}
+          />
+          <span>{t('knowledge.rules.dialog.quietMinutes')}</span>
+          <p id="knowledge-quiet-help" className="w-full text-caption text-muted-foreground">
+            {t('knowledge.rules.dialog.quietHelp')}
+          </p>
+        </div>
+      )}
       {on && <p className="text-caption text-muted-foreground">{t('knowledge.rules.dialog.autoReplyHelp')}</p>}
       {on && auto.notify.available && (
         <label className="flex items-center gap-2 text-sm">
@@ -283,9 +307,17 @@ function AutoReplyField({
 
 /** A percent field's value: a whole number, 0 when empty. */
 function percent(raw: string): number {
+  return wholeNumber(raw);
+}
+
+/** A number field's value: a whole number, 0 when empty or below 0. */
+function wholeNumber(raw: string): number {
   const n = Math.trunc(Number(raw));
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
+
+/** The longest silence after a person of the business wrote, in minutes (`jt_knowledge::MAX_PERSON_QUIET_MINUTES`). */
+const MAX_QUIET_MINUTES = 1440;
 
 /** Whether two lists hold the same ids, in any order. */
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
@@ -331,6 +363,7 @@ function RulesDialog({ rules, open, onOpenChange }: { rules: RulesOut; open: boo
   const [autoInvalid, setAutoInvalid] = useState(false);
   const [notify, setNotify] = useState(true);
   const [discount, setDiscount] = useState<[number, number]>([0, 0]);
+  const [quiet, setQuiet] = useState(30);
   const showMessage = !!base.message_cap || base.metered;
 
   const save = useKnowledgeMutation(
@@ -360,6 +393,7 @@ function RulesDialog({ rules, open, onOpenChange }: { rules: RulesOut; open: boo
     setAutoMax(from.auto_reply.price?.max_minor ?? null);
     setNotify(from.auto_reply.notify.on);
     setDiscount([from.auto_reply.discount_preferred_pct, from.auto_reply.discount_max_pct]);
+    setQuiet(from.auto_reply.person_quiet_minutes);
   };
 
   // The rules as read each time the dialog opens; a later read leaves the person's edits alone.
@@ -388,7 +422,8 @@ function RulesDialog({ rules, open, onOpenChange }: { rules: RulesOut; open: boo
     const autoBad =
       (autoIds.length > 0 && (autoMin === null || autoMax === null || autoMin <= 0 || autoMin > autoMax)) ||
       discount[1] > 50 ||
-      discount[0] > discount[1];
+      discount[0] > discount[1] ||
+      quiet > MAX_QUIET_MINUTES;
     setInvalid(adMissing || msgMissing);
     setAutoInvalid(autoBad);
     if (adMissing || msgMissing || autoBad) return;
@@ -423,6 +458,9 @@ function RulesDialog({ rules, open, onOpenChange }: { rules: RulesOut; open: boo
         discount_preferred_pct: discount[0],
         discount_max_pct: discount[1],
       };
+    }
+    if (quiet !== stored.person_quiet_minutes) {
+      input.auto_reply = { ...(input.auto_reply ?? { capability_ids: autoIds }), person_quiet_minutes: quiet };
     }
     save.mutate(input);
   };
@@ -508,6 +546,8 @@ function RulesDialog({ rules, open, onOpenChange }: { rules: RulesOut; open: boo
               onNotify={setNotify}
               discount={discount}
               onDiscount={setDiscount}
+              quiet={quiet}
+              onQuiet={setQuiet}
               invalid={autoInvalid}
             />
           )}

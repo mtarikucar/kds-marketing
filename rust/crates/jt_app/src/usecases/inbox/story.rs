@@ -19,7 +19,7 @@
 //! at once in the process; a look beyond them is `UPSTREAM_UNAVAILABLE` `story_busy`.
 //!
 //! An agent over MCP is never shown a story. The automatic replies' model is shown a story a
-//! customer replied to or one shared in the chat, read the same way ([`story_address`],
+//! customer replied to or one shared in the chat, read the same way (`story_address`,
 //! `MessagingSender::fetch_story`) in memory for one answer and never kept (`autoreply`).
 //!
 //! No log line, ledger entry or error names an address or a story's bytes: codes only.

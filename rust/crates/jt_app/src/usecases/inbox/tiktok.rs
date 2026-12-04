@@ -343,6 +343,16 @@ pub(crate) async fn media_refused(
     Ok(matches!(latest(r, c).await?, Some((_, Some(false)))))
 }
 
+/// Whether stored event payload `payload` is one of TikTok's own automatic messages (a welcome
+/// message, an automatic reply: its `auto_message_type`), which no person of the business wrote.
+/// `false` for any other event, of any provider.
+pub(crate) fn is_automatic(payload: &Value) -> bool {
+    is_dm(payload)
+        && payload["auto_message_type"]
+            .as_str()
+            .is_some_and(|t| !t.is_empty())
+}
+
 /// Which of `messages` (of a conversation of kind `kind_key`) TikTok wrote on the business's
 /// behalf: its automatic messages (a welcome message, an automatic reply: `auto_message_type`, as
 /// their stored events say), which no person of the business wrote. None for another kind.
@@ -369,11 +379,7 @@ pub(crate) async fn automatic(
         else {
             continue;
         };
-        if is_dm(&event.payload)
-            && event.payload["auto_message_type"]
-                .as_str()
-                .is_some_and(|t| !t.is_empty())
-        {
+        if is_automatic(&event.payload) {
             out.push(m.id);
         }
     }

@@ -156,6 +156,9 @@ pub struct AutoReplyView {
     /// The bargaining discount, in percent: the preferred step and the largest (0: none).
     pub discount_preferred_pct: u8,
     pub discount_max_pct: u8,
+    /// How long, in minutes, the automatic replies stay silent in a conversation after a person
+    /// of the business wrote in it (0: never; `AutoReply::quiet_minutes`).
+    pub person_quiet_minutes: u32,
 }
 
 /// The automatic replies' orders as the rules show them (`inbox::autoreply`, its orders).
@@ -445,6 +448,10 @@ fn rules_view(
             .collect(),
         discount_preferred_pct: s.auto_reply.as_ref().map_or(0, |a| a.discount().0),
         discount_max_pct: s.auto_reply.as_ref().map_or(0, |a| a.discount().1),
+        person_quiet_minutes: s.auto_reply.as_ref().map_or(
+            jt_knowledge::DEFAULT_PERSON_QUIET_MINUTES,
+            jt_knowledge::AutoReply::quiet_minutes,
+        ),
         notify: {
             let mailbox = crate::usecases::inbox::notices::mailbox(capabilities);
             NotifyView {
