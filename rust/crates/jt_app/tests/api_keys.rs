@@ -802,10 +802,21 @@ async fn whoami_reports_the_actor_role_and_permissions() {
     let principal = api_keys::authenticate(&t.w.deps, &key.plaintext)
         .await
         .unwrap();
-    let connection_id = AgentConnectionId::new_v7();
+    let connection_id = agents::register_initialize(
+        &t.w.deps,
+        &principal,
+        agents::ClientInfo {
+            name: "probe".into(),
+            version: "1".into(),
+            protocol_version: "2025-11-25".into(),
+        },
+        T0,
+    )
+    .await
+    .unwrap();
     let ctx = api_keys::ctx_for_agent(&principal, connection_id, T0);
 
-    let me = agents::whoami(&ctx).unwrap();
+    let me = agents::whoami(&t.w.deps, &ctx).await.unwrap();
     assert_eq!(
         me,
         WhoAmI {
@@ -816,6 +827,7 @@ async fn whoami_reports_the_actor_role_and_permissions() {
             workspace_id: t.ws,
             role_key: Some("owner".into()),
             permissions: vec!["workspace.read".into(), "ledger.read".into()],
+            credential: agents::Credential::ApiKey { api_key_id: key.id },
         }
     );
     let wire: Value = serde_json::to_value(&me).unwrap();
@@ -824,16 +836,21 @@ async fn whoami_reports_the_actor_role_and_permissions() {
         wire["permissions"],
         json!(["workspace.read", "ledger.read"])
     );
+    assert_eq!(wire["credential"]["kind"], "api_key");
 
-    let human = agents::whoami(&t.owner_ctx).unwrap();
+    let human = agents::whoami(&t.w.deps, &t.owner_ctx).await.unwrap();
     assert_eq!(human.actor, Actor::Human { user_id: t.owner });
     assert_eq!(human.role_key.as_deref(), Some("owner"));
     assert_eq!(human.permissions.len(), Permission::all().len());
+    assert_eq!(human.credential, agents::Credential::Session);
 
     // It needs `workspace.read`, from a user as from an agent.
     let mut blind = ctx.clone();
     blind.permissions.remove(&Permission::WorkspaceRead);
-    assert_forbidden_permission(&agents::whoami(&blind).unwrap_err(), "workspace.read");
+    assert_forbidden_permission(
+        &agents::whoami(&t.w.deps, &blind).await.unwrap_err(),
+        "workspace.read",
+    );
 }
 
 #[tokio::test]
@@ -1029,4 +1046,53 @@ async fn record_tool_call_counts_the_call_and_ledgers_it() {
     .await
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::Internal);
+}
+
+/// The MCP endpoint's OAuth grants over the in-memory fake: the contract PostgreSQL keeps too
+/// (`jt_testkit::mcp_oauth_contract`).
+#[tokio::test]
+async fn an_oauth_grant_lives_and_ends_as_the_contract_says() {
+    jt_testkit::mcp_oauth_contract::grant_lifecycle(Arc::new(InMemoryUow::new())).await;
+}
+
+#[tokio::test]
+async fn a_rotated_refresh_token_is_honoured_briefly_as_the_contract_says() {
+    jt_testkit::mcp_oauth_contract::refresh_grace(Arc::new(InMemoryUow::new())).await;
+}
+
+#[tokio::test]
+async fn lost_refresh_responses_are_survived_as_the_contract_says() {
+    jt_testkit::mcp_oauth_contract::lost_responses_are_survived_over_many_rotations(Arc::new(
+        InMemoryUow::new(),
+    ))
+    .await;
+}
+
+#[tokio::test]
+async fn two_refresh_branches_in_use_revoke_the_grant_as_the_contract_says() {
+    jt_testkit::mcp_oauth_contract::two_branches_in_use_revoke_the_grant(Arc::new(
+        InMemoryUow::new(),
+    ))
+    .await;
+}
+
+#[tokio::test]
+async fn oauth_tokens_stay_bounded_as_the_contract_says() {
+    jt_testkit::mcp_oauth_contract::tokens_stay_bounded(Arc::new(InMemoryUow::new())).await;
+}
+
+#[tokio::test]
+async fn an_approval_sweeps_old_codes_and_abandoned_grants_as_the_contract_says() {
+    jt_testkit::mcp_oauth_contract::approval_sweeps_old_codes_and_abandoned_grants(Arc::new(
+        InMemoryUow::new(),
+    ))
+    .await;
+}
+
+#[tokio::test]
+async fn revoking_an_oauth_grant_deletes_its_codes_and_tokens_as_the_contract_says() {
+    jt_testkit::mcp_oauth_contract::revocation_deletes_codes_and_tokens(Arc::new(
+        InMemoryUow::new(),
+    ))
+    .await;
 }

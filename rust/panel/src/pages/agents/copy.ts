@@ -108,7 +108,14 @@ const tr = {
   command: 'Claude Code komutu',
   otherClient: 'Başka bir istemci',
   mcpUrl: 'MCP adresi',
-  otherClients: 'Bu adres, “streamable HTTP” taşıması ve “Authorization: Bearer <anahtar>” başlığıyla bağlanır. claude.ai bağlayıcıları (OAuth) henüz desteklenmiyor.',
+  otherClients: 'Bu adres, “streamable HTTP” taşıması ve “Authorization: Bearer <anahtar>” başlığıyla bağlanır.',
+  claudeAi: 'claude.ai (web, masaüstü, mobil) anahtar istemez: Claude’da Settings → Connectors → Add custom connector ile bu adres eklenir, Jeeta’daki onay sayfasında çalışma alanı ve izinler seçilir. Bağlayıcı burada, kendi satırında görünür.',
+  connectorBadge: '{client} bağlayıcısı · {host}',
+  connectorTitle: 'Bağlayıcı',
+  connectorApproved: '{who} {when} onayladı.',
+  connectorApprovedSomeone: '{when} onaylandı.',
+  connectorAddress: 'Adresi: {url}',
+  connectorRevokeBody: '{name} bağlayıcısının erişimi kesilecek; yeniden bağlanmak için Claude’da yeniden onay gerekir. Bu geri alınamaz.',
   close: 'Kapat',
 };
 
@@ -210,7 +217,14 @@ const en: typeof tr = {
   command: 'Claude Code command',
   otherClient: 'Another client',
   mcpUrl: 'MCP address',
-  otherClients: 'This address connects with the “streamable HTTP” transport and an “Authorization: Bearer <key>” header. claude.ai connectors (OAuth) are not supported yet.',
+  otherClients: 'This address connects with the “streamable HTTP” transport and an “Authorization: Bearer <key>” header.',
+  claudeAi: 'claude.ai (web, desktop, mobile) needs no key: in Claude, Settings → Connectors → Add custom connector takes this address, and Jeeta’s approval page asks for the workspace and permissions. The connector then shows here, on a row of its own.',
+  connectorBadge: '{client} connector · {host}',
+  connectorTitle: 'Connector',
+  connectorApproved: 'Approved by {who} {when}.',
+  connectorApprovedSomeone: 'Approved {when}.',
+  connectorAddress: 'Address: {url}',
+  connectorRevokeBody: 'The {name} connector loses its access; reconnecting needs a new approval in Claude. This cannot be undone.',
   close: 'Close',
 };
 

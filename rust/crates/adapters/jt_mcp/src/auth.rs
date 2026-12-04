@@ -1,11 +1,24 @@
-//! Bearer-key authentication in front of the MCP service.
+//! Bearer authentication in front of the MCP service: an API key or an OAuth access token.
 //!
-//! Every request to the MCP endpoint must carry `Authorization: Bearer jt_live_…`. The key is
-//! resolved by `api_keys::authenticate` before the request reaches the MCP layer; a missing,
-//! malformed, unknown or revoked key is answered `401` with the structured error
-//! `{"code":"UNAUTHENTICATED","message":"invalid api key","details":{}}` and nothing else
-//! happens. On success the [`AgentPrincipal`] is put into the request's extensions, where the
-//! MCP handler finds it (rmcp hands the handler the request's `http::request::Parts`).
+//! Every request to the MCP endpoint (`/mcp`, or a workspace's own `/mcp/w/<slug>`) must carry
+//! `Authorization: Bearer <credential>`. A bearer starting with the access-token prefix
+//! (`jt_oat_`), when the deployment has an authorization server ([`crate::McpState::with_oauth`]),
+//! is resolved by `mcp_oauth::authenticate_access`, which needs the token's grant to fit the
+//! resource the request names; every other bearer is resolved by `api_keys::authenticate`
+//! exactly as before OAuth (`invalid api key` when it is not a usable key). Both resolve to the same
+//! [`AgentPrincipal`] (an access token through the API key row backing its grant), so every tool,
+//! gate, ledger entry and session binding behaves alike. On a workspace's own endpoint an API key
+//! must also be that workspace's.
+//!
+//! A missing, malformed, unknown, expired, revoked or misbound credential is answered `401` with
+//! the structured error (`invalid token` for an OAuth token, `invalid api key` otherwise, as
+//! before OAuth) and nothing else
+//! happens; never a fallback to anonymous. With an authorization server the answer carries the
+//! challenge `WWW-Authenticate: Bearer resource_metadata="<the resource's metadata URL>"` (plus
+//! `error="invalid_token"` when a credential was presented), from which a client starts OAuth
+//! discovery; without one, a bare `Bearer`. On success the principal is put into the request's
+//! extensions, where the MCP handler finds it (rmcp hands the handler the request's
+//! `http::request::Parts`).
 //!
 //! The same check binds sessions to keys ([`crate::sessions`]): a response that carries a new
 //! `Mcp-Session-Id` binds that session to the request's key, a `DELETE` drops the binding, and a
@@ -15,11 +28,12 @@
 //! through, so a client whose binding is gone re-initialises.
 
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, Method, header};
+use axum::http::{HeaderMap, HeaderValue, Method, header};
 use axum::middleware::Next;
 use axum::response::Response;
-use jt_app::error::AppError;
+use jt_app::error::{AppError, ErrorCode};
 use jt_app::usecases::api_keys::{self, AgentPrincipal};
+use jt_app::usecases::mcp_oauth::{self, INVALID_TOKEN, WORKSPACE_RESOURCE_PREFIX};
 
 use crate::McpState;
 use crate::errors::http_error;
@@ -33,20 +47,19 @@ pub const SESSION_HEADER: &str = "mcp-session-id";
 /// unknown.
 pub const UNKNOWN_SESSION: &str = "unknown session";
 
-/// Authenticates the request's bearer key, keeps sessions to their own key, and stores the
-/// principal in the request's extensions; or answers `401` (`500` when the key cannot be
-/// checked at all), or `404` for a session id that is not bound to this key.
-pub async fn require_api_key(
+/// Authenticates the request's bearer credential, keeps sessions to their own key, and stores
+/// the principal in the request's extensions; or answers `401` with the challenge (`500` when the
+/// credential cannot be checked at all), or `404` for a session id that is not bound to this key.
+pub async fn require_credential(
     State(state): State<McpState>,
     mut req: Request,
     next: Next,
 ) -> Response {
-    let Some(bearer) = bearer_token(req.headers()) else {
-        return http_error(AppError::unauthenticated(INVALID_KEY));
-    };
-    let principal = match api_keys::authenticate(&state.deps, bearer).await {
+    let path = req.uri().path().to_owned();
+    let presented = bearer_token(req.headers()).is_some();
+    let principal = match authenticate(&state, req.headers(), &path).await {
         Ok(principal) => principal,
-        Err(err) => return http_error(err),
+        Err(err) => return challenge(&state, &path, presented, err),
     };
     let key = principal.api_key_id;
     let session = session_id(req.headers()).map(str::to_owned);
@@ -67,6 +80,65 @@ pub async fn require_api_key(
     }
     if deleting && let Some(id) = &session {
         state.sessions().forget(id);
+    }
+    resp
+}
+
+/// The principal behind the request's bearer credential at `path`: an API key (on a workspace's
+/// own endpoint, only that workspace's), else an OAuth access token bound to the resource at
+/// `path`.
+async fn authenticate(
+    state: &McpState,
+    headers: &HeaderMap,
+    path: &str,
+) -> Result<AgentPrincipal, AppError> {
+    let Some(bearer) = bearer_token(headers) else {
+        return Err(AppError::unauthenticated(INVALID_KEY));
+    };
+    // Only a bearer shaped as an access token takes the OAuth path: every other one is answered
+    // exactly as before OAuth existed (`invalid api key`).
+    if let Some(server) = state.oauth()
+        && bearer.starts_with(mcp_oauth::ACCESS_PREFIX)
+    {
+        let Some(resource) = server.resource_at(path) else {
+            return Err(AppError::unauthenticated(INVALID_TOKEN));
+        };
+        return mcp_oauth::authenticate_access(server, &state.deps, bearer, &resource).await;
+    }
+    let principal = api_keys::authenticate(&state.deps, bearer).await?;
+    if let Some(slug) = path.strip_prefix(WORKSPACE_RESOURCE_PREFIX) {
+        let mut repos = state.deps.uow.tenant(principal.workspace_id).await?;
+        let own = repos.workspace().get().await?.slug;
+        repos.commit().await?;
+        if own != slug {
+            return Err(AppError::unauthenticated(INVALID_KEY));
+        }
+    }
+    Ok(principal)
+}
+
+/// The answer to a request whose credential was refused with `err` at `path`: the structured
+/// error, and for `401` with an authorization server, the challenge naming the resource's
+/// metadata (and `error="invalid_token"` when a credential was presented).
+fn challenge(state: &McpState, path: &str, presented: bool, err: AppError) -> Response {
+    let unauthenticated = err.code == ErrorCode::Unauthenticated;
+    let mut resp = http_error(err);
+    if unauthenticated && let Some(server) = state.oauth() {
+        // Named from a valid resource only, never from the raw path (which may hold a `"`): a path
+        // that is not one falls back to the plain endpoint's document.
+        let resource_path = if server.resource_at(path).is_some() {
+            path
+        } else {
+            mcp_oauth::MCP_RESOURCE_PATH
+        };
+        let metadata = server.resource_metadata_url(resource_path);
+        let mut value = format!("Bearer resource_metadata=\"{metadata}\"");
+        if presented {
+            value.push_str(", error=\"invalid_token\"");
+        }
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            resp.headers_mut().insert(header::WWW_AUTHENTICATE, value);
+        }
     }
     resp
 }

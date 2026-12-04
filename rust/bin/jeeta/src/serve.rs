@@ -26,14 +26,17 @@ use axum::Router;
 use axum::middleware;
 use jt_app::error::ErrorCode;
 use jt_app::gate::StrategyGate;
-use jt_app::ports::connectors::PlatformAppConfig;
+use jt_app::ports::connectors::{PlatformAppConfig, Url};
 use jt_app::std_impls::{Argon2Hasher, RandTokenGen, SystemClock, UuidV7Gen};
 use jt_app::usecases::capabilities::UowChannelCatalog;
 use jt_app::usecases::jobs::Job;
+use jt_app::usecases::mcp_oauth::{ClientTrust, OAuthServer};
 use jt_app::usecases::strategy::NoopArchivedHook;
 use jt_app::usecases::{Deps, platform};
 use jt_mcp::{LOOPBACK_HOSTS, McpState};
-use jt_outbound::{Egress, EgressTenantHosts, FIXED_HOSTS, rebuild_tenant_hosts};
+use jt_outbound::{
+    Egress, EgressClientDocuments, EgressTenantHosts, FIXED_HOSTS, rebuild_tenant_hosts,
+};
 use jt_panel_http::AppState;
 use jt_pg::{PgJobLock, PgStrategyGate, PgUnitOfWork};
 use jt_seal::AesSecretBox;
@@ -411,7 +414,14 @@ fn app_with_probes(
         readiness,
     );
     let signals = deps.ops_signals.clone();
-    let mcp = McpState::new(deps, gate).with_allowed_hosts(mcp_hosts(&config.allowed_hosts));
+    let mut mcp = McpState::new(deps, gate).with_allowed_hosts(mcp_hosts(&config.allowed_hosts));
+    if let Some(base) = config.apps.public_base_url() {
+        mcp = mcp.with_oauth(oauth_server(
+            &base,
+            &config.oauth_client_hosts,
+            config.oauth_client_ids.as_deref(),
+        ));
+    }
     jt_panel_http::router(panel)
         .merge(jt_mcp::http_service(mcp))
         .merge(jt_webhook::router(hooks))
@@ -420,10 +430,25 @@ fn app_with_probes(
         // The panel's router sets them on its own responses already (idempotently); this
         // covers the MCP endpoint and the webhook gate too.
         .layer(middleware::from_fn(jt_panel_http::security_headers))
+        .layer(middleware::from_fn(net::peer_address))
         .layer(middleware::from_fn_with_state(
             signals,
             crate::ops::access_log,
         ))
+}
+
+/// The MCP endpoint's OAuth authorization server at the public address `base`, trusting
+/// `client_hosts` to serve client metadata documents, or, when `client_ids` are pinned, only
+/// those exact clients (both already validated by the configuration), fetched through an egress
+/// client of its own that reaches those hosts (and, pinned, those URLs) only.
+fn oauth_server(base: &Url, client_hosts: &[String], client_ids: Option<&[String]>) -> OAuthServer {
+    let documents = EgressClientDocuments::new(client_hosts, client_ids)
+        .expect("JEETA_OAUTH_CLIENT_HOSTS and JEETA_OAUTH_CLIENT_IDS were validated");
+    let trust = match client_ids {
+        Some(ids) => ClientTrust::Ids(ids.to_vec()),
+        None => ClientTrust::Hosts(client_hosts.to_vec()),
+    };
+    OAuthServer::new(base, trust, Arc::new(documents))
 }
 
 /// The `Host` values the MCP endpoint accepts: the loopback names, plus the configured public
@@ -460,12 +485,15 @@ async fn serve(
     on_signal: impl FnOnce() + Send + 'static,
 ) -> Result<()> {
     let (stop, stopped) = oneshot::channel::<()>();
-    let server = axum::serve(net::TimedListener::new(listener, net::WRITE_TIMEOUT), app)
-        .with_graceful_shutdown(async move {
-            // A dropped sender stops the server too.
-            let _ = stopped.await;
-        })
-        .into_future();
+    let server = axum::serve(
+        net::TimedListener::new(listener, net::WRITE_TIMEOUT),
+        app.into_make_service_with_connect_info::<net::Peer>(),
+    )
+    .with_graceful_shutdown(async move {
+        // A dropped sender stops the server too.
+        let _ = stopped.await;
+    })
+    .into_future();
     let mut server = tokio::spawn(server);
 
     tokio::select! {
@@ -734,6 +762,75 @@ mod tests {
             assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
             assert_eq!(body["code"], "NOT_FOUND", "{path}");
         }
+    }
+
+    /// With a public address the one router is the MCP endpoint's OAuth server: the discovery
+    /// documents are JSON with the configured origin (never the panel's page, never the request's
+    /// `Host`), and `/mcp` answers a missing credential with the challenge naming its metadata.
+    /// Without one there is no OAuth: the documents are structured `404`s and the challenge is
+    /// the bare `Bearer` it always was.
+    #[tokio::test]
+    async fn the_oauth_documents_and_challenge_follow_the_public_address() {
+        let config = test_config(&[(config::PUBLIC_BASE_URL, "https://jeeta.example")]);
+        let app = app(test_deps(), Arc::new(NoStrategyYet), &config);
+        for path in [
+            "/.well-known/oauth-protected-resource/mcp",
+            "/.well-known/oauth-protected-resource",
+        ] {
+            let req = Request::get(path)
+                .header(header::HOST, "evil.example")
+                .body(Body::empty())
+                .unwrap();
+            let (status, _, body) = call(&app, req).await;
+            assert_eq!(status, StatusCode::OK, "{path}");
+            assert_eq!(body["resource"], "https://jeeta.example/mcp");
+            assert_eq!(
+                body["authorization_servers"],
+                json!(["https://jeeta.example"])
+            );
+        }
+        let req = Request::get("/.well-known/oauth-authorization-server")
+            .body(Body::empty())
+            .unwrap();
+        let (status, _, body) = call(&app, req).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["issuer"], "https://jeeta.example");
+        assert_eq!(body["client_id_metadata_document_supported"], json!(true));
+        let resp = app
+            .clone()
+            .oneshot(mcp_initialize("localhost:8080", "bad"))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            resp.headers()[header::WWW_AUTHENTICATE],
+            "Bearer resource_metadata=\"https://jeeta.example/.well-known/oauth-protected-resource/mcp\", error=\"invalid_token\""
+        );
+
+        let bare = app_without_public_address();
+        let req = Request::get("/.well-known/oauth-authorization-server")
+            .body(Body::empty())
+            .unwrap();
+        let (status, _, body) = call(&bare, req).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some("NOT_FOUND"))
+        );
+        let resp = bare
+            .oneshot(mcp_initialize("localhost:8080", "bad"))
+            .await
+            .unwrap();
+        assert_eq!(resp.headers()[header::WWW_AUTHENTICATE], "Bearer");
+    }
+
+    /// The router of a deployment without a public address (the fake apps name one by default).
+    fn app_without_public_address() -> Router {
+        let mut deps = test_deps();
+        deps.apps = Arc::new(FakeAppConfig {
+            public_base_url: None,
+            ..FakeAppConfig::default()
+        });
+        app(deps, Arc::new(NoStrategyYet), &test_config(&[]))
     }
 
     /// The webhook gate is merged into the one router outside the panel's checks (a provider

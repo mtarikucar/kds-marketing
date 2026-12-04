@@ -16,6 +16,27 @@ advertised). **The other 87 are reachable** through those two — see
 This guide is for the person setting the connector up for a workspace, not
 for the engineer who built it.
 
+## Two ways to connect (the Rust server)
+
+The live server (`rust/`) takes two kinds of credential on the same MCP endpoint,
+`https://jeetagrowth.com/mcp`, and both lead to the same agent inside Jeeta:
+
+- **An API key** (`Authorization: Bearer jt_live_…`), issued on the panel's Agents page: for
+  Claude Code, Codex and any client that can set a header. The rest of this guide describes
+  the older system's key path (`mk_live_…`, `/api/mcp`); on the Rust server the key is
+  `jt_live_…` and the path `/mcp` (see `rust/README.md`, "Bir ajanı MCP'ye bağlama").
+- **An OAuth connector**, for claude.ai, Claude Desktop and Claude mobile, which cannot send a
+  static key: add the address as a custom connector, approve it on Jeeta's consent page, done.
+  See [mcp-oauth-connector.md](./mcp-oauth-connector.md).
+
+How they relate: an approved connector is backed by an API key row of its own, issued by the
+person who approved it, with the permissions they chose. It therefore acts exactly as a key
+that person issued: the same tools, the same permission checks against their current role, the
+same strategy and workspace-status gates, the same ledger entries, and the same row on the
+Agents page, where **Erişimi kes** ends either. `jeeta.agent.whoami` tells them apart
+(`credential.kind`: `api_key` or `oauth`). A connection works in one workspace; for another, add
+the connector again with that workspace's own address, `https://jeetagrowth.com/mcp/w/<slug>`.
+
 ## Status — read this before you start
 
 - **The end-to-end path has been run live** (2026-07-29), against the app on a

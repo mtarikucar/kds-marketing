@@ -6,8 +6,9 @@
 //! - Files under `/assets/` carry content hashes in their names and are sent with
 //!   [`ASSET_CACHE`]; a missing asset is a `404`, never the index, so a stale page cannot cache
 //!   HTML under a script's name.
-//! - Paths of the API, MCP and health endpoints ([`is_reserved`]) never reach the panel: they
-//!   are a structured `404` when no route matched them.
+//! - Paths of the API, MCP, OAuth and health endpoints and every `/.well-known/` document
+//!   ([`is_reserved`]) never reach the panel: they are a structured `404` when no route matched
+//!   them.
 //! - A path with a segment longer than a file name can be ([`names_too_long`]) is a structured
 //!   `404` too: no file answers it, and the file services would answer it with a `500`.
 
@@ -29,8 +30,20 @@ pub const PAGE_CACHE: &str = "no-cache";
 pub const ASSET_CACHE: &str = "public, max-age=31536000, immutable";
 /// Where the content-hashed files live.
 pub const ASSETS_PREFIX: &str = "/assets/";
-/// Path prefixes that belong to the server, not the panel.
-const RESERVED: &[&str] = &["/api", "/mcp", "/healthz", "/readyz", "/metrics"];
+/// Path prefixes that belong to the server, not the panel: the API, the MCP endpoint (and every
+/// workspace's own, `/mcp/w/<slug>`), the probes, every well-known document (the OAuth discovery
+/// documents among them) and the OAuth server's authorization and token endpoints. The panel's
+/// own `/oauth/consent` and `/oauth/callback/*` pages are not among them.
+const RESERVED: &[&str] = &[
+    "/api",
+    "/mcp",
+    "/healthz",
+    "/readyz",
+    "/metrics",
+    "/.well-known",
+    "/oauth/authorize",
+    "/oauth/token",
+];
 /// The longest file name a path segment can name, in bytes (`NAME_MAX`).
 const MAX_NAME_BYTES: usize = 255;
 
@@ -121,12 +134,32 @@ mod tests {
             "/api/x",
             "/mcp",
             "/mcp/x",
+            "/mcp/w/acme",
             "/healthz",
             "/healthz/x",
+            "/.well-known",
+            "/.well-known/oauth-authorization-server",
+            "/.well-known/oauth-protected-resource/mcp/w/acme",
+            "/.well-known/openid-configuration",
+            "/.well-known/anything",
+            "/oauth/authorize",
+            "/oauth/token",
+            "/oauth/token/x",
         ] {
             assert!(is_reserved(path), "{path}");
         }
-        for path in ["/", "/apis", "/team", "/mcpx", "/healthzz", "/assets/api"] {
+        for path in [
+            "/",
+            "/apis",
+            "/team",
+            "/mcpx",
+            "/healthzz",
+            "/assets/api",
+            "/oauth/consent",
+            "/oauth/callback/meta",
+            "/oauth/authorized",
+            "/well-known",
+        ] {
             assert!(!is_reserved(path), "{path}");
         }
     }

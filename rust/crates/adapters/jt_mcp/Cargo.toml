@@ -36,6 +36,9 @@ jt_testkit = { workspace = true, features = ["panel"] }
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
 tower = { workspace = true, features = ["util"] }
 async-trait.workspace = true
+# `oauth_flow.rs`: the panel's consent routes in the same router, and the redirects' queries.
+jt_panel_http.workspace = true
+url.workspace = true
 
 [lints]
 workspace = true

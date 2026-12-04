@@ -165,7 +165,7 @@ export function AgentsPage() {
         open={revoking !== null}
         onOpenChange={(open) => !open && setRevoking(null)}
         title={copy('revokeTitle')}
-        description={revoking ? copy('revokeBody', { name: revoking.name }) : undefined}
+        description={revoking ? copy(revoking.key?.oauth ? 'connectorRevokeBody' : 'revokeBody', { name: revoking.name }) : undefined}
         confirmLabel={copy('revoke')}
         cancelLabel={copy('cancel')}
         tone="danger"

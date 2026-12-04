@@ -347,6 +347,9 @@ impl TenantRepos for SpyTenant {
     fn notices(&mut self) -> &mut dyn jt_app::ports::notices::NoticeRepo {
         self.inner.notices()
     }
+    fn mcp_oauth(&mut self) -> &mut dyn jt_app::ports::mcp_oauth::McpOAuthRepo {
+        self.inner.mcp_oauth()
+    }
 
     async fn commit(self: Box<Self>) -> Result<(), AppError> {
         self.spy.push("commit");

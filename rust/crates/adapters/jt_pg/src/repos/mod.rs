@@ -34,6 +34,7 @@ mod hypotheses;
 pub(crate) mod inbox;
 mod knowledge;
 pub(crate) mod ledger;
+pub(crate) mod mcp_oauth;
 pub(crate) mod memberships;
 pub(crate) mod notices;
 mod oauth_pending;

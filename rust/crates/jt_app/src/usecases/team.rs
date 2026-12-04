@@ -362,7 +362,8 @@ pub async fn set_role(
 /// `CONFLICT` ("cannot remove the last owner", `details.reason = "last_owner"`).
 ///
 /// One tenant transaction sets the status `Removed`, revokes every active API key the removed
-/// user issued in this workspace (an invitation has none), and writes `team.remove` (payload
+/// user issued in this workspace (an invitation has none), revokes the OAuth grants those keys
+/// back (codes and tokens deleted, `oauth.revoke` each), and writes `team.remove` (payload
 /// `user_id`, `role_key`, `previous_status`, and `revoked_api_key_ids` in id order).
 ///
 /// Then a second, user-level transaction revokes the removed user's live sessions whose current
@@ -390,6 +391,26 @@ pub async fn remove(deps: &Deps, ctx: &Ctx, membership_id: MembershipId) -> Resu
     if let Some(user) = target.user_id {
         super::inbox::context::departure(deps, repos.as_mut(), ctx, user).await?;
     }
+    // The person's OAuth grants are locked before their keys, the order every OAuth path keeps.
+    let mut grants = Vec::new();
+    if let Some(user_id) = target.user_id {
+        let keys: Vec<_> = repos
+            .api_keys()
+            .list()
+            .await?
+            .into_iter()
+            .filter(|k| k.issued_by == user_id && k.status == crate::ports::ApiKeyStatus::Active)
+            .map(|k| k.id)
+            .collect();
+        for key in keys {
+            if let Some(g) = repos.mcp_oauth().grant_by_key(key).await?
+                && let Some(g) = repos.mcp_oauth().grant_lock(g.id).await?
+                && g.revoked_at.is_none()
+            {
+                grants.push(g);
+            }
+        }
+    }
     repos.memberships().remove(membership_id).await?;
     let revoked_api_key_ids = match target.user_id {
         Some(user_id) => {
@@ -400,6 +421,11 @@ pub async fn remove(deps: &Deps, ctx: &Ctx, membership_id: MembershipId) -> Resu
         }
         None => Vec::new(),
     };
+    // The connections the person approved over OAuth go with their keys: each grant is revoked,
+    // its codes and tokens deleted and `oauth.revoke` written, in this transaction.
+    for grant in &grants {
+        super::mcp_oauth::revoke_grant(repos.as_mut(), ctx, grant).await?;
+    }
     repos
         .ledger()
         .append(ledger_entry(

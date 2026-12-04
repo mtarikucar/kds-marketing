@@ -106,6 +106,20 @@ impl ApiKeyRepo for PgTenantRepos {
         records.into_iter().map(ApiKeyRecord::into_row).collect()
     }
 
+    async fn find(&mut self, id: ApiKeyId) -> Result<Option<ApiKeyRow>, AppError> {
+        let ws = self.workspace_id();
+        let record: Option<ApiKeyRecord> = sqlx::query_as(
+            "select id, workspace_id, name, prefix, key_hash, scopes, issued_by, status, \
+             created_at, last_used_at, revoked_at from api_keys where workspace_id = $1 and id = $2",
+        )
+        .bind(ws.as_uuid())
+        .bind(id.as_uuid())
+        .fetch_optional(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "find API key"))?;
+        record.map(ApiKeyRecord::into_row).transpose()
+    }
+
     async fn revoke(&mut self, id: ApiKeyId, at: OffsetDateTime) -> Result<(), AppError> {
         let ws = self.workspace_id();
         let done = sqlx::query(

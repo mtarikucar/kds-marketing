@@ -104,11 +104,21 @@ function Details({ agent, ledger, onRevoke }: { agent: Agent; ledger: LedgerEntr
             <ConnectAgent missingKey={copy('keyShownOnce')} />
           </Group>
         ) : null}
-        {key && (
+        {key?.oauth ? (
+          <Group title={copy('connectorTitle')}>
+            <p>{copy('connectorBadge', { client: key.oauth.client_name, host: key.oauth.client_host })}</p>
+            <p className="text-muted-foreground" title={formatDateTime(key.oauth.approved_at, lang)}>
+              {key.oauth.approved_by_name
+                ? copy('connectorApproved', { who: key.oauth.approved_by_name, when: formatRelative(key.oauth.approved_at, lang) })
+                : copy('connectorApprovedSomeone', { when: formatRelative(key.oauth.approved_at, lang) })}
+            </p>
+            <p className="text-caption text-muted-foreground [overflow-wrap:anywhere]">{copy('connectorAddress', { url: key.oauth.resource })}</p>
+          </Group>
+        ) : key ? (
           <Group title={copy('keyTitle')}>
             <p className="text-muted-foreground"><span className="font-mono text-caption">{key.prefix}…</span> · {copy('keyIssued', { when: formatDateTime(key.created_at, lang) })}</p>
           </Group>
-        )}
+        ) : null}
         {onRevoke && <Button size="sm" variant="ghost" className="-ms-3 text-danger hover:text-danger" onClick={onRevoke}>{copy('revoke')}</Button>}
       </div>
     </div>
@@ -155,6 +165,7 @@ export function AgentRow({ agent, now, expanded, onToggle, manage, onRevoke, led
           <span aria-hidden="true" className={cn('mt-2 h-2 w-2 shrink-0 rounded-full', dot)} />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className={cn('block font-medium [overflow-wrap:anywhere]', !live && 'text-muted-foreground')}>{agent.name}</span>
+            {key?.oauth && <span className="text-xs font-medium text-muted-foreground [overflow-wrap:anywhere]">{copy('connectorBadge', { client: key.oauth.client_name, host: key.oauth.client_host })}</span>}
             {key && live && <span className="line-clamp-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">{doesText(copy, key.scopes)}</span>}
             {state && <span id={`${panel}-state`} className={cn('text-sm [overflow-wrap:anywhere]', stays ? 'font-medium text-danger' : 'text-foreground')}>{state}</span>}
           </span>
@@ -162,8 +173,9 @@ export function AgentRow({ agent, now, expanded, onToggle, manage, onRevoke, led
         </button>
         {live && (
           <div className="ms-auto flex min-w-0 max-w-full flex-wrap items-start justify-end gap-2">
-            {wake && !refused && <RunNowButton wake={wake} now={now} />}
-            {wake && !wake.address && manage && !editing && (
+            {wake && !refused && !key?.oauth && <RunNowButton wake={wake} now={now} />}
+            {/* A connector is reached by its own client, never woken through an address. */}
+            {wake && !wake.address && manage && !editing && !key?.oauth && (
               <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>{copy('wakeNone')}</Button>
             )}
             {agent.group === 'unused' && onRevoke && <Button size="sm" variant="ghost" onClick={onRevoke}>{copy('revoke')}</Button>}

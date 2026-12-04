@@ -451,6 +451,9 @@ pub static CATALOG: &[UseCase] = &[
     panel_only("auth.login", Exempt, ("POST", "/api/auth/login"), Write),
     panel_only("auth.logout", Exempt, ("POST", "/api/auth/logout"), Write),
     panel_only("auth.me", Exempt, ("GET", "/api/auth/me"), Read),
+    // The MCP endpoint's OAuth consent page (`usecases::mcp_oauth`): a person's, never an agent's.
+    panel_only("auth.oauth_request", Exempt, ("GET", "/api/oauth/requests/{handle}"), Read),
+    panel_only("auth.oauth_decide", Exempt, ("POST", "/api/oauth/requests/{handle}/decision"), Write),
     panel_only("billing.status", Exempt, ("GET", "/api/billing"), Read),
     panel_only("billing.activate", Exempt, ("POST", "/api/billing/activate"), Write),
     twin("billing.report_payment", Exempt, "jeeta.billing.report_payment", ("POST", "/api/billing/payments"), Write),

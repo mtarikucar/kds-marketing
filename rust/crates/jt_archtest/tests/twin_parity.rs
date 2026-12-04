@@ -3,8 +3,8 @@
 //!
 //! - `agents.whoami`: the same seeded user asks `GET /api/whoami` with their panel session and
 //!   `jeeta.agent.whoami` with an API key they issued. Workspace, role and permissions are
-//!   identical; only the actor differs, by design: the human in the panel, the agent on the
-//!   human's authority over MCP.
+//!   identical; only the actor and the credential differ, by design: the human with a session in
+//!   the panel, the agent on the human's authority with an API key over MCP.
 //! - `strategy.get`: after an approval, `GET /api/strategy` and `jeeta.strategy.get` answer the
 //!   same JSON, field for field: the knowledge base's compatibility projection (design
 //!   2026-11-19 §5.4), with the owner's card and rules edits in it at once.
@@ -290,8 +290,17 @@ async fn whoami_answers_the_same_over_the_panel_and_mcp() {
     assert_eq!(fields(&human), fields(&agent));
     assert_eq!(
         fields(&human),
-        ["actor", "permissions", "role_key", "workspace_id"]
+        [
+            "actor",
+            "credential",
+            "permissions",
+            "role_key",
+            "workspace_id"
+        ]
     );
+    // Only the actor and the credential differ: a session for the person, the key for the agent.
+    assert_eq!(human["credential"], json!({ "kind": "session" }));
+    assert_eq!(agent["credential"]["kind"], "api_key");
     for field in ["workspace_id", "role_key", "permissions"] {
         assert_eq!(human[field], agent[field], "{field}");
     }

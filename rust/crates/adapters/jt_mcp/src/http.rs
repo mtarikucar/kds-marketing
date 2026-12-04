@@ -1,4 +1,6 @@
-//! The streamable HTTP endpoint: rmcp's service at [`MCP_PATH`], behind the bearer-key check.
+//! The streamable HTTP endpoint: rmcp's service at [`MCP_PATH`] and at each workspace's own
+//! [`WORKSPACE_MCP_PATH`], behind the bearer check, beside the OAuth server's documents and
+//! endpoints ([`crate::oauth`]).
 
 use std::sync::Arc;
 
@@ -8,16 +10,20 @@ use rmcp::transport::streamable_http_server::session::local::LocalSessionManager
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
 
 use crate::McpState;
-use crate::auth::require_api_key;
+use crate::auth::require_credential;
 use crate::handler::McpHandler;
 
 /// Where the MCP endpoint is served.
 pub const MCP_PATH: &str = "/mcp";
+/// Where each workspace's own MCP endpoint is served: the same service, a resource of its own
+/// for OAuth (consent locked to that workspace), and only that workspace's credentials.
+pub const WORKSPACE_MCP_PATH: &str = "/mcp/w/{slug}";
 
-/// The MCP endpoint at [`MCP_PATH`]: every request is authenticated by its bearer key first
-/// ([`crate::auth`]), then served by rmcp's streamable HTTP transport, with a session per
-/// client that initialises (and stateless serving for clients that do not). The router has no
-/// fallback, so the binary can merge it with the panel's.
+/// The MCP endpoint at [`MCP_PATH`] and [`WORKSPACE_MCP_PATH`]: every request is authenticated
+/// by its bearer credential first ([`crate::auth`]), then served by rmcp's streamable HTTP
+/// transport, with a session per client that initialises (and stateless serving for clients that
+/// do not); and the OAuth server's routes ([`crate::oauth::router`]). The router has no fallback,
+/// so the binary can merge it with the panel's.
 pub fn http_service(state: McpState) -> Router {
     let config = StreamableHttpServerConfig::default()
         .with_max_request_body_bytes(280_000_000)
@@ -29,6 +35,11 @@ pub fn http_service(state: McpState) -> Router {
         config,
     );
     Router::new()
-        .route_service(MCP_PATH, service)
-        .route_layer(middleware::from_fn_with_state(state, require_api_key))
+        .route_service(MCP_PATH, service.clone())
+        .route_service(WORKSPACE_MCP_PATH, service)
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_credential,
+        ))
+        .merge(crate::oauth::router(state))
 }

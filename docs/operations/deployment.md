@@ -131,6 +131,8 @@ JEETA_PANEL_DIR=/opt/jeeta/current/panel
 JEETA_COOKIE_SECURE=true
 JEETA_ALLOWED_HOSTS=<public-host>
 JEETA_PUBLIC_BASE_URL=https://<public-host>
+JEETA_OAUTH_CLIENT_HOSTS=claude.ai
+# Once the real connection works: JEETA_OAUTH_CLIENT_IDS=<the client_id URLs>
 JEETA_LOG_FORMAT=json
 JEETA_LOG=info,rmcp=warn
 JEETA_JOBS_ENABLED=true
@@ -145,25 +147,57 @@ even without an app. FileStore boot requires an existing absolute private
 directory with no symlink components and a public HTTPS origin. Keep the directory inside the unit's
 `ReadWritePaths=/var/lib/jeeta`.
 
-Fill `JEETA_DATABASE_URL`, the key, positive `JEETA_PRICE_MINOR`, three uppercase
-ASCII letters in `JEETA_PRICE_CURRENCY` and nonblank `JEETA_BANK_INSTRUCTIONS`
-(1–4096 UTF-8 bytes). Configure provider apps as complete groups: Meta ID/secret/
-verify token; Instagram ID/secret; X client ID/secret. Optional Meta configuration
-IDs and Graph version require the Meta group. The template comments reflect each
-current validation rule. Leave unused provider groups unset.
+The public origin is also the issuer of the MCP endpoint's OAuth authorization server
+([`usecases::mcp_oauth`](../../rust/crates/jt_app/src/usecases/mcp_oauth.rs)): the discovery
+documents, the authorization and token endpoints and every `resource_metadata` challenge are
+built from it, never from the request's `Host`. Without it there is no OAuth: the documents
+answer `404` and API keys keep working.
 
-Remove `JEETA_ALLOW_SUPERUSER` and `JEETA_ALLOW_TEST_LOOPBACK` in production.
-Keep `rmcp=warn` to avoid logging MCP session identifiers. Never log passwords,
-keys, authorization headers, activation codes, payment reference text, tenant
-bodies or secret-bearing URLs. Journald retention concerns operational logs;
-messages, publication evidence and audit ledger retain their separate indefinite
-retention. Activation policy is fixed at **8 alphanumerics / 72 h / 5 attempts**.
+Which OAuth clients are trusted:
+
+- `JEETA_OAUTH_CLIENT_IDS` (optional): the exact `client_id` URLs, comma-separated (`https`, no
+  user information, port, query or fragment; anything else stops the start). When set, only
+  these are clients, nothing else is ever fetched, and `JEETA_OAUTH_CLIENT_HOSTS` is not used.
+  **Production should pin them once the real connection has been made**, e.g.
+  `JEETA_OAUTH_CLIENT_IDS=https://claude.ai/oauth/mcp-oauth-client-metadata,https://claude.ai/oauth/claude-code-client-metadata`.
+- `JEETA_OAUTH_CLIENT_HOSTS` (default `claude.ai`), used while no ids are pinned: public host
+  names whose `https` document URLs are accepted as clients.
+
+Either way a client's Client ID Metadata Document is fetched through an egress client of its own
+that reaches only those hosts (16 KiB at most, 5 s, no redirect, 30 fetches of new documents a
+minute; refreshing one already held is not counted) and must declare only redirect URIs that are
+`https` on its own host, or loopback. Valid documents are kept in memory for 5 minutes and stand in
+for 24 hours when their host cannot be reached; a client definitely refused (a 4xx, or a document
+that is not valid) is remembered for a minute and logged once with its host and path, while a host
+that cannot be reached is never remembered as a refusal. The outbound firewall
+must let the server reach the trusted hosts on 443.
+
+The OAuth endpoints are rate limited per caller address. Behind Cloudflare and the host's Nginx
+the application sees every connection from loopback, so it takes the caller from Cloudflare's
+`CF-Connecting-IP` header, and only when the connection comes from this machine. A caller that
+reaches Nginx directly could write any address there, so Nginx sets the header itself: its
+`real_ip` module believes `CF-Connecting-IP` only from Cloudflare's published ranges
+(<https://www.cloudflare.com/ips>) and forwards the address it settled on. Production includes
+this snippet at server level, beside the other `proxy_set_header` lines, in every site that
+proxies to the application (`/etc/nginx/snippets/jeeta-cloudflare-realip.conf`; refresh the ranges
+when Cloudflare changes them). Nginx gives a `location` the server's `proxy_set_header` lines only
+when the location sets none of its own: a location that sets any must include the snippet's last
+line again, or a direct caller's header passes through there.
+
+```nginx
+set_real_ip_from 173.245.48.0/20;   # one line per range Cloudflare publishes, IPv4 and IPv6
+real_ip_header CF-Connecting-IP;
+proxy_set_header CF-Connecting-IP $remote_addr;
+```
 
 ## TLS proxy and integrated request limits
 
 Terminate TLS at the reverse proxy and forward to `127.0.0.1:8080`. Route panel
-assets and fallback pages, `/api/`, `/mcp`, webhook paths and signed `/files/`
-transport to the **same release**. Preserve the intended public `Host` (including
+assets and fallback pages, `/api/`, `/mcp` (and every workspace's own `/mcp/w/<slug>`),
+`/.well-known/` (the OAuth discovery documents), `/oauth/authorize`, `/oauth/token`,
+webhook paths and signed `/files/` transport to the **same release**; a proxy or CDN rule that
+answers `/.well-known/` itself, caches it, or sends it to a static site breaks Claude's
+connector sign-in. Preserve the intended public `Host` (including
 port when configured), request method, path, raw query, body, cookies, bearer
 headers and webhook signature headers. Restrict accepted public hosts at the
 proxy; do not replace the host with the upstream loopback address. Keep upstream
@@ -443,6 +477,34 @@ What is lost: the rows of those files (the down deletes them). Their messages ke
 shows as text with no file; their kept bytes go with the file store's daily sweep of files no row
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
+
+### Release note: MCP OAuth 0064 (going back to the release before it)
+
+`0064_mcp_oauth` adds four tables: the MCP endpoint's pending OAuth authorization requests
+(`mcp_oauth_requests`, platform-wide) and, per workspace with forced row-level security, the
+grants people approved (`mcp_oauth_grants`), their authorization codes (`mcp_oauth_codes`) and
+their tokens (`mcp_oauth_tokens`). It changes the schema only: no existing row is written, moved
+or removed (125 tables). A grant is backed by an ordinary `api_keys` row no bearer can present.
+The release before has no OAuth, does not read the tables, and its migrator refuses a database
+holding 0064 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, and only with the owner's review, as the
+schema owner from a checkout of this release, in one transaction (before 0063's, when going back
+further):
+
+```sql
+begin;
+\i rust/migrations/0064_mcp_oauth.down.sql
+delete from _sqlx_migrations where version = 64;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 63 applied.
+
+What is lost: every Claude connector approved since stops working (the release before answers
+its tokens `401`, and its discovery paths serve the panel's page again); the API key rows behind
+the grants are revoked by the down, so the Agents page lists them as revoked keys. Pending
+requests, codes and tokens go with their tables. API keys are untouched.
 
 ### Release note: email files 0063 (going back to the release before it)
 

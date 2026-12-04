@@ -37,6 +37,7 @@ pub mod knowledge;
 pub mod mail_files;
 pub mod material_productions;
 pub mod materials;
+pub mod mcp_oauth;
 pub mod message_media;
 pub mod notices;
 pub mod outreach;
@@ -618,6 +619,8 @@ pub trait ApiKeyRepo: Send + Sync {
     /// A `row.workspace_id` other than the bundle's is `INTERNAL`.
     async fn insert(&mut self, row: ApiKeyRow) -> Result<(), AppError>;
     async fn list(&mut self) -> Result<Vec<ApiKeyRow>, AppError>;
+    /// The key `id`, if it is this workspace's.
+    async fn find(&mut self, id: ApiKeyId) -> Result<Option<ApiKeyRow>, AppError>;
     /// Sets the status to `Revoked` and `revoked_at` to `at`. An unknown id is `NOT_FOUND`.
     async fn revoke(&mut self, id: ApiKeyId, at: OffsetDateTime) -> Result<(), AppError>;
     /// Revokes, with `revoked_at = at`, every `Active` key `user_id` issued in this workspace,
@@ -1837,6 +1840,8 @@ pub trait TenantRepos: Send + Sync {
     fn auto_reply(&mut self) -> &mut dyn reply_model::AutoReplyRepo;
     /// The owner's email notices (`0049_owner_notices`).
     fn notices(&mut self) -> &mut dyn notices::NoticeRepo;
+    /// The MCP endpoint's OAuth grants, codes and tokens (`0064_mcp_oauth`).
+    fn mcp_oauth(&mut self) -> &mut dyn mcp_oauth::McpOAuthRepo;
     /// Marks a savepoint in the transaction (one level, not nested):
     /// [`TenantRepos::rollback_to_savepoint`] then undoes every write after it, a failed call
     /// included, and the bundle stays usable; [`TenantRepos::release_savepoint`] keeps them. A
@@ -1999,6 +2004,39 @@ pub trait PlatformRepos: Send + Sync {
     /// The API key with this hash, in whichever workspace it belongs to.
     async fn api_key_find_by_hash(&mut self, key_hash: &str)
     -> Result<Option<ApiKeyRow>, AppError>;
+    /// Stores a pending OAuth authorization request (`0064_mcp_oauth`). A taken handle hash is
+    /// `CONFLICT`.
+    async fn oauth_request_insert(
+        &mut self,
+        row: mcp_oauth::OAuthRequestRow,
+    ) -> Result<(), AppError>;
+    /// The pending OAuth authorization request whose handle has this hash, locked until the
+    /// bundle ends (`select … for update`); expired and decided ones included, the caller checks.
+    async fn oauth_request_lock(
+        &mut self,
+        handle_hash: &str,
+    ) -> Result<Option<mcp_oauth::OAuthRequestRow>, AppError>;
+    /// Stores the request's claiming user and consent hash from `row` (the rest of a request
+    /// never changes). An unknown id is `NOT_FOUND`.
+    async fn oauth_request_update(
+        &mut self,
+        row: &mcp_oauth::OAuthRequestRow,
+    ) -> Result<(), AppError>;
+    /// Deletes the OAuth authorization requests that expired before `before`; how many went.
+    async fn oauth_requests_purge(&mut self, before: OffsetDateTime) -> Result<u64, AppError>;
+    /// Deletes the OAuth authorization request `id` (once decided). An unknown id is `NOT_FOUND`.
+    async fn oauth_request_delete(&mut self, id: mcp_oauth::OAuthRequestId)
+    -> Result<(), AppError>;
+    /// The OAuth authorization code with this hash, in whichever workspace it belongs to.
+    async fn oauth_code_find_by_hash(
+        &mut self,
+        code_hash: &str,
+    ) -> Result<Option<mcp_oauth::OAuthCodeRow>, AppError>;
+    /// The OAuth access or refresh token with this hash, in whichever workspace it belongs to.
+    async fn oauth_token_find_by_hash(
+        &mut self,
+        token_hash: &str,
+    ) -> Result<Option<mcp_oauth::OAuthTokenRow>, AppError>;
     /// The membership whose invite token has this hash, in whichever workspace it belongs to.
     async fn membership_find_by_invite_hash(
         &mut self,

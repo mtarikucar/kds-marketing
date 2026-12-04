@@ -29,6 +29,8 @@ http.workspace = true
 tokio = { workspace = true, features = ["net"] }
 thiserror.workspace = true
 tracing.workspace = true
+# The `ClientDocuments` port of `jt_app` is an async trait (`client_documents`).
+async-trait.workspace = true
 
 [dev-dependencies]
 jt_testkit.workspace = true

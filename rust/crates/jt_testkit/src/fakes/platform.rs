@@ -329,6 +329,106 @@ impl PlatformRepos for MemPlatform {
             .cloned())
     }
 
+    async fn oauth_request_insert(
+        &mut self,
+        row: jt_app::ports::mcp_oauth::OAuthRequestRow,
+    ) -> Result<(), AppError> {
+        self.call(|this| {
+            if let Some(user) = row.user_id {
+                exists(
+                    this.state().user(user).is_some(),
+                    "mcp_oauth_requests.user_id",
+                )?;
+            }
+            unique(
+                !super::mcp_oauth::request_taken(this.state(), &row),
+                "OAuth request is already taken",
+            )?;
+            this.tx
+                .write(move |s| s.mcp_oauth.requests.push(row.clone()));
+            Ok(())
+        })
+    }
+
+    async fn oauth_request_lock(
+        &mut self,
+        handle_hash: &str,
+    ) -> Result<Option<jt_app::ports::mcp_oauth::OAuthRequestRow>, AppError> {
+        Ok(super::mcp_oauth::request_by_hash(self.state(), handle_hash))
+    }
+
+    async fn oauth_request_update(
+        &mut self,
+        row: &jt_app::ports::mcp_oauth::OAuthRequestRow,
+    ) -> Result<(), AppError> {
+        let row = row.clone();
+        self.call(|this| {
+            if !this
+                .state()
+                .mcp_oauth
+                .requests
+                .iter()
+                .any(|r| r.id == row.id)
+            {
+                return Err(AppError::not_found("no such authorization request"));
+            }
+            if let Some(user) = row.user_id {
+                exists(
+                    this.state().user(user).is_some(),
+                    "mcp_oauth_requests.user_id",
+                )?;
+            }
+            this.tx.write(move |s| {
+                if let Some(r) = s.mcp_oauth.requests.iter_mut().find(|r| r.id == row.id) {
+                    r.user_id = row.user_id;
+                    r.consent_hash.clone_from(&row.consent_hash);
+                }
+            });
+            Ok(())
+        })
+    }
+
+    async fn oauth_requests_purge(&mut self, before: OffsetDateTime) -> Result<u64, AppError> {
+        let gone = self
+            .state()
+            .mcp_oauth
+            .requests
+            .iter()
+            .filter(|r| r.expires_at < before)
+            .count();
+        self.tx
+            .write(move |s| s.mcp_oauth.requests.retain(|r| r.expires_at >= before));
+        Ok(gone as u64)
+    }
+
+    async fn oauth_request_delete(
+        &mut self,
+        id: jt_app::ports::mcp_oauth::OAuthRequestId,
+    ) -> Result<(), AppError> {
+        self.call(|this| {
+            if !this.state().mcp_oauth.requests.iter().any(|r| r.id == id) {
+                return Err(AppError::not_found("no such authorization request"));
+            }
+            this.tx
+                .write(move |s| s.mcp_oauth.requests.retain(|r| r.id != id));
+            Ok(())
+        })
+    }
+
+    async fn oauth_code_find_by_hash(
+        &mut self,
+        code_hash: &str,
+    ) -> Result<Option<jt_app::ports::mcp_oauth::OAuthCodeRow>, AppError> {
+        Ok(super::mcp_oauth::code_by_hash(self.state(), code_hash))
+    }
+
+    async fn oauth_token_find_by_hash(
+        &mut self,
+        token_hash: &str,
+    ) -> Result<Option<jt_app::ports::mcp_oauth::OAuthTokenRow>, AppError> {
+        Ok(super::mcp_oauth::token_by_hash(self.state(), token_hash))
+    }
+
     async fn membership_find_by_invite_hash(
         &mut self,
         token_hash: &str,

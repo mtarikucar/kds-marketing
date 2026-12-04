@@ -278,7 +278,10 @@ const POST_M4_REMOVED: [(&str, &str); 5] = [
     ("studio.policy_set", "jeeta.studio.policy_set"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 67] = [
+const POST_M4_PANEL_ONLY: [&str; 69] = [
+    // The MCP endpoint's OAuth consent page (`usecases::mcp_oauth`): a person's, never an agent's.
+    "auth.oauth_request",
+    "auth.oauth_decide",
     // The first-message draft (owner request 2026-11-21).
     "prospects.message_draft",
     // A person's streamed upload (design 2026-11-29 §5.6.5).

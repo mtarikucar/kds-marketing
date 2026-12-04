@@ -375,6 +375,8 @@ fn catalog_is_the_release_table() {
         ("auth.login", None, Some(("POST", "/api/auth/login")), true, Risk::Write),
         ("auth.logout", None, Some(("POST", "/api/auth/logout")), true, Risk::Write),
         ("auth.me", None, Some(("GET", "/api/auth/me")), true, Risk::Read),
+        ("auth.oauth_request", None, Some(("GET", "/api/oauth/requests/{handle}")), true, Risk::Read),
+        ("auth.oauth_decide", None, Some(("POST", "/api/oauth/requests/{handle}/decision")), true, Risk::Write),
         ("billing.status", None, Some(("GET", "/api/billing")), true, Risk::Read),
         ("billing.activate", None, Some(("POST", "/api/billing/activate")), true, Risk::Write),
         ("billing.report_payment", Some("jeeta.billing.report_payment"), Some(("POST", "/api/billing/payments")), false, Risk::Write),
@@ -547,7 +549,7 @@ fn catalog_is_the_release_table() {
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 353);
+    assert_eq!(CATALOG.len(), 355);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "social.version_schedule" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }
@@ -565,6 +567,8 @@ fn catalog_is_the_release_table() {
             "auth.login",
             "auth.logout",
             "auth.me",
+            "auth.oauth_request",
+            "auth.oauth_decide",
             "billing.status",
             "modules.list",
             "workspace.info",

@@ -273,6 +273,9 @@ impl TenantRepos for Tenant {
     fn notices(&mut self) -> &mut dyn jt_app::ports::notices::NoticeRepo {
         self.inner.notices()
     }
+    fn mcp_oauth(&mut self) -> &mut dyn jt_app::ports::mcp_oauth::McpOAuthRepo {
+        self.inner.mcp_oauth()
+    }
     async fn commit(self: Box<Self>) -> Result<(), AppError> {
         self.inner.commit().await
     }
@@ -462,6 +465,48 @@ impl PlatformRepos for Platform {
         key_hash: &str,
     ) -> Result<Option<ApiKeyRow>, AppError> {
         self.inner.api_key_find_by_hash(key_hash).await
+    }
+    async fn oauth_request_insert(
+        &mut self,
+        row: jt_app::ports::mcp_oauth::OAuthRequestRow,
+    ) -> Result<(), AppError> {
+        self.inner.oauth_request_insert(row).await
+    }
+    async fn oauth_request_lock(
+        &mut self,
+        handle_hash: &str,
+    ) -> Result<Option<jt_app::ports::mcp_oauth::OAuthRequestRow>, AppError> {
+        self.inner.oauth_request_lock(handle_hash).await
+    }
+    async fn oauth_request_update(
+        &mut self,
+        row: &jt_app::ports::mcp_oauth::OAuthRequestRow,
+    ) -> Result<(), AppError> {
+        self.inner.oauth_request_update(row).await
+    }
+    async fn oauth_requests_purge(
+        &mut self,
+        before: time::OffsetDateTime,
+    ) -> Result<u64, AppError> {
+        self.inner.oauth_requests_purge(before).await
+    }
+    async fn oauth_request_delete(
+        &mut self,
+        id: jt_app::ports::mcp_oauth::OAuthRequestId,
+    ) -> Result<(), AppError> {
+        self.inner.oauth_request_delete(id).await
+    }
+    async fn oauth_code_find_by_hash(
+        &mut self,
+        code_hash: &str,
+    ) -> Result<Option<jt_app::ports::mcp_oauth::OAuthCodeRow>, AppError> {
+        self.inner.oauth_code_find_by_hash(code_hash).await
+    }
+    async fn oauth_token_find_by_hash(
+        &mut self,
+        token_hash: &str,
+    ) -> Result<Option<jt_app::ports::mcp_oauth::OAuthTokenRow>, AppError> {
+        self.inner.oauth_token_find_by_hash(token_hash).await
     }
     async fn membership_find_by_invite_hash(
         &mut self,

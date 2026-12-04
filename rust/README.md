@@ -143,6 +143,7 @@ döndürür. `0001`–`0032` arasında otuz iki göç vardır:
 | `0061_chat_files_every_channel` | Chat files on every Meta chat channel (`usecases::inbox::media`): `message_media` takes the kinds `audio` and `video` (a sticker or a GIF is an `image`), a `locator` (`media_id`: WhatsApp's media id, as before; `event`: the address the message's stored inbound event names, Instagram's and Messenger's `attachments[].payload.url`, read by the `inbox_media` job and never copied onto the row, so erasure's mask of the event removes it), and outbound rows from the `provider` (the echo of a file the business sent from its phone); checks `message_media_kind_check`, `message_media_locator_check`, `message_media_source_rule`, `message_media_locator_rule` and `message_media_pending_rule` (pending needs a media id or the event locator). Every existing row keeps the rules; 121 tables. Down deletes the rows the release before cannot read (audio, video, event-located and echoed files; their bytes go with the store's daily sweep, their messages keep their text markers), then restores 0055's checks (`docs/operations/deployment.md`). |
 | `0062_chat_content_every_kind` | Every kind of chat content (`usecases::inbox::consumer`): a message its sender deleted after it was sent (an Instagram or Messenger customer who unsent it, the business deleting it from the WhatsApp Business app) keeps nothing. `message_media` takes the reason `unsent` (`message_media_reason_check`, `message_media_reason_rule`: a `deleted` row's); `inbound_events_guard` (0008's, one path added) lets exactly the event the transaction's setting `jeeta.unsent_event_id` names be masked as an erasure masks one (`inbox_mask_personal`) and marked `unsent: true`, its raw body removed (`InboundEventRepo::mask_unsent`); `inbox_mask_personal` (0060's) also masks a WhatsApp form's answers (`response_json`) and an order's items (`product_items`). No row changes; 121 tables. Down deletes the `unsent` rows (their bytes already went; their messages keep the body `[deleted]`), restores 0055's reasons, 0008's guard and 0060's mask; events masked `unsent` stay masked (`docs/operations/deployment.md`). |
 | `0063_email_files_by_their_bytes` | Email files by their bytes (`usecases::inbox::attachments`): `mail_files.mime`, the type an inbound email file's bytes were found to be when it is an image, an audio or a video the chat files are checked as (`media::shown_type`; `mail_files_mime_check`: one of those fourteen types, on an inbound row that is not `skipped`, else null). Such a file is kept in the store with that type and listed as `image`, `audio` or `video`, shown or played inline; every other file keeps `mime` null, `application/octet-stream`, a download only. No row changes (files kept before stay downloads: the store never retypes a file under its id); 121 tables. Down drops the column; the release before lists every email file as a download, and its download address serves any stored file as bytes (`docs/operations/deployment.md`). |
+| `0064_mcp_oauth` | The MCP endpoint's OAuth 2.1 authorization server (`usecases::mcp_oauth`), so a Claude connector can sign in without a static key: `mcp_oauth_requests` (platform-wide, no `workspace_id`: the authorization requests waiting for a person's consent, found by the hash of their handle, deleted once expired), and per workspace with forced row-level security `mcp_oauth_grants` (one person's approval of one client, backed by an `api_keys` row of its own through which the connection acts as an API key's agent; `revoke_reason` `revoked`, `code_reuse` or `refresh_reuse`), `mcp_oauth_codes` (single use, a minute) and `mcp_oauth_tokens` (`access` an hour, `refresh` thirty days and rotating; `rotated_at` and `grace_uses` let a just-rotated refresh token be honoured again for 60 s, at most 3 times; `parent_id` names the refresh token a token was issued from, and rotating one retires its live siblings as superseded, so only one branch of a grant's refresh chain stays usable). Handles, consent tokens, codes and tokens are stored as SHA-256 hashes only. Rows are bounded where they are made: a decided request is deleted, revoking a grant deletes its codes and tokens, issuing tokens keeps at most 10 live access, 5 live and 10 retired refresh tokens per grant, and an approval deletes the workspace's codes expired a day and grants never redeemed (`redeemed_at` null) a day after approval. No row changes; 125 tables. Down revokes the API key rows behind the grants and drops the four tables; every connector approved since stops working (`docs/operations/deployment.md`). |
 
 `0008` geri alınırken mevcut `mail` olayları korunur: hiç mail satırı yoksa sağlayıcı CHECK'i
 `meta/netgsm/x` değerlerine döner; mail satırı varsa genişletilmiş CHECK kalır. Bu koşullu geri
@@ -194,6 +195,8 @@ hiçbir günlük satırında görünmez.
 | `JEETA_PANEL_DIR` | — | Derlenmiş panelin dizini; göreli bir yol **çalışılan dizine** göredir: `rust/` içinden (`make dev`) `panel/dist`, depo kökünden `rust/panel/dist`. Yoksa yalnızca API ve MCP sunulur. `index.html` bulunmazsa açılış günlüğü bunu söyler |
 | `JEETA_COOKIE_SECURE` | `true` | Oturum çerezlerinde `Secure`. Yalnızca düz `http://localhost` için `false` |
 | `JEETA_ALLOWED_HOSTS` | — | MCP uç noktasının `Host` başlığında kabul ettiği genel adlar, virgülle: `jeeta.example.com,jeeta.example.com:8443`. Döngü (loopback) adları her zaman kabul edilir. `JEETA_BIND` döngü adresi değilse zorunludur |
+| `JEETA_OAUTH_CLIENT_HOSTS` | `claude.ai` | MCP uç noktasının OAuth sunucusunda istemci kimlik belgelerini (Client ID Metadata Document) sunmasına güvenilen genel alan adları, virgülle (port, yol, IP yok). Bir istemci yalnızca bunlardan birindeki `https` adresli belgesiyle kabul edilir; belgeler yalnız bu adlara ulaşan ayrı bir çıkış istemcisiyle çekilir. OAuth, `JEETA_PUBLIC_BASE_URL` doluyken açıktır (bkz. [Claude bağlayıcısı](#claude-bağlayıcısı-oauth)) |
+| `JEETA_OAUTH_CLIENT_IDS` | — | İsteğe bağlı: OAuth istemcilerinin tam `client_id` adresleri, virgülle (`https`, kullanıcı bilgisi, port, sorgu, parça yok). Doluysa yalnız bunlar istemcidir, başka hiçbir adres çekilmez ve `JEETA_OAUTH_CLIENT_HOSTS` kullanılmaz. Üretimde gerçek bağlantı kurulduktan sonra sabitlenmeli (ör. `https://claude.ai/oauth/mcp-oauth-client-metadata,https://claude.ai/oauth/claude-code-client-metadata`) |
 | `JEETA_PLATFORM_BOOTSTRAP_EMAIL` | — | İlk platform operatörünün e-postası; parolayla birlikte verilir |
 | `JEETA_PLATFORM_BOOTSTRAP_PASSWORD` | — | İlk platform operatörünün parolası (en az 12 karakter); e-postayla birlikte verilir |
 | `JEETA_STDIO_API_KEY` | — | `jeeta mcp-stdio` kipinin kullandığı API anahtarı (`jt_live_…`) |
@@ -341,6 +344,40 @@ kabiliyet bildirmesi ya da bütçe kalemi açması için M1a'dan sonra yeni bir 
 denetler: varsayılan olarak yalnızca `localhost`, `127.0.0.1` ve `::1` kabul edilir, başka her ad `403` alır.
 Sunucuya başka bir adla ulaşılıyorsa (genel bir alan adı, ters vekil (reverse proxy) arkasında bile)
 `JEETA_ALLOWED_HOSTS` o adı içermelidir. Port yazılmayan bir ad her portta kabul edilir.
+
+
+### Claude bağlayıcısı (OAuth)
+
+Claude.ai (web, masaüstü, mobil) statik anahtar gönderemez; OAuth ile girer. `JEETA_PUBLIC_BASE_URL`
+doluyken sunucu kendi MCP uç noktasının OAuth 2.1 yetkilendirme sunucusudur (`usecases::mcp_oauth`,
+`jt_mcp::oauth`): Claude'da **Settings → Connectors → Add custom connector** ile
+`https://<alan>/mcp` eklenir; kişi Jeeta'da oturum açar, onay sayfasında (`/oauth/consent`) bir
+çalışma alanı ve izinler seçer. Bağlantı Ajanlar sayfasında API anahtarlarının yanında, "Claude
+bağlayıcısı" olarak görünür; **Erişimi kes** onu da keser.
+
+- Keşif: `GET /.well-known/oauth-protected-resource[/mcp]` (RFC 9728),
+  `GET /.well-known/oauth-authorization-server` ve `/.well-known/openid-configuration` (RFC 8414); anahtarsız
+  `/mcp` `401` ile `WWW-Authenticate: Bearer resource_metadata="…"` döner. Uç noktalar
+  `GET /oauth/authorize` ve `POST /oauth/token`. `/.well-known/*`, `/oauth/authorize`, `/oauth/token`
+  ve `/mcp*` hiçbir zaman panelin sayfasına düşmez.
+- İstemci kimliği CIMD'dir (`client_id` bir `https` adresi: `JEETA_OAUTH_CLIENT_IDS` doluysa yalnız
+  oradakiler, değilse `JEETA_OAUTH_CLIENT_HOSTS`'taki adlardan); belge yalnız kendi adresindeki `https`
+  ya da loopback yönlendirmeler bildirebilir. PKCE yalnız S256; `resource` yoksa düz `/mcp` sayılır, başka
+  bir adres `invalid_target`; kod tek kullanımlık (60 sn), erişim tokenı 1 saat, yenileme tokenı 30 gün
+  ve her kullanımda yenilenir (onaydan en çok 1 yıl). Kullanılmış bir kod bütün bağlantıyı iptal eder;
+  döndürülmüş bir yenileme tokenı 60 sn içinde en çok 3 kez daha kabul edilir (kaybolan yanıt, iki
+  süreç), sonra yeniden gelmesi bağlantıyı iptal eder. Satırlar birikmez: iptal kodları ve tokenları
+  siler, token verilirken eskiler budanır, onay eski kodları ve hiç kullanılmamış onayları siler.
+- Hız sınırları çağıranın adresine göredir (Cloudflare → Nginx arkasında `CF-Connecting-IP`, yalnız
+  bağlantı bu makineden geliyorsa); `429` `Retry-After` taşır.
+- Bir bağlantı tek bir çalışma alanında, onaylayanın o alandaki rolünün hâlâ taşıdığı izinlerle çalışır
+  (API anahtarıyla aynı kural, aynı ajan kimliği); `jeeta.agent.whoami` `credential.kind` alanında
+  `oauth` der. Birden çok çalışma alanı için her alanın kendi adresi vardır: `https://<alan>/mcp/w/<slug>`
+  (onay o alana kilitli, başka alanın kimliği orada `401`); düz `/mcp` için verilen bir bağlantı kendi
+  alanının adresinde de geçer. API anahtarları `/mcp`'de eskisi gibi çalışır; `jt_oat_` ile başlamayan
+  her bearer eskisi gibi API anahtarı sayılır.
+
+Ayrıntı ve sorun giderme: [`docs/marketing/mcp-oauth-connector.md`](../docs/marketing/mcp-oauth-connector.md).
 
 ## MCP araçları
 

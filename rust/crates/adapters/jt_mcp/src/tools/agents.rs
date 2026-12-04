@@ -12,9 +12,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
     vec![
         ToolDef {
             use_case: "agents.whoami",
-            description: "Who this API key acts as: the agent actor (its connection and the user \
-                          who issued the key), the workspace, the issuer's role and the key's \
-                          effective permissions. [risk: READ]",
+            description: "Who this credential acts as: the agent actor (its connection and the \
+                          user who issued the API key or approved the OAuth connection), the \
+                          workspace, that user's role, the effective permissions, and which \
+                          kind of credential it is (`credential.kind`: `api_key` or `oauth`). \
+                          [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
             run: whoami,
@@ -32,10 +34,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
     ]
 }
 
-fn whoami<'a>(_deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+fn whoami<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let NoArgs {} = args(raw)?;
-        to_json(&agents::whoami(ctx)?)
+        to_json(&agents::whoami(deps, ctx).await?)
     })
 }
 
