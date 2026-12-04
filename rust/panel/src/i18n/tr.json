@@ -1748,12 +1748,12 @@
         "too_many_files": "Dosya alınmadı",
         "unsent": "Mesaj silindi"
       },
-      "attach": "Fotoğraf ekle",
-      "attached": "Eklenen fotoğraf",
-      "remove": "Fotoğrafı kaldır",
+      "attach": "Dosya ekle",
+      "attached": "Eklenen dosya",
+      "remove": "Dosyayı kaldır",
       "fromComputer": "Bilgisayardan",
       "fromLibrary": "Kütüphaneden",
-      "noMaterials": "Gönderilebilir fotoğraf yok.",
+      "noMaterials": "Kütüphanede bu kanalda gönderilebilecek bir dosya yok.",
       "refused": {
         "image_too_large": "Fotoğraf 5 MB’tan büyük olamaz",
         "image_type_not_supported": "Yalnız JPEG veya PNG gönderilir",
@@ -1766,12 +1766,23 @@
         "ai_image_not_allowed": "Yapay zekâ görselleri gönderilemez",
         "images_not_supported_on_channel": "Bu kanalda fotoğraf gönderilmez",
         "caption_too_long": "Açıklama en fazla 1024 karakter olabilir",
-        "image_one_of_file_or_material": "Tek bir fotoğraf seçin",
+        "image_one_of_file_or_material": "Tek bir fotoğraf seç",
         "other": "Fotoğraf gönderilemedi",
         "material_source_restricted": "Bu fotoğrafın kaynağı paylaşılamaz",
         "ai_image_unfiled": "Bu yapay zekâ görseli henüz dosyalanmadı",
         "ai_olay_unconfirmed": "Bu görselin etkinliği onaylanmadı",
-        "ai_olay_past": "Bu görselin etkinliği sona erdi"
+        "ai_olay_past": "Bu görselin etkinliği sona erdi",
+        "file_type_not_supported_on_channel": "Bu kanal bu dosya türünü almıyor; dönüştürmeden gönderilemez",
+        "file_type_not_supported": "Bu dosya gönderilebilecek bir tür değil (içeriğine bakıldı, adına değil)",
+        "file_too_large": "Dosya bu kanal için çok büyük",
+        "files_too_large": "Bir e-postanın dosyaları (metniyle birlikte) e-posta sınırını aşıyor; daha küçük dosya gönder",
+        "too_many_files": "Bu kanalda bu kadar dosya bir arada gönderilemez",
+        "files_not_supported_on_channel": "Bu kanalda dosya gönderilmez",
+        "file_not_found": "Dosya bulunamadı; yeniden eklemeyi dene",
+        "file_one_of_file_or_material": "Her dosya için bir dosya ya da bir kütüphane öğesi seç",
+        "image_or_files": "Fotoğrafı ve dosyaları birlikte değil, dosya olarak ekle",
+        "public_base_url_not_configured": "Sunucunun herkese açık adresi ayarlı değil; sağlayıcı dosyayı alamaz. Yöneticine haber ver.",
+        "animated_webp_not_a_sticker": "Hareketli WebP yalnız 512×512 çıkartma olarak gider"
       },
       "voice": "Sesli mesaj",
       "video": "Video",
@@ -1781,7 +1792,17 @@
       "enlargeSticker": "Çıkartmayı büyüt",
       "playVoice": "Sesli mesajı oynat",
       "playVideo": "Videoyu oynat",
-      "play": "Oynat: {{name}}"
+      "play": "Oynat: {{name}}",
+      "textAfter": "Bu kanal dosyanın altına metin koymuyor: yazdığın metin, dosyadan hemen sonra ayrı bir mesaj olarak gider. Instagram ve Messenger dosyayı gönderirken alır; dosya gitmezse metin de gitmez.",
+      "local": {
+        "type": "Bu kanal bu dosya türünü almıyor. Gönderebileceğin türler: {{types}}",
+        "size": "Bu dosya bu kanal için çok büyük: en fazla {{max}} olabilir.",
+        "count_one": "Bu kanalda bir mesajla tek dosya gider.",
+        "count_other": "Bir mesajla en fazla {{count}} dosya gönderebilirsin.",
+        "total": "Bir e-postanın dosyaları toplam en fazla {{max}} olabilir.",
+        "sticker": "Hareketli WebP yalnız 512×512 çıkartma olarak gider; bu dosya gönderilemez."
+      },
+      "textAfterWhatsApp": "Bu dosyanın altına metin konmaz: yazdığın metin, WhatsApp dosyayı kabul edince ayrı bir mesaj olarak gider. WhatsApp dosyayı sonradan alamazsa dosya mesajı “gönderilemedi” olur; metin o sırada gitmiş olabilir."
     },
     "marker": {
       "image": "Fotoğraf",
@@ -1872,7 +1893,10 @@
       "unknown": "Teslim durumu belirsiz; tekrar göndermeyin.",
       "refused": "Gönderim reddedildi: {{reason}}",
       "failedBecause": "Gönderilemedi: {{reason}}",
-      "unknownBecause": "Teslim durumu belirsiz; tekrar göndermeyin ({{reason}})."
+      "unknownBecause": "Teslim durumu belirsiz; tekrar göndermeyin ({{reason}}).",
+      "reason": {
+        "file_part_not_sent": "dosya gitmediği için bu metin gönderilmedi"
+      }
     },
     "status": {
       "new": "Yeni",

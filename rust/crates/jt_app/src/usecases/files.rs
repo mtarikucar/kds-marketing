@@ -53,6 +53,30 @@ pub const CHAT_TYPES: [&str; 8] = [
 /// The most bytes of a file of one of [`CHAT_TYPES`] the store keeps: the inbox's largest chat
 /// video (`usecases::inbox::media::MAX_VIDEO_BYTES`).
 pub const CHAT_LIMIT: u64 = 25 * 1024 * 1024;
+/// The most bytes of a file of one of [`SEND_DOCUMENT_TYPES`] the store keeps: a chat document's
+/// (`usecases::inbox::media::MAX_DOCUMENT_BYTES`), the bound its check reads it within.
+pub const SEND_DOCUMENT_LIMIT: u64 = crate::usecases::inbox::media::MAX_DOCUMENT_BYTES;
+/// The document types the store keeps for a file the team sends a customer
+/// (`usecases::inbox::media`) beside studio's PDF: Office and legacy Office files and plain text,
+/// each only once its bytes were found to be it (`usecases::inbox::media::check`, a document: a
+/// ZIP or a compound file named as one of these, or plain UTF-8 text that is not markup). Studio's
+/// own rules (`studio::files::limit`) refuse every one, so none becomes studio media.
+pub const SEND_DOCUMENT_TYPES: [&str; 7] = [
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/msword",
+    "application/vnd.ms-excel",
+    "application/vnd.ms-powerpoint",
+    "text/plain",
+];
+
+/// Whether a file of type `mime` is kept for sending only ([`CHAT_TYPES`],
+/// [`SEND_DOCUMENT_TYPES`]): studio's upload takes it as a file to send a customer, never as a
+/// medium (`studio::files::is_media` refuses it).
+pub fn send_only(mime: &str) -> bool {
+    CHAT_TYPES.contains(&mime) || SEND_DOCUMENT_TYPES.contains(&mime)
+}
 
 /// The largest stored file of type `mime` the store serves: a pulled file's, studio's limit of
 /// its type, or a chat file's ([`CHAT_LIMIT`]); `None` for a type the store does not keep.
@@ -61,6 +85,8 @@ pub fn stored_limit(mime: &str) -> Option<u64> {
         Some(DEVICE_FILE_LIMIT)
     } else if CHAT_TYPES.contains(&mime) {
         Some(CHAT_LIMIT)
+    } else if SEND_DOCUMENT_TYPES.contains(&mime) {
+        Some(SEND_DOCUMENT_LIMIT)
     } else {
         limit(mime).ok()
     }
@@ -79,8 +105,10 @@ pub fn filename_ok(name: &str) -> bool {
 /// `Ok` for a file the store keeps: a pulled file ([`OCTET_STREAM`], at most
 /// [`DEVICE_FILE_LIMIT`] bytes, empty too, with a [`filename_ok`] name), a chat file of one of
 /// [`CHAT_TYPES`] (1 to [`CHAT_LIMIT`] bytes that are that type by their first bytes,
-/// `usecases::inbox::media::bytes_are`, with a [`filename_ok`] name), or what studio's
-/// `validate_upload` takes. Else studio's `VALIDATION` "invalid media".
+/// `usecases::inbox::media::bytes_are`, with a [`filename_ok`] name), a document to send of one
+/// of [`SEND_DOCUMENT_TYPES`] (1 to [`SEND_DOCUMENT_LIMIT`] bytes its bytes are, as a chat document is
+/// checked, with a [`filename_ok`] name), or what studio's `validate_upload` takes. Else studio's
+/// `VALIDATION` "invalid media".
 pub fn validate_stored(u: &MediaUpload) -> Result<(), AppError> {
     if CHAT_TYPES.contains(&u.mime.as_str()) {
         let size = u.bytes.len() as u64;
@@ -88,6 +116,20 @@ pub fn validate_stored(u: &MediaUpload) -> Result<(), AppError> {
             || size > CHAT_LIMIT
             || !filename_ok(&u.filename)
             || !crate::usecases::inbox::media::bytes_are(&u.mime, &u.bytes)
+        {
+            return Err(invalid());
+        }
+        return Ok(());
+    }
+    if SEND_DOCUMENT_TYPES.contains(&u.mime.as_str()) {
+        use crate::ports::message_media::MediaKind;
+        let size = u.bytes.len() as u64;
+        let checked =
+            crate::usecases::inbox::media::check(MediaKind::Document, &u.mime, &u.bytes).ok();
+        if size == 0
+            || size > SEND_DOCUMENT_LIMIT
+            || !filename_ok(&u.filename)
+            || checked.is_none_or(|c| c.mime != u.mime)
         {
             return Err(invalid());
         }

@@ -11,7 +11,7 @@ use jt_app::ports::studio_runs::{
     run_row_valid,
 };
 use jt_studio::edit::{Aspect, JobKind, NodeKey};
-use jt_studio::{StudioModelId, StudioRunId};
+use jt_studio::{FileId, StudioModelId, StudioRunId};
 use jt_tenancy::{AgentConnectionId, ApiKeyId, UserId};
 use serde_json::Value;
 use time::OffsetDateTime;
@@ -342,5 +342,20 @@ impl StudioRunRepo for PgTenantRepos {
         .await
         .map_err(|e| refused(e, "redact studio runs"))?;
         Ok(written.rows_affected())
+    }
+
+    async fn referenced_files(&mut self, ids: &[FileId]) -> Result<Vec<FileId>, AppError> {
+        let ids: Vec<Uuid> = ids.iter().map(|f| f.0).collect();
+        let found: Vec<Uuid> = sqlx::query_scalar(
+            "select distinct f from unnest($2::uuid[]) as f where exists ( \
+             select 1 from studio_runs r where r.workspace_id = $1 \
+             and r.inputs -> 'file_ids' @> jsonb_build_array(f::text))",
+        )
+        .bind(self.workspace_id().0)
+        .bind(ids)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| refused(e, "read the files studio runs worked from"))?;
+        Ok(found.into_iter().map(FileId).collect())
     }
 }

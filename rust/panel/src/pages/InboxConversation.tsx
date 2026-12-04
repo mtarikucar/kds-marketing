@@ -14,7 +14,8 @@ import { InboxErasure } from './InboxErasure';
 import { InboxJourneyPanel } from './InboxJourneyPanel';
 import { InboxPublic } from './InboxPublic';
 import { MessageFiles, MessageText } from './inbox/MessageFiles';
-import { ReplyAttach, type ReplyImage } from './inbox/ReplyAttach';
+import { ReplyAttach, fileMime, type ReplyFile } from './inbox/ReplyAttach';
+import { channelFiles, takesCaption } from './inbox/sendFiles';
 import { uploadFile } from './content/uploads';
 import {
   conversationClass,
@@ -51,10 +52,10 @@ export function InboxConversation({ id }: { id: string }) {
   const [text, setText] = useState('');
   const [subject, setSubject] = useState('');
   const [until, setUntil] = useState('');
-  const [image, setImage] = useState<ReplyImage | null>(null);
-  const request = useRef<{ text: string; subject?: string; image?: ReplyImage | null; key: string }>();
+  const [files, setFiles] = useState<ReplyFile[]>([]);
+  const request = useRef<{ text: string; subject?: string; files: ReplyFile[]; key: string }>();
   // A file from the computer is stored once (`studio.file_upload`), then the reply names it.
-  const uploaded = useRef<{ file: File; id: string }>();
+  const uploaded = useRef(new Map<File, string>());
   const send = useInboxMutation(
     async () => {
       // An empty subject lets the server answer the original one ("Re: <subject>").
@@ -63,24 +64,30 @@ export function InboxConversation({ id }: { id: string }) {
         !request.current ||
         request.current.text !== text.trim() ||
         request.current.subject !== emailSubject ||
-        request.current.image !== image
+        request.current.files !== files
       )
-        request.current = { text: text.trim(), subject: emailSubject, image, key: crypto.randomUUID() };
-      let ref: api.ReplyImageRef | undefined;
-      if (image?.kind === 'material') ref = { material_id: image.material.id };
-      if (image?.kind === 'file') {
-        if (uploaded.current?.file !== image.file)
-          uploaded.current = { file: image.file, id: await uploadFile(image.file, `${request.current.key}:image`) };
-        ref = { file_id: uploaded.current.id };
+        request.current = { text: text.trim(), subject: emailSubject, files, key: crypto.randomUUID() };
+      const refs: api.ReplyFileRef[] = [];
+      for (const [n, f] of files.entries()) {
+        if (f.kind === 'material') {
+          refs.push({ material_id: f.material.id });
+          continue;
+        }
+        let stored = uploaded.current.get(f.file);
+        if (!stored) {
+          stored = await uploadFile(f.file, `${request.current.key}:file:${n}`, f.mime);
+          uploaded.current.set(f.file, stored);
+        }
+        refs.push({ file_id: stored });
       }
-      return api.reply(id, request.current.text, request.current.key, request.current.subject, ref);
+      return api.reply(id, request.current.text, request.current.key, request.current.subject, refs);
     },
     () => {
       setText('');
       setSubject('');
-      setImage(null);
+      setFiles([]);
       request.current = undefined;
-      uploaded.current = undefined;
+      uploaded.current = new Map();
     },
   );
   const action = useInboxMutation((value: 'take-over' | 'hand-to-agent' | 'unsnooze' | 'close') =>
@@ -106,10 +113,23 @@ export function InboxConversation({ id }: { id: string }) {
       ? send.error.details.reason
       : null;
   const disabled = !!reason || (!!refusal && refusal !== 'human_holds_conversation');
-  const imageRefusal =
-    isApiError(send.error) && send.error.code === 'VALIDATION' && send.error.details.field === 'image'
+  // Why the server refused a file (`field` `files`, or `image`), or that it has no public address
+  // for the provider to fetch one from.
+  const fileRefusal =
+    isApiError(send.error) &&
+    ((send.error.code === 'VALIDATION' && ['files', 'image'].includes(String(send.error.details.field))) ||
+      (send.error.code === 'CONFLICT' && send.error.details.reason === 'public_base_url_not_configured'))
       ? String(send.error.details.reason ?? '')
       : null;
+  const fileTable = channelFiles(row?.kind_key);
+  // On a channel that gives the file no caption, the text goes as a message of its own after it.
+  const first = files[0];
+  const textAfter =
+    !!text.trim() &&
+    !!fileTable &&
+    !!first &&
+    row?.kind_key !== 'mailbox' &&
+    ((first.kind === 'file' && !!first.sticker) || !takesCaption(fileTable, fileMime(first)));
   return (
     <>
       <section className={conversationClass} aria-label={t('inbox.thread')}>
@@ -239,7 +259,7 @@ export function InboxConversation({ id }: { id: string }) {
                 className="flex flex-col gap-3 border-t border-border pt-5"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if ((text.trim() || image) && !disabled && ctx) send.mutate();
+                  if ((text.trim() || files.length) && !disabled && ctx) send.mutate();
                 }}
               >
                   {row.kind_key === 'mailbox' && <Input aria-label={t('inbox.emailSubject')} placeholder={t('inbox.emailSubject')} value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={998} />}
@@ -253,9 +273,14 @@ export function InboxConversation({ id }: { id: string }) {
                     className="resize-y rounded-md bg-surface"
                   />
                 </label>
-                {imageRefusal ? (
+                {textAfter && (
+                  <p className="text-xs text-muted-foreground">
+                    {t(row.kind_key === 'whatsapp_cloud' ? 'inbox.media.textAfterWhatsApp' : 'inbox.media.textAfter')}
+                  </p>
+                )}
+                {fileRefusal ? (
                   <Callout tone="warning">
-                    {t(`inbox.media.refused.${imageRefusal}`, { defaultValue: t('inbox.media.refused.other') })}
+                    {t(`inbox.media.refused.${fileRefusal}`, { defaultValue: t('inbox.media.refused.other') })}
                   </Callout>
                 ) : (
                   <ErrorCallout error={send.error} />
@@ -274,12 +299,20 @@ export function InboxConversation({ id }: { id: string }) {
                   </Button>
                 )}
                 <div className="flex items-center justify-between gap-2">
-                  {row.kind_key === 'whatsapp_cloud' ? (
-                    <ReplyAttach value={image} onChange={setImage} disabled={disabled || send.isPending || !ctx} />
+                  {fileTable ? (
+                    <ReplyAttach
+                      channel={row.kind_key}
+                      value={files}
+                      onChange={(next) => {
+                        send.reset();
+                        setFiles(next);
+                      }}
+                      disabled={disabled || send.isPending || !ctx}
+                    />
                   ) : (
                     <span />
                   )}
-                  <Button type="submit" loading={send.isPending} disabled={disabled || (!text.trim() && !image) || !ctx}>
+                  <Button type="submit" loading={send.isPending} disabled={disabled || (!text.trim() && !files.length) || !ctx}>
                     {t('inbox.send')}
                   </Button>
                 </div>

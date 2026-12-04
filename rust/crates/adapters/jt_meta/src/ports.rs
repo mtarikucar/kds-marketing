@@ -240,6 +240,17 @@ impl MessagingSender for MetaConnector {
         messaging::send_image(self, cred, public, recipient_id, image, caption).await
     }
 
+    async fn send_file(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        recipient_id: &str,
+        file: &jt_app::ports::connectors::OutboundFile,
+        caption: &str,
+    ) -> Result<SendReceipt, ConnectorError> {
+        messaging::send_file(self, cred, public, recipient_id, file, caption).await
+    }
+
     async fn sender_name(
         &self,
         cred: &Credential,

@@ -502,4 +502,47 @@ pub async fn exercise(uow: &dyn UnitOfWork, ws: WorkspaceId, other: WorkspaceId)
         r.knowledge().proposals(None).await.unwrap().is_empty(),
         "scoped"
     );
+    // The files the knowledge base names: a note's, a card's attachment, a stored revision's.
+    let (noted, attached, revised, loose) = (
+        jt_studio::FileId::new_v7(),
+        jt_studio::FileId::new_v7(),
+        jt_studio::FileId::new_v7(),
+        jt_studio::FileId::new_v7(),
+    );
+    let mut r = uow.tenant(ws).await.unwrap();
+    let mut n = note(90);
+    n.file_ids = vec![noted];
+    r.knowledge().insert_note(&n).await.unwrap();
+    let mut c = card(None, 90);
+    c.attachments = vec![Attachment::File {
+        file_id: attached,
+        name: "katalog.pdf".into(),
+        mime: "application/pdf".into(),
+    }];
+    r.knowledge().insert_card(&c).await.unwrap();
+    let mut rev = revision(Subject::Card, Some(c.id), 7);
+    rev.content =
+        json!({"attachments": [{"kind": "file", "file_id": revised, "name": "eski.pdf"}]});
+    r.knowledge().append_revision(&rev).await.unwrap();
+    r.commit().await.unwrap();
+    let mut r = uow.tenant(ws).await.unwrap();
+    let mut named = r
+        .knowledge()
+        .referenced_files(&[noted, attached, revised, loose, noted])
+        .await
+        .unwrap();
+    named.sort();
+    let mut want = vec![noted, attached, revised];
+    want.sort();
+    assert_eq!(named, want);
+    drop(r);
+    let mut r = uow.tenant(other).await.unwrap();
+    assert!(
+        r.knowledge()
+            .referenced_files(&[noted, attached, revised])
+            .await
+            .unwrap()
+            .is_empty(),
+        "scoped"
+    );
 }

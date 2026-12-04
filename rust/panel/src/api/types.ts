@@ -1445,6 +1445,9 @@ export interface InboxPendingOut {
 export interface InboxReplyOut {
   message_id: Uuid;
   state: string;
+  /** A file's text sent as a message of its own after the file. */
+  text_message_id?: Uuid;
+  text_state?: string;
 }
 export type InboxJourneyEffect =
   | 'conversation_ours'

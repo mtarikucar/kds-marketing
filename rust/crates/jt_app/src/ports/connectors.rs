@@ -1481,6 +1481,23 @@ pub trait MessagingSender: Send + Sync {
         let _ = (cred, public, recipient_id, image, caption);
         Err(ConnectorError::permanent("this channel sends no images"))
     }
+    /// Sends the file at `file.url` (an address of the platform's file store signed for this one
+    /// send and this one file, which the provider fetches, `usecases::inbox::media`) to
+    /// `recipient_id` as `file.kind`, with `caption` under it where the kind takes one (empty for
+    /// none; the caller never gives one where it does not). A channel, a kind or a type the
+    /// provider does not take is refused before any call (`Permanent`); the default refuses
+    /// every file.
+    async fn send_file(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        recipient_id: &str,
+        file: &OutboundFile,
+        caption: &str,
+    ) -> Result<SendReceipt, ConnectorError> {
+        let _ = (cred, public, recipient_id, file, caption);
+        Err(ConnectorError::permanent("this channel sends no files"))
+    }
     /// The name the provider shows for `sender_id`, the provider's id of a person who wrote to
     /// the capability (`public` as [`Connector::probe`] gets it); `None` when it tells none.
     /// Best-effort: the inbox only asks for a person it has no name for, and goes on without one.
@@ -1651,6 +1668,61 @@ impl std::fmt::Debug for OutboundImage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("OutboundImage")
             .field("mime", &self.mime)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a file [`MessagingSender::send_file`] sends goes out as: the provider's own kind of
+/// message (or attachment) for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutboundFileKind {
+    /// A photo (WhatsApp `image`, Instagram and Messenger `image`).
+    Image,
+    /// A video (`video`).
+    Video,
+    /// A sound file (`audio`); WhatsApp shows an Ogg/Opus one as a voice message
+    /// ([`OutboundFile::voice`]).
+    Audio,
+    /// A document (WhatsApp `document`, with its name; Instagram and Messenger `file`).
+    Document,
+    /// A WebP sticker (WhatsApp `sticker`).
+    Sticker,
+}
+
+impl OutboundFileKind {
+    /// The stored key.
+    pub fn key(self) -> &'static str {
+        match self {
+            OutboundFileKind::Image => "image",
+            OutboundFileKind::Video => "video",
+            OutboundFileKind::Audio => "audio",
+            OutboundFileKind::Document => "document",
+            OutboundFileKind::Sticker => "sticker",
+        }
+    }
+}
+
+/// A file [`MessagingSender::send_file`] sends: where the provider fetches it (an address of the
+/// platform's file store signed for this one send of this one file, served as `mime`), what it
+/// goes out as, the type its bytes were found to be, the name a document is shown with, and, for
+/// a WhatsApp audio, whether it goes as a voice message (an Ogg/Opus mono file). The address is
+/// never logged: `Debug` leaves it and the name out.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OutboundFile {
+    pub url: String,
+    pub kind: OutboundFileKind,
+    pub mime: String,
+    pub filename: String,
+    pub voice: bool,
+}
+
+impl std::fmt::Debug for OutboundFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OutboundFile")
+            .field("kind", &self.kind)
+            .field("mime", &self.mime)
+            .field("voice", &self.voice)
             .finish_non_exhaustive()
     }
 }

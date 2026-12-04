@@ -52,20 +52,44 @@ pub struct ReplyInput {
     #[serde(default)]
     pub visibility: Option<Visibility>,
     /// An image to send, `text` its caption (which may then be empty): a stored file or a
-    /// library material (`super::media::ImageInput`). WhatsApp conversations only.
+    /// library material (`super::media::ImageInput`), on any channel that sends files; refused
+    /// on field `image` with an image's reasons. Not with `files`.
     #[serde(default)]
     pub image: Option<super::media::ImageInput>,
+    /// Files to send (`super::media::FileInput`), each a stored file or a library material, of
+    /// any kind the channel takes as it is (`super::media::channel_takes`): one on a chat
+    /// channel, up to `super::media::MAX_FILES_PER_SEND` in an email; `text` may then be empty.
+    /// The text is the file's caption where the channel gives the file one, else a message of its
+    /// own sent after the file (the answer's `text_message_id`). Refused on field `files`. Not
+    /// with `image`.
+    #[serde(default)]
+    pub files: Vec<super::media::FileInput>,
 }
+/// A send's answer: its message and where its outbox entry stands. A file whose text goes as a
+/// message of its own after it also names that message and, when it was tried in the same call,
+/// where its entry stands (a replay of the request key names the message only).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReplyOut {
     pub message_id: MessageId,
     pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_message_id: Option<MessageId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_state: Option<String>,
 }
 
 fn output(row: &OutboxRow) -> ReplyOut {
     ReplyOut {
         message_id: row.message_id,
         state: row.state.clone(),
+        text_message_id: row
+            .intent
+            .get("text_part")
+            .and_then(|t| t.get("message_id"))
+            .and_then(Value::as_str)
+            .and_then(|id| id.parse::<Uuid>().ok())
+            .map(MessageId::from),
+        text_state: None,
     }
 }
 /// The subject of a reply to mail whose subject is `original`: "Re: " and the original, its line
@@ -122,8 +146,38 @@ pub async fn reply(
     let queued = enqueue(deps, ctx, id, input).await?;
     match queued {
         Enqueued::Existing(out) => Ok(out),
-        Enqueued::New(id) => send_step(deps, ctx, id).await,
+        Enqueued::New(id) => send_parts(deps, ctx, id).await,
     }
+}
+
+/// Sends queued entry `id` ([`send_step`]), then, when it is a file whose text goes as a message
+/// of its own (`intent.text_part`), that text's entry, which waits for the file's (it goes only
+/// once the file was sent, see `claim`). The answer is the file's, with where the text's entry
+/// stands: a text whose step failed stays as its entry says (queued for the recovery job, or
+/// refused), never hiding that the file went.
+async fn send_parts(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<ReplyOut, AppError> {
+    let mut out = send_step(deps, ctx, id).await?;
+    let text = {
+        let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+        r.outbox().get(id).await?.and_then(|row| {
+            row.intent["text_part"]["outbox_id"]
+                .as_str()
+                .and_then(|t| t.parse::<Uuid>().ok())
+        })
+    };
+    if let Some(text) = text {
+        out.text_state = Some(match send_step(deps, ctx, text).await {
+            Ok(part) => part.state,
+            Err(_) => {
+                let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+                r.outbox()
+                    .get(text)
+                    .await?
+                    .map_or_else(|| "unknown".to_owned(), |row| row.state)
+            }
+        });
+    }
+    Ok(out)
 }
 
 #[derive(Debug)]
@@ -157,6 +211,9 @@ pub struct SendInput {
     /// An image to send with `text` as its caption, as `ReplyInput::image`.
     #[serde(default)]
     pub image: Option<super::media::ImageInput>,
+    /// Files to send, as `ReplyInput::files`.
+    #[serde(default)]
+    pub files: Vec<super::media::FileInput>,
 }
 
 pub async fn send(
@@ -173,7 +230,8 @@ pub async fn send(
         ));
     }
     let input_reply = ReplyInput {
-        image: None,
+        image: input.image,
+        files: input.files,
         text: input.text,
         intent: input.intent,
         request_key: input.request_key,
@@ -192,7 +250,7 @@ pub async fn send(
     .await?
     {
         Enqueued::Existing(out) => Ok(out),
-        Enqueued::New(id) => send_step(deps, ctx, id).await,
+        Enqueued::New(id) => send_parts(deps, ctx, id).await,
     }
 }
 /// Whom a send goes to: a conversation, a person on the single verified capability of a
@@ -366,26 +424,25 @@ pub(crate) async fn enqueue_in(
     {
         return Ok(Enqueued::Existing(serde_json::from_value(out)?));
     }
-    // An image's text is its caption, which may be empty; the message reads as a customer's image
-    // does (`[image]`, then the caption).
-    let caption = match &input.image {
-        Some(_) => {
-            let caption = input.text.trim().to_owned();
-            if caption.chars().count() > super::media::MAX_CAPTION_CHARS {
-                return Err(super::media::image_refused("caption_too_long"));
-            }
-            Some(caption)
+    // The files named: `image` (one image) or `files`, never both. With files the text may be
+    // empty (a file alone); it is checked once the channel is known.
+    let (named, wanted) = match (input.image.clone(), input.files.is_empty()) {
+        (Some(_), false) => {
+            return Err(AppError::validation(
+                "name files with image or files, not both",
+                json!({"field": "files", "reason": "image_or_files"}),
+            ));
         }
-        None => None,
+        (Some(image), true) => (super::media::Named::Image, vec![image]),
+        (None, _) => (super::media::Named::Files, input.files.clone()),
     };
-    let mut text = match &caption {
-        Some(c) if c.is_empty() => super::consumer::IMAGE_MARKER.to_owned(),
-        Some(c) => format!(
-            "{}
-{c}",
-            super::consumer::IMAGE_MARKER
-        ),
-        None => required("text", &input.text)?,
+    if wanted.len() > super::media::MAX_FILES_PER_SEND {
+        return Err(super::media::file_refused(named, "too_many_files"));
+    }
+    let mut text = if wanted.is_empty() {
+        required("text", &input.text)?
+    } else {
+        input.text.trim().to_owned()
     };
     if text.len() > 1_000_000 {
         return Err(AppError::validation(
@@ -512,18 +569,13 @@ pub(crate) async fn enqueue_in(
     };
     let generation = auto.map_or(c.executor_generation, |a| a.expected_generation);
     let cap = capability(r, &c).await?;
-    // An image goes on a channel that sends images, and only one that may be sent.
-    let image = match &input.image {
-        Some(image) => {
-            if !super::media::IMAGE_CHANNELS.contains(&cap.kind_key.as_str()) {
-                return Err(super::media::image_refused(
-                    "images_not_supported_on_channel",
-                ));
-            }
-            Some(super::media::sendable_image(r, image, ctx.now).await?)
-        }
-        None => None,
-    };
+    // Files go on a channel that sends them, each one that may be sent and that the channel takes
+    // as it is; the text becomes the file's caption, or a message of its own after it.
+    let files = sendable_files(deps, ctx, r, &cap, public, named, &wanted).await?;
+    let parts = compose(&cap.kind_key, named, &files, text)?;
+    text = parts.body;
+    let caption = parts.caption;
+    let text_part = parts.text_part;
     let fenced = match fence_all(
         deps,
         r,
@@ -596,17 +648,27 @@ pub(crate) async fn enqueue_in(
         "use_case": use_case,
         "opens_conversation": opens_conversation,
     });
+    // What a file entry carries: its files (ids, what they are, how they go; never bytes nor
+    // an address), its caption, how they were named (the claim's refusals name that field), and
+    // the entry of its text when that goes as a message of its own.
+    let text_entry = text_part
+        .as_ref()
+        .map(|_| (deps.ids.uuid(), MessageId::from(deps.ids.uuid())));
+    if !files.is_empty() {
+        intent["files"] = json!(
+            files
+                .iter()
+                .map(super::media::SendableFile::intent)
+                .collect::<Vec<_>>()
+        );
+        intent["caption"] = json!(caption);
+        intent["named"] = json!(named.field());
+        if let Some((outbox, message)) = &text_entry {
+            intent["text_part"] = json!({"outbox_id": outbox, "message_id": message});
+        }
+    }
     // An agent's (or the system's) reply on a capability that requires approval waits for a
     // human (spec §3.7); a human's never does.
-    if let Some(image) = &image {
-        intent["media"] = json!({
-            "kind": "image",
-            "file_id": image.file_id,
-            "mime": image.mime,
-            "material_id": image.material_id,
-            "caption": caption.clone().unwrap_or_default(),
-        });
-    }
     let mut held = false;
     if let Some(fenced) = &fenced {
         intent["public"] = json!({
@@ -780,6 +842,20 @@ pub(crate) async fn enqueue_in(
             }
             None => None,
         };
+        // An email the sender would refuse as too large (its whole written form over its bound)
+        // is refused here, before anything is queued.
+        if !files.is_empty()
+            && super::media::mail_wire_bound(
+                text.len(),
+                attachments.iter().map(|a| a.bytes.len()).chain(
+                    files
+                        .iter()
+                        .map(|f| usize::try_from(f.size_bytes).unwrap_or(usize::MAX)),
+                ),
+            ) > super::media::MAX_MAIL_MESSAGE_BYTES
+        {
+            return Err(super::media::file_refused(named, "files_too_large"));
+        }
         intent["mail"] = serde_json::to_value(MailMessage {
             to: recipient,
             subject,
@@ -843,16 +919,64 @@ pub(crate) async fn enqueue_in(
         })
         .await?;
     r.outbox().insert(row.clone()).await?;
-    if let Some(image) = &image {
+    for (position, file) in (0u8..).zip(&files) {
         r.message_media()
             .insert_if_new(&super::media::outbound_row(
                 deps.ids.uuid(),
                 c.capability_id,
                 message_id,
-                image,
+                position,
+                file,
                 ctx.now,
             ))
             .await?;
+    }
+    // The file's text as a message of its own, sent after the file: the same intent and gates,
+    // without the request key (the file's entry answers it), waiting for the file's entry.
+    if let (Some(body), Some((text_outbox, text_message))) = (&text_part, text_entry) {
+        let mut text_intent = json!({
+            "kind": input.intent,
+            "request_key": null,
+            "use_case": use_case,
+            "opens_conversation": opens_conversation,
+            "after": row.id,
+        });
+        if let Some(object) = text_intent.as_object_mut()
+            && let Some(purpose) = row.intent.get("auto_reply")
+        {
+            object.insert("auto_reply".into(), purpose.clone());
+        }
+        let text_row = OutboxRow {
+            id: text_outbox,
+            message_id: text_message,
+            intent: text_intent,
+            ..row.clone()
+        };
+        r.messages()
+            .insert_if_new(Message {
+                id: text_message,
+                workspace_id: ctx.workspace_id,
+                conversation_id: id,
+                direction: Direction::Outbound,
+                author,
+                body: body.clone(),
+                external_id: None,
+                status: MsgStatus::Queued,
+                cost_minor: None,
+                // Just after the file, so the thread shows them in the order they go.
+                at: ctx.now + Duration::milliseconds(1),
+            })
+            .await?;
+        r.outbox().insert(text_row.clone()).await?;
+        record(
+            r,
+            ctx,
+            "inbox.reply.queued",
+            "outbox",
+            text_row.id,
+            json!({"conversation_id":id,"message_id":text_message}),
+        )
+        .await?;
     }
     if let Some(j) = &j {
         crate::usecases::distribution::touch(r, ctx, j.id).await?;
@@ -888,6 +1012,102 @@ pub(crate) async fn enqueue_in(
         .await?;
     }
     Ok(Enqueued::New(row.id))
+}
+
+/// What a send's message reads ([`compose`]): its body, the caption its file goes with, and the
+/// text that goes as a message of its own after the file, when the file takes none.
+struct Parts {
+    body: String,
+    caption: String,
+    text_part: Option<String>,
+}
+
+/// The files `wanted` (named as `named` says) checked to go on `cap`
+/// (`super::media::sendable_file`): a chat channel that sends files takes one, an email up to
+/// `MAX_FILES_PER_SEND` holding at most `MAX_MAIL_FILES_BYTES` together; a public conversation,
+/// SMS and every other channel none (`files_not_supported_on_channel`). A chat file is fetched
+/// by the provider from the file store's public address: without a public base URL it is
+/// `CONFLICT` `public_base_url_not_configured`, as a TikTok pull is. Nothing when none is named.
+async fn sendable_files(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    cap: &Capability,
+    public: bool,
+    named: super::media::Named,
+    wanted: &[super::media::FileInput],
+) -> Result<Vec<super::media::SendableFile>, AppError> {
+    use super::media::{FILE_CHANNELS, MAIL_FILES_KIND, MAX_MAIL_FILES_BYTES, file_refused};
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let kind = cap.kind_key.as_str();
+    let mail = kind == MAIL_FILES_KIND;
+    if public || !(mail || FILE_CHANNELS.contains(&kind)) {
+        return Err(file_refused(named, "files_not_supported_on_channel"));
+    }
+    if !mail && wanted.len() > 1 {
+        return Err(file_refused(named, "too_many_files"));
+    }
+    if !mail && deps.apps.public_base_url().is_none() {
+        return Err(AppError {
+            code: ErrorCode::Conflict,
+            message: "public base url not configured".into(),
+            details: json!({"field": named.field(), "reason": "public_base_url_not_configured"}),
+        });
+    }
+    let mut files = Vec::with_capacity(wanted.len());
+    for file in wanted {
+        files.push(
+            super::media::sendable_file(deps, r, ctx.workspace_id, file, named, kind, ctx.now)
+                .await?,
+        );
+    }
+    if mail && files.iter().map(|f| f.size_bytes).sum::<u64>() > MAX_MAIL_FILES_BYTES {
+        return Err(file_refused(named, "files_too_large"));
+    }
+    Ok(files)
+}
+
+/// What a send of `text` with `files` on a capability of kind `kind_key` reads ([`Parts`]):
+/// without files, or in an email (which lists its files apart), the text; a chat file's message
+/// its marker line (`super::media::sent_marker`, as a customer's file of that kind reads) and,
+/// where the channel gives the file a caption, the text under it (at most `MAX_CAPTION_CHARS`,
+/// else `caption_too_long`); where it gives none, the text goes as a message of its own.
+fn compose(
+    kind_key: &str,
+    named: super::media::Named,
+    files: &[super::media::SendableFile],
+    text: String,
+) -> Result<Parts, AppError> {
+    use super::media::{MAIL_FILES_KIND, MAX_CAPTION_CHARS, file_refused, sent_marker};
+    let Some(file) = files.first().filter(|_| kind_key != MAIL_FILES_KIND) else {
+        return Ok(Parts {
+            body: text,
+            caption: String::new(),
+            text_part: None,
+        });
+    };
+    let marker = sent_marker(kind_key, file.send_as.kind, &file.filename).unwrap_or_default();
+    if !file.send_as.caption {
+        return Ok(Parts {
+            body: marker,
+            caption: String::new(),
+            text_part: (!text.is_empty()).then_some(text),
+        });
+    }
+    if text.chars().count() > MAX_CAPTION_CHARS {
+        return Err(file_refused(named, "caption_too_long"));
+    }
+    Ok(Parts {
+        body: if text.is_empty() {
+            marker
+        } else {
+            format!("{marker}\n{text}")
+        },
+        caption: text,
+        text_part: None,
+    })
 }
 
 /// The capability's policy an automatic message is held to beyond every reply's fences (see
@@ -1318,6 +1538,18 @@ struct Prepared {
     credential: Credential,
     recipient: String,
     provider: Provider,
+    /// What the send carries from the file store, read at its claim ([`load_files`]).
+    files: Loaded,
+}
+
+/// The files a claimed send carries, as they go out ([`load_files`]).
+enum Loaded {
+    /// None.
+    None,
+    /// A chat file and its caption.
+    Chat(crate::ports::connectors::OutboundFile, String),
+    /// An email's attachments.
+    Mail(Vec<crate::ports::connectors::Attachment>),
 }
 enum Claim {
     Ready(Box<Prepared>),
@@ -1345,6 +1577,40 @@ async fn claim(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<Claim, AppError> {
         .ok_or_else(|| AppError::not_found("no such outbox entry"))?;
     if row.state != "queued" {
         return Ok(Claim::Done(output(&row)));
+    }
+    // A file's text sent as a message of its own goes only once its file went: while the file's
+    // entry waits it waits too; a file that did not go (failed, refused, or its outcome unknown)
+    // refuses it (`file_part_not_sent`), so a text never arrives without the file it speaks of.
+    if let Some(first) = row
+        .intent
+        .get("after")
+        .and_then(Value::as_str)
+        .and_then(|id| id.parse::<Uuid>().ok())
+    {
+        match r.outbox().get(first).await?.map(|f| f.state) {
+            Some(state) if state == "sent" => {}
+            Some(state) if matches!(state.as_str(), "queued" | "held" | "sending") => {
+                return Ok(Claim::Done(output(&row)));
+            }
+            _ => {
+                row.state = "refused".into();
+                row.last_error = Some("file_part_not_sent".into());
+                row.updated_at = ctx.now;
+                r.messages()
+                    .set_status(
+                        row.message_id,
+                        MsgStatus::Refused {
+                            reason: "file_part_not_sent".into(),
+                        },
+                        None,
+                        None,
+                    )
+                    .await?;
+                save_result(r.as_mut(), ctx, &row).await?;
+                r.commit().await?;
+                return Ok(Claim::Done(output(&row)));
+            }
+        }
     }
     let message = r
         .messages()
@@ -1509,14 +1775,29 @@ async fn claim(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<Claim, AppError> {
             }
             Ok(prepared)
         });
-    // An image is checked again when it goes out: a material set not shareable, a person tagged
+    // A file is checked again when it goes out: a material set not shareable, a person tagged
     // on it, its source blocked by the publication fence, or its file gone while the send
-    // waited (queued, or held for approval) refuses it here, with the image's reason.
-    let prepared = match (prepared, row.intent.get("media").cloned()) {
-        (Ok(p), Some(media)) => recheck_image(r.as_mut(), &media, ctx.now).await.map(|()| p),
-        (other, _) => other,
+    // waited (queued, or held for approval) refuses it here, with the file's reason.
+    // Then what goes is read from the file store: a chat file's address for this send, an
+    // email's attachments. A file gone is a refusal; a store that failed to answer (a transient
+    // fault) is not: the claim is let go of, nothing changes, and the entry stays queued for the
+    // recovery job's next turn, as a send that could not reach its provider would.
+    let prepared = match prepared {
+        Ok(p) => {
+            let loaded =
+                match recheck_files(deps, ctx, r.as_mut(), &row.intent, &cap.kind_key).await {
+                    Ok(()) => load_files(deps, ctx, row.id, &row.intent).await,
+                    Err(e) => Err(e),
+                };
+            match loaded {
+                Ok(files) => Ok((p, files)),
+                Err(e) if e.code == ErrorCode::Validation => Err(e),
+                Err(e) => return Err(e),
+            }
+        }
+        Err(e) => Err(e),
     };
-    let (credential, recipient, provider) = match prepared {
+    let ((credential, recipient, provider), files) = match prepared {
         Ok(p) => p,
         Err(e) if e.code == ErrorCode::Validation => {
             let reason = e
@@ -1593,6 +1874,7 @@ async fn claim(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<Claim, AppError> {
         credential,
         recipient,
         provider,
+        files,
     })))
 }
 async fn prepare(
@@ -1777,7 +2059,10 @@ pub async fn send_step(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<ReplyOut, App
                 }),
         }
     } else if p.capability.kind_key == "mailbox" {
-        let mail: MailMessage = serde_json::from_value(p.row.intent["mail"].clone())?;
+        let mut mail: MailMessage = serde_json::from_value(p.row.intent["mail"].clone())?;
+        if let Loaded::Mail(files) = p.files {
+            mail.attachments.extend(files);
+        }
         deps.connectors
             .mail_sender(p.provider)
             .ok_or_else(|| AppError::internal("sender disappeared"))?
@@ -1795,23 +2080,18 @@ pub async fn send_step(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<ReplyOut, App
                 sms_filter(&p.row),
             )
             .await
-    } else if let Some(media) = p.row.intent.get("media") {
-        match image_to_send(deps, &ctx, media).await? {
-            Ok(image) => {
-                deps.connectors
-                    .messaging(p.provider)
-                    .ok_or_else(|| AppError::internal("sender disappeared"))?
-                    .send_image(
-                        &p.credential,
-                        &adapter_public(&p.capability),
-                        &p.recipient,
-                        &image,
-                        media["caption"].as_str().unwrap_or_default(),
-                    )
-                    .await
-            }
-            Err(e) => Err(e),
-        }
+    } else if let Loaded::Chat(file, caption) = &p.files {
+        deps.connectors
+            .messaging(p.provider)
+            .ok_or_else(|| AppError::internal("sender disappeared"))?
+            .send_file(
+                &p.credential,
+                &adapter_public(&p.capability),
+                &p.recipient,
+                file,
+                caption,
+            )
+            .await
     } else {
         deps.connectors
             .messaging(p.provider)
@@ -1827,74 +2107,148 @@ pub async fn send_step(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<ReplyOut, App
     record_result_for(deps, &fresh(deps, &ctx), p.row.id, result, recipient).await
 }
 
-/// [`super::media::sendable_image`] again for the image a queued send carries (`intent.media`):
-/// its material when it names one, else its file. A refusal is `VALIDATION` with the image's
-/// reason, which the claim records as the send's refusal.
-async fn recheck_image(
-    r: &mut dyn TenantRepos,
-    media: &Value,
-    at: time::OffsetDateTime,
-) -> Result<(), AppError> {
-    let parse = |key: &str| media[key].as_str().and_then(|v| v.parse::<Uuid>().ok());
-    let input = match (parse("material_id"), parse("file_id")) {
-        (Some(material), _) => super::media::ImageInput {
-            file_id: None,
-            material_id: Some(jt_studio::MaterialId(material)),
-        },
-        (None, Some(file)) => super::media::ImageInput {
-            file_id: Some(jt_studio::FileId(file)),
-            material_id: None,
-        },
-        (None, None) => return Err(super::media::image_refused("image_not_found")),
-    };
-    super::media::sendable_image(r, &input, at).await.map(drop)
+/// One file a queued send carries (`intent.files[]`, or the image `intent.media` of a send queued
+/// before files), as it goes out.
+#[derive(Clone, Debug, Deserialize)]
+struct QueuedFile {
+    file_id: jt_studio::FileId,
+    #[serde(default)]
+    material_id: Option<jt_studio::MaterialId>,
+    mime: String,
+    #[serde(default)]
+    filename: String,
+    send_as: crate::ports::connectors::OutboundFileKind,
+    #[serde(default)]
+    voice: bool,
 }
 
-/// The image a claimed send carries (`intent.media`), as the provider fetches it: an address of
-/// the file store signed for [`super::media::SEND_URL_MINUTES`] minutes. A material erased since
-/// the send was queued, or a file the store no longer keeps, is a permanent refusal: nothing is
-/// asked of the provider.
-async fn image_to_send(
+/// The files queued send `intent` carries and the caption they go with: `intent.files` and
+/// `intent.caption`, or a send queued before files (`intent.media`, one image and its caption);
+/// `None` for a send without files.
+fn queued_files(intent: &Value) -> Result<Option<(Vec<QueuedFile>, String)>, AppError> {
+    if let Some(files) = intent.get("files").filter(|f| !f.is_null()) {
+        let files: Vec<QueuedFile> = serde_json::from_value(files.clone())?;
+        let caption = intent["caption"].as_str().unwrap_or_default().to_owned();
+        return Ok((!files.is_empty()).then_some((files, caption)));
+    }
+    let Some(media) = intent.get("media").filter(|m| !m.is_null()) else {
+        return Ok(None);
+    };
+    let file = QueuedFile {
+        file_id: serde_json::from_value(media["file_id"].clone())?,
+        material_id: serde_json::from_value(media["material_id"].clone()).unwrap_or(None),
+        mime: media["mime"].as_str().unwrap_or_default().to_owned(),
+        filename: String::new(),
+        send_as: crate::ports::connectors::OutboundFileKind::Image,
+        voice: false,
+    };
+    Ok(Some((
+        vec![file],
+        media["caption"].as_str().unwrap_or_default().to_owned(),
+    )))
+}
+
+/// [`super::media::sendable_file`] again for each file queued send `intent` carries, on a
+/// capability of kind `kind_key`: by its material when it names one, else by its file; refused
+/// on the field it was named with (`intent.named`; `image` for a send queued before files). A
+/// refusal is `VALIDATION` with the file's reason, which the claim records as the send's refusal.
+async fn recheck_files(
     deps: &Deps,
     ctx: &Ctx,
-    media: &Value,
-) -> Result<Result<crate::ports::connectors::OutboundImage, ConnectorError>, AppError> {
-    let gone = || ConnectorError::permanent("the image is no longer available");
-    let Some(file) = media["file_id"]
-        .as_str()
-        .and_then(|f| f.parse::<Uuid>().ok())
-        .map(jt_studio::FileId)
-    else {
-        return Ok(Err(gone()));
+    r: &mut dyn TenantRepos,
+    intent: &Value,
+    kind_key: &str,
+) -> Result<(), AppError> {
+    let Some((files, _)) = queued_files(intent)? else {
+        return Ok(());
     };
-    if let Some(material) = media["material_id"]
-        .as_str()
-        .and_then(|m| m.parse::<Uuid>().ok())
-    {
-        let mut r = deps.uow.tenant(ctx.workspace_id).await?;
-        let erased = r
-            .studio_materials()
-            .get_material(jt_studio::MaterialId(material))
-            .await?
-            .is_none_or(|m| m.erased_at.is_some());
-        if erased {
-            return Ok(Err(gone()));
-        }
+    let named = match intent.get("named").and_then(Value::as_str) {
+        Some("files") => super::media::Named::Files,
+        _ => super::media::Named::Image,
+    };
+    for file in files {
+        let input = match file.material_id {
+            Some(material) => super::media::FileInput {
+                file_id: None,
+                material_id: Some(material),
+            },
+            None => super::media::FileInput {
+                file_id: Some(file.file_id),
+                material_id: None,
+            },
+        };
+        super::media::sendable_file(deps, r, ctx.workspace_id, &input, named, kind_key, ctx.now)
+            .await?;
     }
+    Ok(())
+}
+
+/// What claimed send `send` (its `intent`) carries from the file store ([`Loaded`]), read now:
+/// a chat file's address, signed for this send and this file and served as the type its bytes
+/// were found to be, for [`super::media::SEND_URL_MINUTES`] minutes (`FileStore::send_url`,
+/// minted here and never stored); or an email's attachments, each with its stored name and its
+/// checked type. A file the store no longer keeps is `VALIDATION` `file_not_found` (the claim
+/// refuses the send); any other error of the store is returned as it is, and the claim lets the
+/// send wait for another turn.
+async fn load_files(
+    deps: &Deps,
+    ctx: &Ctx,
+    send: Uuid,
+    intent: &Value,
+) -> Result<Loaded, AppError> {
+    let Some((files, caption)) = queued_files(intent)? else {
+        return Ok(Loaded::None);
+    };
+    let named = match intent.get("named").and_then(Value::as_str) {
+        Some("files") => super::media::Named::Files,
+        _ => super::media::Named::Image,
+    };
+    let gone = |e: AppError| {
+        if matches!(e.code, ErrorCode::NotFound | ErrorCode::Validation) {
+            super::media::file_refused(named, "file_not_found")
+        } else {
+            e
+        }
+    };
+    if intent.get("mail").is_some() {
+        let mut out = Vec::with_capacity(files.len());
+        for file in files {
+            let stored = deps
+                .files
+                .read(ctx.workspace_id, file.file_id)
+                .await
+                .map_err(gone)?;
+            out.push(crate::ports::connectors::Attachment {
+                filename: if file.filename.trim().is_empty() {
+                    "file".into()
+                } else {
+                    file.filename
+                },
+                mime: file.mime,
+                bytes: stored.bytes,
+            });
+        }
+        return Ok(Loaded::Mail(out));
+    }
+    let [file] = files.as_slice() else {
+        return Err(super::media::file_refused(named, "too_many_files"));
+    };
     let expires = ctx.now + Duration::minutes(super::media::SEND_URL_MINUTES);
-    Ok(
-        match deps
-            .files
-            .provider_url(ctx.workspace_id, file, expires)
-            .await
-        {
-            Ok(url) => Ok(crate::ports::connectors::OutboundImage {
-                url: url.to_string(),
-                mime: media["mime"].as_str().unwrap_or_default().to_owned(),
-            }),
-            Err(_) => Err(gone()),
+    let url = deps
+        .files
+        .send_url(ctx.workspace_id, file.file_id, expires, send, &file.mime)
+        .await
+        .map_err(gone)?;
+    Ok(Loaded::Chat(
+        crate::ports::connectors::OutboundFile {
+            url: url.to_string(),
+            kind: file.send_as,
+            mime: file.mime.clone(),
+            filename: file.filename.clone(),
+            voice: file.voice,
         },
-    )
+        caption,
+    ))
 }
 
 /// Phase C and acceptance reconciliation. The original journey is retained across a later
@@ -2473,12 +2827,12 @@ pub(super) async fn save_result(
     crate::usecases::outreach::hooks::on_receipt(r, ctx, row).await?;
     if let Some(key) = row.intent.get("request_key").and_then(Value::as_str) {
         let queued = ReplyOut {
-            message_id: row.message_id,
             state: "queued".into(),
+            ..output(row)
         };
         let unknown = ReplyOut {
-            message_id: row.message_id,
             state: "unknown".into(),
+            ..output(row)
         };
         let response_value = |delivery: ReplyOut| -> Result<Value, AppError> {
             let delivery = serde_json::to_value(delivery)?;

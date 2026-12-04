@@ -158,6 +158,59 @@ A file's type is its bytes', never what Meta names. Files from Meta (a
 customer's and the business app's) are kept 180 days, at most 500 MiB a workspace a day, and go
 with the person's erasure.
 
+## 5b. Sending files
+
+A person in the panel (the reply box's paperclip) and an agent (`jeeta.inbox.reply`,
+`jeeta.inbox.send`: `files [{file_id}]` or `[{material_id}]`) send one file per message: any
+studio upload of the workspace (`jeeta.studio.file_upload`, which also takes audio, 3GP/WebM video,
+Office documents and plain text for this; whoever may reply may send the workspace's uploads, as
+`image {file_id}` always could, and upload ids cannot be guessed or listed through the inbox
+tools) or a library material that may be shared (`material_refusal`: the share and AI rules,
+whatever its kind). What a file is comes from its bytes, never its name; nothing is converted.
+Every rule of a text holds: the 24-hour window, the executor, consent and suppression, the strategy
+gate, the outbox, the ledger.
+
+| Kind | Types (by their bytes) | At most | Text |
+|---|---|---|---|
+| `image` | JPEG, PNG, a static WebP that is no sticker | 5 MiB | the caption, at most 1024 characters |
+| `sticker` | a WebP of exactly 512 × 512 | 100 KiB static, 500 KiB animated | a message of its own, after the file |
+| `video` | MP4, 3GP | 16 MiB | the caption |
+| `audio` | AAC, AMR, MP3, M4A, Ogg/Opus mono (sent with `voice: true`, a voice message; Ogg that is not Opus mono is refused) | 16 MiB | a message of its own, after the file |
+| `document` | PDF; DOC(X), XLS(X), PPT(X), TXT | 20 MB (studio's PDF upload bound); 10 MiB | the caption; `filename` is the stored name |
+
+A static WebP of 512 × 512 within 100 KiB goes as a sticker, any other static WebP as an image; an
+animated WebP that is not 512 × 512 is refused (`animated_webp_not_a_sticker`), since WhatsApp
+would report a bad sticker only later. Anything else is refused before anything is sent
+(`VALIDATION {field: files, reason}`: `file_type_not_supported_on_channel`,
+`file_type_not_supported`, `file_too_large`, `too_many_files`, `caption_too_long`, a material's
+reason). The message is `POST /{phone-number-id}/messages` with `type` the kind and `{link}`: Meta
+fetches the file from the workspace's file store at an address signed for that one send (the
+outbox entry) and that one file, served whole and checked as the type its bytes were found to be,
+valid 15 minutes (`purpose=send`; the store refuses to sign one for longer than 30 minutes and
+never logs or stores it). Without `JEETA_PUBLIC_BASE_URL` a file is refused
+`CONFLICT public_base_url_not_configured` before anything is queued. The thread reads the sent file
+as a received one (`[document: name]` and the caption, ...), and the message lists it (an outbound
+row, `upload` or `material`), opened as any file is.
+
+**What "the text goes after the file" guarantees on WhatsApp.** An audio or a sticker with text
+goes as two messages, the file first. The text goes only once the file's message is `sent`, and a
+file that failed (or whose outcome is unknown) refuses its text (`file_part_not_sent`); neither
+part is ever sent twice. On WhatsApp `sent` means only that WhatsApp accepted the request: it
+fetches the file afterwards, and a file it cannot fetch is reported by its status webhook, which
+turns the file's message `failed` in the thread, possibly after the text went. (Instagram and
+Messenger fetch the file while they answer, so there a sent file was fetched.) Uploading the bytes
+to `POST /{phone-number-id}/media` first and sending by id would close this gap; it is not done yet.
+
+The old `image {file_id}` argument means one image, as before; since files it also goes on
+Instagram, Messenger and email (it used to be refused there with `images_not_supported_on_channel`,
+still the answer on SMS and comments), and it is refused before queueing without a public base
+URL. A file the store fails to read when its send is claimed (a transient fault) leaves the send
+queued for the recovery job's next turn; a file gone, a type no longer taken or a material no
+longer shareable refuses it. The automatic replies send no files.
+
+Known limit: while a file's send is with Meta (`sending`), an echo with the same generic body
+(`[image]`, ...) could bind to it, as a text's echo with the same text can.
+
 ## 5a. Content that is not a file
 
 What a customer (or the business, from the app) sends that is no file is stored as readable text:

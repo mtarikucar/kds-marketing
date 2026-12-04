@@ -872,6 +872,7 @@ async fn one(
         Target::PersonVia(e.person_id, c.mailbox_id),
         ReplyInput {
             image: None,
+            files: Vec::new(),
             text: rendered.text,
             intent: SendIntent::Commercial,
             request_key: Some(format!("outreach:{}:{step}", e.id)),

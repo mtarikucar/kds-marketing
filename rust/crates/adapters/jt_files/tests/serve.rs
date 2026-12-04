@@ -1082,3 +1082,123 @@ async fn previews_never_take_a_providers_turn_of_the_same_file() {
     drop(again);
     std::fs::remove_dir_all(p).unwrap();
 }
+
+/// The path and query of file `id`'s address for send `send`, served as `mime`, signed for
+/// `life`.
+async fn send_signed(
+    d: &DiskFiles,
+    ws: WorkspaceId,
+    id: FileId,
+    send: uuid::Uuid,
+    mime: &str,
+    life: Duration,
+) -> String {
+    let url = d
+        .send_url(ws, id, FIXED_NOW + life, send, mime)
+        .await
+        .unwrap();
+    format!("{}?{}", url.path(), url.query().unwrap())
+}
+
+#[tokio::test]
+async fn a_sends_address_serves_its_one_file_as_its_checked_type_and_nothing_else() {
+    let p = root();
+    let d = disk(&p);
+    let ws = WorkspaceId::new_v7();
+    let app = jt_files::router(d.clone(), Arc::new(FixedClock(FIXED_NOW)), KEY);
+    let pdf = b"%PDF-1.7 INVENTED-OFFER".to_vec();
+    let file = FileId::new_v7();
+    d.put(
+        ws,
+        file,
+        MediaUpload {
+            bytes: pdf.clone(),
+            mime: "application/pdf".into(),
+            filename: "teklif ğ.pdf".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let send = uuid::Uuid::now_v7();
+    let path = send_signed(&d, ws, file, send, "application/pdf", Duration::minutes(15)).await;
+    assert!(
+        path.contains("purpose=send") && path.contains(&send.to_string()),
+        "{path}"
+    );
+    let response = app.clone().oneshot(get(&path)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let headers = response.headers().clone();
+    assert_eq!(headers["content-type"], "application/pdf");
+    assert_eq!(
+        headers["content-disposition"],
+        "attachment; filename*=UTF-8''teklif%20%C4%9F.pdf"
+    );
+    assert_eq!(headers["cache-control"], "private, no-store");
+    assert_eq!(headers["x-content-type-options"], "nosniff");
+    assert_eq!(drain(response.into_body()).await, (pdf, false));
+    // Another send, another type, another file, no send, another purpose: none verifies.
+    let other = FileId::new_v7();
+    d.put(
+        ws,
+        other,
+        MediaUpload {
+            bytes: b"%PDF-1.7 ANOTHER".to_vec(),
+            mime: "application/pdf".into(),
+            filename: "baska.pdf".into(),
+        },
+    )
+    .await
+    .unwrap();
+    for wrong in [
+        path.replace(&send.to_string(), &uuid::Uuid::now_v7().to_string()),
+        path.replace("type=application%2Fpdf", "type=text%2Fhtml"),
+        path.replace("type=application%2Fpdf", "type=image%2Fjpeg"),
+        path.replace(&file.to_string(), &other.to_string()),
+        path.replace(&format!("&send={send}"), ""),
+        path.replace("purpose=send", "purpose=device"),
+        path.replace("&purpose=send", ""),
+    ] {
+        let response = app.clone().oneshot(get(&wrong)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{wrong}");
+    }
+    // A provider's address never takes a send's parameters.
+    let provider = signed(&d, ws, file).await;
+    let response = app
+        .clone()
+        .oneshot(get(&format!("{provider}&type=text%2Fhtml")))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    // Past its life it serves nothing; it is never signed for longer than half an hour, nor as a
+    // type no file is sent as.
+    let later = jt_files::router(
+        d.clone(),
+        Arc::new(FixedClock(FIXED_NOW + Duration::minutes(16))),
+        KEY,
+    );
+    let response = later.oneshot(get(&path)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert!(
+        d.send_url(
+            ws,
+            file,
+            FIXED_NOW + Duration::minutes(31),
+            send,
+            "application/pdf"
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        d.send_url(
+            ws,
+            file,
+            FIXED_NOW + Duration::minutes(5),
+            send,
+            "text/html"
+        )
+        .await
+        .is_err()
+    );
+    std::fs::remove_dir_all(p).unwrap();
+}

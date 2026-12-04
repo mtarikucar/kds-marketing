@@ -4298,6 +4298,7 @@ async fn enqueue(
     }
     let input = replies::ReplyInput {
         image: None,
+        files: Vec::new(),
         text: text.to_owned(),
         intent: SendIntent::Reply,
         request_key: None,

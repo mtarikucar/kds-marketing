@@ -105,4 +105,12 @@ pub trait KnowledgeRepo: Send + Sync {
     /// Marks every pending proposal whose `expires_at` is at or before `now` expired (decided at
     /// `now`, by nobody); how many.
     async fn expire_proposals(&mut self, now: OffsetDateTime) -> Result<u64, AppError>;
+    /// The ids among `ids` the knowledge base refers to: a note's files (`file_ids`), a card's
+    /// file attachments (`attachments[].file_id`), and those of a card's stored revisions, whatever
+    /// their status. A file one of them names is the knowledge base's still (a person's erasure
+    /// keeps its bytes, `usecases::inbox::erasure`). Each id at most once, in no set order.
+    async fn referenced_files(
+        &mut self,
+        ids: &[jt_studio::FileId],
+    ) -> Result<Vec<jt_studio::FileId>, AppError>;
 }

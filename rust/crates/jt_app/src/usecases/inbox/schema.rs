@@ -4,6 +4,11 @@ use serde_json::{Value, json};
 fn object(properties: Value, required: &[&str]) -> Value {
     json!({"type":"object","additionalProperties":false,"properties":properties,"required":required})
 }
+/// The request schemas of the inbox's actions. `reply` and `send` take `image` (one image, as
+/// before files, which since files also goes on Instagram, Messenger and email, and is refused
+/// before queueing without a public base URL) or `files` (up to five, each a `file_id` of any
+/// upload of the workspace or a `material_id`; one on a chat channel), never both
+/// (`usecases::inbox::media`).
 pub fn input(action: &str) -> Value {
     let identity = object(
         json!({"channel":{"type":"string","enum":["phone","email","instagram_dm","messenger","webchat"]},"value":{"type":"string","minLength":1},"capability_id":{"type":["string","null"],"format":"uuid"}}),
@@ -38,7 +43,7 @@ pub fn input(action: &str) -> Value {
             &["channel", "reason"],
         ),
         "send" => object(
-            json!({"channel":{"enum":["sms","email","whats_app","messenger","instagram_dm"]},"text":{"type":"string","minLength":1},"intent":{"enum":["commercial"]},"request_key":{"type":["string","null"]},"subject":{"type":["string","null"],"maxLength":998},"image":{"type":["object","null"],"additionalProperties":false,"properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}}}),
+            json!({"channel":{"enum":["sms","email","whats_app","messenger","instagram_dm"]},"text":{"type":"string"},"intent":{"enum":["commercial"]},"request_key":{"type":["string","null"]},"subject":{"type":["string","null"],"maxLength":998},"image":{"type":["object","null"],"additionalProperties":false,"description":"One image, as before files: since files it goes on WhatsApp, Instagram, Messenger and email (refused images_not_supported_on_channel on SMS and comments), and without a public base URL it is refused before queueing (public_base_url_not_configured). Not with files.","properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}},"files":{"type":"array","maxItems":5,"description":"Files to send: each a file_id (any upload of this workspace) or a material_id (a library material that may be shared); one on WhatsApp, Instagram or Messenger, up to 5 in an email. Not with image.","items":{"type":"object","additionalProperties":false,"properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}}}}),
             &["channel", "text", "intent"],
         ),
         "conversations.list" => object(
@@ -58,7 +63,7 @@ pub fn input(action: &str) -> Value {
             &["until"],
         ),
         "reply" => object(
-            json!({"text":{"type":"string"},"intent":{"type":"string","enum":["reply","commercial"]},"request_key":{"type":["string","null"]},"subject":{"type":["string","null"],"maxLength":998},"in_reply_to":{"type":["string","null"],"maxLength":998},"references":{"type":"array","maxItems":50,"items":{"type":"string","maxLength":998}},"item_id":{"type":["string","null"],"format":"uuid"},"visibility":{"enum":["public","private",null]},"image":{"type":["object","null"],"additionalProperties":false,"properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}}}),
+            json!({"text":{"type":"string"},"intent":{"type":"string","enum":["reply","commercial"]},"request_key":{"type":["string","null"]},"subject":{"type":["string","null"],"maxLength":998},"in_reply_to":{"type":["string","null"],"maxLength":998},"references":{"type":"array","maxItems":50,"items":{"type":"string","maxLength":998}},"item_id":{"type":["string","null"],"format":"uuid"},"visibility":{"enum":["public","private",null]},"image":{"type":["object","null"],"additionalProperties":false,"description":"One image, as before files: since files it goes on WhatsApp, Instagram, Messenger and email (refused images_not_supported_on_channel on SMS and comments), and without a public base URL it is refused before queueing (public_base_url_not_configured). Not with files.","properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}},"files":{"type":"array","maxItems":5,"description":"Files to send: each a file_id (any upload of this workspace) or a material_id (a library material that may be shared); one on WhatsApp, Instagram or Messenger, up to 5 in an email. Not with image.","items":{"type":"object","additionalProperties":false,"properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}}}}),
             &["text", "intent"],
         ),
         "merges.apply" => object(json!({"keep":{"type":"string","format":"uuid"}}), &["keep"]),

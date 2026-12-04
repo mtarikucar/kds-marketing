@@ -57,11 +57,12 @@ const held = (id: string) => `${root}/replies/${seg(id)}`;
 export const approveReply = (id: string, text?: string) =>
   request<InboxReplyOut>('POST', `${held(id)}/approve`, { body: text === undefined ? {} : { text } });
 export const discardReply = (id: string) => request<InboxReplyOut>('POST', `${held(id)}/discard`);
-/** An image a reply carries: a file stored by `studio.file_upload`, or a library material. */
-export type ReplyImageRef = { file_id: string } | { material_id: string };
-export const reply = (id: string, text: string, request_key?: string, subject?: string, image?: ReplyImageRef) =>
+/** A file a reply carries: a file stored by `studio.file_upload`, or a library material. */
+export type ReplyFileRef = { file_id: string } | { material_id: string };
+/** Sends `text` with `files` (none: a text alone; the text may then be empty). */
+export const reply = (id: string, text: string, request_key?: string, subject?: string, files: ReplyFileRef[] = []) =>
   request<InboxReplyOut>('POST', `${conv(id)}/reply`, {
-    body: { text, intent: 'reply', request_key, ...(subject === undefined ? {} : { subject }), ...(image ? { image } : {}) },
+    body: { text, intent: 'reply', request_key, ...(subject === undefined ? {} : { subject }), ...(files.length ? { files } : {}) },
   });
 /** People by name/company; an empty query pages through everyone (`limit`/`offset`, oldest first). */
 export const searchPeople = (q: string, limit?: number, offset?: number) =>

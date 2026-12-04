@@ -389,8 +389,21 @@ fn privacy() -> Value {
     levels.push(Value::Null);
     json!({ "enum": levels })
 }
+/// The types `studio.file_upload` takes from an agent: studio's media, and the files sent to a
+/// customer from the inbox (a PDF, an audio, a 3GP or WebM video, an Office document, plain
+/// text: `usecases::files::send_only`), each checked by its bytes.
 fn mime() -> Value {
-    json!({"type":"string","enum":["image/jpeg","image/png","image/webp","image/gif","video/mp4"]})
+    let mut types = vec![
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+        "video/mp4",
+        "application/pdf",
+    ];
+    types.extend(crate::usecases::files::CHAT_TYPES);
+    types.extend(crate::usecases::files::SEND_DOCUMENT_TYPES);
+    json!({"type":"string","enum":types})
 }
 /// A medium of a piece: a stored file that is a material (spec 2026-11-03 D2); inline bytes and
 /// hosted URLs are refused, since they carry no provenance.

@@ -33,6 +33,30 @@ pub struct MemoryFiles {
     /// How many reads of a part of a file were made (`FileStore::read_range`): what reading
     /// heads costs.
     pub range_reads: std::sync::atomic::AtomicUsize,
+    /// How many of the next reads (`read`, `read_range`, `send_url`) fail as a disk fault would
+    /// (`INTERNAL`), before reads work again.
+    pub failing_reads: std::sync::atomic::AtomicUsize,
+    /// The time a send's address is signed at (`FileStore::send_url` refuses one that lives past
+    /// `MAX_SEND_URL_LIFETIME` from it, as the disk store does from its clock); the fixed time
+    /// unless a test sets another.
+    pub now: Mutex<Option<time::OffsetDateTime>>,
+    /// Every send's address signed: its file, send, type and expiry.
+    pub send_urls: Mutex<Vec<(FileId, uuid::Uuid, String, time::OffsetDateTime)>>,
+}
+
+impl MemoryFiles {
+    /// `INTERNAL` while [`MemoryFiles::failing_reads`] counts down.
+    fn read_fault(&self) -> Result<(), AppError> {
+        use std::sync::atomic::Ordering;
+        let failed = self
+            .failing_reads
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok();
+        if failed {
+            return Err(AppError::internal("file storage unavailable"));
+        }
+        Ok(())
+    }
 }
 
 /// Whether staged upload `a` is the file `b` names: the same total, type, name and person.
@@ -111,6 +135,7 @@ impl FileStore for MemoryFiles {
         Ok(self.files.lock().unwrap().contains_key(&(ws, id)))
     }
     async fn read(&self, ws: WorkspaceId, id: FileId) -> Result<MediaUpload, AppError> {
+        self.read_fault()?;
         self.files
             .lock()
             .unwrap()
@@ -127,6 +152,7 @@ impl FileStore for MemoryFiles {
     ) -> Result<Vec<u8>, AppError> {
         self.range_reads
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.read_fault()?;
         let files = self.files.lock().unwrap();
         let bytes = &files
             .get(&(ws, id))
@@ -338,6 +364,47 @@ impl FileStore for MemoryFiles {
                 .parse()
                 .unwrap(),
         )
+    }
+    /// A send's address: its send and type in it, as the disk store signs them, and refused as
+    /// the disk store refuses one (expired or living past `MAX_SEND_URL_LIFETIME` from
+    /// [`MemoryFiles::now`], or of a type no file is sent as).
+    async fn send_url(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        expires_at: OffsetDateTime,
+        send: uuid::Uuid,
+        mime: &str,
+    ) -> Result<Url, AppError> {
+        let now = self.now.lock().unwrap().unwrap_or(crate::fakes::FIXED_NOW);
+        if expires_at <= now
+            || expires_at - now
+                > jt_app::ports::files::MAX_SEND_URL_LIFETIME + time::Duration::seconds(1)
+        {
+            return Err(AppError::validation(
+                "a send's file URL lives at most 30 minutes",
+                serde_json::json!({}),
+            ));
+        }
+        if !jt_app::usecases::inbox::media::SENT_TYPES.contains(&mime) {
+            return Err(AppError::validation(
+                "not a type a file is sent as",
+                serde_json::json!({}),
+            ));
+        }
+        self.read(ws, id).await?;
+        self.send_urls
+            .lock()
+            .unwrap()
+            .push((id, send, mime.to_owned(), expires_at));
+        let mut url: Url = format!("https://files.example.com/files/{id}")
+            .parse()
+            .unwrap();
+        url.query_pairs_mut()
+            .append_pair("purpose", "send")
+            .append_pair("send", &send.to_string())
+            .append_pair("type", mime);
+        Ok(url)
     }
 }
 

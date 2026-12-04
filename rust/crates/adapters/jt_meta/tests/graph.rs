@@ -4981,3 +4981,251 @@ async fn a_story_is_read_from_its_address_alone_and_is_gone_once_it_no_longer_se
     );
     assert!(m.recorded().is_empty());
 }
+
+// ---------------------------------------------------------------------------------------------
+// Sending files
+// ---------------------------------------------------------------------------------------------
+
+/// A file sent from the store's send address, served as `mime`.
+fn outbound(
+    kind: jt_app::ports::connectors::OutboundFileKind,
+    mime: &str,
+    name: &str,
+    voice: bool,
+) -> jt_app::ports::connectors::OutboundFile {
+    jt_app::ports::connectors::OutboundFile {
+        url: "https://files.example.com/files/f1?purpose=send&send=s1&type=x".into(),
+        kind,
+        mime: mime.into(),
+        filename: name.into(),
+        voice,
+    }
+}
+
+#[tokio::test]
+async fn whatsapp_sends_each_kind_of_file_by_its_link() {
+    use jt_app::ports::connectors::OutboundFileKind as K;
+    let r = rig().await;
+    let m = &r.mock;
+    m.on(
+        "POST",
+        "/fb/v19.0/5555555555/messages",
+        ok(json!({ "messaging_product": "whatsapp", "messages": [ { "id": "wamid.TEST-FILE" } ] })),
+    );
+    let url = "https://files.example.com/files/f1?purpose=send&send=s1&type=x";
+    for (file, caption, body) in [
+        (
+            outbound(K::Document, "application/pdf", "teklif.pdf", false),
+            "Teklif ekte",
+            json!({ "document": { "link": url, "caption": "Teklif ekte", "filename": "teklif.pdf" } }),
+        ),
+        (
+            outbound(K::Video, "video/mp4", "", false),
+            "",
+            json!({ "video": { "link": url } }),
+        ),
+        (
+            outbound(K::Audio, "audio/ogg", "", true),
+            "",
+            json!({ "audio": { "link": url, "voice": true } }),
+        ),
+        (
+            outbound(K::Audio, "audio/mpeg", "", false),
+            "",
+            json!({ "audio": { "link": url } }),
+        ),
+        (
+            outbound(K::Sticker, "image/webp", "", false),
+            "",
+            json!({ "sticker": { "link": url } }),
+        ),
+    ] {
+        m.clear();
+        let receipt = r
+            .meta
+            .send_file(
+                &wa_cred(None),
+                &public("whatsapp_cloud", Some(PHONE)),
+                "905551111111",
+                &file,
+                caption,
+            )
+            .await
+            .unwrap();
+        assert_eq!(receipt.provider_id, "wamid.TEST-FILE");
+        let mut want = json!({
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": "905551111111",
+            "type": file.kind.key(),
+        });
+        let kind = file.kind.key();
+        want[kind] = body[kind].clone();
+        let sent = m.request("POST", "/fb/v19.0/5555555555/messages");
+        assert_eq!(sent.json(), want, "{kind}");
+        assert_graph_auth(&sent, WA_TOKEN);
+    }
+    // A caption on a voice note or a sticker, a type WhatsApp does not take for the kind, a
+    // caption past 1024 characters: refused, no call.
+    m.clear();
+    let long = "a".repeat(1025);
+    for (file, caption) in [
+        (outbound(K::Audio, "audio/ogg", "", true), "x"),
+        (outbound(K::Sticker, "image/webp", "", false), "x"),
+        (outbound(K::Image, "image/gif", "", false), ""),
+        (outbound(K::Document, "text/html", "a.html", false), ""),
+        (
+            outbound(K::Document, "application/pdf", "a.pdf", false),
+            long.as_str(),
+        ),
+    ] {
+        assert_eq!(
+            kind_of(
+                r.meta
+                    .send_file(
+                        &wa_cred(None),
+                        &public("whatsapp_cloud", Some(PHONE)),
+                        "905551111111",
+                        &file,
+                        caption,
+                    )
+                    .await
+            ),
+            "permanent",
+            "{file:?}"
+        );
+    }
+    assert!(m.recorded().is_empty());
+}
+
+#[tokio::test]
+async fn instagram_and_messenger_send_a_file_as_an_attachment_by_its_url() {
+    use jt_app::ports::connectors::OutboundFileKind as K;
+    let r = rig().await;
+    let m = &r.mock;
+    let url = "https://files.example.com/files/f1?purpose=send&send=s1&type=x";
+    // Through a Page: Messenger, and an Instagram account linked to one.
+    m.on(
+        "POST",
+        "/fb/v19.0/me/messages",
+        ok(json!({ "recipient_id": "2000000000000001", "message_id": "m_FILE" })),
+    );
+    for (kind, file, attachment) in [
+        (
+            "messenger",
+            outbound(K::Document, "application/pdf", "a.pdf", false),
+            "file",
+        ),
+        (
+            "messenger",
+            outbound(K::Audio, "audio/mpeg", "", false),
+            "audio",
+        ),
+        (
+            "instagram_dm",
+            outbound(K::Image, "image/jpeg", "", false),
+            "image",
+        ),
+        (
+            "instagram_dm",
+            outbound(K::Video, "video/mp4", "", false),
+            "video",
+        ),
+    ] {
+        m.clear();
+        let receipt = r
+            .meta
+            .send_file(
+                &page_cred(),
+                &public(kind, Some(PAGE)),
+                "2000000000000001",
+                &file,
+                "",
+            )
+            .await
+            .unwrap();
+        assert_eq!(receipt.provider_id, "m_FILE");
+        let sent = m.request("POST", "/fb/v19.0/me/messages");
+        assert_eq!(
+            sent.json(),
+            json!({
+                "recipient": { "id": "2000000000000001" },
+                "messaging_type": "RESPONSE",
+                "message": { "attachment": { "type": attachment, "payload": { "url": url, "is_reusable": false } } },
+            })
+        );
+        assert_graph_auth(&sent, PAGE_TOKEN);
+    }
+    // An Instagram Login account: on graph.instagram.com, with its messages scope.
+    let path = format!("/ig/{IG}/messages");
+    m.on(
+        "POST",
+        &path,
+        ok(json!({ "recipient_id": "9990001", "message_id": "m_ig_file" })),
+    );
+    let receipt = r
+        .meta
+        .send_file(
+            &ig_login_granted(INSTAGRAM_COMMENT_SCOPES),
+            &public("instagram_dm", Some(IG)),
+            "9990001",
+            &outbound(K::Image, "image/png", "", false),
+            "",
+        )
+        .await
+        .unwrap();
+    assert_eq!(receipt.provider_id, "m_ig_file");
+    let call = m.request("POST", &path);
+    assert_eq!(
+        call.json(),
+        json!({ "recipient": { "id": "9990001" }, "message": { "attachment": { "type": "image", "payload": { "url": url } } } })
+    );
+    assert_eq!(call.bearer(), Some(IG_LOGIN_TOKEN));
+    // No text rides with an attachment, no sticker goes, and without the messages scope nothing
+    // goes: refused, no call.
+    m.clear();
+    let image = outbound(K::Image, "image/jpeg", "", false);
+    assert_eq!(
+        kind_of(
+            r.meta
+                .send_file(
+                    &page_cred(),
+                    &public("messenger", Some(PAGE)),
+                    "1",
+                    &image,
+                    "x"
+                )
+                .await
+        ),
+        "permanent"
+    );
+    assert_eq!(
+        kind_of(
+            r.meta
+                .send_file(
+                    &page_cred(),
+                    &public("messenger", Some(PAGE)),
+                    "1",
+                    &outbound(K::Sticker, "image/webp", "", false),
+                    ""
+                )
+                .await
+        ),
+        "permanent"
+    );
+    assert_eq!(
+        kind_of(
+            r.meta
+                .send_file(
+                    &ig_login_granted(&["instagram_business_manage_comments"]),
+                    &public("instagram_dm", Some(IG)),
+                    "9990001",
+                    &image,
+                    ""
+                )
+                .await
+        ),
+        "permission"
+    );
+    assert!(m.recorded().is_empty());
+}

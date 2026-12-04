@@ -27,8 +27,11 @@
 //! TikTok), a device's (`purpose=device`, signed with it: a `push_file` download, an agent's
 //! `file_url`), a mail attachment's (`purpose=attachment`: a person's download from the inbox,
 //! spec 2026-10-30-leads-pool-outreach-design.md §3.15) or a person's preview in the panel
-//! (`purpose=preview`, design 2026-11-29 §5.6). A request for anything else (an address that does
-//! not verify, another purpose, a file that is not there) is `404`.
+//! (`purpose=preview`, design 2026-11-29 §5.6), or a provider's for one file sent to a customer
+//! (`purpose=send` with `send` and `type`, signed with them: one send of one file, served whole
+//! and checked as that type, a document with its stored name, for at most
+//! `MAX_SEND_URL_LIFETIME`). A request for anything else (an address that does not verify, another
+//! purpose, a send's parameters on another purpose's address, a file that is not there) is `404`.
 //!
 //! A preview, and only a preview, is served by byte range, as a browser seeking a `<video>` asks
 //! (Safari plays nothing from a server without ranges): one `bytes=a-b`, `a-` or `-n` range
@@ -100,6 +103,9 @@ pub const DEVICE_PURPOSE: &str = "device";
 pub const ATTACHMENT_PURPOSE: &str = "attachment";
 /// The purpose a person's preview address is signed with (`purpose=preview`).
 pub const PREVIEW_PURPOSE: &str = "preview";
+/// The purpose of a provider's address for one file sent to a customer (`purpose=send`, with
+/// `send` and `type`, signed with them: [`crate::verify_send`]).
+pub const SEND_PURPOSE: &str = "send";
 /// The longest a browser may keep a preview answer, in seconds (`Cache-Control: private,
 /// max-age=`): an hour, the life a preview address is signed for (design 2026-11-29 §5.6), and
 /// never past the address's own expiry.
@@ -252,6 +258,12 @@ struct SignedQuery {
     signature: String,
     #[serde(default)]
     purpose: Option<String>,
+    /// A send's address only: the send (its outbox entry) it was signed for.
+    #[serde(default)]
+    send: Option<uuid::Uuid>,
+    /// A send's address only: the type the file is served as.
+    #[serde(default, rename = "type")]
+    mime: Option<String>,
 }
 
 /// The signed retrieval route (see the module docs), with the default [`ReadLimits`].
@@ -432,21 +444,41 @@ async fn retrieve(
     let now = s.clock.now();
     let purpose = q.purpose.as_deref();
     let use_ = match purpose {
-        None => Use::Provider,
+        None | Some(SEND_PURPOSE) => Use::Provider,
         Some(DEVICE_PURPOSE) => Use::Device,
         Some(ATTACHMENT_PURPOSE) => Use::Attachment,
         Some(PREVIEW_PURPOSE) => Use::Preview,
         Some(_) => return StatusCode::NOT_FOUND.into_response(),
     };
-    let verified = crate::verify_for(
-        &s.key,
-        q.workspace,
-        id,
-        q.expires,
-        purpose,
-        &q.signature,
-        now,
-    );
+    // A send's address names its send and type, and only a send's does.
+    let send = match (purpose, q.send, q.mime.as_deref()) {
+        (Some(SEND_PURPOSE), Some(send), Some(mime)) => Some((send, mime.to_owned())),
+        (Some(SEND_PURPOSE), _, _) | (_, Some(_), _) | (_, _, Some(_)) => {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        _ => None,
+    };
+    let verified = match &send {
+        Some((send, mime)) => crate::verify_send(
+            &s.key,
+            q.workspace,
+            id,
+            q.expires,
+            *send,
+            mime,
+            &q.signature,
+            now,
+        ),
+        None => crate::verify_for(
+            &s.key,
+            q.workspace,
+            id,
+            q.expires,
+            purpose,
+            &q.signature,
+            now,
+        ),
+    };
     if verified.is_err() {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -499,6 +531,31 @@ async fn retrieve(
             body,
         )
             .into_response();
+    }
+    // A send's file is served as the type its bytes were found to be when the send was queued
+    // (signed with the address); a document with its stored name, which the provider may show.
+    if let Some((_, mime)) = send {
+        let mut response = (
+            [
+                (header::CONTENT_LENGTH, length),
+                (header::CACHE_CONTROL, "private, no-store".into()),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
+            ],
+            body,
+        )
+            .into_response();
+        let document = !["image/", "audio/", "video/"]
+            .iter()
+            .any(|p| mime.starts_with(p));
+        if let Ok(value) = header::HeaderValue::from_str(&mime) {
+            response.headers_mut().insert(header::CONTENT_TYPE, value);
+        }
+        if document && let Ok(value) = header::HeaderValue::from_str(&disposition(&file.filename)) {
+            response
+                .headers_mut()
+                .insert(header::CONTENT_DISPOSITION, value);
+        }
+        return response;
     }
     let mut response = (
         [

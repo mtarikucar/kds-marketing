@@ -904,7 +904,7 @@ fn with_text(marker: &str, text: Option<&str>) -> String {
 
 /// `[prefix: title]` with `title` cleaned to one line ([`clean_name`]), or `[prefix]` without
 /// one.
-fn titled(prefix: &str, title: Option<&str>) -> String {
+pub(crate) fn titled(prefix: &str, title: Option<&str>) -> String {
     match title.map(clean_name).filter(|t| !t.is_empty()) {
         Some(title) => format!("{prefix}: {title}]"),
         None => format!("{prefix}]"),

@@ -172,6 +172,10 @@ impl ByteSource for Skip {
     }
 }
 
+/// The longest a send's address ([`FileStore::send_url`]) may live: the store refuses to sign,
+/// and its route to serve, one that lives longer.
+pub const MAX_SEND_URL_LIFETIME: time::Duration = time::Duration::minutes(30);
+
 #[async_trait]
 pub trait FileStore: Send + Sync {
     /// Verify active storage with a nonempty write, sync, readback and cleanup outside tenants.
@@ -395,6 +399,24 @@ pub trait FileStore: Send + Sync {
     ) -> Result<Url, AppError> {
         let _ = (ws, id, expires_at);
         Err(AppError::internal("file downloads are not configured"))
+    }
+    /// An address for a provider's fetch of file `id` as one file sent to a customer
+    /// (`usecases::inbox::media`, design 2026-12-04): signed for this one send (`send`, its outbox
+    /// entry) and this one file, served whole and checked, as `mime` (the type its bytes were found
+    /// to be when the send was queued), until `expires_at`, at most
+    /// [`MAX_SEND_URL_LIFETIME`] ahead. An address of one send never serves another file, nor the
+    /// same file under another type. This default refuses: a store without a public address
+    /// hands out none.
+    async fn send_url(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        expires_at: OffsetDateTime,
+        send: uuid::Uuid,
+        mime: &str,
+    ) -> Result<Url, AppError> {
+        let _ = (ws, id, expires_at, send, mime);
+        Err(AppError::internal("file sends are not configured"))
     }
     async fn delete(&self, ws: WorkspaceId, id: FileId) -> Result<(), AppError>;
 }

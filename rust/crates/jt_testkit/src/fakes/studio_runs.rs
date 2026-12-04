@@ -182,4 +182,17 @@ impl StudioRunRepo for MemTenant {
             Ok(count)
         })
     }
+
+    async fn referenced_files(
+        &mut self,
+        ids: &[jt_studio::FileId],
+    ) -> Result<Vec<jt_studio::FileId>, AppError> {
+        let mut out = Vec::new();
+        for id in ids {
+            if self.run_rows().any(|r| r.inputs.file_ids.contains(id)) && !out.contains(id) {
+                out.push(*id);
+            }
+        }
+        Ok(out)
+    }
 }

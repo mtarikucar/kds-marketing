@@ -367,3 +367,58 @@ pub(crate) async fn send(
         })
     })
 }
+
+#[cfg(test)]
+mod wire_bound {
+    use super::*;
+    use jt_app::ports::connectors::Attachment as Part;
+    use jt_app::usecases::inbox::media::{MAX_MAIL_MESSAGE_BYTES, mail_wire_bound};
+
+    /// The inbox refuses at enqueue an email this sender would refuse: its bound is this
+    /// sender's, and its estimate of a written email is never below what is written.
+    #[test]
+    fn the_inbox_bound_on_an_email_is_never_below_what_is_written() {
+        assert_eq!(crate::MAX_MESSAGE_BYTES, MAX_MAIL_MESSAGE_BYTES);
+        let cred = MailCred {
+            smtp_host: "smtp.example.com",
+            smtp_port: 465,
+            imap_host: "imap.example.com",
+            imap_port: 993,
+            username: "atolye@example.com",
+            password: "private",
+            from_address: "atolye@example.com",
+            tls: jt_connector::MailTls::Implicit,
+        };
+        for (text, parts) in [
+            ("Merhaba".to_owned(), vec![1usize, 100, 4096]),
+            ("şğüıöç ".repeat(20_000), vec![1_000_000]),
+            ("x".repeat(500_000), vec![2_000_000, 3]),
+        ] {
+            let mail = MailMessage {
+                to: "ada@example.com".into(),
+                subject: "Teklif".into(),
+                text: text.clone(),
+                message_id: "<m1@example.com>".into(),
+                in_reply_to: Some("<p@example.com>".into()),
+                references: vec!["<p@example.com>".into()],
+                attachments: parts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| Part {
+                        filename: format!("dosya-{i} ğ.pdf"),
+                        mime: "application/pdf".into(),
+                        bytes: (0..*n).map(|b| (b % 251) as u8).collect(),
+                    })
+                    .collect(),
+                from_name: Some("Atölye".into()),
+                list_unsubscribe: None,
+                attachment_files: vec![],
+                auto_submitted: false,
+                notice_marker: None,
+            };
+            let written = wire(&cred, &mail).unwrap().len();
+            let bound = mail_wire_bound(text.len(), parts.iter().copied());
+            assert!(written <= bound, "{written} > {bound}");
+        }
+    }
+}

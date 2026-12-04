@@ -60,13 +60,14 @@ export async function streamFile(
 }
 
 /**
- * Puts `file` in the file store (`studio.file_upload`, base64) under `key`; a retry with the same
- * key replays. Kept for the inbox's reply photo, which the stream route's rules do not name.
+ * Puts `file` in the file store (`studio.file_upload`, base64) under `key`, as `mime` (its own type
+ * by default); a retry with the same key replays. Kept for the inbox's reply files, which the
+ * stream route's rules do not name.
  */
-export async function uploadFile(file: File, key: string): Promise<string> {
+export async function uploadFile(file: File, key: string, mime: string = file.type): Promise<string> {
   const out = await fileUpload({
     filename: file.name || 'dosya',
-    mime: file.type,
+    mime,
     request_key: key,
     content: { kind: 'bytes_base64', data: await toBase64(file) },
   });

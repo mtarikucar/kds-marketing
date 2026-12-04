@@ -19,14 +19,15 @@ use jt_app::{
         Clock,
         connectors::MediaUpload,
         files::{
-            ByteRange, ByteSource, FileStore, Staged, StagedUpload, StoredFile, StreamedFile,
-            StreamedPart, stage_conflict,
+            ByteRange, ByteSource, FileStore, MAX_SEND_URL_LIFETIME, Staged, StagedUpload,
+            StoredFile, StreamedFile, StreamedPart, stage_conflict,
         },
     },
     usecases::files::{
         DEVICE_FILE_LIMIT, HEAD_BYTES, OCTET_STREAM, STORED_LIMIT, filename_ok, stored_limit,
         streams, validate_stored, validate_stored_head,
     },
+    usecases::inbox::media::SENT_TYPES,
     usecases::studio::files::invalid,
 };
 use jt_studio::FileId;
@@ -35,7 +36,7 @@ pub use serve::{
     ATTACHMENT_POLICY, ATTACHMENT_PURPOSE, DEVICE_PURPOSE, MAX_CONCURRENT_PREVIEWS,
     MAX_CONCURRENT_READS, PREVIEW_MAX_AGE, PREVIEW_PURPOSE, PREVIEWS_PER_WORKSPACE, READ_DEADLINE,
     READ_IDLE, READ_TURN_WAIT, READS_PER_FILE, READS_PER_WORKSPACE, RangeAsk, ReadLimits,
-    range_ask, router, router_with_limits,
+    SEND_PURPOSE, range_ask, router, router_with_limits,
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -819,6 +820,93 @@ impl DiskFiles {
         }
         Ok(url)
     }
+    /// A URL that reads file `id` for one send (`send`, its outbox entry) as `mime`, until
+    /// `expires_at`: after now and at most [`MAX_SEND_URL_LIFETIME`] (and a second's grace)
+    /// ahead, `mime` one of the types a file is sent as ([`SENT_TYPES`]). Signed with
+    /// [`send_mac`], so it verifies for nothing else ([`verify_send`]).
+    fn signed_send_url(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        expires_at: OffsetDateTime,
+        send: uuid::Uuid,
+        mime: &str,
+    ) -> Result<Url, AppError> {
+        let now = self.clock.now();
+        if expires_at <= now || expires_at - now > MAX_SEND_URL_LIFETIME + Duration::seconds(1) {
+            return Err(AppError::validation(
+                "a send's file URL lives at most 30 minutes",
+                serde_json::json!({}),
+            ));
+        }
+        if !SENT_TYPES.contains(&mime) {
+            return Err(AppError::validation(
+                "not a type a file is sent as",
+                serde_json::json!({}),
+            ));
+        }
+        self.load_meta(ws, id)?;
+        let expires = expires_at
+            .unix_timestamp()
+            .min((now + MAX_SEND_URL_LIFETIME).unix_timestamp());
+        let sig = hex::encode(
+            send_mac(&self.key, ws, id, expires, send, mime)
+                .finalize()
+                .into_bytes(),
+        );
+        let mut url = self
+            .base
+            .join(&format!("files/{id}"))
+            .map_err(|_| storage())?;
+        url.query_pairs_mut()
+            .append_pair("workspace", &ws.to_string())
+            .append_pair("expires", &expires.to_string())
+            .append_pair("signature", &sig)
+            .append_pair("purpose", SEND_PURPOSE)
+            .append_pair("send", &send.to_string())
+            .append_pair("type", mime);
+        Ok(url)
+    }
+}
+/// The signature of a send's address ([`DiskFiles::signed_send_url`]): `jeeta.files.send.v1`,
+/// the workspace, the file, the expiry, the send and the type it is served as, so it never
+/// verifies as another purpose's address, another send's, another file's or another type's.
+fn send_mac(
+    key: &[u8; 32],
+    ws: WorkspaceId,
+    id: FileId,
+    expires: i64,
+    send: uuid::Uuid,
+    mime: &str,
+) -> Hmac<Sha256> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC key");
+    mac.update(format!("jeeta.files.send.v1\n{ws}\n{id}\n{expires}\n{send}\n{mime}").as_bytes());
+    mac
+}
+/// `Ok` when `signature` signs file `id` of workspace `ws` for send `send` served as `mime` until
+/// `expires`, `expires` is after `now` and at most [`MAX_SEND_URL_LIFETIME`] ahead, and `mime` is
+/// one of [`SENT_TYPES`]; else `NOT_FOUND`.
+#[allow(clippy::too_many_arguments)]
+pub fn verify_send(
+    key: &[u8; 32],
+    ws: WorkspaceId,
+    id: FileId,
+    expires: i64,
+    send: uuid::Uuid,
+    mime: &str,
+    signature: &str,
+    now: OffsetDateTime,
+) -> Result<(), AppError> {
+    if expires <= now.unix_timestamp()
+        || expires > (now + MAX_SEND_URL_LIFETIME).unix_timestamp()
+        || !SENT_TYPES.contains(&mime)
+    {
+        return Err(AppError::not_found("file"));
+    }
+    let bytes = hex::decode(signature).map_err(|_| AppError::not_found("file"))?;
+    send_mac(key, ws, id, expires, send, mime)
+        .verify_slice(&bytes)
+        .map_err(|_| AppError::not_found("file"))
 }
 /// The signature of an address: `jeeta.files.v1` for a provider's (no purpose, as every address
 /// was before purposes), `jeeta.files.v2` with the purpose for any other, so an address of one
@@ -1294,6 +1382,20 @@ impl FileStore for DiskFiles {
     ) -> Result<Url, AppError> {
         let this = self.clone();
         tokio::task::spawn_blocking(move || this.signed_url(ws, id, e, Some(ATTACHMENT_PURPOSE)))
+            .await
+            .map_err(|_| storage())?
+    }
+    async fn send_url(
+        &self,
+        ws: WorkspaceId,
+        id: FileId,
+        e: OffsetDateTime,
+        send: uuid::Uuid,
+        mime: &str,
+    ) -> Result<Url, AppError> {
+        let this = self.clone();
+        let mime = mime.to_owned();
+        tokio::task::spawn_blocking(move || this.signed_send_url(ws, id, e, send, &mime))
             .await
             .map_err(|_| storage())?
     }

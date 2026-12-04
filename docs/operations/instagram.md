@@ -145,6 +145,40 @@ the address the first time its page is read, from its event (never for an erased
 same read, a file row the release before recorded for such a page and gave up on (`failed`,
 `expired`, found by its event) is removed, so the thread no longer says a file was lost.
 
+### Sending files (Instagram and Messenger)
+
+A person in the panel and an agent (`jeeta.inbox.reply`, `jeeta.inbox.send` with
+`files [{file_id} or {material_id}]`) send one file per message, any studio upload of the
+workspace (whoever may reply may send the workspace's uploads, as `image {file_id}` always could)
+or a library material that may be shared, of a kind the channel takes by its bytes (nothing is
+converted):
+
+| Channel | Takes | At most |
+|---|---|---|
+| Instagram (Instagram Login and Page-linked) | `image` JPEG, PNG | 8 MiB |
+| | `video` MP4, MOV, WebM; `audio` AAC, M4A, WAV | 25 MiB |
+| | `file` PDF | 20 MB (studio's PDF upload bound) |
+| Messenger (**unverified**: Meta's size table could not be read) | `image` JPEG, PNG, GIF | 25 MB (studio's image upload bound) |
+| | `video` MP4; `audio` MP3, AAC, M4A, WAV | 25 MiB |
+| | `file` PDF; Office, TXT | 20 MB; 10 MiB |
+
+Instagram's OGG and AVI video are not taken: their bytes are not told apart here. The message is
+`POST /me/messages` (Instagram Login: `graph.instagram.com/{account}/messages`; a Page: Graph,
+`messaging_type: RESPONSE`, `is_reusable: false`) with `message.attachment {type, payload {url}}`:
+Meta fetches the file from the workspace's file store at an address signed for that one send and
+that one file, served as its checked type (a document with its stored name), valid 15 minutes,
+never logged or stored, while it answers the request: a file sent was fetched. Without a public
+base URL the send is refused `public_base_url_not_configured` before it is queued. No text rides
+with an attachment, so a file with text goes as two messages, the file first, then the text, which
+goes only once the file was sent (a file that failed or whose outcome is unknown refuses it:
+`file_part_not_sent`). The thread stores the file's message with the marker its echo reads as
+(`[image]`, `[video]`, `[audio]`, `[document]`) and the file as an outbound row of it; Meta's echo
+of the send binds to that message (by the provider id its receipt stored, or, when the echo comes
+first, by that body while the send is in flight), so no second message or file row is recorded.
+The old `image {file_id}` argument now goes here too (it used to be refused
+`images_not_supported_on_channel`). Known limit: an echo with the same generic body arriving while
+another send of ours is in flight could bind to that one, as a text's echo with the same text can.
+
 ### Stories, looked at from the thread
 
 A story mention and a story reply keep the story's address in their stored event only
