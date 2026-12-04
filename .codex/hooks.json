@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/home/tarik/Projects/kds-marketing/.codex/hooks/session-start.sh'"
+          }
+        ]
+      }
+    ]
+  }
+}
