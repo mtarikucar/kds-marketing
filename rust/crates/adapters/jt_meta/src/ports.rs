@@ -297,6 +297,15 @@ impl MessagingSender for MetaConnector {
     ) -> Result<Option<Media>, ConnectorError> {
         messaging::fetch_story(self, public, url, max_bytes).await
     }
+
+    async fn fetch_story_image(
+        &self,
+        public: &Value,
+        url: &str,
+        max_bytes: usize,
+    ) -> Result<Option<jt_app::ports::connectors::StoryImage>, ConnectorError> {
+        messaging::fetch_story_image(self, public, url, max_bytes).await
+    }
 }
 
 #[async_trait]

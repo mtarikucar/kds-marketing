@@ -11,8 +11,8 @@ use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
 use jt_app::ports::reply_model::{
-    Document, Image, ImageType, JudgeRequest, ModelError, ModelRequest, ModelStop, ModelTool,
-    OrderOffer, Part, ReplyModel, Speaker, Turn,
+    CheckCategory, Document, Image, ImageType, JudgeRequest, ModelError, ModelRequest, ModelStop,
+    ModelTool, OrderOffer, Part, ReplyModel, Speaker, Turn,
 };
 use jt_claude::{ApiKey, ClaudeBases, ClaudeModel, DEFAULT_MODEL};
 use jt_outbound::{Egress, FIXED_HOSTS, Url};
@@ -114,6 +114,7 @@ async fn a_request_sends_the_documented_headers_and_body() {
             amount: 1250,
             basis: "one small piece, unpainted".into(),
             text: "Teklifimiz 1.250 TL.".into(),
+            new_request: false,
         })
     );
     assert_eq!(answer.usage.input_tokens, 120);
@@ -447,6 +448,39 @@ async fn a_check_sends_one_strict_forced_tool_and_reads_its_verdict() {
         "Merhaba, figürünüz hazır."
     );
     assert!(body.get("temperature").is_none());
+}
+
+/// The check's tool asks for the kind of what it refuses, from a closed list, with `none` for a
+/// message it allows; a refusal is read with its kind and its few words, and an allowed message
+/// has neither.
+#[tokio::test]
+async fn a_refusal_is_read_with_its_category_and_an_allowed_message_has_none() {
+    let (model, seen) = mock(200, vec![], include_str!("fixtures/judge_refused_200.json")).await;
+    let verdict = model.judge(&judge_request()).await.unwrap();
+    assert_eq!(verdict.allowed, Some(false));
+    assert_eq!(verdict.category, Some(CheckCategory::WriteBack));
+    assert_eq!(
+        verdict.reason.as_deref(),
+        Some("promises to look into it and write back")
+    );
+    let body: Value = serde_json::from_str(&seen.requests.lock().unwrap()[0].2).unwrap();
+    let schema = &body["tools"][0]["input_schema"];
+    assert_eq!(schema["required"], json!(["allowed", "category", "reason"]));
+    assert_eq!(
+        schema["properties"]["category"]["enum"],
+        json!([
+            "price",
+            "commitment",
+            "write_back",
+            "passed_on",
+            "order_fact",
+            "other",
+            "none"
+        ])
+    );
+    let (model, _) = mock(200, vec![], include_str!("fixtures/judge_allowed_200.json")).await;
+    let verdict = model.judge(&judge_request()).await.unwrap();
+    assert_eq!((verdict.allowed, verdict.category), (Some(true), None));
 }
 
 #[tokio::test]

@@ -255,6 +255,28 @@ pub trait MessageRepo: Send + Sync {
 
     /// Latest messages in chronological order.
     async fn recent(&mut self, id: ConversationId, limit: u32) -> Result<Vec<Message>, AppError>;
+    /// The messages of conversation `id` at or after `since` that arrived or left us (inbound, or
+    /// outbound and `Sent` or `Delivered`), in chronological order: the latest `limit` of them
+    /// (clamped to `1..=`[`MAX_INBOX_PAGE`]). One indexed read newest first (the partial index
+    /// `messages_conversation_latest` holds exactly those), bounded by the time as much as by the
+    /// count.
+    async fn sent_since(
+        &mut self,
+        id: ConversationId,
+        since: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<Message>, AppError>;
+    /// The outbound messages of conversation `id` at or after `since` that no provider id is bound
+    /// to yet: the platform's own sends held, in flight, of unknown outcome, refused or failed
+    /// (an echo always carries its provider id), in chronological order, the latest `limit` of
+    /// them (clamped to `1..=`[`MAX_INBOX_PAGE`]). One indexed read newest first (the partial
+    /// index `messages_echo_candidates` holds exactly those).
+    async fn unbound_since(
+        &mut self,
+        id: ConversationId,
+        since: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<Message>, AppError>;
     /// The latest message (by `(at, id)`) of each of `conversations` that arrived or left us, in
     /// one read, in no particular order: inbound, or outbound and `Sent` or `Delivered` (never a
     /// reply held for approval, a refused, failed or uncertain one, which the customer may never

@@ -1612,6 +1612,32 @@ pub trait MessagingSender: Send + Sync {
         let _ = (public, url, max_bytes);
         Ok(None)
     }
+    /// The story `url` names, read as [`MessagingSender::fetch_story`] reads it (on the provider's
+    /// media hosts only, with no credential, no redirect and no fresh address), in memory for the
+    /// automatic replies' model, and only when it is an image of at most `max_bytes`: a video is
+    /// told as one by its response's type before any of its bytes is read, and a larger file as
+    /// too large as soon as that is known, no more of it read. `Permanent` once the address no
+    /// longer serves it. `None` for a provider or a kind without stories. The default reads it
+    /// whole ([`MessagingSender::fetch_story`]) and tells it after.
+    async fn fetch_story_image(
+        &self,
+        public: &Value,
+        url: &str,
+        max_bytes: usize,
+    ) -> Result<Option<StoryImage>, ConnectorError> {
+        Ok(self
+            .fetch_story(public, url, max_bytes)
+            .await?
+            .map(|media| {
+                if media.mime.starts_with("video/") {
+                    StoryImage::Video
+                } else if media.data.len() > max_bytes {
+                    StoryImage::TooLarge
+                } else {
+                    StoryImage::Image(media)
+                }
+            }))
+    }
     /// Sends `file` to `recipient_id` by handing the provider its bytes (read from the file store
     /// for this send, never stored apart): the channels whose provider takes an upload rather
     /// than an address it fetches (TikTok's Business Messaging API: the image is uploaded first,
@@ -1926,6 +1952,18 @@ pub struct OwnershipCheck {
     pub account_username_present: bool,
     /// Whether the account's live identity was read (else only what the connection stored).
     pub identity_read: bool,
+}
+
+/// What a story read for the automatic replies' model came to
+/// ([`MessagingSender::fetch_story_image`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StoryImage {
+    /// An image, read in memory: its bytes and the type the provider names.
+    Image(Media),
+    /// A video: none of its bytes was read (its response's type said what it is).
+    Video,
+    /// Larger than the bytes allowed: no more of it was read.
+    TooLarge,
 }
 
 /// A media file a person sent, as its provider gave it ([`MessagingSender::fetch_media`]): held

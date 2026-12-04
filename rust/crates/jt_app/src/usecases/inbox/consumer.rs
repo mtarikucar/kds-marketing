@@ -629,6 +629,12 @@ pub(crate) const STICKER_MARKER: &str = "[sticker]";
 pub(crate) const STORY_MENTION_MARKER: &str = "[story mention]";
 /// The first line of a customer's reply to the business's story, their text after it.
 pub(crate) const STORY_REPLY_MARKER: &str = "[story reply]";
+/// The first line of a message that shares an Instagram story in the chat (`ig_story`: the
+/// business sharing one of its own stories from the Instagram app, or a customer sharing one),
+/// its text after it. Like a story mention, its media is never kept (Meta lets no one store a
+/// story's): the panel reads it when a person asks (`story`), the automatic replies' model in
+/// memory for one answer.
+pub(crate) const SHARED_STORY_MARKER: &str = "[shared story]";
 /// The first line of a message sharing a post (`[shared post: title]` with its title); the page
 /// it links to on the next line when its address is one ([`page_link`]), then the person's text.
 pub(crate) const SHARED_POST_MARKER: &str = "[shared post";
@@ -970,8 +976,9 @@ fn whatsapp_body(m: &Value) -> Option<String> {
 
 /// The marker of an Instagram or Messenger attachment `a` (see the markers above): a photo, a
 /// sticker (typed `sticker`, or an image with a `sticker_id`), a video, an audio, a file, a shared
-/// post or reel with its title, a story mention, a link with its title; anything else (a
-/// template, a view-once message, a link without a title, a type not known) is unsupported.
+/// post or reel with its title, a story mention, a shared story (`ig_story`), a link with its
+/// title; anything else (a template, a view-once message, a link without a title, a type not
+/// known) is unsupported.
 fn attachment_marker(a: &Value) -> String {
     let title = text(a, "title").or(text(&a["payload"], "title"));
     match a["type"].as_str().unwrap_or_default() {
@@ -984,6 +991,7 @@ fn attachment_marker(a: &Value) -> String {
         "share" | "ig_post" => titled(SHARED_POST_MARKER, title),
         "reel" | "ig_reel" => titled(REEL_MARKER, title),
         "story_mention" => STORY_MENTION_MARKER.to_owned(),
+        "ig_story" => SHARED_STORY_MARKER.to_owned(),
         "fallback" if title.is_some() => titled(LINK_MARKER, title),
         _ => UNSUPPORTED_MARKER.to_owned(),
     }
@@ -1098,7 +1106,7 @@ pub(crate) fn event_body(payload: &Value) -> Option<String> {
 
 /// Every marker a stored body's first line may be (see the markers above): exactly one of the
 /// plain ones, or a prefix and its `: title]`.
-const MARKERS: [&str; 18] = [
+const MARKERS: [&str; 19] = [
     IMAGE_MARKER,
     EMAIL_TOO_LARGE_MARKER,
     AUDIO_MARKER,
@@ -1106,6 +1114,7 @@ const MARKERS: [&str; 18] = [
     STICKER_MARKER,
     STORY_MENTION_MARKER,
     STORY_REPLY_MARKER,
+    SHARED_STORY_MARKER,
     UNSUPPORTED_MARKER,
     ORDER_MARKER,
     FORM_REPLY_MARKER,
@@ -1698,6 +1707,16 @@ fn identity_key(
         &normalized,
     ))
 }
+/// The echo of what the business sent on Instagram, Messenger or TikTok (`event`, on `cap`):
+/// bound to a send of Jeeta's when it is one (the provider's id, or the receipt of a TikTok send
+/// whose answer was lost), else filed as the business's own message (`System`), its files
+/// recorded. On Instagram and TikTok, one a person of the business sent from the platform's own
+/// app (by the one rule of `presence`: an echo is no proof that a person wrote) that is newer than
+/// the customer's last message answers them, as the WhatsApp Business app's echo does
+/// ([`app_echo`]): the conversation turns `theirs` (its activity moves, so a planned or running
+/// automatic reply is dropped) and the customer's messages it answered leave `events.pending`
+/// ([`settle_answered`]). An automation's echo (a marker, an instant answer), a late echo of a
+/// send of Jeeta's, and any Messenger echo answer nothing.
 async fn echo(
     deps: &Deps,
     ctx: &Ctx,
@@ -1811,6 +1830,31 @@ async fn echo(
     if deleted {
         r.inbound_events().mask_unsent(event.id).await?;
         return Ok("unsent");
+    }
+    // A person answered from the Instagram or TikTok app (by `presence`'s rule: never an
+    // automation's answer, nor a late echo of a send of Jeeta's): the conversation is theirs, as
+    // from the phone. A Messenger echo changes nothing, as before.
+    if let Some(message_id) = inserted
+        && matches!(channel, Channel::InstagramDm | Channel::TiktokDm)
+    {
+        let at = activity_at(event);
+        let answered = conv.state == ConvState::Ours
+            && conv.last_inbound_at.is_some_and(|inbound| at >= inbound);
+        if answered {
+            let around = super::presence::Around::read(r, &conv, at).await?;
+            let persons = around
+                .messages()
+                .iter()
+                .find(|m| m.id == message_id)
+                .and_then(|m| around.writer(m))
+                == Some(super::presence::Writer::Person);
+            if persons {
+                r.conversations()
+                    .update_state(conv.id, ConvState::Theirs, Some(at))
+                    .await?;
+                settle_answered(ctx, r, cap, conv.id, at).await?;
+            }
+        }
     }
     // What the business sent from the Instagram or Messenger app: its files, fetched by the media
     // job from the addresses the echo names.
@@ -2818,11 +2862,13 @@ async fn app_edit(
 /// How many of a conversation's latest messages [`settle_answered`] looks through.
 const ANSWERED_SCAN: u32 = 50;
 
-/// The customer's messages of conversation `conv` that the business answered from the phone (at
-/// or before `answered_at`) and that still wait in `events.pending`, marked processed: the owner
-/// replied, so no agent is put to them afterwards (owner decision 2026-11-03: the conversation
-/// goes `theirs` and the agent stays out). Each is found by its `wamid`, among the latest
-/// [`ANSWERED_SCAN`] messages; one already processed keeps its time.
+/// The customer's messages of conversation `conv` that the business answered from the phone or
+/// the platform's app (at or before `answered_at`) and that still wait in `events.pending`,
+/// marked processed: the owner replied, so no agent is put to them afterwards (owner decision
+/// 2026-11-03: the conversation goes `theirs` and the agent stays out). Each is found by its
+/// provider id (a `wamid`, a `mid`, or a TikTok message's id under its event's prefix,
+/// `tiktok::event_external_id`), among the latest [`ANSWERED_SCAN`] messages; one already
+/// processed keeps its time.
 async fn settle_answered(
     ctx: &Ctx,
     r: &mut dyn TenantRepos,
@@ -2837,10 +2883,13 @@ async fn settle_answered(
         if m.direction != Direction::Inbound || m.at > answered_at {
             continue;
         }
-        if let Some(e) = r
-            .inbound_events()
-            .find_external(Provider::Meta, wamid)
-            .await?
+        let provider = if cap.kind_key == super::tiktok::KIND {
+            Provider::Tiktok
+        } else {
+            Provider::Meta
+        };
+        let key = super::tiktok::event_external_id(&cap.kind_key, wamid);
+        if let Some(e) = r.inbound_events().find_external(provider, &key).await?
             && e.processed_at.is_none()
             && e.capability_id == Some(cap.id)
         {
@@ -3215,6 +3264,7 @@ mod tests {
             ("[image]\n2.500 TL", "2.500 TL"),
             ("[document: fiyat 900 TL.pdf]", ""),
             ("[story reply]\nBu ne kadar?", "Bu ne kadar?"),
+            ("[shared story]\nBuna bak", "Buna bak"),
             ("[location: Mağaza 2500]\nCadde 1500\n41.0, 29.0", ""),
             ("[location]", ""),
             ("[contact: Ali]\nAli: +90 555 2500", ""),
@@ -3234,6 +3284,38 @@ mod tests {
         ] {
             assert_eq!(written_text(body), words, "{body}");
         }
+    }
+
+    /// A story shared in the chat (`ig_story`), the business's from its Instagram app or a
+    /// customer's, reads as a shared story with any text after it: never as content that cannot
+    /// be shown.
+    #[test]
+    fn a_story_shared_in_the_chat_is_a_shared_story() {
+        let shared = |echo: bool, text: Option<&str>| {
+            let mut message = json!({
+                "mid": "m",
+                "attachments": [
+                    { "type": "ig_story", "payload": { "url": "https://lookaside.fbsbx.com/s" } }
+                ]
+            });
+            if echo {
+                message["is_echo"] = json!(true);
+            }
+            if let Some(text) = text {
+                message["text"] = json!(text);
+            }
+            json!({ "messaging": { "message": message } })
+        };
+        assert_eq!(
+            event_body(&shared(true, None)).as_deref(),
+            Some(SHARED_STORY_MARKER)
+        );
+        assert_eq!(
+            event_body(&shared(false, Some("Buna bak"))).as_deref(),
+            Some("[shared story]\nBuna bak")
+        );
+        assert_eq!(marker_of("[shared story]"), Some(SHARED_STORY_MARKER));
+        assert_eq!(marker_of("[shared story]: x"), None);
     }
 
     #[test]

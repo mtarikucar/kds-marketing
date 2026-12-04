@@ -200,7 +200,10 @@ function AutoReplyField({
   onNotify,
   discount,
   onDiscount,
+  quiet,
+  onQuiet,
   invalid,
+  quietInvalid,
 }: {
   auto: AutoReplyView;
   ids: string[];
@@ -213,7 +216,10 @@ function AutoReplyField({
   onNotify: (on: boolean) => void;
   discount: [number, number];
   onDiscount: (discount: [number, number]) => void;
+  quiet: string;
+  onQuiet: (raw: string) => void;
   invalid: boolean;
+  quietInvalid: boolean;
 }) {
   const { t } = useTranslation();
   const currency = auto.price?.currency ?? 'TRY';
@@ -269,6 +275,32 @@ function AutoReplyField({
           />
         </div>
       )}
+      {on && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Label htmlFor="knowledge-quiet">{t('knowledge.rules.dialog.quiet')}</Label>
+          <Input
+            id="knowledge-quiet"
+            className="w-20"
+            type="number"
+            min={0}
+            max={MAX_QUIET_MINUTES}
+            value={quiet}
+            disabled={!auto.available}
+            aria-describedby="knowledge-quiet-help"
+            aria-invalid={quietInvalid || undefined}
+            onChange={(e) => onQuiet(e.target.value)}
+          />
+          <span>{t('knowledge.rules.dialog.quietMinutes')}</span>
+          <p id="knowledge-quiet-help" className="w-full text-caption text-muted-foreground">
+            {t('knowledge.rules.dialog.quietHelp')}
+          </p>
+          {quietInvalid && (
+            <p role="alert" className="w-full text-caption text-danger">
+              {t('knowledge.rules.dialog.quietInvalid')}
+            </p>
+          )}
+        </div>
+      )}
       {on && <p className="text-caption text-muted-foreground">{t('knowledge.rules.dialog.autoReplyHelp')}</p>}
       {on && auto.notify.available && (
         <label className="flex items-center gap-2 text-sm">
@@ -283,8 +315,27 @@ function AutoReplyField({
 
 /** A percent field's value: a whole number, 0 when empty. */
 function percent(raw: string): number {
+  return wholeNumber(raw);
+}
+
+/** A number field's value: a whole number, 0 when empty or below 0. */
+function wholeNumber(raw: string): number {
   const n = Math.trunc(Number(raw));
   return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** The longest silence after a person of the business wrote, in minutes (`jt_knowledge::MAX_PERSON_QUIET_MINUTES`). */
+const MAX_QUIET_MINUTES = 1440;
+
+/**
+ * The quiet field's minutes: a whole number from 0 to {@link MAX_QUIET_MINUTES}, else `null` (an
+ * emptied field, a fraction, a sign or a number past the longest wait), never a silent 0.
+ */
+export function quietMinutes(raw: string): number | null {
+  const text = raw.trim();
+  if (!/^\d+$/.test(text)) return null;
+  const n = Number(text);
+  return n <= MAX_QUIET_MINUTES ? n : null;
 }
 
 /** Whether two lists hold the same ids, in any order. */
@@ -329,8 +380,11 @@ function RulesDialog({ rules, open, onOpenChange }: { rules: RulesOut; open: boo
   const [autoMin, setAutoMin] = useState<number | null>(null);
   const [autoMax, setAutoMax] = useState<number | null>(null);
   const [autoInvalid, setAutoInvalid] = useState(false);
+  const [quietInvalid, setQuietInvalid] = useState(false);
   const [notify, setNotify] = useState(true);
   const [discount, setDiscount] = useState<[number, number]>([0, 0]);
+  // The quiet field as typed: an emptied field stays empty and is refused on save.
+  const [quiet, setQuiet] = useState('30');
   const showMessage = !!base.message_cap || base.metered;
 
   const save = useKnowledgeMutation(
@@ -360,6 +414,7 @@ function RulesDialog({ rules, open, onOpenChange }: { rules: RulesOut; open: boo
     setAutoMax(from.auto_reply.price?.max_minor ?? null);
     setNotify(from.auto_reply.notify.on);
     setDiscount([from.auto_reply.discount_preferred_pct, from.auto_reply.discount_max_pct]);
+    setQuiet(String(from.auto_reply.person_quiet_minutes));
   };
 
   // The rules as read each time the dialog opens; a later read leaves the person's edits alone.
@@ -368,6 +423,7 @@ function RulesDialog({ rules, open, onOpenChange }: { rules: RulesOut; open: boo
     load(rules);
     setInvalid(false);
     setAutoInvalid(false);
+    setQuietInvalid(false);
     setReload(false);
     save.reset();
   }, [open]);
@@ -389,9 +445,14 @@ function RulesDialog({ rules, open, onOpenChange }: { rules: RulesOut; open: boo
       (autoIds.length > 0 && (autoMin === null || autoMax === null || autoMin <= 0 || autoMin > autoMax)) ||
       discount[1] > 50 ||
       discount[0] > discount[1];
+    // The field shows only while the automatic reply is on; off, a wait left half-typed is
+    // not saved and the stored one stays.
+    const minutes = quietMinutes(quiet);
+    const quietBad = autoIds.length > 0 && minutes === null;
     setInvalid(adMissing || msgMissing);
     setAutoInvalid(autoBad);
-    if (adMissing || msgMissing || autoBad) return;
+    setQuietInvalid(quietBad);
+    if (adMissing || msgMissing || autoBad || quietBad) return;
     const input: RulesInput = {
       expected_revision: base.revision,
       prohibitions: fromLines(lines),
@@ -423,6 +484,9 @@ function RulesDialog({ rules, open, onOpenChange }: { rules: RulesOut; open: boo
         discount_preferred_pct: discount[0],
         discount_max_pct: discount[1],
       };
+    }
+    if (minutes !== null && minutes !== stored.person_quiet_minutes) {
+      input.auto_reply = { ...(input.auto_reply ?? { capability_ids: autoIds }), person_quiet_minutes: minutes };
     }
     save.mutate(input);
   };
@@ -508,7 +572,10 @@ function RulesDialog({ rules, open, onOpenChange }: { rules: RulesOut; open: boo
               onNotify={setNotify}
               discount={discount}
               onDiscount={setDiscount}
+              quiet={quiet}
+              onQuiet={setQuiet}
               invalid={autoInvalid}
+              quietInvalid={quietInvalid}
             />
           )}
           {save.error && <p role="alert" className="text-sm text-danger">{knowledgeError(t, save.error)}</p>}

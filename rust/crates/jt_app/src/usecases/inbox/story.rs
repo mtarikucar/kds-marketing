@@ -1,12 +1,14 @@
-//! Looking at the story a message is about (`inbox.message_story`, the panel only): an Instagram
-//! customer's story that mentioned the business (`[story mention]`), or the business's story a
-//! customer replied to (`[story reply]`).
+//! Looking at the story a message is about (`inbox.message_story`, for the panel): an Instagram
+//! customer's story that mentioned the business (`[story mention]`), the business's story a
+//! customer replied to (`[story reply]`), or a story shared in the chat, the business's own from
+//! its Instagram app or one a customer shared (`[shared story]`).
 //!
 //! Meta lets no one store or cache a story's media, lets the address be kept, and asks for a
 //! placeholder once the story no longer renders (deleted, or past its 24 hours). So a story is
 //! never fetched by the media job and never kept: when a person who may read the conversation
 //! asks to see it, its address is read from the message's stored inbound event
-//! (`attachments[].payload.url` of a `story_mention`, `reply_to.story.url` of a reply), the
+//! (`attachments[].payload.url` of a `story_mention` or an `ig_story`, `reply_to.story.url` of a
+//! reply), the
 //! provider's adapter reads it in memory (`MessagingSender::fetch_story`: on Meta's media hosts
 //! only, over HTTPS, with no token, no redirect and no fresh address asked for, at most
 //! [`MAX_STORY_BYTES`]), and the bytes go to that person alone, with the type their bytes are (an
@@ -16,7 +18,9 @@
 //! video) is `CONFLICT` `story_unavailable`. At most [`MAX_CONCURRENT_STORIES`] stories are read
 //! at once in the process; a look beyond them is `UPSTREAM_UNAVAILABLE` `story_busy`.
 //!
-//! Neither the automatic replies' model nor an agent over MCP is shown a story.
+//! An agent over MCP is never shown a story. The automatic replies' model is shown a story a
+//! customer replied to or one shared in the chat, read the same way (`story_address`,
+//! `MessagingSender::fetch_story`) in memory for one answer and never kept (`autoreply`).
 //!
 //! No log line, ledger entry or error names an address or a story's bytes: codes only.
 
@@ -28,7 +32,9 @@ use jt_inbox::{Direction, MessageId};
 use jt_tenancy::Permission;
 use serde_json::{Value, json};
 
-use super::consumer::{STORY_MENTION_MARKER, STORY_REPLY_MARKER, masked_by_erasure};
+use super::consumer::{
+    SHARED_STORY_MARKER, STORY_MENTION_MARKER, STORY_REPLY_MARKER, masked_by_erasure,
+};
 use super::media::{MAX_CHAT_IMAGE_BYTES, MAX_VIDEO_BYTES, video_type};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
@@ -106,21 +112,25 @@ fn unavailable() -> AppError {
     }
 }
 
-/// Which story a message is about, by its marker: `mention` or `reply`; `None` for any other.
+/// Which story a message is about, by its marker: `mention`, `reply` or `shared`; `None` for any
+/// other.
 fn story_kind(body: &str) -> Option<&'static str> {
     let first = body.split('\n').next().unwrap_or_default().trim_end();
     if first == STORY_MENTION_MARKER {
         Some("mention")
     } else if first == STORY_REPLY_MARKER {
         Some("reply")
+    } else if first == SHARED_STORY_MARKER {
+        Some("shared")
     } else {
         None
     }
 }
 
 /// The address the stored event `payload` of a message about a story names for it: a story
-/// mention's first `story_mention` attachment's `payload.url`, a reply's `reply_to.story.url`;
-/// `None` once the event was masked or when it names none.
+/// mention's first `story_mention` attachment's `payload.url`, a shared story's first `ig_story`
+/// attachment's, a reply's `reply_to.story.url`; `None` once the event was masked or when it
+/// names none.
 pub(crate) fn story_address(payload: &Value) -> Option<String> {
     if masked_by_erasure(payload) {
         return None;
@@ -130,7 +140,7 @@ pub(crate) fn story_address(payload: &Value) -> Option<String> {
         .as_array()
         .into_iter()
         .flatten()
-        .find(|a| a["type"] == "story_mention")
+        .find(|a| a["type"] == "story_mention" || a["type"] == "ig_story")
         .and_then(|a| a["payload"]["url"].as_str());
     mention
         .or_else(|| message["reply_to"]["story"]["url"].as_str())
@@ -235,8 +245,16 @@ mod tests {
     fn a_story_is_named_by_its_marker_and_its_event() {
         assert_eq!(story_kind("[story mention]"), Some("mention"));
         assert_eq!(story_kind("[story reply]\nÇok güzel"), Some("reply"));
+        assert_eq!(story_kind("[shared story]\nBuna bak"), Some("shared"));
         assert_eq!(story_kind("[image]"), None);
         assert_eq!(story_kind("[story mention] x"), None);
+        let shared = json!({"messaging": {"message": {"is_echo": true, "attachments": [
+            {"type": "ig_story", "payload": {"url": "https://lookaside.fbsbx.com/shared"}}
+        ]}}});
+        assert_eq!(
+            story_address(&shared).as_deref(),
+            Some("https://lookaside.fbsbx.com/shared")
+        );
         let mention = json!({"messaging": {"message": {"attachments": [
             {"type": "image", "payload": {"url": "https://lookaside.fbsbx.com/a"}},
             {"type": "story_mention", "payload": {"url": " https://lookaside.fbsbx.com/s "}}

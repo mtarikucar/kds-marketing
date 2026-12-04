@@ -19,8 +19,9 @@
 //!   signature-verified Meta webhook (the only way a Meta event is stored), and the adapter
 //!   follows it only on one of Meta's media hosts, over HTTPS, with no credential; when it no
 //!   longer serves the file the adapter may ask Meta for the message again for a fresh one.
-//!   A story mention (and a reply to the business's story) is never fetched: Meta lets no one
-//!   keep its media. Its message says what it was.
+//!   A story mention, a reply to the business's story and a story shared in the chat (`ig_story`,
+//!   the business's or a customer's) are never fetched: Meta lets no one keep a story's media.
+//!   Its message says what it was (`story` reads it on demand).
 //! - **Checked by its bytes.** The declared type is never trusted ([`check`]): an image must be a
 //!   JPEG, PNG, WebP or GIF by its first bytes, at most [`MAX_CHAT_IMAGE_BYTES`], at most
 //!   [`MAX_SIDE`] pixels on a side and [`MAX_PIXELS`] in all (read from its header, never
@@ -557,8 +558,8 @@ pub(crate) fn whatsapp_file(m: &Value) -> Option<InboundFile> {
 /// keep: a photo, a sticker (Messenger's, whether typed `sticker` or an `image` with a
 /// `sticker_id`) and a shared post (`share`, `ig_post`: its image) an image; a video and a reel
 /// (`reel`, `ig_reel`) a video; an audio (a voice message) an audio; a `file` a document. A story
-/// mention is never kept (Meta lets no one store its media), nor a link, a template, a view-once
-/// message or a type not known. Whatever its type, an attachment is a file only when its address
+/// mention or a shared story (`ig_story`) is never kept (Meta lets no one store a story's media),
+/// nor a link, a template, a view-once message or a type not known. Whatever its type, an attachment is a file only when its address
 /// is one a file is fetched from ([`direct_files`]).
 fn attachment_kind(a: &Value) -> Option<MediaKind> {
     Some(match a["type"].as_str()? {
@@ -2517,6 +2518,18 @@ mod tests {
         assert!(event_files(&bad).is_empty());
         let url = json!({"message": {"type": "image", "image": {"id": "https://evil.example/x"}}});
         assert!(event_files(&url).is_empty());
+    }
+
+    /// A story shared in the chat (`ig_story`), the business's own or a customer's, is never a
+    /// file to keep, whatever address it names.
+    #[test]
+    fn a_shared_story_is_never_a_file_to_keep() {
+        for echo in [true, false] {
+            let payload = json!({"messaging": {"message": {"mid": "m", "is_echo": echo, "attachments": [
+                {"type": "ig_story", "payload": {"url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1"}}
+            ]}}});
+            assert!(direct_files(&payload).is_empty(), "{echo}");
+        }
     }
 
     #[test]

@@ -3561,6 +3561,144 @@ pub async fn auto_reply_rows(uow: Arc<dyn UnitOfWork>) {
     assert_eq!(other.auto_reply().queue_lock(c.id).await.unwrap(), None);
 }
 
+/// A conversation's messages since a time that arrived or left us (`MessageRepo::sent_since`):
+/// inbound and sent or delivered outbound ones from that time on, chronological, the latest of
+/// them within the limit; never a held, failed or uncertain reply, nor another workspace's. Its
+/// outbound messages no provider id is bound to (`MessageRepo::unbound_since`): held, of unknown
+/// outcome or failed, whatever their status. And a workspace's events by several provider ids at
+/// once (`InboundEventRepo::find_externals`).
+pub async fn sent_since_and_events_by_their_ids(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow.clone()).await;
+    let cap = f.capability().await;
+    let p = f.insert_person("Customer").await;
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    let c = t
+        .conversations()
+        .upsert_on_inbound(f.conversation(p.id, cap))
+        .await
+        .unwrap();
+    let at = |s: i64| FIXED_NOW + Duration::seconds(s);
+    let message = |direction: Direction, status: MsgStatus, s: i64| Message {
+        id: MessageId::new_v7(),
+        direction,
+        author: if direction == Direction::Inbound {
+            Author::Customer
+        } else {
+            Author::Human(f.user)
+        },
+        body: format!("message {s}"),
+        external_id: Some(format!("provider-{s}")),
+        status,
+        at: at(s),
+        ..f.message(c.id)
+    };
+    let early = message(Direction::Inbound, MsgStatus::Received, 0);
+    let asked = message(Direction::Inbound, MsgStatus::Received, 10);
+    let sent = message(Direction::Outbound, MsgStatus::Sent, 11);
+    let failed = message(Direction::Outbound, MsgStatus::Failed, 12);
+    let delivered = message(Direction::Outbound, MsgStatus::Delivered, 13);
+    let held = message(Direction::Outbound, MsgStatus::Queued, 14);
+    let unbound = |status: MsgStatus, s: i64| Message {
+        external_id: None,
+        ..message(Direction::Outbound, status, s)
+    };
+    let uncertain = unbound(MsgStatus::Unknown, 15);
+    let sending = unbound(MsgStatus::Queued, 16);
+    let lost = unbound(MsgStatus::Failed, 17);
+    let before = unbound(MsgStatus::Unknown, 5);
+    for m in [
+        &early, &asked, &sent, &failed, &delivered, &held, &uncertain, &sending, &lost, &before,
+    ] {
+        t.messages().insert_if_new(m.clone()).await.unwrap();
+    }
+    let ids = |found: Vec<Message>| found.into_iter().map(|m| m.id).collect::<Vec<_>>();
+    assert_eq!(
+        ids(t.messages().sent_since(c.id, at(10), 100).await.unwrap()),
+        [asked.id, sent.id, delivered.id]
+    );
+    assert_eq!(
+        ids(t.messages().sent_since(c.id, at(10), 2).await.unwrap()),
+        [sent.id, delivered.id],
+        "the latest within the limit"
+    );
+    assert!(
+        t.messages()
+            .sent_since(c.id, at(20), 100)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        ids(t.messages().unbound_since(c.id, at(10), 100).await.unwrap()),
+        [uncertain.id, sending.id, lost.id],
+        "whatever their status, none bound to a provider id"
+    );
+    assert_eq!(
+        ids(t.messages().unbound_since(c.id, at(10), 1).await.unwrap()),
+        [lost.id],
+        "the latest within the limit"
+    );
+    for (i, provider) in [
+        (0, Provider::Meta),
+        (1, Provider::Meta),
+        (2, Provider::Tiktok),
+    ] {
+        t.inbound_events()
+            .insert_if_new(
+                InboundEvent {
+                    id: InboundEventId::new_v7(),
+                    workspace_id: f.ws,
+                    provider,
+                    capability_id: None,
+                    external_id: format!("mid-{i}"),
+                    kind: EventKind::MessageEcho,
+                    payload: json!({ "n": i }),
+                    received_at: at(i),
+                    processed_at: None,
+                },
+                None,
+            )
+            .await
+            .unwrap();
+    }
+    let keys = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+    let mut found: Vec<String> = t
+        .inbound_events()
+        .find_externals(Provider::Meta, &keys(&["mid-0", "mid-1", "mid-2", "none"]))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.external_id)
+        .collect();
+    found.sort();
+    assert_eq!(found, ["mid-0", "mid-1"], "of the provider asked, and held");
+    assert!(
+        t.inbound_events()
+            .find_externals(Provider::Meta, &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    t.commit().await.unwrap();
+    let mut other = uow.tenant(f.other).await.unwrap();
+    assert!(
+        other
+            .messages()
+            .sent_since(c.id, at(0), 100)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        other
+            .inbound_events()
+            .find_externals(Provider::Meta, &keys(&["mid-0"]))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
 /// A conversation's latest message of a person (`MessageRepo::person_last_at`): authored in the
 /// panel or from the Business App, never an approved automatic reply however many of those
 /// follow; and the outbox rows of a page of messages in one read (`OutboxRepo::for_messages`).

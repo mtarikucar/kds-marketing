@@ -78,7 +78,7 @@ use std::sync::{Arc, Mutex};
 
 use jt_capability::{Capability, CapabilityId, StoredStatus};
 use jt_connector::{ConnectorError, Provider};
-use jt_inbox::{Author, Conversation, Direction, Message, MessageId, MsgStatus};
+use jt_inbox::{Conversation, Direction, MessageId, MsgStatus};
 use jt_tenancy::WorkspaceId;
 use serde_json::{Value, json};
 use time::format_description::well_known::Rfc3339;
@@ -343,41 +343,14 @@ pub(crate) async fn media_refused(
     Ok(matches!(latest(r, c).await?, Some((_, Some(false)))))
 }
 
-/// Which of `messages` (of a conversation of kind `kind_key`) TikTok wrote on the business's
-/// behalf: its automatic messages (a welcome message, an automatic reply: `auto_message_type`, as
-/// their stored events say), which no person of the business wrote. None for another kind.
-pub(crate) async fn automatic(
-    r: &mut dyn TenantRepos,
-    kind_key: &str,
-    messages: &[Message],
-) -> Result<Vec<MessageId>, AppError> {
-    let mut out = Vec::new();
-    if kind_key != KIND {
-        return Ok(out);
-    }
-    for m in messages {
-        if m.direction != Direction::Outbound || m.author != Author::System {
-            continue;
-        }
-        let Some(external) = m.external_id.as_deref() else {
-            continue;
-        };
-        let Some(event) = r
-            .inbound_events()
-            .find_external(Provider::Tiktok, &format!("{DM_EVENT_PREFIX}{external}"))
-            .await?
-        else {
-            continue;
-        };
-        if is_dm(&event.payload)
-            && event.payload["auto_message_type"]
-                .as_str()
-                .is_some_and(|t| !t.is_empty())
-        {
-            out.push(m.id);
-        }
-    }
-    Ok(out)
+/// Whether stored event payload `payload` is one of TikTok's own automatic messages (a welcome
+/// message, an automatic reply: its `auto_message_type`), which no person of the business wrote.
+/// `false` for any other event, of any provider.
+pub(crate) fn is_automatic(payload: &Value) -> bool {
+    is_dm(payload)
+        && payload["auto_message_type"]
+            .as_str()
+            .is_some_and(|t| !t.is_empty())
 }
 
 /// `FORBIDDEN` with `reason`, as a send fence refuses.

@@ -306,6 +306,29 @@ pub struct AutoReply {
         deserialize_with = "lenient_pct"
     )]
     pub discount_max_pct: u8,
+    /// How long, in minutes, the automatic replies stay silent in a conversation after a person
+    /// of the business wrote in it (in the panel, or from the platform's own app): 0 never. None
+    /// is [`DEFAULT_PERSON_QUIET_MINUTES`] ([`AutoReply::quiet_minutes`]). Read leniently: a
+    /// stored value that is not a whole number reads as none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_minutes"
+    )]
+    pub person_quiet_minutes: Option<u32>,
+}
+
+/// How long the automatic replies stay silent after a person of the business wrote in a
+/// conversation, in minutes, while the owner set nothing else ([`AutoReply::quiet_minutes`]).
+pub const DEFAULT_PERSON_QUIET_MINUTES: u32 = 30;
+/// The longest such silence the owner may set, in minutes (a day).
+pub const MAX_PERSON_QUIET_MINUTES: u32 = 1_440;
+
+/// A stored silence in minutes: a whole number not below 0, else none (never an error: a bad row
+/// must not break reading the settings).
+fn lenient_minutes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(value.as_u64().map(|n| u32::try_from(n).unwrap_or(u32::MAX)))
 }
 
 fn is_zero(n: &u8) -> bool {
@@ -353,6 +376,16 @@ impl AutoReply {
     pub fn notifies(&self) -> bool {
         self.notify_email != Some(false)
     }
+
+    /// How long, in minutes, the automatic replies stay silent after a person of the business
+    /// wrote in a conversation: the owner's setting, at most [`MAX_PERSON_QUIET_MINUTES`], or
+    /// [`DEFAULT_PERSON_QUIET_MINUTES`] while none is set; 0 never.
+    pub fn quiet_minutes(&self) -> u32 {
+        self.person_quiet_minutes
+            .map_or(DEFAULT_PERSON_QUIET_MINUTES, |m| {
+                m.min(MAX_PERSON_QUIET_MINUTES)
+            })
+    }
 }
 
 /// The automatic replies as a person writes them: the capabilities, and the range (required while
@@ -374,6 +407,24 @@ pub struct AutoReplyInput {
     pub discount_preferred_pct: Option<u8>,
     #[serde(default)]
     pub discount_max_pct: Option<u8>,
+    /// How long, in minutes, the automatic replies stay silent after a person of the business
+    /// wrote in a conversation (0 to [`MAX_PERSON_QUIET_MINUTES`], 0 never); none keeps the
+    /// stored one.
+    #[serde(default)]
+    pub person_quiet_minutes: Option<u32>,
+}
+
+/// The silence `input` sets after a person of the business wrote ([`AutoReply::quiet_minutes`]):
+/// none when it sets none, else at most [`MAX_PERSON_QUIET_MINUTES`].
+pub fn validate_person_quiet(input: &AutoReplyInput) -> Result<Option<u32>, Invalid> {
+    match input.person_quiet_minutes {
+        Some(m) if m > MAX_PERSON_QUIET_MINUTES => Err(Invalid::new(
+            "auto_reply.person_quiet_minutes",
+            "out_of_range",
+            format!("the silence after a person wrote is 0 to {MAX_PERSON_QUIET_MINUTES} minutes"),
+        )),
+        given => Ok(given),
+    }
 }
 
 /// The bargaining discount `input` sets, over `stored` (preferred, largest): each at most
@@ -469,6 +520,7 @@ mod auto_reply_tests {
             notify_email: None,
             discount_preferred_pct: None,
             discount_max_pct: None,
+            person_quiet_minutes: None,
         }
     }
 
@@ -516,6 +568,55 @@ mod auto_reply_tests {
         assert_eq!(read(json!({})).discount(), (0, 0));
     }
 
+    /// The silence after a person wrote is half an hour while none is set, the owner's within a
+    /// day otherwise (0: never), and a bad stored value never breaks the read.
+    #[test]
+    fn the_silence_after_a_person_wrote_is_half_an_hour_unless_the_owner_sets_it() {
+        let read = |extra: serde_json::Value| -> AutoReply {
+            let mut v = json!({"capability_ids": [], "quote_valid_days": 7});
+            for (k, x) in extra.as_object().unwrap() {
+                v[k] = x.clone();
+            }
+            serde_json::from_value(v).unwrap()
+        };
+        assert_eq!(
+            read(json!({})).quiet_minutes(),
+            DEFAULT_PERSON_QUIET_MINUTES
+        );
+        assert_eq!(DEFAULT_PERSON_QUIET_MINUTES, 30);
+        assert_eq!(read(json!({"person_quiet_minutes": 0})).quiet_minutes(), 0);
+        assert_eq!(
+            read(json!({"person_quiet_minutes": 45})).quiet_minutes(),
+            45
+        );
+        assert_eq!(
+            read(json!({"person_quiet_minutes": 99_999})).quiet_minutes(),
+            MAX_PERSON_QUIET_MINUTES
+        );
+        for bad in [json!(-5), json!("10"), json!(2.5)] {
+            assert_eq!(
+                read(json!({ "person_quiet_minutes": bad })).quiet_minutes(),
+                DEFAULT_PERSON_QUIET_MINUTES,
+                "{bad}"
+            );
+        }
+        // Stored only when set.
+        let unset = serde_json::to_value(read(json!({}))).unwrap();
+        assert!(unset.get("person_quiet_minutes").is_none());
+        let mut set = input(0, None, None);
+        set.person_quiet_minutes = Some(MAX_PERSON_QUIET_MINUTES);
+        assert_eq!(
+            validate_person_quiet(&set),
+            Ok(Some(MAX_PERSON_QUIET_MINUTES))
+        );
+        set.person_quiet_minutes = Some(MAX_PERSON_QUIET_MINUTES + 1);
+        assert_eq!(
+            validate_person_quiet(&set).unwrap_err().reason,
+            "out_of_range"
+        );
+        assert_eq!(validate_person_quiet(&input(0, None, None)), Ok(None));
+    }
+
     fn reason(input: &AutoReplyInput) -> &'static str {
         validate_auto_reply(input, None).unwrap_err().reason
     }
@@ -553,6 +654,7 @@ mod auto_reply_tests {
             notify_email: None,
             discount_preferred_pct: None,
             discount_max_pct: None,
+            person_quiet_minutes: None,
         };
         assert_eq!(reason(&twice), "duplicate");
         assert_eq!(

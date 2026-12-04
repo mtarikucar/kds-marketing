@@ -2611,6 +2611,7 @@ impl jt_app::ports::reply_model::ReplyModel for ScriptedModel {
         next.unwrap_or(Ok(jt_app::ports::reply_model::JudgeAnswer {
             allowed: Some(true),
             reason: None,
+            category: None,
             usage: Default::default(),
         }))
     }

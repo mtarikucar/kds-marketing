@@ -281,7 +281,8 @@ pub async fn rules_save(deps: &Deps, ctx: &Ctx, input: RulesInput) -> Result<Rul
 
 /// The automatic replies `input` sets over `stored`: each listed capability a live one of
 /// [`AUTO_REPLY_KINDS`] (`NOT_FOUND` otherwise), the range validated ([`validate_auto_reply`]),
-/// the stored range and validity kept where the input gives none. Its currency is the stored
+/// the silence after a person wrote validated (`validate_person_quiet`), the stored range,
+/// validity, discount and silence kept where the input gives none. Its currency is the stored
 /// range's, else TRY.
 async fn auto_reply_of(
     r: &mut dyn TenantRepos,
@@ -294,6 +295,9 @@ async fn auto_reply_of(
     let (discount_preferred_pct, discount_max_pct) =
         jt_knowledge::validate_discount(input, stored.map_or((0, 0), AutoReply::discount))
             .map_err(invalid)?;
+    let person_quiet_minutes = jt_knowledge::validate_person_quiet(input)
+        .map_err(invalid)?
+        .or_else(|| stored.and_then(|a| a.person_quiet_minutes));
     for (i, id) in input.capability_ids.iter().enumerate() {
         let ok = r
             .capabilities()
@@ -349,6 +353,7 @@ async fn auto_reply_of(
         },
         discount_preferred_pct,
         discount_max_pct,
+        person_quiet_minutes,
     }))
 }
 
