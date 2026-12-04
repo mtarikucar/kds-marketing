@@ -389,6 +389,18 @@ pub enum ConnectorCall {
         mime: String,
         caption: String,
     },
+    /// `MessagingSender::send_file`: the file's address, how it goes, its type and name, whether
+    /// it is a voice message, and its caption.
+    SendFile {
+        public: Value,
+        recipient_id: String,
+        url: String,
+        kind: jt_app::ports::connectors::OutboundFileKind,
+        mime: String,
+        filename: String,
+        voice: bool,
+        caption: String,
+    },
     SetDailyBudget {
         credential: Credential,
         entity_id: String,
@@ -1307,6 +1319,29 @@ impl MessagingSender for ScriptedConnector {
         self.after_send().await;
         // A sent image answers from the same script as a text.
         self.next(&self.send_text, "send_image result")
+    }
+
+    async fn send_file(
+        &self,
+        _cred: &Credential,
+        public: &Value,
+        recipient_id: &str,
+        file: &jt_app::ports::connectors::OutboundFile,
+        caption: &str,
+    ) -> Result<SendReceipt, ConnectorError> {
+        self.record(ConnectorCall::SendFile {
+            public: public.clone(),
+            recipient_id: recipient_id.to_owned(),
+            url: file.url.clone(),
+            kind: file.kind,
+            mime: file.mime.clone(),
+            filename: file.filename.clone(),
+            voice: file.voice,
+            caption: caption.to_owned(),
+        });
+        self.after_send().await;
+        // A sent file answers from the same script as a text.
+        self.next(&self.send_text, "send_file result")
     }
 
     async fn sender_name(

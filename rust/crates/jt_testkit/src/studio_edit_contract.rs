@@ -21,7 +21,7 @@ use jt_studio::edit::{
     AreaMaterials, Aspect, EditActor, EditBase, EditDocument, Item, ItemId, JobKind, Medium,
     NodeKey, StudioKind,
 };
-use jt_studio::{EditId, MaterialId, StudioModelId, StudioRunId};
+use jt_studio::{EditId, FileId, MaterialId, StudioModelId, StudioRunId};
 use jt_tenancy::{AgentConnectionId, ApiKeyId, Permission, UserId, WorkspaceId};
 use serde_json::json;
 use time::{Duration, OffsetDateTime};
@@ -1020,4 +1020,41 @@ pub async fn rows_are_workspace_scoped(uow: Arc<dyn UnitOfWork>) {
         .await
         .unwrap();
     o.commit().await.unwrap();
+}
+
+/// The files the runs worked from are named, redacted runs' too, and only within the workspace:
+/// a person's erasure keeps their bytes (`usecases::inbox::erasure`).
+pub async fn runs_name_the_files_they_worked_from(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow).await;
+    let a = area(&*f.uow, f.ws).await;
+    let (used, unused) = (FileId::new_v7(), FileId::new_v7());
+    let mut worked = run(a, 0);
+    worked.inputs.file_ids = vec![used];
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    t.studio_runs().insert_run(&worked).await.unwrap();
+    t.commit().await.unwrap();
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    assert_eq!(
+        t.studio_runs()
+            .referenced_files(&[used, unused, used])
+            .await
+            .unwrap(),
+        [used]
+    );
+    t.studio_runs().redact_runs(a, at(40)).await.unwrap();
+    t.commit().await.unwrap();
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    assert_eq!(
+        t.studio_runs().referenced_files(&[used]).await.unwrap(),
+        [used]
+    );
+    drop(t);
+    let mut t = f.uow.tenant(f.other).await.unwrap();
+    assert!(
+        t.studio_runs()
+            .referenced_files(&[used])
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

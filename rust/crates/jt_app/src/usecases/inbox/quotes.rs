@@ -102,6 +102,7 @@ pub async fn enqueue(
         replies::Target::Person(j.person_id, input.channel),
         replies::ReplyInput {
             image: None,
+            files: Vec::new(),
             text: input.text,
             intent: input.intent,
             request_key: None,
@@ -136,6 +137,8 @@ pub async fn enqueue(
         delivery: replies::ReplyOut {
             message_id: row.message_id,
             state: row.state.clone(),
+            text_message_id: None,
+            text_state: None,
         },
     };
     r.quotes().insert(quote.clone()).await?;

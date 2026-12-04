@@ -247,6 +247,7 @@ pub async fn test_send(
         Target::PersonVia(person, campaign.mailbox_id),
         ReplyInput {
             image: None,
+            files: Vec::new(),
             text: rendered.text,
             intent: SendIntent::Commercial,
             request_key: None,

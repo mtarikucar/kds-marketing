@@ -114,14 +114,24 @@ pub async fn erase(
     files.extend(r.mail_files().erase_person(person, ctx.now).await?);
     let chat = r.message_media().erase_person(person, ctx.now).await?;
     files.extend(chat.customer);
-    // A photo the team uploaded and sent only to this person goes with them: its studio record is
+    // A file the team uploaded and sent only to this person goes with them: its studio record is
     // marked deleted and its bytes go. One that is a library material's stays under the
     // library's own rules (its share, its retention, its own erasure of who it shows), and so does
-    // one studio still uses (a piece's medium, planned or published, or a publish attempt's): its
-    // chat row is cleared and its bytes are left to the store's own rules (`cleanup_files`), so
-    // a post never loses its medium and bytes stay while a publication is queued, sending or
-    // uncertain. The Studio control lock (taken above) keeps new references out meanwhile.
+    // one anything else in the workspace still names: studio (a piece's medium, planned or
+    // published, or a publish attempt's), the knowledge base (a note's file, a card's attachment
+    // or one of its revisions') or a production's run (a file it worked from). Its chat row is
+    // cleared either way; the bytes of one still named are left to the store's own rules
+    // (`cleanup_files`), so a post never loses its medium, a note its file, and bytes stay while
+    // a publication is queued, sending or uncertain. The Studio control lock (taken above) keeps
+    // new references out meanwhile.
     if !chat.uploads.is_empty() {
+        let named: std::collections::BTreeSet<_> = r
+            .knowledge()
+            .referenced_files(&chat.uploads)
+            .await?
+            .into_iter()
+            .chain(r.studio_runs().referenced_files(&chat.uploads).await?)
+            .collect();
         let library: std::collections::BTreeSet<_> = r
             .studio_materials()
             .list_materials()
@@ -143,7 +153,7 @@ pub async fn erase(
         for id in chat
             .uploads
             .into_iter()
-            .filter(|id| !library.contains(id) && !in_use(*id))
+            .filter(|id| !library.contains(id) && !in_use(*id) && !named.contains(id))
         {
             if let Some(mut file) = r.studio().get_file(id).await?
                 && file.deleted_at.is_none()

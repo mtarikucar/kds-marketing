@@ -211,6 +211,28 @@ pub(crate) async fn available(
     }
     Ok(u)
 }
+/// [`available`] for a file kept to send a customer (`usecases::files::send_only`): there, whole,
+/// and still what the store takes of its type (`usecases::files::validate_stored`).
+async fn sendable_available(d: &Deps, ws: WorkspaceId, f: &StoredFile) -> Result<(), AppError> {
+    use sha2::{Digest, Sha256};
+    if f.workspace_id != ws || f.deleted_at.is_some() {
+        return Err(AppError::not_found("file"));
+    }
+    let u = d.files.read(ws, f.id).await?;
+    crate::usecases::files::validate_stored(&u)?;
+    let hash: String = Sha256::digest(&u.bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if u.bytes.len() as u64 != f.size_bytes
+        || u.mime != f.mime
+        || u.filename != f.filename
+        || hash != f.sha256
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
 pub async fn upload_bytes(
     d: &Deps,
     ws: WorkspaceId,
@@ -255,7 +277,9 @@ impl Staging {
     }
 }
 /// Stores a medium for Studio (or a PDF, which only the knowledge base takes, design 2026-11-19
-/// D17), replayed by `request_key`. Needs `materials.work` and an active
+/// D17; or a file to send a customer from the inbox, `usecases::files::send_only`: an audio, a
+/// 3GP or WebM video, an Office document or plain text, checked by its bytes, never a medium),
+/// replayed by `request_key`. Needs `materials.work` and an active
 /// workspace, not an approved strategy (spec 2026-11-03 D35): the owner gathers materials before
 /// and while the strategy is worked out.
 pub async fn file_upload(d: &Deps, ctx: &Ctx, i: FileUploadInput) -> Result<StoredFile, AppError> {
@@ -274,7 +298,14 @@ async fn file_upload_in(
     stage: &mut Staging,
 ) -> Result<StoredFile, AppError> {
     key(&i.request_key)?;
-    limit(&i.mime)?;
+    // A file to send a customer (an audio, a 3GP or WebM video, an Office document, plain text)
+    // is kept within its own bound and checked as the store checks it; never a medium.
+    let send_only = crate::usecases::files::send_only(&i.mime);
+    let max = if send_only {
+        crate::usecases::files::stored_limit(&i.mime).ok_or_else(invalid)?
+    } else {
+        limit(&i.mime)?
+    };
     // A phone's QuickTime video comes as a person's stream only (`studio.file_stream`).
     if source_only(&i.mime) {
         return Err(invalid());
@@ -294,7 +325,7 @@ async fn file_upload_in(
     }
     let upload = match i.content {
         UploadContent::BytesBase64 { data } => {
-            if data.len() as u64 > 4 * limit(&i.mime)?.div_ceil(3) {
+            if data.len() as u64 > 4 * max.div_ceil(3) {
                 return Err(invalid());
             }
             MediaUpload {
@@ -309,14 +340,26 @@ async fn file_upload_in(
                 .await?
         }
     };
-    validate_intake(
-        &upload.mime,
-        &upload.filename,
-        upload.bytes.len() as u64,
-        &upload.bytes,
-    )?;
+    if send_only {
+        crate::usecases::files::validate_stored(&upload)?;
+    } else {
+        validate_intake(
+            &upload.mime,
+            &upload.filename,
+            upload.bytes.len() as u64,
+            &upload.bytes,
+        )?;
+    }
     // Fresh IDs make failed or competing uploads independent. No byte write occurs under a DB lock.
-    let file = stage.put(d, ctx.workspace_id, upload).await?;
+    let file = if send_only {
+        let id = FileId(d.ids.uuid());
+        stage.ids.push(id);
+        let f = d.files.put(ctx.workspace_id, id, upload).await?;
+        stage.files.push(f.clone());
+        f
+    } else {
+        stage.put(d, ctx.workspace_id, upload).await?
+    };
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
     super::chain::active(r.as_mut()).await?;
     if let Some(v) = r
@@ -326,7 +369,11 @@ async fn file_upload_in(
     {
         return decode(v);
     }
-    available(d, ctx.workspace_id, &file).await?;
+    if send_only {
+        sendable_available(d, ctx.workspace_id, &file).await?;
+    } else {
+        available(d, ctx.workspace_id, &file).await?;
+    }
     r.studio().save_file(file.clone()).await?;
     r.ledger()
         .append(ledger_entry(

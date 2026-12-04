@@ -963,4 +963,27 @@ impl KnowledgeRepo for PgTenantRepos {
         .map_err(|e| map_sqlx(e, "expire knowledge proposals"))?;
         Ok(done.rows_affected())
     }
+
+    async fn referenced_files(
+        &mut self,
+        ids: &[jt_studio::FileId],
+    ) -> Result<Vec<jt_studio::FileId>, AppError> {
+        let ids: Vec<uuid::Uuid> = ids.iter().map(|f| f.0).collect();
+        let found: Vec<uuid::Uuid> = sqlx::query_scalar(
+            "select distinct f from unnest($2::uuid[]) as f where \
+             exists (select 1 from knowledge_notes n where n.workspace_id = $1 \
+                 and n.file_ids @> jsonb_build_array(f::text)) \
+             or exists (select 1 from knowledge_cards c where c.workspace_id = $1 \
+                 and c.attachments @> jsonb_build_array(jsonb_build_object('file_id', f::text))) \
+             or exists (select 1 from knowledge_revisions r where r.workspace_id = $1 \
+                 and r.content -> 'attachments' @> \
+                     jsonb_build_array(jsonb_build_object('file_id', f::text)))",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(ids)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read the files the knowledge base refers to"))?;
+        Ok(found.into_iter().map(jt_studio::FileId).collect())
+    }
 }

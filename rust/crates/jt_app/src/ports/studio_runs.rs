@@ -275,4 +275,8 @@ pub trait StudioRunRepo: Send + Sync {
     /// of the area `project_id` not redacted yet, stamping `redacted_at = at`, the one change a
     /// finished run takes. Answers how many runs it redacted.
     async fn redact_runs(&mut self, project_id: Uuid, at: OffsetDateTime) -> Result<u64, AppError>;
+    /// The ids among `ids` a run worked from (`inputs.file_ids`), redacted or not: files a
+    /// production's record still names (a person's erasure keeps their bytes). Each id at most
+    /// once, in no set order.
+    async fn referenced_files(&mut self, ids: &[FileId]) -> Result<Vec<FileId>, AppError>;
 }

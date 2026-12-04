@@ -1748,12 +1748,12 @@
         "too_many_files": "The file was not kept",
         "unsent": "The message was deleted"
       },
-      "attach": "Add a photo",
-      "attached": "Attached photo",
-      "remove": "Remove the photo",
+      "attach": "Add a file",
+      "attached": "Attached file",
+      "remove": "Remove the file",
       "fromComputer": "From the computer",
       "fromLibrary": "From the library",
-      "noMaterials": "No photo that may be sent.",
+      "noMaterials": "The library has no file that may be sent on this channel.",
       "refused": {
         "image_too_large": "A photo may be at most 5 MB",
         "image_type_not_supported": "Only JPEG or PNG is sent",
@@ -1771,7 +1771,18 @@
         "material_source_restricted": "This photo's source may not be shared",
         "ai_image_unfiled": "This AI image is not filed yet",
         "ai_olay_unconfirmed": "This image's event is not confirmed",
-        "ai_olay_past": "This image's event is over"
+        "ai_olay_past": "This image's event is over",
+        "file_type_not_supported_on_channel": "This channel does not take this file type; it is not converted",
+        "file_type_not_supported": "This file is not a type that is sent (its content was checked, not its name)",
+        "file_too_large": "The file is too large for this channel",
+        "files_too_large": "An email's files (with its text) pass the email's limit; send smaller files",
+        "too_many_files": "This channel does not take that many files at once",
+        "files_not_supported_on_channel": "Files are not sent on this channel",
+        "file_not_found": "The file was not found; try adding it again",
+        "file_one_of_file_or_material": "Choose a file or a library item for each file",
+        "image_or_files": "Add the photo as a file, not beside files",
+        "public_base_url_not_configured": "The server's public address is not set, so the provider cannot fetch the file. Tell your administrator.",
+        "animated_webp_not_a_sticker": "An animated WebP goes only as a 512×512 sticker"
       },
       "voice": "Voice message",
       "video": "Video",
@@ -1781,7 +1792,17 @@
       "enlargeSticker": "Enlarge the sticker",
       "playVoice": "Play the voice message",
       "playVideo": "Play the video",
-      "play": "Play {{name}}"
+      "play": "Play {{name}}",
+      "textAfter": "This channel puts no text under a file: your text goes as its own message right after the file. Instagram and Messenger fetch the file as they send it; if it does not go, neither does the text.",
+      "local": {
+        "type": "This channel does not take this file type. You can send: {{types}}",
+        "size": "This file is too large for this channel: at most {{max}}.",
+        "count_one": "One file goes with a message on this channel.",
+        "count_other": "You can send at most {{count}} files with one message.",
+        "total": "An email's files may hold at most {{max}} together.",
+        "sticker": "An animated WebP goes only as a 512×512 sticker; this file cannot be sent."
+      },
+      "textAfterWhatsApp": "No text goes under this file: your text goes as its own message once WhatsApp accepts the file. If WhatsApp then cannot fetch the file, its message turns “not sent”; the text may have gone by then."
     },
     "marker": {
       "image": "Photo",
@@ -1872,7 +1893,10 @@
       "unknown": "Delivery uncertain; do not resend.",
       "refused": "Send refused: {{reason}}",
       "failedBecause": "Not sent: {{reason}}",
-      "unknownBecause": "Delivery is uncertain; do not resend ({{reason}})."
+      "unknownBecause": "Delivery is uncertain; do not resend ({{reason}}).",
+      "reason": {
+        "file_part_not_sent": "its file did not go, so this text was not sent"
+      }
     },
     "status": {
       "new": "New",

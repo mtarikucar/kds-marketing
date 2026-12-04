@@ -571,3 +571,9 @@ async fn the_down_keeps_a_persons_work_and_round_trips() {
     }
     jt_pg::recovery::check_rls(&db.pool).await.unwrap();
 }
+
+#[tokio::test]
+async fn runs_name_the_files_they_worked_from() {
+    let db = TestDb::new().await;
+    contract::runs_name_the_files_they_worked_from(uow(&db)).await;
+}

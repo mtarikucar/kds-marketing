@@ -797,6 +797,7 @@ fn with_image(text: &str, image: ImageInput, key: Option<&str>) -> ReplyInput {
         item_id: None,
         visibility: None,
         image: Some(image),
+        files: vec![],
     }
 }
 
@@ -812,8 +813,12 @@ fn sent_images(t: &T) -> Vec<(String, String, String)> {
         .calls()
         .into_iter()
         .filter_map(|c| match c {
-            ConnectorCall::SendImage {
-                url, mime, caption, ..
+            ConnectorCall::SendFile {
+                url,
+                mime,
+                caption,
+                kind: jt_app::ports::connectors::OutboundFileKind::Image,
+                ..
             } => Some((url, mime, caption)),
             _ => None,
         })
@@ -849,10 +854,22 @@ async fn an_owners_photo_goes_out_as_a_whatsapp_image_with_the_text_as_caption()
     .await
     .unwrap();
     assert_eq!(out.state, "sent");
+    // The address names this send and the image's type: it serves nothing else.
+    let outbox =
+        t.w.uow
+            .snapshot()
+            .inbox
+            .outbox
+            .into_iter()
+            .find(|o| o.message_id == out.message_id)
+            .unwrap();
     assert_eq!(
         sent_images(&t),
         [(
-            format!("https://files.example.com/files/{file}"),
+            format!(
+                "https://files.example.com/files/{file}?purpose=send&send={}&type=image%2Fjpeg",
+                outbox.id
+            ),
             "image/jpeg".to_owned(),
             "Boyle olacak".to_owned()
         )]

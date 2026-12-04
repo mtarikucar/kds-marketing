@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ImagePlus, X } from 'lucide-react';
+import { FileText, Film, Music, Paperclip, X } from 'lucide-react';
 import * as m from '@/api/materials';
 import type { Material } from '@/api/materials';
 import {
@@ -14,77 +14,118 @@ import {
   DropdownMenuTrigger,
   IconButton,
 } from '@/components/ui';
+import { acceptAttr, channelFiles, localRefusal, sendType, sizeText, webpAs, type LocalRefusal } from './sendFiles';
 
-/** The image a reply carries: a file from the computer (uploaded on send) or a library material. */
-export type ReplyImage =
-  | { kind: 'file'; file: File; preview: string }
+/** A file a reply carries: one from the computer (uploaded on send) or a library material. */
+export type ReplyFile =
+  | { kind: 'file'; file: File; mime: string; preview?: string; sticker?: boolean }
   | { kind: 'material'; material: Material };
 
-/** The types WhatsApp sends as images, and the largest one the server takes. */
-const TYPES = ['image/jpeg', 'image/png'];
-const MAX_BYTES = 5 * 1024 * 1024;
+/** A library material the server would send on a channel of `table`: live, shared, of a type it takes. */
+const sendable = (table: NonNullable<ReturnType<typeof channelFiles>>, x: Material) =>
+  !x.erased_at && table.accepts.some((a) => a.mime === x.mime) && !!x.share && x.share.permission !== 'not_shareable';
 
-/** A library material the server would send: live, shared, a JPEG or PNG. */
-const sendable = (x: Material) =>
-  !x.erased_at && TYPES.includes(x.mime) && !!x.share && x.share.permission !== 'not_shareable';
+/** The mime type a reply file goes as. */
+export const fileMime = (f: ReplyFile) => (f.kind === 'file' ? f.mime : f.material.mime);
 
 /**
- * The reply box's one attach control: an image from the computer, or one of the library's
- * materials. Shows the chosen image small, with a way to drop it.
+ * The reply box's attach control for a channel of kind `channel`: files from the computer, or the
+ * library's materials, of what the channel takes (one on a chat channel, a few in an email). A
+ * file whose type or size the channel does not take is refused here, before it is uploaded, with
+ * why; each chosen file is shown with a way to drop it.
  */
 export function ReplyAttach({
+  channel,
   value,
   onChange,
   disabled,
 }: {
-  value: ReplyImage | null;
-  onChange: (image: ReplyImage | null) => void;
+  channel: string;
+  value: ReplyFile[];
+  onChange: (files: ReplyFile[]) => void;
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const [library, setLibrary] = useState(false);
-  const [tooBig, setTooBig] = useState(false);
+  const [refusal, setRefusal] = useState<
+    LocalRefusal | { why: 'count'; count: number } | { why: 'total'; max: string } | { why: 'sticker' } | null
+  >(null);
+  const table = channelFiles(channel);
+  if (!table) return <span />;
+  const full = value.length >= table.count;
+  const add = (picked: ReplyFile[]) => {
+    const next = [...value, ...picked];
+    if (next.length > table.count) return setRefusal({ why: 'count', count: table.count });
+    const total = next.reduce((n, f) => n + (f.kind === 'file' ? f.file.size : 0), 0);
+    if (table.total && total > table.total) return setRefusal({ why: 'total', max: sizeText(table.total) });
+    setRefusal(null);
+    onChange(next);
+  };
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       <input
         ref={input}
         type="file"
-        accept={TYPES.join(',')}
+        multiple={table.count > 1}
+        accept={acceptAttr(table)}
         className="hidden"
-        data-testid="reply-image-file"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
+        data-testid="reply-file"
+        onChange={async (e) => {
+          const files = [...(e.target.files ?? [])];
           e.target.value = '';
-          if (!file) return;
-          const fits = TYPES.includes(file.type) && file.size <= MAX_BYTES;
-          setTooBig(!fits);
-          if (fits) onChange({ kind: 'file', file, preview: URL.createObjectURL(file) });
+          if (!files.length) return;
+          for (const file of files) {
+            const why = localRefusal(table, file);
+            if (why) return setRefusal(why);
+          }
+          const picked: ReplyFile[] = [];
+          for (const file of files) {
+            const mime = sendType(file);
+            // On WhatsApp a WebP of 512 × 512 is a sticker; an animated one of another size cannot go.
+            const as = channel === 'whatsapp_cloud' && mime === 'image/webp' ? await webpAs(file) : 'image';
+            if (as === null) return setRefusal({ why: 'sticker' });
+            picked.push({
+              kind: 'file',
+              file,
+              mime,
+              sticker: as === 'sticker',
+              preview: mime.startsWith('image/') && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : undefined,
+            });
+          }
+          add(picked);
         }}
       />
-      {value ? (
-        <span className="flex items-center gap-1.5 rounded-md border border-border bg-surface px-1.5 py-1">
-          {value.kind === 'file' ? (
-            <img src={value.preview} alt={t('inbox.media.attached')} className="h-10 w-10 rounded object-cover" />
-          ) : (
-            <MaterialThumb material={value.material} className="h-10 w-10" />
-          )}
+      {value.map((f, i) => (
+        <span
+          key={f.kind === 'file' ? `${f.file.name}:${i}` : f.material.id}
+          className="flex max-w-full items-center gap-1.5 rounded-md border border-border bg-surface px-1.5 py-1"
+          data-testid="reply-attached"
+        >
+          <Thumb file={f} />
+          <span className="min-w-0 truncate text-xs">
+            {f.kind === 'file' ? `${f.file.name} · ${sizeText(f.file.size)}` : f.material.title || t('inbox.media.file')}
+          </span>
           <IconButton
             type="button"
             size="sm"
             variant="ghost"
             aria-label={t('inbox.media.remove')}
-            onClick={() => onChange(null)}
+            onClick={() => {
+              setRefusal(null);
+              onChange(value.filter((_, j) => j !== i));
+            }}
             disabled={disabled}
           >
             <X className="h-4 w-4" />
           </IconButton>
         </span>
-      ) : (
+      ))}
+      {!full && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <IconButton type="button" size="sm" variant="ghost" aria-label={t('inbox.media.attach')} disabled={disabled}>
-              <ImagePlus className="h-4 w-4" />
+              <Paperclip className="h-4 w-4" />
             </IconButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
@@ -93,14 +134,27 @@ export function ReplyAttach({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-      {tooBig && <span className="text-xs text-danger">{t('inbox.media.refused.image_too_large')}</span>}
+      {refusal && (
+        <span className="text-xs text-danger" role="alert">
+          {refusal.why === 'type'
+            ? t('inbox.media.local.type', { types: refusal.types })
+            : refusal.why === 'size'
+              ? t('inbox.media.local.size', { max: refusal.max })
+              : refusal.why === 'count'
+                ? t('inbox.media.local.count', { count: refusal.count })
+                : refusal.why === 'sticker'
+                  ? t('inbox.media.local.sticker')
+                  : t('inbox.media.local.total', { max: refusal.max })}
+        </span>
+      )}
       <Dialog open={library} onOpenChange={setLibrary}>
         <DialogContent className="max-w-2xl">
           <DialogTitle>{t('inbox.media.fromLibrary')}</DialogTitle>
           {library && (
             <LibraryPicker
+              accepts={(x) => sendable(table, x) && !value.some((f) => f.kind === 'material' && f.material.id === x.id)}
               onPick={(material) => {
-                onChange({ kind: 'material', material });
+                add([{ kind: 'material', material }]);
                 setLibrary(false);
               }}
             />
@@ -111,10 +165,22 @@ export function ReplyAttach({
   );
 }
 
-function LibraryPicker({ onPick }: { onPick: (material: Material) => void }) {
+/** A chosen file, small: an image's preview, else its kind's sign. */
+function Thumb({ file }: { file: ReplyFile }) {
+  const { t } = useTranslation();
+  const mime = fileMime(file);
+  if (file.kind === 'file' && file.preview)
+    return <img src={file.preview} alt={t('inbox.media.attached')} className="h-10 w-10 shrink-0 rounded object-cover" />;
+  if (file.kind === 'material' && mime.startsWith('image/'))
+    return <MaterialThumb material={file.material} className="h-10 w-10 shrink-0" />;
+  const Icon = mime.startsWith('video/') ? Film : mime.startsWith('audio/') ? Music : FileText;
+  return <Icon className="h-5 w-5 shrink-0 text-muted-foreground" aria-label={t('inbox.media.attached')} />;
+}
+
+function LibraryPicker({ accepts, onPick }: { accepts: (material: Material) => boolean; onPick: (material: Material) => void }) {
   const { t } = useTranslation();
   const list = useQuery({ queryKey: ['inbox-attach-materials'], queryFn: () => m.materialsList() });
-  const items = (list.data ?? []).filter(sendable).slice(0, 60);
+  const items = (list.data ?? []).filter(accepts).slice(0, 60);
   if (list.isPending) return <p className="text-sm text-muted-foreground">…</p>;
   if (!items.length) return <p className="text-sm text-muted-foreground">{t('inbox.media.noMaterials')}</p>;
   return (
@@ -127,7 +193,14 @@ function LibraryPicker({ onPick }: { onPick: (material: Material) => void }) {
             aria-label={x.title || t('inbox.media.photo')}
             className="block w-full overflow-hidden rounded-md border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <MaterialThumb material={x} className="h-24 w-full" />
+            {x.mime.startsWith('image/') ? (
+              <MaterialThumb material={x} className="h-24 w-full" />
+            ) : (
+              <span className="flex h-24 w-full items-center justify-center gap-1.5 bg-surface-muted text-xs text-muted-foreground">
+                <Film className="h-4 w-4" aria-hidden="true" />
+                {t('inbox.media.video')}
+              </span>
+            )}
           </button>
         </li>
       ))}

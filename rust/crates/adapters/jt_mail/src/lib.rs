@@ -20,7 +20,9 @@ use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
-const MAX_MESSAGE_BYTES: usize = 10 * 1024 * 1024;
+/// The most bytes of a whole email as it is written to the server or read from it
+/// (`jt_app::usecases::inbox::media::MAX_MAIL_MESSAGE_BYTES`, pinned equal by a test).
+pub const MAX_MESSAGE_BYTES: usize = 10 * 1024 * 1024;
 
 /// A shared mail adapter using the same `Egress` as the tenant host registry. Each call carries
 /// its workspace; clones share live host registrations and revocations.

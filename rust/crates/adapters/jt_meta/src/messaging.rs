@@ -7,9 +7,13 @@
 //! WhatsApp number: `GET /{media-id}`, then its address ([`fetch_media`]). A file an Instagram or
 //! Messenger webhook named by its address: that address on Meta's media CDN, without a token,
 //! else a fresh one read from the message (`GET /{message-id}?fields=attachments`,
-//! [`fetch_webhook_media`]).
+//! [`fetch_webhook_media`]). A file sent to a person ([`send_file`]): named by an address of the
+//! file store signed for that one send, which Meta fetches (WhatsApp's `link`, Instagram's and
+//! Messenger's `attachment.payload.url`).
 
-use jt_app::ports::connectors::{AppSync, Media, SendReceipt, WebhookMedia};
+use jt_app::ports::connectors::{
+    AppSync, Media, OutboundFile, OutboundFileKind, SendReceipt, WebhookMedia,
+};
 use jt_app::ports::message_media::MediaKind;
 use jt_connector::{ConnectorError, Credential};
 use serde_json::{Value, json};
@@ -263,6 +267,231 @@ pub(crate) async fn send_image(
         "image": body,
     });
     message[whatsapp_address(recipient)] = json!(recipient);
+    let answer = connector
+        .graph_post(
+            &app,
+            token,
+            &[node(phone_number_id)?, "messages"],
+            &[],
+            message,
+        )
+        .await?;
+    let id = answer["messages"]
+        .as_array()
+        .and_then(|m| m.first())
+        .and_then(|m| text(&m["id"]))
+        .ok_or_else(|| missing("message id"))?;
+    Ok(SendReceipt {
+        provider_id: id,
+        cost_minor: None,
+    })
+}
+
+/// The types each kind of file goes out as on WhatsApp (its media reference): an image JPEG or
+/// PNG; a video MP4 or 3GP; an audio AAC, AMR, MP3, M4A or Ogg (Opus); a document PDF, Office or
+/// plain text; a sticker WebP.
+fn whatsapp_takes(kind: OutboundFileKind, mime: &str) -> bool {
+    match kind {
+        OutboundFileKind::Image => matches!(mime, "image/jpeg" | "image/png" | "image/webp"),
+        OutboundFileKind::Video => matches!(mime, "video/mp4" | "video/3gpp"),
+        OutboundFileKind::Audio => matches!(
+            mime,
+            "audio/aac" | "audio/amr" | "audio/mpeg" | "audio/mp4" | "audio/ogg"
+        ),
+        OutboundFileKind::Document => {
+            mime == "application/pdf"
+                || mime == "text/plain"
+                || mime.starts_with("application/vnd.openxmlformats-officedocument.")
+                || matches!(
+                    mime,
+                    "application/msword"
+                        | "application/vnd.ms-excel"
+                        | "application/vnd.ms-powerpoint"
+                )
+        }
+        OutboundFileKind::Sticker => mime == "image/webp",
+    }
+}
+
+/// The attachment type a file goes out as on Instagram and Messenger (`image`, `video`, `audio`,
+/// `file`); `None` for a sticker, which neither takes.
+fn attachment_type(kind: OutboundFileKind) -> Option<&'static str> {
+    match kind {
+        OutboundFileKind::Image => Some("image"),
+        OutboundFileKind::Video => Some("video"),
+        OutboundFileKind::Audio => Some("audio"),
+        OutboundFileKind::Document => Some("file"),
+        OutboundFileKind::Sticker => None,
+    }
+}
+
+/// Sends a file to `recipient`, Meta fetching it from `file.url` (an address of the file store
+/// signed for this send):
+///
+/// - `whatsapp_cloud`: `POST /{phone_number_id}/messages` with `type` the file's kind and
+///   `{link}` (and `caption` for an image, a video or a document; `filename` for a document;
+///   `voice: true` for a voice message), as Meta's media messages reference gives them
+///   (<https://developers.facebook.com/docs/whatsapp/cloud-api/messages/>); a caption over
+///   [`MAX_WHATSAPP_CAPTION`] characters, a caption on an audio or a sticker, or a type WhatsApp
+///   does not take for the kind is refused before any call.
+/// - `instagram_dm` with an Instagram Login token: `POST graph.instagram.com/{account}/messages`
+///   with `{recipient: {id}, message: {attachment: {type, payload: {url}}}}`
+///   (<https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/messaging-api/>),
+///   refused (`Permission`) before anything is sent when its grant lacks
+///   `instagram_business_manage_messages`.
+/// - `messenger`, `instagram_dm` through a Page: `POST /me/messages` with `messaging_type:
+///   RESPONSE` and the same attachment, `is_reusable: false`
+///   (<https://developers.facebook.com/docs/messenger-platform/send-messages>).
+///
+/// Instagram and Messenger carry no text with an attachment: a caption there is refused before
+/// any call (the inbox sends the text as a message of its own). A sticker goes on WhatsApp only.
+pub(crate) async fn send_file(
+    connector: &MetaConnector,
+    cred: &Credential,
+    public: &Value,
+    recipient: &str,
+    file: &OutboundFile,
+    caption: &str,
+) -> Result<SendReceipt, ConnectorError> {
+    let kind = kind_of(public)?;
+    if recipient.trim().is_empty() {
+        return Err(ConnectorError::permanent("no recipient"));
+    }
+    if file.url.trim().is_empty() {
+        return Err(ConnectorError::permanent("no file to send"));
+    }
+    if kind == "whatsapp_cloud" {
+        return send_whatsapp_file(connector, cred, recipient, file, caption).await;
+    }
+    if !matches!(kind, "messenger" | "instagram_dm") {
+        return Err(ConnectorError::permanent(
+            "this capability does not send direct messages",
+        ));
+    }
+    let Some(kind_name) = attachment_type(file.kind) else {
+        return Err(ConnectorError::permanent(
+            "Instagram and Messenger send no stickers",
+        ));
+    };
+    if !caption.trim().is_empty() {
+        return Err(ConnectorError::permanent(
+            "an Instagram or Messenger file carries no text",
+        ));
+    }
+    let granted = matches!(cred, Credential::OAuth { scopes, .. }
+        if scopes.iter().any(|s| s == INSTAGRAM_MESSAGES_SCOPE));
+    let cred = MetaCred::of(cred, "send messages")?;
+    if let ("instagram_dm", MetaCred::Instagram { token }) = (kind, cred) {
+        if !granted {
+            return Err(ConnectorError::permission(
+                "the Instagram account's grant does not allow direct messages: reconnect it",
+            ));
+        }
+        let account = match account_of(public) {
+            Some(account) => node(account)?,
+            None => "me",
+        };
+        let answer = connector
+            .instagram_post(
+                token,
+                &[account, "messages"],
+                json!({
+                    "recipient": { "id": recipient },
+                    "message": { "attachment": { "type": kind_name, "payload": { "url": file.url } } },
+                }),
+            )
+            .await?;
+        let id = text(&answer["message_id"]).ok_or_else(|| missing("message id"))?;
+        return Ok(SendReceipt {
+            provider_id: id,
+            cost_minor: None,
+        });
+    }
+    let (MetaCred::Page { token, .. } | MetaCred::User { token }) = cred else {
+        return Err(ConnectorError::permanent(
+            "this capability does not send direct messages",
+        ));
+    };
+    let app = connector.graph_app()?;
+    let answer = connector
+        .graph_post(
+            &app,
+            token,
+            &["me", "messages"],
+            &[],
+            json!({
+                "recipient": { "id": recipient },
+                "messaging_type": "RESPONSE",
+                "message": { "attachment": {
+                    "type": kind_name,
+                    "payload": { "url": file.url, "is_reusable": false },
+                } },
+            }),
+        )
+        .await?;
+    let id = text(&answer["message_id"]).ok_or_else(|| missing("message id"))?;
+    Ok(SendReceipt {
+        provider_id: id,
+        cost_minor: None,
+    })
+}
+
+/// [`send_file`] on a `whatsapp_cloud` number.
+async fn send_whatsapp_file(
+    connector: &MetaConnector,
+    cred: &Credential,
+    recipient: &str,
+    file: &OutboundFile,
+    caption: &str,
+) -> Result<SendReceipt, ConnectorError> {
+    if !whatsapp_takes(file.kind, &file.mime) {
+        return Err(ConnectorError::permanent(
+            "WhatsApp does not take this type for this kind of file",
+        ));
+    }
+    let captioned = matches!(
+        file.kind,
+        OutboundFileKind::Image | OutboundFileKind::Video | OutboundFileKind::Document
+    );
+    if !caption.trim().is_empty() && !captioned {
+        return Err(ConnectorError::permanent(
+            "a WhatsApp audio or sticker carries no caption",
+        ));
+    }
+    if caption.chars().count() > MAX_WHATSAPP_CAPTION {
+        return Err(ConnectorError::permanent(format!(
+            "a WhatsApp caption is at most {MAX_WHATSAPP_CAPTION} characters"
+        )));
+    }
+    let MetaCred::WhatsApp {
+        phone_number_id,
+        token,
+        ..
+    } = MetaCred::of(cred, "send messages")?
+    else {
+        return Err(ConnectorError::permanent(
+            "this capability does not send direct messages",
+        ));
+    };
+    let mut body = json!({ "link": file.url });
+    if captioned && !caption.trim().is_empty() {
+        body["caption"] = json!(caption);
+    }
+    if file.kind == OutboundFileKind::Document && !file.filename.trim().is_empty() {
+        body["filename"] = json!(file.filename);
+    }
+    if file.kind == OutboundFileKind::Audio && file.voice {
+        body["voice"] = json!(true);
+    }
+    let kind_name = file.kind.key();
+    let mut message = json!({
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "type": kind_name,
+    });
+    message[kind_name] = body;
+    message[whatsapp_address(recipient)] = json!(recipient);
+    let app = connector.graph_app()?;
     let answer = connector
         .graph_post(
             &app,

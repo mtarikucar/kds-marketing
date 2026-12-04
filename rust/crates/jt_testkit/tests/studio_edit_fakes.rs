@@ -29,3 +29,8 @@ async fn models_and_their_settings() {
 async fn rows_are_workspace_scoped() {
     jt_testkit::studio_edit_contract::rows_are_workspace_scoped(uow()).await;
 }
+
+#[tokio::test]
+async fn runs_name_the_files_they_worked_from() {
+    jt_testkit::studio_edit_contract::runs_name_the_files_they_worked_from(uow()).await;
+}

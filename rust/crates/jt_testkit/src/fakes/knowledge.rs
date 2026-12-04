@@ -549,4 +549,38 @@ impl KnowledgeRepo for MemTenant {
         }
         Ok(due as u64)
     }
+
+    async fn referenced_files(
+        &mut self,
+        ids: &[jt_studio::FileId],
+    ) -> Result<Vec<jt_studio::FileId>, AppError> {
+        let kb = self.kb();
+        let named = |value: &serde_json::Value, id: jt_studio::FileId| {
+            value["attachments"].as_array().is_some_and(|a| {
+                a.iter()
+                    .any(|x| x["file_id"].as_str() == Some(id.0.to_string().as_str()))
+            })
+        };
+        let mut out = Vec::new();
+        for id in ids {
+            let used = kb
+                .notes
+                .iter()
+                .any(|(w, n)| *w == self.ws && n.file_ids.contains(id))
+                || kb.cards.iter().any(|(w, c)| {
+                    *w == self.ws
+                        && c.attachments.iter().any(
+                            |a| matches!(a, jt_knowledge::Attachment::File { file_id, .. } if file_id == id),
+                        )
+                })
+                || kb
+                    .revisions
+                    .iter()
+                    .any(|(w, r)| *w == self.ws && named(&r.content, *id));
+            if used && !out.contains(id) {
+                out.push(*id);
+            }
+        }
+        Ok(out)
+    }
 }

@@ -69,7 +69,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "studio.file_upload",
-            description: "Store validated tenant media with a replay key; needs no frame. A piece shows only materials: add the stored file to the library with jeeta.studio.material_add first. [risk: WRITE]",
+            description: "Store validated tenant media with a replay key; needs no frame. A piece shows only materials: add the stored file to the library with jeeta.studio.material_add first. Also stores a file to send a customer with jeeta.inbox.reply or jeeta.inbox.send (files [{file_id}]): a PDF (up to 20 MB), an audio (audio/ogg, audio/mpeg, audio/mp4 for M4A, audio/aac, audio/amr, audio/wav; up to 25 MiB), a 3GP or WebM video, an Office document (DOCX, XLSX, PPTX, DOC, XLS, PPT) or plain text (up to 10 MiB), each checked by its bytes against the type you name; such a file never becomes a material. [risk: WRITE]",
             permissions: jt_app::usecases::studio::permissions::for_use_case("studio.file_upload"),
             schema: || Schema::try_from(schema::input("file_upload")).expect("studio schema"),
             run: file_upload,

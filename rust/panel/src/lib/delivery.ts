@@ -80,7 +80,10 @@ export function failureText(t: TFunction, reason: string): string {
 /** The delivery line under a message: its state, with the reason a send failed when one is known. */
 export function deliveryText(t: TFunction, message: Pick<InboxMessage, 'status' | 'failure_reason'>): string {
   const { status, failure_reason: reason } = message;
-  if (typeof status !== 'string') return t('inbox.delivery.refused', { reason: status.refused.reason });
+  if (typeof status !== 'string') {
+    const why = status.refused.reason;
+    return t('inbox.delivery.refused', { reason: t(`inbox.delivery.reason.${why}`, { defaultValue: why }) });
+  }
   if (reason && status === 'failed') return t('inbox.delivery.failedBecause', { reason: failureText(t, reason) });
   if (reason && status === 'unknown') return t('inbox.delivery.unknownBecause', { reason: failureText(t, reason) });
   return t(`inbox.delivery.${status}`);
