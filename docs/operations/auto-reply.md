@@ -360,7 +360,12 @@ create or whose link could not go, and the response-time job) does instead:
   model failure, the limits, a refusal the server decided) sends the server's holding line
   ("Mesajınızı aldım, bu konuyu netleştirip size buradan döneceğim.", never checked) as the
   agent's automatic message, through the same send fences (the capability's hours, daily cap and
-  approval still hold it). Not for an order's hand-overs (`order_*`, their own lines speak), the
+  approval still hold it), at most once an hour per conversation (so two automatic responders
+  never loop on it and a customer who keeps writing is not told the same thing each time), never
+  while an automatic reply of the conversation waits for approval (that answer is not
+  superseded), and in a savepoint of its own (a failure to queue it undoes only the line). The
+  holding line counts as the open point's line: a later line of the model's for the same point is
+  a repeat. Not for an order's hand-overs (`order_*`, their own lines speak), the
   response-time job's (`response_overdue`) nor the plainest write after a run kept failing. The ledger entry then carries `holding_line:
   true` beside `customer_line` (which still says why the model's own line did not go).
 - **The conversation stays the agent's** and the customer's next message is answered as any

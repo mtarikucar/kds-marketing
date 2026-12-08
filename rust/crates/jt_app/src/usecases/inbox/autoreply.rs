@@ -2164,7 +2164,8 @@ fn consult_note(reason: &str, summary: Option<&str>, why: &[Refused]) -> Option<
 }
 
 /// The hand-over reasons whose customer must hear something: a hand-over of one of them with no
-/// line is asked for its line once ([`work`]). The others are silent by design:
+/// line is asked for its line once ([`work`]). The others ask the model for no line (the customer
+/// still gets the server's holding line, [`holding_line`]):
 /// `asks_for_person` (the one true answer, that a person will write, is one no automatic message
 /// may give, and a line from the assistant answers a request for a person with the assistant
 /// again) and `other` (the server cannot tell what the point is, and the model judged the message
@@ -5996,6 +5997,66 @@ fn holds_the_line(reason: &str) -> bool {
     !reason.starts_with("order_")
 }
 
+/// How long after the server's holding line went to a conversation no other goes there
+/// ([`holding_line`]): two automatic responders can never answer each other with it in a loop,
+/// and a customer who keeps writing is not told the same promise on every message.
+const HOLDING_LINE_GAP: time::Duration = time::Duration::hours(1);
+
+/// The server's holding line ([`SAFE_LINE`]) to conversation `c`, queued as the agent's automatic
+/// message through the usual send fences, in its own savepoint (a failure undoes only the line and
+/// the hand-over stands). Nothing when the line went there within [`HOLDING_LINE_GAP`], or while an
+/// automatic reply of the conversation waits for approval (that answer is the customer's, and is
+/// never superseded by this line). Answers the outbox row when one was queued.
+async fn holding_line(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    c: &Conversation,
+    run_id: Option<Uuid>,
+) -> Result<Option<Uuid>, AppError> {
+    let since = ctx.now - HOLDING_LINE_GAP;
+    let recent = r.messages().recent(c.id, MAX_HISTORY).await?;
+    if recent
+        .iter()
+        .any(|m| m.direction == Direction::Outbound && m.at >= since && m.body.trim() == SAFE_LINE)
+    {
+        return Ok(None);
+    }
+    let held = super::context::held_replies(r, ctx.now).await?;
+    if held
+        .iter()
+        .any(|o| o.conversation_id == c.id && o.intent.get("auto_reply").is_some())
+    {
+        return Ok(None);
+    }
+    if let Err(e) = r.savepoint().await {
+        warn(Some(ctx.workspace_id), e.code.as_str());
+        return Ok(None);
+    }
+    let send = async {
+        let send = replies::AutoSend {
+            run_id: run_id.unwrap_or_else(|| deps.ids.uuid()),
+            expected_generation: c.executor_generation,
+            activity_revision: r.conversations().send_state(c.id).await?.activity_revision,
+            quote: None,
+        };
+        enqueue(deps, ctx, r, c, SAFE_LINE, &send).await
+    }
+    .await;
+    match send {
+        Ok(queued) => {
+            r.release_savepoint().await?;
+            Ok(queued.ok())
+        }
+        Err(e) => {
+            warn(Some(ctx.workspace_id), e.code.as_str());
+            r.rollback_to_savepoint().await?;
+            r.release_savepoint().await?;
+            Ok(None)
+        }
+    }
+}
+
 /// Whether owner item `item` is open: its task is, or it has none (the person had no journey).
 async fn item_open(r: &mut dyn TenantRepos, item: &OwnerItem) -> Result<bool, AppError> {
     Ok(match item.task_id {
@@ -6169,24 +6230,25 @@ async fn keep_with(
         }
     }
     // Never silence: a customer whose message got nothing above (no line, a line the rules or the
-    // check refused, the open item's line already sent) gets the server's holding line, unless
-    // an order's own lines speak for it or the path must stay plain (`hold` false).
-    let mut holding = None;
-    if hold
+    // check refused, the open item's line already sent) gets the server's holding line
+    // ([`holding_line`]).
+    let holding = if hold
         && queued.is_none()
         && holds_the_line(h.reason)
         && h.line.map(str::trim) != Some(SAFE_LINE)
     {
-        replies::supersede_held_auto(r, ctx, c.id).await?;
-        let send = replies::AutoSend {
-            run_id: h.run_id.unwrap_or_else(|| deps.ids.uuid()),
-            expected_generation: c.executor_generation,
-            activity_revision: r.conversations().send_state(c.id).await?.activity_revision,
-            quote: None,
-        };
-        if let Ok(outbox) = enqueue(deps, ctx, r, c, SAFE_LINE, &send).await? {
-            holding = Some(outbox);
-            payload["holding_line"] = json!(true);
+        holding_line(deps, ctx, r, c, h.run_id).await?
+    } else {
+        None
+    };
+    if let Some(outbox) = holding {
+        payload["holding_line"] = json!(true);
+        // The holding line is the point's promise: a later line of the model's for the same open
+        // item is a repeat, never a second first promise.
+        if !told {
+            r.auto_reply()
+                .owner_item_line(c.id, h.reason, outbox)
+                .await?;
         }
     }
     if queued.is_none() && holding.is_none() {

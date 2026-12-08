@@ -5700,15 +5700,16 @@ async fn each_point_asks_the_owner_and_the_customer_gets_the_holding_line() {
         ]
     );
     assert_eq!(notices(&t).len(), 3, "the owner hears of each point");
-    assert!(
-        texts_sent(&t).iter().all(|l| l == SAFE_LINE),
-        "the customer gets only the holding line"
+    assert_eq!(
+        texts_sent(&t),
+        [SAFE_LINE],
+        "the holding line, once within the hour"
     );
     assert_eq!(conversation(&t).executor, Executor::Agent);
     let entries = t.w.entries("inbox.autoreply.needs_owner");
     assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0].payload["holding_line"], true);
     for e in &entries {
-        assert_eq!(e.payload["holding_line"], true);
         assert!(e.payload.get("repeat").is_none(), "a new point");
     }
 }
@@ -5730,16 +5731,17 @@ async fn a_second_message_while_still_at_the_days_limit_gets_the_holding_line() 
     job(&t, due(HALF_HOUR)).await;
     assert!(t.model.requests().is_empty(), "no model call");
     assert_eq!(notices(&t).len(), 1, "no new email");
-    assert!(
-        texts_sent(&t).iter().all(|l| l == SAFE_LINE),
-        "only the holding line"
+    assert_eq!(
+        texts_sent(&t),
+        [SAFE_LINE],
+        "the first message's holding line only: not again within the hour"
     );
     assert_eq!(owner_items(&t).len(), 1);
     assert_eq!(open_tasks(&t).len(), 1);
     assert_eq!(conversation(&t).executor, Executor::Agent);
     let repeat = t.w.entries("inbox.autoreply.needs_owner").pop().unwrap();
     assert_eq!(repeat.payload["repeat"], true);
-    assert_eq!(repeat.payload["holding_line"], true);
+    assert_eq!(repeat.payload["customer_told"], false);
 }
 
 #[tokio::test]
@@ -7330,10 +7332,11 @@ async fn a_repeat_with_a_real_answer_sends_the_answer_once() {
     assert_eq!(customer_lines(&t), ["sent", "sent", "already_sent"]);
 }
 
-/// A first hand-over the customer heard nothing from (its line refused twice): the repeat may send
-/// one line, and the one after it no other promise.
+/// A first hand-over whose line was refused twice: the customer gets the server's holding line,
+/// which is then the point's line; a repeat sends only what the check lets through as an ordinary
+/// answer, and the holding line is not sent again within the hour.
 #[tokio::test]
-async fn a_repeat_after_a_silent_first_hand_over_sends_one_line() {
+async fn a_repeat_after_a_held_first_hand_over_sends_no_second_holding_line() {
     let t = setup().await;
     inbound(&t, 0, 0).await;
     t.model
@@ -7353,7 +7356,7 @@ async fn a_repeat_after_a_silent_first_hand_over_sends_one_line() {
     t.model.answer(handing_over("complaint", Some(AGAIN)));
     t.model.verdict(promise_refused());
     job(&t, due(1_200)).await;
-    assert_eq!(texts_sent(&t), [SAFE_LINE, PLAIN_LINE, SAFE_LINE]);
+    assert_eq!(texts_sent(&t), [SAFE_LINE, PLAIN_LINE]);
     assert_eq!(owner_items(&t).len(), 1);
     assert_eq!(
         customer_lines(&t),
