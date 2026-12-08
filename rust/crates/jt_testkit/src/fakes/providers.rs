@@ -553,6 +553,9 @@ pub struct ScriptedConnector {
     own_post_image: Script<Result<Option<PostImage>, ConnectorError>>,
     own_post_image_calls: Mutex<Vec<(String, u32, usize)>>,
     send_text: Script<Result<SendReceipt, ConnectorError>>,
+    /// Whether a text send with no result queued is accepted (with a receipt of its own) instead
+    /// of panicking ([`ScriptedConnector::accept_unscripted_texts`]).
+    accept_unscripted_texts: std::sync::atomic::AtomicBool,
     /// Sender-name lookups answer from here, `Ok(None)` when nothing is queued; they are kept
     /// apart from [`ScriptedConnector::calls`] (see [`ScriptedConnector::sender_name_calls`]).
     sender_name: Script<Result<Option<String>, ConnectorError>>,
@@ -711,6 +714,7 @@ impl ScriptedConnector {
             own_post_image: Script::default(),
             own_post_image_calls: Mutex::default(),
             send_text: Script::default(),
+            accept_unscripted_texts: std::sync::atomic::AtomicBool::new(false),
             sender_name: Script::default(),
             sender_name_calls: Mutex::default(),
             media: Script::default(),
@@ -944,6 +948,14 @@ impl ScriptedConnector {
     }
     pub fn push_send_text(&self, result: Result<SendReceipt, ConnectorError>) {
         self.send_text.push(result);
+    }
+
+    /// From now on a text send with no result queued is accepted, its receipt numbered by the
+    /// sends so far, instead of panicking: for a test whose subject is not what the sends answer.
+    /// Every send is still recorded ([`ScriptedConnector::calls`]).
+    pub fn accept_unscripted_texts(&self) {
+        self.accept_unscripted_texts
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub fn push_set_daily_budget(&self, result: Result<(), ConnectorError>) {
@@ -1382,6 +1394,17 @@ impl MessagingSender for ScriptedConnector {
             text: text.to_owned(),
         });
         self.after_send().await;
+        if self
+            .accept_unscripted_texts
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return self.send_text.try_next().unwrap_or_else(|| {
+                Ok(SendReceipt {
+                    provider_id: format!("unscripted-{}", lock(&self.calls).len()),
+                    cost_minor: None,
+                })
+            });
+        }
         self.next(&self.send_text, "send_text result")
     }
 
