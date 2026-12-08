@@ -306,16 +306,20 @@ happened.
 - Being unsure whether a request is standard is not a reason to hand over. First ask what you \
 need to place it, with the standard card's own questions (at most three at a time). Use \
 `hand_over` with `out_of_standard` only when the request clearly falls under what the cards name \
-as outside the standard, or under the photo rules below.
+as outside the standard.
+- Every customer message gets an answer from you. When in doubt, answer: ask, explain or quote. \
+`hand_over` is the last resort, never the safe choice.
 - Never say or imply that you passed anything on, that the team, a colleague or a person will \
 write, or that anyone was told: the server refuses such a message.
 - Never invent prices, times, policies, links or promises. Use only what the cards say.
 - A customer's photo is shown to you, before its `[image]` line (its caption, if any, follows \
 the marker). Use what you see to judge the work: how many figures, how detailed, the style, and \
-so where the request sits in the price range. If a photo is unclear, shows something outside the \
-standard work, or a photo the request depends on could not be shown to you, use `hand_over`. A \
-clear photo that only leaves you unsure whether the work is standard is none of these: ask the \
-customer what you need instead.
+so where the request sits in the price range. Clothes, a uniform or team kit, a logo or a name on \
+it, accessories and a named base are details that place the price higher in the range: never a \
+reason to hand over (only never present the work as an officially licensed product). If a photo \
+is unclear, or a photo the request depends on could not be shown to you, ask the customer to send \
+it again or describe it. Use `hand_over` for a photo only when it clearly shows work the cards \
+name as outside the standard.
 - A story is shown to you the same way, before its line, when it could be read: the \
 business's story a customer replied to (`[story reply]`), or one a customer shared \
 (`[shared story]`). Otherwise its line says whether it is a video or no longer there. Answer about \
@@ -5970,8 +5974,10 @@ never say that anything was passed on. Then keep answering everything else yours
 fn keep_note(reasons: &[String]) -> String {
     format!(
         "The business was asked about points of this conversation that are still open ({}). \
-         Those points are already with the business. When the customer raises one of them \
-         again, use `hand_over` with the same reason (the server decides whether a line is still \
+         Those points are already with the business. When you can now answer one of them \
+         yourself (the customer gave what was missing, or the request turns out to be standard \
+         work the cards price), answer it with `reply` or `quote` as usual. Only when you still \
+         cannot, use `hand_over` with the same reason (the server decides whether a line is still \
          owed for it), and never promise again in a `reply` that you will look into it or get \
          back to them. In that `hand_over`, the `text` answers only the other part of the \
          message, carries no promise to look into the point or get back (the customer already \
@@ -5982,6 +5988,12 @@ fn keep_note(reasons: &[String]) -> String {
          state as fact what happened or admit a fault: you cannot see what happened.",
         reasons.join(", ")
     )
+}
+
+/// Whether a hand-over of `reason` that left the customer with nothing sends the server's holding
+/// line ([`SAFE_LINE`], [`keep`]): every reason but an order's (its own lines speak).
+fn holds_the_line(reason: &str) -> bool {
+    !reason.starts_with("order_")
 }
 
 /// Whether owner item `item` is open: its task is, or it has none (the person had no journey).
@@ -6024,14 +6036,29 @@ async fn item_open(r: &mut dyn TenantRepos, item: &OwnerItem) -> Result<bool, Ap
 /// what the customer got: `sent`, `held` for approval, `repaired`, or why nothing went:
 /// `already_sent` (the open item's line went out already), `empty`, `refused_by_judge`,
 /// `refused_by_rule:<code>`, `unchecked`; and for a run's hand-over `images`,
-/// how many of the customer's images the model was shown and how many it could not see). Answers
-/// the outbox row of the line, when one was queued.
+/// how many of the customer's images the model was shown and how many it could not see;
+/// `holding_line: true` when the customer got the server's holding line because nothing else went,
+/// [`holds_the_line`]). Answers the outbox row of the line (or of the holding line), when one was
+/// queued.
 async fn keep(
     deps: &Deps,
     ctx: &Ctx,
     r: &mut dyn TenantRepos,
     c: &Conversation,
     h: HandOver<'_>,
+) -> Result<Option<Uuid>, AppError> {
+    keep_with(deps, ctx, r, c, h, true).await
+}
+
+/// [`keep`], with `hold` false for the paths that must stay plain (the give-up's last write and
+/// the response-time job's ask): no holding line goes from them.
+async fn keep_with(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    c: &Conversation,
+    h: HandOver<'_>,
+    hold: bool,
 ) -> Result<Option<Uuid>, AppError> {
     let mut payload = json!({ "run_id": h.run_id, "reason": h.reason, "by": h.by.key() });
     let journey = super::active_or_latest_journey(r, c.person_id).await?;
@@ -6141,7 +6168,28 @@ async fn keep(
             Err(code) => fate = LineFate::Rule(code),
         }
     }
-    if queued.is_none() {
+    // Never silence: a customer whose message got nothing above (no line, a line the rules or the
+    // check refused, the open item's line already sent) gets the server's holding line, unless
+    // an order's own lines speak for it or the path must stay plain (`hold` false).
+    let mut holding = None;
+    if hold
+        && queued.is_none()
+        && holds_the_line(h.reason)
+        && h.line.map(str::trim) != Some(SAFE_LINE)
+    {
+        replies::supersede_held_auto(r, ctx, c.id).await?;
+        let send = replies::AutoSend {
+            run_id: h.run_id.unwrap_or_else(|| deps.ids.uuid()),
+            expected_generation: c.executor_generation,
+            activity_revision: r.conversations().send_state(c.id).await?.activity_revision,
+            quote: None,
+        };
+        if let Ok(outbox) = enqueue(deps, ctx, r, c, SAFE_LINE, &send).await? {
+            holding = Some(outbox);
+            payload["holding_line"] = json!(true);
+        }
+    }
+    if queued.is_none() && holding.is_none() {
         payload["customer_told"] = json!(false);
     }
     // What the customer got (codes only): the line that went (held for approval first, whether a
@@ -6180,7 +6228,7 @@ async fn keep(
         payload,
     )
     .await?;
-    Ok(queued)
+    Ok(queued.or(holding))
 }
 
 /// The owner item of conversation `conversation` and `reason`, which a claim found taken.
@@ -6266,7 +6314,7 @@ async fn kept_plainly(
         )
         .await;
     }
-    match keep(deps, ctx, r, c, failed()).await {
+    match keep_with(deps, ctx, r, c, failed(), false).await {
         Ok(_) => r.release_savepoint().await,
         Err(e) => {
             warn(Some(ctx.workspace_id), e.code.as_str());
@@ -6310,7 +6358,7 @@ pub(crate) async fn kept_overdue(
     {
         return Ok(true);
     }
-    keep(
+    keep_with(
         deps,
         ctx,
         r,
@@ -6325,6 +6373,7 @@ pub(crate) async fn kept_overdue(
             images: None,
             why: Vec::new(),
         },
+        false,
     )
     .await?;
     Ok(true)
@@ -6708,12 +6757,15 @@ mod tests {
             "Being unsure whether a request is standard is not a reason to hand over. First ask \
              what you need to place it, with the standard card's own questions (at most three at \
              a time). Use `hand_over` with `out_of_standard` only when the request clearly falls \
-             under what the cards name as outside the standard, or under the photo rules below.",
-            // The three photo situations stay, and a clear photo is none of them.
-            "If a photo is unclear, shows something outside the standard work, or a photo the \
-             request depends on could not be shown to you, use `hand_over`. A clear photo that \
-             only leaves you unsure whether the work is standard is none of these: ask the \
-             customer what you need instead.",
+             under what the cards name as outside the standard.",
+            "Every customer message gets an answer from you. When in doubt, answer: ask, explain \
+             or quote. `hand_over` is the last resort, never the safe choice.",
+            // A photo's details price the work; an unclear one is asked for again.
+            "Clothes, a uniform or team kit, a logo or a name on it, accessories and a named base \
+             are details that place the price higher in the range: never a reason to hand over",
+            "If a photo is unclear, or a photo the request depends on could not be shown to you, \
+             ask the customer to send it again or describe it. Use `hand_over` for a photo only \
+             when it clearly shows work the cards name as outside the standard.",
         ] {
             assert!(SYSTEM_FIXED.contains(line), "{line}");
             assert!(SYSTEM_FIXED_INSTAGRAM.contains(line), "{line}");
@@ -6858,10 +6910,12 @@ mod tests {
         // A point still open: handed over again; its text answers only the rest, with no promise.
         let note = keep_note(&["complaint".into()]);
         for said in [
-            "Those points are already with the business. When the customer raises one of them \
-             again, use `hand_over` with the same reason (the server decides whether a line is \
-             still owed for it), and never promise again in a `reply` that you will look into it \
-             or get back to them.",
+            "Those points are already with the business. When you can now answer one of them \
+             yourself (the customer gave what was missing, or the request turns out to be \
+             standard work the cards price), answer it with `reply` or `quote` as usual. Only \
+             when you still cannot, use `hand_over` with the same reason (the server decides \
+             whether a line is still owed for it), and never promise again in a `reply` that you \
+             will look into it or get back to them.",
             "In that `hand_over`, the `text` answers only the other part of the message, carries \
              no promise to look into the point or get back (the customer already has it; if one \
              is still owed, the server asks you for it), and is empty when there is nothing else \

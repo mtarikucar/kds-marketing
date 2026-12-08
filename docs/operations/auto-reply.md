@@ -134,7 +134,10 @@ window (Instagram's standard messaging window; no message tag is used). Where th
   are gone), never a deleted message's. Email has no automatic replies. A story (a mention or a reply, Instagram)
   is never sent to the model, however it is opened in the panel: the model is told the customer
   mentioned the business or replied to its story and that it cannot see it. The model uses what it sees to place the work in the
-  range, and hands over when a photo is unclear or shows something outside the standard. The
+  range: clothes, a team kit, a logo or a name on it, accessories and a named base place the price
+  higher in the range and are never a reason to hand over. An unclear photo, or one that could not
+  be shown, is asked for again (or to be described); the model hands over for a photo only when it
+  clearly shows work the cards name as outside the standard. The
   server's check on the answer stays text-only.
 - **What else a customer sends on WhatsApp** is stored as readable text under a marker line
   (see [WhatsApp](whatsapp.md)), and the model reads that text with a fixed note after it, in
@@ -351,12 +354,21 @@ create or whose link could not go, and the response-time job) does instead:
   discarded: the repeat may send a line as a first one would. A new item (the task done and the
   point raised again, or another reason) may carry a line again. The server's own lines go
   every time, as before: the safe line after a reply the check refused twice, and the order's
-  line. Any other hand-over the server decides (a refusal, a model failure, the limits, the
-  working hours, the response-time job) sends nothing to the customer.
+  line.
+- **Never silence.** A hand-over that would leave the customer with nothing (no line, a line the
+  rules or the check refused, a repeat whose line already went, `asks_for_person`, `other`, a
+  model failure, the limits, a refusal the server decided) sends the server's holding line
+  ("Mesajınızı aldım, bu konuyu netleştirip size buradan döneceğim.", never checked) as the
+  agent's automatic message, through the same send fences (the capability's hours, daily cap and
+  approval still hold it). Not for an order's hand-overs (`order_*`, their own lines speak), the
+  response-time job's (`response_overdue`) nor the plainest write after a run kept failing. The ledger entry then carries `holding_line:
+  true` beside `customer_line` (which still says why the model's own line did not go).
 - **The conversation stays the agent's** and the customer's next message is answered as any
   other. The model is told, in the cached workspace part, that a hand-over asks the business about
   one point and keeps the conversation, and, in the conversation's note, which points are still
-  open: those are already with the business, so when the customer raises one again it uses
+  open: those are already with the business. When the model can now answer one itself (the
+  customer gave what was missing, or the request turns out to be standard work the cards price),
+  it answers with a reply or a quote as usual; only when it still cannot does it use
   `hand_over` with the same reason (the server decides whether a line is still owed), never
   promises again in a reply, and answers anything else the message asks with a reply. The
   hand-over's text then answers only the other part of the message, carries no promise to look
@@ -374,7 +386,8 @@ each a run of its own, and the first answer's run is then `skipped` (`repaired`)
 repair is. Ledger `inbox.autoreply.needs_owner` (`run_id`, `reason`, `by`, `task_id`;
 `repeat`, `owner_notified: false`, `customer_told: false` when no answer went out;
 `customer_line`, what the customer got: `sent`, `held` for approval (whether a repair brought it
-or not), `repaired`, or why nothing went: `already_sent` (the open item had its line), `empty`,
+or not), `repaired`, or why the model's line did not go (with `holding_line: true` when the
+server's holding line went instead, above): `already_sent` (the open item had its line), `empty`,
 `refused_by_judge`, `refused_by_rule:<code>`, `unchecked`; and for a run's
 hand-over `images`, `{shown, unseen}`: how many of the customer's photos the model saw and how many
 it was told it cannot see) takes the place
