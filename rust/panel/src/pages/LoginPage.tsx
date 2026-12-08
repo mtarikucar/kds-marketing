@@ -68,6 +68,11 @@ export function LoginPage() {
             />
           )}
         </Field>
+        <div className="-mt-2 text-end">
+          <Link to="/forgot-password" className="text-sm text-muted-foreground hover:text-primary hover:underline">
+            {t('login.forgotLink')}
+          </Link>
+        </div>
         <Button type="submit" size="lg" loading={signIn.isPending}>
           {t('login.submit')}
         </Button>

@@ -20,8 +20,8 @@ use std::str::FromStr;
 
 use axum::http::uri::Authority;
 use jt_app::ports::connectors::{
-    GoogleApp, InstagramApp, LinkedinApp, MetaApp, PlatformAppConfig, TiktokAdsApp, TiktokApp,
-    TiktokDmApp, Url, XApp,
+    AccountMailbox, GoogleApp, InstagramApp, LinkedinApp, MetaApp, PlatformAppConfig, TiktokAdsApp,
+    TiktokApp, TiktokDmApp, Url, XApp,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -172,6 +172,22 @@ pub const ANTHROPIC_API_KEY: &str = "JEETA_ANTHROPIC_API_KEY";
 /// `jt_claude` has prices for is taken (the cost is recorded and capped per workspace).
 pub const AUTOREPLY_MODEL: &str = "JEETA_AUTOREPLY_MODEL";
 
+/// The platform's own mailbox, which sends account mail (password reset links): its SMTP host.
+/// Optional; set together with [`ACCOUNT_MAIL_USERNAME`] and [`ACCOUNT_MAIL_PASSWORD`], and then
+/// [`PUBLIC_BASE_URL`] is required (the links are built from it). Unset, nobody can ask for a
+/// reset link and the panel says so.
+pub const ACCOUNT_MAIL_HOST: &str = "JEETA_ACCOUNT_MAIL_HOST";
+/// The mailbox's SMTP port: `465` (implicit TLS, the default) or `587` (STARTTLS).
+pub const ACCOUNT_MAIL_PORT: &str = "JEETA_ACCOUNT_MAIL_PORT";
+/// The mailbox's SMTP user name.
+pub const ACCOUNT_MAIL_USERNAME: &str = "JEETA_ACCOUNT_MAIL_USERNAME";
+/// The mailbox's SMTP password (an app password). A secret: never logged.
+pub const ACCOUNT_MAIL_PASSWORD: &str = "JEETA_ACCOUNT_MAIL_PASSWORD";
+/// The `From` address; the user name when unset (it must then be an address).
+pub const ACCOUNT_MAIL_FROM: &str = "JEETA_ACCOUNT_MAIL_FROM";
+/// The `From` display name; `Jeeta` when unset.
+pub const ACCOUNT_MAIL_FROM_NAME: &str = "JEETA_ACCOUNT_MAIL_FROM_NAME";
+
 /// Every variable the binary reads.
 const VARS: &[&str] = &[
     PRICE_MINOR,
@@ -230,6 +246,12 @@ const VARS: &[&str] = &[
     TIKTOK_VIDEO_PULL,
     ANTHROPIC_API_KEY,
     AUTOREPLY_MODEL,
+    ACCOUNT_MAIL_HOST,
+    ACCOUNT_MAIL_PORT,
+    ACCOUNT_MAIL_USERNAME,
+    ACCOUNT_MAIL_PASSWORD,
+    ACCOUNT_MAIL_FROM,
+    ACCOUNT_MAIL_FROM_NAME,
 ];
 
 pub const DEFAULT_BIND: &str = "127.0.0.1:8080";
@@ -327,6 +349,8 @@ pub struct EnvPlatformApps {
     outreach_enabled: bool,
     /// [`TIKTOK_VIDEO_PULL`].
     tiktok_video_pull: bool,
+    /// [`ACCOUNT_MAIL_HOST`] and the variables beside it.
+    account_mailbox: Option<AccountMailbox>,
 }
 
 impl EnvPlatformApps {
@@ -366,6 +390,7 @@ impl fmt::Debug for EnvPlatformApps {
             )
             .field("outreach_enabled", &self.outreach_enabled)
             .field("tiktok_video_pull", &self.tiktok_video_pull)
+            .field("account_mailbox", &self.account_mailbox)
             .finish()
     }
 }
@@ -413,6 +438,10 @@ impl PlatformAppConfig for EnvPlatformApps {
 
     fn tiktok_video_pull(&self) -> bool {
         self.tiktok_video_pull
+    }
+
+    fn account_mailbox(&self) -> Option<AccountMailbox> {
+        self.account_mailbox.clone()
     }
 }
 
@@ -905,6 +934,16 @@ fn parse_apps<'a>(get: &impl Fn(&str) -> Option<&'a str>) -> Result<EnvPlatformA
              app is configured: OAuth redirect URIs and webhook URLs are built from it",
         ));
     }
+    let account_mailbox = parse_account_mailbox(&get)?;
+    if account_mailbox.is_some() && public_base_url.is_none() {
+        return Err(ConfigError::new(
+            PUBLIC_BASE_URL,
+            format!(
+                "must be set to the server's public address (https://host[:port]) because \
+                 {ACCOUNT_MAIL_HOST} is: password reset links are built from it"
+            ),
+        ));
+    }
     Ok(EnvPlatformApps {
         meta,
         instagram,
@@ -917,7 +956,76 @@ fn parse_apps<'a>(get: &impl Fn(&str) -> Option<&'a str>) -> Result<EnvPlatformA
         public_base_url,
         outreach_enabled: parse_flag(OUTREACH_ENABLED, get(OUTREACH_ENABLED))?,
         tiktok_video_pull: parse_flag(TIKTOK_VIDEO_PULL, get(TIKTOK_VIDEO_PULL))?,
+        account_mailbox,
     })
+}
+
+/// The account mailbox ([`ACCOUNT_MAIL_HOST`] and the variables beside it): host, user name and
+/// password all or none; the others only with them.
+fn parse_account_mailbox<'a>(
+    get: &impl Fn(&str) -> Option<&'a str>,
+) -> Result<Option<AccountMailbox>, ConfigError> {
+    let value = |name: &str| get(name).map(|v| v.trim().to_owned());
+    let (Some(smtp_host), Some(username), Some(password)) = (
+        value(ACCOUNT_MAIL_HOST),
+        value(ACCOUNT_MAIL_USERNAME),
+        get(ACCOUNT_MAIL_PASSWORD).map(str::to_owned),
+    ) else {
+        for var in [
+            ACCOUNT_MAIL_HOST,
+            ACCOUNT_MAIL_USERNAME,
+            ACCOUNT_MAIL_PASSWORD,
+            ACCOUNT_MAIL_PORT,
+            ACCOUNT_MAIL_FROM,
+            ACCOUNT_MAIL_FROM_NAME,
+        ] {
+            if get(var).is_some() {
+                return Err(ConfigError::new(
+                    var,
+                    format!(
+                        "is set, but {ACCOUNT_MAIL_HOST}, {ACCOUNT_MAIL_USERNAME} and \
+                         {ACCOUNT_MAIL_PASSWORD} are not all set: the account mailbox is \
+                         configured as a whole or not at all"
+                    ),
+                ));
+            }
+        }
+        return Ok(None);
+    };
+    if smtp_host.contains([':', '/', ' ']) {
+        return Err(ConfigError::new(
+            ACCOUNT_MAIL_HOST,
+            "must be a host name alone, such as smtp.example.com (the port is set apart)",
+        ));
+    }
+    let (smtp_port, tls) = match value(ACCOUNT_MAIL_PORT).as_deref() {
+        None | Some("465") => (465, jt_connector::MailTls::Implicit),
+        Some("587") => (587, jt_connector::MailTls::StartTls),
+        Some(_) => {
+            return Err(ConfigError::new(
+                ACCOUNT_MAIL_PORT,
+                "must be 465 (implicit TLS) or 587 (STARTTLS)",
+            ));
+        }
+    };
+    let from_address = value(ACCOUNT_MAIL_FROM).unwrap_or_else(|| username.clone());
+    let at = from_address.find('@');
+    if !at.is_some_and(|i| i > 0 && i + 1 < from_address.len()) || from_address.contains(' ') {
+        return Err(ConfigError::new(
+            ACCOUNT_MAIL_FROM,
+            format!("must be an email address (when unset, {ACCOUNT_MAIL_USERNAME} must be one)"),
+        ));
+    }
+    let from_name = value(ACCOUNT_MAIL_FROM_NAME).unwrap_or_else(|| "Jeeta".to_owned());
+    Ok(Some(AccountMailbox {
+        smtp_host,
+        smtp_port,
+        tls,
+        username,
+        password,
+        from_address,
+        from_name,
+    }))
 }
 
 /// Whether `version` is a LinkedIn API version: six digits, `YYYYMM`, with a month from 01 to 12
@@ -1167,6 +1275,86 @@ mod tests {
 
     fn error(vars: &HashMap<String, String>) -> ConfigError {
         Config::from_map(vars).expect_err("the configuration must be refused")
+    }
+
+    #[test]
+    fn the_account_mailbox_is_configured_as_a_whole_or_not_at_all() {
+        use jt_connector::MailTls;
+        let base = [
+            (ACCOUNT_MAIL_HOST, "smtp.example.com"),
+            (ACCOUNT_MAIL_USERNAME, "noreply@jeeta.example"),
+            (ACCOUNT_MAIL_PASSWORD, "app password"),
+            (PUBLIC_BASE_URL, "https://jeeta.example"),
+        ];
+        assert_eq!(
+            Config::from_map(&with(&[])).unwrap().apps.account_mailbox(),
+            None
+        );
+        let mailbox = Config::from_map(&with(&base))
+            .unwrap()
+            .apps
+            .account_mailbox()
+            .unwrap();
+        assert_eq!(
+            (
+                mailbox.smtp_port,
+                mailbox.tls,
+                mailbox.from_address.as_str(),
+                mailbox.from_name.as_str(),
+                mailbox.password.as_str()
+            ),
+            (
+                465,
+                MailTls::Implicit,
+                "noreply@jeeta.example",
+                "Jeeta",
+                "app password"
+            )
+        );
+        assert!(!format!("{mailbox:?}").contains("app password"));
+
+        let mut starttls = base.to_vec();
+        starttls.extend([
+            (ACCOUNT_MAIL_PORT, "587"),
+            (ACCOUNT_MAIL_FROM, "hello@jeeta.example"),
+            (ACCOUNT_MAIL_FROM_NAME, "Jeeta Destek"),
+        ]);
+        let mailbox = Config::from_map(&with(&starttls))
+            .unwrap()
+            .apps
+            .account_mailbox()
+            .unwrap();
+        assert_eq!(
+            (
+                mailbox.smtp_port,
+                mailbox.tls,
+                mailbox.from_address.as_str(),
+                mailbox.from_name.as_str()
+            ),
+            (
+                587,
+                MailTls::StartTls,
+                "hello@jeeta.example",
+                "Jeeta Destek"
+            )
+        );
+
+        // Half a mailbox, a bad port, a host with a port, a user name that is no address, and a
+        // mailbox without the public address are refused.
+        assert_eq!(
+            error(&with(&[(ACCOUNT_MAIL_HOST, "smtp.example.com")])).var,
+            ACCOUNT_MAIL_HOST
+        );
+        let mut bad_port = base.to_vec();
+        bad_port.push((ACCOUNT_MAIL_PORT, "25"));
+        assert_eq!(error(&with(&bad_port)).var, ACCOUNT_MAIL_PORT);
+        let mut host_port = base.to_vec();
+        host_port[0] = (ACCOUNT_MAIL_HOST, "smtp.example.com:465");
+        assert_eq!(error(&with(&host_port)).var, ACCOUNT_MAIL_HOST);
+        let mut user = base.to_vec();
+        user[1] = (ACCOUNT_MAIL_USERNAME, "noreply");
+        assert_eq!(error(&with(&user)).var, ACCOUNT_MAIL_FROM);
+        assert_eq!(error(&with(&base[..3])).var, PUBLIC_BASE_URL);
     }
 
     #[test]

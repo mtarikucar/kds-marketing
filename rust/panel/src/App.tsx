@@ -36,6 +36,8 @@ import { NotFoundPage } from '@/pages/NotFoundPage';
 import { OAuthCallbackPage } from '@/pages/OAuthCallbackPage';
 import { OAuthConsentPage } from '@/pages/oauth/OAuthConsentPage';
 import { RegisterPage } from '@/pages/RegisterPage';
+import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage';
+import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 import { KnowledgePage } from '@/pages/KnowledgePage';
 import { DistributionPage } from '@/pages/DistributionPage';
 import { PlatformLoginPage } from '@/pages/platform/PlatformLoginPage';
@@ -65,6 +67,9 @@ export const routes: RouteObject[] = [
         children: [
           { path: '/login', element: <LoginPage /> },
           { path: '/register', element: <RegisterPage /> },
+          { path: '/forgot-password', element: <ForgotPasswordPage /> },
+          // Where the mailed reset link points (`/reset-password?token=…`).
+          { path: '/reset-password', element: <ResetPasswordPage /> },
           { path: '/invite/:token', element: <AcceptInvitePage /> },
           // Where the MCP endpoint's OAuth server asks a person to approve an agent client (a
           // Claude connector); the server sends the browser here, not to an API path.

@@ -454,6 +454,10 @@ pub static CATALOG: &[UseCase] = &[
     panel_only("auth.login", Exempt, ("POST", "/api/auth/login"), Write),
     panel_only("auth.logout", Exempt, ("POST", "/api/auth/logout"), Write),
     panel_only("auth.me", Exempt, ("GET", "/api/auth/me"), Read),
+    // Self-service password recovery (`usecases::auth::request_password_reset`, `reset_password`):
+    // asked for before anyone is signed in.
+    panel_only("auth.forgot_password", Exempt, ("POST", "/api/auth/forgot-password"), Write),
+    panel_only("auth.reset_password", Exempt, ("POST", "/api/auth/reset-password"), Write),
     // The MCP endpoint's OAuth consent page (`usecases::mcp_oauth`): a person's, never an agent's.
     panel_only("auth.oauth_request", Exempt, ("GET", "/api/oauth/requests/{handle}"), Read),
     panel_only("auth.oauth_decide", Exempt, ("POST", "/api/oauth/requests/{handle}/decision"), Write),

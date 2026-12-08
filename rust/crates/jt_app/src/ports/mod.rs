@@ -257,6 +257,32 @@ impl std::fmt::Debug for UserRow {
     }
 }
 
+/// A password reset link mailed to a user (`usecases::auth::request_password_reset`). Only the
+/// hash of its token is stored. Not `Serialize`; `Debug` masks the hash.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PasswordResetRow {
+    pub id: Uuid,
+    pub user_id: UserId,
+    pub token_hash: String,
+    pub created_at: OffsetDateTime,
+    pub expires_at: OffsetDateTime,
+    /// When the link set a new password, or was spent because another one did.
+    pub used_at: Option<OffsetDateTime>,
+}
+
+impl std::fmt::Debug for PasswordResetRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PasswordResetRow")
+            .field("id", &self.id)
+            .field("user_id", &self.user_id)
+            .field("token_hash", &"***")
+            .field("created_at", &self.created_at)
+            .field("expires_at", &self.expires_at)
+            .field("used_at", &self.used_at)
+            .finish()
+    }
+}
+
 /// A panel login session. Only the hash of its token is stored. Not `Serialize`; `Debug` masks
 /// the hash.
 #[derive(Clone, PartialEq, Eq)]
@@ -512,6 +538,32 @@ pub trait UserRepo: Send + Sync {
     async fn find_by_id(&mut self, id: UserId) -> Result<Option<UserRow>, AppError>;
     /// A taken email is `CONFLICT`.
     async fn insert(&mut self, row: UserRow) -> Result<(), AppError>;
+    /// Replaces the user's password hash. An unknown id is `NOT_FOUND`.
+    async fn set_password_hash(&mut self, id: UserId, password_hash: &str) -> Result<(), AppError>;
+}
+
+/// The password reset links mailed to users. Not a tenant table.
+#[async_trait]
+pub trait PasswordResetRepo: Send + Sync {
+    async fn insert(&mut self, row: PasswordResetRow) -> Result<(), AppError>;
+    /// The link with this token hash, expired and spent ones included; the caller checks.
+    async fn find_by_token_hash(
+        &mut self,
+        token_hash: &str,
+    ) -> Result<Option<PasswordResetRow>, AppError>;
+    /// How many links were created at or after `since`: the user's when `user_id` is set, else
+    /// everybody's.
+    async fn count_created_since(
+        &mut self,
+        user_id: Option<UserId>,
+        since: OffsetDateTime,
+    ) -> Result<u64, AppError>;
+    /// Spends every unspent link of `user_id` (`used_at = at`) and returns how many it spent.
+    async fn spend_all_for_user(
+        &mut self,
+        user_id: UserId,
+        at: OffsetDateTime,
+    ) -> Result<u64, AppError>;
 }
 
 /// Panel login sessions.
@@ -525,6 +577,13 @@ pub trait SessionRepo: Send + Sync {
     ) -> Result<Option<SessionRow>, AppError>;
     /// Sets `revoked_at` to `at`; a no-op when the session is already revoked.
     async fn revoke(&mut self, id: SessionId, at: OffsetDateTime) -> Result<(), AppError>;
+    /// Revokes, with `revoked_at = now`, every live session of `user_id` (not revoked and
+    /// `expires_at > now`), whatever its workspace.
+    async fn revoke_all_for_user(
+        &mut self,
+        user_id: UserId,
+        now: OffsetDateTime,
+    ) -> Result<(), AppError>;
     /// Revokes, with `revoked_at = now`, every session of `user_id` whose current workspace is
     /// `workspace_id` and which is live at `now` (not revoked and `expires_at > now`).
     async fn revoke_all_for_workspace(
@@ -1891,6 +1950,7 @@ pub trait UserRepos: Send + Sync {
     async fn lost_reasons_initialize(&mut self, ws: WorkspaceId) -> Result<(), AppError>;
     fn users(&mut self) -> &mut dyn UserRepo;
     fn sessions(&mut self) -> &mut dyn SessionRepo;
+    fn password_resets(&mut self) -> &mut dyn PasswordResetRepo;
     /// The user's active memberships across workspaces, oldest first.
     async fn memberships_of_user(
         &mut self,

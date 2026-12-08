@@ -328,3 +328,114 @@ async fn the_fakes_answer_exactly_as_postgres_does() {
         (pg_wrong.code, pg_wrong.message)
     );
 }
+
+/// A password reset end to end through Postgres: the link is stored by its hash, sets the new
+/// password once, spends itself and ends every session of the user.
+#[tokio::test]
+async fn a_password_reset_through_postgres() {
+    use jt_app::ports::connectors::{AccountMailbox, SendReceipt};
+    use jt_app::usecases::auth::{ForgotPasswordInput, ResetPasswordInput};
+    use jt_connector::{MailTls, Provider};
+    use jt_testkit::fakes::{ConnectorCall, ScriptedConnector};
+
+    let db = TestDb::new().await;
+    let uow = PgUnitOfWork::new(db.pool.clone());
+    let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
+    mail.push_mail(Ok(SendReceipt {
+        provider_id: "smtp-1".into(),
+        cost_minor: None,
+    }));
+    let deps = Deps {
+        uow: Arc::new(uow.clone()),
+        clock: Arc::new(SystemClock),
+        ids: Arc::new(UuidV7Gen),
+        tokens: Arc::new(RandTokenGen),
+        hasher: Arc::new(Argon2Hasher::default()),
+        apps: Arc::new(FakeAppConfig {
+            account_mailbox: Some(AccountMailbox {
+                smtp_host: "smtp.example.com".into(),
+                smtp_port: 587,
+                tls: MailTls::StartTls,
+                username: "noreply@jeeta.example".into(),
+                password: "app-password".into(),
+                from_address: "noreply@jeeta.example".into(),
+                from_name: "Jeeta".into(),
+            }),
+            ..FakeAppConfig::default()
+        }),
+        connectors: Arc::new(ScriptedRegistry::new().with_connector(Arc::clone(&mail))),
+        ..jt_testkit::fakes::deps(Arc::new(InMemoryUow::new()))
+    };
+    let owner = auth::register(&deps, input("owner@reset.example", "Reset Ajans"))
+        .await
+        .unwrap();
+
+    auth::request_password_reset(
+        &deps,
+        ForgotPasswordInput {
+            email: "OWNER@reset.example".into(),
+            lang: Some("tr".into()),
+        },
+    )
+    .await
+    .unwrap();
+    let mut text = None;
+    for _ in 0..400 {
+        text = mail.calls().into_iter().find_map(|c| match c {
+            ConnectorCall::SendMail { message, .. } => Some(message.text),
+            _ => None,
+        });
+        if text.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let text = text.expect("the reset link was mailed");
+    let token = text
+        .split("token=")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .expect("a token in the link")
+        .to_owned();
+    let stored: (String, Option<OffsetDateTime>) =
+        sqlx::query_as("select token_hash, used_at from password_resets")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, (hash_token(&token), None));
+
+    auth::reset_password(
+        &deps,
+        ResetPasswordInput {
+            token: token.clone(),
+            password: "a brand new password".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let used: Option<OffsetDateTime> = sqlx::query_scalar("select used_at from password_resets")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert!(used.is_some());
+    assert_eq!(
+        err(auth::resolve_session(&deps, &owner.token).await).code,
+        ErrorCode::Unauthenticated
+    );
+    assert_eq!(
+        err(auth::login(&deps, login("owner@reset.example", PASSWORD)).await).code,
+        ErrorCode::Unauthenticated
+    );
+    auth::login(&deps, login("owner@reset.example", "a brand new password"))
+        .await
+        .unwrap();
+    let again = err(auth::reset_password(
+        &deps,
+        ResetPasswordInput {
+            token,
+            password: "another new password".into(),
+        },
+    )
+    .await);
+    assert_eq!(again.code, ErrorCode::Validation);
+}

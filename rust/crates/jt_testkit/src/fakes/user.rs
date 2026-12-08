@@ -3,8 +3,8 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::{
-    MembershipRow, MembershipView, SessionRepo, SessionRow, UserRepo, UserRepos, UserRow,
-    WorkspaceRow,
+    MembershipRow, MembershipView, PasswordResetRepo, PasswordResetRow, SessionRepo, SessionRow,
+    UserRepo, UserRepos, UserRow, WorkspaceRow,
 };
 use jt_ledger::LedgerEntry;
 use jt_tenancy::{
@@ -61,6 +61,86 @@ impl UserRepo for MemUser {
             Ok(())
         })
     }
+
+    async fn set_password_hash(&mut self, id: UserId, password_hash: &str) -> Result<(), AppError> {
+        if self.state().user(id).is_none() {
+            return Err(AppError::not_found("user not found"));
+        }
+        let hash = password_hash.to_owned();
+        self.tx.write(move |s| {
+            if let Some(u) = s.users.iter_mut().find(|u| u.id == id) {
+                u.password_hash = hash.clone();
+            }
+        });
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl PasswordResetRepo for MemUser {
+    async fn insert(&mut self, row: PasswordResetRow) -> Result<(), AppError> {
+        self.call(|this| {
+            let state = this.state();
+            exists(state.user(row.user_id).is_some(), "password_resets.user_id")?;
+            unique(
+                !state
+                    .password_resets
+                    .iter()
+                    .any(|x| x.id == row.id || x.token_hash == row.token_hash),
+                "password reset token is already taken",
+            )?;
+            this.tx.write(move |s| s.password_resets.push(row.clone()));
+            Ok(())
+        })
+    }
+
+    async fn find_by_token_hash(
+        &mut self,
+        token_hash: &str,
+    ) -> Result<Option<PasswordResetRow>, AppError> {
+        Ok(self
+            .state()
+            .password_resets
+            .iter()
+            .find(|x| x.token_hash == token_hash)
+            .cloned())
+    }
+
+    async fn count_created_since(
+        &mut self,
+        user_id: Option<UserId>,
+        since: OffsetDateTime,
+    ) -> Result<u64, AppError> {
+        Ok(self
+            .state()
+            .password_resets
+            .iter()
+            .filter(|x| x.created_at >= since && user_id.is_none_or(|u| x.user_id == u))
+            .count() as u64)
+    }
+
+    async fn spend_all_for_user(
+        &mut self,
+        user_id: UserId,
+        at: OffsetDateTime,
+    ) -> Result<u64, AppError> {
+        let open = self
+            .state()
+            .password_resets
+            .iter()
+            .filter(|x| x.user_id == user_id && x.used_at.is_none())
+            .count() as u64;
+        self.tx.write(move |s| {
+            for x in s
+                .password_resets
+                .iter_mut()
+                .filter(|x| x.user_id == user_id && x.used_at.is_none())
+            {
+                x.used_at = Some(at);
+            }
+        });
+        Ok(open)
+    }
 }
 
 #[async_trait]
@@ -107,6 +187,23 @@ impl SessionRepo for MemUser {
                 .find(|x| x.id == id && x.revoked_at.is_none())
             {
                 x.revoked_at = Some(at);
+            }
+        });
+        Ok(())
+    }
+
+    async fn revoke_all_for_user(
+        &mut self,
+        user_id: UserId,
+        now: OffsetDateTime,
+    ) -> Result<(), AppError> {
+        self.tx.write(move |s| {
+            for x in s
+                .sessions
+                .iter_mut()
+                .filter(|x| x.user_id == user_id && x.revoked_at.is_none() && x.expires_at > now)
+            {
+                x.revoked_at = Some(now);
             }
         });
         Ok(())
@@ -172,6 +269,10 @@ impl UserRepos for MemUser {
     }
 
     fn sessions(&mut self) -> &mut dyn SessionRepo {
+        self
+    }
+
+    fn password_resets(&mut self) -> &mut dyn PasswordResetRepo {
         self
     }
 

@@ -284,7 +284,10 @@ const POST_M4_REMOVED: [(&str, &str); 5] = [
     ("studio.policy_set", "jeeta.studio.policy_set"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 71] = [
+const POST_M4_PANEL_ONLY: [&str; 73] = [
+    // Self-service password recovery: asked for before anyone is signed in, never an agent's.
+    "auth.forgot_password",
+    "auth.reset_password",
     // A design file's bytes, for the page's 3D view and its downloads: an agent has them already.
     "design.file",
     // The MCP endpoint's OAuth consent page (`usecases::mcp_oauth`): a person's, never an agent's.

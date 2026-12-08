@@ -71,6 +71,8 @@ pub struct FakeAppConfig {
     pub outreach_enabled: bool,
     /// The platform switch `JEETA_TIKTOK_VIDEO_PULL`; off by default, as on a real platform.
     pub tiktok_video_pull: bool,
+    /// The platform's account mailbox; none by default.
+    pub account_mailbox: Option<jt_app::ports::connectors::AccountMailbox>,
 }
 
 impl Default for FakeAppConfig {
@@ -87,6 +89,7 @@ impl Default for FakeAppConfig {
             public_base_url: Some(Url::parse(TEST_PUBLIC_BASE_URL).expect("a valid test URL")),
             outreach_enabled: false,
             tiktok_video_pull: false,
+            account_mailbox: None,
         }
     }
 }
@@ -190,6 +193,10 @@ impl PlatformAppConfig for FakeAppConfig {
     }
     fn tiktok_video_pull(&self) -> bool {
         self.tiktok_video_pull
+    }
+
+    fn account_mailbox(&self) -> Option<jt_app::ports::connectors::AccountMailbox> {
+        self.account_mailbox.clone()
     }
 }
 

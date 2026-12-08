@@ -478,6 +478,30 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: password reset 0068 (going back to the release before it)
+
+`0068_password_resets` adds one table, `password_resets`: one row per password reset link the
+server mailed (the hash of the link's token, its user, when it expires, when it was spent). It
+changes no other table and moves or removes no row. The release before reads no such table and
+has no `/api/auth/forgot-password` or `/api/auth/reset-password`, and its migrator refuses a
+database holding 0068 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0067's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0068_password_resets.down.sql
+delete from _sqlx_migrations where version = 68;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 67 applied.
+
+What is lost is only the open reset links: a link mailed before the switch stops working, and the
+person asks the operator instead. Passwords already reset stay as they were set. The release
+before ignores the `JEETA_ACCOUNT_MAIL_*` variables; they may stay in the environment file.
+
 ### Release note: design module 0067 (going back to the release before it)
 
 `0067_designs` adds the design module's four tables (`designs`, `design_versions`, `design_files`,
