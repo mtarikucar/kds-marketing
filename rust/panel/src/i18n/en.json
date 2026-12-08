@@ -612,6 +612,9 @@
     "outreach": {
       "work": "Work on email campaigns",
       "manage": "Manage email campaigns: approval, cancelling, sending settings"
+    },
+    "design": {
+      "work": "Work on designs: recording, uploading files, sending to the workshop"
     }
   },
   "roleNames": {

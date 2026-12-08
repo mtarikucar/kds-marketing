@@ -156,6 +156,8 @@ pub struct MemState {
         jt_tenancy::WorkspaceId,
         jt_app::ports::message_media::MessageMediaRow,
     )>,
+    /// The design module's parts, versions, files and work orders (`0067_designs`).
+    pub designs: super::designs::MemDesigns,
     /// The content studio's edit documents, their log, runs, models and model settings
     /// (`0058_content_studio`).
     pub studio_store: super::studio_edits::MemStudioStore,

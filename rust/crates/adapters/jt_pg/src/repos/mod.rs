@@ -26,6 +26,7 @@ mod budget;
 pub(crate) mod calls;
 pub(crate) mod capabilities;
 mod consultation;
+mod designs;
 mod devices;
 mod distribution;
 mod events;

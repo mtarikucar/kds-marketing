@@ -21,11 +21,16 @@ pub const SOCIAL: &str = "social";
 pub const ADS: &str = "ads";
 /// The library `content`, `social` and `ads` share: installed with any of them (B3).
 pub const MATERIALS: &str = "materials";
+/// The design module (`usecases::design`): parts built by an agent with a CAD engine of its own.
+/// A workspace installs it itself: one that predates the registry never had it, so its legacy
+/// flag does not install it (`resolve`).
+pub const DESIGN: &str = "design";
 /// The modules that bring the materials library with them.
 pub const NEEDS_MATERIALS: &[&str] = &[CONTENT, SOCIAL, ADS];
 /// Removing one of these stops its automation, and the gate refuses its use cases while it is
-/// removed (S25). The other builtin modules keep the older rule: removal is navigation only.
-pub const INSTALL_GATED: &[&str] = &[CONTENT, SOCIAL, ADS, MATERIALS];
+/// removed (S25); the design module's are refused until a workspace installs it. The other
+/// builtin modules keep the older rule: removal is navigation only.
+pub const INSTALL_GATED: &[&str] = &[CONTENT, SOCIAL, ADS, MATERIALS, DESIGN];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -189,6 +194,24 @@ pub fn catalog() -> Vec<Blueprint> {
             vec!["telephony"],
             vec!["Senaryoyu hazırla", "Görüşmeyi yürüt", "Sonucu kaydet"],
         ),
+        (
+            // The agent's working guide (`usecases::design`): it builds and measures with a CAD
+            // engine of its own, and records the result with the `jeeta.design.*` tools.
+            DESIGN,
+            "Tasarım",
+            "Yazıyla tarif edilen parçadan ölçülmüş, atölyeyle karşılaştırılmış ve dosyaları hazır tasarıma.",
+            vec![],
+            vec![
+                "İsteği al: eksik ölçü, malzeme ya da kalınlık varsa hepsini tek mesajda sor; makul olanı varsay ve varsayım olarak yaz.",
+                "Ölçü tablosunu yaz: istekteki her sayı, parçayı kurmadan önce, bir kontrol satırı olur.",
+                "Parçayı kur: kendi CAD motorunla, ölçüleri adlı sabitler olarak tutarak.",
+                "Ölç ve karşılaştır: her ölçü geçti, kaldı ya da bakılmadı olur; bakılmadı geçti sayılmaz.",
+                "Atölyeyle karşılaştır: atölyenin sınırlarını bilgi bankasından oku (jeeta.strategy.knowledge_get), ezbere yazma.",
+                "Kaydet: jeeta.design.version_save ile sürümü, jeeta.design.file_upload ile STEP, GLB, görüntü, teknik resim ve açınım dosyalarını.",
+                "Değişiklik isteğinde aynı parçaya yeni sürüm kaydet; atölye değişince jeeta.design.recheck ile yeniden kontrol et.",
+                "Atölyeye gönder: yalnızca kişi isteyince, jeeta.design.send ile. Açık madde varken reddedilir; zorlama, nedeni söyle.",
+            ],
+        ),
     ]
     .into_iter()
     .map(
@@ -258,9 +281,11 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
                 m.installed = true;
             }
         } else {
+            // A legacy workspace had every screen before the registry, except those newer than it.
+            let installed = required || (r.legacy && b.id != DESIGN);
             r.modules.push(WorkspaceModule {
                 blueprint: b,
-                installed: required || r.legacy,
+                installed,
                 required,
                 config: ModuleConfig::default(),
                 revision: 1,

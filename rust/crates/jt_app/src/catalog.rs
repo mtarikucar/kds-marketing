@@ -637,6 +637,16 @@ pub static CATALOG: &[UseCase] = &[
     twin("research.tasks_create", GateMode::Gated, "jeeta.research.tasks_create", ("POST", "/api/research/tasks"), Write),
     twin("research.tasks_claim", GateMode::Gated, "jeeta.research.tasks_claim", ("POST", "/api/research/tasks/{task_id}/claim"), Write),
     twin("research.tasks_close", GateMode::Gated, "jeeta.research.tasks_close", ("POST", "/api/research/tasks/{task_id}/close"), Write),
+    // The design module (`usecases::design`): the parts an agent builds with a CAD engine of its
+    // own, kept with their checks and files. No approved strategy is needed: a workshop designs
+    // parts whether or not it markets them. A file's bytes are read by a person in the panel only.
+    twin("design.list", Exempt, "jeeta.design.list", ("GET", "/api/designs"), Read),
+    twin("design.get", Exempt, "jeeta.design.get", ("GET", "/api/designs/{key}"), Read),
+    twin("design.version_save", Exempt, "jeeta.design.version_save", ("POST", "/api/designs/{key}/versions"), Write),
+    twin("design.recheck", Exempt, "jeeta.design.recheck", ("POST", "/api/designs/{key}/recheck"), Write),
+    twin("design.file_upload", Exempt, "jeeta.design.file_upload", ("POST", "/api/designs/{key}/files"), Write),
+    panel_only("design.file", Exempt, ("GET", "/api/design-files/{file_id}"), Read),
+    twin("design.send", Exempt, "jeeta.design.send", ("POST", "/api/designs/{key}/send"), Write),
     // Lead distribution (leads spec §3.9): rules, rep profiles and the assignment log, for
     // `inbox.work` (`inbox.manage` for the rules, another member's profile and the backfill).
     twin("distribution.get", GateMode::Gated, "jeeta.distribution.get", ("GET", "/api/distribution"), Read),

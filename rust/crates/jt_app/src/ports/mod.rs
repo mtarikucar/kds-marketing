@@ -28,6 +28,7 @@ pub mod calls;
 pub mod compliance;
 pub mod compose;
 pub mod connectors;
+pub mod designs;
 pub mod devices;
 pub mod distribution;
 pub mod draft_model;
@@ -1809,6 +1810,9 @@ pub trait TenantRepos: Send + Sync {
     fn mail_files(&mut self) -> &mut dyn crate::ports::mail_files::MailFileRepo;
     /// Chat messages' files (`ports::message_media`, `0055_message_media`, `0061`).
     fn message_media(&mut self) -> &mut dyn crate::ports::message_media::MessageMediaRepo;
+    /// The design module's parts, versions, files and work orders (`ports::designs`,
+    /// `0067_designs`).
+    fn designs(&mut self) -> &mut dyn crate::ports::designs::DesignRepo;
 
     fn consents(&mut self) -> &mut dyn ConsentRepo;
     fn suppressions(&mut self) -> &mut dyn SuppressionRepo;

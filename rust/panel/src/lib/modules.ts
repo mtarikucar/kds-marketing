@@ -10,7 +10,7 @@ export function useModules() {
 }
 const BUILTIN_PATHS: Record<string, string> = {
   inbox: '/inbox', strategy: '/knowledge', content: '/posts', social: '/posts', ads: '/ads', materials: '/posts', people: '/people',
-  prospects: '/prospects', outreach: '/outreach', calls: '/calls',
+  prospects: '/prospects', outreach: '/outreach', calls: '/calls', design: '/designs',
 };
 /**
  * The contents, the posts and the library share one page and one menu entry, Paylaşımlar (design
@@ -65,7 +65,7 @@ export function moduleVisibleTo(module: WorkspaceModule | Blueprint, me: import(
   if (POSTS_PAGE_MODULES.includes(blueprint.id)) return POSTS_PAGE_PERMISSIONS.some((p) => !!membership?.permissions.includes(p));
   const permissions: Record<string, Permission> = {
     prospects: 'prospects.work', outreach: 'outreach.work',
-    content: 'content.work', social: 'social.work', ads: 'ads.work', materials: 'materials.work',
+    content: 'content.work', social: 'social.work', ads: 'ads.work', materials: 'materials.work', design: 'design.work',
   };
   const permission = permissions[blueprint.id];
   return !permission || !!membership?.permissions.includes(permission);

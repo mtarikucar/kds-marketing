@@ -612,6 +612,9 @@
     "outreach": {
       "work": "E-posta kampanyalarında çalışma",
       "manage": "E-posta kampanyalarını yönetme: onay, iptal, gönderim ayarları"
+    },
+    "design": {
+      "work": "Tasarımlarda çalışma: kaydetme, dosya yükleme, atölyeye gönderme"
     }
   },
   "roleNames": {

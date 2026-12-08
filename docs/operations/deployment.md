@@ -478,6 +478,45 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: design module 0067 (going back to the release before it)
+
+`0067_designs` adds the design module's four tables (`designs`, `design_versions`, `design_files`,
+`design_work_orders`) and gives `design.work` to the owner and manager system roles. It changes
+no other table and moves or removes no row. Once a workspace installs the module and an agent
+saves a part, the release also stores rows in those four tables, each file's bytes in the file
+store under its row's id, the `design` entry of the workspace's module registry, and `design.work`
+wherever a workspace granted it (a custom role, or an API key's scopes, an MCP connection's key
+among them). The release before reads none of the four tables, and its migrator refuses a
+database holding 0067 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, and only with the owner's review, as the
+schema owner from a checkout of this release, in one transaction (before 0066's, when going back
+further):
+
+```sql
+begin;
+\i rust/migrations/0067_designs.down.sql
+delete from _sqlx_migrations where version = 67;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 66 applied.
+
+What is lost is every part: its versions, their checks, its files' rows and its work orders go
+with the tables, and nothing in the release before shows them. Step 5's recovery set holds them;
+when the workshop still works from a work order, export `design_work_orders` and the files it
+needs first, and decide with the owner. What stays:
+
+- The files' bytes stay in the file store. No row names them in the release before, so its sweep
+  of unreferenced files deletes them.
+- `design.work` leaves the system roles only. A custom role or an API key that a workspace gave
+  it keeps the key; the release before skips a stored key it does not know (with
+  a warning in the journal), so such a key opens nothing there, and opens the module again when
+  this release is deployed again.
+- A workspace's module registry keeps its `design` entry until that workspace's registry is
+  written again: the release before drops a builtin module it does not have when it reads one. A
+  workspace installs the module again after this release is deployed again.
+
 ### Release note: TikTok direct messages 0066 (going back to the release before it)
 
 `0066_tiktok_direct_messages` changes one constraint and replaces two functions, and writes, moves

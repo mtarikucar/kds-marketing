@@ -146,6 +146,7 @@ döndürür. `0001`–`0032` arasında otuz iki göç vardır:
 | `0064_mcp_oauth` | The MCP endpoint's OAuth 2.1 authorization server (`usecases::mcp_oauth`), so a Claude connector can sign in without a static key: `mcp_oauth_requests` (platform-wide, no `workspace_id`: the authorization requests waiting for a person's consent, found by the hash of their handle, deleted once expired), and per workspace with forced row-level security `mcp_oauth_grants` (one person's approval of one client, backed by an `api_keys` row of its own through which the connection acts as an API key's agent; `revoke_reason` `revoked`, `code_reuse` or `refresh_reuse`), `mcp_oauth_codes` (single use, a minute) and `mcp_oauth_tokens` (`access` an hour, `refresh` thirty days and rotating; `rotated_at` and `grace_uses` let a just-rotated refresh token be honoured again for 60 s, at most 3 times; `parent_id` names the refresh token a token was issued from, and rotating one retires its live siblings as superseded, so only one branch of a grant's refresh chain stays usable). Handles, consent tokens, codes and tokens are stored as SHA-256 hashes only. Rows are bounded where they are made: a decided request is deleted, revoking a grant deletes its codes and tokens, issuing tokens keeps at most 10 live access, 5 live and 10 retired refresh tokens per grant, and an approval deletes the workspace's codes expired a day and grants never redeemed (`redeemed_at` null) a day after approval. No row changes; 125 tables. Down revokes the API key rows behind the grants and drops the four tables; every connector approved since stops working (`docs/operations/deployment.md`). |
 | `0065_inbox_latest_first` | The inbox by platform, newest first (`usecases::inbox::platforms`, `ConversationOrder::Latest`): `conversations_latest_first` and `conversations_kind_latest_first` hold a conversation's latest inbound message time, else its latest outbound one, else its creation (`Conversation::activity_at`), newest first with the id, across the workspace and per capability kind; `messages_conversation_latest` finds a conversation's latest message in one step for the list's preview (`MessageRepo::latest_for`). Indexes only: no row changes; 125 tables. Down drops the three indexes; the release before reads the same rows without them (`docs/operations/deployment.md`). |
 | `0066_tiktok_direct_messages` | TikTok direct messages (`usecases::inbox::tiktok`, `jt_tiktok::messaging`): `oauth_pending.app` accepts `tiktok_dm`, a sign-in of the platform's TikTok Business Messaging app; `inbox_mask_personal` also masks a TikTok direct message's conversation id (`tiktok_conversation`); `inbox_event_person` finds a person in a `tiktok_dm` capability's events by `sender.id`/`recipient.id` in the `tiktok_dm` identity namespace, scoped to the account. Schema only: no row changes; 125 tables. Down refuses while a `tiktok_dm` identity is stored (the release before cannot read one; `docs/operations/deployment.md` gives the data step first) and keeps the widened constraint while such a flow is pending. |
+| `0067_designs` | The design module (`usecases::design`): `designs` (one part, named by its key in its workspace, with what the list shows of its latest version: status `ready`, `open_items` or `sent`, how many items are open, its picture), `design_versions` (a version's record: measurements, dimension checks, the workshop check, assumptions, what checks it again; and the items that keep it from the workshop, as the server derived them), `design_files` (a version's STEP and GLB models, picture, drawing, flat pattern and sources; the bytes are in the file store under the row's id), `design_work_orders` (one per version sent; a version is sent at most once) (forced RLS; 129 tables), and `design.work` on the owner and manager system roles. Down drops the four tables with what they hold and takes the key off the system roles only (a custom role and an API key keep what their workspace gave them; `docs/operations/deployment.md` says what going back loses). |
 
 `0008` geri alınırken mevcut `mail` olayları korunur: hiç mail satırı yoksa sağlayıcı CHECK'i
 `meta/netgsm/x` değerlerine döner; mail satırı varsa genişletilmiş CHECK kalır. Bu koşullu geri
@@ -911,6 +912,7 @@ Sistem rollerinin izinleri:
 | `prospects.manage` (aday havuzunu yönetme: yeniden açma, iletişim yasağını kaldırma, silme, saklama süreleri) | ✓ | ✓ | — |
 | `outreach.work` (e-posta kampanyalarında çalışma) | ✓ | ✓ | — |
 | `outreach.manage` (kampanyaları onaylama, iptal etme, ayarlar; işletme alıcısı dayanağını yalnızca sahip, avukat onayıyla, kanal kanal açar) | ✓ | ✓ | — |
+| `design.work` (tasarım modülünde çalışma: parça kaydetme, yeniden kontrol, atölyeye gönderme) | ✓ | ✓ | — |
 
 `calls.bridge` ve `devices.bridge` bir köprünün API anahtarının izinleridir; sahip ve yönetici onları o anahtarı
 verebilmek için taşır.
@@ -1714,6 +1716,77 @@ açılır). Kampanya sonuçları stratejinin öğrenme kayıtlarına yazılmaz. 
 yoktur: kaybolan bir yanıttan sonra ikinci bir form oluşabilir (form para harcamaz). Gerçek Meta
 çalıştırması yapılmadı: sağlayıcı çağrıları `jt_meta` içinde sahte Graph sunucusuna karşı sınandı;
 ilk gerçek kampanya sahibinin kendi hesabında, küçük bütçeyle ve o anki açık onayıyla yapılır (B38).
+
+## Tasarım modülü (2026-12-08)
+
+Pazarlama dışındaki ilk modül: bir işletmenin (bir fabrikanın) mühendisi parçayı yazıyla tarif eder,
+modülün ajanı parçayı **kendi CAD motoruyla** kurar, ölçer ve atölyenin yapabildikleriyle
+karşılaştırır; Jeeta sonucu saklar, panelde gösterir ve tek bir kuralı kendisi tutar: **açık bir
+kontrol varken sürüm atölyeye gitmez.** Jeeta parça kurmaz, ölçmez; geometri ajanın tarafındadır
+(`usecases::design`).
+
+**Kurulum.** Modül yerleşiktir ama hiçbir alanda kendiliğinden kurulu gelmez (modül kayıt
+defterinden önce açılmış alanlarda da: `legacy` bayrağı onu kurmaz). `capabilities.manage` taşıyan biri Modüller sayfasından
+ya da `jeeta.modules.install` ile kurar. Kurulana kadar `design.*` işlemlerinin hepsi
+`MODULE_NOT_INSTALLED` (`details.module = "design"`, HTTP 409) döner; kaldırılınca yine döner,
+kayıtlar yerinde kalır. Modülün kabiliyet şartı yoktur ve strateji kapısının dışındadır: parça
+tasarlamak pazarlama stratejisinin onayını beklemez. Atölyenin sınırları bir kabiliyet değil,
+işletmenin bilgi bankasındaki bir karttır; ajan onu `jeeta.strategy.knowledge_get` ile okur.
+
+**İşlemler.** Hepsi `design.work` ister (sahip ve yönetici taşır; temsilci taşımaz, özel bir role
+verilebilir). Panel ikizleri aynı JSON'u döner.
+
+| İşlem | Rota / araç | Ne yapar |
+|---|---|---|
+| `design.list` | `GET /api/designs`, `jeeta.design.list` | Alanın parçaları, son değişen başta (`limit` 1-200) |
+| `design.get` | `GET /api/designs/{key}?version=`, `jeeta.design.get` | Parça, sürüm geçmişi ve bir sürüm (verilmezse sonuncusu): kayıt, açık maddeler, dosyalar, iş emri |
+| `design.version_save` | `POST /api/designs/{key}/versions`, `jeeta.design.version_save` | Yeni sürüm; o anahtarda parça yoksa parçayı da açar. Kayıt: ölçümler, ölçü kontrolleri, atölye kontrolü, varsayımlar, yeniden kontrol için girdiler |
+| `design.recheck` | `POST /api/designs/{key}/recheck`, `jeeta.design.recheck` | Son sürümün kontrollerini geometri değişmeden yeniden yazar (atölye değişince); yerini aldığı atölye kontrolü sürümün geçmişinde kalır (son 20) |
+| `design.file_upload` | `POST /api/designs/{key}/files`, `jeeta.design.file_upload` | Son sürüme dosya: `step`, `glb`, `image` (PNG), `drawing` (PDF), `flat_pattern` (metin DXF), `source` (metin, en çok 10). Rol başına bir dosya; yenisi eskisinin yerini alır |
+| `design.file` | `GET /api/design-files/{file_id}`, yalnızca panel | Dosyanın baytları: sayfanın 3B görünümü ve indirmeler için |
+| `design.send` | `POST /api/designs/{key}/send`, `jeeta.design.send` | Son sürümü iş emri olarak atölyeye gönderir: `quantity`, `due_date`, `note`, `manual_checks_confirmed_by` |
+
+Parçanın anahtarı küçük harfle başlar; küçük harf, rakam ve tire içerir (`motor-braketi`, 2-64
+karakter). Her yazma deftere düşer (`design.version_saved`, `design.rechecked`,
+`design.file_uploaded`, `design.sent`).
+
+**Üç değerli sonuç ve açık maddeler.** Her ölçü kontrolü `passed`, `failed` ya da `unchecked` olur;
+`unchecked` hiçbir yerde `passed` sayılmaz. Açık maddeleri ajan bildirmez, sunucu kontrollerden
+kendisi türetir (`usecases::design::open_items`):
+
+- kalan ölçü (`dimension_failed`) ve bakılmamış ölçü (`dimension_unchecked`),
+- hiç ölçü tablosu olmaması (`no_dimension_table`),
+- atölye kontrolünde kalan ya da bakılmamış madde (`workshop_failed`, `workshop_unchecked`),
+- atölyeyle hiç karşılaştırılmamış olması (`workshop_not_checked`).
+
+Uyarı (`warning`) bir şey tutmaz. Parçanın durumu buradan gelir: açık madde varsa `open_items`,
+yoksa `ready`, gönderildiyse `sent`.
+
+**Atölyeye gönderme.** Açık madde varken `CONFLICT` (`details.reason = "open_items"`, maddeler
+`details.open_items` içinde) ve hiçbir şey yazılmaz. Kalan bir ölçü ya da atölye maddesi burada
+kapatılamaz: ya parça değişir (yeni sürüm) ya atölyenin kartı değişir ve yeniden kontrol edilir.
+Yalnızca bir aracın ölçemediği, bir kişinin yaptığı kontroller (`manual: true`) bir kişinin adıyla
+(`manual_checks_confirmed_by`) kapanır; ad başka hiçbir maddeyi kapatmaz ve iş emrine kimin hangi
+kontrolleri onayladığı yazılır. İş emrinin numarası `IE-{anahtar}-v{sürüm}` olur; bir sürüm en çok
+bir kez gönderilir (`CONFLICT` `already_sent`) ve gönderilen sürüm bir daha yazılmaz: ne yeniden
+kontrol ne dosya. Değişiklik yeni sürümdür; yeni sürüm gönderilmemiş başlar.
+
+**Dosyalar.** En çok 20 MiB (kaynak dosyası 1 MiB); yükleme rotasının gövde sınırı 30 MB'tır.
+Baytlar rolün söylediği şey olmalıdır (STEP başlığı, GLB imzası, PNG imzası, `%PDF-`, DXF'in ilk
+grubu, kaynak için metin); değilse `VALIDATION`. Dosya adının söylediği türle değil rolünün türüyle
+sunulur, her zaman indirme olarak (`Content-Disposition: attachment`, `nosniff`,
+`Content-Security-Policy: default-src 'none'; sandbox`), önbelleğe alınmaz. Baytlar öteki dosyalarla
+aynı dosya deposundadır; hiçbir satırın göstermediği dosyayı deponun temizlik işi alır, bir sürümün
+gösterdiğini bırakır.
+
+**Panel.** `/designs` parçaları, `/designs/{key}` bir parçayı gösterir: sürümler, GLB varsa
+döndürülebilen 3B görünüm (three.js, ayrı yüklenen bir parça; yoksa PNG), ölçüler, ölçü ve atölye
+kontrolleri, açık maddeler, dosyalar, iş emri ve gönderme formu. Sayfa birkaç saniyede bir yenilenir:
+ajanın kaydettiği sürüm sayfada kendiliğinden belirir. Sayfayı yalnızca `design.work` taşıyan görür.
+
+**Bu sürümde olmayanlar.** Jeeta'nın içinde CAD motoru yoktur; parçayı kuran ajan kendi motorunu
+getirir. Montaj, dayanım analizi ve makine programı (G kodu, büküm sırası) yoktur. İş emri bir
+kayıttır: atölyede bir sisteme ya da makineye gönderilmez. Sürümler silinmez.
 
 ## Zamanlanmış işler
 

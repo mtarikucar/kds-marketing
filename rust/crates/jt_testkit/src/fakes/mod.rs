@@ -71,6 +71,8 @@ mod mail_files;
 pub use mail_files::MemMailFiles;
 mod message_media;
 pub use message_media::media_of;
+mod designs;
+pub use designs::MemDesigns;
 mod studio_edits;
 pub use studio_edits::MemStudioStore;
 mod public;

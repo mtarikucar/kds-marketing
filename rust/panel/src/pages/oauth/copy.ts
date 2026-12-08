@@ -88,6 +88,7 @@ const PERMISSION_TR: Record<Permission, string> = {
   'prospects.manage': 'Aday havuzunu yönetebilir: adayları yeniden açabilir, silebilir, saklama sürelerini değiştirebilir.',
   'outreach.work': 'E-posta kampanyaları yazıp başlatabilir.',
   'outreach.manage': 'E-posta kampanyalarını onaylayabilir, iptal edebilir ve gönderim ayarlarını değiştirebilir.',
+  'design.work': 'Tasarımları kaydedebilir, dosyalarını yükleyebilir ve atölyeye gönderebilir.',
 };
 
 const PERMISSION_EN: Record<Permission, string> = {
@@ -115,6 +116,7 @@ const PERMISSION_EN: Record<Permission, string> = {
   'prospects.manage': 'Manage the prospect pool: reopen and erase prospects, change how long they are kept.',
   'outreach.work': 'Write and launch email campaigns.',
   'outreach.manage': 'Approve and cancel email campaigns and change the sending settings.',
+  'design.work': 'Record designs, upload their files and send them to the workshop.',
 };
 
 export type ConsentCopyKey = keyof typeof tr;
