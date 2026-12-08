@@ -2115,6 +2115,10 @@ async fn renew(
 /// kept); one another app issued (Facebook Login, through a Page) is left as it is. Returns the
 /// renewed capabilities and the assets left to create, in their order; every asset of any other
 /// flow is left to create (and refused there when its account is held, as always).
+///
+/// Of any new flow (one bound to no capability), an asset of the flow's own kind whose account a connected (not `declared`)
+/// capability of that kind already holds is renewed into it the same way: a new sign-in with an
+/// account whose login ended is its reconnection, never `CONFLICT`.
 async fn renew_held_siblings(
     deps: &Deps,
     repos: &mut dyn TenantRepos,
@@ -2123,9 +2127,8 @@ async fn renew_held_siblings(
     assets: Vec<Asset>,
     hosts: &[String],
 ) -> Result<(Vec<CapabilityId>, Vec<Asset>), AppError> {
-    if flow.app != OAuthCallback::Instagram {
-        return Ok((Vec::new(), assets));
-    }
+    let instagram = flow.app == OAuthCallback::Instagram;
+    let unbound = flow.capability_id.is_none();
     let live: Vec<Capability> = repos
         .capabilities()
         .list(CapabilityFilter::default())
@@ -2137,18 +2140,30 @@ async fn renew_held_siblings(
     let mut rest = Vec::new();
     for asset in assets {
         let holder = live.iter().find(|c| {
-            asset.kind_key != flow.kind_key
-                && c.kind_key == asset.kind_key
+            c.kind_key == asset.kind_key
                 && c.external_id.as_deref() == Some(asset.external_id.as_str())
         });
+        let own_kind = asset.kind_key == flow.kind_key;
         match holder {
-            Some(c) if c.connector_public["access"]["app"] == OAuthCallback::Instagram.key() => {
+            // Signing in again with the account a connected capability of the flow's own kind
+            // holds is that capability's reconnection (its login ended or was refused), not a
+            // second connection of the account.
+            Some(c) if own_kind && unbound && c.status != StoredStatus::Declared => {
                 let first = asset.external_id.clone();
                 renew(deps, repos, ctx, (flow, c.id), &first, vec![asset], hosts).await?;
                 renewed.push(c.id);
             }
-            Some(_) => {}
-            None => rest.push(asset),
+            Some(c)
+                if instagram
+                    && !own_kind
+                    && c.connector_public["access"]["app"] == OAuthCallback::Instagram.key() =>
+            {
+                let first = asset.external_id.clone();
+                renew(deps, repos, ctx, (flow, c.id), &first, vec![asset], hosts).await?;
+                renewed.push(c.id);
+            }
+            Some(_) if instagram && !own_kind => {}
+            _ => rest.push(asset),
         }
     }
     Ok((renewed, rest))
