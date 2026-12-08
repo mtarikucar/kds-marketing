@@ -3559,6 +3559,53 @@ async fn instagram_messages_sign_in_through_instagram_login_for_such_an_account(
     assert_eq!(r.pending_rows().len(), flows);
 }
 
+/// Its login ended, the owner signs in again through "connect an account" (a new flow, bound to
+/// nothing) instead of the capability's reconnect: the account's connected `instagram_dm` and its
+/// `instagram` are renewed in place, as a reconnection would; nothing is refused as held and
+/// nothing is duplicated.
+#[tokio::test]
+async fn a_new_sign_in_with_a_connected_account_renews_it() {
+    let mut r = rig().await;
+    let o = r.w.owner_ctx.clone();
+    let ig = r.connect_ig_login().await;
+    r.w.deps.apps = with_message_flag(true);
+    let out = connector::reconnect(&r.w.deps, &o, ig.id).await.unwrap();
+    let pending = r
+        .ig_login_completed(&out, &ig_login_token("IGQ-ig-token-2", &[IG_MESSAGES]))
+        .await;
+    r.meta.push_probe(ok_probe(IG_LOGIN));
+    r.meta.push_probe(ok_probe(IG_LOGIN));
+    let first = r.confirm(&pending, &[IG_LOGIN]).await;
+    let dm = first[1].capability.id;
+
+    let out = r.start("instagram_dm").await;
+    assert_eq!(r.flow_app(&out), OAuthCallback::Instagram);
+    let granted = ig_login_token("IGQ-ig-token-3", &[IG_MESSAGES]);
+    let pending = r.ig_login_completed(&out, &granted).await;
+    let connected_before = r.w.entries("connector.connected").len();
+    r.meta.push_probe(ok_probe(IG_LOGIN));
+    r.meta.push_probe(ok_probe(IG_LOGIN));
+    let out = r.confirm(&pending, &[IG_LOGIN]).await;
+    let mut ids: Vec<CapabilityId> = out.iter().map(|c| c.capability.id).collect();
+    ids.sort();
+    let mut expected = vec![ig.id, dm];
+    expected.sort();
+    assert_eq!(ids, expected);
+    assert_eq!(r.live_of("instagram").len(), 1);
+    assert_eq!(r.live_of("instagram_dm").len(), 1);
+    for id in [ig.id, dm] {
+        assert_eq!(r.sealed_credential(id), granted);
+    }
+    let connected: Vec<serde_json::Value> = r.w.entries("connector.connected")[connected_before..]
+        .iter()
+        .map(|e| e.payload.clone())
+        .collect();
+    assert!(
+        connected.iter().all(|p| p["reconnected"] == json!(true)),
+        "{connected:?}"
+    );
+}
+
 /// The owner reconnects an Instagram Login account once the message flag is on: the sign-in
 /// lists the account's direct messages beside it (one token, one account), and confirming the
 /// account renews its `instagram` capability in place (same id, so its posts and history stay;
@@ -3669,7 +3716,8 @@ async fn reconnecting_an_instagram_login_account_adds_its_messages_in_place() {
 
 /// Starting "Instagram messages" anew through Instagram Login lists the account and its messages
 /// together: the account's live `instagram` capability, which the Instagram app issued, is
-/// renewed rather than refused as a duplicate, and `instagram_dm` is created. One that another
+/// renewed rather than refused as a duplicate, and `instagram_dm` is created; signing in anew
+/// once more renews both. One that another
 /// app issued (Facebook Login, through a Page) is left exactly as it is. A Facebook Login flow
 /// still refuses an account held by its kind, as before.
 #[tokio::test]
@@ -3692,17 +3740,16 @@ async fn a_new_instagram_messages_connection_shares_the_accounts_one_token() {
     assert_eq!(out[0].capability.id, ig.id);
     assert_eq!(r.live_of("instagram").len(), 1);
     assert_eq!(r.sealed_credential(ig.id), granted);
-    // A second new connection of the same messages is the duplicate it always was.
+    // A second new connection of the same messages renews them (a sign-in again after the login
+    // ended), it adds no duplicate.
     let again = r.start("instagram_dm").await;
     let pending = r.ig_login_completed(&again, &granted).await;
-    let e =
-        err(connector::confirm_assets(&r.w.deps, &o, r.confirming(&pending, &[IG_LOGIN])).await);
-    assert_eq!(e.code, ErrorCode::Conflict);
-    assert_eq!(
-        e.details,
-        json!({ "kind_key": "instagram_dm", "external_id": IG_LOGIN })
-    );
-    assert_eq!(r.sealed_credential(ig.id), granted, "nothing written");
+    r.meta.push_probe(ok_probe(IG_LOGIN));
+    r.meta.push_probe(ok_probe(IG_LOGIN));
+    r.confirm(&pending, &[IG_LOGIN]).await;
+    assert_eq!(r.live_of("instagram").len(), 1);
+    assert_eq!(r.live_of("instagram_dm").len(), 1);
+    assert_eq!(r.sealed_credential(ig.id), granted);
 
     // An account whose `instagram` came through Facebook Login (its Page): left as it is.
     let other = "17841400000000078";
