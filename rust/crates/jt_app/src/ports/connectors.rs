@@ -296,7 +296,7 @@ pub trait PlatformAppConfig: Send + Sync {
 #[derive(Clone, PartialEq, Eq)]
 pub struct AccountMailbox {
     pub smtp_host: String,
-    /// 465 with [`MailTls::Implicit`], 587 with [`MailTls::StartTls`].
+    /// 465 with [`jt_connector::MailTls::Implicit`], 587 with [`jt_connector::MailTls::StartTls`].
     pub smtp_port: u16,
     pub tls: jt_connector::MailTls,
     pub username: String,
