@@ -84,6 +84,10 @@ pub enum Permission {
     /// confirmation).
     #[serde(rename = "outreach.manage")]
     OutreachManage,
+    /// Work the design module: read the parts, save their versions, checks and files, and send a
+    /// version to the workshop.
+    #[serde(rename = "design.work")]
+    DesignWork,
 }
 
 const ALL_PERMISSIONS: &[Permission] = &[
@@ -111,6 +115,7 @@ const ALL_PERMISSIONS: &[Permission] = &[
     Permission::ProspectsManage,
     Permission::OutreachWork,
     Permission::OutreachManage,
+    Permission::DesignWork,
 ];
 
 impl Permission {
@@ -133,6 +138,7 @@ impl Permission {
             Permission::ProspectsManage => "prospects.manage",
             Permission::OutreachWork => "outreach.work",
             Permission::OutreachManage => "outreach.manage",
+            Permission::DesignWork => "design.work",
             Permission::WorkspaceRead => "workspace.read",
             Permission::TeamManage => "team.manage",
             Permission::ApiKeysManage => "api_keys.manage",

@@ -183,6 +183,9 @@ impl TenantRepos for SpyTenant {
     fn message_media(&mut self) -> &mut dyn jt_app::ports::message_media::MessageMediaRepo {
         self.inner.message_media()
     }
+    fn designs(&mut self) -> &mut dyn jt_app::ports::designs::DesignRepo {
+        self.inner.designs()
+    }
 
     fn consents(&mut self) -> &mut dyn jt_app::ports::inbox::ConsentRepo {
         self.inner.consents()

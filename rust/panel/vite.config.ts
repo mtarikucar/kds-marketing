@@ -43,6 +43,9 @@ export default defineConfig({
           // list's slider is the studio's alone too.
           if (/[\\/]node_modules[\\/](@xyflow[\\/]|d3-[a-z]+[\\/]|zustand[\\/]|classcat[\\/]|@radix-ui[\\/]react-slider[\\/])/.test(id)) return 'canvas';
           if (/use-sync-external-store[\\/](shim[\\/]with-selector|cjs[\\/]use-sync-external-store-shim[\\/]with-selector|cjs[\\/]use-sync-external-store-shim-with-selector|with-selector)/.test(id)) return 'canvas';
+          // The design page's 3D view: three.js is loaded with that view alone, so no other page
+          // fetches it.
+          if (/[\\/]node_modules[\\/]three[\\/]/.test(id)) return 'three';
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'react';
           if (/react-router|@remix-run/.test(id)) return 'router';
           if (id.includes('@tanstack')) return 'tanstack';

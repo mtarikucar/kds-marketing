@@ -39,6 +39,8 @@ async-trait.workspace = true
 # `oauth_flow.rs`: the panel's consent routes in the same router, and the redirects' queries.
 jt_panel_http.workspace = true
 url.workspace = true
+# A design file's bytes as `jeeta.design.file_upload` takes them (`design_mcp.rs`).
+base64.workspace = true
 
 [lints]
 workspace = true

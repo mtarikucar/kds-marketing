@@ -147,6 +147,9 @@ impl TenantRepos for Tenant {
     fn message_media(&mut self) -> &mut dyn jt_app::ports::message_media::MessageMediaRepo {
         self.inner.message_media()
     }
+    fn designs(&mut self) -> &mut dyn jt_app::ports::designs::DesignRepo {
+        self.inner.designs()
+    }
     fn consents(&mut self) -> &mut dyn ConsentRepo {
         self.inner.consents()
     }

@@ -46,8 +46,9 @@ const TABLES_AFTER_CONNECTORS: i64 = 23;
 /// brand tokens of `0053_studio_brand`; and the chat files of `0055_message_media`; and the
 /// owner items of `0056_auto_reply_owner_items`; and the content studio's edit documents, their
 /// log, runs, models and model settings of `0058_content_studio`; and the MCP endpoint's OAuth
-/// requests, grants, codes and tokens of `0064_mcp_oauth`.
-const TABLES_AFTER_ALL: i64 = 125;
+/// requests, grants, codes and tokens of `0064_mcp_oauth`; and the design module's parts,
+/// versions, files and work orders of `0067_designs`.
+const TABLES_AFTER_ALL: i64 = 129;
 
 /// The tables before `0028_mail_files` adds `mail_files`.
 const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
@@ -55,8 +56,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0066_tiktok_direct_messages`.
-const MIGRATIONS: i64 = 66;
+/// Migrations `0001_foundation` through `0067_designs`.
+const MIGRATIONS: i64 = 67;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -274,6 +275,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0067_designs",
         "0066_tiktok_direct_messages",
         "0065_inbox_latest_first",
         "0064_mcp_oauth",
@@ -1415,6 +1417,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0064_mcp_oauth.up.sql"),
         include_str!("../../../../migrations/0065_inbox_latest_first.up.sql"),
         include_str!("../../../../migrations/0066_tiktok_direct_messages.up.sql"),
+        include_str!("../../../../migrations/0067_designs.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1452,6 +1455,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0067_designs.down.sql"),
         include_str!("../../../../migrations/0066_tiktok_direct_messages.down.sql"),
         include_str!("../../../../migrations/0065_inbox_latest_first.down.sql"),
         include_str!("../../../../migrations/0064_mcp_oauth.down.sql"),
@@ -2925,6 +2929,7 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -4907,6 +4912,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -4943,7 +4949,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 5);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 6);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<(Uuid, String)> = sqlx::query_as(
         "select id, kind from message_media where workspace_id = $1 order by position",
@@ -5046,6 +5052,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5075,7 +5082,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 4);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 5);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<Uuid> = sqlx::query_scalar(
         "select id from message_media where workspace_id = $1 order by position",
@@ -5158,6 +5165,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5180,7 +5188,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 3);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 4);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: i64 = sqlx::query_scalar("select count(*) from mail_files where workspace_id = $1")
         .bind(f.ws.as_uuid())
@@ -5271,6 +5279,7 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5287,8 +5296,9 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
     .await;
     going_back_as_documented(&db.pool, &docs, "MCP OAuth 0064", "0064_mcp_oauth").await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 3);
-    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 4);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 4);
+    // The MCP endpoint's four tables and, before them, the design module's four.
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 8);
     let mut t = uow.tenant(ws).await.unwrap();
     let keys = t.api_keys().list().await.unwrap();
     drop(t);
@@ -5349,6 +5359,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5364,7 +5375,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 2);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 3);
     for index in INDEXES {
         assert!(!index_exists(&db.pool, index).await, "{index}");
     }
@@ -5590,4 +5601,280 @@ async fn tiktok_direct_messages_goes_back_to_what_0065_reads() {
         assert_eq!(rows().await, before);
     }
     assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL);
+}
+
+/// The design module's tables, each with its one tenant policy.
+const DESIGN_TABLES: [(&str, &str); 4] = [
+    ("designs", "designs_ws"),
+    ("design_versions", "design_versions_ws"),
+    ("design_files", "design_files_ws"),
+    ("design_work_orders", "design_work_orders_ws"),
+];
+
+const DESIGN_INDEXES: [&str; 2] = ["designs_recent", "design_files_version"];
+
+/// `0067_designs` adds the design module's four tables and gives `design.work` to the system
+/// owner and manager, once. Its down drops the tables, with what they hold, and takes the key
+/// off the system roles only: a custom role and an API key keep what their workspace gave them
+/// (the release before skips a key it does not know). Both repeat, the up runs again over the
+/// down, and going back as `docs/operations/deployment.md` says leaves what 0066 reads.
+#[tokio::test]
+async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_manager() {
+    let db = TestDb::new().await; // already migrated up, 0067 included
+    let dir = migrations_dir();
+    let up = std::fs::read_to_string(dir.join("0067_designs.up.sql")).unwrap();
+    let down = std::fs::read_to_string(dir.join("0067_designs.down.sql")).unwrap();
+    let as_strings =
+        |keys: &[&str]| -> Vec<String> { keys.iter().map(|k| (*k).to_owned()).collect() };
+    let base = ["workspace.read", "content.work"];
+    let granted = [&base[..], &["design.work"]].concat();
+
+    let (ws, other_ws) = (Uuid::now_v7(), Uuid::now_v7());
+    let (owner, manager, rep, custom, custom_manager) = (
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+    );
+    let (key_ws, key_user) = db.seed_workspace("design-key").await;
+    let api_key = Uuid::now_v7();
+    let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
+    for (id, name) in [(ws, "design"), (other_ws, "other")] {
+        sqlx::query(
+            "insert into workspaces (id, name, slug, status) values ($1, $2, $3, 'active')",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(format!("{name}-{}", id.simple()))
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    }
+    let roles: [(Uuid, Uuid, &str, bool, Vec<&str>); 5] = [
+        (owner, ws, "owner", true, base.to_vec()),
+        // Already granted: it is not granted twice.
+        (manager, ws, "manager", true, granted.clone()),
+        (rep, ws, "rep", true, vec!["workspace.read"]),
+        // A workspace's own grant: the up leaves it as it is, and so does the down.
+        (
+            custom,
+            ws,
+            "engineer",
+            false,
+            vec!["workspace.read", "design.work"],
+        ),
+        // Named like a system role, but a workspace's own: it gains nothing.
+        (
+            custom_manager,
+            other_ws,
+            "manager",
+            false,
+            vec!["workspace.read"],
+        ),
+    ];
+    for (id, workspace, key, is_system, permissions) in &roles {
+        sqlx::query(
+            "insert into roles (id, workspace_id, key, name, permissions, is_system) \
+             values ($1, $2, $3, $3, $4, $5)",
+        )
+        .bind(id)
+        .bind(workspace)
+        .bind(key)
+        .bind(permissions)
+        .bind(is_system)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "insert into api_keys (id, workspace_id, name, prefix, key_hash, scopes, issued_by, status) \
+         values ($1, $2, 'cad', 'cad', $3, $4, $5, 'active')",
+    )
+    .bind(api_key)
+    .bind(key_ws.as_uuid())
+    .bind(format!("hash-{}", api_key.simple()))
+    .bind(vec!["workspace.read", "design.work"])
+    .bind(key_user.as_uuid())
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let scopes = || {
+        let pool = db.pool.clone();
+        async move {
+            let mut tx = PlatformTx::begin(&pool).await.unwrap();
+            let scopes: Vec<String> =
+                sqlx::query_scalar("select scopes from api_keys where id = $1")
+                    .bind(api_key)
+                    .fetch_one(tx.conn())
+                    .await
+                    .unwrap();
+            scopes
+        }
+    };
+    // A part with a version, a file and a work order: what the tables hold when they go.
+    let part = || {
+        let pool = db.pool.clone();
+        async move {
+            let design = Uuid::now_v7();
+            let actor = serde_json::json!({"system": {"component": "test"}});
+            let mut tx = PlatformTx::begin(&pool).await.unwrap();
+            sqlx::query(
+                "insert into designs (id, workspace_id, key, name, request, process, material, \
+                 status, latest_version, open_items, created_at, updated_at) \
+                 values ($1, $2, 'motor-braketi', 'Motor braketi', '', 'sheet', 'DC01', 'sent', \
+                 1, 0, now(), now())",
+            )
+            .bind(design)
+            .bind(ws)
+            .execute(tx.conn())
+            .await
+            .unwrap();
+            sqlx::query(
+                "insert into design_versions (workspace_id, design_id, version, note, record, \
+                 open_items, created_by, created_at, checked_at) \
+                 values ($1, $2, 1, '', '{}', '[]', $3, now(), now())",
+            )
+            .bind(ws)
+            .bind(design)
+            .bind(&actor)
+            .execute(tx.conn())
+            .await
+            .unwrap();
+            sqlx::query(
+                "insert into design_files (id, workspace_id, design_id, version, role, filename, \
+                 mime, size_bytes, sha256, created_at) \
+                 values ($1, $2, $3, 1, 'step', 'motor-braketi.step', 'model/step', 10, $4, now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(ws)
+            .bind(design)
+            .bind("0".repeat(64))
+            .execute(tx.conn())
+            .await
+            .unwrap();
+            sqlx::query(
+                "insert into design_work_orders (workspace_id, design_id, version, number, \
+                 quantity, note, sent_by, sent_at) \
+                 values ($1, $2, 1, 'motor-braketi-1', 40, '', $3, now())",
+            )
+            .bind(ws)
+            .bind(design)
+            .bind(&actor)
+            .execute(tx.conn())
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        }
+    };
+    let rows = || {
+        let pool = db.pool.clone();
+        async move {
+            let mut tx = PlatformTx::begin(&pool).await.unwrap();
+            let n: i64 = sqlx::query_scalar(
+                "select (select count(*) from designs) + (select count(*) from design_versions) \
+                 + (select count(*) from design_files) + (select count(*) from design_work_orders)",
+            )
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+            n
+        }
+    };
+    part().await;
+
+    // Up, twice: the system owner and manager hold the key exactly once; the rows stay.
+    for _ in 0..2 {
+        try_run(&db.pool, &up).await.unwrap();
+        assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL);
+        for role in [owner, manager] {
+            assert_eq!(role_permissions(&db.pool, role).await, as_strings(&granted));
+        }
+        assert_eq!(role_permissions(&db.pool, rep).await, ["workspace.read"]);
+        assert_eq!(
+            role_permissions(&db.pool, custom).await,
+            ["workspace.read", "design.work"]
+        );
+        assert_eq!(
+            role_permissions(&db.pool, custom_manager).await,
+            ["workspace.read"]
+        );
+        assert_eq!(rows().await, 4);
+    }
+
+    // Down, twice: the four tables go with their rows, and the key leaves the system roles only.
+    for _ in 0..2 {
+        try_run(&db.pool, &down).await.unwrap();
+        assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 4);
+        for index in DESIGN_INDEXES {
+            assert!(!index_exists(&db.pool, index).await, "{index}");
+        }
+        for role in [owner, manager] {
+            assert_eq!(role_permissions(&db.pool, role).await, as_strings(&base));
+        }
+        assert_eq!(role_permissions(&db.pool, rep).await, ["workspace.read"]);
+        assert_eq!(
+            role_permissions(&db.pool, custom).await,
+            ["workspace.read", "design.work"]
+        );
+        assert_eq!(scopes().await, ["workspace.read", "design.work"]);
+    }
+
+    // Up again: the tables are back and empty, with their indexes, forced row-level security and
+    // exactly one policy each, and the system roles hold the key again.
+    try_run(&db.pool, &up).await.unwrap();
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL);
+    assert_eq!(rows().await, 0);
+    for index in DESIGN_INDEXES {
+        assert!(index_exists(&db.pool, index).await, "{index}");
+    }
+    for (table, policy) in DESIGN_TABLES {
+        let forced: bool = sqlx::query_scalar(
+            "select relrowsecurity and relforcerowsecurity from pg_class where relname = $1",
+        )
+        .bind(table)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert!(forced, "{table}");
+        let policies: Vec<String> = sqlx::query_scalar(
+            "select policyname::text from pg_policies where schemaname = current_schema() \
+             and tablename = $1",
+        )
+        .bind(table)
+        .fetch_all(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(policies, [policy], "{table}");
+    }
+    for role in [owner, manager] {
+        assert_eq!(role_permissions(&db.pool, role).await, as_strings(&granted));
+    }
+
+    // As `docs/operations/deployment.md` says: the tables and the version go, and the release
+    // before finds the 66 it knows. Deployed again, the migrator applies 0067 once more.
+    part().await;
+    let docs = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
+    )
+    .unwrap();
+    going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 1);
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 4);
+    let newest: i64 = sqlx::query_scalar("select max(version) from _sqlx_migrations")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(newest, 66);
+    assert_eq!(role_permissions(&db.pool, owner).await, as_strings(&base));
+    assert_eq!(scopes().await, ["workspace.read", "design.work"]);
+    jt_pg::migrate_up(&db.pool).await.unwrap();
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL);
+    assert_eq!(rows().await, 0);
+    assert_eq!(
+        role_permissions(&db.pool, owner).await,
+        as_strings(&granted)
+    );
 }

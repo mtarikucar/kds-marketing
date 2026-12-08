@@ -14,6 +14,7 @@ pub mod inbox_contract;
 pub mod inbox_merge_contract;
 
 pub mod compliance_contract;
+pub mod designs_contract;
 
 pub mod studio_contract;
 

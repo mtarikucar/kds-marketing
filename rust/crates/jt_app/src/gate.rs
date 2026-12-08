@@ -6,7 +6,7 @@ use jt_tenancy::{WorkspaceId, WorkspaceStatus};
 
 use crate::catalog::{GateMode, UseCase};
 use crate::error::AppError;
-use crate::usecases::modules::{ADS, CONTENT, INSTALL_GATED, MATERIALS, SOCIAL};
+use crate::usecases::modules::{ADS, CONTENT, DESIGN, INSTALL_GATED, MATERIALS, SOCIAL};
 
 /// Answers whether a workspace has an approved strategy, and which capability requirements of a
 /// module it leaves unmet.
@@ -147,9 +147,9 @@ pub const SHARED_PAGE_USE_CASES: &[&str] = &[
 
 /// The module that gates use case `id`, if any: `inbox.*` (people records excepted: the People
 /// module works without the inbox), each `studio.*` use case's own module ([`studio_module`]),
-/// `outreach.*` and `calls.*` (the device bridge's `calls.bridge.*` plumbing excepted), less
-/// [`CAPABILITY_EXEMPT`]; the shared page use cases ([`SHARED_PAGE_USE_CASES`]) are the
-/// library's.
+/// `outreach.*` and `calls.*` (the device bridge's `calls.bridge.*` plumbing excepted) and
+/// `design.*`, less [`CAPABILITY_EXEMPT`]; the shared page use cases
+/// ([`SHARED_PAGE_USE_CASES`]) are the library's.
 pub fn gating_module(id: &str) -> Option<&'static str> {
     if CAPABILITY_EXEMPT.contains(&id)
         || id.starts_with("calls.bridge.")
@@ -169,6 +169,7 @@ pub fn gating_module(id: &str) -> Option<&'static str> {
         "materials" => Some("materials"),
         "outreach" => Some("outreach"),
         "calls" => Some("calls"),
+        "design" => Some(DESIGN),
         _ => None,
     }
 }

@@ -17,6 +17,7 @@ pub mod calls;
 pub mod capabilities;
 pub mod connector;
 pub mod content;
+pub mod design;
 pub mod device_bridge;
 pub mod devices;
 pub mod distribution;
@@ -405,6 +406,13 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/research/tasks"),
     ("POST", "/api/research/tasks/{task_id}/claim"),
     ("POST", "/api/research/tasks/{task_id}/close"),
+    ("GET", "/api/designs"),
+    ("GET", "/api/designs/{key}"),
+    ("POST", "/api/designs/{key}/versions"),
+    ("POST", "/api/designs/{key}/recheck"),
+    ("POST", "/api/designs/{key}/files"),
+    ("GET", "/api/design-files/{file_id}"),
+    ("POST", "/api/designs/{key}/send"),
     ("GET", "/api/distribution"),
     ("PUT", "/api/distribution/rules"),
     ("PUT", "/api/distribution/reps/{user_id}"),
@@ -2191,6 +2199,33 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "research.tasks_close",
             research::close,
         ),
+        api_route("GET", "/designs", "design.list", design::list),
+        api_route("GET", "/designs/{key}", "design.get", design::get),
+        api_route(
+            "POST",
+            "/designs/{key}/versions",
+            "design.version_save",
+            design::version_save,
+        ),
+        api_route(
+            "POST",
+            "/designs/{key}/recheck",
+            "design.recheck",
+            design::recheck,
+        ),
+        api_route(
+            "POST",
+            "/designs/{key}/files",
+            "design.file_upload",
+            design::file_upload,
+        ),
+        api_route(
+            "GET",
+            "/design-files/{file_id}",
+            "design.file",
+            design::file,
+        ),
+        api_route("POST", "/designs/{key}/send", "design.send", design::send),
         api_route(
             "GET",
             "/distribution",

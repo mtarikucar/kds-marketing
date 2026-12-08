@@ -73,3 +73,48 @@ async fn a_module_is_installed_by_the_registry_of_its_own_workspace() {
     assert!(!gate.module_installed(b, "social").await.unwrap());
     assert!(!gate.module_installed(b, "ads").await.unwrap());
 }
+
+/// The design module is newer than the registry: a workspace from before it does not have it
+/// until it installs it, and one workspace's installation is not another's.
+#[tokio::test]
+async fn the_design_module_is_installed_only_where_a_workspace_installed_it() {
+    let db = TestDb::new().await;
+    let gate = PgStrategyGate::new(db.pool.clone());
+    let (a, _) = db.seed_new_workspace("design-a").await;
+    let (b, _) = db.seed_new_workspace("design-b").await;
+
+    // No registry row, and a registry from before the split: not installed.
+    assert!(!gate.module_installed(a, "design").await.unwrap());
+    set_registry(&db, a, json!({"legacy": true, "modules": []})).await;
+    assert!(!gate.module_installed(a, "design").await.unwrap());
+    // The legacy flag still installs the modules that were there before it.
+    assert!(gate.module_installed(a, "content").await.unwrap());
+
+    // Installed in one workspace: there and nowhere else; it brings no other module with it.
+    set_registry(
+        &db,
+        b,
+        json!({"legacy": false, "modules": [entry("design", true)]}),
+    )
+    .await;
+    assert!(gate.module_installed(b, "design").await.unwrap());
+    assert!(!gate.module_installed(a, "design").await.unwrap());
+    for module in STUDIO_MODULES {
+        assert!(!gate.module_installed(b, module).await.unwrap(), "{module}");
+    }
+    assert!(
+        gate.missing_capabilities(b, "design")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Removed again: not installed.
+    set_registry(
+        &db,
+        b,
+        json!({"legacy": false, "modules": [entry("design", false)]}),
+    )
+    .await;
+    assert!(!gate.module_installed(b, "design").await.unwrap());
+}

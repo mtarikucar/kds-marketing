@@ -152,6 +152,9 @@ impl TenantRepos for MemTenant {
     fn message_media(&mut self) -> &mut dyn jt_app::ports::message_media::MessageMediaRepo {
         self
     }
+    fn designs(&mut self) -> &mut dyn jt_app::ports::designs::DesignRepo {
+        self
+    }
 
     fn consents(&mut self) -> &mut dyn jt_app::ports::inbox::ConsentRepo {
         self

@@ -540,6 +540,83 @@ fn a_removed_module_refuses_its_use_cases_and_nothing_else() {
     );
 }
 
+/// No approved strategy; one module is not installed.
+struct NoStrategyWithout(&'static str);
+
+#[async_trait]
+impl StrategyGate for NoStrategyWithout {
+    async fn has_approved_strategy(&self, _ws: WorkspaceId) -> Result<bool, AppError> {
+        Ok(false)
+    }
+    async fn module_installed(&self, _ws: WorkspaceId, module: &str) -> Result<bool, AppError> {
+        Ok(module != self.0)
+    }
+}
+
+/// The design module is a workspace's own choice: every `design.*` use case is refused until the
+/// module is installed, and none of them waits for a marketing strategy.
+#[test]
+fn the_design_module_refuses_its_use_cases_until_it_is_installed() {
+    use jt_app::gate::gating_module;
+    let ws = WorkspaceId::new_v7();
+    let rows: Vec<&UseCase> = CATALOG
+        .iter()
+        .filter(|uc| uc.id.starts_with("design."))
+        .collect();
+    assert_eq!(rows.len(), 7);
+    for uc in rows {
+        assert_eq!(gating_module(uc.id), Some("design"), "{}", uc.id);
+        assert_eq!(uc.gate, GateMode::Exempt, "{}", uc.id);
+        // Not installed: refused, with or without a strategy.
+        for gate in [
+            &Removed("design") as &dyn StrategyGate,
+            &NoStrategyWithout("design"),
+        ] {
+            let err = ready(check_gate(uc, WorkspaceStatus::Active, gate, ws))
+                .expect_err("a module that is not installed refuses");
+            assert_eq!(err.code, ErrorCode::ModuleNotInstalled, "{}", uc.id);
+            assert_eq!(err.details["module"], "design", "{}", uc.id);
+        }
+        // Installed: open, whatever the strategy and whatever else is removed.
+        for gate in [
+            &Removed("ads") as &dyn StrategyGate,
+            &NoStrategyWithout("content"),
+        ] {
+            assert!(
+                ready(check_gate(uc, WorkspaceStatus::Active, gate, ws)).is_ok(),
+                "{}",
+                uc.id
+            );
+        }
+        // The workspace-status check still comes first.
+        assert_eq!(
+            code(ready(check_gate(
+                uc,
+                WorkspaceStatus::Suspended,
+                &Removed("ads"),
+                ws
+            ))),
+            ErrorCode::WorkspaceInactive,
+            "{}",
+            uc.id
+        );
+    }
+    // The design module's removal touches nothing else.
+    for id in ["studio.material_add", "inbox.reply", "strategy.get"] {
+        let uc = jt_app::catalog::find(id).unwrap();
+        assert!(
+            ready(check_gate(
+                uc,
+                WorkspaceStatus::Active,
+                &Removed("design"),
+                ws
+            ))
+            .is_ok(),
+            "{id}"
+        );
+    }
+}
+
 /// People records are `inbox.*` use cases, and the People module works without the inbox
 /// (design 2026-11-10 §4.4): no module gates them.
 #[test]

@@ -404,6 +404,9 @@ impl TenantRepos for FailingTenant {
     fn message_media(&mut self) -> &mut dyn jt_app::ports::message_media::MessageMediaRepo {
         self.0.message_media()
     }
+    fn designs(&mut self) -> &mut dyn jt_app::ports::designs::DesignRepo {
+        self.0.designs()
+    }
 
     fn consents(&mut self) -> &mut dyn jt_app::ports::inbox::ConsentRepo {
         self.0.consents()

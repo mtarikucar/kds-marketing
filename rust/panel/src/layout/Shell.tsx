@@ -5,6 +5,7 @@ import {
   Bot,
   Home,
   Plus,
+  DraftingCompass,
   Layers,
   Lock,
   ChevronDown,
@@ -89,7 +90,7 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
       {modules.data?.modules.filter(m => m.installed && !m.required && moduleVisibleTo(m, me)).map(m => ({
         to: modulePath(m),
         label: POSTS_PAGE_MODULES.includes(m.blueprint.id) ? t('postsPage.title') : m.blueprint.name,
-        Icon: POSTS_PAGE_MODULES.includes(m.blueprint.id) ? Megaphone : Layers,
+        Icon: POSTS_PAGE_MODULES.includes(m.blueprint.id) ? Megaphone : m.blueprint.builtin && m.blueprint.id === 'design' ? DraftingCompass : Layers,
         locked: !moduleReady(modules.data, m.blueprint.id),
       // The contents, the posts and the library are one entry: listed once, locked only when none opens.
       })).reduce<NavItem[]>((items, item) => {

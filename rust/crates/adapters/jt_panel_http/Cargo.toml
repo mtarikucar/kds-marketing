@@ -37,6 +37,8 @@ jt_pg.workspace = true
 jt_connector.workspace = true
 jt_testkit = { workspace = true, features = ["panel"] }
 tokio.workspace = true
+# A design file's bytes as the upload route takes them (`design_http.rs`).
+base64.workspace = true
 
 [lints]
 workspace = true

@@ -1253,8 +1253,16 @@ pub async fn cleanup_files(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
         .await?
         .into_iter()
         .collect();
+    // A design's file too (`ports::designs`): kept while a version's row names it; a replaced
+    // one's bytes go here when their own delete did not.
+    let design: std::collections::HashSet<FileId> =
+        r.designs().kept(&candidates).await?.into_iter().collect();
     for id in candidates {
-        if !device.contains(&id.0) && !mail.contains(&id) && !chat.contains(&id) {
+        if !device.contains(&id.0)
+            && !mail.contains(&id)
+            && !chat.contains(&id)
+            && !design.contains(&id)
+        {
             d.files.delete(ws, id).await?;
         }
     }

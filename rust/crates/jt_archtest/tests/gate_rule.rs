@@ -14,8 +14,11 @@ use jt_app::catalog::{CATALOG, GateMode, StatusExemption};
 /// and agents, the platform console, the strategy itself (it is what opens the gate), the
 /// capabilities and budget items (the consultation needs to know what the workspace has, spec
 /// §5), the pending work (an agent asks what is pending before any strategy exists), connecting
-/// accounts (part of the consultation's prerequisites, M1b) and the inbound events (observation,
-/// not planned work, M1b).
+/// accounts (part of the consultation's prerequisites, M1b), the inbound events (observation,
+/// not planned work, M1b) and the design module (a part is built and checked against the
+/// workshop whatever the marketing strategy says: the gate keeps marketing work behind an
+/// approved strategy, and this is none; what its use cases wait for is the module's
+/// installation, `jt_app::gate::gating_module`).
 const EXEMPT_PREFIXES: &[&str] = &[
     "auth.",
     "workspace.",
@@ -30,6 +33,7 @@ const EXEMPT_PREFIXES: &[&str] = &[
     "work.",
     "connector.",
     "events.",
+    "design.",
 ];
 
 /// The inbox rows that read or answer the workspace's own customers, which never waits for a

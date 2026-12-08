@@ -14,6 +14,7 @@ mod calls;
 mod capabilities;
 mod connector;
 mod content;
+mod design;
 mod devices;
 mod distribution;
 mod events;
@@ -74,6 +75,7 @@ pub(crate) fn definitions() -> Vec<ToolDef> {
         devices::definitions(),
         prospects::definitions(),
         research::definitions(),
+        design::definitions(),
         distribution::definitions(),
         outreach::definitions(),
         events::definitions(),

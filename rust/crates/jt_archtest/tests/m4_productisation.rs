@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 147] = [
+const POST_M4_ADDED: [(&str, &str); 153] = [
     ("modules.list", "jeeta.modules.list"),
     ("modules.install", "jeeta.modules.install"),
     ("modules.update", "jeeta.modules.update"),
@@ -79,6 +79,12 @@ const POST_M4_ADDED: [(&str, &str); 147] = [
     ("research.tasks_create", "jeeta.research.tasks_create"),
     ("research.tasks_claim", "jeeta.research.tasks_claim"),
     ("research.tasks_close", "jeeta.research.tasks_close"),
+    ("design.list", "jeeta.design.list"),
+    ("design.get", "jeeta.design.get"),
+    ("design.version_save", "jeeta.design.version_save"),
+    ("design.recheck", "jeeta.design.recheck"),
+    ("design.file_upload", "jeeta.design.file_upload"),
+    ("design.send", "jeeta.design.send"),
     ("prospects.promote", "jeeta.prospects.promote"),
     ("distribution.get", "jeeta.distribution.get"),
     ("distribution.rules_set", "jeeta.distribution.rules_set"),
@@ -278,7 +284,9 @@ const POST_M4_REMOVED: [(&str, &str); 5] = [
     ("studio.policy_set", "jeeta.studio.policy_set"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 70] = [
+const POST_M4_PANEL_ONLY: [&str; 71] = [
+    // A design file's bytes, for the page's 3D view and its downloads: an agent has them already.
+    "design.file",
     // The MCP endpoint's OAuth consent page (`usecases::mcp_oauth`): a person's, never an agent's.
     "auth.oauth_request",
     "auth.oauth_decide",

@@ -17,7 +17,7 @@ use jt_testkit::panel::{
 };
 use serde_json::{Value, json};
 
-const ALL_PERMISSIONS: [&str; 24] = [
+const ALL_PERMISSIONS: [&str; 25] = [
     "workspace.read",
     "team.manage",
     "api_keys.manage",
@@ -42,6 +42,7 @@ const ALL_PERMISSIONS: [&str; 24] = [
     "prospects.manage",
     "outreach.work",
     "outreach.manage",
+    "design.work",
 ];
 
 fn register_body(email: &str, workspace_name: &str) -> Value {
