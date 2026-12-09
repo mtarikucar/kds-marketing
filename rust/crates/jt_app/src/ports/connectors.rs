@@ -282,7 +282,78 @@ pub trait PlatformAppConfig: Send + Sync {
     fn tiktok_video_pull(&self) -> bool {
         false
     }
+    /// The platform's own mailbox, which sends the mail about a person's account (a password
+    /// reset link: `usecases::auth::request_password_reset`); `None` (the default) while it is
+    /// not configured (`JEETA_ACCOUNT_MAIL_*`), and then no such mail is sent.
+    fn account_mailbox(&self) -> Option<AccountMailbox> {
+        None
+    }
 }
+
+/// The platform's own mailbox for account mail, sent over SMTP with mandatory TLS. It belongs to
+/// no workspace: its host enters the egress tenant tier under [`ACCOUNT_MAIL_SCOPE`] alone.
+/// `Debug` masks the password.
+#[derive(Clone, PartialEq, Eq)]
+pub struct AccountMailbox {
+    pub smtp_host: String,
+    /// 465 with [`jt_connector::MailTls::Implicit`], 587 with [`jt_connector::MailTls::StartTls`].
+    pub smtp_port: u16,
+    pub tls: jt_connector::MailTls,
+    pub username: String,
+    pub password: String,
+    /// The `From` address.
+    pub from_address: String,
+    /// The `From` display name.
+    pub from_name: String,
+}
+
+impl AccountMailbox {
+    /// The mailbox as the mail adapter's credential. The adapter checks the IMAP half too, but
+    /// never opens it for sending, so it repeats the SMTP host with the IMAP port of the same
+    /// TLS mode.
+    pub fn credential(&self) -> Credential {
+        let imap_port = match self.tls {
+            jt_connector::MailTls::Implicit => 993,
+            jt_connector::MailTls::StartTls => 143,
+        };
+        Credential::Mailbox {
+            smtp_host: self.smtp_host.clone(),
+            smtp_port: self.smtp_port,
+            imap_host: self.smtp_host.clone(),
+            imap_port,
+            username: self.username.clone(),
+            password: self.password.clone(),
+            from_address: self.from_address.clone(),
+            tls: self.tls,
+        }
+    }
+
+    /// The host as the egress tier names it: `host:port`.
+    pub fn egress_host(&self) -> String {
+        format!("{}:{}", self.smtp_host, self.smtp_port)
+    }
+}
+
+impl fmt::Debug for AccountMailbox {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccountMailbox")
+            .field("smtp_host", &self.smtp_host)
+            .field("smtp_port", &self.smtp_port)
+            .field("tls", &self.tls)
+            .field("username", &self.username)
+            .field("password", &"***")
+            .field("from_address", &self.from_address)
+            .field("from_name", &self.from_name)
+            .finish()
+    }
+}
+
+/// The egress scope the platform's account mail is sent under: a reserved id no workspace has
+/// (ids are UUIDv7, this one is version 0), whose tenant tier holds the account mailbox's SMTP
+/// host and nothing else.
+pub const ACCOUNT_MAIL_SCOPE: WorkspaceId = WorkspaceId(uuid::Uuid::from_u128(
+    0x6a65_6574_6100_0000_0000_6163_636f_756e,
+));
 
 /// The app an OAuth flow signs in with, as the last segment of its redirect URI names it
 /// (`{public base URL}/oauth/callback/{key}`): each provider app registers its own redirect URI.

@@ -85,6 +85,23 @@ impl SessionRepo for PgUserRepos {
         Ok(())
     }
 
+    async fn revoke_all_for_user(
+        &mut self,
+        user_id: UserId,
+        now: OffsetDateTime,
+    ) -> Result<(), AppError> {
+        sqlx::query(
+            "update sessions set revoked_at = $2 \
+             where user_id = $1 and revoked_at is null and expires_at > $2",
+        )
+        .bind(user_id.as_uuid())
+        .bind(now)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "revoke user sessions"))?;
+        Ok(())
+    }
+
     async fn revoke_all_for_workspace(
         &mut self,
         user_id: UserId,

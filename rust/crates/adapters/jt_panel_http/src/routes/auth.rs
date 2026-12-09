@@ -1,4 +1,5 @@
-//! `/api/auth/*`: registration, login, logout, `me` and switching workspace.
+//! `/api/auth/*`: registration, login, logout, `me`, switching workspace, and recovering a
+//! forgotten password (asking for a reset link, then setting a new password with it).
 //!
 //! A new session's token travels only in the `jt_session` cookie, never in a response body.
 
@@ -6,7 +7,9 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use jt_app::usecases::auth::{self, LoginInput, MeOut, RegisterInput, SessionOut};
+use jt_app::usecases::auth::{
+    self, ForgotPasswordInput, LoginInput, MeOut, RegisterInput, ResetPasswordInput, SessionOut,
+};
 use jt_tenancy::WorkspaceId;
 use serde::Deserialize;
 
@@ -50,6 +53,21 @@ impl From<LoginBody> for LoginInput {
     }
 }
 
+/// `POST /api/auth/forgot-password`.
+#[derive(Deserialize)]
+pub struct ForgotBody {
+    pub email: String,
+    #[serde(default)]
+    pub lang: Option<String>,
+}
+
+/// `POST /api/auth/reset-password`.
+#[derive(Deserialize)]
+pub struct ResetBody {
+    pub token: String,
+    pub password: String,
+}
+
 /// `POST /api/auth/switch-workspace`.
 #[derive(Deserialize)]
 pub struct SwitchBody {
@@ -84,6 +102,38 @@ pub async fn logout(
     }
     let clear = session::clear_session_cookie(state.cookie_secure)?;
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, clear)]).into_response())
+}
+
+/// `202`, whether or not the email is registered: a reset link is mailed if it is.
+pub async fn forgot_password(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<ForgotBody>,
+) -> Result<StatusCode, ApiError> {
+    auth::request_password_reset(
+        &state.deps,
+        ForgotPasswordInput {
+            email: body.email,
+            lang: body.lang,
+        },
+    )
+    .await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// `204`: the password is set and every session of the user is ended; nobody is signed in.
+pub async fn reset_password(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<ResetBody>,
+) -> Result<StatusCode, ApiError> {
+    auth::reset_password(
+        &state.deps,
+        ResetPasswordInput {
+            token: body.token,
+            password: body.password,
+        },
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `200` with the signed-in user.

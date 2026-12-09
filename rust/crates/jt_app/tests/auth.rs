@@ -523,3 +523,292 @@ async fn ctx_for_builds_the_member_context_and_refuses_strangers() {
     let e = auth::ctx_for(&principal, ws_b, now).unwrap_err();
     assert_eq!(e.code, ErrorCode::Forbidden);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Password recovery
+// ---------------------------------------------------------------------------------------------
+
+mod password_reset {
+    use super::*;
+    use jt_app::ports::connectors::{ACCOUNT_MAIL_SCOPE, AccountMailbox, SendReceipt};
+    use jt_app::usecases::auth::{
+        ForgotPasswordInput, RESET_LIFETIME, RESET_PER_USER, ResetPasswordInput,
+    };
+    use jt_connector::{MailTls, Provider};
+    use jt_testkit::fakes::{
+        ConnectorCall, FakeAppConfig, HostCall, RecordingTenantHosts, ScriptedConnector,
+        ScriptedRegistry,
+    };
+
+    const NEW_PASSWORD: &str = "a brand new password";
+
+    fn mailbox() -> AccountMailbox {
+        AccountMailbox {
+            smtp_host: "smtp.example.com".into(),
+            smtp_port: 465,
+            tls: MailTls::Implicit,
+            username: "noreply@jeeta.example".into(),
+            password: "app-password".into(),
+            from_address: "noreply@jeeta.example".into(),
+            from_name: "Jeeta".into(),
+        }
+    }
+
+    struct Mailed {
+        w: World,
+        mail: Arc<ScriptedConnector>,
+        hosts: RecordingTenantHosts,
+    }
+
+    /// A world with the account mailbox configured, and a registered owner.
+    async fn mailed(tokens: &[&str]) -> Mailed {
+        let mut w = World::new(tokens);
+        let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
+        let hosts = RecordingTenantHosts::new();
+        w.deps.apps = Arc::new(FakeAppConfig {
+            account_mailbox: Some(mailbox()),
+            ..FakeAppConfig::default()
+        });
+        w.deps.connectors = Arc::new(ScriptedRegistry::new().with_connector(Arc::clone(&mail)));
+        w.deps.hosts = Arc::new(hosts.clone());
+        auth::register(&w.deps, input("owner@example.com", "Acme"))
+            .await
+            .unwrap();
+        Mailed { w, mail, hosts }
+    }
+
+    fn forgot(email: &str) -> ForgotPasswordInput {
+        ForgotPasswordInput {
+            email: email.into(),
+            lang: None,
+        }
+    }
+
+    fn sent(
+        mail: &ScriptedConnector,
+    ) -> Vec<(WorkspaceId, jt_app::ports::connectors::MailMessage)> {
+        mail.calls()
+            .into_iter()
+            .filter_map(|c| match c {
+                ConnectorCall::SendMail {
+                    workspace_id,
+                    message,
+                    ..
+                } => Some((workspace_id, message)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Waits (briefly) for the mail task to send `n` mails.
+    async fn wait_for(mail: &ScriptedConnector, n: usize) {
+        for _ in 0..200 {
+            if sent(mail).len() >= n {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        panic!("expected {n} mails, got {}", sent(mail).len());
+    }
+
+    fn receipt() -> Result<SendReceipt, jt_connector::ConnectorError> {
+        Ok(SendReceipt {
+            provider_id: "smtp-1".into(),
+            cost_minor: None,
+        })
+    }
+
+    #[tokio::test]
+    async fn a_reset_link_is_mailed_and_sets_a_new_password_once() {
+        let m = mailed(&["Ab1-", "session-1", "reset-token-1"]).await;
+        m.mail.push_mail(receipt());
+        auth::request_password_reset(&m.w.deps, forgot("  Owner@Example.com "))
+            .await
+            .unwrap();
+        wait_for(&m.mail, 1).await;
+
+        let mails = sent(&m.mail);
+        let (scope, message) = &mails[0];
+        assert_eq!(*scope, ACCOUNT_MAIL_SCOPE);
+        assert_eq!(message.to, "owner@example.com");
+        assert_eq!(message.subject, "Jeeta parola sıfırlama");
+        assert!(
+            message.text.contains("/reset-password?token=reset-token-1"),
+            "{}",
+            message.text
+        );
+        assert!(message.auto_submitted);
+        assert_eq!(message.from_name.as_deref(), Some("Jeeta"));
+        assert_eq!(
+            m.hosts.calls(),
+            [HostCall::Allow(
+                ACCOUNT_MAIL_SCOPE,
+                "smtp.example.com:465".into()
+            )]
+        );
+
+        let s = m.w.uow.snapshot();
+        assert_eq!(s.password_resets.len(), 1);
+        let row = &s.password_resets[0];
+        assert_eq!(row.token_hash, hash_token("reset-token-1"));
+        assert_eq!(row.expires_at, T0 + RESET_LIFETIME);
+        assert_eq!(row.used_at, None);
+
+        let later = m.w.at(T0 + Duration::minutes(5));
+        auth::reset_password(
+            &later,
+            ResetPasswordInput {
+                token: "reset-token-1".into(),
+                password: NEW_PASSWORD.into(),
+            },
+        )
+        .await
+        .unwrap();
+
+        // The new password works, the old one does not, and the old session is ended.
+        assert_eq!(
+            err(auth::login(&later, login("owner@example.com", PASSWORD)).await).code,
+            ErrorCode::Unauthenticated
+        );
+        assert_eq!(
+            err(auth::resolve_session(&later, "session-1").await).code,
+            ErrorCode::Unauthenticated
+        );
+        let s = m.w.uow.snapshot();
+        assert_eq!(s.users[0].password_hash, format!("plain:{NEW_PASSWORD}"));
+        assert_eq!(
+            s.password_resets[0].used_at,
+            Some(T0 + Duration::minutes(5))
+        );
+
+        // The link works once.
+        let again = err(auth::reset_password(
+            &later,
+            ResetPasswordInput {
+                token: "reset-token-1".into(),
+                password: "yet another password".into(),
+            },
+        )
+        .await);
+        assert_eq!(again.code, ErrorCode::Validation);
+        assert_eq!(again.details, json!({ "field": "token" }));
+    }
+
+    #[tokio::test]
+    async fn the_mail_is_in_english_when_the_panel_is() {
+        let m = mailed(&["Ab1-", "session-1", "reset-token-1"]).await;
+        m.mail.push_mail(receipt());
+        auth::request_password_reset(
+            &m.w.deps,
+            ForgotPasswordInput {
+                email: "owner@example.com".into(),
+                lang: Some("en".into()),
+            },
+        )
+        .await
+        .unwrap();
+        wait_for(&m.mail, 1).await;
+        assert_eq!(sent(&m.mail)[0].1.subject, "Reset your Jeeta password");
+    }
+
+    #[tokio::test]
+    async fn an_unknown_email_is_answered_alike_and_mails_nothing() {
+        let m = mailed(&["Ab1-", "session-1", "reset-token-1"]).await;
+        auth::request_password_reset(&m.w.deps, forgot("nobody@example.com"))
+            .await
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        assert!(sent(&m.mail).is_empty());
+        assert!(m.w.uow.snapshot().password_resets.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_malformed_email_is_a_validation_error() {
+        let m = mailed(&["Ab1-", "session-1"]).await;
+        let e = err(auth::request_password_reset(&m.w.deps, forgot("not an email")).await);
+        assert_eq!(e.code, ErrorCode::Validation);
+        assert_eq!(e.details, json!({ "field": "email" }));
+    }
+
+    #[tokio::test]
+    async fn without_an_account_mailbox_every_request_is_unavailable() {
+        let w = World::new(&["Ab1-", "session-1"]);
+        auth::register(&w.deps, input("owner@example.com", "Acme"))
+            .await
+            .unwrap();
+        for email in ["owner@example.com", "nobody@example.com"] {
+            let e = err(auth::request_password_reset(&w.deps, forgot(email)).await);
+            assert_eq!(e.code, ErrorCode::UpstreamUnavailable, "{email}");
+        }
+        assert!(w.uow.snapshot().password_resets.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_user_gets_at_most_three_links_an_hour() {
+        let m = mailed(&["Ab1-", "session-1", "r1", "r2", "r3", "r4", "r5"]).await;
+        for _ in 0..RESET_PER_USER + 1 {
+            m.mail.push_mail(receipt());
+            auth::request_password_reset(&m.w.deps, forgot("owner@example.com"))
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            m.w.uow.snapshot().password_resets.len() as u64,
+            RESET_PER_USER
+        );
+        // An hour later the window is free again.
+        let later = m.w.at(T0 + Duration::hours(1) + Duration::seconds(1));
+        auth::request_password_reset(&later, forgot("owner@example.com"))
+            .await
+            .unwrap();
+        assert_eq!(
+            m.w.uow.snapshot().password_resets.len() as u64,
+            RESET_PER_USER + 1
+        );
+    }
+
+    #[tokio::test]
+    async fn an_expired_link_and_a_short_password_are_refused() {
+        let m = mailed(&["Ab1-", "session-1", "reset-token-1", "session-2"]).await;
+        m.mail.push_mail(receipt());
+        auth::request_password_reset(&m.w.deps, forgot("owner@example.com"))
+            .await
+            .unwrap();
+
+        let short = err(auth::reset_password(
+            &m.w.deps,
+            ResetPasswordInput {
+                token: "reset-token-1".into(),
+                password: "short".into(),
+            },
+        )
+        .await);
+        assert_eq!(short.details, json!({ "field": "password" }));
+
+        let expired = m.w.at(T0 + RESET_LIFETIME);
+        let e = err(auth::reset_password(
+            &expired,
+            ResetPasswordInput {
+                token: "reset-token-1".into(),
+                password: NEW_PASSWORD.into(),
+            },
+        )
+        .await);
+        assert_eq!(e.details, json!({ "field": "token" }));
+        for token in ["", "unknown-token"] {
+            let e = err(auth::reset_password(
+                &m.w.deps,
+                ResetPasswordInput {
+                    token: token.into(),
+                    password: NEW_PASSWORD.into(),
+                },
+            )
+            .await);
+            assert_eq!(e.details, json!({ "field": "token" }), "{token:?}");
+        }
+        // The password is unchanged.
+        auth::login(&m.w.deps, login("owner@example.com", PASSWORD))
+            .await
+            .unwrap();
+    }
+}

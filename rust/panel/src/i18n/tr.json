@@ -723,7 +723,8 @@
     "submit": "Giriş yap",
     "invalid": "E-posta ya da parola hatalı.",
     "noAccount": "Hesabınız yok mu?",
-    "registerLink": "Kayıt olun"
+    "registerLink": "Kayıt olun",
+    "forgotLink": "Parolamı unuttum"
   },
   "register": {
     "title": "Kayıt ol",
@@ -731,6 +732,23 @@
     "submit": "Hesap oluştur",
     "haveAccount": "Zaten hesabınız var mı?",
     "loginLink": "Giriş yapın"
+  },
+  "passwordReset": {
+    "forgotTitle": "Parolamı unuttum",
+    "forgotDescription": "Hesabınızın e-posta adresini yazın; parolanızı sıfırlamanız için bir bağlantı gönderelim.",
+    "forgotSubmit": "Sıfırlama bağlantısı gönder",
+    "sent": "{{email}} adresi kayıtlıysa bir sıfırlama bağlantısı gönderdik. Gelen kutunuzu (ve spam klasörünü) kontrol edin; bağlantı 30 dakika geçerlidir.",
+    "unavailable": "E-postayla parola sıfırlama bu sunucuda henüz açık değil. Lütfen yöneticinize başvurun.",
+    "backToLogin": "Giriş sayfasına dön",
+    "resetTitle": "Yeni parola belirleyin",
+    "resetDescription": "Hesabınız için yeni bir parola seçin. Ardından bütün cihazlarda yeniden giriş yapmanız gerekir.",
+    "newPassword": "Yeni parola",
+    "confirmPassword": "Parolayı tekrar yazın",
+    "resetSubmit": "Parolayı değiştir",
+    "mismatch": "İki parola aynı değil.",
+    "done": "Parolanız değiştirildi. Yeni parolanızla giriş yapabilirsiniz.",
+    "invalidLink": "Bu sıfırlama bağlantısı geçersiz ya da süresi dolmuş. Bağlantılar 30 dakika geçerlidir ve yalnızca bir kez kullanılabilir.",
+    "requestNew": "Yeni bir bağlantı isteyin"
   },
   "invite": {
     "title": "Daveti kabul et",

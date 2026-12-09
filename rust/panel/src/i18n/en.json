@@ -723,7 +723,8 @@
     "submit": "Sign in",
     "invalid": "The email or password is wrong.",
     "noAccount": "No account yet?",
-    "registerLink": "Sign up"
+    "registerLink": "Sign up",
+    "forgotLink": "Forgot your password?"
   },
   "register": {
     "title": "Sign up",
@@ -731,6 +732,23 @@
     "submit": "Create account",
     "haveAccount": "Already have an account?",
     "loginLink": "Sign in"
+  },
+  "passwordReset": {
+    "forgotTitle": "Forgot your password",
+    "forgotDescription": "Enter your account's email address and we will send you a link to reset your password.",
+    "forgotSubmit": "Send the reset link",
+    "sent": "If {{email}} is registered, we sent it a reset link. Check your inbox (and spam folder); the link works for 30 minutes.",
+    "unavailable": "Password reset by email is not available on this server yet. Please contact your administrator.",
+    "backToLogin": "Back to sign in",
+    "resetTitle": "Choose a new password",
+    "resetDescription": "Choose a new password for your account. You will then need to sign in again on every device.",
+    "newPassword": "New password",
+    "confirmPassword": "Repeat the password",
+    "resetSubmit": "Change password",
+    "mismatch": "The two passwords do not match.",
+    "done": "Your password was changed. You can now sign in with your new password.",
+    "invalidLink": "This reset link is invalid or has expired. Links work for 30 minutes and only once.",
+    "requestNew": "Ask for a new link"
   },
   "invite": {
     "title": "Accept invite",

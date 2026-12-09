@@ -173,6 +173,7 @@ fn tenant_tables_are_read_from_the_migrations() {
     for t in [
         "users",
         "sessions",
+        "password_resets",
         "platform_operators",
         "platform_sessions",
         "m4_grandfathered_manifest",

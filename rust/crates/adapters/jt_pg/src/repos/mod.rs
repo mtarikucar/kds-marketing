@@ -42,6 +42,7 @@ mod oauth_pending;
 mod operators;
 mod outbound_jobs;
 mod outreach;
+mod password_resets;
 mod policies;
 mod probe_runs;
 mod prospects;

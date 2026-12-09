@@ -245,8 +245,8 @@ async fn studio_exact_catalog_and_gate_set() {
     // and the content studio's edit documents, their log, runs, models and model settings of
     // 0058_content_studio, and the MCP endpoint's OAuth requests, grants, codes and tokens of
     // 0064_mcp_oauth, and the design module's parts, versions, files and work orders of
-    // 0067_designs.
-    assert_eq!(all_tables.len(), 132);
+    // 0067_designs, and the password reset links of 0068_password_resets.
+    assert_eq!(all_tables.len(), 133);
 
     // All 33 Studio tables are tenant-scoped, including intelligence, productions, the brand
     // tokens and the content studio's.
@@ -1357,6 +1357,14 @@ fn all_connector_write_sites_have_reservation_paths() {
             "ask_shop".into(),
             "call_tool".into(),
         ),
+        // A password reset link: free mail through the platform's own account mailbox, capped
+        // per user and in total per rolling hour where it is asked for (`count_created_since`,
+        // below).
+        (
+            "crates/jt_app/src/usecases/auth.rs".into(),
+            "request_password_reset".into(),
+            "send".into(),
+        ),
     ]);
     assert_eq!(
         found, expected,
@@ -1377,6 +1385,7 @@ fn all_connector_write_sites_have_reservation_paths() {
         ("inbox/notices.rs", "queue_in", "count_since"),
         ("inbox/autoreply/orders.rs", "decide", "orders_since"),
         ("inbox/autoreply/orders.rs", "decide", "order_insert"),
+        ("auth.rs", "request_password_reset", "count_created_since"),
     ] {
         let ast = syntax(&format!("crates/jt_app/src/usecases/{file}"));
         let funcs = functions(&ast);

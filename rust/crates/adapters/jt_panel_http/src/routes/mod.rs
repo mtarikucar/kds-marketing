@@ -254,6 +254,8 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/auth/login"),
     ("POST", "/api/auth/logout"),
     ("GET", "/api/auth/me"),
+    ("POST", "/api/auth/forgot-password"),
+    ("POST", "/api/auth/reset-password"),
     ("GET", "/api/oauth/requests/{handle}"),
     ("POST", "/api/oauth/requests/{handle}/decision"),
     ("POST", "/api/auth/switch-workspace"),
@@ -1448,6 +1450,18 @@ pub fn api_routes() -> Vec<ApiRoute> {
         api_route("POST", "/auth/login", "auth.login", auth::login),
         api_route("POST", "/auth/logout", "auth.logout", auth::logout),
         api_route("GET", "/auth/me", "auth.me", auth::me),
+        api_route(
+            "POST",
+            "/auth/forgot-password",
+            "auth.forgot_password",
+            auth::forgot_password,
+        ),
+        api_route(
+            "POST",
+            "/auth/reset-password",
+            "auth.reset_password",
+            auth::reset_password,
+        ),
         api_route(
             "GET",
             "/oauth/requests/{handle}",

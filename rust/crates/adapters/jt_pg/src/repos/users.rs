@@ -74,4 +74,17 @@ impl UserRepo for PgUserRepos {
         }
         Ok(())
     }
+
+    async fn set_password_hash(&mut self, id: UserId, password_hash: &str) -> Result<(), AppError> {
+        let done = sqlx::query("update users set password_hash = $2 where id = $1")
+            .bind(id.as_uuid())
+            .bind(password_hash)
+            .execute(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "set password hash"))?;
+        if done.rows_affected() == 0 {
+            return Err(AppError::not_found("user not found"));
+        }
+        Ok(())
+    }
 }

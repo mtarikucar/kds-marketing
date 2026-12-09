@@ -4,6 +4,11 @@
 //! A session token is [`SESSION_TOKEN_BYTES`] random bytes (base64url) handed to the client once;
 //! only its [`hash_token`] is stored. A session lasts [`SESSION_LIFETIME`] from the moment it is
 //! opened.
+//!
+//! A person who forgot their password asks for a reset link ([`request_password_reset`]); it is
+//! mailed from the platform's own mailbox (`PlatformAppConfig::account_mailbox`) and sets a new
+//! password once ([`reset_password`]). The link's token is [`RESET_TOKEN_BYTES`] random bytes,
+//! stored only as its [`hash_token`], and lives [`RESET_LIFETIME`].
 
 use std::fmt;
 
@@ -19,7 +24,8 @@ use time::{Duration, OffsetDateTime};
 use super::{Deps, action, hash_token, invalid, required};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
-use crate::ports::{MembershipView, SessionRow, UserRepos, UserRow};
+use crate::ports::connectors::{ACCOUNT_MAIL_SCOPE, MailMessage};
+use crate::ports::{MembershipView, PasswordResetRow, SessionRow, UserRepos, UserRow};
 
 /// How long a session lasts from the moment it is opened.
 pub const SESSION_LIFETIME: Duration = Duration::days(30);
@@ -27,6 +33,17 @@ pub const SESSION_LIFETIME: Duration = Duration::days(30);
 pub const MIN_PASSWORD_CHARS: usize = 10;
 /// Random bytes in a session token.
 pub const SESSION_TOKEN_BYTES: usize = 32;
+/// How long a password reset link works from the moment it is mailed.
+pub const RESET_LIFETIME: Duration = Duration::minutes(30);
+/// Random bytes in a password reset token.
+pub const RESET_TOKEN_BYTES: usize = 32;
+/// The most reset links one user is mailed within [`RESET_WINDOW`]; more requests are answered
+/// alike and mail nothing.
+pub const RESET_PER_USER: u64 = 3;
+/// The most reset links the platform mails within [`RESET_WINDOW`], everybody's together.
+pub const RESET_TOTAL: u64 = 100;
+/// The window the reset caps count in.
+pub const RESET_WINDOW: Duration = Duration::hours(1);
 
 /// Random bytes behind a workspace slug's suffix: three bytes are four base64url characters.
 const SLUG_SUFFIX_BYTES: usize = 3;
@@ -43,6 +60,8 @@ const INVALID_CREDENTIALS: &str = "invalid credentials";
 const INVALID_SESSION: &str = "the session is invalid or has expired";
 const NOT_A_MEMBER: &str = "not an active member of this workspace";
 const EMAIL_TAKEN: &str = "email is already registered";
+/// The single answer to an unknown, expired or spent reset token.
+const INVALID_RESET: &str = "the reset link is invalid or has expired";
 
 // ---------------------------------------------------------------------------------------------
 // Inputs and outputs
@@ -79,6 +98,31 @@ impl fmt::Debug for LoginInput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LoginInput")
             .field("email", &self.email)
+            .field("password", &"***")
+            .finish()
+    }
+}
+
+/// What asking for a password reset link takes.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ForgotPasswordInput {
+    pub email: String,
+    /// The panel's language (`tr` or `en`), the mail's language; anything else is Turkish.
+    pub lang: Option<String>,
+}
+
+/// What setting a new password through a reset link takes. `Debug` masks both.
+#[derive(Clone, Deserialize)]
+pub struct ResetPasswordInput {
+    /// The plaintext token from the link.
+    pub token: String,
+    pub password: String,
+}
+
+impl fmt::Debug for ResetPasswordInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResetPasswordInput")
+            .field("token", &"***")
             .field("password", &"***")
             .finish()
     }
@@ -335,6 +379,205 @@ pub fn ctx_for(
     })
 }
 
+/// Mails a password reset link to the user with this email, if there is one.
+///
+/// The answer never says whether the email is registered: an unknown email, and a user who has
+/// had [`RESET_PER_USER`] links within [`RESET_WINDOW`] (or the platform [`RESET_TOTAL`]), get the
+/// same `Ok` and no mail. The mail is sent after the answer, in a task of its own, so the
+/// answer's timing does not tell either. A malformed email is `VALIDATION` (`details.field =
+/// "email"`), and a server whose account mailbox or public address is not configured answers
+/// `UPSTREAM_UNAVAILABLE` for every email alike.
+///
+/// The link is `{public base URL}/reset-password?token=…`; only the token's hash is stored, with
+/// `expires_at = now + RESET_LIFETIME`.
+pub async fn request_password_reset(
+    deps: &Deps,
+    input: ForgotPasswordInput,
+) -> Result<(), AppError> {
+    let email = Email::parse(&input.email).map_err(|e| invalid("email", &e.to_string()))?;
+    let (Some(mailbox), Some(base)) = (deps.apps.account_mailbox(), deps.apps.public_base_url())
+    else {
+        tracing::warn!("a password reset was asked for, but account mail is not configured");
+        return Err(account_mail_unavailable());
+    };
+    let Some(sender) = deps.connectors.mail_sender(jt_connector::Provider::Mail) else {
+        tracing::warn!("a password reset was asked for, but no mail sender is registered");
+        return Err(account_mail_unavailable());
+    };
+
+    let now = deps.clock.now();
+    let mut repos = deps.uow.user().await?;
+    let Some(user) = repos.users().find_by_email(&email).await? else {
+        return Ok(());
+    };
+    let since = now - RESET_WINDOW;
+    if repos
+        .password_resets()
+        .count_created_since(Some(user.id), since)
+        .await?
+        >= RESET_PER_USER
+    {
+        tracing::info!("a password reset was refused: the user's hourly cap is reached");
+        return Ok(());
+    }
+    if repos
+        .password_resets()
+        .count_created_since(None, since)
+        .await?
+        >= RESET_TOTAL
+    {
+        tracing::warn!("a password reset was refused: the platform's hourly cap is reached");
+        return Ok(());
+    }
+    let token = deps.tokens.token(RESET_TOKEN_BYTES);
+    let id = deps.ids.uuid();
+    repos
+        .password_resets()
+        .insert(PasswordResetRow {
+            id,
+            user_id: user.id,
+            token_hash: hash_token(&token),
+            created_at: now,
+            expires_at: now + RESET_LIFETIME,
+            used_at: None,
+        })
+        .await?;
+    repos.commit().await?;
+
+    let mut link = base;
+    link.set_path("/reset-password");
+    link.set_query(None);
+    link.set_fragment(None);
+    link.query_pairs_mut().append_pair("token", &token);
+    let english = input.lang.as_deref().is_some_and(|l| l.starts_with("en"));
+    let domain = mailbox
+        .from_address
+        .rsplit_once('@')
+        .map_or("jeeta.invalid", |(_, d)| d)
+        .to_owned();
+    let message = MailMessage {
+        to: user.email.as_str().to_owned(),
+        subject: reset_subject(english).to_owned(),
+        text: reset_text(english, &user.display_name, link.as_str()),
+        message_id: format!("<reset.{id}@{domain}>"),
+        in_reply_to: None,
+        references: Vec::new(),
+        attachments: Vec::new(),
+        from_name: Some(mailbox.from_name.clone()),
+        list_unsubscribe: None,
+        attachment_files: Vec::new(),
+        auto_submitted: true,
+        notice_marker: None,
+    };
+    let hosts = deps.hosts.clone();
+    tokio::spawn(async move {
+        if let Err(e) = hosts.allow(ACCOUNT_MAIL_SCOPE, &mailbox.egress_host()) {
+            tracing::error!(
+                code = e.code.as_str(),
+                "the account mailbox's host was refused"
+            );
+            return;
+        }
+        match sender
+            .send(ACCOUNT_MAIL_SCOPE, &mailbox.credential(), message)
+            .await
+        {
+            Ok(_) => tracing::info!("a password reset link was mailed"),
+            Err(e) => tracing::error!(error = %e, "a password reset link could not be mailed"),
+        }
+    });
+    Ok(())
+}
+
+/// Sets a new password with the reset link's token, and signs the user out everywhere.
+///
+/// The password needs at least [`MIN_PASSWORD_CHARS`] characters (`VALIDATION`, `details.field =
+/// "password"`). An unknown, expired (`expires_at` not after now) or spent token is `VALIDATION`
+/// with `details.field = "token"`, always with the same message. One user-level transaction
+/// replaces the password hash, spends every open link of the user (this one included) and
+/// revokes every live session of theirs; no session is opened, so the person signs in again.
+pub async fn reset_password(deps: &Deps, input: ResetPasswordInput) -> Result<(), AppError> {
+    if input.password.chars().count() < MIN_PASSWORD_CHARS {
+        return Err(invalid(
+            "password",
+            &format!("password must be at least {MIN_PASSWORD_CHARS} characters"),
+        ));
+    }
+    let token = input.token.trim();
+    if token.is_empty() || token.len() > 256 {
+        return Err(invalid_reset());
+    }
+    // Hashing is slow and needs no connection, so it runs before the transaction opens.
+    let password_hash = deps.hasher.hash(&input.password).await?;
+    let now = deps.clock.now();
+    let mut repos = deps.uow.user().await?;
+    let reset = repos
+        .password_resets()
+        .find_by_token_hash(&hash_token(token))
+        .await?
+        .ok_or_else(invalid_reset)?;
+    if reset.used_at.is_some() || reset.expires_at <= now {
+        return Err(invalid_reset());
+    }
+    // Spending is conditional on `used_at` being unset, so of two racing resets one spends none.
+    if repos
+        .password_resets()
+        .spend_all_for_user(reset.user_id, now)
+        .await?
+        == 0
+    {
+        return Err(invalid_reset());
+    }
+    repos
+        .users()
+        .set_password_hash(reset.user_id, &password_hash)
+        .await?;
+    repos
+        .sessions()
+        .revoke_all_for_user(reset.user_id, now)
+        .await?;
+    repos.commit().await?;
+    tracing::info!("a password was reset through a reset link");
+    Ok(())
+}
+
+fn reset_subject(english: bool) -> &'static str {
+    if english {
+        "Reset your Jeeta password"
+    } else {
+        "Jeeta parola sıfırlama"
+    }
+}
+
+fn reset_text(english: bool, name: &str, link: &str) -> String {
+    let minutes = RESET_LIFETIME.whole_minutes();
+    if english {
+        format!(
+            "Hello {name},\n\n\
+             Someone asked to reset the password of your Jeeta account. To choose a new one, open \
+             this link within {minutes} minutes:\n\n{link}\n\n\
+             The link works once. If you did not ask for this, ignore this email: your password \
+             stays as it is.\n\nJeeta"
+        )
+    } else {
+        format!(
+            "Merhaba {name},\n\n\
+             Jeeta hesabınızın parolasını sıfırlama isteği aldık. Yeni parolanızı belirlemek için \
+             bu bağlantıyı {minutes} dakika içinde açın:\n\n{link}\n\n\
+             Bağlantı yalnızca bir kez çalışır. Bu isteği siz yapmadıysanız bu e-postayı \
+             dikkate almayın: parolanız değişmez.\n\nJeeta"
+        )
+    }
+}
+
+fn account_mail_unavailable() -> AppError {
+    AppError::upstream_unavailable("mail", "password reset by email is not available", None)
+}
+
+fn invalid_reset() -> AppError {
+    invalid("token", INVALID_RESET)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Shared steps
 // ---------------------------------------------------------------------------------------------
@@ -587,6 +830,12 @@ mod tests {
             email: "a@example.com".into(),
             password: "hunter2hunter2".into(),
         };
+        let reset = ResetPasswordInput {
+            token: "secret-token".into(),
+            password: "hunter2hunter2".into(),
+        };
+        assert!(!format!("{reset:?}").contains("hunter2"));
+        assert!(!format!("{reset:?}").contains("secret-token"));
         assert!(!format!("{register:?}").contains("hunter2"));
         assert!(!format!("{login:?}").contains("hunter2"));
     }

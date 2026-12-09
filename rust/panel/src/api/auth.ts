@@ -37,3 +37,30 @@ export function me(options: { redirectOn401?: boolean } = {}): Promise<MeOut> {
 export function switchWorkspace(workspaceId: string): Promise<MeOut> {
   return request('POST', '/api/auth/switch-workspace', { body: { workspace_id: workspaceId } });
 }
+
+export interface ForgotPasswordInput {
+  email: string;
+  /** The panel's language: the reset mail is written in it. */
+  lang?: string;
+}
+
+export interface ResetPasswordInput {
+  token: string;
+  password: string;
+}
+
+/**
+ * `POST /api/auth/forgot-password`: mails a reset link if the email is registered. The answer is
+ * the same either way; a server without an account mailbox answers 503 `UPSTREAM_UNAVAILABLE`.
+ */
+export function forgotPassword(input: ForgotPasswordInput): Promise<void> {
+  return request('POST', '/api/auth/forgot-password', { body: input, redirectOn401: false });
+}
+
+/**
+ * `POST /api/auth/reset-password`: sets the new password with the link's token and ends every
+ * session of the user. An unknown, expired or spent link is a 422 with `details.field = "token"`.
+ */
+export function resetPassword(input: ResetPasswordInput): Promise<void> {
+  return request('POST', '/api/auth/reset-password', { body: input, redirectOn401: false });
+}

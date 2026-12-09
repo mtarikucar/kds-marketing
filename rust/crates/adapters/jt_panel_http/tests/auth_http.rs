@@ -667,3 +667,93 @@ async fn without_panel_dir_everything_else_is_404_json() {
         expect_error(resp, StatusCode::NOT_FOUND, "NOT_FOUND").await;
     }
 }
+
+/// Forgot and reset password: public routes behind the request header; the forgot answer is the
+/// same `202` for a registered and an unknown email, a server without an account mailbox is
+/// `503`, and a bad reset link is a `422` naming the token.
+#[tokio::test]
+async fn forgot_and_reset_password_routes() {
+    use jt_app::ports::connectors::{AccountMailbox, SendReceipt};
+    use jt_connector::{MailTls, Provider};
+    use jt_testkit::fakes::{FakeAppConfig, ScriptedConnector, ScriptedRegistry};
+
+    // Without an account mailbox.
+    let bare = Panel::new().await;
+    let resp = bare
+        .call(post(
+            "/api/auth/forgot-password",
+            None,
+            json!({ "email": "owner@example.com" }),
+        ))
+        .await;
+    expect_error(
+        resp,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "UPSTREAM_UNAVAILABLE",
+    )
+    .await;
+
+    let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
+    mail.push_mail(Ok(SendReceipt {
+        provider_id: "smtp-1".into(),
+        cost_minor: None,
+    }));
+    let p = Panel::with_providers(
+        Arc::new(FakeAppConfig {
+            account_mailbox: Some(AccountMailbox {
+                smtp_host: "smtp.example.com".into(),
+                smtp_port: 465,
+                tls: MailTls::Implicit,
+                username: "noreply@jeeta.example".into(),
+                password: "app-password".into(),
+                from_address: "noreply@jeeta.example".into(),
+                from_name: "Jeeta".into(),
+            }),
+            ..FakeAppConfig::default()
+        }),
+        Arc::new(ScriptedRegistry::new().with_connector(Arc::clone(&mail))),
+    )
+    .await;
+    let resp = p
+        .call(post(
+            "/api/auth/register",
+            None,
+            register_body("owner@example.com", "Acme"),
+        ))
+        .await;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    for email in ["owner@example.com", "nobody@example.com"] {
+        let resp = p
+            .call(post(
+                "/api/auth/forgot-password",
+                None,
+                json!({ "email": email, "lang": "en" }),
+            ))
+            .await;
+        assert_eq!(resp.status(), StatusCode::ACCEPTED, "{email}");
+        assert_eq!(body_text(resp).await, "", "{email}");
+    }
+
+    // The request header is required, as on every mutating route.
+    let resp = p
+        .call(request(
+            Method::POST,
+            "/api/auth/forgot-password",
+            None,
+            None,
+            json!({ "email": "owner@example.com" }).to_string(),
+        ))
+        .await;
+    expect_error(resp, StatusCode::FORBIDDEN, "FORBIDDEN").await;
+
+    let resp = p
+        .call(post(
+            "/api/auth/reset-password",
+            None,
+            json!({ "token": "not-a-real-token", "password": "a brand new password" }),
+        ))
+        .await;
+    let body = expect_error(resp, StatusCode::UNPROCESSABLE_ENTITY, "VALIDATION").await;
+    assert_eq!(body["details"], json!({ "field": "token" }));
+}
