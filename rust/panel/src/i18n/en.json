@@ -1531,7 +1531,7 @@
       "tls": "TLS mode"
     },
     "title": "Connect an account",
-    "description": "Connect your provider accounts to the workspace. For Meta, X, TikTok, LinkedIn and Google you sign in at the provider; for NetGSM you enter your credentials.",
+    "description": "Pick a platform and sign in at the provider; a connected account shows green here.",
     "open": "Connect an account",
     "kindsLabel": "Kind of account to connect",
     "chooseKind": "Choose the kind of account to connect first.",
@@ -1598,7 +1598,51 @@
       "pending": "The credentials were saved; the connection is not verified yet.",
       "toCapabilities": "Go to capabilities",
       "another": "Connect another account"
-    }
+    },
+    "picker": "Platforms you can connect",
+    "groups": {
+      "messages": "Messages and posts",
+      "ads": "Ad accounts",
+      "phone": "Phone, SMS and email",
+      "other": "Other"
+    },
+    "hints": {
+      "instagram": "Posts and comments",
+      "instagram_dm": "DMs in the inbox",
+      "facebook_page": "Posts on your page",
+      "messenger": "Facebook page messages",
+      "whatsapp_cloud": "WhatsApp in the inbox",
+      "tiktok": "Video posts",
+      "tiktok_dm": "TikTok DMs in the inbox",
+      "x": "Posts",
+      "linkedin_page": "Company page posts",
+      "linkedin_member": "Posts on your profile",
+      "meta_ads": "Facebook and Instagram ads",
+      "google_ads": "Search and YouTube ads",
+      "tiktok_ads": "Video ads",
+      "linkedin_ads": "Sponsored content",
+      "x_ads": "Promoted posts",
+      "sms_line": "SMS through NetGSM",
+      "netgsm_pbx": "Calls through NetGSM",
+      "mailbox": "Your own mailbox (SMTP/IMAP)"
+    },
+    "via": "via {{provider}}",
+    "state": {
+      "connected": "Connected",
+      "connectedMany": "{{count}} connected",
+      "attention": "Reconnect",
+      "pending": "Waiting to connect"
+    },
+    "action": {
+      "connect": "Connect",
+      "another": "Add another"
+    },
+    "yours": "Your connected accounts",
+    "yoursHelp": "Tap one to renew its connection.",
+    "back": "All platforms",
+    "signsIn": "You sign in and give access on {{provider}}'s page, then come back here.",
+    "entersCredentials": "You enter the account's details; the connection is tried at once.",
+    "setup": "First setup"
   },
   "oauthCallback": {
     "title": "Account connection",
@@ -4835,7 +4879,7 @@
     "composer": {
       "region": "New post",
       "label": "What shall we post?",
-      "placeholder": "E.g. Bulk gift figures for companies for New Year, TikTok only",
+      "placeholder": "What shall we post? E.g. bulk gift figures for companies for New Year, TikTok only",
       "file": "File",
       "send": "Send",
       "files": "Attached files",
@@ -5137,7 +5181,7 @@
     },
     "empty": {
       "knowledge": "No posts yet. Fill in the knowledge base first so the agents get to know you.",
-      "plain": "No posts yet. Write above what you want to post; the agent prepares the rest.",
+      "plain": "No posts yet. Write below what you want to post; the agent prepares the rest.",
       "you": "Nothing is waiting for you.",
       "showAll": "Show all",
       "stage": "No post at this stage."
