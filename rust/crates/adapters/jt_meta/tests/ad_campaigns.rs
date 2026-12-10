@@ -376,10 +376,15 @@ async fn find_by_name_requires_one_exact_match_and_follows_pages() {
         let req = r.mock.recorded().pop().unwrap();
         assert_auth(&req, TOKEN);
         assert_eq!(req.param("fields"), Some("id,name"));
-        assert_eq!(
-            serde_json::from_str::<Value>(req.param("filtering").unwrap()).unwrap(),
-            json!([{"field":"name","operator":"EQUAL","value":"unique"}])
-        );
+        if level == AdLevel::Creative {
+            // Meta refuses a name filter on ad creatives: they are matched here instead.
+            assert_eq!(req.param("filtering"), None);
+        } else {
+            assert_eq!(
+                serde_json::from_str::<Value>(req.param("filtering").unwrap()).unwrap(),
+                json!([{"field":"name","operator":"EQUAL","value":"unique"}])
+            );
+        }
         r.mock.set(
             "GET",
             &path,

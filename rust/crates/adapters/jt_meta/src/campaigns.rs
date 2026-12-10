@@ -70,13 +70,14 @@ pub(crate) async fn find_by_name(
     let app = c.ads_app()?;
     let token = ads_token(cred)?;
     let filtering = json!([{"field":"name", "operator":"EQUAL", "value":name}]).to_string();
+    // Meta refuses a name filter on ad creatives ("(#100) Filtering field 'name' with
+    // operation 'equal' is not supported"): read them all and match the name below.
+    let mut query = vec![("fields", "id,name")];
+    if level != AdLevel::Creative {
+        query.push(("filtering", filtering.as_str()));
+    }
     let rows = c
-        .graph_pages_checked(
-            &app,
-            token,
-            &[&act(public)?, edge],
-            &[("fields", "id,name"), ("filtering", &filtering)],
-        )
+        .graph_pages_checked(&app, token, &[&act(public)?, edge], &query)
         .await?;
     let mut ids = Vec::new();
     for row in rows {
