@@ -215,3 +215,11 @@ export function platformInbox(now = Date.now()): Record<string, unknown> {
   }
   return answers;
 }
+
+/** Opens the inbox's side drawer (the journey, snooze, consent and blocks) from its header button. */
+export async function openDrawer(name: RegExp | string = /^(Yolculuk|Journey)$/) {
+  const { screen, fireEvent } = await import('@testing-library/react');
+  const button = await screen.findByRole('button', { name });
+  if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
+  return screen.findByTestId('inbox-drawer');
+}

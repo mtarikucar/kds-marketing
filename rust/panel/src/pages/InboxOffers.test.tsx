@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { fireEvent, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockFetch, renderAt } from '@/test/render';
-import { inboxAnswers } from '@/test/inbox';
+import { inboxAnswers, openDrawer } from '@/test/inbox';
 
 it('shows quote amounts in currency minor units and accepts the selected quote', async () => {
   const calls = mockFetch({ ...inboxAnswers,
@@ -10,6 +10,7 @@ it('shows quote amounts in currency minor units and accepts the selected quote',
     'POST /api/inbox/quotes/quote-jpy/accept': {},
   });
   renderAt('/inbox?person=person-1');
+  await openDrawer();
   await userEvent.click(await screen.findByRole('button', { name: /Teklifler/ }));
   expect(await screen.findByText(/1\.200/)).toBeVisible();
   expect(screen.queryByRole('link', { name: 'asset:offer' })).not.toBeInTheDocument();
@@ -23,6 +24,7 @@ it('sends a quote using the shared input and shows uncertain delivery separately
     'POST /api/inbox/journeys/journey-1/quotes': { quote: { id: 'quote-1' }, delivery: { message_id: 'msg-1', state: 'unknown' } },
   });
   renderAt('/inbox?person=person-1');
+  await openDrawer();
   await userEvent.click(await screen.findByRole('button', { name: /Teklifler/ }));
   const form = await screen.findByRole('form', { name: 'Teklif gönder' });
   const user = userEvent.setup();
@@ -45,6 +47,7 @@ it('books internal appointments and keeps notification refusal visible', async (
     'POST /api/inbox/journeys/journey-1/appointments': { appointment: { id: 'appointment-1' }, reminder: {}, notification: { state: 'refused', message_id: null } },
   });
   renderAt('/inbox?person=person-1');
+  await openDrawer();
   await userEvent.click(await screen.findByRole('button', { name: /Randevular/ }));
   const form = await screen.findByRole('form', { name: 'Randevu oluştur' });
   const user = userEvent.setup();
@@ -68,6 +71,7 @@ it.each(['cancel', 'held'])('loads existing appointments and performs %s after n
     [`POST /api/inbox/appointments/appointment-1/${action}`]: { ...appointment, state: action === 'held' ? 'held' : 'cancelled' },
   });
   renderAt('/inbox?person=person-1');
+  await openDrawer();
   await userEvent.click(await screen.findByRole('button', { name: /Randevular/ }));
   await userEvent.click(await screen.findByRole('button', { name: action === 'held' ? 'Görüşme yapıldı' : 'Randevuyu iptal et' }));
   await waitFor(() => expect(calls.some(c => c.path.endsWith(`/appointment-1/${action}`))).toBe(true));

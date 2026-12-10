@@ -3,6 +3,7 @@ import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, CornerUpLeft, PanelRight, Search } from 'lucide-react';
+import type { InboxPlatform } from '@/api/types';
 import * as api from '@/api/inbox';
 import type { InboxConversationRow, InboxPageOut } from '@/api/types';
 import { useSession } from '@/auth/useSession';
@@ -10,12 +11,12 @@ import { kindLabel } from '@/lib/capabilities';
 import { personName } from '@/lib/people';
 import { can } from '@/lib/roles';
 import { QueryState } from '@/components/QueryState';
-import { Badge, Button, Callout, cn, Disclosure, Input } from '@/components/ui';
+import { Badge, Button, Callout, cn, Disclosure, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Input } from '@/components/ui';
 import { InboxCompliance } from './InboxCompliance';
 import { InboxErasure } from './InboxErasure';
 import { InboxConversation } from './InboxConversation';
 import { InboxJourneyPanel } from './InboxJourneyPanel';
-import { Deadline, conversationClass, journeyClass, useInboxKey } from './InboxShared';
+import { Deadline, InboxDrawer, conversationClass, useInboxKey } from './InboxShared';
 import { PersonMessage } from './inbox/PersonMessage';
 import { previewLine } from './inbox/MessageFiles';
 import { ALL_PLATFORMS, platformIcon, platformName, platformOf } from './inbox/platforms';
@@ -168,9 +169,70 @@ function ConversationLink({ row, showPlatform = false }: { row: InboxConversatio
   );
 }
 
-const JOURNEY_PANE_KEY = 'jeeta.inbox.journeyPane';
-function readJourneyPane(): boolean {
-  try { return window.localStorage.getItem(JOURNEY_PANE_KEY) !== 'closed'; } catch { return true; }
+/**
+ * The platform filter of the list: the chosen platform with its mark, opening a menu of "Tümü"
+ * and the platforms the server names, in its order. A platform not connected says so.
+ */
+function PlatformFilter({
+  platform,
+  entries,
+  known,
+  failed,
+  onRetry,
+  onChoose,
+}: {
+  platform: string;
+  entries: string[];
+  known: InboxPlatform[];
+  failed: boolean;
+  onRetry: () => void;
+  onChoose: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+  const Current = platformIcon(platform);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          size="sm"
+          variant="outline"
+          data-tour="inbox-platforms"
+          data-testid="platform-filter"
+          aria-label={`${t('inbox.platformFilter')}: ${platformName(t, platform)}`}
+          className="h-7 min-w-0 gap-1.5 px-2 text-xs font-medium text-foreground"
+        >
+          <Current className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="truncate">{platformName(t, platform)}</span>
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" aria-label={t('inbox.platforms')} className="max-h-[60dvh] min-w-[13rem] overflow-y-auto">
+        {entries.map((value) => {
+          const Icon = platformIcon(value);
+          const disconnected = value !== ALL_PLATFORMS && !known.find((p) => p.platform === value)?.connected;
+          return (
+            <DropdownMenuCheckboxItem
+              key={value}
+              data-testid="platform"
+              checked={platform === value}
+              onSelect={() => onChoose(value)}
+              className={cn('gap-2', disconnected && 'text-muted-foreground')}
+            >
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{platformName(t, value)}</span>
+              {disconnected && <span className="ms-auto ps-3 text-[11px]"><span className="sr-only"> (</span>{t('inbox.platformNotConnected')}<span className="sr-only">)</span></span>}
+            </DropdownMenuCheckboxItem>
+          );
+        })}
+        {failed && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={onRetry}>{t('inbox.platformsRetry')}</DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 export function InboxPage() {
@@ -187,12 +249,23 @@ export function InboxPage() {
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [queueExpanded, setQueueExpanded] = useState(false);
-  const [journeyPane, setJourneyPane] = useState(readJourneyPane);
-  const toggleJourneyPane = () => setJourneyPane((open) => {
-    try { window.localStorage.setItem(JOURNEY_PANE_KEY, open ? 'closed' : 'open'); } catch { /* per-viewer convenience only */ }
-    return !open;
+  const [drawer, setDrawer] = useState(false);
+  // The inbox fills the window under the app's header, whose height changes on a phone (it wraps),
+  // so only the messages scroll and the composer stays at the bottom like a chat app.
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const fit = () => {
+      const top = Math.round(el.getBoundingClientRect().top + window.scrollY);
+      if (top > 0) el.style.height = `calc(100dvh - ${top}px)`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
   });
   useEffect(() => setQueueExpanded(false), [conversationId, params.get('person'), params.get('task')]);
+  useEffect(() => setDrawer(false), [params.get('person'), params.get('task')]);
   /** Sets (or, with null, removes) one of the list's search parameters, keeping the others. */
   const setListParam = (name: (typeof LIST_PARAMS)[number], value: string | null) =>
     setParams((previous) => {
@@ -221,13 +294,6 @@ export function InboxPage() {
     // Runs when the verdict changes; setListParam is rebuilt every render and needs no watching.
     if (unknownPlatform) setListParam('platform', null);
   }, [unknownPlatform]);
-  // On a phone the platforms are a strip that scrolls sideways: the chosen one is brought into it
-  // (after a reload or a link to a platform far along the strip).
-  const chosenPlatform = useRef<HTMLButtonElement>(null);
-  const platformsLoaded = platforms.isSuccess;
-  useEffect(() => {
-    chosenPlatform.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [platform, platformsLoaded]);
   const queryClient = useQueryClient();
   const listQuery = { queue: waiting ? 'ours' : 'all', platform: platform === ALL_PLATFORMS ? undefined : platform, order: 'latest' } as const;
   const listKey = [...key, 'conversations', 'latest', platform, listQuery.queue];
@@ -323,7 +389,7 @@ export function InboxPage() {
   const listTitle = search.trim() ? t('inbox.search') : approvalsOpen ? t('inbox.public.approvals') : platformName(t, platform);
   const listHidden = hasSelection && !queueExpanded;
   return (
-    <div className="flex min-w-0 flex-col lg:h-[calc(100dvh-61px)] lg:min-h-[36rem]">
+    <div ref={frame} className="flex h-[calc(100dvh-61px)] min-h-[30rem] min-w-0 flex-col">
       <TourHere tour="inbox" {...pageShown(rows)} />
       <header className="flex min-w-0 flex-wrap items-center gap-3 border-b border-border px-4 py-2.5">
         <h1 className="font-display text-xl font-medium">{t('inbox.title')}</h1>
@@ -334,57 +400,33 @@ export function InboxPage() {
         </label>
         <div className="ms-auto flex items-center gap-1">
           {manage && <Button asChild size="sm" variant="ghost"><Link to="/inbox/merges">{t('inbox.merges.title')}</Link></Button>}
-          <Button size="sm" variant="ghost" className="hidden xl:inline-flex" aria-pressed={journeyPane} onClick={toggleJourneyPane}>
-            <PanelRight className="h-4 w-4" aria-hidden="true" />{t('inbox.journey')}
-          </Button>
         </div>
       </header>
       <div
         data-testid="inbox-columns"
-        className={cn(
-          'grid min-w-0 grid-cols-1 overflow-hidden bg-surface',
-          'lg:min-h-0 lg:flex-1 lg:grid-cols-[11rem_19rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)_auto]',
-          journeyPane ? 'xl:grid-cols-[11rem_21rem_minmax(0,1fr)_17rem] xl:grid-rows-1' : 'xl:grid-cols-[11rem_21rem_minmax(0,1fr)] xl:grid-rows-1 xl:[&_.inbox-journey]:hidden',
-        )}
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface lg:grid lg:grid-cols-[20rem_minmax(0,1fr)] lg:grid-rows-1 xl:grid-cols-[22rem_minmax(0,1fr)]"
       >
-        {hasSelection && <Button variant="ghost" className="justify-between rounded-none border-b border-border px-4 lg:hidden" aria-expanded={queueExpanded} aria-controls="inbox-queue-content" onClick={() => setQueueExpanded((value) => !value)}>
+        {hasSelection && <Button variant="ghost" className="shrink-0 justify-between rounded-none border-b border-border px-4 lg:hidden" aria-expanded={queueExpanded} aria-controls="inbox-queue-content" onClick={() => setQueueExpanded((value) => !value)}>
           {t('inbox.ux.browsePlatforms')}
           <ChevronDown className={`h-4 w-4 ${queueExpanded ? 'rotate-180' : ''}`} aria-hidden="true" />
         </Button>}
-        <nav data-tour="inbox-platforms" aria-label={t('inbox.platforms')} className={cn('relative min-w-0 border-b border-border bg-surface-muted/60 p-2 lg:row-span-2 xl:row-span-1 lg:flex lg:flex-col lg:gap-0.5 lg:overflow-y-auto lg:border-b-0 lg:border-e', listHidden ? 'hidden' : 'flex gap-1 overflow-x-auto')}>
-          <h2 className="hidden px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground lg:block">{t('inbox.platforms')}</h2>
-          {entries.map((value) => {
-            const Icon = platformIcon(value);
-            const info = known.find((p) => p.platform === value);
-            const disconnected = value !== ALL_PLATFORMS && !info?.connected;
-            const chosen = platform === value && !approvalsOpen;
-            return (
-              <Button
-                key={value}
-                size="sm"
-                variant="ghost"
-                data-testid="platform"
-                className={cn('shrink-0 justify-start gap-2 rounded-md px-2.5 lg:w-full', chosen ? 'bg-primary-50 font-semibold text-foreground dark:bg-primary-950/60' : 'text-muted-foreground', disconnected && !chosen && 'opacity-60')}
-                aria-pressed={chosen}
-                ref={chosen ? chosenPlatform : undefined}
-                title={disconnected ? t('inbox.platformNotConnected') : undefined}
-                onClick={() => choosePlatform(value)}
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="truncate">{platformName(t, value)}</span>
-                {disconnected && <span className="sr-only">{` (${t('inbox.platformNotConnected')})`}</span>}
-              </Button>
-            );
-          })}
-          {platforms.isError && (
-            <Button size="sm" variant="ghost" className="shrink-0 justify-start px-2.5 text-muted-foreground lg:w-full" onClick={() => void platforms.refetch()}>
-              {t('inbox.platformsRetry')}
-            </Button>
-          )}
-        </nav>
-        <section data-tour="inbox-list" id="inbox-queue-content" aria-label={listTitle} className={cn('min-w-0 flex-col border-b border-border lg:row-span-2 xl:row-span-1 lg:flex lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-e', listHidden ? 'hidden' : cn('flex overflow-y-auto lg:max-h-none', hasSelection && 'max-h-[28rem]'))}>
+        <section data-tour="inbox-list" id="inbox-queue-content" aria-label={listTitle} className={cn('min-w-0 flex-col border-b border-border lg:flex lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-e', listHidden ? 'hidden' : cn('flex overflow-y-auto lg:max-h-none', hasSelection ? 'max-h-[28rem] shrink-0' : 'min-h-0 flex-1'))}>
           <div className="sticky top-0 z-10 flex min-h-[2.75rem] items-center justify-between gap-2 border-b border-border/60 bg-surface/95 px-3 py-1.5 text-xs text-muted-foreground backdrop-blur">
-            <h2 className="truncate font-medium text-foreground">{listTitle}</h2>
+            {search.trim() ? (
+              <h2 className="truncate font-medium text-foreground">{listTitle}</h2>
+            ) : (
+              <>
+                <h2 className="sr-only">{listTitle}</h2>
+                <PlatformFilter
+                  platform={platform}
+                  entries={entries}
+                  known={known}
+                  failed={platforms.isError}
+                  onRetry={() => void platforms.refetch()}
+                  onChoose={choosePlatform}
+                />
+              </>
+            )}
             {!search.trim() && (
               <div className="flex shrink-0 items-center gap-1">
                 {!approvalsOpen && (
@@ -489,20 +531,27 @@ export function InboxPage() {
         ) : (
           <>
             <section className={cn(conversationClass, !hasSelection && 'hidden lg:flex')} aria-label={t('inbox.thread')}>
-              <h2 className="font-display text-lg font-medium">
-                {selectedPerson.data
-                  ? personName(t, selectedPerson.data.person, selectedPerson.data.identities)
-                  : t('inbox.thread')}
-              </h2>
+              <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2.5 sm:px-6">
+                <h2 className="min-w-0 flex-1 truncate font-display text-lg font-medium leading-7">
+                  {selectedPerson.data
+                    ? personName(t, selectedPerson.data.person, selectedPerson.data.identities)
+                    : t('inbox.thread')}
+                </h2>
+                {hasSelection && (
+                  <Button size="sm" variant="ghost" aria-expanded={drawer} aria-haspopup="dialog" onClick={() => setDrawer((open) => !open)}>
+                    <PanelRight className="h-4 w-4" aria-hidden="true" />
+                    {t('inbox.journey')}
+                  </Button>
+                )}
+              </div>
+              <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6">
               {!selectedPerson.data ? (
                 <div className="flex min-h-72 flex-1 flex-col items-center justify-center text-center">
                   <p className="max-w-sm text-sm leading-6 text-muted-foreground">{t('inbox.ux.chooseHint')}</p>
                 </div>
               ) : <p className="text-sm text-muted-foreground">{t('inbox.choose')}</p>}
-              {selectedPerson.data && !selectedPerson.data.person.erased_at && !selectedPerson.data.person.merged_into && <>
-                <PersonMessage key={`message:${selectedPerson.data.person.id}`} data={selectedPerson.data} />
-                <Disclosure key={selectedPerson.data.person.id} title={t('inbox.compliance.title')}><InboxCompliance personId={selectedPerson.data.person.id} /></Disclosure>
-              </>}
+              {selectedPerson.data && !selectedPerson.data.person.erased_at && !selectedPerson.data.person.merged_into &&
+                <PersonMessage key={`message:${selectedPerson.data.person.id}`} data={selectedPerson.data} />}
               {personId && (
                 <QueryState query={selectedPerson}>
                   {selectedPerson.data?.conversations.map((row) => (
@@ -511,26 +560,26 @@ export function InboxPage() {
                   {selectedPerson.data?.conversations.length === 0 && <p>{t('inbox.noConversations')}</p>}
                 </QueryState>
               )}
-              {selectedPerson.data && !selectedPerson.data.person.erased_at && !selectedPerson.data.person.merged_into &&
-                <InboxErasure key={`erase:${selectedPerson.data.person.id}`} personId={selectedPerson.data.person.id} />}
               {taskId && (
                 <QueryState query={tasks}>
                   {tasks.data && !task && <p>{t('inbox.taskNotFound')}</p>}
                 </QueryState>
               )}
+              </div>
             </section>
-            {journeyId ? (
-              <InboxJourneyPanel
-                key={journeyId}
-                journeyId={journeyId}
-                personId={selectedPerson.data?.person.id}
-              />
-            ) : (
-              <section className={cn(journeyClass, !hasSelection && 'hidden xl:flex')}>
-                <h2 className="text-sm font-medium">{t('inbox.journey')}</h2>
+            <InboxDrawer open={drawer && hasSelection} onOpenChange={setDrawer} title={t('inbox.journey')}>
+              {journeyId ? (
+                <InboxJourneyPanel key={journeyId} journeyId={journeyId} personId={selectedPerson.data?.person.id} />
+              ) : (
                 <p className="text-sm leading-6 text-muted-foreground">{t('inbox.noJourney')}</p>
-              </section>
-            )}
+              )}
+              {selectedPerson.data && !selectedPerson.data.person.erased_at && !selectedPerson.data.person.merged_into && (
+                <div className="space-y-4 border-t border-border pt-5">
+                  <Disclosure key={selectedPerson.data.person.id} title={t('inbox.compliance.title')}><InboxCompliance personId={selectedPerson.data.person.id} /></Disclosure>
+                  <InboxErasure key={`erase:${selectedPerson.data.person.id}`} personId={selectedPerson.data.person.id} />
+                </div>
+              )}
+            </InboxDrawer>
           </>
         )}
       </div>

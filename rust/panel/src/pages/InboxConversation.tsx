@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { Bot, CheckCircle2, PanelRight, SendHorizontal, UserRound } from 'lucide-react';
 import * as api from '@/api/inbox';
+import { useSession } from '@/auth/useSession';
 import { isApiError } from '@/api/client';
 import { QueryState } from '@/components/QueryState';
 import { ErrorCallout } from '@/components/ErrorCallout';
@@ -19,7 +21,7 @@ import { channelFiles, takesCaption } from './inbox/sendFiles';
 import { uploadFile } from './content/uploads';
 import {
   conversationClass,
-  journeyClass,
+  InboxDrawer,
   Deadline,
   InboxActorLabel,
   InboxTime,
@@ -30,6 +32,7 @@ import {
 
 export function InboxConversation({ id }: { id: string }) {
   const { t } = useTranslation();
+  const session = useSession();
   const key = useInboxKey();
   const conversation = useQuery({
     queryKey: [...key, 'conversation', id],
@@ -51,13 +54,23 @@ export function InboxConversation({ id }: { id: string }) {
   });
   // The first page is the latest: the list opens on its newest message, and scrolls down again
   // when a newer one arrives (never when earlier pages are loaded above).
-  const list = useRef<HTMLOListElement>(null);
+  // The conversation has one scroll: the messages. The header above and the composer below stay put.
+  const scroller = useRef<HTMLDivElement>(null);
   const newest = messages.data?.pages[0]?.items[0]?.id;
   useEffect(() => {
-    const el = list.current;
+    const el = scroller.current;
     if (el && newest) el.scrollTop = el.scrollHeight;
   }, [newest]);
+  const [drawer, setDrawer] = useState(false);
   const [text, setText] = useState('');
+  // The composer grows with what is written, up to its max height, then scrolls inside itself.
+  const composer = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = composer.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    if (el.scrollHeight) el.style.height = `${el.scrollHeight + 2}px`;
+  }, [text]);
   const [subject, setSubject] = useState('');
   const [until, setUntil] = useState('');
   const [files, setFiles] = useState<ReplyFile[]>([]);
@@ -138,182 +151,194 @@ export function InboxConversation({ id }: { id: string }) {
     !!first &&
     row?.kind_key !== 'mailbox' &&
     ((first.kind === 'file' && !!first.sticker) || !takesCaption(fileTable, fileMime(first)));
+  const mine = row && typeof row.executor === 'object' && row.executor.human.user_id === session.data?.user_id;
+  const busy = action.isPending;
+  const snoozedUntil = row && typeof row.state === 'object' ? row.state.snoozed.until : null;
   return (
     <>
       <section className={conversationClass} aria-label={t('inbox.thread')}>
         <QueryState query={conversation}>
           {row && (
             <>
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <h2 className="font-display text-lg font-medium leading-7">
+              <header data-testid="conversation-header" className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2.5 sm:px-6">
+                <div className="min-w-0 flex-1">
+                  <h2 className="truncate font-display text-lg font-medium leading-7">
                     {ctx ? personName(t, ctx.person, person.data?.identities) : t('inbox.thread')}
                   </h2>
-                  <p className="mt-1 text-sm text-muted-foreground">{kindLabel(t, row.kind_key)}</p>
-                  {row.next_deadline && <Deadline at={row.next_deadline} />}
-                </div>
-                <span className="pt-1 text-caption text-muted-foreground">
-                  {row.executor === 'agent'
-                    ? t('inbox.agentExecutor')
-                    : row.executor.human.user_id
-                      ? t('inbox.humanExecutor', { user: memberName(row.executor.human.user_id) })
-                      : t('inbox.unassignedExecutor')}
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5 border-b border-border pb-3" role="group" aria-label={t('inbox.thread')}>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  loading={action.isPending}
-                  onClick={() => action.mutate('take-over')}
-                >
-                  {t('inbox.takeOver')}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  loading={action.isPending}
-                  onClick={() => action.mutate('hand-to-agent')}
-                >
-                  {t('inbox.handBack')}
-                </Button>
-                {typeof row.state === 'object' && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    loading={action.isPending}
-                    onClick={() => action.mutate('unsnooze')}
-                  >
-                    {t('inbox.unsnooze')}
-                  </Button>
-                )}
-                {row.state !== 'closed' && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    loading={action.isPending}
-                    onClick={() => action.mutate('close')}
-                  >
-                    {t('inbox.close')}
-                  </Button>
-                )}
-              </div>
-              <ErrorCallout error={action.error} />
-              {typeof row.state === 'object' && (
-                <p className="text-sm">
-                  {t('inbox.snoozedUntil')} <InboxTime at={row.state.snoozed.until} />
-                </p>
-              )}
-              {row.surface === 'public' && ctx?.public ? (
-                <QueryState query={messages}>
-                  <InboxPublic
-                    conversationId={id}
-                    context={ctx.public}
-                    messages={messages.data?.pages.flatMap((page) => page.items) ?? []}
-                  />
-                </QueryState>
-              ) : (
-                <>
-              <QueryState query={messages}>
-                {messages.hasNextPage && (
-                  <Button
-                    variant="ghost"
-                    loading={messages.isFetchingNextPage}
-                    onClick={() => void messages.fetchNextPage()}
-                  >
-                    {t('inbox.moreMessages')}
-                  </Button>
-                )}
-                <ol ref={list} className="flex max-h-[56dvh] min-h-48 min-w-0 shrink-0 scroll-py-4 flex-col gap-3 overflow-y-auto overscroll-contain py-4 pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} aria-label={t('inbox.messages')}>
-                  {messages.data?.pages
-                    .flatMap((page) => page.items)
-                    .slice()
-                    .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id))
-                    .map((message) => (
-                      <li
-                        key={message.id}
-                        className={`max-w-[92%] rounded-lg border px-3 py-2 ${message.direction === 'outbound' ? 'ml-auto border-primary-100 bg-primary-50/60 dark:border-primary-900 dark:bg-primary-950/40' : 'mr-auto border-border bg-surface'}`}
-                      >
-                        <div className="flex flex-wrap justify-between gap-2">
-                          <span className="flex flex-wrap items-center gap-1.5">
-                            <InboxActorLabel actor={message.author} />
-                            {message.automatic && (
-                              <span className="rounded bg-muted px-1.5 text-caption text-muted-foreground">
-                                {t('inbox.automatic')}
-                              </span>
-                            )}
-                          </span>
-                          <InboxTime at={message.at} />
-                        </div>
-                        <MessageText message={message} />
-                        <MessageFiles message={message} />
-                        {message.held ? (
-                          <HeldActions outboxId={message.held} />
-                        ) : (
-                          <p className={`text-xs ${message.failure_reason ? 'text-danger' : 'text-muted-foreground'}`}>
-                            {deliveryText(t, message)}
-                          </p>
-                        )}
-                      </li>
-                    ))}
-                </ol>
-                {messages.data?.pages[0]?.items.length === 0 && (
-                  <p className="text-sm text-muted-foreground">{t('inbox.noMessages')}</p>
-                )}
-              </QueryState>
-              <QueryState query={context} />
-              {reason && <Callout tone="warning">{t(`inbox.fence.${reason}`)}</Callout>}
-              <form
-                className="flex flex-col gap-3 border-t border-border pt-5"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if ((text.trim() || files.length) && !disabled && ctx) send.mutate();
-                }}
-              >
-                  {row.kind_key === 'mailbox' && <Input aria-label={t('inbox.emailSubject')} placeholder={t('inbox.emailSubject')} value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={998} />}
-                <label className="flex flex-col gap-2 text-sm font-medium">
-                  {t('inbox.reply')}
-                  <Textarea
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    disabled={disabled || send.isPending || !ctx}
-                    rows={4}
-                    className="resize-y rounded-md bg-surface"
-                  />
-                </label>
-                {textAfter && (
-                  <p className="text-xs text-muted-foreground">
-                    {t(
-                      row.kind_key === 'whatsapp_cloud'
-                        ? 'inbox.media.textAfterWhatsApp'
-                        : row.kind_key === 'tiktok_dm'
-                          ? 'inbox.media.textAfterTiktok'
-                          : 'inbox.media.textAfter',
+                  <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                    <span>{kindLabel(t, row.kind_key)}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {row.executor === 'agent'
+                        ? t('inbox.agentExecutor')
+                        : row.executor.human.user_id
+                          ? t('inbox.humanExecutor', { user: memberName(row.executor.human.user_id) })
+                          : t('inbox.unassignedExecutor')}
+                    </span>
+                    {snoozedUntil && (
+                      <span data-testid="snoozed-note">
+                        · {t('inbox.snoozedUntil')} <InboxTime at={snoozedUntil} />
+                      </span>
                     )}
+                    {row.next_deadline && <Deadline at={row.next_deadline} />}
                   </p>
-                )}
-                {fileRefusal ? (
-                  <Callout tone="warning">
-                    {t(`inbox.media.refused.${fileRefusal}`, { defaultValue: t('inbox.media.refused.other') })}
-                  </Callout>
-                ) : (
-                  <ErrorCallout error={send.error} />
-                )}
-                {refusal && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      send.reset();
-                      void context.refetch();
-                      void conversation.refetch();
-                    }}
-                  >
-                    {t('common.retry')}
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5" role="group" aria-label={t('inbox.thread')}>
+                  {!mine && (
+                    <Button size="sm" variant={row.executor === 'agent' ? 'secondary' : 'outline'} loading={busy} onClick={() => action.mutate('take-over')}>
+                      <UserRound className="h-4 w-4" aria-hidden="true" />
+                      <span className="sr-only sm:not-sr-only">{t('inbox.takeOver')}</span>
+                    </Button>
+                  )}
+                  {row.executor !== 'agent' && (
+                    <Button size="sm" variant="outline" loading={busy} onClick={() => action.mutate('hand-to-agent')}>
+                      <Bot className="h-4 w-4" aria-hidden="true" />
+                      <span className="sr-only sm:not-sr-only">{t('inbox.handBack')}</span>
+                    </Button>
+                  )}
+                  {row.state !== 'closed' && (
+                    <Button size="sm" variant="ghost" loading={busy} onClick={() => action.mutate('close')}>
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      <span className="sr-only sm:not-sr-only">{t('inbox.close')}</span>
+                    </Button>
+                  )}
+                  <Button size="sm" variant="ghost" aria-expanded={drawer} aria-haspopup="dialog" onClick={() => setDrawer((open) => !open)}>
+                    <PanelRight className="h-4 w-4" aria-hidden="true" />
+                    <span className="sr-only sm:not-sr-only">{t('inbox.journey')}</span>
                   </Button>
+                </div>
+              </header>
+              {action.error && <div className="shrink-0 px-4 pt-3 sm:px-6"><ErrorCallout error={action.error} /></div>}
+              <div
+                ref={scroller}
+                data-testid="conversation-scroll"
+                className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6"
+              >
+                {row.surface === 'public' && ctx?.public ? (
+                  <div className="py-4">
+                    <QueryState query={messages}>
+                      <InboxPublic
+                        conversationId={id}
+                        context={ctx.public}
+                        messages={messages.data?.pages.flatMap((page) => page.items) ?? []}
+                      />
+                    </QueryState>
+                  </div>
+                ) : (
+                  <QueryState query={messages}>
+                    {messages.hasNextPage && (
+                      <div className="flex justify-center pt-3">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          loading={messages.isFetchingNextPage}
+                          onClick={() => void messages.fetchNextPage()}
+                        >
+                          {t('inbox.moreMessages')}
+                        </Button>
+                      </div>
+                    )}
+                    <ol className="flex min-w-0 flex-col gap-3 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} aria-label={t('inbox.messages')}>
+                      {messages.data?.pages
+                        .flatMap((page) => page.items)
+                        .slice()
+                        .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id))
+                        .map((message) => (
+                          <li
+                            key={message.id}
+                            className={`max-w-[85%] rounded-lg border px-3 py-2 ${message.direction === 'outbound' ? 'ml-auto border-primary-100 bg-primary-50/60 dark:border-primary-900 dark:bg-primary-950/40' : 'mr-auto border-border bg-surface'}`}
+                          >
+                            <div className="flex flex-wrap justify-between gap-2">
+                              <span className="flex flex-wrap items-center gap-1.5">
+                                <InboxActorLabel actor={message.author} />
+                                {message.automatic && (
+                                  <span className="rounded bg-muted px-1.5 text-caption text-muted-foreground">
+                                    {t('inbox.automatic')}
+                                  </span>
+                                )}
+                              </span>
+                              <InboxTime at={message.at} />
+                            </div>
+                            <MessageText message={message} />
+                            <MessageFiles message={message} />
+                            {message.held ? (
+                              <HeldActions outboxId={message.held} />
+                            ) : (
+                              <p className={`text-xs ${message.failure_reason ? 'text-danger' : 'text-muted-foreground'}`}>
+                                {deliveryText(t, message)}
+                              </p>
+                            )}
+                          </li>
+                        ))}
+                    </ol>
+                    {messages.data?.pages[0]?.items.length === 0 && (
+                      <p className="pb-4 text-sm text-muted-foreground">{t('inbox.noMessages')}</p>
+                    )}
+                  </QueryState>
                 )}
-                <div className="flex items-center justify-between gap-2">
-                  {fileTable ? (
+              </div>
+              {!(row.surface === 'public' && ctx?.public) && (
+                <form
+                  data-testid="composer"
+                  className="flex shrink-0 flex-col gap-2 border-t border-border bg-surface px-4 py-3 sm:px-6"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if ((text.trim() || files.length) && !disabled && ctx) send.mutate();
+                  }}
+                >
+                  <QueryState query={context} />
+                  {reason && <Callout tone="warning">{t(`inbox.fence.${reason}`)}</Callout>}
+                  {row.kind_key === 'mailbox' && <Input aria-label={t('inbox.emailSubject')} placeholder={t('inbox.emailSubject')} value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={998} />}
+                  {textAfter && (
+                    <p className="text-xs text-muted-foreground">
+                      {t(
+                        row.kind_key === 'whatsapp_cloud'
+                          ? 'inbox.media.textAfterWhatsApp'
+                          : row.kind_key === 'tiktok_dm'
+                            ? 'inbox.media.textAfterTiktok'
+                            : 'inbox.media.textAfter',
+                      )}
+                    </p>
+                  )}
+                  {fileRefusal ? (
+                    <Callout tone="warning">
+                      {t(`inbox.media.refused.${fileRefusal}`, { defaultValue: t('inbox.media.refused.other') })}
+                    </Callout>
+                  ) : (
+                    <ErrorCallout error={send.error} />
+                  )}
+                  {refusal && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        send.reset();
+                        void context.refetch();
+                        void conversation.refetch();
+                      }}
+                    >
+                      {t('common.retry')}
+                    </Button>
+                  )}
+                  <div className="flex items-end gap-2">
+                    <label className="min-w-0 flex-1">
+                      <span className="sr-only">{t('inbox.reply')}</span>
+                      <Textarea
+                        ref={composer}
+                        value={text}
+                        onChange={(e) => setText(e.target.value)}
+                        disabled={disabled || send.isPending || !ctx}
+                        rows={1}
+                        placeholder={t('inbox.reply')}
+                        className="max-h-40 min-h-[2.5rem] resize-none overflow-y-auto rounded-2xl bg-surface py-2 leading-6"
+                      />
+                    </label>
+                    <Button type="submit" className="shrink-0" loading={send.isPending} disabled={disabled || (!text.trim() && !files.length) || !ctx}>
+                      <SendHorizontal className="h-4 w-4" aria-hidden="true" />
+                      {t('inbox.send')}
+                    </Button>
+                  </div>
+                  {fileTable && (
                     <ReplyAttach
                       channel={row.kind_key}
                       refused={row.files_refused ?? null}
@@ -324,69 +349,74 @@ export function InboxConversation({ id }: { id: string }) {
                       }}
                       disabled={disabled || send.isPending || !ctx}
                     />
-                  ) : (
-                    <span />
                   )}
-                  <Button type="submit" loading={send.isPending} disabled={disabled || (!text.trim() && !files.length) || !ctx}>
-                    {t('inbox.send')}
-                  </Button>
-                </div>
-              </form>
-                </>
-              )}
-              <form
-                className="flex flex-wrap items-end gap-2 border-t border-border pt-4"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (until) snooze.mutate();
-                }}
-              >
-                <label className="flex min-w-0 flex-1 flex-col gap-2 text-sm">
-                  {t('inbox.snoozeUntil')}
-                  <Input
-                    required
-                    type="datetime-local"
-                    value={until}
-                    onChange={(e) => setUntil(e.target.value)}
-                  />
-                </label>
-                <Button
-                  type="submit"
-                  variant="outline"
-                  loading={snooze.isPending}
-                  disabled={!until || new Date(until).getTime() <= Date.now()}
-                >
-                  {t('inbox.snooze')}
-                </Button>
-                <ErrorCallout error={snooze.error} />
-              </form>
-              {ctx && !ctx.person.erased_at && !ctx.person.merged_into && (
-                <div className="space-y-4 pt-1">
-                  <Disclosure key={ctx.person.id} title={t('inbox.compliance.title')}>
-                    <InboxCompliance personId={ctx.person.id} />
-                  </Disclosure>
-                  <InboxErasure key={`erase:${ctx.person.id}`} personId={ctx.person.id} />
-                </div>
+                </form>
               )}
             </>
           )}
         </QueryState>
       </section>
-      {ctx?.journey ? (
-        <InboxJourneyPanel
-          key={ctx.journey.id}
-          journeyId={ctx.journey.id}
-          personId={ctx.person.id}
-          reopenInbound={row?.state === 'ours' && !!row.last_inbound_at}
-        />
-      ) : (
-        <section className={journeyClass}>
-          <h2 className="text-sm font-medium">{t('inbox.journey')}</h2>
-          <QueryState query={context}>
-            {ctx && <p className="text-sm text-muted-foreground">{t('inbox.noJourney')}</p>}
-          </QueryState>
-        </section>
-      )}
+      <InboxDrawer open={drawer} onOpenChange={setDrawer} title={t('inbox.journey')}>
+        <div>
+          {ctx?.journey ? (
+            <InboxJourneyPanel
+              key={ctx.journey.id}
+              journeyId={ctx.journey.id}
+              personId={ctx.person.id}
+              reopenInbound={row?.state === 'ours' && !!row.last_inbound_at}
+            />
+          ) : (
+            <QueryState query={context}>
+              {ctx && <p className="text-sm text-muted-foreground">{t('inbox.noJourney')}</p>}
+            </QueryState>
+          )}
+        </div>
+        {row && (
+          <section aria-label={t('inbox.followUp')} className="flex flex-col gap-3 border-t border-border pt-5 text-sm">
+            <h3 className="font-medium">{t('inbox.followUp')}</h3>
+            {snoozedUntil && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p>
+                  {t('inbox.snoozedUntil')} <InboxTime at={snoozedUntil} />
+                </p>
+                <Button size="sm" variant="outline" loading={busy} onClick={() => action.mutate('unsnooze')}>
+                  {t('inbox.unsnooze')}
+                </Button>
+              </div>
+            )}
+            <form
+              className="flex flex-wrap items-end gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (until) snooze.mutate();
+              }}
+            >
+              <label className="flex min-w-0 flex-1 flex-col gap-2">
+                {t('inbox.snoozeUntil')}
+                <Input required type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />
+              </label>
+              <Button
+                type="submit"
+                variant="outline"
+                loading={snooze.isPending}
+                disabled={!until || new Date(until).getTime() <= Date.now()}
+              >
+                {t('inbox.snooze')}
+              </Button>
+            </form>
+            <ErrorCallout error={snooze.error} />
+            <ErrorCallout error={action.error} />
+          </section>
+        )}
+        {ctx && !ctx.person.erased_at && !ctx.person.merged_into && (
+          <div className="space-y-4 border-t border-border pt-5">
+            <Disclosure key={ctx.person.id} title={t('inbox.compliance.title')}>
+              <InboxCompliance personId={ctx.person.id} />
+            </Disclosure>
+            <InboxErasure key={`erase:${ctx.person.id}`} personId={ctx.person.id} />
+          </div>
+        )}
+      </InboxDrawer>
     </>
   );
 }

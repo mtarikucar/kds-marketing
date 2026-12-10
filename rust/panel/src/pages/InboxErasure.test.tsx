@@ -2,11 +2,12 @@ import { expect, it } from 'vitest';
 import { screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
-import { inboxAnswers } from '@/test/inbox';
+import { inboxAnswers, openDrawer } from '@/test/inbox';
 
 it('requires typed confirmation before erasing a person', async () => {
   const calls = mockFetch({ ...inboxAnswers, 'POST /api/inbox/people/person-1/erase': { person_id: 'person-1', erased: true } });
   renderAt('/inbox?person=person-1');
+  await openDrawer();
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Kişisel verileri sil' }));
   const dialog = screen.getByRole('dialog');
@@ -25,6 +26,7 @@ it('requires typed confirmation before erasing a person', async () => {
 it('cancels erasure without a request, restores focus, and clears a previous failure on reopening', async () => {
   const calls = mockFetch({ ...inboxAnswers, 'POST /api/inbox/people/person-1/erase': withStatus(409, { code: 'CONFLICT', message: 'conflict', details: {} }) });
   renderAt('/inbox?person=person-1');
+  await openDrawer();
   const user = userEvent.setup();
   const trigger = await screen.findByRole('button', { name: 'Kişisel verileri sil' });
   await user.click(trigger);

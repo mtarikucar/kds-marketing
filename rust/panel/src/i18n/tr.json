@@ -1744,6 +1744,9 @@
     },
     "platformNotConnected": "Bağlı değil",
     "platformsRetry": "Platformlar yüklenemedi, yeniden dene",
+    "platformFilter": "Platform filtresi",
+    "openJourney": "Yolculuğu aç",
+    "followUp": "Takip",
     "search": "Kişi ara",
     "empty": "Henüz konuşma yok.",
     "emptyPlatform": "{{platform}} üzerinden henüz mesaj gelmedi. Geldiğinde en yenisi burada en üstte görünür.",
@@ -2209,7 +2212,7 @@
     "noNotes": "Henüz not yok. Ekibiniz için yararlı bilgileri ekleyin.",
     "ux": {
       "chooseHint": "Listeden bir konuşma seç. Kişi aramasıyla geçmiş görüşmelere de ulaşabilirsin.",
-      "browsePlatforms": "Platformlar ve kişi araması",
+      "browsePlatforms": "Konuşma listesi ve kişi araması",
       "emptyAllHint": "Bağladığın kanallardan gelen mesajlar burada görünür; en son gelen en üstte."
     },
     "story": {

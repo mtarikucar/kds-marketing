@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -7,15 +8,53 @@ import { listTeam } from '@/api/team';
 import type { InboxAuthor } from '@/api/types';
 import { formatDateTime } from '@/lib/format';
 import { can } from '@/lib/roles';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui';
 
 export const selectClass = 'w-full min-w-0 rounded-md border border-input bg-surface px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 export const columnClass =
   'min-w-0 border-t border-border bg-surface p-4 sm:p-5 flex flex-col gap-4 [overflow-wrap:anywhere]';
 /** The inbox is one working surface. These panes share dividers, never individual card frames. */
 export const conversationClass =
-  'min-w-0 flex flex-col gap-4 bg-surface px-4 py-4 sm:px-6 lg:min-h-0 lg:overflow-y-auto [overflow-wrap:anywhere]';
-export const journeyClass =
-  'inbox-journey min-w-0 flex flex-col gap-4 border-t border-border bg-surface-muted/60 px-4 py-4 text-sm lg:max-h-72 lg:overflow-y-auto xl:max-h-none xl:min-h-0 xl:border-l xl:border-t-0 [overflow-wrap:anywhere]';
+  'min-w-0 flex flex-col bg-surface min-h-0 flex-1 lg:flex-none lg:h-full [overflow-wrap:anywhere]';
+/** The journey's content, shown inside the side drawer (`InboxDrawer`). */
+export const journeyClass = 'inbox-journey min-w-0 flex flex-col gap-4 text-sm [overflow-wrap:anywhere]';
+
+/**
+ * The side drawer of the inbox: the journey, the conversation's snooze, consent and blocks. It
+ * takes no room until opened, slides over the right of the page without dimming it, and stays
+ * open while the reader works in the chat (Escape or its close button shuts it).
+ */
+export function InboxDrawer({
+  open,
+  onOpenChange,
+  title,
+  children,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} modal={false}>
+      <SheetContent
+        side="right"
+        data-testid="inbox-drawer"
+        aria-describedby={undefined}
+        className="w-full gap-5 sm:max-w-md"
+        onInteractOutside={(event) => event.preventDefault()}
+        // Focus stays where the reader was (the chat or the button that opened it), not on a form field.
+        onOpenAutoFocus={(event) => event.preventDefault()}
+      >
+        <SheetHeader>
+          <SheetTitle className="text-lg">{title}</SheetTitle>
+        </SheetHeader>
+        {children}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
 export function useInboxKey() {
   const session = useSession();
   return ['inbox', session.data?.current_workspace] as const;

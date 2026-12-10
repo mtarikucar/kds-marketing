@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { fireEvent, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
-import { inboxAnswers, inboxMe } from '@/test/inbox';
+import { inboxAnswers, inboxMe, openDrawer } from '@/test/inbox';
 
 const answers = {
   ...inboxAnswers,
@@ -12,6 +12,7 @@ const answers = {
 it('adds only a manual suppression for the selected channel', async () => {
   const calls = mockFetch({ ...answers, 'POST /api/inbox/people/person-1/suppressions': {} });
   renderAt('/inbox?person=person-1');
+  await openDrawer();
   await userEvent.click(await screen.findByRole('button', { name: /İzin ve engellemeler/ }));
   const form = await screen.findByRole('form', { name: 'İzin kaydet' });
   await userEvent.selectOptions(within(form).getByLabelText('Kanal'), 'sms');
@@ -22,6 +23,7 @@ it('adds only a manual suppression for the selected channel', async () => {
 it('records channel consent with its effective time and source', async () => {
   const calls = mockFetch({ ...answers, 'POST /api/inbox/people/person-1/consents': {} });
   renderAt('/inbox?person=person-1');
+  await openDrawer();
   await userEvent.click(await screen.findByRole('button', { name: /İzin ve engellemeler/ }));
   const user = userEvent.setup();
   const form = await screen.findByRole('form', { name: 'İzin kaydet' });
@@ -38,6 +40,7 @@ it('records channel consent with its effective time and source', async () => {
 it('removes only the selected suppression', async () => {
   const calls = mockFetch({ ...answers, 'DELETE /api/inbox/people/person-1/suppressions/email/bounce': {} });
   renderAt('/inbox?person=person-1');
+  await openDrawer();
   await userEvent.click(await screen.findByRole('button', { name: /İzin ve engellemeler/ }));
   await userEvent.click(await screen.findByRole('button', { name: 'Engeli kaldır: E-posta / Geri sıçrama' }));
   await waitFor(() => expect(calls.some(c => c.method === 'DELETE' && c.path.endsWith('/suppressions/email/bounce'))).toBe(true));
@@ -46,6 +49,7 @@ it('removes only the selected suppression', async () => {
 it('does not expose suppression or erasure actions without manage permission', async () => {
   mockFetch({ ...answers, 'GET /api/auth/me': { ...inboxMe, memberships: inboxMe.memberships.map(m => ({ ...m, permissions: ['inbox.work'] })) } });
   renderAt('/inbox?person=person-1');
+  await openDrawer();
   await userEvent.click(await screen.findByRole('button', { name: /İzin ve engellemeler/ }));
   await screen.findByRole('form', { name: 'İzin kaydet' });
   expect(screen.queryByRole('button', { name: /Engeli kaldır/ })).not.toBeInTheDocument();
@@ -55,6 +59,7 @@ it('does not expose suppression or erasure actions without manage permission', a
 it('keeps the request key on a failed commercial send retry', async () => {
   const calls = mockFetch({ ...answers, 'POST /api/inbox/people/person-1/send': withStatus(503, { code: 'UNAVAILABLE', message: 'retry', details: {} }) });
   renderAt('/inbox?person=person-1');
+  await openDrawer();
   await userEvent.click(await screen.findByRole('button', { name: /İzin ve engellemeler/ }));
   const form = await screen.findByRole('form', { name: 'Ticari mesaj gönder' });
   const user = userEvent.setup();
