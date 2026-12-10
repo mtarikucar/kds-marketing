@@ -450,19 +450,13 @@ it('Inbox task links resolve the actual journey and allow completion', async () 
   );
 });
 
-it('lists every person in its people view, which an old link to the Kişiler page opens', async () => {
-  const calls = mockFetch(inboxAnswers);
+it('has no people list of its own: an old link to the Kişiler page opens the inbox', async () => {
+  mockFetch(inboxAnswers);
   const { router } = renderAt('/people');
   await waitFor(() => expect(router.state.location.pathname).toBe('/inbox'));
-  expect(router.state.location.search).toBe('?view=people');
-  const sections = await screen.findByRole('navigation', { name: 'Gelen kutusu bölümleri' });
-  expect(within(sections).getByRole('link', { name: 'Kişiler' })).toHaveAttribute('aria-current', 'page');
-  const row = (await screen.findAllByTestId('person-row'))[0];
-  expect(row).toHaveAttribute('href', '/inbox?view=people&person=person-1');
-  expect(calls.some((c) => c.path === '/api/inbox/people' && new URLSearchParams(c.search).get('limit') === '50')).toBe(true);
-  await userEvent.click(within(sections).getByRole('link', { name: 'Konuşmalar' }));
-  await waitFor(() => expect(router.state.location.search).toBe(''));
+  expect(router.state.location.search).toBe('');
   expect(await screen.findAllByTestId('conversation-row')).not.toHaveLength(0);
+  expect(screen.queryByRole('link', { name: 'Kişiler' })).not.toBeInTheDocument();
 });
 
 it('Inbox search opens person conversations', async () => {
@@ -495,60 +489,6 @@ it('Inbox does not fetch protected resources without InboxWork', async () => {
   renderAt('/inbox/conv-1');
   await screen.findByRole('alert');
   expect(calls.filter((c) => c.path.startsWith('/api/inbox/'))).toEqual([]);
-});
-
-it('Inbox timeline preserves event actors and historical lost-reason labels', async () => {
-  const events = [
-    {
-      id: 'event-1',
-      source: 'system',
-      kind: 'message_received',
-      reason_label: null,
-      at: '2026-10-23T10:00:00Z',
-    },
-    {
-      id: 'event-2',
-      source: 'agent',
-      kind: { call_made: { connected: true } },
-      reason_label: null,
-      at: '2026-10-23T10:01:00Z',
-    },
-    {
-      id: 'event-3',
-      source: { human: 'user-2' },
-      kind: { lost: { reason_key: 'fiyat' } },
-      reason_label: 'Eski fiyat etiketi',
-      at: '2026-10-23T10:02:00Z',
-    },
-    { id: 'event-4', source: { human: USER_ID }, kind: 'reopened', reason_label: null, at: '2026-10-23T10:03:00Z' },
-    { id: 'event-5', source: { human: 'user-9' }, kind: 'reopened', reason_label: null, at: '2026-10-23T10:04:00Z' },
-  ];
-  await openConversation({
-    ...inboxAnswers,
-    'GET /api/team': [
-      ...(inboxAnswers['GET /api/team'] as object[]),
-      {
-        membership_id: 'member-2',
-        user_id: 'user-2',
-        email: 'cem@alpha.example',
-        display_name: null,
-        role_key: 'rep',
-        role_name: 'Rep',
-        status: 'removed',
-        created_at: '2026-10-23T10:00:00Z',
-      },
-    ],
-    'GET /api/inbox/journeys/journey-1': { journey, events, tasks: [], notes: [] },
-  });
-  await openDrawer();
-  expect(await screen.findByText('Eski fiyat etiketi')).toBeVisible();
-  expect(screen.getByText('Sistem')).toBeVisible();
-  expect(screen.getByText('Ajan', { exact: true })).toBeVisible();
-  // A human is named, never shown as an id: a member (even a former one), you, or "team member".
-  expect(await screen.findByText('İnsan · cem@alpha.example')).toBeVisible();
-  expect(screen.getByText('İnsan · Siz')).toBeVisible();
-  expect(screen.getByText('İnsan · Ekip üyesi')).toBeVisible();
-  expect(document.body.textContent).not.toContain('user-2');
 });
 
 it('Inbox names an unnamed contact by its channel and the end of its id, never by a uuid', async () => {

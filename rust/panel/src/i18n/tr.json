@@ -5751,18 +5751,6 @@
         "body": "Reklama ne kadar ayrıldığını ve ne kadarının harcandığını görürsün."
       }
     },
-    "people": {
-      "name": "Kişiler",
-      "purpose": "Çalışma alanındaki herkesi tek listede görürsün.",
-      "search": {
-        "title": "Kişi ara",
-        "body": "Bir kişiyi adına ya da şirketine göre bul."
-      },
-      "list": {
-        "title": "Kişiler",
-        "body": "Bir kişiye tıkla; onunla bütün konuşmalarını görürsün."
-      }
-    },
     "prospects": {
       "name": "Aday havuzu",
       "purpose": "Ajanların bulduğu işletmeleri burada değerlendirirsin.",

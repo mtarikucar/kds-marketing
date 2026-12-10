@@ -5751,18 +5751,6 @@
         "body": "See how much is set aside for ads and how much is spent."
       }
     },
-    "people": {
-      "name": "People",
-      "purpose": "See everyone in your workspace in one list.",
-      "search": {
-        "title": "Find a person",
-        "body": "Find someone by name or company."
-      },
-      "list": {
-        "title": "People",
-        "body": "Click a person to see all your conversations with them."
-      }
-    },
     "prospects": {
       "name": "Prospects",
       "purpose": "Review the businesses your agents found.",

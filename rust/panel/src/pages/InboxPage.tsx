@@ -28,8 +28,8 @@ const LIST_REFRESH_MS = 30_000;
 /** How often the platforms and the held replies are read again. */
 const SIDE_REFRESH_MS = 60_000;
 /** The search parameters the list keeps across a reload and a click on a row. */
-const LIST_PARAMS = ['platform', 'waiting', 'view'] as const;
-/** People listed per read in the list's people view (the server pages with limit/offset). */
+const LIST_PARAMS = ['platform', 'waiting'] as const;
+/** People listed per read of a search (the server pages with limit/offset). */
 const PEOPLE_PAGE = 50;
 
 function locale(language: string): string {
@@ -348,10 +348,9 @@ export function InboxPage() {
     enabled: allowed,
     refetchInterval: SIDE_REFRESH_MS,
   });
-  // The people view: everyone in the workspace (those with no conversation yet included), or
-  // those matching the search. It replaced the separate Kişiler page.
-  const peopleView = params.get('view') === 'people';
-  const peopleMode = peopleView || !!search.trim();
+  // A search finds people, those with no conversation yet included; there is no separate people
+  // list (the Kişiler page and tab are gone).
+  const peopleMode = !!search.trim();
   const people = useInfiniteQuery({
     queryKey: [...key, 'search', search.trim()],
     queryFn: ({ pageParam }) => api.searchPeople(search.trim(), PEOPLE_PAGE, pageParam),
@@ -402,15 +401,15 @@ export function InboxPage() {
   if (!entries.includes(platform)) entries.push(platform);
   const current = known.find((p) => p.platform === platform);
   const approvals = pending.data?.approvals ?? [];
-  const listTitle = search.trim() ? t('inbox.search') : peopleView ? t('people.title') : approvalsOpen ? t('inbox.public.approvals') : platformName(t, platform);
+  const listTitle = search.trim() ? t('inbox.search') : approvalsOpen ? t('inbox.public.approvals') : platformName(t, platform);
   const listHidden = hasSelection && !queueExpanded;
   return (
     <div ref={frame} className="flex h-[calc(100dvh-61px)] min-h-[30rem] min-w-0 flex-col">
-      {peopleView ? <TourHere tour="people" {...pageShown(people)} /> : <TourHere tour="inbox" {...pageShown(rows)} />}
+      <TourHere tour="inbox" {...pageShown(rows)} />
       <header className="flex min-w-0 flex-wrap items-center gap-3 border-b border-border px-4 py-2.5">
         <h1 className="font-display text-xl font-medium">{t('inbox.title')}</h1>
         <InboxSections />
-        <label data-tour="inbox-search people-search" className="relative min-w-[12rem] max-w-md flex-1">
+        <label data-tour="inbox-search" className="relative min-w-[12rem] max-w-md flex-1">
           <span className="sr-only">{t('inbox.search')}</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input className="h-9 bg-surface pl-9" type="search" placeholder={t('inbox.search')} value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -479,7 +478,6 @@ export function InboxPage() {
             </QueryState>
           ) : peopleMode ? (
             <QueryState query={people}>
-              <div data-tour="people-list" className="contents">
               {peopleRows.map((person) => (
                 <Link
                   key={person.id}
@@ -497,8 +495,8 @@ export function InboxPage() {
               ))}
               {people.data && peopleRows.length === 0 && (
                 <div className="space-y-3 p-3">
-                  <p className="text-sm text-muted-foreground">{t(search.trim() ? 'people.noMatch' : 'people.empty')}</p>
-                  {search.trim() && <Button size="sm" variant="outline" onClick={() => setSearch('')}>{t('people.clearSearch')}</Button>}
+                  <p className="text-sm text-muted-foreground">{t('people.noMatch')}</p>
+                  <Button size="sm" variant="outline" onClick={() => setSearch('')}>{t('people.clearSearch')}</Button>
                 </div>
               )}
               {people.hasNextPage && (
@@ -506,7 +504,6 @@ export function InboxPage() {
                   {t('inbox.more')}
                 </Button>
               )}
-              </div>
             </QueryState>
           ) : (
             <QueryState query={rows}>
