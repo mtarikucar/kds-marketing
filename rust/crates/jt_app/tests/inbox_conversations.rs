@@ -146,6 +146,7 @@ async fn pagination_filters_before_limit_and_handles_equal_timestamps() {
             conversations::MessagesInput {
                 cursor,
                 limit: Some(1),
+                ..Default::default()
             },
         )
         .await

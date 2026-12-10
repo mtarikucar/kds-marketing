@@ -33,8 +33,9 @@ export const listConversations = (
 export const listPlatforms = () => request<{ items: InboxPlatform[]; keys?: string[] }>('GET', `${root}/platforms`);
 export const getConversation = (id: string) => request<InboxConversationRow>('GET', conv(id));
 export const getContext = (id: string) => request<InboxContext>('GET', `${conv(id)}/context`);
+/** A page of conversation `id`'s messages, newest first: the first page is the latest, each next one goes back in time. */
 export const listMessages = (id: string, cursor?: string) =>
-  request<InboxPageOut<InboxMessage>>('GET', `${conv(id)}/messages`, { query: { cursor } });
+  request<InboxPageOut<InboxMessage>>('GET', `${conv(id)}/messages`, { query: { order: 'latest', cursor } });
 /** A file of message `id` (`index`, from 0), with an address that lives a few minutes. */
 export const messageMedia = (id: string, index: number) =>
   request<import('./types').InboxMediaOut>('GET', `${root}/messages/${seg(id)}/media`, { query: { index } });

@@ -298,6 +298,7 @@ async fn a_whatsapp_message_stored_blank_before_reads_as_its_marker_on_first_vie
         MessagesInput {
             cursor: None,
             limit: None,
+            ..Default::default()
         },
     )
     .await
