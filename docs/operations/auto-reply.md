@@ -291,7 +291,7 @@ window (Instagram's standard messaging window; no message tag is used). Where th
   conversation, where it can be approved or discarded; automatic messages carry an "otomatik"
   mark there), working hours
   (outside them the owner is asked) and the daily cap.
-- Limits per local day: 24 model calls per conversation and 600 per workspace (each automatic
+- Limits per local day: 80 model calls per conversation and 600 per workspace (each automatic
   message takes two: the answer and its check), $2 of model cost per workspace. Reaching one
   hands the conversation over.
 - Every model call is recorded at once and counts towards the day's limits and spend (a failed
@@ -360,8 +360,11 @@ create or whose link could not go, and the response-time job) does instead:
   model failure, the limits, a refusal the server decided) sends the server's holding line
   ("Mesajınızı aldım, bu konuyu netleştirip size buradan döneceğim.", never checked) as the
   agent's automatic message, through the same send fences (the capability's hours, daily cap and
-  approval still hold it), at most once an hour per conversation (so two automatic responders
-  never loop on it and a customer who keeps writing is not told the same thing each time), never
+  approval still hold it), at most once an hour per conversation however many messages came since (so two automatic
+  responders never loop on it and a customer who keeps writing is not told the same thing each
+  time), never when a person of the business or an agent's own reply wrote there within the hour
+  (someone is in the conversation and the owner is asked; the promise would only talk over them),
+  never
   while an automatic reply of the conversation waits for approval (that answer is not
   superseded), and in a savepoint of its own (a failure to queue it undoes only the line). The
   holding line counts as the open point's line: a later line of the model's for the same point is

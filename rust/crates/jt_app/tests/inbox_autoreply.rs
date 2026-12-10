@@ -1186,7 +1186,11 @@ async fn a_price_from_the_team_turns_a_later_quote_into_a_hand_over() {
             .system_workspace
             .contains("A person on the team already discussed the price in this conversation")
     );
-    assert_eq!(texts_sent(&t), [SAFE_LINE], "no automatic quote");
+    assert!(
+        texts_sent(&t).is_empty(),
+        "no automatic quote, and no holding line while the person is there: {:?}",
+        texts_sent(&t)
+    );
     asked_the_owner(&t);
     assert_eq!(reasons(&t, "inbox.autoreply.needs_owner"), ["human_quoted"]);
 }
@@ -5415,8 +5419,9 @@ async fn each_server_cause_asks_the_owner_once_and_the_next_message_is_answered(
             }
         }
         job(&t, at).await;
-        // The owner is asked; the customer gets the holding line, never what was refused.
-        kept(&t, cause, None);
+        // The owner is asked; the customer gets the holding line, never what was refused (none
+        // where a person of the team wrote within the hour: they are there).
+        kept_with(&t, cause, None, cause != "human_quoted");
         // What kept it from answering is gone: the customer's next message is answered.
         t.w.uow.edit(|st| {
             if cause.starts_with("limit_") {
@@ -5742,6 +5747,70 @@ async fn a_second_message_while_still_at_the_days_limit_gets_the_holding_line() 
     let repeat = t.w.entries("inbox.autoreply.needs_owner").pop().unwrap();
     assert_eq!(repeat.payload["repeat"], true);
     assert_eq!(repeat.payload["customer_told"], false);
+}
+
+/// Someone of the business is in the conversation (a person answered in the panel within the
+/// hour, then handed it back): a hand-over asks the owner as always, but sends no holding line,
+/// which would only talk over them.
+#[tokio::test]
+async fn no_holding_line_while_a_person_wrote_within_the_hour() {
+    let t = keeping().await;
+    inbound(&t, 0, 0).await;
+    let id = conversation(&t).id;
+    conversations::take_over(&t.w.deps, &at(&t.w.owner_ctx, consumed_at(1)), id)
+        .await
+        .unwrap();
+    replies::reply(
+        &t.w.deps,
+        &at(&t.w.owner_ctx, consumed_at(2)),
+        id,
+        serde_json::from_value(json!({"text": "Ben bakıyorum.", "intent": "reply"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    conversations::hand_to_agent(&t.w.deps, &at(&t.w.owner_ctx, consumed_at(30)), id)
+        .await
+        .unwrap();
+    says(
+        &t,
+        "wamid.TEST-PRESENT-1",
+        60,
+        "Ne kadar sürede hazırlanır?",
+    )
+    .await;
+    earlier_runs(&t, id, PER_CONVERSATION_DAILY, 0);
+    job(&t, due(60)).await;
+    job(&t, due(60) + Duration::minutes(31)).await;
+    let asked: Vec<String> = owner_items(&t).into_iter().map(|i| i.reason).collect();
+    assert_eq!(asked, ["limit_conversation"]);
+    assert_eq!(texts_sent(&t), ["Ben bakıyorum."], "no holding line");
+    let entry = t.w.entries("inbox.autoreply.needs_owner").pop().unwrap();
+    assert_eq!(entry.payload["customer_told"], false);
+}
+
+/// The holding line goes at most once an hour however busy the conversation is: more messages
+/// than one read of the latest ones holds came since it went, and still no second one goes.
+#[tokio::test]
+async fn the_holding_line_waits_an_hour_however_many_messages_came_since() {
+    let t = keeping().await;
+    inbound(&t, 0, 0).await;
+    let id = conversation(&t).id;
+    earlier_runs(&t, id, PER_CONVERSATION_DAILY, 0);
+    job(&t, due(0)).await;
+    assert_eq!(texts_sent(&t), [SAFE_LINE]);
+    let mut tick = 60;
+    for n in 0..35 {
+        says(
+            &t,
+            &format!("wamid.TEST-BUSY-{n}"),
+            tick,
+            "Bir şey daha soracağım",
+        )
+        .await;
+        tick += 10;
+    }
+    job(&t, due(tick - 10)).await;
+    assert_eq!(texts_sent(&t), [SAFE_LINE], "not again within the hour");
 }
 
 #[tokio::test]
@@ -6562,7 +6631,11 @@ async fn a_price_sent_from_the_instagram_app_turns_a_later_quote_into_a_hand_ove
             .system_workspace
             .contains("A person on the team already discussed the price in this conversation")
     );
-    assert_eq!(texts_sent(&t), [SAFE_LINE], "no automatic quote");
+    assert!(
+        texts_sent(&t).is_empty(),
+        "no automatic quote, and no holding line while the person is there: {:?}",
+        texts_sent(&t)
+    );
     asked_the_owner(&t);
     assert_eq!(reasons(&t, "inbox.autoreply.needs_owner"), ["human_quoted"]);
 }
