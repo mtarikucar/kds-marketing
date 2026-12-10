@@ -9,12 +9,12 @@ export function useModules() {
   return useQuery({ queryKey: modulesKey(workspaceId), queryFn: getModules, enabled: !!workspaceId });
 }
 const BUILTIN_PATHS: Record<string, string> = {
-  inbox: '/inbox', strategy: '/knowledge', content: '/posts', social: '/posts', ads: '/ads', materials: '/posts', people: '/inbox?view=people',
+  inbox: '/inbox', strategy: '/knowledge', content: '/posts', social: '/posts', ads: '/ads', materials: '/posts', people: '/inbox',
   prospects: '/prospects', outreach: '/outreach', calls: '/calls', design: '/designs',
 };
 /**
  * Modules that keep records but have no page or menu entry of their own: the people are listed in
- * the inbox (its "Kişiler" view), which replaced the separate Kişiler page, and the email campaigns
+ * the inbox's search (the Kişiler page is gone), and the email campaigns
  * open from the inbox's sections (their pages stay at /outreach).
  */
 export const PAGELESS_MODULES = ['people', 'outreach'];

@@ -1,31 +1,30 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { Mail, MessagesSquare, Users } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { Mail, MessagesSquare } from 'lucide-react';
 import { useSession } from '@/auth/useSession';
 import { cn } from '@/components/ui';
 import { moduleVisibleTo, useModules } from '@/lib/modules';
 
 /**
- * The inbox's sections: its conversations, every person (the former Kişiler page) and the email
- * campaigns (the former Kampanyalar menu entry, still at `/outreach`). Campaigns show only where
+ * The inbox's sections: its conversations (people are found with its search; the Kişiler page
+ * is gone) and the email campaigns (the former Kampanyalar menu entry, still at `/outreach`). Campaigns show only where
  * that module is installed and open to the reader.
  */
 export function InboxSections({ className }: { className?: string }) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
-  const [params] = useSearchParams();
   const me = useSession().data;
   const modules = useModules();
   const outreach = modules.data?.modules.find((m) => m.blueprint.id === 'outreach' && m.installed);
-  const people = pathname === '/inbox' && params.get('view') === 'people';
   const campaigns = pathname === '/outreach' || pathname.startsWith('/outreach/');
   const tabs: { to: string; label: string; icon: ReactNode; current: boolean; testId: string }[] = [
-    { to: '/inbox', label: t('inbox.sections.conversations'), icon: <MessagesSquare className="h-4 w-4" aria-hidden="true" />, current: !people && !campaigns, testId: 'section-conversations' },
-    { to: '/inbox?view=people', label: t('people.title'), icon: <Users className="h-4 w-4" aria-hidden="true" />, current: people, testId: 'section-people' },
+    { to: '/inbox', label: t('inbox.sections.conversations'), icon: <MessagesSquare className="h-4 w-4" aria-hidden="true" />, current: !campaigns, testId: 'section-conversations' },
   ];
   if (outreach && moduleVisibleTo(outreach, me))
     tabs.push({ to: '/outreach', label: t('inbox.sections.campaigns'), icon: <Mail className="h-4 w-4" aria-hidden="true" />, current: campaigns, testId: 'section-campaigns' });
+  // One section alone is no choice: nothing is drawn.
+  if (tabs.length < 2) return null;
   return (
     <nav aria-label={t('inbox.sections.label')} className={cn('flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-lg bg-surface-muted p-0.5', className)}>
       {tabs.map((tab) => (

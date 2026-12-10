@@ -100,7 +100,6 @@ describe('the tours of the panel’s pages', () => {
       ['/inbox', 'GET /api/inbox/conversations'],
       ['/posts', 'GET /api/content/posts'],
       ['/ads', 'GET /api/ads/campaigns'],
-      ['/inbox?view=people', 'GET /api/inbox/people'],
       ['/prospects', 'GET /api/prospects'],
       ['/outreach', 'GET /api/outreach/campaigns'],
       ['/calls', 'GET /api/calls'],

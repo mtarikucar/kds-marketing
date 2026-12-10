@@ -100,8 +100,8 @@ export const routes: RouteObject[] = [
           { path: 'inbox', element: <ModuleGate moduleId="inbox"><InboxPage /></ModuleGate> },
           { path: 'inbox/:conversationId', element: <ModuleGate moduleId="inbox"><InboxPage /></ModuleGate> },
           { path: 'inbox/merges', element: <InboxMerges /> },
-          // The Kişiler page became the inbox's people view; an old link lands there.
-          { path: 'people', element: <Navigate to="/inbox?view=people" replace /> },
+          // The Kişiler page is gone: people are found with the inbox's search. An old link lands there.
+          { path: 'people', element: <Navigate to="/inbox" replace /> },
           { path: 'prospects/tasks', element: <ModuleGate moduleId="prospects"><ResearchTasksPage /></ModuleGate> },
           // One route for the list and a chosen prospect: the page keeps its filters between them.
           { path: 'prospects/:prospectId?', element: <ModuleGate moduleId="prospects"><ProspectsPage /></ModuleGate> },
