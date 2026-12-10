@@ -494,6 +494,8 @@
     "skipContent": "İçeriğe geç"
   },
   "nav": {
+    "collapse": "Menüyü daralt",
+    "expand": "Menüyü genişlet",
     "users": "Kullanıcılar",
     "label": "Ana menü",
     "home": "Ana sayfa",
@@ -1745,6 +1747,11 @@
     "platformNotConnected": "Bağlı değil",
     "platformsRetry": "Platformlar yüklenemedi, yeniden dene",
     "platformFilter": "Platform filtresi",
+    "sections": {
+      "label": "Gelen kutusu bölümleri",
+      "conversations": "Konuşmalar",
+      "campaigns": "Kampanyalar"
+    },
     "openJourney": "Yolculuğu aç",
     "followUp": "Takip",
     "search": "Kişi ara",

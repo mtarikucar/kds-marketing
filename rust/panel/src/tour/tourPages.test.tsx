@@ -71,7 +71,7 @@ describe('the tours of the panel’s pages', () => {
     const hrefs = Array.from(document.querySelectorAll('aside nav a[href]')).map((a) => a.getAttribute('href') ?? '');
     menu.unmount();
     // Home, the knowledge base, every installed module, "Modül ekle" and the four of Yönetim.
-    expect(hrefs.length, hrefs.join(' ')).toBeGreaterThanOrEqual(15);
+    expect(hrefs.length, hrefs.join(' ')).toBeGreaterThanOrEqual(13);
     const without: string[] = [];
     for (const href of hrefs) {
       mockFetch(answers());
@@ -100,7 +100,7 @@ describe('the tours of the panel’s pages', () => {
       ['/inbox', 'GET /api/inbox/conversations'],
       ['/posts', 'GET /api/content/posts'],
       ['/ads', 'GET /api/ads/campaigns'],
-      ['/people', 'GET /api/inbox/people'],
+      ['/inbox?view=people', 'GET /api/inbox/people'],
       ['/prospects', 'GET /api/prospects'],
       ['/outreach', 'GET /api/outreach/campaigns'],
       ['/calls', 'GET /api/calls'],

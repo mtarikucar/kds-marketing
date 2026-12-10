@@ -17,6 +17,7 @@ import { InboxErasure } from './InboxErasure';
 import { InboxConversation } from './InboxConversation';
 import { InboxJourneyPanel } from './InboxJourneyPanel';
 import { Deadline, InboxDrawer, conversationClass, useInboxKey } from './InboxShared';
+import { InboxSections } from './inbox/InboxSections';
 import { PersonMessage } from './inbox/PersonMessage';
 import { previewLine } from './inbox/MessageFiles';
 import { ALL_PLATFORMS, platformIcon, platformName, platformOf } from './inbox/platforms';
@@ -27,7 +28,9 @@ const LIST_REFRESH_MS = 30_000;
 /** How often the platforms and the held replies are read again. */
 const SIDE_REFRESH_MS = 60_000;
 /** The search parameters the list keeps across a reload and a click on a row. */
-const LIST_PARAMS = ['platform', 'waiting'] as const;
+const LIST_PARAMS = ['platform', 'waiting', 'view'] as const;
+/** People listed per read in the list's people view (the server pages with limit/offset). */
+const PEOPLE_PAGE = 50;
 
 function locale(language: string): string {
   return language.startsWith('tr') ? 'tr-TR' : 'en-GB';
@@ -345,11 +348,24 @@ export function InboxPage() {
     enabled: allowed,
     refetchInterval: SIDE_REFRESH_MS,
   });
-  const people = useQuery({
+  // The people view: everyone in the workspace (those with no conversation yet included), or
+  // those matching the search. It replaced the separate Kişiler page.
+  const peopleView = params.get('view') === 'people';
+  const peopleMode = peopleView || !!search.trim();
+  const people = useInfiniteQuery({
     queryKey: [...key, 'search', search.trim()],
-    queryFn: () => api.searchPeople(search.trim()),
-    enabled: allowed && !!search.trim(),
+    queryFn: ({ pageParam }) => api.searchPeople(search.trim(), PEOPLE_PAGE, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last, all) => (last.length < PEOPLE_PAGE ? undefined : all.length * PEOPLE_PAGE),
+    enabled: allowed && peopleMode,
   });
+  const peopleRows = people.data?.pages.flat() ?? [];
+  /** A person's link: the person in the inbox, keeping the list where it is. */
+  const personLink = (id: string) => {
+    const next = new URLSearchParams(listSearch(params));
+    next.set('person', id);
+    return `/inbox?${next.toString()}`;
+  };
   const personId = params.get('person');
   const selectedPerson = useQuery({
     queryKey: [...key, 'person', personId],
@@ -386,14 +402,15 @@ export function InboxPage() {
   if (!entries.includes(platform)) entries.push(platform);
   const current = known.find((p) => p.platform === platform);
   const approvals = pending.data?.approvals ?? [];
-  const listTitle = search.trim() ? t('inbox.search') : approvalsOpen ? t('inbox.public.approvals') : platformName(t, platform);
+  const listTitle = search.trim() ? t('inbox.search') : peopleView ? t('people.title') : approvalsOpen ? t('inbox.public.approvals') : platformName(t, platform);
   const listHidden = hasSelection && !queueExpanded;
   return (
     <div ref={frame} className="flex h-[calc(100dvh-61px)] min-h-[30rem] min-w-0 flex-col">
-      <TourHere tour="inbox" {...pageShown(rows)} />
+      {peopleView ? <TourHere tour="people" {...pageShown(people)} /> : <TourHere tour="inbox" {...pageShown(rows)} />}
       <header className="flex min-w-0 flex-wrap items-center gap-3 border-b border-border px-4 py-2.5">
         <h1 className="font-display text-xl font-medium">{t('inbox.title')}</h1>
-        <label data-tour="inbox-search" className="relative min-w-[12rem] max-w-md flex-1">
+        <InboxSections />
+        <label data-tour="inbox-search people-search" className="relative min-w-[12rem] max-w-md flex-1">
           <span className="sr-only">{t('inbox.search')}</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input className="h-9 bg-surface pl-9" type="search" placeholder={t('inbox.search')} value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -412,7 +429,7 @@ export function InboxPage() {
         </Button>}
         <section data-tour="inbox-list" id="inbox-queue-content" aria-label={listTitle} className={cn('min-w-0 flex-col border-b border-border lg:flex lg:min-h-0 lg:overflow-y-auto lg:border-b-0 lg:border-e', listHidden ? 'hidden' : cn('flex overflow-y-auto lg:max-h-none', hasSelection ? 'max-h-[28rem] shrink-0' : 'min-h-0 flex-1'))}>
           <div className="sticky top-0 z-10 flex min-h-[2.75rem] items-center justify-between gap-2 border-b border-border/60 bg-surface/95 px-3 py-1.5 text-xs text-muted-foreground backdrop-blur">
-            {search.trim() ? (
+            {peopleMode ? (
               <h2 className="truncate font-medium text-foreground">{listTitle}</h2>
             ) : (
               <>
@@ -427,7 +444,7 @@ export function InboxPage() {
                 />
               </>
             )}
-            {!search.trim() && (
+            {!peopleMode && (
               <div className="flex shrink-0 items-center gap-1">
                 {!approvalsOpen && (
                   <Button size="sm" variant="ghost" className={cn('h-7 px-2 text-xs', waiting ? 'bg-primary-50 font-semibold text-foreground dark:bg-primary-950/60' : 'text-muted-foreground')} aria-pressed={waiting} onClick={() => setListParam('waiting', waiting ? null : '1')}>
@@ -443,7 +460,7 @@ export function InboxPage() {
               </div>
             )}
           </div>
-          {approvalsOpen && !search.trim() ? (
+          {approvalsOpen && !peopleMode ? (
             <QueryState query={pending}>
               {approvals.map((held) => (
                 <Link
@@ -460,24 +477,36 @@ export function InboxPage() {
                 <p className="px-3 py-4 text-sm text-muted-foreground">{t('inbox.public.noApprovals')}</p>
               )}
             </QueryState>
-          ) : search.trim() ? (
+          ) : peopleMode ? (
             <QueryState query={people}>
-              {people.data?.map((person) => (
+              <div data-tour="people-list" className="contents">
+              {peopleRows.map((person) => (
                 <Link
                   key={person.id}
-                  className="border-b border-border/60 px-3 py-2.5 text-sm hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  to={`/inbox?person=${encodeURIComponent(person.id)}`}
+                  data-testid="person-row"
+                  aria-current={personId === person.id ? 'page' : undefined}
+                  className={cn(
+                    'border-b border-border/60 px-3 py-2.5 text-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                    personId === person.id ? 'bg-primary-50 shadow-[inset_3px_0_0_var(--primary)] dark:bg-primary-950/50' : 'hover:bg-surface-muted',
+                  )}
+                  to={personLink(person.id)}
                 >
                   <span className="font-medium">{personName(t, person)}</span>
                   {person.company && <span className="block text-xs text-muted-foreground">{person.company}</span>}
                 </Link>
               ))}
-              {people.data?.length === 0 && (
+              {people.data && peopleRows.length === 0 && (
                 <div className="space-y-3 p-3">
-                  <p className="text-sm text-muted-foreground">{t('people.noMatch')}</p>
-                  <Button size="sm" variant="outline" onClick={() => setSearch('')}>{t('people.clearSearch')}</Button>
+                  <p className="text-sm text-muted-foreground">{t(search.trim() ? 'people.noMatch' : 'people.empty')}</p>
+                  {search.trim() && <Button size="sm" variant="outline" onClick={() => setSearch('')}>{t('people.clearSearch')}</Button>}
                 </div>
               )}
+              {people.hasNextPage && (
+                <Button variant="ghost" className="m-2" loading={people.isFetchingNextPage} onClick={() => void people.fetchNextPage()}>
+                  {t('inbox.more')}
+                </Button>
+              )}
+              </div>
             </QueryState>
           ) : (
             <QueryState query={rows}>

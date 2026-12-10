@@ -18,7 +18,6 @@ import { DesignPage } from '@/pages/DesignPage';
 import { CapabilitiesPage } from '@/pages/CapabilitiesPage';
 import { ConnectPage } from '@/pages/ConnectPage';
 import { InboxPage } from '@/pages/InboxPage';
-import { PeoplePage } from '@/pages/PeoplePage';
 import { ProspectsPage } from '@/pages/ProspectsPage';
 import { ResearchTasksPage } from '@/pages/ResearchTasksPage';
 import { OutreachPage } from '@/pages/OutreachPage';
@@ -31,6 +30,7 @@ import { HomePage } from '@/pages/HomePage';
 import { ModulesPage } from '@/pages/modules/ModulesPage';
 import { ModuleDetailPage } from '@/pages/modules/ModuleDetailPage';
 import { ModuleGate } from '@/layout/ModuleGate';
+import { InboxSectionFrame } from '@/pages/inbox/InboxSections';
 import { LoginPage } from '@/pages/LoginPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { OAuthCallbackPage } from '@/pages/OAuthCallbackPage';
@@ -100,18 +100,19 @@ export const routes: RouteObject[] = [
           { path: 'inbox', element: <ModuleGate moduleId="inbox"><InboxPage /></ModuleGate> },
           { path: 'inbox/:conversationId', element: <ModuleGate moduleId="inbox"><InboxPage /></ModuleGate> },
           { path: 'inbox/merges', element: <InboxMerges /> },
-          { path: 'people', element: <ModuleGate moduleId="people"><PeoplePage /></ModuleGate> },
+          // The Kişiler page became the inbox's people view; an old link lands there.
+          { path: 'people', element: <Navigate to="/inbox?view=people" replace /> },
           { path: 'prospects/tasks', element: <ModuleGate moduleId="prospects"><ResearchTasksPage /></ModuleGate> },
           // One route for the list and a chosen prospect: the page keeps its filters between them.
           { path: 'prospects/:prospectId?', element: <ModuleGate moduleId="prospects"><ProspectsPage /></ModuleGate> },
-          { path: 'outreach', element: <ModuleGate moduleId="outreach"><OutreachPage /></ModuleGate> },
-          { path: 'outreach/templates', element: <ModuleGate moduleId="outreach"><OutreachTemplates /></ModuleGate> },
-          { path: 'outreach/settings', element: <ModuleGate moduleId="outreach"><OutreachSettings /></ModuleGate> },
+          { path: 'outreach', element: <ModuleGate moduleId="outreach"><InboxSectionFrame><OutreachPage /></InboxSectionFrame></ModuleGate> },
+          { path: 'outreach/templates', element: <ModuleGate moduleId="outreach"><InboxSectionFrame><OutreachTemplates /></InboxSectionFrame></ModuleGate> },
+          { path: 'outreach/settings', element: <ModuleGate moduleId="outreach"><InboxSectionFrame><OutreachSettings /></InboxSectionFrame></ModuleGate> },
           // What every email to a person needs (sender details, the first-message permission for
           // businesses): email's, not the campaigns', so no module gate.
           { path: 'settings/email', element: <EmailSettingsPage /> },
-          { path: 'outreach/new', element: <ModuleGate moduleId="outreach"><OutreachCampaign /></ModuleGate> },
-          { path: 'outreach/:campaignId', element: <ModuleGate moduleId="outreach"><OutreachCampaign /></ModuleGate> },
+          { path: 'outreach/new', element: <ModuleGate moduleId="outreach"><InboxSectionFrame><OutreachCampaign /></InboxSectionFrame></ModuleGate> },
+          { path: 'outreach/:campaignId', element: <ModuleGate moduleId="outreach"><InboxSectionFrame><OutreachCampaign /></InboxSectionFrame></ModuleGate> },
           { path: 'calls', element: <ModuleGate moduleId="calls"><CallsPage /></ModuleGate> },
           { path: 'calls/:callId', element: <ModuleGate moduleId="calls"><CallDetail /></ModuleGate> },
           { path: 'designs/:key?', element: <ModuleGate moduleId="design"><DesignPage /></ModuleGate> },
