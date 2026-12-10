@@ -67,9 +67,41 @@ has been transferred there. Replace `<sha8>` with the candidate's short SHA.
 
    Confirm the installed SHA, public panel/API behavior and relevant service logs.
 
+## Automatic production deploy (CI)
+
+Since 2026-12-10 the **Rust** workflow's `deploy-production` job ships every push
+to `design/jeeta-refinement` to `jeetagrowth.com` once all checks pass:
+
+1. It skips when the commit is no longer the branch tip (the newer push's run
+   deploys instead), and refuses a revision that does not descend from the one
+   installed, so production never moves backwards by accident.
+2. It downloads that run's own `jeeta-release-<sha>` artifact, checks the
+   manifest's `source_revision` and clean build, and streams the tar over SSH.
+3. On the host the key can only run `rust/deploy/ci-deploy.sh` (installed as
+   `/usr/local/sbin/jeeta-ci-deploy`, forced command). It verifies checksum,
+   revision and schema, takes a host lock, runs
+   `/root/publish-prod.sh <sha> <sha256> <schema>` (rehearsal, verified backup,
+   swap, readiness), then confirms `/opt/jeeta/current/REVISION` and `readyz`.
+   Any failure fails the job; the previous release keeps running unless
+   publish-prod.sh itself swapped it.
+
+Credentials: by default the job uses the repository's existing
+`SSH_PRIVATE_KEY_BASE64` / `SSH_KNOWN_HOSTS` secrets (the same host the old
+`deploy.yml` used), installs `ci-deploy.sh` on the host each run and calls it.
+To narrow that to a key that can only deploy, run once, from a computer where
+`ssh jeeta` works as root:
+`bash rust/deploy/setup-ci-deploy.sh`. It creates a dedicated key, binds it to
+the forced command, and stores `JEETA_DEPLOY_SSH_KEY`, `JEETA_DEPLOY_KNOWN_HOSTS`
+and `JEETA_DEPLOY_HOST` as repository secrets.
+
+Redeploy: re-run the job. Roll back: revert on the branch (CI deploys the
+revert), or run publish-prod.sh / upgrade.sh with an earlier release by hand,
+observing the schema rules below. Host log: `journalctl -t jeeta-ci-deploy`.
+
 ## Limits and recovery
 
-There is no Rust deployment or staging-to-yeni promotion job in GitHub Actions.
+There is no staging-to-yeni promotion job in GitHub Actions; CI deploys straight
+to production after the checks.
 The host assignments and commands above are repository documentation, not proof
 of a host's current installed revision or script contents. Deployment access,
 archive transfer, runtime configuration and execution remain server operations.
