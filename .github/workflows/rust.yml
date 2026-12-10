@@ -576,7 +576,8 @@ jobs:
   # check above has passed, and ships that push's own release-artifact. The SSH key in
   # JEETA_DEPLOY_SSH_KEY is bound on the host to rust/deploy/ci-deploy.sh (forced command), so it can
   # only ask for `status` or `deploy`; the host side runs /root/publish-prod.sh (rehearsal on a
-  # database copy, verified backup, swap, readiness). One-time setup: rust/deploy/setup-ci-deploy.sh.
+  # database copy, verified backup, swap, readiness). Without that key it falls back to the
+  # repository's existing root key for the same host (see "Deploy credentials").
   #
   # Guards: one deploy at a time (concurrency below, plus a lock on the host); a run whose commit is
   # no longer the branch tip skips, because the newer push's run will deploy; it refuses to install a
@@ -594,21 +595,38 @@ jobs:
       SHA: ${{ github.sha }}
       BRANCH: design/jeeta-refinement
     steps:
-      - name: Deploy credentials present
+      # Two ways in. Preferred: the dedicated key from rust/deploy/setup-ci-deploy.sh, which the host
+      # binds to the forced command. Otherwise the repository's existing SSH_PRIVATE_KEY_BASE64 /
+      # SSH_KNOWN_HOSTS (the same host, 38.242.233.166, used by deploy.yml and cutover.yml), with
+      # which the job installs ci-deploy.sh itself and calls it explicitly, so both paths run the
+      # same checked procedure.
+      - name: Deploy credentials
         env:
           KEY: ${{ secrets.JEETA_DEPLOY_SSH_KEY }}
           KNOWN: ${{ secrets.JEETA_DEPLOY_KNOWN_HOSTS }}
           HOSTPORT: ${{ secrets.JEETA_DEPLOY_HOST }}
+          LEGACY_KEY_B64: ${{ secrets.SSH_PRIVATE_KEY_BASE64 }}
+          LEGACY_KNOWN: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
-          for v in KEY KNOWN HOSTPORT; do
-            [ -n "${!v}" ] || { echo "::error::deploy secret for $v is missing; run rust/deploy/setup-ci-deploy.sh"; exit 1; }
-          done
           install -d -m 700 ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/jeeta_deploy && chmod 600 ~/.ssh/jeeta_deploy
-          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts && chmod 644 ~/.ssh/known_hosts
-          host=${HOSTPORT%:*} port=${HOSTPORT##*:}
-          [ "$port" != "$HOSTPORT" ] || port=22
+          if [ -n "$KEY" ] && [ -n "$KNOWN" ] && [ -n "$HOSTPORT" ]; then
+            mode=restricted
+            printf '%s\n' "$KEY" > ~/.ssh/jeeta_deploy
+            printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+            host=${HOSTPORT%:*} port=${HOSTPORT##*:}
+            [ "$port" != "$HOSTPORT" ] || port=22
+          elif [ -n "$LEGACY_KEY_B64" ] && [ -n "$LEGACY_KNOWN" ]; then
+            mode=root
+            printf '%s' "$LEGACY_KEY_B64" | base64 -d > ~/.ssh/jeeta_deploy
+            printf '%s\n' "$LEGACY_KNOWN" > ~/.ssh/known_hosts
+            host=38.242.233.166 port=22
+          else
+            echo "::error::no deploy credentials: set JEETA_DEPLOY_* (rust/deploy/setup-ci-deploy.sh) or SSH_PRIVATE_KEY_BASE64 + SSH_KNOWN_HOSTS"
+            exit 1
+          fi
+          chmod 600 ~/.ssh/jeeta_deploy; chmod 644 ~/.ssh/known_hosts
+          ssh-keygen -l -f ~/.ssh/jeeta_deploy >/dev/null || { echo "::error::deploy key does not parse"; exit 1; }
           {
             echo "Host jeeta"
             echo "  HostName $host"
@@ -621,10 +639,30 @@ jobs:
             echo "  ConnectTimeout 20"
             echo "  ServerAliveInterval 30"
           } > ~/.ssh/config
+          echo "JEETA_DEPLOY_MODE=$mode" >> "$GITHUB_ENV"
+          echo "Deploy credentials: $mode key for $host:$port"
+          # One helper for both modes: remote <words...> runs the host's ci-deploy command.
+          cat > "$RUNNER_TEMP/remote" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [ "$JEETA_DEPLOY_MODE" = restricted ]; then
+            exec ssh jeeta "$*"
+          else
+            exec ssh jeeta "SSH_ORIGINAL_COMMAND='$*' /usr/local/sbin/jeeta-ci-deploy"
+          fi
+          SH
+          chmod +x "$RUNNER_TEMP/remote"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+
+      - name: Install the host's deploy command (existing-key mode)
+        if: env.JEETA_DEPLOY_MODE == 'root'
+        run: |
+          set -euo pipefail
+          ssh jeeta 'set -eu; f=/usr/local/sbin/jeeta-ci-deploy; cat > "$f.new"; chown root:root "$f.new"; chmod 0750 "$f.new"; mv "$f.new" "$f"' < rust/deploy/ci-deploy.sh
 
       - name: Still the branch tip?
         id: tip
@@ -663,7 +701,7 @@ jobs:
         if: steps.tip.outputs.deploy == 'true'
         run: |
           set -euo pipefail
-          installed=$(ssh jeeta status | tail -n1 | tr -d '[:space:]')
+          installed=$(remote status | tail -n1 | tr -d '[:space:]')
           echo "Installed: $installed"
           if [ "$installed" = "$SHA" ]; then
             echo "::notice::$SHA is already live"
@@ -682,13 +720,13 @@ jobs:
           SCHEMA: ${{ steps.candidate.outputs.schema }}
         run: |
           set -euo pipefail
-          ssh jeeta deploy "$SHA" "$SUM" "$SCHEMA" < release-candidate/jeeta-release.tar
+          remote deploy "$SHA" "$SUM" "$SCHEMA" < release-candidate/jeeta-release.tar
 
       - name: Public check
         if: steps.tip.outputs.deploy == 'true'
         run: |
           set -euo pipefail
-          installed=$(ssh jeeta status | tail -n1 | tr -d '[:space:]')
+          installed=$(remote status | tail -n1 | tr -d '[:space:]')
           [ "$installed" = "$SHA" ] || { echo "::error::host reports $installed after deploy"; exit 1; }
           curl -fsS --max-time 20 -o /dev/null -w 'https://jeetagrowth.com/ -> %{http_code}\n' https://jeetagrowth.com/
           {

@@ -85,7 +85,11 @@ to `design/jeeta-refinement` to `jeetagrowth.com` once all checks pass:
    Any failure fails the job; the previous release keeps running unless
    publish-prod.sh itself swapped it.
 
-One-time setup, from a computer where `ssh jeeta` works as root:
+Credentials: by default the job uses the repository's existing
+`SSH_PRIVATE_KEY_BASE64` / `SSH_KNOWN_HOSTS` secrets (the same host the old
+`deploy.yml` used), installs `ci-deploy.sh` on the host each run and calls it.
+To narrow that to a key that can only deploy, run once, from a computer where
+`ssh jeeta` works as root:
 `bash rust/deploy/setup-ci-deploy.sh`. It creates a dedicated key, binds it to
 the forced command, and stores `JEETA_DEPLOY_SSH_KEY`, `JEETA_DEPLOY_KNOWN_HOSTS`
 and `JEETA_DEPLOY_HOST` as repository secrets.
