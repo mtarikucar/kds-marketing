@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
 import { USER_ID, WS_ID } from '@/test/fixtures';
-import { inboxAnswers, inboxMe, conversation, context, journey, merge, person } from '@/test/inbox';
+import { inboxAnswers, inboxMe, conversation, context, journey, merge, openDrawer, person } from '@/test/inbox';
 import i18n from '@/i18n/config';
 
 /** What the server sends as `status_labels`: the fixed Turkish defaults, all nine stages. */
@@ -19,11 +19,18 @@ const turkishDefaults = {
   lost: 'Kaybedildi',
 };
 
-async function openConversation(answers = inboxAnswers) {
+async function openConversation(answers = inboxAnswers, { drawer = false } = {}) {
   const calls = mockFetch(answers);
   renderAt('/inbox/conv-1');
   await screen.findByRole('textbox', { name: 'Yanıtınız' });
+  if (drawer) await openDrawer();
   return calls;
+}
+
+/** Opens the list's platform filter and returns its menu. */
+async function platformMenu(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByTestId('platform-filter'));
+  return screen.findByRole('menu');
 }
 
 describe('Inbox', () => {
@@ -39,6 +46,7 @@ describe('Inbox', () => {
         status_label_overrides: { contacted: 'İlk temas bekleniyor' },
       },
     });
+    await openDrawer();
     const panel = await screen.findByRole('complementary', { name: 'Yolculuk' });
     expect(within(panel).getByText('İlk temas bekleniyor')).toBeInTheDocument();
   });
@@ -57,6 +65,7 @@ describe('Inbox', () => {
       },
     });
     renderAt('/inbox/conv-1');
+    await openDrawer();
     const panel = await screen.findByRole('complementary', { name: 'Journey' });
     expect(await within(panel).findByText('Contacted')).toBeInTheDocument();
     expect(within(panel).queryByText('İletişim kuruldu')).not.toBeInTheDocument();
@@ -76,6 +85,7 @@ describe('Inbox', () => {
       },
     });
     renderAt('/inbox/conv-1');
+    await openDrawer();
     const panel = await screen.findByRole('complementary', { name: 'Journey' });
     expect(await within(panel).findByText('Waiting for first reply')).toBeInTheDocument();
     expect(within(panel).queryByText('Contacted')).not.toBeInTheDocument();
@@ -177,9 +187,9 @@ describe('Inbox', () => {
   });
 
   it('event_forms_match_tool_schema', async () => {
-    const calls = await openConversation();
+    const calls = await openConversation(inboxAnswers, { drawer: true });
     const user = userEvent.setup();
-    await user.click(screen.getByText('Olay kaydet', { selector: 'summary' }));
+    await user.click(await screen.findByText('Olay kaydet', { selector: 'summary' }));
     const form = await screen.findByRole('form', { name: 'Olay kaydet' });
     const select = within(form).getByLabelText('Olay');
     const submit = within(form).getByRole('button', { name: 'Olay kaydet' });
@@ -233,7 +243,7 @@ describe('Inbox', () => {
       'POST /api/inbox/merges/merge-1/apply': { ...merge, status: 'applied' },
       'POST /api/inbox/merges/merge-1/undo': { ...merge, status: 'undone' },
     };
-    const calls = await openConversation(answers);
+    const calls = await openConversation(answers, { drawer: true });
     const user = userEvent.setup();
     await user.click(await screen.findByText('Birleştirmeler', { selector: 'summary', exact: false }));
     const apply = await screen.findByRole('button', { name: 'Birleştir' });
@@ -259,6 +269,10 @@ describe('Inbox', () => {
   it('unsnoozes a snoozed conversation', async () => {
     const snoozed = { ...conversation, state: { snoozed: { until: '2026-12-01T09:00:00Z' } } };
     const calls = await openConversation({ ...inboxAnswers, 'GET /api/inbox/conversations/conv-1': snoozed });
+    // The header says it is snoozed; the drawer holds the snooze and its undoing.
+    expect(screen.getByTestId('snoozed-note')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ertelemeyi kaldır' })).not.toBeInTheDocument();
+    await openDrawer();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Ertelemeyi kaldır' }));
     await waitFor(() =>
@@ -298,6 +312,7 @@ describe('Inbox', () => {
       'GET /api/inbox/journeys/journey-1': { journey: lost, events: [], tasks: [], notes: [] },
     });
     expect(screen.getByLabelText('Yanıtınız')).toBeDisabled();
+    await openDrawer();
     if (manage) {
       await userEvent.click(await screen.findByRole('button', { name: 'Yeniden aç?' }));
       await waitFor(() =>
@@ -317,7 +332,7 @@ it('Inbox owner, task and note forms send exact bodies', async () => {
     'POST /api/inbox/journeys/journey-1/owner': journey,
     'POST /api/inbox/journeys/journey-1/tasks': {},
     'POST /api/inbox/journeys/journey-1/notes': {},
-  });
+  }, { drawer: true });
   const user = userEvent.setup();
   await user.selectOptions(await screen.findByLabelText('Yolculuk sahibi'), '');
   await waitFor(() => expect(calls.find((c) => c.path.endsWith('/owner'))?.body).toEqual({ user_id: null }));
@@ -348,10 +363,10 @@ it('keeps existing follow-up work visible while secondary forms open on demand a
     'GET /api/inbox/journeys/journey-1': { journey, events: [], notes: [], tasks: [
       { id: 'task-open', title: 'Bugün teklif dönüşünü kontrol et', status: 'open', due_at: '2026-12-01T10:30:00Z', assignee: null },
     ] },
-  });
+  }, { drawer: true });
   expect(await screen.findByText('Bugün teklif dönüşünü kontrol et')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Tamamla' })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Birleştir' })).not.toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Birleştir' })).not.toBeVisible();
   expect(screen.getByRole('textbox', { name: 'Yanıtınız' })).toBeVisible();
   expect(screen.getByRole('form', { name: 'Olay kaydet' })).not.toBeVisible();
   expect(screen.getByRole('form', { name: 'Görev ekle' })).not.toBeVisible();
@@ -369,7 +384,7 @@ it('lets the compact platform browser retain search text and resets it closed af
   mockFetch(inboxAnswers);
   const { router } = renderAt('/inbox/conv-1');
   await screen.findByRole('textbox', { name: 'Yanıtınız' });
-  const browser = screen.getByRole('button', { name: 'Platformlar ve kişi araması' });
+  const browser = screen.getByRole('button', { name: 'Konuşma listesi ve kişi araması' });
   expect(browser).toHaveAttribute('aria-expanded', 'false');
   const user = userEvent.setup();
   await user.click(browser);
@@ -425,6 +440,7 @@ it('Inbox task links resolve the actual journey and allow completion', async () 
     'POST /api/inbox/tasks/task-1/complete': { ...task, status: 'done' },
   });
   renderAt('/inbox?task=task-1');
+  await openDrawer();
   expect(await screen.findByText('Teklif takibi')).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Tamamla' }));
   await waitFor(() =>
@@ -509,6 +525,7 @@ it('Inbox timeline preserves event actors and historical lost-reason labels', as
     ],
     'GET /api/inbox/journeys/journey-1': { journey, events, tasks: [], notes: [] },
   });
+  await openDrawer();
   expect(await screen.findByText('Eski fiyat etiketi')).toBeVisible();
   expect(screen.getByText('Sistem')).toBeVisible();
   expect(screen.getByText('Ajan', { exact: true })).toBeVisible();
@@ -625,9 +642,10 @@ describe('The inbox list, with comments', () => {
     const control = await screen.findByTestId('approvals-control');
     expect(control).toHaveAccessibleName('Onay bekleyenler: 2');
     expect(control).toHaveAttribute('aria-pressed', 'false');
-    // Not a category: the platforms stay the only navigation.
-    const nav = screen.getByRole('navigation', { name: 'Platformlar' });
-    expect(within(nav).queryByText('Onay bekleyenler')).not.toBeInTheDocument();
+    // Not a category: the platform filter holds platforms only.
+    const menu = await platformMenu(user);
+    expect(within(menu).queryByText('Onay bekleyenler')).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
     await user.click(control);
     expect(control).toHaveAttribute('aria-pressed', 'true');
     const approval = (await screen.findAllByTestId('approval'))[0];
@@ -635,7 +653,7 @@ describe('The inbox list, with comments', () => {
     expect(within(approval).getByTestId('deadline')).toHaveTextContent(/kaldı$/);
     expect(screen.getByRole('region', { name: 'Onay bekleyenler' })).toBeInTheDocument();
     // A platform closes the held replies again.
-    await user.click(within(nav).getByRole('button', { name: 'Tümü' }));
+    await user.click(within(await platformMenu(user)).getByRole('menuitemcheckbox', { name: 'Tümü' }));
     expect(await screen.findByRole('region', { name: 'Tümü' })).toBeInTheDocument();
     expect(screen.queryByTestId('approval')).not.toBeInTheDocument();
   });
@@ -675,12 +693,15 @@ describe('The inbox by platform', () => {
       'GET /api/inbox/platforms': { items: [platform('whats_app'), platform('email', false, 3), platform('comments'), platform('x_dm', true, 0)] },
     });
     renderAt('/inbox');
-    const nav = await screen.findByRole('navigation', { name: 'Platformlar' });
-    await within(nav).findByRole('button', { name: /^Yorumlar/ });
-    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Tümü', 'WhatsApp', 'E-posta (Bağlı değil)', 'Yorumlar', 'x dm']);
-    expect(within(nav).getByRole('button', { name: 'Tümü' })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(nav).queryByRole('button', { name: /Instagram/ })).not.toBeInTheDocument();
-    expect(within(nav).queryByRole('button', { name: /Bizde|Atanmamış|Ertelenmiş|Onay bekleyenler/ })).not.toBeInTheDocument();
+    // The platforms are a filter beside the list, not a column of their own.
+    expect(screen.queryByRole('navigation', { name: 'Platformlar' })).not.toBeInTheDocument();
+    expect(await screen.findByTestId('platform-filter')).toHaveAccessibleName('Platform filtresi: Tümü');
+    const menu = await platformMenu(userEvent.setup());
+    await within(menu).findByRole('menuitemcheckbox', { name: /^Yorumlar/ });
+    expect(within(menu).getAllByRole('menuitemcheckbox').map((b) => b.textContent)).toEqual(['Tümü', 'WhatsApp', 'E-posta (Bağlı değil)', 'Yorumlar', 'x dm']);
+    expect(within(menu).getByRole('menuitemcheckbox', { name: 'Tümü' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(menu).queryByRole('menuitemcheckbox', { name: /Instagram/ })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitemcheckbox', { name: /Bizde|Atanmamış|Ertelenmiş|Onay bekleyenler/ })).not.toBeInTheDocument();
   });
 
   it('lists TikTok after Messenger by its name and its own mark', async () => {
@@ -689,9 +710,9 @@ describe('The inbox by platform', () => {
       'GET /api/inbox/platforms': { items: [platform('whats_app'), platform('messenger'), platform('tiktok_dm', true, 2), platform('email')] },
     });
     renderAt('/inbox');
-    const nav = await screen.findByRole('navigation', { name: 'Platformlar' });
-    const tiktok = await within(nav).findByRole('button', { name: 'TikTok' });
-    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Tümü', 'WhatsApp', 'Messenger', 'TikTok', 'E-posta']);
+    const menu = await platformMenu(userEvent.setup());
+    const tiktok = await within(menu).findByRole('menuitemcheckbox', { name: 'TikTok' });
+    expect(within(menu).getAllByRole('menuitemcheckbox').map((b) => b.textContent)).toEqual(['Tümü', 'WhatsApp', 'Messenger', 'TikTok', 'E-posta']);
     // Its mark is TikTok's note, not the generic speech bubble a key without a mark gets.
     expect(tiktok.querySelector('svg')).toHaveClass('lucide-tiktok-mark');
   });
@@ -700,10 +721,11 @@ describe('The inbox by platform', () => {
     const calls = mockFetch({ ...inboxAnswers, 'GET /api/inbox/platforms': { items: [platform('whats_app'), platform('comments')] } });
     const { router } = renderAt('/inbox');
     const user = userEvent.setup();
-    const nav = await screen.findByRole('navigation', { name: 'Platformlar' });
-    await user.click(await within(nav).findByRole('button', { name: 'Yorumlar' }));
+    await user.click(await within(await platformMenu(user)).findByRole('menuitemcheckbox', { name: 'Yorumlar' }));
     await waitFor(() => expect(reads(calls)).toContainEqual({ queue: 'all', order: 'latest', platform: 'comments' }));
-    expect(within(nav).getByRole('button', { name: 'Yorumlar' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('platform-filter')).toHaveAccessibleName('Platform filtresi: Yorumlar');
+    expect(within(await platformMenu(user)).getByRole('menuitemcheckbox', { name: 'Yorumlar' })).toHaveAttribute('aria-checked', 'true');
+    await user.keyboard('{Escape}');
     expect(router.state.location.search).toBe('?platform=comments');
     expect(await screen.findByRole('region', { name: 'Yorumlar' })).toBeInTheDocument();
     // A row keeps the platform on its link, so the list stays where it was.
@@ -712,7 +734,7 @@ describe('The inbox by platform', () => {
     // Inside one platform a row carries no platform mark.
     expect(link.textContent).not.toContain('· WhatsApp');
     // Back to everything: the parameter goes.
-    await user.click(within(nav).getByRole('button', { name: 'Tümü' }));
+    await user.click(within(await platformMenu(user)).getByRole('menuitemcheckbox', { name: 'Tümü' }));
     await waitFor(() => expect(router.state.location.search).toBe(''));
 
     // A reload of a deep link: the conversation opens and the platform is still the one chosen.
@@ -726,12 +748,15 @@ describe('The inbox by platform', () => {
     const calls = mockFetch({ ...inboxAnswers, 'GET /api/inbox/platforms': { items: [platform('whats_app'), platform('sms')] } });
     const { router } = renderAt('/inbox');
     const user = userEvent.setup();
-    const nav = await screen.findByRole('navigation', { name: 'Platformlar' });
-    const sms = await within(nav).findByRole('button', { name: 'SMS' });
-    sms.focus();
+    const filter = await screen.findByTestId('platform-filter');
+    filter.focus();
     await user.keyboard('{Enter}');
+    const menu = await screen.findByRole('menu');
+    await within(menu).findByRole('menuitemcheckbox', { name: 'SMS' });
+    // Down from "Tümü": WhatsApp, then SMS.
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
     await waitFor(() => expect(reads(calls)).toContainEqual({ queue: 'all', order: 'latest', platform: 'sms' }));
-    expect(sms).toHaveAttribute('aria-pressed', 'true');
+    expect(filter).toHaveAccessibleName('Platform filtresi: SMS');
     const link = (await screen.findAllByTestId('conversation-row'))[0];
     link.focus();
     await user.keyboard('{Enter}');
@@ -895,9 +920,8 @@ describe('The inbox by platform', () => {
     expect(await screen.findByText('SMS bağlı değil. Bağladığında gelen mesajlar burada görünür.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Kanal bağla' })).toHaveAttribute('href', '/capabilities');
     // A platform the workspace does not have still shows as the chosen one.
-    const nav = screen.getByRole('navigation', { name: 'Platformlar' });
-    const sms = within(nav).getByRole('button', { name: /^SMS/ });
-    expect(sms).toHaveAttribute('aria-pressed', 'true');
+    const sms = within(await platformMenu(userEvent.setup())).getByRole('menuitemcheckbox', { name: /^SMS/ });
+    expect(sms).toHaveAttribute('aria-checked', 'true');
     expect(sms).toHaveTextContent('SMS (Bağlı değil)');
   });
 
@@ -909,7 +933,7 @@ describe('The inbox by platform', () => {
     });
     renderAt('/inbox?platform=sms');
     expect(await screen.findByTestId('list-empty')).toHaveTextContent('Henüz konuşma yok.');
-    await screen.findByRole('button', { name: 'Platformlar yüklenemedi, yeniden dene' });
+    await within(await platformMenu(userEvent.setup())).findByRole('menuitem', { name: 'Platformlar yüklenemedi, yeniden dene' });
     expect(screen.queryByText(/bağlı değil/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Kanal bağla' })).not.toBeInTheDocument();
   });
@@ -917,10 +941,10 @@ describe('The inbox by platform', () => {
   it('falls back to Tümü for a platform the server does not know, and drops it from the address', async () => {
     const calls = mockFetch({ ...inboxAnswers });
     const { router } = renderAt('/inbox?platform=tiktok&waiting=1');
-    const nav = await screen.findByRole('navigation', { name: 'Platformlar' });
     await waitFor(() => expect(router.state.location.search).toBe('?waiting=1'));
-    expect(within(nav).getByRole('button', { name: 'Tümü' })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(nav).queryByRole('button', { name: /tiktok/ })).not.toBeInTheDocument();
+    const menu = await platformMenu(userEvent.setup());
+    expect(within(menu).getByRole('menuitemcheckbox', { name: 'Tümü' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(menu).queryByRole('menuitemcheckbox', { name: /tiktok/ })).not.toBeInTheDocument();
     await waitFor(() => expect(reads(calls)).toContainEqual({ queue: 'ours', order: 'latest' }));
     expect(reads(calls).some((q) => q.platform === 'tiktok')).toBe(false);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

@@ -1744,6 +1744,9 @@
     },
     "platformNotConnected": "Not connected",
     "platformsRetry": "Platforms did not load, try again",
+    "platformFilter": "Platform filter",
+    "openJourney": "Open journey",
+    "followUp": "Follow-up",
     "search": "Search people",
     "empty": "No conversations yet.",
     "emptyPlatform": "Nothing has arrived on {{platform}} yet. When it does, the newest shows here on top.",
@@ -2209,7 +2212,7 @@
     "noNotes": "No notes yet. Add useful context for your team.",
     "ux": {
       "chooseHint": "Choose a conversation from the list. Search for a person to find earlier conversations.",
-      "browsePlatforms": "Platforms and people search",
+      "browsePlatforms": "Conversation list and people search",
       "emptyAllHint": "Messages from your connected channels show here, the latest on top."
     },
     "story": {
