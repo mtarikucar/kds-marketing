@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Link } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Info, Loader2, Paperclip, Send, X } from 'lucide-react';
+import { AlertCircle, ArrowUp, CheckCircle2, Info, Loader2, Paperclip, X } from 'lucide-react';
 import {
   postRequest,
   type ComposerState,
@@ -249,67 +249,45 @@ export function Composer({
   const missing = known ? unconnectedPlatforms(text, state.connected) : [];
   const advice = (focused || text.length > 0) && state.advice.length > 0 ? adviceLine(t, state) : '';
 
-  // The input grows to three lines.
+  // The input grows with the text up to eight lines, then scrolls inside itself.
   useEffect(() => {
     const el = area.current;
     if (!el) return;
     el.style.height = 'auto';
     const line = parseFloat(getComputedStyle(el).lineHeight) || 20;
-    el.style.height = `${Math.min(el.scrollHeight, line * 3 + 20)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, line * 8 + 16)}px`;
   }, [text]);
 
+  const notices = (state.stops.length > 0 || missing.length > 0 || tooMany || tooLong || (send.error && !failedUpload)) ? (
+    <ul role="status" className="space-y-1.5 px-1 text-sm">
+      {state.stops.map((stop) => <StopLine key={stop.code} stop={stop} canResume={canResume} onResume={onResume} onAccounts={onAccounts} />)}
+      {missing.map((name) => (
+        <li key={name} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-warning" />
+          <span className="min-w-0 flex-[1_1_16rem]">{t('postsPage.composer.platformMissing', { platform: name })}</span>
+          <Button size="sm" variant="outline" className="h-7" onClick={onAccounts}>{t('postsPage.actions.connect')}</Button>
+        </li>
+      ))}
+      {tooMany && <li className="text-danger">{t('postsPage.composer.tooMany', { n: MAX_FILES })}</li>}
+      {tooLong && <li className="text-danger">{t('postsPage.composer.tooLong', { n: MAX_TEXT })}</li>}
+      {send.error != null && !failedUpload && <li role="alert" className="text-danger">{errorMessage(t, send.error)}</li>}
+    </ul>
+  ) : null;
+
+  // A chat composer (owner request 2026-12-10, "as in Claude"): one box fixed at the foot of the
+  // page, the notes about the request over it, the files and the text inside it, and its tools
+  // (attach on the left, send on the right) on a row under the text.
   return (
-    <section data-tour="posts-composer" aria-label={t('postsPage.composer.region')} className="min-w-0 space-y-2">
+    <section data-tour="posts-composer" aria-label={t('postsPage.composer.region')} className="mx-auto w-full min-w-0 max-w-3xl space-y-2">
+      {notices}
       <form
-        className="flex min-w-0 flex-wrap items-center gap-2.5 rounded-xl border border-border bg-surface p-2.5 ps-4 max-sm:flex-col max-sm:items-stretch"
+        className="min-w-0 rounded-2xl border border-border bg-surface shadow-lg shadow-foreground/5 transition-colors focus-within:border-ring/60"
         onSubmit={(e) => { e.preventDefault(); submit(); }}
+        onClick={(e) => { if (e.target === e.currentTarget) area.current?.focus(); }}
       >
-        <label htmlFor="posts-composer" className="text-sm font-semibold">{t('postsPage.composer.label')}</label>
-        <textarea
-          id="posts-composer"
-          ref={area}
-          rows={1}
-          value={text}
-          maxLength={MAX_TEXT + 200}
-          placeholder={t('postsPage.composer.placeholder')}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          onChange={(e) => { setText(e.target.value); requestKey.current = null; send.reset(); }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              submit();
-            }
-          }}
-          className="min-h-10 min-w-0 flex-[1_1_16rem] resize-none rounded-lg border border-input bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        />
-        <div className="flex items-center gap-2 max-sm:justify-end">
-          {filesAllowed && (
-            <Button type="button" variant="outline" className="border-dashed" onClick={() => input.current?.click()} aria-label={t('postsPage.composer.file')}>
-              <Paperclip aria-hidden="true" className="h-4 w-4" />
-              <span className="max-sm:sr-only">{t('postsPage.composer.file')}</span>
-            </Button>
-          )}
-          <Button type="submit" disabled={!canSend} loading={send.isPending} aria-label={t('postsPage.composer.send')}>
-            <Send aria-hidden="true" className="h-4 w-4 sm:hidden" />
-            <span className="max-sm:sr-only">{t('postsPage.composer.send')}</span>
-          </Button>
-        </div>
-        {filesAllowed && (
-          <input
-            ref={input}
-            type="file"
-            multiple
-            accept={ACCEPT}
-            className="sr-only"
-            tabIndex={-1}
-            aria-hidden="true"
-            data-testid="composer-file-input"
-            onChange={(e) => { attach(e.target.files); e.target.value = ''; }}
-          />
-        )}
+        <label htmlFor="posts-composer" className="sr-only">{t('postsPage.composer.label')}</label>
         {files.length > 0 && (
-          <ul aria-label={t('postsPage.composer.files')} className="flex basis-full flex-wrap gap-1.5">
+          <ul aria-label={t('postsPage.composer.files')} className="flex flex-wrap gap-1.5 px-3 pt-3">
             {files.map((f) => (
               <li key={f.key} className={cn('inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs', f.status === 'failed' || f.status === 'refused' ? 'border-danger/50 bg-danger-subtle' : 'border-border bg-surface-muted')}>
                 {f.status === 'uploading' && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />}
@@ -331,28 +309,54 @@ export function Composer({
             ))}
           </ul>
         )}
+        <textarea
+          id="posts-composer"
+          ref={area}
+          rows={1}
+          value={text}
+          maxLength={MAX_TEXT + 200}
+          placeholder={t('postsPage.composer.placeholder')}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onChange={(e) => { setText(e.target.value); requestKey.current = null; send.reset(); }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+          className="block min-h-12 w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-base leading-6 placeholder:text-muted-foreground focus-visible:outline-none sm:text-sm sm:leading-6"
+        />
+        <div className="flex items-center gap-2 px-2.5 pb-2.5">
+          {filesAllowed && (
+            <IconButton type="button" variant="ghost" className="rounded-full text-muted-foreground hover:text-foreground" onClick={() => input.current?.click()} aria-label={t('postsPage.composer.file')} title={t('postsPage.composer.file')}>
+              <Paperclip aria-hidden="true" className="h-4 w-4" />
+            </IconButton>
+          )}
+          {advice && (
+            <p className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground">
+              <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 truncate" title={advice}>{advice}</span>
+            </p>
+          )}
+          <Button type="submit" className="ms-auto h-9 w-9 shrink-0 rounded-full px-0" disabled={!canSend} loading={send.isPending} aria-label={t('postsPage.composer.send')} title={t('postsPage.composer.send')}>
+            {!send.isPending && <ArrowUp aria-hidden="true" className="h-4 w-4" />}
+          </Button>
+        </div>
+        {filesAllowed && (
+          <input
+            ref={input}
+            type="file"
+            multiple
+            accept={ACCEPT}
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+            data-testid="composer-file-input"
+            onChange={(e) => { attach(e.target.files); e.target.value = ''; }}
+          />
+        )}
       </form>
-      {(state.stops.length > 0 || missing.length > 0 || tooMany || tooLong || (send.error && !failedUpload)) && (
-        <ul role="status" className="space-y-1.5 px-1 text-sm">
-          {state.stops.map((stop) => <StopLine key={stop.code} stop={stop} canResume={canResume} onResume={onResume} onAccounts={onAccounts} />)}
-          {missing.map((name) => (
-            <li key={name} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-warning" />
-              <span className="min-w-0 flex-[1_1_16rem]">{t('postsPage.composer.platformMissing', { platform: name })}</span>
-              <Button size="sm" variant="outline" className="h-7" onClick={onAccounts}>{t('postsPage.actions.connect')}</Button>
-            </li>
-          ))}
-          {tooMany && <li className="text-danger">{t('postsPage.composer.tooMany', { n: MAX_FILES })}</li>}
-          {tooLong && <li className="text-danger">{t('postsPage.composer.tooLong', { n: MAX_TEXT })}</li>}
-          {send.error != null && !failedUpload && <li role="alert" className="text-danger">{errorMessage(t, send.error)}</li>}
-        </ul>
-      )}
-      {advice && (
-        <p className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
-          <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          {advice}
-        </p>
-      )}
       {dragging && (
         <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 bg-background/60 p-4">
           <div className="flex h-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-info bg-info-subtle/80 p-4 text-center text-info">

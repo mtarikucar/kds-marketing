@@ -13,25 +13,49 @@ const started = {
   expires_at: '2026-10-22T09:10:00Z',
 };
 
-/** The kind buttons of one provider's section. */
-function providerSection(name: string): HTMLElement {
-  const provider = Object.entries(tr.connect.providers).find(([,label])=>label===name)?.[0];
-  fireEvent.change(screen.getByRole('combobox',{name:'Hizmet sağlayıcısı'}),{target:{value:provider}});
-  return screen.getByRole('group', { name });
+/**
+ * The platform tiles (owner request 2026-12-10): every provider's kinds on one page, in sections by
+ * what they are for. `_provider` names the provider the test means, for the reader.
+ */
+function providerSection(_provider: string): HTMLElement {
+  // From a chosen platform, back to all of them first.
+  const back = screen.queryByRole('button', { name: tr.connect.back });
+  if (back) fireEvent.click(back);
+  return screen.getByRole('region', { name: tr.connect.picker });
 }
 
-it('shows one provider at a time and clears a previous account form when the provider changes', async()=>{
+it('shows every platform as a tile in its section, and one chosen platform alone with a way back', async()=>{
   const user=userEvent.setup();
   mockFetch({'GET /api/auth/me':me});
   renderAt('/connect');
-  const choice=await screen.findByRole('combobox',{name:'Hizmet sağlayıcısı'});
-  expect(screen.queryByRole('group',{name:tr.connect.providers.meta})).not.toBeInTheDocument();
-  await user.selectOptions(choice,'meta');
-  await user.click(within(screen.getByRole('group',{name:tr.connect.providers.meta})).getByRole('button',{name:'Facebook sayfası'}));
+  const picker=await screen.findByRole('region',{name:tr.connect.picker});
+  for (const group of ['messages','ads','phone'] as const) expect(within(picker).getByRole('heading',{name:tr.connect.groups[group]})).toBeInTheDocument();
+  expect(within(picker).getByRole('button',{name:'Instagram'})).toBeInTheDocument();
+  expect(within(picker).getByRole('button',{name:tr.capabilities.kinds.google_ads})).toBeInTheDocument();
+  expect(within(picker).getByRole('button',{name:tr.capabilities.kinds.mailbox})).toBeInTheDocument();
+  await user.click(within(picker).getByRole('button',{name:'Facebook sayfası'}));
   expect(screen.getByRole('button',{name:i18n.t('connect.oauth.submit',{provider:'Meta'})})).toBeInTheDocument();
-  await user.selectOptions(choice,'mail');
+  expect(screen.queryByRole('region',{name:tr.connect.picker})).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button',{name:tr.connect.back}));
   expect(screen.queryByRole('button',{name:i18n.t('connect.oauth.submit',{provider:'Meta'})})).not.toBeInTheDocument();
-  expect(screen.getByRole('group',{name:tr.connect.providers.mail})).toBeInTheDocument();
+  expect(await screen.findByRole('region',{name:tr.connect.picker})).toBeInTheDocument();
+});
+
+it('marks the platforms already connected, and sends one that needs it to its reconnection', async()=>{
+  const user=userEvent.setup();
+  const base=capabilities[0];
+  const live={effective_status:'verified' as const,capability:{...base.capability,id:'cap-ig',name:'atolye',kind_key:'instagram',status:'verified' as const}};
+  const broken={effective_status:'verified' as const,capability:{...base.capability,id:'cap-ads',name:'Reklam hesabı',kind_key:'meta_ads',status:'verified' as const,connector_public:{reconnect_required:true}}};
+  mockFetch({'GET /api/auth/me':me,'GET /api/capabilities':[live,broken],'GET /api/capabilities/cap-ads':broken});
+  renderAt('/connect');
+  const yours=await screen.findByRole('region',{name:tr.connect.yours});
+  expect(within(yours).getByText('atolye')).toBeInTheDocument();
+  const picker=screen.getByRole('region',{name:tr.connect.picker});
+  expect(within(picker).getByRole('button',{name:'Instagram'})).toHaveAccessibleDescription(new RegExp(tr.connect.state.connected));
+  const ads=within(picker).getByRole('button',{name:tr.capabilities.kinds.meta_ads});
+  expect(ads).toHaveAccessibleDescription(new RegExp(tr.connect.state.attention));
+  await user.click(ads);
+  expect(await screen.findByText(i18n.t('connect.forCapability',{name:'Reklam hesabı'}),{exact:false})).toBeInTheDocument();
 });
 
 describe('ConnectPage', () => {

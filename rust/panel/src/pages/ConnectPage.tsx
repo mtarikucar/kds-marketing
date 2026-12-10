@@ -2,10 +2,10 @@ import { isApiError } from '@/api/client';
 import { ProviderSetup } from './ProviderSetup';
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Eye, EyeOff, LogIn } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Clock, Eye, EyeOff, LogIn } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Link, useSearchParams } from 'react-router-dom';
-import { getCapability } from '@/api/capabilities';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { getCapability, listCapabilities } from '@/api/capabilities';
 import { reconnectConnector, setCredentials, startOAuth } from '@/api/connectors';
 import {
   PROVIDERS,
@@ -52,57 +52,179 @@ import {
 import { rememberStart } from '@/lib/oauthFlow';
 import { can } from '@/lib/roles';
 import { CAPABILITIES_KEY, invalidateCapabilities } from './capabilities/queries';
-import { useEntryCopy } from './entryCopy';
+import { KindMark } from './connect/brands';
 import { TourHere } from '@/tour/TourProvider';
 
-/** The kinds of every provider, in sections, one pressed. */
-function KindPicker({ value, onChange, onReset }: { value: string | null; onChange: (kind: string) => void; onReset: () => void }) {
+/** The sections of the connect page, by what a connection is for; a kind none names goes under Diğer. */
+const GROUPS: { key: 'messages' | 'ads' | 'phone'; kinds: readonly string[] }[] = [
+  { key: 'messages', kinds: ['instagram', 'instagram_dm', 'facebook_page', 'messenger', 'whatsapp_cloud', 'tiktok', 'tiktok_dm', 'x', 'linkedin_page', 'linkedin_member'] },
+  { key: 'ads', kinds: ['meta_ads', 'google_ads', 'tiktok_ads', 'linkedin_ads', 'x_ads'] },
+  { key: 'phone', kinds: ['sms_line', 'netgsm_pbx', 'mailbox'] },
+];
+
+/** Every kind the page offers, in its sections. */
+type GroupKey = 'messages' | 'ads' | 'phone' | 'other';
+function sections(): { key: GroupKey; kinds: string[] }[] {
+  const offered = PROVIDERS.flatMap((provider) => [...connectableKinds(provider)] as string[]);
+  const placed = new Set(GROUPS.flatMap((g) => g.kinds));
+  const out: { key: GroupKey; kinds: string[] }[] = GROUPS.map((g) => ({ key: g.key, kinds: g.kinds.filter((k) => offered.includes(k)) }));
+  const rest = offered.filter((k) => !placed.has(k));
+  if (rest.length) out.push({ key: 'other', kinds: rest });
+  return out.filter((g) => g.kinds.length > 0);
+}
+
+/** Where a connected account stands, as the page shows it. */
+type Standing = 'connected' | 'attention' | 'pending';
+
+function standingOf(out: CapabilityOut): Standing | null {
+  if (out.effective_status === 'retired') return null;
+  if (out.capability.connector_public.reconnect_required === true || out.effective_status === 'unreachable' || out.effective_status === 'stale') return 'attention';
+  if (out.effective_status === 'verified') return 'connected';
+  return 'pending';
+}
+
+/** The workspace's accounts of the kinds this page connects, each with where it stands. */
+function useConnected(enabled: boolean) {
+  return useQuery({
+    queryKey: [...CAPABILITIES_KEY, 'connect-page'],
+    queryFn: () => listCapabilities(),
+    enabled,
+    select: (list) => list
+      .filter((out) => isConnectable(out.capability.kind_key))
+      .map((out) => ({ out, standing: standingOf(out) }))
+      .filter((x): x is { out: CapabilityOut; standing: Standing } => x.standing !== null),
+  });
+}
+type Connected = NonNullable<ReturnType<typeof useConnected>['data']>;
+
+const STANDING_TONE: Record<Standing, string> = {
+  connected: 'bg-success-subtle text-success',
+  attention: 'bg-warning-subtle text-warning',
+  pending: 'bg-surface-muted text-muted-foreground',
+};
+
+function StandingPill({ standing, count = 1 }: { standing: Standing; count?: number }) {
   const { t } = useTranslation();
-  const copy = useEntryCopy();
-  const [provider, setProvider] = useState<Provider | ''>(() => value ? providerOf(value) ?? '' : '');
   return (
-    <section data-tour="connect-kind" aria-label={t('connect.kindsLabel')} className="space-y-4 border-y border-border py-5">
-      <div><h2 className="text-lg font-medium">{copy('chooseService')}</h2><p className="mt-1 text-sm text-muted-foreground">{copy('chooseServiceHelp')}</p></div>
-      <label className="flex max-w-md flex-col gap-2 text-sm font-medium">
-        {copy('providerLabel')}
-        <select className="min-h-10 rounded-md border border-input bg-surface px-3 text-sm font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={provider} onChange={event => { setProvider(event.target.value as Provider | ''); onReset(); }}>
-          <option value="">{copy('providerPlaceholder')}</option>
-          {PROVIDERS.map(item => <option key={item} value={item}>{t(`connect.providers.${item}`)}</option>)}
-        </select>
-      </label>
-      {provider && (
-        <div
-          key={provider}
-          role="group"
-          aria-label={t(`connect.providers.${provider}`)}
-          className="space-y-3"
-        >
-          <h2 className="pt-1.5 text-sm font-medium text-foreground">{t(`connect.providers.${provider}`)}</h2>
-          <div className="flex flex-wrap gap-2">
-            {connectableKinds(provider).map((kind) => {
-              const active = kind === value;
+    <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-caption font-medium', STANDING_TONE[standing])}>
+      {standing === 'connected' ? <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" /> : standing === 'attention' ? <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" /> : <Clock aria-hidden="true" className="h-3.5 w-3.5" />}
+      {standing === 'connected' && count > 1 ? t('connect.state.connectedMany', { count }) : t(`connect.state.${standing}`)}
+    </span>
+  );
+}
+
+/** The accounts already connected, each a way to renew it. */
+function ConnectedStrip({ connected }: { connected: Connected }) {
+  const { t } = useTranslation();
+  if (connected.length === 0) return null;
+  return (
+    <section aria-labelledby="connect-yours" className="space-y-3">
+      <div>
+        <h2 id="connect-yours" className="text-base font-semibold">{t('connect.yours')}</h2>
+        <p className="text-sm text-muted-foreground">{t('connect.yoursHelp')}</p>
+      </div>
+      <ul className="flex flex-wrap gap-2">
+        {connected.map(({ out, standing }) => (
+          <li key={out.capability.id}>
+            <Link
+              to={`/connect?capability=${encodeURIComponent(out.capability.id)}`}
+              className={cn(
+                'flex min-h-11 items-center gap-2.5 rounded-xl border bg-surface py-1.5 pe-3 ps-1.5 text-sm transition-colors hover:bg-surface-muted',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                standing === 'attention' ? 'border-warning/50' : 'border-border',
+              )}
+            >
+              <KindMark kind={out.capability.kind_key} size="sm" />
+              <span className="flex min-w-0 flex-col leading-tight">
+                <span className="max-w-[14rem] truncate font-medium">{out.capability.name}</span>
+                <span className="text-caption text-muted-foreground">{kindLabel(t, out.capability.kind_key)}</span>
+              </span>
+              <StandingPill standing={standing} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * Every platform the page connects, as tiles in sections by what they are for (owner request
+ * 2026-12-10: the page read flat and the same everywhere). A tile shows the platform's mark, what
+ * it brings, whether an account of it is connected already, and the one next step.
+ */
+function KindPicker({ connected, onChoose }: { connected: Connected; onChoose: (kind: string) => void }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  return (
+    <section data-tour="connect-kind" aria-label={t('connect.picker')} className="space-y-7">
+      {sections().map((group) => (
+        <section key={group.key} aria-labelledby={`connect-group-${group.key}`} className="space-y-3">
+          <h2 id={`connect-group-${group.key}`} className="text-caption font-semibold uppercase tracking-wide text-muted-foreground">
+            {t(`connect.groups.${group.key}`)}
+          </h2>
+          <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(15.5rem,1fr))]">
+            {group.kinds.map((kind) => {
+              const mine = connected.filter((c) => c.out.capability.kind_key === kind);
+              const attention = mine.find((c) => c.standing === 'attention');
+              const live = mine.filter((c) => c.standing === 'connected').length;
+              const standing: Standing | null = attention ? 'attention' : live > 0 ? 'connected' : mine.length > 0 ? 'pending' : null;
+              const provider = providerOf(kind) as Provider;
+              const status = `connect-tile-${kind}`;
               return (
                 <button
                   key={kind}
                   type="button"
-                  aria-pressed={active}
-                  onClick={() => onChange(kind)}
+                  aria-label={kindLabel(t, kind)}
+                  aria-describedby={status}
+                  onClick={() => attention ? navigate(`/connect?capability=${encodeURIComponent(attention.out.capability.id)}`) : onChoose(kind)}
                   className={cn(
-                    'rounded-md border px-3 py-1.5 text-caption font-medium transition-colors',
+                    'group flex min-h-[5.25rem] items-center gap-3 rounded-2xl border bg-surface p-3.5 text-start transition',
+                    'hover:-translate-y-px hover:border-foreground/20 hover:shadow-md motion-reduce:transform-none',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    active
-                      ? 'border-primary bg-primary/10 text-primary'
-                      : 'border-border bg-surface text-muted-foreground hover:bg-surface-muted hover:text-foreground',
+                    standing === 'connected' ? 'border-success/40' : standing === 'attention' ? 'border-warning/60' : 'border-border',
                   )}
                 >
-                  {kindLabel(t, kind)}
+                  <KindMark kind={kind} />
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="truncate text-sm font-semibold text-foreground">{kindLabel(t, kind)}</span>
+                    <span className="truncate text-caption text-muted-foreground">
+                      {t(`connect.hints.${kind}`, { defaultValue: t('connect.via', { provider: PROVIDER_NAMES[provider] }) })}
+                    </span>
+                    <span id={status} className="mt-1 flex items-center gap-2">
+                      {standing && <StandingPill standing={standing} count={live} />}
+                      {standing !== 'attention' && (
+                        <span className={cn('inline-flex items-center gap-0.5 text-caption font-medium', standing === 'connected' ? 'text-muted-foreground group-hover:text-primary' : 'text-primary')}>
+                          {standing === 'connected' ? t('connect.action.another') : t('connect.action.connect')}
+                          <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 motion-reduce:transform-none" />
+                        </span>
+                      )}
+                    </span>
+                  </span>
                 </button>
               );
             })}
           </div>
-        </div>
-      )}
+        </section>
+      ))}
     </section>
+  );
+}
+
+/** The chosen platform, large, with how it connects, over its form. */
+function KindHeading({ kind }: { kind: string }) {
+  const { t } = useTranslation();
+  const provider = providerOf(kind) as Provider;
+  return (
+    <div className="flex items-center gap-4">
+      <KindMark kind={kind} size="lg" />
+      <div className="min-w-0">
+        <h2 className="text-lg font-semibold">{kindLabel(t, kind)}</h2>
+        <p className="text-sm text-muted-foreground">
+          {connectsByOAuth(kind) ? t('connect.signsIn', { provider: PROVIDER_NAMES[provider] }) : t('connect.entersCredentials')}
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -711,21 +833,28 @@ function ConnectKind({
  */
 export function ConnectPage() {
   const { t } = useTranslation();
-  const copy = useEntryCopy();
   const session = useSession();
   const canManage = can(session.data, 'capabilities.manage');
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const capabilityId = params.get('capability');
   const requested = params.get('kind');
-  const [chosen, setChosen] = useState<string | null>(requested && isConnectable(requested) ? requested : null);
+  const chosen = requested && isConnectable(requested) ? requested : null;
   const [done, setDone] = useState<CapabilityOut | null>(null);
   const existing = useQuery({
     queryKey: [...CAPABILITIES_KEY, 'one', capabilityId],
     queryFn: () => getCapability(capabilityId as string),
     enabled: canManage && capabilityId !== null,
   });
+  // Where the accounts stand only colours the tiles: without it, the page still connects.
+  const connected = useConnected(canManage && capabilityId === null && !chosen && !done);
   const capability = existing.data?.capability ?? null;
-  const kind = capability ? capability.kind_key : chosen;
+  const choose = (kind: string | null) => setParams(kind ? { kind } : {});
+  const back = (
+    <Button variant="ghost" size="sm" className="-ms-2 self-start text-muted-foreground" onClick={() => { setDone(null); choose(null); }}>
+      <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+      {t('connect.back')}
+    </Button>
+  );
 
   let body: ReactNode;
   if (!canManage) {
@@ -736,7 +865,7 @@ export function ConnectPage() {
         out={done}
         onAnother={() => {
           setDone(null);
-          setChosen(null);
+          choose(null);
         }}
       />
     );
@@ -744,7 +873,9 @@ export function ConnectPage() {
     body = (
       <QueryState query={existing}>
         {capability && (
-          <div className="flex flex-col gap-4">
+          <div className="flex max-w-3xl flex-col gap-5">
+            {back}
+            <KindHeading kind={capability.kind_key} />
             <p className="text-sm text-foreground">
               {t('connect.forCapability', { name: capability.name })}{' '}
               <span className="text-muted-foreground">({kindLabel(t, capability.kind_key)})</span>
@@ -755,27 +886,31 @@ export function ConnectPage() {
         )}
       </QueryState>
     );
+  } else if (chosen) {
+    body = (
+      <section data-tour="connect-step" className="flex max-w-3xl flex-col gap-5">
+        {back}
+        <KindHeading kind={chosen} />
+        <ConnectKind key={chosen} kind={chosen} capability={null} onDone={setDone} />
+      </section>
+    );
   } else {
     body = (
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-8">
         <TourHere tour="connect" />
-        <KindPicker value={kind} onChange={setChosen} onReset={() => setChosen(null)} />
-        {kind ? (
-          <section data-tour="connect-step" className="max-w-3xl space-y-4">
-            <div><h2 className="text-lg font-medium">{copy('connectStep')}</h2><p className="mt-1 text-sm text-muted-foreground">{copy('connectStepHelp')}</p></div>
-            <ConnectKind key={kind} kind={kind} capability={null} onDone={setDone} />
-          </section>
-        ) : (
-          <p data-tour="connect-step" className="text-sm text-muted-foreground">{t('connect.chooseKind')}</p>
-        )}
+        <ConnectedStrip connected={connected.data ?? []} />
+        <KindPicker connected={connected.data ?? []} onChoose={choose} />
       </div>
     );
   }
 
   return (
     <>
-      <PageHeader title={t('connect.title')} description={t('connect.description')} />
-      <Link className="text-primary underline" to="/onboarding">{t('onboarding.title')}</Link>
+      <PageHeader
+        title={t('connect.title')}
+        description={t('connect.description')}
+        actions={<Button variant="outline" asChild><Link to="/onboarding">{t('connect.setup')}</Link></Button>}
+      />
       {body}
       {canManage && <ProviderSetup />}
     </>

@@ -274,19 +274,9 @@ export function PostsPage() {
     <>
       <TourHere tour="posts" {...pageShown(posts)} />
       <PageHeader title={t('postsPage.title')} description={t('postsPage.subtitle')} actions={header} />
-      <div className="flex min-w-0 flex-col gap-[18px] [overflow-wrap:anywhere]">
+      <div className="flex min-h-[calc(100dvh-12rem)] min-w-0 flex-col gap-[18px] [overflow-wrap:anywhere]">
         <AgentLine rows={listed} />
         {brakeLine}
-        {composer?.allowed && (
-          <Composer
-            state={composer}
-            known={!!first}
-            canResume={!!brake?.can_resume}
-            onResume={() => resume.mutate()}
-            onAccounts={openAccounts}
-            onCreated={(row) => { setCreated({ row, at: Date.now() }); go(withRow({}, row.id)); }}
-          />
-        )}
         {first && !first.composer.allowed && !contentInstalled && can(session.data, 'content.manage') && modules.data && (
           <p className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
             {t('postsPage.composer.noModule')}
@@ -312,6 +302,20 @@ export function PostsPage() {
                 {loading ? <PanelSkeleton /> : panel}
               </aside>
             )}
+          </div>
+        )}
+        {/* "Ne paylaşalım?" at the foot of the page, held there while the list scrolls under it,
+            as a chat's message box is (owner request 2026-12-10). */}
+        {composer?.allowed && (
+          <div className="sticky bottom-0 z-20 -mx-1 mt-auto bg-gradient-to-t from-background from-70% to-transparent px-1 pb-4 pt-6 max-sm:pb-3">
+            <Composer
+              state={composer}
+              known={!!first}
+              canResume={!!brake?.can_resume}
+              onResume={() => resume.mutate()}
+              onAccounts={openAccounts}
+              onCreated={(row) => { setCreated({ row, at: Date.now() }); go(withRow({}, row.id)); }}
+            />
           </div>
         )}
       </div>

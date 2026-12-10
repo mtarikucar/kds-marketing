@@ -1531,7 +1531,7 @@
       "tls": "TLS modu"
     },
     "title": "Hesap bağla",
-    "description": "Sağlayıcı hesaplarınızı çalışma alanına bağlayın. Meta, X, TikTok, LinkedIn ve Google için sağlayıcıda oturum açarsınız; NetGSM için kimlik bilgilerinizi girersiniz.",
+    "description": "Bir platform seç, sağlayıcıda oturum aç; bağlanan hesap burada yeşil görünür.",
     "open": "Hesap bağla",
     "kindsLabel": "Bağlanacak hesap türü",
     "chooseKind": "Önce bağlanacak hesap türünü seçin.",
@@ -1598,7 +1598,51 @@
       "pending": "Kimlik bilgileri kaydedildi; bağlantı henüz doğrulanmadı.",
       "toCapabilities": "Kabiliyetlere git",
       "another": "Başka bir hesap bağla"
-    }
+    },
+    "picker": "Bağlanabilecek platformlar",
+    "groups": {
+      "messages": "Mesajlar ve paylaşımlar",
+      "ads": "Reklam hesapları",
+      "phone": "Telefon, SMS ve e-posta",
+      "other": "Diğer"
+    },
+    "hints": {
+      "instagram": "Paylaşımlar ve yorumlar",
+      "instagram_dm": "Gelen kutusunda DM'ler",
+      "facebook_page": "Sayfanda paylaşımlar",
+      "messenger": "Facebook sayfa mesajları",
+      "whatsapp_cloud": "Gelen kutusunda WhatsApp",
+      "tiktok": "Video paylaşımları",
+      "tiktok_dm": "Gelen kutusunda TikTok DM'leri",
+      "x": "Gönderiler",
+      "linkedin_page": "Şirket sayfası paylaşımları",
+      "linkedin_member": "Kendi profilinde paylaşımlar",
+      "meta_ads": "Facebook ve Instagram reklamları",
+      "google_ads": "Arama ve YouTube reklamları",
+      "tiktok_ads": "Video reklamları",
+      "linkedin_ads": "Sponsorlu içerikler",
+      "x_ads": "Tanıtılan gönderiler",
+      "sms_line": "NetGSM ile SMS",
+      "netgsm_pbx": "NetGSM ile aramalar",
+      "mailbox": "Kendi posta kutun (SMTP/IMAP)"
+    },
+    "via": "{{provider}} ile",
+    "state": {
+      "connected": "Bağlı",
+      "connectedMany": "{{count}} bağlı",
+      "attention": "Yeniden bağla",
+      "pending": "Bağlanmayı bekliyor"
+    },
+    "action": {
+      "connect": "Bağla",
+      "another": "Bir tane daha"
+    },
+    "yours": "Bağlı hesapların",
+    "yoursHelp": "Birine dokunarak bağlantısını yenileyebilirsin.",
+    "back": "Tüm platformlar",
+    "signsIn": "{{provider}} sayfasında oturum açıp izin verirsin, sonra buraya dönersin.",
+    "entersCredentials": "Hesap bilgilerini girersin; bağlantı hemen denenir.",
+    "setup": "İlk kurulum"
   },
   "oauthCallback": {
     "title": "Hesap bağlantısı",
@@ -4835,7 +4879,7 @@
     "composer": {
       "region": "Yeni paylaşım",
       "label": "Ne paylaşalım?",
-      "placeholder": "Örn. Yılbaşı için şirketlere toplu hediye figürü, sadece TikTok'ta",
+      "placeholder": "Ne paylaşalım? Örn. yılbaşı için şirketlere toplu hediye figürü, sadece TikTok'ta",
       "file": "Dosya",
       "send": "Gönder",
       "files": "Eklenen dosyalar",
@@ -5137,7 +5181,7 @@
     },
     "empty": {
       "knowledge": "Henüz paylaşım yok. Ajanların seni tanıması için önce Bilgi bankasını doldur.",
-      "plain": "Henüz paylaşım yok. Ne paylaşmak istediğini yukarıya yaz; gerisini ajan hazırlar.",
+      "plain": "Henüz paylaşım yok. Ne paylaşmak istediğini aşağıya yaz; gerisini ajan hazırlar.",
       "you": "Seni bekleyen bir şey yok.",
       "showAll": "Tümünü göster",
       "stage": "Bu aşamada paylaşım yok."
