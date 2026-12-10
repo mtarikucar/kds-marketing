@@ -5034,3 +5034,53 @@ pub async fn latest_messages_of_a_page(uow: Arc<dyn UnitOfWork>) {
     assert!(of(bounded[1]).cut);
     assert_eq!(of(bounded[1]).body.chars().count(), LATEST_BODY_CHARS);
 }
+
+/// Message pages both ways: `page` oldest first after its key, `page_before` newest first before
+/// its key, ties on `at` broken by id, other conversations never mixed in.
+pub async fn message_pages_read_both_ways(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow).await;
+    let p = f.insert_person("Pages").await;
+    let cap = f.capability().await;
+    let other_cap = f.capability().await;
+    let mut t = f.uow.tenant(f.ws).await.unwrap();
+    let c = t
+        .conversations()
+        .upsert_on_inbound(f.conversation(p.id, cap))
+        .await
+        .unwrap();
+    let mut rows = Vec::new();
+    for n in 0..5i64 {
+        let mut m = f.message(c.id);
+        m.external_id = Some(format!("page-{n}"));
+        // Two share a time: the id breaks the tie.
+        m.at = FIXED_NOW + Duration::minutes(n.min(3));
+        t.messages().insert_if_new(m.clone()).await.unwrap();
+        rows.push(m);
+    }
+    rows.sort_by_key(|m| (m.at, m.id));
+    let ids = |v: Vec<Message>| v.into_iter().map(|m| m.id).collect::<Vec<_>>();
+    let all: Vec<_> = rows.iter().map(|m| m.id).collect();
+    let newest = ids(t.messages().page_before(c.id, None, 2).await.unwrap());
+    assert_eq!(newest, vec![all[4], all[3]]);
+    let key = (rows[3].at, rows[3].id);
+    let older = ids(t.messages().page_before(c.id, Some(key), 10).await.unwrap());
+    assert_eq!(older, vec![all[2], all[1], all[0]]);
+    let after = ids(t
+        .messages()
+        .page(c.id, Some((rows[1].at, rows[1].id)), 10)
+        .await
+        .unwrap());
+    assert_eq!(after, vec![all[2], all[3], all[4]]);
+    let other = t
+        .conversations()
+        .upsert_on_inbound(f.conversation(p.id, other_cap))
+        .await
+        .unwrap();
+    assert!(
+        t.messages()
+            .page_before(other.id, None, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

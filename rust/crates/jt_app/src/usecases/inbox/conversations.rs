@@ -44,6 +44,21 @@ pub struct ListInput {
 pub struct MessagesInput {
     pub cursor: Option<String>,
     pub limit: Option<u32>,
+    /// The page's order: oldest first (the default, as agents have always read), or `latest`,
+    /// newest first, so a long conversation opens on its latest messages and the next pages go
+    /// back in time (the panel).
+    #[serde(default)]
+    pub order: MessageOrder,
+}
+/// The order of a message page, each with the message's id as the tie-breaker.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageOrder {
+    /// `(at, id)` ascending.
+    #[default]
+    Oldest,
+    /// `(at, id)` descending.
+    Latest,
 }
 #[derive(Debug, Serialize)]
 pub struct Page<T> {
@@ -410,7 +425,21 @@ pub async fn messages(
     input: MessagesInput,
 ) -> Result<Page<MessageView>, AppError> {
     ctx.require(Permission::InboxWork)?;
-    let after = cursor(input.cursor.as_deref())?.map(|(t, id)| (t, id.into()));
+    let latest = input.order == MessageOrder::Latest;
+    // A newest-first cursor carries [`LATEST_CURSOR`], so a cursor is never read in the other order.
+    let raw = input.cursor.as_deref();
+    let key = if latest {
+        cursor(
+            raw.map(|v| {
+                v.strip_prefix(LATEST_CURSOR)
+                    .ok_or_else(|| invalid("cursor", "invalid cursor"))
+            })
+            .transpose()?,
+        )?
+    } else {
+        cursor(raw)?
+    }
+    .map(|(t, id)| (t, id.into()));
     let limit = limit(input.limit);
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
     let conversation = r
@@ -419,11 +448,21 @@ pub async fn messages(
         .await?
         .ok_or_else(|| AppError::not_found("no such conversation"))?;
     let public = public_channel_for_kind(&conversation.kind_key).is_some();
-    let mut items = r.messages().page(id, after, limit + 1).await?;
+    let mut items = if latest {
+        r.messages().page_before(id, key, limit + 1).await?
+    } else {
+        r.messages().page(id, key, limit + 1).await?
+    };
     let more = items.len() > limit as usize;
     items.truncate(limit as usize);
     let next_cursor = if more {
-        items.last().map(|r| encode(r.at, r.id))
+        items.last().map(|r| {
+            if latest {
+                format!("{LATEST_CURSOR}{}", encode(r.at, r.id))
+            } else {
+                encode(r.at, r.id)
+            }
+        })
     } else {
         None
     };

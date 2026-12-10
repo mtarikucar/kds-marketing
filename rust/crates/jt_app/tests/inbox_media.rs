@@ -214,6 +214,7 @@ async fn listed(t: &T, wamid: &str) -> Value {
         MessagesInput {
             cursor: None,
             limit: None,
+            ..Default::default()
         },
     )
     .await

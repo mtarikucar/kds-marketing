@@ -167,6 +167,7 @@ async fn a_failed_send_shows_the_provider_reason_and_the_ledger_keeps_only_its_k
         conversations::MessagesInput {
             cursor: None,
             limit: None,
+            ..Default::default()
         },
     )
     .await
@@ -1976,4 +1977,49 @@ async fn two_user_ids_and_no_last_sender_are_ambiguous() {
         .unwrap_err();
     assert_eq!(e.details["reason"], "ambiguous_reply_recipient");
     assert!(c.calls().is_empty());
+}
+
+#[tokio::test]
+async fn messages_read_newest_first_page_back_in_time() {
+    let (w, id, c) = setup().await;
+    for n in 0..3 {
+        c.push_send_text(Ok(SendReceipt {
+            provider_id: format!("provider-{n}"),
+            cost_minor: None,
+        }));
+        let text = format!("Hello {n}");
+        replies::reply(
+            &w.deps,
+            &w.owner_ctx,
+            id,
+            serde_json::from_value(
+                json!({"text":text,"intent":"reply","request_key":format!("k{n}")}),
+            )
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    }
+    let read = |cursor: Option<String>, order: &str| {
+        let input: conversations::MessagesInput =
+            serde_json::from_value(json!({"cursor":cursor,"limit":2,"order":order})).unwrap();
+        conversations::messages(&w.deps, &w.owner_ctx, id, input)
+    };
+    let bodies = |p: &conversations::Page<conversations::MessageView>| {
+        p.items
+            .iter()
+            .map(|m| m.message.body.clone())
+            .collect::<Vec<_>>()
+    };
+    let first = read(None, "latest").await.unwrap();
+    assert_eq!(bodies(&first), ["Hello 2", "Hello 1"]);
+    let cursor = first.next_cursor.clone().unwrap();
+    assert!(cursor.starts_with('l'));
+    let second = read(Some(cursor.clone()), "latest").await.unwrap();
+    assert_eq!(bodies(&second), ["Hello 0"]);
+    assert!(second.next_cursor.is_none());
+    // A newest-first cursor is never read in the other order.
+    assert!(read(Some(cursor), "oldest").await.is_err());
+    let oldest = read(None, "oldest").await.unwrap();
+    assert_eq!(bodies(&oldest), ["Hello 0", "Hello 1"]);
 }

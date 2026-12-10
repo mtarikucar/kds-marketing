@@ -1063,6 +1063,28 @@ impl MessageRepo for MemTenant {
         rows.truncate(limit.clamp(1, MAX_INBOX_PAGE) as usize);
         Ok(rows)
     }
+    async fn page_before(
+        &mut self,
+        conversation: ConversationId,
+        before: Option<(OffsetDateTime, MessageId)>,
+        limit: u32,
+    ) -> Result<Vec<Message>, AppError> {
+        let mut rows: Vec<_> = self
+            .state()
+            .inbox
+            .messages
+            .iter()
+            .filter(|r| {
+                r.workspace_id == self.ws
+                    && r.conversation_id == conversation
+                    && before.is_none_or(|key| (r.at, r.id) < key)
+            })
+            .cloned()
+            .collect();
+        rows.sort_by_key(|r| std::cmp::Reverse((r.at, r.id)));
+        rows.truncate(limit.clamp(1, MAX_INBOX_PAGE) as usize);
+        Ok(rows)
+    }
     async fn insert_if_new(&mut self, row: Message) -> Result<Option<MessageId>, AppError> {
         self.call(|t| {
             let ws = t.ws;

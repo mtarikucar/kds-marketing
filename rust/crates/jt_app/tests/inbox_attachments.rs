@@ -347,6 +347,7 @@ async fn messages_list_shows_attachments() {
         MessagesInput {
             cursor: None,
             limit: None,
+            ..Default::default()
         },
     )
     .await
@@ -554,6 +555,7 @@ async fn an_emails_photo_is_kept_listed_and_opened_as_an_image() {
         MessagesInput {
             cursor: None,
             limit: None,
+            ..Default::default()
         },
     )
     .await
@@ -627,6 +629,7 @@ async fn a_too_large_email_is_filed_under_its_marker() {
         MessagesInput {
             cursor: None,
             limit: None,
+            ..Default::default()
         },
     )
     .await
@@ -754,6 +757,7 @@ async fn the_context_lists_each_recent_messages_files() {
         MessagesInput {
             cursor: None,
             limit: None,
+            ..Default::default()
         },
     )
     .await

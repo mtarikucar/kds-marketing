@@ -616,6 +616,7 @@ async fn a_pdf_goes_out_on_whatsapp_as_a_document_named_with_the_text_as_its_cap
         MessagesInput {
             cursor: None,
             limit: None,
+            ..Default::default()
         },
     )
     .await

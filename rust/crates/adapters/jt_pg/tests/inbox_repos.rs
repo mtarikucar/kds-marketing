@@ -353,3 +353,10 @@ async fn latest_messages_of_a_page() {
     let uow = std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone()));
     jt_testkit::inbox_contract::latest_messages_of_a_page(uow).await;
 }
+
+#[tokio::test]
+async fn message_pages_read_both_ways() {
+    let db = jt_testkit::TestDb::new().await;
+    let uow = std::sync::Arc::new(jt_pg::PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::inbox_contract::message_pages_read_both_ways(uow).await;
+}

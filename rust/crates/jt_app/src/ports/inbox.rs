@@ -311,6 +311,14 @@ pub trait MessageRepo: Send + Sync {
         after: Option<(OffsetDateTime, MessageId)>,
         limit: u32,
     ) -> Result<Vec<Message>, AppError>;
+    /// Stable descending (at,id) keyset page: the newest messages before `before` (the newest of
+    /// the conversation when `None`), newest first.
+    async fn page_before(
+        &mut self,
+        conversation: ConversationId,
+        before: Option<(OffsetDateTime, MessageId)>,
+        limit: u32,
+    ) -> Result<Vec<Message>, AppError>;
     /// A replay of (conversation,external_id) returns None. A conflicting id is CONFLICT.
     async fn insert_if_new(&mut self, message: Message) -> Result<Option<MessageId>, AppError>;
     async fn list(

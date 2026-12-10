@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import * as api from '@/api/inbox';
@@ -49,6 +49,14 @@ export function InboxConversation({ id }: { id: string }) {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
+  // The first page is the latest: the list opens on its newest message, and scrolls down again
+  // when a newer one arrives (never when earlier pages are loaded above).
+  const list = useRef<HTMLOListElement>(null);
+  const newest = messages.data?.pages[0]?.items[0]?.id;
+  useEffect(() => {
+    const el = list.current;
+    if (el && newest) el.scrollTop = el.scrollHeight;
+  }, [newest]);
   const [text, setText] = useState('');
   const [subject, setSubject] = useState('');
   const [until, setUntil] = useState('');
@@ -216,7 +224,7 @@ export function InboxConversation({ id }: { id: string }) {
                     {t('inbox.moreMessages')}
                   </Button>
                 )}
-                <ol className="flex max-h-[56dvh] min-h-48 min-w-0 shrink-0 scroll-py-4 flex-col gap-3 overflow-y-auto overscroll-contain py-4 pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} aria-label={t('inbox.messages')}>
+                <ol ref={list} className="flex max-h-[56dvh] min-h-48 min-w-0 shrink-0 scroll-py-4 flex-col gap-3 overflow-y-auto overscroll-contain py-4 pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} aria-label={t('inbox.messages')}>
                   {messages.data?.pages
                     .flatMap((page) => page.items)
                     .slice()
