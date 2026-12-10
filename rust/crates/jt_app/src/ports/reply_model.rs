@@ -62,9 +62,10 @@ pub const AUTOREPLY_MAX_ATTEMPTS: u32 = 3;
 pub const FAILED_CALL_ESTIMATE_MICRO_USD: i64 = 5_000;
 /// The longest wait before asking again after a rate limit.
 pub const AUTOREPLY_RETRY_MAX: Duration = Duration::seconds(60);
-/// Model calls per conversation per local day: an answer and its check are two, so this is 12
-/// automatic messages.
-pub const PER_CONVERSATION_DAILY: u32 = 24;
+/// Model calls per conversation per local day: an answer and its check are two, and a repair adds
+/// two more, so this is about 20 to 40 automatic messages: a busy sales conversation's day, while a
+/// loop still stops long before the workspace's limits.
+pub const PER_CONVERSATION_DAILY: u32 = 80;
 /// Model calls per workspace per local day (300 automatic messages, each with its check).
 pub const PER_WORKSPACE_DAILY: u32 = 600;
 /// The most output tokens the check of a text may take (its thinking included).

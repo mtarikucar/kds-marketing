@@ -6004,7 +6004,9 @@ const HOLDING_LINE_GAP: time::Duration = time::Duration::hours(1);
 
 /// The server's holding line ([`SAFE_LINE`]) to conversation `c`, queued as the agent's automatic
 /// message through the usual send fences, in its own savepoint (a failure undoes only the line and
-/// the hand-over stands). Nothing when the line went there within [`HOLDING_LINE_GAP`], or while an
+/// the hand-over stands). Nothing when the line went there within [`HOLDING_LINE_GAP`] (however
+/// many messages came since), when a person of the business or an agent's own reply wrote there
+/// within it (someone is in the conversation: the promise would only talk over them), or while an
 /// automatic reply of the conversation waits for approval (that answer is the customer's, and is
 /// never superseded by this line). Answers the outbox row when one was queued.
 async fn holding_line(
@@ -6015,10 +6017,11 @@ async fn holding_line(
     run_id: Option<Uuid>,
 ) -> Result<Option<Uuid>, AppError> {
     let since = ctx.now - HOLDING_LINE_GAP;
-    let recent = r.messages().recent(c.id, MAX_HISTORY).await?;
-    if recent
-        .iter()
-        .any(|m| m.direction == Direction::Outbound && m.at >= since && m.body.trim() == SAFE_LINE)
+    let around = super::presence::Around::read(r, c, since).await?;
+    if around.someone_wrote_since(since)
+        || around.messages().iter().any(|m| {
+            m.direction == Direction::Outbound && m.at >= since && m.body.trim() == SAFE_LINE
+        })
     {
         return Ok(None);
     }

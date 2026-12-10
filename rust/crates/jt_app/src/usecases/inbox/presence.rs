@@ -302,6 +302,23 @@ impl Around {
             .max()
     }
 
+    /// Whether someone of the business other than the automatic replies wrote at or after `since`:
+    /// a person (by [`Around::writer`]'s rule), or an agent's own reply, one no automatic reply
+    /// sent. An automation's echo, a late echo of Jeeta's send and the automatic replies' own
+    /// messages are no one's here.
+    pub(crate) fn someone_wrote_since(&self, since: OffsetDateTime) -> bool {
+        self.messages
+            .iter()
+            .filter(|m| m.direction == Direction::Outbound && m.at >= since)
+            .any(|m| match self.writer(m) {
+                Some(Writer::Person) => true,
+                Some(Writer::Assistant) => {
+                    m.author == Author::Agent && self.sends.get(&m.id) == Some(&false)
+                }
+                _ => false,
+            })
+    }
+
     /// Whether a person of the business wrote after `after`: a message that went out and the rule
     /// takes for a person's, or a reply of theirs from the panel still on its way (held, sending,
     /// of unknown outcome; never one that failed or was refused, nor an automatic reply a person
