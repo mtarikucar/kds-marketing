@@ -3,15 +3,14 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import * as api from '@/api/inbox';
 import { listTeam } from '@/api/team';
-import type { InboxEvent, ReportEvent } from '@/api/types';
+import type { ReportEvent } from '@/api/types';
 import { useSession } from '@/auth/useSession';
 import { can, isOwnerOrManager } from '@/lib/roles';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { MoneyInput } from '@/components/forms';
-import { Badge, Button, Disclosure, Input, Textarea } from '@/components/ui';
-import { formatMoney } from '@/lib/format';
-import { InboxQuotes, InboxAppointments } from './InboxOffers';
+import { Button, Disclosure, Input, Textarea } from '@/components/ui';
+import { InboxAppointments } from './InboxOffers';
 import { InboxMergeBanner } from './InboxMerges';
 import {
   journeyClass,
@@ -22,33 +21,6 @@ import {
   useInboxMutation,
   useMemberName,
 } from './InboxShared';
-
-function eventName(kind: InboxEvent['kind']) {
-  if (typeof kind === 'string') return kind;
-  if ('call_made' in kind) return 'call_made';
-  if ('won' in kind) return 'won';
-  if ('lost' in kind) return 'lost';
-  if ('snoozed' in kind) return 'snoozed';
-  return 'merged';
-}
-
-function EventDetails({ event }: { event: InboxEvent }) {
-  const { t, i18n } = useTranslation();
-  const kind = event.kind;
-  if (typeof kind === 'string') return null;
-  if ('lost' in kind) return <p>{event.reason_label ?? kind.lost.reason_key}</p>;
-  if ('call_made' in kind)
-    return <p>{t(kind.call_made.connected ? 'inbox.connected' : 'inbox.notConnected')}</p>;
-  if ('won' in kind)
-    return (
-      <p>
-        {kind.won.product} · {formatMoney(kind.won.amount_minor, kind.won.currency, i18n.language)}
-      </p>
-    );
-  if ('snoozed' in kind) return <InboxTime at={kind.snoozed.until} />;
-  if ('merged' in kind) return <p>{kind.merged.target}</p>;
-  return null;
-}
 
 function EventForm({ journeyId }: { journeyId: string }) {
   const { t } = useTranslation();
@@ -305,26 +277,6 @@ export function InboxJourneyPanel({
               <QueryState query={team} />
             </div>
             <InboxMergeBanner personId={personId ?? journey.person_id} />
-            <section>
-              <h3 className="mb-3 text-sm font-medium">{t('inbox.timeline')}</h3>
-              <ol className="ml-1 flex max-h-80 flex-col gap-5 overflow-y-auto border-l border-border-strong py-1 pl-4 pr-1">
-                {data.data?.events
-                  .slice()
-                  .sort((a, b) => a.at.localeCompare(b.at))
-                  .map((event) => (
-                    <li key={event.id} className="relative text-caption before:absolute before:-left-5 before:top-1 before:h-2 before:w-2 before:rounded-full before:border-2 before:border-surface-muted before:bg-border-strong">
-                      <InboxActorLabel actor={event.source} />
-                      <p className="font-medium">{t(`inbox.eventKind.${eventName(event.kind)}`)}</p>
-                      <EventDetails event={event} />
-                      <InboxTime at={event.at} />
-                    </li>
-                  ))}
-              </ol>
-              {data.data?.events.length === 0 && (
-                <p className="text-sm text-muted-foreground">{t('inbox.noEvents')}</p>
-              )}
-            </section>
-            <Disclosure title={t('inbox.offers.quotes')}><InboxQuotes journeyId={journeyId} terminal={journey.status === 'lost' || journey.status === 'won'} /></Disclosure>
             <Disclosure title={t('inbox.offers.appointments')}><InboxAppointments journeyId={journeyId} appointments={data.data?.appointments ?? []} terminal={journey.status === 'lost' || journey.status === 'won'} /></Disclosure>
             {journey.status !== 'lost' && journey.status !== 'won' && <details className="border-t border-border pt-3">
               <summary className="cursor-pointer text-sm font-medium">{t('inbox.report')}</summary>

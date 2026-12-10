@@ -4,44 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { mockFetch, renderAt } from '@/test/render';
 import { inboxAnswers, openDrawer } from '@/test/inbox';
 
-it('shows quote amounts in currency minor units and accepts the selected quote', async () => {
-  const calls = mockFetch({ ...inboxAnswers,
-    'GET /api/inbox/journeys/journey-1/quotes': [{ id: 'quote-jpy', amount_minor: 1200, currency: 'JPY', valid_until: '2099-01-01T00:00:00Z', file_ref: 'asset:offer', state: 'sent' }],
-    'POST /api/inbox/quotes/quote-jpy/accept': {},
-  });
-  renderAt('/inbox?person=person-1');
-  await openDrawer();
-  await userEvent.click(await screen.findByRole('button', { name: /Teklifler/ }));
-  expect(await screen.findByText(/1\.200/)).toBeVisible();
-  expect(screen.queryByRole('link', { name: 'asset:offer' })).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Teklifi kabul et' }));
-  await waitFor(() => expect(calls.some(c => c.method === 'POST' && c.path.endsWith('/quotes/quote-jpy/accept'))).toBe(true));
-});
-
-it('sends a quote using the shared input and shows uncertain delivery separately', async () => {
-  const calls = mockFetch({ ...inboxAnswers,
-    'GET /api/inbox/journeys/journey-1/quotes': [],
-    'POST /api/inbox/journeys/journey-1/quotes': { quote: { id: 'quote-1' }, delivery: { message_id: 'msg-1', state: 'unknown' } },
-  });
-  renderAt('/inbox?person=person-1');
-  await openDrawer();
-  await userEvent.click(await screen.findByRole('button', { name: /Teklifler/ }));
-  const form = await screen.findByRole('form', { name: 'Teklif gönder' });
-  const user = userEvent.setup();
-  // Typed in lira with Turkish grouping; sent in kuruş.
-  await user.type(within(form).getByLabelText('Tutar'), '1.200');
-  fireEvent.change(within(form).getByLabelText('Geçerlilik sonu'), { target: { value: '2099-01-02T10:00' } });
-  await user.type(within(form).getByLabelText('Dosya referansı (isteğe bağlı)'), 'asset:offer');
-  await user.type(within(form).getByLabelText('Mesaj'), 'Teklifimiz');
-  await user.selectOptions(within(form).getByLabelText('Gönderim amacı'), 'commercial');
-  await user.click(within(form).getByRole('button', { name: 'Teklif gönder' }));
-  await waitFor(() => expect(calls.find(c => c.method === 'POST' && c.path.endsWith('/quotes'))?.body).toEqual({
-    amount_minor: 120000, currency: 'TRY', valid_until: new Date('2099-01-02T10:00').toISOString(),
-    file_ref: 'asset:offer', channel: 'email', text: 'Teklifimiz', intent: 'commercial', request_key: expect.any(String),
-  }));
-  expect(await within(form).findByText(/Teslim durumu: Belirsiz/)).toBeInTheDocument();
-});
-
 it('books internal appointments and keeps notification refusal visible', async () => {
   const calls = mockFetch({ ...inboxAnswers,
     'POST /api/inbox/journeys/journey-1/appointments': { appointment: { id: 'appointment-1' }, reminder: {}, notification: { state: 'refused', message_id: null } },
