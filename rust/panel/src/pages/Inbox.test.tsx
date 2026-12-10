@@ -450,6 +450,21 @@ it('Inbox task links resolve the actual journey and allow completion', async () 
   );
 });
 
+it('lists every person in its people view, which an old link to the Kişiler page opens', async () => {
+  const calls = mockFetch(inboxAnswers);
+  const { router } = renderAt('/people');
+  await waitFor(() => expect(router.state.location.pathname).toBe('/inbox'));
+  expect(router.state.location.search).toBe('?view=people');
+  const sections = await screen.findByRole('navigation', { name: 'Gelen kutusu bölümleri' });
+  expect(within(sections).getByRole('link', { name: 'Kişiler' })).toHaveAttribute('aria-current', 'page');
+  const row = (await screen.findAllByTestId('person-row'))[0];
+  expect(row).toHaveAttribute('href', '/inbox?view=people&person=person-1');
+  expect(calls.some((c) => c.path === '/api/inbox/people' && new URLSearchParams(c.search).get('limit') === '50')).toBe(true);
+  await userEvent.click(within(sections).getByRole('link', { name: 'Konuşmalar' }));
+  await waitFor(() => expect(router.state.location.search).toBe(''));
+  expect(await screen.findAllByTestId('conversation-row')).not.toHaveLength(0);
+});
+
 it('Inbox search opens person conversations', async () => {
   const calls = mockFetch(inboxAnswers);
   renderAt('/inbox');

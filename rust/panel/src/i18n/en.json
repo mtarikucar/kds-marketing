@@ -494,6 +494,8 @@
     "skipContent": "Skip to content"
   },
   "nav": {
+    "collapse": "Collapse menu",
+    "expand": "Expand menu",
     "users": "Users",
     "label": "Main menu",
     "home": "Home",
@@ -1745,6 +1747,11 @@
     "platformNotConnected": "Not connected",
     "platformsRetry": "Platforms did not load, try again",
     "platformFilter": "Platform filter",
+    "sections": {
+      "label": "Inbox sections",
+      "conversations": "Conversations",
+      "campaigns": "Campaigns"
+    },
     "openJourney": "Open journey",
     "followUp": "Follow-up",
     "search": "Search people",

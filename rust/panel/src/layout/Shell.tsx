@@ -11,7 +11,14 @@ import {
   ChevronDown,
   LogOut,
   Megaphone,
+  Inbox,
+  Target,
+  UserSearch,
+  Send,
+  Phone,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plug,
   Users,
   Wallet,
@@ -46,11 +53,20 @@ import { errorMessage } from '@/lib/errors';
 import { currentMembership } from '@/lib/roles';
 import { TourButton, TourProvider } from '@/tour/TourProvider';
 import { Brand } from './Brand';
-import { POSTS_PAGE_MODULES, useModules, modulePath, moduleReady, moduleVisibleTo } from '@/lib/modules';
+import { PAGELESS_MODULES, POSTS_PAGE_MODULES, useModules, modulePath, moduleReady, moduleVisibleTo } from '@/lib/modules';
+
+const SIDEBAR_KEY = 'jeeta.sidebar';
+function readSidebarCollapsed(): boolean {
+  try { return window.localStorage.getItem(SIDEBAR_KEY) === 'collapsed'; } catch { return false; }
+}
+
+/** The marks of the built-in modules, so the narrowed menu tells them apart; others get Layers. */
+const MODULE_ICONS: Record<string, LucideIcon> = { inbox: Inbox, ads: Target, prospects: UserSearch, outreach: Send, calls: Phone, design: DraftingCompass };
 
 type NavItem = { to: string; label: string; Icon: LucideIcon; locked?: boolean };
 
-function NavItems({ onNavigate }: { onNavigate?: () => void }) {
+/** The menu's entries; `collapsed` draws icons only (the label stays for screen readers and as a tooltip). */
+function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
   const { t, i18n } = useTranslation();
   const tr = i18n.language.startsWith('tr');
   const me = useSession().data;
@@ -68,29 +84,30 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
   ];
   const lockedLabel = tr ? 'Kilitli: gerekli yetenek bağlı değil' : 'Locked: its capability is not connected';
   const link = ({ to, label, Icon, locked }: NavItem) => (
-    <NavLink key={to} to={to} end={to === '/'} onClick={onNavigate}
-      className={({ isActive }) => cn(
+    <NavLink key={to} to={to} end={to === '/'} onClick={onNavigate} title={collapsed ? label : undefined}
+      className={({ isActive: exact }) => { const isActive = exact || (to === '/inbox' && location.pathname.startsWith('/outreach')); return cn(
         'relative flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors md:min-h-9',
+        collapsed && 'justify-center px-0',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         isActive
           ? 'bg-surface font-medium text-foreground shadow-xs before:absolute before:inset-y-3 before:start-0 before:w-0.5 before:bg-brand-accent'
           : 'text-muted-foreground hover:bg-surface/70 hover:text-foreground',
-      )}>
+      ); }}>
       <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 break-words [overflow-wrap:anywhere]">{label}</span>
-      {locked && <Lock className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={lockedLabel} />}
+      <span className={collapsed ? 'sr-only' : 'min-w-0 break-words [overflow-wrap:anywhere]'}>{label}</span>
+      {locked && !collapsed && <Lock className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={lockedLabel} />}
     </NavLink>
   );
   return <>
     <div className="space-y-1 pt-4">{core.map(link)}</div>
     <div className="space-y-1">
-      <p className="px-3 pb-2 pt-4 text-xs text-muted-foreground">{tr ? 'Eklenen modüller' : 'Installed modules'}</p>
+      {collapsed ? <div className="mx-2 border-t border-border pt-3" /> : <p className="px-3 pb-2 pt-4 text-xs text-muted-foreground">{tr ? 'Eklenen modüller' : 'Installed modules'}</p>}
       {modules.isPending && <p className="px-3 py-2 text-xs text-muted-foreground" role="status">{t('common.loading')}</p>}
       {modules.isError && <button className="px-3 py-2 text-left text-xs text-destructive underline" onClick={() => void modules.refetch()}>{tr ? 'Modüller yüklenemedi. Yeniden dene' : 'Modules unavailable. Retry'}</button>}
-      {modules.data?.modules.filter(m => m.installed && !m.required && moduleVisibleTo(m, me)).map(m => ({
+      {modules.data?.modules.filter(m => m.installed && !m.required && !PAGELESS_MODULES.includes(m.blueprint.id) && moduleVisibleTo(m, me)).map(m => ({
         to: modulePath(m),
         label: POSTS_PAGE_MODULES.includes(m.blueprint.id) ? t('postsPage.title') : m.blueprint.name,
-        Icon: POSTS_PAGE_MODULES.includes(m.blueprint.id) ? Megaphone : m.blueprint.builtin && m.blueprint.id === 'design' ? DraftingCompass : Layers,
+        Icon: POSTS_PAGE_MODULES.includes(m.blueprint.id) ? Megaphone : (m.blueprint.builtin && MODULE_ICONS[m.blueprint.id]) || Layers,
         locked: !moduleReady(modules.data, m.blueprint.id),
       // The contents, the posts and the library are one entry: listed once, locked only when none opens.
       })).reduce<NavItem[]>((items, item) => {
@@ -101,12 +118,12 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
       }, []).map(link)}
       {link({ to: '/modules', label: tr ? 'Modül ekle' : 'Add module', Icon: Plus })}
     </div>
-    <details className="group border-t border-border pt-3" open={management.some(item => location.pathname === item.to)}>
+    {collapsed ? <div className="space-y-1 border-t border-border pt-3">{management.map(link)}</div> : <details className="group border-t border-border pt-3" open={management.some(item => location.pathname === item.to)}>
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-md px-3 text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         {tr ? 'Yönetim' : 'Manage'}<ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open:rotate-180" />
       </summary>
       <div className="space-y-1">{management.map(link)}</div>
-    </details>
+    </details>}
   </>;
 }
 
@@ -176,6 +193,12 @@ export function Shell() {
   const session = useSession();
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  // On a wide screen the side menu can be narrowed to its icons; the choice is kept on this browser.
+  const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
+  const toggleSidebar = () => setCollapsed((value) => {
+    try { window.localStorage.setItem(SIDEBAR_KEY, value ? 'open' : 'collapsed'); } catch { /* a convenience only */ }
+    return !value;
+  });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const signOut = useMutation({
@@ -200,14 +223,14 @@ export function Shell() {
   return (
     <TourProvider person={me.user_id}>
       <div className="flex min-h-screen bg-background">
-        <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-e border-border bg-surface-muted/60 md:flex">
-          <Brand className="px-6 pb-3 pt-6" />
-          <nav aria-label={t('nav.label')} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-6 pt-0">
-            <NavItems />
+        <aside data-testid="sidebar" data-collapsed={collapsed ? 'true' : 'false'} className={cn('sticky top-0 hidden h-screen shrink-0 flex-col border-e border-border bg-surface-muted/60 transition-[width] duration-base md:flex', collapsed ? 'w-16' : 'w-60')}>
+          <Brand className={collapsed ? 'justify-center px-0 pb-3 pt-6 [&>span]:sr-only' : 'px-6 pb-3 pt-6'} />
+          <nav aria-label={t('nav.label')} className={cn('flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-6 pt-0', collapsed ? 'px-2' : 'px-3')}>
+            <NavItems collapsed={collapsed} />
           </nav>
-          <div className="flex items-center gap-3 border-t border-border px-6 py-4">
+          <div className={cn('flex items-center gap-3 border-t border-border py-4', collapsed ? 'justify-center px-0' : 'px-6')} title={collapsed ? `${me.display_name} · ${me.email}` : undefined}>
             <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-sm font-medium">{me.display_name.trim().slice(0, 1).toLocaleUpperCase()}</span>
-            <div className="min-w-0">
+            <div className={collapsed ? 'sr-only' : 'min-w-0'}>
               <p className="truncate text-sm">{me.display_name}</p>
               <p className="truncate text-xs text-muted-foreground" title={me.email}>{me.email}</p>
             </div>
@@ -225,6 +248,9 @@ export function Shell() {
                 <nav aria-label={t('nav.label')} className="flex flex-col gap-4"><NavItems onNavigate={() => setMenuOpen(false)} /></nav>
               </SheetContent>
             </Sheet>
+            <Button variant="ghost" size="sm" className="hidden h-9 w-9 px-0 md:inline-flex" aria-pressed={collapsed} aria-label={t(collapsed ? 'nav.expand' : 'nav.collapse')} title={t(collapsed ? 'nav.expand' : 'nav.collapse')} onClick={toggleSidebar}>
+              {collapsed ? <PanelLeftOpen className="h-5 w-5" aria-hidden="true" /> : <PanelLeftClose className="h-5 w-5" aria-hidden="true" />}
+            </Button>
             <div className="flex min-w-0 items-center gap-2">
               <span className="hidden text-caption text-muted-foreground sm:inline">{t('shell.workspace')}</span>
               <WorkspaceSwitcher me={me} />

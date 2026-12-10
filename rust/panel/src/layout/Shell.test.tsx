@@ -38,8 +38,8 @@ describe('Shell', () => {
     await user.click(await screen.findByRole('button', { name: tr.nav.label }));
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getByRole('link', { name: tr.nav.inbox })).toHaveAttribute('href', '/inbox');
-    await user.click(await within(drawer).findByRole('link', { name: tr.nav.people }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/people'));
+    await user.click(await within(drawer).findByRole('link', { name: 'Paylaşımlar' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/posts'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
@@ -84,7 +84,8 @@ describe('Shell', () => {
     const first = renderAt('/');
     const nav = (await screen.findAllByRole('navigation', { name: tr.nav.label }))[0];
     expect(await within(nav).findByRole('link', { name: tr.nav.prospects })).toHaveAttribute('href', '/prospects');
-    expect(within(nav).getByRole('link', { name: tr.nav.outreach })).toHaveAttribute('href', '/outreach');
+    // The campaigns are a section of the inbox, not a menu entry of their own.
+    expect(within(nav).queryByRole('link', { name: tr.nav.outreach })).not.toBeInTheDocument();
     first.unmount();
 
     // Without the permissions the pages are not offered (the server refuses them anyway).
@@ -166,7 +167,7 @@ it('orders core, installed modules including inbox, then management without remo
   expect(within(nav).getAllByRole('link', { name: 'Paylaşımlar' })).toHaveLength(1);
   await userEvent.click(within(nav).getByText('Yönetim'));
   expect(within(nav).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([
-    '/', '/knowledge', '/inbox', '/posts', '/ads', '/people', '/prospects', '/outreach', '/calls', '/modules',
+    '/', '/knowledge', '/inbox', '/posts', '/ads', '/prospects', '/calls', '/modules',
     '/budget', '/users', '/capabilities', '/agents',
   ]);
   expect(within(nav).queryByText('İş takibi')).not.toBeInTheDocument();
@@ -196,4 +197,25 @@ it('offers a module installation link when a read reports MODULE_NOT_INSTALLED',
   renderAt('/budget');
   expect(await screen.findByRole('link', { name: 'Modülü incele' })).toHaveAttribute('href', '/modules/ads');
   expect(screen.getByText(tr.gates.moduleBody)).toBeVisible();
+});
+
+it('narrows the side menu to its icons and keeps the choice', async () => {
+  window.localStorage.removeItem('jeeta.sidebar');
+  mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace': workspace });
+  const first = renderAt('/');
+  const user = userEvent.setup();
+  const sidebar = await screen.findByTestId('sidebar');
+  expect(sidebar).toHaveAttribute('data-collapsed', 'false');
+  await user.click(screen.getByRole('button', { name: tr.nav.collapse }));
+  expect(sidebar).toHaveAttribute('data-collapsed', 'true');
+  // Icons only, each still named for a screen reader and as a tooltip.
+  const home = within(sidebar).getByRole('link', { name: tr.nav.home });
+  expect(home).toHaveAttribute('title', tr.nav.home);
+  first.unmount();
+  mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace': workspace });
+  renderAt('/');
+  expect(await screen.findByTestId('sidebar')).toHaveAttribute('data-collapsed', 'true');
+  await user.click(screen.getByRole('button', { name: tr.nav.expand }));
+  expect(screen.getByTestId('sidebar')).toHaveAttribute('data-collapsed', 'false');
+  window.localStorage.removeItem('jeeta.sidebar');
 });
