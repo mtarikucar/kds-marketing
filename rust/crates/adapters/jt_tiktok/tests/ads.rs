@@ -802,7 +802,7 @@ async fn an_ad_tiktok_cannot_show_is_refused_before_anything_is_sent() {
                     url: "https://jeeta.test/gizlilik".parse().unwrap(),
                 }
             }),
-            "a TikTok ad here leads to a website",
+            "a TikTok ad here leads to a website or nowhere",
         ),
     ];
     for (change, expected) in cases {
@@ -1018,7 +1018,7 @@ async fn the_days_are_each_ads_spend_in_minor_units_and_its_clicks() {
     );
     assert_eq!(
         param_json(&report, "metrics"),
-        json!(["spend", "impressions", "clicks"])
+        json!(["spend", "impressions", "clicks", "reach", "video_watched_6s", "conversion"])
     );
     assert_eq!(report.param("start_date"), Some("2026-11-12"));
     assert_eq!(report.param("end_date"), Some("2026-11-13"));

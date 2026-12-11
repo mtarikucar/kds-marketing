@@ -6,9 +6,9 @@
 use std::time::Instant;
 
 use jt_app::ports::connectors::{
-    AdAccountLimits, AdDay, AdLevel, AdObjective, AdSetGoal, AdSetSpec, AdSpec, AdStatus, Asset,
-    CallToAction, CampaignProviderState, CampaignSpec, CreativeAction, CreativeSpec, ProviderAd,
-    ProviderAdStatus,
+    AdAccountLimits, AdDay, AdGender, AdLevel, AdObjective, AdPlacements, AdPlatform, AdSetGoal,
+    AdSetSpec, AdSpec, AdStatus, Asset, CallToAction, CampaignProviderState, CampaignSpec,
+    CreativeAction, CreativeFormat, CreativeSpec, PixelEvent, ProviderAd, ProviderAdStatus,
 };
 use jt_connector::{ConnectorError, Credential, ProbeResult};
 use jt_outbound::Method;
@@ -53,15 +53,84 @@ pub(crate) const MAX_AD_TEXT_CHARS: usize = 100;
 /// The status of an ad account that can run ads.
 const ENABLED: &str = "STATUS_ENABLE";
 
-/// The age groups an ad group is shown to: every one of 18 and over, named explicitly (an ad
-/// group that names none may reach 13 to 17, which TikTok refuses in many markets).
-const ADULTS: &[&str] = &[
-    "AGE_18_24",
-    "AGE_25_34",
-    "AGE_35_44",
-    "AGE_45_54",
-    "AGE_55_100",
+/// TikTok's age groups of 18 and over, with the youngest and the oldest age each holds. An ad
+/// group always names its groups (one that names none may reach 13 to 17, which TikTok refuses in
+/// many markets).
+const AGE_GROUPS: &[(&str, u8, u8)] = &[
+    ("AGE_18_24", 18, 24),
+    ("AGE_25_34", 25, 34),
+    ("AGE_35_44", 35, 44),
+    ("AGE_45_54", 45, 54),
+    ("AGE_55_100", 55, 100),
 ];
+
+/// The age groups that overlap `min` to `max` (a plan's 65 is "65 and over").
+pub(crate) fn age_groups(min: u8, max: u8) -> Vec<&'static str> {
+    let max = if max >= 65 { 100 } else { max };
+    AGE_GROUPS
+        .iter()
+        .filter(|(_, low, high)| *low <= max && *high >= min)
+        .map(|(name, ..)| *name)
+        .collect()
+}
+
+/// TikTok's objective of a campaign for `objective`; `Permanent` for one TikTok has no
+/// objective for here.
+pub(crate) fn objective_type(objective: AdObjective) -> Result<&'static str, ConnectorError> {
+    match objective {
+        AdObjective::Traffic => Ok("TRAFFIC"),
+        AdObjective::Reach => Ok("REACH"),
+        AdObjective::VideoViews => Ok("VIDEO_VIEWS"),
+        AdObjective::Sales(_) => Ok("WEB_CONVERSIONS"),
+        _ => Err(ConnectorError::permanent(
+            "a TikTok campaign here brings visits, reach, video views or website conversions",
+        )),
+    }
+}
+
+/// TikTok's optimization event of a pixel event (TikTok's own codes, not the pixel's names).
+pub(crate) fn optimization_event(event: PixelEvent) -> &'static str {
+    match event {
+        PixelEvent::Purchase => "ON_WEB_ORDER",
+        PixelEvent::Lead => "FORM",
+        PixelEvent::CompleteRegistration => "ON_WEB_REGISTER",
+        PixelEvent::AddToCart => "ON_WEB_CART",
+        PixelEvent::InitiatedCheckout => "INITIATE_ORDER",
+        PixelEvent::AddPaymentInfo => "ADD_BILLING",
+        PixelEvent::AddToWishlist => "ON_WEB_ADD_TO_WISHLIST",
+        PixelEvent::ContentView => "ON_WEB_DETAIL",
+        PixelEvent::Search => "ON_WEB_SEARCH",
+    }
+}
+
+/// TikTok's placement of an app an ad group runs in.
+fn placement(p: AdPlatform) -> Result<&'static str, ConnectorError> {
+    match p {
+        AdPlatform::Tiktok => Ok("PLACEMENT_TIKTOK"),
+        AdPlatform::Pangle => Ok("PLACEMENT_PANGLE"),
+        AdPlatform::GlobalAppBundle => Ok("PLACEMENT_GLOBAL_APP_BUNDLE"),
+        _ => Err(ConnectorError::permanent(
+            "a TikTok ad group runs on TikTok, Pangle or the Global App Bundle",
+        )),
+    }
+}
+
+/// TikTok's day parting: 336 characters, one per half hour of the week from Monday 00:00, `1`
+/// where the ads run. `hours` are days 0 (Sunday) to 6 with whole-hour minutes.
+pub(crate) fn dayparting(hours: &[jt_app::ports::connectors::AdHours]) -> String {
+    (0..7u8)
+        .flat_map(|monday_first| {
+            let day = (monday_first + 1) % 7;
+            (0..48u16).map(move |half| (day, half * 30))
+        })
+        .map(|(day, minute)| {
+            let on = hours.iter().any(|h| {
+                h.days.contains(&day) && h.start_minute <= minute && minute < h.end_minute
+            });
+            if on { '1' } else { '0' }
+        })
+        .collect()
+}
 
 /// A time as TikTok takes a schedule: UTC, `YYYY-MM-DD HH:MM:SS`.
 const MOMENT: &[FormatItem<'static>] =
@@ -583,11 +652,7 @@ pub(crate) async fn create_campaign(
     spec: &CampaignSpec,
 ) -> Result<String, ConnectorError> {
     let advertiser = advertiser_of(public)?;
-    if spec.objective != AdObjective::Traffic {
-        return Err(ConnectorError::permanent(
-            "a TikTok campaign here brings visits to a website only",
-        ));
-    }
+    let objective = objective_type(spec.objective)?;
     let token = token_of(cred, "create a campaign")?;
     let account = c.advertiser(token, &advertiser).await?;
     let data = c
@@ -597,7 +662,7 @@ pub(crate) async fn create_campaign(
             json!({
                 "advertiser_id": advertiser,
                 "campaign_name": spec.name,
-                "objective_type": "TRAFFIC",
+                "objective_type": objective,
                 "budget_mode": "BUDGET_MODE_TOTAL",
                 "budget": amount(spec.lifetime_budget_minor, exponent(&account.currency)?)?,
                 "operation_status": "DISABLE",
@@ -612,12 +677,14 @@ pub(crate) async fn create_campaign(
 }
 
 /// TikTok's location ids of the countries `codes`, as it offers them to this ad account for a
-/// traffic campaign on TikTok itself. A country it does not offer is a refusal.
+/// campaign of `objective` in `placements`. A country it does not offer is a refusal.
 async fn locations(
     c: &TiktokConnector,
     token: &str,
     advertiser: &str,
     codes: &[String],
+    objective: &str,
+    placements: &[&str],
 ) -> Result<Vec<String>, ConnectorError> {
     let data = c
         .business_get(
@@ -625,8 +692,8 @@ async fn locations(
             &["tool", "region"],
             &[
                 ("advertiser_id", advertiser),
-                ("placements", &encoded(&json!(["PLACEMENT_TIKTOK"]))),
-                ("objective_type", "TRAFFIC"),
+                ("placements", &encoded(&json!(placements))),
+                ("objective_type", objective),
                 ("level_range", "TO_COUNTRY"),
             ],
             &[],
@@ -662,8 +729,35 @@ fn moment(at: OffsetDateTime) -> Result<String, ConnectorError> {
         .map_err(|_| ConnectorError::permanent("the campaign's time cannot be written"))
 }
 
-/// The ad group: who sees the ads (the countries, everyone of 18 and over), where (TikTok
-/// itself), when, with the whole budget once more as its lifetime budget, switched off.
+/// What an ad group optimizes for and pays by, its pixel and event, for `goal`.
+fn goal_fields(goal: &AdSetGoal) -> Result<Value, ConnectorError> {
+    Ok(match goal {
+        AdSetGoal::LinkClicks => json!({"optimization_goal": "CLICK", "billing_event": "CPC"}),
+        AdSetGoal::Reach => json!({"optimization_goal": "REACH", "billing_event": "CPM"}),
+        AdSetGoal::ThruPlay => {
+            json!({"optimization_goal": "VIDEO_VIEW", "billing_event": "CPV"})
+        }
+        AdSetGoal::Conversions { pixel_id, event } => {
+            if !digits(pixel_id) {
+                return Err(ConnectorError::permanent(
+                    "a TikTok pixel id is its number (pixel/list), not its code",
+                ));
+            }
+            json!({"optimization_goal": "CONVERT", "billing_event": "OCPM",
+                "pixel_id": pixel_id, "optimization_event": optimization_event(*event)})
+        }
+        _ => {
+            return Err(ConnectorError::permanent(
+                "a TikTok ad group here optimizes for clicks, reach, video views or conversions",
+            ));
+        }
+    })
+}
+
+/// The ad group: who sees the ads (the countries, the age groups that overlap the plan's ages,
+/// the gender), where (TikTok itself unless the plan names TikTok's other apps), when (with the
+/// plan's hours of the week), for what result and at what bid, with the whole budget once more
+/// as its lifetime budget, switched off.
 pub(crate) async fn create_adset(
     c: &TiktokConnector,
     cred: &Credential,
@@ -672,11 +766,13 @@ pub(crate) async fn create_adset(
 ) -> Result<String, ConnectorError> {
     let advertiser = advertiser_of(public)?;
     let campaign = owned(&spec.campaign_id, Entity::Campaign, &advertiser)?;
-    if spec.goal != AdSetGoal::LinkClicks {
-        return Err(ConnectorError::permanent(
-            "a TikTok campaign here brings visits to a website only",
-        ));
-    }
+    let mut body = goal_fields(&spec.goal)?;
+    let objective = match &spec.goal {
+        AdSetGoal::LinkClicks => "TRAFFIC",
+        AdSetGoal::Reach => "REACH",
+        AdSetGoal::ThruPlay => "VIDEO_VIEWS",
+        _ => "WEB_CONVERSIONS",
+    };
     if spec.audience.countries.is_empty() {
         return Err(ConnectorError::permanent(
             "a TikTok ad group needs its countries",
@@ -687,38 +783,96 @@ pub(crate) async fn create_adset(
             "the campaign ends before it starts",
         ));
     }
+    // TikTok itself unless the plan names apps: what was planned and checked is what runs.
+    let placements: Vec<&str> = match &spec.placements {
+        AdPlacements::Automatic => vec!["PLACEMENT_TIKTOK"],
+        AdPlacements::Platforms(apps) => {
+            let mut named = apps
+                .iter()
+                .map(|p| placement(*p))
+                .collect::<Result<Vec<_>, _>>()?;
+            named.dedup();
+            named
+        }
+    };
+    if placements.is_empty() {
+        return Err(ConnectorError::permanent(
+            "a TikTok ad group runs in at least one app",
+        ));
+    }
+    let ages = age_groups(spec.audience.age_min, spec.audience.age_max);
+    if ages.is_empty() {
+        return Err(ConnectorError::permanent(
+            "the ages are in none of TikTok's age groups",
+        ));
+    }
+    let gender = match spec.audience.genders.as_slice() {
+        [AdGender::Male] => "GENDER_MALE",
+        [AdGender::Female] => "GENDER_FEMALE",
+        _ => "GENDER_UNLIMITED",
+    };
     let token = token_of(cred, "create an ad group")?;
     let account = c.advertiser(token, &advertiser).await?;
-    let location_ids = locations(c, token, &advertiser, &spec.audience.countries).await?;
-    let data = c
-        .business_post(
-            token,
-            &["adgroup", "create"],
-            json!({
-                "advertiser_id": advertiser,
-                "campaign_id": campaign,
-                "adgroup_name": spec.name,
-                "promotion_type": "WEBSITE",
-                // TikTok itself only: what was planned and checked is what runs.
-                "placement_type": "PLACEMENT_TYPE_NORMAL",
-                "placements": ["PLACEMENT_TIKTOK"],
-                "location_ids": location_ids,
-                "age_groups": ADULTS,
-                "gender": "GENDER_UNLIMITED",
-                "budget_mode": "BUDGET_MODE_TOTAL",
-                "budget": amount(spec.budget_minor, exponent(&account.currency)?)?,
-                "schedule_type": "SCHEDULE_START_END",
-                "schedule_start_time": moment(spec.start_at)?,
-                "schedule_end_time": moment(spec.end_at)?,
-                "optimization_goal": "CLICK",
-                "billing_event": "CPC",
-                // TikTok bids by itself for the most clicks within the budget.
-                "bid_type": "BID_TYPE_NO_BID",
-                "pacing": "PACING_MODE_SMOOTH",
-                "operation_status": "DISABLE",
-            }),
-        )
-        .await?;
+    let exponent = exponent(&account.currency)?;
+    let location_ids = locations(
+        c,
+        token,
+        &advertiser,
+        &spec.audience.countries,
+        objective,
+        &placements,
+    )
+    .await?;
+    let fields = json!({
+        "advertiser_id": advertiser,
+        "campaign_id": campaign,
+        "adgroup_name": spec.name,
+        "promotion_type": "WEBSITE",
+        "placement_type": "PLACEMENT_TYPE_NORMAL",
+        "placements": placements,
+        "location_ids": location_ids,
+        "age_groups": ages,
+        "gender": gender,
+        "budget_mode": "BUDGET_MODE_TOTAL",
+        "budget": amount(spec.budget_minor, exponent)?,
+        "schedule_type": "SCHEDULE_START_END",
+        "schedule_start_time": moment(spec.start_at)?,
+        "schedule_end_time": moment(spec.end_at)?,
+        "pacing": "PACING_MODE_SMOOTH",
+        "operation_status": "DISABLE",
+    });
+    if let (Value::Object(body), Value::Object(fields)) = (&mut body, fields) {
+        body.extend(fields);
+    }
+    let options = &spec.options;
+    match options.bid_amount_minor {
+        // TikTok bids by itself for the most results within the budget.
+        None => body["bid_type"] = json!("BID_TYPE_NO_BID"),
+        // A cap: the cost per conversion TikTok aims at, or the most it bids per click,
+        // thousand impressions or view.
+        Some(cap) => {
+            body["bid_type"] = json!("BID_TYPE_CUSTOM");
+            let field = if body["billing_event"] == "OCPM" {
+                "conversion_bid_price"
+            } else {
+                "bid_price"
+            };
+            body[field] = amount(cap, exponent)?;
+        }
+    }
+    if !options.schedule.is_empty() {
+        body["dayparting"] = json!(dayparting(&options.schedule));
+    }
+    if let Some((most, days)) = options.frequency {
+        if !(1..=30).contains(&days) {
+            return Err(ConnectorError::permanent(
+                "a TikTok frequency cap spans 1 to 30 days",
+            ));
+        }
+        body["frequency"] = json!(most);
+        body["frequency_schedule"] = json!(days);
+    }
+    let data = c.business_post(token, &["adgroup", "create"], body).await?;
     Ok(id_of(
         &advertiser,
         Entity::AdGroup,
@@ -805,6 +959,122 @@ pub(crate) async fn upload_image(
     }
 }
 
+/// The first row of an upload's answer: TikTok answers an upload with a list of one, or (in
+/// older versions) the object itself.
+fn first(data: &Value) -> &Value {
+    match data {
+        Value::Array(rows) => rows.first().unwrap_or(&Value::Null),
+        other => other,
+    }
+}
+
+/// The ad's video, which TikTok fetches from `url` (a signed address of Jeeta's file store)
+/// into the ad account's library. The file name is the ad's own: TikTok refuses a second file of
+/// the same name in an ad account, and a video that went up before (its answer lost) is found by
+/// that name.
+pub(crate) async fn upload_video(
+    c: &TiktokConnector,
+    cred: &Credential,
+    public: &Value,
+    url: &url::Url,
+    name: &str,
+) -> Result<String, ConnectorError> {
+    let advertiser = advertiser_of(public)?;
+    let token = token_of(cred, "upload an ad video")?;
+    let file_name = format!("{name}.mp4");
+    let uploaded = c
+        .business_post(
+            token,
+            &["file", "video", "ad", "upload"],
+            json!({"advertiser_id": advertiser, "upload_type": "UPLOAD_BY_URL",
+                "video_url": url.as_str(), "file_name": file_name}),
+        )
+        .await;
+    match uploaded {
+        Ok(data) => text(&first(&data)["video_id"])
+            .ok_or_else(|| ConnectorError::unknown("accepted response lacks a video id")),
+        Err(e) if e.kind() == "permanent" && e.reason().is_some_and(|r| r.contains(" 40911")) => {
+            let Ok(rows) = c
+                .listed(
+                    token,
+                    &advertiser,
+                    &["file", "video", "ad", "search"],
+                    &[(
+                        "filtering",
+                        encoded(&json!({"file_names": [file_name]})),
+                    )],
+                )
+                .await
+            else {
+                return Err(e);
+            };
+            rows.iter()
+                .filter(|row| row["file_name"].as_str() == Some(file_name.as_str()))
+                .find_map(|row| text(&row["video_id"]))
+                .ok_or(e)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// The cover of a video ad with none of its own: the frame TikTok made for the video, uploaded
+/// as an image of the ad account (a single video ad of TikTok's carries an image).
+async fn video_cover(
+    c: &TiktokConnector,
+    token: &str,
+    advertiser: &str,
+    video_id: &str,
+) -> Result<String, ConnectorError> {
+    let info = c
+        .business_get(
+            token,
+            &["file", "video", "ad", "info"],
+            &[
+                ("advertiser_id", advertiser),
+                ("video_ids", &encoded(&json!([video_id]))),
+            ],
+            &[],
+        )
+        .await?;
+    let video = info["list"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|row| row["video_id"].as_str() == Some(video_id))
+        .ok_or_else(|| ConnectorError::permanent("the ad's video is not in the ad account"))?;
+    let cover = video["video_cover_url"]
+        .as_str()
+        .or_else(|| video["poster_url"].as_str())
+        .filter(|u| u.starts_with("https://"))
+        .ok_or_else(|| ConnectorError::transient("TikTok has no cover of the video yet"))?;
+    let file_name = format!("cover-{video_id}.jpg");
+    let uploaded = c
+        .business_post(
+            token,
+            &["file", "image", "ad", "upload"],
+            json!({"advertiser_id": advertiser, "upload_type": "UPLOAD_BY_URL",
+                "image_url": cover, "file_name": file_name}),
+        )
+        .await;
+    match uploaded {
+        Ok(data) => text(&first(&data)["image_id"])
+            .ok_or_else(|| ConnectorError::unknown("accepted response lacks an image id")),
+        Err(e) if e.kind() == "permanent" && e.reason().is_some_and(|r| r.contains(" 40911")) => {
+            let Ok(rows) = c
+                .listed(token, advertiser, &["file", "image", "ad", "search"], &[])
+                .await
+            else {
+                return Err(e);
+            };
+            rows.iter()
+                .filter(|row| row["file_name"].as_str() == Some(file_name.as_str()))
+                .find_map(|row| text(&row["image_id"]))
+                .ok_or(e)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// TikTok's value of a call to action.
 fn label(action: CallToAction) -> &'static str {
     match action {
@@ -837,43 +1107,117 @@ fn text_units(text: &str) -> usize {
         .sum()
 }
 
-/// What a TikTok ad is made of, once its parts are held: the image, the text, the button and
-/// the address.
-struct Parts<'a> {
-    image: &'a str,
-    text: &'a str,
-    action: &'static str,
-    url: &'a str,
+/// What a TikTok ad shows.
+#[derive(Debug, PartialEq, Eq)]
+enum Media<'a> {
+    /// A carousel of these images (an image ad is a carousel of one).
+    Carousel(Vec<&'a str>),
+    /// A single video and its cover image, if the plan gave one.
+    Video {
+        video: &'a str,
+        cover: Option<&'a str>,
+    },
+    /// A post of the linked TikTok account, run as a Spark Ad.
+    Spark(&'a str),
 }
 
-/// The parts of `spec` as a TikTok carousel ad takes them; `Permanent` for one it cannot show.
-fn parts(spec: &CreativeSpec) -> Result<Parts<'_>, ConnectorError> {
-    let image = spec
-        .image
-        .as_deref()
-        .map(str::trim)
+/// The most images of a TikTok carousel.
+const MAX_CAROUSEL_IMAGES: usize = 35;
+
+/// What a TikTok ad is made of, once its parts are held: what it shows, its text (none for a
+/// Spark Ad: the post's own), its button and its address (none for an ad without a link).
+struct Parts<'a> {
+    media: Media<'a>,
+    text: Option<&'a str>,
+    action: Option<&'static str>,
+    url: Option<&'a str>,
+}
+
+/// An id `what` holds, trimmed; `Permanent` when it is empty.
+fn held<'a>(id: Option<&'a str>, what: &str) -> Result<&'a str, ConnectorError> {
+    id.map(str::trim)
         .filter(|id| !id.is_empty())
-        .ok_or_else(|| ConnectorError::permanent("a TikTok ad needs its image"))?;
-    let CreativeAction::Link { url } = &spec.action else {
-        return Err(ConnectorError::permanent(
-            "a TikTok ad here leads to a website",
-        ));
+        .ok_or_else(|| ConnectorError::permanent(format!("a TikTok ad needs its {what}")))
+}
+
+/// The parts of `spec` as a TikTok ad takes them; `Permanent` for one it cannot show.
+fn parts(spec: &CreativeSpec) -> Result<Parts<'_>, ConnectorError> {
+    let media = match &spec.format {
+        CreativeFormat::Image => Media::Carousel(vec![held(spec.image.as_deref(), "image")?]),
+        CreativeFormat::Carousel { cards } => {
+            if cards.is_empty() || cards.len() > MAX_CAROUSEL_IMAGES {
+                return Err(ConnectorError::permanent(
+                    "a TikTok carousel shows 1 to 35 images",
+                ));
+            }
+            if cards.iter().any(|card| card.video.is_some()) {
+                return Err(ConnectorError::permanent(
+                    "a TikTok carousel shows images only",
+                ));
+            }
+            Media::Carousel(
+                cards
+                    .iter()
+                    .map(|card| held(card.image.as_deref(), "carousel's images"))
+                    .collect::<Result<_, _>>()?,
+            )
+        }
+        CreativeFormat::Video { video, thumbnail } => Media::Video {
+            video: held(Some(video), "video")?,
+            cover: thumbnail.as_deref().map(str::trim).filter(|t| !t.is_empty()),
+        },
+        CreativeFormat::ExistingPost { post_id, .. } => {
+            let item = held(post_id.as_deref(), "TikTok post")?;
+            if !digits(item) {
+                return Err(ConnectorError::permanent(
+                    "a TikTok post's id is its number",
+                ));
+            }
+            Media::Spark(item)
+        }
     };
-    let action = spec
-        .call_to_action
-        .map(label)
-        .ok_or_else(|| ConnectorError::permanent("a TikTok ad needs its call to action"))?;
-    let text = spec.primary_text.trim();
-    if text.is_empty() || text_units(text) > MAX_AD_TEXT_CHARS {
-        return Err(ConnectorError::permanent(
-            "a TikTok ad's text is 1 to 100 characters",
-        ));
-    }
+    let (action, url) = match &spec.action {
+        CreativeAction::Link { url } => {
+            let action = spec
+                .call_to_action
+                .map(label)
+                .ok_or_else(|| ConnectorError::permanent("a TikTok ad needs its call to action"))?;
+            (Some(action), Some(url.as_str()))
+        }
+        CreativeAction::None => {
+            if spec.call_to_action.is_some() {
+                return Err(ConnectorError::permanent(
+                    "a TikTok ad without a link has no call to action",
+                ));
+            }
+            (None, None)
+        }
+        _ => {
+            return Err(ConnectorError::permanent(
+                "a TikTok ad here leads to a website or nowhere",
+            ));
+        }
+    };
+    let said = spec.primary_text.trim();
+    let text = match media {
+        Media::Spark(_) if said.is_empty() => None,
+        Media::Spark(_) => {
+            return Err(ConnectorError::permanent(
+                "a Spark Ad says what its post says",
+            ));
+        }
+        _ if said.is_empty() || text_units(said) > MAX_AD_TEXT_CHARS => {
+            return Err(ConnectorError::permanent(
+                "a TikTok ad's text is 1 to 100 characters",
+            ));
+        }
+        _ => Some(said),
+    };
     Ok(Parts {
-        image,
+        media,
         text,
         action,
-        url: url.as_str(),
+        url,
     })
 }
 
@@ -945,30 +1289,32 @@ async fn music(
     c: &TiktokConnector,
     token: &str,
     advertiser: &str,
-    image_id: &str,
+    image_ids: &[&str],
 ) -> Result<String, ConnectorError> {
-    // The image must be one TikTok takes in a carousel: said here, not by a refused ad.
+    // Each image must be one TikTok takes in a carousel: said here, not by a refused ad.
     let info = c
         .business_get(
             token,
             &["file", "image", "ad", "info"],
             &[
                 ("advertiser_id", advertiser),
-                ("image_ids", &encoded(&json!([image_id]))),
+                ("image_ids", &encoded(&json!(image_ids))),
             ],
             &[],
         )
         .await?;
-    let image = info["list"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|row| row["image_id"].as_str() == Some(image_id))
-        .ok_or_else(|| ConnectorError::permanent("the ad's image is not in the ad account"))?;
-    if image["is_carousel_usable"].as_bool() == Some(false) {
-        return Err(ConnectorError::permanent(
-            "TikTok does not take this image in a carousel ad",
-        ));
+    for image_id in image_ids {
+        let image = info["list"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|row| row["image_id"].as_str() == Some(*image_id))
+            .ok_or_else(|| ConnectorError::permanent("the ad's image is not in the ad account"))?;
+        if image["is_carousel_usable"].as_bool() == Some(false) {
+            return Err(ConnectorError::permanent(
+                "TikTok does not take this image in a carousel ad",
+            ));
+        }
     }
     let searches: [(&str, Option<String>); 3] = [
         ("SEARCH_BY_LIKED", None),
@@ -1042,19 +1388,39 @@ pub(crate) async fn create_ad(
         return Ok(found);
     }
     let speaker = identity(c, token, &advertiser).await?;
-    let music_id = music(c, token, &advertiser, parts.image).await?;
     let mut creative = json!({
         "ad_name": spec.name,
-        "ad_format": "CAROUSEL_ADS",
-        "ad_text": parts.text,
-        "call_to_action": parts.action,
-        "image_ids": [parts.image],
-        "music_id": music_id,
         "identity_type": speaker["identity_type"],
         "identity_id": speaker["identity_id"],
-        "landing_page_url": parts.url,
         "operation_status": "DISABLE",
     });
+    match &parts.media {
+        Media::Carousel(images) => {
+            creative["ad_format"] = json!("CAROUSEL_ADS");
+            creative["image_ids"] = json!(images);
+            creative["music_id"] = json!(music(c, token, &advertiser, images).await?);
+        }
+        Media::Video { video, cover } => {
+            let cover = match cover {
+                Some(cover) => (*cover).to_owned(),
+                None => video_cover(c, token, &advertiser, video).await?,
+            };
+            creative["ad_format"] = json!("SINGLE_VIDEO");
+            creative["video_id"] = json!(video);
+            creative["image_ids"] = json!([cover]);
+        }
+        Media::Spark(item) => {
+            creative["ad_format"] = json!("SINGLE_VIDEO");
+            creative["tiktok_item_id"] = json!(item);
+        }
+    }
+    if let Some(text) = parts.text {
+        creative["ad_text"] = json!(text);
+    }
+    if let (Some(action), Some(url)) = (parts.action, parts.url) {
+        creative["call_to_action"] = json!(action);
+        creative["landing_page_url"] = json!(url);
+    }
     if let Some(center) = text(&speaker["identity_authorized_bc_id"]) {
         creative["identity_authorized_bc_id"] = json!(center);
     }
@@ -1289,11 +1655,13 @@ pub(crate) async fn ad_days(
 ) -> Result<Vec<AdDay>, ConnectorError> {
     let advertiser = advertiser_of(public)?;
     let campaign = owned(campaign_id, Entity::Campaign, &advertiser)?;
-    if objective != AdObjective::Traffic {
-        return Err(ConnectorError::permanent(
-            "a TikTok campaign here brings visits to a website only",
-        ));
-    }
+    // What counts as the campaign's result, among the numbers of each row.
+    let result_metric = match objective_type(objective)? {
+        "REACH" => "reach",
+        "VIDEO_VIEWS" => "video_watched_6s",
+        "WEB_CONVERSIONS" => "conversion",
+        _ => "clicks",
+    };
     let day = |date: Date| {
         date.format(DAY)
             .map_err(|_| ConnectorError::permanent("the day cannot be written"))
@@ -1320,7 +1688,8 @@ pub(crate) async fn ad_days(
                     ("dimensions", encoded(&json!(["ad_id", "stat_time_day"]))),
                     (
                         "metrics",
-                        encoded(&json!(["spend", "impressions", "clicks"])),
+                        encoded(&json!(["spend", "impressions", "clicks", "reach",
+                            "video_watched_6s", "conversion"])),
                     ),
                     ("start_date", day(from)?),
                     ("end_date", day(to)?),
@@ -1363,8 +1732,7 @@ pub(crate) async fn ad_days(
                 spend_minor,
                 impressions: count(metrics, "impressions")?,
                 clicks,
-                // What the campaign is for here is the visit: a click on the ad.
-                results: clicks,
+                results: count(metrics, result_metric)?,
             })
         })
         .collect()

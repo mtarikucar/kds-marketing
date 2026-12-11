@@ -205,8 +205,15 @@ pub(crate) fn ad_shape(ad: &PlanAd, at: &str, rules: &PlatformRules) -> Result<(
             }
             for (n, card) in ad.cards.iter().enumerate() {
                 let at = format!("{at}.cards[{n}]");
-                if let Some(max) = rules.headline {
-                    length(&card.headline, &format!("{at}.headline"), max)?;
+                match rules.headline {
+                    Some(max) => length(&card.headline, &format!("{at}.headline"), max)?,
+                    None if !card.headline.trim().is_empty() => {
+                        return Err(not_taken(&format!("{at}.headline")));
+                    }
+                    None => {}
+                }
+                if card.url.is_some() && !rules.card_links {
+                    return Err(not_taken(&format!("{at}.url")));
                 }
                 match (&card.description, rules.description) {
                     (Some(d), Some(max)) => length(d, &format!("{at}.description"), max)?,
@@ -227,7 +234,11 @@ pub(crate) fn ad_shape(ad: &PlanAd, at: &str, rules: &PlatformRules) -> Result<(
                 ));
             };
             let id = post.post_id.trim();
-            if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_digit() || c == '_')
+            if id.is_empty()
+                || id.len() > 100
+                || !id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '-'))
             {
                 return Err(malformed(
                     &format!("{at}.source_post.post_id"),
@@ -239,16 +250,15 @@ pub(crate) fn ad_shape(ad: &PlanAd, at: &str, rules: &PlatformRules) -> Result<(
             none_of(!ad.cards.is_empty(), "cards")?;
         }
     }
-    // Which button an ad of Meta has is its campaign's ([`ad_fits`]): a messages campaign's is
-    // the app's, an ad with no link has none, a post that runs as it is may have one.
-    let cta_optional = rules.platform == AdsPlatform::Meta;
+    // Whether an ad has a button is its campaign's ([`ad_fits`]): a website ad has one, a
+    // messages campaign's is the app's, an ad with no link has none.
     if rules.calls_to_action.is_empty() {
         if !ad.call_to_action.is_empty() {
             return Err(not_taken(&format!("{at}.call_to_action")));
         }
     } else {
         let listed = rules.calls_to_action.contains(&ad.call_to_action.as_str());
-        let left_out = ad.call_to_action.is_empty() && cta_optional;
+        let left_out = ad.call_to_action.is_empty();
         if !listed && !left_out {
             return Err(malformed(
                 &format!("{at}.call_to_action"),
@@ -286,9 +296,6 @@ pub(crate) fn ad_fits(
     p: &CampaignPlan,
     rules: &PlatformRules,
 ) -> Result<(), AppError> {
-    if rules.platform != AdsPlatform::Meta {
-        return Ok(());
-    }
     let wrong = |field: &str, reason: &str| Err(malformed(&format!("{at}.{field}"), reason));
     if p.result == AdResult::VideoViews
         && !matches!(ad.format, AdFormat::Video | AdFormat::ExistingPost)
@@ -300,6 +307,14 @@ pub(crate) fn ad_fits(
     }
     if ad.format == AdFormat::ExistingPost && p.result == AdResult::LeadForm {
         return wrong("format", "not_with_a_lead_form");
+    }
+    // TikTok shows images and Spark Ads on TikTok itself only; a video may run on its networks.
+    if rules.platform == AdsPlatform::Tiktok
+        && ad.format != AdFormat::Video
+        && let PlanPlacements::Platforms { platforms, .. } = &p.placements
+        && platforms.iter().any(|x| x != "tiktok")
+    {
+        return wrong("format", "shown_on_tiktok_itself_only");
     }
     if ad.cards.iter().any(|c| c.url.is_some())
         && !matches!(p.destination, Destination::Website { .. })
@@ -321,7 +336,9 @@ pub(crate) fn ad_fits(
             }
         }
         Destination::Website { .. } | Destination::LeadForm { .. } => {
-            if ad.call_to_action.is_empty() && ad.format != AdFormat::ExistingPost {
+            // Only a Meta post that runs as it is may lead somewhere without a button.
+            let exempt = ad.format == AdFormat::ExistingPost && rules.platform == AdsPlatform::Meta;
+            if ad.call_to_action.is_empty() && !exempt && !rules.calls_to_action.is_empty() {
                 return wrong("call_to_action", "a_listed_call_to_action");
             }
         }
@@ -494,11 +511,15 @@ fn shape(c: &AdCampaign, p: &CampaignPlan, rules: Option<&PlatformRules>) -> Res
         devices,
     } = &p.placements
     {
-        if platforms.is_empty()
-            || platforms
+        let named = |x: &str| match rules {
+            Some(rules) => rules.platform_names.contains(&x),
+            None => platform::all_rules()
                 .iter()
-                .any(|x| !platform::META_PLATFORMS.contains(&x.as_str()))
-        {
+                .any(|r| r.platform_names.contains(&x)),
+        };
+        // A platform that takes no placements says so itself ([`platform_shape`]).
+        let takes = rules.is_none_or(|r| r.placements);
+        if takes && (platforms.is_empty() || platforms.iter().any(|x| !named(x))) {
             return Err(malformed("placements.platforms", "a_listed_platform"));
         }
         if platforms.iter().all(|x| x == "audience_network") {
@@ -803,7 +824,13 @@ pub(crate) async fn ad_findings(
             ad.cards
                 .iter()
                 .enumerate()
-                .map(|(n, c)| (c.material_id, true, format!("{at}.cards[{n}].material_id"))),
+                .map(|(n, c)| {
+                    (
+                        c.material_id,
+                        rules.card_videos,
+                        format!("{at}.cards[{n}].material_id"),
+                    )
+                }),
         ),
         AdFormat::ExistingPost => {}
     }
@@ -848,7 +875,7 @@ pub(crate) async fn ad_findings(
         let field = format!("{at}.source_post.account");
         match r.capabilities().find(post.account).await? {
             Some(c)
-                if matches!(c.kind_key.as_str(), "instagram" | "facebook_page")
+                if rules.post_kinds.contains(&c.kind_key.as_str())
                     && c.status != StoredStatus::Retired =>
             {
                 if !grouped(c.id) {
@@ -860,7 +887,8 @@ pub(crate) async fn ad_findings(
                 }
             }
             _ => findings.push(json!({"field": field,
-                "reason": "not_a_live_instagram_or_facebook_page"})),
+                "reason": "not_a_live_account_whose_posts_this_platform_runs",
+                "takes": rules.post_kinds})),
         }
     }
     // Everything the ad says, wherever its platform puts it.

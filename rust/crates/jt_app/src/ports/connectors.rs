@@ -2495,6 +2495,10 @@ pub enum AdPlatform {
     Messenger,
     AudienceNetwork,
     Threads,
+    /// TikTok itself, Pangle and the Global App Bundle.
+    Tiktok,
+    Pangle,
+    GlobalAppBundle,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AdPlacements {
@@ -2649,6 +2653,10 @@ pub enum CreativeFormat {
     ExistingPost {
         instagram_media_id: Option<String>,
         page_post_id: Option<String>,
+        /// Another platform's post, as that platform names it (a TikTok video's item id, a
+        /// LinkedIn post's URN, an X post's id).
+        #[serde(default)]
+        post_id: Option<String>,
     },
 }
 /// What one ad shows. Each platform's ad carries its own part of this: the use case fills only

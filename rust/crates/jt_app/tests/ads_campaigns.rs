@@ -2369,12 +2369,12 @@ async fn a_tiktok_campaign_is_one_image_and_a_short_text_and_is_built_and_activa
             "{field}"
         );
     }
-    let mut aged = plan(vec![ad("Yeni sezon başlıyor")]);
-    aged["audience"]["age_min"] = json!(25);
-    let e = submit("tt-age", aged).await.unwrap_err();
+    let mut regions = plan(vec![ad("Yeni sezon başlıyor")]);
+    regions["audience"]["regions"] = json!(["3847"]);
+    let e = submit("tt-regions", regions).await.unwrap_err();
     assert_eq!(
         refused_field(&e),
-        ("audience.age_min".into(), not_taken.into())
+        ("audience.regions".into(), not_taken.into())
     );
     assert_eq!(t.get(c.id).await.refused, 0);
     assert!(tiktok.calls().is_empty());
@@ -2474,6 +2474,184 @@ async fn a_tiktok_campaign_is_one_image_and_a_short_text_and_is_built_and_activa
     assert_eq!(rules[3]["no_emoji"], true);
     assert_eq!(rules[3]["image_types"], json!(["image/jpeg", "image/png"]));
     assert_eq!(rules[2]["no_emoji"], false);
+}
+
+/// TikTok takes a single video, a carousel of several images and a Spark Ad of the linked
+/// account's post, for reach, video views or a pixel's conversions, on TikTok's own apps; an
+/// image or a Spark Ad shows on TikTok itself only.
+#[tokio::test]
+async fn a_tiktok_campaign_runs_a_video_a_carousel_and_a_spark_ad() {
+    let mut t = ads_world().await;
+    let tiktok = Arc::new(ScriptedConnector::new(Provider::Tiktok));
+    t.w.d.connectors = Arc::new(
+        ScriptedRegistry::new()
+            .with_connector(t.w.ads.clone())
+            .with_connector(tiktok.clone()),
+    );
+    let account = connection(&t.w, "tiktok_ads", "72", &["tiktok_business:2"]).await;
+    let poster = connection(&t.w, "tiktok", "tt-open-1", &["video.publish"]).await;
+    let png = b"\x89PNG\r\n\x1a\n";
+    let video = material_of(&t.w, b"\0\0\0\x18ftypmp42", "video/mp4", true).await;
+    let first = material_of(&t.w, png, "image/png", true).await;
+    let second = material_of(&t.w, png, "image/png", true).await;
+    let a = agent(&t.w);
+    let c = t.open("tiktok-formats", 60_000).await.unwrap();
+    let hypothesis = t.w.f.slot.chain.hypothesis_id;
+    let video_ad = json!({"name":"Video","format":"video","material_ids":[video],
+        "primary_text":"Yeni sezon","call_to_action":"SHOP_NOW","hypothesis_id":hypothesis});
+    let carousel = json!({"name":"Kartlar","format":"carousel","primary_text":"Yeni sezon",
+        "cards":[{"material_id":first,"headline":""},{"material_id":second,"headline":""}],
+        "call_to_action":"LEARN_MORE","hypothesis_id":hypothesis});
+    let spark = json!({"name":"Spark","format":"existing_post",
+        "source_post":{"account":poster,"post_id":"7350000000000000001"},
+        "call_to_action":"SHOP_NOW","hypothesis_id":hypothesis});
+    let plan = |ads: Vec<Value>| {
+        json!({"ad_account":account,"result":"conversions",
+            "destination":{"kind":"website","url":"https://ornek.example/kayit",
+                "conversion":{"pixel_id":"7100000000000000001","event":"PURCHASE"}},
+            "audience":{"countries":["TR"],"age_min":25,"age_max":40,"genders":[2]},
+            "bid":{"strategy":"cost_cap","amount_minor":10_000},
+            "schedule":[],
+            "end_at":at(FIXED_NOW + Duration::days(7)),
+            "ads":ads,"summary":"Satış","audience_summary":"Türkiye'de 25-40 kadınlar"})
+    };
+    let claim = ads::campaign_claim(
+        &t.w.d,
+        &a,
+        input(json!({"campaign_id":c.id,"expected_revision":c.revision})),
+    )
+    .await
+    .unwrap();
+    let submit = |key: &str, plan: Value| {
+        let d = &t.w.d;
+        let a = &a;
+        let body = json!({"campaign_id":c.id,"claim_token":claim.claim_token,
+            "request_key":key,"plan":plan});
+        async move { ads::plan_submit(d, a, input(body)).await }
+    };
+    // An image or a Spark Ad shows on TikTok itself; a card has no headline or link of its own.
+    let mut elsewhere = plan(vec![carousel.clone()]);
+    elsewhere["placements"] = json!({"platforms":["tiktok","pangle"]});
+    let e = submit("tt-pangle", elsewhere).await.unwrap_err();
+    assert_eq!(
+        refused_field(&e),
+        ("ads[0].format".into(), "shown_on_tiktok_itself_only".into())
+    );
+    let mut titled = carousel.clone();
+    titled["cards"][0]["headline"] = json!("Başlık");
+    let e = submit("tt-card", plan(vec![titled])).await.unwrap_err();
+    assert_eq!(
+        refused_field(&e),
+        (
+            "ads[0].cards[0].headline".into(),
+            "field_not_for_this_platform".into()
+        )
+    );
+    // A Meta-only result is refused.
+    let mut engaged = plan(vec![video_ad.clone()]);
+    engaged["result"] = json!("post_engagement");
+    engaged["destination"] = json!({"kind":"none"});
+    engaged["bid"] = Value::Null;
+    engaged["ads"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("call_to_action");
+    let e = submit("tt-engage", engaged).await.unwrap_err();
+    assert_eq!(
+        refused_field(&e),
+        ("result".into(), "field_not_for_this_platform".into())
+    );
+    assert!(tiktok.calls().is_empty());
+
+    let mut good = plan(vec![video_ad, carousel, spark]);
+    good["placements"] = json!({"platforms":["tiktok"]});
+    tiktok.push_account_limits(Ok(AdAccountLimits {
+        currency: "TRY".into(),
+        minor_unit_exponent: 2,
+        timezone: "Europe/Istanbul".into(),
+        min_daily_budget_minor: 0,
+        min_total_budget_minor: 0,
+    }));
+    let x = &tiktok;
+    x.push_find_by_name(Ok(None));
+    x.push_create_campaign(Ok("tt:72:campaign:1".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_adset(Ok("tt:72:adgroup:2".into()));
+    x.push_upload_video(Ok("v-1".into()));
+    for n in 0..3 {
+        if n == 1 {
+            x.push_upload_image(Ok("img-a".into()));
+            x.push_upload_image(Ok("img-b".into()));
+        }
+        x.push_find_by_name(Ok(None));
+        x.push_create_creative(Ok("inline".into()));
+        x.push_find_by_name(Ok(None));
+        x.push_create_ad(Ok(format!("tt:72:ad:{}", 3 + n)));
+    }
+    for _ in 0..5 {
+        x.push_set_status(Ok(()));
+    }
+    let built = submit("tt-formats", good).await.unwrap();
+    let b = built.built.as_ref().unwrap();
+    assert!(b.activated_at.is_some(), "{b:?}");
+    assert_eq!(b.ads[0].uploaded, ["video:v-1"]);
+    assert_eq!(b.ads[1].uploaded, ["img-a", "img-b"]);
+    let calls = tiktok.calls();
+    let campaign = calls
+        .iter()
+        .find_map(|c| match c {
+            ConnectorCall::CreateCampaign { spec, .. } => Some(spec.clone()),
+            _ => None,
+        })
+        .unwrap();
+    use jt_app::ports::connectors::{
+        AdGender, AdObjective, AdPlacements, AdPlatform, AdSetGoal, CreativeFormat, PixelEvent,
+    };
+    assert_eq!(campaign.objective, AdObjective::Sales(PixelEvent::Purchase));
+    let adset = calls
+        .iter()
+        .find_map(|c| match c {
+            ConnectorCall::CreateAdset { spec, .. } => Some(spec.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        adset.goal,
+        AdSetGoal::Conversions {
+            pixel_id: "7100000000000000001".into(),
+            event: PixelEvent::Purchase
+        }
+    );
+    assert_eq!(adset.placements, AdPlacements::Platforms(vec![AdPlatform::Tiktok]));
+    assert_eq!((adset.audience.age_min, adset.audience.age_max), (25, 40));
+    assert_eq!(adset.audience.genders, [AdGender::Female]);
+    assert_eq!(adset.options.bid_amount_minor, Some(10_000));
+    let creatives: Vec<_> = calls
+        .iter()
+        .filter_map(|c| match c {
+            ConnectorCall::CreateAd { spec, .. } => Some(spec.creative.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        creatives[0].format,
+        CreativeFormat::Video {
+            video: "v-1".into(),
+            thumbnail: None
+        }
+    );
+    let CreativeFormat::Carousel { cards } = &creatives[1].format else {
+        panic!("{:?}", creatives[1].format)
+    };
+    assert_eq!(cards.len(), 2);
+    assert_eq!(
+        creatives[2].format,
+        CreativeFormat::ExistingPost {
+            instagram_media_id: None,
+            page_post_id: None,
+            post_id: Some("7350000000000000001".into())
+        }
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2846,7 +3024,8 @@ async fn a_meta_campaign_runs_a_video_a_carousel_and_a_published_reel() {
         creatives[2].format,
         CreativeFormat::ExistingPost {
             instagram_media_id: Some("18000000000000001".into()),
-            page_post_id: None
+            page_post_id: None,
+            post_id: None
         }
     );
     // The Reel speaks as the Instagram account that published it.

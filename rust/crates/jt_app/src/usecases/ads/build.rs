@@ -267,11 +267,19 @@ pub(crate) async fn creative(
                 CreativeFormat::ExistingPost {
                     instagram_media_id: Some(post.post_id.trim().to_owned()),
                     page_post_id: None,
+                    post_id: None,
+                }
+            } else if kind != "facebook_page" {
+                CreativeFormat::ExistingPost {
+                    instagram_media_id: None,
+                    page_post_id: None,
+                    post_id: Some(post.post_id.trim().to_owned()),
                 }
             } else {
                 let id = post.post_id.trim();
                 CreativeFormat::ExistingPost {
                     instagram_media_id: None,
+                    post_id: None,
                     page_post_id: Some(if id.contains('_') {
                         id.to_owned()
                     } else {
@@ -672,6 +680,9 @@ fn ad_platform(name: &str) -> AdPlatform {
         "messenger" => AdPlatform::Messenger,
         "audience_network" => AdPlatform::AudienceNetwork,
         "threads" => AdPlatform::Threads,
+        "tiktok" => AdPlatform::Tiktok,
+        "pangle" => AdPlatform::Pangle,
+        "global_app_bundle" => AdPlatform::GlobalAppBundle,
         _ => AdPlatform::Facebook,
     }
 }
