@@ -303,6 +303,10 @@ async fn measure_publication(
             .or_else(|| raw.get("post_impressions"))
             // TikTok counts a video's views.
             .or_else(|| raw.get("view_count"))
+            // Meta retired Instagram media `impressions` (2025-04) and Facebook post
+            // `post_impressions` (2025-11): the accounts reached stand for them.
+            .or_else(|| raw.get("reach"))
+            .or_else(|| raw.get("post_impressions_unique"))
             .copied()
     {
         raw.insert("impressions".into(), n);
