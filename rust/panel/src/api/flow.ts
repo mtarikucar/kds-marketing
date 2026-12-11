@@ -41,7 +41,17 @@ export interface LooseEnd { module: string; kind: string; side: 'input' | 'outpu
 export interface Runner { module_id: string; enabled: boolean; tool: string; arguments: Record<string, unknown>; produces: string | null }
 export interface RunnerOut { capability_id: string; name: string; runner: Runner }
 export interface RunnerInput { capability_id: string; module_id: string; enabled: boolean; tool: string; arguments?: Record<string, unknown>; produces?: string | null }
-export interface GraphOut { kinds: RecordKindOut[]; nodes: FlowNode[]; edges: FlowEdge[]; loose: LooseEnd[]; runners?: RunnerOut[]; cuts?: Cut[] }
+/** A connected account or tool on the map, with the installed modules it serves. */
+export interface FlowSource {
+  capability_id: string; name: string; kind_key: string; group: string | null;
+  status: 'declared' | 'verified' | 'unreachable' | 'retired'; feeds: string[];
+}
+/** What an installed module needs and nothing connected gives: any one of `kinds` meets it. */
+export interface FlowWant { module: string; requirement: string; kinds: string[] }
+export interface GraphOut {
+  kinds: RecordKindOut[]; nodes: FlowNode[]; edges: FlowEdge[]; loose: LooseEnd[]; runners?: RunnerOut[]; cuts?: Cut[];
+  sources?: FlowSource[]; wants?: FlowWant[];
+}
 export interface WireInput { from: string; to: string; connected: boolean; kind?: string }
 
 export type Actor =

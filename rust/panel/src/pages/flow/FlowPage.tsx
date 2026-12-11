@@ -1,40 +1,55 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowRight, Link2, Maximize2, Minus, Plus, RotateCcw, Scissors, Settings2, X } from 'lucide-react';
+import {
+  Activity, AlertTriangle, ArrowRight, BarChart3, BookOpen, BookText, Boxes, CalendarDays, Clapperboard, Eye, EyeOff, Image, Inbox,
+  Lightbulb, Link2, Maximize2, Megaphone, MessagesSquare, Minus, PenTool, Phone, Plug, Plus, RotateCcw, Scissors, Send, Server,
+  Settings2, Unplug, UserSearch, X, type LucideIcon,
+} from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { wireFlow, type FlowEdge, type FlowNode, type GraphOut, type WireInput } from '@/api/flow';
+import { wireFlow, setFlowRunner, type FlowEdge, type FlowNode, type FlowSource, type FlowWant, type GraphOut, type WireInput } from '@/api/flow';
 import { installModule, removeModule } from '@/api/modules';
+import { retireCapability } from '@/api/capabilities';
+import { setCredentials } from '@/api/connectors';
 import { ApiError } from '@/api/client';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Badge, Button, cn } from '@/components/ui';
+import { Badge, Button, Input, cn } from '@/components/ui';
+import { kindLabel } from '@/lib/capabilities';
+import { PROVIDER_KINDS, isConnectable } from '@/lib/connectors';
 import { flowKey, useFlowGraph, useKindWords } from '@/lib/flow';
 import { modulePath, moduleSettingsPath, modulesKey } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
-import { BlueprintDialog } from '@/pages/modules/ModulesPage';
-import { edgeKey, layout } from './layout';
+import { ConnectKind } from '@/pages/ConnectPage';
+import { KindMark } from '@/pages/connect/brands';
+import { invalidateCapabilities } from '@/pages/capabilities/queries';
+import { edgeKey, graphLayout, type Point } from './layout';
 import { useFlowCopy } from './copy';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
-const W = 176;
-const H = 60;
-const COL_GAP = 88;
-const ROW_GAP = 36;
-/** On a phone the chain runs top to bottom: a column of the desk's map is a row. */
-const V_COL_GAP = 56;
-const V_ROW_GAP = 20;
+/** The knowledge base: the middle of the map, since nearly everything reads it. */
+const CENTER = 'strategy';
+const R = 32;
+const R_CENTER = 46;
+const R_SOURCE = 22;
 
-/** One line per pair of modules, with every kind that flows between them. */
+const ICONS: Record<string, LucideIcon> = {
+  strategy: BookOpen, inbox: Inbox, replies: MessagesSquare, calls: Phone, prospects: UserSearch, outreach: Send,
+  ideas: Lightbulb, materials: Image, content: Clapperboard, social: CalendarDays, ads: Megaphone, results: BarChart3,
+  daily: BookText, design: PenTool,
+};
+
+/** One line per pair of boxes, with every kind that flows between them. */
 export interface DrawnEdge {
   from: string; to: string; kinds: string[]; waiting: number | null; moved: number | null;
-  native: boolean; feedback: boolean; approval: boolean; cuttable: boolean; maybe: boolean;
+  native: boolean; approval: boolean; cuttable: boolean; maybe: boolean; source?: boolean;
 }
 
 /** The edges a module that is not installed would get, by the same rule the server draws them. */
 function wouldConnect(g: GraphOut, ghost: FlowNode): DrawnEdge[] {
   const out: DrawnEdge[] = [];
-  const base = { waiting: null, moved: null, native: false, feedback: false, approval: false, cuttable: false, maybe: true };
+  const base = { waiting: null, moved: null, native: false, approval: false, cuttable: false, maybe: true };
   for (const n of g.nodes.filter(n => n.installed && n.id !== ghost.id)) {
     const inKinds = n.produces.filter(k => ghost.consumes.includes(k));
     if (inKinds.length) out.push({ ...base, from: n.id, to: ghost.id, kinds: inKinds });
@@ -50,13 +65,12 @@ export function grouped(edges: FlowEdge[]): DrawnEdge[] {
     const key = edgeKey(e);
     const d = by.get(key) ?? {
       from: e.from, to: e.to, kinds: [], waiting: null, moved: null, native: e.native,
-      feedback: !!e.feedback, approval: !!e.approval, cuttable: e.cuttable ?? !e.native, maybe: false,
+      approval: !!e.approval, cuttable: e.cuttable ?? !e.native, maybe: false,
     };
     d.kinds.push(e.kind);
     if (e.waiting !== null) d.waiting = (d.waiting ?? 0) + e.waiting;
     if (e.moved !== null && e.moved !== undefined) d.moved = (d.moved ?? 0) + e.moved;
     d.native = d.native && e.native;
-    d.feedback = d.feedback || !!e.feedback;
     d.approval = d.approval || !!e.approval;
     by.set(key, d);
   }
@@ -65,12 +79,15 @@ export function grouped(edges: FlowEdge[]): DrawnEdge[] {
 
 function clip(text: string, max: number) { return text.length > max ? `${text.slice(0, max - 1)}…` : text; }
 function waitingAt(n: FlowNode) { return n.inputs.reduce((sum, i) => sum + i.waiting, 0); }
+const srcId = (s: FlowSource) => `src:${s.capability_id}`;
+const wantId = (w: FlowWant) => `want:${w.module}:${w.requirement}`;
 
-type Pos = Record<string, { x: number; y: number }>;
-type Pick = { node: string } | { edge: string } | null;
+type Pos = Record<string, Point>;
+type Pick = { node: string } | { edge: string } | { source: string } | { want: string } | null;
+type Panel = 'state' | 'addSource' | 'mcp' | null;
 interface View { x: number; y: number; k: number }
 
-const posKey = (ws: string | null | undefined) => `jeeta.flow.positions.${ws ?? 'none'}`;
+const posKey = (ws: string | null | undefined) => `jeeta.flow.graph.${ws ?? 'none'}`;
 function readPos(ws: string | null | undefined): Pos {
   try { return JSON.parse(window.localStorage.getItem(posKey(ws)) ?? '{}') as Pos; } catch { return {}; }
 }
@@ -87,14 +104,87 @@ function wireReason(e: unknown): string | undefined {
   return undefined;
 }
 
+/** Every kind the connect page connects, for adding a source on the map. */
+const CONNECTABLE: string[] = [...new Set(Object.values(PROVIDER_KINDS).flat())].filter(isConnectable);
+
+/** A round icon button of the map's bar: the icon only, its name as a tooltip. */
+function IconButton({ label, pressed, onClick, children, badge, tour }: { label: string; pressed?: boolean; onClick: () => void; children: React.ReactNode; badge?: number; tour?: string }) {
+  return <button type="button" data-tour={tour} aria-label={label} title={label} aria-pressed={pressed} onClick={onClick}
+    className={cn('relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+      pressed ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background/95 text-foreground hover:bg-surface-muted')}>
+    {children}
+    {!!badge && <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-danger px-1 text-center text-[11px] font-semibold leading-5 text-white">{badge}</span>}
+  </button>;
+}
+
+/** Connecting a tool of the workspace's own over MCP: its address and token. */
+function McpForm({ modules, onDone }: { modules: FlowNode[]; onDone: () => void }) {
+  const copy = useFlowCopy();
+  const client = useQueryClient();
+  const workspaceId = useSession().data?.current_workspace;
+  const [name, setName] = useState('');
+  const [endpoint, setEndpoint] = useState('');
+  const [token, setToken] = useState('');
+  const [module, setModule] = useState('');
+  const [tool, setTool] = useState('');
+  const save = useMutation({
+    mutationFn: async () => {
+      const out = await setCredentials({ kind_key: 'tool_mcp', name: name.trim(), credential: { kind: 'mcp_bearer', endpoint: endpoint.trim(), token } });
+      if (module && tool.trim()) await setFlowRunner({ capability_id: out.capability.id, module_id: module, enabled: true, tool: tool.trim() });
+      return out;
+    },
+    onSuccess: async () => {
+      await Promise.all([client.invalidateQueries({ queryKey: flowKey(workspaceId) }), invalidateCapabilities(client)]);
+      onDone();
+    },
+  });
+  return <form className="flex flex-col gap-3" onSubmit={e => { e.preventDefault(); save.mutate(); }}>
+    <p className="text-sm text-muted-foreground">{copy('mcpBody')}</p>
+    <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{copy('mcpName')}</span><Input required value={name} onChange={e => setName(e.target.value)} placeholder={copy('mcpNameHint')} /></label>
+    <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{copy('mcpEndpoint')}</span><Input required type="url" inputMode="url" value={endpoint} onChange={e => setEndpoint(e.target.value)} placeholder="https://…/mcp" /></label>
+    <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{copy('mcpToken')}</span><Input required type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} /></label>
+    <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{copy('mcpModule')}</span>
+      <select className="h-10 rounded-md border border-border bg-background px-3 text-sm" value={module} onChange={e => setModule(e.target.value)}>
+        <option value="">{copy('mcpNoModule')}</option>
+        {modules.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+      </select>
+    </label>
+    {module && <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{copy('runnerToolName')}</span><Input required value={tool} onChange={e => setTool(e.target.value)} /></label>}
+    <ErrorCallout error={save.error} />
+    <Button type="submit" size="sm" className="self-start" loading={save.isPending}><Server className="h-4 w-4" aria-hidden="true" />{copy('mcpConnect')}</Button>
+  </form>;
+}
+
+/** Connecting one of `kinds` right on the map: the platforms, then the chosen one's sign-in or form. */
+function ConnectHere({ kinds, onDone }: { kinds: string[]; onDone: () => void }) {
+  const { t } = useTranslation();
+  const copy = useFlowCopy();
+  const client = useQueryClient();
+  const workspaceId = useSession().data?.current_workspace;
+  const offered = kinds.filter(isConnectable);
+  const [kind, setKind] = useState<string | null>(offered.length === 1 ? offered[0] : null);
+  if (offered.length === 0) return <p className="text-sm text-muted-foreground">{copy('notHere')} <Link className="underline" to="/capabilities">{copy('allConnections')}</Link></p>;
+  if (!kind) return <ul className="grid grid-cols-1 gap-2">{offered.map(k => <li key={k}>
+    <button type="button" onClick={() => setKind(k)} className="flex w-full items-center gap-3 rounded-lg border border-border p-2 text-left text-sm hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <KindMark kind={k} size="sm" /><span className="font-medium">{kindLabel(t, k)}</span>
+    </button>
+  </li>)}</ul>;
+  return <div className="flex flex-col gap-3">
+    <div className="flex items-center gap-2"><KindMark kind={kind} size="sm" /><span className="font-semibold">{kindLabel(t, kind)}</span>
+      {offered.length > 1 && <button type="button" className="ml-auto text-xs text-muted-foreground underline" onClick={() => setKind(null)}>{copy('otherPlatform')}</button>}</div>
+    <ConnectKind kind={kind} capability={null} onDone={() => { void client.invalidateQueries({ queryKey: flowKey(workspaceId) }); onDone(); }} />
+  </div>;
+}
+
 /**
- * Akış, the home page (owner request 2026-12-11): the whole screen is the map of the modules,
- * a canvas to drag and zoom on a phone or a desk. Each arrow carries what really went along it
- * in the last 7 days; feedback back to past results can be shown or hidden; a person who manages
- * the modules takes a link off or puts one on; a module opens its own screen.
+ * Akış, the home page (owner requests 2026-12-11): the whole screen is a graph of everything the
+ * workspace runs, the knowledge base in the middle. Modules and sources (connected accounts, MCP
+ * tools, and what a module still needs connected) are boxes a person drags, links are put on and
+ * taken off right here, and a module opens its own screen.
  */
 export function FlowPage() {
   const copy = useFlowCopy();
+  const { t } = useTranslation();
   const words = useKindWords();
   const graph = useFlowGraph();
   const session = useSession();
@@ -104,31 +194,25 @@ export function FlowPage() {
   const navigate = useNavigate();
   const client = useQueryClient();
   const [pick, setPick] = useState<Pick>(null);
+  const [panel, setPanel] = useState<Panel>(null);
   const [showAll, setShowAll] = useState(false);
-  const [feedback, setFeedback] = useState(true);
-  const [creating, setCreating] = useState(false);
   const [linking, setLinking] = useState<false | { from: string | null }>(false);
   const [askKind, setAskKind] = useState<{ from: string; to: string; kinds: string[] } | null>(null);
-  const [overview, setOverview] = useState(false);
-  const sideOpenRef = useRef(false);
+  const [confirmRetire, setConfirmRetire] = useState(false);
   const [pos, setPos] = useState<Pos>(() => readPos(workspaceId));
-  const [view, setView] = useState<View>({ x: 24, y: 24, k: 1 });
-  const fitted = useRef(false);
+  const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   const box = useRef<HTMLDivElement>(null);
-  const [vertical, setVertical] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
-  useEffect(() => {
-    const el = box.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => setVertical(el.clientWidth < 768));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [graph.data]);
+  const sideOpenRef = useRef(false);
 
   const refresh = async (v: string | null | undefined) => {
     await Promise.all([client.invalidateQueries({ queryKey: modulesKey(v) }), client.invalidateQueries({ queryKey: flowKey(v) })]);
   };
   const install = useMutation({ mutationFn: (id: string) => installModule(id), onSuccess: () => refresh(workspaceId) });
   const remove = useMutation({ mutationFn: (id: string) => removeModule(id), onSuccess: () => { setPick(null); return refresh(workspaceId); } });
+  const retire = useMutation({
+    mutationFn: (id: string) => retireCapability(id),
+    onSuccess: async () => { setPick(null); setConfirmRetire(false); await Promise.all([refresh(workspaceId), invalidateCapabilities(client)]); },
+  });
   const wire = useMutation({
     mutationFn: (input: WireInput) => wireFlow(input),
     onSuccess: (g) => { client.setQueryData(flowKey(workspaceId), g); setAskKind(null); void refresh(workspaceId); },
@@ -140,62 +224,47 @@ export function FlowPage() {
     const nodes = g.nodes.filter(n => n.installed || showAll);
     const edges = grouped(g.edges);
     if (showAll) for (const ghost of g.nodes.filter(n => !n.installed)) edges.push(...wouldConnect(g, ghost));
-    // The chain is laid out without its feedback: past results stand at the start, as a source.
-    const l = layout(nodes.map(n => n.id), edges.filter(e => !e.feedback));
-    const colRows = new Map<number, number>();
-    for (const id of Object.keys(l.at)) colRows.set(l.at[id].col, Math.max(colRows.get(l.at[id].col) ?? 0, l.at[id].row + 1));
-    const base: Pos = {};
-    if (vertical) {
-      const wide = l.rows * (W + V_ROW_GAP);
-      for (const n of nodes) {
-        const at = l.at[n.id];
-        const rows = colRows.get(at.col) ?? 1;
-        const left = (wide - rows * (W + V_ROW_GAP)) / 2;
-        base[n.id] = { x: left + at.row * (W + V_ROW_GAP), y: at.col * (H + V_COL_GAP) };
-      }
-    } else {
-      const tall = l.rows * (H + ROW_GAP);
-      for (const n of nodes) {
-        const at = l.at[n.id];
-        const rows = colRows.get(at.col) ?? 1;
-        const top = (tall - rows * (H + ROW_GAP)) / 2;
-        base[n.id] = { x: at.col * (W + COL_GAP), y: top + at.row * (H + ROW_GAP) };
-      }
-    }
-    return { nodes, edges, base };
-  }, [g, showAll, vertical]);
-  // A person's own placement is kept per orientation.
-  const placed = useCallback((id: string) => pos[vertical ? `v:${id}` : id], [pos, vertical]);
-  const at = useCallback((id: string) => placed(id) ?? drawn?.base[id] ?? { x: 0, y: 0 }, [placed, drawn]);
+    const shown = new Set(nodes.map(n => n.id));
+    const sources = (g.sources ?? []).filter(s => s.status !== 'retired');
+    const wants = (g.wants ?? []).filter(w => shown.has(w.module));
+    const links: DrawnEdge[] = [];
+    const base = { kinds: [], waiting: null, moved: null, native: false, approval: false, cuttable: false, maybe: false, source: true };
+    for (const s of sources) for (const m of s.feeds.filter(f => shown.has(f))) links.push({ ...base, from: srcId(s), to: m });
+    for (const w of wants) links.push({ ...base, maybe: true, from: wantId(w), to: w.module });
+    const ids = [...nodes.map(n => n.id), ...sources.map(srcId), ...wants.map(wantId)];
+    const small = new Set([...sources.map(srcId), ...wants.map(wantId)]);
+    const base0 = graphLayout(ids, [...edges, ...links], CENTER, small);
+    return { nodes, edges, sources, wants, links, base: base0 };
+  }, [g, showAll]);
+  const at = useCallback((id: string) => pos[id] ?? drawn?.base[id] ?? { x: 0, y: 0 }, [pos, drawn]);
+  const radius = (id: string) => (id === CENTER ? R_CENTER : id.startsWith('src:') || id.startsWith('want:') ? R_SOURCE : R);
 
   // Fit the map to the screen the first time it is drawn, and on demand.
   const fit = useCallback(() => {
-    if (!drawn || !box.current || drawn.nodes.length === 0) return;
-    const xs = drawn.nodes.map(n => at(n.id));
-    const minX = Math.min(...xs.map(p => p.x)), maxX = Math.max(...xs.map(p => p.x)) + W;
-    const minY = Math.min(...xs.map(p => p.y)), maxY = Math.max(...xs.map(p => p.y)) + H + 70;
+    if (!drawn || !box.current) return;
+    const ids = Object.keys(drawn.base);
+    if (ids.length === 0) return;
+    const ps = ids.map(id => at(id));
+    const pad = 70;
+    const minX = Math.min(...ps.map(p => p.x)) - pad, maxX = Math.max(...ps.map(p => p.x)) + pad;
+    const minY = Math.min(...ps.map(p => p.y)) - pad, maxY = Math.max(...ps.map(p => p.y)) + pad + 20;
     const { clientWidth: cw, clientHeight: ch } = box.current;
     const wide = cw >= 768;
-    const top = wide ? 72 : 64;
-    const room = { w: Math.max(200, cw - (wide && sideOpenRef.current ? 360 : 24)), h: Math.max(200, ch - top - 16) };
-    // On a phone the map fills the width and scrolls down by dragging.
-    const k = vertical
-      ? Math.min(1.1, Math.max(0.45, room.w / (maxX - minX + 60)))
-      : Math.min(1.2, Math.max(0.3, Math.min(room.w / (maxX - minX), room.h / (maxY - minY))));
-    const x = 12 + (room.w - (maxX - minX + (vertical ? 60 : 0)) * k) / 2 - minX * k;
-    const y = vertical ? top - minY * k : top + (room.h - (maxY - minY) * k) / 2 - minY * k;
-    setView({ k, x, y });
+    const top = 64;
+    const room = { w: Math.max(200, cw - (wide && sideOpenRef.current ? 360 : 16)), h: Math.max(200, ch - top - 12) };
+    const k = Math.min(1.2, Math.max(0.25, Math.min(room.w / (maxX - minX), room.h / (maxY - minY))));
+    setView({ k, x: 8 + (room.w - (maxX - minX) * k) / 2 - minX * k, y: top + (room.h - (maxY - minY) * k) / 2 - minY * k });
   }, [drawn, at]);
-  const fittedFor = useRef<boolean | null>(null);
+  const fitted = useRef(false);
   useEffect(() => {
-    if (drawn && fittedFor.current !== vertical && box.current?.clientWidth) { fittedFor.current = vertical; fitted.current = true; fit(); }
-  }, [drawn, fit, vertical]);
+    if (drawn && !fitted.current && box.current?.clientWidth) { fitted.current = true; fit(); }
+  }, [drawn, fit]);
 
-  // Panning, pinching, wheel zoom and node dragging, one pointer model for mouse and touch.
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const gesture = useRef<{ kind: 'pan' | 'pinch' | 'node'; id?: string; start: View; startPos?: { x: number; y: number }; origin: { x: number; y: number }; dist?: number; moved: boolean } | null>(null);
+  // Panning, pinching, wheel zoom and dragging a box: one pointer model for mouse and touch.
+  const pointers = useRef(new Map<number, Point>());
+  const gesture = useRef<{ kind: 'pan' | 'pinch' | 'node'; id?: string; start: View; startPos?: Point; origin: Point; dist?: number; moved: boolean } | null>(null);
   const zoomAt = (factor: number, cx: number, cy: number) => setView(v => {
-    const k = Math.min(2.5, Math.max(0.25, v.k * factor));
+    const k = Math.min(2.5, Math.max(0.2, v.k * factor));
     return { k, x: cx - (cx - v.x) * (k / v.k), y: cy - (cy - v.y) * (k / v.k) };
   });
   const local = (e: { clientX: number; clientY: number }) => {
@@ -224,32 +293,30 @@ export function FlowPage() {
     if (g0.kind === 'pinch' && pointers.current.size >= 2) {
       const [a, b] = [...pointers.current.values()];
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
-      const k = Math.min(2.5, Math.max(0.25, g0.start.k * (dist / (g0.dist || 1))));
+      const k = Math.min(2.5, Math.max(0.2, g0.start.k * (dist / (g0.dist || 1))));
       const c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       setView({ k, x: c.x - (g0.origin.x - g0.start.x) * (k / g0.start.k), y: c.y - (g0.origin.y - g0.start.y) * (k / g0.start.k) });
       return;
     }
     const dx = p.x - g0.origin.x, dy = p.y - g0.origin.y;
-    if (!g0.moved && Math.hypot(dx, dy) < 5) return;
+    if (!g0.moved && Math.hypot(dx, dy) < 6) return;
     g0.moved = true;
     if (g0.kind === 'pan') setView({ ...g0.start, x: g0.start.x + dx, y: g0.start.y + dy });
     else if (g0.kind === 'node' && g0.id && g0.startPos) {
       const id = g0.id, sp = g0.startPos;
-      setPos(prev => ({ ...prev, [vertical ? `v:${id}` : id]: { x: sp.x + dx / view.k, y: sp.y + dy / view.k } }));
+      setPos(prev => ({ ...prev, [id]: { x: sp.x + dx / view.k, y: sp.y + dy / view.k } }));
     }
   };
   const onUp = (e: React.PointerEvent) => {
     pointers.current.delete(e.pointerId);
     const g0 = gesture.current;
-    if (!g0) return;
-    if (pointers.current.size > 0) return;
+    if (!g0 || pointers.current.size > 0) return;
     gesture.current = null;
     if (g0.kind === 'node' && g0.id) {
       if (g0.moved) setPos(prev => { writePos(workspaceId, prev); return prev; });
       else choose(g0.id);
-    } else if (g0.kind === 'pan' && !g0.moved) {
+    } else if (g0.kind === 'pan' && !g0.moved && !linking) {
       setPick(null);
-      if (linking) setLinking({ from: null });
     }
   };
   useEffect(() => {
@@ -266,29 +333,40 @@ export function FlowPage() {
 
   const node = g && pick && 'node' in pick ? g.nodes.find(n => n.id === pick.node) ?? null : null;
   const edge = drawn && pick && 'edge' in pick ? drawn.edges.find(e => edgeKey(e) === pick.edge) ?? null : null;
+  const source = drawn && pick && 'source' in pick ? drawn.sources.find(s => srcId(s) === pick.source) ?? null : null;
+  const want = drawn && pick && 'want' in pick ? drawn.wants.find(w => wantId(w) === pick.want) ?? null : null;
   const nameOf = (id: string) => g?.nodes.find(n => n.id === id)?.name ?? id;
-  const unfed = (id: string) => g?.loose.filter(l => l.module === id && l.side === 'input').map(l => l.kind) ?? [];
   const untaken = (id: string) => g?.loose.filter(l => l.module === id && l.side === 'output').map(l => l.kind) ?? [];
+  const unfed = (id: string) => g?.loose.filter(l => l.module === id && l.side === 'input').map(l => l.kind) ?? [];
   const open = (n: FlowNode) => navigate(n.installed ? modulePath({ id: n.id, builtin: n.builtin, name: n.name, description: n.description, version: '', requirements: [], workflow: [] }) : moduleSettingsPath(n.id));
+  const installedModules = g?.nodes.filter(n => n.installed) ?? [];
+
+  const startLink = (from: string | null) => { setLinking({ from }); setPick(null); setPanel(null); setAskKind(null); wire.reset(); };
+  const stopLink = () => { setLinking(false); setAskKind(null); };
 
   function choose(id: string) {
+    if (id.startsWith('src:')) { if (!linking) { setPanel(null); setConfirmRetire(false); setPick({ source: id }); } return; }
+    if (id.startsWith('want:')) { if (!linking) { setPanel(null); setPick({ want: id }); } return; }
     if (linking && g) {
       const target = g.nodes.find(n => n.id === id);
+      if (!target?.installed) return;
       if (!linking.from) { setLinking({ from: id }); return; }
-      if (linking.from === id || !target?.installed) return;
+      if (linking.from === id) { setLinking({ from: null }); return; }
       const from = linking.from;
-      setLinking({ from: null });
+      const a = g.nodes.find(n => n.id === from)!;
+      wire.reset();
       wire.mutate({ from, to: id, connected: true }, {
+        onSuccess: () => stopLink(),
         onError: (e) => {
           if (wireReason(e) !== 'kind_needed') return;
-          const a = g.nodes.find(n => n.id === from)!;
-          const kinds = !target.builtin ? a.produces : target.consumes;
           wire.reset();
+          const kinds = [...new Set([...a.produces, ...(!a.builtin ? target.consumes : [])])];
           setAskKind({ from, to: id, kinds });
         },
       });
       return;
     }
+    setPanel(null);
     setPick({ node: id });
   }
 
@@ -297,24 +375,27 @@ export function FlowPage() {
       case 'builtin_path': return copy('cutRefused');
       case 'builtin_kinds': return copy('linkRefused');
       case 'no_link': return copy('noLink');
+      case 'same_module': return copy('sameModule');
       default: return undefined;
     }
   };
   const stalled = g?.edges.filter(e => e.moved === 0 && !e.feedback) ?? [];
   const cuts = g?.cuts ?? [];
+  const problems = stalled.length + (g?.loose.filter(l => l.side === 'input').length ?? 0) + (drawn?.wants.length ?? 0);
+  const closeButton = <button type="button" aria-label={copy('close')} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => { setPick(null); setPanel(null); }}><X className="h-4 w-4" aria-hidden="true" /></button>;
 
-  // The side: what is picked, or the state of the whole map.
   const side = !g ? null : node ? <>
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{node.name}</h2>{!node.builtin && <Badge tone="primary" size="sm">{copy('own')}</Badge>}{!node.installed && <Badge size="sm">{copy('notInstalled')}</Badge>}</div>
         {node.description && <p className="mt-1 text-sm text-muted-foreground">{node.description}</p>}
       </div>
-      <button type="button" aria-label={copy('close')} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => setPick(null)}><X className="h-4 w-4" aria-hidden="true" /></button>
+      {closeButton}
     </div>
     <div className="flex flex-wrap gap-2">
       {node.installed ? <Button size="sm" onClick={() => open(node)}>{copy('openScreen')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Button>
         : manage && <Button size="sm" loading={install.isPending} onClick={() => install.mutate(node.id)}><Plus className="h-4 w-4" aria-hidden="true" />{copy('install')}</Button>}
+      {node.installed && manage && <Button size="sm" variant="outline" onClick={() => startLink(node.id)}><Link2 className="h-4 w-4" aria-hidden="true" />{copy('linkFromHere')}</Button>}
       {node.installed && <Button asChild size="sm" variant="ghost"><Link to={moduleSettingsPath(node.id)}><Settings2 className="h-4 w-4" aria-hidden="true" />{copy('settings')}</Link></Button>}
       {node.installed && manage && !node.required && <Button size="sm" variant="ghost" loading={remove.isPending} onClick={() => remove.mutate(node.id)}><X className="h-4 w-4" aria-hidden="true" />{copy('removeModule')}</Button>}
     </div>
@@ -340,6 +421,18 @@ export function FlowPage() {
           <p className="text-xs text-muted-foreground">{to.length ? copy('goesTo', to.join(', ')) : node.installed && untaken(node.id).includes(k) ? copy('nobodyTakes') : words.hint(k)}</p></li>;
       })}</ul>}
     </section>
+    {(() => {
+      const mine = drawn?.sources.filter(s => s.feeds.includes(node.id)) ?? [];
+      const needs = drawn?.wants.filter(w => w.module === node.id) ?? [];
+      if (!mine.length && !needs.length) return null;
+      return <section>
+        <h3 className="mb-2 text-sm font-medium">{copy('sourcesTitle')}</h3>
+        <ul className="space-y-1 text-sm">
+          {mine.map(s => <li key={s.capability_id}><button type="button" className="flex items-center gap-2 underline-offset-2 hover:underline" onClick={() => setPick({ source: srcId(s) })}><KindMark kind={s.kind_key} size="sm" />{s.name}</button></li>)}
+          {needs.map(w => <li key={w.requirement}><button type="button" className="flex items-center gap-2 text-danger underline-offset-2 hover:underline" onClick={() => setPick({ want: wantId(w) })}><Plug className="h-4 w-4" aria-hidden="true" />{copy('wantLine', w.kinds.slice(0, 3).map(k => kindLabel(t, k)).join(', '))}</button></li>)}
+        </ul>
+      </section>;
+    })()}
     {node.installed && <dl className="grid grid-cols-2 gap-2 text-sm">
       <div><dt className="text-xs text-muted-foreground">{copy('workLabel')}</dt><dd className="font-semibold">{node.work}</dd></div>
       <div><dt className="text-xs text-muted-foreground">{copy('agentsLabel')}</dt><dd className="font-semibold">{node.agents || copy('anyAgent')}</dd></div>
@@ -347,31 +440,59 @@ export function FlowPage() {
   </> : edge ? <>
     <div className="flex items-start gap-2">
       <h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('linkTitle', nameOf(edge.from), nameOf(edge.to))}</h2>
-      <button type="button" aria-label={copy('close')} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => setPick(null)}><X className="h-4 w-4" aria-hidden="true" /></button>
+      {closeButton}
     </div>
     <p className="text-sm">{copy('carries', edge.kinds.map(words.name).join(', '))}</p>
     <p className="text-sm text-muted-foreground">{edge.moved === null ? copy('notCounted') : copy('movedN', edge.moved)}{edge.waiting ? ` · ${copy('waitingN', edge.waiting)}` : ''}</p>
-    {edge.feedback && <p className="text-sm text-muted-foreground">{copy('feedbackNote')}</p>}
     {edge.approval && <p className="text-sm text-muted-foreground">{copy('approvalNote')}</p>}
     {manage && !edge.maybe && (edge.cuttable
       ? <Button size="sm" variant="outline" className="self-start" loading={wire.isPending} onClick={() => wire.mutate({ from: edge.from, to: edge.to, connected: false }, { onSuccess: () => setPick(null) })}><Scissors className="h-4 w-4" aria-hidden="true" />{copy('cut')}</Button>
       : <p className="text-sm text-muted-foreground">{copy('cutRefused')}</p>)}
-    {wire.error != null && <ErrorCallout error={wire.error} />}
-  </> : <>
-    <h2 className="text-base font-semibold">{linking ? copy('linkingTitle') : copy('pickTitle')}</h2>
-    <p className="text-sm text-muted-foreground">{linking ? (linking.from ? copy('linkingTo', nameOf(linking.from)) : copy('linkingFrom')) : copy('pickBody')}</p>
-    {askKind && <div className="flex flex-col gap-2 rounded-md border border-border p-3">
-      <p className="text-sm">{copy('pickKind', nameOf(askKind.from), nameOf(askKind.to))}</p>
-      <div className="flex flex-wrap gap-2">{askKind.kinds.map(k => <Button key={k} size="sm" variant="outline" onClick={() => wire.mutate({ ...askKind, connected: true, kind: k })}>{words.name(k)}</Button>)}</div>
-      {askKind.kinds.length === 0 && <p className="text-sm text-muted-foreground">{copy('linkRefused')}</p>}
-    </div>}
     {wire.error != null && (reasonText(wire.error) ? <p role="alert" className="text-sm text-danger">{reasonText(wire.error)}</p> : <ErrorCallout error={wire.error} />)}
+  </> : source ? <>
+    <div className="flex items-start gap-2">
+      <KindMark kind={source.kind_key} size="md" />
+      <div className="min-w-0 flex-1"><h2 className="text-lg font-semibold">{source.name}</h2><p className="text-sm text-muted-foreground">{kindLabel(t, source.kind_key)}</p></div>
+      {closeButton}
+    </div>
+    <p className={cn('text-sm', source.status === 'verified' ? 'text-success' : 'text-warning')}>{copy(source.status === 'verified' ? 'sourceOk' : source.status === 'unreachable' ? 'sourceBroken' : 'sourcePending')}</p>
+    <section><h3 className="mb-1 text-sm font-medium">{copy('feedsTitle')}</h3>
+      <p className="text-sm text-muted-foreground">{source.feeds.length ? source.feeds.map(nameOf).join(', ') : copy('feedsNone')}</p></section>
+    {manage && source.status !== 'verified' && isConnectable(source.kind_key) && <ConnectHere kinds={[source.kind_key]} onDone={() => setPick(null)} />}
+    {manage && <div className="flex flex-wrap gap-2">
+      <Button asChild size="sm" variant="ghost"><Link to={`/capabilities?capability=${encodeURIComponent(source.capability_id)}`}><Settings2 className="h-4 w-4" aria-hidden="true" />{copy('settings')}</Link></Button>
+      {confirmRetire
+        ? <Button size="sm" variant="destructive" loading={retire.isPending} onClick={() => retire.mutate(source.capability_id)}><Unplug className="h-4 w-4" aria-hidden="true" />{copy('retireSure')}</Button>
+        : <Button size="sm" variant="ghost" onClick={() => setConfirmRetire(true)}><Unplug className="h-4 w-4" aria-hidden="true" />{copy('retire')}</Button>}
+    </div>}
+    <ErrorCallout error={retire.error} />
+  </> : want ? <>
+    <div className="flex items-start gap-2">
+      <h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('wantTitle', nameOf(want.module))}</h2>
+      {closeButton}
+    </div>
+    <p className="text-sm text-muted-foreground">{copy('wantBody')}</p>
+    {manage ? <ConnectHere kinds={want.kinds} onDone={() => setPick(null)} /> : <p className="text-sm text-muted-foreground">{copy('noManage')}</p>}
+  </> : panel === 'addSource' ? <>
+    <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('addSource')}</h2>{closeButton}</div>
+    <p className="text-sm text-muted-foreground">{copy('addSourceBody')}</p>
+    <button type="button" onClick={() => setPanel('mcp')} className="flex w-full items-center gap-3 rounded-lg border border-border p-2 text-left text-sm hover:bg-surface-muted"><span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-foreground text-background"><Server className="h-4 w-4" aria-hidden="true" /></span><span className="font-medium">{copy('mcpTitle')}</span></button>
+    <ConnectHere kinds={CONNECTABLE} onDone={() => setPanel(null)} />
+  </> : panel === 'mcp' ? <>
+    <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('mcpTitle')}</h2>{closeButton}</div>
+    <McpForm modules={installedModules} onDone={() => setPanel(null)} />
+  </> : panel === 'state' ? <>
+    <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold">{copy('stateButton')}</h2>{closeButton}</div>
     {cuts.length > 0 && <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{copy('cutsTitle')}</h3>
       <ul className="space-y-1 text-sm">{cuts.map(c => <li key={`${c.from}>${c.to}`} className="flex items-center gap-2">
         <span className="min-w-0 flex-1">{nameOf(c.from)} → {nameOf(c.to)}</span>
         {manage && <Button size="sm" variant="ghost" onClick={() => wire.mutate({ from: c.from, to: c.to, connected: true })}><RotateCcw className="h-4 w-4" aria-hidden="true" />{copy('restore')}</Button>}
       </li>)}</ul>
+    </div>}
+    {drawn && drawn.wants.length > 0 && <div className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">{copy('wantsTitle')}</h3>
+      <ul className="space-y-1 text-sm">{drawn.wants.map(w => <li key={wantId(w)} className="flex gap-2"><Plug className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => setPick({ want: wantId(w) })}>{copy('wantTitle', nameOf(w.module))}</button></li>)}</ul>
     </div>}
     {stalled.length > 0 && <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{copy('stalledTitle')}</h3>
@@ -381,13 +502,20 @@ export function FlowPage() {
       <h3 className="text-sm font-medium">{copy('brokenTitle')}</h3>
       <ul className="space-y-1 text-sm">{g.loose.filter(l => l.side === 'input').map(l => <li key={`${l.module}-${l.kind}`} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => setPick({ node: l.module })}>{copy('unfedLine', nameOf(l.module), words.name(l.kind))}</button></li>)}</ul>
     </div>}
+    {problems === 0 && cuts.length === 0 && <p className="text-sm text-muted-foreground">{copy('allGood')}</p>}
     <p className="text-xs text-muted-foreground">{copy('legendHow')}</p>
-  </>;
+  </> : null;
 
-  const sideOpen = !!pick || overview || !!linking || !!askKind;
+  const sideOpen = side !== null;
   sideOpenRef.current = sideOpen;
-  const maxY = drawn ? Math.max(0, ...drawn.nodes.map(n => at(n.id).y)) + H : 0;
-  const maxX = drawn ? Math.max(0, ...drawn.nodes.map(n => at(n.id).x)) + W : 0;
+  const hot = (id: string) => !!pick && (('node' in pick && pick.node === id) || ('source' in pick && pick.source === id) || ('want' in pick && pick.want === id));
+
+  const line = (from: string, to: string) => {
+    const a = at(from), b = at(to);
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.max(1, Math.hypot(dx, dy));
+    const ra = radius(from) + 3, rb = radius(to) + 7;
+    return { x1: a.x + (dx / d) * ra, y1: a.y + (dy / d) * ra, x2: b.x - (dx / d) * rb, y2: b.y - (dy / d) * rb, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  };
 
   return <div ref={box} className="relative h-[calc(100dvh-3.75rem)] min-h-[420px] w-full overflow-hidden bg-surface-muted/30">
     <TourHere tour="flow" {...pageShown(graph)} />
@@ -395,89 +523,112 @@ export function FlowPage() {
       <svg data-tour="flow-map" className="absolute inset-0 h-full w-full touch-none select-none" role="group" aria-label={copy('mapLabel')}
         onPointerDown={e => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
         <defs>
-          <marker id="flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" className="fill-muted-foreground" /></marker>
-          <marker id="flow-arrow-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" className="fill-primary" /></marker>
+          <marker id="flow-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" className="fill-muted-foreground" /></marker>
+          <marker id="flow-arrow-hot" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" className="fill-primary" /></marker>
         </defs>
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
-          {drawn.edges.filter(e => feedback || !e.feedback).map((e, i) => {
-            const a = at(e.from), b = at(e.to);
+          {drawn.links.map(e => {
+            const l = line(e.from, e.to);
+            const on = hot(e.from) || hot(e.to);
+            return <line key={`${e.from}>${e.to}`} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} strokeWidth={on ? 2 : 1.25} strokeDasharray={e.maybe ? '4 4' : '1 4'} strokeLinecap="round"
+              className={e.maybe ? 'stroke-danger' : on ? 'stroke-primary' : 'stroke-muted-foreground'} opacity={pick && !on ? 0.3 : 0.9} />;
+          })}
+          {drawn.edges.map(e => {
             if (!drawn.base[e.from] || !drawn.base[e.to]) return null;
-            let d: string; let lx: number; let ly: number;
-            if (vertical && (e.feedback || b.y <= a.y)) {
-              // Back along the right side, each loop a little further out.
-              const out = maxX + 28 + (i % 4) * 14;
-              d = `M${a.x + W},${a.y + H / 2} L${out},${a.y + H / 2} L${out},${b.y + H / 2} L${b.x + W + 2},${b.y + H / 2}`;
-              lx = out + 10; ly = (a.y + b.y + H) / 2;
-            } else if (vertical) {
-              const sx = a.x + W / 2, sy = a.y + H, ex = b.x + W / 2, ey = b.y - 2, m = (sy + ey) / 2;
-              d = `M${sx},${sy} C${sx},${m} ${ex},${m} ${ex},${ey}`;
-              lx = (sx + ex) / 2 + 12; ly = m + 4;
-            } else if (e.feedback || b.x <= a.x) {
-              // Back along the bottom: a loop under the chain, each one a little lower.
-              const low = maxY + 36 + (i % 4) * 14;
-              d = `M${a.x + W / 2},${a.y + H} L${a.x + W / 2},${low} L${b.x + W / 2},${low} L${b.x + W / 2},${b.y + H + 2}`;
-              lx = (a.x + b.x + W) / 2; ly = low - 6;
-            } else {
-              const sx = a.x + W, sy = a.y + H / 2, ex = b.x - 2, ey = b.y + H / 2, m = (sx + ex) / 2;
-              d = `M${sx},${sy} C${m},${sy} ${m},${ey} ${ex},${ey}`;
-              lx = m; ly = (sy + ey) / 2 - 8;
-            }
+            const l = line(e.from, e.to);
             const key = edgeKey(e);
             const on = !!pick && (('edge' in pick && pick.edge === key) || ('node' in pick && (pick.node === e.from || pick.node === e.to)));
             const dim = !!pick && !on;
             const stalledLine = !e.maybe && e.moved === 0;
             const label = e.moved === null ? '' : String(e.moved);
-            return <g key={`${key}${e.maybe ? '?' : ''}`} opacity={dim ? 0.3 : 1}>
-              <path d={d} fill="none" strokeWidth={on ? 2.5 : 1.75} strokeOpacity={e.feedback && !on ? 0.6 : 1} strokeDasharray={e.maybe ? '5 5' : e.approval ? '6 4' : stalledLine ? '2 4' : undefined}
+            const fromLink = linking && linking.from === e.from;
+            return <g key={`${key}${e.maybe ? '?' : ''}`} opacity={dim ? 0.25 : 1}>
+              <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} strokeWidth={on || fromLink ? 2.5 : 1.6} strokeDasharray={e.maybe ? '5 5' : e.approval ? '6 4' : stalledLine ? '2 4' : undefined}
                 className={on ? 'stroke-primary' : stalledLine ? 'stroke-danger' : 'stroke-muted-foreground'} markerEnd={`url(#${on ? 'flow-arrow-hot' : 'flow-arrow'})`} />
-              {!e.maybe && <path d={d} fill="none" stroke="transparent" strokeWidth={16} className="cursor-pointer" role="button" tabIndex={-1}
+              {!e.maybe && <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke="transparent" strokeWidth={18} className="cursor-pointer" role="button" tabIndex={-1}
                 aria-label={copy('linkTitle', nameOf(e.from), nameOf(e.to))}
-                onPointerDown={ev => ev.stopPropagation()} onClick={ev => { ev.stopPropagation(); setPick({ edge: key }); }} />}
-              {label && <text x={lx} y={ly} textAnchor="middle" className={cn('pointer-events-none text-[13px] font-semibold', stalledLine ? 'fill-danger' : 'fill-foreground')} style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 4 }}>{label}</text>}
-              {!!e.waiting && <g className="pointer-events-none"><rect x={lx - 15} y={ly + 5} width={30} height={18} rx={9} className="fill-warning" /><text x={lx} y={ly + 18} textAnchor="middle" className="fill-white text-[11px] font-semibold">{e.waiting}</text></g>}
+                onPointerDown={ev => ev.stopPropagation()} onClick={ev => { ev.stopPropagation(); if (!linking) { setPanel(null); setPick({ edge: key }); } }} />}
+              {label && label !== '0' && <text x={l.mx} y={l.my + 4} textAnchor="middle" className="pointer-events-none fill-foreground text-[12px] font-semibold" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 4 }}>{label}</text>}
+              {!!e.waiting && <g className="pointer-events-none"><rect x={l.mx - 14} y={l.my + 8} width={28} height={17} rx={8.5} className="fill-warning" /><text x={l.mx} y={l.my + 20} textAnchor="middle" className="fill-white text-[11px] font-semibold">{e.waiting}</text></g>}
+            </g>;
+          })}
+          {drawn.sources.map(s => {
+            const id = srcId(s), p = at(id), on = hot(id);
+            const ok = s.status === 'verified';
+            return <g key={id} role="button" tabIndex={0} aria-label={`${s.name}: ${kindLabel(t, s.kind_key)}`} aria-pressed={on} className="cursor-pointer focus:outline-none"
+              onPointerDown={e => onDown(e, id)} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); choose(id); } }}>
+              <circle cx={p.x} cy={p.y} r={R_SOURCE + 3} strokeWidth={on ? 2.5 : 1.5} className={cn('fill-background', on ? 'stroke-primary' : ok ? 'stroke-border-strong' : 'stroke-warning')} />
+              <foreignObject x={p.x - 14} y={p.y - 14} width={28} height={28} className="pointer-events-none"><KindMark kind={s.kind_key} size="sm" /></foreignObject>
+              {!ok && <circle cx={p.x + R_SOURCE} cy={p.y - R_SOURCE + 2} r={5} className="fill-warning" />}
+              <text x={p.x} y={p.y + R_SOURCE + 16} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-[13px]" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 3 }}>{clip(s.name, 20)}</text>
+            </g>;
+          })}
+          {drawn.wants.map(w => {
+            const id = wantId(w), p = at(id), on = hot(id);
+            return <g key={id} role="button" tabIndex={0} aria-label={copy('wantTitle', nameOf(w.module))} aria-pressed={on} className="cursor-pointer focus:outline-none"
+              onPointerDown={e => onDown(e, id)} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); choose(id); } }}>
+              <circle cx={p.x} cy={p.y} r={R_SOURCE} strokeWidth={on ? 2.5 : 1.5} strokeDasharray="4 3" className={cn('fill-background', on ? 'stroke-primary' : 'stroke-danger')} />
+              <Plug x={p.x - 10} y={p.y - 10} width={20} height={20} className="pointer-events-none text-danger" aria-hidden="true" />
+              <text x={p.x} y={p.y + R_SOURCE + 15} textAnchor="middle" className="pointer-events-none fill-danger text-[13px]" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 3 }}>{copy('connectShort')}</text>
             </g>;
           })}
           {drawn.nodes.map(n => {
-            const p = at(n.id), on = !!pick && 'node' in pick && pick.node === n.id;
-            const from = linking && linking.from === n.id;
+            const p = at(n.id), on = hot(n.id);
+            const r = radius(n.id);
+            const from = !!linking && linking.from === n.id;
+            const target = !!linking && !!linking.from && linking.from !== n.id && n.installed;
             const waiting = waitingAt(n), missing = unfed(n.id).length;
             const sub = !n.installed ? copy('notInstalled') : waiting ? copy('waitingN', waiting) : n.work ? copy('workN', n.work) : !n.ready ? copy('needsConnection') : '';
+            const Icon = ICONS[n.id] ?? Boxes;
+            const count = waiting || n.work;
             return <g key={n.id} role="button" tabIndex={0} aria-pressed={on} aria-label={sub ? `${n.name}: ${sub}` : n.name} className="cursor-pointer focus:outline-none"
-              onPointerDown={e => onDown(e, n.id)} onDoubleClick={() => open(n)}
+              onPointerDown={e => onDown(e, n.id)} onDoubleClick={() => { if (!linking) open(n); }}
               onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (on) open(n); else choose(n.id); } }}>
-              <rect x={p.x} y={p.y} width={W} height={H} rx={12} strokeWidth={on || from ? 2.5 : 1.5} strokeDasharray={n.installed ? (from ? '4 3' : undefined) : '5 4'}
-                className={cn(on || from ? 'stroke-primary' : 'stroke-border-strong', n.installed ? 'fill-background' : 'fill-surface')} opacity={n.installed ? 1 : 0.7} />
-              <text x={p.x + W / 2} y={sub ? p.y + 28 : p.y + H / 2 + 5} textAnchor="middle" className={cn('pointer-events-none text-[14px] font-semibold', n.installed ? 'fill-foreground' : 'fill-muted-foreground')}>{clip(n.name, 22)}</text>
-              {sub && <text x={p.x + W / 2} y={p.y + 48} textAnchor="middle" className={cn('pointer-events-none text-[12px]', waiting || n.work ? 'fill-warning' : 'fill-muted-foreground')}>{clip(sub, 26)}</text>}
-              {n.installed && missing > 0 && <g className="pointer-events-none"><circle cx={p.x} cy={p.y + H / 2} r={7} className="fill-danger" /><text x={p.x} y={p.y + H / 2 + 4} textAnchor="middle" className="fill-white text-[10px] font-bold">!</text></g>}
-              {!n.builtin && <text x={p.x + W - 10} y={p.y + 15} textAnchor="end" className="pointer-events-none fill-primary text-[10px] font-semibold">{copy('ownShort')}</text>}
+              {(target || from) && <circle cx={p.x} cy={p.y} r={r + 9} className={cn('fill-none', from ? 'stroke-primary' : 'stroke-primary/50')} strokeWidth={2} strokeDasharray={from ? undefined : '3 4'} />}
+              <circle cx={p.x} cy={p.y} r={r} strokeWidth={on || from ? 3 : 1.5} strokeDasharray={n.installed ? undefined : '5 4'}
+                className={cn(on || from ? 'stroke-primary' : n.id === CENTER ? 'stroke-primary' : 'stroke-border-strong', n.installed ? 'fill-background' : 'fill-surface')} opacity={n.installed ? 1 : 0.7} />
+              <Icon x={p.x - r * 0.45} y={p.y - r * 0.45} width={r * 0.9} height={r * 0.9} className={cn('pointer-events-none', n.installed ? (n.id === CENTER ? 'text-primary' : 'text-foreground') : 'text-muted-foreground')} aria-hidden="true" />
+              <text x={p.x} y={p.y + r + 17} textAnchor="middle" className={cn('pointer-events-none text-[15px] font-semibold', n.installed ? 'fill-foreground' : 'fill-muted-foreground')} style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 4 }}>{clip(n.name, 22)}</text>
+              {!!count && <g className="pointer-events-none"><circle cx={p.x + r * 0.72} cy={p.y - r * 0.72} r={11} className="fill-warning" /><text x={p.x + r * 0.72} y={p.y - r * 0.72 + 4} textAnchor="middle" className="fill-white text-[11px] font-bold">{count > 99 ? '99+' : count}</text></g>}
+              {n.installed && missing > 0 && <g className="pointer-events-none"><circle cx={p.x - r * 0.72} cy={p.y - r * 0.72} r={8} className="fill-danger" /><text x={p.x - r * 0.72} y={p.y - r * 0.72 + 4} textAnchor="middle" className="fill-white text-[11px] font-bold">!</text></g>}
+              {!n.builtin && <text x={p.x} y={p.y + r + 31} textAnchor="middle" className="pointer-events-none fill-primary text-[10px] font-semibold">{copy('ownShort')}</text>}
             </g>;
           })}
         </g>
       </svg>
 
-      <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center gap-2">
-        <h1 className="pointer-events-auto shrink-0 rounded-md bg-background/90 px-3 py-1.5 text-lg font-semibold shadow-xs">{copy('title')}</h1>
-        <div data-tour="flow-add" className="pointer-events-auto flex min-w-0 gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&>*]:shrink-0">
-          <Button size="sm" variant={feedback ? 'secondary' : 'outline'} aria-pressed={feedback} onClick={() => setFeedback(v => !v)}>{copy('feedbackToggle')}</Button>
-          {manage && <Button size="sm" variant={linking ? 'secondary' : 'outline'} aria-pressed={!!linking} onClick={() => { setLinking(v => (v ? false : { from: null })); setPick(null); setAskKind(null); wire.reset(); }}><Link2 className="h-4 w-4" aria-hidden="true" />{linking ? copy('linkingDone') : copy('linkStart')}</Button>}
-          <Button size="sm" variant="outline" aria-pressed={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? copy('hideOthers') : copy('showOthers')}</Button>
-          {manage && <Button size="sm" variant="outline" onClick={() => setCreating(true)}><Plus className="h-4 w-4" aria-hidden="true" />{copy('newModule')}</Button>}
-          <Button size="sm" variant={overview ? 'secondary' : 'outline'} aria-pressed={overview} onClick={() => { setPick(null); setOverview(v => !v); }}>{copy('stateButton')}{(stalled.length + (g?.loose.filter(l => l.side === 'input').length ?? 0)) > 0 && <span className="ml-1 rounded-full bg-destructive px-1.5 text-xs text-white">{stalled.length + (g?.loose.filter(l => l.side === 'input').length ?? 0)}</span>}</Button>
+      <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start gap-2">
+        <h1 className="sr-only">{copy('title')}</h1>
+        <div data-tour="flow-add" role="toolbar" aria-label={copy('toolbar')} className="pointer-events-auto flex flex-wrap gap-2">
+          {manage && <IconButton label={linking ? copy('linkingDone') : copy('linkStart')} pressed={!!linking} onClick={() => (linking ? stopLink() : startLink(null))}><Link2 className="h-5 w-5" aria-hidden="true" /></IconButton>}
+          {manage && <IconButton label={copy('addSource')} pressed={panel === 'addSource'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'addSource' ? null : 'addSource')); }}><Plug className="h-5 w-5" aria-hidden="true" /></IconButton>}
+          {manage && <IconButton label={copy('mcpTitle')} pressed={panel === 'mcp'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'mcp' ? null : 'mcp')); }}><Server className="h-5 w-5" aria-hidden="true" /></IconButton>}
+          <IconButton label={showAll ? copy('hideOthers') : copy('showOthers')} pressed={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}</IconButton>
+          <IconButton label={copy('stateButton')} pressed={panel === 'state'} badge={problems} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'state' ? null : 'state')); }}><Activity className="h-5 w-5" aria-hidden="true" /></IconButton>
         </div>
       </div>
-      <div className="absolute bottom-3 left-3 flex flex-col gap-1 rounded-md border border-border bg-background/95 p-1 shadow-xs">
-        <Button size="sm" variant="ghost" className="h-9 w-9 px-0" aria-label={copy('zoomIn')} onClick={() => zoomAt(1.2, (box.current?.clientWidth ?? 0) / 2, (box.current?.clientHeight ?? 0) / 2)}><Plus className="h-4 w-4" aria-hidden="true" /></Button>
-        <Button size="sm" variant="ghost" className="h-9 w-9 px-0" aria-label={copy('zoomOut')} onClick={() => zoomAt(1 / 1.2, (box.current?.clientWidth ?? 0) / 2, (box.current?.clientHeight ?? 0) / 2)}><Minus className="h-4 w-4" aria-hidden="true" /></Button>
-        <Button size="sm" variant="ghost" className="h-9 w-9 px-0" aria-label={copy('fit')} onClick={fit}><Maximize2 className="h-4 w-4" aria-hidden="true" /></Button>
-        {Object.keys(pos).length > 0 && <Button size="sm" variant="ghost" className="h-9 w-9 px-0" aria-label={copy('resetLayout')} title={copy('resetLayout')} onClick={() => { setPos({}); writePos(workspaceId, {}); }}><RotateCcw className="h-4 w-4" aria-hidden="true" /></Button>}
+      {linking && <div role="status" className="absolute inset-x-3 top-16 z-10 mx-auto flex max-w-md flex-col gap-2 rounded-xl border border-primary bg-background/95 p-3 shadow-md md:inset-x-auto md:left-1/2 md:w-[28rem] md:-translate-x-1/2">
+        <div className="flex items-start gap-2">
+          <p className="min-w-0 flex-1 text-sm">{askKind ? copy('pickKind', nameOf(askKind.from), nameOf(askKind.to)) : linking.from ? copy('linkingTo', nameOf(linking.from)) : copy('linkingFrom')}</p>
+          <button type="button" aria-label={copy('cancel')} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={stopLink}><X className="h-4 w-4" aria-hidden="true" /></button>
+        </div>
+        {askKind && (askKind.kinds.length
+          ? <div className="flex flex-wrap gap-2">{askKind.kinds.map(k => <Button key={k} size="sm" variant="outline" loading={wire.isPending && wire.variables?.kind === k} onClick={() => wire.mutate({ ...askKind, connected: true, kind: k }, { onSuccess: () => stopLink() })}>{words.name(k)}</Button>)}</div>
+          : <p className="text-sm text-muted-foreground">{copy('nothingToGive')}</p>)}
+        {wire.isPending && !askKind && <p className="text-sm text-muted-foreground">{copy('linking')}</p>}
+        {wire.error != null && (reasonText(wire.error) ? <p role="alert" className="text-sm text-danger">{reasonText(wire.error)}</p> : <ErrorCallout error={wire.error} />)}
+      </div>}
+      <div className="absolute bottom-3 left-3 flex flex-col gap-1 rounded-full border border-border bg-background/95 p-1 shadow-xs">
+        <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('zoomIn')} title={copy('zoomIn')} onClick={() => zoomAt(1.2, (box.current?.clientWidth ?? 0) / 2, (box.current?.clientHeight ?? 0) / 2)}><Plus className="h-4 w-4" aria-hidden="true" /></Button>
+        <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('zoomOut')} title={copy('zoomOut')} onClick={() => zoomAt(1 / 1.2, (box.current?.clientWidth ?? 0) / 2, (box.current?.clientHeight ?? 0) / 2)}><Minus className="h-4 w-4" aria-hidden="true" /></Button>
+        <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('fit')} title={copy('fit')} onClick={fit}><Maximize2 className="h-4 w-4" aria-hidden="true" /></Button>
+        {Object.keys(pos).length > 0 && <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('resetLayout')} title={copy('resetLayout')} onClick={() => { setPos({}); writePos(workspaceId, {}); }}><RotateCcw className="h-4 w-4" aria-hidden="true" /></Button>}
       </div>
       <aside data-tour="flow-side" aria-live="polite" className={cn(
-        'absolute flex min-w-0 flex-col gap-4 overflow-y-auto border border-border bg-background/95 p-4 shadow-md backdrop-blur [overflow-wrap:anywhere]',
-        'inset-x-0 bottom-0 max-h-[55%] rounded-t-xl md:inset-x-auto md:bottom-3 md:right-3 md:top-16 md:max-h-none md:w-80 md:rounded-xl',
+        'absolute z-20 flex min-w-0 flex-col gap-4 overflow-y-auto border border-border bg-background/95 p-4 shadow-md backdrop-blur [overflow-wrap:anywhere]',
+        'inset-x-0 bottom-0 max-h-[60%] rounded-t-xl md:inset-x-auto md:bottom-3 md:right-3 md:top-3 md:max-h-none md:w-80 md:rounded-xl',
         !sideOpen && 'hidden',
       )}>{side}</aside>
     </>}</QueryState>
-    {manage && <BlueprintDialog open={creating} onClose={() => setCreating(false)} />}
   </div>;
 }

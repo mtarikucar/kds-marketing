@@ -65,6 +65,20 @@ impl Requirement {
         &self.terms
     }
 
+    /// Whether a capability of kind `kind_key` would satisfy it once connected.
+    pub fn admits_kind(&self, kind_key: &str) -> bool {
+        self.terms.iter().any(|term| term.admits(kind_key))
+    }
+
+    /// Every kind key that would satisfy it, in the order of the kind list.
+    pub fn kind_keys(&self) -> Vec<&'static str> {
+        crate::kind::KINDS
+            .iter()
+            .filter(|k| self.admits_kind(k.key))
+            .map(|k| k.key)
+            .collect()
+    }
+
     /// Its canonical text: the keys joined by `|`.
     pub fn text(&self) -> String {
         self.terms

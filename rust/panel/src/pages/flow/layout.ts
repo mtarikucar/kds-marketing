@@ -1,58 +1,84 @@
-/** Where each module sits on the map: columns follow the flow (a producer left of what it feeds),
- * rows keep a column's modules near what feeds them. Pure, so it can be tested. */
+/** Where each box sits on the map (owner request 2026-12-11: a graph with the knowledge base in
+ * the middle, not a pipeline). The centre is fixed; the rest are rings by how far they are from
+ * it, then settled by a few hundred steps of a spring model: linked boxes pull together, every
+ * pair pushes apart. Pure and deterministic, so it can be tested. */
 export interface LayoutEdge { from: string; to: string }
-export interface Placed { col: number; row: number }
-export interface Layout { at: Record<string, Placed>; cols: number; rows: number; back: Set<string> }
+export interface Point { x: number; y: number }
 
 export const edgeKey = (e: LayoutEdge) => `${e.from}>${e.to}`;
 
-export function layout(ids: string[], edges: LayoutEdge[]): Layout {
+const RING = 170;
+
+export function graphLayout(ids: string[], edges: LayoutEdge[], center: string | null, short: Set<string> = new Set()): Record<string, Point> {
   const known = new Set(ids);
   const es = edges.filter(e => known.has(e.from) && known.has(e.to) && e.from !== e.to);
-  const out = new Map<string, string[]>(ids.map(id => [id, []]));
-  const inc = new Map<string, string[]>(ids.map(id => [id, []]));
-  for (const e of es) { out.get(e.from)!.push(e.to); inc.get(e.to)!.push(e.from); }
-  // Back edges: the ones a depth-first walk from the sources finds pointing at a module still open.
-  const back = new Set<string>();
-  const state = new Map<string, 1 | 2>();
-  const visit = (v: string) => {
-    state.set(v, 1);
-    for (const w of out.get(v)!) {
-      const s = state.get(w);
-      if (s === 1) back.add(edgeKey({ from: v, to: w }));
-      else if (!s) visit(w);
-    }
-    state.set(v, 2);
-  };
-  const sources = ids.filter(id => inc.get(id)!.length === 0);
-  for (const id of [...sources, ...ids]) if (!state.get(id)) visit(id);
-  // Longest path over what is left: a module one column right of its furthest feeder.
-  const col = new Map<string, number>(ids.map(id => [id, 0]));
-  const forward = es.filter(e => !back.has(edgeKey(e)));
-  const indeg = new Map<string, number>(ids.map(id => [id, 0]));
-  for (const e of forward) indeg.set(e.to, indeg.get(e.to)! + 1);
-  const queue = ids.filter(id => indeg.get(id) === 0);
+  const near = new Map<string, Set<string>>(ids.map(id => [id, new Set()]));
+  for (const e of es) { near.get(e.from)!.add(e.to); near.get(e.to)!.add(e.from); }
+  const mid = center && known.has(center) ? center
+    : [...ids].sort((a, b) => near.get(b)!.size - near.get(a)!.size || ids.indexOf(a) - ids.indexOf(b))[0] ?? null;
+  const at: Record<string, Point> = {};
+  if (!mid) return at;
+  // Rings by distance from the centre; what is not reached goes on the outermost.
+  const ring = new Map<string, number>([[mid, 0]]);
+  const queue = [mid];
   while (queue.length) {
     const v = queue.shift()!;
-    for (const e of forward.filter(f => f.from === v)) {
-      col.set(e.to, Math.max(col.get(e.to)!, col.get(v)! + 1));
-      indeg.set(e.to, indeg.get(e.to)! - 1);
-      if (indeg.get(e.to) === 0) queue.push(e.to);
-    }
+    for (const w of near.get(v)!) if (!ring.has(w)) { ring.set(w, ring.get(v)! + 1); queue.push(w); }
   }
-  const cols = ids.length ? Math.max(...col.values()) + 1 : 0;
-  const at: Record<string, Placed> = {};
-  let rows = 0;
-  for (let c = 0; c < cols; c++) {
-    const here = ids.filter(id => col.get(id) === c);
-    const order = ids.indexOf.bind(ids);
-    const center = (id: string) => {
-      const feeders = inc.get(id)!.filter(f => at[f]);
-      return feeders.length ? feeders.reduce((sum, f) => sum + at[f].row, 0) / feeders.length : Number.POSITIVE_INFINITY;
+  const far = Math.max(0, ...ring.values()) + 1;
+  for (const id of ids) if (!ring.has(id)) ring.set(id, far);
+  at[mid] = { x: 0, y: 0 };
+  const angle = new Map<string, number>([[mid, 0]]);
+  for (let r = 1; r <= far; r++) {
+    const here = ids.filter(id => ring.get(id) === r);
+    const wanted = (id: string) => {
+      const inner = [...near.get(id)!].filter(n => angle.has(n) && ring.get(n)! < r);
+      if (!inner.length) return Number.POSITIVE_INFINITY;
+      const sx = inner.reduce((s, n) => s + Math.cos(angle.get(n)!), 0), sy = inner.reduce((s, n) => s + Math.sin(angle.get(n)!), 0);
+      return Math.atan2(sy, sx);
     };
-    here.sort((a, b) => center(a) - center(b) || order(a) - order(b));
-    here.forEach((id, row) => { at[id] = { col: c, row }; });
-    rows = Math.max(rows, here.length);
+    here.sort((a, b) => wanted(a) - wanted(b) || ids.indexOf(a) - ids.indexOf(b));
+    here.forEach((id, i) => {
+      const a = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(1, here.length) + (r % 2 ? 0 : Math.PI / Math.max(2, here.length));
+      angle.set(id, a);
+      at[id] = { x: Math.cos(a) * RING * r, y: Math.sin(a) * RING * r };
+    });
   }
-  return { at, cols, rows, back };
+  // Settle: springs along the links, every pair pushing apart, the centre held.
+  const list = ids.filter(id => at[id]);
+  const len = (e: LayoutEdge) => (short.has(e.from) || short.has(e.to) ? 90 : 160);
+  let temp = 40;
+  for (let step = 0; step < 300; step++) {
+    const move = new Map<string, Point>(list.map(id => [id, { x: 0, y: 0 }]));
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = at[list[i]], b = at[list[j]];
+        let dx = a.x - b.x, dy = a.y - b.y;
+        let d = Math.hypot(dx, dy);
+        if (d < 0.01) { dx = (i - j) || 1; dy = 1; d = Math.hypot(dx, dy); }
+        const f = (110 * 110) / d;
+        const ma = move.get(list[i])!, mb = move.get(list[j])!;
+        ma.x += (dx / d) * f; ma.y += (dy / d) * f;
+        mb.x -= (dx / d) * f; mb.y -= (dy / d) * f;
+      }
+    }
+    for (const e of es) {
+      const a = at[e.from], b = at[e.to];
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.max(0.01, Math.hypot(dx, dy));
+      const f = ((d - len(e)) * 0.6);
+      const ma = move.get(e.from)!, mb = move.get(e.to)!;
+      ma.x += (dx / d) * f; ma.y += (dy / d) * f;
+      mb.x -= (dx / d) * f; mb.y -= (dy / d) * f;
+    }
+    for (const id of list) {
+      if (id === mid) continue;
+      const m = move.get(id)!;
+      // A pull to the middle keeps what hangs loose from drifting off.
+      m.x -= at[id].x * 0.05; m.y -= at[id].y * 0.05;
+      const d = Math.hypot(m.x, m.y);
+      if (d > 0) { const s = Math.min(d, temp) / d; at[id] = { x: at[id].x + m.x * s, y: at[id].y + m.y * s }; }
+    }
+    temp = Math.max(1, temp * 0.985);
+  }
+  return at;
 }

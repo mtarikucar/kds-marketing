@@ -26,7 +26,6 @@ const CAMPAIGN_ITEM_LINKS: Record<string, RegExp> = {
   'pages/inbox/InboxSections.tsx': /\/outreach/,
   'layout/Shell.tsx': /location\.pathname\.startsWith\('\/outreach'\)/,
   'lib/workItems.ts': /`\/outreach\/\$\{encodeURIComponent\(item\.campaign_id\)\}`/,
-  'pages/home/agenda.ts': /`\/outreach\/\$\{encodeURIComponent\(c\.id\)\}`/,
 };
 
 function sources(dir: string): string[] {

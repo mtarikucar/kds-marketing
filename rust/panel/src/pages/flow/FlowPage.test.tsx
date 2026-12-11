@@ -30,8 +30,10 @@ describe('the flow screen', () => {
     mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': graph });
     renderAt('/flow');
     expect(await screen.findByRole('heading', { level: 1, name: 'Akış' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Geri besleme okları' })).not.toBeInTheDocument();
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     expect(within(map).getByRole('button', { name: 'İçerik: 2 kayıt bekliyor' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Durum' }));
     expect(screen.getByText('İçerik: Olay alıyor ama hiçbir modül üretmiyor')).toBeInTheDocument();
     expect(screen.getByText('Son 7 günde akmayanlar')).toBeInTheDocument();
     expect(screen.getByText(/^Aday bulma → Kampanyalar: .* geçmedi$/)).toBeInTheDocument();

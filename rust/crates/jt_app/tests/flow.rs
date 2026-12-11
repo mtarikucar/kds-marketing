@@ -572,14 +572,42 @@ async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_i
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Validation);
     assert_eq!(e.details["reason"], "builtin_path");
+    // A builtin module gives only what its own work makes.
     let e = flow::wire(
         &w.deps,
         &w.owner,
-        wire("strategy", "social", true, Some("knowledge")),
+        wire("daily", "social", true, Some("lead")),
     )
     .await
     .unwrap_err();
     assert_eq!(e.details["reason"], "builtin_kinds");
+    // Two builtin modules a person links: the consumer takes the kind into its inbox, from that
+    // producer; the link comes off whole.
+    let g = flow::wire(&w.deps, &w.owner, wire("daily", "social", true, None))
+        .await
+        .unwrap();
+    let linked = g
+        .edges
+        .iter()
+        .find(|e| e.from == "daily" && e.to == "social")
+        .expect("the new link");
+    assert_eq!(linked.kind, "brief");
+    assert!(linked.cuttable && !linked.native);
+    let g = flow::wire(&w.deps, &w.owner, wire("daily", "social", false, None))
+        .await
+        .unwrap();
+    assert!(
+        !g.edges
+            .iter()
+            .any(|e| e.from == "daily" && e.to == "social")
+    );
+    assert!(
+        g.cuts
+            .iter()
+            .all(|c| !(c.from == "daily" && c.to == "social"))
+    );
+    let social = g.nodes.iter().find(|n| n.id == "social").unwrap();
+    assert!(!social.consumes.contains(&"brief".to_owned()));
 
     // Back on: both notes wait for the ideas module.
     let g = flow::wire(&w.deps, &w.owner, wire("daily", "ideas", true, None))
@@ -598,7 +626,7 @@ async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_i
 
     // A new link to a workspace's own module adds the kind to what it takes.
     install(&w, "reader", Some(custom("reader", &[], &[]))).await;
-    let e = flow::wire(&w.deps, &w.owner, wire("daily", "reader", true, None))
+    let e = flow::wire(&w.deps, &w.owner, wire("social", "reader", true, None))
         .await
         .unwrap_err();
     assert_eq!(e.details["reason"], "kind_needed");

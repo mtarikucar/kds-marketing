@@ -3,7 +3,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
   Bot,
-  Home,
   Plus,
   DraftingCompass,
   Layers,
@@ -75,7 +74,6 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   const location = useLocation();
   const core: NavItem[] = [
     { to: '/', label: t('nav.flow'), Icon: Workflow },
-    { to: '/overview', label: t('nav.overview'), Icon: Home },
     { to: '/knowledge', label: t('nav.knowledge'), Icon: BookOpen },
   ];
   const management: NavItem[] = [

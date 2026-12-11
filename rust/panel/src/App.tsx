@@ -28,7 +28,6 @@ import { OutreachSettings } from '@/pages/OutreachSettings';
 import { EmailSettingsPage } from '@/pages/email/EmailSettingsPage';
 import { OutreachTemplates } from '@/pages/OutreachTemplates';
 import { InboxMerges } from '@/pages/InboxMerges';
-import { HomePage } from '@/pages/HomePage';
 import { ModulesPage } from '@/pages/modules/ModulesPage';
 import { ModuleDetailPage } from '@/pages/modules/ModuleDetailPage';
 import { FlowPage } from '@/pages/flow/FlowPage';
@@ -96,7 +95,7 @@ export const routes: RouteObject[] = [
         children: [
           // Akış is the home page (owner request 2026-12-11); the old summary is Özet.
           { index: true, element: <FlowPage /> },
-          { path: 'overview', element: <HomePage /> },
+          { path: 'overview', element: <Navigate to="/" replace /> },
           { path: 'modules', element: <ModulesPage /> },
           { path: 'modules/:moduleId', element: <ModuleDetailPage /> },
           { path: 'flow', element: <Navigate to="/" replace /> },

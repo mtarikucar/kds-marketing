@@ -1047,7 +1047,8 @@ export type CredentialInput =
   | { kind: 'netgsm_iys'; usercode: string; password: string; brand_code: string }
   | { kind: 'netgsm_sms'; usercode: string; password: string; msgheader: string }
   | { kind: 'netgsm_pbx'; username: string; password: string; trunk?: string; pbxnum?: string }
-  | { kind: 'meta_token'; access_token: string };
+  | { kind: 'meta_token'; access_token: string }
+  | { kind: 'mcp_bearer'; endpoint: string; token: string };
 export type CredentialKind = CredentialInput['kind'];
 
 /**

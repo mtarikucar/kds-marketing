@@ -588,7 +588,6 @@
     "skipContent": "İçeriğe geç"
   },
   "nav": {
-    "overview": "Özet",
     "collapse": "Menüyü daralt",
     "expand": "Menüyü genişlet",
     "users": "Kullanıcılar",
@@ -5744,22 +5743,6 @@
     "never": "Bir daha gösterme",
     "announce": "Tanıtım açıldı: {{title}}",
     "progress": "{{n}} / {{total}}",
-    "home": {
-      "name": "Ana sayfa",
-      "purpose": "Ajanlarının ne yaptığını ve senden ne beklediğini burada görürsün.",
-      "agents": {
-        "title": "Ajanların",
-        "body": "Bağlı ajanlarını ve en son ne zaman çalıştıklarını burada görürsün."
-      },
-      "work": {
-        "title": "Seni bekleyen işler",
-        "body": "Onayını ya da kararını bekleyen her şey burada sıralanır."
-      },
-      "calendar": {
-        "title": "Takvim",
-        "body": "Planlanan paylaşımları ve işleri gün gün buradan izlersin."
-      }
-    },
     "knowledge": {
       "name": "Bilgi bankası",
       "purpose": "Ajanların işin hakkında bildiği her şeyi burada yazarsın.",

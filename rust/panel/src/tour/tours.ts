@@ -10,7 +10,6 @@ import type { WorkspaceModule } from '@/api/modules';
 
 /** Every page with a tour of its own; installed modules of the workspace's own use `module`. */
 export const TOUR_IDS = [
-  'home',
   'knowledge',
   'flow',
   'inbox',
@@ -47,7 +46,6 @@ export interface TourDef {
 }
 
 export const TOURS: Record<TourId, TourDef> = {
-  home: { version: 1, steps: [{ name: 'agents' }, { name: 'work' }, { name: 'calendar' }] },
   knowledge: { version: 1, steps: [{ name: 'composer' }, { name: 'rules' }, { name: 'cards' }, { name: 'proposals' }] },
   flow: { version: 1, steps: [{ name: 'map' }, { name: 'side' }, { name: 'add' }] },
   inbox: { version: 2, steps: [{ name: 'platforms' }, { name: 'list' }, { name: 'search' }] },
