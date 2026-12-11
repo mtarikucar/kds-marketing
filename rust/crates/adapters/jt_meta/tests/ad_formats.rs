@@ -203,6 +203,12 @@ async fn an_instagram_post_or_reel_runs_as_it_is() {
         page_post_id: None,
         post_id: None,
     });
+    // A photo post runs as it is.
+    r.mock.on(
+        "GET",
+        "/fb/v27.0/17890001",
+        ok(json!({"media_type":"IMAGE","caption":"Bir fotoğraf"})),
+    );
     let body = created_creative(&r, &spec).await;
     assert_eq!(body["object_id"], "111");
     assert_eq!(body["instagram_user_id"], "222");
@@ -224,6 +230,85 @@ async fn an_instagram_post_or_reel_runs_as_it_is() {
     let body = created_creative(&r, &spec).await;
     assert_eq!(body["object_story_id"], "111_999");
     assert!(body.get("call_to_action").is_none());
+}
+
+/// Meta refuses an Instagram-only video post as an ad until it is on Facebook too
+/// (#100/1815279): the Reel's video is copied to the ad account once and runs as a video ad of
+/// the same accounts, with the post's caption.
+#[tokio::test]
+async fn an_instagram_reel_runs_as_a_copy_of_its_video() {
+    let r = rig().await;
+    let spec = creative(CreativeFormat::ExistingPost {
+        instagram_media_id: Some("17890002".into()),
+        page_post_id: None,
+        post_id: None,
+    });
+    r.mock.on(
+        "GET",
+        "/fb/v27.0/17890002",
+        ok(json!({"media_type":"VIDEO","caption":"Gelin damat figürü",
+            "media_url":"https://cdn.example.test/reel.mp4"})),
+    );
+    r.mock
+        .on("GET", "/fb/v27.0/act_123/advideos", ok(json!({"data":[]})));
+    r.mock.on(
+        "POST",
+        "/fb/v27.0/act_123/advideos",
+        ok(json!({"id":"5002"})),
+    );
+    r.mock.on(
+        "GET",
+        "/fb/v27.0/5002",
+        ok(json!({"status":{"video_status":"processing"}})),
+    );
+    // Meta is still processing the copy: asked again later, nothing else is made.
+    let e = r
+        .meta
+        .create_creative(&cred(), &public(), &spec)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, jt_connector::ConnectorError::Transient { .. }),
+        "{e:?}"
+    );
+    assert_eq!(
+        r.mock.request("POST", "/fb/v27.0/act_123/advideos").json(),
+        json!({"name":"jeeta-ig-17890002","title":"jeeta-ig-17890002",
+            "file_url":"https://cdn.example.test/reel.mp4"})
+    );
+    assert!(
+        r.mock
+            .requests("POST", "/fb/v27.0/act_123/adcreatives")
+            .is_empty()
+    );
+
+    // The next run finds the copy by its title: it is not copied twice.
+    r.mock.clear();
+    r.mock.set(
+        "GET",
+        "/fb/v27.0/act_123/advideos",
+        ok(json!({"data":[{"id":"4000","title":"other"},
+            {"id":"5002","title":"jeeta-ig-17890002"}]})),
+    );
+    r.mock.set(
+        "GET",
+        "/fb/v27.0/5002",
+        ok(json!({"status":{"video_status":"ready"},"picture":"https://cdn.example.test/p.jpg"})),
+    );
+    let body = created_creative(&r, &spec).await;
+    assert!(
+        r.mock
+            .requests("POST", "/fb/v27.0/act_123/advideos")
+            .is_empty()
+    );
+    assert!(body.get("source_instagram_media_id").is_none());
+    assert_eq!(
+        body["object_story_spec"],
+        json!({"page_id":"111","instagram_user_id":"222","video_data":{
+            "video_id":"5002","message":"Gelin damat figürü",
+            "image_url":"https://cdn.example.test/p.jpg",
+            "call_to_action":{"type":"SHOP_NOW","value":{"link":"https://example.test/landing"}}}})
+    );
 }
 
 #[tokio::test]

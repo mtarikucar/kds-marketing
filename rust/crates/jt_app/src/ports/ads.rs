@@ -542,6 +542,10 @@ pub struct BuiltAd {
     /// The provider ads this one replaced; they stay paused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replaced_ad_ids: Vec<String>,
+    /// Why the provider refused for good to build this ad, added to a campaign that already
+    /// runs: only this ad is left out (the campaign runs on), until a fix replaces it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
 }
 
 /// What Jeeta built at the provider, step by step: each id is recorded before the next step, so

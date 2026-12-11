@@ -1404,6 +1404,7 @@ pub async fn plan_submit(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<AdCampaign
                 held: false,
                 generation: 0,
                 replaced_ad_ids: Vec::new(),
+                failed: None,
             })
             .collect(),
         activated_at: None,

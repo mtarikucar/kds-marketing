@@ -3672,3 +3672,105 @@ async fn a_google_demand_gen_ad_uploads_its_images_and_logo_on_the_channels_pick
     assert_eq!(creative.brand.logo.as_deref(), Some("customers/1/assets/3"));
     assert_eq!(creative.headlines, ["Kendi figürün"]);
 }
+
+/// An ad added to a running campaign that the provider refuses for good is that ad's failure
+/// alone: the campaign runs on and is still read, and a fix builds the ad again. A campaign held
+/// for such an ad before (when the failure was the campaign's) is let go on by the watch.
+#[tokio::test]
+async fn an_added_ad_the_provider_refuses_fails_alone_and_the_campaign_runs_on() {
+    let t = ads_world().await;
+    let a = agent(&t.w);
+    let c = t.running("added", 50_000, 1).await;
+    assert!(c.built.as_ref().unwrap().activated_at.is_some());
+    let x = &t.w.ads;
+    x.push_upload_image(Ok("hash-1".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_creative(Err(ConnectorError::permanent(
+        "Instagram video must be uploaded to Facebook",
+    )));
+    let added = ads::campaign_move(
+        &t.w.d,
+        &a,
+        input(json!({"campaign_id":c.id,"request_key":"add-reel",
+            "move":{"kind":"add_ad","ad":t.ad("Reels"),"reason":"Reels'i de deneyelim"}})),
+    )
+    .await
+    .unwrap();
+    let built = added.built.as_ref().unwrap();
+    assert!(built.failed.is_none(), "{:?}", built.failed);
+    assert_eq!(built.ads[0].ad_id.as_deref(), Some("ad-0"));
+    assert_eq!(built.ads[1].status, BuiltAdStatus::Disapproved);
+    assert!(
+        built.ads[1]
+            .failed
+            .as_deref()
+            .is_some_and(|f| f.starts_with("creative: ")),
+        "{:?}",
+        built.ads[1]
+    );
+    assert_ne!(Ads::state(&added), CampaignState::Held);
+
+    // The campaign is still read, and the failed ad is not built again by the watch.
+    let later = FIXED_NOW + Duration::hours(2);
+    t.provider(
+        &[("ad-0", ProviderAdStatus::Active, None)],
+        vec![day("ad-0", 0, 1_000, Some(3))],
+    );
+    let creatives = t.calls(|c| matches!(c, ConnectorCall::CreateCreative { .. }));
+    watch_all(&t.w.d, t.w.f.ws, later).await.unwrap();
+    let read = t.get(c.id).await;
+    assert!(read.built.as_ref().unwrap().watched_at.is_some());
+    assert_eq!(
+        t.calls(|c| matches!(c, ConnectorCall::CreateCreative { .. })),
+        creatives
+    );
+
+    // A fix builds it again, and it starts with the campaign.
+    t.one_ad(1);
+    t.w.ads.push_set_status(Ok(()));
+    let agent_later = Ctx {
+        now: later,
+        ..a.clone()
+    };
+    let fixed = ads::campaign_move(
+        &t.w.d,
+        &agent_later,
+        input(json!({"campaign_id":c.id,"request_key":"fix-reel",
+            "move":{"kind":"fix_ad","ad":1,"with":t.ad("Reels, görsel"),
+                    "reason":"Görselle deneyelim"}})),
+    )
+    .await
+    .unwrap();
+    let ad = &fixed.built.as_ref().unwrap().ads[1];
+    assert!(ad.failed.is_none());
+    assert_eq!(ad.ad_id.as_deref(), Some("ad-1"));
+
+    // A campaign held for an added ad before this change: the watch moves the failure to the ad.
+    let held = t.running("held", 20_000, 1).await;
+    t.w.uow.edit(|s| {
+        let stored = s
+            .ads_campaigns
+            .iter_mut()
+            .find(|s| s.campaign.id == held.id)
+            .unwrap();
+        let plan = stored.campaign.plan.as_mut().unwrap();
+        let first = plan.ads[0].clone();
+        plan.ads.push(first);
+        let built = stored.campaign.built.as_mut().unwrap();
+        let mut extra = built.ads[0].clone();
+        extra.index = 1;
+        extra.ad_id = None;
+        extra.creative_id = None;
+        built.ads.push(extra);
+        built.failed = Some("creative: Instagram video must be uploaded to Facebook".into());
+    });
+    assert_eq!(Ads::state(&t.get(held.id).await), CampaignState::Held);
+    t.provider(&[("ad-0", ProviderAdStatus::Active, None)], vec![]);
+    t.provider(&[("ad-0", ProviderAdStatus::Active, None)], vec![]);
+    watch_all(&t.w.d, t.w.f.ws, later).await.unwrap();
+    let healed = t.get(held.id).await;
+    let built = healed.built.as_ref().unwrap();
+    assert!(built.failed.is_none());
+    assert!(built.ads[1].failed.is_some());
+    assert_ne!(Ads::state(&healed), CampaignState::Held);
+}

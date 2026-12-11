@@ -341,16 +341,28 @@ pub(crate) async fn creative(
     }))
 }
 
+/// The ad whose step is being taken, if any.
+fn ad_at(current: &std::sync::atomic::AtomicUsize) -> Option<usize> {
+    Some(current.load(std::sync::atomic::Ordering::Relaxed)).filter(|n| *n != usize::MAX)
+}
+
+/// The steps of one ad's build: a refusal for good in one of them is that ad's alone once the
+/// campaign runs.
+const AD_STEPS: [&str; 4] = ["image", "media", "creative", "ad"];
+
 /// What a provider failure means for the build: a refusal for good is recorded on the campaign
-/// (it then waits for a person); anything else leaves the build for the next run.
+/// (it then waits for a person), or, for the ad `ad` of a campaign that already runs, on that ad
+/// alone (the campaign runs on, and a fix replaces the ad); anything else leaves the build for
+/// the next run. Answers whether the build may go on with the other ads.
 async fn failed(
     d: &Deps,
     c: &AdCampaign,
     now: OffsetDateTime,
     provider: Provider,
     step: &str,
+    ad: Option<usize>,
     e: ConnectorError,
-) -> Result<(), AppError> {
+) -> Result<bool, AppError> {
     if matches!(
         e,
         ConnectorError::Permanent { .. }
@@ -358,6 +370,25 @@ async fn failed(
             | ConnectorError::Auth { .. }
     ) {
         let reason = format!("{step}: {}", failure::failure_reason(Some(provider), &e));
+        let live = c.built.as_ref().is_some_and(|b| b.activated_at.is_some());
+        if let Some(n) = ad.filter(|_| live && AD_STEPS.contains(&step)) {
+            record(
+                d,
+                c.workspace_id,
+                c.id,
+                now,
+                "ads.campaign.ad_build_failed",
+                move |c| {
+                    if let Some(made) = c.built.as_mut().and_then(|b| b.ads.get_mut(n)) {
+                        made.status = BuiltAdStatus::Disapproved;
+                        made.feedback = Some(reason.clone());
+                        made.failed = Some(reason);
+                    }
+                },
+            )
+            .await?;
+            return Ok(true);
+        }
         record(
             d,
             c.workspace_id,
@@ -372,7 +403,51 @@ async fn failed(
         )
         .await?;
     }
-    Ok(())
+    Ok(false)
+}
+
+/// A campaign that runs and was held because one added ad could not be built (before an added
+/// ad's failure was that ad's alone): the failure is moved to that ad and the campaign runs on.
+/// Answers whether it changed anything.
+pub(crate) async fn heal(d: &Deps, c: &AdCampaign, now: OffsetDateTime) -> Result<bool, AppError> {
+    let Some(built) = &c.built else {
+        return Ok(false);
+    };
+    let Some(reason) = built.failed.clone() else {
+        return Ok(false);
+    };
+    let ad_step = AD_STEPS
+        .iter()
+        .any(|step| reason.starts_with(&format!("{step}: ")));
+    let Some(n) = built
+        .ads
+        .iter()
+        .position(|ad| ad.ad_id.is_none() && ad.failed.is_none())
+    else {
+        return Ok(false);
+    };
+    if built.activated_at.is_none() || !ad_step {
+        return Ok(false);
+    }
+    record(
+        d,
+        c.workspace_id,
+        c.id,
+        now,
+        "ads.campaign.ad_build_failed",
+        move |c| {
+            if let Some(b) = c.built.as_mut() {
+                b.failed = None;
+                if let Some(made) = b.ads.get_mut(n) {
+                    made.status = BuiltAdStatus::Disapproved;
+                    made.feedback = Some(reason.clone());
+                    made.failed = Some(reason);
+                }
+            }
+        },
+    )
+    .await?;
+    Ok(true)
 }
 
 /// An object of `level` named `name`: the one already there, else a new one from `create`.
@@ -421,6 +496,8 @@ pub async fn run(d: &Deps, ws: WorkspaceId, id: Uuid, now: OffsetDateTime) -> Re
         let Some(a) = account(d, &c).await? else {
             return Ok(());
         };
+        // The ad whose step is being taken, if any: its refusal may be its own.
+        let current = std::sync::atomic::AtomicUsize::new(usize::MAX);
         let step: Result<bool, (&str, ConnectorError)> = async {
             // 1. The campaign, with its total budget: the provider's own hard limit (B32).
             let Some(campaign_id) = built.campaign_id.clone() else {
@@ -551,6 +628,10 @@ pub async fn run(d: &Deps, ws: WorkspaceId, id: Uuid, now: OffsetDateTime) -> Re
             let shows_image = platform::rules(built.platform).image;
             for (n, made) in built.ads.iter().enumerate() {
                 let Some(ad) = plan.ads.get(n) else { continue };
+                if made.failed.is_some() {
+                    continue;
+                }
+                current.store(n, std::sync::atomic::Ordering::Relaxed);
                 if ad.format == AdFormat::Image
                     && shows_image
                     && !ad.material_ids.is_empty()
@@ -633,7 +714,12 @@ pub async fn run(d: &Deps, ws: WorkspaceId, id: Uuid, now: OffsetDateTime) -> Re
         match step {
             Ok(true) => continue,
             Ok(false) => break,
-            Err((step, e)) => return failed(d, &c, now, a.provider, step, e).await,
+            Err((step, e)) => {
+                if failed(d, &c, now, a.provider, step, ad_at(&current), e).await? {
+                    continue;
+                }
+                return Ok(());
+            }
         }
     }
     activate(d, ws, id, now).await
@@ -1034,7 +1120,8 @@ pub(crate) async fn activate(
             .set_status(&a.credential, entity, AdStatus::Active)
             .await
         {
-            return failed(d, &c, now, a.provider, "activation", e).await;
+            failed(d, &c, now, a.provider, "activation", None, e).await?;
+            return Ok(());
         }
     }
     record(d, ws, id, now, "ads.campaign.activated", move |c| {
