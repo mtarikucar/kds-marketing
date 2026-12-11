@@ -449,32 +449,18 @@ fn instagram_video_title(media: &str) -> String {
 }
 
 /// An Instagram video post (a Reel) as a video of the ad account: its video id, its cover and
-/// the post's caption; `None` for a post that is not a video, or that Meta does not show to the
-/// ad account's token (then the post itself is run as before). The video is copied once: a copy
+/// the post's caption. `source` is the post's video as the Instagram account's own connection
+/// read it (the ad account's token may not read the post). The video is copied once: a copy
 /// made before is found by its title. A copy Meta is still processing is `Transient`.
 async fn instagram_video(
     c: &MetaConnector,
     cred: &Credential,
     public: &Value,
     media: &str,
-) -> Result<Option<(String, Option<String>, String)>, ConnectorError> {
+    source: &SourceVideo,
+) -> Result<(String, Option<String>, String), ConnectorError> {
     let app = c.ads_app()?;
     let token = ads_token(cred)?;
-    let Ok(post) = c
-        .graph_get(
-            &app,
-            token,
-            &[node(media)?],
-            &[("fields", "media_type,media_url,caption")],
-        )
-        .await
-    else {
-        return Ok(None);
-    };
-    if post["media_type"].as_str() != Some("VIDEO") {
-        return Ok(None);
-    }
-    let caption = text(&post["caption"]).unwrap_or_default();
     let title = instagram_video_title(media);
     let videos = c
         .graph_get(
@@ -492,12 +478,7 @@ async fn instagram_video(
     let video = match found {
         Some(id) => id,
         None => {
-            let url = text(&post["media_url"])
-                .and_then(|u| url::Url::parse(&u).ok())
-                .ok_or_else(|| {
-                    ConnectorError::permanent("Meta gives no address for the Instagram video")
-                })?;
-            if url.scheme() != "https" {
+            if source.url.scheme() != "https" {
                 return Err(ConnectorError::permanent(
                     "an ad video is fetched over https",
                 ));
@@ -508,14 +489,14 @@ async fn instagram_video(
                     token,
                     &[&act(public)?, "advideos"],
                     &[],
-                    json!({"name":title,"title":title,"file_url":url.as_str()}),
+                    json!({"name":title,"title":title,"file_url":source.url.as_str()}),
                 )
                 .await?;
             created_id(&row)?
         }
     };
     let cover = video_ready(c, cred, &video).await?;
-    Ok(Some((video, cover, caption)))
+    Ok((video, cover, source.caption.clone()))
 }
 
 /// A video's cover: what Meta made of it when no cover image was given (its preferred
@@ -727,6 +708,7 @@ async fn creative_body(
         CreativeFormat::ExistingPost {
             instagram_media_id,
             page_post_id,
+            source_video,
             ..
         } => {
             let mut body = match (instagram_media_id, page_post_id) {
@@ -735,9 +717,11 @@ async fn creative_body(
                     let ig = spec.instagram_user_id.as_deref().ok_or_else(|| {
                         ConnectorError::permanent("an Instagram post's ad needs its account")
                     })?;
-                    let copied = match account {
-                        Some(public) => instagram_video(c, cred, public, media).await?,
-                        None => None,
+                    let copied = match (account, source_video) {
+                        (Some(public), Some(source)) => {
+                            Some(instagram_video(c, cred, public, media, source).await?)
+                        }
+                        _ => None,
                     };
                     if let Some((video, cover, caption)) = copied {
                         // Meta runs an Instagram-only video post only once it is on Facebook

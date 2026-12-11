@@ -2683,7 +2683,8 @@ async fn a_tiktok_campaign_runs_a_video_a_carousel_and_a_spark_ad() {
         CreativeFormat::ExistingPost {
             instagram_media_id: None,
             page_post_id: None,
-            post_id: Some("7350000000000000001".into())
+            post_id: Some("7350000000000000001".into()),
+            source_video: None,
         }
     );
 }
@@ -3059,7 +3060,8 @@ async fn a_meta_campaign_runs_a_video_a_carousel_and_a_published_reel() {
         CreativeFormat::ExistingPost {
             instagram_media_id: Some("18000000000000001".into()),
             page_post_id: None,
-            post_id: None
+            post_id: None,
+            source_video: None,
         }
     );
     // The Reel speaks as the Instagram account that published it.

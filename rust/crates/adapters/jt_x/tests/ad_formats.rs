@@ -132,6 +132,7 @@ fn existing(post: Option<&str>) -> CreativeFormat {
         instagram_media_id: None,
         page_post_id: None,
         post_id: post.map(str::to_owned),
+        source_video: None,
     }
 }
 

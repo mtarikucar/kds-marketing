@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 use jt_app::ports::connectors::{
     Media, OWN_POST_METRICS, OwnPost, OwnPostKind, OwnPostsPage, OwnPostsQuery, Unavailable,
 };
-use jt_app::ports::connectors::{OwnershipCheck, PostImage};
+use jt_app::ports::connectors::{OwnershipCheck, PostImage, SourceVideo};
 use jt_connector::{ConnectorError, Credential};
 use serde_json::Value;
 use url::Url;
@@ -421,6 +421,45 @@ pub(crate) async fn own_post_image(
         mime: mime.to_owned(),
         data,
     })))
+}
+
+/// The fields read for a post's video.
+const VIDEO_FIELDS: &str = "media_type,media_url,caption,owner{id},username";
+
+/// The video of post `post_id` and its caption, read now; `None` for a kind that is not
+/// Instagram, a post that is not a video or one that is not the account's own.
+pub(crate) async fn own_post_video(
+    connector: &MetaConnector,
+    cred: &Credential,
+    public: &Value,
+    post_id: &str,
+) -> Result<Option<SourceVideo>, ConnectorError> {
+    let Some(via) = via(cred, public)? else {
+        return Ok(None);
+    };
+    let answer = via
+        .get(connector, &[node(post_id)?], &[("fields", VIDEO_FIELDS)])
+        .await?;
+    if ownership(&answer, &Identity::stored(public)).is_err() {
+        let live = identity(connector, via, public).await?;
+        if ownership(&answer, &live).is_err() {
+            return Ok(None);
+        }
+    }
+    if answer["media_type"].as_str() != Some("VIDEO") {
+        return Ok(None);
+    }
+    let Some(url) = answer["media_url"]
+        .as_str()
+        .and_then(|u| Url::parse(u).ok())
+        .filter(|u| u.scheme() == "https")
+    else {
+        return Ok(None);
+    };
+    Ok(Some(SourceVideo {
+        url,
+        caption: answer["caption"].as_str().unwrap_or_default().to_owned(),
+    }))
 }
 
 #[cfg(test)]
