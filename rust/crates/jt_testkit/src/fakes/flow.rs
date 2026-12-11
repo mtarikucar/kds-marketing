@@ -149,6 +149,28 @@ impl FlowRepo for MemTenant {
         Ok(out)
     }
 
+    async fn produced_counts(
+        &mut self,
+        since: time::OffsetDateTime,
+    ) -> Result<Vec<WaitingCount>, AppError> {
+        let mut out: Vec<WaitingCount> = Vec::new();
+        for r in self.flow_records().filter(|r| r.created_at >= since) {
+            match out
+                .iter_mut()
+                .find(|c| c.producer == r.producer && c.kind == r.kind)
+            {
+                Some(c) => c.count += 1,
+                None => out.push(WaitingCount {
+                    producer: r.producer.clone(),
+                    kind: r.kind.clone(),
+                    count: 1,
+                }),
+            }
+        }
+        out.sort_by(|a, b| a.producer.cmp(&b.producer).then(a.kind.cmp(&b.kind)));
+        Ok(out)
+    }
+
     async fn produced(
         &mut self,
         producer: &str,

@@ -4082,13 +4082,13 @@ async fn an_instagram_echo_answers_the_customer_only_when_a_person_wrote_it() {
     }
 }
 
-/// A customer's message is an engagement for the workspace's own module that takes them, and
-/// nothing is written while no module does.
+/// A customer's message is an engagement record, which the workspace's own module that takes
+/// them finds in its inbox (and which the map counts, taken or not).
 #[tokio::test]
 async fn an_inbound_message_reaches_an_own_module_that_takes_engagements() {
     use jt_app::usecases::modules::{self, Blueprint, InstallInput};
     let (w, c) = first().await;
-    assert!(w.uow.snapshot().flow.records.is_empty());
+    let before = w.uow.snapshot().flow.records.len();
     modules::install(
         &w.deps,
         &w.owner_ctx,
@@ -4111,8 +4111,8 @@ async fn an_inbound_message_reaches_an_own_module_that_takes_engagements() {
     .unwrap();
     next(&w, c).await;
     let records = w.uow.snapshot().flow.records;
-    assert_eq!(records.len(), 1, "{records:?}");
-    let (ws, row) = &records[0];
+    assert_eq!(records.len(), before + 1, "{records:?}");
+    let (ws, row) = records.last().unwrap();
     assert_eq!(*ws, w.ws);
     assert_eq!(
         (row.kind.as_str(), row.producer.as_str()),
@@ -4127,5 +4127,5 @@ async fn an_inbound_message_reaches_an_own_module_that_takes_engagements() {
     );
     // The same event again writes nothing more.
     next(&w, c).await;
-    assert_eq!(w.uow.snapshot().flow.records.len(), 1);
+    assert_eq!(w.uow.snapshot().flow.records.len(), before + 1);
 }

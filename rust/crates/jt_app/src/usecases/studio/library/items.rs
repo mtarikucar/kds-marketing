@@ -717,6 +717,22 @@ pub async fn material_add(
         json!({}),
     )
     .await?;
+    crate::usecases::flow::put_builtin(
+        r.as_mut(),
+        ctx,
+        "materials",
+        crate::usecases::flow::kind::MATERIAL,
+        &format!("material:{}", material.id),
+        if material.title.trim().is_empty() {
+            "Yeni materyal"
+        } else {
+            &material.title
+        },
+        &material.mime,
+        Some("/materials".into()),
+        json!({"material_id": material.id, "mime": material.mime}),
+    )
+    .await?;
     let olays = r.studio_materials().list_olays().await?;
     let out = MaterialAddOut {
         olay_suggestions: material

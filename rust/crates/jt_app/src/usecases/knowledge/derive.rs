@@ -176,6 +176,21 @@ pub async fn frame_apply(
     r.studio()
         .request_receipt(FRAME_APPLY, &key, &payload, &stored)
         .await?;
+    if out.applied {
+        let number = out.number;
+        crate::usecases::flow::put_builtin(
+            r.as_mut(),
+            ctx,
+            "strategy",
+            crate::usecases::flow::kind::KNOWLEDGE,
+            &format!("frame:{number}"),
+            &format!("Bilgi bankası çerçevesi {number}"),
+            &format!("{} konu", out.topics.len()),
+            Some("/knowledge".into()),
+            serde_json::json!({"frame": number, "topics": out.topics.len()}),
+        )
+        .await?;
+    }
     r.commit().await?;
     Ok(out)
 }

@@ -1078,8 +1078,8 @@ async fn a_delivery_held_by_its_material_is_never_released() {
     assert_eq!(back.state(w.ctx.now), AreaState::Queued);
 }
 
-/// A claim carries what feeds the production: the recent trends and what the workspace's own
-/// modules sent to content.
+/// A claim carries what feeds the production: the recent trends and the ideas the workspace's
+/// own modules sent to content.
 #[tokio::test]
 async fn a_claim_carries_the_recent_trends_and_the_records_sent_to_content() {
     use jt_app::usecases::{flow, modules, studio::trends};
@@ -1103,18 +1103,18 @@ async fn a_claim_carries_the_recent_trends_and_the_records_sent_to_content() {
     modules::install(
         &w.d,
         &owner,
-        "trend-radar",
+        "idea-lab",
         modules::InstallInput {
             blueprint: Some(modules::Blueprint {
-                id: "trend-radar".into(),
-                name: "Trend radarı".into(),
+                id: "idea-lab".into(),
+                name: "Fikir atölyesi".into(),
                 description: String::new(),
                 version: "1".into(),
                 requirements: vec![],
                 workflow: vec![],
                 builtin: false,
                 consumes: vec![],
-                produces: vec!["trend".into()],
+                produces: vec!["idea".into()],
             }),
         },
     )
@@ -1123,7 +1123,7 @@ async fn a_claim_carries_the_recent_trends_and_the_records_sent_to_content() {
     let sent = flow::emit(
         &w.d,
         &owner,
-        input(json!({"module_id":"trend-radar","kind":"trend","title":"#figur iki katına çıktı","request_key":"t1"})),
+        input(json!({"module_id":"idea-lab","kind":"idea","title":"#figur iki katına çıktı","request_key":"t1"})),
     )
     .await
     .unwrap();

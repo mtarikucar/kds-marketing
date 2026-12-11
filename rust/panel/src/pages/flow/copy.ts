@@ -13,7 +13,10 @@ const tr = {
   needsConnection: 'Bağlantı gerekiyor', builtin: 'Hazır modül', own: 'Kendi modülün', ownShort: 'SENİN',
   legendNative: 'Hazır modüller arası akış', legendShared: 'Kendi modülünle ortak kayıtlar üzerinden akış',
   legendMaybe: 'Eklenirse bağlanır', legendUnfed: 'Beslenmeyen girdi',
-  legendHow: 'Bir modülün ürettiği tür, o türü alan her modüle kendiliğinden bağlanır.',
+  legendHow: 'Bir modülün ürettiği tür, o türü alan her modüle kendiliğinden bağlanır. Oklardaki sayı son 7 günde gerçekten geçen kayıtlardır.',
+  legendStalled: 'Son 7 günde hiçbir şey geçmedi',
+  stalledTitle: 'Son 7 günde akmayanlar', stalledLine: (from: string, to: string, kind: string) => `${from} → ${to}: ${kind} geçmedi`,
+  movedN: (n: number) => n ? `7 günde ${n}` : '7 günde yok', notCounted: 'Bu yol henüz sayılmıyor',
   pickTitle: 'Bir modül seç', pickBody: 'Ne aldığını, ne ürettiğini ve nerede bir şeyin beklediğini görmek için haritada bir modüle tıkla.',
   brokenTitle: 'Beslenmeyen girdiler',
   unfedLine: (module: string, kind: string) => `${module}: ${kind} alıyor ama hiçbir modül üretmiyor`,
@@ -39,6 +42,12 @@ const tr = {
   viewOnMap: 'Haritada gör',
   save: 'Kaydet', cancel: 'Vazgeç', edit: 'Değiştir',
   consumesHint: 'Bu modüle hangi kayıtlar gelsin?', producesHint: 'Bu modül hangi kayıtları üretir?',
+  runner: 'Bağlı araç çalıştırsın', runnerBody: 'Bekleyen her kayıt beş dakikada bir bağlı MCP aracına gönderilir; cevabı bu modülün kaydı olur.',
+  runnerNoTool: 'Önce Bağlantılar\'dan bir MCP aracı bağla (tür: Kendi aracın).', runnerTool: 'Bağlantı', runnerToolName: 'Aracın adı',
+  runnerProduces: 'Cevap ne olarak kaydedilsin?', runnerNothing: 'Kaydedilmesin', runnerArgs: 'Argümanlar (JSON, isteğe bağlı)',
+  runnerArgsHint: '{{title}}, {{summary}}, {{data}} gibi alanlar kaydın değeriyle doldurulur. Boş bırakırsan başlık, özet, tür ve veri gider.',
+  runnerArgsBad: 'Argümanlar bir JSON nesnesi olmalı.', runnerOn: 'Açık', runnerSaved: 'Çalıştırıcı kaydedildi.',
+  runnerActive: (tool: string, name: string) => `${name} üzerinden ${tool} çalışıyor.`, runnerOff: (tool: string) => `${tool} kapalı.`,
 };
 
 const en: typeof tr = {
@@ -50,7 +59,10 @@ const en: typeof tr = {
   needsConnection: 'Needs a connection', builtin: 'Built-in module', own: 'Your module', ownShort: 'YOURS',
   legendNative: 'Flow between built-in modules', legendShared: 'Flow through shared records with your module',
   legendMaybe: 'Connects once added', legendUnfed: 'Input nothing feeds',
-  legendHow: 'A kind one module produces connects by itself to every module that takes it.',
+  legendHow: 'A kind one module produces connects by itself to every module that takes it. The numbers on the arrows are the records that really went along them in the last 7 days.',
+  legendStalled: 'Nothing went along it in the last 7 days',
+  stalledTitle: 'Not moving in the last 7 days', stalledLine: (from: string, to: string, kind: string) => `${from} → ${to}: no ${kind}`,
+  movedN: (n: number) => n ? `${n} in 7 days` : 'none in 7 days', notCounted: 'This path is not counted yet',
   pickTitle: 'Pick a module', pickBody: 'Click a module on the map to see what it takes, what it produces and where something waits.',
   brokenTitle: 'Inputs nothing feeds',
   unfedLine: (module: string, kind: string) => `${module} takes ${kind} but no module produces it`,
@@ -75,6 +87,12 @@ const en: typeof tr = {
   viewOnMap: 'See on the map',
   save: 'Save', cancel: 'Cancel', edit: 'Change',
   consumesHint: 'Which records should come to this module?', producesHint: 'Which records does this module produce?',
+  runner: 'Let a connected tool run it', runnerBody: 'Every five minutes each waiting record is sent to a connected MCP tool; its answer becomes this module\'s record.',
+  runnerNoTool: 'First connect an MCP tool under Connections (kind: Your own tool).', runnerTool: 'Connection', runnerToolName: 'Tool name',
+  runnerProduces: 'Save the answer as', runnerNothing: 'Do not save', runnerArgs: 'Arguments (JSON, optional)',
+  runnerArgsHint: 'Fields such as {{title}}, {{summary}}, {{data}} are filled from the record. Left empty: title, summary, kind and data are sent.',
+  runnerArgsBad: 'The arguments must be a JSON object.', runnerOn: 'On', runnerSaved: 'Runner saved.',
+  runnerActive: (tool: string, name: string) => `${tool} runs through ${name}.`, runnerOff: (tool: string) => `${tool} is off.`,
 };
 
 export type FlowCopy = typeof tr;

@@ -137,6 +137,27 @@ async fn tiktok_and_linkedin_counter_names_are_read() {
     assert_eq!(m.raw_metrics["impressions"], Some(100));
     assert_eq!(m.raw_metrics["engagements"], Some(20));
 }
+/// Meta no longer gives Instagram media impressions nor Facebook post impressions: the
+/// accounts reached stand for them, so the post's counters still teach the planner.
+#[tokio::test]
+async fn instagram_and_facebook_reach_stands_for_impressions() {
+    let (mut w, c) = published().await;
+    w.d.clock = Arc::new(FixedClock(FIXED_NOW + Duration::days(1)));
+    c.push_post_metrics(Ok(PostMetrics {
+        metrics: [
+            ("reach".into(), 42),
+            ("likes".into(), 6),
+            ("total_interactions".into(), 6),
+        ]
+        .into(),
+    }));
+    assert_eq!(measure_due(&w.d, w.f.ws).await.unwrap(), 1);
+    let s = w.uow.snapshot();
+    let m = &s.studio.measurements[0];
+    assert_eq!(m.status, jt_studio::MeasurementStatus::Complete);
+    assert_eq!(m.raw_metrics["impressions"], Some(42));
+    assert_eq!(m.raw_metrics["engagements"], Some(6));
+}
 #[tokio::test]
 async fn late_24h_read_cannot_replace_7d_reward() {
     let (mut w, c) = published().await;

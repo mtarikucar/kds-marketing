@@ -538,6 +538,14 @@ impl Connector for McpClient {
                 ConnectorError::permanent("the shop's endpoint or workspace is missing or invalid"),
             );
         };
+        // A tool of the workspace's own (`tool_mcp`) is reached when it lists its tools; a
+        // shop when it lists its order tool.
+        if public.get("kind_key").and_then(Value::as_str) == Some("tool_mcp") {
+            return match self.list_tools(ws, &endpoint, cred).await {
+                Ok(_) => ProbeResult::success(latency(), json!({ "account_id": raw })),
+                Err(e) => ProbeResult::failure(latency(), probe_error(e)),
+            };
+        }
         let tool = public
             .get("order")
             .and_then(|o| o.get("tool"))

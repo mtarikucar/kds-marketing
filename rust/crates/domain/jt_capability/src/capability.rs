@@ -289,6 +289,7 @@ pub const RESERVED_PUBLIC_KEYS: &[&str] = &[
     "provider",
     "reconnect_required",
     "recording_allowed",
+    "runner",
 ];
 
 /// `Ok` unless a top-level key of `connector_public` is one of [`RESERVED_PUBLIC_KEYS`] (by its

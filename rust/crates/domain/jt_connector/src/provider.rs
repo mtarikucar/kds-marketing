@@ -116,7 +116,7 @@ impl Provider {
             Provider::Tiktok => TIKTOK_KINDS,
             Provider::Linkedin => LINKEDIN_KINDS,
             Provider::Google => &["google_ads"],
-            Provider::Mcp => &["shop_mcp"],
+            Provider::Mcp => &["shop_mcp", "tool_mcp"],
         }
     }
 }
