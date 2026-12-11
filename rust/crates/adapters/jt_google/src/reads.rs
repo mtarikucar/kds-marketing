@@ -117,10 +117,82 @@ pub(crate) async fn campaign_state(
             })
         })
         .collect::<Result<Vec<_>, ConnectorError>>()?;
+    let ads = if ads.is_empty() {
+        // A Performance Max campaign has no ads: its asset group is what Jeeta built as the ad.
+        let rows = c
+            .search(
+                &token,
+                &customer,
+                &format!(
+                    "SELECT asset_group.resource_name, asset_group.status, \
+                     asset_group.primary_status, asset_group.primary_status_reasons FROM \
+                     asset_group WHERE campaign.resource_name = '{campaign}' AND \
+                     asset_group.status != 'REMOVED'"
+                ),
+            )
+            .await?;
+        rows.iter()
+            .map(|row| {
+                let group = &row["assetGroup"];
+                let ad_id = text(&group["resourceName"])
+                    .ok_or_else(|| missing("asset group resource name"))?;
+                owned(&ad_id, Entity::AssetGroup, &customer)?;
+                Ok(ProviderAd {
+                    name: ad_id.clone(),
+                    ad_id,
+                    status: group_status(group),
+                    feedback: group_feedback(group),
+                })
+            })
+            .collect::<Result<Vec<_>, ConnectorError>>()?
+    } else {
+        ads
+    };
     Ok(CampaignProviderState {
         campaign: status,
         ads,
     })
+}
+
+/// How a Performance Max asset group stands: Google's verdict on it first, then its switch.
+fn group_status(group: &Value) -> ProviderAdStatus {
+    match (
+        group["status"].as_str().unwrap_or_default(),
+        group["primaryStatus"].as_str().unwrap_or_default(),
+    ) {
+        (_, "NOT_ELIGIBLE") => ProviderAdStatus::Disapproved,
+        ("PAUSED", _) | (_, "PAUSED") => ProviderAdStatus::Paused,
+        ("REMOVED", _) | (_, "REMOVED") => ProviderAdStatus::Archived,
+        ("ENABLED", "PENDING") => ProviderAdStatus::InReview,
+        ("ENABLED", _) => ProviderAdStatus::Active,
+        (other, _) => ProviderAdStatus::Other(other.to_owned()),
+    }
+}
+
+/// The reasons Google gives for an asset group's state, when it gives any.
+fn group_feedback(group: &Value) -> Option<String> {
+    let reasons: Vec<&str> = group["primaryStatusReasons"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|r| !r.trim().is_empty())
+        .collect();
+    (!reasons.is_empty()).then(|| reasons.join(", "))
+}
+
+/// Conversions Google gives for a day (a fractional count, as Google shares credit between
+/// ads): the whole ones; `None` when the row carries none.
+fn conversions(metrics: &Value) -> Result<Option<i64>, ConnectorError> {
+    match &metrics["conversions"] {
+        Value::Null => Ok(None),
+        value => value
+            .as_f64()
+            .or_else(|| value.as_str().and_then(|s| s.parse().ok()))
+            .filter(|n| n.is_finite() && *n >= 0.0)
+            .map(|n| Some(n.floor() as i64))
+            .ok_or_else(|| ConnectorError::permanent("Google's conversions are not a count")),
+    }
 }
 
 /// A count Google gives for a day; `None` when the row carries none (never zero for it).
@@ -145,11 +217,15 @@ pub(crate) async fn ad_days(
 ) -> Result<Vec<AdDay>, ConnectorError> {
     let customer = account_of(public)?;
     let campaign = owned(campaign_id, Entity::Campaign, &customer)?;
-    if objective != AdObjective::Traffic {
-        return Err(ConnectorError::permanent(
-            "a Google search campaign brings visits to a website only",
-        ));
-    }
+    let sales = match objective {
+        AdObjective::Traffic => false,
+        AdObjective::Sales(_) => true,
+        _ => {
+            return Err(ConnectorError::permanent(
+                "a Google campaign brings website visits or conversions only",
+            ));
+        }
+    };
     // Google's day is the account's own: one day more on each side loses none of them.
     let (since, until) = (
         since.previous_day().unwrap_or(since),
@@ -160,24 +236,27 @@ pub(crate) async fn ad_days(
             .map_err(|_| ConnectorError::permanent("the day cannot be written"))
     };
     let token = c.access_token(cred).await?;
-    let rows = c
-        .search(
-            &token,
-            &customer,
-            &format!(
-                "SELECT customer.currency_code, ad_group_ad.resource_name, segments.date, \
-                 metrics.impressions, metrics.clicks, metrics.cost_micros FROM ad_group_ad WHERE \
-                 campaign.resource_name = '{campaign}' AND segments.date BETWEEN '{}' AND '{}'",
-                day(since)?,
-                day(until)?
-            ),
+    let (since, until) = (day(since)?, day(until)?);
+    let query = |from: &str| {
+        format!(
+            "SELECT customer.currency_code, {from}.resource_name, segments.date, \
+             metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM \
+             {from} WHERE campaign.resource_name = '{campaign}' AND segments.date BETWEEN \
+             '{since}' AND '{until}'"
         )
-        .await?;
+    };
+    let mut rows = c.search(&token, &customer, &query("ad_group_ad")).await?;
+    let mut entity = (Entity::Ad, "adGroupAd");
+    if rows.is_empty() {
+        // A Performance Max campaign reports by asset group, the "ad" Jeeta built for it.
+        rows = c.search(&token, &customer, &query("asset_group")).await?;
+        entity = (Entity::AssetGroup, "assetGroup");
+    }
     rows.iter()
         .map(|row| {
-            let ad_id = text(&row["adGroupAd"]["resourceName"])
-                .ok_or_else(|| missing("ad resource name"))?;
-            owned(&ad_id, Entity::Ad, &customer)?;
+            let ad_id =
+                text(&row[entity.1]["resourceName"]).ok_or_else(|| missing("ad resource name"))?;
+            owned(&ad_id, entity.0, &customer)?;
             let day = row["segments"]["date"]
                 .as_str()
                 .and_then(|date| Date::parse(date, DAY).ok())
@@ -196,8 +275,8 @@ pub(crate) async fn ad_days(
                 spend_minor,
                 impressions: count(metrics, "impressions")?,
                 clicks,
-                // What a search campaign is for here is the visit: a click on the ad.
-                results: clicks,
+                // A visit is a click on the ad; a sale is a conversion the account counts.
+                results: if sales { conversions(metrics)? } else { clicks },
             })
         })
         .collect()

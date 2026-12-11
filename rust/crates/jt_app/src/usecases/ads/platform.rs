@@ -110,6 +110,12 @@ pub struct PlatformRules {
     /// name, what it says is the only thing it is known by: the build finds an ad it already
     /// made by its texts, and two ads saying the same could not be told apart.
     pub distinct_ads: bool,
+    /// The most images an image ad shows (Google's Demand Gen and Performance Max take several;
+    /// everywhere else one).
+    pub max_images: usize,
+    /// Whether an ad may carry a business name, a logo and long headlines (Google's Demand Gen
+    /// and Performance Max).
+    pub brand: bool,
 }
 
 /// The calls to action every image platform's list is drawn from.
@@ -204,8 +210,16 @@ pub const META_PLATFORMS: &[&str] = &[
     "threads",
 ];
 
-const IMAGE_ONLY: &[AdFormat] = &[AdFormat::Image];
-const LINK_ONLY: &[AdResult] = &[AdResult::LinkClick];
+/// The platforms Google's Demand Gen ads may be placed on (its channel controls).
+pub const GOOGLE_PLATFORMS: &[&str] = &[
+    "youtube_in_stream",
+    "youtube_in_feed",
+    "youtube_shorts",
+    "discover",
+    "gmail",
+    "display",
+    "maps",
+];
 
 /// The apps a TikTok ad group may run in: TikTok itself, Pangle (TikTok's network of other apps)
 /// and the Global App Bundle.
@@ -273,44 +287,62 @@ const META: PlatformRules = PlatformRules {
     one_format: false,
     preview: true,
     distinct_ads: false,
+    max_images: 1,
+    brand: false,
 };
 
-/// Google: a responsive search ad (B68). No image and no Page; three to 15 headlines and two to
-/// four descriptions
-/// (<https://developers.google.com/google-ads/api/docs/responsive-search-ads/overview>), a
-/// headline at most 30 characters and a description at most 90
-/// (<https://support.google.com/google-ads/answer/7684791>); the audience is the searches the
+/// Google: three kinds of campaign (`campaign_type`), each with a total budget Google never
+/// exceeds (<https://support.google.com/google-ads/answer/15137812>: search, Demand Gen and
+/// Performance Max take one; a Display campaign does not, and Video campaigns cannot be made
+/// through the API at all, <https://developers.google.com/google-ads/api/docs/video/overview>,
+/// so YouTube is reached through Demand Gen's channels). Read 2026-12-11.
+///
+/// A **search** ad (B68): no image and no Page; three to 15 headlines of at most 30 characters
+/// and two to four descriptions of at most 90
+/// (<https://developers.google.com/google-ads/api/docs/responsive-search-ads/overview>,
+/// <https://support.google.com/google-ads/answer/7684791>); the audience is the searches the
 /// keywords match, in the plan's countries; a keyword is "at most 80 characters and 10 words"
-/// (<https://developers.google.com/google-ads/api/reference/rpc/v26/KeywordInfo>). A campaign with
-/// a total budget runs 3 to 90 days
-/// (<https://developers.google.com/google-ads/api/docs/campaigns/budgets/create-budgets>), and
-/// Google never charges more than that total (<https://support.google.com/google-ads/answer/10486938>).
-/// All read 2026-11-11. The adapter gives Google whole days in the account's time zone (the day
-/// of the start from midnight, the day of the end to midnight), which can span a day more than
+/// (<https://developers.google.com/google-ads/api/reference/rpc/v26/KeywordInfo>). An ad has no
+/// name at Google, so no two ads of a campaign may say the same (`distinct_ads`).
+///
+/// A **Demand Gen** ad (YouTube in-stream, in-feed and Shorts, Discover, Gmail, the Display
+/// Network, Maps: <https://developers.google.com/google-ads/api/docs/demand-gen/create-campaign>)
+/// is a brand ad: a business name of at most 25 characters and a 1:1 logo, then 1 to 20 images
+/// of 1.91:1, 1:1 or 4:5 with 1 to 5 headlines and descriptions (a multi-asset ad), 2 to 10
+/// carousel cards with a headline and a description, or a video (uploaded to YouTube through
+/// Google Ads, `video_by_bytes`) with long headlines too. A **Performance Max** campaign
+/// (conversions only) is one asset group per ad: 3 to 15 headlines, 1 to 5 long headlines, 2 to
+/// 5 descriptions, the business name, the logo, at least one 1.91:1 and one 1:1 image, and an
+/// optional video.
+///
+/// A campaign with a total budget runs 3 to 90 days
+/// (<https://developers.google.com/google-ads/api/docs/campaigns/budgets/create-budgets>). The
+/// adapter gives Google whole days in the account's time zone, which can span a day more than
 /// the campaign runs: so the longest run here is 89 days, and the shortest, 72 hours, always
-/// spans at least Google's three days. An ad has no name at Google, so no two ads of a campaign
-/// may say the same (`distinct_ads`).
+/// spans at least Google's three days.
 const GOOGLE: PlatformRules = PlatformRules {
     platform: AdsPlatform::Google,
     account_kind: "google_ads",
     page_kind: None,
     instagram: false,
-    image: false,
-    image_types: &[],
+    image: true,
+    image_types: &["image/jpeg", "image/png", "image/gif"],
     no_emoji: false,
     no_link: false,
     primary_text: None,
-    headline: None,
-    description: None,
-    calls_to_action: &[],
+    // A carousel's own headline.
+    headline: Some(40),
+    // A carousel's own description.
+    description: Some(90),
+    calls_to_action: BASIC_CALLS_TO_ACTION,
     headlines: Some(TextList {
-        min: 3,
+        min: 1,
         max: 15,
         chars: 30,
     }),
     descriptions: Some(TextList {
-        min: 2,
-        max: 4,
+        min: 1,
+        max: 5,
         chars: 90,
     }),
     keywords: Some(TextList {
@@ -322,28 +354,36 @@ const GOOGLE: PlatformRules = PlatformRules {
     audience_age_and_gender: false,
     audience_places_and_interests: false,
     broad_audience: false,
-    placements: false,
+    placements: true,
     min_run_hours: 72,
     max_run_days: 89,
     hard_budget_cap: true,
     watch_minutes: 60,
-    formats: IMAGE_ONLY,
-    results: LINK_ONLY,
-    video_types: &[],
-    cards: (0, 0),
+    formats: &[AdFormat::Image, AdFormat::Video, AdFormat::Carousel],
+    results: &[AdResult::LinkClick, AdResult::Conversions],
+    video_types: &[
+        "video/mp4",
+        "video/quicktime",
+        "video/mpeg",
+        "video/x-msvideo",
+        "video/webm",
+    ],
+    cards: (2, 10),
     positions: false,
     audience_more: false,
     bidding_and_schedule: false,
-    platform_names: &[],
+    platform_names: GOOGLE_PLATFORMS,
     post_kinds: &[],
     card_videos: false,
     card_links: false,
-    video_by_bytes: false,
-    card_headline: None,
+    video_by_bytes: true,
+    card_headline: Some(40),
     video_thumbnail: false,
     one_format: false,
     preview: false,
     distinct_ads: true,
+    max_images: 20,
+    brand: true,
 };
 
 /// The calls to action a LinkedIn ad takes: those of Jeeta's list LinkedIn has a button for
@@ -426,6 +466,8 @@ const LINKEDIN: PlatformRules = PlatformRules {
     one_format: true,
     preview: false,
     distinct_ads: false,
+    max_images: 1,
+    brand: false,
 };
 
 /// TikTok: an image (a one-image carousel: a single image alone is not a format of TikTok's own
@@ -502,6 +544,8 @@ const TIKTOK: PlatformRules = PlatformRules {
     one_format: false,
     preview: false,
     distinct_ads: false,
+    max_images: 1,
+    brand: false,
 };
 
 /// X: a promoted-only post of the ads account's own X user that carries a website card (design
@@ -569,6 +613,8 @@ const X: PlatformRules = PlatformRules {
     one_format: false,
     preview: false,
     distinct_ads: false,
+    max_images: 1,
+    brand: false,
 };
 
 /// Whether `text` carries a link written out: an `http://` or `https://` address, or a word

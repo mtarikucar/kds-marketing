@@ -405,7 +405,14 @@ fn platform_name(p: AdPlatform) -> &'static str {
         | AdPlatform::Pangle
         | AdPlatform::GlobalAppBundle
         | AdPlatform::Linkedin
-        | AdPlatform::LinkedinAudienceNetwork => "facebook",
+        | AdPlatform::LinkedinAudienceNetwork
+        | AdPlatform::YoutubeInStream
+        | AdPlatform::YoutubeInFeed
+        | AdPlatform::YoutubeShorts
+        | AdPlatform::Discover
+        | AdPlatform::Gmail
+        | AdPlatform::Display
+        | AdPlatform::Maps => "facebook",
     }
 }
 
@@ -434,6 +441,81 @@ pub(crate) async fn upload_video(
         )
         .await?;
     created_id(&row)
+}
+
+/// The title under which an Instagram post's video is kept among the ad account's videos.
+fn instagram_video_title(media: &str) -> String {
+    format!("jeeta-ig-{media}")
+}
+
+/// An Instagram video post (a Reel) as a video of the ad account: its video id, its cover and
+/// the post's caption; `None` for a post that is not a video, or that Meta does not show to the
+/// ad account's token (then the post itself is run as before). The video is copied once: a copy
+/// made before is found by its title. A copy Meta is still processing is `Transient`.
+async fn instagram_video(
+    c: &MetaConnector,
+    cred: &Credential,
+    public: &Value,
+    media: &str,
+) -> Result<Option<(String, Option<String>, String)>, ConnectorError> {
+    let app = c.ads_app()?;
+    let token = ads_token(cred)?;
+    let Ok(post) = c
+        .graph_get(
+            &app,
+            token,
+            &[node(media)?],
+            &[("fields", "media_type,media_url,caption")],
+        )
+        .await
+    else {
+        return Ok(None);
+    };
+    if post["media_type"].as_str() != Some("VIDEO") {
+        return Ok(None);
+    }
+    let caption = text(&post["caption"]).unwrap_or_default();
+    let title = instagram_video_title(media);
+    let videos = c
+        .graph_get(
+            &app,
+            token,
+            &[&act(public)?, "advideos"],
+            &[("fields", "id,title"), ("limit", "500")],
+        )
+        .await?;
+    let found = videos["data"].as_array().and_then(|rows| {
+        rows.iter()
+            .find(|r| r["title"].as_str() == Some(title.as_str()))
+            .and_then(|r| text(&r["id"]))
+    });
+    let video = match found {
+        Some(id) => id,
+        None => {
+            let url = text(&post["media_url"])
+                .and_then(|u| url::Url::parse(&u).ok())
+                .ok_or_else(|| {
+                    ConnectorError::permanent("Meta gives no address for the Instagram video")
+                })?;
+            if url.scheme() != "https" {
+                return Err(ConnectorError::permanent(
+                    "an ad video is fetched over https",
+                ));
+            }
+            let row = c
+                .graph_post_once(
+                    &app,
+                    token,
+                    &[&act(public)?, "advideos"],
+                    &[],
+                    json!({"name":title,"title":title,"file_url":url.as_str()}),
+                )
+                .await?;
+            created_id(&row)?
+        }
+    };
+    let cover = video_ready(c, cred, &video).await?;
+    Ok(Some((video, cover, caption)))
 }
 
 /// A video's cover: what Meta made of it when no cover image was given (its preferred
@@ -628,6 +710,9 @@ async fn creative_body(
     c: &MetaConnector,
     cred: &Credential,
     spec: &CreativeSpec,
+    // The ad account, when the creative is being made (not for a preview): an Instagram video
+    // post is then copied to the account's videos (see [`instagram_video`]).
+    account: Option<&Value>,
 ) -> Result<Value, ConnectorError> {
     let page_id = spec
         .identity_id
@@ -650,6 +735,24 @@ async fn creative_body(
                     let ig = spec.instagram_user_id.as_deref().ok_or_else(|| {
                         ConnectorError::permanent("an Instagram post's ad needs its account")
                     })?;
+                    let copied = match account {
+                        Some(public) => instagram_video(c, cred, public, media).await?,
+                        None => None,
+                    };
+                    if let Some((video, cover, caption)) = copied {
+                        // Meta runs an Instagram-only video post only once it is on Facebook
+                        // too (#100/1815279): its video, copied to the ad account, runs as a
+                        // video ad of the same account with the post's caption.
+                        let mut data = json!({"video_id":video,"message":caption});
+                        if let Some(cover) = cover {
+                            data["image_url"] = json!(cover);
+                        }
+                        if let Some(cta) = cta {
+                            data["call_to_action"] = cta;
+                        }
+                        return Ok(json!({"object_story_spec":{"page_id":page_id,
+                            "instagram_user_id":ig,"video_data":data}}));
+                    }
                     json!({"object_id":page_id,"instagram_user_id":ig,
                         "source_instagram_media_id":media})
                 }
@@ -806,7 +909,7 @@ pub(crate) async fn create_creative(
     // The ad that runs is the one that was planned and checked: Meta's Product showcase, which
     // from v27.0 Meta may turn on by itself for a creative that says nothing about it (products
     // of the account's catalog shown with the ad), is declined (design 2026-11-10 B55).
-    let mut body = creative_body(c, cred, spec).await?;
+    let mut body = creative_body(c, cred, spec, Some(public)).await?;
     body["name"] = json!(spec.name);
     body["degrees_of_freedom_spec"] = json!({"creative_features_spec":{"product_extensions":{
         "enroll_status":"OPT_OUT","action_metadata":{"type":"MANUAL"}}}});
@@ -1024,7 +1127,7 @@ pub(crate) async fn preview(
         AdPlacement::MessengerInbox => "MESSENGER_MOBILE_INBOX_MEDIA",
         AdPlacement::AudienceNetwork => "MOBILE_INTERSTITIAL",
     };
-    let creative = creative_body(c, cred, creative).await?.to_string();
+    let creative = creative_body(c, cred, creative, None).await?.to_string();
     let row = c
         .graph_get(
             &app,

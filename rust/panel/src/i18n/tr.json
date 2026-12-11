@@ -47,6 +47,13 @@
     "headlines": "Başlıklar",
     "descriptions": "Açıklamalar",
     "keywords": "Anahtar sözcükler",
+    "businessName": "İşletme adı",
+    "longHeadlines": "Uzun başlıklar",
+    "campaignType": {
+      "search": "Google arama",
+      "demand_gen": "Google Demand Gen (YouTube, Discover, Gmail, Display, Haritalar)",
+      "performance_max": "Google Performance Max"
+    },
     "linkedinTargeting": "LinkedIn araçları; cinsiyet, yaş, ırk ya da etnik köken gibi kişisel özelliklere göre ayrımcılık yapmak için kullanılamaz.",
     "linkedinTargetingMore": "Daha fazla bilgi",
     "noHardCap": "{{platform}}, bir kampanyanın toplam bütçesinde kesin olarak duracağını söylemiyor. Jeeta bu kampanyayı {{minutes}} dakikada bir okur ve bütçe dolunca kendisi durdurur; bu arada bütçeden biraz fazlası harcanabilir.",

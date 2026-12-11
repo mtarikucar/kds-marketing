@@ -99,6 +99,7 @@ fn usable(r: &Rig) {
 
 fn creative(format: CreativeFormat) -> CreativeSpec {
     CreativeSpec {
+        brand: Default::default(),
         format,
         name: format!("{NAME}:creative:0:0"),
         identity_id: None,

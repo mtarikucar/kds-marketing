@@ -413,6 +413,15 @@ pub struct PlanAd {
     /// A search ad's descriptions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub descriptions: Vec<String>,
+    /// A brand ad's business name (Google's Demand Gen and Performance Max).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub business_name: String,
+    /// A brand ad's logo: a square image material.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<MaterialId>,
+    /// A brand ad's long headlines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub long_headlines: Vec<String>,
     pub hypothesis_id: HypothesisId,
 }
 
@@ -420,9 +429,10 @@ impl PlanAd {
     /// The materials the ad uploads to the provider into [`BuiltAd::uploaded`], in order: a
     /// video and its cover, a carousel's cards. An image ad's image goes to
     /// [`BuiltAd::image_hash`] instead, as it always did.
+    /// An image ad's images after its first, and a brand ad's logo (last), are uploads too.
     pub fn uploads(&self) -> Vec<MaterialId> {
-        match self.format {
-            AdFormat::Image => Vec::new(),
+        let media: Vec<MaterialId> = match self.format {
+            AdFormat::Image => self.material_ids.iter().skip(1).copied().collect(),
             AdFormat::Video => self
                 .material_ids
                 .iter()
@@ -431,7 +441,29 @@ impl PlanAd {
                 .collect(),
             AdFormat::Carousel => self.cards.iter().map(|c| c.material_id).collect(),
             AdFormat::ExistingPost => Vec::new(),
-        }
+        };
+        media.into_iter().chain(self.logo).collect()
+    }
+}
+
+/// A Google campaign's kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanCampaignType {
+    Search,
+    DemandGen,
+    PerformanceMax,
+}
+
+impl CampaignPlan {
+    /// The campaign's kind: the one named, else search when the plan names keywords, else
+    /// Demand Gen. Only Google's plans have one other than search.
+    pub fn campaign_type(&self) -> PlanCampaignType {
+        self.campaign_type.unwrap_or(if self.keywords.is_empty() {
+            PlanCampaignType::DemandGen
+        } else {
+            PlanCampaignType::Search
+        })
     }
 }
 
@@ -451,6 +483,10 @@ pub struct CampaignPlan {
     /// The searches the ads answer, on a platform that shows ads on searches.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keywords: Vec<String>,
+    /// Which kind of campaign, on a platform with more than one (Google): `search` when the plan
+    /// names keywords, else `demand_gen`, when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign_type: Option<PlanCampaignType>,
     #[serde(with = "jt_studio::time_compat")]
     pub end_at: OffsetDateTime,
     /// How the platform bids; the lowest cost when left out.
@@ -506,6 +542,10 @@ pub struct BuiltAd {
     /// The provider ads this one replaced; they stay paused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replaced_ad_ids: Vec<String>,
+    /// Why the provider refused for good to build this ad, added to a campaign that already
+    /// runs: only this ad is left out (the campaign runs on), until a fix replaces it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
 }
 
 /// What Jeeta built at the provider, step by step: each id is recorded before the next step, so

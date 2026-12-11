@@ -40,6 +40,7 @@ fn reason_of<T: std::fmt::Debug>(r: Result<T, ConnectorError>) -> String {
 
 fn campaign_spec() -> CampaignSpec {
     CampaignSpec {
+        kind: Default::default(),
         bid_strategy: Default::default(),
         name: "jeeta:01a1c9ad-2710-76fc-bfee-95daa5f786da:campaign".into(),
         objective: AdObjective::Traffic,
@@ -77,6 +78,7 @@ fn adset_spec() -> AdSetSpec {
 
 fn creative() -> CreativeSpec {
     CreativeSpec {
+        brand: Default::default(),
         format: Default::default(),
         name: "jeeta:01a1c9ad-2710-76fc-bfee-95daa5f786da:creative:0:0".into(),
         identity_id: None,
@@ -1011,9 +1013,9 @@ async fn daily_numbers_are_googles_days_in_the_currencys_minor_units() {
         r.mock.request("POST", SEARCH).query(),
         format!(
             "SELECT customer.currency_code, ad_group_ad.resource_name, segments.date, \
-             metrics.impressions, metrics.clicks, metrics.cost_micros FROM ad_group_ad WHERE \
-             campaign.resource_name = '{CAMPAIGN}' AND segments.date BETWEEN '2026-11-11' AND \
-             '2026-11-14'"
+             metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM \
+             ad_group_ad WHERE campaign.resource_name = '{CAMPAIGN}' AND segments.date BETWEEN \
+             '2026-11-11' AND '2026-11-14'"
         )
     );
     // A number that is not one is refused, not read as nothing.

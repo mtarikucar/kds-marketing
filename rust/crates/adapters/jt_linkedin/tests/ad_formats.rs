@@ -56,6 +56,7 @@ fn reason(e: &ConnectorError) -> String {
 
 fn creative(format: CreativeFormat) -> CreativeSpec {
     CreativeSpec {
+        brand: Default::default(),
         format,
         name: format!("{NAME}:creative:0:0"),
         identity_id: None,
@@ -287,6 +288,7 @@ async fn an_ad_without_a_link_has_no_button_and_what_linkedin_cannot_show_is_ref
 fn adset(goal: AdSetGoal, format: AdFormat) -> AdSetSpec {
     AdSetSpec {
         options: AdSetOptions {
+            kind: Default::default(),
             ad_format: Some(format),
             ..Default::default()
         },

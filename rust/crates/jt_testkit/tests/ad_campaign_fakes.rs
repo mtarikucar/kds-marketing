@@ -19,6 +19,7 @@ async fn every_campaign_operation_records_arguments_and_consumes_its_own_queue()
     };
     let public = json!({"external_id":"account1"});
     let campaign = CampaignSpec {
+        kind: Default::default(),
         bid_strategy: Default::default(),
         name: "campaign".into(),
         objective: AdObjective::Leads,
@@ -58,6 +59,7 @@ async fn every_campaign_operation_records_arguments_and_consumes_its_own_queue()
         locale: "tr_TR".into(),
     };
     let creative = CreativeSpec {
+        brand: Default::default(),
         format: Default::default(),
         name: "creative".into(),
         identity_id: Some("page1".into()),
@@ -323,6 +325,7 @@ async fn missing_campaign_script_fails_loudly() {
             },
             &json!({}),
             &CampaignSpec {
+                kind: Default::default(),
                 bid_strategy: Default::default(),
                 name: "test".into(),
                 objective: AdObjective::Traffic,

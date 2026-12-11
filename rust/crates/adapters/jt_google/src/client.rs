@@ -18,6 +18,9 @@ const SCOPE: EgressScope = EgressScope::Connector("google");
 /// The largest answer read, in bytes; a larger one is `Permanent` (`Unknown` after a write).
 const MAX_BODY_BYTES: usize = 4 << 20;
 
+/// How long a video upload to YouTube through Google Ads may take.
+const UPLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
+
 /// The longest error reason kept, in characters.
 const MAX_REASON_CHARS: usize = 300;
 
@@ -126,6 +129,8 @@ pub(crate) enum Body<'a> {
     Empty,
     Json(Value),
     Form(Vec<(&'static str, &'a str)>),
+    /// A file's bytes (a video sent to YouTube through Google Ads).
+    Bytes(&'a [u8]),
 }
 
 impl fmt::Debug for Body<'_> {
@@ -133,6 +138,7 @@ impl fmt::Debug for Body<'_> {
         match self {
             Body::Empty => f.write_str("Empty"),
             Body::Json(_) => f.debug_tuple("Json").field(&Masked).finish(),
+            Body::Bytes(bytes) => f.debug_tuple("Bytes").field(&bytes.len()).finish(),
             Body::Form(fields) => {
                 let names: Vec<&str> = fields.iter().map(|(name, _)| *name).collect();
                 f.debug_struct("Form")
@@ -163,6 +169,7 @@ impl<'a> Body<'a> {
             Body::Empty => request,
             Body::Json(json) => request.json(json),
             Body::Form(fields) => request.form(fields),
+            Body::Bytes(bytes) => request.body(bytes.to_vec()),
         }
     }
 }
@@ -222,6 +229,11 @@ impl GoogleConnector {
         url
     }
 
+    /// The API's base, for the upload routes that sit beside the versioned path.
+    pub(crate) fn api_base(&self) -> Url {
+        self.bases.api.clone()
+    }
+
     /// The token endpoint, `{oauth}/token`.
     pub(crate) fn token_url(&self) -> Url {
         join(&self.bases.oauth, &["token"])
@@ -245,6 +257,25 @@ impl GoogleConnector {
         body: &Body<'_>,
         endpoint: Endpoint,
     ) -> Result<Value, ConnectorError> {
+        self.call_with(method, url, auth, body, endpoint, &[], None)
+            .await
+            .map(|(json, _)| json)
+    }
+
+    /// [`Self::call`] with `headers` sent too, answering the success's JSON and the value of
+    /// its response header `want` (Google's resumable upload names its session in one). A call
+    /// with a [`Body::Bytes`] may take as long as the upload does.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn call_with(
+        &self,
+        method: Method,
+        url: Url,
+        auth: Auth<'_>,
+        body: &Body<'_>,
+        endpoint: Endpoint,
+        headers: &[(&'static str, String)],
+        want: Option<&'static str>,
+    ) -> Result<(Value, Option<String>), ConnectorError> {
         let read_only = endpoint.read_only();
         let attempts = if read_only { READ_ATTEMPTS.max(1) } else { 1 };
         let mut secrets = body.secrets();
@@ -253,16 +284,34 @@ impl GoogleConnector {
         }
         let mut attempt = 1;
         loop {
+            let timeout = match body {
+                Body::Bytes(_) => UPLOAD_TIMEOUT,
+                _ => self.attempt_timeout,
+            };
             let mut request = self
                 .egress
                 .prepare(method.clone(), url.clone())
-                .timeout(self.attempt_timeout);
+                .timeout(timeout);
             if let Auth::Bearer(token) = auth {
                 request = request.bearer(token);
             }
+            for (name, value) in headers {
+                request = request.header(*name, value.as_str());
+            }
             request = body.apply(request);
             match request.send(SCOPE).await {
-                Ok(response) => return read(response, endpoint, &secrets).await,
+                Ok(response) => {
+                    let header = want.and_then(|name| {
+                        response
+                            .headers()
+                            .get(name)
+                            .and_then(|v| v.to_str().ok())
+                            .map(str::to_owned)
+                    });
+                    return read(response, endpoint, &secrets)
+                        .await
+                        .map(|json| (json, header));
+                }
                 Err(EgressError::Transport(err)) if attempt < attempts => {
                     tracing::warn!(
                         attempt,

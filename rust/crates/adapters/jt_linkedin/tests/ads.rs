@@ -76,6 +76,7 @@ fn ends() -> OffsetDateTime {
 
 fn campaign_spec(start_at: OffsetDateTime, end_at: OffsetDateTime) -> CampaignSpec {
     CampaignSpec {
+        kind: Default::default(),
         bid_strategy: Default::default(),
         name: format!("{NAME}:campaign"),
         objective: AdObjective::Traffic,
@@ -112,6 +113,7 @@ fn adset_spec(start_at: OffsetDateTime, end_at: OffsetDateTime, countries: &[&st
 
 fn creative() -> CreativeSpec {
     CreativeSpec {
+        brand: Default::default(),
         format: Default::default(),
         name: format!("{NAME}:creative:0:0"),
         identity_id: None,

@@ -101,6 +101,28 @@
 //!   adopted and no second one is created. (The core refuses a plan in which two ads say the
 //!   same.)
 //!
+//! **Brand campaigns** (`brand`). A plan without keywords is a Demand Gen campaign, or a
+//! Performance Max one when it says so; both are built on the same total budget, paused:
+//!
+//! - *Demand Gen* runs image (`demandGenMultiAssetAd`), carousel (`demandGenCarouselAd`, its
+//!   cards made as `DemandGenCarouselCardAsset`s in the same transaction) and video
+//!   (`demandGenVideoResponsiveAd`) ads on YouTube (in-stream, in-feed, Shorts), Discover, Gmail,
+//!   Display and Maps; the plan's placements are the ad group's channel controls, and its
+//!   countries the ad group's location criteria. It bids "Maximize clicks" for visits and
+//!   "Maximize conversions" for conversions.
+//! - *Performance Max* bids "Maximize conversions" on the account's own conversion goals; its
+//!   countries are the campaign's, the campaign stands for the ad set, and the ad is one asset
+//!   group: every text as a text asset, the business name, the logo and each image linked by its
+//!   field type, in one transaction. It is found by its name after a lost answer.
+//! - *Images* are image assets (`assetOperation`, base64); an ad sorts them by their shape as
+//!   Google read it (1.91:1, 1:1, 4:5, 9:16, within 1%). *A video* goes to YouTube through
+//!   Google Ads (`youTubeVideoUploads`, resumable, unlisted); the ad step waits (transient) until
+//!   YouTube has processed it, then makes a YouTube video asset of it.
+//! - Not built here, because Google's API does not allow it: Video campaigns (read-only through
+//!   the API; Demand Gen reaches YouTube instead) and Display campaigns on a total budget (a
+//!   total budget is for Search, Demand Gen, Performance Max and Shopping; Demand Gen reaches the
+//!   Display network instead).
+//!
 //! **Money.** Google counts in micros of the account's currency ("One million micros is
 //! equivalent to one currency unit"); the core counts in the currency's minor units. A budget is
 //! sent as minor units × 10^(6 − exponent); a reported cost is rounded to the nearest minor unit.
@@ -160,6 +182,7 @@
 //! [`Credential::OAuth`]: jt_connector::Credential::OAuth
 
 mod account;
+mod brand;
 mod campaigns;
 mod client;
 mod oauth;

@@ -55,13 +55,19 @@ async fn follow_provider(
     id: Uuid,
     now: OffsetDateTime,
 ) -> Result<(), AppError> {
-    let c = {
+    let load = || async {
         let mut r = d.uow.tenant(ws).await?;
-        match r.ads().get_campaign(id).await? {
-            Some(c) => c,
-            None => return Ok(()),
-        }
+        r.ads().get_campaign(id).await
     };
+    let Some(mut c) = load().await? else {
+        return Ok(());
+    };
+    if build::heal(d, &c, now).await? {
+        let Some(fresh) = load().await? else {
+            return Ok(());
+        };
+        c = fresh;
+    }
     let Some(built) = &c.built else {
         return Ok(());
     };
@@ -69,6 +75,16 @@ async fn follow_provider(
     if running && built.activated_at.is_none() {
         // Not activated yet: the build goes on, and activates when the money holds.
         return build::run(d, ws, id, now).await;
+    }
+    if running
+        && built
+            .ads
+            .iter()
+            .any(|ad| ad.ad_id.is_none() && ad.failed.is_none())
+    {
+        // An ad added to the running campaign that is not built yet (its last try was cut off
+        // or waited on the provider): the build goes on with it.
+        let _ = build::run(d, ws, id, now).await;
     }
     let Some(campaign_id) = built.campaign_id.clone() else {
         return Ok(());
@@ -526,6 +542,7 @@ pub async fn campaign_move(d: &Deps, ctx: &Ctx, i: MoveInput) -> Result<AdCampai
                     held: false,
                     generation: 0,
                     replaced_ad_ids: Vec::new(),
+                    failed: None,
                 });
             }
         }
@@ -564,6 +581,7 @@ pub async fn campaign_move(d: &Deps, ctx: &Ctx, i: MoveInput) -> Result<AdCampai
                 made.status = BuiltAdStatus::InReview;
                 made.feedback = None;
                 made.held = false;
+                made.failed = None;
             }
         }
         Move::None { .. } => {}

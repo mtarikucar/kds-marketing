@@ -20,8 +20,19 @@ export type MetaPlatform = 'facebook' | 'instagram' | 'messenger' | 'audience_ne
 export type TiktokPlatform = 'tiktok' | 'pangle' | 'global_app_bundle';
 /** Where a LinkedIn campaign's ads are shown. */
 export type LinkedinPlatform = 'linkedin' | 'linkedin_audience_network';
+/** Where a Google Demand Gen campaign's ads are shown. */
+export type GooglePlatform =
+  | 'youtube_in_stream'
+  | 'youtube_in_feed'
+  | 'youtube_shorts'
+  | 'discover'
+  | 'gmail'
+  | 'display'
+  | 'maps';
 /** A platform a plan's placements name (`jt_app::usecases::ads::platform`). */
-export type PlacementPlatform = MetaPlatform | TiktokPlatform | LinkedinPlatform;
+export type PlacementPlatform = MetaPlatform | TiktokPlatform | LinkedinPlatform | GooglePlatform;
+/** Which kind of Google campaign (`jt_app::ports::ads::PlanCampaignType`). */
+export type CampaignType = 'search' | 'demand_gen' | 'performance_max';
 /** What the campaign list filters by: Meta's two main surfaces, or another ad platform. */
 export type Platform = 'facebook' | 'instagram' | 'google' | 'linkedin' | 'tiktok' | 'x';
 /** The ad platform a campaign's ad account is of (`jt_app::ports::ads::AdsPlatform`). */
@@ -90,6 +101,10 @@ export interface Ad {
   /** A search ad's headlines and descriptions. */
   headlines?: string[];
   descriptions?: string[];
+  /** A Google Demand Gen or Performance Max ad's business name, logo and long headlines. */
+  business_name?: string;
+  logo?: string | null;
+  long_headlines?: string[];
   hypothesis_id: string;
 }
 /** One finding of a refused plan (`jt_app::usecases::ads::plan`). */
@@ -139,6 +154,8 @@ export interface CampaignPlan {
   frequency?: { max_impressions: number; every_days: number } | null;
   /** The searches a search campaign's ads answer. */
   keywords?: string[];
+  /** Google only: search with keywords, demand_gen without, when absent. */
+  campaign_type?: CampaignType | null;
   end_at: string;
   ads: Ad[];
   summary: string;
