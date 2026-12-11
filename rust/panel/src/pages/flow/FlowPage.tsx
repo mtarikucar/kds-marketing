@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, AlertTriangle, ArrowRight, BarChart3, BookOpen, BookText, Boxes, CalendarDays, Clapperboard, Eye, EyeOff, Image, Inbox,
+  Activity, AlertTriangle, ArrowRight, BarChart3, BookOpen, BookText, Boxes, CalendarDays, Check, ChevronsDownUp, ChevronsUpDown, Clapperboard, Eye, EyeOff, Group, Image, Inbox, Info, Ungroup,
   Lightbulb, Link2, Maximize2, Megaphone, MessagesSquare, Minus, PenTool, Phone, Plug, Plus, RotateCcw, Scissors, Send, Server,
   Settings2, Unplug, UserSearch, X, type LucideIcon,
 } from 'lucide-react';
@@ -25,6 +25,7 @@ import { ConnectKind } from '@/pages/ConnectPage';
 import { KindMark } from '@/pages/connect/brands';
 import { invalidateCapabilities } from '@/pages/capabilities/queries';
 import { edgeKey, graphLayout, type Point } from './layout';
+import { GROUP_COLORS, addGroup, bounds, centroid, groupNodeId, readGroups, visibleId, writeGroups, type MapGroup } from './groups';
 import { useFlowCopy } from './copy';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
@@ -33,6 +34,7 @@ const CENTER = 'strategy';
 const R = 32;
 const R_CENTER = 46;
 const R_SOURCE = 22;
+const R_GROUP = 40;
 
 const ICONS: Record<string, LucideIcon> = {
   strategy: BookOpen, inbox: Inbox, replies: MessagesSquare, calls: Phone, prospects: UserSearch, outreach: Send,
@@ -83,7 +85,7 @@ const srcId = (s: FlowSource) => `src:${s.capability_id}`;
 const wantId = (w: FlowWant) => `want:${w.module}:${w.requirement}`;
 
 type Pos = Record<string, Point>;
-type Pick = { node: string } | { edge: string } | { source: string } | { want: string } | null;
+type Pick = { node: string } | { edge: string } | { source: string } | { want: string } | { group: string } | null;
 type Panel = 'state' | 'addSource' | 'mcp' | null;
 interface View { x: number; y: number; k: number }
 
@@ -199,8 +201,16 @@ export function FlowPage() {
   const [linking, setLinking] = useState<false | { from: string | null }>(false);
   const [askKind, setAskKind] = useState<{ from: string; to: string; kinds: string[] } | null>(null);
   const [confirmRetire, setConfirmRetire] = useState(false);
+  // A tapped box shows its actions on the map; its details open only when asked for.
+  const [details, setDetails] = useState(false);
+  useEffect(() => setDetails(false), [pick]);
   const [pos, setPos] = useState<Pos>(() => readPos(workspaceId));
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
+  const [groups, setGroupsState] = useState<MapGroup[]>(() => readGroups(workspaceId));
+  const setGroups = (next: MapGroup[]) => { setGroupsState(next); writeGroups(workspaceId, next); };
+  const [selecting, setSelecting] = useState<string[] | null>(null);
+  const [newName, setNewName] = useState('');
+  const [newColor, setNewColor] = useState(GROUP_COLORS[0].hex);
   const box = useRef<HTMLDivElement>(null);
   const sideOpenRef = useRef(false);
 
@@ -236,8 +246,19 @@ export function FlowPage() {
     const base0 = graphLayout(ids, [...edges, ...links], CENTER, small);
     return { nodes, edges, sources, wants, links, base: base0 };
   }, [g, showAll]);
-  const at = useCallback((id: string) => pos[id] ?? drawn?.base[id] ?? { x: 0, y: 0 }, [pos, drawn]);
-  const radius = (id: string) => (id === CENTER ? R_CENTER : id.startsWith('src:') || id.startsWith('want:') ? R_SOURCE : R);
+  const plain = useCallback((id: string) => pos[id] ?? drawn?.base[id] ?? { x: 0, y: 0 }, [pos, drawn]);
+  // What is on the map, and where a folded group's boxes are drawn: as the group's one box.
+  const onMap = useMemo(() => new Set(drawn ? Object.keys(drawn.base) : []), [drawn]);
+  const vis = useMemo(() => visibleId(groups, onMap), [groups, onMap]);
+  const membersOn = useCallback((g: MapGroup) => g.members.filter(m => onMap.has(m)), [onMap]);
+  const at = useCallback((id: string): Point => {
+    if (id.startsWith('grp:')) {
+      const grp = groups.find(x => groupNodeId(x) === id);
+      return grp ? centroid(membersOn(grp).map(plain)) : { x: 0, y: 0 };
+    }
+    return plain(id);
+  }, [groups, membersOn, plain]);
+  const radius = (id: string) => (id === CENTER ? R_CENTER : id.startsWith('grp:') ? R_GROUP : id.startsWith('src:') || id.startsWith('want:') ? R_SOURCE : R);
 
   // Fit the map to the screen the first time it is drawn, and on demand.
   const fit = useCallback(() => {
@@ -262,7 +283,7 @@ export function FlowPage() {
 
   // Panning, pinching, wheel zoom and dragging a box: one pointer model for mouse and touch.
   const pointers = useRef(new Map<number, Point>());
-  const gesture = useRef<{ kind: 'pan' | 'pinch' | 'node'; id?: string; start: View; startPos?: Point; origin: Point; dist?: number; moved: boolean } | null>(null);
+  const gesture = useRef<{ kind: 'pan' | 'pinch' | 'node' | 'group'; id?: string; start: View; startPos?: Point; starts?: Record<string, Point>; origin: Point; dist?: number; moved: boolean } | null>(null);
   const zoomAt = (factor: number, cx: number, cy: number) => setView(v => {
     const k = Math.min(2.5, Math.max(0.2, v.k * factor));
     return { k, x: cx - (cx - v.x) * (k / v.k), y: cy - (cy - v.y) * (k / v.k) };
@@ -271,7 +292,7 @@ export function FlowPage() {
     const r = box.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
-  const onDown = (e: React.PointerEvent, node?: string) => {
+  const onDown = (e: React.PointerEvent, node?: string, group?: MapGroup) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     pointers.current.set(e.pointerId, local(e));
@@ -279,9 +300,11 @@ export function FlowPage() {
       const [a, b] = [...pointers.current.values()];
       gesture.current = { kind: 'pinch', start: view, origin: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, dist: Math.hypot(a.x - b.x, a.y - b.y), moved: true };
     } else {
-      gesture.current = node
-        ? { kind: 'node', id: node, start: view, startPos: at(node), origin: local(e), moved: false }
-        : { kind: 'pan', start: view, origin: local(e), moved: false };
+      gesture.current = group
+        ? { kind: 'group', id: group.id, start: view, starts: Object.fromEntries(membersOn(group).map(m => [m, plain(m)])), origin: local(e), moved: false }
+        : node
+          ? { kind: 'node', id: node, start: view, startPos: at(node), origin: local(e), moved: false }
+          : { kind: 'pan', start: view, origin: local(e), moved: false };
     }
     e.stopPropagation();
   };
@@ -302,7 +325,14 @@ export function FlowPage() {
     if (!g0.moved && Math.hypot(dx, dy) < 6) return;
     g0.moved = true;
     if (g0.kind === 'pan') setView({ ...g0.start, x: g0.start.x + dx, y: g0.start.y + dy });
-    else if (g0.kind === 'node' && g0.id && g0.startPos) {
+    else if (g0.kind === 'group' && g0.starts) {
+      const starts = g0.starts;
+      setPos(prev => {
+        const next = { ...prev };
+        for (const [m, sp] of Object.entries(starts)) next[m] = { x: sp.x + dx / view.k, y: sp.y + dy / view.k };
+        return next;
+      });
+    } else if (g0.kind === 'node' && g0.id && g0.startPos) {
       const id = g0.id, sp = g0.startPos;
       setPos(prev => ({ ...prev, [id]: { x: sp.x + dx / view.k, y: sp.y + dy / view.k } }));
     }
@@ -312,10 +342,13 @@ export function FlowPage() {
     const g0 = gesture.current;
     if (!g0 || pointers.current.size > 0) return;
     gesture.current = null;
-    if (g0.kind === 'node' && g0.id) {
+    if (g0.kind === 'group' && g0.id) {
+      if (g0.moved) setPos(prev => { writePos(workspaceId, prev); return prev; });
+      else if (!linking && !selecting) { setPanel(null); setPick({ group: g0.id }); }
+    } else if (g0.kind === 'node' && g0.id) {
       if (g0.moved) setPos(prev => { writePos(workspaceId, prev); return prev; });
       else choose(g0.id);
-    } else if (g0.kind === 'pan' && !g0.moved && !linking) {
+    } else if (g0.kind === 'pan' && !g0.moved && !linking && !selecting) {
       setPick(null);
     }
   };
@@ -335,16 +368,28 @@ export function FlowPage() {
   const edge = drawn && pick && 'edge' in pick ? drawn.edges.find(e => edgeKey(e) === pick.edge) ?? null : null;
   const source = drawn && pick && 'source' in pick ? drawn.sources.find(s => srcId(s) === pick.source) ?? null : null;
   const want = drawn && pick && 'want' in pick ? drawn.wants.find(w => wantId(w) === pick.want) ?? null : null;
+  const group = pick && 'group' in pick ? groups.find(x => x.id === pick.group) ?? null : null;
+  const nameOfAny = (id: string) => (id.startsWith('src:') ? drawn?.sources.find(x => srcId(x) === id)?.name : id.startsWith('want:') ? copy('connectShort') : undefined) ?? g?.nodes.find(n => n.id === id)?.name ?? id;
   const nameOf = (id: string) => g?.nodes.find(n => n.id === id)?.name ?? id;
   const untaken = (id: string) => g?.loose.filter(l => l.module === id && l.side === 'output').map(l => l.kind) ?? [];
   const unfed = (id: string) => g?.loose.filter(l => l.module === id && l.side === 'input').map(l => l.kind) ?? [];
   const open = (n: FlowNode) => navigate(n.installed ? modulePath({ id: n.id, builtin: n.builtin, name: n.name, description: n.description, version: '', requirements: [], workflow: [] }) : moduleSettingsPath(n.id));
   const installedModules = g?.nodes.filter(n => n.installed) ?? [];
 
-  const startLink = (from: string | null) => { setLinking({ from }); setPick(null); setPanel(null); setAskKind(null); wire.reset(); };
+  const startLink = (from: string | null) => { setSelecting(null); setLinking({ from }); setPick(null); setPanel(null); setAskKind(null); wire.reset(); };
+  const startGroup = () => { stopLink(); setPick(null); setPanel(null); setNewName(''); setSelecting([]); };
+  const makeGroup = () => {
+    if (!selecting || selecting.length === 0) return;
+    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    setGroups(addGroup(groups, { id, name: newName.trim() || copy('group'), color: newColor, members: selecting, collapsed: false }));
+    setSelecting(null);
+    setPick({ group: id });
+  };
+  const updateGroup = (id: string, patch: Partial<MapGroup>) => setGroups(groups.map(x => (x.id === id ? { ...x, ...patch } : x)));
   const stopLink = () => { setLinking(false); setAskKind(null); };
 
   function choose(id: string) {
+    if (selecting) { setSelecting(sel => (sel ?? []).includes(id) ? (sel ?? []).filter(x => x !== id) : [...(sel ?? []), id]); return; }
     if (id.startsWith('src:')) { if (!linking) { setPanel(null); setConfirmRetire(false); setPick({ source: id }); } return; }
     if (id.startsWith('want:')) { if (!linking) { setPanel(null); setPick({ want: id }); } return; }
     if (linking && g) {
@@ -384,7 +429,27 @@ export function FlowPage() {
   const problems = stalled.length + (g?.loose.filter(l => l.side === 'input').length ?? 0) + (drawn?.wants.length ?? 0);
   const closeButton = <button type="button" aria-label={copy('close')} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => { setPick(null); setPanel(null); }}><X className="h-4 w-4" aria-hidden="true" /></button>;
 
-  const side = !g ? null : node ? <>
+  const side = !g ? null : node && node.installed && !details ? null : group ? <>
+    <div className="flex items-center gap-2">
+      <span className="h-4 w-4 shrink-0 rounded-full" style={{ background: group.color }} aria-hidden="true" />
+      <Input aria-label={copy('groupName')} value={group.name} onChange={e => updateGroup(group.id, { name: e.target.value })} className="h-9 min-w-0 flex-1 font-semibold" />
+      {closeButton}
+    </div>
+    <div className="flex flex-wrap items-center gap-2">
+      {GROUP_COLORS.map(c => <button key={c.key} type="button" aria-label={copy('groupColor', c.key)} aria-pressed={group.color === c.hex} onClick={() => updateGroup(group.id, { color: c.hex })}
+        className={cn('h-7 w-7 rounded-full border-2', group.color === c.hex ? 'border-foreground' : 'border-transparent')} style={{ background: c.hex }} />)}
+      <span className="flex-1" />
+      <Button size="sm" variant="outline" className="h-9 w-9 px-0" aria-label={group.collapsed ? copy('expand') : copy('collapse')} title={group.collapsed ? copy('expand') : copy('collapse')} onClick={() => updateGroup(group.id, { collapsed: !group.collapsed })}>
+        {group.collapsed ? <ChevronsUpDown className="h-4 w-4" aria-hidden="true" /> : <ChevronsDownUp className="h-4 w-4" aria-hidden="true" />}</Button>
+      <Button size="sm" variant="outline" className="h-9 w-9 px-0" aria-label={copy('ungroup')} title={copy('ungroup')} onClick={() => { setGroups(groups.filter(x => x.id !== group.id)); setPick(null); }}><Ungroup className="h-4 w-4" aria-hidden="true" /></Button>
+    </div>
+    <ul aria-label={copy('groupMembers')} className="flex flex-wrap gap-2">{membersOn(group).map(m => {
+      const n = g.nodes.find(x => x.id === m);
+      const Icon = n ? ICONS[n.id] ?? Boxes : m.startsWith('want:') ? Plug : Server;
+      return <li key={m}><button type="button" onClick={() => { if (group.collapsed) updateGroup(group.id, { collapsed: false }); choose(m); }}
+        className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-sm hover:bg-surface-muted"><Icon className="h-3.5 w-3.5" aria-hidden="true" />{clip(nameOfAny(m), 22)}</button></li>;
+    })}</ul>
+  </> : node ? <>
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{node.name}</h2>{!node.builtin && <Badge tone="primary" size="sm">{copy('own')}</Badge>}{!node.installed && <Badge size="sm">{copy('notInstalled')}</Badge>}</div>
@@ -393,10 +458,7 @@ export function FlowPage() {
       {closeButton}
     </div>
     <div className="flex flex-wrap gap-2">
-      {node.installed ? <Button size="sm" onClick={() => open(node)}>{copy('openScreen')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Button>
-        : manage && <Button size="sm" loading={install.isPending} onClick={() => install.mutate(node.id)}><Plus className="h-4 w-4" aria-hidden="true" />{copy('install')}</Button>}
-      {node.installed && manage && <Button size="sm" variant="outline" onClick={() => startLink(node.id)}><Link2 className="h-4 w-4" aria-hidden="true" />{copy('linkFromHere')}</Button>}
-      {node.installed && <Button asChild size="sm" variant="ghost"><Link to={moduleSettingsPath(node.id)}><Settings2 className="h-4 w-4" aria-hidden="true" />{copy('settings')}</Link></Button>}
+      {!node.installed && manage && <Button size="sm" loading={install.isPending} onClick={() => install.mutate(node.id)}><Plus className="h-4 w-4" aria-hidden="true" />{copy('install')}</Button>}
       {node.installed && manage && !node.required && <Button size="sm" variant="ghost" loading={remove.isPending} onClick={() => remove.mutate(node.id)}><X className="h-4 w-4" aria-hidden="true" />{copy('removeModule')}</Button>}
     </div>
     <ErrorCallout error={install.error ?? remove.error} />
@@ -508,7 +570,32 @@ export function FlowPage() {
 
   const sideOpen = side !== null;
   sideOpenRef.current = sideOpen;
-  const hot = (id: string) => !!pick && (('node' in pick && pick.node === id) || ('source' in pick && pick.source === id) || ('want' in pick && pick.want === id));
+  const hot = (id: string) => !!pick && (('node' in pick && pick.node === id) || ('source' in pick && pick.source === id) || ('want' in pick && pick.want === id) || ('group' in pick && groupNodeId({ id: pick.group } as MapGroup) === id));
+  const hidden = (id: string) => vis(id) !== id;
+  const folded = groups.filter(x => x.collapsed && membersOn(x).length > 0);
+  const openGroups = groups.filter(x => !x.collapsed && membersOn(x).length > 0);
+  /** The lines as drawn: a folded group's boxes meet the rest of the map at the group's box. */
+  const merge = (list: DrawnEdge[]) => {
+    const by = new Map<string, DrawnEdge>();
+    for (const e of list) {
+      const from = vis(e.from), to = vis(e.to);
+      if (from === to) continue;
+      if (from === e.from && to === e.to) { by.set(`${edgeKey(e)}${e.maybe ? '?' : ''}${e.source ? 's' : ''}`, e); continue; }
+      const k = `${from}>${to}${e.source ? 's' : ''}`;
+      const d = by.get(k);
+      if (!d) { by.set(k, { ...e, from, to, kinds: [...e.kinds], cuttable: false }); continue; }
+      d.kinds = [...new Set([...d.kinds, ...e.kinds])];
+      if (e.waiting !== null) d.waiting = (d.waiting ?? 0) + e.waiting;
+      if (e.moved !== null) d.moved = (d.moved ?? 0) + e.moved;
+      d.maybe = d.maybe && e.maybe;
+    }
+    return [...by.values()];
+  };
+  const edgesV = drawn ? merge(drawn.edges) : [];
+  const linksV = drawn ? merge(drawn.links) : [];
+  const countOf = (n: FlowNode) => waitingAt(n) || n.work;
+  const keyAct = (f: () => void) => (ev: React.KeyboardEvent) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); f(); } };
+  const picked = (id: string) => !!selecting?.includes(id);
 
   const line = (from: string, to: string) => {
     const a = at(from), b = at(to);
@@ -527,14 +614,33 @@ export function FlowPage() {
           <marker id="flow-arrow-hot" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" className="fill-primary" /></marker>
         </defs>
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
-          {drawn.links.map(e => {
+          {openGroups.map(grp => {
+            const b = bounds(membersOn(grp).map(m => ({ p: plain(m), r: radius(m) })));
+            const name = clip(grp.name, 24);
+            const chipW = Math.max(70, name.length * 7.6 + 52);
+            const on = group?.id === grp.id;
+            return <g key={grp.id}>
+              <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={28} fill={grp.color} fillOpacity={0.07} stroke={grp.color} strokeOpacity={on ? 0.9 : 0.45} strokeWidth={on ? 2.5 : 1.5} strokeDasharray="6 5" className="pointer-events-none" />
+              <g role="button" tabIndex={0} aria-label={grp.name} aria-pressed={on} className="cursor-grab focus:outline-none" onPointerDown={e => onDown(e, undefined, grp)} onKeyDown={keyAct(() => setPick({ group: grp.id }))}>
+                <rect x={b.x + 14} y={b.y - 15} width={chipW} height={30} rx={15} fill={grp.color} />
+                <text x={b.x + 28} y={b.y + 5} className="pointer-events-none fill-white text-[13px] font-semibold">{name}</text>
+              </g>
+              <g role="button" tabIndex={0} aria-label={`${grp.name}: ${copy('collapse')}`} className="cursor-pointer focus:outline-none"
+                onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); updateGroup(grp.id, { collapsed: true }); }} onKeyDown={keyAct(() => updateGroup(grp.id, { collapsed: true }))}>
+                <circle cx={b.x + 14 + chipW - 16} cy={b.y} r={11} fill="white" fillOpacity={0.25} />
+                <ChevronsDownUp x={b.x + 14 + chipW - 24} y={b.y - 8} width={16} height={16} className="pointer-events-none text-white" aria-hidden="true" />
+              </g>
+            </g>;
+          })}
+          {linksV.map(e => {
             const l = line(e.from, e.to);
             const on = hot(e.from) || hot(e.to);
             return <line key={`${e.from}>${e.to}`} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} strokeWidth={on ? 2 : 1.25} strokeDasharray={e.maybe ? '4 4' : '1 4'} strokeLinecap="round"
               className={e.maybe ? 'stroke-danger' : on ? 'stroke-primary' : 'stroke-muted-foreground'} opacity={pick && !on ? 0.3 : 0.9} />;
           })}
-          {drawn.edges.map(e => {
-            if (!drawn.base[e.from] || !drawn.base[e.to]) return null;
+          {edgesV.map(e => {
+            if (!(drawn.base[e.from] || e.from.startsWith('grp:')) || !(drawn.base[e.to] || e.to.startsWith('grp:'))) return null;
+            const viaGroup = e.from.startsWith('grp:') || e.to.startsWith('grp:');
             const l = line(e.from, e.to);
             const key = edgeKey(e);
             const on = !!pick && (('edge' in pick && pick.edge === key) || ('node' in pick && (pick.node === e.from || pick.node === e.to)));
@@ -545,7 +651,7 @@ export function FlowPage() {
             return <g key={`${key}${e.maybe ? '?' : ''}`} opacity={dim ? 0.25 : 1}>
               <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} strokeWidth={on || fromLink ? 2.5 : 1.6} strokeDasharray={e.maybe ? '5 5' : e.approval ? '6 4' : stalledLine ? '2 4' : undefined}
                 className={on ? 'stroke-primary' : stalledLine ? 'stroke-danger' : 'stroke-muted-foreground'} markerEnd={`url(#${on ? 'flow-arrow-hot' : 'flow-arrow'})`} />
-              {!e.maybe && <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke="transparent" strokeWidth={18} className="cursor-pointer" role="button" tabIndex={-1}
+              {!e.maybe && !viaGroup && <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke="transparent" strokeWidth={18} className="cursor-pointer" role="button" tabIndex={-1}
                 aria-label={copy('linkTitle', nameOf(e.from), nameOf(e.to))}
                 onPointerDown={ev => ev.stopPropagation()} onClick={ev => { ev.stopPropagation(); if (!linking) { setPanel(null); setPick({ edge: key }); } }} />}
               {label && label !== '0' && <text x={l.mx} y={l.my + 4} textAnchor="middle" className="pointer-events-none fill-foreground text-[12px] font-semibold" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 4 }}>{label}</text>}
@@ -554,25 +660,30 @@ export function FlowPage() {
           })}
           {drawn.sources.map(s => {
             const id = srcId(s), p = at(id), on = hot(id);
+            if (hidden(id)) return null;
             const ok = s.status === 'verified';
             return <g key={id} role="button" tabIndex={0} aria-label={`${s.name}: ${kindLabel(t, s.kind_key)}`} aria-pressed={on} className="cursor-pointer focus:outline-none"
               onPointerDown={e => onDown(e, id)} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); choose(id); } }}>
               <circle cx={p.x} cy={p.y} r={R_SOURCE + 3} strokeWidth={on ? 2.5 : 1.5} className={cn('fill-background', on ? 'stroke-primary' : ok ? 'stroke-border-strong' : 'stroke-warning')} />
               <foreignObject x={p.x - 14} y={p.y - 14} width={28} height={28} className="pointer-events-none"><KindMark kind={s.kind_key} size="sm" /></foreignObject>
               {!ok && <circle cx={p.x + R_SOURCE} cy={p.y - R_SOURCE + 2} r={5} className="fill-warning" />}
+              {picked(id) && <circle cx={p.x} cy={p.y} r={R_SOURCE + 9} fill="none" stroke={newColor} strokeWidth={3} />}
               <text x={p.x} y={p.y + R_SOURCE + 16} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-[13px]" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 3 }}>{clip(s.name, 20)}</text>
             </g>;
           })}
           {drawn.wants.map(w => {
             const id = wantId(w), p = at(id), on = hot(id);
+            if (hidden(id)) return null;
             return <g key={id} role="button" tabIndex={0} aria-label={copy('wantTitle', nameOf(w.module))} aria-pressed={on} className="cursor-pointer focus:outline-none"
               onPointerDown={e => onDown(e, id)} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); choose(id); } }}>
               <circle cx={p.x} cy={p.y} r={R_SOURCE} strokeWidth={on ? 2.5 : 1.5} strokeDasharray="4 3" className={cn('fill-background', on ? 'stroke-primary' : 'stroke-danger')} />
               <Plug x={p.x - 10} y={p.y - 10} width={20} height={20} className="pointer-events-none text-danger" aria-hidden="true" />
+              {picked(id) && <circle cx={p.x} cy={p.y} r={R_SOURCE + 9} fill="none" stroke={newColor} strokeWidth={3} />}
               <text x={p.x} y={p.y + R_SOURCE + 15} textAnchor="middle" className="pointer-events-none fill-danger text-[13px]" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 3 }}>{copy('connectShort')}</text>
             </g>;
           })}
           {drawn.nodes.map(n => {
+            if (hidden(n.id)) return null;
             const p = at(n.id), on = hot(n.id);
             const r = radius(n.id);
             const from = !!linking && linking.from === n.id;
@@ -592,6 +703,47 @@ export function FlowPage() {
               {!!count && <g className="pointer-events-none"><circle cx={p.x + r * 0.72} cy={p.y - r * 0.72} r={11} className="fill-warning" /><text x={p.x + r * 0.72} y={p.y - r * 0.72 + 4} textAnchor="middle" className="fill-white text-[11px] font-bold">{count > 99 ? '99+' : count}</text></g>}
               {n.installed && missing > 0 && <g className="pointer-events-none"><circle cx={p.x - r * 0.72} cy={p.y - r * 0.72} r={8} className="fill-danger" /><text x={p.x - r * 0.72} y={p.y - r * 0.72 + 4} textAnchor="middle" className="fill-white text-[11px] font-bold">!</text></g>}
               {!n.builtin && <text x={p.x} y={p.y + r + 31} textAnchor="middle" className="pointer-events-none fill-primary text-[10px] font-semibold">{copy('ownShort')}</text>}
+              {picked(n.id) && <g className="pointer-events-none"><circle cx={p.x} cy={p.y} r={r + 9} fill="none" stroke={newColor} strokeWidth={3} /><circle cx={p.x + r * 0.72} cy={p.y + r * 0.72} r={10} fill={newColor} /><Check x={p.x + r * 0.72 - 7} y={p.y + r * 0.72 - 7} width={14} height={14} className="text-white" aria-hidden="true" /></g>}
+              {on && n.installed && !linking && !selecting && (() => {
+                // The box's own actions, right under it: its screen, a link from it, its settings.
+                const acts: { label: string; icon: LucideIcon; run: () => void }[] = [
+                  { label: copy('openScreen'), icon: ArrowRight, run: () => open(n) },
+                  ...(manage ? [{ label: copy('linkFromHere'), icon: Link2, run: () => startLink(n.id) }] : []),
+                  { label: copy('settings'), icon: Settings2, run: () => navigate(moduleSettingsPath(n.id)) },
+                  { label: copy('details'), icon: Info, run: () => setDetails(d => !d) },
+                ];
+                const y = p.y + r + (n.builtin ? 44 : 56);
+                return acts.map((a, i) => {
+                  const x = p.x + (i - (acts.length - 1) / 2) * 44;
+                  const A = a.icon;
+                  return <g key={a.label} role="button" tabIndex={0} aria-label={a.label} className="cursor-pointer focus:outline-none"
+                    onPointerDown={ev => ev.stopPropagation()} onClick={ev => { ev.stopPropagation(); a.run(); }} onKeyDown={keyAct(a.run)}>
+                    <title>{a.label}</title>
+                    <circle cx={x} cy={y} r={18} className={i === 0 ? 'fill-primary' : 'fill-background stroke-border-strong'} strokeWidth={1.5} />
+                    <A x={x - 8} y={y - 8} width={16} height={16} className={cn('pointer-events-none', i === 0 ? 'text-primary-foreground' : 'text-foreground')} aria-hidden="true" />
+                  </g>;
+                });
+              })()}
+            </g>;
+          })}
+          {folded.map(grp => {
+            const id = groupNodeId(grp), p = at(id), on = hot(id);
+            const inside = membersOn(grp);
+            const mods = inside.map(m => g.nodes.find(n => n.id === m)).filter((n): n is FlowNode => !!n);
+            const count = mods.reduce((sum, n) => sum + countOf(n), 0);
+            const trouble = mods.some(n => n.installed && unfed(n.id).length > 0) || inside.some(m => m.startsWith('want:'));
+            return <g key={id} role="button" tabIndex={0} aria-pressed={on} aria-label={grp.name} className="cursor-pointer focus:outline-none"
+              onPointerDown={e => onDown(e, undefined, grp)} onDoubleClick={() => updateGroup(grp.id, { collapsed: false })} onKeyDown={keyAct(() => setPick({ group: grp.id }))}>
+              <rect x={p.x - R_GROUP} y={p.y - R_GROUP} width={R_GROUP * 2} height={R_GROUP * 2} rx={20} fill={grp.color} fillOpacity={0.16} stroke={grp.color} strokeWidth={on ? 3.5 : 2} />
+              {mods.slice(0, 4).map((n, i) => {
+                const Icon = ICONS[n.id] ?? Boxes;
+                return <Icon key={n.id} x={p.x - 22 + (i % 2) * 26} y={p.y - 22 + Math.floor(i / 2) * 26} width={18} height={18} className="pointer-events-none text-foreground" aria-hidden="true" />;
+              })}
+              {mods.length === 0 && <Group x={p.x - 12} y={p.y - 12} width={24} height={24} className="pointer-events-none text-foreground" aria-hidden="true" />}
+              <text x={p.x} y={p.y + R_GROUP + 18} textAnchor="middle" className="pointer-events-none fill-foreground text-[15px] font-semibold" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 4 }}>{clip(grp.name, 22)}</text>
+              {inside.length > 4 && <text x={p.x + R_GROUP - 10} y={p.y + R_GROUP - 8} textAnchor="end" className="pointer-events-none fill-muted-foreground text-[11px] font-semibold">+{inside.length - 4}</text>}
+              {!!count && <g className="pointer-events-none"><circle cx={p.x + R_GROUP - 4} cy={p.y - R_GROUP + 4} r={11} className="fill-warning" /><text x={p.x + R_GROUP - 4} y={p.y - R_GROUP + 8} textAnchor="middle" className="fill-white text-[11px] font-bold">{count > 99 ? '99+' : count}</text></g>}
+              {trouble && <g className="pointer-events-none"><circle cx={p.x - R_GROUP + 4} cy={p.y - R_GROUP + 4} r={8} className="fill-danger" /><text x={p.x - R_GROUP + 4} y={p.y - R_GROUP + 8} textAnchor="middle" className="fill-white text-[11px] font-bold">!</text></g>}
             </g>;
           })}
         </g>
@@ -601,6 +753,7 @@ export function FlowPage() {
         <h1 className="sr-only">{copy('title')}</h1>
         <div data-tour="flow-add" role="toolbar" aria-label={copy('toolbar')} className="pointer-events-auto flex flex-wrap gap-2">
           {manage && <IconButton label={linking ? copy('linkingDone') : copy('linkStart')} pressed={!!linking} onClick={() => (linking ? stopLink() : startLink(null))}><Link2 className="h-5 w-5" aria-hidden="true" /></IconButton>}
+          <IconButton label={copy('group')} pressed={!!selecting} onClick={() => (selecting ? setSelecting(null) : startGroup())}><Group className="h-5 w-5" aria-hidden="true" /></IconButton>
           {manage && <IconButton label={copy('addSource')} pressed={panel === 'addSource'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'addSource' ? null : 'addSource')); }}><Plug className="h-5 w-5" aria-hidden="true" /></IconButton>}
           {manage && <IconButton label={copy('mcpTitle')} pressed={panel === 'mcp'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'mcp' ? null : 'mcp')); }}><Server className="h-5 w-5" aria-hidden="true" /></IconButton>}
           <IconButton label={showAll ? copy('hideOthers') : copy('showOthers')} pressed={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}</IconButton>
@@ -617,6 +770,14 @@ export function FlowPage() {
           : <p className="text-sm text-muted-foreground">{copy('nothingToGive')}</p>)}
         {wire.isPending && !askKind && <p className="text-sm text-muted-foreground">{copy('linking')}</p>}
         {wire.error != null && (reasonText(wire.error) ? <p role="alert" className="text-sm text-danger">{reasonText(wire.error)}</p> : <ErrorCallout error={wire.error} />)}
+      </div>}
+      {selecting && <div role="group" aria-label={copy('group')} className="absolute bottom-3 left-16 right-3 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-background/95 p-2 shadow-md md:left-1/2 md:right-auto md:w-[34rem] md:-translate-x-1/2">
+        <span role="status" aria-label={copy('groupPicked', selecting.length)} className="inline-flex h-9 min-w-9 items-center justify-center rounded-full px-2 text-sm font-semibold text-white" style={{ background: newColor }}>{selecting.length}</span>
+        <Input aria-label={copy('groupName')} placeholder={copy('groupName')} value={newName} onChange={e => setNewName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') makeGroup(); }} className="h-9 min-w-[7rem] flex-1" />
+        <div className="flex gap-1">{GROUP_COLORS.map(c => <button key={c.key} type="button" aria-label={copy('groupColor', c.key)} aria-pressed={newColor === c.hex} onClick={() => setNewColor(c.hex)}
+          className={cn('h-6 w-6 rounded-full border-2', newColor === c.hex ? 'border-foreground' : 'border-transparent')} style={{ background: c.hex }} />)}</div>
+        <Button size="sm" className="h-9 w-9 px-0" aria-label={copy('groupMake')} title={copy('groupMake')} disabled={selecting.length === 0} onClick={makeGroup}><Check className="h-4 w-4" aria-hidden="true" /></Button>
+        <Button size="sm" variant="ghost" className="h-9 w-9 px-0" aria-label={copy('cancel')} title={copy('cancel')} onClick={() => setSelecting(null)}><X className="h-4 w-4" aria-hidden="true" /></Button>
       </div>}
       <div className="absolute bottom-3 left-3 flex flex-col gap-1 rounded-full border border-border bg-background/95 p-1 shadow-xs">
         <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('zoomIn')} title={copy('zoomIn')} onClick={() => zoomAt(1.2, (box.current?.clientWidth ?? 0) / 2, (box.current?.clientHeight ?? 0) / 2)}><Plus className="h-4 w-4" aria-hidden="true" /></Button>
