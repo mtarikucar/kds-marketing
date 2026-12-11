@@ -100,6 +100,47 @@ describe('the flow screen', () => {
     expect(saved.canvas.hidden).toEqual([]);
   });
 
+  it('nests groups: each folds on its own and a folded group adds up what waits inside', async () => {
+    window.localStorage.clear();
+    const canvas = { v: 1, pos: {}, hidden: [], bends: {}, route: 'square', groups: [
+      { id: 'o', name: 'Hepsi', color: '#6366f1', members: ['grp:i', 'prospects'], collapsed: false },
+      { id: 'i', name: 'Üretim', color: '#10b981', members: ['content', 'trend-radar'], collapsed: false },
+    ] };
+    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': { ...graph, canvas }, 'PUT /api/flow/canvas': null });
+    const user = userEvent.setup();
+    renderAt('/flow');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    await user.click(await within(map).findByRole('button', { name: 'Üretim: Katla' }));
+    expect(within(map).queryByRole('button', { name: /^İçerik/ })).not.toBeInTheDocument();
+    expect(within(map).getByRole('button', { name: 'Hepsi' })).toBeInTheDocument();
+    expect(within(map).getByRole('button', { name: /^Aday bulma(:|$)/ })).toBeInTheDocument();
+    await user.click(within(map).getByRole('button', { name: 'Hepsi: Katla' }));
+    expect(within(map).queryByRole('button', { name: 'Üretim' })).not.toBeInTheDocument();
+    expect(within(map).queryByRole('button', { name: /^Aday bulma(:|$)/ })).not.toBeInTheDocument();
+    expect(within(within(map).getByRole('button', { name: 'Hepsi' })).getByText('2')).toBeInTheDocument();
+  });
+
+  it('groups a group together with another box', async () => {
+    window.localStorage.clear();
+    const canvas = { v: 1, pos: {}, hidden: [], bends: {}, route: 'square', groups: [{ id: 'i', name: 'Üretim', color: '#10b981', members: ['content', 'trend-radar'], collapsed: false }] };
+    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': { ...graph, canvas }, 'PUT /api/flow/canvas': null });
+    const user = userEvent.setup();
+    renderAt('/flow');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    await user.click(await within(map).findByRole('button', { name: 'Üretim' }));
+    await user.keyboard('{Shift>}');
+    await user.click(within(map).getByRole('button', { name: /^Aday bulma(:|$)/ }));
+    await user.keyboard('{/Shift}');
+    await user.click(within(screen.getByRole('toolbar', { name: 'Seçilenler' })).getByRole('button', { name: 'Grupla' }));
+    await waitFor(() => {
+      const stored = JSON.parse(window.localStorage.getItem(Object.keys(window.localStorage).find(k => k.startsWith('jeeta.flow.canvas.'))!)!) as { groups: { id: string; members: string[] }[] };
+      const outer = stored.groups.find(x => x.id !== 'i');
+      expect(outer?.members.sort()).toEqual(['grp:i', 'prospects']);
+      expect(stored.groups.find(x => x.id === 'i')?.members).toEqual(['content', 'trend-radar']);
+    });
+    expect(within(map).getByRole('button', { name: 'Üretim' })).toBeInTheDocument();
+  });
+
   it('shows a change made on another device or tab without a reload', async () => {
     window.localStorage.clear();
     const answers: Record<string, unknown> = { 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': { ...graph, canvas: { v: 1, pos: {}, groups: [], hidden: [], bends: {}, route: 'square' } }, 'PUT /api/flow/canvas': null };
