@@ -51,9 +51,6 @@ function open(path = '/posts', data: PostsOut = postsOut(), extra: FetchRoutes =
   return { calls, ...view };
 }
 
-describe('the table', () => {
-});
-
 describe('the chips', () => {
   it('falls back to Tümü when the chosen stage has nothing left', async () => {
     const { router } = open('/content?f=gorsel', postsOut({ counts: { all: 3, you: 1, stages: { onay: 3 } } }));
@@ -677,5 +674,3 @@ describe('the agent line', () => {
   });
 });
 
-describe('the channel words', () => {
-});
