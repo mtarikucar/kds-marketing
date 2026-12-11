@@ -23,6 +23,10 @@ STAGE_DIR=${JEETA_STAGE_DIR:-/root}
 LOCK=${JEETA_DEPLOY_LOCK:-/run/lock/jeeta-ci-deploy.lock}
 MAX_BYTES=${JEETA_MAX_RELEASE_BYTES:-2147483648}   # 2 GiB: refuse a runaway upload
 LOG_TAG=jeeta-ci-deploy
+# Quick swap for releases that add no migration (see fast_swap). Turn it off without a code change
+# by creating this file on the host; every deploy then takes the full publish-prod.sh path.
+FAST_OFF=${JEETA_FAST_SWAP_OFF_FILE:-/etc/jeeta/ci-deploy-no-fast-swap}
+SERVICE=${JEETA_SERVICE:-jeeta.service}
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; logger -t "$LOG_TAG" -- "$*" 2>/dev/null || true; }
 die() { log "ERROR: $1"; exit "${2:-1}"; }
@@ -36,6 +40,77 @@ installed_revision() {
   echo unknown
 }
 
+
+# The candidate's migrations (versions and checksums) are exactly the installed release's: nothing
+# for the database to do, so the release can be swapped with a plain restart (seconds) instead of
+# the fenced backup bracket (about a minute offline). deployment.md allows a symlink-only rollback
+# exactly in this case, the nightly verified backup and WAL archive still cover the data, and the
+# full path (rehearsal + verified backup) still runs for every release that adds a migration.
+same_migrations() {  # $1 installed manifest, $2 candidate manifest file
+  python3 - "$1" "$2" <<'PY'
+import json, sys
+a, b = (json.load(open(p)) for p in sys.argv[1:3])
+key = lambda m: [(x["version"], x["up_sha384"], x["down_sha384"]) for x in m["migrations"]]
+sys.exit(0 if key(a) == key(b) else 1)
+PY
+}
+
+wait_ready() {
+  for _ in $(seq 1 45); do
+    curl -fsS --max-time 5 "$READYZ" >/dev/null && return 0
+    sleep 2
+  done
+  return 1
+}
+
+# Returns 0 when it swapped (or failed and restored the old release: then it exits 70 itself),
+# 1 when the fast path does not apply and publish-prod.sh must run.
+fast_swap() {
+  local tar_path=$1 sha=$2 before=$3
+  [ ! -e "$FAST_OFF" ] || { log "fast swap disabled by $FAST_OFF"; return 1; }
+  local old_dir releases new_dir stage cand
+  [ -L "$CURRENT" ] || { log "$CURRENT is not a symlink; full path"; return 1; }
+  old_dir=$(readlink -f "$CURRENT") || return 1
+  [ -d "$old_dir" ] && [ -r "$old_dir/manifest.json" ] || { log "no installed manifest; full path"; return 1; }
+  releases=$(dirname "$old_dir")
+  stage=$(mktemp -d "$releases/.ci-stage.XXXXXX")
+  tar -xf "$tar_path" -C "$stage" || { rm -rf "$stage"; die "could not unpack $tar_path" 65; }
+  cand="$stage/jeeta-release"
+  if ! same_migrations "$old_dir/manifest.json" "$cand/manifest.json"; then
+    rm -rf "$stage"; log "release changes migrations; full path"; return 1
+  fi
+  # Same shape as the installed release, so nothing upgrade.sh adds is lost by skipping it.
+  local missing
+  missing=$(cd "$old_dir" && find . -maxdepth 1 -mindepth 1 -printf '%f\n' | while read -r n; do [ -e "$cand/$n" ] || echo "$n"; done)
+  if [ -n "$missing" ]; then
+    rm -rf "$stage"; log "installed release has entries the package lacks ($(echo $missing)); full path"; return 1
+  fi
+  local want got
+  want=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["binary_checksum"]["value"])' "$cand/manifest.json")
+  got=$(sha256sum "$cand/jeeta" | cut -d' ' -f1)
+  [ "$want" = "$got" ] || { rm -rf "$stage"; die "binary checksum mismatch in package" 65; }
+  [ "$(tr -d '[:space:]' < "$cand/REVISION")" = "$sha" ] || { rm -rf "$stage"; die "package REVISION is not $sha" 65; }
+
+  new_dir="$releases/$sha"
+  [ ! -e "$new_dir" ] || new_dir="$releases/$sha.ci-$(date -u +%Y%m%d%H%M%S)"
+  chown -R --reference="$old_dir" "$cand"
+  chmod --reference="$old_dir" "$cand"
+  mv "$cand" "$new_dir"
+  rm -rf "$stage"
+
+  log "fast swap: $before -> $sha (no migration change), restarting $SERVICE"
+  ln -sfn "$new_dir" "$CURRENT.ci-new" && mv -Tf "$CURRENT.ci-new" "$CURRENT"
+  systemctl restart "$SERVICE"
+  if wait_ready && [ "$(installed_revision)" = "$sha" ]; then
+    log "live: $sha (was $before) by fast swap"
+    return 0
+  fi
+  log "new release not ready; restoring $old_dir"
+  ln -sfn "$old_dir" "$CURRENT.ci-new" && mv -Tf "$CURRENT.ci-new" "$CURRENT"
+  systemctl restart "$SERVICE"
+  wait_ready && die "fast swap of $sha failed readiness; $before restored and ready" 70
+  die "fast swap of $sha failed and $before did not come back ready: check the host now" 70
+}
 set -f  # no globbing of the client's words
 # shellcheck disable=SC2206  # word splitting of the client's command is the point here
 args=(${SSH_ORIGINAL_COMMAND:-})
@@ -80,6 +155,11 @@ case "${args[0]:-}" in
     if [ "$before" = "$sha" ]; then
       log "$sha is already installed; nothing to do"
       curl -fsS --max-time 10 "$READYZ" >/dev/null || die "already installed but readyz fails" 70
+      exit 0
+    fi
+
+    if fast_swap "$tar_path" "$sha" "$before"; then
+      set +f; ls -1t "$STAGE_DIR"/jeeta-release-*.tar 2>/dev/null | tail -n +6 | xargs -r rm -f --
       exit 0
     fi
 

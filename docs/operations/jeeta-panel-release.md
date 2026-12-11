@@ -84,6 +84,15 @@ to `design/jeeta-refinement` to `jeetagrowth.com` once all checks pass:
    swap, readiness), then confirms `/opt/jeeta/current/REVISION` and `readyz`.
    Any failure fails the job; the previous release keeps running unless
    publish-prod.sh itself swapped it.
+4. Quick swap: when the candidate's migrations (versions and checksums) are
+   exactly the installed release's, the wrapper skips publish-prod.sh's fenced
+   backup bracket (about a minute offline) and instead unpacks the release next
+   to the installed one, switches `current`, restarts `jeeta.service` and waits
+   for `readyz`; if that fails it switches back and restarts the old release.
+   This is the symlink-only case [deployment.md](deployment.md#upgrade-and-rollback)
+   allows; the nightly verified backup and WAL archive still cover the data.
+   Every release that adds or changes a migration takes the full path. Create
+   `/etc/jeeta/ci-deploy-no-fast-swap` on the host to force the full path always.
 
 Credentials: by default the job uses the repository's existing
 `SSH_PRIVATE_KEY_BASE64` / `SSH_KNOWN_HOSTS` secrets (the same host the old
