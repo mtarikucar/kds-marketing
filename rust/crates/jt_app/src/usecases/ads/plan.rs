@@ -192,6 +192,9 @@ pub(crate) fn ad_shape(ad: &PlanAd, at: &str, rules: &PlatformRules) -> Result<(
             if ad.material_ids.len() != 1 {
                 return Err(malformed(&format!("{at}.material_ids"), "one_video"));
             }
+            if ad.thumbnail.is_some() && !rules.video_thumbnail {
+                return Err(not_taken(&format!("{at}.thumbnail")));
+            }
             none_of(!ad.cards.is_empty(), "cards")?;
             none_of(ad.source_post.is_some(), "source_post")?;
         }
@@ -205,7 +208,7 @@ pub(crate) fn ad_shape(ad: &PlanAd, at: &str, rules: &PlatformRules) -> Result<(
             }
             for (n, card) in ad.cards.iter().enumerate() {
                 let at = format!("{at}.cards[{n}]");
-                match rules.headline {
+                match rules.card_headline {
                     Some(max) => length(&card.headline, &format!("{at}.headline"), max)?,
                     None if !card.headline.trim().is_empty() => {
                         return Err(not_taken(&format!("{at}.headline")));
@@ -307,6 +310,9 @@ pub(crate) fn ad_fits(
     }
     if ad.format == AdFormat::ExistingPost && p.result == AdResult::LeadForm {
         return wrong("format", "not_with_a_lead_form");
+    }
+    if rules.one_format && p.ads.first().is_some_and(|first| first.format != ad.format) {
+        return wrong("format", "one_format_per_campaign_on_this_platform");
     }
     // TikTok shows images and Spark Ads on TikTok itself only; a video may run on its networks.
     if rules.platform == AdsPlatform::Tiktok

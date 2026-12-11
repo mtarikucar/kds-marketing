@@ -2499,6 +2499,9 @@ pub enum AdPlatform {
     Tiktok,
     Pangle,
     GlobalAppBundle,
+    /// LinkedIn's feed and the LinkedIn Audience Network (other apps and sites).
+    Linkedin,
+    LinkedinAudienceNetwork,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AdPlacements {
@@ -2540,6 +2543,9 @@ pub struct AdHours {
 /// What an ad set takes beyond its audience, placements and run: empty is the default.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdSetOptions {
+    /// The format of the campaign's ads, on a platform whose campaign is of one format.
+    #[serde(default)]
+    pub ad_format: Option<crate::ports::ads::AdFormat>,
     /// The narrower places on the placements' platforms; empty: all of them.
     pub positions: Vec<AdPosition>,
     /// `mobile`, `desktop`; empty: both.
@@ -2783,6 +2789,20 @@ pub trait AdCampaignWriter: Send + Sync {
         name: &str,
     ) -> Result<String, ConnectorError> {
         let _ = (cred, public, url, name);
+        Err(ConnectorError::permanent(
+            "this ad platform takes no video in this version",
+        ))
+    }
+    /// Uploads a video given as its bytes, for a platform that cannot fetch it from an address
+    /// (`PlatformRules::video_by_bytes`): its id there.
+    async fn upload_video_file(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        bytes: &[u8],
+        name: &str,
+    ) -> Result<String, ConnectorError> {
+        let _ = (cred, public, bytes, name);
         Err(ConnectorError::permanent(
             "this ad platform takes no video in this version",
         ))

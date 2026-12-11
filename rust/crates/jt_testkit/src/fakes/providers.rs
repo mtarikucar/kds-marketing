@@ -290,6 +290,13 @@ pub enum ConnectorCall {
         url: url::Url,
         name: String,
     },
+    /// A video sent as its bytes (`video_by_bytes`); scripted by `push_upload_video`.
+    UploadVideoFile {
+        credential: Credential,
+        public: Value,
+        bytes: usize,
+        name: String,
+    },
     CreateLeadForm {
         credential: Credential,
         public: Value,
@@ -2834,6 +2841,22 @@ impl AdCampaignWriter for ScriptedConnector {
             credential: cred.clone(),
             public: public.clone(),
             url: url.clone(),
+            name: name.to_owned(),
+        });
+        self.upload_video
+            .next("connector", self.provider, "upload_video")
+    }
+    async fn upload_video_file(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        bytes: &[u8],
+        name: &str,
+    ) -> Result<String, ConnectorError> {
+        self.record(ConnectorCall::UploadVideoFile {
+            credential: cred.clone(),
+            public: public.clone(),
+            bytes: bytes.len(),
             name: name.to_owned(),
         });
         self.upload_video

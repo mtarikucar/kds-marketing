@@ -95,6 +95,12 @@ pub struct PlatformRules {
     /// Whether a carousel's card may be a video, and may lead to its own address.
     pub card_videos: bool,
     pub card_links: bool,
+    /// The longest headline of a carousel's card; `None`: a card has none.
+    pub card_headline: Option<usize>,
+    /// Whether a video ad may name its cover image (`thumbnail`).
+    pub video_thumbnail: bool,
+    /// Whether every ad of a campaign is of one format (the platform's campaign has one).
+    pub one_format: bool,
     /// Whether an ad's video goes to the platform as its bytes (the platform cannot fetch it
     /// from an address).
     pub video_by_bytes: bool,
@@ -203,6 +209,9 @@ const LINK_ONLY: &[AdResult] = &[AdResult::LinkClick];
 
 /// The apps a TikTok ad group may run in: TikTok itself, Pangle (TikTok's network of other apps)
 /// and the Global App Bundle.
+/// Where a LinkedIn campaign may run: the feed, and the LinkedIn Audience Network beside it.
+pub const LINKEDIN_PLATFORMS: &[&str] = &["linkedin", "linkedin_audience_network"];
+
 pub const TIKTOK_PLATFORMS: &[&str] = &["tiktok", "pangle", "global_app_bundle"];
 
 /// Meta: an image, a video, a carousel of 2 to 10 cards, or a post or Reel the account already
@@ -259,6 +268,9 @@ const META: PlatformRules = PlatformRules {
     card_videos: true,
     card_links: true,
     video_by_bytes: false,
+    card_headline: Some(100),
+    video_thumbnail: true,
+    one_format: false,
     preview: true,
     distinct_ads: false,
 };
@@ -327,6 +339,9 @@ const GOOGLE: PlatformRules = PlatformRules {
     card_videos: false,
     card_links: false,
     video_by_bytes: false,
+    card_headline: None,
+    video_thumbnail: false,
+    one_format: false,
     preview: false,
     distinct_ads: true,
 };
@@ -344,17 +359,21 @@ pub(crate) const LINKEDIN_CALLS_TO_ACTION: &[&str] = &[
     "DOWNLOAD",
 ];
 
-/// LinkedIn: single-image sponsored content. The ad speaks as the company page its ad account
-/// advertises for, so a plan names no page. Introductory text at most 3,000 characters, headline
-/// at most 200, the image a JPG, a PNG or a GIF
-/// (<https://www.linkedin.com/help/lms/answer/a426534>, read 2026-11-11); the description shows
-/// only outside LinkedIn's own feed, where these ads do not run, so it is not taken. The
-/// audience is the plan's countries: LinkedIn forbids using its targeting to discriminate by
-/// age or gender, and this version does not narrow by either. LinkedIn never spends more than a
-/// campaign's lifetime budget (<https://www.linkedin.com/help/lms/answer/a422101>). It names
-/// its least lifetime budget, which follows the length of the run, only when it refuses one: a
-/// budget that is too small is learnt at the build, which then stops with LinkedIn's own words
-/// and nothing spent.
+/// LinkedIn: sponsored content of the company page its ad account advertises for (so a plan
+/// names no page): a single image, a single video (an MP4, its cover the video's own), a
+/// carousel of 2 to 10 images each with a headline of at most 45 characters and its own link,
+/// or a post the page already published, sponsored as it is. Every ad of a campaign is of one
+/// format (LinkedIn's campaign has one). Introductory text at most 3,000 characters, headline at
+/// most 200, an image a JPG, a PNG or a GIF (<https://www.linkedin.com/help/lms/answer/a426534>,
+/// read 2026-11-11); the description shows only outside LinkedIn's own feed, so it is not taken.
+/// The campaign brings website visits, reach (brand awareness: not a carousel), video views or
+/// engagement (LinkedIn's campaign objectives table, read 2026-12-11), in the feed and, when the
+/// plan names it, the LinkedIn Audience Network. The audience is the plan's countries: LinkedIn
+/// forbids using its targeting to discriminate by age or gender, and this version does not
+/// narrow by either. LinkedIn never spends more than a campaign's lifetime budget
+/// (<https://www.linkedin.com/help/lms/answer/a422101>). It names its least lifetime budget,
+/// which follows the length of the run, only when it refuses one: a budget that is too small is
+/// learnt at the build, which then stops with LinkedIn's own words and nothing spent.
 const LINKEDIN: PlatformRules = PlatformRules {
     platform: AdsPlatform::Linkedin,
     account_kind: "linkedin_ads",
@@ -375,23 +394,36 @@ const LINKEDIN: PlatformRules = PlatformRules {
     audience_age_and_gender: false,
     audience_places_and_interests: false,
     broad_audience: false,
-    placements: false,
+    placements: true,
     min_run_hours: 24,
     max_run_days: 90,
     hard_budget_cap: true,
     watch_minutes: 60,
-    formats: IMAGE_ONLY,
-    results: LINK_ONLY,
-    video_types: &[],
-    cards: (0, 0),
+    formats: &[
+        AdFormat::Image,
+        AdFormat::Video,
+        AdFormat::Carousel,
+        AdFormat::ExistingPost,
+    ],
+    results: &[
+        AdResult::LinkClick,
+        AdResult::Reach,
+        AdResult::VideoViews,
+        AdResult::PostEngagement,
+    ],
+    video_types: &["video/mp4"],
+    cards: (2, 10),
     positions: false,
     audience_more: false,
     bidding_and_schedule: false,
-    platform_names: &[],
-    post_kinds: &[],
+    platform_names: LINKEDIN_PLATFORMS,
+    post_kinds: &["linkedin_page"],
     card_videos: false,
-    card_links: false,
-    video_by_bytes: false,
+    card_links: true,
+    video_by_bytes: true,
+    card_headline: Some(45),
+    video_thumbnail: false,
+    one_format: true,
     preview: false,
     distinct_ads: false,
 };
@@ -460,6 +492,9 @@ const TIKTOK: PlatformRules = PlatformRules {
     card_videos: false,
     card_links: false,
     video_by_bytes: false,
+    card_headline: None,
+    video_thumbnail: true,
+    one_format: false,
     preview: false,
     distinct_ads: false,
 };
@@ -510,6 +545,9 @@ const X: PlatformRules = PlatformRules {
     card_videos: false,
     card_links: false,
     video_by_bytes: false,
+    card_headline: None,
+    video_thumbnail: false,
+    one_format: false,
     preview: false,
     distinct_ads: false,
 };

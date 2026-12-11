@@ -401,7 +401,11 @@ fn platform_name(p: AdPlatform) -> &'static str {
         AdPlatform::AudienceNetwork => "audience_network",
         AdPlatform::Threads => "threads",
         // Another platform's apps are never a Meta ad set's.
-        AdPlatform::Tiktok | AdPlatform::Pangle | AdPlatform::GlobalAppBundle => "facebook",
+        AdPlatform::Tiktok
+        | AdPlatform::Pangle
+        | AdPlatform::GlobalAppBundle
+        | AdPlatform::Linkedin
+        | AdPlatform::LinkedinAudienceNetwork => "facebook",
     }
 }
 
