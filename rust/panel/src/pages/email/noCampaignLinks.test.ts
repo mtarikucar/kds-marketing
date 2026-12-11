@@ -23,7 +23,6 @@ const CAMPAIGN_FILES = new Set([
 const CAMPAIGN_ITEM_LINKS: Record<string, RegExp> = {
   'lib/modules.ts': /outreach: '\/outreach'/,
   // The campaigns' entry, now a section of the inbox instead of a menu entry (2026-12-10).
-  'pages/inbox/InboxSections.tsx': /\/outreach/,
   'layout/Shell.tsx': /location\.pathname\.startsWith\('\/outreach'\)/,
   'lib/workItems.ts': /`\/outreach\/\$\{encodeURIComponent\(item\.campaign_id\)\}`/,
 };

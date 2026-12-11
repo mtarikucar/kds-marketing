@@ -14,12 +14,12 @@ import { InboxTime, useInboxKey } from './InboxShared';
 const COPY = {
   tr: {
     title: 'Yorum yanıtlayıcı', subtitle: 'Paylaşımlarına gelen yorumlar ve yanıtları.',
-    owed: '{{n}} yanıt bekliyor', answered: 'Yanıtlandı', none: 'Henüz yorum yok.', pick: 'Soldan bir yoruma dokun.',
+    owed: '{{n}} yanıt bekliyor', held: '{{n}} yanıt onayını bekliyor', answered: 'Yanıtlandı', none: 'Henüz yorum yok.', pick: 'Soldan bir yoruma dokun.',
     forbidden: 'Yorumları görme iznin yok.', back: 'Yorumlar', settings: 'Ayarlar', more: 'Daha fazla',
   },
   en: {
     title: 'Comment replies', subtitle: 'Comments on your posts and the replies.',
-    owed: '{{n}} need a reply', answered: 'Answered', none: 'No comments yet.', pick: 'Tap a comment on the left.',
+    owed: '{{n}} need a reply', held: '{{n}} replies wait for your approval', answered: 'Answered', none: 'No comments yet.', pick: 'Tap a comment on the left.',
     forbidden: 'You may not see comments.', back: 'Comments', settings: 'Settings', more: 'More',
   },
 };
@@ -49,7 +49,8 @@ export function RepliesPage() {
   if (!allowed) return <><PageHeader title={title} /><p role="alert">{copy.forbidden}</p></>;
   const rows = (list.data?.pages.flatMap((p) => p.items) ?? [])
     .slice()
-    .sort((a, b) => (b.owed_items ?? 0) - (a.owed_items ?? 0));
+    // A reply held for approval first, then the comments owing one (the inbox leaves both here).
+    .sort((a, b) => (b.held_replies ?? 0) - (a.held_replies ?? 0) || (b.owed_items ?? 0) - (a.owed_items ?? 0));
   const actions = (
     <Button variant="outline" asChild><Link to={moduleSettingsPath('replies')}><Settings className="h-4 w-4" aria-hidden="true" /><span className="max-sm:sr-only">{copy.settings}</span></Link></Button>
   );
@@ -68,6 +69,7 @@ export function RepliesPage() {
                       <span className="min-w-0 flex-1">
                         <span className="line-clamp-2 [overflow-wrap:anywhere]">{row.preview?.text ?? '—'}</span>
                         <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                          {(row.held_replies ?? 0) > 0 && <span className="rounded-full bg-info-subtle px-2 font-semibold text-info">{copy.held.replace('{{n}}', String(row.held_replies))}</span>}
                           {(row.owed_items ?? 0) > 0
                             ? <span className="rounded-full bg-warning-subtle px-2 font-semibold text-warning">{copy.owed.replace('{{n}}', String(row.owed_items))}</span>
                             : <span>{copy.answered}</span>}
