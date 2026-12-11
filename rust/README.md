@@ -1806,9 +1806,11 @@ aynı kimlikle yeniden kurularak (`jeeta.modules.install`) yerini değiştirebil
 **Ortak kayıtlar.** Alanın kendi modülü (bir MCP aracı ya da ajanın yürüttüğü bir iş) kaydını ortak
 depoya bırakır (`flow_records`); onu alan her modülün gelen kutusunda, o modül işaretleyene
 (`flow_receipts`: `used` ya da `skipped`) kadar bekler. Hazır modüller yalnızca alanın kendi
-modülünün ürettiği kayıtları gelen kutusunda görür; ürettiklerinden satış (kazanılan yolculuk),
-aday (müşteriye dönen aday), içerik paketi (teslim edilen içerik) ve tasarım (atölyeye giden
-sürüm) yalnızca onu alan ekli bir kendi modülü varsa ortak depoya da düşer. Bekleyen kayıtlar
+modülünün ürettiği kayıtları gelen kutusunda görür; ürettiklerinden bilgi bankası çerçevesi, materyal,
+olay, satış (kazanılan yolculuk), aday (müşteriye dönen aday), içerik paketi (teslim edilen
+içerik) ve tasarım (atölyeye giden sürüm) ortak depoya da düşer (`flow::RECORDED`). Harita her
+okun üstünde üreticisinin son 7 günde bıraktığı kayıt sayısını (`moved`) gösterir; sayılmayan
+hazır yol `null`, hiçbir şey geçmeyen ok kırık olarak çizilir. Bekleyen kayıtlar
 `work.pending`'te `flow_inbox` olarak, modüle atanmış ajana sunulur.
 
 | İşlem | Rota / araç | Ne yapar |
@@ -1827,7 +1829,7 @@ bir modüle tıklamak yan paneli, çift tıklamak modülün kendi ekranını aç
 **Hazır modüllerin kendi kayıtları.** Yayınlanan her gönderi (`post`, `social`), tamamlanan her
 ölçüm (`result`, reklam bağlıysa `ads`, değilse `social`), gelen her mesaj ve yorum
 (`engagement`, e-posta `outreach`'ten, ötekiler `social`'dan) ve biten her arama (`engagement`,
-`calls`) de ortak depoya düşer, yine yalnızca onu alan ekli bir kendi modülü varsa. İçerik ajanı
+`calls`) de ortak depoya düşer. İçerik ajanı
 bir alanı üstlenirken (`content.area_claim`) cevabında `inputs` gelir: son 14 günün trendleri
 (en çok 10) ve içeriğe gönderilip henüz işaretlenmemiş kayıtlar.
 

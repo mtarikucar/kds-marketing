@@ -213,6 +213,18 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
     };
     assert_eq!(waiting("content"), Some(1));
     assert_eq!(waiting("ideas"), Some(1));
+    // What really moved in the last days: the record on both of its edges; a builtin path that
+    // keeps records counts what it put down (none yet), one that keeps none is not counted.
+    let moved = |from: &str, to: &str, kind: &str| {
+        g.edges
+            .iter()
+            .find(|e| e.from == from && e.to == to && e.kind == kind)
+            .unwrap()
+            .moved
+    };
+    assert_eq!(moved("trends", "content", "trend"), Some(1));
+    assert_eq!(moved("trends", "ideas", "trend"), Some(1));
+    assert_eq!(moved("strategy", "content", "knowledge"), Some(0));
     let content = g.nodes.iter().find(|n| n.id == "content").unwrap();
     assert_eq!(
         content

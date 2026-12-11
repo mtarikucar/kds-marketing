@@ -192,7 +192,31 @@ pub struct Edge {
     /// How many records wait on it; `None` when the count is the consumer's for the kind as a
     /// whole and cannot be told apart by producer (its input says it).
     pub waiting: Option<u64>,
+    /// How many records of the kind its producer put down in the last [`MOVED_DAYS`] days: what
+    /// really went along it. `None` when that builtin producer keeps no record of the kind (its
+    /// own path is not counted yet).
+    pub moved: Option<u64>,
 }
+
+/// The window [`Edge::moved`] counts, in days.
+pub const MOVED_DAYS: i64 = 7;
+
+/// The kinds each builtin module puts down as shared records as it works (`put_builtin`).
+pub const RECORDED: &[(&str, &str)] = &[
+    ("strategy", kind::KNOWLEDGE),
+    ("materials", kind::MATERIAL),
+    ("materials", kind::OLAY),
+    ("content", kind::CONTENT_PACKAGE),
+    ("social", kind::POST),
+    ("social", kind::RESULT),
+    ("social", kind::ENGAGEMENT),
+    ("ads", kind::RESULT),
+    ("inbox", kind::SALE),
+    ("prospects", kind::LEAD),
+    ("outreach", kind::ENGAGEMENT),
+    ("calls", kind::ENGAGEMENT),
+    ("design", kind::DESIGN_KIND),
+];
 
 /// A loose end of an installed module: an input nothing installed feeds, or an output nothing
 /// installed takes.
@@ -273,6 +297,10 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let waiting = inbox_counts(repos.as_mut()).await?;
     let runners = super::flow_run::runners(repos.as_mut()).await?;
+    let made = repos
+        .flow()
+        .produced_counts(ctx.now - time::Duration::days(MOVED_DAYS))
+        .await?;
     drop(repos);
 
     let installed: Vec<&WorkspaceModule> = listed.modules.iter().filter(|m| m.installed).collect();
@@ -301,6 +329,14 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                     kind: k.clone(),
                     native: a.blueprint.builtin && b.blueprint.builtin,
                     waiting: None,
+                    moved: (!a.blueprint.builtin
+                        || RECORDED.contains(&(a.blueprint.id.as_str(), k.as_str())))
+                    .then(|| {
+                        made.iter()
+                            .filter(|c| c.producer == a.blueprint.id && c.kind == *k)
+                            .map(|c| c.count)
+                            .sum()
+                    }),
                 });
             }
         }
@@ -919,17 +955,7 @@ pub(crate) async fn put_builtin(
 ) -> Result<(), AppError> {
     // The shared record is a by-product of the builtin module's own work: a registry that cannot
     // be read puts nothing down and never fails that work.
-    let Ok(r) = modules::resolve(repos.workspace().module_registry().await?) else {
-        tracing::warn!(
-            producer,
-            kind,
-            "the module registry could not be read: no record put down"
-        );
-        return Ok(());
-    };
-    if consumers_of(&r, producer, kind).is_empty() {
-        return Ok(());
-    }
+    // Every one is put down, taken or not: the map counts what really moved on each arrow.
     put_record(
         repos,
         ctx,

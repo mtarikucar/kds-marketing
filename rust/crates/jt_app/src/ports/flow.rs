@@ -173,6 +173,11 @@ pub trait FlowRepo: Send + Sync {
         kinds: &[String],
         from: FromProducers<'_>,
     ) -> Result<Vec<WaitingCount>, AppError>;
+    /// How many records were put down at or after `since`, by producer and kind.
+    async fn produced_counts(
+        &mut self,
+        since: time::OffsetDateTime,
+    ) -> Result<Vec<WaitingCount>, AppError>;
     /// At most `limit` (capped) records `producer` put down, the newest first.
     async fn produced(
         &mut self,

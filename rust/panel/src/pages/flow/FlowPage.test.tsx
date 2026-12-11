@@ -18,8 +18,8 @@ const graph: GraphOut = {
     node('content', 'İçerik', ['trend', 'olay'], ['content_package'], { inputs: [{ kind: 'trend', waiting: 2, from: ['trend-radar'] }] }),
   ],
   edges: [
-    { from: 'prospects', to: 'outreach', kind: 'lead', native: true, waiting: null },
-    { from: 'trend-radar', to: 'content', kind: 'trend', native: false, waiting: 2 },
+    { from: 'prospects', to: 'outreach', kind: 'lead', native: true, waiting: null, moved: 0 },
+    { from: 'trend-radar', to: 'content', kind: 'trend', native: false, waiting: 2, moved: 3 },
   ],
   loose: [{ module: 'content', kind: 'olay', side: 'input' }],
 };
@@ -33,6 +33,8 @@ describe('the flow screen', () => {
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     expect(within(map).getByRole('button', { name: 'İçerik: 2 kayıt bekliyor' })).toBeInTheDocument();
     expect(screen.getByText('İçerik: Olay alıyor ama hiçbir modül üretmiyor')).toBeInTheDocument();
+    expect(screen.getByText('Son 7 günde akmayanlar')).toBeInTheDocument();
+    expect(screen.getByText(/^Aday bulma → Kampanyalar: .* geçmedi$/)).toBeInTheDocument();
     await userEvent.click(within(map).getByRole('button', { name: /^İçerik/ }));
     expect(screen.getByRole('heading', { level: 2, name: 'İçerik' })).toBeInTheDocument();
     expect(screen.getByText('Besleyen: Trend radarı')).toBeInTheDocument();

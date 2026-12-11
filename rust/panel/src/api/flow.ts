@@ -26,6 +26,8 @@ export interface FlowEdge {
   native: boolean;
   /** Records waiting on it; null when only the input's total is known. */
   waiting: number | null;
+  /** Records its producer really put down in the last 7 days; null when that path is not counted. */
+  moved?: number | null;
 }
 export interface LooseEnd { module: string; kind: string; side: 'input' | 'output' }
 /** A connected MCP tool Jeeta calls with a module's waiting records (`jt_app::usecases::flow_run::Runner`). */
