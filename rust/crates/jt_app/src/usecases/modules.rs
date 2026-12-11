@@ -124,6 +124,10 @@ pub(crate) struct Registry {
     /// its inbox for its agents.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) links: Vec<Link>,
+    /// How a person arranged the map (`flow.canvas_set`): boxes' places, groups, hidden boxes and
+    /// the bends of the lines. The panel's own document; the server only keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) canvas: Option<serde_json::Value>,
 }
 
 /// A link a person put on the map: `to` takes `kind` from `from`.
@@ -574,6 +578,24 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ModulesOut, AppError> {
     let caps = capability_states(repos.as_mut()).await?;
     Ok(out(load(repos.as_mut()).await?, &caps))
 }
+/// Stores the registry as [`save`] does, without a ledger line: for the map's arrangement, which a
+/// person changes at every drag.
+pub(crate) async fn save_quiet(repos: &mut dyn TenantRepos, r: &Registry) -> Result<(), AppError> {
+    let mut stored =
+        serde_json::to_value(r).map_err(|_| AppError::internal("serialize module registry"))?;
+    if let Some(modules) = stored.get_mut("modules").and_then(|m| m.as_array_mut()) {
+        for m in modules {
+            if let Some(b) = m.get_mut("blueprint").and_then(|b| b.as_object_mut())
+                && b.get("builtin").and_then(serde_json::Value::as_bool) == Some(true)
+            {
+                b.remove("consumes");
+                b.remove("produces");
+            }
+        }
+    }
+    repos.workspace().save_module_registry(stored).await
+}
+
 pub(crate) async fn save(
     repos: &mut dyn TenantRepos,
     ctx: &Ctx,

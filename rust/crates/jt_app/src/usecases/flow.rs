@@ -34,7 +34,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::modules::{self, Registry, WorkspaceModule};
-use super::{Deps, ledger_entry};
+use super::{Deps, invalid, ledger_entry};
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
@@ -282,6 +282,8 @@ pub struct GraphOut {
     pub sources: Vec<Source>,
     /// What an installed module needs and nothing connected gives yet: a source to connect.
     pub wants: Vec<Want>,
+    /// How a person arranged the map (`flow.canvas_set`), for every device; `null` until then.
+    pub canvas: Option<serde_json::Value>,
 }
 
 /// A connected account or tool on the map.
@@ -374,7 +376,10 @@ pub(crate) async fn inbox_counts(
 pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
     // Each of these opens and ends its own bundle: never two at once.
-    let listed = modules::list(deps, ctx).await?;
+    let mut listed = modules::list(deps, ctx).await?;
+    // Kişiler is the inbox's own contact list (owner 2026-12-10: the People page folded into the
+    // inbox): one job, one name, one box. The inbox already takes the leads and keeps the people.
+    listed.modules.retain(|m| m.blueprint.id != PEOPLE_IN_INBOX);
     let pending = super::work::pending(deps, ctx).await?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let waiting = inbox_counts(repos.as_mut()).await?;
@@ -620,6 +625,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         cuts: registry.cuts,
         sources,
         wants,
+        canvas: registry.canvas,
     })
 }
 
@@ -1406,4 +1412,40 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
     modules::save(repos.as_mut(), ctx, &r, action, &input.to).await?;
     repos.commit().await?;
     graph(deps, ctx).await
+}
+
+/// The module the map draws as part of the inbox, not as a box of its own.
+const PEOPLE_IN_INBOX: &str = "people";
+
+/// The largest arrangement of the map a workspace keeps.
+const CANVAS_MAX_BYTES: usize = 256 * 1024;
+
+/// `flow.canvas_set`: how a person arranged the map.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanvasInput {
+    /// The panel's document (places, groups, hidden boxes, bends of the lines): an object.
+    pub canvas: serde_json::Value,
+}
+
+/// Keeps how a person arranged the map, the same on every device. Needs `capabilities.manage`,
+/// like changing the links; refuses anything but an object, or one over 256 KiB.
+pub async fn canvas_set(deps: &Deps, ctx: &Ctx, input: CanvasInput) -> Result<(), AppError> {
+    ctx.require(Permission::CapabilitiesManage)?;
+    if !input.canvas.is_object() {
+        return Err(invalid("canvas", "must be an object"));
+    }
+    let size = serde_json::to_vec(&input.canvas)
+        .map(|v| v.len())
+        .unwrap_or(usize::MAX);
+    if size > CANVAS_MAX_BYTES {
+        return Err(invalid("canvas", "too large"));
+    }
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    repos.workspace().lock().await?;
+    let mut r = modules::load(repos.as_mut()).await?;
+    r.canvas = Some(input.canvas);
+    modules::save_quiet(repos.as_mut(), &r).await?;
+    repos.commit().await?;
+    Ok(())
 }
