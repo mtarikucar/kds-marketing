@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { GraphOut } from '@/api/flow';
 import { me } from '@/test/fixtures';
@@ -47,24 +47,71 @@ describe('the flow screen', () => {
     expect(screen.getByText('Bunu üreten ekli bir modül yok.')).toBeInTheDocument();
   });
 
-  it('gathers boxes into a named group, folds it into one box and unfolds it', async () => {
+  it('gathers shift-picked boxes into a named group, folds it into one box and unfolds it', async () => {
     window.localStorage.clear();
-    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': graph });
+    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': graph, 'PUT /api/flow/canvas': null });
+    const user = userEvent.setup();
     renderAt('/flow');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
-    await userEvent.click(screen.getByRole('button', { name: 'Grupla' }));
-    await userEvent.click(within(map).getByRole('button', { name: /^İçerik/ }));
-    await userEvent.click(within(map).getByRole('button', { name: /^Trend radarı(:|$)/ }));
+    await user.click(within(map).getByRole('button', { name: /^İçerik/ }));
+    await user.keyboard('{Shift>}');
+    await user.click(within(map).getByRole('button', { name: /^Trend radarı(:|$)/ }));
+    await user.keyboard('{/Shift}');
     expect(screen.getByRole('status', { name: '2 kutu seçili' })).toBeInTheDocument();
-    await userEvent.type(screen.getByRole('textbox', { name: 'Grup adı' }), 'Üretim');
-    await userEvent.click(screen.getByRole('button', { name: 'Grubu kur' }));
+    await user.click(within(screen.getByRole('toolbar', { name: 'Seçilenler' })).getByRole('button', { name: 'Grupla' }));
+    const name = screen.getByRole('textbox', { name: 'Grup adı' });
+    await user.clear(name);
+    await user.type(name, 'Üretim');
     expect(within(map).getByRole('button', { name: 'Üretim' })).toBeInTheDocument();
-    await userEvent.click(within(map).getByRole('button', { name: 'Üretim: Katla' }));
+    await user.click(within(map).getByRole('button', { name: 'Üretim: Katla' }));
     expect(within(map).queryByRole('button', { name: /^İçerik/ })).not.toBeInTheDocument();
-    expect(JSON.parse(window.localStorage.getItem(Object.keys(window.localStorage).find(k => k.startsWith('jeeta.flow.groups.'))!)!)[0]).toMatchObject({ name: 'Üretim', collapsed: true });
-    await userEvent.click(within(map).getByRole('button', { name: 'Üretim' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Aç' }));
+    const stored = JSON.parse(window.localStorage.getItem(Object.keys(window.localStorage).find(k => k.startsWith('jeeta.flow.canvas.'))!)!);
+    expect(stored.groups[0]).toMatchObject({ name: 'Üretim', collapsed: true });
+    await user.click(within(map).getByRole('button', { name: 'Üretim' }));
+    await user.click(screen.getByRole('button', { name: 'Aç' }));
     expect(within(map).getByRole('button', { name: /^İçerik/ })).toBeInTheDocument();
+  });
+
+  it('frames boxes with the mouse, takes them off with Del, brings them back with undo and keeps the map on the server', async () => {
+    window.localStorage.clear();
+    const calls = mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': graph, 'PUT /api/flow/canvas': null });
+    const user = userEvent.setup();
+    renderAt('/flow');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: map, coords: { clientX: -5000, clientY: -5000 } },
+      { target: map, coords: { clientX: 0, clientY: 0 } },
+      { target: map, coords: { clientX: 5000, clientY: 5000 } },
+      { keys: '[/MouseLeft]', target: map },
+    ]);
+    expect(screen.getByRole('status', { name: '4 kutu seçili' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(within(map).getByRole('button', { name: /^İçerik/ }));
+    await user.keyboard('{Delete}');
+    expect(within(map).queryByRole('button', { name: /^İçerik/ })).not.toBeInTheDocument();
+    await user.keyboard('{Control>}z{/Control}');
+    expect(within(map).getByRole('button', { name: /^İçerik/ })).toBeInTheDocument();
+    await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+    expect(within(map).queryByRole('button', { name: /^İçerik/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Kaldırılanları geri getir (1)' }));
+    expect(within(map).getByRole('button', { name: /^İçerik/ })).toBeInTheDocument();
+    await waitFor(() => expect(calls.some(c => c.method === 'PUT' && c.path === '/api/flow/canvas')).toBe(true));
+    const saved = calls.filter(c => c.method === 'PUT' && c.path === '/api/flow/canvas').at(-1)?.body as { canvas: { hidden: string[] } };
+    expect(saved.canvas.hidden).toEqual([]);
+  });
+
+  it('switches between circuit and straight lines and opens the map menu on a right click', async () => {
+    window.localStorage.clear();
+    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': { ...graph, canvas: { v: 1, pos: {}, groups: [], hidden: [], bends: { 'trend-radar>content': [{ x: 10, y: 10 }] }, route: 'square' } } });
+    const user = userEvent.setup();
+    renderAt('/flow');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    await user.click(screen.getByRole('button', { name: 'Düz çizgiler' }));
+    expect(screen.getByRole('button', { name: 'Devre çizgileri' })).toBeInTheDocument();
+    await user.pointer({ keys: '[MouseRight]', target: within(map).getByRole('button', { name: 'Trend radarı → İçerik' }) });
+    const menu = screen.getByRole('menu', { name: 'Harita menüsü' });
+    await user.click(within(menu).getByRole('menuitem', { name: 'Kırılmaları kaldır' }));
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 });
 

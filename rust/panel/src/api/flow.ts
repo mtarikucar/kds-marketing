@@ -51,6 +51,8 @@ export interface FlowWant { module: string; requirement: string; kinds: string[]
 export interface GraphOut {
   kinds: RecordKindOut[]; nodes: FlowNode[]; edges: FlowEdge[]; loose: LooseEnd[]; runners?: RunnerOut[]; cuts?: Cut[];
   sources?: FlowSource[]; wants?: FlowWant[];
+  /** How a person arranged the map, kept for every device; null until then. */
+  canvas?: Record<string, unknown> | null;
 }
 export interface WireInput { from: string; to: string; connected: boolean; kind?: string }
 
@@ -90,6 +92,10 @@ export function getFlowGraph(): Promise<GraphOut> {
   return request('GET', '/api/flow');
 }
 /** Takes a link off the map or puts one on; answers the map after. */
+/** Keeps how a person arranged the map (`PUT /api/flow/canvas`). */
+export function saveFlowCanvas(canvas: Record<string, unknown>): Promise<void> {
+  return request('PUT', '/api/flow/canvas', { body: { canvas } });
+}
 export function wireFlow(input: WireInput): Promise<GraphOut> {
   return request('POST', '/api/flow/wires', { body: input });
 }
