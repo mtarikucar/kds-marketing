@@ -1,16 +1,20 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Lightbulb, Minus, BookText, Settings, Workflow } from 'lucide-react';
 import { emitFlowRecord, getFlowRecords, type FlowRecord } from '@/api/flow';
-import { postRequest } from '@/api/postsPage';
+import { brake as brakeWrite } from '@/api/studio';
+import { Composer } from '@/pages/posts/Composer';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Button, cn, Input, PageHeader, Skeleton, Textarea } from '@/components/ui';
 import { flowKey, useKindWords } from '@/lib/flow';
 import { moduleSettingsPath, useModules } from '@/lib/modules';
+import { SpecialDays } from '@/pages/posts/SpecialDays';
+import { usePosts } from '@/pages/posts/queries';
+import { placePath, placeSearch } from '@/pages/posts/location';
 import { can, currentMembership } from '@/lib/roles';
 
 const TR = {
@@ -165,7 +169,19 @@ export function IdeasScreen() {
   const feed = useRecords('ideas', 'received', 20);
   const waiting = useRecords('ideas', 'inbox', 20);
   const canWork = useCanWork();
-  const canCompose = can(useSession().data, 'content.manage');
+  const navigate = useNavigate();
+  // The special days ahead: what a campaign is planned around, so they are the ideas' to show.
+  const posts = usePosts(undefined, true);
+  const first = posts.data?.pages[0];
+  const daysPlace = { settings: true, section: 'days' as const };
+  const client = useQueryClient();
+  const workspaceId = useSession().data?.current_workspace;
+  const resume = useMutation({
+    mutationFn: () => brakeWrite(false, 'organic', first!.brake!.revision),
+    onSuccess: () => client.invalidateQueries(),
+  });
+  // "Ne paylaşalım?": a new idea is the ideas' to take (owner request 2026-12-11), not the studio's.
+  const composer = first?.composer;
   const incoming = [...(waiting.data?.records ?? []), ...(feed.data?.records ?? [])];
   const seen = new Set<string>();
   const fed = incoming.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true))).slice(0, 12);
@@ -173,6 +189,7 @@ export function IdeasScreen() {
     <Frame id="ideas" fallback={copy.ideas}>
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <section aria-labelledby="ideas-list" className="min-w-0">
+          {first && <div className="mb-5"><SpecialDays days={first.days} more={first.days_more} onMore={() => navigate(`${placePath(daysPlace)}${placeSearch(daysPlace)}`)} /></div>}
           <h2 id="ideas-list" className="mb-3 flex items-center gap-2 text-sm font-semibold"><Lightbulb aria-hidden="true" className="h-4 w-4 text-warning" />{copy.ideas.list}</h2>
           <QueryState query={ideas}>
             {(ideas.data?.records.length ?? 0) === 0 ? <p className="text-sm text-muted-foreground">{copy.ideas.empty}</p> : (
@@ -181,7 +198,19 @@ export function IdeasScreen() {
           </QueryState>
         </section>
         <aside className="flex min-w-0 flex-col gap-4">
-          {canWork && <WriteRecord moduleId="ideas" kind="idea" before={canCompose ? (head, body) => postRequest({ request_key: crypto.randomUUID(), text: body ? `${head}\n\n${body}` : head, file_ids: [] }) : undefined} title={copy.ideas.add} titleLabel={copy.ideas.addTitle} bodyLabel={copy.ideas.addBody} send={copy.ideas.send} sent={copy.ideas.sent} />}
+          {composer?.allowed ? (
+            <Composer
+              state={composer}
+              canResume={!!first?.brake?.can_resume}
+              onResume={() => resume.mutate()}
+              onAccounts={() => navigate(`/social${placeSearch({ accounts: true })}`)}
+              onCreated={(row) => {
+                const done = () => client.invalidateQueries({ queryKey: ['flow-records', workspaceId, 'ideas'] });
+                if (canWork) void emitFlowRecord({ module_id: 'ideas', kind: 'idea', request_key: `post:${row.id}`, title: row.title || copy.ideas.add }).then(done, done);
+                else void done();
+              }}
+            />
+          ) : canWork && <WriteRecord moduleId="ideas" kind="idea" title={copy.ideas.add} titleLabel={copy.ideas.addTitle} bodyLabel={copy.ideas.addBody} send={copy.ideas.send} sent={copy.ideas.sent} />}
           <section className="rounded-2xl border border-border bg-surface p-4">
             <h2 className="text-sm font-semibold">{copy.ideas.fed}</h2>
             <p className="mb-3 text-xs text-muted-foreground">{copy.ideas.fedHint}</p>
