@@ -137,7 +137,7 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
                 if m.binding_id.is_some() {
                     "/ads"
                 } else {
-                    "/posts"
+                    "/social"
                 }
                 .to_owned(),
             ),

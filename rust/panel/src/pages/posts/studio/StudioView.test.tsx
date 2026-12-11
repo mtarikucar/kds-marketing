@@ -19,7 +19,7 @@ const S = tr.postsStudio;
 const canvas = () => screen.findByRole('region', { name: S.canvas.label }, { timeout: 5000 });
 const sent = (calls: FetchCall[], method: string, path: string) => calls.find((c) => c.method === method && c.path === path);
 
-function open(path = `/posts?studio=${AREA}`, graph: StudioGraph = graphOf(), nodes: Record<string, StudioNodeOut> = {}, extra: FetchRoutes = {}, viewport: 'desk' | 'tablet' | 'phone' = 'desk') {
+function open(path = `/content?studio=${AREA}`, graph: StudioGraph = graphOf(), nodes: Record<string, StudioNodeOut> = {}, extra: FetchRoutes = {}, viewport: 'desk' | 'tablet' | 'phone' = 'desk') {
   setViewport(viewport);
   const calls = mockFetch(studioAnswers(graph, nodes, extra));
   return { calls, ...renderAt(path) };
@@ -30,7 +30,7 @@ describe('the header', () => {
     open();
     expect(await screen.findByRole('heading', { level: 1, name: 'Yılbaşı kupası atölyesi' }, { timeout: 5000 })).toBeInTheDocument();
     const where = screen.getByRole('navigation', { name: S.where });
-    expect(within(where).getByRole('link', { name: S.back })).toHaveAttribute('href', `/posts?content=${AREA}`);
+    expect(within(where).getByRole('link', { name: S.back })).toHaveAttribute('href', `/content?content=${AREA}`);
     expect(within(where).getByText(S.title)).toHaveAttribute('aria-current', 'page');
     const mode = screen.getByRole('group', { name: S.mode.label });
     expect(within(mode).getByRole('button', { name: S.mode.auto })).toHaveAttribute('aria-pressed', 'true');
@@ -41,14 +41,14 @@ describe('the header', () => {
 
   it('switches to Ben yöneteyim at once, naming the area revision it saw', async () => {
     const user = userEvent.setup();
-    const { calls } = open('/posts?studio=area-s1', graphOf(), {}, { [`PUT /api/content/areas/${AREA}/studio`]: { revision: 10 } });
+    const { calls } = open('/content?studio=area-s1', graphOf(), {}, { [`PUT /api/content/areas/${AREA}/studio`]: { revision: 10 } });
     await user.click(await screen.findByRole('button', { name: S.mode.guided }, { timeout: 5000 }));
     await waitFor(() => expect(sent(calls, 'PUT', `/api/content/areas/${AREA}/studio`)?.body).toEqual({ expected_revision: 9, mode: 'guided' }));
   });
 
   it('changes the kind and the formats in a small popover, one click each, never the last format', async () => {
     const user = userEvent.setup();
-    const { calls } = open('/posts?studio=area-s1', graphOf(), {}, { [`PUT /api/content/areas/${AREA}/studio`]: { revision: 10 } });
+    const { calls } = open('/content?studio=area-s1', graphOf(), {}, { [`PUT /api/content/areas/${AREA}/studio`]: { revision: 10 } });
     await user.click(await screen.findByRole('button', { name: S.aspects.change }, { timeout: 5000 }));
     const formats = await screen.findByRole('group', { name: S.aspects.label });
     expect(within(formats).getByRole('button', { name: S.aspect['9x16'] })).toHaveAttribute('aria-pressed', 'true');
@@ -58,14 +58,14 @@ describe('the header', () => {
 
   it('keeps the last format and offers no change to a viewer without content.manage', async () => {
     const user = userEvent.setup();
-    open('/posts?studio=area-s1', graphOf({ aspects: ['9x16'] }));
+    open('/content?studio=area-s1', graphOf({ aspects: ['9x16'] }));
     await user.click(await screen.findByRole('button', { name: S.aspects.change }, { timeout: 5000 }));
     const formats = await screen.findByRole('group', { name: S.aspects.label });
     expect(within(formats).getByRole('button', { name: S.aspect['9x16'] })).toBeDisabled();
   });
 
   it('shows the mode and formats without a way to change them when the server gives none', async () => {
-    open('/posts?studio=area-s1', graphOf({ actions: { set: false } }));
+    open('/content?studio=area-s1', graphOf({ actions: { set: false } }));
     const mode = await screen.findByRole('group', { name: S.mode.label }, { timeout: 5000 });
     for (const b of within(mode).getAllByRole('button')) expect(b).toBeDisabled();
     expect(screen.queryByRole('button', { name: S.aspects.change })).not.toBeInTheDocument();
@@ -112,7 +112,7 @@ describe('the canvas', () => {
   });
 
   it('draws a photo production, a production whose kind is not decided and one made before the studio', async () => {
-    const photo = open('/posts?studio=area-s1', photoGraph());
+    const photo = open('/content?studio=area-s1', photoGraph());
     const p = await canvas();
     expect(await within(p).findByRole('button', { name: 'Fotoğraflar: Ajan · bitti' })).toBeInTheDocument();
     expect(within(p).getByRole('button', { name: 'Görsel: Sıra sende' })).toBeInTheDocument();
@@ -121,7 +121,7 @@ describe('the canvas', () => {
     expect(screen.getByRole('button', { name: S.mode.guided })).toHaveAttribute('aria-pressed', 'true');
     photo.unmount();
 
-    const undecided = open('/posts?studio=area-s1', undecidedGraph());
+    const undecided = open('/content?studio=area-s1', undecidedGraph());
     const u = await canvas();
     expect(await within(u).findByRole('button', { name: 'Devamı: Bekliyor' })).toBeInTheDocument();
     expect(within(u).getByRole('button', { name: 'Ham çekim: Gerek yok' })).toBeInTheDocument();
@@ -130,7 +130,7 @@ describe('the canvas', () => {
     expect(screen.getByTestId('studio-kind')).toHaveTextContent(S.kind.label);
     undecided.unmount();
 
-    open('/posts?studio=area-s1', legacyGraph());
+    open('/content?studio=area-s1', legacyGraph());
     const l = await canvas();
     expect(await within(l).findByRole('button', { name: 'Kurgu: Ajan · bitti' })).toBeInTheDocument();
     // No format branch yet (§10.7); the delivered post says its row's account and pill.
@@ -140,7 +140,7 @@ describe('the canvas', () => {
   });
 
   it('transposes on a phone so the page scrolls downward', async () => {
-    open('/posts?studio=area-s1', graphOf(), {}, {}, 'phone');
+    open('/content?studio=area-s1', graphOf(), {}, {}, 'phone');
     const c = await canvas();
     await within(c).findByRole('button', { name: 'Fikir: Ajan · bitti' });
     const flow = screen.getByTestId('studio-canvas');
@@ -152,7 +152,7 @@ describe('the canvas', () => {
 
 describe('the states the canvas draws (§11.7)', () => {
   it('a production composed without a document reads finished, its picture showing what was delivered, nothing to edit', async () => {
-    open(`/posts?studio=${COMPOSED}&node=image`, composedGraph());
+    open(`/content?studio=${COMPOSED}&node=image`, composedGraph());
     const c = await canvas();
     for (const name of ['Fikir: Ajan · bitti', 'Görsel: Ajan · bitti', 'Metin: Ajan · bitti', 'Kare 1:1: Ajan · bitti', 'Instagram: Planlandı']) {
       expect(await within(c).findByRole('button', { name })).toBeInTheDocument();
@@ -165,7 +165,7 @@ describe('the states the canvas draws (§11.7)', () => {
   });
 
   it('a delivered video shows its posts with their rows’ pills, scheduled and waiting', async () => {
-    open('/posts?studio=area-s1', deliveredGraph());
+    open('/content?studio=area-s1', deliveredGraph());
     const c = await canvas();
     expect(await within(c).findByRole('button', { name: 'Instagram: Planlandı' })).toBeInTheDocument();
     expect(within(c).getByRole('button', { name: 'Facebook: Seni bekliyor' })).toBeInTheDocument();
@@ -173,14 +173,14 @@ describe('the states the canvas draws (§11.7)', () => {
   });
 
   it('an archived production says it is no longer listed and draws its line to read', async () => {
-    open('/posts?studio=area-s1', archivedGraph());
+    open('/content?studio=area-s1', archivedGraph());
     expect(await screen.findByText(S.gone, {}, { timeout: 5000 })).toBeInTheDocument();
     expect(await within(await canvas()).findByRole('button', { name: 'Kurgu: Sıra sende' })).toBeInTheDocument();
     for (const b of within(screen.getByRole('group', { name: S.mode.label })).getAllByRole('button')) expect(b).toBeDisabled();
   });
 
   it('a read-only viewer sees the line and every panel, and nothing to change', async () => {
-    open(`/posts?studio=${AREA}&node=edit`, readOnly(graphOf()));
+    open(`/content?studio=${AREA}&node=edit`, readOnly(graphOf()));
     const panel = await screen.findByRole('complementary', { name: S.panel.label }, { timeout: 5000 });
     await within(panel).findByRole('heading', { name: S.history.title });
     expect(screen.queryByRole('button', { name: S.aspects.change })).not.toBeInTheDocument();
@@ -203,7 +203,7 @@ describe('a node opened in place', () => {
   });
 
   it('opens as a right sheet on a tablet', async () => {
-    open(`/posts?studio=${AREA}&node=idea`, graphOf(), {}, {}, 'tablet');
+    open(`/content?studio=${AREA}&node=idea`, graphOf(), {}, {}, 'tablet');
     const sheet = await screen.findByRole('dialog', { name: S.panel.label }, { timeout: 5000 });
     expect(await within(sheet).findByRole('heading', { name: S.node.idea })).toBeInTheDocument();
     expect(screen.queryByRole('complementary', { name: S.panel.label })).not.toBeInTheDocument();
@@ -211,7 +211,7 @@ describe('a node opened in place', () => {
 
   it('opens from the bottom on a phone, with ‹ Stüdyo back to the canvas', async () => {
     const user = userEvent.setup();
-    const { router } = open(`/posts?studio=${AREA}&node=idea`, graphOf(), {}, {}, 'phone');
+    const { router } = open(`/content?studio=${AREA}&node=idea`, graphOf(), {}, {}, 'phone');
     const sheet = await screen.findByRole('dialog', { name: S.panel.label }, { timeout: 5000 });
     expect(sheet.className).toContain('h-[90dvh]');
     await user.click(within(sheet).getByRole('button', { name: S.panel.back }));
@@ -219,7 +219,7 @@ describe('a node opened in place', () => {
   });
 
   it('opens a delivered post of a production made before the studio as the post panel', async () => {
-    open(`/posts?studio=${AREA}&node=${encodeURIComponent(`publish:${LEGACY_ROW}`)}`, legacyGraph());
+    open(`/content?studio=${AREA}&node=${encodeURIComponent(`publish:${LEGACY_ROW}`)}`, legacyGraph());
     const panel = await screen.findByRole('complementary', { name: S.panel.label }, { timeout: 5000 });
     expect(await within(panel).findByRole('heading', { name: 'Çarkta bir kupanın doğuşu' })).toBeInTheDocument();
     expect(within(panel).getByRole('list', { name: tr.postsPage.panel.versions })).toBeInTheDocument();
@@ -228,7 +228,7 @@ describe('a node opened in place', () => {
   });
 
   it('opens a legacy edit with no clip list and no notice', async () => {
-    open(`/posts?studio=${AREA}&node=edit`, legacyGraph());
+    open(`/content?studio=${AREA}&node=edit`, legacyGraph());
     const panel = await screen.findByRole('complementary', { name: S.panel.label }, { timeout: 5000 });
     expect(await within(panel).findByRole('heading', { name: S.node.edit })).toBeInTheDocument();
     expect(within(panel).getByText('Dört klip, 0:24')).toBeInTheDocument();
@@ -237,7 +237,7 @@ describe('a node opened in place', () => {
   });
 
   it('says what a production whose kind is not decided waits for', async () => {
-    open(`/posts?studio=${AREA}&node=undecided`, undecidedGraph());
+    open(`/content?studio=${AREA}&node=undecided`, undecidedGraph());
     const panel = await screen.findByRole('complementary', { name: S.panel.label }, { timeout: 5000 });
     expect(within(panel).getByTestId('node-why')).toHaveTextContent(S.why.kind_undecided);
   });
@@ -247,24 +247,24 @@ describe('the states of §11.7', () => {
   it('shows grey nodes while it loads', async () => {
     setViewport('desk');
     mockFetch(studioAnswers(graphOf(), {}, { [`GET /api/content/areas/${AREA}/studio`]: delayed(400, graphOf()) }));
-    renderAt(`/posts?studio=${AREA}`);
+    renderAt(`/content?studio=${AREA}`);
     expect(await screen.findByRole('status', { name: S.loading }, { timeout: 5000 })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { level: 1, name: 'Yılbaşı kupası atölyesi' }, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it('says it could not load, with Yeniden dene', async () => {
     const user = userEvent.setup();
-    const { calls } = open('/posts?studio=area-s1', graphOf(), {}, { [`GET /api/content/areas/${AREA}/studio`]: withStatus(500, { code: 'INTERNAL', message: 'x', details: {} }) });
+    const { calls } = open('/content?studio=area-s1', graphOf(), {}, { [`GET /api/content/areas/${AREA}/studio`]: withStatus(500, { code: 'INTERNAL', message: 'x', details: {} }) });
     expect(await screen.findByText(S.error, {}, { timeout: 5000 })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: tr.common.retry }));
     await waitFor(() => expect(calls.filter((c) => c.path === `/api/content/areas/${AREA}/studio`).length).toBe(2));
   });
 
   it('says a production that is gone is no longer listed, with Kapat back to the table', async () => {
-    open('/posts?studio=area-s1', graphOf(), {}, { [`GET /api/content/areas/${AREA}/studio`]: withStatus(404, { code: 'NOT_FOUND', message: 'x', details: {} }) });
+    open('/content?studio=area-s1', graphOf(), {}, { [`GET /api/content/areas/${AREA}/studio`]: withStatus(404, { code: 'NOT_FOUND', message: 'x', details: {} }) });
     expect(await screen.findByText(S.gone, {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: S.close })).toHaveAttribute('href', '/posts');
-    open('/posts?studio=area-s1', graphOf({ archived: true }));
+    expect(screen.getByRole('link', { name: S.close })).toHaveAttribute('href', '/content');
+    open('/content?studio=area-s1', graphOf({ archived: true }));
     expect(await screen.findAllByText(S.gone, {}, { timeout: 5000 })).not.toHaveLength(0);
   });
 });

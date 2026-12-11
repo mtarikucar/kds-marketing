@@ -93,10 +93,11 @@ export function Thumb({ cover, format, seconds, size = 'h-12 w-12' }: { cover: C
 }
 
 /** The chips (§2.2 item 5): Tümü, Seni bekleyen, then each stage that holds a row, counts from the server. */
-export function Chips({ counts, filter, onFilter, loading }: { counts?: PostCounts; filter: PostsFilter | undefined; onFilter: (f: PostsFilter | undefined) => void; loading: boolean }) {
+export function Chips({ counts, filter, onFilter, loading, only }: { counts?: PostCounts; filter: PostsFilter | undefined; onFilter: (f: PostsFilter | undefined) => void; loading: boolean; only?: readonly StageKey[] }) {
   const { t } = useTranslation();
   const busy = loading || !counts;
-  const stages = counts ? STAGE_KEYS.filter((k) => (counts.stages[k] ?? 0) > 0) : [];
+  const stages = counts ? STAGE_KEYS.filter((k) => (counts.stages[k] ?? 0) > 0 && (!only || only.includes(k))) : [];
+  const allCount = counts && only ? only.reduce((sum, k) => sum + (counts.stages[k] ?? 0), 0) : counts?.all ?? 0;
   const chip = (key: PostsFilter | undefined, label: string, count: number, warn = false) => {
     const on = filter === key;
     return (
@@ -120,7 +121,7 @@ export function Chips({ counts, filter, onFilter, loading }: { counts?: PostCoun
     <div data-tour="posts-filters" role="group" aria-label={t('postsPage.chips.label')} aria-busy={busy || undefined} className="flex gap-2 overflow-x-auto pb-1 max-sm:-mx-4 max-sm:px-4 sm:flex-wrap sm:overflow-visible">
       {busy || !counts ? [0, 1, 2].map((i) => <Skeleton key={i} className="h-9 w-24 shrink-0 rounded-lg" />) : (
         <>
-          {chip(undefined, t('postsPage.chips.all'), counts.all)}
+          {chip(undefined, t('postsPage.chips.all'), allCount)}
           {chip('you', t('postsPage.chips.you'), counts.you, counts.you > 0)}
           {stages.map((k: StageKey) => chip(k, stageLabel(t, k), counts.stages[k] ?? 0))}
         </>

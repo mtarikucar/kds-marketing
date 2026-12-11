@@ -74,9 +74,9 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   const modules = useModules();
   const location = useLocation();
   const core: NavItem[] = [
-    { to: '/', label: t('nav.home'), Icon: Home },
+    { to: '/', label: t('nav.flow'), Icon: Workflow },
+    { to: '/overview', label: t('nav.overview'), Icon: Home },
     { to: '/knowledge', label: t('nav.knowledge'), Icon: BookOpen },
-    { to: '/flow', label: t('nav.flow'), Icon: Workflow },
   ];
   const management: NavItem[] = [
     { to: '/budget', label: t('nav.budget'), Icon: Wallet },
@@ -108,10 +108,10 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
       {modules.isError && <button className="px-3 py-2 text-left text-xs text-destructive underline" onClick={() => void modules.refetch()}>{tr ? 'Modüller yüklenemedi. Yeniden dene' : 'Modules unavailable. Retry'}</button>}
       {modules.data?.modules.filter(m => m.installed && !m.required && !PAGELESS_MODULES.includes(m.blueprint.id) && moduleVisibleTo(m, me)).map(m => ({
         to: modulePath(m),
-        label: POSTS_PAGE_MODULES.includes(m.blueprint.id) ? t('postsPage.title') : m.blueprint.name,
+        label: m.blueprint.name,
         Icon: POSTS_PAGE_MODULES.includes(m.blueprint.id) ? Megaphone : (m.blueprint.builtin && MODULE_ICONS[m.blueprint.id]) || Layers,
         locked: !moduleReady(modules.data, m.blueprint.id),
-      // The contents, the posts and the library are one entry: listed once, locked only when none opens.
+      // Two modules on one screen are one entry: listed once, locked only when none opens.
       })).reduce<NavItem[]>((items, item) => {
         const same = items.find(i => i.to === item.to);
         if (same) same.locked = same.locked && item.locked;

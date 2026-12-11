@@ -2,9 +2,10 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { ChunkBoundary } from '@/components/ChunkBoundary';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { AtSign, ChevronLeft, Image as ImageIcon, PauseCircle, Settings } from 'lucide-react';
-import type { ComposerState, PostRow, PostsFilter } from '@/api/postsPage';
+import { stageOf, type ComposerState, type PostRow, type PostsFilter } from '@/api/postsPage';
+import type { StageKey } from '@/api/content';
 import { brake as brakeWrite } from '@/api/studio';
 import { useSession } from '@/auth/useSession';
 import { Button, Callout, cn, IconButton, PageHeader, Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui';
@@ -18,11 +19,13 @@ import { Composer } from './posts/Composer';
 import { DetailLoadError, DetailPanel, GonePanel, isNotFound, PanelSkeleton, type VersionView } from './posts/DetailPanel';
 import { FilesDrawer } from './posts/FilesDrawer';
 import { groupKey, versionIds } from './posts/groups';
-import { closedPlace, selectedRowId, usePostsPlace, withRow, type PostsPlace } from './posts/location';
+import { closedPlace, isLegacyQuery, legacyTarget, selectedRowId, usePostsPlace, withRow, type PostsPlace } from './posts/location';
 import { Chips, PostsTable, TableSkeleton } from './posts/PostsTable';
 import { useInvalidatePosts, useMedia, usePostDetail, usePosts, useRowDetails } from './posts/queries';
 import { SettingsSheet } from './posts/SettingsSheet';
 import { SpecialDays } from './posts/SpecialDays';
+import { ProductionBoard } from './posts/ProductionBoard';
+import { PublishCalendar } from './posts/PublishCalendar';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
 /**
@@ -52,7 +55,14 @@ function contentRow(rows: PostRow[], area: string): PostRow | undefined {
  * post, and a panel without tabs or step list beside it; everything else the content and social
  * pages offered is behind Dosyalar, Hesaplar and Ayarlar. The whole place is in the address.
  */
-export function PostsPage() {
+/** One module's screen on the posts page's data: the studio's production, the calendar's posting. */
+export type PostsScope = 'content' | 'social' | 'materials';
+const SCOPE_STAGES: Record<'content' | 'social', readonly StageKey[]> = {
+  content: ['hazirlik', 'fikir', 'metin', 'gorsel', 'paket', 'onay'],
+  social: ['onay', 'yayin', 'sonuc'],
+};
+
+export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }: { scope?: PostsScope; title?: string; subtitle?: string } = {}) {
   const { t } = useTranslation();
   const session = useSession();
   const modules = useModules();
@@ -70,10 +80,11 @@ export function PostsPage() {
   const pages = posts.data?.pages ?? [];
   const first = pages[0];
   const listed = useMemo(() => pages.flatMap((p) => p.rows), [pages]);
-  const rows = useMemo(
-    () => (created && !listed.some((r) => r.id === created.row.id) && !filter ? [created.row, ...listed] : listed),
-    [created, listed, filter],
-  );
+  const rows = useMemo(() => {
+    const all = created && !listed.some((r) => r.id === created.row.id) && !filter ? [created.row, ...listed] : listed;
+    const stages = scope === 'content' || scope === 'social' ? SCOPE_STAGES[scope] : null;
+    return stages && !filter ? all.filter((r) => stages.includes(stageOf(r))) : all;
+  }, [created, listed, filter, scope]);
   useEffect(() => {
     if (created && !posts.isFetching && posts.dataUpdatedAt > created.at) setCreated(null);
   }, [created, posts.isFetching, posts.dataUpdatedAt]);
@@ -87,10 +98,9 @@ export function PostsPage() {
   // Selection: the address's row, resolved among the rows read; else, on a desk, the first row.
   const named = selectedRowId(place);
   const resolved = place.content ? contentRow(rows, place.content) : named ? rows.find((r) => r.id === named) : undefined;
-  const fallback = desk && !named && !place.studio ? rows[0] : undefined;
-  const detailId = place.studio ? undefined : resolved?.id ?? named ?? fallback?.id;
+  const detailId = place.studio ? undefined : resolved?.id ?? named;
   const detail = usePostDetail(detailId);
-  const selected: PostRow | undefined = resolved ?? (named ? detail.data?.row : undefined) ?? fallback;
+  const selected: PostRow | undefined = resolved ?? (named ? detail.data?.row : undefined);
 
   // The versions of the selected row's content (its siblings, the same relation the table groups
   // by): the list's rows where it holds them, each other one read on its own.
@@ -144,20 +154,21 @@ export function PostsPage() {
     go(withRow(closedPlace(place), row.id));
   };
   // A table line opens the version of it the panel shows already, else its first one.
-  const selectLine = (lead: PostRow) => select(selected && groupKey(selected) === groupKey(lead) ? selected : lead);
+  // A card of the studio opens that content's production; one with no content yet, its panel.
+  const openProduction = (lead: PostRow) => (lead.area_id ? go({ studio: lead.area_id }) : select(lead));
   // Another version of the same content, from the panel: in place, so Back still closes the panel.
   const showVersion = (id: string) => go(withRow(closedPlace(place), id), { replace: true });
   const setFilter = (f: PostsFilter | undefined) => go({ f }, { replace: true });
   const openAccounts = () => go({ ...closedPlace(place), accounts: true });
   const header = (
     <div data-tour="posts-tools" className="flex items-center gap-2">
-      {materialsWork && (
+      {materialsWork && scope !== 'social' && (
         <Button variant="outline" onClick={() => go({ ...closedPlace(place), files: true })}>
           <ImageIcon aria-hidden="true" className="h-4 w-4" />
           <span className="max-sm:sr-only">{t('postsPage.header.files')}</span>
         </Button>
       )}
-      {socialAny && (
+      {socialAny && scope !== 'content' && (
         <Button variant="outline" onClick={openAccounts}>
           <AtSign aria-hidden="true" className="h-4 w-4" />
           <span className="max-sm:sr-only">{t('postsPage.header.accounts')}</span>
@@ -270,10 +281,20 @@ export function PostsPage() {
     );
   }
 
+  // The library's own screen: its files, the page itself.
+  if (scope === 'materials') {
+    return materialsWork ? <><TourHere tour="posts" {...pageShown(posts)} /><FilesDrawer place={place} go={go} inline title={scopeTitle} /></> : (
+      <>
+        <PageHeader title={scopeTitle ?? t('postsPage.files.title')} />
+        <p role="alert">{t('postsPage.forbidden')}</p>
+      </>
+    );
+  }
+
   return (
     <>
       <TourHere tour="posts" {...pageShown(posts)} />
-      <PageHeader title={t('postsPage.title')} description={t('postsPage.subtitle')} actions={header} />
+      <PageHeader title={scopeTitle ?? t('postsPage.title')} description={scopeSubtitle ?? t('postsPage.subtitle')} actions={header} />
       <div className="flex min-h-[calc(100dvh-12rem)] min-w-0 flex-col gap-[18px] [overflow-wrap:anywhere]">
         <AgentLine rows={listed} />
         {brakeLine}
@@ -283,8 +304,7 @@ export function PostsPage() {
             <Button size="sm" variant="outline" asChild><Link to="/modules/content">{t('postsPage.composer.addModule')}</Link></Button>
           </p>
         )}
-        {first && <SpecialDays days={first.days} more={first.days_more} onMore={() => go({ ...closedPlace(place), settings: true, section: 'days' })} />}
-        <Chips counts={first?.counts} filter={filter} onFilter={setFilter} loading={loading} />
+        {first && scope !== 'social' && <SpecialDays days={first.days} more={first.days_more} onMore={() => go({ ...closedPlace(place), settings: true, section: 'days' })} />}
         {posts.isError && !first ? (
           <Callout tone="danger">
             <p>{t('postsPage.loadError')}</p>
@@ -292,13 +312,14 @@ export function PostsPage() {
           </Callout>
         ) : (
           <div className="flex min-w-0 flex-wrap items-start gap-5">
-            <div data-tour="posts-list" className="min-w-0 flex-[999_1_32rem]">
-              {loading ? <TableSkeleton /> : (
-                <PostsTable rows={rows} selectedKey={selected ? groupKey(selected) : undefined} onSelect={selectLine} phone={phone} empty={empty} more={more} />
-              )}
+            <div className="min-w-0 flex-[999_1_32rem]">
+              {empty && <div className="mb-4 rounded-2xl border border-border bg-surface">{empty}</div>}
+              {scope === 'social'
+                ? <PublishCalendar rows={rows} loading={loading} onSelect={select} selectedId={selected?.id} more={more} />
+                : <ProductionBoard rows={rows} loading={loading} onOpen={openProduction} selectedKey={selected ? groupKey(selected) : undefined} more={more} />}
             </div>
             {desk && (
-              <aside aria-label={t('postsPage.panel.label')} className={cn('min-w-0 max-w-[400px] flex-[1_1_340px] rounded-2xl border border-border bg-surface p-5', !panel && !loading && 'hidden')}>
+              <aside aria-label={t('postsPage.panel.label')} className={cn('min-w-0 max-w-[400px] flex-[1_1_340px] rounded-2xl border border-border bg-surface p-5', !panel && !loading && 'hidden', !named && 'hidden')}>
                 {loading ? <PanelSkeleton /> : panel}
               </aside>
             )}
@@ -306,7 +327,7 @@ export function PostsPage() {
         )}
         {/* "Ne paylaşalım?" at the foot of the page, held there while the list scrolls under it,
             as a chat's message box is (owner request 2026-12-10). */}
-        {composer?.allowed && (
+        {composer?.allowed && scope !== 'social' && (
           <div className="sticky bottom-0 z-20 -mx-1 mt-auto bg-gradient-to-t from-background from-70% to-transparent px-1 pb-4 pt-6 max-sm:pb-3">
             <Composer
               state={composer}
@@ -337,4 +358,19 @@ export function PostsPage() {
       {drawers}
     </>
   );
+}
+
+/** A module's own screen on the posts page's data, titled as the module is on the map. */
+export function ModulePosts({ id, scope }: { id: string; scope: PostsScope }) {
+  const { t } = useTranslation();
+  const { search, hash } = useLocation();
+  if (isLegacyQuery(scope, search, hash)) return <Navigate replace to={legacyTarget(scope, search, hash)} />;
+  return <ModuleScreen id={id} scope={scope} />;
+}
+
+function ModuleScreen({ id, scope }: { id: string; scope: PostsScope }) {
+  const { t } = useTranslation();
+  const modules = useModules();
+  const blueprint = modules.data?.modules.find((m) => m.blueprint.id === id)?.blueprint;
+  return <PostsPage scope={scope} title={blueprint?.name ?? t('postsPage.title')} subtitle={blueprint?.description} />;
 }

@@ -45,7 +45,7 @@ const answers: FetchRoutes = {
 function open(nodeId: string, graph: StudioGraph = graphOf(), nodes: Record<string, StudioNodeOut> = {}, extra: FetchRoutes = {}) {
   setViewport('desk');
   const calls = mockFetch(studioAnswers(graph, nodes, { ...answers, ...extra }));
-  const view = renderAt(`/posts?studio=${AREA}&node=${encodeURIComponent(nodeId)}`);
+  const view = renderAt(`/content?studio=${AREA}&node=${encodeURIComponent(nodeId)}`);
   return { calls, ...view };
 }
 const panel = () => screen.findByRole('complementary', { name: S.panel.label }, { timeout: 5000 });

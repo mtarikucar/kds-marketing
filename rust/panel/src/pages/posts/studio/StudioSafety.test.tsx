@@ -75,7 +75,7 @@ function inTurn(routes: FetchRoutes, key: string, answers: unknown[]) {
 describe('previews signed again at every read', () => {
   it('keep the address first drawn, so a playing cut never starts over and no poster loads again', async () => {
     const user = userEvent.setup();
-    const { calls, client } = open(`/posts?studio=${AREA}&node=edit`);
+    const { calls, client } = open(`/content?studio=${AREA}&node=edit`);
     const p = await ready();
     await user.click(within(p).getByRole('button', { name: S.aspect['16x9'] }));
     const render = within(p).getByTestId('preview-render');
@@ -107,7 +107,7 @@ describe('previews signed again at every read', () => {
   it('a photo branch’s still that does not load shows the empty still, never a broken image', async () => {
     const graph = photoGraph();
     const branch = graph.nodes.find((n) => n.id === 'versions:1x1')!;
-    open(`/posts?studio=${AREA}&node=versions%3A1x1`, graph, { 'versions:1x1': nodeOut(branch, { edit: photoEdit() }) });
+    open(`/content?studio=${AREA}&node=versions%3A1x1`, graph, { 'versions:1x1': nodeOut(branch, { edit: photoEdit() }) });
     const p = await ready();
     const before = p.querySelectorAll('img').length;
     fireEvent.error(p.querySelector('img')!);
@@ -128,7 +128,7 @@ describe('a node’s own file, checked before a byte goes', () => {
     const user = userEvent.setup();
     const graph = photoGraph();
     const branch = graph.nodes.find((n) => n.id === 'versions:1x1')!;
-    const { calls } = open(`/posts?studio=${AREA}&node=versions%3A1x1`, graph, { 'versions:1x1': nodeOut(branch, { edit: photoEdit() }) });
+    const { calls } = open(`/content?studio=${AREA}&node=versions%3A1x1`, graph, { 'versions:1x1': nodeOut(branch, { edit: photoEdit() }) });
     const p = await ready();
     expect(within(p).queryByRole('button', { name: S.upload.photo })).not.toBeInTheDocument();
     await user.click(within(p).getByRole('button', { name: S.upload.forItem.replace('{{n}}', '2') }));
@@ -141,7 +141,7 @@ describe('a node’s own file, checked before a byte goes', () => {
   it('refuses in the person’s words what the node would refuse, sending nothing', async () => {
     const graph = photoGraph();
     const image = graph.nodes.find((n) => n.id === 'image')!;
-    const { calls } = open(`/posts?studio=${AREA}&node=image`, graph, { image: nodeOut(image, { edit: photoEdit() }) });
+    const { calls } = open(`/content?studio=${AREA}&node=image`, graph, { image: nodeOut(image, { edit: photoEdit() }) });
     const p = await ready();
     const input = within(p).getByTestId('node-upload');
     expect(input).not.toHaveAttribute('multiple');
@@ -153,7 +153,7 @@ describe('a node’s own file, checked before a byte goes', () => {
   });
 
   it('takes a phone’s QuickTime video only as the raw footage', async () => {
-    const { calls } = open(`/posts?studio=${AREA}&node=material`);
+    const { calls } = open(`/content?studio=${AREA}&node=material`);
     const p = await ready();
     expect(within(p).getByTestId('node-upload').getAttribute('accept')).not.toContain('quicktime');
     fireEvent.change(within(p).getByTestId('node-upload'), { target: { files: [new File(['mov'], 'IMG_0042.MOV', { type: 'video/quicktime' })] } });
@@ -163,7 +163,7 @@ describe('a node’s own file, checked before a byte goes', () => {
 
   it('a cancelled upload says nothing went wrong, and gives its bytes up', async () => {
     const user = userEvent.setup();
-    const { calls } = open(`/posts?studio=${AREA}&node=source`, graphOf(), {}, { 'POST /api/studio/files/stream': delayed(2000, { id: 'f-1' }), 'DELETE /api/studio/files/stream': { discarded: true } });
+    const { calls } = open(`/content?studio=${AREA}&node=source`, graphOf(), {}, { 'POST /api/studio/files/stream': delayed(2000, { id: 'f-1' }), 'DELETE /api/studio/files/stream': { discarded: true } });
     const p = await ready();
     await user.upload(within(p).getByTestId('node-upload'), new File(['mp4'], 'atolye.mp4', { type: 'video/mp4' }));
     await user.click(within(await within(p).findByTestId('node-upload-progress')).getByRole('button', { name: S.upload.cancel }));
@@ -184,7 +184,7 @@ describe('what the person did is never lost or shown wrong', () => {
     // The reads after the refusals come late: what shows meanwhile is the panel's own doing.
     const edit = videoNodes().find((n) => n.id === 'edit')!;
     inTurn(extra, `GET ${nodePath('edit')}`, [nodeOut(edit), delayed(3000, nodeOut(edit))]);
-    open(`/posts?studio=${AREA}&node=edit`, graphOf(), {}, extra);
+    open(`/content?studio=${AREA}&node=edit`, graphOf(), {}, extra);
     const p = await ready();
     const removed = (id: string) => !!within(p.querySelector<HTMLElement>(`[data-item="${id}"]`)!).queryByText(S.clip.removed);
     await user.click(within(p).getByRole('button', { name: `1. klip: ${S.clip.remove}` }));
@@ -199,7 +199,7 @@ describe('what the person did is never lost or shown wrong', () => {
 
   it('typed captions stay through a refusal, and what was typed is saved when the panel closes', async () => {
     const user = userEvent.setup();
-    const { calls, router } = open(`/posts?studio=${AREA}&node=voice`, graphOf(), {}, {
+    const { calls, router } = open(`/content?studio=${AREA}&node=voice`, graphOf(), {}, {
       [`POST ${COMMANDS}`]: withStatus(409, { code: 'CONFLICT', message: 'x', details: { reason: 'field_locked' } }),
     });
     const p = await ready();
@@ -214,7 +214,7 @@ describe('what the person did is never lost or shown wrong', () => {
     const second = within(p).getByRole('textbox', { name: S.captions.cue.replace('{{n}}', '2') });
     await user.type(second, ' bugün');
     const count = sentAll(calls, 'POST', COMMANDS).length;
-    act(() => { void router.navigate(`/posts?studio=${AREA}`); });
+    act(() => { void router.navigate(`/content?studio=${AREA}`); });
     await waitFor(() => expect(sentAll(calls, 'POST', COMMANDS).length).toBe(count + 1));
     expect(sent(calls, 'POST', COMMANDS)?.body).toMatchObject({ commands: [{ op: 'caption_edit', target: { kind: 'cue', id: 'q2' } }] });
   });
@@ -228,7 +228,7 @@ describe('what the person did is never lost or shown wrong', () => {
       withStatus(409, { code: 'CONFLICT', message: 'x', details: { reason: 'step_changed', step: 6, at: '2026-11-29T09:00:00Z' } }),
       { revision: 11, step: newer[5], redo: false },
     ]);
-    const { calls } = open(`/posts?studio=${AREA}&node=idea`, graphOf(), {}, extra);
+    const { calls } = open(`/content?studio=${AREA}&node=idea`, graphOf(), {}, extra);
     const p = await ready();
     const step = p.querySelector<HTMLElement>('[data-step="6"]')!;
     await user.click(within(step).getByRole('button', { name: /Düzenle/ }));
@@ -262,7 +262,7 @@ describe('what the person did is never lost or shown wrong', () => {
 
 describe('a node’s reason', () => {
   it('a file still being analysed holds its node, said on the node and in its panel, with nothing to do', async () => {
-    open(`/posts?studio=${AREA}&node=versions%3A9x16`, ownCutGraph());
+    open(`/content?studio=${AREA}&node=versions%3A9x16`, ownCutGraph());
     const p = await ready();
     const canvas = screen.getByTestId('studio-canvas');
     const node = within(canvas).getByRole('button', { name: `${S.aspect['9x16']}: ${S.status.files_analysing}` });
@@ -275,14 +275,14 @@ describe('a node’s reason', () => {
   });
 
   it('a person’s own cut is the viewer’s: “Sen”', async () => {
-    open(`/posts?studio=${AREA}`, ownCutGraph());
+    open(`/content?studio=${AREA}`, ownCutGraph());
     const canvas = await screen.findByTestId('studio-canvas', {}, { timeout: 5000 });
     expect(await within(canvas).findByRole('button', { name: `${S.aspect['16x9']}: ${S.status.done_person}` })).toBeInTheDocument();
   });
 
   it('a reason this panel does not know still says something plain, never its code', async () => {
     const nodes = videoNodes().map((n) => (n.id === 'material' ? { ...n, status: 'blocked' as const, why: { code: 'some_new_reason', facts: {}, until: null } } : n));
-    open(`/posts?studio=${AREA}&node=material`, graphOf({ nodes }));
+    open(`/content?studio=${AREA}&node=material`, graphOf({ nodes }));
     const p = await ready();
     expect(within(p).getByTestId('node-why')).toHaveTextContent(S.why.unknown.blocked);
     expect(p.textContent).not.toContain('some_new_reason');
@@ -294,7 +294,7 @@ describe('the cover node', () => {
   it('keeps the cover picked from the playing frame when a fresh cut exists', async () => {
     const cover = videoNodes().find((n) => n.id === 'cover')!;
     const fresh = videoEdit({ renders: { '9x16': { material_id: 'r916', edit_revision: 14, fresh: true, by: 'agent' } } });
-    open(`/posts?studio=${AREA}&node=cover`, graphOf(), { cover: nodeOut(cover, { edit: fresh }) });
+    open(`/content?studio=${AREA}&node=cover`, graphOf(), { cover: nodeOut(cover, { edit: fresh }) });
     const p = await ready();
     expect(within(p).queryByTestId('preview-render')).not.toBeInTheDocument();
     expect(within(p).getByRole('button', { name: S.preview.cover })).toBeInTheDocument();
@@ -303,7 +303,7 @@ describe('the cover node', () => {
 
 describe('a delivered production', () => {
   it('says what a change takes back above the steps and the upload', async () => {
-    open(`/posts?studio=${AREA}&node=material`, deliveredGraph());
+    open(`/content?studio=${AREA}&node=material`, deliveredGraph());
     const p = await ready();
     const line = within(p).getByTestId('node-consequence');
     const upload = within(p).getByRole('button', { name: S.upload.file });
@@ -312,7 +312,7 @@ describe('a delivered production', () => {
 
   it('asks a second tap on a format when posts would be taken back', async () => {
     const user = userEvent.setup();
-    const { calls } = open(`/posts?studio=${AREA}`, deliveredGraph());
+    const { calls } = open(`/content?studio=${AREA}`, deliveredGraph());
     await user.click(await screen.findByRole('button', { name: S.aspects.change }, { timeout: 5000 }));
     const formats = await screen.findByRole('group', { name: S.aspects.label });
     await user.click(within(formats).getByRole('button', { name: S.aspect['1x1'] }));
@@ -325,7 +325,7 @@ describe('a delivered production', () => {
 describe('the header’s choices', () => {
   it('offer no kind once there is an edit document', async () => {
     const user = userEvent.setup();
-    open(`/posts?studio=${AREA}`);
+    open(`/content?studio=${AREA}`);
     await user.click(await screen.findByRole('button', { name: S.aspects.change }, { timeout: 5000 }));
     await screen.findByRole('group', { name: S.aspects.label });
     expect(screen.queryByRole('group', { name: S.kind.label })).not.toBeInTheDocument();
@@ -335,7 +335,7 @@ describe('the header’s choices', () => {
     const user = userEvent.setup();
     const extra = inTurn({}, `PUT ${STUDIO}`, [withStatus(409, { code: 'CONFLICT', message: 'x', details: { reason: 'studio_changed', revision: 10, settings: ['mode'] } })]);
     inTurn(extra, `GET ${STUDIO}`, [graphOf(), graphOf({ revision: 10, mode: 'guided' })]);
-    const { calls } = open(`/posts?studio=${AREA}`, graphOf(), {}, extra);
+    const { calls } = open(`/content?studio=${AREA}`, graphOf(), {}, extra);
     await user.click(await screen.findByRole('button', { name: S.mode.guided }, { timeout: 5000 }));
     expect(await screen.findByText(S.refusals.studio_changed)).toBeInTheDocument();
     // The mode as it stands now, read again; nothing sent a second time.
@@ -345,7 +345,7 @@ describe('the header’s choices', () => {
 
   it('names a colleague’s own work, and says “you” only for the viewer', async () => {
     const nodes = videoNodes().map((n) => (n.id === 'script' ? { ...n, by: [{ kind: 'person' as const, name: 'Bora Usta', you: false }] } : n));
-    open(`/posts?studio=${AREA}`, graphOf({ nodes }));
+    open(`/content?studio=${AREA}`, graphOf({ nodes }));
     const canvas = await screen.findByTestId('studio-canvas', {}, { timeout: 5000 });
     expect(await within(canvas).findByRole('button', { name: `Senaryo: ${S.status.done_other.replace('{{name}}', 'Bora Usta')}` })).toBeInTheDocument();
     expect(within(canvas).getByRole('button', { name: `Ham çekim: ${S.status.done_person}` })).toBeInTheDocument();
@@ -353,7 +353,7 @@ describe('the header’s choices', () => {
 
   it('say what a format taken away dropped with it', async () => {
     const user = userEvent.setup();
-    open(`/posts?studio=${AREA}`, graphOf(), {}, {
+    open(`/content?studio=${AREA}`, graphOf(), {}, {
       [`PUT ${STUDIO}`]: { revision: 10, dropped: { requests: [{ id: 'q-1', node: 'versions:16x9', note: 'Yazıyı büyüt' }], nodes: ['versions:16x9', 'publish:16x9'] } },
     });
     await user.click(await screen.findByRole('button', { name: S.aspects.change }, { timeout: 5000 }));
@@ -364,7 +364,7 @@ describe('the header’s choices', () => {
 
 describe('guided mode on a production with no studio document', () => {
   it('a legacy production’s step waits for the person’s approval on the canvas and in its panel', async () => {
-    const { calls } = open(`/posts?studio=${AREA}&node=script`, legacyGuidedGraph());
+    const { calls } = open(`/content?studio=${AREA}&node=script`, legacyGuidedGraph());
     const p = await ready();
     expect(within(screen.getByTestId('studio-canvas')).getByRole('button', { name: `Senaryo: ${tr.postsStudio.status.person_turn}` })).toBeInTheDocument();
     const approve = within(p).getByRole('button', { name: S.approve });
@@ -373,7 +373,7 @@ describe('guided mode on a production with no studio document', () => {
   });
 
   it('a composed production’s text waits the same way', async () => {
-    open(`/posts?studio=area-c1&node=text`, composedGuidedGraph());
+    open(`/content?studio=area-c1&node=text`, composedGuidedGraph());
     const p = await ready();
     expect(within(p).getByRole('button', { name: S.approve })).toBeInTheDocument();
   });
@@ -381,7 +381,7 @@ describe('guided mode on a production with no studio document', () => {
 
 describe('access, focus and the phone', () => {
   it('a viewer the server refuses is told so, not asked to retry', async () => {
-    open(`/posts?studio=${AREA}`, graphOf(), {}, { [`GET ${STUDIO}`]: withStatus(403, { code: 'FORBIDDEN', message: 'x', details: {} }) });
+    open(`/content?studio=${AREA}`, graphOf(), {}, { [`GET ${STUDIO}`]: withStatus(403, { code: 'FORBIDDEN', message: 'x', details: {} }) });
     expect(await screen.findByText(S.noAccess, {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: tr.common.retry })).not.toBeInTheDocument();
   });
@@ -389,20 +389,20 @@ describe('access, focus and the phone', () => {
   it('shows no why action the viewer cannot take', async () => {
     const nodes = videoNodes().map((n) => (n.id === 'material' ? { ...n, status: 'blocked' as const, why: { code: 'files_permission' as const, facts: { material_ids: ['m1'] }, until: null } } : n));
     const viewer = { ...me, memberships: [{ ...me.memberships[0], permissions: ['content.work', 'content.manage'] }] };
-    open(`/posts?studio=${AREA}&node=material`, graphOf({ nodes }), {}, { 'GET /api/auth/me': viewer });
+    open(`/content?studio=${AREA}&node=material`, graphOf({ nodes }), {}, { 'GET /api/auth/me': viewer });
     const p = await ready();
     expect(within(p).getByTestId('node-why')).toBeInTheDocument();
     expect(within(p).queryByRole('button', { name: S.panel.openFile })).not.toBeInTheDocument();
   });
 
   it('an opened node takes the focus to its panel', async () => {
-    open(`/posts?studio=${AREA}&node=edit`);
+    open(`/content?studio=${AREA}&node=edit`);
     const p = await panel();
     await waitFor(() => expect(document.activeElement).toBe(within(p).getByRole('heading', { level: 2 })));
   });
 
   it('a clip moved by the keyboard keeps the focus on its handle', async () => {
-    open(`/posts?studio=${AREA}&node=edit`);
+    open(`/content?studio=${AREA}&node=edit`);
     const p = await ready();
     const handle = within(p).getByRole('button', { name: `1. klip: ${S.clip.drag}` });
     handle.focus();
@@ -412,7 +412,7 @@ describe('access, focus and the phone', () => {
 
   it('closing the phone’s sheet replaces the address, so back does not open it again', async () => {
     const user = userEvent.setup();
-    const { router } = open(`/posts?studio=${AREA}&node=edit`, graphOf(), {}, {}, 'phone');
+    const { router } = open(`/content?studio=${AREA}&node=edit`, graphOf(), {}, {}, 'phone');
     await user.click(await screen.findByRole('button', { name: S.panel.back }, { timeout: 5000 }));
     await waitFor(() => expect(router.state.location.search).toBe(`?studio=${AREA}`));
     expect(router.state.historyAction).toBe('REPLACE');
@@ -426,7 +426,7 @@ describe('access, focus and the phone', () => {
       ...aspects.map((a, i) => studioNode(`versions:${a}`, { column: 7, lane: lanes[i] })),
     ];
     vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(390);
-    open(`/posts?studio=${AREA}`, graphOf({ nodes, aspects: [...aspects] }), {}, {}, 'phone');
+    open(`/content?studio=${AREA}`, graphOf({ nodes, aspects: [...aspects] }), {}, {}, 'phone');
     const canvas = await screen.findByTestId('studio-canvas', {}, { timeout: 5000 });
     expect(screen.getByTestId('studio-canvas-scroll').className).toContain('overflow-x-auto');
     expect(parseFloat(canvas.style.width)).toBeGreaterThan(390);

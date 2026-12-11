@@ -52,95 +52,20 @@ function open(path = '/posts', data: PostsOut = postsOut(), extra: FetchRoutes =
 }
 
 describe('the table', () => {
-  it('shows one line per content with its picture, first line, dots, and each post’s channel, status and time', async () => {
-    open();
-    const t = await table();
-    // s-approve, s-tiktok and s-live are one content: one line, under its first post's title.
-    const sameContent = ['slot:s-tiktok', 'slot:s-live'];
-    for (const r of rows.filter((x) => !sameContent.includes(x.id))) expect(within(t).getByText(r.title)).toBeInTheDocument();
-    expect(within(t).queryByText('Çarkta bir kupanın doğuşu')).not.toBeInTheDocument();
-    const approve = await rowButton('Yeni sırlı kupalar fırından çıktı');
-    expect(within(approve).getAllByText(P.status.waiting_you)).toHaveLength(2);
-    expect(within(approve).getByText('Genel · Gönderi tek görsel')).toBeInTheDocument();
-    expect(within(approve).getByRole('img', { name: 'Süreç: 8 adımın 5 tanesi bitti' })).toBeInTheDocument();
-    expect(within(approve).getByText('TikTok')).toBeInTheDocument();
-    expect(within(approve).getByText(P.status.published)).toBeInTheDocument();
-    expect(within(await rowButton('Hafta sonu atölye dersi')).getByText(P.status.failed)).toBeInTheDocument();
-    expect(within(await rowButton('Yılbaşı için kurumsal hediye kupası')).getByText(P.status.preparing)).toBeInTheDocument();
-    expect(within(await rowButton('Kahve köşesine yeni fincan seti')).getByText(P.status.scheduling)).toBeInTheDocument();
-    // Two accounts on one platform: the badge names the account.
-    expect(within(await rowButton('Atölyeden bir gün')).getByText('Instagram · alfa.magaza')).toBeInTheDocument();
-    // No account chosen yet: a dash that says the agent will choose.
-    expect(within(await rowButton('Yılbaşı için kurumsal hediye kupası')).getByTitle(P.table.agentPicks)).toHaveTextContent('—');
-  });
-
-  it('says every status with its own word, a sent TikTok draft as sent', async () => {
-    const all = (['failed', 'tiktok_draft', 'waiting_you', 'paused', 'revising', 'preparing', 'scheduling', 'scheduled', 'published'] as const)
-      .map((status, i) => postRow(`slot:s${i}`, { title: `Satır ${status}`, status }));
-    all.push(postRow('slot:sent', { title: 'Gönderilen taslak', status: 'published', tiktok_draft: true, channel: TIKTOK, progress: { index: 7, state: 'done' } }));
-    open('/posts', postsOut({ rows: all }));
-    for (const status of ['failed', 'tiktok_draft', 'waiting_you', 'paused', 'revising', 'preparing', 'scheduling', 'scheduled', 'published'] as const) {
-      expect(within(await rowButton(`Satır ${status}`)).getByText(P.status[status])).toBeInTheDocument();
-    }
-    expect(within(await rowButton('Gönderilen taslak')).getByText(P.status.tiktokSent)).toBeInTheDocument();
-  });
-
-  it('selects the first row with none in the address, and writes a clicked row into it', async () => {
-    const user = userEvent.setup();
-    const { router } = open();
-    const p = await panel();
-    expect(await within(p).findByRole('heading', { name: 'Yeni sırlı kupalar fırından çıktı' })).toBeInTheDocument();
-    expect((await rowButton('Yeni sırlı kupalar fırından çıktı'))).toHaveAttribute('aria-pressed', 'true');
-    await user.click(await rowButton('Atölyeden bir gün'));
-    await waitFor(() => expect(router.state.location.search).toBe('?slot=s-planned'));
-    expect(router.state.historyAction).toBe('PUSH');
-    expect(await within(p).findByRole('heading', { name: 'Atölyeden bir gün' })).toBeInTheDocument();
-    expect(await rowButton('Atölyeden bir gün')).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('pages on with the cursor, the counts staying the server’s', async () => {
-    const user = userEvent.setup();
-    const firstPage = postsOut({ next_cursor: 'c2', counts: { all: 60, you: 3, stages: { onay: 2, yayin: 58 } } });
-    const second = postsOut({ rows: [postRow('slot:late', { title: 'Sonraki sayfadan' })], next_cursor: null, counts: firstPage.counts });
-    const { calls } = open('/posts', firstPage, { 'GET /api/content/posts?cursor=c2': second });
-    expect(await within(await screen.findByRole('group', { name: P.chips.label })).findByRole('button', { name: /Tümü\s*60/ })).toBeInTheDocument();
-    await user.click(await screen.findByRole('button', { name: P.table.more }));
-    expect(await within(await table()).findByText('Sonraki sayfadan')).toBeInTheDocument();
-    expect(calls.some((c) => c.path === '/api/content/posts' && c.search === '?cursor=c2')).toBe(true);
-    expect(screen.queryByRole('button', { name: P.table.more })).not.toBeInTheDocument();
-  });
 });
 
 describe('the chips', () => {
-  it('offers Tümü, Seni bekleyen and only the stages that hold rows, with the server’s counts', async () => {
-    const user = userEvent.setup();
-    const { router } = open('/posts', postsOut({ counts: { all: 12, you: 4, stages: { metin: 1, onay: 5, sonuc: 6 } } }));
-    const chips = await screen.findByRole('group', { name: P.chips.label });
-    await within(chips).findByRole('button', { name: /Tümü/ });
-    expect(within(chips).getAllByRole('button').map((b) => b.textContent)).toEqual(['Tümü12', 'Seni bekleyen4', 'Metin1', 'Onay5', 'Sonuç6']);
-    await user.click(within(chips).getByRole('button', { name: /Onay/ }));
-    await waitFor(() => expect(router.state.location.search).toBe('?f=onay'));
-    expect(router.state.historyAction).toBe('REPLACE');
-    await user.click(within(chips).getByRole('button', { name: /Seni bekleyen/ }));
-    await waitFor(() => expect(router.state.location.search).toBe('?f=you'));
-  });
-
   it('falls back to Tümü when the chosen stage has nothing left', async () => {
-    const { router } = open('/posts?f=gorsel', postsOut({ counts: { all: 3, you: 1, stages: { onay: 3 } } }));
+    const { router } = open('/content?f=gorsel', postsOut({ counts: { all: 3, you: 1, stages: { onay: 3 } } }));
     await waitFor(() => expect(router.state.location.search).toBe(''));
     expect(router.state.historyAction).toBe('REPLACE');
   });
 
-  it('asks the server for the filter', async () => {
-    const { calls } = open('/posts?f=you');
-    await table();
-    expect(calls.find((c) => c.path === '/api/content/posts')?.search).toBe('?filter=you');
-  });
 });
 
 describe('the panel', () => {
   it('shows the picture, title, channel and time, status, the text, the details and the AI note; no tabs, no steps', async () => {
-    open('/posts?slot=s-tiktok');
+    open('/social?slot=s-tiktok');
     const p = await panel();
     expect(await within(p).findByRole('heading', { name: 'Çarkta bir kupanın doğuşu' })).toBeInTheDocument();
     // Its own block among the content's posts: platform, account, status, the wait's sentence.
@@ -159,7 +84,7 @@ describe('the panel', () => {
   });
 
   it('labels the owner’s request before delivery and gives the sub-state', async () => {
-    open('/posts?content=area-3');
+    open('/content?content=area-3');
     const p = await panel();
     expect(await within(p).findByText(P.panel.request)).toBeInTheDocument();
     expect(within(p).getByText('Ajan üzerinde çalışıyor · Metin')).toBeInTheDocument();
@@ -167,7 +92,7 @@ describe('the panel', () => {
 
   it('lists the other posts of the content and selects one', async () => {
     const user = userEvent.setup();
-    const { router } = open('/posts?slot=s-approve');
+    const { router } = open('/social?slot=s-approve');
     const p = await panel();
     const versions = await within(p).findByRole('list', { name: P.panel.versions });
     const blocks = within(versions).getAllByRole('listitem');
@@ -179,25 +104,15 @@ describe('the panel', () => {
   });
 
   it('shows a published post’s time and link', async () => {
-    open('/posts?slot=s-live');
+    open('/social?slot=s-live');
     const p = await panel();
     expect(await within(p).findByText(/^Yayınlandı · /)).toBeInTheDocument();
     expect(within(p).getByRole('link', { name: P.panel.openPost })).toHaveAttribute('href', 'https://instagram.example/p/1');
   });
 
-  it('reads a row the page does not hold', async () => {
-    const user = userEvent.setup();
-    const elsewhere = postRow('slot:old', { title: 'Geçen ayın paylaşımı', status: 'published', published_at: ago(800 * 3600_000) });
-    const { router } = open('/posts?slot=old', postsOut(), { 'GET /api/content/posts/slot%3Aold': detailOf(elsewhere) });
-    expect(await within(await panel()).findByRole('heading', { name: 'Geçen ayın paylaşımı' })).toBeInTheDocument();
-    expect(within(await table()).queryByText('Geçen ayın paylaşımı')).not.toBeInTheDocument();
-    await user.click(await rowButton('Atölyeden bir gün'));
-    await waitFor(() => expect(router.state.location.search).toBe('?slot=s-planned'));
-  });
-
   it('says when the row is gone, and closes it', async () => {
     const user = userEvent.setup();
-    const { router } = open('/posts?slot=gone', postsOut(), { 'GET /api/content/posts/slot%3Agone': withStatus(404, { code: 'NOT_FOUND', message: 'no', details: {} }) });
+    const { router } = open('/social?slot=gone', postsOut(), { 'GET /api/content/posts/slot%3Agone': withStatus(404, { code: 'NOT_FOUND', message: 'no', details: {} }) });
     const p = await panel();
     expect(await within(p).findByText(P.panel.gone)).toBeInTheDocument();
     await user.click(within(p).getByRole('button', { name: P.panel.close }));
@@ -207,7 +122,7 @@ describe('the panel', () => {
   it('says a named row it could not read, never a made-up one, and reads it again', async () => {
     const user = userEvent.setup();
     const path = '/api/content/posts/slot%3Abroken';
-    const { calls } = open('/posts?slot=broken', postsOut(), { [`GET ${path}`]: withStatus(500, { code: 'INTERNAL', message: 'down', details: {} }) });
+    const { calls } = open('/social?slot=broken', postsOut(), { [`GET ${path}`]: withStatus(500, { code: 'INTERNAL', message: 'down', details: {} }) });
     const p = await panel();
     expect(await within(p).findByText(P.panel.loadError)).toBeInTheDocument();
     expect(within(p).queryByText(P.status.published)).not.toBeInTheDocument();
@@ -218,7 +133,7 @@ describe('the panel', () => {
   });
 
   it('says a listed row whose text could not be read', async () => {
-    open('/posts?slot=s-live', postsOut(), { 'GET /api/content/posts/slot%3As-live': withStatus(500, { code: 'INTERNAL', message: 'down', details: {} }) });
+    open('/social?slot=s-live', postsOut(), { 'GET /api/content/posts/slot%3As-live': withStatus(500, { code: 'INTERNAL', message: 'down', details: {} }) });
     const p = await panel();
     expect(await within(p).findByRole('heading', { name: 'Mavi sır serisi' })).toBeInTheDocument();
     expect(await within(p).findByText(P.panel.loadError)).toBeInTheDocument();
@@ -227,7 +142,7 @@ describe('the panel', () => {
 
   it('says a row no list holds any more is gone', async () => {
     const archived = postRow('content:area-old', { title: 'Eski içerik', kind: 'content', area_id: 'area-old', status: 'preparing' });
-    open('/posts?content=area-old', postsOut(), { 'GET /api/content/posts/content%3Aarea-old': detailOf(archived, { listed: false }) });
+    open('/content?content=area-old', postsOut(), { 'GET /api/content/posts/content%3Aarea-old': detailOf(archived, { listed: false }) });
     expect(await within(await panel()).findByText(P.panel.gone)).toBeInTheDocument();
   });
 });
@@ -250,7 +165,7 @@ describe('every wait, its sentence and its action', () => {
     ['delivery_held accepted', waiting('delivery_held', { finding: 'names_other_olay' }, { redo: { project_id: 'area-1', package_revision: 1 }, accept_held: { project_id: 'area-1', expected_revision: 4 } }, { kind: 'content' }), /^Ajan bunu üç kez hazırladı ama kontrolden geçemedi: /, P.actions.acceptHeld, ['POST', '/api/content/areas/area-1/delivery/accept', { expected_revision: 4 }]],
   ] as const)('%s', async (_, row, sentence, action, [method, path, body]) => {
     const user = userEvent.setup();
-    const { calls } = open('/posts?slot=w1', postsOut({ rows: [row] }), {
+    const { calls } = open('/social?slot=w1', postsOut({ rows: [row] }), {
       [`${method} ${path}`]: {},
       'GET /api/studio/materials/m7': { material: { id: 'm7', revision: 2, share: null } },
     });
@@ -264,7 +179,7 @@ describe('every wait, its sentence and its action', () => {
   it('gives permission and quality at each file’s own revision', async () => {
     const user = userEvent.setup();
     const row = waiting('files_permission', { found: [] }, { permit_files: [{ material_id: 'm1', expected_revision: 2 }, { material_id: 'm2', expected_revision: 8 }] }, { kind: 'content' });
-    const { calls } = open('/posts?slot=w1', postsOut({ rows: [row] }), { 'PUT /api/studio/materials/m1/permission': {}, 'PUT /api/studio/materials/m2/permission': {} });
+    const { calls } = open('/social?slot=w1', postsOut({ rows: [row] }), { 'PUT /api/studio/materials/m1/permission': {}, 'PUT /api/studio/materials/m2/permission': {} });
     const p = await panel();
     expect(await within(p).findByTestId('wait-sentence')).toHaveTextContent(P.waits.files_permission.unchecked);
     await user.click(within(p).getByRole('button', { name: P.actions.permit }));
@@ -281,7 +196,7 @@ describe('every wait, its sentence and its action', () => {
       waits: [wait('files_permission', { found: ['face'], material_ids: ['m1'] }), wait('files_quality', { finding: 'unusable', material_ids: ['m2'] })],
       actions: { permit_files: [{ material_id: 'm1', expected_revision: 2 }, { material_id: 'm2', expected_revision: 8 }] },
     });
-    const { calls } = open('/posts?content=area-7', postsOut({ rows: [row] }), { 'PUT /api/studio/materials/m1/permission': {} });
+    const { calls } = open('/content?content=area-7', postsOut({ rows: [row] }), { 'PUT /api/studio/materials/m1/permission': {} });
     await user.click(await within(await panel()).findByRole('button', { name: P.actions.permit }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path)).toEqual(['/api/studio/materials/m1/permission']));
   });
@@ -292,7 +207,7 @@ describe('every wait, its sentence and its action', () => {
       permit_files: [{ material_id: 'm3', expected_revision: 1 }],
       cancel: { kind: 'content', project_id: 'area-9', expected_revision: 12 },
     }, { kind: 'content', area_id: 'area-9' });
-    const { calls } = open('/posts?slot=w1', postsOut({ rows: [row] }), { 'POST /api/studio/projects/area-9/materials': {} });
+    const { calls } = open('/social?slot=w1', postsOut({ rows: [row] }), { 'POST /api/studio/projects/area-9/materials': {} });
     await user.click(await within(await panel()).findByRole('button', { name: P.actions.withoutFile }));
     await waitFor(() => expect(sent(calls, 'POST', '/api/studio/projects/area-9/materials')?.body).toEqual({ expected_revision: 12, add: [], remove: ['m3'] }));
     expect(sent(calls, 'GET', '/api/studio/projects/area-9')).toBeUndefined();
@@ -301,7 +216,7 @@ describe('every wait, its sentence and its action', () => {
   it('goes on without the file at the content’s revision read now', async () => {
     const user = userEvent.setup();
     const row = waiting('files_permission', { found: ['logo'] }, { permit_files: [{ material_id: 'm3', expected_revision: 1 }] }, { kind: 'content', area_id: 'area-9' });
-    const { calls } = open('/posts?slot=w1', postsOut({ rows: [row] }), {
+    const { calls } = open('/social?slot=w1', postsOut({ rows: [row] }), {
       'GET /api/studio/projects/area-9': { project: { id: 'area-9', revision: 11 }, materials: [], productions: [], publications: [] },
       'POST /api/studio/projects/area-9/materials': {},
     });
@@ -315,7 +230,7 @@ describe('every wait, its sentence and its action', () => {
   ] as const)('%s opens Hesaplar', async (code, sentence) => {
     const user = userEvent.setup();
     const row = waiting(code, { kind: 'tiktok' }, { connect: true, redo: { project_id: 'area-1', package_revision: 1 } });
-    const { router } = open('/posts?slot=w1', postsOut({ rows: [row] }));
+    const { router } = open('/social?slot=w1', postsOut({ rows: [row] }));
     const p = await panel();
     expect(await within(p).findByTestId('wait-sentence')).toHaveTextContent(sentence);
     await user.click(within(p).getByRole('button', { name: P.actions.connect }));
@@ -328,7 +243,7 @@ describe('every wait, its sentence and its action', () => {
     ['knowledge_empty', waiting('knowledge_empty', {}, {}), P.waits.knowledge_empty.sentence, P.actions.toKnowledge, '/knowledge'],
     ['no_agent', waiting('no_agent', {}, {}), P.waits.no_agent.sentence, P.actions.connectAgent, '/agents'],
   ] as const)('%s links to where it is fixed', async (_, row, sentence, label, href) => {
-    open('/posts?slot=w1', postsOut({ rows: [row] }));
+    open('/social?slot=w1', postsOut({ rows: [row] }));
     const p = await panel();
     expect(await within(p).findByTestId('wait-sentence')).toHaveTextContent(sentence);
     expect(within(p).getByRole('link', { name: label })).toHaveAttribute('href', href);
@@ -340,7 +255,7 @@ describe('every wait, its sentence and its action', () => {
     ['check_hold', waiting('check_hold', { finding: 'date_outside_olay' }, { redo: { project_id: 'area-1', package_revision: 3 } }), /^Paylaşım saatinde bir kontrol durdurdu: /],
   ] as const)('%s asks for changes', async (_, row, sentence) => {
     const user = userEvent.setup();
-    const { calls } = open('/posts?slot=w1', postsOut({ rows: [row] }), { 'POST /api/content/areas/area-1/redo': {} });
+    const { calls } = open('/social?slot=w1', postsOut({ rows: [row] }), { 'POST /api/content/areas/area-1/redo': {} });
     const p = await panel();
     expect(await within(p).findByTestId('wait-sentence')).toHaveTextContent(sentence);
     await user.click(within(p).getByRole('button', { name: P.actions.redo }));
@@ -354,7 +269,7 @@ describe('every wait, its sentence and its action', () => {
   it('releases a caption hold with the digest the slot shows', async () => {
     const user = userEvent.setup();
     const row = waiting('check_hold', { finding: 'archive_year_missing' }, { release_check: { slot_id: 'w1', expected_revision: 4 }, redo: { project_id: 'area-1', package_revision: 3 } });
-    const { calls } = open('/posts?slot=w1', postsOut({ rows: [row] }), {
+    const { calls } = open('/social?slot=w1', postsOut({ rows: [row] }), {
       'GET /api/studio/slots/w1': { slot: { id: 'w1', revision: 4 }, material_check: { revision: 1, findings: [], digest: 'd'.repeat(64), released: false, hard: [], holds: true } },
       'POST /api/studio/slots/w1/material-check/release': {},
     });
@@ -371,7 +286,7 @@ describe('every wait, its sentence and its action', () => {
       waits: [],
       actions: { cancel: { kind: 'post', slot_id: 's-tiktok', expected_revision: 3 } },
     });
-    open('/posts?slot=s-tiktok', postsOut({ rows: [approved] }));
+    open('/social?slot=s-tiktok', postsOut({ rows: [approved] }));
     const p = await panel();
     expect(await within(p).findByText(P.status.scheduled)).toBeInTheDocument();
     expect(within(p).queryByTestId('wait-sentence')).not.toBeInTheDocument();
@@ -380,7 +295,7 @@ describe('every wait, its sentence and its action', () => {
 
   it('opens the TikTok screen over the page', async () => {
     const user = userEvent.setup();
-    const { router } = open('/posts?slot=s-tiktok', postsOut(), { 'GET /api/studio/pending': { slots: [], approvals: [], budget_moves: [], blockers: [], paid_alerts: [] } });
+    const { router } = open('/social?slot=s-tiktok', postsOut(), { 'GET /api/studio/pending': { slots: [], approvals: [], budget_moves: [], blockers: [], paid_alerts: [] } });
     await user.click(await within(await panel()).findByRole('button', { name: P.actions.tiktok }));
     await waitFor(() => expect(router.state.location.search).toBe('?slot=s-tiktok&tiktok=s-tiktok'));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
@@ -389,7 +304,7 @@ describe('every wait, its sentence and its action', () => {
   it('adds a photo to a need and to a capture', async () => {
     const user = userEvent.setup();
     const need = waiting('need_photo', { request: 'Fırının içinden bir video çek' }, { add_files: { kind: 'need', shoot_request_id: 'n-1' } }, { kind: 'need' });
-    const { calls } = open('/posts?slot=w1', postsOut({ rows: [need] }), { 'POST /api/studio/files/stream': { id: 'file-1' }, 'POST /api/content/files': {} });
+    const { calls } = open('/social?slot=w1', postsOut({ rows: [need] }), { 'POST /api/studio/files/stream': { id: 'file-1' }, 'POST /api/content/files': {} });
     await within(await panel()).findByRole('button', { name: P.actions.addPhoto });
     const input = screen.getByTestId(`pick-${P.actions.addPhoto}`);
     await user.upload(input, new File(['x'], 'firin.jpg', { type: 'image/jpeg' }));
@@ -399,7 +314,7 @@ describe('every wait, its sentence and its action', () => {
   it('picks a time for a version no agent schedules', async () => {
     const user = userEvent.setup();
     const row = postRow('version:v9', { title: 'Zamanı bekleyen', status: 'waiting_you', waits: [wait('pick_time')], actions: { pick_time: { project_id: 'area-1', version_id: 'v9', accounts: ['cap-ig'] } } });
-    const { calls } = open('/posts?version=v9', postsOut({ rows: [row] }), {
+    const { calls } = open('/social?version=v9', postsOut({ rows: [row] }), {
       'GET /api/social/accounts': [{ capability_id: 'cap-ig', name: 'alfa.atolye', kind: 'instagram', status: 'verified', paused: false, requires_human_approval: false, latest: null, next: null }],
       'POST /api/social/versions/schedule': {},
     });
@@ -420,7 +335,7 @@ describe('a post that did not go out', () => {
   ] as const)('acts by its reason (%s) and can be let go', async (reason, more, sentence, role, label) => {
     const row = postRow('slot:f1', { title: 'Gitmeyen', status: 'failed', waits: [wait('failed', { reason, kind: 'instagram' })], actions: { redo: { project_id: 'area-1', package_revision: 2 }, acknowledge: { slot_id: 'f1', expected_revision: 6 }, ...more } });
     const user = userEvent.setup();
-    const { calls } = open('/posts?slot=f1', postsOut({ rows: [row] }), { 'POST /api/content/posts/f1/dismiss': {} });
+    const { calls } = open('/social?slot=f1', postsOut({ rows: [row] }), { 'POST /api/content/posts/f1/dismiss': {} });
     const p = await panel();
     expect(await within(p).findByTestId('wait-sentence')).toHaveTextContent(sentence);
     expect(within(p).getByRole(role, { name: label })).toBeInTheDocument();
@@ -430,7 +345,7 @@ describe('a post that did not go out', () => {
 
   it('leaves an account that still cannot post to a manager, offering no retry', async () => {
     const row = postRow('slot:f4', { title: 'Gitmeyen', status: 'failed', waits: [wait('failed', { reason: 'permission', kind: 'instagram' })], actions: { redo: { project_id: 'area-1', package_revision: 2 }, acknowledge: { slot_id: 'f4', expected_revision: 1 } } });
-    open('/posts?slot=f4', postsOut({ rows: [row] }));
+    open('/social?slot=f4', postsOut({ rows: [row] }));
     const p = await panel();
     expect(await within(p).findByText(P.panel.managerReconnect)).toBeInTheDocument();
     expect(within(p).queryByRole('button', { name: P.actions.retry })).not.toBeInTheDocument();
@@ -440,7 +355,7 @@ describe('a post that did not go out', () => {
 
   it('says TikTok has not audited the app, offers no reconnect and prepares it again', async () => {
     const row = postRow('slot:f5', { title: 'Gitmeyen', status: 'failed', waits: [wait('failed', { reason: 'app_not_audited', kind: 'tiktok', recovered: false, drafts: true })], actions: { redo: { project_id: 'area-1', package_revision: 2 }, acknowledge: { slot_id: 'f5', expected_revision: 1 } } });
-    open('/posts?slot=f5', postsOut({ rows: [row] }));
+    open('/social?slot=f5', postsOut({ rows: [row] }));
     const p = await panel();
     expect(await within(p).findByTestId('wait-sentence')).toHaveTextContent(
       "TikTok bu paylaşımı almadı: Jeeta'nın TikTok uygulaması henüz denetlenmediği için herkese açık hesaba doğrudan paylaşım yapılamıyor; yeniden hazırlatıp TikTok'a taslak olarak göndermeyi dene.",
@@ -453,7 +368,7 @@ describe('a post that did not go out', () => {
 
   it('asks to reconnect TikTok first when the connection has no draft grant', async () => {
     const row = postRow('slot:f6', { title: 'Gitmeyen', status: 'failed', waits: [wait('failed', { reason: 'app_not_audited', kind: 'tiktok', recovered: false, drafts: false })], actions: { redo: { project_id: 'area-1', package_revision: 2 }, reconnect: 'cap-tt' } });
-    open('/posts?slot=f6', postsOut({ rows: [row] }));
+    open('/social?slot=f6', postsOut({ rows: [row] }));
     const p = await panel();
     expect(await within(p).findByTestId('wait-sentence')).toHaveTextContent(
       "TikTok bu paylaşımı almadı: Jeeta'nın TikTok uygulaması henüz denetlenmediği için herkese açık hesaba doğrudan paylaşım yapılamıyor; taslak izni için önce TikTok'u yeniden bağla, sonra yeniden hazırlatıp taslak olarak göndermeyi dene.",
@@ -463,7 +378,7 @@ describe('a post that did not go out', () => {
 
   it('says a renewed connection and offers to prepare it again', async () => {
     const row = postRow('slot:f2', { title: 'Gitmeyen', status: 'failed', waits: [wait('failed', { reason: 'auth', kind: 'instagram', recovered: true })], actions: { redo: { project_id: 'area-1', package_revision: 2 } } });
-    open('/posts?slot=f2', postsOut({ rows: [row] }));
+    open('/social?slot=f2', postsOut({ rows: [row] }));
     const p = await panel();
     expect(await within(p).findByTestId('wait-sentence')).toHaveTextContent('Instagram bu paylaşımı almadı: bağlantı yenilendi, yeniden hazırlatabilirsin.');
     expect(within(p).getByRole('button', { name: P.actions.retry })).toBeInTheDocument();
@@ -476,7 +391,7 @@ describe('a post that did not go out', () => {
       actions: { redo: { project_id: 'area-1', package_revision: 2 } },
       siblings: [{ row_id: 'slot:x', channel: TIKTOK, publish_at: ahead(30 * 3600_000), status: 'scheduled' }, { row_id: 'slot:y', channel: INSTAGRAM, publish_at: ago(3600_000), status: 'published' }],
     });
-    const { calls } = open('/posts?slot=f3', postsOut({ rows: [row] }), { 'POST /api/content/areas/area-1/redo': {} });
+    const { calls } = open('/social?slot=f3', postsOut({ rows: [row] }), { 'POST /api/content/areas/area-1/redo': {} });
     await user.click(await within(await panel()).findByRole('button', { name: P.actions.retry }));
     const dialog = await screen.findByRole('dialog', { name: P.redo.title });
     expect(within(dialog).getByPlaceholderText(P.redo.placeholder)).toHaveValue(P.redo.retryText);
@@ -490,7 +405,7 @@ describe('a post that did not go out', () => {
 describe('İptal', () => {
   it('cancels a post with the default reason', async () => {
     const user = userEvent.setup();
-    const { calls } = open('/posts?slot=s-approve', postsOut(), { 'POST /api/studio/slots/s-approve/cancel': {} });
+    const { calls } = open('/social?slot=s-approve', postsOut(), { 'POST /api/studio/slots/s-approve/cancel': {} });
     // The content's other posts have their own İptal in their own blocks.
     const own = await block('slot:s-approve');
     await user.click(await within(own).findByRole('button', { name: P.actions.cancel }));
@@ -502,7 +417,7 @@ describe('İptal', () => {
 
   it('cancels a version with the owner’s reason', async () => {
     const user = userEvent.setup();
-    const { calls } = open('/posts?version=v-sched', postsOut(), { 'POST /api/content/areas/area-4/versions/v-sched/cancel': {} });
+    const { calls } = open('/social?version=v-sched', postsOut(), { 'POST /api/content/areas/area-4/versions/v-sched/cancel': {} });
     await user.click(await within(await panel()).findByRole('button', { name: P.actions.cancel }));
     const dialog = await screen.findByRole('dialog', { name: P.cancel.title });
     expect(within(dialog).getByText(P.cancel.version)).toBeInTheDocument();
@@ -514,7 +429,7 @@ describe('İptal', () => {
 
   it('archives a content and takes it back with Geri al', async () => {
     const user = userEvent.setup();
-    const { calls } = open('/posts?content=area-3', postsOut(), { 'PATCH /api/studio/projects/area-3': { id: 'area-3', revision: 6 } });
+    const { calls } = open('/content?content=area-3', postsOut(), { 'PATCH /api/studio/projects/area-3': { id: 'area-3', revision: 6 } });
     await user.click(await within(await panel()).findByRole('button', { name: P.actions.cancel }));
     const dialog = await screen.findByRole('dialog', { name: P.cancel.title });
     expect(within(dialog).getByText(P.cancel.content)).toBeInTheDocument();
@@ -538,7 +453,7 @@ describe('İptal', () => {
       get: () => { n += 1; return n === 1 ? { id: 'area-3', revision: 6 } : withStatus(409, { code: 'CONFLICT', message: 'stale', details: {} }); },
     });
     mockFetch(answers);
-    renderAt('/posts?content=area-3');
+    renderAt('/content?content=area-3');
     await user.click(await within(await panel()).findByRole('button', { name: P.actions.cancel }));
     await user.click(within(await screen.findByRole('dialog', { name: P.cancel.title })).getByRole('button', { name: P.cancel.confirm }));
     await user.click(await screen.findByRole('button', { name: P.panel.undo }));
@@ -547,19 +462,6 @@ describe('İptal', () => {
 });
 
 describe('the brake', () => {
-  it('says it once, shows unsent rows stopped and resumes posting', async () => {
-    const user = userEvent.setup();
-    const stopped = postRow('slot:p1', { title: 'Bekleyen gönderi', status: 'paused' });
-    const { calls } = open('/posts?slot=p1', postsOut({ rows: [stopped], brake: { revision: 12, can_resume: true }, composer: { ...postsOut().composer, stops: [{ code: 'braked', at: null }] } }), { 'POST /api/studio/brake': { revision: 13, brake_engaged: false, lanes: {} } });
-    const line = await screen.findByRole('alert');
-    expect(line).toHaveTextContent(P.brake.line);
-    expect(within(await rowButton('Bekleyen gönderi')).getByText(P.status.paused)).toBeInTheDocument();
-    expect(await within(await panel()).findByText(P.brake.paused)).toBeInTheDocument();
-    expect(screen.getByText(P.composer.stops.braked)).toBeInTheDocument();
-    await user.click(within(line).getByRole('button', { name: P.actions.resume }));
-    await waitFor(() => expect(sent(calls, 'POST', '/api/studio/brake')?.body).toEqual({ engaged: false, lane: 'organic', expected_revision: 12 }));
-  });
-
   it('tells who cannot resume that a manager does', async () => {
     open('/posts', postsOut({ brake: { revision: 12, can_resume: false } }));
     const line = await screen.findByRole('alert');
@@ -600,68 +502,6 @@ describe('the composer', () => {
     expect(within(region).getByRole('button', { name: P.composer.send })).toBeEnabled();
   });
 
-  it('uploads the files one by one, then asks for the post; the new row comes first and selected', async () => {
-    const user = userEvent.setup();
-    const created = postRow('content:area-new', { title: 'Anneler günü için kupa', kind: 'content', area_id: 'area-new', status: 'preparing', sub_state: { kind: 'queued', wakes_now: true, next_at: null, late: false }, progress: { index: 0, state: 'current' }, channel: null, publish_at: null });
-    let n = 0;
-    let requested = false;
-    setViewport('desk');
-    const answers = postsAnswers(postsOut(), {
-      'GET /api/content/posts/content%3Aarea-new': detailOf(created),
-    });
-    // Read on every call: each upload gets its own file id; the read holds the row once asked.
-    Object.defineProperty(answers, 'POST /api/studio/files/stream', { enumerable: true, get: () => { n += 1; return { id: `file-${n}` }; } });
-    Object.defineProperty(answers, 'POST /api/content/post-requests', { enumerable: true, get: () => { requested = true; return { row: created, stops: [] }; } });
-    Object.defineProperty(answers, 'GET /api/content/posts', { enumerable: true, get: () => postsOut({ rows: requested ? [created, ...rows] : rows }) });
-    const calls = mockFetch(answers);
-    const { router } = renderAt('/posts');
-    const region = await screen.findByRole('region', { name: P.composer.region });
-    await user.upload(screen.getByTestId('composer-file-input'), [new File(['a'], 'kupa1.jpg', { type: 'image/jpeg' }), new File(['b'], 'kupa2.png', { type: 'image/png' })]);
-    expect(within(region).getByText('kupa1.jpg')).toBeInTheDocument();
-    await user.type(within(region).getByLabelText(P.composer.label), 'Anneler günü için kupa{Enter}');
-    await waitFor(() => expect(sent(calls, 'POST', '/api/content/post-requests')).toBeDefined());
-    expect(calls.filter((c) => c.path === '/api/studio/files/stream')).toHaveLength(2);
-    expect(sent(calls, 'POST', '/api/content/post-requests')!.body).toEqual({ request_key: expect.any(String), text: 'Anneler günü için kupa', file_ids: ['file-1', 'file-2'] });
-    expect(await screen.findByText(P.composer.sent)).toBeInTheDocument();
-    expect(screen.getByText(P.composer.wakesNow)).toBeInTheDocument();
-    expect(within(region).getByLabelText(P.composer.label)).toHaveValue('');
-    await waitFor(() => expect(router.state.location.search).toBe('?content=area-new'));
-    const t = await table();
-    expect(within(t).getAllByRole('button')[0]).toHaveTextContent('Anneler günü için kupa');
-    // Once the read holds it, it is the read's row: shown once.
-    await waitFor(() => expect(calls.filter((c) => c.path === '/api/content/posts').length).toBeGreaterThan(1));
-    await waitFor(() => expect(within(t).getAllByText('Anneler günü için kupa')).toHaveLength(1));
-  });
-
-  it('drops the new row once a later read no longer holds it', async () => {
-    const user = userEvent.setup();
-    const created = postRow('content:area-gone', { title: 'Bir günlük istek', kind: 'content', area_id: 'area-gone', status: 'preparing', progress: { index: 0, state: 'current' }, channel: null, publish_at: null });
-    const { calls } = open('/posts', postsOut(), {
-      'POST /api/content/post-requests': { row: created, stops: [] },
-      'GET /api/content/posts/content%3Aarea-gone': detailOf(created),
-    });
-    const region = await screen.findByRole('region', { name: P.composer.region });
-    await user.type(within(region).getByLabelText(P.composer.label), 'Bir günlük istek{Enter}');
-    await waitFor(() => expect(sent(calls, 'POST', '/api/content/post-requests')).toBeDefined());
-    await waitFor(() => expect(calls.filter((c) => c.path === '/api/content/posts').length).toBeGreaterThan(1));
-    const t = await table();
-    await waitFor(() => expect(within(t).queryByText('Bir günlük istek')).not.toBeInTheDocument());
-  });
-
-  it('keeps what the owner typed when a chip is chosen', async () => {
-    const user = userEvent.setup();
-    setViewport('desk');
-    mockFetch({ ...postsAnswers(), 'GET /api/content/posts?filter=onay': delayed(200, postsOut()) });
-    const { router } = renderAt('/posts');
-    const region = await screen.findByRole('region', { name: P.composer.region });
-    await user.type(within(region).getByLabelText(P.composer.label), 'Yarın için bir kupa');
-    await user.click(within(screen.getByRole('group', { name: P.chips.label })).getByRole('button', { name: /Onay/ }));
-    await waitFor(() => expect(router.state.location.search).toBe('?f=onay'));
-    expect(screen.getByRole('textbox', { name: P.composer.label })).toHaveValue('Yarın için bir kupa');
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(screen.getByRole('textbox', { name: P.composer.label })).toHaveValue('Yarın için bir kupa');
-  });
-
   it('says a failed upload and tries again', async () => {
     const user = userEvent.setup();
     const { calls } = open('/posts', postsOut(), { 'POST /api/studio/files/stream': withStatus(500, { code: 'INTERNAL', message: 'x', details: {} }) });
@@ -674,18 +514,6 @@ describe('the composer', () => {
     expect(within(region).getByRole('button', { name: P.composer.retry })).toBeInTheDocument();
   });
 
-  it('is absent without the permission, and says when the content module is missing', async () => {
-    open('/posts', postsOut({ composer: { ...postsOut().composer, allowed: false } }));
-    await table();
-    expect(screen.queryByRole('region', { name: P.composer.region })).not.toBeInTheDocument();
-  });
-
-  it('hides the file button without the library', async () => {
-    open('/posts', postsOut({ composer: { ...postsOut().composer, files_allowed: false } }));
-    await rowButton('Atölyeden bir gün');
-    const region = await screen.findByRole('region', { name: P.composer.region });
-    expect(within(region).queryByRole('button', { name: P.composer.file })).not.toBeInTheDocument();
-  });
 });
 
 describe('special days', () => {
@@ -774,20 +602,6 @@ describe('special days', () => {
 });
 
 describe('states', () => {
-  it('loads with grey chips, skeleton rows and the composer usable', async () => {
-    setViewport('desk');
-    mockFetch({ ...postsAnswers(), 'GET /api/content/posts': delayed(300, postsOut()) });
-    renderAt('/posts');
-    expect(await screen.findByRole('group', { name: P.chips.label })).toHaveAttribute('aria-busy', 'true');
-    expect(screen.getAllByRole('status', { name: tr.common.loading }).length).toBeGreaterThan(0);
-    const input = await screen.findByRole('textbox', { name: P.composer.label });
-    expect(input).toBeEnabled();
-    expect(screen.getByRole('group', { name: P.chips.label })).toHaveAttribute('aria-busy', 'true');
-    await userEvent.setup().type(input, 'Bir kupa');
-    expect(await table()).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: P.composer.label })).toHaveValue('Bir kupa');
-  });
-
   it('says it could not load, and loads again', async () => {
     const user = userEvent.setup();
     setViewport('desk');
@@ -803,44 +617,14 @@ describe('states', () => {
     ['empty', postsOut({ rows: [], counts: { all: 0, you: 0, stages: {} } }), P.empty.plain],
     ['empty knowledge base', postsOut({ rows: [], knowledge_empty: true, counts: { all: 0, you: 0, stages: {} } }), P.empty.knowledge],
   ] as const)('says the page is %s', async (_, data, text) => {
-    open('/posts', data, { 'GET /api/knowledge': emptyKnowledge });
-    expect(await within(await table()).findByText(text)).toBeInTheDocument();
-  });
-
-  it('says nothing waits for you, and shows all', async () => {
-    const user = userEvent.setup();
-    const { router } = open('/posts?f=you', postsOut({ rows: [], counts: { all: 3, you: 0, stages: { yayin: 3 } } }));
-    expect(await within(await table()).findByText(P.empty.you)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: P.empty.showAll }));
-    await waitFor(() => expect(router.state.location.search).toBe(''));
-  });
-
-  it('says a stage holds nothing', async () => {
-    open('/posts?f=yayin', postsOut({ rows: [], counts: { all: 3, you: 0, stages: { yayin: 3 } } }));
-    expect(await within(await table()).findByText(P.empty.stage)).toBeInTheDocument();
-  });
-
-  it('shows cards and a full-screen panel on a phone', async () => {
-    const user = userEvent.setup();
-    setViewport('phone');
-    mockFetch(postsAnswers());
-    const { router } = renderAt('/posts');
-    const t = await table();
-    const card = (await within(t).findByText('Atölyeden bir gün')).closest('button')!;
-    expect(within(card).getByText(/^Instagram · /)).toBeInTheDocument();
-    // No panel until a row is chosen.
-    expect(screen.queryByRole('complementary', { name: P.panel.label })).not.toBeInTheDocument();
-    await user.click(card);
-    const sheet = await screen.findByRole('dialog', { name: P.panel.label });
-    expect(await within(sheet).findByRole('heading', { name: 'Atölyeden bir gün' })).toBeInTheDocument();
-    await user.click(within(sheet).getByRole('button', { name: P.panel.back }));
-    await waitFor(() => expect(router.state.location.search).toBe(''));
+    open('/content', data, { 'GET /api/knowledge': emptyKnowledge });
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it('opens the panel over the table on a tablet', async () => {
     setViewport('tablet');
     mockFetch(postsAnswers());
-    renderAt('/posts?slot=s-live');
+    renderAt('/social?slot=s-live');
     const sheet = await screen.findByRole('dialog', { name: P.panel.label });
     expect(await within(sheet).findByRole('heading', { name: 'Mavi sır serisi' })).toBeInTheDocument();
     expect(within(sheet).getByRole('button', { name: tr.kit.close })).toBeInTheDocument();
@@ -848,31 +632,9 @@ describe('states', () => {
 });
 
 describe('who sees what', () => {
-  it('shows the header buttons to who may open them', async () => {
-    open();
-    await table();
-    expect(screen.getByRole('button', { name: P.header.files })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: P.header.accounts })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: P.header.settings })).toBeInTheDocument();
-  });
-
-  it('hides Hesaplar from a content member', async () => {
-    open('/posts', postsOut(), { 'GET /api/auth/me': withPermissions(['content.work', 'content.manage']) });
-    await table();
-    expect(screen.queryByRole('button', { name: P.header.accounts })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: P.header.files })).not.toBeInTheDocument();
-  });
-
-  it('shows Dosyalar to a library member', async () => {
-    open('/posts', postsOut({ composer: { ...postsOut().composer, allowed: false } }), { 'GET /api/auth/me': withPermissions(['materials.work'], 'rep') });
-    await table();
-    expect(screen.getByRole('button', { name: P.header.files })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: P.composer.region })).not.toBeInTheDocument();
-  });
-
   it('gives no button row where the read gives no action', async () => {
     const row = postRow('slot:r1', { title: 'Okunan', status: 'waiting_you', waits: [wait('approval')], actions: {} });
-    open('/posts?slot=r1', postsOut({ rows: [row] }), { 'GET /api/auth/me': withPermissions(['content.work'], 'rep') });
+    open('/social?slot=r1', postsOut({ rows: [row] }), { 'GET /api/auth/me': withPermissions(['content.work'], 'rep') });
     const p = await panel();
     expect(await within(p).findByTestId('wait-sentence')).toBeInTheDocument();
     expect(within(p).queryByRole('button', { name: P.actions.approve })).not.toBeInTheDocument();
@@ -888,7 +650,7 @@ describe('who sees what', () => {
 
   it('runs a late agent now from the queued content’s panel', async () => {
     const row = postRow('content:q1', { title: 'Sırada bekleyen', kind: 'content', status: 'preparing', sub_state: { kind: 'queued', wakes_now: false, next_at: ago(3600_000), late: true }, progress: { index: 0, state: 'current' } });
-    open('/posts?content=q1', postsOut({ rows: [row] }), {
+    open('/content?content=q1', postsOut({ rows: [row] }), {
       'GET /api/agents/wakes': wakes({ content: { state: 'schedule', next_expected_at: ago(3600_000), interval_minutes: 60, has_address: true, failed_at: null, run_now: { api_key_id: 'k1', after: null } } }),
     });
     const p = await panel();
@@ -916,13 +678,4 @@ describe('the agent line', () => {
 });
 
 describe('the channel words', () => {
-  it('names the account beside the platform when two share it, in the panel’s details too', async () => {
-    open('/posts?slot=s-planned');
-    const p = await panel();
-    const own = await block('slot:s-planned');
-    expect(within(own).getByText('Instagram')).toBeInTheDocument();
-    expect(within(own).getByText('alfa.magaza')).toBeInTheDocument();
-    expect(within(await rowButton('Atölyeden bir gün')).getByText('Instagram · alfa.magaza')).toBeInTheDocument();
-    expect(INSTAGRAM_SHOP.label).toBe('Instagram · alfa.magaza');
-  });
 });

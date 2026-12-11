@@ -70,7 +70,7 @@ describe('Material check hold component', () => {
     expect(within(hold).getByText(sentence, { exact: false })).toBeInTheDocument();
     expect(within(hold).getByRole('link', { name: 'Dosyayı aç' })).toHaveAttribute(
       'href',
-      '/posts?files=1&file=m1',
+      '/materials?files=1&file=m1',
     );
   });
 
@@ -95,7 +95,7 @@ describe('Material check hold component', () => {
     // A hard finding is never released.
     expect(within(hold).queryByRole('button', { name: 'Metni bu hâliyle yayınla' })).not.toBeInTheDocument();
     await userEvent.click(within(hold).getByRole('link', { name: 'Çekim listesini aç' }));
-    await waitFor(() => expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/posts?f=you'));
+    await waitFor(() => expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/content?f=you'));
   });
 
   it('lets an owner release caption findings with the digest the check shows', async () => {

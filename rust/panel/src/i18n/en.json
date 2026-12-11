@@ -581,6 +581,7 @@
     "skipContent": "Skip to content"
   },
   "nav": {
+    "overview": "Overview",
     "collapse": "Collapse menu",
     "expand": "Expand menu",
     "users": "Users",

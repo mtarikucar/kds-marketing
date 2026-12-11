@@ -28,13 +28,21 @@ export interface FlowEdge {
   waiting: number | null;
   /** Records its producer really put down in the last 7 days; null when that path is not counted. */
   moved?: number | null;
+  /** It carries results back to past results: a feedback loop. */
+  feedback?: boolean;
+  /** What flows along it is spent only after a person approves it. */
+  approval?: boolean;
+  /** A person can take it off the map. */
+  cuttable?: boolean;
 }
+export interface Cut { from: string; to: string }
 export interface LooseEnd { module: string; kind: string; side: 'input' | 'output' }
 /** A connected MCP tool Jeeta calls with a module's waiting records (`jt_app::usecases::flow_run::Runner`). */
 export interface Runner { module_id: string; enabled: boolean; tool: string; arguments: Record<string, unknown>; produces: string | null }
 export interface RunnerOut { capability_id: string; name: string; runner: Runner }
 export interface RunnerInput { capability_id: string; module_id: string; enabled: boolean; tool: string; arguments?: Record<string, unknown>; produces?: string | null }
-export interface GraphOut { kinds: RecordKindOut[]; nodes: FlowNode[]; edges: FlowEdge[]; loose: LooseEnd[]; runners?: RunnerOut[] }
+export interface GraphOut { kinds: RecordKindOut[]; nodes: FlowNode[]; edges: FlowEdge[]; loose: LooseEnd[]; runners?: RunnerOut[]; cuts?: Cut[] }
+export interface WireInput { from: string; to: string; connected: boolean; kind?: string }
 
 export type Actor =
   | { kind: 'human'; user_id: string }
@@ -70,6 +78,10 @@ export interface EmitOut { record: FlowRecord; created: boolean; consumers: stri
 
 export function getFlowGraph(): Promise<GraphOut> {
   return request('GET', '/api/flow');
+}
+/** Takes a link off the map or puts one on; answers the map after. */
+export function wireFlow(input: WireInput): Promise<GraphOut> {
+  return request('POST', '/api/flow/wires', { body: input });
 }
 export function getFlowRecords(moduleId: string, view: RecordsView, limit = 50): Promise<RecordsOut> {
   return request('GET', `/api/flow/modules/${seg(moduleId)}/records`, { query: { view, limit } });

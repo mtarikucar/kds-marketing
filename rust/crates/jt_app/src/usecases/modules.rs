@@ -318,12 +318,12 @@ pub fn catalog() -> Vec<Blueprint> {
 fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) {
     use super::flow::kind::*;
     match id {
-        // Conversations: the leads and people handed over; out go the people it keeps and the
+        // Conversations: the knowledge base the answers come from, the leads and people handed over; out go the people it keeps and the
         // sales it records as won.
-        "inbox" => (&[LEAD, PERSON], &[PERSON, SALE]),
+        "inbox" => (&[KNOWLEDGE, LEAD, PERSON], &[PERSON, SALE]),
         // The answerer: every comment, message, reply and call drawn; a conversation that turns
         // to a sale goes on in the inbox by its own path.
-        REPLIES => (&[ENGAGEMENT], &[]),
+        REPLIES => (&[KNOWLEDGE, ENGAGEMENT], &[]),
         // The knowledge base: everything else reads it.
         STRATEGY => (&[], &[KNOWLEDGE]),
         // Past results: the measurements of posts and campaigns, and what each taught.
@@ -347,7 +347,7 @@ fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
         "people" => (&[LEAD], &[PERSON]),
         "prospects" => (&[KNOWLEDGE], &[LEAD]),
         "outreach" => (&[KNOWLEDGE, LEAD, PERSON], &[ENGAGEMENT]),
-        "calls" => (&[LEAD, PERSON], &[ENGAGEMENT]),
+        "calls" => (&[KNOWLEDGE, LEAD, PERSON], &[ENGAGEMENT]),
         DESIGN => (&[KNOWLEDGE], &[DESIGN_KIND]),
         _ => (&[], &[]),
     }

@@ -1,0 +1,204 @@
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { FlowRecord, GraphOut } from '@/api/flow';
+import { me } from '@/test/fixtures';
+import { coreModules, legacyModules } from '@/test/modules';
+import { mockFetch, renderAt } from '@/test/render';
+import { postRow, postsAnswers, postsOut, setViewport, wait, TIKTOK } from '@/test/postsPage';
+
+// Every module opens its own screen for its own job (owner 2026-12-11): no two modules share a page.
+
+const activeMe = {
+  ...me,
+  memberships: me.memberships.map((m) => ({
+    ...m,
+    workspace_status: 'active' as const,
+    permissions: [...new Set([...m.permissions, 'flow.work' as const, 'inbox.work' as const, 'content.manage' as const, 'capabilities.manage' as const])],
+  })),
+};
+const builtin = (id: string, name: string) => ({
+  blueprint: { id, name, description: '', version: '1', requirements: [], workflow: [], builtin: true, consumes: [], produces: [] },
+  installed: true, required: false, revision: 1, config: { brief: '', agent_ids: [], capability_ids: [] },
+});
+const registry = {
+  ...legacyModules,
+  modules: [...legacyModules.modules, builtin('ideas', 'Fikir ve kampanya'), builtin('results', 'Geçmiş sonuçlar'), builtin('daily', 'Günlük içerik ajanı'), builtin('replies', 'Yorum yanıtlayıcı')],
+};
+const record = (id: string, kind: string, producer: string, title: string, data: Record<string, unknown> = {}, summary = ''): FlowRecord => ({
+  id, kind, producer, title, summary, link: null, data, inputs: [], created_by: null, created_at: new Date().toISOString(),
+});
+describe('Stüdyo', () => {
+  it('lays the contents in the making out by step, and a card opens that content’s production', async () => {
+    setViewport('desk');
+    const rows = [
+      postRow('content:a1', { kind: 'content', title: 'Yılbaşı figürü', progress: { index: 2, state: 'current' }, channel: null, publish_at: null }),
+      postRow('content:a2', { kind: 'content', title: 'Atölyeden bir gün', progress: { index: 3, state: 'waiting_person' }, waits: [wait('approval')], channel: null, publish_at: null }),
+      postRow('slot:s9', { title: 'Yayındaki', progress: { index: 7, state: 'done' }, status: 'published' }),
+    ];
+    mockFetch({
+      ...postsAnswers(postsOut({ rows })),
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': registry,
+      'GET /api/flow/modules/ideas/records?view=produced&limit=8': { module_id: 'ideas', view: 'produced', records: [record('i1', 'idea', 'ideas', 'Evcil hayvan figürü')] },
+    });
+    const { router } = renderAt('/content');
+    const board = await screen.findByRole('list', { name: 'Üretim panosu' });
+    const text = within(board).getByRole('listitem', { name: /Metin/ });
+    expect(await within(text).findByText('Yılbaşı figürü')).toBeInTheDocument();
+    const visual = within(board).getByRole('listitem', { name: /Görsel/ });
+    expect(within(visual).getByText('Atölyeden bir gün')).toBeInTheDocument();
+    expect(within(visual).getByText('Seni bekliyor')).toBeInTheDocument();
+    // What went out is the calendar's, not the studio's.
+    expect(within(board).queryByText('Yayındaki')).not.toBeInTheDocument();
+    expect(await screen.findByText('Evcil hayvan figürü')).toBeInTheDocument();
+    await userEvent.click(within(text).getByRole('button', { name: /Yılbaşı figürü/ }));
+    await waitFor(() => expect(router.state.location.search).toBe('?studio=area-a1'));
+  });
+});
+
+describe('Takvim', () => {
+  it('puts each post on its day with its account and time, and what waits for approval beside', async () => {
+    setViewport('desk');
+    const today = new Date();
+    today.setHours(15, 30, 0, 0);
+    const rows = [
+      postRow('slot:s1', { title: 'Bugünkü reel', publish_at: today.toISOString(), progress: { index: 6, state: 'current' } }),
+      postRow('slot:s2', { title: 'Onay bekleyen', channel: TIKTOK, publish_at: null, progress: { index: 5, state: 'waiting_person' }, waits: [wait('approval')], status: 'waiting_you' }),
+      postRow('content:a3', { kind: 'content', title: 'Üretimde', channel: null, publish_at: null, progress: { index: 2, state: 'current' } }),
+    ];
+    mockFetch({ ...postsAnswers(postsOut({ rows })), 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': registry });
+    const { router } = renderAt('/social');
+    const week = await screen.findByRole('list', { name: 'Hafta' });
+    const entry = await within(week).findByRole('button', { name: /Bugünkü reel/ });
+    expect(entry).toHaveTextContent('15:30');
+    expect(entry).toHaveTextContent('Instagram');
+    expect(screen.getByRole('heading', { name: /Onayını bekleyenler/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Onay bekleyen/ })).toBeInTheDocument();
+    // A content in the making is the studio's.
+    expect(screen.queryByText('Üretimde')).not.toBeInTheDocument();
+    await userEvent.click(entry);
+    await waitFor(() => expect(router.state.location.search).toBe('?slot=s1'));
+    await userEvent.click(screen.getByRole('button', { name: 'Sonraki hafta' }));
+    expect(within(screen.getByRole('list', { name: 'Hafta' })).queryByText('Bugünkü reel')).not.toBeInTheDocument();
+  });
+});
+
+describe('the modules of the content chain', () => {
+  it('Fikir ve kampanya lists its ideas and what feeds it, and sends a new idea to the studio', async () => {
+    const calls = mockFetch({
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': registry,
+      'GET /api/flow/modules/ideas/records?view=produced&limit=50': { module_id: 'ideas', view: 'produced', records: [record('i1', 'idea', 'ideas', 'Yılbaşı kurumsal hediye', { lane: 'paid', channel: 'instagram', scheduled_at: '2026-12-13T09:00:00Z' }, 'Şirketlere toplu sipariş.')] },
+      'GET /api/flow/modules/ideas/records?view=received&limit=20': { module_id: 'ideas', view: 'received', records: [record('l1', 'learning', 'results', 'Reel öne çıktı')] },
+      'GET /api/flow/modules/ideas/records?view=inbox&limit=20': { module_id: 'ideas', view: 'inbox', records: [] },
+      'POST /api/content/post-requests': { row: postRow('content:n1', { kind: 'content' }), stops: [] },
+      'POST /api/flow/records': { record: record('i2', 'idea', 'ideas', 'Evcil hayvan'), created: true, consumers: ['materials'] },
+    });
+    renderAt('/ideas');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Fikir ve kampanya' })).toBeInTheDocument();
+    expect(await screen.findByText('Yılbaşı kurumsal hediye')).toBeInTheDocument();
+    expect(screen.getByText('Reklam')).toBeInTheDocument();
+    expect(await screen.findByText('Reel öne çıktı')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Fikir'), 'Evcil hayvan');
+    await userEvent.type(screen.getByLabelText('Ne anlatsın, kime, hangi açıdan'), 'Fotoğraftan figür');
+    await userEvent.click(screen.getByRole('button', { name: 'Stüdyo\'ya gönder' }));
+    expect(await screen.findByText('Fikir Stüdyo\'ya gitti.')).toBeInTheDocument();
+    const order = calls.filter((c) => c.method === 'POST').map((c) => c.path);
+    expect(order).toEqual(['/api/content/post-requests', '/api/flow/records']);
+    expect(calls.find((c) => c.path === '/api/content/post-requests')?.body).toMatchObject({ text: 'Evcil hayvan\n\nFotoğraftan figür', file_ids: [] });
+    expect(calls.find((c) => c.path === '/api/flow/records')?.body).toMatchObject({ module_id: 'ideas', kind: 'idea', title: 'Evcil hayvan' });
+  });
+
+  it('Geçmiş sonuçlar says what rose and what fell, with the chance before and after', async () => {
+    mockFetch({
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': registry,
+      'GET /api/flow/modules/results/records?view=produced&limit=50': { module_id: 'results', view: 'produced', records: [record('r1', 'learning', 'results', 'Instagram · reel öne çıktı', { weight_before: 0.2, weight_after: 0.3, metrics: { erişim: 4120 } }), record('r2', 'learning', 'results', 'TikTok · video geriledi', { weight_before: 0.3, weight_after: 0.25 })] },
+      'GET /api/flow/modules/results/records?view=received&limit=20': { module_id: 'results', view: 'received', records: [] },
+    });
+    renderAt('/results');
+    expect(await screen.findByText('Instagram · reel öne çıktı')).toBeInTheDocument();
+    expect(screen.getByText('1 öne çıktı')).toBeInTheDocument();
+    expect(screen.getByText('1 geriledi')).toBeInTheDocument();
+    expect(screen.getByText(/%20 →/)).toBeInTheDocument();
+    expect(screen.getByText('4120')).toBeInTheDocument();
+  });
+
+  it('Günlük içerik ajanı shows its notes by day and takes today’s from a person', async () => {
+    const calls = mockFetch({
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': registry,
+      'GET /api/flow/modules/daily/records?view=produced&limit=50': { module_id: 'daily', view: 'produced', records: [record('d1', 'brief', 'daily', '10 Aralık', {}, 'Dünkü reel iyi gitti.')] },
+      'POST /api/flow/records': { record: record('d2', 'brief', 'daily', 'Bugün'), created: true, consumers: ['ideas'] },
+    });
+    renderAt('/daily');
+    expect(await screen.findByText('Dünkü reel iyi gitti.')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Bugün ne paylaşılmalı, neye dikkat edilmeli'), 'Aciliyet vurgusu');
+    await userEvent.click(screen.getByRole('button', { name: 'Notu bırak' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/flow/records')?.body).toMatchObject({ module_id: 'daily', kind: 'brief', summary: 'Aciliyet vurgusu' }));
+  });
+
+  it('Yorum yanıtlayıcı lists only the comment threads, the ones owing a reply first', async () => {
+    const conv = (id: string, text: string, owed: number) => ({
+      id, workspace_id: 'w', person_id: `p-${id}`, capability_id: 'c', kind_key: 'instagram_comment', state: 'open', executor: 'agent', executor_generation: 1,
+      last_inbound_at: null, last_outbound_at: null, created_at: '2026-12-11T08:00:00Z', updated_at: '2026-12-11T08:00:00Z', surface: 'public', owed_items: owed,
+      preview: { direction: 'inbound', at: '2026-12-11T08:00:00Z', text },
+    });
+    const calls = mockFetch({
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': registry,
+      'GET /api/inbox/conversations': { items: [conv('a', 'Teşekkürler', 0), conv('b', 'Fiyatı ne kadar?', 2)], next_cursor: null },
+    });
+    renderAt('/replies');
+    const first = await screen.findByText('Fiyatı ne kadar?');
+    expect(screen.getByText('2 yanıt bekliyor')).toBeInTheDocument();
+    const links = screen.getAllByRole('link').filter((a) => a.getAttribute('href')?.startsWith('/replies/'));
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/replies/b', '/replies/a']);
+    expect(first.closest('a')).toHaveAttribute('href', '/replies/b');
+    const list = calls.find((c) => c.path === '/api/inbox/conversations');
+    expect(new URLSearchParams(list?.search)).toMatchObject(new URLSearchParams('?queue=all&platform=comments&order=latest'));
+    expect(new URLSearchParams(list?.search).get('platform')).toBe('comments');
+  });
+});
+
+describe('the home canvas', () => {
+  const node = (id: string, name: string, consumes: string[], produces: string[]) => ({
+    id, name, description: '', builtin: true, installed: true, required: false, consumes, produces, agents: 0, ready: true, work: 0, inputs: [],
+  });
+  const graph: GraphOut = {
+    kinds: [],
+    nodes: [node('social', 'Takvim', ['content_package'], ['post']), node('ads', 'Reklam', ['post'], ['lead'])],
+    edges: [{ from: 'social', to: 'ads', kind: 'post', native: true, waiting: 0, moved: 4, feedback: false, approval: true, cuttable: true }],
+    loose: [],
+    cuts: [],
+  };
+  it('is the home page, and a link comes off the map', async () => {
+    const calls = mockFetch({
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': coreModules,
+      'GET /api/flow': graph,
+      'POST /api/flow/wires': { ...graph, edges: [], cuts: [{ from: 'social', to: 'ads' }] },
+    });
+    renderAt('/');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    await userEvent.click(within(map).getByRole('button', { name: 'Takvim → Reklam' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Bağlantıyı sök/ }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/flow/wires')?.body).toEqual({ from: 'social', to: 'ads', connected: false }));
+  });
+
+  it('lists the links taken off and puts one back', async () => {
+    const calls = mockFetch({
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': coreModules,
+      'GET /api/flow': { ...graph, edges: [], cuts: [{ from: 'social', to: 'ads' }] },
+      'POST /api/flow/wires': graph,
+    });
+    renderAt('/');
+    await screen.findByRole('group', { name: 'Modül haritası' });
+    await userEvent.click(screen.getByRole('button', { name: /^Durum/ }));
+    expect(await screen.findByText('Takvim → Reklam')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Geri tak/ }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/flow/wires')?.body).toEqual({ from: 'social', to: 'ads', connected: true }));
+  });
+});

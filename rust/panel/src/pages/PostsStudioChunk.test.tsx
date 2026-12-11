@@ -22,7 +22,7 @@ describe('the studio’s chunk gone after a deploy', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     setViewport('desk');
     mockFetch(studioAnswers(graphOf()));
-    renderAt(`/posts?studio=${AREA}`);
+    renderAt(`/content?studio=${AREA}`);
     expect(await screen.findByText(tr.postsStudio.reload.line, {}, { timeout: 5000 })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: tr.postsStudio.reload.button }));
     expect(reload).toHaveBeenCalled();

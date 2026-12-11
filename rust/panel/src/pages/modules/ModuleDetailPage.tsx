@@ -77,7 +77,8 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
   const workspaceActive = currentMembership(session.data)?.workspace_status === 'active';
   const canManage = workspaceActive && can(session.data, 'capabilities.manage');
   const flowCopy = useFlowCopy();
-  const [tab, setTab] = useState<'summary' | 'flow' | 'setup'>('summary');
+  // The chain's links whose work is their records open on them.
+  const [tab, setTab] = useState<'summary' | 'flow' | 'setup'>(() => (['ideas', 'results', 'daily'].includes(module.blueprint.id) ? 'flow' : 'summary'));
   const [removing, setRemoving] = useState(false);
   const client = useQueryClient();
   const navigate = useNavigate();

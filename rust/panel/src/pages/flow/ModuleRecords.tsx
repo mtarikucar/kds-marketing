@@ -88,7 +88,7 @@ function EmitForm({ module, onSent }: { module: WorkspaceModule; onSent: () => v
     <FormField label={copy('kind')} htmlFor="flow-emit-kind"><select id="flow-emit-kind" className={selectClass} value={kind} onChange={event => setKind(event.target.value)}>{kinds.map(k => <option key={k} value={k}>{words.name(k)}</option>)}</select></FormField>
     <FormField label={copy('recordTitle')} htmlFor="flow-emit-title"><Input id="flow-emit-title" value={title} onChange={event => setTitle(event.target.value)} required maxLength={200} autoComplete="off" /></FormField>
     <FormField label={copy('summary')} htmlFor="flow-emit-summary"><Textarea id="flow-emit-summary" value={summary} onChange={event => setSummary(event.target.value)} maxLength={4000} rows={3} /></FormField>
-    <FormField label={copy('link')} htmlFor="flow-emit-link" hint={copy('linkHint')}><Input id="flow-emit-link" value={link} onChange={event => setLink(event.target.value)} maxLength={2000} autoComplete="off" placeholder="/posts" /></FormField>
+    <FormField label={copy('link')} htmlFor="flow-emit-link" hint={copy('linkHint')}><Input id="flow-emit-link" value={link} onChange={event => setLink(event.target.value)} maxLength={2000} autoComplete="off" placeholder="/content" /></FormField>
     <ErrorCallout error={emit.error} />
     <Button type="submit" size="sm" className="self-start" loading={emit.isPending} disabled={!title.trim()}><Send className="h-4 w-4" aria-hidden="true" />{copy('send')}</Button>
   </form>;

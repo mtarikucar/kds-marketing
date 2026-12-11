@@ -39,7 +39,7 @@ const detailAnswers = {
   },
 };
 // A file opens in Paylaşımlar' Dosyalar drawer (design 2026-11-19 §2.9.1).
-const open = () => renderAt('/posts?files=1&file=source');
+const open = () => renderAt('/materials?files=1&file=source');
 
 describe('Material intelligence workflow', () => {
   it('explains agent waiting and saves only the metadata fields manually changed', async () => {

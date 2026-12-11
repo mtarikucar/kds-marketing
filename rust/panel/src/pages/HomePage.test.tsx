@@ -18,7 +18,7 @@ it('links all four inbox work kinds to actionable destinations', async () => {
       { kind: 'task_due', task_id: 'task-1', priority: 3, hint: 'private hint' },
     ] },
   });
-  renderAt('/');
+  renderAt('/overview');
   for (const [copy, href] of [
     [tr.home.pending.reply_due, '/inbox/conv-1'],
     [tr.home.pending.reopen_question, '/inbox/conv-2'],
@@ -40,7 +40,7 @@ it('says how many customer messages could not be processed, with nothing to open
       { kind: 'unprocessed_messages', count: 2, priority: 1, hint: 'private hint' },
     ] },
   });
-  renderAt('/');
+  renderAt('/overview');
   const text = await screen.findByText('2 müşteri mesajı işlenemedi.');
   expect(within(text.closest('li')!).queryByRole('link')).not.toBeInTheDocument();
   expect(screen.queryByText('private hint')).not.toBeInTheDocument();
@@ -68,7 +68,7 @@ it('opens the relevant research, prospect, distribution and outreach work instea
     'GET /api/workspace': workspace,
     'GET /api/work/pending': { ...pendingOverdue, items: cases.map(({ item }) => item) },
   });
-  renderAt('/');
+  renderAt('/overview');
   for (const { item, href } of cases) {
     const text = await screen.findByText(i18n.t(`home.pending.${item.kind}`));
     expect(within(text.closest('li')!).getByRole('link', { name: 'Aç' })).toHaveAttribute('href', href);
@@ -81,10 +81,10 @@ it('shows every pending item on All and keeps the log tab without links to remov
     'GET /api/work/pending': { ...pendingOverdue, items: Array.from({ length: 7 }, (_, i) => ({ kind: 'content_area', redo_note: null, project_id: `p${i}`, priority: i, expected_revision: 1, hint: 'private' })) },
     'GET /api/ledger': [{ id: 'log1', entry: { at: new Date().toISOString(), actor: { kind: 'system' }, action: 'studio.adset_bind', result: {} } }],
   });
-  renderAt('/');
+  renderAt('/overview');
   const list = await screen.findByRole('list', { name: 'Bekleyen' });
   expect(within(list).getAllByRole('listitem')).toHaveLength(7);
-  expect(within(list).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual(Array.from({ length: 7 }, (_, i) => `/posts?content=p${i}`));
+  expect(within(list).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual(Array.from({ length: 7 }, (_, i) => `/content?content=p${i}`));
   await userEvent.click(screen.getByRole('button', { name: 'Günlük' }));
   // The record is said in words, under its module, not as its code.
   expect(await screen.findByRole('list', { name: 'Günlük' })).toHaveTextContent('bir reklam setini bağladı');
@@ -98,13 +98,13 @@ import { ledgerModule } from './home/agenda';
 
 it('routes social, materials, project and budget work to their modules', () => {
   const cases: [WorkItem, string][] = [
-    [{ kind: 'studio_slot', slot_id: 's/1', overdue: false, priority: 1, hint: '' }, '/posts?slot=s%2F1'],
-    [{ kind: 'studio_approval', target: { slot: 's1' }, priority: 1, hint: '' }, '/posts?slot=s1'],
+    [{ kind: 'studio_slot', slot_id: 's/1', overdue: false, priority: 1, hint: '' }, '/social?slot=s%2F1'],
+    [{ kind: 'studio_approval', target: { slot: 's1' }, priority: 1, hint: '' }, '/social?slot=s1'],
     [{ kind: 'studio_approval', target: { budget_move: 'b1' }, priority: 1, hint: '' }, '/ads?tab=external'],
     [{ kind: 'studio_budget_move', budget_move_id: 'b1', priority: 1, hint: '' }, '/ads?tab=external'],
-    [{ kind: 'studio_shoot_request', shoot_request_id: 'r1', priority: 1, hint: '' }, '/posts?need=r1'],
-    [{ kind: 'studio_post_request', post_request_id: 'p1', priority: 1, hint: '' }, '/posts'],
-    [{ kind: 'content_area', redo_note: null, project_id: 'p1', expected_revision: 1, priority: 1, hint: '' }, '/posts?content=p1'],
+    [{ kind: 'studio_shoot_request', shoot_request_id: 'r1', priority: 1, hint: '' }, '/content?need=r1'],
+    [{ kind: 'studio_post_request', post_request_id: 'p1', priority: 1, hint: '' }, '/content'],
+    [{ kind: 'content_area', redo_note: null, project_id: 'p1', expected_revision: 1, priority: 1, hint: '' }, '/content?content=p1'],
   ];
   for (const [item, href] of cases) expect(workItemLink(item)).toBe(href);
 });
@@ -135,12 +135,12 @@ it('shows the three content work kinds and links each to its production area', a
     { kind: 'content_area_held', project_id: 'a3', priority: 1, hint: 'private' },
   ];
   mockFetch({ 'GET /api/auth/me': me, 'GET /api/work/pending': { ...pendingOverdue, items } });
-  renderAt('/');
+  renderAt('/overview');
   const list = await screen.findByRole('list', { name: 'Bekleyen' });
   expect(within(list).getByText('Düzenleme istendi: “Daha kısa”')).toBeVisible();
   expect(within(list).getByText(tr.home.pending.content_material_request)).toBeVisible();
   expect(within(list).getByText(tr.home.pending.content_area_held)).toBeVisible();
-  expect(within(list).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual(['/posts?content=a%2F1', '/posts?content=a2', '/posts?content=a3']);
+  expect(within(list).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual(['/content?content=a%2F1', '/content?content=a2', '/content?content=a3']);
 });
 
 it('shows ad campaign proposals and held campaigns with encoded campaign links', async () => {
@@ -149,7 +149,7 @@ it('shows ad campaign proposals and held campaigns with encoded campaign links',
     { kind: 'ads_campaign_held', campaign_id: 'ad-two', priority: 2, hint: 'private' },
   ];
   mockFetch({ 'GET /api/auth/me': me, 'GET /api/work/pending': { ...pendingOverdue, items } });
-  renderAt('/');
+  renderAt('/overview');
   const list = await screen.findByRole('list', { name: 'Bekleyen' });
   expect(within(list).getByText(tr.home.pending.ads_campaign_proposal)).toBeVisible();
   expect(within(list).getByText(tr.home.pending.ads_campaign_held)).toBeVisible();
@@ -167,7 +167,7 @@ it('says the person’s own records to them, a phrase about something else on it
       entry('l3', 'someone-else', 'modules.installed'),
     ],
   });
-  renderAt('/');
+  renderAt('/overview');
   await userEvent.click(await screen.findByRole('button', { name: 'Günlük' }));
   const rows = within(await screen.findByRole('list', { name: 'Günlük' })).getAllByRole('listitem');
   expect(rows[0]).toHaveTextContent('Sen bir modül ekledin');
@@ -191,7 +191,7 @@ it('says the three modules’ records and the budget’s in words, under their m
       entry('l5', 'budget.stop'),
     ],
   });
-  renderAt('/');
+  renderAt('/overview');
   await userEvent.click(await screen.findByRole('button', { name: 'Günlük' }));
   const rows = within(await screen.findByRole('list', { name: 'Günlük' })).getAllByRole('listitem');
   expect(rows[0]).toHaveTextContent('bir reklam kampanyası açtı');
