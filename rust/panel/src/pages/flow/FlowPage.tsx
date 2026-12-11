@@ -250,25 +250,68 @@ export function FlowPage() {
   };
   const edit = (f: (d: CanvasDoc) => CanvasDoc) => change(f(docRef.current));
   const loaded = useRef(false);
+  // Changes not yet on the server: while there are any, what the server says never overwrites them.
+  const pending = useRef(0);
+  const adopt = (d: CanvasDoc) => {
+    if (JSON.stringify(d) === JSON.stringify(docRef.current)) return;
+    docRef.current = d;
+    setDocState(d);
+  };
   useEffect(() => {
-    if (!graph.data || loaded.current) return;
+    if (!graph.data) return;
+    const first = !loaded.current;
     loaded.current = true;
-    if (dirty.current) return;
-    if (graph.data.canvas) { const d = readDoc(graph.data.canvas); docRef.current = d; setDocState(d); return; }
+    if (first && dirty.current) return;
+    // The same map everywhere (owner 2026-12-11): what another device or tab kept shows here too.
+    if (graph.data.canvas) { if (!pending.current && !gesture.current) adopt(readDoc(graph.data.canvas)); return; }
+    if (!first) return;
     // Nothing kept on the server yet: this device's arrangement becomes everyone's.
     const local = readLocal(workspaceId);
     if (local) live(local);
   }, [graph.data, workspaceId]);
+  // Saved shortly after the last change, and at once when the map is left.
+  const unsaved = useRef<CanvasDoc | null>(null);
+  const saveTimer = useRef<number | undefined>(undefined);
+  const flush = () => {
+    window.clearTimeout(saveTimer.current);
+    const sent = unsaved.current;
+    if (!sent) return;
+    unsaved.current = null;
+    void saveFlowCanvas(sent as unknown as Record<string, unknown>)
+      .then(() => {
+        client.setQueryData<GraphOut>(flowKey(workspaceId), old => (old ? { ...old, canvas: sent as unknown as Record<string, unknown> } : old));
+        tell();
+      })
+      .catch(() => undefined)
+      .finally(() => { pending.current = Math.max(0, pending.current - 1); });
+  };
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  useEffect(() => () => flushRef.current(), []);
   useEffect(() => {
     if (!dirty.current) return;
+    dirty.current = false;
     writeLocal(workspaceId, doc);
     if (!manage) return;
-    const timer = window.setTimeout(() => { void saveFlowCanvas(doc as unknown as Record<string, unknown>).catch(() => undefined); }, 600);
-    return () => window.clearTimeout(timer);
+    if (!unsaved.current) pending.current += 1;
+    unsaved.current = doc;
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => flushRef.current(), 600);
   }, [doc, workspaceId, manage]);
+  // Other tabs in this browser hear of a change at once; other devices on the next refresh.
+  const channel = useRef<BroadcastChannel | null>(null);
+  const tell = () => { try { channel.current?.postMessage('changed'); } catch { /* closed */ } };
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const ch = new BroadcastChannel(`jeeta.flow.${workspaceId ?? 'none'}`);
+    channel.current = ch;
+    ch.onmessage = () => { void client.invalidateQueries({ queryKey: flowKey(workspaceId) }); };
+    return () => { ch.close(); channel.current = null; };
+  }, [workspaceId, client]);
 
   const refresh = async (v: string | null | undefined) => {
     await Promise.all([client.invalidateQueries({ queryKey: modulesKey(v) }), client.invalidateQueries({ queryKey: flowKey(v) })]);
+    tell();
   };
   const install = useMutation({ mutationFn: (id: string) => installModule(id), onSuccess: () => refresh(workspaceId) });
   const remove = useMutation({ mutationFn: (id: string) => removeModule(id), onSuccess: () => { setPick(null); return refresh(workspaceId); } });
@@ -871,7 +914,8 @@ export function FlowPage() {
     const mid = midOf(pts);
     return { key, d: pathOf(pts), mx: mid.x, my: mid.y };
   };
-  const ring = (cx: number, cy: number, r: number) => <circle cx={cx} cy={cy} r={r} fill="none" strokeWidth={2.5} className="pointer-events-none stroke-primary" />;
+  // A picked box: a soft halo with a thin edge, as in any drawing app; nothing goes dark.
+  const ring = (cx: number, cy: number, r: number) => <circle cx={cx} cy={cy} r={r} fill="var(--primary)" fillOpacity={0.1} stroke="var(--primary)" strokeOpacity={0.7} strokeWidth={1.5} className="pointer-events-none" />;
   const menuTarget = menu?.target ?? null;
   const menuBox = menuTarget && 'node' in menuTarget ? menuTarget.node : null;
   const menuNode = menuBox ? g?.nodes.find(n => n.id === menuBox) ?? null : null;
@@ -971,7 +1015,7 @@ export function FlowPage() {
               {pick && 'edge' in pick && pick.edge === key && bendsOf(key).map((q, i) => <rect key={i} x={q.x - 6} y={q.y - 6} width={12} height={12} rx={2} role="button" tabIndex={-1}
                 aria-label={copy('bend')} className="cursor-move fill-background stroke-primary" strokeWidth={2}
                 onPointerDown={ev => onDown(ev, { bend: [key, i] })} onDoubleClick={ev => { ev.stopPropagation(); edit(d => ({ ...d, bends: { ...d.bends, [key]: (d.bends[key] ?? []).filter((_, j) => j !== i) } })); }} />)}
-              {label && label !== '0' && <text x={l.mx} y={l.my + 4} textAnchor="middle" className="pointer-events-none fill-foreground text-[12px] font-semibold" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 4 }}>{label}</text>}
+              {label && label !== '0' && <text x={l.mx} y={l.my + 4} textAnchor="middle" className="pointer-events-none fill-foreground text-[12px] font-semibold" style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 4 }}>{label}</text>}
               {!!e.waiting && <g className="pointer-events-none"><rect x={l.mx - 14} y={l.my + 8} width={28} height={17} rx={8.5} className="fill-warning" /><text x={l.mx} y={l.my + 20} textAnchor="middle" className="fill-white text-[11px] font-semibold">{e.waiting}</text></g>}
             </g>;
           })}
@@ -985,7 +1029,7 @@ export function FlowPage() {
               <foreignObject x={p.x - 14} y={p.y - 14} width={28} height={28} className="pointer-events-none"><KindMark kind={s.kind_key} size="sm" /></foreignObject>
               {!ok && <circle cx={p.x + R_SOURCE} cy={p.y - R_SOURCE + 2} r={5} className="fill-warning" />}
               {picked(id) && ring(p.x, p.y, R_SOURCE + 9)}
-              <text x={p.x} y={p.y + R_SOURCE + 16} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-[13px]" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 3 }}>{clip(s.name, 20)}</text>
+              <text x={p.x} y={p.y + R_SOURCE + 16} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-[13px]" style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 3 }}>{clip(s.name, 20)}</text>
             </g>;
           })}
           {drawn.wants.map(w => {
@@ -996,7 +1040,7 @@ export function FlowPage() {
               <circle cx={p.x} cy={p.y} r={R_SOURCE} strokeWidth={on ? 2.5 : 1.5} strokeDasharray="4 3" className={cn('fill-background', on ? 'stroke-primary' : 'stroke-danger')} />
               <Plug x={p.x - 10} y={p.y - 10} width={20} height={20} className="pointer-events-none text-danger" aria-hidden="true" />
               {picked(id) && ring(p.x, p.y, R_SOURCE + 9)}
-              <text x={p.x} y={p.y + R_SOURCE + 15} textAnchor="middle" className="pointer-events-none fill-danger text-[13px]" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 3 }}>{copy('connectShort')}</text>
+              <text x={p.x} y={p.y + R_SOURCE + 15} textAnchor="middle" className="pointer-events-none fill-danger text-[13px]" style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 3 }}>{copy('connectShort')}</text>
             </g>;
           })}
           {drawn.workers.map(w => {
@@ -1010,8 +1054,8 @@ export function FlowPage() {
                 className={cn('fill-background', on ? 'stroke-primary' : 'stroke-border-strong')} />
               <Icon x={p.x - 11} y={p.y - 11} width={22} height={22} className={cn('pointer-events-none', w.kind === 'model' ? 'text-primary' : 'text-foreground')} aria-hidden="true" />
               {picked(id) && ring(p.x, p.y, R_SOURCE + 11)}
-              <text x={p.x} y={p.y + R_SOURCE + 16} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-[13px]" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 3 }}>{clip(w.name, 22)}</text>
-              <text x={p.x} y={p.y + R_SOURCE + 30} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-[10px]" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 3 }}>{sub}</text>
+              <text x={p.x} y={p.y + R_SOURCE + 16} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-[13px]" style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 3 }}>{clip(w.name, 22)}</text>
+              <text x={p.x} y={p.y + R_SOURCE + 30} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-[10px]" style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 3 }}>{sub}</text>
             </g>;
           })}
           {drawn.nodes.map(n => {
@@ -1027,11 +1071,11 @@ export function FlowPage() {
             return <g key={n.id} role="button" tabIndex={0} aria-pressed={on} aria-label={sub ? `${n.name}: ${sub}` : n.name} className="cursor-pointer focus:outline-none"
               onPointerDown={e => onDown(e, { box: n.id })} onContextMenu={e => onMenu(e, { node: n.id })} onDoubleClick={() => { if (!linking) open(n); }}
               onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (on) open(n); else choose(n.id); } }}>
-              {(target || from) && <circle cx={p.x} cy={p.y} r={r + 9} className={cn('fill-none', from ? 'stroke-primary' : 'stroke-primary/50')} strokeWidth={2} strokeDasharray={from ? undefined : '3 4'} />}
+              {(target || from) && <circle cx={p.x} cy={p.y} r={r + 9} className={cn('fill-none', 'stroke-primary')} strokeOpacity={from ? 1 : 0.5} strokeWidth={2} strokeDasharray={from ? undefined : '3 4'} />}
               <circle cx={p.x} cy={p.y} r={r} strokeWidth={on || from ? 3 : 1.5} strokeDasharray={n.installed ? undefined : '5 4'}
                 className={cn(on || from ? 'stroke-primary' : n.id === CENTER ? 'stroke-primary' : 'stroke-border-strong', n.installed ? 'fill-background' : 'fill-surface')} opacity={n.installed ? 1 : 0.7} />
               <Icon x={p.x - r * 0.45} y={p.y - r * 0.45} width={r * 0.9} height={r * 0.9} className={cn('pointer-events-none', n.installed ? (n.id === CENTER ? 'text-primary' : 'text-foreground') : 'text-muted-foreground')} aria-hidden="true" />
-              <text x={p.x} y={p.y + r + 17} textAnchor="middle" className={cn('pointer-events-none text-[15px] font-semibold', n.installed ? 'fill-foreground' : 'fill-muted-foreground')} style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 4 }}>{clip(n.name, 22)}</text>
+              <text x={p.x} y={p.y + r + 17} textAnchor="middle" className={cn('pointer-events-none text-[15px] font-semibold', n.installed ? 'fill-foreground' : 'fill-muted-foreground')} style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 4 }}>{clip(n.name, 22)}</text>
               {!!count && <g className="pointer-events-none"><circle cx={p.x + r * 0.72} cy={p.y - r * 0.72} r={11} className="fill-warning" /><text x={p.x + r * 0.72} y={p.y - r * 0.72 + 4} textAnchor="middle" className="fill-white text-[11px] font-bold">{count > 99 ? '99+' : count}</text></g>}
               {n.installed && missing > 0 && <g className="pointer-events-none"><circle cx={p.x - r * 0.72} cy={p.y - r * 0.72} r={8} className="fill-danger" /><text x={p.x - r * 0.72} y={p.y - r * 0.72 + 4} textAnchor="middle" className="fill-white text-[11px] font-bold">!</text></g>}
               {!n.builtin && <text x={p.x} y={p.y + r + 31} textAnchor="middle" className="pointer-events-none fill-primary text-[10px] font-semibold">{copy('ownShort')}</text>}
@@ -1073,7 +1117,7 @@ export function FlowPage() {
                 return <Icon key={n.id} x={p.x - 22 + (i % 2) * 26} y={p.y - 22 + Math.floor(i / 2) * 26} width={18} height={18} className="pointer-events-none text-foreground" aria-hidden="true" />;
               })}
               {mods.length === 0 && <Group x={p.x - 12} y={p.y - 12} width={24} height={24} className="pointer-events-none text-foreground" aria-hidden="true" />}
-              <text x={p.x} y={p.y + R_GROUP + 18} textAnchor="middle" className="pointer-events-none fill-foreground text-[15px] font-semibold" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 4 }}>{clip(grp.name, 22)}</text>
+              <text x={p.x} y={p.y + R_GROUP + 18} textAnchor="middle" className="pointer-events-none fill-foreground text-[15px] font-semibold" style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 4 }}>{clip(grp.name, 22)}</text>
               {inside.length > 4 && <text x={p.x + R_GROUP - 10} y={p.y + R_GROUP - 8} textAnchor="end" className="pointer-events-none fill-muted-foreground text-[11px] font-semibold">+{inside.length - 4}</text>}
               {!!count && <g className="pointer-events-none"><circle cx={p.x + R_GROUP - 4} cy={p.y - R_GROUP + 4} r={11} className="fill-warning" /><text x={p.x + R_GROUP - 4} y={p.y - R_GROUP + 8} textAnchor="middle" className="fill-white text-[11px] font-bold">{count > 99 ? '99+' : count}</text></g>}
               {trouble && <g className="pointer-events-none"><circle cx={p.x - R_GROUP + 4} cy={p.y - R_GROUP + 4} r={8} className="fill-danger" /><text x={p.x - R_GROUP + 4} y={p.y - R_GROUP + 8} textAnchor="middle" className="fill-white text-[11px] font-bold">!</text></g>}
@@ -1081,7 +1125,7 @@ export function FlowPage() {
           })}
         </g>
         {marquee && <rect x={Math.min(marquee.a.x, marquee.b.x)} y={Math.min(marquee.a.y, marquee.b.y)} width={Math.abs(marquee.a.x - marquee.b.x)} height={Math.abs(marquee.a.y - marquee.b.y)}
-          className="pointer-events-none fill-primary/10 stroke-primary" strokeWidth={1} strokeDasharray="4 3" />}
+          fill="var(--primary)" fillOpacity={0.06} stroke="var(--primary)" strokeOpacity={0.55} strokeWidth={1} rx={2} className="pointer-events-none" />}
       </svg>
 
       <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start gap-2">
