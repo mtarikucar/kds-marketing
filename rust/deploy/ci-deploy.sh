@@ -74,23 +74,27 @@ fast_swap() {
   [ -d "$old_dir" ] && [ -r "$old_dir/manifest.json" ] || { log "no installed manifest; full path"; return 1; }
   releases=$(dirname "$old_dir")
   stage=$(mktemp -d "$releases/.ci-stage.XXXXXX")
+  log "fast swap: unpacking into $stage"
   tar -xf "$tar_path" -C "$stage" || { rm -rf "$stage"; die "could not unpack $tar_path" 65; }
   cand="$stage/jeeta-release"
   if ! same_migrations "$old_dir/manifest.json" "$cand/manifest.json"; then
     rm -rf "$stage"; log "release changes migrations; full path"; return 1
   fi
+  log "fast swap: migrations unchanged; comparing layout with $old_dir"
   # Same shape as the installed release, so nothing upgrade.sh adds is lost by skipping it.
   local missing
   missing=$(cd "$old_dir" && find . -maxdepth 1 -mindepth 1 -printf '%f\n' | while read -r n; do [ -e "$cand/$n" ] || echo "$n"; done)
   if [ -n "$missing" ]; then
     rm -rf "$stage"; log "installed release has entries the package lacks ($(echo $missing)); full path"; return 1
   fi
+  log "fast swap: verifying binary"
   local want got
   want=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["binary_checksum"]["value"])' "$cand/manifest.json")
   got=$(sha256sum "$cand/jeeta" | cut -d' ' -f1)
   [ "$want" = "$got" ] || { rm -rf "$stage"; die "binary checksum mismatch in package" 65; }
   [ "$(tr -d '[:space:]' < "$cand/REVISION")" = "$sha" ] || { rm -rf "$stage"; die "package REVISION is not $sha" 65; }
 
+  log "fast swap: installing as release directory"
   new_dir="$releases/$sha"
   [ ! -e "$new_dir" ] || new_dir="$releases/$sha.ci-$(date -u +%Y%m%d%H%M%S)"
   chown -R --reference="$old_dir" "$cand"
@@ -100,14 +104,14 @@ fast_swap() {
 
   log "fast swap: $before -> $sha (no migration change), restarting $SERVICE"
   ln -sfn "$new_dir" "$CURRENT.ci-new" && mv -Tf "$CURRENT.ci-new" "$CURRENT"
-  systemctl restart "$SERVICE"
+  systemctl restart "$SERVICE" 9>&-
   if wait_ready && [ "$(installed_revision)" = "$sha" ]; then
     log "live: $sha (was $before) by fast swap"
     return 0
   fi
   log "new release not ready; restoring $old_dir"
   ln -sfn "$old_dir" "$CURRENT.ci-new" && mv -Tf "$CURRENT.ci-new" "$CURRENT"
-  systemctl restart "$SERVICE"
+  systemctl restart "$SERVICE" 9>&-
   wait_ready && die "fast swap of $sha failed readiness; $before restored and ready" 70
   die "fast swap of $sha failed and $before did not come back ready: check the host now" 70
 }
@@ -148,6 +152,7 @@ case "${args[0]:-}" in
     read -r m_rev m_schema < <(python3 -c 'import json,sys; m=json.load(sys.stdin); print(m["source_revision"], m["schema_version"])' <<<"$manifest")
     [ "$m_rev" = "$sha" ] || die "manifest revision $m_rev is not $sha" 65
     [ "$m_schema" = "$schema" ] || die "manifest schema $m_schema is not $schema" 65
+    log "received and verified $size bytes"
     mv -f "$part" "$tar_path"
     trap - EXIT
 
@@ -158,13 +163,14 @@ case "${args[0]:-}" in
       exit 0
     fi
 
+    exec </dev/null  # the archive is read; nothing after this may wait on the ssh channel
     if fast_swap "$tar_path" "$sha" "$before"; then
       set +f; ls -1t "$STAGE_DIR"/jeeta-release-*.tar 2>/dev/null | tail -n +6 | xargs -r rm -f --
       exit 0
     fi
 
     log "publishing $sha over $before with $PUBLISH"
-    if ! "$PUBLISH" "$sha" "$sum" "$schema"; then
+    if ! "$PUBLISH" "$sha" "$sum" "$schema" 9>&-; then
       die "publish-prod.sh failed; installed revision is now $(installed_revision)" 70
     fi
 
