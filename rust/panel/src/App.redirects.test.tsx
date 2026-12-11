@@ -4,6 +4,7 @@ import tr from '@/i18n/tr.json';
 import { mockFetch, renderAt } from '@/test/render';
 import { studioAnswers } from '@/test/studio';
 import { postsAnswers } from '@/test/postsPage';
+import { ideasRoutes } from '@/test/modules';
 
 // Every old address lands where it now lives, with its query mapped and the obsolete history
 // entry replaced (design 2026-11-19 §2.11's whole table). Paylaşımlar is gone (owner 2026-12-11):
@@ -14,14 +15,14 @@ it.each([
   ['/content?view=queue&file=m1', '/materials', '?files=1&queue=1&file=m1'],
   ['/content?olay=o1', '/materials', '?files=1&category=o1'],
   ['/content?olay=genel', '/materials', '?files=1&category=genel'],
-  ['/content?day=ramazan_bayrami:2027', '/content', '?settings=1&section=days&day=ramazan_bayrami%3A2027'],
+  ['/content?day=ramazan_bayrami:2027', '/ideas', '?settings=1&section=days&day=ramazan_bayrami%3A2027'],
   ['/content?area=a1', '/content', '?content=a1'],
   ['/content?project=a1', '/content', '?content=a1'],
   ['/content?file=m1', '/materials', '?files=1&file=m1'],
-  ['/content?settings=1', '/content', '?settings=1&section=days'],
-  ['/content?settings=1&year=2027', '/content', '?settings=1&section=days&year=2027'],
-  ['/content?tab=calendar', '/content', '?settings=1&section=days'],
-  ['/content?tab=settings', '/content', '?settings=1&section=days'],
+  ['/content?settings=1', '/ideas', '?settings=1&section=days'],
+  ['/content?settings=1&year=2027', '/ideas', '?settings=1&section=days&year=2027'],
+  ['/content?tab=calendar', '/ideas', '?settings=1&section=days'],
+  ['/content?tab=settings', '/ideas', '?settings=1&section=days'],
   ['/content?olay=o1#eksikler', '/content', '?f=you'],
   ['/social?view=all', '/content', ''],
   ['/social?account=c1', '/social', '?accounts=1&account=c1'],
@@ -59,7 +60,7 @@ it.each([
   ['/strategy', '/knowledge', ''],
   ['/strategy?version=v1#gaps', '/knowledge', ''],
 ])('redirects %s preserving its query and replacing history', async (from, path, search) => {
-  mockFetch({ ...postsAnswers(), ...studioAnswers });
+  mockFetch({ ...postsAnswers(), ...studioAnswers, ...ideasRoutes });
   const { router } = renderAt(from);
   await waitFor(() => expect(`${router.state.location.pathname}${router.state.location.search}`).toBe(`${path}${search}`));
   expect(router.state.historyAction).toBe('REPLACE');
@@ -70,6 +71,7 @@ it('opens an old special-day link at its own year', async () => {
   const calls = mockFetch({
     ...postsAnswers(),
     ...studioAnswers,
+    ...ideasRoutes,
     'GET /api/studio/calendar': { year: 2027, entries: [{ key: 'yilbasi', year: 2027, name: 'Yılbaşı', kind: 'special_day', window_start: '2027-01-01', window_end: '2027-01-01', lead_days: null, enabled: true }], rows: [], policy: { lead_days: 21, reuse_days: 14, recap_days: 30, ai_standalone: false } },
   });
   renderAt('/content?day=yilbasi:2027');

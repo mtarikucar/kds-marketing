@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { ChevronLeft, Upload } from 'lucide-react';
+import { ChevronLeft, Settings, Upload } from 'lucide-react';
 import { analysisQueue, contentTree, GENEL, olayView, type QueueItem, type QueueStage, type TreeOut } from '@/api/content';
 import * as m from '@/api/materials';
 import { AgentWakeLine } from '@/components/AgentWakeLine';
 import { QueryState } from '@/components/QueryState';
-import { Button, cn, ConfirmDialog, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui';
+import { Button, cn, ConfirmDialog, IconButton, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui';
 import { ConfirmOlay, OlayDialog } from '../content/OlayForms';
 import { UploadProvider, useUploads } from '../content/uploads';
 import { MaterialEditor } from '../materials/MaterialEditor';
@@ -163,7 +163,7 @@ function FrameHeader({ inline, children }: { inline: boolean; children: React.Re
     : <SheetHeader className="flex flex-row flex-wrap items-center gap-3 pe-8">{children}</SheetHeader>;
 }
 
-export function FilesDrawer({ place, go, inline = false, title }: { place: PostsPlace; go: (next: PostsPlace, options?: { replace?: boolean }) => void; inline?: boolean; title?: string }) {
+export function FilesDrawer({ place, go, inline = false, title, onSettings }: { place: PostsPlace; go: (next: PostsPlace, options?: { replace?: boolean }) => void; inline?: boolean; title?: string; onSettings?: () => void }) {
   const { t, i18n } = useTranslation();
   const key = useMaterialsKey();
   const decider = useDecider();
@@ -230,6 +230,11 @@ export function FilesDrawer({ place, go, inline = false, title }: { place: Posts
                 <FrameTitle inline={inline}>{title ?? t('postsPage.files.title')}</FrameTitle>
                 <FrameNote inline={inline}>{t('postsPage.files.help')}</FrameNote>
                 <span className="flex-1" />
+                {onSettings && (
+                  <IconButton variant="outline" aria-label={t('postsPage.settings.files')} title={t('postsPage.settings.files')} onClick={onSettings}>
+                    <Settings aria-hidden="true" className="h-4 w-4" />
+                  </IconButton>
+                )}
                 <UploadButton />
               </FrameHeader>
               <AgentWakeLine need="materials" waiting={waiting} />

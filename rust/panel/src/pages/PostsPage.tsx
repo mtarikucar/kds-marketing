@@ -147,7 +147,7 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
   const openAccounts = () => go({ ...closedPlace(place), accounts: true });
   const header = (
     <div data-tour="posts-tools" className="flex items-center gap-2">
-      {materialsWork && scope !== 'social' && (
+      {materialsWork && !scope && (
         <Button variant="outline" onClick={() => go({ ...closedPlace(place), files: true })}>
           <ImageIcon aria-hidden="true" className="h-4 w-4" />
           <span className="max-sm:sr-only">{t('postsPage.header.files')}</span>
@@ -231,7 +231,7 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
     <>
       {(place.files || (place.file && !place.settings && !place.accounts)) && materialsWork && <FilesDrawer place={place.files ? place : { ...place, files: true }} go={go} />}
       {place.accounts && socialAny && <AccountsSheet place={place} go={go} />}
-      {place.settings && <SettingsSheet place={place} go={go} brake={brake} />}
+      {place.settings && <SettingsSheet place={place} go={go} brake={brake} scope={scope} />}
       {place.tiktok && (
         <TiktokDialog
           id={place.tiktok}
@@ -268,7 +268,13 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
 
   // The library's own screen: its files, the page itself.
   if (scope === 'materials') {
-    return materialsWork ? <><TourHere tour="posts" {...pageShown(posts)} /><FilesDrawer place={place} go={go} inline title={scopeTitle} /></> : (
+    return materialsWork ? (
+      <>
+        <TourHere tour="posts" {...pageShown(posts)} />
+        <FilesDrawer place={place} go={go} inline title={scopeTitle} onSettings={() => go({ ...closedPlace(place), settings: true, section: 'files' })} />
+        {place.settings && <SettingsSheet place={place} go={go} brake={brake} scope="materials" />}
+      </>
+    ) : (
       <>
         <PageHeader title={scopeTitle ?? t('postsPage.files.title')} />
         <p role="alert">{t('postsPage.forbidden')}</p>

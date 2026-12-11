@@ -14,7 +14,8 @@ import { flowKey, useKindWords } from '@/lib/flow';
 import { moduleSettingsPath, useModules } from '@/lib/modules';
 import { SpecialDays } from '@/pages/posts/SpecialDays';
 import { usePosts } from '@/pages/posts/queries';
-import { placePath, placeSearch } from '@/pages/posts/location';
+import { placeSearch, usePostsPlace } from '@/pages/posts/location';
+import { SettingsSheet } from '@/pages/posts/SettingsSheet';
 import { can, currentMembership } from '@/lib/roles';
 
 const TR = {
@@ -173,6 +174,7 @@ export function IdeasScreen() {
   // The special days ahead: what a campaign is planned around, so they are the ideas' to show.
   const posts = usePosts(undefined, true);
   const first = posts.data?.pages[0];
+  const [place, go] = usePostsPlace();
   const daysPlace = { settings: true, section: 'days' as const };
   const client = useQueryClient();
   const workspaceId = useSession().data?.current_workspace;
@@ -189,7 +191,7 @@ export function IdeasScreen() {
     <Frame id="ideas" fallback={copy.ideas}>
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <section aria-labelledby="ideas-list" className="min-w-0">
-          {first && <div className="mb-5"><SpecialDays days={first.days} more={first.days_more} onMore={() => navigate(`${placePath(daysPlace)}${placeSearch(daysPlace)}`)} /></div>}
+          {first && <div className="mb-5"><SpecialDays days={first.days} more={first.days_more} onMore={() => go(daysPlace)} /></div>}
           <h2 id="ideas-list" className="mb-3 flex items-center gap-2 text-sm font-semibold"><Lightbulb aria-hidden="true" className="h-4 w-4 text-warning" />{copy.ideas.list}</h2>
           <QueryState query={ideas}>
             {(ideas.data?.records.length ?? 0) === 0 ? <p className="text-sm text-muted-foreground">{copy.ideas.empty}</p> : (
@@ -227,6 +229,7 @@ export function IdeasScreen() {
           </section>
         </aside>
       </div>
+      {place.settings && <SettingsSheet place={place} go={go} brake={first?.brake ?? null} scope="ideas" />}
     </Frame>
   );
 }

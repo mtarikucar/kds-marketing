@@ -16,3 +16,13 @@ export const coreModules: ModulesOut = {
   ...legacyModules,
   modules: legacyModules.modules.map(m => ({ ...m, installed: m.required })),
 };
+
+/** The legacy modules with Fikir ve kampanya installed, and its routes for `/ideas`. */
+export const withIdeas: ModulesOut = {
+  ...legacyModules,
+  modules: [...legacyModules.modules, { ...legacyModules.modules[0], blueprint: { ...legacyModules.modules[0].blueprint, id: 'ideas', name: 'Fikir ve kampanya' } }],
+};
+export const ideasRoutes = {
+  'GET /api/workspace/modules': withIdeas,
+  'GET /api/flow/modules/ideas/records': { module_id: 'ideas', view: 'produced', records: [] },
+};

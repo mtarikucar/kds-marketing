@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockFetch, renderAt } from '@/test/render';
 import { materialsAnswers, repMe } from '@/test/materials';
+import { ideasRoutes } from '@/test/modules';
 
 // Takvim (spec §4.4, D12): the year's effective calendar; the lunar holidays, mezuniyet and kulüp
 // sezon başı have no dates until the owner enters them.
@@ -31,8 +32,9 @@ const calendar = {
   rows: [entry('anneler_gunu', 'Anneler Günü', ['2027-04-25', '2027-05-09'], { lead_days: 30 })],
   policy: { lead_days: 21, reuse_days: 14, recap_days: 30, ai_standalone: true },
 };
-const answers = { ...materialsAnswers, 'GET /api/studio/calendar': calendar };
-const open = () => renderAt('/posts?settings=1&section=days&year=2027');
+const answers = { ...materialsAnswers, ...ideasRoutes, 'GET /api/studio/calendar': calendar };
+// The special days are Fikir ve kampanya's, the file rules Materyal's (owner 2026-12-11).
+const open = (section: 'days' | 'files' = 'days') => renderAt(`/posts?settings=1&section=${section}&year=2027`);
 
 describe('Materyaller · Takvim', () => {
   it('shows "tarih girilmeli" for the undated lunar holidays and the dated windows', async () => {
@@ -93,7 +95,7 @@ describe('Materyaller · Takvim', () => {
       ...answers,
       'PUT /api/studio/materials/policy': { lead_days: 28, reuse_days: 14, recap_days: 30, ai_standalone: false },
     });
-    open();
+    open('files');
     const lead = await screen.findByLabelText(/^Hazırlık \(gün\)/, { selector: 'input[inputmode]:not([placeholder])' });
     await userEvent.clear(lead);
     await userEvent.type(lead, '28');

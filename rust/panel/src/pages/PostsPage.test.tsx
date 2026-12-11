@@ -7,7 +7,7 @@ import type { MeOut, Permission } from '@/api/types';
 import { me } from '@/test/fixtures';
 import { emptyKnowledge } from '@/test/knowledge';
 import { delayed, mockFetch, renderAt, withStatus, type FetchCall, type FetchRoutes } from '@/test/render';
-import { legacyModules } from '@/test/modules';
+import { withIdeas } from '@/test/modules';
 import {
   ahead,
   ago,
@@ -44,13 +44,12 @@ const withPermissions = (permissions: Permission[], role = 'owner'): MeOut => ({
   memberships: [{ ...me.memberships[0], role_key: role, permissions }],
 });
 
-const withIdeas = { ...legacyModules, modules: [...legacyModules.modules, { ...legacyModules.modules[0], blueprint: { ...legacyModules.modules[0].blueprint, id: 'ideas', name: 'Fikir ve kampanya' } }] };
 
 /** The page at `path` on a desk, with `data` as the read and `extra` answers. */
 function open(path = '/posts', data: PostsOut = postsOut(), extra: FetchRoutes = {}) {
   setViewport('desk');
   // "Ne paylaşalım?" and the special days are Fikir ve kampanya's (owner request 2026-12-11).
-  const ideas = path.startsWith('/ideas') ? { 'GET /api/workspace/modules': withIdeas, 'GET /api/flow/modules/ideas/records': { module_id: 'ideas', view: 'produced', records: [] } } : {};
+  const ideas = path.startsWith('/ideas') || path.includes('section=days') ? { 'GET /api/workspace/modules': withIdeas, 'GET /api/flow/modules/ideas/records': { module_id: 'ideas', view: 'produced', records: [] } } : {};
   const calls = mockFetch(postsAnswers(data, { ...ideas, ...extra }));
   const view = renderAt(path);
   return { calls, ...view };

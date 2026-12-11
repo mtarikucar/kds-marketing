@@ -308,6 +308,7 @@ describe('the owner’s words on Paylaşımlar', () => {
       ['?files=1&queue=1', tr.postsPage.files.title, tr.postsPage.files.state.needs_filing],
       ['?accounts=1&account=cap-ig', tr.postsPage.accounts.title, tr.postsPage.accounts.numbers],
       ['?settings=1', tr.postsPage.settings.title, 'Öğretmenler Günü'],
+      ['?settings=1&section=files', tr.postsPage.settings.title, tr.materials.policy.title],
     ];
     for (const [place, name, probe] of drawers) {
       await router.navigate(`/posts${place}`);

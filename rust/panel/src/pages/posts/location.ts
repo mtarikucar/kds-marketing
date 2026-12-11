@@ -114,7 +114,10 @@ export function placeSearch(place: PostsPlace): string {
  * The module screen a place belongs to, now that Paylaşımlar is gone (owner 2026-12-11): files are
  * Materyal's, accounts, posts on a channel and TikTok are Takvim's, the rest is Stüdyo's.
  */
-export function placePath(place: PostsPlace): '/content' | '/social' | '/materials' {
+export function placePath(place: PostsPlace): '/content' | '/social' | '/materials' | '/ideas' {
+  // Each settings part lives on the screen of the module whose job it is (owner 2026-12-11).
+  if (place.settings && place.section === 'days') return '/ideas';
+  if (place.settings && place.section === 'files') return '/materials';
   if (place.files || place.file) return '/materials';
   if (place.studio || place.content || place.need) return '/content';
   if (place.accounts || place.tiktok || place.slot || place.version) return '/social';
