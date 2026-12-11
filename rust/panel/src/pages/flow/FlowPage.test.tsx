@@ -100,6 +100,20 @@ describe('the flow screen', () => {
     expect(saved.canvas.hidden).toEqual([]);
   });
 
+  it('shows a change made on another device or tab without a reload', async () => {
+    window.localStorage.clear();
+    const answers: Record<string, unknown> = { 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': { ...graph, canvas: { v: 1, pos: {}, groups: [], hidden: [], bends: {}, route: 'square' } }, 'PUT /api/flow/canvas': null };
+    mockFetch(answers as Parameters<typeof mockFetch>[0]);
+    renderAt('/flow');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    expect(within(map).getByRole('button', { name: /^İçerik/ })).toBeInTheDocument();
+    answers['GET /api/flow'] = { ...graph, canvas: { v: 1, pos: {}, groups: [], hidden: ['content'], bends: {}, route: 'square' } };
+    const other = new BroadcastChannel(`jeeta.flow.${activeMe.current_workspace}`);
+    other.postMessage('changed');
+    await waitFor(() => expect(within(map).queryByRole('button', { name: /^İçerik/ })).not.toBeInTheDocument());
+    other.close();
+  });
+
   it('switches between circuit and straight lines and opens the map menu on a right click', async () => {
     window.localStorage.clear();
     mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': { ...graph, canvas: { v: 1, pos: {}, groups: [], hidden: [], bends: { 'trend-radar>content': [{ x: 10, y: 10 }] }, route: 'square' } } });
