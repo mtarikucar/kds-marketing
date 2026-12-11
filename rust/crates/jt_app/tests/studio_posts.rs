@@ -558,7 +558,7 @@ async fn a_package_breaking_any_rule_is_refused_whole_with_each_posts_reason() {
         .find(|r| r.request_key == format!("slot:{}", first.slot.id))
         .expect("the first post's idea");
     assert_eq!(idea.data["slot_id"], json!(first.slot.id));
-    assert_eq!(idea.link.as_deref(), Some("/posts"));
+    assert_eq!(idea.link.as_deref(), Some("/ideas"));
     // Replayed by its key; another answer finds the request closed.
     let again = propose(
         &w,
