@@ -95,20 +95,26 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
     assert!(has("materials", "content", "olay"));
     assert!(has("content", "social", "content_package"));
     assert!(has("strategy", "content", "knowledge"));
-    assert!(has("strategy", "social", "knowledge"));
-    // Nothing installed makes trends or ideas, and nothing takes what social puts out.
+    assert!(has("strategy", "ideas", "knowledge"));
+    assert!(has("ideas", "content", "idea"));
+    assert!(has("ideas", "materials", "idea"));
+    assert!(has("social", "ideas", "result"));
+    assert!(!has("strategy", "social", "knowledge"));
+    // Nothing installed makes trends, and nothing installed takes the posts social puts out.
     let loose = |m: &str, k: &str, side: Side| {
         g.loose
             .iter()
             .any(|l| l.module == m && l.kind == k && l.side == side)
     };
-    assert!(loose("content", "trend", Side::Input));
-    assert!(loose("content", "idea", Side::Input));
+    assert!(loose("ideas", "trend", Side::Input));
+    assert!(!loose("content", "idea", Side::Input));
     assert!(loose("social", "post", Side::Output));
     assert!(!loose("content", "material", Side::Input));
     // Every module of the registry is a node, the installed ones first.
     let inbox = g.nodes.iter().find(|n| n.id == "inbox").unwrap();
     assert!(!inbox.installed);
+    // The ideas module comes with the content side, as the materials module does.
+    assert!(g.nodes.iter().any(|n| n.id == "ideas" && n.installed));
     assert!(g.nodes.iter().take_while(|n| n.installed).count() >= 4);
     assert!(!g.edges.iter().any(|e| e.from == "inbox" || e.to == "inbox"));
 }
@@ -153,7 +159,12 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
         Some(custom("trends", &["knowledge"], &["trend"])),
     )
     .await;
-    install(&w, "ideas", Some(custom("ideas", &["trend"], &["idea"]))).await;
+    install(
+        &w,
+        "idea-lab",
+        Some(custom("idea-lab", &["trend"], &["idea"])),
+    )
+    .await;
 
     let g = flow::graph(&w.deps, &w.owner).await.unwrap();
     let edge = |from: &str, to: &str, kind: &str| {
@@ -162,16 +173,17 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
             .find(|e| e.from == from && e.to == to && e.kind == kind)
             .cloned()
     };
-    let t = edge("trends", "content", "trend").expect("trends feed content");
+    let t = edge("trends", "ideas", "trend").expect("trends feed the ideas module");
     assert!(!t.native);
     assert_eq!(t.waiting, Some(0));
-    assert!(edge("trends", "ideas", "trend").is_some());
-    assert!(edge("ideas", "content", "idea").is_some());
+    assert!(edge("trends", "idea-lab", "trend").is_some());
+    assert!(edge("idea-lab", "content", "idea").is_some());
+    assert!(edge("trends", "content", "trend").is_none());
     assert!(edge("strategy", "trends", "knowledge").is_some());
     assert!(
         !g.loose
             .iter()
-            .any(|l| l.module == "content" && l.kind == "trend")
+            .any(|l| l.module == "ideas" && l.kind == "trend")
     );
 
     // A kind the module does not produce is refused; the module must be installed.
@@ -190,7 +202,7 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
     assert!(out.created);
     assert_eq!(
         out.consumers,
-        vec!["content".to_owned(), "ideas".to_owned()]
+        vec!["ideas".to_owned(), "idea-lab".to_owned()]
     );
     // The same key and the same record answer the first put; another payload is a conflict.
     let again = flow::emit(&w.deps, &w.owner, emit_input("trends", "trend", "w50"))
@@ -211,8 +223,8 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
             .find(|e| e.from == "trends" && e.to == to)
             .and_then(|e| e.waiting)
     };
-    assert_eq!(waiting("content"), Some(1));
     assert_eq!(waiting("ideas"), Some(1));
+    assert_eq!(waiting("idea-lab"), Some(1));
     // What really moved in the last days: the record on both of its edges; a builtin path that
     // keeps records counts what it put down (none yet), one that keeps none is not counted.
     let moved = |from: &str, to: &str, kind: &str| {
@@ -222,12 +234,12 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
             .unwrap()
             .moved
     };
-    assert_eq!(moved("trends", "content", "trend"), Some(1));
     assert_eq!(moved("trends", "ideas", "trend"), Some(1));
+    assert_eq!(moved("trends", "idea-lab", "trend"), Some(1));
     assert_eq!(moved("strategy", "content", "knowledge"), Some(0));
-    let content = g.nodes.iter().find(|n| n.id == "content").unwrap();
+    let ideas = g.nodes.iter().find(|n| n.id == "ideas").unwrap();
     assert_eq!(
-        content
+        ideas
             .inputs
             .iter()
             .find(|i| i.kind == "trend")
@@ -240,7 +252,7 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
         view: RecordsView::Inbox,
         limit: None,
     };
-    let got = flow::records(&w.deps, &w.owner, inbox("ideas"))
+    let got = flow::records(&w.deps, &w.owner, inbox("idea-lab"))
         .await
         .unwrap();
     assert_eq!(got.records.len(), 1);
@@ -267,15 +279,15 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
             _ => None,
         })
         .collect();
+    assert!(offered.contains(&("idea-lab".to_owned(), 1)));
     assert!(offered.contains(&("ideas".to_owned(), 1)));
-    assert!(offered.contains(&("content".to_owned(), 1)));
 
     // The ideas module uses it and puts down an idea made from it.
     let marked = flow::ack(
         &w.deps,
         &w.owner,
         AckInput {
-            module_id: "ideas".into(),
+            module_id: "idea-lab".into(),
             record_ids: vec![out.record.id],
             outcome: ReceiptOutcome::Used,
             note: "Figür akımı için fikir".into(),
@@ -288,7 +300,7 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
         &w.deps,
         &w.owner,
         AckInput {
-            module_id: "ideas".into(),
+            module_id: "idea-lab".into(),
             record_ids: vec![out.record.id],
             outcome: ReceiptOutcome::Skipped,
             note: String::new(),
@@ -297,15 +309,18 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
     .await
     .unwrap();
     assert_eq!((twice.marked, twice.already), (0, 1));
-    let mut idea = emit_input("ideas", "idea", "idea-1");
+    let mut idea = emit_input("idea-lab", "idea", "idea-1");
     idea.inputs = vec![out.record.id];
     idea.link = Some("/posts".into());
     let idea = flow::emit(&w.deps, &w.owner, idea).await.unwrap();
     assert_eq!(idea.record.inputs, vec![out.record.id]);
-    assert_eq!(idea.consumers, vec!["content".to_owned()]);
+    assert_eq!(
+        idea.consumers,
+        vec!["content".to_owned(), "materials".to_owned()]
+    );
 
     assert!(
-        flow::records(&w.deps, &w.owner, inbox("ideas"))
+        flow::records(&w.deps, &w.owner, inbox("idea-lab"))
             .await
             .unwrap()
             .records
@@ -315,7 +330,7 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
         &w.deps,
         &w.owner,
         RecordsInput {
-            module_id: "ideas".into(),
+            module_id: "idea-lab".into(),
             view: RecordsView::Received,
             limit: None,
         },
@@ -327,11 +342,12 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
         received.records[0].receipt.as_ref().unwrap().outcome,
         ReceiptOutcome::Used
     );
-    // Content still has the trend and now the idea waiting.
+    // Content has the idea waiting; the ideas module still has the trend.
     let content_inbox = flow::records(&w.deps, &w.owner, inbox("content"))
         .await
         .unwrap();
-    assert_eq!(content_inbox.records.len(), 2);
+    assert_eq!(content_inbox.records.len(), 1);
+    assert_eq!(content_inbox.records[0].kind, "idea");
     // A module cannot mark a record of a kind it does not consume, nor its own.
     let e = flow::ack(
         &w.deps,
@@ -350,7 +366,7 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
     let e = g
         .edges
         .iter()
-        .find(|e| e.from == "trends" && e.to == "ideas")
+        .find(|e| e.from == "trends" && e.to == "idea-lab")
         .unwrap();
     assert_eq!(e.waiting, Some(0));
 }

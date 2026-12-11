@@ -9,7 +9,7 @@ export function useModules() {
   return useQuery({ queryKey: modulesKey(workspaceId), queryFn: getModules, enabled: !!workspaceId });
 }
 const BUILTIN_PATHS: Record<string, string> = {
-  inbox: '/inbox', strategy: '/knowledge', content: '/posts', social: '/posts', ads: '/ads', materials: '/posts', people: '/inbox',
+  inbox: '/inbox', strategy: '/knowledge', content: '/posts', social: '/posts', ads: '/ads', materials: '/posts', ideas: '/posts', people: '/inbox',
   prospects: '/prospects', outreach: '/outreach', calls: '/calls', design: '/designs',
 };
 /**
@@ -22,7 +22,7 @@ export const PAGELESS_MODULES = ['people', 'outreach'];
  * The contents, the posts and the library share one page and one menu entry, Paylaşımlar (design
  * 2026-11-19 §2.1).
  */
-export const POSTS_PAGE_MODULES = ['content', 'social', 'materials'];
+export const POSTS_PAGE_MODULES = ['content', 'social', 'materials', 'ideas'];
 /** Who sees Paylaşımlar: a member holding any of these. */
 const POSTS_PAGE_PERMISSIONS: Permission[] = ['content.work', 'content.manage', 'social.work', 'social.manage', 'materials.work'];
 export function modulePath(module: WorkspaceModule | Blueprint): string {

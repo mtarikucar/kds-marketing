@@ -1833,6 +1833,18 @@ bir modüle tıklamak yan paneli, çift tıklamak modülün kendi ekranını aç
 bir alanı üstlenirken (`content.area_claim`) cevabında `inputs` gelir: son 14 günün trendleri
 (en çok 10) ve içeriğe gönderilip henüz işaretlenmemiş kayıtlar.
 
+**Hazır zincir (2026-12-11).** Hazır modüller şu zinciri kurar: bilgi bankası (`strategy`) ve
+geçmiş sonuçlar ile etkileşim → **Fikir ve kampanya** (`ideas`, `idea` üretir) → materyal
+(`materials`, fikri alır; `material` ve `olay` üretir) → içerik stüdyosu (`content`, fikir, olay
+ve materyali alır; `content_package` üretir) → takvim ve yayın (`social`; `post`, `result`,
+`engagement` üretir) → reklam (`ads`; `post`, `engagement`, `result` ve `material` alır). `ideas`
+modülü içerik, sosyal ya da reklam kurulunca materyal modülüyle birlikte kendiliğinden kurulur.
+Planlayıcının her planladığı yuva (ücretli ya da organik gönderi) `ideas` modülünün bir `idea`
+kaydı olur (anahtar `slot:{id}`, `data`'da yuva, hipotez, zaman ve kanal). Reklam ajanı bir
+kampanyayı üstlenirken (`ads.campaign_claim`) cevabında `inputs` gelir: son 14 günün yayınlanan
+gönderileri (en çok 10) ve sonuçları, en çok etkileşim alan önce. Trend üreten hazır bir modül
+yoktur; trendler alanın kendi modülünden `ideas`'a akar.
+
 **Çalıştırıcı: Jeeta bir MCP aracını kendisi çağırır.** Alan, kendi MCP sunucusunu `tool_mcp`
 kabiliyeti olarak bağlar (https uç noktası ve bearer jetonu, dükkân MCP'si gibi
 `connector.set_credentials` + `mcp_bearer`; yoklama araç listesini okuyabiliyorsa doğrular).

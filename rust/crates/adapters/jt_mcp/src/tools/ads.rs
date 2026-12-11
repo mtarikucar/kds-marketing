@@ -48,7 +48,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             "ads.campaign_claim",
             "campaign_claim",
             campaign_claim,
-            "Take an ad campaign that waits for an agent (state queued or rejected, its start time come). Returns the campaign and a claim_token for jeeta.ads.plan_submit; the claim lasts 30 minutes. One live claim per campaign. [risk: WRITE]"
+            "Take an ad campaign that waits for an agent (state queued or rejected, its start time come). Returns the campaign, a claim_token for jeeta.ads.plan_submit and inputs: the last 14 days' published post records and their result records (most engaging first) to build the plan from; the claim lasts 30 minutes. One live claim per campaign. [risk: WRITE]"
         ),
         tool!(
             "ads.campaign_release",

@@ -204,6 +204,7 @@ pub const MOVED_DAYS: i64 = 7;
 /// The kinds each builtin module puts down as shared records as it works (`put_builtin`).
 pub const RECORDED: &[(&str, &str)] = &[
     ("strategy", kind::KNOWLEDGE),
+    ("ideas", kind::IDEA),
     ("materials", kind::MATERIAL),
     ("materials", kind::OLAY),
     ("content", kind::CONTENT_PACKAGE),
@@ -923,6 +924,26 @@ pub(crate) async fn waiting_for(
         )
         .await?
         .into_iter()
+        .map(|r| RecordOut::of(r, None))
+        .collect())
+}
+
+/// The records of `kinds` that `producer` put down at or after `since`, the newest first, at
+/// most `limit` (read among its latest [`MAX_FLOW_PAGE`]).
+pub(crate) async fn recent_from(
+    repos: &mut dyn TenantRepos,
+    producer: &str,
+    kinds: &[&str],
+    since: OffsetDateTime,
+    limit: usize,
+) -> Result<Vec<RecordOut>, AppError> {
+    Ok(repos
+        .flow()
+        .produced(producer, MAX_FLOW_PAGE)
+        .await?
+        .into_iter()
+        .filter(|r| r.created_at >= since && kinds.contains(&r.kind.as_str()))
+        .take(limit)
         .map(|r| RecordOut::of(r, None))
         .collect())
 }
