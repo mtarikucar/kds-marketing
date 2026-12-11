@@ -400,6 +400,12 @@ fn platform_name(p: AdPlatform) -> &'static str {
         AdPlatform::Messenger => "messenger",
         AdPlatform::AudienceNetwork => "audience_network",
         AdPlatform::Threads => "threads",
+        // Another platform's apps are never a Meta ad set's.
+        AdPlatform::Tiktok
+        | AdPlatform::Pangle
+        | AdPlatform::GlobalAppBundle
+        | AdPlatform::Linkedin
+        | AdPlatform::LinkedinAudienceNetwork => "facebook",
     }
 }
 
@@ -636,6 +642,7 @@ async fn creative_body(
         CreativeFormat::ExistingPost {
             instagram_media_id,
             page_post_id,
+            ..
         } => {
             let mut body = match (instagram_media_id, page_post_id) {
                 (Some(media), _) => {

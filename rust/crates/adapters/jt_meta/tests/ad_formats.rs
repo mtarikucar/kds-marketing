@@ -200,6 +200,7 @@ async fn an_instagram_post_or_reel_runs_as_it_is() {
     let spec = creative(CreativeFormat::ExistingPost {
         instagram_media_id: Some("17890001".into()),
         page_post_id: None,
+        post_id: None,
     });
     let body = created_creative(&r, &spec).await;
     assert_eq!(body["object_id"], "111");
@@ -216,6 +217,7 @@ async fn an_instagram_post_or_reel_runs_as_it_is() {
     let mut spec = creative(CreativeFormat::ExistingPost {
         instagram_media_id: None,
         page_post_id: Some("111_999".into()),
+        post_id: None,
     });
     spec.call_to_action = None;
     let body = created_creative(&r, &spec).await;
@@ -321,6 +323,7 @@ async fn an_adset_takes_each_goal_its_places_hours_and_caps() {
         ],
         devices: vec!["mobile".into()],
         bid_amount_minor: None,
+        ad_format: None,
         schedule: vec![AdHours {
             days: vec![1, 2, 3, 4, 5],
             start_minute: 540,

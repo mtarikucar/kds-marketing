@@ -195,6 +195,16 @@ impl AdCampaignWriter for LinkedinConnector {
         ads::upload_image(self, cred, public, bytes).await
     }
 
+    async fn upload_video_file(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        bytes: &[u8],
+        name: &str,
+    ) -> Result<String, ConnectorError> {
+        ads::upload_video_file(self, cred, public, bytes, name).await
+    }
+
     async fn create_lead_form(
         &self,
         _page_cred: &Credential,

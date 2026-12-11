@@ -2495,6 +2495,13 @@ pub enum AdPlatform {
     Messenger,
     AudienceNetwork,
     Threads,
+    /// TikTok itself, Pangle and the Global App Bundle.
+    Tiktok,
+    Pangle,
+    GlobalAppBundle,
+    /// LinkedIn's feed and the LinkedIn Audience Network (other apps and sites).
+    Linkedin,
+    LinkedinAudienceNetwork,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AdPlacements {
@@ -2536,6 +2543,9 @@ pub struct AdHours {
 /// What an ad set takes beyond its audience, placements and run: empty is the default.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdSetOptions {
+    /// The format of the campaign's ads, on a platform whose campaign is of one format.
+    #[serde(default)]
+    pub ad_format: Option<crate::ports::ads::AdFormat>,
     /// The narrower places on the placements' platforms; empty: all of them.
     pub positions: Vec<AdPosition>,
     /// `mobile`, `desktop`; empty: both.
@@ -2649,6 +2659,10 @@ pub enum CreativeFormat {
     ExistingPost {
         instagram_media_id: Option<String>,
         page_post_id: Option<String>,
+        /// Another platform's post, as that platform names it (a TikTok video's item id, a
+        /// LinkedIn post's URN, an X post's id).
+        #[serde(default)]
+        post_id: Option<String>,
     },
 }
 /// What one ad shows. Each platform's ad carries its own part of this: the use case fills only
@@ -2775,6 +2789,20 @@ pub trait AdCampaignWriter: Send + Sync {
         name: &str,
     ) -> Result<String, ConnectorError> {
         let _ = (cred, public, url, name);
+        Err(ConnectorError::permanent(
+            "this ad platform takes no video in this version",
+        ))
+    }
+    /// Uploads a video given as its bytes, for a platform that cannot fetch it from an address
+    /// (`PlatformRules::video_by_bytes`): its id there.
+    async fn upload_video_file(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        bytes: &[u8],
+        name: &str,
+    ) -> Result<String, ConnectorError> {
+        let _ = (cred, public, bytes, name);
         Err(ConnectorError::permanent(
             "this ad platform takes no video in this version",
         ))

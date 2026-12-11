@@ -685,7 +685,7 @@ async fn an_ad_linkedin_cannot_show_is_refused_before_anything_is_sent() {
         ),
         (
             Box::new(|c| c.call_to_action = None),
-            "LinkedIn has no button for this call to action",
+            "a LinkedIn ad with a link needs its call to action",
         ),
         (
             Box::new(|c| c.headline = "  ".into()),
@@ -698,7 +698,7 @@ async fn an_ad_linkedin_cannot_show_is_refused_before_anything_is_sent() {
                     url: "https://jeeta.test/gizlilik".parse().unwrap(),
                 }
             }),
-            "a LinkedIn ad here leads to a website",
+            "a LinkedIn ad here leads to a website or nowhere",
         ),
     ];
     for (change, expected) in cases {
@@ -1015,7 +1015,7 @@ async fn the_days_are_each_creatives_cost_in_minor_units_and_its_visits() {
         "q=analytics&pivot=CREATIVE&timeGranularity=DAILY\
          &dateRange=(start:(year:2026,month:11,day:12),end:(year:2026,month:11,day:13))\
          &campaigns=List(urn%3Ali%3AsponsoredCampaign%3A700001)\
-         &fields=dateRange,pivotValues,impressions,clicks,landingPageClicks,costInLocalCurrency"
+         &fields=dateRange,pivotValues,impressions,clicks,landingPageClicks,costInLocalCurrency,approximateMemberReach,videoViews,totalEngagements"
     );
 
     // A group without a campaign yet has no days, and the analytics are not asked.

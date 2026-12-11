@@ -1227,7 +1227,7 @@ async fn the_days_add_up_every_promotion_an_ad_ever_had_a_week_at_a_time() {
             ("end_time", "2026-11-18"),
             ("granularity", "DAY"),
             ("placement", "ALL_ON_TWITTER"),
-            ("metric_groups", "ENGAGEMENT,BILLING"),
+            ("metric_groups", "ENGAGEMENT,BILLING,VIDEO"),
         ])
     );
     assert_eq!(calls[1].param("start_time"), Some("2026-11-18"));

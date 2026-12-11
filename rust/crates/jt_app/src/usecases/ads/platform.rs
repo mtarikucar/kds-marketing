@@ -87,6 +87,23 @@ pub struct PlatformRules {
     pub audience_more: bool,
     /// Whether the plan may set a bid strategy, a schedule of hours and a frequency cap.
     pub bidding_and_schedule: bool,
+    /// The platforms `placements` may name (`facebook`, `tiktok`, ...); empty: none.
+    pub platform_names: &'static [&'static str],
+    /// The capability kinds of the accounts whose published posts may run as an ad
+    /// (`existing_post`).
+    pub post_kinds: &'static [&'static str],
+    /// Whether a carousel's card may be a video, and may lead to its own address.
+    pub card_videos: bool,
+    pub card_links: bool,
+    /// The longest headline of a carousel's card; `None`: a card has none.
+    pub card_headline: Option<usize>,
+    /// Whether a video ad may name its cover image (`thumbnail`).
+    pub video_thumbnail: bool,
+    /// Whether every ad of a campaign is of one format (the platform's campaign has one).
+    pub one_format: bool,
+    /// Whether an ad's video goes to the platform as its bytes (the platform cannot fetch it
+    /// from an address).
+    pub video_by_bytes: bool,
     /// Whether the platform shows how an ad will look (`ads.ad_preview`).
     pub preview: bool,
     /// Whether no two ads of a campaign may say the same. On a platform where an ad has no
@@ -190,6 +207,13 @@ pub const META_PLATFORMS: &[&str] = &[
 const IMAGE_ONLY: &[AdFormat] = &[AdFormat::Image];
 const LINK_ONLY: &[AdResult] = &[AdResult::LinkClick];
 
+/// The apps a TikTok ad group may run in: TikTok itself, Pangle (TikTok's network of other apps)
+/// and the Global App Bundle.
+/// Where a LinkedIn campaign may run: the feed, and the LinkedIn Audience Network beside it.
+pub const LINKEDIN_PLATFORMS: &[&str] = &["linkedin", "linkedin_audience_network"];
+
+pub const TIKTOK_PLATFORMS: &[&str] = &["tiktok", "pangle", "global_app_bundle"];
+
 /// Meta: an image, a video, a carousel of 2 to 10 cards, or a post or Reel the account already
 /// published, under a Page's name (and its Instagram account's); for a website visit, a lead
 /// form, a conversation, a website conversion, reach, video views or engagement; on any of
@@ -239,6 +263,14 @@ const META: PlatformRules = PlatformRules {
     positions: true,
     audience_more: true,
     bidding_and_schedule: true,
+    platform_names: META_PLATFORMS,
+    post_kinds: &["instagram", "facebook_page"],
+    card_videos: true,
+    card_links: true,
+    video_by_bytes: false,
+    card_headline: Some(100),
+    video_thumbnail: true,
+    one_format: false,
     preview: true,
     distinct_ads: false,
 };
@@ -302,6 +334,14 @@ const GOOGLE: PlatformRules = PlatformRules {
     positions: false,
     audience_more: false,
     bidding_and_schedule: false,
+    platform_names: &[],
+    post_kinds: &[],
+    card_videos: false,
+    card_links: false,
+    video_by_bytes: false,
+    card_headline: None,
+    video_thumbnail: false,
+    one_format: false,
     preview: false,
     distinct_ads: true,
 };
@@ -319,17 +359,21 @@ pub(crate) const LINKEDIN_CALLS_TO_ACTION: &[&str] = &[
     "DOWNLOAD",
 ];
 
-/// LinkedIn: single-image sponsored content. The ad speaks as the company page its ad account
-/// advertises for, so a plan names no page. Introductory text at most 3,000 characters, headline
-/// at most 200, the image a JPG, a PNG or a GIF
-/// (<https://www.linkedin.com/help/lms/answer/a426534>, read 2026-11-11); the description shows
-/// only outside LinkedIn's own feed, where these ads do not run, so it is not taken. The
-/// audience is the plan's countries: LinkedIn forbids using its targeting to discriminate by
-/// age or gender, and this version does not narrow by either. LinkedIn never spends more than a
-/// campaign's lifetime budget (<https://www.linkedin.com/help/lms/answer/a422101>). It names
-/// its least lifetime budget, which follows the length of the run, only when it refuses one: a
-/// budget that is too small is learnt at the build, which then stops with LinkedIn's own words
-/// and nothing spent.
+/// LinkedIn: sponsored content of the company page its ad account advertises for (so a plan
+/// names no page): a single image, a single video (an MP4, its cover the video's own), a
+/// carousel of 2 to 10 images each with a headline of at most 45 characters and its own link,
+/// or a post the page already published, sponsored as it is. Every ad of a campaign is of one
+/// format (LinkedIn's campaign has one). Introductory text at most 3,000 characters, headline at
+/// most 200, an image a JPG, a PNG or a GIF (<https://www.linkedin.com/help/lms/answer/a426534>,
+/// read 2026-11-11); the description shows only outside LinkedIn's own feed, so it is not taken.
+/// The campaign brings website visits, reach (brand awareness: not a carousel), video views or
+/// engagement (LinkedIn's campaign objectives table, read 2026-12-11), in the feed and, when the
+/// plan names it, the LinkedIn Audience Network. The audience is the plan's countries: LinkedIn
+/// forbids using its targeting to discriminate by age or gender, and this version does not
+/// narrow by either. LinkedIn never spends more than a campaign's lifetime budget
+/// (<https://www.linkedin.com/help/lms/answer/a422101>). It names its least lifetime budget,
+/// which follows the length of the run, only when it refuses one: a budget that is too small is
+/// learnt at the build, which then stops with LinkedIn's own words and nothing spent.
 const LINKEDIN: PlatformRules = PlatformRules {
     platform: AdsPlatform::Linkedin,
     account_kind: "linkedin_ads",
@@ -350,33 +394,57 @@ const LINKEDIN: PlatformRules = PlatformRules {
     audience_age_and_gender: false,
     audience_places_and_interests: false,
     broad_audience: false,
-    placements: false,
+    placements: true,
     min_run_hours: 24,
     max_run_days: 90,
     hard_budget_cap: true,
     watch_minutes: 60,
-    formats: IMAGE_ONLY,
-    results: LINK_ONLY,
-    video_types: &[],
-    cards: (0, 0),
+    formats: &[
+        AdFormat::Image,
+        AdFormat::Video,
+        AdFormat::Carousel,
+        AdFormat::ExistingPost,
+    ],
+    results: &[
+        AdResult::LinkClick,
+        AdResult::Reach,
+        AdResult::VideoViews,
+        AdResult::PostEngagement,
+    ],
+    video_types: &["video/mp4"],
+    cards: (2, 10),
     positions: false,
     audience_more: false,
     bidding_and_schedule: false,
+    platform_names: LINKEDIN_PLATFORMS,
+    post_kinds: &["linkedin_page"],
+    card_videos: false,
+    card_links: true,
+    video_by_bytes: true,
+    card_headline: Some(45),
+    video_thumbnail: false,
+    one_format: true,
     preview: false,
     distinct_ads: false,
 };
 
-/// TikTok: a one-image carousel ad on TikTok itself (B69; a single image alone is not a format of
-/// TikTok's own placement). The ad speaks as the TikTok account linked to its ad account, so a
-/// plan names no account; the music a carousel needs is the first piece TikTok recommends for the
-/// image. One text of at most 100 characters without emoji, an image that is a JPG or a PNG, and
-/// a call to action (<https://business-api.tiktok.com/portal/docs?id=1739953377508354>,
+/// TikTok: an image (a one-image carousel: a single image alone is not a format of TikTok's own
+/// placement), a carousel of 2 to 35 images, a single video, or a post the linked TikTok account
+/// already published run as a Spark Ad. The ad speaks as the TikTok account linked to its ad
+/// account, so a plan names no account; the music a carousel needs is the first piece TikTok
+/// recommends. One text of at most 100 characters without emoji, images that are JPGs or PNGs, a
+/// video that is an MP4, a MOV, an MPEG or an AVI, and a call to action
+/// (<https://business-api.tiktok.com/portal/docs?id=1739953377508354>,
 /// <https://business-api.tiktok.com/portal/docs?id=1766217791987713>, read 2026-11-11); no
-/// headline and no description. The audience is the plan's countries, everyone of 18 and over.
-/// A lifetime budget is not exceeded (TikTok's help page "About Budget",
-/// <https://ads.tiktok.com/help/article/budget>, read 2026-11-12: "it won't exceed the total
-/// lifetime budget by the end of the campaign"), and TikTok's least budgets are the ad account's
-/// own limits (`AdAccountLimits`).
+/// headline and no description. The campaign brings visits, reach, video views (6-second views)
+/// or website conversions (a TikTok pixel's event); the audience is the plan's countries, ages
+/// (TikTok's age groups that overlap the plan's range, 18 and over) and gender; the ad group runs
+/// on TikTok itself unless the plan names Pangle or the Global App Bundle too (a video only:
+/// images and Spark Ads show on TikTok alone). A bid or cost cap, hours of the week and a reach
+/// campaign's frequency cap are TikTok's own. A lifetime budget is not exceeded (TikTok's help
+/// page "About Budget", <https://ads.tiktok.com/help/article/budget>, read 2026-11-12: "it won't
+/// exceed the total lifetime budget by the end of the campaign"), and TikTok's least budgets are
+/// the ad account's own limits (`AdAccountLimits`).
 const TIKTOK: PlatformRules = PlatformRules {
     platform: AdsPlatform::Tiktok,
     account_kind: "tiktok_ads",
@@ -394,31 +462,58 @@ const TIKTOK: PlatformRules = PlatformRules {
     descriptions: None,
     keywords: None,
     lead_form: false,
-    audience_age_and_gender: false,
+    audience_age_and_gender: true,
     audience_places_and_interests: false,
     broad_audience: false,
-    placements: false,
+    placements: true,
     min_run_hours: 24,
     max_run_days: 90,
     hard_budget_cap: true,
     watch_minutes: 60,
-    formats: IMAGE_ONLY,
-    results: LINK_ONLY,
-    video_types: &[],
-    cards: (0, 0),
+    formats: &[
+        AdFormat::Image,
+        AdFormat::Video,
+        AdFormat::Carousel,
+        AdFormat::ExistingPost,
+    ],
+    results: &[
+        AdResult::LinkClick,
+        AdResult::Reach,
+        AdResult::VideoViews,
+        AdResult::Conversions,
+    ],
+    video_types: &[
+        "video/mp4",
+        "video/quicktime",
+        "video/mpeg",
+        "video/x-msvideo",
+    ],
+    cards: (2, 35),
     positions: false,
     audience_more: false,
-    bidding_and_schedule: false,
+    bidding_and_schedule: true,
+    platform_names: TIKTOK_PLATFORMS,
+    post_kinds: &["tiktok"],
+    card_videos: false,
+    card_links: false,
+    video_by_bytes: false,
+    card_headline: None,
+    video_thumbnail: true,
+    one_format: false,
     preview: false,
     distinct_ads: false,
 };
 
 /// X: a promoted-only post of the ads account's own X user that carries a website card (design
-/// §3.4). The ad is a text of at most 280 characters, and a card of one image and a title of at
-/// most 70 characters that leads to the website; a website card has no button, so there is no
-/// call to action, and a plan names no account. The post's text carries no link of its own: X
-/// takes a website card or a link in the post, not both. The image is a JPG or a PNG. The
-/// audience is the plan's countries. X's pages do not say that a campaign's total budget is
+/// §3.4) of one image, one video (an MP4, its cover the video's own) or a carousel of 2 to 6
+/// images and videos; or a post the account already published, promoted as it is. The ad is a
+/// text of at most 280 characters and a card title of at most 70 characters (required with
+/// media) that leads to the website; a website card has no button, so there is no call to
+/// action, and a plan names no account. The post's text carries no link of its own: X takes a
+/// website card or a link in the post, not both. The image is a JPG or a PNG. The campaign brings
+/// website clicks, reach, video views or engagement (a reach campaign counts its impressions: X
+/// gives no reach of a day by promoted post); an ad with media leads to a website. The audience
+/// is the plan's countries, on X itself. X's pages do not say that a campaign's total budget is
 /// never exceeded: `hard_budget_cap` is false, and Jeeta reads a running X campaign every
 /// fifteen minutes and pauses it itself when its budget is reached (B67). All read 2026-11-11
 /// from X's Ads API documentation.
@@ -447,13 +542,31 @@ const X: PlatformRules = PlatformRules {
     max_run_days: 90,
     hard_budget_cap: false,
     watch_minutes: 15,
-    formats: IMAGE_ONLY,
-    results: LINK_ONLY,
-    video_types: &[],
-    cards: (0, 0),
+    formats: &[
+        AdFormat::Image,
+        AdFormat::Video,
+        AdFormat::Carousel,
+        AdFormat::ExistingPost,
+    ],
+    results: &[
+        AdResult::LinkClick,
+        AdResult::Reach,
+        AdResult::VideoViews,
+        AdResult::PostEngagement,
+    ],
+    video_types: &["video/mp4"],
+    cards: (2, 6),
     positions: false,
     audience_more: false,
     bidding_and_schedule: false,
+    platform_names: &[],
+    post_kinds: &["x"],
+    card_videos: true,
+    card_links: false,
+    video_by_bytes: true,
+    card_headline: None,
+    video_thumbnail: false,
+    one_format: false,
     preview: false,
     distinct_ads: false,
 };

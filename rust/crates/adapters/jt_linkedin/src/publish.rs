@@ -351,7 +351,7 @@ fn parts_of(instructions: &Value, size: usize) -> Result<Vec<Part>, ConnectorErr
 
 /// Uploads one video owned by `owner` and returns its URN: `initializeUpload`, `PUT` each part
 /// (no token: the Assets API's rule for videos) keeping its `ETag`, `finalizeUpload`.
-async fn upload_video(
+pub(crate) async fn upload_video(
     connector: &LinkedinConnector,
     token: &str,
     owner: &str,

@@ -6,10 +6,11 @@
 
 use std::time::Instant;
 
+use jt_app::ports::ads::AdFormat;
 use jt_app::ports::connectors::{
-    AdAccountLimits, AdDay, AdLevel, AdObjective, AdSetGoal, AdSetSpec, AdSpec, AdStatus, Asset,
-    CallToAction, CampaignProviderState, CampaignSpec, CreativeAction, CreativeSpec, ProviderAd,
-    ProviderAdStatus,
+    AdAccountLimits, AdDay, AdLevel, AdObjective, AdPlacements, AdPlatform, AdSetGoal, AdSetSpec,
+    AdSpec, AdStatus, Asset, CallToAction, CampaignProviderState, CampaignSpec, CreativeAction,
+    CreativeFormat, CreativeSpec, MediaUpload, ProviderAd, ProviderAdStatus,
 };
 use jt_connector::{ConnectorError, Credential, ProbeResult};
 use jt_outbound::Method;
@@ -32,6 +33,7 @@ const GROUP_URN: &str = "urn:li:sponsoredCampaignGroup:";
 const CAMPAIGN_URN: &str = "urn:li:sponsoredCampaign:";
 const CREATIVE_URN: &str = "urn:li:sponsoredCreative:";
 const IMAGE_URN: &str = "urn:li:image:";
+const VIDEO_URN: &str = "urn:li:video:";
 const GEO_URN: &str = "urn:li:geo:";
 
 /// The Rest.li method header of a partial update, and of the creatives finder (LinkedIn: "The
@@ -565,11 +567,7 @@ pub(crate) async fn create_campaign(
     spec: &CampaignSpec,
 ) -> Result<String, ConnectorError> {
     let account = account_of(public)?;
-    if spec.objective != AdObjective::Traffic {
-        return Err(ConnectorError::permanent(
-            "a LinkedIn campaign here brings visits to a website only",
-        ));
-    }
+    objective(spec.objective)?;
     let token = token_of(cred, "create a campaign group")?;
     let facts = c.ad_account(token, &account).await?;
     let answer = c
@@ -595,6 +593,54 @@ pub(crate) async fn create_campaign(
         Entity::Group,
         &created(&answer, GROUP_URN)?,
     ))
+}
+
+/// LinkedIn's objective of a campaign for `objective`.
+pub(crate) fn objective(objective: AdObjective) -> Result<&'static str, ConnectorError> {
+    match objective {
+        AdObjective::Traffic => Ok("WEBSITE_VISIT"),
+        AdObjective::Reach => Ok("BRAND_AWARENESS"),
+        AdObjective::VideoViews => Ok("VIDEO_VIEW"),
+        AdObjective::PostEngagement => Ok("ENGAGEMENT"),
+        _ => Err(ConnectorError::permanent(
+            "a LinkedIn campaign here brings visits, reach, video views or engagement",
+        )),
+    }
+}
+
+/// LinkedIn's objective, what it optimizes for and how it charges, for `goal` and the format
+/// of the campaign's ads (LinkedIn's campaign objectives table, read 2026-12-11).
+fn goal_fields(
+    goal: &AdSetGoal,
+    format: Option<AdFormat>,
+) -> Result<(&'static str, &'static str, &'static str), ConnectorError> {
+    Ok(match goal {
+        AdSetGoal::LinkClicks => ("WEBSITE_VISIT", "MAX_CLICK", "CPM"),
+        AdSetGoal::PostEngagement => ("ENGAGEMENT", "MAX_CLICK", "CPM"),
+        AdSetGoal::Reach if format == Some(AdFormat::Carousel) => {
+            return Err(ConnectorError::permanent(
+                "LinkedIn optimizes a carousel for impressions, not reach",
+            ));
+        }
+        AdSetGoal::Reach => ("BRAND_AWARENESS", "MAX_REACH", "CPM"),
+        AdSetGoal::ThruPlay => ("VIDEO_VIEW", "MAX_VIDEO_VIEW", "CPV"),
+        _ => {
+            return Err(ConnectorError::permanent(
+                "a LinkedIn campaign here brings visits, reach, video views or engagement",
+            ));
+        }
+    })
+}
+
+/// LinkedIn's campaign format of ads of `format`; `None` for a post that runs as it is (the
+/// post's own format, which LinkedIn reads from it).
+fn campaign_format(format: Option<AdFormat>) -> Option<&'static str> {
+    match format {
+        None | Some(AdFormat::Image) => Some("STANDARD_UPDATE"),
+        Some(AdFormat::Video) => Some("SINGLE_VIDEO"),
+        Some(AdFormat::Carousel) => Some("CAROUSEL"),
+        Some(AdFormat::ExistingPost) => None,
+    }
 }
 
 /// LinkedIn's location entity of the country `code`: the one typeahead answer whose name is the
@@ -645,11 +691,33 @@ pub(crate) async fn create_adset(
 ) -> Result<String, ConnectorError> {
     let account = account_of(public)?;
     let group = owned(&spec.campaign_id, Entity::Group, &account)?;
-    if spec.goal != AdSetGoal::LinkClicks {
+    let format = spec.options.ad_format;
+    let (objective, optimization, cost) = goal_fields(&spec.goal, format)?;
+    if objective == "VIDEO_VIEW"
+        && !matches!(format, Some(AdFormat::Video | AdFormat::ExistingPost))
+    {
         return Err(ConnectorError::permanent(
-            "a LinkedIn campaign here brings visits to a website only",
+            "a LinkedIn video views campaign shows videos",
         ));
     }
+    // The feed, and the LinkedIn Audience Network when the plan names it.
+    let offsite = match &spec.placements {
+        AdPlacements::Automatic => false,
+        AdPlacements::Platforms(apps) => {
+            if apps.iter().any(|a| {
+                !matches!(
+                    a,
+                    AdPlatform::Linkedin | AdPlatform::LinkedinAudienceNetwork
+                )
+            }) || !apps.contains(&AdPlatform::Linkedin)
+            {
+                return Err(ConnectorError::permanent(
+                    "a LinkedIn campaign runs in the feed, and the Audience Network beside it",
+                ));
+            }
+            apps.contains(&AdPlatform::LinkedinAudienceNetwork)
+        }
+    };
     let codes = &spec.audience.countries;
     if codes.is_empty() {
         return Err(ConnectorError::permanent(
@@ -671,43 +739,46 @@ pub(crate) async fn create_adset(
         .find(|(listed, _)| *listed == codes[0].as_str())
         .copied()
         .unwrap_or(LOCALES[0]);
+    let mut body = json!({
+        "account": format!("{ACCOUNT_URN}{account}"),
+        "campaignGroup": format!("{GROUP_URN}{group}"),
+        "name": spec.name,
+        "type": "SPONSORED_UPDATES",
+        "objectiveType": objective,
+        // LinkedIn bids by itself for the most of the campaign's result.
+        "optimizationTargetType": optimization,
+        "costType": cost,
+        "unitCost": {"amount": "0", "currencyCode": facts.currency},
+        "locale": {"country": locale_country, "language": language},
+        // What was planned and checked is what runs.
+        "offsiteDeliveryEnabled": offsite,
+        "audienceExpansionEnabled": false,
+        "creativeSelection": "OPTIMIZED",
+        "associatedEntity": format!("{ORGANIZATION_URN}{organization}"),
+        "politicalIntent": "NOT_POLITICAL",
+        "pacingStrategy": "LIFETIME",
+        "totalBudget": {
+            "amount": decimal(spec.budget_minor, exponent(&facts.currency)?)?,
+            "currencyCode": facts.currency,
+        },
+        "runSchedule": schedule(spec.start_at, spec.end_at)?,
+        "targetingCriteria": {"include": {"and": [
+            {"or": {LOCALES_FACET: [
+                format!("urn:li:locale:{language}_{locale_country}")
+            ]}},
+            {"or": {LOCATIONS_FACET: places}}
+        ]}},
+        "status": "PAUSED",
+    });
+    if let Some(format) = campaign_format(format) {
+        body["format"] = json!(format);
+    }
     let answer = c
         .call(
             Method::POST,
             c.rest_url(&["adAccounts", &account, "adCampaigns"], None),
             Auth::Bearer(token),
-            &Body::Json(json!({
-                "account": format!("{ACCOUNT_URN}{account}"),
-                "campaignGroup": format!("{GROUP_URN}{group}"),
-                "name": spec.name,
-                "type": "SPONSORED_UPDATES",
-                "format": "STANDARD_UPDATE",
-                "objectiveType": "WEBSITE_VISIT",
-                // LinkedIn bids by itself for the most clicks to the address.
-                "optimizationTargetType": "MAX_CLICK",
-                "costType": "CPM",
-                "unitCost": {"amount": "0", "currencyCode": facts.currency},
-                "locale": {"country": locale_country, "language": language},
-                // The feed only: what was planned and checked is what runs.
-                "offsiteDeliveryEnabled": false,
-                "audienceExpansionEnabled": false,
-                "creativeSelection": "OPTIMIZED",
-                "associatedEntity": format!("{ORGANIZATION_URN}{organization}"),
-                "politicalIntent": "NOT_POLITICAL",
-                "pacingStrategy": "LIFETIME",
-                "totalBudget": {
-                    "amount": decimal(spec.budget_minor, exponent(&facts.currency)?)?,
-                    "currencyCode": facts.currency,
-                },
-                "runSchedule": schedule(spec.start_at, spec.end_at)?,
-                "targetingCriteria": {"include": {"and": [
-                    {"or": {LOCALES_FACET: [
-                        format!("urn:li:locale:{language}_{locale_country}")
-                    ]}},
-                    {"or": {LOCATIONS_FACET: places}}
-                ]}},
-                "status": "PAUSED",
-            })),
+            &Body::Json(body),
             Endpoint::Rest,
         )
         .await?;
@@ -740,6 +811,43 @@ pub(crate) async fn upload_image(
     .await
 }
 
+/// The ad's video, uploaded as the company page the account advertises for: its URN.
+pub(crate) async fn upload_video_file(
+    c: &LinkedinConnector,
+    cred: &Credential,
+    public: &Value,
+    bytes: &[u8],
+    name: &str,
+) -> Result<String, ConnectorError> {
+    let account = account_of(public)?;
+    if !(MIN_VIDEO_BYTES..=MAX_VIDEO_BYTES).contains(&bytes.len()) {
+        return Err(ConnectorError::permanent(
+            "a LinkedIn ad video is 75 KB to 500 MB",
+        ));
+    }
+    let token = token_of(cred, "upload an ad video")?;
+    let facts = c.ad_account(token, &account).await?;
+    let video = MediaUpload {
+        bytes: bytes.to_vec(),
+        mime: "video/mp4".into(),
+        filename: format!("{name}.mp4"),
+    };
+    crate::publish::upload_video(
+        c,
+        token,
+        &format!("{ORGANIZATION_URN}{}", facts.page()?),
+        &video,
+    )
+    .await
+}
+
+/// The smallest and the largest video of a LinkedIn video ad.
+const MIN_VIDEO_BYTES: usize = 75 * 1024;
+const MAX_VIDEO_BYTES: usize = 500 * 1024 * 1024;
+
+/// The longest headline of a LinkedIn carousel card.
+const MAX_CARD_TITLE_CHARS: usize = 45;
+
 /// The media type of an image by its first bytes: JPG, PNG or GIF (what LinkedIn takes).
 fn image_mime(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
@@ -765,29 +873,143 @@ fn label(action: CallToAction) -> Option<&'static str> {
     }
 }
 
-/// The post of a single-image ad: the company page `organization`'s, shown to nobody but
-/// through the ad (`feedDistribution: NONE`), with its image, its headline, its address and its
-/// button.
-fn post(account: &str, organization: &str, spec: &CreativeSpec) -> Result<Value, ConnectorError> {
-    let image = spec
-        .image
-        .as_deref()
-        .filter(|urn| urn.starts_with(IMAGE_URN))
-        .ok_or_else(|| ConnectorError::permanent("a LinkedIn ad needs its image"))?;
-    let CreativeAction::Link { url } = &spec.action else {
-        return Err(ConnectorError::permanent(
-            "a LinkedIn ad here leads to a website",
-        ));
+/// A post's URN, the reference of a sponsored organic post: `urn:li:share:N` or
+/// `urn:li:ugcPost:N` (a bare number is a share's).
+fn post_reference(id: &str) -> Result<String, ConnectorError> {
+    let id = id.trim();
+    let urn = if digits(id) {
+        format!("urn:li:share:{id}")
+    } else {
+        id.to_owned()
     };
-    let action = spec.call_to_action.and_then(label).ok_or_else(|| {
-        ConnectorError::permanent("LinkedIn has no button for this call to action")
-    })?;
-    if spec.primary_text.trim().is_empty() || spec.headline.trim().is_empty() {
-        return Err(ConnectorError::permanent(
-            "a LinkedIn ad needs its text and its headline",
-        ));
+    crate::credential::post_urn(&urn)
+        .map(str::to_owned)
+        .ok_or_else(|| ConnectorError::permanent("not a LinkedIn post's URN"))
+}
+
+/// What a LinkedIn ad's creative carries: the dark post it is made of, or the company page's
+/// published post it sponsors.
+enum Content {
+    Post(Value),
+    Reference(String),
+}
+
+/// The content of `spec`'s ad: a dark post of the company page `organization` (shown to nobody
+/// but through the ad: `feedDistribution: NONE`) with an image, a video or a carousel, its text,
+/// its headline, its address and its button; or a reference to a post the page published.
+fn content(
+    account: &str,
+    organization: &str,
+    spec: &CreativeSpec,
+) -> Result<Content, ConnectorError> {
+    if let CreativeFormat::ExistingPost { post_id, .. } = &spec.format {
+        let post = post_id
+            .as_deref()
+            .ok_or_else(|| ConnectorError::permanent("a LinkedIn ad needs its post"))?;
+        if !matches!(
+            spec.action,
+            CreativeAction::Link { .. } | CreativeAction::None
+        ) {
+            return Err(ConnectorError::permanent(
+                "a LinkedIn ad here leads to a website or nowhere",
+            ));
+        }
+        return Ok(Content::Reference(post_reference(post)?));
     }
-    Ok(json!({
+    let url = match &spec.action {
+        CreativeAction::Link { url } => Some(url.as_str()),
+        CreativeAction::None => None,
+        _ => {
+            return Err(ConnectorError::permanent(
+                "a LinkedIn ad here leads to a website or nowhere",
+            ));
+        }
+    };
+    let action = match (url, spec.call_to_action) {
+        (Some(_), Some(action)) => Some(label(action).ok_or_else(|| {
+            ConnectorError::permanent("LinkedIn has no button for this call to action")
+        })?),
+        (Some(_), None) => {
+            return Err(ConnectorError::permanent(
+                "a LinkedIn ad with a link needs its call to action",
+            ));
+        }
+        (None, Some(_)) => {
+            return Err(ConnectorError::permanent(
+                "a LinkedIn ad without a link has no call to action",
+            ));
+        }
+        (None, None) => None,
+    };
+    if spec.primary_text.trim().is_empty() {
+        return Err(ConnectorError::permanent("a LinkedIn ad needs its text"));
+    }
+    let headline = spec.headline.trim();
+    let media = match &spec.format {
+        CreativeFormat::Image => {
+            let image = spec
+                .image
+                .as_deref()
+                .filter(|urn| urn.starts_with(IMAGE_URN))
+                .ok_or_else(|| ConnectorError::permanent("a LinkedIn ad needs its image"))?;
+            if headline.is_empty() {
+                return Err(ConnectorError::permanent(
+                    "a LinkedIn ad needs its text and its headline",
+                ));
+            }
+            json!({"media": {"title": headline, "id": image}})
+        }
+        CreativeFormat::Video { video, thumbnail } => {
+            if !video.starts_with(VIDEO_URN) {
+                return Err(ConnectorError::permanent("a LinkedIn ad needs its video"));
+            }
+            if thumbnail.is_some() {
+                return Err(ConnectorError::permanent(
+                    "a LinkedIn video ad's cover is the video's own",
+                ));
+            }
+            let mut media = json!({"id": video});
+            if !headline.is_empty() {
+                media["title"] = json!(headline);
+            }
+            json!({ "media": media })
+        }
+        CreativeFormat::Carousel { cards } => {
+            let Some(url) = url else {
+                return Err(ConnectorError::permanent(
+                    "a LinkedIn carousel leads to a website",
+                ));
+            };
+            if !(2..=10).contains(&cards.len()) {
+                return Err(ConnectorError::permanent(
+                    "a LinkedIn carousel has 2 to 10 cards",
+                ));
+            }
+            let cards = cards
+                .iter()
+                .map(|card| {
+                    let image = card
+                        .image
+                        .as_deref()
+                        .filter(|urn| urn.starts_with(IMAGE_URN))
+                        .ok_or_else(|| {
+                            ConnectorError::permanent("a LinkedIn carousel card is an image")
+                        })?;
+                    let title = card.headline.trim();
+                    if title.is_empty() || title.chars().count() > MAX_CARD_TITLE_CHARS {
+                        return Err(ConnectorError::permanent(
+                            "a LinkedIn carousel card's headline is 1 to 45 characters",
+                        ));
+                    }
+                    Ok(json!({"media": {"id": image, "title": title},
+                        "landingPage": card.url.as_ref().map_or(url, |u| u.as_str())}))
+                })
+                .collect::<Result<Vec<_>, ConnectorError>>()?;
+            json!({"carousel": {"cards": cards}})
+        }
+        CreativeFormat::ExistingPost { .. } => unreachable!("answered above"),
+    };
+    let mut post = json!({
         "adContext": {
             "dscAdAccount": format!("{ACCOUNT_URN}{account}"),
             "dscStatus": "ACTIVE",
@@ -796,12 +1018,17 @@ fn post(account: &str, organization: &str, spec: &CreativeSpec) -> Result<Value,
         "commentary": crate::publish::little_text(spec.primary_text.trim()),
         "visibility": "PUBLIC",
         "distribution": {"feedDistribution": "NONE", "thirdPartyDistributionChannels": []},
-        "content": {"media": {"title": spec.headline.trim(), "id": image}},
-        "contentLandingPage": url.as_str(),
-        "contentCallToActionLabel": action,
+        "content": media,
         "lifecycleState": "PUBLISHED",
         "isReshareDisabledByAuthor": true,
-    }))
+    });
+    if let Some(url) = url {
+        post["contentLandingPage"] = json!(url);
+    }
+    if let Some(action) = action {
+        post["contentCallToActionLabel"] = json!(action);
+    }
+    Ok(Content::Post(post))
 }
 
 /// The creative step: nothing is sent; the creative is checked, and the ad step makes the post
@@ -812,7 +1039,7 @@ pub(crate) fn create_creative(
 ) -> Result<String, ConnectorError> {
     let account = account_of(public)?;
     // Whose post it will be is the ad step's to read; here only the ad's own parts are held.
-    post(&account, "0", spec)?;
+    content(&account, "0", spec)?;
     Ok(INLINE.to_owned())
 }
 
@@ -847,31 +1074,49 @@ pub(crate) async fn create_ad(
 ) -> Result<String, ConnectorError> {
     let account = account_of(public)?;
     let campaign = owned(&spec.adset_id, Entity::Campaign, &account)?;
-    post(&account, "0", &spec.creative)?;
+    content(&account, "0", &spec.creative)?;
     let token = token_of(cred, "create an ad")?;
     let existing = creatives(c, token, &account, campaign).await?;
     if let Some(found) = named(&existing, &spec.name, &account, Entity::Creative)? {
         return Ok(found);
     }
     let facts = c.ad_account(token, &account).await?;
-    let post = post(&account, facts.page()?, &spec.creative)?;
-    let answer = c
-        .call(
-            Method::POST,
-            c.rest_url(
-                &["adAccounts", &account, "creatives"],
-                Some("action=createInline"),
-            ),
-            Auth::Bearer(token),
-            &Body::Json(json!({"creative": {
-                "inlineContent": {"post": post},
-                "campaign": format!("{CAMPAIGN_URN}{campaign}"),
-                "intendedStatus": "DRAFT",
-                "name": spec.name,
-            }})),
-            Endpoint::Rest,
-        )
-        .await?;
+    let answer = match content(&account, facts.page()?, &spec.creative)? {
+        Content::Post(post) => {
+            c.call(
+                Method::POST,
+                c.rest_url(
+                    &["adAccounts", &account, "creatives"],
+                    Some("action=createInline"),
+                ),
+                Auth::Bearer(token),
+                &Body::Json(json!({"creative": {
+                    "inlineContent": {"post": post},
+                    "campaign": format!("{CAMPAIGN_URN}{campaign}"),
+                    "intendedStatus": "DRAFT",
+                    "name": spec.name,
+                }})),
+                Endpoint::Rest,
+            )
+            .await?
+        }
+        // The page's own post, sponsored as it is.
+        Content::Reference(post) => {
+            c.call(
+                Method::POST,
+                c.rest_url(&["adAccounts", &account, "creatives"], None),
+                Auth::Bearer(token),
+                &Body::Json(json!({
+                    "content": {"reference": post},
+                    "campaign": format!("{CAMPAIGN_URN}{campaign}"),
+                    "intendedStatus": "DRAFT",
+                    "name": spec.name,
+                })),
+                Endpoint::Rest,
+            )
+            .await?
+        }
+    };
     Ok(id_of(
         &account,
         Entity::Creative,
@@ -1059,11 +1304,13 @@ pub(crate) async fn ad_days(
 ) -> Result<Vec<AdDay>, ConnectorError> {
     let account = account_of(public)?;
     let group = owned(campaign_id, Entity::Group, &account)?;
-    if objective != AdObjective::Traffic {
-        return Err(ConnectorError::permanent(
-            "a LinkedIn campaign here brings visits to a website only",
-        ));
-    }
+    // What counts as the campaign's result, among the numbers of each row.
+    let result_field = match self::objective(objective)? {
+        "BRAND_AWARENESS" => "approximateMemberReach",
+        "VIDEO_VIEW" => "videoViews",
+        "ENGAGEMENT" => "totalEngagements",
+        _ => "landingPageClicks",
+    };
     let token = token_of(cred, "read a campaign's numbers")?;
     let facts = c.ad_account(token, &account).await?;
     let exponent = exponent(&facts.currency)?;
@@ -1077,7 +1324,7 @@ pub(crate) async fn ad_days(
         .collect::<Vec<_>>()
         .join(",");
     let query = format!(
-        "q=analytics&pivot=CREATIVE&timeGranularity=DAILY&dateRange=(start:{},end:{})&campaigns=List({list})&fields=dateRange,pivotValues,impressions,clicks,landingPageClicks,costInLocalCurrency",
+        "q=analytics&pivot=CREATIVE&timeGranularity=DAILY&dateRange=(start:{},end:{})&campaigns=List({list})&fields=dateRange,pivotValues,impressions,clicks,landingPageClicks,costInLocalCurrency,approximateMemberReach,videoViews,totalEngagements",
         day(since),
         day(until)
     );
@@ -1125,15 +1372,14 @@ pub(crate) async fn ad_days(
                         })?,
                 ),
             };
-            let visits = count(row, "landingPageClicks")?;
+            let results = count(row, result_field)?;
             Ok(AdDay {
                 ad_id: id_of(&account, Entity::Creative, creative),
                 day,
                 spend_minor,
                 impressions: count(row, "impressions")?,
                 clicks: count(row, "clicks")?,
-                // What the campaign is for: a visit to the address.
-                results: visits,
+                results,
             })
         })
         .collect()

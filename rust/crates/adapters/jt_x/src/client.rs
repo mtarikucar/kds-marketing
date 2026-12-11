@@ -113,6 +113,12 @@ pub(crate) enum Body<'a> {
     Json(Value),
     Form(Vec<(&'static str, &'a str)>),
     Upload(Upload<'a>),
+    /// One segment of a chunked media upload: its bytes as `media`, its place as
+    /// `segment_index`.
+    Segment {
+        bytes: &'a [u8],
+        index: usize,
+    },
 }
 
 impl fmt::Debug for Body<'_> {
@@ -133,6 +139,11 @@ impl fmt::Debug for Body<'_> {
                 .field("mime", &upload.mime)
                 .field("category", &upload.category)
                 .finish_non_exhaustive(),
+            Body::Segment { bytes, index } => f
+                .debug_struct("Segment")
+                .field("bytes", &bytes.len())
+                .field("index", index)
+                .finish(),
         }
     }
 }
@@ -168,6 +179,17 @@ impl<'a> Body<'a> {
                     form = form.text("additional_owners", owner.to_owned());
                 }
                 request.multipart(form)
+            }
+            Body::Segment { bytes, index } => {
+                let media = Part::bytes(bytes.to_vec())
+                    .file_name("segment")
+                    .mime_str("application/octet-stream")
+                    .map_err(|_| ConnectorError::permanent("the media type cannot be sent"))?;
+                request.multipart(
+                    Form::new()
+                        .text("segment_index", index.to_string())
+                        .part("media", media),
+                )
             }
         })
     }
@@ -238,7 +260,7 @@ impl XConnector {
         let read_only = method == Method::GET;
         let attempts = if read_only { READ_ATTEMPTS.max(1) } else { 1 };
         let timeout = match body {
-            Body::Upload(_) => self.upload_timeout,
+            Body::Upload(_) | Body::Segment { .. } => self.upload_timeout,
             _ => self.attempt_timeout,
         };
         let mut secrets = body.secrets();
