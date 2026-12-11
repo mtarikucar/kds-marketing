@@ -21,6 +21,9 @@ pub const SOCIAL: &str = "social";
 pub const ADS: &str = "ads";
 /// The library `content`, `social` and `ads` share: installed with any of them (B3).
 pub const MATERIALS: &str = "materials";
+/// Ideas and campaigns (design `module-graph`, 2026-12-11): the Studio planner's weekly slots, put
+/// down as idea records the content studio works from. Installed with the materials library.
+pub const IDEAS: &str = "ideas";
 /// The design module (`usecases::design`): parts built by an agent with a CAD engine of its own.
 /// A workspace installs it itself: one that predates the registry never had it, so its legacy
 /// flag does not install it (`resolve`).
@@ -122,6 +125,17 @@ pub fn catalog() -> Vec<Blueprint> {
                 "Bilgiyi yaz",
                 "Ajanlar okur ve uygular",
                 "Önerileri değerlendir",
+            ],
+        ),
+        (
+            IDEAS,
+            "Fikir ve kampanya",
+            "Bilgi bankasından ve geçmiş sonuçlardan haftanın içerik fikirlerine.",
+            vec![],
+            vec![
+                "Bilgi bankasını ve geçen haftaların sonuçlarını oku",
+                "Haftanın fikirlerini planla",
+                "Fikirleri içerik stüdyosuna ve çekim isteklerine ver",
             ],
         ),
         (
@@ -251,23 +265,21 @@ fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
         "inbox" => (&[ENGAGEMENT, LEAD, PERSON], &[PERSON, SALE]),
         // The knowledge base: everything else reads it.
         STRATEGY => (&[], &[KNOWLEDGE]),
-        // The content studio: an olay and its materials, the knowledge base, and the trends and
-        // ideas a module brings, into a content package.
-        CONTENT => (
-            &[KNOWLEDGE, OLAY, MATERIAL, TREND, IDEA],
-            &[CONTENT_PACKAGE],
-        ),
-        // Posting: a package's versions get their times and go out; their measurements and the
-        // comments they draw come back.
-        SOCIAL => (&[KNOWLEDGE, CONTENT_PACKAGE], &[POST, RESULT, ENGAGEMENT]),
-        // Advertising: the library's pictures and the packages, and the posts' results, into
-        // campaigns whose results and form leads come back.
-        ADS => (
-            &[KNOWLEDGE, MATERIAL, CONTENT_PACKAGE, RESULT],
-            &[RESULT, LEAD],
-        ),
-        // The library: files filed under their olays.
-        MATERIALS => (&[], &[MATERIAL, OLAY]),
+        // Ideas and campaigns: the knowledge base, the trends a module brings and what the past
+        // posts did (their results and the engagement they drew) into the week's ideas.
+        IDEAS => (&[KNOWLEDGE, TREND, RESULT, ENGAGEMENT], &[IDEA]),
+        // The content studio: an idea, an olay and its materials, read against the knowledge
+        // base, into a content package.
+        CONTENT => (&[KNOWLEDGE, IDEA, OLAY, MATERIAL], &[CONTENT_PACKAGE]),
+        // The calendar and posting: a package's versions get their times and go out; their
+        // measurements and the comments they draw come back.
+        SOCIAL => (&[CONTENT_PACKAGE], &[POST, RESULT, ENGAGEMENT]),
+        // Advertising: the posts, what they drew and what they did (the campaign claim carries
+        // the recent ones, the most engaging first) and the library, into campaigns whose
+        // results and form leads come back.
+        ADS => (&[POST, ENGAGEMENT, RESULT, MATERIAL], &[RESULT, LEAD]),
+        // The library: files filed under their olays, and the captures the ideas ask for.
+        MATERIALS => (&[IDEA], &[MATERIAL, OLAY]),
         "people" => (&[LEAD], &[PERSON]),
         "prospects" => (&[KNOWLEDGE], &[LEAD]),
         "outreach" => (&[KNOWLEDGE, LEAD, PERSON], &[ENGAGEMENT]),
@@ -361,8 +373,14 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
         .modules
         .iter()
         .any(|m| m.installed && NEEDS_MATERIALS.contains(&m.blueprint.id.as_str()));
-    if needed && let Some(m) = r.modules.iter_mut().find(|m| m.blueprint.id == MATERIALS) {
-        m.installed = true;
+    if needed {
+        for m in r
+            .modules
+            .iter_mut()
+            .filter(|m| m.blueprint.id == MATERIALS || m.blueprint.id == IDEAS)
+        {
+            m.installed = true;
+        }
     }
     Ok(r)
 }

@@ -608,6 +608,7 @@ export const KIND_GROUPS = [
   'computer_access',
   'third_party',
   'commerce',
+  'tool',
 ] as const;
 export type KindGroup = (typeof KIND_GROUPS)[number];
 
@@ -667,6 +668,7 @@ export const KINDS = [
   { group: 'third_party', key: 'firecrawl' },
   { group: 'third_party', key: 'other' },
   { group: 'commerce', key: 'shop_mcp' },
+  { group: 'tool', key: 'tool_mcp' },
 ] as const satisfies readonly { group: KindGroup; key: string }[];
 export type CapabilityKind = (typeof KINDS)[number];
 export type KindKey = CapabilityKind['key'];

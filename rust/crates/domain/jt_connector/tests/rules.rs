@@ -60,6 +60,7 @@ const EXPECTED_PROVIDERS: &[(&str, Provider)] = &[
     ("linkedin_ads", Provider::Linkedin),
     ("google_ads", Provider::Google),
     ("shop_mcp", Provider::Mcp),
+    ("tool_mcp", Provider::Mcp),
 ];
 
 #[test]

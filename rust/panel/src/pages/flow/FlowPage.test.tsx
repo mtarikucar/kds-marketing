@@ -18,8 +18,8 @@ const graph: GraphOut = {
     node('content', 'İçerik', ['trend', 'olay'], ['content_package'], { inputs: [{ kind: 'trend', waiting: 2, from: ['trend-radar'] }] }),
   ],
   edges: [
-    { from: 'prospects', to: 'outreach', kind: 'lead', native: true, waiting: null },
-    { from: 'trend-radar', to: 'content', kind: 'trend', native: false, waiting: 2 },
+    { from: 'prospects', to: 'outreach', kind: 'lead', native: true, waiting: null, moved: 0 },
+    { from: 'trend-radar', to: 'content', kind: 'trend', native: false, waiting: 2, moved: 3 },
   ],
   loose: [{ module: 'content', kind: 'olay', side: 'input' }],
 };
@@ -33,6 +33,8 @@ describe('the flow screen', () => {
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     expect(within(map).getByRole('button', { name: 'İçerik: 2 kayıt bekliyor' })).toBeInTheDocument();
     expect(screen.getByText('İçerik: Olay alıyor ama hiçbir modül üretmiyor')).toBeInTheDocument();
+    expect(screen.getByText('Son 7 günde akmayanlar')).toBeInTheDocument();
+    expect(screen.getByText(/^Aday bulma → Kampanyalar: .* geçmedi$/)).toBeInTheDocument();
     await userEvent.click(within(map).getByRole('button', { name: /^İçerik/ }));
     expect(screen.getByRole('heading', { level: 2, name: 'İçerik' })).toBeInTheDocument();
     expect(screen.getByText('Besleyen: Trend radarı')).toBeInTheDocument();
@@ -70,5 +72,27 @@ describe('a module screen’s records', () => {
     const sent = calls.find(c => c.method === 'POST' && c.path === '/api/flow/records')?.body as Record<string, unknown>;
     expect(sent).toMatchObject({ module_id: 'trend-radar', kind: 'trend', title: 'Figür videoları yükselişte', link: null });
     expect(typeof sent.request_key).toBe('string');
+  });
+
+  it('sets the connected tool that runs the module', async () => {
+    const managing = { ...allMe, memberships: allMe.memberships.map(m => ({ ...m, permissions: [...m.permissions, 'capabilities.manage' as const] })) };
+    const tool = { capability: { id: 'c1', kind_key: 'tool_mcp', name: 'Fikir aracı', status: 'verified' }, effective_status: 'verified' };
+    const calls = mockFetch({
+      'GET /api/auth/me': managing, 'GET /api/workspace/modules': registry,
+      'GET /api/flow/modules/trend-radar/records': { module_id: 'trend-radar', view: 'inbox', records: [] },
+      'GET /api/flow': { ...graph, runners: [] },
+      'GET /api/capabilities': [tool],
+      'POST /api/flow/runners': { capability_id: 'c1', name: 'Fikir aracı', runner: { module_id: 'trend-radar', enabled: true, tool: 'make_trends', arguments: {}, produces: 'trend' } },
+    });
+    renderAt('/modules/trend-radar');
+    await userEvent.click(await screen.findByRole('button', { name: 'Gelen ve giden kayıtlar' }));
+    await userEvent.type(await screen.findByLabelText('Aracın adı'), 'make_trends');
+    await userEvent.selectOptions(screen.getByLabelText('Cevap ne olarak kaydedilsin?'), 'trend');
+    await userEvent.type(screen.getByLabelText('Argümanlar (JSON, isteğe bağlı)'), '[[1]');
+    await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    expect(screen.getByText('Argümanlar bir JSON nesnesi olmalı.')).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText('Argümanlar (JSON, isteğe bağlı)'));
+    await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    expect(calls.find(c => c.method === 'POST' && c.path === '/api/flow/runners')?.body).toEqual({ capability_id: 'c1', module_id: 'trend-radar', enabled: true, tool: 'make_trends', produces: 'trend' });
   });
 });

@@ -58,6 +58,17 @@ pub async fn emit(
     Ok(Json(flow::emit(&state.deps, &ctx, body).await?))
 }
 
+/// `200` with the runner as set (a person only).
+pub async fn runner_set(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<jt_app::usecases::flow_run::RunnerInput>,
+) -> Result<Json<jt_app::usecases::flow_run::RunnerOut>, ApiError> {
+    Ok(Json(
+        jt_app::usecases::flow_run::runner_set(&state.deps, &ctx, body).await?,
+    ))
+}
+
 /// `200` with how many records were marked now and how many were marked already.
 pub async fn ack(
     State(state): State<AppState>,

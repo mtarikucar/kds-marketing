@@ -3456,3 +3456,51 @@ async fn an_x_campaign_shows_a_video_card_or_promotes_a_published_post() {
         }
     );
 }
+
+/// A claim carries what feeds the ad plan: social's recent posts and their results, the most
+/// engaging first; older ones and other modules' records stay out.
+#[tokio::test]
+async fn a_claim_carries_the_recent_posts_and_their_results_most_engaging_first() {
+    use jt_app::ports::flow::FlowRecordRow;
+    let t = ads_world().await;
+    let a = agent(&t.w);
+    let ws = t.w.ctx.workspace_id;
+    let now = t.w.ctx.now;
+    let row =
+        |producer: &str, kind: &str, key: &str, engagements: i64, days_ago: i64| FlowRecordRow {
+            id: Uuid::now_v7(),
+            kind: kind.into(),
+            producer: producer.into(),
+            title: key.into(),
+            summary: String::new(),
+            link: None,
+            data: json!({"metrics":{"engagements":engagements}}),
+            inputs: vec![],
+            request_key: key.into(),
+            created_by: t.w.ctx.actor.clone(),
+            created_at: now - Duration::days(days_ago),
+        };
+    let rows = vec![
+        row("social", "post", "post-1", 0, 1),
+        row("social", "post", "post-old", 0, 20),
+        row("social", "result", "quiet", 3, 1),
+        row("social", "result", "loud", 40, 2),
+        row("social", "result", "old", 99, 20),
+        row("materials", "material", "m", 0, 1),
+    ];
+    t.w.uow
+        .edit(|s| s.flow.records.extend(rows.into_iter().map(|r| (ws, r))));
+    let c = t.open("fed", 50_000).await.unwrap();
+    let claim = ads::campaign_claim(
+        &t.w.d,
+        &a,
+        input(json!({"campaign_id":c.id,"expected_revision":c.revision})),
+    )
+    .await
+    .unwrap();
+    let titles = |v: &[jt_app::usecases::flow::RecordOut]| {
+        v.iter().map(|r| r.title.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(titles(&claim.inputs.posts), vec!["post-1"]);
+    assert_eq!(titles(&claim.inputs.results), vec!["loud", "quiet"]);
+}

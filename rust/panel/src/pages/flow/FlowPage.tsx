@@ -22,16 +22,16 @@ const COL_GAP = 112;
 const ROW_GAP = 28;
 const PAD = 28;
 
-interface DrawnEdge { from: string; to: string; kinds: string[]; waiting: number | null; native: boolean; maybe: boolean }
+interface DrawnEdge { from: string; to: string; kinds: string[]; waiting: number | null; native: boolean; maybe: boolean; moved: number | null }
 
 /** The edges a module that is not installed would get, by the same rule the server draws them. */
 function wouldConnect(g: GraphOut, ghost: FlowNode): DrawnEdge[] {
   const out: DrawnEdge[] = [];
   for (const n of g.nodes.filter(n => n.installed && n.id !== ghost.id)) {
     const inKinds = n.produces.filter(k => ghost.consumes.includes(k));
-    if (inKinds.length) out.push({ from: n.id, to: ghost.id, kinds: inKinds, waiting: null, native: false, maybe: true });
+    if (inKinds.length) out.push({ from: n.id, to: ghost.id, kinds: inKinds, waiting: null, native: false, maybe: true, moved: null });
     const outKinds = ghost.produces.filter(k => n.consumes.includes(k));
-    if (outKinds.length) out.push({ from: ghost.id, to: n.id, kinds: outKinds, waiting: null, native: false, maybe: true });
+    if (outKinds.length) out.push({ from: ghost.id, to: n.id, kinds: outKinds, waiting: null, native: false, maybe: true, moved: null });
   }
   return out;
 }
@@ -41,9 +41,10 @@ function grouped(edges: FlowEdge[]): DrawnEdge[] {
   const by = new Map<string, DrawnEdge>();
   for (const e of edges) {
     const key = edgeKey(e);
-    const d = by.get(key) ?? { from: e.from, to: e.to, kinds: [], waiting: null, native: e.native, maybe: false };
+    const d = by.get(key) ?? { from: e.from, to: e.to, kinds: [], waiting: null, native: e.native, maybe: false, moved: null };
     d.kinds.push(e.kind);
     if (e.waiting !== null) d.waiting = (d.waiting ?? 0) + e.waiting;
+    if (e.moved !== null && e.moved !== undefined) d.moved = (d.moved ?? 0) + e.moved;
     d.native = d.native && e.native;
     by.set(key, d);
   }
@@ -124,11 +125,14 @@ export function FlowPage() {
                 lx = m; ly = (sy + ey) / 2 - 6;
               }
               const hot = selected === e.from || selected === e.to;
-              const label = clip(e.kinds.map(words.name).join(', '), 26);
+              const stalled = !e.maybe && e.moved === 0;
+              const label = clip(e.kinds.map(words.name).join(', '), 26) + (e.moved ? ` · ${e.moved}` : '');
               return <g key={`${edgeKey(e)}${e.maybe ? '?' : ''}`} opacity={selected && !hot ? 0.35 : 1}>
-                <path d={d} fill="none" strokeWidth={hot ? 2.5 : 1.75} strokeDasharray={e.maybe ? '5 5' : undefined}
-                  className={e.native ? 'stroke-muted-foreground' : 'stroke-primary'} markerEnd={`url(#${e.native ? 'flow-arrow' : 'flow-arrow-shared'})`} />
-                <text x={lx} y={ly} textAnchor="middle" className="fill-muted-foreground text-[11px]" style={{ paintOrder: 'stroke', stroke: 'var(--color-surface, #fff)', strokeWidth: 4 }}>{label}</text>
+                <path d={d} fill="none" strokeWidth={hot ? 2.5 : 1.75} strokeDasharray={e.maybe ? '5 5' : stalled ? '2 4' : undefined}
+                  className={stalled ? 'stroke-danger' : e.native ? 'stroke-muted-foreground' : 'stroke-primary'} markerEnd={`url(#${e.native ? 'flow-arrow' : 'flow-arrow-shared'})`}>
+                  <title>{e.moved === null ? copy('notCounted') : copy('movedN', e.moved)}</title>
+                </path>
+                <text x={lx} y={ly} textAnchor="middle" className={cn(stalled ? 'fill-danger' : 'fill-muted-foreground', 'text-[11px]')} style={{ paintOrder: 'stroke', stroke: 'var(--color-surface, #fff)', strokeWidth: 4 }}>{label}</text>
                 {!!e.waiting && <g><rect x={lx - 16} y={ly + 4} width={32} height={18} rx={9} className="fill-warning" /><text x={lx} y={ly + 17} textAnchor="middle" className="fill-white text-[11px] font-semibold">{e.waiting}</text></g>}
               </g>;
             })}
@@ -153,6 +157,7 @@ export function FlowPage() {
           <li className="flex items-center gap-2"><span className="inline-block h-0 w-6 border-t-2 border-muted-foreground" aria-hidden="true" />{copy('legendNative')}</li>
           <li className="flex items-center gap-2"><span className="inline-block h-0 w-6 border-t-2 border-primary" aria-hidden="true" />{copy('legendShared')}</li>
           {showAll && <li className="flex items-center gap-2"><span className="inline-block h-0 w-6 border-t-2 border-dashed border-primary" aria-hidden="true" />{copy('legendMaybe')}</li>}
+          <li className="flex items-center gap-2"><span className="inline-block h-0 w-6 border-t-2 border-dotted border-danger" aria-hidden="true" />{copy('legendStalled')}</li>
           <li className="flex items-center gap-2"><span className="inline-block h-3 w-3 rounded-full bg-danger" aria-hidden="true" />{copy('legendUnfed')}</li>
           <li>{copy('legendHow')}</li>
         </ul>
@@ -161,6 +166,10 @@ export function FlowPage() {
         {!node ? <>
           <h2 className="text-base font-semibold">{copy('pickTitle')}</h2>
           <p className="text-sm text-muted-foreground">{copy('pickBody')}</p>
+          {g.edges.some(e => e.moved === 0) && <div className="flex flex-col gap-2">
+            <h3 className="text-sm font-medium">{copy('stalledTitle')}</h3>
+            <ul className="space-y-1 text-sm">{g.edges.filter(e => e.moved === 0).map(e => <li key={`${e.from}-${e.to}-${e.kind}`} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => setSelected(e.from)}>{copy('stalledLine', nameOf(e.from), nameOf(e.to), words.name(e.kind))}</button></li>)}</ul>
+          </div>}
           {g.loose.some(l => l.side === 'input') && <div className="flex flex-col gap-2">
             <h3 className="text-sm font-medium">{copy('brokenTitle')}</h3>
             <ul className="space-y-1 text-sm">{g.loose.filter(l => l.side === 'input').map(l => <li key={`${l.module}-${l.kind}`} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => setSelected(l.module)}>{copy('unfedLine', nameOf(l.module), words.name(l.kind))}</button></li>)}</ul>
@@ -184,8 +193,10 @@ export function FlowPage() {
           <section>
             <h3 className="mb-2 text-sm font-medium">{copy('produces')}</h3>
             {node.produces.length === 0 ? <p className="text-sm text-muted-foreground">{copy('sink')}</p> : <ul className="space-y-2">{node.produces.map(k => {
-              const to = g.edges.filter(e => e.from === node.id && e.kind === k).map(e => nameOf(e.to));
-              return <li key={k} className="text-sm"><span className="font-medium">{words.name(k)}</span>
+              const out = g.edges.filter(e => e.from === node.id && e.kind === k);
+              const to = out.map(e => nameOf(e.to));
+              const moved = out.find(e => e.moved !== null && e.moved !== undefined)?.moved;
+              return <li key={k} className="text-sm"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{words.name(k)}</span>{moved !== undefined && moved !== null && <Badge tone={moved ? 'success' : 'danger'} size="sm">{copy('movedN', moved)}</Badge>}</div>
                 <p className="text-xs text-muted-foreground">{to.length ? copy('goesTo', to.join(', ')) : node.installed && untaken(node.id).includes(k) ? copy('nobodyTakes') : words.hint(k)}</p></li>;
             })}</ul>}
           </section>

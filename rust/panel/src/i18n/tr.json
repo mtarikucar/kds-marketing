@@ -1168,7 +1168,8 @@
       "agent_connection": "Ajan bağlantıları",
       "computer_access": "Bilgisayar erişimi",
       "third_party": "Üçüncü taraf araçlar",
-      "commerce": "Mağaza"
+      "commerce": "Mağaza",
+      "tool": "Araç"
     },
     "kinds": {
       "instagram": "Instagram",
@@ -1224,7 +1225,8 @@
       "apify": "Apify",
       "firecrawl": "Firecrawl",
       "other": "Başka bir araç",
-      "shop_mcp": "Mağaza (MCP)"
+      "shop_mcp": "Mağaza (MCP)",
+      "tool_mcp": "Kendi aracın (MCP)"
     },
     "reach": {
       "label": "Ulaşım",

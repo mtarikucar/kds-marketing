@@ -90,6 +90,9 @@ pub struct Intervals {
     /// Reads back the TikTok direct message conversations active lately (the safety net of the
     /// Business Messaging webhooks).
     pub tiktok_dm_poll: Duration,
+    /// Calls the module graph's runners: a connected MCP tool with the records waiting for its
+    /// module.
+    pub flow_run: Duration,
     pub knowledge_settle: Duration,
     /// The longest random delay before each job's first run.
     pub first_run_jitter: Duration,
@@ -150,6 +153,7 @@ impl Default for Intervals {
             owner_notices: Duration::from_secs(30),
             inbox_media: Duration::from_secs(15),
             tiktok_dm_poll: 10 * MINUTE,
+            flow_run: 5 * MINUTE,
             first_run_jitter: Duration::from_secs(30),
         }
     }
@@ -200,6 +204,7 @@ impl Intervals {
             Job::OwnerNotices => self.owner_notices,
             Job::InboxMedia => self.inbox_media,
             Job::TiktokDmPoll => self.tiktok_dm_poll,
+            Job::FlowRun => self.flow_run,
         }
     }
 }
@@ -541,6 +546,7 @@ mod tests {
             owner_notices: every,
             inbox_media: every,
             tiktok_dm_poll: every,
+            flow_run: every,
             first_run_jitter: Duration::ZERO,
         }
     }

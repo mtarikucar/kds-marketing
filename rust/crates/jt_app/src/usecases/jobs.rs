@@ -159,11 +159,12 @@ pub enum Job {
     OwnerNotices,
     InboxMedia,
     TiktokDmPoll,
+    FlowRun,
 }
 
 impl Job {
     /// Every job.
-    pub const ALL: [Job; 41] = [
+    pub const ALL: [Job; 42] = [
         Job::RefreshTokens,
         Job::RefreshTenantHosts,
         Job::ProbeAll,
@@ -205,6 +206,7 @@ impl Job {
         Job::OwnerNotices,
         Job::InboxMedia,
         Job::TiktokDmPoll,
+        Job::FlowRun,
     ];
 
     /// The job's name, e.g. `"probe_all"`: in its lock's name, its log lines and its ledger
@@ -252,6 +254,7 @@ impl Job {
             Job::OwnerNotices => "owner_notices",
             Job::InboxMedia => "inbox_media",
             Job::TiktokDmPoll => "tiktok_dm_poll",
+            Job::FlowRun => "flow_run",
         }
     }
 
@@ -304,6 +307,7 @@ impl Job {
             Job::OwnerNotices => run_owner_notices(deps, now).await,
             Job::InboxMedia => run_inbox_media(deps, now).await,
             Job::TiktokDmPoll => run_tiktok_dm_poll(deps, now).await,
+            Job::FlowRun => run_flow_run(deps, now).await,
         }
     }
 }
@@ -968,6 +972,37 @@ pub async fn run_tiktok_dm_poll(deps: &Deps, now: OffsetDateTime) -> JobReport {
             .filter(|c| c.kind_key == kind && c.status == StoredStatus::Verified)
         {
             super::inbox::tiktok::poll_capability(deps, ws, c.id, now, &mut report).await;
+        }
+    }
+    finish(job, report)
+}
+
+/// The module graph's runners (`flow_run`): in every `active` workspace holding a verified
+/// `tool_mcp` capability, each enabled runner calls its tool with the records waiting for its
+/// module (`usecases::flow_run::run_workspace`), with no transaction open during a call.
+///
+/// `touched` counts the records sent, `changed` those the tool answered, `skipped` those marked
+/// skipped, `failed` the runners stopped for the run (the tool unreachable) and the workspaces
+/// that failed.
+pub async fn run_flow_run(deps: &Deps, _now: OffsetDateTime) -> JobReport {
+    let job = Job::FlowRun;
+    let mut report = JobReport::default();
+    if deps.connectors.shop().is_none() {
+        return finish(job, report);
+    }
+    let kind = super::flow_run::TOOL_KIND;
+    for ws in netgsm_workspaces(deps, job, ACTIVE, kind, &mut report).await {
+        match super::flow_run::run_workspace(deps, ws).await {
+            Ok(r) => {
+                report.touched += r.sent;
+                report.changed += r.used;
+                report.skipped += r.skipped;
+                report.failed += r.stopped;
+            }
+            Err(e) => {
+                report.failed += 1;
+                step_failed(job, ws, None, &Failure::App(e));
+            }
         }
     }
     finish(job, report)

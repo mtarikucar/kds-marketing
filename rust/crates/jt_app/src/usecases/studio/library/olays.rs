@@ -242,6 +242,18 @@ pub async fn olay_create(d: &Deps, ctx: &Ctx, i: OlayCreateInput) -> Result<Olay
             summary(&olay),
         )?)
         .await?;
+    crate::usecases::flow::put_builtin(
+        r.as_mut(),
+        ctx,
+        "materials",
+        crate::usecases::flow::kind::OLAY,
+        &format!("olay:{}", olay.id),
+        &olay.title,
+        &olay.notes,
+        Some("/materials".into()),
+        serde_json::json!({"olay_id": olay.id, "starts_on": olay.starts_on.to_string(), "ends_on": olay.ends_on.to_string()}),
+    )
+    .await?;
     r.studio()
         .request_receipt(
             "studio.olay_create",

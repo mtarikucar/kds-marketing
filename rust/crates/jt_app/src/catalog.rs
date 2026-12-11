@@ -658,6 +658,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("flow.records", Exempt, "jeeta.flow.records", ("GET", "/api/flow/modules/{module_id}/records"), Read),
     twin("flow.emit", Exempt, "jeeta.flow.emit", ("POST", "/api/flow/records"), Write),
     twin("flow.ack", Exempt, "jeeta.flow.ack", ("POST", "/api/flow/receipts"), Write),
+    twin("flow.runner_set", Exempt, "jeeta.flow.runner_set", ("POST", "/api/flow/runners"), Write),
     // Lead distribution (leads spec §3.9): rules, rep profiles and the assignment log, for
     // `inbox.work` (`inbox.manage` for the rules, another member's profile and the backfill).
     twin("distribution.get", GateMode::Gated, "jeeta.distribution.get", ("GET", "/api/distribution"), Read),

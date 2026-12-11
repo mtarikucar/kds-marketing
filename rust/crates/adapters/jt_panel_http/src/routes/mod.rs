@@ -420,6 +420,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/flow/modules/{module_id}/records"),
     ("POST", "/api/flow/records"),
     ("POST", "/api/flow/receipts"),
+    ("POST", "/api/flow/runners"),
     ("GET", "/api/distribution"),
     ("PUT", "/api/distribution/rules"),
     ("PUT", "/api/distribution/reps/{user_id}"),
@@ -2254,6 +2255,7 @@ pub fn api_routes() -> Vec<ApiRoute> {
         ),
         api_route("POST", "/flow/records", "flow.emit", flow::emit),
         api_route("POST", "/flow/receipts", "flow.ack", flow::ack),
+        api_route("POST", "/flow/runners", "flow.runner_set", flow::runner_set),
         api_route(
             "GET",
             "/distribution",

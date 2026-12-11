@@ -2737,7 +2737,7 @@ fn built_credential(
             expires_at: None,
             scopes: Vec::new(),
         }),
-        (Provider::Mcp, "shop_mcp", CredentialInput::McpBearer { token, .. }) => {
+        (Provider::Mcp, "shop_mcp" | "tool_mcp", CredentialInput::McpBearer { token, .. }) => {
             Ok(Credential::Bearer { token })
         }
         _ => {
@@ -2817,7 +2817,10 @@ pub(crate) async fn probe_locked(
         .await?
         .ok_or_else(|| AppError::conflict("no credentials"))?;
     let credential = open_credential(deps, ws, &sealed)?;
-    if capability.kind_key == "mailbox" || capability.kind_key == "shop_mcp" {
+    if matches!(
+        capability.kind_key.as_str(),
+        "mailbox" | "shop_mcp" | "tool_mcp"
+    ) {
         sync_hosts_in(deps, ws, repos.as_mut()).await?;
     }
     if let Some(guard) = host_guard {

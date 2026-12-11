@@ -250,6 +250,29 @@ impl FlowRepo for PgTenantRepos {
             .collect())
     }
 
+    async fn produced_counts(
+        &mut self,
+        since: time::OffsetDateTime,
+    ) -> Result<Vec<WaitingCount>, AppError> {
+        let rows: Vec<(String, String, i64)> = sqlx::query_as(
+            "select producer, kind, count(*) as n from flow_records where workspace_id = $1 \
+             and created_at >= $2 group by producer, kind order by producer, kind",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(since)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "count flow records"))?;
+        Ok(rows
+            .into_iter()
+            .map(|(producer, kind, n)| WaitingCount {
+                producer,
+                kind,
+                count: u64::try_from(n).unwrap_or(0),
+            })
+            .collect())
+    }
+
     async fn produced(
         &mut self,
         producer: &str,

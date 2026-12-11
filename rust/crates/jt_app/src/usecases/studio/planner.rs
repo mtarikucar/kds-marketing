@@ -602,8 +602,54 @@ async fn plan_paid(
         )?;
         e.strategy_version_id = Some(frame.id.0);
         r.ledger().append(e).await?;
+        put_idea(
+            r,
+            ctx,
+            slot.id,
+            &hypotheses,
+            a.key.hypothesis_id,
+            p.scheduled_at,
+            json!({"lane": "paid", "channel": a.key.channel}),
+        )
+        .await?;
     }
     Ok(count)
+}
+
+/// Puts a planned slot down as the ideas module's idea record (the module graph): what the week
+/// will say, on which topic, when and where; the content studio works from it.
+pub(crate) async fn put_idea(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    slot_id: SlotId,
+    hypotheses: &[jt_strategy::Hypothesis],
+    hypothesis_id: jt_strategy::HypothesisId,
+    scheduled_at: OffsetDateTime,
+    extra: serde_json::Value,
+) -> Result<(), AppError> {
+    let h = hypotheses.iter().find(|h| h.id == hypothesis_id);
+    let title = h.map_or_else(|| "Haftanın içerik fikri".to_owned(), |h| h.title.clone());
+    let mut data = json!({
+        "slot_id": slot_id,
+        "hypothesis_id": hypothesis_id,
+        "scheduled_at": scheduled_at.format(&time::format_description::well_known::Rfc3339).ok(),
+        "metric": h.map(|h| h.metric.clone()),
+    });
+    if let (Some(d), serde_json::Value::Object(more)) = (data.as_object_mut(), extra) {
+        d.extend(more);
+    }
+    crate::usecases::flow::put_builtin(
+        r,
+        ctx,
+        crate::usecases::modules::IDEAS,
+        crate::usecases::flow::kind::IDEA,
+        &format!("slot:{}", slot_id.0),
+        &title,
+        h.map_or("", |h| h.angle.as_str()),
+        Some("/posts".into()),
+        data,
+    )
+    .await
 }
 
 /// The goal sentence of an area opened because an account went quiet.

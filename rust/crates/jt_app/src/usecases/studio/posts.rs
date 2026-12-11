@@ -852,6 +852,7 @@ pub(crate) async fn posts_propose_locked(
         .studio()
         .insert_slots(&format!("studio.package:{}", request.id), slots)
         .await?;
+    let hypotheses = r.hypotheses().list(frame.id).await?;
     let mut posts = Vec::new();
     for (post, slot) in planned.into_iter().zip(slots) {
         post.validate()
@@ -870,6 +871,16 @@ pub(crate) async fn posts_propose_locked(
         )?;
         e.strategy_version_id = Some(frame.id.0);
         r.ledger().append(e).await?;
+        super::planner::put_idea(
+            r,
+            ctx,
+            slot.id,
+            &hypotheses,
+            post.hypothesis_id,
+            post.publish_at,
+            json!({"lane": "organic", "capability_id": post.capability_id, "format": post.format, "subject": post.subject, "material_ids": post.material_ids}),
+        )
+        .await?;
         posts.push(post_out(post, slot, now));
     }
     let answered = PackageRequest {

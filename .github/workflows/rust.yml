@@ -572,8 +572,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Production deploy (jeetagrowth.com). Runs only for a push to design/jeeta-refinement, after every
-  # check above has passed, and ships that push's own release-artifact. The SSH key in
+  # Production deploy (jeetagrowth.com). Runs only for a push to design/jeeta-refinement and ships
+  # that push's own release-artifact as soon as it is built. It does NOT wait for this push's test
+  # jobs: the same change already passed them on its pull request, and the "Tested on its pull
+  # request" step refuses to deploy unless that pull request's Rust tests and checks were green.
+  # The push's own test run still completes and reports. The packager itself refuses a binary built
+  # with test features (rust-release-binary re-checks that in parallel). The SSH key in
   # JEETA_DEPLOY_SSH_KEY is bound on the host to rust/deploy/ci-deploy.sh (forced command), so it can
   # only ask for `status` or `deploy`; the host side runs /root/publish-prod.sh (rehearsal on a
   # database copy, verified backup, swap, readiness). Without that key it falls back to the
@@ -584,7 +588,11 @@ jobs:
   # revision that does not descend from the installed one. Redeploy: re-run this job. Roll back:
   # revert on the branch (CI deploys the revert), or run publish-prod.sh with the old release by hand.
   deploy-production:
-    needs: [rust-checks, rust-test, rust-production-build, rust-release-binary, panel, restore-drill, release-artifact]
+    needs: [release-artifact]
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/design/jeeta-refinement' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -675,6 +683,32 @@ jobs:
           else
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           fi
+
+      # Every change reaches this branch through a pull request whose Rust run tested it. Require
+      # that run's gating jobs green on the pull request's head; otherwise wait for this push's own.
+      - name: Tested on its pull request
+        if: steps.tip.outputs.deploy == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          pr=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == env.BRANCH)][0] | "\(.number) \(.head.sha)"')
+          if [ -z "$pr" ] || [ "$pr" = "null null" ]; then
+            echo "::error::$SHA did not come from a merged pull request into $BRANCH; not deploying without tests"; exit 1
+          fi
+          read -r number head <<<"$pr"
+          echo "Pull request #$number, head $head"
+          runs=$(gh api "repos/$REPO/commits/$head/check-runs?per_page=100" --jq '.check_runs[] | "\(.name)\t\(.conclusion)"')
+          missing=0
+          while IFS= read -r job; do
+            [ -n "$job" ] || continue
+            if ! grep -qxF "$job"$'\t'success <<<"$runs"; then
+              echo "::error::pull request #$number: '$job' is not green on $head"; missing=1
+            fi
+          done < <(printf '%s\n' "rust-checks" "rust-test (1)" "rust-test (2)" "rust-test (3)" "rust-production-build" "panel" "restore-drill")
+          [ "$missing" -eq 0 ]
+          echo "All required checks passed on pull request #$number"
 
       - uses: actions/download-artifact@v4
         if: steps.tip.outputs.deploy == 'true'
