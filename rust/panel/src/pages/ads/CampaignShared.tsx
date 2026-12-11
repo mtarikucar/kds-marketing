@@ -69,11 +69,15 @@ export function platforms(c: Campaign): Platform[] {
   if (!c.plan) return [];
   if (c.built && c.built.platform !== 'meta') return [c.built.platform];
   if (c.plan.placements === 'automatic') return ['facebook', 'instagram'];
+  const named = c.plan.placements.platforms;
+  // TikTok's and LinkedIn's own networks are theirs: the list names the platform.
+  if (named.some((p) => p === 'tiktok' || p === 'pangle' || p === 'global_app_bundle')) {
+    return ['tiktok'];
+  }
+  if (named.some((p) => p === 'linkedin' || p === 'linkedin_audience_network')) return ['linkedin'];
   // Messenger, Audience Network and Threads are Meta's too: the list names its two main surfaces.
-  const named = c.plan.placements.platforms.filter((p): p is 'facebook' | 'instagram' =>
-    p === 'facebook' || p === 'instagram',
-  );
-  return named.length ? named : ['facebook'];
+  const meta = named.filter((p): p is 'facebook' | 'instagram' => p === 'facebook' || p === 'instagram');
+  return meta.length ? meta : ['facebook'];
 }
 export function useAdsKey() {
   return ['ads', useSession().data?.current_workspace] as const;

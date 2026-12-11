@@ -156,7 +156,10 @@ async fn a_video_goes_up_as_the_page_and_its_ad_carries_it() {
     let sent = made(&r, &ad(spec)).await;
     assert_eq!(sent.query, "action=createInline");
     let post = &sent.body["creative"]["inlineContent"]["post"];
-    assert_eq!(post["content"], json!({"media": {"id": VIDEO, "title": "İzle"}}));
+    assert_eq!(
+        post["content"],
+        json!({"media": {"id": VIDEO, "title": "İzle"}})
+    );
     assert_eq!(post["contentCallToActionLabel"], "LEARN_MORE");
 }
 
@@ -272,11 +275,10 @@ async fn an_ad_without_a_link_has_no_button_and_what_linkedin_cannot_show_is_ref
             "not a LinkedIn post's URN",
         ),
     ] {
-        let e = r
-            .li
-            .create_creative(&cred(), &public(), &spec)
-            .await
-            .unwrap_err();
+        let e =
+            r.li.create_creative(&cred(), &public(), &spec)
+                .await
+                .unwrap_err();
         assert_eq!(reason(&e), expected);
     }
     assert!(r.mock.recorded().is_empty());
@@ -392,11 +394,10 @@ async fn each_goal_has_its_objective_optimization_cost_and_format() {
             "a LinkedIn video views campaign shows videos",
         ),
     ] {
-        let e = r
-            .li
-            .create_adset(&cred(), &public(), &spec)
-            .await
-            .unwrap_err();
+        let e =
+            r.li.create_adset(&cred(), &public(), &spec)
+                .await
+                .unwrap_err();
         assert_eq!(reason(&e), expected);
     }
     assert!(r.mock.recorded().is_empty());

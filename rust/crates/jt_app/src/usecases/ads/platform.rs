@@ -482,7 +482,12 @@ const TIKTOK: PlatformRules = PlatformRules {
         AdResult::VideoViews,
         AdResult::Conversions,
     ],
-    video_types: &["video/mp4", "video/quicktime", "video/mpeg", "video/x-msvideo"],
+    video_types: &[
+        "video/mp4",
+        "video/quicktime",
+        "video/mpeg",
+        "video/x-msvideo",
+    ],
     cards: (2, 35),
     positions: false,
     audience_more: false,
@@ -500,11 +505,15 @@ const TIKTOK: PlatformRules = PlatformRules {
 };
 
 /// X: a promoted-only post of the ads account's own X user that carries a website card (design
-/// §3.4). The ad is a text of at most 280 characters, and a card of one image and a title of at
-/// most 70 characters that leads to the website; a website card has no button, so there is no
-/// call to action, and a plan names no account. The post's text carries no link of its own: X
-/// takes a website card or a link in the post, not both. The image is a JPG or a PNG. The
-/// audience is the plan's countries. X's pages do not say that a campaign's total budget is
+/// §3.4) of one image, one video (an MP4, its cover the video's own) or a carousel of 2 to 6
+/// images and videos; or a post the account already published, promoted as it is. The ad is a
+/// text of at most 280 characters and a card title of at most 70 characters (required with
+/// media) that leads to the website; a website card has no button, so there is no call to
+/// action, and a plan names no account. The post's text carries no link of its own: X takes a
+/// website card or a link in the post, not both. The image is a JPG or a PNG. The campaign brings
+/// website clicks, reach, video views or engagement (a reach campaign counts its impressions: X
+/// gives no reach of a day by promoted post); an ad with media leads to a website. The audience
+/// is the plan's countries, on X itself. X's pages do not say that a campaign's total budget is
 /// never exceeded: `hard_budget_cap` is false, and Jeeta reads a running X campaign every
 /// fifteen minutes and pauses it itself when its budget is reached (B67). All read 2026-11-11
 /// from X's Ads API documentation.
@@ -533,18 +542,28 @@ const X: PlatformRules = PlatformRules {
     max_run_days: 90,
     hard_budget_cap: false,
     watch_minutes: 15,
-    formats: IMAGE_ONLY,
-    results: LINK_ONLY,
-    video_types: &[],
-    cards: (0, 0),
+    formats: &[
+        AdFormat::Image,
+        AdFormat::Video,
+        AdFormat::Carousel,
+        AdFormat::ExistingPost,
+    ],
+    results: &[
+        AdResult::LinkClick,
+        AdResult::Reach,
+        AdResult::VideoViews,
+        AdResult::PostEngagement,
+    ],
+    video_types: &["video/mp4"],
+    cards: (2, 6),
     positions: false,
     audience_more: false,
     bidding_and_schedule: false,
     platform_names: &[],
-    post_kinds: &[],
-    card_videos: false,
+    post_kinds: &["x"],
+    card_videos: true,
     card_links: false,
-    video_by_bytes: false,
+    video_by_bytes: true,
     card_headline: None,
     video_thumbnail: false,
     one_format: false,

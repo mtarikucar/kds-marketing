@@ -1018,7 +1018,14 @@ async fn the_days_are_each_ads_spend_in_minor_units_and_its_clicks() {
     );
     assert_eq!(
         param_json(&report, "metrics"),
-        json!(["spend", "impressions", "clicks", "reach", "video_watched_6s", "conversion"])
+        json!([
+            "spend",
+            "impressions",
+            "clicks",
+            "reach",
+            "video_watched_6s",
+            "conversion"
+        ])
     );
     assert_eq!(report.param("start_date"), Some("2026-11-12"));
     assert_eq!(report.param("end_date"), Some("2026-11-13"));

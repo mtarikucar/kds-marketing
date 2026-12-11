@@ -323,6 +323,7 @@ async fn an_adset_takes_each_goal_its_places_hours_and_caps() {
         ],
         devices: vec!["mobile".into()],
         bid_amount_minor: None,
+        ad_format: None,
         schedule: vec![AdHours {
             days: vec![1, 2, 3, 4, 5],
             start_minute: 540,

@@ -16,6 +16,12 @@ export type CampaignState =
   | 'declined';
 /** Where a Meta campaign's ads are shown. */
 export type MetaPlatform = 'facebook' | 'instagram' | 'messenger' | 'audience_network' | 'threads';
+/** Where a TikTok campaign's ads are shown. */
+export type TiktokPlatform = 'tiktok' | 'pangle' | 'global_app_bundle';
+/** Where a LinkedIn campaign's ads are shown. */
+export type LinkedinPlatform = 'linkedin' | 'linkedin_audience_network';
+/** A platform a plan's placements name (`jt_app::usecases::ads::platform`). */
+export type PlacementPlatform = MetaPlatform | TiktokPlatform | LinkedinPlatform;
 /** What the campaign list filters by: Meta's two main surfaces, or another ad platform. */
 export type Platform = 'facebook' | 'instagram' | 'google' | 'linkedin' | 'tiktok' | 'x';
 /** The ad platform a campaign's ad account is of (`jt_app::ports::ads::AdsPlatform`). */
@@ -127,7 +133,7 @@ export interface CampaignPlan {
     interests: { id: string; name: string }[];
     broad: boolean;
   };
-  placements: 'automatic' | { platforms: MetaPlatform[]; positions?: string[]; devices?: string[] };
+  placements: 'automatic' | { platforms: PlacementPlatform[]; positions?: string[]; devices?: string[] };
   bid?: { strategy: 'lowest_cost' | 'cost_cap' | 'bid_cap'; amount_minor?: number | null } | null;
   schedule?: { days: number[]; start_minute: number; end_minute: number }[];
   frequency?: { max_impressions: number; every_days: number } | null;

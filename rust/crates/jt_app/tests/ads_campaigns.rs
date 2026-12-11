@@ -2622,7 +2622,10 @@ async fn a_tiktok_campaign_runs_a_video_a_carousel_and_a_spark_ad() {
             event: PixelEvent::Purchase
         }
     );
-    assert_eq!(adset.placements, AdPlacements::Platforms(vec![AdPlatform::Tiktok]));
+    assert_eq!(
+        adset.placements,
+        AdPlacements::Platforms(vec![AdPlatform::Tiktok])
+    );
     assert_eq!((adset.audience.age_min, adset.audience.age_max), (25, 40));
     assert_eq!(adset.audience.genders, [AdGender::Female]);
     assert_eq!(adset.options.bid_amount_minor, Some(10_000));
@@ -3175,4 +3178,281 @@ async fn a_format_that_does_not_fit_its_campaign_or_platform_is_refused_naming_t
         0
     );
     assert_eq!(t.get(c.id).await.refused, 0);
+}
+
+/// LinkedIn runs one format per campaign, a carousel card's headline is at most 45 characters,
+/// and a video is uploaded as its bytes (LinkedIn takes no address to fetch it from); a video
+/// views campaign shows it.
+#[tokio::test]
+async fn a_linkedin_campaign_is_one_format_and_its_video_is_uploaded_as_bytes() {
+    let s = sponsored_world().await;
+    let a = agent(&s.t.w);
+    let c = s.t.open("sponsored-video", 50_000).await.unwrap();
+    let claim = ads::campaign_claim(
+        &s.t.w.d,
+        &a,
+        input(json!({"campaign_id":c.id,"expected_revision":c.revision})),
+    )
+    .await
+    .unwrap();
+    let submit = |key: &str, plan: Value| {
+        let d = &s.t.w.d;
+        let a = &a;
+        let body = json!({"campaign_id":c.id,"claim_token":claim.claim_token,
+            "request_key":key,"plan":plan});
+        async move { ads::plan_submit(d, a, input(body)).await }
+    };
+    let video = material_of(&s.t.w, b"\0\0\0\x18ftypmp42", "video/mp4", true).await;
+    let hypothesis = s.t.w.f.slot.chain.hypothesis_id;
+    let video_ad = json!({"name":"Video","format":"video","material_ids":[video],
+        "primary_text":"Yeni sezon başlıyor","call_to_action":"SIGN_UP",
+        "hypothesis_id":hypothesis});
+    let e = submit("li-mixed", s.plan(vec![video_ad.clone(), s.ad("Görsel")]))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused_field(&e),
+        (
+            "ads[1].format".into(),
+            "one_format_per_campaign_on_this_platform".into()
+        )
+    );
+    let carousel = json!({"name":"Kartlar","format":"carousel","primary_text":"Yeni sezon",
+        "cards":[{"material_id":s.t.image,"headline":"x".repeat(46)},
+                 {"material_id":s.t.image,"headline":"İkinci"}],
+        "call_to_action":"SIGN_UP","hypothesis_id":hypothesis});
+    let e = submit("li-card", s.plan(vec![carousel])).await.unwrap_err();
+    assert_eq!(
+        refused_field(&e),
+        (
+            "ads[0].cards[0].headline".into(),
+            "1_to_45_characters".into()
+        )
+    );
+    assert!(s.linkedin.calls().is_empty());
+
+    let mut plan = s.plan(vec![video_ad]);
+    plan["result"] = json!("video_views");
+    s.limits();
+    let x = &s.linkedin;
+    x.push_find_by_name(Ok(None));
+    x.push_create_campaign(Ok("li:512000001:group:9".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_adset(Ok("li:512000001:campaign:7".into()));
+    x.push_upload_video(Ok("urn:li:video:D4E10AQtest".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_creative(Ok("inline".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_ad(Ok("li:512000001:creative:1".into()));
+    for _ in 0..3 {
+        x.push_set_status(Ok(()));
+    }
+    let built = submit("li-video", plan).await.unwrap();
+    let b = built.built.as_ref().unwrap();
+    assert!(b.activated_at.is_some(), "{b:?}");
+    assert_eq!(b.ads[0].uploaded, ["video:urn:li:video:D4E10AQtest"]);
+    let calls = s.linkedin.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|c| matches!(c, ConnectorCall::UploadVideoFile { bytes, .. } if *bytes > 0)),
+        "{calls:?}"
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|c| matches!(c, ConnectorCall::UploadVideo { .. }))
+    );
+    use jt_app::ports::ads::AdFormat;
+    use jt_app::ports::connectors::{AdSetGoal, CreativeFormat};
+    let adset = calls
+        .iter()
+        .find_map(|c| match c {
+            ConnectorCall::CreateAdset { spec, .. } => Some(spec.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(adset.goal, AdSetGoal::ThruPlay);
+    assert_eq!(adset.options.ad_format, Some(AdFormat::Video));
+    let ad = calls
+        .iter()
+        .find_map(|c| match c {
+            ConnectorCall::CreateAd { spec, .. } => Some(spec.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        ad.creative.format,
+        CreativeFormat::Video {
+            video: "urn:li:video:D4E10AQtest".into(),
+            thumbnail: None
+        }
+    );
+}
+
+/// An X ad with media leads to a website and has a card title; a video is uploaded as its
+/// bytes; a published X post is promoted as it is, with no link.
+#[tokio::test]
+async fn an_x_campaign_shows_a_video_card_or_promotes_a_published_post() {
+    let mut t = ads_world().await;
+    let x = Arc::new(ScriptedConnector::new(Provider::X));
+    t.w.d.connectors = Arc::new(
+        ScriptedRegistry::new()
+            .with_connector(t.w.ads.clone())
+            .with_connector(x.clone()),
+    );
+    let account = connection(
+        &t.w,
+        "x_ads",
+        "18ce54d4x5t",
+        &["tweet.read", "ads.read", "ads.write"],
+    )
+    .await;
+    let a = agent(&t.w);
+    let c = t.open("x-formats", 60_000).await.unwrap();
+    let claim = ads::campaign_claim(
+        &t.w.d,
+        &a,
+        input(json!({"campaign_id":c.id,"expected_revision":c.revision})),
+    )
+    .await
+    .unwrap();
+    let submit = |key: &str, plan: Value| {
+        let d = &t.w.d;
+        let a = &a;
+        let body = json!({"campaign_id":c.id,"claim_token":claim.claim_token,
+            "request_key":key,"plan":plan});
+        async move { ads::plan_submit(d, a, input(body)).await }
+    };
+    let video = material_of(&t.w, b"\0\0\0\x18ftypmp42", "video/mp4", true).await;
+    let hypothesis = t.w.f.slot.chain.hypothesis_id;
+    let video_ad = json!({"name":"Video","format":"video","material_ids":[video],
+        "primary_text":"Yeni sezon başlıyor","headline":"Kayıtlar açık",
+        "hypothesis_id":hypothesis});
+    let plan = |result: &str, destination: Value, ads: Vec<Value>| {
+        json!({"ad_account":account,"result":result,"destination":destination,
+            "audience":{"countries":["TR"]},
+            "end_at":at(FIXED_NOW + Duration::days(7)),
+            "ads":ads,"summary":"İzlenme","audience_summary":"Türkiye'deki X kullanıcıları"})
+    };
+    let website = json!({"kind":"website","url":"https://ornek.example/kayit"});
+    let e = submit(
+        "x-nolink",
+        plan(
+            "video_views",
+            json!({"kind":"none"}),
+            vec![video_ad.clone()],
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        refused_field(&e),
+        (
+            "ads[0].format".into(),
+            "an_x_ad_with_media_leads_to_a_website".into()
+        )
+    );
+    let mut untitled = video_ad.clone();
+    untitled["headline"] = json!("");
+    let e = submit(
+        "x-untitled",
+        plan("video_views", website.clone(), vec![untitled]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        refused_field(&e),
+        ("ads[0].headline".into(), "required_on_this_platform".into())
+    );
+    // A published post is of the X account the ads account speaks as.
+    let poster = connection(&t.w, "x", "1700000000000000001", &["tweet.read"]).await;
+    let promoted = json!({"name":"Gönderi","format":"existing_post",
+        "source_post":{"account":poster,"post_id":"1822333526255120384"},
+        "hypothesis_id":hypothesis});
+    let mut wrong = promoted.clone();
+    wrong["source_post"]["account"] = json!(account);
+    x.push_account_limits(Ok(AdAccountLimits {
+        currency: "TRY".into(),
+        minor_unit_exponent: 2,
+        timezone: "Europe/Istanbul".into(),
+        min_daily_budget_minor: 0,
+        min_total_budget_minor: 0,
+    }));
+    let e = submit(
+        "x-wrong-post",
+        plan("reach", json!({"kind":"none"}), vec![wrong]),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        e.details["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(
+                |f| f["reason"] == "not_a_live_account_whose_posts_this_platform_runs"
+                    && f["takes"] == json!(["x"])
+            ),
+        "{e:?}"
+    );
+    assert!(x.calls().iter().all(|c| !matches!(
+        c,
+        ConnectorCall::CreateCampaign { .. } | ConnectorCall::UploadVideoFile { .. }
+    )));
+
+    x.push_account_limits(Ok(AdAccountLimits {
+        currency: "TRY".into(),
+        minor_unit_exponent: 2,
+        timezone: "Europe/Istanbul".into(),
+        min_daily_budget_minor: 0,
+        min_total_budget_minor: 0,
+    }));
+    x.push_find_by_name(Ok(None));
+    x.push_create_campaign(Ok("xa:18ce54d4x5t:campaign:hwtbm".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_adset(Ok("xa:18ce54d4x5t:line:8v7jo".into()));
+    x.push_upload_video(Ok("13_1880028106020515841".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_creative(Ok("card://1321554298900107264".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_ad(Ok("xa:18ce54d4x5t:ad:8v7jo:1".into()));
+    for _ in 0..3 {
+        x.push_set_status(Ok(()));
+    }
+    let built = submit("x-video", plan("video_views", website, vec![video_ad]))
+        .await
+        .unwrap();
+    let b = built.built.as_ref().unwrap();
+    assert!(b.activated_at.is_some(), "{b:?}");
+    assert_eq!(b.ads[0].uploaded, ["video:13_1880028106020515841"]);
+    use jt_app::ports::connectors::{AdObjective, CreativeFormat};
+    let calls = x.calls();
+    assert!(
+        calls
+            .iter()
+            .any(|c| matches!(c, ConnectorCall::UploadVideoFile { .. }))
+    );
+    let campaign = calls
+        .iter()
+        .find_map(|c| match c {
+            ConnectorCall::CreateCampaign { spec, .. } => Some(spec.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(campaign.objective, AdObjective::VideoViews);
+    let ad = calls
+        .iter()
+        .find_map(|c| match c {
+            ConnectorCall::CreateAd { spec, .. } => Some(spec.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        ad.creative.format,
+        CreativeFormat::Video {
+            video: "13_1880028106020515841".into(),
+            thumbnail: None
+        }
+    );
 }

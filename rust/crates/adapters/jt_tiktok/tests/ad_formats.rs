@@ -60,8 +60,10 @@ fn enabled(r: &Rig) {
     r.mock.on(
         "GET",
         &path("advertiser/info"),
-        data(json!({"list": [{"advertiser_id": ADVERTISER, "status": "STATUS_ENABLE",
-            "currency": "TRY", "timezone": "Etc/GMT-3"}]})),
+        data(
+            json!({"list": [{"advertiser_id": ADVERTISER, "status": "STATUS_ENABLE",
+            "currency": "TRY", "timezone": "Etc/GMT-3"}]}),
+        ),
     );
 }
 
@@ -99,8 +101,10 @@ fn script_identity(r: &Rig) {
     r.mock.on(
         "GET",
         &path("identity/get"),
-        data(json!({"identity_list": [{"identity_id": "tt-user-1", "identity_type": "TT_USER",
-            "can_push_video": true, "available_status": "AVAILABLE"}]})),
+        data(
+            json!({"identity_list": [{"identity_id": "tt-user-1", "identity_type": "TT_USER",
+            "can_push_video": true, "available_status": "AVAILABLE"}]}),
+        ),
     );
     r.mock.on(
         "POST",
@@ -212,8 +216,10 @@ async fn a_carousel_shows_every_image_with_music_and_a_spark_ad_runs_the_post() 
     r.mock.on(
         "GET",
         &path("file/image/ad/info"),
-        data(json!({"list": [{"image_id": "img-a", "is_carousel_usable": true},
-            {"image_id": "img-b", "is_carousel_usable": true}]})),
+        data(
+            json!({"list": [{"image_id": "img-a", "is_carousel_usable": true},
+            {"image_id": "img-b", "is_carousel_usable": true}]}),
+        ),
     );
     r.mock.on(
         "GET",
@@ -295,7 +301,10 @@ async fn an_ad_without_a_link_has_no_button_and_what_tiktok_cannot_show_is_refus
             "a TikTok carousel shows images only",
         ),
         (spark_with_text, "a Spark Ad says what its post says"),
-        (buttonless, "a TikTok ad without a link has no call to action"),
+        (
+            buttonless,
+            "a TikTok ad without a link has no call to action",
+        ),
         (
             creative(CreativeFormat::ExistingPost {
                 instagram_media_id: None,
@@ -305,11 +314,10 @@ async fn an_ad_without_a_link_has_no_button_and_what_tiktok_cannot_show_is_refus
             "a TikTok post's id is its number",
         ),
     ] {
-        let e = r
-            .tt
-            .create_creative(&cred(), &public(), &spec)
-            .await
-            .unwrap_err();
+        let e =
+            r.tt.create_creative(&cred(), &public(), &spec)
+                .await
+                .unwrap_err();
         assert_eq!(reason(&e), expected);
     }
     assert!(r.mock.recorded().is_empty());
@@ -345,8 +353,10 @@ fn script_adgroup(r: &Rig) {
     r.mock.on(
         "GET",
         &path("tool/region"),
-        data(json!({"region_info": [{"location_id": "298795", "region_code": "TR",
-            "level": "COUNTRY"}]})),
+        data(
+            json!({"region_info": [{"location_id": "298795", "region_code": "TR",
+            "level": "COUNTRY"}]}),
+        ),
     );
     r.mock.on(
         "POST",
@@ -430,6 +440,7 @@ async fn apps_a_cap_hours_and_a_frequency_cap_go_on_the_ad_group() {
             end_minute: 600,
         }],
         frequency: Some((3, 7)),
+        ad_format: None,
     };
     r.tt.create_adset(&cred(), &public(), &spec).await.unwrap();
     let body = r.mock.request("POST", &path("adgroup/create")).json();

@@ -999,10 +999,7 @@ pub(crate) async fn upload_video(
                     token,
                     &advertiser,
                     &["file", "video", "ad", "search"],
-                    &[(
-                        "filtering",
-                        encoded(&json!({"file_names": [file_name]})),
-                    )],
+                    &[("filtering", encoded(&json!({"file_names": [file_name]})))],
                 )
                 .await
             else {
@@ -1164,7 +1161,10 @@ fn parts(spec: &CreativeSpec) -> Result<Parts<'_>, ConnectorError> {
         }
         CreativeFormat::Video { video, thumbnail } => Media::Video {
             video: held(Some(video), "video")?,
-            cover: thumbnail.as_deref().map(str::trim).filter(|t| !t.is_empty()),
+            cover: thumbnail
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty()),
         },
         CreativeFormat::ExistingPost { post_id, .. } => {
             let item = held(post_id.as_deref(), "TikTok post")?;
@@ -1688,8 +1688,14 @@ pub(crate) async fn ad_days(
                     ("dimensions", encoded(&json!(["ad_id", "stat_time_day"]))),
                     (
                         "metrics",
-                        encoded(&json!(["spend", "impressions", "clicks", "reach",
-                            "video_watched_6s", "conversion"])),
+                        encoded(&json!([
+                            "spend",
+                            "impressions",
+                            "clicks",
+                            "reach",
+                            "video_watched_6s",
+                            "conversion"
+                        ])),
                     ),
                     ("start_date", day(from)?),
                     ("end_date", day(to)?),

@@ -311,6 +311,14 @@ pub(crate) fn ad_fits(
     if ad.format == AdFormat::ExistingPost && p.result == AdResult::LeadForm {
         return wrong("format", "not_with_a_lead_form");
     }
+    if rules.platform == AdsPlatform::X && ad.format != AdFormat::ExistingPost {
+        if p.destination == Destination::NoLink {
+            return wrong("format", "an_x_ad_with_media_leads_to_a_website");
+        }
+        if ad.headline.trim().is_empty() {
+            return wrong("headline", "required_on_this_platform");
+        }
+    }
     if rules.one_format && p.ads.first().is_some_and(|first| first.format != ad.format) {
         return wrong("format", "one_format_per_campaign_on_this_platform");
     }
@@ -826,18 +834,13 @@ pub(crate) async fn ad_findings(
                     .map(|id| (id, false, format!("{at}.thumbnail"))),
             );
         }
-        AdFormat::Carousel => uploads.extend(
-            ad.cards
-                .iter()
-                .enumerate()
-                .map(|(n, c)| {
-                    (
-                        c.material_id,
-                        rules.card_videos,
-                        format!("{at}.cards[{n}].material_id"),
-                    )
-                }),
-        ),
+        AdFormat::Carousel => uploads.extend(ad.cards.iter().enumerate().map(|(n, c)| {
+            (
+                c.material_id,
+                rules.card_videos,
+                format!("{at}.cards[{n}].material_id"),
+            )
+        })),
         AdFormat::ExistingPost => {}
     }
     for (id, video_ok, field) in uploads {
@@ -1242,34 +1245,34 @@ pub(crate) fn ad_schema() -> Value {
     let uuid = json!({"type":"string","format":"uuid"});
     json!({"type":"object","additionalProperties":false,
         "required":["name","hypothesis_id"],
-        "description":"What an ad carries is its platform's: the campaign's `platforms` (jeeta.ads.campaign_get) say which of these fields the platform of the plan's ad account takes, which formats and results, and how long each text may be. Leave out what it does not take: a field given anyway is refused (field_not_for_this_platform). Meta: page and a format (image: material_ids, primary_text, headline, call_to_action; video: material_ids of one MP4, optional thumbnail, primary_text, optional headline; carousel: cards; existing_post: source_post only, optional call_to_action), description and instagram optional. Google: headlines and descriptions only.",
+        "description":"What an ad carries is its platform's: the campaign's `platforms` (jeeta.ads.campaign_get) say which of these fields the platform of the plan's ad account takes, which formats and results, and how long each text may be. Leave out what it does not take: a field given anyway is refused (field_not_for_this_platform). Meta: page and a format (image: material_ids, primary_text, headline, call_to_action; video: material_ids of one MP4, optional thumbnail, primary_text, optional headline; carousel: cards; existing_post: source_post only, optional call_to_action), description and instagram optional. TikTok: no page and no headline; image (TikTok itself only), video (optional thumbnail), carousel of 2 to 35 images without card texts, existing_post = a Spark Ad of a TikTok video. LinkedIn: one format per campaign; image, video, carousel (cards of 2 to 10 images with headlines of at most 45 characters and their own link), existing_post = a post of the LinkedIn page. X: no call to action; every ad but an existing post has a headline (the card title) and leads to a website; carousel of 2 to 6 images or videos without card texts; existing_post = a published X post, promoted as it is. Google: headlines and descriptions only.",
         "properties":{
             "name":{"type":"string","minLength":1,"maxLength":MAX_AD_NAME},
             "format":{"type":"string","enum":["image","video","carousel","existing_post"],
-                "description":"image when left out. Meta takes all four; the other platforms image only."},
+                "description":"image when left out. Meta, TikTok, LinkedIn and X take all four; Google search ads image only (none: headlines and descriptions)."},
             "material_ids":{"type":"array","items":uuid,"maxItems":1,
-                "description":"One material of the library that may be shared: an image for an image ad, an MP4 video for a video ad."},
+                "description":"One material of the library that may be shared: an image for an image ad, a video for a video ad (MP4; TikTok also MOV, MPEG, AVI)."},
             "thumbnail":{"type":["string","null"],"format":"uuid",
-                "description":"A video ad's cover image material; Meta picks a frame when left out."},
-            "cards":{"type":"array","minItems":2,"maxItems":10,"description":"A carousel's cards (Meta: 2 to 10).",
+                "description":"A video ad's cover image material (Meta, TikTok); the platform picks a frame when left out. LinkedIn and X take none."},
+            "cards":{"type":"array","minItems":2,"maxItems":35,"description":"A carousel's cards (Meta 2 to 10, image or video; TikTok 2 to 35 images; LinkedIn 2 to 10 images; X 2 to 6 images or videos). A card's headline is empty where the platform takes none (TikTok, X).",
                 "items":{"type":"object","additionalProperties":false,"required":["material_id","headline"],
                     "properties":{"material_id":uuid,
-                        "headline":{"type":"string","minLength":1,"maxLength":longest(|r| r.headline)},
+                        "headline":{"type":"string","maxLength":longest(|r| r.headline)},
                         "description":{"type":["string","null"],"maxLength":longest(|r| r.description)},
                         "url":{"type":["string","null"],"format":"uri","pattern":"^https://",
-                            "description":"This card's link; the campaign's website when left out."}}}},
+                            "description":"This card's link (Meta, LinkedIn); the campaign's website when left out."}}}},
             "source_post":{"type":["object","null"],"additionalProperties":false,
                 "required":["account","post_id"],
-                "description":"An existing_post ad's post: a photo, video, carousel or Reel the account already published, run as the ad (Meta's 'use existing post'). Its texts are the post's own: leave primary_text, headline and description out.",
+                "description":"An existing_post ad's post, run as the ad: on Meta a photo, video, carousel or Reel of an instagram or facebook_page account; on TikTok a video of a tiktok account (Spark Ad); on LinkedIn a post of a linkedin_page; on X a post of an x account. Its texts are the post's own: leave primary_text, headline and description out.",
                 "properties":{"account":{"type":"string","format":"uuid",
-                        "description":"The instagram or facebook_page capability that published it."},
-                    "post_id":{"type":"string","pattern":"^[0-9_]{1,64}$",
-                        "description":"The post's id as jeeta.social.own_posts lists it."}}},
+                        "description":"The capability that published it (instagram, facebook_page, tiktok, linkedin_page or x)."},
+                    "post_id":{"type":"string","pattern":"^[A-Za-z0-9_:-]{1,100}$",
+                        "description":"The post's id as jeeta.social.own_posts lists it (a LinkedIn post's URN, e.g. urn:li:share:123)."}}},
             "primary_text":{"type":"string","maxLength":longest(|r| r.primary_text)},
             "headline":{"type":"string","maxLength":longest(|r| r.headline)},
             "description":{"type":["string","null"],"maxLength":longest(|r| r.description)},
             "call_to_action":{"type":"string","enum":platform::META_CALLS_TO_ACTION,
-                "description":"Required on Meta for a website or lead form ad (optional for an existing post); left out for a messages campaign (the app is the button) and for an ad with no link."},
+                "description":"Required for a website or lead form ad where the platform has buttons (Meta, TikTok, LinkedIn; optional for a Meta existing post); left out on X, for a messages campaign (the app is the button) and for an ad with no link. The platform's own list is in its rules."},
             "page":{"type":["string","null"],"format":"uuid",
                 "description":"The capability of the account the ad speaks as: a Facebook Page on Meta."},
             "instagram":{"type":["string","null"],"format":"uuid"},
@@ -1287,15 +1290,15 @@ pub(crate) fn plan_schema() -> Value {
         "required":["ad_account","result","destination","audience","end_at","ads","summary","audience_summary"],
         "properties":{
             "ad_account":{"type":"string","format":"uuid",
-                "description":"The ad account capability the campaign runs on (jeeta.capability.list, group ads). Its kind is the campaign's platform: meta_ads, google_ads."},
+                "description":"The ad account capability the campaign runs on (jeeta.capability.list, group ads). Its kind is the campaign's platform: meta_ads, tiktok_ads, linkedin_ads, x_ads, google_ads."},
             "result":{"type":"string","enum":["link_click","lead_form","reach","video_views","post_engagement","messages","conversions"],
-                "description":"What the campaign is for and counts as its result. Every platform takes link_click; the others are Meta's: lead_form (a lead_form destination), conversions (a website with conversion), reach and post_engagement (a website or none), video_views (a website or none; video or existing_post ads only), messages (a messages destination)."},
+                "description":"What the campaign is for and counts as its result. Every platform takes link_click. reach and video_views (video or existing_post ads only): Meta, TikTok, LinkedIn, X. post_engagement: Meta, LinkedIn, X. conversions (a website with conversion): Meta, TikTok. lead_form (a lead_form destination) and messages (a messages destination): Meta. reach, video_views and post_engagement lead to a website or nowhere."},
             "destination":{"oneOf":[
                 {"type":"object","additionalProperties":false,"required":["kind","url"],
                  "properties":{"kind":{"const":"website"},"url":https,
                     "conversion":{"type":["object","null"],"additionalProperties":false,
                         "required":["pixel_id","event"],
-                        "description":"For a conversions campaign: the Meta pixel and the website event counted.",
+                        "description":"For a conversions campaign: the platform's pixel (Meta or TikTok) and the website event counted.",
                         "properties":{"pixel_id":{"type":"string","pattern":"^[0-9]{1,32}$"},
                             "event":{"type":"string","enum":["PURCHASE","LEAD","COMPLETE_REGISTRATION","ADD_TO_CART","INITIATED_CHECKOUT","ADD_PAYMENT_INFO","ADD_TO_WISHLIST","CONTENT_VIEW","SEARCH"]}}}}},
                 {"type":"object","additionalProperties":false,"required":["kind","page","apps"],
@@ -1323,11 +1326,11 @@ pub(crate) fn plan_schema() -> Value {
                     "regions":{"type":"array","items":{"type":"string"},"description":"Meta only."},
                     "cities":{"type":"array","items":{"type":"string"},"description":"Meta only."},
                     "age_min":{"type":"integer","minimum":18,"maximum":65,
-                        "description":"18 when left out. Google search ads take no age range: leave it out."},
+                        "description":"18 when left out. Meta and TikTok take an age range; leave it out elsewhere."},
                     "age_max":{"type":"integer","minimum":18,"maximum":65,
                         "description":"65 when left out."},
                     "genders":{"type":"array","items":{"type":"integer","enum":[1,2]},
-                        "description":"1 men, 2 women; empty: everybody. Not on Google."},
+                        "description":"1 men, 2 women; empty: everybody. Meta and TikTok only."},
                     "interests":{"type":"array","maxItems":25,"description":"Meta only.","items":{"type":"object",
                         "additionalProperties":false,"required":["id","name"],
                         "properties":{"id":{"type":"string"},"name":{"type":"string"}}}},
@@ -1350,20 +1353,20 @@ pub(crate) fn plan_schema() -> Value {
                     "custom_audiences":{"type":"array","items":{"type":"string","pattern":"^[0-9]+$"},
                         "description":"Meta only: the ad account's custom or lookalike audience ids."},
                     "excluded_custom_audiences":{"type":"array","items":{"type":"string","pattern":"^[0-9]+$"},"description":"Meta only."}}},
-            "placements":{"description":"automatic when left out; naming platforms, positions and devices is Meta's.","oneOf":[{"const":"automatic"},
+            "placements":{"description":"automatic when left out. Platforms: Meta (facebook, instagram, messenger, audience_network; with positions and devices), TikTok (tiktok, pangle, global_app_bundle), LinkedIn (linkedin, linkedin_audience_network).","oneOf":[{"const":"automatic"},
                 {"type":"object","additionalProperties":false,"required":["platforms"],
                  "properties":{"platforms":{"type":"array","minItems":1,
-                    "items":{"type":"string","enum":platform::META_PLATFORMS}},
-                    "positions":{"type":"array","description":"Narrower places, each of a platform named in platforms; empty: all of them.",
+                    "items":{"type":"string","enum":platform::META_PLATFORMS.iter().chain(platform::TIKTOK_PLATFORMS).chain(platform::LINKEDIN_PLATFORMS).collect::<Vec<_>>()}},
+                    "positions":{"type":"array","description":"Meta only: narrower places, each of a platform named in platforms; empty: all of them.",
                         "items":{"type":"string","enum":platform::META_POSITIONS.iter().map(|(n, ..)| *n).collect::<Vec<_>>()}},
                     "devices":{"type":"array","items":{"type":"string","enum":["mobile","desktop"]}}}}]},
             "bid":{"type":["object","null"],"additionalProperties":false,"required":["strategy"],
-                "description":"Meta only. lowest_cost when left out.",
+                "description":"Meta and TikTok. lowest_cost when left out.",
                 "properties":{"strategy":{"type":"string","enum":["lowest_cost","cost_cap","bid_cap"]},
                     "amount_minor":{"type":["integer","null"],"minimum":1,
                         "description":"The cap in minor units, for cost_cap and bid_cap."}}},
             "schedule":{"type":"array","maxItems":28,
-                "description":"Meta only: the hours of the week the ads run, in the ad account's time zone; all the time when empty. Only with the lowest_cost bid.",
+                "description":"Meta and TikTok: the hours of the week the ads run, in the ad account's time zone; all the time when empty. Only with the lowest_cost bid.",
                 "items":{"type":"object","additionalProperties":false,"required":["days","start_minute","end_minute"],
                     "properties":{"days":{"type":"array","minItems":1,"items":{"type":"integer","minimum":0,"maximum":6},
                             "description":"0 Sunday to 6 Saturday."},
@@ -1371,7 +1374,7 @@ pub(crate) fn plan_schema() -> Value {
                         "end_minute":{"type":"integer","minimum":60,"maximum":1440,"multipleOf":60}}}},
             "frequency":{"type":["object","null"],"additionalProperties":false,
                 "required":["max_impressions","every_days"],
-                "description":"Meta reach campaigns only: at most max_impressions per person every every_days days.",
+                "description":"Reach campaigns on Meta and TikTok (TikTok: every_days 1 to 30): at most max_impressions per person every every_days days.",
                 "properties":{"max_impressions":{"type":"integer","minimum":1,"maximum":90},
                     "every_days":{"type":"integer","minimum":1,"maximum":90}}},
             "keywords":list_schema(|r| r.keywords,

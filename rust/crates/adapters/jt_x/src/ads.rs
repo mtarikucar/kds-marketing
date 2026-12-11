@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use jt_app::ports::connectors::{
     AdAccountLimits, AdDay, AdLevel, AdObjective, AdSetGoal, AdSetSpec, AdSpec, AdStatus, Asset,
-    CampaignProviderState, CampaignSpec, CreativeAction, CreativeSpec, ProviderAd,
+    CampaignProviderState, CampaignSpec, CreativeAction, CreativeFormat, CreativeSpec, ProviderAd,
     ProviderAdStatus,
 };
 use jt_connector::{ConnectorError, Credential, ProbeResult};
@@ -519,11 +519,7 @@ pub(crate) async fn create_campaign(
     spec: &CampaignSpec,
 ) -> Result<String, ConnectorError> {
     let account = account_of(public)?;
-    if spec.objective != AdObjective::Traffic {
-        return Err(ConnectorError::permanent(
-            "an X campaign here brings visits to a website only",
-        ));
-    }
+    objective(spec.objective)?;
     let token = token_of(cred, "create a campaign")?;
     let facts = c.ad_account(token, &account).await?;
     let budget = micros(spec.lifetime_budget_minor, exponent(&facts.currency)?)?;
@@ -542,6 +538,21 @@ pub(crate) async fn create_campaign(
         )
         .await?;
     created(&answer["data"]["id"]).map(|id| campaign_id(&account, &id))
+}
+
+/// X's line item objective and goal for `objective`.
+pub(crate) fn objective(
+    objective: AdObjective,
+) -> Result<(&'static str, &'static str), ConnectorError> {
+    match objective {
+        AdObjective::Traffic => Ok(("WEBSITE_CLICKS", "LINK_CLICKS")),
+        AdObjective::Reach => Ok(("REACH", "MAX_REACH")),
+        AdObjective::VideoViews => Ok(("VIDEO_VIEWS", "VIDEO_VIEW")),
+        AdObjective::PostEngagement => Ok(("ENGAGEMENTS", "ENGAGEMENT")),
+        _ => Err(ConnectorError::permanent(
+            "an X campaign here brings visits, reach, video views or engagement",
+        )),
+    }
 }
 
 /// The id X gave what it just created; `Unknown` without a valid one (the object may well
@@ -588,11 +599,13 @@ pub(crate) async fn create_adset(
 ) -> Result<String, ConnectorError> {
     let account = account_of(public)?;
     let campaign = owned_campaign(&spec.campaign_id, &account)?;
-    if spec.goal != AdSetGoal::LinkClicks {
-        return Err(ConnectorError::permanent(
-            "an X campaign here brings visits to a website only",
-        ));
-    }
+    let (line_objective, goal) = objective(match spec.goal {
+        AdSetGoal::LinkClicks => AdObjective::Traffic,
+        AdSetGoal::Reach => AdObjective::Reach,
+        AdSetGoal::ThruPlay => AdObjective::VideoViews,
+        AdSetGoal::PostEngagement => AdObjective::PostEngagement,
+        _ => AdObjective::Leads,
+    })?;
     if spec.audience.countries.is_empty() {
         return Err(ConnectorError::permanent(
             "an X line item needs its countries",
@@ -629,16 +642,16 @@ pub(crate) async fn create_adset(
                     &[
                         ("campaign_id", campaign),
                         ("name", &spec.name),
-                        ("objective", "WEBSITE_CLICKS"),
+                        ("objective", line_objective),
                         ("product_type", "PROMOTED_TWEETS"),
                         // X itself only: what was planned and checked is what runs.
                         ("placements", "ALL_ON_TWITTER"),
                         ("start_time", &moment(spec.start_at)?),
                         ("end_time", &moment(spec.end_at)?),
                         ("total_budget_amount_local_micro", &budget),
-                        // X bids by itself for clicks on the link.
+                        // X bids by itself for the most of the campaign's result.
                         ("bid_strategy", "AUTO"),
-                        ("goal", "LINK_CLICKS"),
+                        ("goal", goal),
                         ("entity_status", "PAUSED"),
                     ],
                 )
@@ -742,6 +755,94 @@ pub(crate) async fn upload_image(
         .unwrap_or(key))
 }
 
+/// The size of each segment of a chunked video upload.
+const SEGMENT_BYTES: usize = 4 * 1024 * 1024;
+
+/// The largest video of an X ad (an amplify video: 1 GB).
+const MAX_VIDEO_BYTES: usize = 1024 * 1024 * 1024;
+
+/// The ad's video: uploaded in segments as an amplify video (`initialize`, an `append` for each
+/// segment, `finalize`), then added to the ads account's media library, where a card takes its
+/// media from. Its media key. X processes the video after the upload; a card or post that names
+/// it before X is done is refused, and the build tries again.
+pub(crate) async fn upload_video_file(
+    c: &XConnector,
+    cred: &Credential,
+    public: &Value,
+    bytes: &[u8],
+    name: &str,
+) -> Result<String, ConnectorError> {
+    let account = account_of(public)?;
+    if bytes.is_empty() || bytes.len() > MAX_VIDEO_BYTES {
+        return Err(ConnectorError::permanent("an X ad video is at most 1 GB"));
+    }
+    let token = token_of(cred, "upload an ad video")?;
+    let facts = c.ad_account(token, &account).await?;
+    let mut init = json!({"media_type": "video/mp4", "total_bytes": bytes.len(),
+        "media_category": "amplify_video"});
+    if !facts.own {
+        init["additional_owners"] = json!([facts.speaker]);
+    }
+    let started = c
+        .call(
+            Method::POST,
+            c.upload_url(&["2", "media", "upload", "initialize"]),
+            Auth::Bearer(token),
+            &Body::Json(init),
+            Endpoint::Api,
+        )
+        .await?;
+    let id = text(&started["data"]["id"])
+        .filter(|id| digits(id))
+        .ok_or_else(|| ConnectorError::unknown("accepted response lacks a media id"))?;
+    for (index, segment) in bytes.chunks(SEGMENT_BYTES).enumerate() {
+        c.call(
+            Method::POST,
+            c.upload_url(&["2", "media", "upload", &id, "append"]),
+            Auth::Bearer(token),
+            &Body::Segment {
+                bytes: segment,
+                index,
+            },
+            Endpoint::Api,
+        )
+        .await?;
+    }
+    let done = c
+        .call(
+            Method::POST,
+            c.upload_url(&["2", "media", "upload", &id, "finalize"]),
+            Auth::Bearer(token),
+            &Body::Empty,
+            Endpoint::Api,
+        )
+        .await?;
+    let data = &done["data"];
+    if data["processing_info"]["state"].as_str() == Some("failed") {
+        return Err(ConnectorError::permanent("X could not process the video"));
+    }
+    let key = text(&data["media_key"])
+        // A video's media key is its media id behind `13_`.
+        .unwrap_or_else(|| format!("13_{id}"));
+    if !media_key(&key) {
+        return Err(ConnectorError::unknown(
+            "accepted response lacks a media key",
+        ));
+    }
+    let library_name: String = name.chars().take(MAX_LIBRARY_NAME_CHARS).collect();
+    let added = c
+        .ads(
+            Method::POST,
+            token,
+            &["accounts", &account, "media_library"],
+            &[("media_key", &key), ("name", &library_name)],
+        )
+        .await?;
+    Ok(text(&added["data"]["media_key"])
+        .filter(|held| media_key(held))
+        .unwrap_or(key))
+}
+
 /// Whether `text` is a media key: a number, an underscore, a number.
 fn media_key(text: &str) -> bool {
     matches!(text.split_once('_'), Some((kind, id)) if digits(kind) && digits(id))
@@ -755,22 +856,78 @@ fn card_uri(value: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// What an X ad is made of, once its parts are held: the image, the post's text, the card's
-/// title and the address. An X website card has no button.
+/// What an X ad shows.
+enum Media<'a> {
+    /// One image or video (its media key).
+    One(&'a str),
+    /// A carousel of 2 to 6 images or videos.
+    Swipe(Vec<&'a str>),
+    /// A post the account already published, promoted as it is.
+    Post(&'a str),
+}
+
+/// The most media of an X carousel.
+const MAX_CAROUSEL_MEDIA: usize = 6;
+
+/// What an X ad is made of, once its parts are held: what it shows, the post's text, the card's
+/// title and the address (none for a published post). An X website card has no button.
 struct Parts<'a> {
-    image: &'a str,
+    media: Media<'a>,
     text: &'a str,
     title: &'a str,
     url: &'a str,
 }
 
-/// The parts of `spec` as an X website card ad takes them; `Permanent` for one it cannot show.
+/// A media key `what` holds; `Permanent` without one.
+fn key<'a>(held: Option<&'a str>, what: &str) -> Result<&'a str, ConnectorError> {
+    held.filter(|key| media_key(key))
+        .ok_or_else(|| ConnectorError::permanent(format!("an X ad needs its {what}")))
+}
+
+/// The parts of `spec` as an X ad takes them; `Permanent` for one it cannot show.
 fn parts(spec: &CreativeSpec) -> Result<Parts<'_>, ConnectorError> {
-    let image = spec
-        .image
-        .as_deref()
-        .filter(|key| media_key(key))
-        .ok_or_else(|| ConnectorError::permanent("an X ad needs its image"))?;
+    if let CreativeFormat::ExistingPost { post_id, .. } = &spec.format {
+        let post = post_id
+            .as_deref()
+            .filter(|id| digits(id))
+            .ok_or_else(|| ConnectorError::permanent("an X post's id is its number"))?;
+        if !spec.primary_text.trim().is_empty() || !spec.headline.trim().is_empty() {
+            return Err(ConnectorError::permanent(
+                "a promoted X post says what it says",
+            ));
+        }
+        return Ok(Parts {
+            media: Media::Post(post),
+            text: "",
+            title: "",
+            url: "",
+        });
+    }
+    let media = match &spec.format {
+        CreativeFormat::Image => Media::One(key(spec.image.as_deref(), "image")?),
+        CreativeFormat::Video { video, thumbnail } => {
+            if thumbnail.is_some() {
+                return Err(ConnectorError::permanent(
+                    "an X video ad's cover is the video's own",
+                ));
+            }
+            Media::One(key(Some(video), "video")?)
+        }
+        CreativeFormat::Carousel { cards } => {
+            if !(2..=MAX_CAROUSEL_MEDIA).contains(&cards.len()) {
+                return Err(ConnectorError::permanent(
+                    "an X carousel shows 2 to 6 images or videos",
+                ));
+            }
+            Media::Swipe(
+                cards
+                    .iter()
+                    .map(|card| key(card.video.as_deref().or(card.image.as_deref()), "media"))
+                    .collect::<Result<_, _>>()?,
+            )
+        }
+        CreativeFormat::ExistingPost { .. } => unreachable!("answered above"),
+    };
     let CreativeAction::Link { url } = &spec.action else {
         return Err(ConnectorError::permanent("an X ad here leads to a website"));
     };
@@ -798,14 +955,18 @@ fn parts(spec: &CreativeSpec) -> Result<Parts<'_>, ConnectorError> {
         ));
     }
     Ok(Parts {
-        image,
+        media,
         text,
         title,
         url: url.as_str(),
     })
 }
 
-/// The creative: a website card of the ad's image, its title and its address.
+/// What the creative step answers for a published post: there is no card to make.
+pub(crate) const PROMOTED_POST: &str = "post";
+
+/// The creative: a website card of the ad's image or video (or a carousel of them), its title
+/// and its address; nothing for a published post, which is promoted as it is.
 pub(crate) async fn create_creative(
     c: &XConnector,
     cred: &Credential,
@@ -814,6 +975,11 @@ pub(crate) async fn create_creative(
 ) -> Result<String, ConnectorError> {
     let account = account_of(public)?;
     let parts = parts(spec)?;
+    let media = match &parts.media {
+        Media::Post(_) => return Ok(PROMOTED_POST.to_owned()),
+        Media::One(key) => json!({"type": "MEDIA", "media_key": key}),
+        Media::Swipe(keys) => json!({"type": "SWIPEABLE_MEDIA", "media_keys": keys}),
+    };
     let token = token_of(cred, "create a card")?;
     let answer = c
         .call(
@@ -823,7 +989,7 @@ pub(crate) async fn create_creative(
             &Body::Json(json!({
                 "name": spec.name,
                 "components": [
-                    {"type": "MEDIA", "media_key": parts.image},
+                    media,
                     {"type": "DETAILS", "title": parts.title,
                      "destination": {"type": "WEBSITE", "url": parts.url}},
                 ],
@@ -894,6 +1060,10 @@ pub(crate) async fn create_ad(
     let account = account_of(public)?;
     let line = owned_line(&spec.adset_id, &account)?;
     let parts = parts(&spec.creative)?;
+    // A published post is the ad: switching it on promotes it.
+    if let Media::Post(post) = parts.media {
+        return Ok(ad_id(&account, line, post));
+    }
     let card = card_uri(&json!(spec.creative_id))
         .ok_or_else(|| ConnectorError::permanent("an X ad needs its card"))?;
     if spec.name.chars().count() > MAX_NAME_CHARS {
@@ -1225,6 +1395,7 @@ async fn week(
     owners: &BTreeMap<String, String>,
     from: Date,
     last: Date,
+    result: &str,
 ) -> Result<Sums, ConnectorError> {
     let day = |date: Date| {
         date.format(DAY)
@@ -1254,7 +1425,7 @@ async fn week(
                     ("end_time", &day(end)?),
                     ("granularity", "DAY"),
                     ("placement", "ALL_ON_TWITTER"),
-                    ("metric_groups", "ENGAGEMENT,BILLING"),
+                    ("metric_groups", "ENGAGEMENT,BILLING,VIDEO"),
                 ],
             )
             .await?;
@@ -1271,8 +1442,8 @@ async fn week(
                     impressions: nth(metrics, "impressions", n)?,
                     // Every click on the post, as X counts them.
                     clicks: nth(metrics, "clicks", n)?,
-                    // What the campaign is for: a click on the card's link.
-                    visits: nth(metrics, "url_clicks", n)?,
+                    // What the campaign is for.
+                    visits: nth(metrics, result, n)?,
                 };
                 if seen.micro.is_some() || seen.impressions.is_some() || seen.clicks.is_some() {
                     sums.entry((ad.clone(), at)).or_default().add(&seen);
@@ -1299,11 +1470,15 @@ pub(crate) async fn ad_days(
 ) -> Result<Vec<AdDay>, ConnectorError> {
     let account = account_of(public)?;
     let campaign = owned_campaign(campaign_id, &account)?;
-    if objective != AdObjective::Traffic {
-        return Err(ConnectorError::permanent(
-            "an X campaign here brings visits to a website only",
-        ));
-    }
+    // What counts as the campaign's result: a click on the card's link, a video view or an
+    // engagement. X gives no reach of a day by promoted post: a reach campaign counts its
+    // impressions.
+    let result = match self::objective(objective)?.0 {
+        "REACH" => "impressions",
+        "VIDEO_VIEWS" => "video_total_views",
+        "ENGAGEMENTS" => "engagements",
+        _ => "url_clicks",
+    };
     let token = token_of(cred, "read a campaign's numbers")?;
     let facts = c.ad_account(token, &account).await?;
     let exponent = exponent(&facts.currency)?;
@@ -1334,13 +1509,13 @@ pub(crate) async fn ad_days(
         let last = from
             .checked_add(Duration::days(STATS_DAYS - 1))
             .map_or(end, |day| day.min(end));
-        let read = match week(c, token, &account, &owners, from, last).await {
+        let read = match week(c, token, &account, &owners, from, last, result).await {
             // X may not take a day that has begun nowhere yet: then the range without it.
             Err(e) if e.kind() == "permanent" && last > until => {
                 if from > until {
                     break;
                 }
-                week(c, token, &account, &owners, from, until).await?
+                week(c, token, &account, &owners, from, until, result).await?
             }
             other => other?,
         };

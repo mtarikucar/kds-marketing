@@ -693,7 +693,8 @@ pub(crate) async fn create_adset(
     let group = owned(&spec.campaign_id, Entity::Group, &account)?;
     let format = spec.options.ad_format;
     let (objective, optimization, cost) = goal_fields(&spec.goal, format)?;
-    if objective == "VIDEO_VIEW" && !matches!(format, Some(AdFormat::Video | AdFormat::ExistingPost))
+    if objective == "VIDEO_VIEW"
+        && !matches!(format, Some(AdFormat::Video | AdFormat::ExistingPost))
     {
         return Err(ConnectorError::permanent(
             "a LinkedIn video views campaign shows videos",
@@ -704,7 +705,10 @@ pub(crate) async fn create_adset(
         AdPlacements::Automatic => false,
         AdPlacements::Platforms(apps) => {
             if apps.iter().any(|a| {
-                !matches!(a, AdPlatform::Linkedin | AdPlatform::LinkedinAudienceNetwork)
+                !matches!(
+                    a,
+                    AdPlatform::Linkedin | AdPlatform::LinkedinAudienceNetwork
+                )
             }) || !apps.contains(&AdPlatform::Linkedin)
             {
                 return Err(ConnectorError::permanent(
@@ -736,36 +740,36 @@ pub(crate) async fn create_adset(
         .copied()
         .unwrap_or(LOCALES[0]);
     let mut body = json!({
-                "account": format!("{ACCOUNT_URN}{account}"),
-                "campaignGroup": format!("{GROUP_URN}{group}"),
-                "name": spec.name,
-                "type": "SPONSORED_UPDATES",
-                "objectiveType": objective,
-                // LinkedIn bids by itself for the most of the campaign's result.
-                "optimizationTargetType": optimization,
-                "costType": cost,
-                "unitCost": {"amount": "0", "currencyCode": facts.currency},
-                "locale": {"country": locale_country, "language": language},
-                // What was planned and checked is what runs.
-                "offsiteDeliveryEnabled": offsite,
-                "audienceExpansionEnabled": false,
-                "creativeSelection": "OPTIMIZED",
-                "associatedEntity": format!("{ORGANIZATION_URN}{organization}"),
-                "politicalIntent": "NOT_POLITICAL",
-                "pacingStrategy": "LIFETIME",
-                "totalBudget": {
-                    "amount": decimal(spec.budget_minor, exponent(&facts.currency)?)?,
-                    "currencyCode": facts.currency,
-                },
-                "runSchedule": schedule(spec.start_at, spec.end_at)?,
-                "targetingCriteria": {"include": {"and": [
-                    {"or": {LOCALES_FACET: [
-                        format!("urn:li:locale:{language}_{locale_country}")
-                    ]}},
-                    {"or": {LOCATIONS_FACET: places}}
-                ]}},
-                "status": "PAUSED",
-            });
+        "account": format!("{ACCOUNT_URN}{account}"),
+        "campaignGroup": format!("{GROUP_URN}{group}"),
+        "name": spec.name,
+        "type": "SPONSORED_UPDATES",
+        "objectiveType": objective,
+        // LinkedIn bids by itself for the most of the campaign's result.
+        "optimizationTargetType": optimization,
+        "costType": cost,
+        "unitCost": {"amount": "0", "currencyCode": facts.currency},
+        "locale": {"country": locale_country, "language": language},
+        // What was planned and checked is what runs.
+        "offsiteDeliveryEnabled": offsite,
+        "audienceExpansionEnabled": false,
+        "creativeSelection": "OPTIMIZED",
+        "associatedEntity": format!("{ORGANIZATION_URN}{organization}"),
+        "politicalIntent": "NOT_POLITICAL",
+        "pacingStrategy": "LIFETIME",
+        "totalBudget": {
+            "amount": decimal(spec.budget_minor, exponent(&facts.currency)?)?,
+            "currencyCode": facts.currency,
+        },
+        "runSchedule": schedule(spec.start_at, spec.end_at)?,
+        "targetingCriteria": {"include": {"and": [
+            {"or": {LOCALES_FACET: [
+                format!("urn:li:locale:{language}_{locale_country}")
+            ]}},
+            {"or": {LOCATIONS_FACET: places}}
+        ]}},
+        "status": "PAUSED",
+    });
     if let Some(format) = campaign_format(format) {
         body["format"] = json!(format);
     }
@@ -902,7 +906,10 @@ fn content(
         let post = post_id
             .as_deref()
             .ok_or_else(|| ConnectorError::permanent("a LinkedIn ad needs its post"))?;
-        if !matches!(spec.action, CreativeAction::Link { .. } | CreativeAction::None) {
+        if !matches!(
+            spec.action,
+            CreativeAction::Link { .. } | CreativeAction::None
+        ) {
             return Err(ConnectorError::permanent(
                 "a LinkedIn ad here leads to a website or nowhere",
             ));
