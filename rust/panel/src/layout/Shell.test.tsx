@@ -45,7 +45,7 @@ describe('Shell', () => {
 
   it('shows only the name, without a switcher, for a single current workspace', async () => {
     mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace': workspace });
-    renderAt('/overview');
+    renderAt('/knowledge');
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: tr.shell.switchWorkspace })).not.toBeInTheDocument();
   });
@@ -166,7 +166,7 @@ it('orders core, installed modules including inbox, then management without remo
   await within(nav).findByRole('link', { name: tr.nav.inbox });
   await userEvent.click(within(nav).getByText('Yönetim'));
   expect(within(nav).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([
-    '/', '/overview', '/knowledge', '/inbox', '/content', '/social', '/ads', '/materials', '/prospects', '/calls', '/modules',
+    '/', '/knowledge', '/inbox', '/content', '/social', '/ads', '/materials', '/prospects', '/calls', '/modules',
     '/budget', '/users', '/capabilities', '/agents',
   ]);
   expect(within(nav).queryByText('İş takibi')).not.toBeInTheDocument();

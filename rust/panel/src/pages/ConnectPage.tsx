@@ -801,7 +801,7 @@ function TokenForm({
 }
 
 /** How `kind` connects: by signing in (Meta, X, TikTok, LinkedIn; Meta also by a pasted token), or by credentials (NetGSM). */
-function ConnectKind({
+export function ConnectKind({
   kind,
   capability,
   onDone,

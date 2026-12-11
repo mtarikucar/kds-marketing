@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { FlowRecord, GraphOut } from '@/api/flow';
 import { me } from '@/test/fixtures';
 import { coreModules, legacyModules } from '@/test/modules';
-import { mockFetch, renderAt } from '@/test/render';
+import { mockFetch, renderAt, withStatus } from '@/test/render';
 import { postRow, postsAnswers, postsOut, setViewport, wait, TIKTOK } from '@/test/postsPage';
 
 // Every module opens its own screen for its own job (owner 2026-12-11): no two modules share a page.
@@ -200,5 +200,78 @@ describe('the home canvas', () => {
     expect(await screen.findByText('Takvim → Reklam')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Geri tak/ }));
     await waitFor(() => expect(calls.find((c) => c.path === '/api/flow/wires')?.body).toEqual({ from: 'social', to: 'ads', connected: true }));
+  });
+  it('links any two modules from the bar, and asks what the link carries when the feeder makes several kinds', async () => {
+    const g2: GraphOut = { ...graph, nodes: [...graph.nodes, node('daily', 'Günlük', [], ['brief'])] };
+    const calls = mockFetch({
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': coreModules,
+      'GET /api/flow': g2,
+      'POST /api/flow/wires': g2,
+    });
+    renderAt('/');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    await userEvent.click(screen.getByRole('button', { name: 'Bağla' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Besleyecek kutuya dokun.');
+    await userEvent.click(within(map).getByRole('button', { name: 'Günlük' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Günlük seçildi.');
+    await userEvent.click(within(map).getByRole('button', { name: 'Takvim' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/flow/wires')?.body).toEqual({ from: 'daily', to: 'social', connected: true }));
+    await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+  });
+
+  it('offers the kinds when the server needs one named', async () => {
+    mockFetch({
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': coreModules,
+      'GET /api/flow': graph,
+      'POST /api/flow/wires': withStatus(422, { code: 'VALIDATION', message: 'name the kind the link carries', details: { field: 'wire', reason: 'kind_needed' } }),
+    });
+    renderAt('/');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    await userEvent.click(screen.getByRole('button', { name: 'Bağla' }));
+    await userEvent.click(within(map).getByRole('button', { name: 'Reklam' }));
+    await userEvent.click(within(map).getByRole('button', { name: 'Takvim' }));
+    expect(await screen.findByText('Reklam → Takvim: bu bağlantı ne taşısın?')).toBeInTheDocument();
+  });
+
+  it('draws the connected accounts as sources, and connects what a module still needs right on the map', async () => {
+    mockFetch({
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': coreModules,
+      'GET /api/flow': {
+        ...graph,
+        sources: [{ capability_id: 'c1', name: 'Figurunica reklam', kind_key: 'meta_ads', group: 'ads', status: 'verified', feeds: ['ads'] }],
+        wants: [{ module: 'social', requirement: 'instagram|facebook_page', kinds: ['instagram', 'facebook_page'] }],
+      },
+    });
+    renderAt('/');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    await userEvent.click(within(map).getByRole('button', { name: /^Figurunica reklam/ }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Figurunica reklam' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Beslediği modüller' }).nextElementSibling).toHaveTextContent('Reklam');
+    await userEvent.click(within(map).getByRole('button', { name: 'Takvim için bağlantı gerekli' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Takvim için bağlantı gerekli' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Instagram|Facebook/ }).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('connects an MCP server of the workspace’s own as a source', async () => {
+    const calls = mockFetch({
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': coreModules,
+      'GET /api/flow': graph,
+      'POST /api/connectors/credentials': { capability: { id: 'c9', kind_key: 'tool_mcp', name: 'Sipariş veritabanı' }, effective_status: 'verified' },
+    });
+    renderAt('/');
+    await screen.findByRole('group', { name: 'Modül haritası' });
+    await userEvent.click(screen.getByRole('button', { name: 'MCP bağla' }));
+    await userEvent.type(screen.getByLabelText('Adı'), 'Sipariş veritabanı');
+    await userEvent.type(screen.getByLabelText('Adresi (https)'), 'https://db.example.com/mcp');
+    await userEvent.type(screen.getByLabelText('Erişim anahtarı (token)'), 'secret');
+    const form = screen.getByLabelText('Adı').closest('form') as HTMLElement;
+    await userEvent.click(within(form).getByRole('button', { name: 'Bağla' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/connectors/credentials')?.body).toEqual({
+      kind_key: 'tool_mcp', name: 'Sipariş veritabanı', credential: { kind: 'mcp_bearer', endpoint: 'https://db.example.com/mcp', token: 'secret' },
+    }));
   });
 });

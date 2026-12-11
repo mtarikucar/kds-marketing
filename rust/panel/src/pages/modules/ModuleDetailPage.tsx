@@ -111,7 +111,7 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
           {gating && (unmet ? <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-label={tr ? 'Bağlı değil' : 'Not connected'} /> : <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" aria-label={tr ? 'Bağlı' : 'Connected'} />)}
           <span>{requirementLabel(t, requirement, tr ? 'veya' : 'or')}</span>
         </li>;
-      })}</ul> : <p className="text-sm text-muted-foreground">{copy('requirementsEmpty')}</p>}</section><p className="text-xs leading-5 text-muted-foreground">{copy('blueprintNote')}</p><Button type="button" variant="ghost" size="sm" className="self-start" onClick={download}><Download className="h-4 w-4" aria-hidden="true" />{copy('export')}</Button></aside>
+      })}</ul> : <p className="text-sm text-muted-foreground">{copy('requirementsEmpty')}</p>}</section></aside>
     </div> : tab === 'flow' ? <ModuleRecords key={module.blueprint.id} module={module} /> : <ModuleSettings key={module.blueprint.id} module={module} />}
     {!module.required && canManage && <div className="mt-2 border-t border-border pt-4"><Button variant="ghost" size="sm" onClick={() => setRemoving(true)}><Trash2 className="h-4 w-4" aria-hidden="true" />{copy('remove')}</Button><ErrorCallout error={remove.error} /></div>}
     <ConfirmDialog open={removing && canManage} onOpenChange={setRemoving} title={copy('removeTitle')} description={copy('removeBody')} confirmLabel={copy('remove')} loading={remove.isPending} onConfirm={() => { if (canManage) remove.mutate({ id: module.blueprint.id, workspaceId }); }} />

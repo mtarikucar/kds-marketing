@@ -83,6 +83,8 @@ function credentialBody(credential: CredentialInput): Record<string, string | nu
     }
     case 'meta_token':
       return { kind: credential.kind, access_token: credential.access_token };
+    case 'mcp_bearer':
+      return { kind: credential.kind, endpoint: credential.endpoint, token: credential.token };
   }
 }
 

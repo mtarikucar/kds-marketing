@@ -119,6 +119,19 @@ pub(crate) struct Registry {
     /// along the shared records, and the graph draws no edge between them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) cuts: Vec<Cut>,
+    /// The links a person put on the map between modules that shared no kind (`flow.wire`):
+    /// `to` takes `kind` from `from` on top of what its own work reads. Records of the kind reach
+    /// its inbox for its agents.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) links: Vec<Link>,
+}
+
+/// A link a person put on the map: `to` takes `kind` from `from`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    pub from: String,
+    pub to: String,
+    pub kind: String,
 }
 
 /// A link taken off the map, from one module to another, every kind.
@@ -131,6 +144,11 @@ pub struct Cut {
 impl Registry {
     pub(crate) fn is_cut(&self, from: &str, to: &str) -> bool {
         self.cuts.iter().any(|c| c.from == from && c.to == to)
+    }
+
+    /// Whether a person linked `from` to `to` on the map.
+    pub(crate) fn is_linked(&self, from: &str, to: &str) -> bool {
+        self.links.iter().any(|l| l.from == from && l.to == to)
     }
 }
 
@@ -459,6 +477,18 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
         let id = m.blueprint.id.as_str();
         if (needed && [IDEAS, RESULTS, DAILY].contains(&id)) || (answered && id == REPLIES) {
             m.installed = true;
+        }
+    }
+    // A builtin module takes the kinds a person linked into it, on top of its own work's.
+    let links = r.links.clone();
+    for l in &links {
+        if let Some(m) = r
+            .modules
+            .iter_mut()
+            .find(|m| m.blueprint.builtin && m.blueprint.id == l.to)
+            && !m.blueprint.consumes.contains(&l.kind)
+        {
+            m.blueprint.consumes.push(l.kind.clone());
         }
     }
     Ok(r)

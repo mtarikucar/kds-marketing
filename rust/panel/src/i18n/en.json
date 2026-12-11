@@ -588,7 +588,6 @@
     "skipContent": "Skip to content"
   },
   "nav": {
-    "overview": "Overview",
     "collapse": "Collapse menu",
     "expand": "Expand menu",
     "users": "Users",
@@ -5744,22 +5743,6 @@
     "never": "Do not show again",
     "announce": "Tour opened: {{title}}",
     "progress": "{{n}} / {{total}}",
-    "home": {
-      "name": "Home",
-      "purpose": "See what your agents are doing and what they need from you.",
-      "agents": {
-        "title": "Your agents",
-        "body": "Your connected agents and when each last worked."
-      },
-      "work": {
-        "title": "Waiting for you",
-        "body": "Everything that needs your approval or a decision is listed here."
-      },
-      "calendar": {
-        "title": "Calendar",
-        "body": "Follow planned posts and work day by day."
-      }
-    },
     "knowledge": {
       "name": "Knowledge base",
       "purpose": "Write down everything your agents should know about your business.",

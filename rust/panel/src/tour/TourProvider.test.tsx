@@ -87,10 +87,10 @@ function HomeLike() {
   dropAgents = () => setAgents(false);
   return (
     <div>
-      <TourHere tour="home" />
-      {agents && <section data-tour="home-agents">ajanlar</section>}
-      <section data-tour="home-work">işler</section>
-      <section data-tour="home-calendar">takvim</section>
+      <TourHere tour="calls" />
+      {agents && <section data-tour="calls-place">ara</section>}
+      <section data-tour="calls-tabs">sekmeler</section>
+      <section data-tour="calls-list">liste</section>
     </div>
   );
 }
@@ -291,10 +291,10 @@ describe('a module tour', () => {
 
   it('goes on to the next step there when the shown step’s element goes for good', async () => {
     harness('/');
-    const first = await card(tr.tour.home.agents.title);
+    const first = await card(tr.tour.calls.place.title);
     expect(within(first).getByText('1 / 3')).toBeInTheDocument();
     act(() => dropAgents?.());
-    const next = await card(tr.tour.home.work.title);
+    const next = await card(tr.tour.calls.tabs.title);
     // The count follows what is on the screen.
     await waitFor(() => expect(within(next).getByText('1 / 2')).toBeInTheDocument());
   });
