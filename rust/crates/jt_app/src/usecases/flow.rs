@@ -901,6 +901,7 @@ pub(crate) fn system_ctx(ws: jt_tenancy::WorkspaceId, now: OffsetDateTime, compo
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn put_builtin(
     repos: &mut dyn TenantRepos,
     ctx: &Ctx,

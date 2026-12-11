@@ -132,7 +132,7 @@ pub(crate) async fn claim_inputs(
         .into_iter()
         .filter(|t| t.observed_at >= since)
         .collect();
-    trends.sort_by(|a, b| b.observed_at.cmp(&a.observed_at));
+    trends.sort_by_key(|t| std::cmp::Reverse(t.observed_at));
     trends.truncate(CLAIM_INPUTS);
     let records = crate::usecases::flow::waiting_for(
         r,
