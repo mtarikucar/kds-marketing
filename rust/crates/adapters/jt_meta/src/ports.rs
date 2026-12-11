@@ -14,7 +14,7 @@ use jt_app::ports::connectors::{
     PrivateReceipt, PublicPoller, PublicSurface, PublicTarget, PublishReceipt, PublishRequest,
     Publisher, Scheduled, SendReceipt, SubjectFacts,
 };
-use jt_app::ports::connectors::{OwnPostsPage, OwnPostsQuery, PostImage};
+use jt_app::ports::connectors::{OwnPostsPage, OwnPostsQuery, PostImage, SourceVideo};
 use jt_connector::{ConnectorError, Credential, ProbeResult, Provider};
 use jt_tenancy::WorkspaceId;
 use serde_json::Value;
@@ -214,6 +214,16 @@ impl InsightsReader for MetaConnector {
         max_bytes: usize,
     ) -> Result<Option<PostImage>, ConnectorError> {
         own_posts::own_post_image(self, cred, public, post_id, index, max_bytes).await
+    }
+
+    /// An Instagram video post's video; `None` for another kind or post.
+    async fn own_post_video(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        post_id: &str,
+    ) -> Result<Option<SourceVideo>, ConnectorError> {
+        own_posts::own_post_video(self, cred, public, post_id).await
     }
 }
 

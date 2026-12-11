@@ -1562,6 +1562,18 @@ pub trait InsightsReader: Send + Sync {
         let _ = (cred, public, post_id, index, max_bytes);
         Ok(None)
     }
+    /// The video of the account's own post `post_id`: where its file is and its caption.
+    /// `Ok(None)` for a post that is not a video, one that is not the account's own, or a
+    /// provider or kind that gives none (the default).
+    async fn own_post_video(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        post_id: &str,
+    ) -> Result<Option<SourceVideo>, ConnectorError> {
+        let _ = (cred, public, post_id);
+        Ok(None)
+    }
 }
 
 /// Sends direct messages (Messenger, Instagram, WhatsApp).
@@ -2686,7 +2698,20 @@ pub enum CreativeFormat {
         /// LinkedIn post's URN, an X post's id).
         #[serde(default)]
         post_id: Option<String>,
+        /// An Instagram video post's own video, read from the Instagram account: Meta runs an
+        /// Instagram-only video post only once it is on Facebook too, so its video is copied to
+        /// the ad account and run as a video ad with the post's caption.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_video: Option<SourceVideo>,
     },
+}
+/// A published video post's video ([`InsightsReader::own_post_video`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceVideo {
+    /// Where its file is (the platform's CDN, for a short while).
+    pub url: Url,
+    /// Its caption as published; empty when it has none.
+    pub caption: String,
 }
 /// What one ad shows. Each platform's ad carries its own part of this: the use case fills only
 /// what the platform takes (an image ad its image, texts and the account it speaks as; a search

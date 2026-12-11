@@ -198,6 +198,7 @@ async fn a_carousel_has_its_cards_links_and_a_published_post_is_sponsored_as_it_
         instagram_media_id: None,
         page_post_id: None,
         post_id: Some("urn:li:ugcPost:7100000000000000001".into()),
+        source_video: None,
     });
     let sent = made(&r, &ad(spec)).await;
     assert_eq!(sent.query, "");
@@ -272,6 +273,7 @@ async fn an_ad_without_a_link_has_no_button_and_what_linkedin_cannot_show_is_ref
                 instagram_media_id: None,
                 page_post_id: None,
                 post_id: Some("1789_2".into()),
+                source_video: None,
             }),
             "not a LinkedIn post's URN",
         ),

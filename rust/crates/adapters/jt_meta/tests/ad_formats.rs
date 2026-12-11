@@ -202,13 +202,9 @@ async fn an_instagram_post_or_reel_runs_as_it_is() {
         instagram_media_id: Some("17890001".into()),
         page_post_id: None,
         post_id: None,
+        source_video: None,
     });
-    // A photo post runs as it is.
-    r.mock.on(
-        "GET",
-        "/fb/v27.0/17890001",
-        ok(json!({"media_type":"IMAGE","caption":"Bir fotoğraf"})),
-    );
+    // A photo post (no video read for it) runs as it is.
     let body = created_creative(&r, &spec).await;
     assert_eq!(body["object_id"], "111");
     assert_eq!(body["instagram_user_id"], "222");
@@ -225,6 +221,7 @@ async fn an_instagram_post_or_reel_runs_as_it_is() {
         instagram_media_id: None,
         page_post_id: Some("111_999".into()),
         post_id: None,
+        source_video: None,
     });
     spec.call_to_action = None;
     let body = created_creative(&r, &spec).await;
@@ -238,17 +235,16 @@ async fn an_instagram_post_or_reel_runs_as_it_is() {
 #[tokio::test]
 async fn an_instagram_reel_runs_as_a_copy_of_its_video() {
     let r = rig().await;
+    // The Reel's video, as the Instagram account's own connection read it.
     let spec = creative(CreativeFormat::ExistingPost {
         instagram_media_id: Some("17890002".into()),
         page_post_id: None,
         post_id: None,
+        source_video: Some(SourceVideo {
+            url: Url::parse("https://cdn.example.test/reel.mp4").unwrap(),
+            caption: "Gelin damat figürü".into(),
+        }),
     });
-    r.mock.on(
-        "GET",
-        "/fb/v27.0/17890002",
-        ok(json!({"media_type":"VIDEO","caption":"Gelin damat figürü",
-            "media_url":"https://cdn.example.test/reel.mp4"})),
-    );
     r.mock
         .on("GET", "/fb/v27.0/act_123/advideos", ok(json!({"data":[]})));
     r.mock.on(

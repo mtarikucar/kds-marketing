@@ -182,6 +182,27 @@ async fn external_id(
     Ok(r.capabilities().find(id).await?.and_then(|c| c.external_id))
 }
 
+/// The video of the Instagram account `poster`'s post `post_id`, read with that account's own
+/// connection; `None` for a post that is not a video or when it cannot be read (the post is
+/// then run as it is).
+async fn source_video(
+    d: &Deps,
+    ws: WorkspaceId,
+    poster: &Capability,
+    post_id: &str,
+) -> Option<crate::ports::connectors::SourceVideo> {
+    let reader = provider_for_kind(&poster.kind_key).and_then(|p| d.connectors.insights(p))?;
+    let sealed = {
+        let mut r = d.uow.tenant(ws).await.ok()?;
+        r.capabilities().read_sealed(poster.id).await.ok()??
+    };
+    let credential = open_credential(d, ws, &sealed).ok()?;
+    reader
+        .own_post_video(&credential, &adapter_public(poster), post_id)
+        .await
+        .ok()?
+}
+
 /// The creative of the plan's `n`-th ad, once what it refers to is at the provider: `None`
 /// while the image (of an ad that shows one), the id of the account it speaks as (of an ad that
 /// has one) or the form (of a lead form campaign) is not there yet.
@@ -255,10 +276,10 @@ pub(crate) async fn creative(
             let Some(post) = &ad.source_post else {
                 return Ok(None);
             };
-            let (kind, account) = {
+            let (kind, account, poster) = {
                 let mut r = d.uow.tenant(c.workspace_id).await?;
                 match r.capabilities().find(post.account).await? {
-                    Some(cap) => (cap.kind_key.clone(), cap.external_id.clone()),
+                    Some(cap) => (cap.kind_key.clone(), cap.external_id.clone(), cap),
                     None => return Ok(None),
                 }
             };
@@ -268,16 +289,23 @@ pub(crate) async fn creative(
             if kind == "instagram" {
                 // The post is the Instagram account's: the ad speaks as that account.
                 instagram_user_id = Some(account);
+                let source_video = if built.platform == AdsPlatform::Meta {
+                    source_video(d, c.workspace_id, &poster, post.post_id.trim()).await
+                } else {
+                    None
+                };
                 CreativeFormat::ExistingPost {
                     instagram_media_id: Some(post.post_id.trim().to_owned()),
                     page_post_id: None,
                     post_id: None,
+                    source_video,
                 }
             } else if kind != "facebook_page" {
                 CreativeFormat::ExistingPost {
                     instagram_media_id: None,
                     page_post_id: None,
                     post_id: Some(post.post_id.trim().to_owned()),
+                    source_video: None,
                 }
             } else {
                 let id = post.post_id.trim();
@@ -289,6 +317,7 @@ pub(crate) async fn creative(
                     } else {
                         format!("{account}_{id}")
                     }),
+                    source_video: None,
                 }
             }
         }

@@ -741,3 +741,35 @@ async fn a_page_linked_account_reads_its_identity_through_the_page() {
     );
     assert!(r.mock.requests("GET", "/cdn/gif").is_empty());
 }
+
+/// A Reel's video, read with the Instagram account's own connection (an ad copies it to the ad
+/// account): its address and caption; nothing for a photo or another account's post.
+#[tokio::test]
+async fn a_reels_video_is_read_for_an_ad_and_only_the_accounts_own() {
+    let r = rig().await;
+    let video = |owner: &str, kind: &str| {
+        ok(
+            json!({"media_type": kind, "media_url": "https://cdn.example.test/reel.mp4",
+            "caption": "Ben kim miyim", "owner": {"id": owner}}),
+        )
+    };
+    r.mock.set("GET", NODE, video(IG, "VIDEO"));
+    let (cred, account) = (page_cred(), public("instagram"));
+    let read = || r.meta.own_post_video(&cred, &account, "18000000000000002");
+    let found = read().await.unwrap().unwrap();
+    assert_eq!(found.url.as_str(), "https://cdn.example.test/reel.mp4");
+    assert_eq!(found.caption, "Ben kim miyim");
+    let asked = r.mock.requests("GET", NODE);
+    assert!(
+        asked[0]
+            .param("fields")
+            .is_some_and(|f| f.contains("media_url")),
+        "{:?}",
+        asked[0].query
+    );
+    r.mock.set("GET", NODE, video(IG, "IMAGE"));
+    assert!(read().await.unwrap().is_none());
+    r.mock.set("GET", NODE, video(OTHER, "VIDEO"));
+    r.mock.set("GET", "/fb/v19.0/me", ok(json!({"id": IG})));
+    assert!(read().await.unwrap().is_none());
+}

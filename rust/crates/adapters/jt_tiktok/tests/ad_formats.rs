@@ -251,6 +251,7 @@ async fn a_carousel_shows_every_image_with_music_and_a_spark_ad_runs_the_post() 
         instagram_media_id: None,
         page_post_id: None,
         post_id: Some("7350000000000000001".into()),
+        source_video: None,
     });
     spark.primary_text = String::new();
     let body = created(&r, &ad(spark)).await;
@@ -289,6 +290,7 @@ async fn an_ad_without_a_link_has_no_button_and_what_tiktok_cannot_show_is_refus
         instagram_media_id: None,
         page_post_id: None,
         post_id: Some("735".into()),
+        source_video: None,
     });
     spark_with_text.primary_text = "kendi sözü".into();
     let mut buttonless = creative(CreativeFormat::Image);
@@ -311,6 +313,7 @@ async fn an_ad_without_a_link_has_no_button_and_what_tiktok_cannot_show_is_refus
                 instagram_media_id: None,
                 page_post_id: None,
                 post_id: Some("urn:li:share:1".into()),
+                source_video: None,
             }),
             "a TikTok post's id is its number",
         ),
