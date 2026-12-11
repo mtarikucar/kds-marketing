@@ -89,7 +89,10 @@ impl Platform {
         match self {
             Self::Channel(c) => vec![c],
             Self::Comments => Channel::ALL.into_iter().filter(|c| c.is_public()).collect(),
-            Self::Messages => Channel::ALL.into_iter().filter(|c| !c.is_public()).collect(),
+            Self::Messages => Channel::ALL
+                .into_iter()
+                .filter(|c| !c.is_public())
+                .collect(),
         }
     }
 
