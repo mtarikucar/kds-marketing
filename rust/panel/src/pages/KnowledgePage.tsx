@@ -8,7 +8,6 @@ import { Button, Callout, PageHeader, Skeleton } from '@/components/ui';
 import { can } from '@/lib/roles';
 import { Cards } from './knowledge/Cards';
 import { GoalsBox } from './knowledge/GoalsBox';
-import { Learned } from './knowledge/Learned';
 import { NoteComposer } from './knowledge/NoteComposer';
 import { Proposals } from './knowledge/Proposals';
 import { RulesBox } from './knowledge/RulesBox';
@@ -133,7 +132,6 @@ export function KnowledgePage() {
               onHistory={(id) => set('history', id)}
             />
             <Proposals proposals={data.proposals} cards={data.cards} editable={editable} />
-            <Learned />
           </>
         )}
       </div>

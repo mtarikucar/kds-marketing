@@ -7,6 +7,7 @@ import en from '@/i18n/en.json';
 import type { KnowledgeOut } from '@/api/knowledge';
 import type { MeOut, NeedWake, WakesOut } from '@/api/types';
 import { me, repMe } from '@/test/fixtures';
+import { resultsRoutes } from '@/test/modules';
 import {
   AREA_ID,
   CARD_OWN,
@@ -761,7 +762,7 @@ describe('KnowledgePage', () => {
     expect(within(screen.getByRole('region', { name: k.proposals.title })).getByText(k.proposals.none)).toBeInTheDocument();
   });
 
-  it('shows what works, by topic, only with evidence and to a viewer who works on posts', async () => {
+  it('shows what works, by topic, on Geçmiş sonuçlar (not here), only with evidence', async () => {
     const overview = (evidence: { id: string; status: string; publication_id?: string; window?: string; raw_metrics: Record<string, number | null> }[]) => ({
       hypotheses: [
         { id: 'h1', title: 'Atölyeden kısa videolar', segment_key: 'genel', derived_confidence: 0.7 },
@@ -784,9 +785,13 @@ describe('KnowledgePage', () => {
         { id: 'm4', status: 'missing', publication_id: 'p3', window: 'hours24', raw_metrics: {} },
         { id: 'm5', status: 'failed', publication_id: 'p4', window: 'hours24', raw_metrics: {} },
       ]),
+      ...resultsRoutes,
     }));
-    renderAt('/knowledge');
+    const { router } = renderAt('/knowledge');
     await page();
+    // Bilgi bankası holds what the business is; what worked is the results' own reading.
+    expect(screen.queryByRole('region', { name: k.learned.title })).not.toBeInTheDocument();
+    await router.navigate('/results');
     const learned = await screen.findByRole('region', { name: k.learned.title });
     expect(within(learned).getByText('Atölyeden kısa videolar')).toBeInTheDocument();
     expect(learned).toHaveTextContent(`${i18n.t('knowledge.learned.interest', { level: k.learned.high })} · ${i18n.t('knowledge.learned.measured', { n: 2 })}`);
@@ -810,9 +815,9 @@ describe('KnowledgePage', () => {
         hypotheses: [{ id: 'h1', title: 'Atölyeden kısa videolar', segment_key: 'genel' }],
         learned: { arms: [{ arm: { id: 'a1', key: { hypothesis_id: 'h1', lane: 'organic', channel: 'instagram', content_type: 'reel' } }, evidence: [{ id: 'm1', status: 'failed', publication_id: 'p1', raw_metrics: {} }] }], hypotheses: [] },
       },
+      ...resultsRoutes,
     }));
-    renderAt('/knowledge');
-    await page();
+    renderAt('/results');
     await waitFor(() => expect(calls.some((c) => c.path === '/api/studio/overview')).toBe(true));
     expect(screen.queryByRole('region', { name: k.learned.title })).not.toBeInTheDocument();
   });

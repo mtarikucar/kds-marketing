@@ -26,3 +26,12 @@ export const ideasRoutes = {
   'GET /api/workspace/modules': withIdeas,
   'GET /api/flow/modules/ideas/records': { module_id: 'ideas', view: 'produced', records: [] },
 };
+
+/** The legacy modules with Geçmiş sonuçlar installed, and its routes for `/results`. */
+export const resultsRoutes = {
+  'GET /api/workspace/modules': {
+    ...legacyModules,
+    modules: [...legacyModules.modules, { ...legacyModules.modules[0], blueprint: { ...legacyModules.modules[0].blueprint, id: 'results', name: 'Geçmiş sonuçlar' } }],
+  } satisfies ModulesOut,
+  'GET /api/flow/modules/results/records': { module_id: 'results', view: 'produced', records: [] },
+};

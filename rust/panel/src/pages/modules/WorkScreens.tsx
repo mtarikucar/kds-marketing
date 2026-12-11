@@ -16,6 +16,7 @@ import { SpecialDays } from '@/pages/posts/SpecialDays';
 import { usePosts } from '@/pages/posts/queries';
 import { placeSearch, usePostsPlace } from '@/pages/posts/location';
 import { SettingsSheet } from '@/pages/posts/SettingsSheet';
+import { Learned } from '@/pages/knowledge/Learned';
 import { can, currentMembership } from '@/lib/roles';
 
 const TR = {
@@ -297,6 +298,8 @@ export function ResultsScreen() {
             )}
           </QueryState>
           <p className="mt-4 text-xs text-muted-foreground">{copy.results.goesTo}</p>
+          {/* What each topic drew: the results' own reading (owner 2026-12-11), no longer on Bilgi bankası. */}
+          <div className="mt-5"><Learned /></div>
         </section>
         <aside className="min-w-0 rounded-2xl border border-border bg-surface p-4">
           <h2 className="mb-3 text-sm font-semibold">{copy.results.measured}</h2>
