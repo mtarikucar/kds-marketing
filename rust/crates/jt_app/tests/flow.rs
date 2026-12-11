@@ -1,0 +1,464 @@
+//! The module graph (`jt_app::usecases::flow`): edges follow from what each module declares it
+//! consumes and produces; a workspace's own module plugs in by kind, puts records down and finds
+//! the records it consumes in its inbox until it marks them.
+use std::sync::Arc;
+
+use jt_app::ctx::Ctx;
+use jt_app::error::ErrorCode;
+use jt_app::ports::flow::ReceiptOutcome;
+use jt_app::usecases::flow::{self, AckInput, EmitInput, RecordsInput, RecordsView, Side};
+use jt_app::usecases::modules::{self, Blueprint, InstallInput};
+use jt_app::usecases::work::{self, WorkKind};
+use jt_app::usecases::{
+    Deps,
+    auth::{self, RegisterInput},
+};
+use jt_tenancy::Permission;
+use jt_testkit::fakes::{FIXED_NOW, FixedTokenGen, InMemoryUow, deps};
+use serde_json::json;
+
+struct World {
+    deps: Deps,
+    owner: Ctx,
+}
+
+async fn world() -> World {
+    let uow = InMemoryUow::new();
+    let d = Deps {
+        tokens: Arc::new(FixedTokenGen::new(["aaaa", "a1"])),
+        ..deps(Arc::new(uow.clone()))
+    };
+    let r = auth::register(
+        &d,
+        RegisterInput {
+            email: "a@example.test".into(),
+            password: "correct horse battery".into(),
+            display_name: "Owner".into(),
+            workspace_name: "Alpha".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let p = auth::resolve_session(&d, "a1").await.unwrap();
+    let owner = auth::ctx_for(&p, r.me.current_workspace.unwrap(), FIXED_NOW).unwrap();
+    // Activation signs the operator in with tokens of its own.
+    jt_testkit::flows::activate_workspace(&deps(Arc::new(uow.clone())), owner.workspace_id).await;
+    World { deps: d, owner }
+}
+
+fn custom(id: &str, consumes: &[&str], produces: &[&str]) -> Blueprint {
+    Blueprint {
+        id: id.into(),
+        name: format!("Modül {id}"),
+        description: String::new(),
+        version: "1".into(),
+        requirements: vec![],
+        workflow: vec!["Oku".into(), "Üret".into()],
+        builtin: false,
+        consumes: consumes.iter().map(|k| (*k).to_owned()).collect(),
+        produces: produces.iter().map(|k| (*k).to_owned()).collect(),
+    }
+}
+
+async fn install(w: &World, id: &str, blueprint: Option<Blueprint>) {
+    modules::install(&w.deps, &w.owner, id, InstallInput { blueprint })
+        .await
+        .unwrap();
+}
+
+fn emit_input(module: &str, kind: &str, key: &str) -> EmitInput {
+    EmitInput {
+        module_id: module.into(),
+        kind: kind.into(),
+        title: "Yapay zekâ figürleri yükselişte".into(),
+        summary: "TikTok'ta #figur etiketi bu hafta iki katına çıktı.".into(),
+        link: Some("https://www.tiktok.com/tag/figur".into()),
+        data: Some(json!({"channel":"tiktok","topic":"figür","strength":0.8})),
+        inputs: vec![],
+        request_key: key.into(),
+    }
+}
+
+#[tokio::test]
+async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends() {
+    let w = world().await;
+    for id in ["materials", "content", "social"] {
+        install(&w, id, None).await;
+    }
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    let has = |from: &str, to: &str, kind: &str| {
+        g.edges
+            .iter()
+            .any(|e| e.from == from && e.to == to && e.kind == kind && e.native)
+    };
+    assert!(has("materials", "content", "material"));
+    assert!(has("materials", "content", "olay"));
+    assert!(has("content", "social", "content_package"));
+    assert!(has("strategy", "content", "knowledge"));
+    assert!(has("strategy", "social", "knowledge"));
+    // Nothing installed makes trends or ideas, and nothing takes what social puts out.
+    let loose = |m: &str, k: &str, side: Side| {
+        g.loose
+            .iter()
+            .any(|l| l.module == m && l.kind == k && l.side == side)
+    };
+    assert!(loose("content", "trend", Side::Input));
+    assert!(loose("content", "idea", Side::Input));
+    assert!(loose("social", "post", Side::Output));
+    assert!(!loose("content", "material", Side::Input));
+    // Every module of the registry is a node, the installed ones first.
+    let inbox = g.nodes.iter().find(|n| n.id == "inbox").unwrap();
+    assert!(!inbox.installed);
+    assert!(g.nodes.iter().take_while(|n| n.installed).count() >= 4);
+    assert!(!g.edges.iter().any(|e| e.from == "inbox" || e.to == "inbox"));
+}
+
+#[tokio::test]
+async fn a_custom_module_declares_known_kinds_only() {
+    let w = world().await;
+    let e = modules::install(
+        &w.deps,
+        &w.owner,
+        "trends",
+        InstallInput {
+            blueprint: Some(custom("trends", &[], &["trend", "rumour"])),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    assert_eq!(e.details["field"], "blueprint.produces");
+    assert_eq!(e.details["kind"], "rumour");
+    let e = modules::install(
+        &w.deps,
+        &w.owner,
+        "trends",
+        InstallInput {
+            blueprint: Some(custom("trends", &["post", "post"], &["trend"])),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    assert_eq!(e.details["field"], "blueprint.consumes");
+}
+
+#[tokio::test]
+async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
+    let w = world().await;
+    install(&w, "content", None).await;
+    install(
+        &w,
+        "trends",
+        Some(custom("trends", &["knowledge"], &["trend"])),
+    )
+    .await;
+    install(&w, "ideas", Some(custom("ideas", &["trend"], &["idea"]))).await;
+
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    let edge = |from: &str, to: &str, kind: &str| {
+        g.edges
+            .iter()
+            .find(|e| e.from == from && e.to == to && e.kind == kind)
+            .cloned()
+    };
+    let t = edge("trends", "content", "trend").expect("trends feed content");
+    assert!(!t.native);
+    assert_eq!(t.waiting, Some(0));
+    assert!(edge("trends", "ideas", "trend").is_some());
+    assert!(edge("ideas", "content", "idea").is_some());
+    assert!(edge("strategy", "trends", "knowledge").is_some());
+    assert!(
+        !g.loose
+            .iter()
+            .any(|l| l.module == "content" && l.kind == "trend")
+    );
+
+    // A kind the module does not produce is refused; the module must be installed.
+    let e = flow::emit(&w.deps, &w.owner, emit_input("trends", "idea", "k0"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    let e = flow::emit(&w.deps, &w.owner, emit_input("social", "post", "k0"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::ModuleNotInstalled);
+
+    let out = flow::emit(&w.deps, &w.owner, emit_input("trends", "trend", "w50"))
+        .await
+        .unwrap();
+    assert!(out.created);
+    assert_eq!(
+        out.consumers,
+        vec!["content".to_owned(), "ideas".to_owned()]
+    );
+    // The same key and the same record answer the first put; another payload is a conflict.
+    let again = flow::emit(&w.deps, &w.owner, emit_input("trends", "trend", "w50"))
+        .await
+        .unwrap();
+    assert!(!again.created);
+    assert_eq!(again.record.id, out.record.id);
+    let mut changed = emit_input("trends", "trend", "w50");
+    changed.title = "Başka".into();
+    let e = flow::emit(&w.deps, &w.owner, changed).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+
+    // It waits for both consumers, and the graph counts it on both edges.
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    let waiting = |to: &str| {
+        g.edges
+            .iter()
+            .find(|e| e.from == "trends" && e.to == to)
+            .and_then(|e| e.waiting)
+    };
+    assert_eq!(waiting("content"), Some(1));
+    assert_eq!(waiting("ideas"), Some(1));
+    let content = g.nodes.iter().find(|n| n.id == "content").unwrap();
+    assert_eq!(
+        content
+            .inputs
+            .iter()
+            .find(|i| i.kind == "trend")
+            .unwrap()
+            .waiting,
+        1
+    );
+    let inbox = |module: &str| RecordsInput {
+        module_id: module.into(),
+        view: RecordsView::Inbox,
+        limit: None,
+    };
+    let got = flow::records(&w.deps, &w.owner, inbox("ideas"))
+        .await
+        .unwrap();
+    assert_eq!(got.records.len(), 1);
+    assert_eq!(got.records[0].producer, "trends");
+    assert_eq!(got.records[0].data["topic"], "figür");
+    // The producer never waits for its own record.
+    assert!(
+        flow::records(&w.deps, &w.owner, inbox("trends"))
+            .await
+            .unwrap()
+            .records
+            .is_empty()
+    );
+
+    // Pending work offers it to who can mark it, once per module.
+    let pending = work::pending(&w.deps, &w.owner).await.unwrap();
+    let offered: Vec<(String, u64)> = pending
+        .items
+        .iter()
+        .filter_map(|i| match &i.kind {
+            WorkKind::FlowInbox {
+                module_id, count, ..
+            } => Some((module_id.clone(), *count)),
+            _ => None,
+        })
+        .collect();
+    assert!(offered.contains(&("ideas".to_owned(), 1)));
+    assert!(offered.contains(&("content".to_owned(), 1)));
+
+    // The ideas module uses it and puts down an idea made from it.
+    let marked = flow::ack(
+        &w.deps,
+        &w.owner,
+        AckInput {
+            module_id: "ideas".into(),
+            record_ids: vec![out.record.id],
+            outcome: ReceiptOutcome::Used,
+            note: "Figür akımı için fikir".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!((marked.marked, marked.already), (1, 0));
+    let twice = flow::ack(
+        &w.deps,
+        &w.owner,
+        AckInput {
+            module_id: "ideas".into(),
+            record_ids: vec![out.record.id],
+            outcome: ReceiptOutcome::Skipped,
+            note: String::new(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!((twice.marked, twice.already), (0, 1));
+    let mut idea = emit_input("ideas", "idea", "idea-1");
+    idea.inputs = vec![out.record.id];
+    idea.link = Some("/posts".into());
+    let idea = flow::emit(&w.deps, &w.owner, idea).await.unwrap();
+    assert_eq!(idea.record.inputs, vec![out.record.id]);
+    assert_eq!(idea.consumers, vec!["content".to_owned()]);
+
+    assert!(
+        flow::records(&w.deps, &w.owner, inbox("ideas"))
+            .await
+            .unwrap()
+            .records
+            .is_empty()
+    );
+    let received = flow::records(
+        &w.deps,
+        &w.owner,
+        RecordsInput {
+            module_id: "ideas".into(),
+            view: RecordsView::Received,
+            limit: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(received.records.len(), 1);
+    assert_eq!(
+        received.records[0].receipt.as_ref().unwrap().outcome,
+        ReceiptOutcome::Used
+    );
+    // Content still has the trend and now the idea waiting.
+    let content_inbox = flow::records(&w.deps, &w.owner, inbox("content"))
+        .await
+        .unwrap();
+    assert_eq!(content_inbox.records.len(), 2);
+    // A module cannot mark a record of a kind it does not consume, nor its own.
+    let e = flow::ack(
+        &w.deps,
+        &w.owner,
+        AckInput {
+            module_id: "trends".into(),
+            record_ids: vec![out.record.id],
+            outcome: ReceiptOutcome::Used,
+            note: String::new(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    let e = g
+        .edges
+        .iter()
+        .find(|e| e.from == "trends" && e.to == "ideas")
+        .unwrap();
+    assert_eq!(e.waiting, Some(0));
+}
+
+#[tokio::test]
+async fn putting_down_and_marking_need_flow_work_and_reading_does_not() {
+    let w = world().await;
+    install(&w, "trends", Some(custom("trends", &[], &["trend"]))).await;
+    let mut reader = w.owner.clone();
+    reader.permissions.remove(&Permission::FlowWork);
+    let e = flow::emit(&w.deps, &reader, emit_input("trends", "trend", "k"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert_eq!(e.details["permission"], "flow.work");
+    flow::graph(&w.deps, &reader).await.unwrap();
+    // A link is a panel path or an https URL, nothing else.
+    for link in ["javascript:alert(1)", "//evil.test/x", "http://plain.test"] {
+        let mut i = emit_input("trends", "trend", "k");
+        i.link = Some(link.into());
+        let e = flow::emit(&w.deps, &w.owner, i).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Validation, "{link}");
+    }
+    let mut i = emit_input("trends", "trend", "k");
+    i.data = Some(json!(["not", "an", "object"]));
+    let e = flow::emit(&w.deps, &w.owner, i).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+}
+
+#[tokio::test]
+async fn a_builtin_module_declares_without_storing_its_declarations() {
+    let w = world().await;
+    install(&w, "content", None).await;
+    let listed = modules::list(&w.deps, &w.owner).await.unwrap();
+    let content = listed
+        .modules
+        .iter()
+        .find(|m| m.blueprint.id == "content")
+        .unwrap();
+    assert!(content.blueprint.consumes.contains(&"olay".to_owned()));
+    assert_eq!(
+        content.blueprint.produces,
+        vec!["content_package".to_owned()]
+    );
+}
+
+#[tokio::test]
+async fn an_own_module_rewires_in_place_but_nothing_else_changes_in_place() {
+    let w = world().await;
+    install(
+        &w,
+        "trend-radar",
+        Some(custom("trend-radar", &[], &["trend"])),
+    )
+    .await;
+    // Same identity, new place in the graph: accepted, the revision moves on.
+    install(
+        &w,
+        "trend-radar",
+        Some(custom("trend-radar", &["knowledge"], &["trend", "idea"])),
+    )
+    .await;
+    let listed = modules::list(&w.deps, &w.owner).await.unwrap();
+    let m = listed
+        .modules
+        .iter()
+        .find(|m| m.blueprint.id == "trend-radar")
+        .unwrap();
+    assert_eq!(m.blueprint.consumes, vec!["knowledge".to_owned()]);
+    assert_eq!(
+        m.blueprint.produces,
+        vec!["trend".to_owned(), "idea".to_owned()]
+    );
+    assert_eq!(m.revision, 2);
+    // An unknown kind is still refused on the way in.
+    let e = modules::install(
+        &w.deps,
+        &w.owner,
+        "trend-radar",
+        InstallInput {
+            blueprint: Some(custom("trend-radar", &["weather"], &[])),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, jt_app::error::ErrorCode::Validation);
+    // Any other change is a new identity.
+    let mut renamed = custom("trend-radar", &["knowledge"], &["trend", "idea"]);
+    renamed.name = "Başka".into();
+    let e = modules::install(
+        &w.deps,
+        &w.owner,
+        "trend-radar",
+        InstallInput {
+            blueprint: Some(renamed),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, jt_app::error::ErrorCode::Conflict);
+    // A built-in module's place is fixed by its code.
+    install(&w, "content", None).await;
+    let mut content = modules::list(&w.deps, &w.owner)
+        .await
+        .unwrap()
+        .modules
+        .into_iter()
+        .find(|m| m.blueprint.id == "content")
+        .unwrap()
+        .blueprint;
+    content.produces.push("trend".into());
+    let e = modules::install(
+        &w.deps,
+        &w.owner,
+        "content",
+        InstallInput {
+            blueprint: Some(content),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, jt_app::error::ErrorCode::Conflict);
+}

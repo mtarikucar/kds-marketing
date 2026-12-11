@@ -9,6 +9,10 @@ export interface Blueprint {
   requirements: string[];
   workflow: string[];
   builtin: boolean;
+  /** Record kinds it takes in (the module graph); left out when none. */
+  consumes?: string[];
+  /** Record kinds it puts out. */
+  produces?: string[];
 }
 export interface ModuleConfig {
   brief: string;

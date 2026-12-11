@@ -61,7 +61,8 @@ async fn studio_schema_exact_table_delta() {
     // (0056_auto_reply_owner_items) and the content studio's five (0058_content_studio) and the
     // MCP endpoint's OAuth requests, grants, codes and tokens (0064_mcp_oauth) and the design
     // module's parts, versions, files and work orders (0067_designs) and the password reset
-    // links (0068_password_resets), less the three commission tables of 0008 that
+    // links (0068_password_resets) and the module graph's records and receipts
+    // (0069_flow_records), less the three commission tables of 0008 that
     // 0033_drop_commissions drops.
     assert_eq!(
         count,
@@ -93,6 +94,7 @@ async fn studio_schema_exact_table_delta() {
             + 4
             + 4
             + 1
+            + 2
             - 3
     );
 }

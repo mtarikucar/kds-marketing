@@ -1567,6 +1567,7 @@ async fn message(
         None if deleted => quiet_conversation(deps, ctx, r, cap, person.id).await?,
         None => conversation(deps, ctx, r, event, cap, person.id).await?,
     };
+    let flow_body = (!deleted).then(|| content.body.clone());
     let inserted = r
         .messages()
         .insert_if_new(Message {
@@ -1585,6 +1586,32 @@ async fn message(
     let Some(message_id) = inserted else {
         return Ok("duplicate");
     };
+    // The module graph: a customer's message is an engagement for the workspace's own modules
+    // that take engagements (written only when one does).
+    if let Some(body) = flow_body {
+        crate::usecases::flow::put_builtin(
+            r,
+            ctx,
+            if channel == Channel::Email {
+                "outreach"
+            } else {
+                crate::usecases::modules::SOCIAL
+            },
+            crate::usecases::flow::kind::ENGAGEMENT,
+            &format!("message:{}", message_id),
+            &format!("Mesaj: {}", person.display_name),
+            &body,
+            Some(format!("/inbox/{}", conv.id)),
+            json!({
+                "type": "message",
+                "kind_key": cap.kind_key,
+                "conversation_id": conv.id,
+                "message_id": message_id,
+                "person_id": person.id,
+            }),
+        )
+        .await?;
+    }
     let normalized = identity_key(cap, content.identity, &content.sender)?;
     let sender = r
         .identities()

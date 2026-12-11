@@ -34,6 +34,7 @@ const EXEMPT_PREFIXES: &[&str] = &[
     "connector.",
     "events.",
     "design.",
+    "flow.",
 ];
 
 /// The inbox rows that read or answer the workspace's own customers, which never waits for a

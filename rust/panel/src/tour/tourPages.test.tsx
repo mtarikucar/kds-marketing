@@ -42,6 +42,7 @@ const CONTENT: Record<string, unknown> = {
   'GET /api/capabilities': [],
   'GET /api/agents': [],
   'GET /api/api-keys': [],
+  'GET /api/flow': { kinds: [], nodes: [], edges: [], loose: [] },
 };
 
 /** Every answer a page needs to open with its content, with `extra` over them. */

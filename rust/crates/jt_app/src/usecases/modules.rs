@@ -43,6 +43,14 @@ pub struct Blueprint {
     pub workflow: Vec<String>,
     #[serde(default)]
     pub builtin: bool,
+    /// The record kinds the module takes in (`usecases::flow::KINDS`): the graph draws an edge
+    /// into it from every installed module that produces one of them. Left out when empty, so a
+    /// registry that declares nothing reads as the release before wrote it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub consumes: Vec<String>,
+    /// The record kinds the module puts out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub produces: Vec<String>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -214,8 +222,9 @@ pub fn catalog() -> Vec<Blueprint> {
         ),
     ]
     .into_iter()
-    .map(
-        |(id, name, description, requirements, workflow)| Blueprint {
+    .map(|(id, name, description, requirements, workflow)| {
+        let (consumes, produces) = builtin_flow(id);
+        Blueprint {
             id: id.into(),
             name: name.into(),
             description: description.into(),
@@ -223,9 +232,49 @@ pub fn catalog() -> Vec<Blueprint> {
             requirements: requirements.into_iter().map(str::to_owned).collect(),
             workflow: workflow.into_iter().map(str::to_owned).collect(),
             builtin: true,
-        },
-    )
+            consumes: consumes.iter().map(|k| (*k).to_owned()).collect(),
+            produces: produces.iter().map(|k| (*k).to_owned()).collect(),
+        }
+    })
     .collect()
+}
+
+/// What a builtin module consumes and produces, as its code does it today (design
+/// `module-graph`, 2026-12-11): the graph's edges between builtin modules are the hand-written
+/// paths of their use cases, declared here so that they can be drawn, and so that a workspace's
+/// own module plugs in beside them by kind.
+fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) {
+    use super::flow::kind::*;
+    match id {
+        // Conversations: what the channels, the posts' comments and the campaigns bring in, the
+        // leads handed over; out go the people it keeps and the sales it records as won.
+        "inbox" => (&[ENGAGEMENT, LEAD, PERSON], &[PERSON, SALE]),
+        // The knowledge base: everything else reads it.
+        STRATEGY => (&[], &[KNOWLEDGE]),
+        // The content studio: an olay and its materials, the knowledge base, and the trends and
+        // ideas a module brings, into a content package.
+        CONTENT => (
+            &[KNOWLEDGE, OLAY, MATERIAL, TREND, IDEA],
+            &[CONTENT_PACKAGE],
+        ),
+        // Posting: a package's versions get their times and go out; their measurements and the
+        // comments they draw come back.
+        SOCIAL => (&[KNOWLEDGE, CONTENT_PACKAGE], &[POST, RESULT, ENGAGEMENT]),
+        // Advertising: the library's pictures and the packages, and the posts' results, into
+        // campaigns whose results and form leads come back.
+        ADS => (
+            &[KNOWLEDGE, MATERIAL, CONTENT_PACKAGE, RESULT],
+            &[RESULT, LEAD],
+        ),
+        // The library: files filed under their olays.
+        MATERIALS => (&[], &[MATERIAL, OLAY]),
+        "people" => (&[LEAD], &[PERSON]),
+        "prospects" => (&[KNOWLEDGE], &[LEAD]),
+        "outreach" => (&[KNOWLEDGE, LEAD, PERSON], &[ENGAGEMENT]),
+        "calls" => (&[LEAD, PERSON], &[ENGAGEMENT]),
+        DESIGN => (&[KNOWLEDGE], &[DESIGN_KIND]),
+        _ => (&[], &[]),
+    }
 }
 fn invalid(field: &str, message: &str) -> AppError {
     AppError::validation(message, json!({"field":field}))
@@ -256,6 +305,22 @@ fn validate_blueprint(b: &Blueprint, id: &str) -> Result<(), AppError> {
             .any(|v| v.len() > 50 || v.iter().any(|s| !valid_text(s, 500, true)))
     {
         return Err(invalid("blueprint", "blueprint text exceeds its bounds"));
+    }
+    for (field, kinds) in [
+        ("blueprint.consumes", &b.consumes),
+        ("blueprint.produces", &b.produces),
+    ] {
+        if kinds.len() > super::flow::KINDS.len()
+            || kinds.iter().collect::<BTreeSet<_>>().len() != kinds.len()
+        {
+            return Err(invalid(field, "record kinds repeat or exceed the list"));
+        }
+        if let Some(k) = kinds.iter().find(|k| super::flow::find_kind(k).is_none()) {
+            return Err(AppError::validation(
+                "unknown record kind",
+                json!({"field":field,"kind":k,"kinds":super::flow::kind_keys()}),
+            ));
+        }
     }
     Ok(())
 }
@@ -389,12 +454,22 @@ async fn save(
     action: &str,
     id: &str,
 ) -> Result<(), AppError> {
-    repos
-        .workspace()
-        .save_module_registry(
-            serde_json::to_value(r).map_err(|_| AppError::internal("serialize module registry"))?,
-        )
-        .await?;
+    // A builtin blueprint is the catalog's whenever it is read (`resolve`): its declarations are
+    // not stored, so a registry stays readable by the release before the module graph unless a
+    // workspace's own module declares some.
+    let mut stored =
+        serde_json::to_value(r).map_err(|_| AppError::internal("serialize module registry"))?;
+    if let Some(modules) = stored.get_mut("modules").and_then(|m| m.as_array_mut()) {
+        for m in modules {
+            if let Some(b) = m.get_mut("blueprint").and_then(|b| b.as_object_mut())
+                && b.get("builtin").and_then(serde_json::Value::as_bool) == Some(true)
+            {
+                b.remove("consumes");
+                b.remove("produces");
+            }
+        }
+    }
+    repos.workspace().save_module_registry(stored).await?;
     repos
         .ledger()
         .append(ledger_entry(
@@ -419,21 +494,38 @@ pub async fn install(
     let mut r = load(repos.as_mut()).await?;
     let caps = capability_states(repos.as_mut()).await?;
     if let Some(m) = r.modules.iter_mut().find(|m| m.blueprint.id == id) {
+        let mut rewired = false;
         if let Some(mut b) = input.blueprint {
             // Exported portable definitions omit the authoritative builtin marker.
             if m.blueprint.builtin {
                 b.builtin = true;
             }
             if b != m.blueprint {
-                return Err(AppError::conflict(
-                    "blueprint identity already exists; use a new versioned identity",
-                ));
+                // The workspace's own module may change where it sits in the
+                // module graph (what it consumes and produces) in place; any
+                // other change is a new identity.
+                let same_otherwise = Blueprint {
+                    consumes: m.blueprint.consumes.clone(),
+                    produces: m.blueprint.produces.clone(),
+                    ..b.clone()
+                } == m.blueprint;
+                if m.blueprint.builtin || !same_otherwise {
+                    return Err(AppError::conflict(
+                        "blueprint identity already exists; use a new versioned identity",
+                    ));
+                }
+                validate_blueprint(&b, id)?;
+                m.blueprint = b;
+                m.revision += 1;
+                rewired = true;
             }
         }
         if !m.installed {
             m.installed = true;
-            m.revision += 1;
-        } else {
+            if !rewired {
+                m.revision += 1;
+            }
+        } else if !rewired {
             return Ok(out(r, &caps));
         }
     } else {

@@ -20,7 +20,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "content.area_claim",
-            description: "Take a production area whose start time has come and that no agent is working (a content_area item at check-in), at its expected_revision. Returns the claim_token for progress, release and delivery, once, and studio: the production as jeeta.content.studio_get reads it, without the runs. The claim lasts 30 minutes from your last progress report; while you hold it the area is not in your check-in. [risk: WRITE]",
+            description: "Take a production area whose start time has come and that no agent is working (a content_area item at check-in), at its expected_revision. Returns the claim_token for progress, release and delivery, once, and studio: the production as jeeta.content.studio_get reads it, without the runs, and inputs: the trends recorded in the last 14 days and the records other modules sent to content (trends, ideas, events, materials); build on what fits and mark each record with jeeta.flow.ack. The claim lasts 30 minutes from your last progress report; while you hold it the area is not in your check-in. [risk: WRITE]",
             permissions: &[Permission::ContentWork],
             schema: || Schema::try_from(content::schema("area_claim")).expect("content schema"),
             run: area_claim,

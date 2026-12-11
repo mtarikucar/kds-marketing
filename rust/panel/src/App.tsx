@@ -29,6 +29,7 @@ import { InboxMerges } from '@/pages/InboxMerges';
 import { HomePage } from '@/pages/HomePage';
 import { ModulesPage } from '@/pages/modules/ModulesPage';
 import { ModuleDetailPage } from '@/pages/modules/ModuleDetailPage';
+import { FlowPage } from '@/pages/flow/FlowPage';
 import { ModuleGate } from '@/layout/ModuleGate';
 import { InboxSectionFrame } from '@/pages/inbox/InboxSections';
 import { LoginPage } from '@/pages/LoginPage';
@@ -94,6 +95,7 @@ export const routes: RouteObject[] = [
           { index: true, element: <HomePage /> },
           { path: 'modules', element: <ModulesPage /> },
           { path: 'modules/:moduleId', element: <ModuleDetailPage /> },
+          { path: 'flow', element: <FlowPage /> },
           { path: 'activity', element: <LegacyRedirect to="/" /> },
           { path: 'billing', element: <BillingPage /> },
           { path: 'onboarding', element: <OnboardingPage /> },

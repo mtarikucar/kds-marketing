@@ -478,6 +478,36 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: module graph 0069 (going back to the release before it)
+
+`0069_flow_records` adds two tables, `flow_records` and `flow_receipts`: the records modules put
+down for the modules that consume their kind, and each consumer's mark on one. It gives
+`flow.work` to the owner and manager system roles. It changes no other table and moves or removes
+no row. The release before reads no such table, has no `/api/flow` routes and no `jeeta.flow.*`
+tools, skips the `flow.work` key it does not know, and its migrator refuses a database holding
+0069 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0068's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0069_flow_records.down.sql
+delete from _sqlx_migrations where version = 69;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 68 applied.
+
+What is lost: every record and every mark (the down drops both tables) and `flow.work` on the
+system roles; a custom role or an API key keeps the key, which the release before ignores. A
+builtin module's declarations are never stored (the catalog gives them), so a registry reads as
+before; but a workspace's own module that declares `consumes` or `produces` keeps them in
+`workspace_modules.data`, and the release before refuses a stored blueprint with fields it does
+not know. Before going back, find such workspaces (`select workspace_id from workspace_modules
+where data::text like '%"consumes"%' or data::text like '%"produces"%'`) and remove the two keys
+from those blueprints in the same transaction, or restore their rows from the recovery set.
+
 ### Release note: password reset 0068 (going back to the release before it)
 
 `0068_password_resets` adds one table, `password_resets`: one row per password reset link the

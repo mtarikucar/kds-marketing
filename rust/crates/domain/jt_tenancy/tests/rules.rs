@@ -90,6 +90,7 @@ fn capabilities_and_budget_permissions_belong_to_owner_and_manager_only() {
             "outreach.work",
             "outreach.manage",
             "design.work",
+            "flow.work",
         ]
     );
 }
@@ -144,6 +145,20 @@ fn outreach_permissions_are_owner_and_manager_only() {
 fn the_design_permission_is_owner_and_manager_only() {
     // Design work is the engineers': a rep holds none of it; a custom role may grant it.
     let (p, key) = (Permission::DesignWork, "design.work");
+    assert_eq!(p.key(), key);
+    assert_eq!(Permission::parse(key), Some(p));
+    assert_eq!(serde_json::to_value(p).unwrap(), key);
+    assert!(Permission::all().contains(&p));
+    assert!(SystemRole::Owner.permissions().contains(&p));
+    assert!(SystemRole::Manager.permissions().contains(&p));
+    assert!(!SystemRole::Rep.permissions().contains(&p));
+}
+
+#[test]
+fn the_flow_permission_is_owner_and_manager_only() {
+    // Putting records down in the module graph and marking them: a rep holds none of it; an
+    // agent's key gets it when its issuer grants it.
+    let (p, key) = (Permission::FlowWork, "flow.work");
     assert_eq!(p.key(), key);
     assert_eq!(Permission::parse(key), Some(p));
     assert_eq!(serde_json::to_value(p).unwrap(), key);
@@ -325,6 +340,7 @@ fn a_member_whose_authority_exceeds_the_actors_is_not_the_actors_to_change() {
             Permission::OutreachWork,
             Permission::OutreachManage,
             Permission::DesignWork,
+            Permission::FlowWork,
         ]),
     });
     // A custom lead may neither demote nor remove a manager.
@@ -473,6 +489,7 @@ fn a_role_granted_or_defined_never_exceeds_the_actors_own_permissions() {
             Permission::OutreachWork,
             Permission::OutreachManage,
             Permission::DesignWork,
+            Permission::FlowWork,
         ]),
     });
     assert_eq!(

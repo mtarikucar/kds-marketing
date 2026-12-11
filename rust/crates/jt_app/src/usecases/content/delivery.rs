@@ -420,6 +420,27 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
     r.studio()
         .request_receipt(&action, &i.request_key, &payload, &json!(project.id))
         .await?;
+    // The package flows on to the workspace's own modules that consume packages
+    // (`usecases::flow`); posting takes it by its own path.
+    if let Some(pkg) = project.packages.last() {
+        crate::usecases::flow::put_builtin(
+            r.as_mut(),
+            ctx,
+            crate::usecases::modules::CONTENT,
+            crate::usecases::flow::kind::CONTENT_PACKAGE,
+            &format!("project:{}:package:{}", project.id, pkg.revision),
+            &project.title,
+            &pkg.summary,
+            Some("/posts".into()),
+            json!({
+                "project_id": project.id,
+                "revision": pkg.revision,
+                "olay_id": project.olay_id,
+                "versions": pkg.versions.len(),
+            }),
+        )
+        .await?;
+    }
     // A content a person asked for is ready for its time: the social agent is woken on their
     // behalf (design 2026-11-19 §3.6, P3). Agent-made and system-made contents wake nobody.
     if let Some(person) = requested_by {

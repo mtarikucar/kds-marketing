@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 153] = [
+const POST_M4_ADDED: [(&str, &str); 157] = [
     ("modules.list", "jeeta.modules.list"),
     ("modules.install", "jeeta.modules.install"),
     ("modules.update", "jeeta.modules.update"),
@@ -85,6 +85,10 @@ const POST_M4_ADDED: [(&str, &str); 153] = [
     ("design.recheck", "jeeta.design.recheck"),
     ("design.file_upload", "jeeta.design.file_upload"),
     ("design.send", "jeeta.design.send"),
+    ("flow.graph", "jeeta.flow.graph"),
+    ("flow.records", "jeeta.flow.records"),
+    ("flow.emit", "jeeta.flow.emit"),
+    ("flow.ack", "jeeta.flow.ack"),
     ("prospects.promote", "jeeta.prospects.promote"),
     ("distribution.get", "jeeta.distribution.get"),
     ("distribution.rules_set", "jeeta.distribution.rules_set"),

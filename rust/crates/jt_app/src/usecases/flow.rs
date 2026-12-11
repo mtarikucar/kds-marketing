@@ -1,0 +1,973 @@
+//! The module graph (design `module-graph`, 2026-12-11): every module declares the record kinds
+//! it consumes and produces (`modules::Blueprint::consumes`, `produces`), and the graph's edges
+//! follow from those declarations: an installed module that produces a kind feeds every other
+//! installed module that consumes it. Nobody draws an edge by hand, and a module a workspace
+//! defines for itself, or an agent it connects over MCP to work as one, plugs in by kind beside
+//! the builtin ones.
+//!
+//! Records flow two ways:
+//!
+//! - **Between builtin modules** along the paths their use cases have always taken (an olay's
+//!   area, a package's versions waiting for a time, a promoted lead): those are the builtin
+//!   declarations' edges, and what waits on them is read from `work.pending`.
+//! - **Through the shared records** (`ports::flow`) whenever a workspace's own module is at either
+//!   end. A module puts down what it produced (`flow.emit`); each module that consumes that kind
+//!   finds it in its inbox (`flow.records`, view `inbox`) until it marks it used or skipped
+//!   (`flow.ack`). A builtin module puts down a record of a kind only while an installed module of
+//!   the workspace's own consumes that kind (`put_builtin`): nothing is written for nobody.
+//!   A builtin module's inbox holds the records of the workspace's own modules only: what builtin
+//!   modules give each other flows by their own paths.
+//!
+//! The records belong to no module: a module removed leaves its records, and its inbox is
+//! waiting again when it is installed again.
+//!
+//! Use cases: `flow.graph` (the map), `flow.records` (a module's inbox, what it produced, what it
+//! marked), `flow.emit` and `flow.ack`. Reading needs `workspace.read`; putting down and marking
+//! need `flow.work` and an installed module, and an agent only for a module it is assigned to
+//! (or one with no agents assigned).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use super::modules::{self, Registry, WorkspaceModule};
+use super::{Deps, ledger_entry};
+use crate::ctx::Ctx;
+use crate::error::AppError;
+use crate::ports::TenantRepos;
+use crate::ports::flow::{
+    FlowReceiptRow, FlowRecordRow, FromProducers, MAX_FLOW_DATA_BYTES, MAX_FLOW_INPUTS,
+    MAX_FLOW_PAGE, ReceiptOutcome, WaitingCount,
+};
+use jt_ledger::Actor;
+use jt_tenancy::Permission;
+
+/// The record kinds' keys.
+pub mod kind {
+    pub const KNOWLEDGE: &str = "knowledge";
+    pub const TREND: &str = "trend";
+    pub const IDEA: &str = "idea";
+    pub const OLAY: &str = "olay";
+    pub const MATERIAL: &str = "material";
+    pub const CONTENT_PACKAGE: &str = "content_package";
+    pub const POST: &str = "post";
+    pub const RESULT: &str = "result";
+    pub const ENGAGEMENT: &str = "engagement";
+    pub const LEAD: &str = "lead";
+    pub const PERSON: &str = "person";
+    pub const SALE: &str = "sale";
+    /// A part of the design module (`design` is the module's id too).
+    pub const DESIGN_KIND: &str = "design";
+}
+
+/// A named kind of record that flows between modules. Kinds are few and each means one thing:
+/// two modules that say `idea` mean the same, or the edge between them carries the wrong work.
+/// A new kind is a heavier decision than a new module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct RecordKind {
+    pub key: &'static str,
+    /// What a record of the kind is, and what its `data` usually holds, for an agent.
+    pub description: &'static str,
+}
+
+/// The graph's record kinds.
+pub static KINDS: &[RecordKind] = &[
+    RecordKind {
+        key: kind::KNOWLEDGE,
+        description: "What the knowledge base knows about the business: a card or a fact. data: \
+                      {card, text}.",
+    },
+    RecordKind {
+        key: kind::TREND,
+        description: "A rising topic, sound, format or search worth reacting to. data: {channel, \
+                      topic, source_url, observed_at, strength}.",
+    },
+    RecordKind {
+        key: kind::IDEA,
+        description: "A content idea or a campaign idea to be produced: what, for whom, why now. \
+                      data: {angle, audience, channel, due}.",
+    },
+    RecordKind {
+        key: kind::OLAY,
+        description: "Something that happened or will happen that content is made from: a launch, \
+                      an order, a special day. data: {kind, starts_on, ends_on, place}.",
+    },
+    RecordKind {
+        key: kind::MATERIAL,
+        description: "A photo, video or file in the library. data: {material_id, media, tags}.",
+    },
+    RecordKind {
+        key: kind::CONTENT_PACKAGE,
+        description: "A finished content with its platform versions, ready for a time. data: \
+                      {project_id, versions}.",
+    },
+    RecordKind {
+        key: kind::POST,
+        description: "A post that went out on an account. data: {platform, url, published_at}.",
+    },
+    RecordKind {
+        key: kind::RESULT,
+        description: "A measured outcome of a post or a campaign: reach, clicks, spend. data: \
+                      {subject, metrics, window}.",
+    },
+    RecordKind {
+        key: kind::ENGAGEMENT,
+        description: "Someone reacted: a comment, a direct message, a reply, a call. data: \
+                      {channel, text, person}.",
+    },
+    RecordKind {
+        key: kind::LEAD,
+        description: "A potential customer worth contacting. data: {name, company, contact, \
+                      reason, score}.",
+    },
+    RecordKind {
+        key: kind::PERSON,
+        description: "A known contact or customer. data: {person_id, name, contact}.",
+    },
+    RecordKind {
+        key: kind::SALE,
+        description: "A sale that was won: what, how much, from which conversation. data: \
+                      {product, amount, currency, journey_id}.",
+    },
+    RecordKind {
+        key: kind::DESIGN_KIND,
+        description: "A designed part or product, measured and checked. data: {key, version}.",
+    },
+];
+
+pub fn find_kind(key: &str) -> Option<&'static RecordKind> {
+    KINDS.iter().find(|k| k.key == key)
+}
+
+pub fn kind_keys() -> Vec<&'static str> {
+    KINDS.iter().map(|k| k.key).collect()
+}
+
+// ---------------------------------------------------------------------------------------------
+// The graph
+// ---------------------------------------------------------------------------------------------
+
+/// A module on the map.
+#[derive(Clone, Debug, Serialize)]
+pub struct Node {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub builtin: bool,
+    pub installed: bool,
+    pub required: bool,
+    pub consumes: Vec<String>,
+    pub produces: Vec<String>,
+    /// Agents assigned to it (none: any agent that holds the permissions may work it).
+    pub agents: usize,
+    /// Whether the capabilities its requirements name are connected.
+    pub ready: bool,
+    /// The pending work items that are this module's to do (`work.pending`, as the caller sees
+    /// it), records waiting excepted.
+    pub work: u64,
+    /// What waits at its inputs, by kind.
+    pub inputs: Vec<Input>,
+}
+
+/// What waits at one input of a module.
+#[derive(Clone, Debug, Serialize)]
+pub struct Input {
+    pub kind: String,
+    pub waiting: u64,
+    /// The installed modules that feed it.
+    pub from: Vec<String>,
+}
+
+/// One kind flowing from one installed module into another.
+#[derive(Clone, Debug, Serialize)]
+pub struct Edge {
+    pub from: String,
+    pub to: String,
+    pub kind: String,
+    /// Both ends are builtin: it is one of their own paths, not shared records.
+    pub native: bool,
+    /// How many records wait on it; `None` when the count is the consumer's for the kind as a
+    /// whole and cannot be told apart by producer (its input says it).
+    pub waiting: Option<u64>,
+}
+
+/// A loose end of an installed module: an input nothing installed feeds, or an output nothing
+/// installed takes.
+#[derive(Clone, Debug, Serialize)]
+pub struct LooseEnd {
+    pub module: String,
+    pub kind: String,
+    pub side: Side,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    Input,
+    Output,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct GraphOut {
+    pub kinds: &'static [RecordKind],
+    /// Every module of the registry: the installed ones first, in registry order.
+    pub nodes: Vec<Node>,
+    pub edges: Vec<Edge>,
+    pub loose: Vec<LooseEnd>,
+}
+
+/// The producers a module's inbox takes records from: any for a workspace's own module; for a
+/// builtin one, the workspace's own modules only.
+fn from_for<'a>(m: &WorkspaceModule, custom: &'a [String]) -> FromProducers<'a> {
+    if m.blueprint.builtin {
+        FromProducers::Only(custom)
+    } else {
+        FromProducers::Any
+    }
+}
+
+fn custom_ids(r: &Registry) -> Vec<String> {
+    r.modules
+        .iter()
+        .filter(|m| !m.blueprint.builtin)
+        .map(|m| m.blueprint.id.clone())
+        .collect()
+}
+
+/// What waits for each installed module that consumes something, by producer and kind.
+pub(crate) async fn inbox_counts(
+    repos: &mut dyn TenantRepos,
+) -> Result<Vec<(String, Vec<WaitingCount>)>, AppError> {
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let custom = custom_ids(&r);
+    let mut out = Vec::new();
+    for m in r
+        .modules
+        .iter()
+        .filter(|m| m.installed && !m.blueprint.consumes.is_empty())
+    {
+        if m.blueprint.builtin && custom.is_empty() {
+            continue;
+        }
+        let counts = repos
+            .flow()
+            .waiting_counts(&m.blueprint.id, &m.blueprint.consumes, from_for(m, &custom))
+            .await?;
+        out.push((m.blueprint.id.clone(), counts));
+    }
+    Ok(out)
+}
+
+/// The map: every module, the edges their declarations give between the installed ones, what
+/// waits where, and the loose ends. Needs `workspace.read`; counts what the caller can see.
+pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
+    ctx.require(Permission::WorkspaceRead)?;
+    // Each of these opens and ends its own bundle: never two at once.
+    let listed = modules::list(deps, ctx).await?;
+    let pending = super::work::pending(deps, ctx).await?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let waiting = inbox_counts(repos.as_mut()).await?;
+    drop(repos);
+
+    let installed: Vec<&WorkspaceModule> = listed.modules.iter().filter(|m| m.installed).collect();
+    let builtin: BTreeSet<&str> = listed
+        .modules
+        .iter()
+        .filter(|m| m.blueprint.builtin)
+        .map(|m| m.blueprint.id.as_str())
+        .collect();
+
+    let mut edges = Vec::new();
+    for a in &installed {
+        for b in &installed {
+            if a.blueprint.id == b.blueprint.id {
+                continue;
+            }
+            for k in a
+                .blueprint
+                .produces
+                .iter()
+                .filter(|k| b.blueprint.consumes.contains(k))
+            {
+                edges.push(Edge {
+                    from: a.blueprint.id.clone(),
+                    to: b.blueprint.id.clone(),
+                    kind: k.clone(),
+                    native: a.blueprint.builtin && b.blueprint.builtin,
+                    waiting: None,
+                });
+            }
+        }
+    }
+
+    // What waits: the builtin paths' pending work, then the shared records.
+    let mut work: BTreeMap<&str, u64> = BTreeMap::new();
+    let mut native_in: BTreeMap<(&str, &str), u64> = BTreeMap::new();
+    for item in &pending.items {
+        if let Some(p) = super::work::graph_place(&item.kind) {
+            match p.input {
+                Some((to, k)) => *native_in.entry((to, k)).or_default() += p.count,
+                None => *work.entry(p.module).or_default() += p.count,
+            }
+        }
+    }
+    let mut inputs: BTreeMap<(String, String), u64> = BTreeMap::new();
+    for ((to, k), n) in &native_in {
+        *inputs.entry(((*to).into(), (*k).into())).or_default() += n;
+        // On the edge only when one builtin module feeds the kind: else it is the input's.
+        let mut feeding: Vec<&mut Edge> = edges
+            .iter_mut()
+            .filter(|e| e.native && e.to == *to && e.kind == *k)
+            .collect();
+        if let [only] = feeding.as_mut_slice() {
+            only.waiting = Some(only.waiting.unwrap_or(0) + n);
+        }
+    }
+    for (to, counts) in &waiting {
+        for c in counts {
+            *inputs.entry((to.clone(), c.kind.clone())).or_default() += c.count;
+            if let Some(e) = edges
+                .iter_mut()
+                .find(|e| e.from == c.producer && e.to == *to && e.kind == c.kind)
+            {
+                e.waiting = Some(e.waiting.unwrap_or(0) + c.count);
+            }
+        }
+    }
+    // A shared edge with nothing waiting says 0, not "unknown".
+    for e in edges
+        .iter_mut()
+        .filter(|e| !e.native && e.waiting.is_none())
+    {
+        e.waiting = Some(0);
+    }
+    for e in edges.iter_mut().filter(|e| e.native && e.waiting.is_none()) {
+        if edges_into_count(&native_in, &e.to, &e.kind) == 0 {
+            e.waiting = Some(0);
+        }
+    }
+
+    let mut loose = Vec::new();
+    for m in &installed {
+        for k in &m.blueprint.consumes {
+            if !edges.iter().any(|e| e.to == m.blueprint.id && e.kind == *k) {
+                loose.push(LooseEnd {
+                    module: m.blueprint.id.clone(),
+                    kind: k.clone(),
+                    side: Side::Input,
+                });
+            }
+        }
+        for k in &m.blueprint.produces {
+            if !edges
+                .iter()
+                .any(|e| e.from == m.blueprint.id && e.kind == *k)
+            {
+                loose.push(LooseEnd {
+                    module: m.blueprint.id.clone(),
+                    kind: k.clone(),
+                    side: Side::Output,
+                });
+            }
+        }
+    }
+
+    let mut nodes: Vec<Node> = listed
+        .modules
+        .iter()
+        .map(|m| {
+            let id = m.blueprint.id.as_str();
+            Node {
+                id: id.to_owned(),
+                name: m.blueprint.name.clone(),
+                description: m.blueprint.description.clone(),
+                builtin: m.blueprint.builtin,
+                installed: m.installed,
+                required: m.required,
+                consumes: m.blueprint.consumes.clone(),
+                produces: m.blueprint.produces.clone(),
+                agents: m.config.agent_ids.len(),
+                ready: listed.availability.get(id).is_none_or(|a| a.ready),
+                work: if builtin.contains(id) {
+                    work.get(id).copied().unwrap_or(0)
+                } else {
+                    0
+                },
+                inputs: if m.installed {
+                    m.blueprint
+                        .consumes
+                        .iter()
+                        .map(|k| Input {
+                            kind: k.clone(),
+                            waiting: inputs
+                                .get(&(id.to_owned(), k.clone()))
+                                .copied()
+                                .unwrap_or(0),
+                            from: edges
+                                .iter()
+                                .filter(|e| e.to == id && e.kind == *k)
+                                .map(|e| e.from.clone())
+                                .collect(),
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                },
+            }
+        })
+        .collect();
+    nodes.sort_by_key(|n| !n.installed);
+    Ok(GraphOut {
+        kinds: KINDS,
+        nodes,
+        edges,
+        loose,
+    })
+}
+
+fn edges_into_count(native_in: &BTreeMap<(&str, &str), u64>, to: &str, kind: &str) -> u64 {
+    native_in
+        .iter()
+        .filter(|((t, k), _)| *t == to && *k == kind)
+        .map(|(_, n)| *n)
+        .sum()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Records
+// ---------------------------------------------------------------------------------------------
+
+/// A record as the use cases show it, with the reader's module's mark when it has one.
+#[derive(Clone, Debug, Serialize)]
+pub struct RecordOut {
+    pub id: Uuid,
+    pub kind: String,
+    pub producer: String,
+    pub title: String,
+    pub summary: String,
+    pub link: Option<String>,
+    pub data: Value,
+    pub inputs: Vec<Uuid>,
+    pub created_by: Actor,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub receipt: Option<FlowReceiptRow>,
+}
+
+impl RecordOut {
+    fn of(r: FlowRecordRow, receipt: Option<FlowReceiptRow>) -> Self {
+        Self {
+            id: r.id,
+            kind: r.kind,
+            producer: r.producer,
+            title: r.title,
+            summary: r.summary,
+            link: r.link,
+            data: r.data,
+            inputs: r.inputs,
+            created_by: r.created_by,
+            created_at: r.created_at,
+            receipt,
+        }
+    }
+}
+
+/// Which of a module's records to list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordsView {
+    /// What waits for it, the oldest first.
+    Inbox,
+    /// What it put down, the newest first.
+    Produced,
+    /// What it marked, with its mark, the latest first.
+    Received,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordsInput {
+    pub module_id: String,
+    pub view: RecordsView,
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RecordsOut {
+    pub module_id: String,
+    pub view: RecordsView,
+    pub records: Vec<RecordOut>,
+}
+
+fn module<'a>(r: &'a Registry, id: &str) -> Result<&'a WorkspaceModule, AppError> {
+    r.modules
+        .iter()
+        .find(|m| m.blueprint.id == id)
+        .ok_or_else(|| AppError::not_found("unknown module"))
+}
+
+fn installed<'a>(r: &'a Registry, id: &str) -> Result<&'a WorkspaceModule, AppError> {
+    let m = module(r, id)?;
+    if !m.installed {
+        return Err(AppError::module_not_installed(id));
+    }
+    Ok(m)
+}
+
+/// An agent works a module only when it is assigned to it, or when none is.
+fn assigned(m: &WorkspaceModule, ctx: &Ctx) -> Result<(), AppError> {
+    match ctx.agent_connection_id {
+        Some(a) if !m.config.agent_ids.is_empty() && !m.config.agent_ids.contains(&a) => {
+            Err(AppError {
+                details: json!({"reason":"module_not_assigned","module":m.blueprint.id}),
+                ..AppError::forbidden("this agent is not assigned to the module")
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A module's inbox, what it produced, or what it marked. Needs `workspace.read`.
+pub async fn records(deps: &Deps, ctx: &Ctx, input: RecordsInput) -> Result<RecordsOut, AppError> {
+    ctx.require(Permission::WorkspaceRead)?;
+    let limit = input.limit.unwrap_or(50).clamp(1, MAX_FLOW_PAGE);
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let records = match input.view {
+        RecordsView::Inbox => {
+            let m = installed(&r, &input.module_id)?;
+            let custom = custom_ids(&r);
+            repos
+                .flow()
+                .inbox(
+                    &input.module_id,
+                    &m.blueprint.consumes,
+                    from_for(m, &custom),
+                    limit,
+                )
+                .await?
+                .into_iter()
+                .map(|r| RecordOut::of(r, None))
+                .collect()
+        }
+        RecordsView::Produced => {
+            module(&r, &input.module_id)?;
+            repos
+                .flow()
+                .produced(&input.module_id, limit)
+                .await?
+                .into_iter()
+                .map(|r| RecordOut::of(r, None))
+                .collect()
+        }
+        RecordsView::Received => {
+            module(&r, &input.module_id)?;
+            repos
+                .flow()
+                .received(&input.module_id, limit)
+                .await?
+                .into_iter()
+                .map(|(r, c)| RecordOut::of(r, Some(c)))
+                .collect()
+        }
+    };
+    Ok(RecordsOut {
+        module_id: input.module_id,
+        view: input.view,
+        records,
+    })
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmitInput {
+    /// The producing module.
+    pub module_id: String,
+    pub kind: String,
+    pub title: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub link: Option<String>,
+    #[serde(default)]
+    pub data: Option<Value>,
+    /// The records it was made from.
+    #[serde(default)]
+    pub inputs: Vec<Uuid>,
+    /// The producer's idempotency key: the same key and the same record answer the first put.
+    pub request_key: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct EmitOut {
+    pub record: RecordOut,
+    /// `false` when the request key had put down this record already.
+    pub created: bool,
+    /// The installed modules it now waits for.
+    pub consumers: Vec<String>,
+}
+
+fn field(field: &str, message: &str) -> AppError {
+    AppError::validation(message, json!({"field":field}))
+}
+
+fn text_ok(v: &str, min: usize, max: usize) -> bool {
+    (min..=max).contains(&v.chars().count())
+        && !v.chars().any(|c| c.is_control() && c != '\n' && c != '\t')
+}
+
+/// A link a record may carry: a panel path (`/…`, not `//…`) or an `https` URL.
+fn link_ok(link: &str) -> bool {
+    if link.chars().count() > 2000 || link.chars().any(char::is_control) {
+        return false;
+    }
+    if link.starts_with('/') {
+        return !link.starts_with("//") && !link.contains('\\');
+    }
+    url::Url::parse(link).is_ok_and(|u| u.scheme() == "https" && u.host().is_some())
+}
+
+/// The installed modules other than `producer` that consume `kind`.
+fn consumers_of(r: &Registry, producer: &str, kind: &str) -> Vec<String> {
+    let producer_builtin = r
+        .modules
+        .iter()
+        .any(|m| m.blueprint.id == producer && m.blueprint.builtin);
+    r.modules
+        .iter()
+        .filter(|m| {
+            m.installed
+                && m.blueprint.id != producer
+                && m.blueprint.consumes.iter().any(|k| k == kind)
+                // A builtin consumer takes the shared records of a workspace's own module only.
+                && !(m.blueprint.builtin && producer_builtin)
+        })
+        .map(|m| m.blueprint.id.clone())
+        .collect()
+}
+
+/// Puts down a record a module produced, for the modules that consume its kind. Needs
+/// `flow.work`; the module must be installed and declare the kind among what it produces.
+pub async fn emit(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, AppError> {
+    ctx.require(Permission::FlowWork)?;
+    if find_kind(&input.kind).is_none() {
+        return Err(AppError::validation(
+            "unknown record kind",
+            json!({"field":"kind","kinds":kind_keys()}),
+        ));
+    }
+    if !text_ok(input.title.trim(), 1, 200) {
+        return Err(field("title", "a title of 1 to 200 characters"));
+    }
+    if !text_ok(&input.summary, 0, 4000) {
+        return Err(field("summary", "a summary of at most 4000 characters"));
+    }
+    if !text_ok(input.request_key.trim(), 1, 200) {
+        return Err(field("request_key", "a request key of 1 to 200 characters"));
+    }
+    if input.link.as_deref().is_some_and(|l| !link_ok(l)) {
+        return Err(field("link", "a panel path or an https URL"));
+    }
+    let data = input.data.unwrap_or_else(|| json!({}));
+    if !data.is_object()
+        || serde_json::to_string(&data).map_or(true, |s| s.len() > MAX_FLOW_DATA_BYTES)
+    {
+        return Err(field("data", "an object of at most 32 KiB"));
+    }
+    let mut inputs = input.inputs.clone();
+    inputs.sort();
+    inputs.dedup();
+    if inputs.len() > MAX_FLOW_INPUTS {
+        return Err(field("inputs", "at most 100 records"));
+    }
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let m = installed(&r, &input.module_id)?;
+    assigned(m, ctx)?;
+    if !m.blueprint.produces.contains(&input.kind) {
+        return Err(AppError::validation(
+            "the module does not produce this kind",
+            json!({"field":"kind","produces":m.blueprint.produces}),
+        ));
+    }
+    for id in &inputs {
+        if repos.flow().find_record(*id).await?.is_none() {
+            return Err(AppError::validation(
+                "an input record does not exist",
+                json!({"field":"inputs","record_id":id}),
+            ));
+        }
+    }
+    let request_key = input.request_key.trim().to_owned();
+    let row = FlowRecordRow {
+        id: super::studio::planner::stable_id(
+            ctx.workspace_id,
+            &format!("flow.record:{}:{request_key}", input.module_id),
+        ),
+        kind: input.kind.clone(),
+        producer: input.module_id.clone(),
+        title: input.title.trim().to_owned(),
+        summary: input.summary,
+        link: input.link,
+        data,
+        inputs,
+        request_key: request_key.clone(),
+        created_by: ctx.actor.clone(),
+        created_at: ctx.now,
+    };
+    let consumers = consumers_of(&r, &row.producer, &row.kind);
+    if let Some(old) = repos
+        .flow()
+        .find_by_request(&row.producer, &request_key)
+        .await?
+    {
+        let same = old.kind == row.kind
+            && old.title == row.title
+            && old.summary == row.summary
+            && old.link == row.link
+            && old.data == row.data
+            && old.inputs == row.inputs;
+        if !same {
+            return Err(AppError::conflict("request key payload mismatch"));
+        }
+        return Ok(EmitOut {
+            record: RecordOut::of(old, None),
+            created: false,
+            consumers,
+        });
+    }
+    repos.flow().insert_record(&row).await?;
+    repos
+        .ledger()
+        .append(ledger_entry(
+            ctx,
+            "flow.record_put",
+            "flow_record",
+            row.id,
+            json!({"module_id":row.producer,"kind":row.kind,"inputs":row.inputs.len()}),
+        )?)
+        .await?;
+    repos.commit().await?;
+    Ok(EmitOut {
+        record: RecordOut::of(row, None),
+        created: true,
+        consumers,
+    })
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AckInput {
+    /// The consuming module.
+    pub module_id: String,
+    pub record_ids: Vec<Uuid>,
+    pub outcome: ReceiptOutcome,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AckOut {
+    /// Records marked now.
+    pub marked: u32,
+    /// Records the module had marked already (their first mark stands).
+    pub already: u32,
+}
+
+/// Marks records in a module's inbox used or skipped: they wait for it no more. Needs
+/// `flow.work`; each record must be of a kind the module consumes and put down by another module.
+pub async fn ack(deps: &Deps, ctx: &Ctx, input: AckInput) -> Result<AckOut, AppError> {
+    ctx.require(Permission::FlowWork)?;
+    let mut ids = input.record_ids.clone();
+    ids.sort();
+    ids.dedup();
+    if ids.is_empty() || ids.len() > MAX_FLOW_INPUTS {
+        return Err(field("record_ids", "1 to 100 records"));
+    }
+    if !text_ok(&input.note, 0, 500) {
+        return Err(field("note", "a note of at most 500 characters"));
+    }
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let m = installed(&r, &input.module_id)?;
+    assigned(m, ctx)?;
+    let (mut marked, mut already) = (0, 0);
+    for id in &ids {
+        let rec = repos
+            .flow()
+            .find_record(*id)
+            .await?
+            .ok_or_else(|| AppError::not_found("flow record"))?;
+        if rec.producer == input.module_id || !m.blueprint.consumes.contains(&rec.kind) {
+            return Err(AppError::validation(
+                "the module does not consume this record",
+                json!({"field":"record_ids","record_id":id}),
+            ));
+        }
+        if repos
+            .flow()
+            .receipts(*id)
+            .await?
+            .iter()
+            .any(|c| c.consumer == input.module_id)
+        {
+            already += 1;
+            continue;
+        }
+        repos
+            .flow()
+            .insert_receipt(&FlowReceiptRow {
+                record_id: *id,
+                consumer: input.module_id.clone(),
+                outcome: input.outcome,
+                note: input.note.clone(),
+                acked_by: ctx.actor.clone(),
+                acked_at: ctx.now,
+            })
+            .await?;
+        marked += 1;
+    }
+    if marked > 0 {
+        repos
+            .ledger()
+            .append(ledger_entry(
+                ctx,
+                "flow.records_marked",
+                "module",
+                &input.module_id,
+                json!({"record_ids":ids,"outcome":input.outcome.key(),"marked":marked}),
+            )?)
+            .await?;
+        repos.commit().await?;
+    }
+    Ok(AckOut { marked, already })
+}
+
+/// A record a builtin module produced by its own path (a sale won, a lead promoted, a package
+/// delivered), put down in the bundle of the action that produced it, for the workspace's own
+/// modules that consume its kind. Nothing is written while no installed module of the
+/// workspace's own consumes the kind, or when `producer` put down `request_key` already.
+#[allow(clippy::too_many_arguments)]
+/// What waits for installed `module_id`, newest first, at most `limit`: what a use case hands
+/// the module's agent with its work (a content area's claim). Nothing when it is not installed
+/// or consumes nothing.
+pub(crate) async fn waiting_for(
+    repos: &mut dyn TenantRepos,
+    module_id: &str,
+    limit: u32,
+) -> Result<Vec<RecordOut>, AppError> {
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let Some(m) = r
+        .modules
+        .iter()
+        .find(|m| m.blueprint.id == module_id && m.installed)
+    else {
+        return Ok(Vec::new());
+    };
+    if m.blueprint.consumes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let custom = custom_ids(&r);
+    Ok(repos
+        .flow()
+        .inbox(
+            module_id,
+            &m.blueprint.consumes,
+            from_for(m, &custom),
+            limit,
+        )
+        .await?
+        .into_iter()
+        .map(|r| RecordOut::of(r, None))
+        .collect())
+}
+
+/// The context a job acts in when it puts a builtin module's output down: the system.
+pub(crate) fn system_ctx(ws: jt_tenancy::WorkspaceId, now: OffsetDateTime, component: &str) -> Ctx {
+    Ctx {
+        workspace_id: ws,
+        actor: jt_ledger::Actor::System {
+            component: component.into(),
+        },
+        permissions: Default::default(),
+        role_key: None,
+        now,
+        agent_connection_id: None,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn put_builtin(
+    repos: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    producer: &str,
+    kind: &str,
+    request_key: &str,
+    title: &str,
+    summary: &str,
+    link: Option<String>,
+    data: Value,
+) -> Result<(), AppError> {
+    // The shared record is a by-product of the builtin module's own work: a registry that cannot
+    // be read puts nothing down and never fails that work.
+    let Ok(r) = modules::resolve(repos.workspace().module_registry().await?) else {
+        tracing::warn!(
+            producer,
+            kind,
+            "the module registry could not be read: no record put down"
+        );
+        return Ok(());
+    };
+    if consumers_of(&r, producer, kind).is_empty() {
+        return Ok(());
+    }
+    if repos
+        .flow()
+        .find_by_request(producer, request_key)
+        .await?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let clip = |s: &str, n: usize| -> String {
+        s.chars()
+            .filter(|c| !c.is_control() || *c == '\n')
+            .take(n)
+            .collect()
+    };
+    let mut title = clip(title.trim(), 200);
+    if title.is_empty() {
+        title = kind.to_owned();
+    }
+    let data = if serde_json::to_string(&data).is_ok_and(|s| s.len() <= MAX_FLOW_DATA_BYTES)
+        && data.is_object()
+    {
+        data
+    } else {
+        json!({})
+    };
+    repos
+        .flow()
+        .insert_record(&FlowRecordRow {
+            id: super::studio::planner::stable_id(
+                ctx.workspace_id,
+                &format!("flow.record:{producer}:{request_key}"),
+            ),
+            kind: kind.to_owned(),
+            producer: producer.to_owned(),
+            title,
+            summary: clip(summary, 4000),
+            link: link.filter(|l| link_ok(l)),
+            data,
+            inputs: Vec::new(),
+            request_key: clip(request_key, 200),
+            created_by: ctx.actor.clone(),
+            created_at: ctx.now,
+        })
+        .await
+}

@@ -410,6 +410,100 @@ pub enum WorkKind {
     PromotedNotContacted {
         count: u32,
     },
+    /// `count` records other modules put down, of the `kinds` module `module_id` consumes, wait
+    /// for it in the module graph (`usecases::flow`): read them with `jeeta.flow.records`
+    /// (`view: inbox`), work them, and mark each with `jeeta.flow.ack`.
+    FlowInbox {
+        module_id: String,
+        count: u64,
+        kinds: Vec<String>,
+    },
+}
+
+/// Where an item of pending work sits in the module graph (`usecases::flow::graph`): the module
+/// that does it and, when it is something flowing in, the consumer and the record kind it waits
+/// as, with how many records it stands for.
+pub(crate) struct GraphPlace {
+    pub module: &'static str,
+    pub input: Option<(&'static str, &'static str)>,
+    pub count: u64,
+}
+
+/// The item's place in the graph; `None` for the workspace's own work (capabilities,
+/// connections, devices, inbound events) and for a module's records, which the graph counts
+/// from the records themselves.
+pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
+    use super::flow::kind::{CONTENT_PACKAGE, ENGAGEMENT, LEAD, MATERIAL, OLAY};
+    let one = |module, input| {
+        Some(GraphPlace {
+            module,
+            input,
+            count: 1,
+        })
+    };
+    let many = |module, input, count: u32| {
+        Some(GraphPlace {
+            module,
+            input,
+            count: u64::from(count),
+        })
+    };
+    match kind {
+        WorkKind::SocialSchedule { .. } => one("social", Some(("social", CONTENT_PACKAGE))),
+        WorkKind::ContentArea { .. } => one("content", Some(("content", OLAY))),
+        WorkKind::ContentMaterialRequest { .. } => one("content", Some(("content", MATERIAL))),
+        WorkKind::ReplyDue { .. } | WorkKind::AnswerDeadline { .. } => {
+            one("inbox", Some(("inbox", ENGAGEMENT)))
+        }
+        WorkKind::UnprocessedMessages { count } => {
+            many("inbox", Some(("inbox", ENGAGEMENT)), *count)
+        }
+        WorkKind::ProspectsToPromote { count } => many("prospects", Some(("inbox", LEAD)), *count),
+        WorkKind::PromotedNotContacted { count } => {
+            many("outreach", Some(("outreach", LEAD)), *count)
+        }
+        WorkKind::ProspectsToScore { count } => many("prospects", None, *count),
+        WorkKind::OwnerlessJourneys { count, .. } | WorkKind::AssignmentStalled { count } => {
+            many("inbox", None, *count)
+        }
+        WorkKind::PersonalizationDue { count, .. } => many("outreach", None, *count),
+        WorkKind::ReopenQuestion { .. }
+        | WorkKind::MergeSuggested { .. }
+        | WorkKind::ApproveReply { .. }
+        | WorkKind::TaskDue { .. } => one("inbox", None),
+        WorkKind::KnowledgeEmpty
+        | WorkKind::KnowledgeDerive { .. }
+        | WorkKind::KnowledgeNote { .. }
+        | WorkKind::KnowledgeProposal { .. } => one("strategy", None),
+        WorkKind::ResearchDue { .. } => one("prospects", None),
+        WorkKind::CampaignBlocked { .. } | WorkKind::CampaignApproval { .. } => {
+            one("outreach", None)
+        }
+        WorkKind::VoiceBridgeOffline { .. } => one("calls", None),
+        WorkKind::StudioSlot { .. }
+        | WorkKind::StudioApproval { .. }
+        | WorkKind::StudioBudgetMove { .. }
+        | WorkKind::StudioShootRequest { .. }
+        | WorkKind::StudioMaterialAnalysis { .. }
+        | WorkKind::StudioMaterialProduction { .. }
+        | WorkKind::StudioPostRequest { .. }
+        | WorkKind::StudioModelsDeclare
+        | WorkKind::ContentStepApproval { .. }
+        | WorkKind::ContentEditConflict { .. }
+        | WorkKind::ContentAreaHeld { .. }
+        | WorkKind::AdsCampaignPlan { .. }
+        | WorkKind::AdsCampaignReview { .. }
+        | WorkKind::AdsCampaignProposal { .. }
+        | WorkKind::AdsCampaignHeld { .. } => work_module(kind).and_then(|m| one(m, None)),
+        WorkKind::EnableComments { .. }
+        | WorkKind::VerifyCapability { .. }
+        | WorkKind::DeclareFirstCapability
+        | WorkKind::ConnectConnector { .. }
+        | WorkKind::ReconnectConnector { .. }
+        | WorkKind::InboundEvents { .. }
+        | WorkKind::PhoneOffline { .. }
+        | WorkKind::FlowInbox { .. } => None,
+    }
 }
 
 impl WorkKind {
@@ -464,6 +558,7 @@ impl WorkKind {
             WorkKind::CampaignBlocked { .. } => "outreach.campaigns_control",
             WorkKind::CampaignApproval { .. } => "outreach.campaigns_approve",
             WorkKind::PromotedNotContacted { .. } => "outreach.enroll",
+            WorkKind::FlowInbox { .. } => "flow.ack",
         }
     }
 }
@@ -925,6 +1020,34 @@ async fn pending_as_seen(
             module_work_offered(repos.as_mut(), ctx, module).await?,
         );
     }
+    // A module's records in the graph: offered to a caller who can mark them, for a module whose
+    // work is offered to it (an agent assigned elsewhere does not see another module's).
+    let mut flow_items = Vec::new();
+    if ctx.permissions.contains(&Permission::FlowWork) {
+        for (module_id, waiting) in super::flow::inbox_counts(repos.as_mut()).await? {
+            let count: u64 = waiting.iter().map(|w| w.count).sum();
+            if count == 0 || !module_work_offered(repos.as_mut(), ctx, &module_id).await? {
+                continue;
+            }
+            let mut kinds: Vec<String> = waiting.into_iter().map(|w| w.kind).collect();
+            kinds.sort();
+            kinds.dedup();
+            flow_items.push(WorkItem {
+                kind: WorkKind::FlowInbox {
+                    module_id,
+                    count,
+                    kinds,
+                },
+                priority: 3,
+                hint: "Other modules put down records this module consumes. Read them with \
+                       jeeta.flow.records (view inbox, this module_id), do the module's work \
+                       with them (its workflow and brief: jeeta.modules.list), put down what it \
+                       produces with jeeta.flow.emit (inputs: the records you used), and mark \
+                       each record with jeeta.flow.ack (used or skipped)."
+                    .into(),
+            });
+        }
+    }
     drop(repos);
 
     let state = match &frame {
@@ -1222,6 +1345,7 @@ async fn pending_as_seen(
         }));
     }
     items.extend(inbound_items(inbound));
+    items.extend(flow_items);
     items.retain(|item| {
         actionable(&item.kind) && work_module(&item.kind).is_none_or(|m| offered[&m])
     });

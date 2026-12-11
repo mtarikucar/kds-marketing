@@ -514,7 +514,8 @@
     "workGroup": "Müşteri ilişkileri",
     "growthGroup": "Planlama",
     "workspaceGroup": "Çalışma alanı",
-    "knowledge": "Bilgi bankası"
+    "knowledge": "Bilgi bankası",
+    "flow": "Akış"
   },
   "shell": {
     "workspace": "Çalışma alanı",
@@ -617,6 +618,9 @@
     },
     "design": {
       "work": "Tasarımlarda çalışma: kaydetme, dosya yükleme, atölyeye gönderme"
+    },
+    "flow": {
+      "work": "Modüller arasında kayıt taşıma: kayıt bırakma ve işlendi diye işaretleme"
     }
   },
   "roleNames": {
@@ -5677,6 +5681,22 @@
       "proposals": {
         "title": "Ajanın önerileri",
         "body": "Ajanın öğrendiği yeni bir şeyi burada görür, ekler ya da geçersin."
+      }
+    },
+    "flow": {
+      "name": "Akış",
+      "purpose": "Modüllerin birbirini nasıl beslediğini burada görürsün.",
+      "map": {
+        "title": "Modül haritası",
+        "body": "Her ok, bir modülün ürettiğinin başka bir modüle gittiğini gösterir."
+      },
+      "side": {
+        "title": "Seçtiğin modül",
+        "body": "Ne aldığını, ne ürettiğini ve neyin beklediğini görürsün."
+      },
+      "add": {
+        "title": "Kendi modülün",
+        "body": "Kendi modülünü ya da bağladığın aracı akışa eklersin."
       }
     },
     "inbox": {

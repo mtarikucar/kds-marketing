@@ -110,6 +110,46 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
         }
     }
     let ctx = system_ctx(m.chain.workspace_id, d.clock.now());
+    // The module graph: a complete measurement is a result for the workspace's own modules that
+    // take results (a paid binding's from ads, a post's from social).
+    if changed && m.status == MeasurementStatus::Complete {
+        let metrics: Vec<String> = m
+            .raw_metrics
+            .iter()
+            .filter_map(|(k, v)| v.map(|v| format!("{k}: {v}")))
+            .collect();
+        crate::usecases::flow::put_builtin(
+            r.as_mut(),
+            &ctx,
+            if m.binding_id.is_some() {
+                crate::usecases::modules::ADS
+            } else {
+                crate::usecases::modules::SOCIAL
+            },
+            crate::usecases::flow::kind::RESULT,
+            &format!("measurement:{}", m.id.0),
+            &format!("Sonuç: {}", m.source),
+            &metrics.join(", "),
+            Some(
+                if m.binding_id.is_some() {
+                    "/ads"
+                } else {
+                    "/posts"
+                }
+                .to_owned(),
+            ),
+            json!({
+                "metrics": m.raw_metrics,
+                "scope": m.metric_scope,
+                "window": m.window,
+                "publication_id": m.publication_id,
+                "binding_id": m.binding_id,
+                "arm_id": m.chain.arm_id,
+                "measured_at": m.measured_at,
+            }),
+        )
+        .await?;
+    }
     let mut e = crate::usecases::ledger_entry(
         &ctx,
         "studio.measurement.recorded",

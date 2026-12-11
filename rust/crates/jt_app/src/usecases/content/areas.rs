@@ -101,6 +101,46 @@ pub struct ClaimOut {
     pub claim_token: String,
     /// The production as the studio holds it (`content.studio_get` without the runs).
     pub studio: studio::StudioOut,
+    /// What feeds the production (the module graph): the trends recorded in the last
+    /// [`TREND_WINDOW_DAYS`] days, newest first, and the records waiting for the content module
+    /// from the workspace's own modules (trends, ideas, events, materials). Use what fits; mark a
+    /// record with `jeeta.flow.ack` once used or skipped.
+    pub inputs: ClaimInputs,
+}
+
+/// How far back a claim's trends reach.
+pub const TREND_WINDOW_DAYS: i64 = 14;
+/// At most this many trends and this many waiting records go with a claim.
+pub const CLAIM_INPUTS: usize = 10;
+
+#[derive(Debug, Serialize)]
+pub struct ClaimInputs {
+    pub trends: Vec<jt_studio::TrendSignal>,
+    pub records: Vec<crate::usecases::flow::RecordOut>,
+}
+
+/// The inputs of a content claim (see [`ClaimOut::inputs`]).
+pub(crate) async fn claim_inputs(
+    r: &mut dyn crate::ports::TenantRepos,
+    now: time::OffsetDateTime,
+) -> Result<ClaimInputs, AppError> {
+    let since = now - time::Duration::days(TREND_WINDOW_DAYS);
+    let mut trends: Vec<_> = r
+        .studio()
+        .list_trends()
+        .await?
+        .into_iter()
+        .filter(|t| t.observed_at >= since)
+        .collect();
+    trends.sort_by_key(|t| std::cmp::Reverse(t.observed_at));
+    trends.truncate(CLAIM_INPUTS);
+    let records = crate::usecases::flow::waiting_for(
+        r,
+        crate::usecases::modules::CONTENT,
+        CLAIM_INPUTS as u32,
+    )
+    .await?;
+    Ok(ClaimInputs { trends, records })
 }
 
 /// The agent connection calling: an area is worked by an agent, never by a person.
@@ -152,11 +192,13 @@ pub async fn area_claim(d: &Deps, ctx: &Ctx, i: ClaimInput) -> Result<ClaimOut, 
     let project = projects::save(r.as_mut(), ctx, p, "content.area.claimed").await?;
     let loaded = studio::load_light(r.as_mut(), &project).await?;
     let studio = studio::state(r.as_mut(), ctx, &project, &loaded, false).await?;
+    let inputs = claim_inputs(r.as_mut(), ctx.now).await?;
     r.commit().await?;
     Ok(ClaimOut {
         project,
         claim_token,
         studio,
+        inputs,
     })
 }
 

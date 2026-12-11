@@ -1357,6 +1357,30 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
     }
     charge(deps, ctx, r.as_mut(), &mut session).await?;
     r.calls().update(session.clone(), ctx.now).await?;
+    // The module graph: a call with its outcome is an engagement for the workspace's own modules
+    // that take engagements (written only when one does).
+    let outcome_key = serde_json::to_value(input.outcome)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    crate::usecases::flow::put_builtin(
+        r.as_mut(),
+        ctx,
+        "calls",
+        crate::usecases::flow::kind::ENGAGEMENT,
+        &format!("call:{id}"),
+        &format!("Arama: {outcome_key}"),
+        session.summary.as_deref().unwrap_or_default(),
+        Some(format!("/calls/{id}")),
+        json!({
+            "type": "call",
+            "call_id": id,
+            "outcome": input.outcome,
+            "person_id": session.person_id,
+            "duration_s": session.duration_s,
+        }),
+    )
+    .await?;
     if settled {
         ledger(
             r.as_mut(),

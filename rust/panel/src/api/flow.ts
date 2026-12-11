@@ -1,0 +1,76 @@
+import { request, seg } from './client';
+
+/** A record kind of the module graph (`jt_app::usecases::flow::KINDS`). */
+export interface RecordKindOut { key: string; description: string }
+export interface FlowInput { kind: string; waiting: number; from: string[] }
+export interface FlowNode {
+  id: string;
+  name: string;
+  description: string;
+  builtin: boolean;
+  installed: boolean;
+  required: boolean;
+  consumes: string[];
+  produces: string[];
+  agents: number;
+  ready: boolean;
+  /** Its own pending work items. */
+  work: number;
+  inputs: FlowInput[];
+}
+export interface FlowEdge {
+  from: string;
+  to: string;
+  kind: string;
+  /** Both ends builtin: one of their own paths. */
+  native: boolean;
+  /** Records waiting on it; null when only the input's total is known. */
+  waiting: number | null;
+}
+export interface LooseEnd { module: string; kind: string; side: 'input' | 'output' }
+export interface GraphOut { kinds: RecordKindOut[]; nodes: FlowNode[]; edges: FlowEdge[]; loose: LooseEnd[] }
+
+export type Actor =
+  | { kind: 'human'; user_id: string }
+  | { kind: 'agent'; connection_id: string; user_id: string }
+  | { kind: 'system'; component: string };
+export interface Receipt { record_id: string; consumer: string; outcome: 'used' | 'skipped'; note: string; acked_at: string }
+export interface FlowRecord {
+  id: string;
+  kind: string;
+  producer: string;
+  title: string;
+  summary: string;
+  link: string | null;
+  data: Record<string, unknown>;
+  inputs: string[];
+  created_by: unknown;
+  created_at: string;
+  receipt?: Receipt;
+}
+export type RecordsView = 'inbox' | 'produced' | 'received';
+export interface RecordsOut { module_id: string; view: RecordsView; records: FlowRecord[] }
+export interface EmitInput {
+  module_id: string;
+  kind: string;
+  title: string;
+  summary?: string;
+  link?: string | null;
+  data?: Record<string, unknown>;
+  inputs?: string[];
+  request_key: string;
+}
+export interface EmitOut { record: FlowRecord; created: boolean; consumers: string[] }
+
+export function getFlowGraph(): Promise<GraphOut> {
+  return request('GET', '/api/flow');
+}
+export function getFlowRecords(moduleId: string, view: RecordsView, limit = 50): Promise<RecordsOut> {
+  return request('GET', `/api/flow/modules/${seg(moduleId)}/records`, { query: { view, limit } });
+}
+export function emitFlowRecord(input: EmitInput): Promise<EmitOut> {
+  return request('POST', '/api/flow/records', { body: input });
+}
+export function ackFlowRecords(moduleId: string, recordIds: string[], outcome: 'used' | 'skipped', note = ''): Promise<{ marked: number; already: number }> {
+  return request('POST', '/api/flow/receipts', { body: { module_id: moduleId, record_ids: recordIds, outcome, note } });
+}

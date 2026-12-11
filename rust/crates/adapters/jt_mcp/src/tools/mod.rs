@@ -18,6 +18,7 @@ mod design;
 mod devices;
 mod distribution;
 mod events;
+mod flow;
 mod inbox;
 mod ledger;
 mod modules;
@@ -76,6 +77,7 @@ pub(crate) fn definitions() -> Vec<ToolDef> {
         prospects::definitions(),
         research::definitions(),
         design::definitions(),
+        flow::definitions(),
         distribution::definitions(),
         outreach::definitions(),
         events::definitions(),

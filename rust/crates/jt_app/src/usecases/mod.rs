@@ -21,6 +21,7 @@ pub mod distribution;
 pub mod events;
 pub mod failure;
 pub mod files;
+pub mod flow;
 pub mod groups;
 pub mod hours;
 pub mod inbox;

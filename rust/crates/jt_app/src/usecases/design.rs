@@ -1104,6 +1104,21 @@ pub async fn send(
                    "quantity": order.quantity}),
         )?)
         .await?;
+    // The part sent flows on to the workspace's own modules that consume designs
+    // (`usecases::flow`).
+    crate::usecases::flow::put_builtin(
+        repos.as_mut(),
+        ctx,
+        crate::usecases::modules::DESIGN,
+        crate::usecases::flow::kind::DESIGN_KIND,
+        &format!("design:{}:v{}:sent", design.key, order.version),
+        &design.name,
+        &format!("{} · {}", order.number, design.material),
+        Some(format!("/designs/{}", design.key)),
+        json!({"key": design.key, "version": order.version, "number": order.number,
+               "quantity": order.quantity, "material": design.material}),
+    )
+    .await?;
     let answer = out(repos.as_mut(), design, None).await?;
     repos.commit().await?;
     Ok(answer)

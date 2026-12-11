@@ -1789,6 +1789,40 @@ ajanın kaydettiği sürüm sayfada kendiliğinden belirir. Sayfayı yalnızca `
 getirir. Montaj, dayanım analizi ve makine programı (G kodu, büküm sırası) yoktur. İş emri bir
 kayıttır: atölyede bir sisteme ya da makineye gönderilmez. Sürümler silinmez.
 
+## Modül grafiği: akış (2026-12-11)
+
+Jeeta modüllerden oluşan bir grafiktir: her modül başka modüllerin ürettiğini alır, işler ve
+sonucunu bir sonrakine verir (`usecases::flow`). Bir modülün blueprint'i ne aldığını
+(`consumes`) ve ne ürettiğini (`produces`) ortak bir kayıt türü listesinden seçer: `knowledge`,
+`trend`, `idea`, `olay`, `material`, `content_package`, `post`, `result`, `engagement`, `lead`,
+`person`, `sale`, `design` (`flow::KINDS`). Kenarlar elle çizilmez: ekli A'nın ürettiği bir tür ekli
+B'nin aldığı türse A'dan B'ye bir kenar vardır.
+
+**Hazır modüller.** Hazır modüllerin yeri kodlarıyla sabittir (`modules::builtin_flow`) ve
+saklanmaz; aralarındaki akış kendi yollarından geçer (bekleyen işleri `work.pending`'ten sayılır).
+Alanın kendi modülü yerini blueprint'inde taşır ve yalnızca `consumes`/`produces` değişikliğiyle
+aynı kimlikle yeniden kurularak (`jeeta.modules.install`) yerini değiştirebilir.
+
+**Ortak kayıtlar.** Alanın kendi modülü (bir MCP aracı ya da ajanın yürüttüğü bir iş) kaydını ortak
+depoya bırakır (`flow_records`); onu alan her modülün gelen kutusunda, o modül işaretleyene
+(`flow_receipts`: `used` ya da `skipped`) kadar bekler. Hazır modüller yalnızca alanın kendi
+modülünün ürettiği kayıtları gelen kutusunda görür; ürettiklerinden satış (kazanılan yolculuk),
+aday (müşteriye dönen aday), içerik paketi (teslim edilen içerik) ve tasarım (atölyeye giden
+sürüm) yalnızca onu alan ekli bir kendi modülü varsa ortak depoya da düşer. Bekleyen kayıtlar
+`work.pending`'te `flow_inbox` olarak, modüle atanmış ajana sunulur.
+
+| İşlem | Rota / araç | Ne yapar |
+|---|---|---|
+| `flow.graph` | `GET /api/flow`, `jeeta.flow.graph` | Düğümler (ne aldığı, ne ürettiği, bekleyen), kenarlar ve kimsenin beslemediği girdiler |
+| `flow.records` | `GET /api/flow/modules/{module_id}/records?view=inbox\|produced\|received`, `jeeta.flow.records` | Bir modülün bekleyen, ürettiği ya da işaretlediği kayıtlar |
+| `flow.emit` | `POST /api/flow/records`, `jeeta.flow.emit` | Modülün ürettiği türden bir kayıt bırakır: `title`, `summary`, `link`, `data` (en çok 32 KiB), `inputs`, `request_key` (aynı anahtar aynı kaydı döner) |
+| `flow.ack` | `POST /api/flow/receipts`, `jeeta.flow.ack` | Bekleyen kayıtları `used` ya da `skipped` işaretler |
+
+Okumak yetki istemez; bırakmak ve işaretlemek `flow.work` ister (sahip ve yönetici taşır). Bir
+ajan yalnızca atandığı modül adına bırakır ve işaretler. Panelde **Akış** ekranı grafiği çizer;
+bir modüle tıklamak yan paneli, çift tıklamak modülün kendi ekranını açar. Modül sayfasındaki
+"Gelen ve giden kayıtlar" sekmesi gelen kutusunu, işaretlemeyi ve kayıt göndermeyi taşır.
+
 ## Zamanlanmış işler
 
 `jeeta serve` bağlantıları canlı, kayıtları derli toplu tutan sabit aralıklı işler çalıştırır (yalnız
