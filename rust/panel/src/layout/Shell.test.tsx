@@ -84,8 +84,8 @@ describe('Shell', () => {
     const first = renderAt('/');
     const nav = (await screen.findAllByRole('navigation', { name: tr.nav.label }))[0];
     expect(await within(nav).findByRole('link', { name: tr.nav.prospects })).toHaveAttribute('href', '/prospects');
-    // The campaigns are a section of the inbox, not a menu entry of their own.
-    expect(within(nav).queryByRole('link', { name: tr.nav.outreach })).not.toBeInTheDocument();
+    // The campaigns are a module of their own, with their own screen (owner 2026-12-11).
+    expect(within(nav).getByRole('link', { name: /Kampanyalar/ })).toHaveAttribute('href', '/outreach');
     first.unmount();
 
     // Without the permissions the pages are not offered (the server refuses them anyway).
@@ -166,14 +166,14 @@ it('orders core, installed modules including inbox, then management without remo
   await within(nav).findByRole('link', { name: tr.nav.inbox });
   await userEvent.click(within(nav).getByText('Yönetim'));
   expect(within(nav).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([
-    '/', '/knowledge', '/inbox', '/content', '/social', '/ads', '/materials', '/prospects', '/calls', '/modules',
+    '/', '/knowledge', '/inbox', '/content', '/social', '/ads', '/materials', '/prospects', '/outreach', '/calls', '/modules',
     '/budget', '/users', '/capabilities', '/agents',
   ]);
   expect(within(nav).queryByText('İş takibi')).not.toBeInTheDocument();
   expect(within(nav).queryByText('Günlük')).not.toBeInTheDocument();
 });
 
-it.each([['posts', 'content'], ['materials', 'materials'], ['content', 'content'], ['social', 'social'], ['ads', 'ads'], ['ideas', 'ideas'], ['results', 'results'], ['daily', 'daily'], ['replies', 'replies']])('gates /%s before any business query', async (path, module) => {
+it.each([['posts', 'content'], ['materials', 'materials'], ['content', 'content'], ['social', 'social'], ['ads', 'ads'], ['ideas', 'ideas'], ['results', 'results'], ['daily', 'ideas'], ['replies', 'replies']])('gates /%s before any business query', async (path, module) => {
   const calls = mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace/modules': coreModules });
   renderAt(`/${path}`);
   expect(await screen.findByRole('heading', { name: 'Bu modül çalışma alanına eklenmemiş' })).toBeVisible();

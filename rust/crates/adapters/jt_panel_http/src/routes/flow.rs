@@ -78,6 +78,16 @@ pub async fn wire(
     Ok(Json(flow::wire(&state.deps, &ctx, body).await?))
 }
 
+/// `204`: the map's arrangement is kept.
+pub async fn canvas_set(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<flow::CanvasInput>,
+) -> Result<axum::http::StatusCode, ApiError> {
+    flow::canvas_set(&state.deps, &ctx, body).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
 /// `200` with how many records were marked now and how many were marked already.
 pub async fn ack(
     State(state): State<AppState>,

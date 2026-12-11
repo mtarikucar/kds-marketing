@@ -660,6 +660,8 @@ pub static CATALOG: &[UseCase] = &[
     twin("flow.ack", Exempt, "jeeta.flow.ack", ("POST", "/api/flow/receipts"), Write),
     twin("flow.runner_set", Exempt, "jeeta.flow.runner_set", ("POST", "/api/flow/runners"), Write),
     twin("flow.wire", Exempt, "jeeta.flow.wire", ("POST", "/api/flow/wires"), Write),
+    // How a person arranged the map: the panel's own document, read with the graph.
+    panel_only("flow.canvas_set", Exempt, ("PUT", "/api/flow/canvas"), Write),
     // Lead distribution (leads spec §3.9): rules, rep profiles and the assignment log, for
     // `inbox.work` (`inbox.manage` for the rules, another member's profile and the backfill).
     twin("distribution.get", GateMode::Gated, "jeeta.distribution.get", ("GET", "/api/distribution"), Read),

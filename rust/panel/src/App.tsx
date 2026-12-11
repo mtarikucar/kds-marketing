@@ -1,5 +1,5 @@
 import { LegacyRedirect, PostsRedirect } from '@/layout/LegacyRedirect';
-import { DailyScreen, IdeasScreen, ResultsScreen } from '@/pages/modules/WorkScreens';
+import { IdeasScreen, ResultsScreen } from '@/pages/modules/WorkScreens';
 import { RepliesPage } from '@/pages/RepliesPage';
 import { UsersPage } from '@/pages/UsersPage';
 import { ModulePosts, PostsPage } from '@/pages/PostsPage';
@@ -145,7 +145,8 @@ export const routes: RouteObject[] = [
           { path: 'social', element: <ModuleGate moduleId="social"><ModulePosts id="social" scope="social" /></ModuleGate> },
           { path: 'ideas', element: <ModuleGate moduleId="ideas"><IdeasScreen /></ModuleGate> },
           { path: 'results', element: <ModuleGate moduleId="results"><ResultsScreen /></ModuleGate> },
-          { path: 'daily', element: <ModuleGate moduleId="daily"><DailyScreen /></ModuleGate> },
+          // The daily agent is a scheduled run that feeds the ideas, a source on the map: no screen.
+          { path: 'daily', element: <Navigate to="/ideas" replace /> },
           { path: 'replies/:conversationId?', element: <ModuleGate moduleId="replies"><RepliesPage /></ModuleGate> },
           { path: 'ads', element: <ModuleGate moduleId="ads"><AdsPage /></ModuleGate> },
           { path: 'materials', element: <ModuleGate moduleId="materials"><ModulePosts id="materials" scope="materials" /></ModuleGate> },

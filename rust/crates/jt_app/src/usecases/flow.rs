@@ -34,7 +34,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::modules::{self, Registry, WorkspaceModule};
-use super::{Deps, ledger_entry};
+use super::{Deps, invalid, ledger_entry};
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
@@ -182,6 +182,9 @@ pub struct Node {
     pub work: u64,
     /// What waits at its inputs, by kind.
     pub inputs: Vec<Input>,
+    /// The connection kinds its requirements admit: what a person may connect for it (the map
+    /// offers only these when a source is added from the module).
+    pub accepts: Vec<&'static str>,
 }
 
 /// What waits at one input of a module.
@@ -282,6 +285,10 @@ pub struct GraphOut {
     pub sources: Vec<Source>,
     /// What an installed module needs and nothing connected gives yet: a source to connect.
     pub wants: Vec<Want>,
+    /// How a person arranged the map (`flow.canvas_set`), for every device; `null` until then.
+    pub canvas: Option<serde_json::Value>,
+    /// The agents and models that work the modules: sources of the map too.
+    pub workers: Vec<Worker>,
 }
 
 /// A connected account or tool on the map.
@@ -295,6 +302,79 @@ pub struct Source {
     pub status: jt_capability::StoredStatus,
     /// The installed modules it serves.
     pub feeds: Vec<String>,
+    /// Those of `feeds` a person linked it to on the map (`flow.wire` from `src:<id>`), which a
+    /// person may take off again; the rest follow from the modules' requirements and runners.
+    pub linked: Vec<String>,
+}
+
+/// What works the modules without being a connected account: an agent that calls in with an API
+/// key (a scheduled run, or one a person starts) and a model the platform asks on a module's
+/// behalf. Each is a source on the map, linked to the modules it actually worked.
+#[derive(Clone, Debug, Serialize)]
+pub struct Worker {
+    /// `agent:<api key id>` or `model:<use>`.
+    pub id: String,
+    pub kind: WorkerKind,
+    pub name: String,
+    /// The model's id, for a model.
+    pub model: Option<String>,
+    /// How often it calls in, learned from its own check-ins: a scheduled agent.
+    pub every_minutes: Option<u32>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_seen_at: Option<OffsetDateTime>,
+    /// Its tool calls in the last [`MOVED_DAYS`] days.
+    pub calls: u64,
+    /// The installed modules it worked in that time, or is assigned to.
+    pub feeds: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerKind {
+    Agent,
+    Model,
+}
+
+/// The module whose work an agent's tool does, by the tool's area (`jeeta.<area>.<verb>`; an MCP
+/// client may show it as `jeeta_<area>_<verb>`). Tools that serve no one module (check-in, the
+/// ledger, the agent's own identity, connections) answer `None`.
+pub fn tool_module(tool: &str) -> Option<&'static str> {
+    let t = tool
+        .strip_prefix("jeeta.")
+        .or_else(|| tool.strip_prefix("jeeta_"))
+        .unwrap_or(tool);
+    let cut = t.find(['.', '_']).unwrap_or(t.len());
+    let (area, rest) = (&t[..cut], t.get(cut + 1..).unwrap_or(""));
+    Some(match area {
+        "strategy" => modules::STRATEGY,
+        "content" => modules::CONTENT,
+        "social" => modules::SOCIAL,
+        "ads" | "budget" => modules::ADS,
+        "prospects" | "research" => "prospects",
+        "inbox" => "inbox",
+        "outreach" => "outreach",
+        "calls" => "calls",
+        "design" => modules::DESIGN,
+        "studio" => {
+            let starts = |p: &[&str]| p.iter().any(|x| rest.starts_with(x));
+            if starts(&["material", "file", "olay", "shoot"]) {
+                modules::MATERIALS
+            } else if starts(&["calendar", "slot", "piece", "pending", "approve", "brake"]) {
+                modules::SOCIAL
+            } else if starts(&["posts_propose", "post_requests", "trend", "hypothesis"]) {
+                modules::IDEAS
+            } else if starts(&["learned", "weekly", "judgment"]) {
+                modules::RESULTS
+            } else if starts(&["adset", "budget"]) {
+                modules::ADS
+            } else if starts(&["project", "post_render", "post_templates", "posts_list"]) {
+                modules::CONTENT
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    })
 }
 
 /// An unmet requirement of an installed module: any one of `kinds` connected meets it.
@@ -374,7 +454,14 @@ pub(crate) async fn inbox_counts(
 pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
     // Each of these opens and ends its own bundle: never two at once.
-    let listed = modules::list(deps, ctx).await?;
+    let mut listed = modules::list(deps, ctx).await?;
+    // Kişiler is the inbox's own contact list (owner 2026-12-10: the People page folded into the
+    // inbox): one job, one name, one box. The inbox already takes the leads and keeps the people.
+    // The daily agent is a scheduled run, not a module (owner 2026-12-11): it shows as the agent
+    // that runs it, a source.
+    listed
+        .modules
+        .retain(|m| !NOT_BOXES.contains(&m.blueprint.id.as_str()));
     let pending = super::work::pending(deps, ctx).await?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let waiting = inbox_counts(repos.as_mut()).await?;
@@ -385,6 +472,11 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         .await?;
     let registry = modules::resolve(repos.workspace().module_registry().await?)?;
     let capabilities = repos.capabilities().list(Default::default()).await?;
+    let since = ctx.now - time::Duration::days(MOVED_DAYS);
+    let tool_calls = repos.ledger().tool_calls_since(since).await?;
+    let connections = repos.agent_connections().list().await?;
+    let wakes = repos.agent_connections().wakes().await?;
+    let keys = repos.api_keys().list().await?;
     drop(repos);
 
     let installed: Vec<&WorkspaceModule> = listed.modules.iter().filter(|m| m.installed).collect();
@@ -499,6 +591,10 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
     let mut loose = Vec::new();
     for m in &installed {
         for k in &m.blueprint.consumes {
+            // The daily notes come from the agent that writes them, not from a box: no gap.
+            if k == BRIEF_KIND {
+                continue;
+            }
             if !edges.iter().any(|e| e.to == m.blueprint.id && e.kind == *k) {
                 loose.push(LooseEnd {
                     module: m.blueprint.id.clone(),
@@ -562,6 +658,18 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                 } else {
                     Vec::new()
                 },
+                accepts: {
+                    let mut kinds: Vec<&'static str> = m
+                        .blueprint
+                        .requirements
+                        .iter()
+                        .filter_map(|line| jt_capability::Requirement::parse(line))
+                        .flat_map(|req| req.kind_keys())
+                        .collect();
+                    kinds.sort_unstable();
+                    kinds.dedup();
+                    kinds
+                },
             }
         })
         .collect();
@@ -588,6 +696,24 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                 feeds.push(r.runner.module_id.clone());
             }
         }
+        // The modules a person linked it to: a source need not do any one module's work.
+        let linked: Vec<String> = installed
+            .iter()
+            .filter(|m| m.config.capability_ids.contains(&c.id))
+            .map(|m| m.blueprint.id.clone())
+            .collect();
+        for m in &linked {
+            if !feeds.contains(m) {
+                feeds.push(m.clone());
+            }
+        }
+        // The shop the automatic replies take orders through.
+        if c.kind_key == "shop_mcp"
+            && installed.iter().any(|m| m.blueprint.id == "inbox")
+            && !feeds.iter().any(|f| f == "inbox")
+        {
+            feeds.push("inbox".into());
+        }
         sources.push(Source {
             capability_id: c.id,
             name: c.name.clone(),
@@ -595,6 +721,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
             group: jt_capability::CapabilityKind::parse(&c.kind_key).map(|k| k.group.key()),
             status: c.status,
             feeds,
+            linked,
         });
     }
     let mut wants = Vec::new();
@@ -611,6 +738,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
             }
         }
     }
+    let workers = workers(deps, &installed, &tool_calls, &connections, &wakes, &keys);
     Ok(GraphOut {
         kinds: KINDS,
         nodes,
@@ -620,6 +748,8 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         cuts: registry.cuts,
         sources,
         wants,
+        canvas: registry.canvas,
+        workers,
     })
 }
 
@@ -1264,6 +1394,9 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
     if input.from == input.to {
         return Err(wire_refused("same_module", "a module does not feed itself"));
     }
+    if let Some(source) = input.from.strip_prefix("src:") {
+        return wire_source(deps, ctx, source, &input).await;
+    }
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     repos.workspace().lock().await?;
     let mut r = modules::load(repos.as_mut()).await?;
@@ -1406,4 +1539,193 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
     modules::save(repos.as_mut(), ctx, &r, action, &input.to).await?;
     repos.commit().await?;
     graph(deps, ctx).await
+}
+
+/// A connected source (an account, an MCP tool, anything) a person links to a module or takes off
+/// it (owner 2026-12-11: a source need not do any one module's work, and any number of modules
+/// may use it). The link is the module's `config.capability_ids`; a link a module's requirements
+/// make is not a person's to take off.
+async fn wire_source(
+    deps: &Deps,
+    ctx: &Ctx,
+    source: &str,
+    input: &WireInput,
+) -> Result<GraphOut, AppError> {
+    let id = Uuid::parse_str(source)
+        .map(jt_capability::CapabilityId)
+        .map_err(|_| invalid("from", "unknown source"))?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    repos.workspace().lock().await?;
+    let cap = repos
+        .capabilities()
+        .find(id)
+        .await?
+        .filter(|c| c.status != jt_capability::StoredStatus::Retired)
+        .ok_or_else(|| invalid("from", "unknown source"))?;
+    let mut r = modules::load(repos.as_mut()).await?;
+    let m = r
+        .modules
+        .iter()
+        .position(|m| m.blueprint.id == input.to && m.installed)
+        .ok_or_else(|| AppError::module_not_installed(&input.to))?;
+    let ids = &mut r.modules[m].config.capability_ids;
+    let has = ids.contains(&cap.id);
+    let action = match (input.connected, has) {
+        (true, false) => {
+            if ids.len() >= 100 {
+                return Err(invalid("config", "module configuration exceeds its bounds"));
+            }
+            ids.push(cap.id);
+            "flow.source_linked"
+        }
+        (false, true) => {
+            ids.retain(|c| *c != cap.id);
+            "flow.source_unlinked"
+        }
+        (false, false) => {
+            return Err(wire_refused(
+                "no_link",
+                "this source is not linked to that module by a person",
+            ));
+        }
+        (true, true) => {
+            drop(repos);
+            return graph(deps, ctx).await;
+        }
+    };
+    r.modules[m].revision += 1;
+    modules::save(repos.as_mut(), ctx, &r, action, &input.to).await?;
+    repos.commit().await?;
+    graph(deps, ctx).await
+}
+
+/// The agents that worked the installed modules in the last days, by API key, and the platform's
+/// models the modules ask.
+fn workers(
+    deps: &Deps,
+    installed: &[&WorkspaceModule],
+    tool_calls: &[crate::ports::ToolCallCount],
+    connections: &[crate::ports::AgentConnectionRow],
+    wakes: &[crate::ports::wake::AgentWakeRow],
+    keys: &[crate::ports::ApiKeyRow],
+) -> Vec<Worker> {
+    let on = |id: &str| installed.iter().any(|m| m.blueprint.id == id);
+    let mut out = Vec::new();
+    for key in keys.iter().filter(|k| k.revoked_at.is_none()) {
+        let mine: Vec<&crate::ports::AgentConnectionRow> = connections
+            .iter()
+            .filter(|c| c.api_key_id == key.id)
+            .collect();
+        let mut calls = 0u64;
+        let mut by: BTreeMap<&'static str, u64> = BTreeMap::new();
+        for t in tool_calls
+            .iter()
+            .filter(|t| mine.iter().any(|c| c.id == t.connection_id))
+        {
+            calls += t.calls;
+            if let Some(m) = tool_module(&t.tool) {
+                *by.entry(m).or_default() += t.calls;
+            }
+        }
+        let mut feeds: Vec<String> = by
+            .keys()
+            .filter(|m| on(m))
+            .map(|m| (*m).to_owned())
+            .collect();
+        for m in installed.iter().filter(|m| {
+            m.config
+                .agent_ids
+                .iter()
+                .any(|a| mine.iter().any(|c| c.id == *a))
+        }) {
+            if !feeds.contains(&m.blueprint.id) {
+                feeds.push(m.blueprint.id.clone());
+            }
+        }
+        if calls == 0 && feeds.is_empty() {
+            continue;
+        }
+        let wake = wakes.iter().find(|w| w.api_key_id == key.id);
+        let (every, learned) = super::wake::interval_of(wake, 0);
+        out.push(Worker {
+            id: format!("agent:{}", key.id.as_uuid()),
+            kind: WorkerKind::Agent,
+            name: key.name.clone(),
+            model: None,
+            every_minutes: learned.then_some(every),
+            last_seen_at: mine.iter().map(|c| c.last_seen_at).max(),
+            calls,
+            feeds,
+        });
+    }
+    let models: [(&str, Option<String>, &str); 2] = [
+        (
+            "reply",
+            deps.connectors.reply_model().map(|m| m.model().to_owned()),
+            "inbox",
+        ),
+        (
+            "draft",
+            deps.connectors.draft_model().map(|m| m.model().to_owned()),
+            "prospects",
+        ),
+    ];
+    for (id, model, feeds) in models {
+        if let Some(model) = model {
+            out.push(Worker {
+                id: format!("model:{id}"),
+                kind: WorkerKind::Model,
+                name: model.clone(),
+                model: Some(model),
+                every_minutes: None,
+                last_seen_at: None,
+                calls: 0,
+                feeds: if on(feeds) {
+                    vec![feeds.to_owned()]
+                } else {
+                    Vec::new()
+                },
+            });
+        }
+    }
+    out
+}
+
+/// Registry entries the map draws as no box of their own: Kişiler is the inbox's own contact list,
+/// and the daily content agent is the agent that runs it.
+const NOT_BOXES: &[&str] = &["people", modules::DAILY];
+/// The kind the daily agent's notes are.
+const BRIEF_KIND: &str = "brief";
+
+/// The largest arrangement of the map a workspace keeps.
+const CANVAS_MAX_BYTES: usize = 256 * 1024;
+
+/// `flow.canvas_set`: how a person arranged the map.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanvasInput {
+    /// The panel's document (places, groups, hidden boxes, bends of the lines): an object.
+    pub canvas: serde_json::Value,
+}
+
+/// Keeps how a person arranged the map, the same on every device. Needs `capabilities.manage`,
+/// like changing the links; refuses anything but an object, or one over 256 KiB.
+pub async fn canvas_set(deps: &Deps, ctx: &Ctx, input: CanvasInput) -> Result<(), AppError> {
+    ctx.require(Permission::CapabilitiesManage)?;
+    if !input.canvas.is_object() {
+        return Err(invalid("canvas", "must be an object"));
+    }
+    let size = serde_json::to_vec(&input.canvas)
+        .map(|v| v.len())
+        .unwrap_or(usize::MAX);
+    if size > CANVAS_MAX_BYTES {
+        return Err(invalid("canvas", "too large"));
+    }
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    repos.workspace().lock().await?;
+    let mut r = modules::load(repos.as_mut()).await?;
+    r.canvas = Some(input.canvas);
+    modules::save_quiet(repos.as_mut(), &r).await?;
+    repos.commit().await?;
+    Ok(())
 }

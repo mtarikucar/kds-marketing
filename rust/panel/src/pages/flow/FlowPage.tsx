@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, AlertTriangle, ArrowRight, BarChart3, BookOpen, BookText, Boxes, CalendarDays, Check, ChevronsDownUp, ChevronsUpDown, Clapperboard, Eye, EyeOff, Group, Image, Inbox, Info, Ungroup,
-  Lightbulb, Link2, Maximize2, Megaphone, MessagesSquare, Minus, PenTool, Phone, Plug, Plus, RotateCcw, Scissors, Send, Server,
-  Settings2, Unplug, UserSearch, X, type LucideIcon,
+  Activity, AlertTriangle, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround,
+  AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowRight, BarChart3, BookOpen, BookText, Bot, Boxes, BoxSelect, Clock,
+  CalendarDays, ChevronsDownUp, ChevronsUpDown, Clapperboard, Eye, EyeOff, Group, Hand, Image, Inbox, Info, Ungroup,
+  Lightbulb, Link2, Maximize2, Megaphone, MessagesSquare, Minus, MousePointer2, PenTool, Phone, Plug, Plus, Redo2, RotateCcw, Route, Scissors, Send, Server,
+  Settings2, Sparkles, Spline, Undo2, Unplug, UserSearch, X, type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { wireFlow, setFlowRunner, type FlowEdge, type FlowNode, type FlowSource, type FlowWant, type GraphOut, type WireInput } from '@/api/flow';
+import { wireFlow, setFlowRunner, saveFlowCanvas, type FlowEdge, type FlowNode, type FlowSource, type FlowWant, type FlowWorker, type GraphOut, type WireInput } from '@/api/flow';
 import { installModule, removeModule } from '@/api/modules';
 import { retireCapability } from '@/api/capabilities';
 import { setCredentials } from '@/api/connectors';
@@ -25,7 +27,8 @@ import { ConnectKind } from '@/pages/ConnectPage';
 import { KindMark } from '@/pages/connect/brands';
 import { invalidateCapabilities } from '@/pages/capabilities/queries';
 import { edgeKey, graphLayout, type Point } from './layout';
-import { GROUP_COLORS, addGroup, bounds, centroid, groupNodeId, readGroups, visibleId, writeGroups, type MapGroup } from './groups';
+import { GROUP_COLORS, addGroup, bounds, centroid, groupNodeId, visibleId, type MapGroup } from './groups';
+import { aligned, bendIndex, emptyDoc, midOf, pathOf, readDoc, readLocal, routePoints, snap, writeLocal, type Align, type CanvasDoc } from './canvas';
 import { useFlowCopy } from './copy';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
@@ -35,6 +38,8 @@ const R = 32;
 const R_CENTER = 46;
 const R_SOURCE = 22;
 const R_GROUP = 40;
+/** How far an arrow key moves the picked boxes. */
+const GRID_STEP = 10;
 
 const ICONS: Record<string, LucideIcon> = {
   strategy: BookOpen, inbox: Inbox, replies: MessagesSquare, calls: Phone, prospects: UserSearch, outreach: Send,
@@ -83,18 +88,25 @@ function clip(text: string, max: number) { return text.length > max ? `${text.sl
 function waitingAt(n: FlowNode) { return n.inputs.reduce((sum, i) => sum + i.waiting, 0); }
 const srcId = (s: FlowSource) => `src:${s.capability_id}`;
 const wantId = (w: FlowWant) => `want:${w.module}:${w.requirement}`;
+const wkId = (w: FlowWorker) => `wk:${w.id}`;
+/** What the map shows for how often a scheduled agent runs. */
+function everyWords(minutes: number, tr: boolean) {
+  if (minutes % 1440 === 0) return tr ? (minutes === 1440 ? 'her gün' : `${minutes / 1440} günde bir`) : (minutes === 1440 ? 'daily' : `every ${minutes / 1440} days`);
+  if (minutes % 60 === 0) return tr ? (minutes === 60 ? 'saatte bir' : `${minutes / 60} saatte bir`) : (minutes === 60 ? 'hourly' : `every ${minutes / 60} h`);
+  return tr ? `${minutes} dakikada bir` : `every ${minutes} min`;
+}
 
-type Pos = Record<string, Point>;
-type Pick = { node: string } | { edge: string } | { source: string } | { want: string } | { group: string } | null;
+type Pick = { node: string } | { edge: string } | { source: string } | { want: string } | { group: string } | { worker: string } | null;
 type Panel = 'state' | 'addSource' | 'mcp' | null;
 interface View { x: number; y: number; k: number }
+/** One step a person can take back: a change of the arrangement, or a link put on or taken off. */
+type Step = { doc: CanvasDoc; after: CanvasDoc } | { wire: WireInput; back: WireInput };
+interface Menu { x: number; y: number; target: { node: string } | { edge: string } | null }
 
-const posKey = (ws: string | null | undefined) => `jeeta.flow.graph.${ws ?? 'none'}`;
-function readPos(ws: string | null | undefined): Pos {
-  try { return JSON.parse(window.localStorage.getItem(posKey(ws)) ?? '{}') as Pos; } catch { return {}; }
-}
-function writePos(ws: string | null | undefined, p: Pos) {
-  try { window.localStorage.setItem(posKey(ws), JSON.stringify(p)); } catch { /* private mode: positions last the visit */ }
+/** Whether a key press belongs to a field being typed in, not to the map. */
+function typing(e: KeyboardEvent) {
+  const el = e.target as HTMLElement | null;
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
 }
 
 /** The reason the server gave for refusing a wiring, if it gave one. */
@@ -106,13 +118,16 @@ function wireReason(e: unknown): string | undefined {
   return undefined;
 }
 
+/** Kinds that serve whatever a person links them to, not one kind of module's work. */
+const GENERIC_SOURCE = ['tool_mcp', 'shop_mcp', 'other'];
+
 /** Every kind the connect page connects, for adding a source on the map. */
 const CONNECTABLE: string[] = [...new Set(Object.values(PROVIDER_KINDS).flat())].filter(isConnectable);
 
 /** A round icon button of the map's bar: the icon only, its name as a tooltip. */
-function IconButton({ label, pressed, onClick, children, badge, tour }: { label: string; pressed?: boolean; onClick: () => void; children: React.ReactNode; badge?: number; tour?: string }) {
-  return <button type="button" data-tour={tour} aria-label={label} title={label} aria-pressed={pressed} onClick={onClick}
-    className={cn('relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+function IconButton({ label, pressed, onClick, children, badge, tour, disabled }: { label: string; pressed?: boolean; onClick: () => void; children: React.ReactNode; badge?: number; tour?: string; disabled?: boolean }) {
+  return <button type="button" data-tour={tour} aria-label={label} title={label} aria-pressed={pressed} onClick={onClick} disabled={disabled}
+    className={cn('relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
       pressed ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background/95 text-foreground hover:bg-surface-muted')}>
     {children}
     {!!badge && <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-danger px-1 text-center text-[11px] font-semibold leading-5 text-white">{badge}</span>}
@@ -186,7 +201,8 @@ function ConnectHere({ kinds, onDone }: { kinds: string[]; onDone: () => void })
  */
 export function FlowPage() {
   const copy = useFlowCopy();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const tr = (i18n.resolvedLanguage ?? i18n.language).startsWith('tr');
   const words = useKindWords();
   const graph = useFlowGraph();
   const session = useSession();
@@ -196,6 +212,7 @@ export function FlowPage() {
   const navigate = useNavigate();
   const client = useQueryClient();
   const [pick, setPick] = useState<Pick>(null);
+  const [sel, setSel] = useState<string[]>([]);
   const [panel, setPanel] = useState<Panel>(null);
   const [showAll, setShowAll] = useState(false);
   const [linking, setLinking] = useState<false | { from: string | null }>(false);
@@ -204,15 +221,51 @@ export function FlowPage() {
   // A tapped box shows its actions on the map; its details open only when asked for.
   const [details, setDetails] = useState(false);
   useEffect(() => setDetails(false), [pick]);
-  const [pos, setPos] = useState<Pos>(() => readPos(workspaceId));
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
-  const [groups, setGroupsState] = useState<MapGroup[]>(() => readGroups(workspaceId));
-  const setGroups = (next: MapGroup[]) => { setGroupsState(next); writeGroups(workspaceId, next); };
-  const [selecting, setSelecting] = useState<string[] | null>(null);
-  const [newName, setNewName] = useState('');
-  const [newColor, setNewColor] = useState(GROUP_COLORS[0].hex);
+  const [tool, setTool] = useState<'select' | 'hand'>(() => (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 'hand' : 'select'));
+  const [menu, setMenu] = useState<Menu | null>(null);
+  // A source added from a module: only what that module can use is offered.
+  const [scope, setScope] = useState<string | null>(null);
+  useEffect(() => { if (panel !== 'addSource') setScope(null); }, [panel]);
+  const [marquee, setMarquee] = useState<{ a: Point; b: Point } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const sideOpenRef = useRef(false);
+  const space = useRef(false);
+
+  // The arrangement: kept on the device at once and on the server shortly after, every change a step back.
+  const [doc, setDocState] = useState<CanvasDoc>(() => readLocal(workspaceId) ?? emptyDoc());
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  const dirty = useRef(false);
+  const past = useRef<Step[]>([]);
+  const future = useRef<Step[]>([]);
+  const [, bump] = useState(0);
+  const live = (next: CanvasDoc) => { dirty.current = true; docRef.current = next; setDocState(next); };
+  const change = (next: CanvasDoc, before: CanvasDoc = docRef.current) => {
+    live(next);
+    past.current.push({ doc: before, after: next });
+    if (past.current.length > 100) past.current.shift();
+    future.current = [];
+    bump(n => n + 1);
+  };
+  const edit = (f: (d: CanvasDoc) => CanvasDoc) => change(f(docRef.current));
+  const loaded = useRef(false);
+  useEffect(() => {
+    if (!graph.data || loaded.current) return;
+    loaded.current = true;
+    if (dirty.current) return;
+    if (graph.data.canvas) { const d = readDoc(graph.data.canvas); docRef.current = d; setDocState(d); return; }
+    // Nothing kept on the server yet: this device's arrangement becomes everyone's.
+    const local = readLocal(workspaceId);
+    if (local) live(local);
+  }, [graph.data, workspaceId]);
+  useEffect(() => {
+    if (!dirty.current) return;
+    writeLocal(workspaceId, doc);
+    if (!manage) return;
+    const timer = window.setTimeout(() => { void saveFlowCanvas(doc as unknown as Record<string, unknown>).catch(() => undefined); }, 600);
+    return () => window.clearTimeout(timer);
+  }, [doc, workspaceId, manage]);
 
   const refresh = async (v: string | null | undefined) => {
     await Promise.all([client.invalidateQueries({ queryKey: modulesKey(v) }), client.invalidateQueries({ queryKey: flowKey(v) })]);
@@ -227,8 +280,29 @@ export function FlowPage() {
     mutationFn: (input: WireInput) => wireFlow(input),
     onSuccess: (g) => { client.setQueryData(flowKey(workspaceId), g); setAskKind(null); void refresh(workspaceId); },
   });
+  /** A link put on or taken off, as a step that can be taken back. */
+  const wireStep = (input: WireInput, back: WireInput, opts?: { onSuccess?: () => void; onError?: (e: unknown) => void }) =>
+    wire.mutate(input, {
+      onSuccess: () => { past.current.push({ wire: input, back }); future.current = []; bump(n => n + 1); opts?.onSuccess?.(); },
+      onError: opts?.onError,
+    });
+  const undo = () => {
+    const s = past.current.pop();
+    if (!s) return;
+    if ('doc' in s) live(s.doc); else wire.mutate(s.back);
+    future.current.push(s);
+    bump(n => n + 1);
+  };
+  const redo = () => {
+    const s = future.current.pop();
+    if (!s) return;
+    if ('doc' in s) live(s.after); else wire.mutate(s.wire);
+    past.current.push(s);
+    bump(n => n + 1);
+  };
 
   const g = graph.data;
+  const gone = useMemo(() => new Set(doc.hidden), [doc.hidden]);
   const drawn = useMemo(() => {
     if (!g) return null;
     const nodes = g.nodes.filter(n => n.installed || showAll);
@@ -241,29 +315,40 @@ export function FlowPage() {
     const base = { kinds: [], waiting: null, moved: null, native: false, approval: false, cuttable: false, maybe: false, source: true };
     for (const s of sources) for (const m of s.feeds.filter(f => shown.has(f))) links.push({ ...base, from: srcId(s), to: m });
     for (const w of wants) links.push({ ...base, maybe: true, from: wantId(w), to: w.module });
-    const ids = [...nodes.map(n => n.id), ...sources.map(srcId), ...wants.map(wantId)];
-    const small = new Set([...sources.map(srcId), ...wants.map(wantId)]);
+    const workers = g.workers ?? [];
+    for (const w of workers) for (const m of w.feeds.filter(f => shown.has(f))) links.push({ ...base, from: wkId(w), to: m });
+    const ids = [...nodes.map(n => n.id), ...sources.map(srcId), ...wants.map(wantId), ...workers.map(wkId)];
+    const small = new Set([...sources.map(srcId), ...wants.map(wantId), ...workers.map(wkId)]);
     const base0 = graphLayout(ids, [...edges, ...links], CENTER, small);
-    return { nodes, edges, sources, wants, links, base: base0 };
+    return { nodes, edges, sources, wants, workers, links, base: base0 };
   }, [g, showAll]);
-  const plain = useCallback((id: string) => pos[id] ?? drawn?.base[id] ?? { x: 0, y: 0 }, [pos, drawn]);
-  // What is on the map, and where a folded group's boxes are drawn: as the group's one box.
-  const onMap = useMemo(() => new Set(drawn ? Object.keys(drawn.base) : []), [drawn]);
-  const vis = useMemo(() => visibleId(groups, onMap), [groups, onMap]);
-  const membersOn = useCallback((g: MapGroup) => g.members.filter(m => onMap.has(m)), [onMap]);
+  const plain = useCallback((id: string) => doc.pos[id] ?? drawn?.base[id] ?? { x: 0, y: 0 }, [doc.pos, drawn]);
+  // What is on the map (not taken off it), and where a folded group's boxes are drawn: as the group's one box.
+  const onMap = useMemo(() => new Set(drawn ? Object.keys(drawn.base).filter(id => !gone.has(id)) : []), [drawn, gone]);
+  const vis = useMemo(() => visibleId(doc.groups, onMap), [doc.groups, onMap]);
+  const membersOn = useCallback((grp: MapGroup) => grp.members.filter(m => onMap.has(m)), [onMap]);
   const at = useCallback((id: string): Point => {
     if (id.startsWith('grp:')) {
-      const grp = groups.find(x => groupNodeId(x) === id);
+      const grp = doc.groups.find(x => groupNodeId(x) === id);
       return grp ? centroid(membersOn(grp).map(plain)) : { x: 0, y: 0 };
     }
     return plain(id);
-  }, [groups, membersOn, plain]);
-  const radius = (id: string) => (id === CENTER ? R_CENTER : id.startsWith('grp:') ? R_GROUP : id.startsWith('src:') || id.startsWith('want:') ? R_SOURCE : R);
+  }, [doc.groups, membersOn, plain]);
+  const radius = (id: string) => (id === CENTER ? R_CENTER : id.startsWith('grp:') ? R_GROUP : id.startsWith('src:') || id.startsWith('want:') || id.startsWith('wk:') ? R_SOURCE : R);
+  /** The boxes drawn now: each box on the map, or the folded group that holds it. */
+  const shownIds = useMemo(() => [...new Set([...onMap].map(vis))], [onMap, vis]);
+  /** The boxes a selected item moves: a group moves its members. */
+  const members = useCallback((id: string) => {
+    if (!id.startsWith('grp:')) return [id];
+    const grp = doc.groups.find(x => groupNodeId(x) === id);
+    return grp ? membersOn(grp) : [];
+  }, [doc.groups, membersOn]);
+  const expand = (ids: string[]) => [...new Set(ids.flatMap(members))];
 
   // Fit the map to the screen the first time it is drawn, and on demand.
   const fit = useCallback(() => {
     if (!drawn || !box.current) return;
-    const ids = Object.keys(drawn.base);
+    const ids = shownIds;
     if (ids.length === 0) return;
     const ps = ids.map(id => at(id));
     const pad = 70;
@@ -275,38 +360,133 @@ export function FlowPage() {
     const room = { w: Math.max(200, cw - (wide && sideOpenRef.current ? 360 : 16)), h: Math.max(200, ch - top - 12) };
     const k = Math.min(1.2, Math.max(0.25, Math.min(room.w / (maxX - minX), room.h / (maxY - minY))));
     setView({ k, x: 8 + (room.w - (maxX - minX) * k) / 2 - minX * k, y: top + (room.h - (maxY - minY) * k) / 2 - minY * k });
-  }, [drawn, at]);
+  }, [drawn, at, shownIds]);
   const fitted = useRef(false);
   useEffect(() => {
     if (drawn && !fitted.current && box.current?.clientWidth) { fitted.current = true; fit(); }
   }, [drawn, fit]);
 
-  // Panning, pinching, wheel zoom and dragging a box: one pointer model for mouse and touch.
+  // Selecting: a tap picks one box, shift (or ctrl/cmd) adds and takes away, a drag on the empty map draws a frame.
+  const pickOf = (id: string): Pick => (id.startsWith('src:') ? { source: id } : id.startsWith('wk:') ? { worker: id } : id.startsWith('want:') ? { want: id } : id.startsWith('grp:') ? { group: id.slice(4) } : { node: id });
+  const selectOnly = (id: string) => { setSel([id]); setPanel(null); setConfirmRetire(false); setPick(pickOf(id)); };
+  const toggle = (id: string) => {
+    const next = sel.includes(id) ? sel.filter(x => x !== id) : [...sel, id];
+    setSel(next);
+    setPanel(null);
+    setPick(next.length === 1 ? pickOf(next[0]) : null);
+  };
+  const clearSel = () => { setSel([]); setPick(null); };
+  const selectAll = () => { setSel(shownIds); setPick(null); setPanel(null); };
+
+  const groupSel = () => {
+    const ids = expand(sel);
+    if (ids.length === 0) return;
+    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const n = docRef.current.groups.length;
+    edit(d => ({ ...d, groups: addGroup(d.groups, { id, name: `${copy('groupNoun')} ${n + 1}`, color: GROUP_COLORS[n % GROUP_COLORS.length].hex, members: ids, collapsed: false }) }));
+    setSel([`grp:${id}`]);
+    setPanel(null);
+    setPick({ group: id });
+  };
+  const ungroupSel = () => {
+    const ids = new Set(sel);
+    const hit = (grp: MapGroup) => ids.has(groupNodeId(grp)) || grp.members.some(m => ids.has(m));
+    if (!docRef.current.groups.some(hit)) return;
+    edit(d => ({ ...d, groups: d.groups.filter(x => !hit(x)) }));
+    clearSel();
+  };
+  const updateGroup = (id: string, patch: Partial<MapGroup>) => edit(d => ({ ...d, groups: d.groups.map(x => (x.id === id ? { ...x, ...patch } : x)) }));
+  const alignSel = (how: Align) => {
+    const out = aligned(expand(sel), plain, how);
+    if (Object.keys(out).length) edit(d => ({ ...d, pos: { ...d.pos, ...out } }));
+  };
+  const nudge = (dx: number, dy: number) => {
+    const ids = expand(sel);
+    if (!ids.length) return;
+    edit(d => ({ ...d, pos: { ...d.pos, ...Object.fromEntries(ids.map(m => { const p = plain(m); return [m, { x: p.x + dx, y: p.y + dy }]; })) } }));
+  };
+  const bendsOf = (key: string) => doc.bends[key] ?? [];
+  const clearBends = (key: string) => edit(d => { const bends = { ...d.bends }; delete bends[key]; return { ...d, bends }; });
+  const toggleRoute = () => edit(d => ({ ...d, route: d.route === 'square' ? 'straight' : 'square' }));
+  const restoreHidden = () => edit(d => ({ ...d, hidden: [] }));
+
+  /** Del: a picked link is taken off (when it may be); picked boxes leave the map, a picked group comes apart. */
+  const removeSel = () => {
+    if (pick && 'edge' in pick && drawn) {
+      const e = drawn.edges.find(x => edgeKey(x) === pick.edge);
+      if (e && manage && e.cuttable && !e.maybe) {
+        wireStep({ from: e.from, to: e.to, connected: false }, { from: e.from, to: e.to, connected: true, ...(e.kinds.length === 1 ? { kind: e.kinds[0] } : {}) }, { onSuccess: () => setPick(null) });
+      }
+      return;
+    }
+    if (!sel.length) return;
+    const groupIds = sel.filter(id => id.startsWith('grp:'));
+    const boxes = sel.filter(id => !id.startsWith('grp:'));
+    edit(d => ({ ...d, groups: d.groups.filter(x => !groupIds.includes(groupNodeId(x))), hidden: [...new Set([...d.hidden, ...boxes])] }));
+    clearSel();
+  };
+
+  // Panning, pinching, wheel zoom, framing, dragging boxes and bending lines: one pointer model for mouse and touch.
   const pointers = useRef(new Map<number, Point>());
-  const gesture = useRef<{ kind: 'pan' | 'pinch' | 'node' | 'group'; id?: string; start: View; startPos?: Point; starts?: Record<string, Point>; origin: Point; dist?: number; moved: boolean } | null>(null);
+  const gesture = useRef<{
+    kind: 'pan' | 'pinch' | 'marquee' | 'move' | 'edge' | 'bend'; id?: string; start: View; origin: Point; dist?: number; moved: boolean;
+    additive?: boolean; starts?: Record<string, Point>; before?: CanvasDoc; edge?: { key: string; from: string; to: string }; index?: number; base?: string[]; timer?: number;
+  } | null>(null);
   const zoomAt = (factor: number, cx: number, cy: number) => setView(v => {
     const k = Math.min(2.5, Math.max(0.2, v.k * factor));
     return { k, x: cx - (cx - v.x) * (k / v.k), y: cy - (cy - v.y) * (k / v.k) };
   });
+  const zoomMid = (factor: number) => zoomAt(factor, (box.current?.clientWidth ?? 0) / 2, (box.current?.clientHeight ?? 0) / 2);
   const local = (e: { clientX: number; clientY: number }) => {
     const r = box.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
-  const onDown = (e: React.PointerEvent, node?: string, group?: MapGroup) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
+  const world = (p: Point) => ({ x: (p.x - view.x) / view.k, y: (p.y - view.y) / view.k });
+  const openMenu = (p: Point, target: Menu['target']) => setMenu({ x: p.x, y: p.y, target });
+  type Target = { box: string } | { edge: DrawnEdge } | { bend: [string, number] };
+  const onDown = (e: React.PointerEvent, target?: Target) => {
+    if (e.pointerType === 'mouse' && e.button === 2) return;
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     pointers.current.set(e.pointerId, local(e));
+    setMenu(null);
+    e.stopPropagation();
     if (pointers.current.size === 2) {
+      if (gesture.current?.timer) window.clearTimeout(gesture.current.timer);
       const [a, b] = [...pointers.current.values()];
       gesture.current = { kind: 'pinch', start: view, origin: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, dist: Math.hypot(a.x - b.x, a.y - b.y), moved: true };
-    } else {
-      gesture.current = group
-        ? { kind: 'group', id: group.id, start: view, starts: Object.fromEntries(membersOn(group).map(m => [m, plain(m)])), origin: local(e), moved: false }
-        : node
-          ? { kind: 'node', id: node, start: view, startPos: at(node), origin: local(e), moved: false }
-          : { kind: 'pan', start: view, origin: local(e), moved: false };
+      return;
     }
-    e.stopPropagation();
+    const origin = local(e);
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+    const panLike = (e.pointerType === 'mouse' && e.button === 1) || space.current || tool === 'hand';
+    if (target && 'box' in target && !panLike) {
+      const id = target.box;
+      const moving = sel.includes(id) ? sel : [id];
+      const starts = Object.fromEntries(expand(moving).map(m => [m, plain(m)]));
+      gesture.current = { kind: 'move', id, start: view, origin, moved: false, additive, starts, before: docRef.current };
+    } else if (target && 'box' in target) {
+      gesture.current = { kind: 'pan', id: target.box, start: view, origin, moved: false };
+    } else if (target && 'edge' in target) {
+      gesture.current = { kind: 'edge', start: view, origin, moved: false, before: docRef.current, edge: { key: edgeKey(target.edge), from: target.edge.from, to: target.edge.to } };
+    } else if (target && 'bend' in target) {
+      gesture.current = { kind: 'bend', start: view, origin, moved: false, before: docRef.current, edge: { key: target.bend[0], from: '', to: '' }, index: target.bend[1] };
+    } else if (e.pointerType === 'mouse' && e.button === 0 && !panLike) {
+      gesture.current = { kind: 'marquee', start: view, origin, moved: false, base: additive ? sel : [] };
+    } else {
+      gesture.current = { kind: 'pan', start: view, origin, moved: false };
+    }
+    // A long press on a touch screen opens the same menu a right click does.
+    if (e.pointerType !== 'mouse') {
+      const g0 = gesture.current;
+      g0.timer = window.setTimeout(() => {
+        if (gesture.current !== g0 || g0.moved) return;
+        gesture.current = null;
+        pointers.current.clear();
+        const id = target && 'box' in target ? target.box : undefined;
+        if (id && !sel.includes(id)) selectOnly(id);
+        openMenu(origin, id ? { node: id } : target && 'edge' in target ? { edge: edgeKey(target.edge) } : null);
+      }, 550);
+    }
   };
   const onMove = (e: React.PointerEvent) => {
     if (!pointers.current.has(e.pointerId) || !gesture.current) return;
@@ -323,34 +503,53 @@ export function FlowPage() {
     }
     const dx = p.x - g0.origin.x, dy = p.y - g0.origin.y;
     if (!g0.moved && Math.hypot(dx, dy) < 6) return;
+    if (!g0.moved && g0.timer) window.clearTimeout(g0.timer);
     g0.moved = true;
+    const free = e.altKey;
+    const put = (q: Point) => (free ? q : { x: snap(q.x), y: snap(q.y) });
     if (g0.kind === 'pan') setView({ ...g0.start, x: g0.start.x + dx, y: g0.start.y + dy });
-    else if (g0.kind === 'group' && g0.starts) {
-      const starts = g0.starts;
-      setPos(prev => {
-        const next = { ...prev };
-        for (const [m, sp] of Object.entries(starts)) next[m] = { x: sp.x + dx / view.k, y: sp.y + dy / view.k };
-        return next;
-      });
-    } else if (g0.kind === 'node' && g0.id && g0.startPos) {
-      const id = g0.id, sp = g0.startPos;
-      setPos(prev => ({ ...prev, [id]: { x: sp.x + dx / view.k, y: sp.y + dy / view.k } }));
+    else if (g0.kind === 'marquee') {
+      setMarquee({ a: g0.origin, b: p });
+      const a = world(g0.origin), b = world(p);
+      const [x0, x1] = [Math.min(a.x, b.x), Math.max(a.x, b.x)], [y0, y1] = [Math.min(a.y, b.y), Math.max(a.y, b.y)];
+      const inside = shownIds.filter(id => { const q = at(id); return q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1; });
+      const next = [...new Set([...(g0.base ?? []), ...inside])];
+      setSel(next);
+      setPick(next.length === 1 ? pickOf(next[0]) : null);
+    } else if (g0.kind === 'move' && g0.starts && g0.before) {
+      if (!sel.includes(g0.id!) && !g0.additive) { setSel([g0.id!]); setPick(null); }
+      const pos = { ...g0.before.pos };
+      for (const [m, sp] of Object.entries(g0.starts)) pos[m] = put({ x: sp.x + dx / view.k, y: sp.y + dy / view.k });
+      live({ ...g0.before, pos });
+    } else if (g0.kind === 'edge' && g0.edge && g0.before) {
+      // Dragging a line bends it: a new bend where it was taken, then moved like any bend.
+      const { key, from, to } = g0.edge;
+      const bends = [...(g0.before.bends[key] ?? [])];
+      const index = bendIndex(at(from), at(to), bends, world(g0.origin));
+      bends.splice(index, 0, put(world(p)));
+      gesture.current = { ...g0, kind: 'bend', index };
+      live({ ...g0.before, bends: { ...g0.before.bends, [key]: bends } });
+      setSel([]);
+      setPick({ edge: key });
+    } else if (g0.kind === 'bend' && g0.edge && g0.before && g0.index !== undefined) {
+      const key = g0.edge.key;
+      const cur = docRef.current.bends[key] ?? [];
+      const bends = cur.map((q, i) => (i === g0.index ? put(world(p)) : q));
+      live({ ...docRef.current, bends: { ...docRef.current.bends, [key]: bends } });
     }
   };
   const onUp = (e: React.PointerEvent) => {
     pointers.current.delete(e.pointerId);
     const g0 = gesture.current;
     if (!g0 || pointers.current.size > 0) return;
+    if (g0.timer) window.clearTimeout(g0.timer);
     gesture.current = null;
-    if (g0.kind === 'group' && g0.id) {
-      if (g0.moved) setPos(prev => { writePos(workspaceId, prev); return prev; });
-      else if (!linking && !selecting) { setPanel(null); setPick({ group: g0.id }); }
-    } else if (g0.kind === 'node' && g0.id) {
-      if (g0.moved) setPos(prev => { writePos(workspaceId, prev); return prev; });
-      else choose(g0.id);
-    } else if (g0.kind === 'pan' && !g0.moved && !linking && !selecting) {
-      setPick(null);
-    }
+    if (g0.kind === 'marquee') { setMarquee(null); if (!g0.moved && !linking) { clearSel(); setPanel(null); } return; }
+    if ((g0.kind === 'move' || g0.kind === 'bend' || g0.kind === 'edge') && g0.moved && g0.before) { change(docRef.current, g0.before); return; }
+    if (g0.kind === 'move' && g0.id) { if (g0.additive && !linking) toggle(g0.id); else choose(g0.id); return; }
+    if (g0.kind === 'pan' && g0.id && !g0.moved) { choose(g0.id); return; }
+    if (g0.kind === 'edge' && g0.edge && !linking) { setSel([]); setPanel(null); setPick({ edge: g0.edge.key }); return; }
+    if (g0.kind === 'pan' && !g0.moved && !linking) { clearSel(); setPanel(null); }
   };
   useEffect(() => {
     const el = box.current;
@@ -364,43 +563,72 @@ export function FlowPage() {
     return () => el.removeEventListener('wheel', wheel);
   }, [g]);
 
+  // The keyboard of a design tool. Read through a ref so the listener always sees this render.
+  const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  keys.current = (e: KeyboardEvent) => {
+    if (typing(e)) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    let done = true;
+    if (e.key === ' ') space.current = true;
+    else if (e.key === 'Escape') { setMenu(null); if (linking) stopLink(); else { clearSel(); setPanel(null); } }
+    else if (mod && k === 'z' && !e.shiftKey) undo();
+    else if ((mod && k === 'z' && e.shiftKey) || (mod && k === 'y')) redo();
+    else if (mod && k === 'a') selectAll();
+    else if (mod && k === 'g' && e.shiftKey) ungroupSel();
+    else if (mod && k === 'g') groupSel();
+    else if (e.key === 'Delete' || e.key === 'Backspace') removeSel();
+    else if (e.key.startsWith('Arrow') && sel.length) {
+      const step = e.shiftKey ? GRID_STEP * 5 : GRID_STEP;
+      nudge(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
+    } else if (!mod && (e.key === '+' || e.key === '=')) zoomMid(1.2);
+    else if (!mod && e.key === '-') zoomMid(1 / 1.2);
+    else if (!mod && (e.key === '!' || (e.shiftKey && e.code === 'Digit1') || k === 'f')) fit();
+    else if (!mod && k === 'v') setTool('select');
+    else if (!mod && k === 'h') setTool('hand');
+    else done = false;
+    if (done && e.key !== ' ') e.preventDefault();
+  };
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => keys.current(e);
+    const up = (e: KeyboardEvent) => { if (e.key === ' ') space.current = false; };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
+  }, []);
+
   const node = g && pick && 'node' in pick ? g.nodes.find(n => n.id === pick.node) ?? null : null;
   const edge = drawn && pick && 'edge' in pick ? drawn.edges.find(e => edgeKey(e) === pick.edge) ?? null : null;
   const source = drawn && pick && 'source' in pick ? drawn.sources.find(s => srcId(s) === pick.source) ?? null : null;
   const want = drawn && pick && 'want' in pick ? drawn.wants.find(w => wantId(w) === pick.want) ?? null : null;
-  const group = pick && 'group' in pick ? groups.find(x => x.id === pick.group) ?? null : null;
-  const nameOfAny = (id: string) => (id.startsWith('src:') ? drawn?.sources.find(x => srcId(x) === id)?.name : id.startsWith('want:') ? copy('connectShort') : undefined) ?? g?.nodes.find(n => n.id === id)?.name ?? id;
+  const worker = drawn && pick && 'worker' in pick ? drawn.workers.find(w => wkId(w) === pick.worker) ?? null : null;
+  const scoped = scope ? g?.nodes.find(n => n.id === scope) ?? null : null;
+  const group = pick && 'group' in pick ? doc.groups.find(x => x.id === pick.group) ?? null : null;
+  const nameOfAny = (id: string) => (id.startsWith('src:') ? drawn?.sources.find(x => srcId(x) === id)?.name : id.startsWith('wk:') ? drawn?.workers.find(x => wkId(x) === id)?.name : id.startsWith('want:') ? copy('connectShort') : undefined) ?? g?.nodes.find(n => n.id === id)?.name ?? id;
   const nameOf = (id: string) => g?.nodes.find(n => n.id === id)?.name ?? id;
   const untaken = (id: string) => g?.loose.filter(l => l.module === id && l.side === 'output').map(l => l.kind) ?? [];
   const unfed = (id: string) => g?.loose.filter(l => l.module === id && l.side === 'input').map(l => l.kind) ?? [];
   const open = (n: FlowNode) => navigate(n.installed ? modulePath({ id: n.id, builtin: n.builtin, name: n.name, description: n.description, version: '', requirements: [], workflow: [] }) : moduleSettingsPath(n.id));
   const installedModules = g?.nodes.filter(n => n.installed) ?? [];
 
-  const startLink = (from: string | null) => { setSelecting(null); setLinking({ from }); setPick(null); setPanel(null); setAskKind(null); wire.reset(); };
-  const startGroup = () => { stopLink(); setPick(null); setPanel(null); setNewName(''); setSelecting([]); };
-  const makeGroup = () => {
-    if (!selecting || selecting.length === 0) return;
-    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    setGroups(addGroup(groups, { id, name: newName.trim() || copy('group'), color: newColor, members: selecting, collapsed: false }));
-    setSelecting(null);
-    setPick({ group: id });
-  };
-  const updateGroup = (id: string, patch: Partial<MapGroup>) => setGroups(groups.map(x => (x.id === id ? { ...x, ...patch } : x)));
+  const startLink = (from: string | null) => { setSel([]); setLinking({ from }); setPick(null); setPanel(null); setAskKind(null); wire.reset(); };
   const stopLink = () => { setLinking(false); setAskKind(null); };
 
   function choose(id: string) {
-    if (selecting) { setSelecting(sel => (sel ?? []).includes(id) ? (sel ?? []).filter(x => x !== id) : [...(sel ?? []), id]); return; }
-    if (id.startsWith('src:')) { if (!linking) { setPanel(null); setConfirmRetire(false); setPick({ source: id }); } return; }
-    if (id.startsWith('want:')) { if (!linking) { setPanel(null); setPick({ want: id }); } return; }
+    if (id.startsWith('grp:')) { if (!linking) selectOnly(id); return; }
+    if (id.startsWith('src:') && linking && !linking.from) { setLinking({ from: id }); return; }
+    if (id.startsWith('src:') || id.startsWith('want:') || id.startsWith('wk:')) { if (!linking) selectOnly(id); return; }
     if (linking && g) {
       const target = g.nodes.find(n => n.id === id);
       if (!target?.installed) return;
       if (!linking.from) { setLinking({ from: id }); return; }
       if (linking.from === id) { setLinking({ from: null }); return; }
       const from = linking.from;
+      // A source goes to any module, as many as a person likes.
+      if (from.startsWith('src:')) { wire.reset(); wireStep({ from, to: id, connected: true }, { from, to: id, connected: false }, { onSuccess: () => stopLink() }); return; }
       const a = g.nodes.find(n => n.id === from)!;
       wire.reset();
-      wire.mutate({ from, to: id, connected: true }, {
+      wireStep({ from, to: id, connected: true }, { from, to: id, connected: false }, {
         onSuccess: () => stopLink(),
         onError: (e) => {
           if (wireReason(e) !== 'kind_needed') return;
@@ -411,8 +639,7 @@ export function FlowPage() {
       });
       return;
     }
-    setPanel(null);
-    setPick({ node: id });
+    selectOnly(id);
   }
 
   const reasonText = (e: unknown) => {
@@ -441,7 +668,7 @@ export function FlowPage() {
       <span className="flex-1" />
       <Button size="sm" variant="outline" className="h-9 w-9 px-0" aria-label={group.collapsed ? copy('expand') : copy('collapse')} title={group.collapsed ? copy('expand') : copy('collapse')} onClick={() => updateGroup(group.id, { collapsed: !group.collapsed })}>
         {group.collapsed ? <ChevronsUpDown className="h-4 w-4" aria-hidden="true" /> : <ChevronsDownUp className="h-4 w-4" aria-hidden="true" />}</Button>
-      <Button size="sm" variant="outline" className="h-9 w-9 px-0" aria-label={copy('ungroup')} title={copy('ungroup')} onClick={() => { setGroups(groups.filter(x => x.id !== group.id)); setPick(null); }}><Ungroup className="h-4 w-4" aria-hidden="true" /></Button>
+      <Button size="sm" variant="outline" className="h-9 w-9 px-0" aria-label={copy('ungroup')} title={copy('ungroup')} onClick={() => { edit(d => ({ ...d, groups: d.groups.filter(x => x.id !== group.id) })); clearSel(); }}><Ungroup className="h-4 w-4" aria-hidden="true" /></Button>
     </div>
     <ul aria-label={copy('groupMembers')} className="flex flex-wrap gap-2">{membersOn(group).map(m => {
       const n = g.nodes.find(x => x.id === m);
@@ -518,8 +745,21 @@ export function FlowPage() {
       {closeButton}
     </div>
     <p className={cn('text-sm', source.status === 'verified' ? 'text-success' : 'text-warning')}>{copy(source.status === 'verified' ? 'sourceOk' : source.status === 'unreachable' ? 'sourceBroken' : 'sourcePending')}</p>
-    <section><h3 className="mb-1 text-sm font-medium">{copy('feedsTitle')}</h3>
-      <p className="text-sm text-muted-foreground">{source.feeds.length ? source.feeds.map(nameOf).join(', ') : copy('feedsNone')}</p></section>
+    <section><h3 className="mb-2 text-sm font-medium">{copy('feedsTitle')}</h3>
+      <ul className="flex flex-wrap gap-2">
+        {source.feeds.map(m => {
+          const mine = source.linked?.includes(m) ?? false;
+          return <li key={m} className="inline-flex items-center gap-1 rounded-full border border-border py-0.5 pl-2.5 pr-1 text-sm">
+            <span>{nameOf(m)}</span>
+            {manage && mine && <button type="button" aria-label={copy('unlinkFrom', nameOf(m))} title={copy('unlinkFrom', nameOf(m))} className="rounded-full p-1 text-muted-foreground hover:bg-surface-muted hover:text-danger"
+              onClick={() => { const from = srcId(source); wireStep({ from, to: m, connected: false }, { from, to: m, connected: true }); }}><Scissors className="h-3.5 w-3.5" aria-hidden="true" /></button>}
+          </li>;
+        })}
+        {manage && <li><button type="button" aria-label={copy('linkFromHere')} title={copy('linkFromHere')} onClick={() => startLink(srcId(source))}
+          className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-dashed border-border-strong text-muted-foreground hover:text-foreground"><Plus className="h-4 w-4" aria-hidden="true" /></button></li>}
+      </ul>
+      {wire.error != null && <ErrorCallout error={wire.error} />}
+    </section>
     {manage && source.status !== 'verified' && isConnectable(source.kind_key) && <ConnectHere kinds={[source.kind_key]} onDone={() => setPick(null)} />}
     {manage && <div className="flex flex-wrap gap-2">
       <Button asChild size="sm" variant="ghost"><Link to={`/capabilities?capability=${encodeURIComponent(source.capability_id)}`}><Settings2 className="h-4 w-4" aria-hidden="true" />{copy('settings')}</Link></Button>
@@ -528,6 +768,20 @@ export function FlowPage() {
         : <Button size="sm" variant="ghost" onClick={() => setConfirmRetire(true)}><Unplug className="h-4 w-4" aria-hidden="true" />{copy('retire')}</Button>}
     </div>}
     <ErrorCallout error={retire.error} />
+  </> : worker ? <>
+    <div className="flex items-start gap-2">
+      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-muted">{worker.kind === 'model' ? <Sparkles className="h-5 w-5" aria-hidden="true" /> : worker.every_minutes ? <Clock className="h-5 w-5" aria-hidden="true" /> : <Bot className="h-5 w-5" aria-hidden="true" />}</span>
+      <div className="min-w-0 flex-1"><h2 className="text-lg font-semibold">{worker.name}</h2>
+        <p className="text-sm text-muted-foreground">{worker.kind === 'model' ? copy('workerModel') : worker.every_minutes ? `${copy('workerScheduled')} · ${everyWords(worker.every_minutes, tr)}` : copy('workerAgent')}</p></div>
+      {closeButton}
+    </div>
+    <dl className="grid grid-cols-2 gap-2 text-sm">
+      {worker.kind === 'agent' && <div><dt className="text-xs text-muted-foreground">{copy('workerCalls')}</dt><dd className="font-semibold">{worker.calls}</dd></div>}
+      {worker.last_seen_at && <div><dt className="text-xs text-muted-foreground">{copy('workerSeen')}</dt><dd className="font-semibold">{new Date(worker.last_seen_at).toLocaleString(tr ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</dd></div>}
+    </dl>
+    <section><h3 className="mb-2 text-sm font-medium">{copy('workerFeeds')}</h3>
+      <ul className="flex flex-wrap gap-2">{worker.feeds.map(m => <li key={m}><button type="button" onClick={() => selectOnly(m)} className="rounded-full border border-border px-2.5 py-0.5 text-sm hover:bg-surface-muted">{nameOf(m)}</button></li>)}</ul>
+    </section>
   </> : want ? <>
     <div className="flex items-start gap-2">
       <h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('wantTitle', nameOf(want.module))}</h2>
@@ -535,6 +789,19 @@ export function FlowPage() {
     </div>
     <p className="text-sm text-muted-foreground">{copy('wantBody')}</p>
     {manage ? <ConnectHere kinds={want.kinds} onDone={() => setPick(null)} /> : <p className="text-sm text-muted-foreground">{copy('noManage')}</p>}
+  </> : panel === 'addSource' && scoped ? <>
+    <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('addSourceTo', scoped.name)}</h2>{closeButton}</div>
+    {(() => {
+      const fits = (s: FlowSource) => !s.feeds.includes(scoped.id) && ((scoped.accepts ?? []).includes(s.kind_key) || GENERIC_SOURCE.includes(s.kind_key) || s.group === 'tool');
+      const ready = drawn?.sources.filter(fits) ?? [];
+      return ready.length > 0 && <ul aria-label={copy('connectedSources')} className="grid grid-cols-1 gap-2">{ready.map(s => <li key={s.capability_id}>
+        <button type="button" onClick={() => { const from = srcId(s); wireStep({ from, to: scoped.id, connected: true }, { from, to: scoped.id, connected: false }, { onSuccess: () => setPanel(null) }); }}
+          className="flex w-full items-center gap-3 rounded-lg border border-border p-2 text-left text-sm hover:bg-surface-muted"><KindMark kind={s.kind_key} size="sm" /><span className="min-w-0 flex-1 font-medium">{s.name}</span><Link2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" /></button>
+      </li>)}</ul>;
+    })()}
+    {wire.error != null && <ErrorCallout error={wire.error} />}
+    <button type="button" onClick={() => setPanel('mcp')} className="flex w-full items-center gap-3 rounded-lg border border-border p-2 text-left text-sm hover:bg-surface-muted"><span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-foreground text-background"><Server className="h-4 w-4" aria-hidden="true" /></span><span className="font-medium">{copy('mcpTitle')}</span></button>
+    {(scoped.accepts ?? []).some(isConnectable) && <ConnectHere kinds={(scoped.accepts ?? []).filter(isConnectable)} onDone={() => setPanel(null)} />}
   </> : panel === 'addSource' ? <>
     <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('addSource')}</h2>{closeButton}</div>
     <p className="text-sm text-muted-foreground">{copy('addSourceBody')}</p>
@@ -571,13 +838,14 @@ export function FlowPage() {
   const sideOpen = side !== null;
   sideOpenRef.current = sideOpen;
   const hot = (id: string) => !!pick && (('node' in pick && pick.node === id) || ('source' in pick && pick.source === id) || ('want' in pick && pick.want === id) || ('group' in pick && groupNodeId({ id: pick.group } as MapGroup) === id));
-  const hidden = (id: string) => vis(id) !== id;
-  const folded = groups.filter(x => x.collapsed && membersOn(x).length > 0);
-  const openGroups = groups.filter(x => !x.collapsed && membersOn(x).length > 0);
+  const hidden = (id: string) => gone.has(id) || vis(id) !== id;
+  const folded = doc.groups.filter(x => x.collapsed && membersOn(x).length > 0);
+  const openGroups = doc.groups.filter(x => !x.collapsed && membersOn(x).length > 0);
   /** The lines as drawn: a folded group's boxes meet the rest of the map at the group's box. */
   const merge = (list: DrawnEdge[]) => {
     const by = new Map<string, DrawnEdge>();
     for (const e of list) {
+      if (gone.has(e.from) || gone.has(e.to)) continue;
       const from = vis(e.from), to = vis(e.to);
       if (from === to) continue;
       if (from === e.from && to === e.to) { by.set(`${edgeKey(e)}${e.maybe ? '?' : ''}${e.source ? 's' : ''}`, e); continue; }
@@ -595,20 +863,66 @@ export function FlowPage() {
   const linksV = drawn ? merge(drawn.links) : [];
   const countOf = (n: FlowNode) => waitingAt(n) || n.work;
   const keyAct = (f: () => void) => (ev: React.KeyboardEvent) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); f(); } };
-  const picked = (id: string) => !!selecting?.includes(id);
-
-  const line = (from: string, to: string) => {
-    const a = at(from), b = at(to);
-    const dx = b.x - a.x, dy = b.y - a.y, d = Math.max(1, Math.hypot(dx, dy));
-    const ra = radius(from) + 3, rb = radius(to) + 7;
-    return { x1: a.x + (dx / d) * ra, y1: a.y + (dy / d) * ra, x2: b.x - (dx / d) * rb, y2: b.y - (dy / d) * rb, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  const picked = (id: string) => sel.includes(id);
+  /** A line through its bends, square or straight as the map is set; its count sits halfway along. */
+  const line = (from: string, to: string, bendable = true) => {
+    const key = `${from}>${to}`;
+    const pts = routePoints(at(from), at(to), bendable ? bendsOf(key) : [], doc.route, radius(from) + 3, radius(to) + 7);
+    const mid = midOf(pts);
+    return { key, d: pathOf(pts), mx: mid.x, my: mid.y };
+  };
+  const ring = (cx: number, cy: number, r: number) => <circle cx={cx} cy={cy} r={r} fill="none" strokeWidth={2.5} className="pointer-events-none stroke-primary" />;
+  const menuTarget = menu?.target ?? null;
+  const menuBox = menuTarget && 'node' in menuTarget ? menuTarget.node : null;
+  const menuNode = menuBox ? g?.nodes.find(n => n.id === menuBox) ?? null : null;
+  const menuEdge = menuTarget && 'edge' in menuTarget ? drawn?.edges.find(e => edgeKey(e) === menuTarget.edge) ?? null : null;
+  const menuEdgeKey = menuTarget && 'edge' in menuTarget ? menuTarget.edge : null;
+  const inGroup = (id: string) => doc.groups.some(x => groupNodeId(x) === id || x.members.includes(id));
+  const ALIGNS: { how: Align; icon: LucideIcon; label: string }[] = [
+    { how: 'left', icon: AlignStartVertical, label: copy('alignLeft') }, { how: 'hcenter', icon: AlignCenterVertical, label: copy('alignHCenter') },
+    { how: 'right', icon: AlignEndVertical, label: copy('alignRight') }, { how: 'top', icon: AlignStartHorizontal, label: copy('alignTop') },
+    { how: 'vcenter', icon: AlignCenterHorizontal, label: copy('alignVCenter') }, { how: 'bottom', icon: AlignEndHorizontal, label: copy('alignBottom') },
+    { how: 'hspace', icon: AlignHorizontalSpaceAround, label: copy('spaceH') }, { how: 'vspace', icon: AlignVerticalSpaceAround, label: copy('spaceV') },
+  ];
+  type Item = { label: string; icon: LucideIcon; run: () => void; danger?: boolean };
+  const menuItems: Item[] = !menu ? [] : menuBox ? [
+    ...(menuNode?.installed ? [{ label: copy('openScreen'), icon: ArrowRight, run: () => open(menuNode) }] : []),
+    ...(menuNode?.installed && manage ? [{ label: copy('linkFromHere'), icon: Link2, run: () => startLink(menuNode.id) }] : []),
+    ...(menuNode?.installed && manage ? [{ label: copy('addSourceTo', menuNode.name), icon: Plug, run: () => { clearSel(); setPanel('addSource'); setScope(menuNode.id); } }] : []),
+    ...(menuNode?.installed ? [{ label: copy('settings'), icon: Settings2, run: () => navigate(moduleSettingsPath(menuNode.id)) }] : []),
+    ...(menuBox.startsWith('src:') && manage ? [{ label: copy('linkFromHere'), icon: Link2, run: () => startLink(menuBox) }] : []),
+    { label: copy('details'), icon: Info, run: () => { selectOnly(menuBox); setDetails(true); } },
+    { label: copy('group'), icon: Group, run: groupSel },
+    ...(sel.some(inGroup) ? [{ label: copy('ungroup'), icon: Ungroup, run: ungroupSel }] : []),
+    { label: copy('hide'), icon: EyeOff, run: removeSel, danger: true },
+  ] : menuEdgeKey ? [
+    ...(menuEdge && manage && menuEdge.cuttable && !menuEdge.maybe ? [{ label: copy('cut'), icon: Scissors, run: () => { setPick({ edge: menuEdgeKey }); wireStep({ from: menuEdge.from, to: menuEdge.to, connected: false }, { from: menuEdge.from, to: menuEdge.to, connected: true, ...(menuEdge.kinds.length === 1 ? { kind: menuEdge.kinds[0] } : {}) }, { onSuccess: () => setPick(null) }); }, danger: true }] : []),
+    ...(bendsOf(menuEdgeKey).length ? [{ label: copy('removeBends'), icon: Spline, run: () => clearBends(menuEdgeKey) }] : []),
+    { label: doc.route === 'square' ? copy('lineStraight') : copy('lineSquare'), icon: doc.route === 'square' ? Spline : Route, run: toggleRoute },
+  ] : [
+    { label: copy('selectAll'), icon: BoxSelect, run: selectAll },
+    { label: copy('fit'), icon: Maximize2, run: fit },
+    ...(doc.hidden.length ? [{ label: copy('showHidden', doc.hidden.length), icon: Eye, run: restoreHidden }] : []),
+    { label: doc.route === 'square' ? copy('lineStraight') : copy('lineSquare'), icon: doc.route === 'square' ? Spline : Route, run: toggleRoute },
+    ...(manage ? [{ label: copy('addSource'), icon: Plug, run: () => { clearSel(); setPanel('addSource'); } }] : []),
+    ...(past.current.length ? [{ label: copy('undo'), icon: Undo2, run: undo }] : []),
+    ...(future.current.length ? [{ label: copy('redo'), icon: Redo2, run: redo }] : []),
+    ...(Object.keys(doc.pos).length || Object.keys(doc.bends).length ? [{ label: copy('resetLayout'), icon: RotateCcw, run: () => edit(d => ({ ...d, pos: {}, bends: {} })) }] : []),
+  ];
+  const onMenu = (e: React.MouseEvent, target: Menu['target']) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (target && 'node' in target && !sel.includes(target.node)) selectOnly(target.node);
+    if (target && 'edge' in target) { setSel([]); setPick({ edge: target.edge }); }
+    openMenu(local(e), target);
   };
 
   return <div ref={box} className="relative h-[calc(100dvh-3.75rem)] min-h-[420px] w-full overflow-hidden bg-surface-muted/30">
     <TourHere tour="flow" {...pageShown(graph)} />
     <QueryState query={graph}>{g && drawn && <>
       <svg data-tour="flow-map" className="absolute inset-0 h-full w-full touch-none select-none" role="group" aria-label={copy('mapLabel')}
-        onPointerDown={e => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+        style={{ cursor: tool === 'hand' ? 'grab' : 'default' }}
+        onPointerDown={e => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onContextMenu={e => onMenu(e, null)}>
         <defs>
           <marker id="flow-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" className="fill-muted-foreground" /></marker>
           <marker id="flow-arrow-hot" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" className="fill-primary" /></marker>
@@ -618,10 +932,10 @@ export function FlowPage() {
             const b = bounds(membersOn(grp).map(m => ({ p: plain(m), r: radius(m) })));
             const name = clip(grp.name, 24);
             const chipW = Math.max(70, name.length * 7.6 + 52);
-            const on = group?.id === grp.id;
+            const on = group?.id === grp.id || picked(groupNodeId(grp));
             return <g key={grp.id}>
               <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={28} fill={grp.color} fillOpacity={0.07} stroke={grp.color} strokeOpacity={on ? 0.9 : 0.45} strokeWidth={on ? 2.5 : 1.5} strokeDasharray="6 5" className="pointer-events-none" />
-              <g role="button" tabIndex={0} aria-label={grp.name} aria-pressed={on} className="cursor-grab focus:outline-none" onPointerDown={e => onDown(e, undefined, grp)} onKeyDown={keyAct(() => setPick({ group: grp.id }))}>
+              <g role="button" tabIndex={0} aria-label={grp.name} aria-pressed={on} className="cursor-grab focus:outline-none" onPointerDown={e => onDown(e, { box: groupNodeId(grp) })} onContextMenu={e => onMenu(e, { node: groupNodeId(grp) })} onKeyDown={keyAct(() => selectOnly(groupNodeId(grp)))}>
                 <rect x={b.x + 14} y={b.y - 15} width={chipW} height={30} rx={15} fill={grp.color} />
                 <text x={b.x + 28} y={b.y + 5} className="pointer-events-none fill-white text-[13px] font-semibold">{name}</text>
               </g>
@@ -633,10 +947,10 @@ export function FlowPage() {
             </g>;
           })}
           {linksV.map(e => {
-            const l = line(e.from, e.to);
+            const l = line(e.from, e.to, false);
             const on = hot(e.from) || hot(e.to);
-            return <line key={`${e.from}>${e.to}`} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} strokeWidth={on ? 2 : 1.25} strokeDasharray={e.maybe ? '4 4' : '1 4'} strokeLinecap="round"
-              className={e.maybe ? 'stroke-danger' : on ? 'stroke-primary' : 'stroke-muted-foreground'} opacity={pick && !on ? 0.3 : 0.9} />;
+            return <path key={`${e.from}>${e.to}`} d={l.d} fill="none" strokeWidth={on ? 2 : 1.25} strokeDasharray={e.maybe ? '4 4' : '1 4'} strokeLinecap="round"
+              className={cn('pointer-events-none', e.maybe ? 'stroke-danger' : on ? 'stroke-primary' : 'stroke-muted-foreground')} opacity={pick && !on ? 0.3 : 0.9} />;
           })}
           {edgesV.map(e => {
             if (!(drawn.base[e.from] || e.from.startsWith('grp:')) || !(drawn.base[e.to] || e.to.startsWith('grp:'))) return null;
@@ -649,11 +963,14 @@ export function FlowPage() {
             const label = e.moved === null ? '' : String(e.moved);
             const fromLink = linking && linking.from === e.from;
             return <g key={`${key}${e.maybe ? '?' : ''}`} opacity={dim ? 0.25 : 1}>
-              <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} strokeWidth={on || fromLink ? 2.5 : 1.6} strokeDasharray={e.maybe ? '5 5' : e.approval ? '6 4' : stalledLine ? '2 4' : undefined}
+              <path d={l.d} fill="none" strokeLinejoin="round" strokeWidth={on || fromLink ? 2.5 : 1.6} strokeDasharray={e.maybe ? '5 5' : e.approval ? '6 4' : stalledLine ? '2 4' : undefined}
                 className={on ? 'stroke-primary' : stalledLine ? 'stroke-danger' : 'stroke-muted-foreground'} markerEnd={`url(#${on ? 'flow-arrow-hot' : 'flow-arrow'})`} />
-              {!e.maybe && !viaGroup && <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke="transparent" strokeWidth={18} className="cursor-pointer" role="button" tabIndex={-1}
-                aria-label={copy('linkTitle', nameOf(e.from), nameOf(e.to))}
-                onPointerDown={ev => ev.stopPropagation()} onClick={ev => { ev.stopPropagation(); if (!linking) { setPanel(null); setPick({ edge: key }); } }} />}
+              {!e.maybe && <path d={l.d} fill="none" stroke="transparent" strokeWidth={18} className={viaGroup ? 'cursor-move' : 'cursor-pointer'} role="button" tabIndex={-1}
+                aria-label={copy('linkTitle', nameOfAny(e.from), nameOfAny(e.to))}
+                onPointerDown={ev => onDown(ev, { edge: e })} onContextMenu={ev => onMenu(ev, { edge: key })} />}
+              {pick && 'edge' in pick && pick.edge === key && bendsOf(key).map((q, i) => <rect key={i} x={q.x - 6} y={q.y - 6} width={12} height={12} rx={2} role="button" tabIndex={-1}
+                aria-label={copy('bend')} className="cursor-move fill-background stroke-primary" strokeWidth={2}
+                onPointerDown={ev => onDown(ev, { bend: [key, i] })} onDoubleClick={ev => { ev.stopPropagation(); edit(d => ({ ...d, bends: { ...d.bends, [key]: (d.bends[key] ?? []).filter((_, j) => j !== i) } })); }} />)}
               {label && label !== '0' && <text x={l.mx} y={l.my + 4} textAnchor="middle" className="pointer-events-none fill-foreground text-[12px] font-semibold" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 4 }}>{label}</text>}
               {!!e.waiting && <g className="pointer-events-none"><rect x={l.mx - 14} y={l.my + 8} width={28} height={17} rx={8.5} className="fill-warning" /><text x={l.mx} y={l.my + 20} textAnchor="middle" className="fill-white text-[11px] font-semibold">{e.waiting}</text></g>}
             </g>;
@@ -663,11 +980,11 @@ export function FlowPage() {
             if (hidden(id)) return null;
             const ok = s.status === 'verified';
             return <g key={id} role="button" tabIndex={0} aria-label={`${s.name}: ${kindLabel(t, s.kind_key)}`} aria-pressed={on} className="cursor-pointer focus:outline-none"
-              onPointerDown={e => onDown(e, id)} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); choose(id); } }}>
+              onPointerDown={e => onDown(e, { box: id })} onContextMenu={e => onMenu(e, { node: id })} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); choose(id); } }}>
               <circle cx={p.x} cy={p.y} r={R_SOURCE + 3} strokeWidth={on ? 2.5 : 1.5} className={cn('fill-background', on ? 'stroke-primary' : ok ? 'stroke-border-strong' : 'stroke-warning')} />
               <foreignObject x={p.x - 14} y={p.y - 14} width={28} height={28} className="pointer-events-none"><KindMark kind={s.kind_key} size="sm" /></foreignObject>
               {!ok && <circle cx={p.x + R_SOURCE} cy={p.y - R_SOURCE + 2} r={5} className="fill-warning" />}
-              {picked(id) && <circle cx={p.x} cy={p.y} r={R_SOURCE + 9} fill="none" stroke={newColor} strokeWidth={3} />}
+              {picked(id) && ring(p.x, p.y, R_SOURCE + 9)}
               <text x={p.x} y={p.y + R_SOURCE + 16} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-[13px]" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 3 }}>{clip(s.name, 20)}</text>
             </g>;
           })}
@@ -675,11 +992,26 @@ export function FlowPage() {
             const id = wantId(w), p = at(id), on = hot(id);
             if (hidden(id)) return null;
             return <g key={id} role="button" tabIndex={0} aria-label={copy('wantTitle', nameOf(w.module))} aria-pressed={on} className="cursor-pointer focus:outline-none"
-              onPointerDown={e => onDown(e, id)} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); choose(id); } }}>
+              onPointerDown={e => onDown(e, { box: id })} onContextMenu={e => onMenu(e, { node: id })} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); choose(id); } }}>
               <circle cx={p.x} cy={p.y} r={R_SOURCE} strokeWidth={on ? 2.5 : 1.5} strokeDasharray="4 3" className={cn('fill-background', on ? 'stroke-primary' : 'stroke-danger')} />
               <Plug x={p.x - 10} y={p.y - 10} width={20} height={20} className="pointer-events-none text-danger" aria-hidden="true" />
-              {picked(id) && <circle cx={p.x} cy={p.y} r={R_SOURCE + 9} fill="none" stroke={newColor} strokeWidth={3} />}
+              {picked(id) && ring(p.x, p.y, R_SOURCE + 9)}
               <text x={p.x} y={p.y + R_SOURCE + 15} textAnchor="middle" className="pointer-events-none fill-danger text-[13px]" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 3 }}>{copy('connectShort')}</text>
+            </g>;
+          })}
+          {drawn.workers.map(w => {
+            const id = wkId(w), p = at(id), on = hot(id);
+            if (hidden(id)) return null;
+            const Icon = w.kind === 'model' ? Sparkles : w.every_minutes ? Clock : Bot;
+            const sub = w.kind === 'model' ? copy('workerModel') : w.every_minutes ? everyWords(w.every_minutes, tr) : copy('workerAgent');
+            return <g key={id} role="button" tabIndex={0} aria-label={`${w.name}: ${sub}`} aria-pressed={on} className="cursor-pointer focus:outline-none"
+              onPointerDown={e => onDown(e, { box: id })} onContextMenu={e => onMenu(e, { node: id })} onKeyDown={keyAct(() => choose(id))}>
+              <rect x={p.x - R_SOURCE - 2} y={p.y - R_SOURCE - 2} width={(R_SOURCE + 2) * 2} height={(R_SOURCE + 2) * 2} rx={w.kind === 'model' ? R_SOURCE + 2 : 12} strokeWidth={on ? 2.5 : 1.5}
+                className={cn('fill-background', on ? 'stroke-primary' : 'stroke-border-strong')} />
+              <Icon x={p.x - 11} y={p.y - 11} width={22} height={22} className={cn('pointer-events-none', w.kind === 'model' ? 'text-primary' : 'text-foreground')} aria-hidden="true" />
+              {picked(id) && ring(p.x, p.y, R_SOURCE + 11)}
+              <text x={p.x} y={p.y + R_SOURCE + 16} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-[13px]" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 3 }}>{clip(w.name, 22)}</text>
+              <text x={p.x} y={p.y + R_SOURCE + 30} textAnchor="middle" className="pointer-events-none fill-muted-foreground text-[10px]" style={{ paintOrder: 'stroke', stroke: 'var(--color-background, #fff)', strokeWidth: 3 }}>{sub}</text>
             </g>;
           })}
           {drawn.nodes.map(n => {
@@ -693,7 +1025,7 @@ export function FlowPage() {
             const Icon = ICONS[n.id] ?? Boxes;
             const count = waiting || n.work;
             return <g key={n.id} role="button" tabIndex={0} aria-pressed={on} aria-label={sub ? `${n.name}: ${sub}` : n.name} className="cursor-pointer focus:outline-none"
-              onPointerDown={e => onDown(e, n.id)} onDoubleClick={() => { if (!linking) open(n); }}
+              onPointerDown={e => onDown(e, { box: n.id })} onContextMenu={e => onMenu(e, { node: n.id })} onDoubleClick={() => { if (!linking) open(n); }}
               onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (on) open(n); else choose(n.id); } }}>
               {(target || from) && <circle cx={p.x} cy={p.y} r={r + 9} className={cn('fill-none', from ? 'stroke-primary' : 'stroke-primary/50')} strokeWidth={2} strokeDasharray={from ? undefined : '3 4'} />}
               <circle cx={p.x} cy={p.y} r={r} strokeWidth={on || from ? 3 : 1.5} strokeDasharray={n.installed ? undefined : '5 4'}
@@ -703,12 +1035,13 @@ export function FlowPage() {
               {!!count && <g className="pointer-events-none"><circle cx={p.x + r * 0.72} cy={p.y - r * 0.72} r={11} className="fill-warning" /><text x={p.x + r * 0.72} y={p.y - r * 0.72 + 4} textAnchor="middle" className="fill-white text-[11px] font-bold">{count > 99 ? '99+' : count}</text></g>}
               {n.installed && missing > 0 && <g className="pointer-events-none"><circle cx={p.x - r * 0.72} cy={p.y - r * 0.72} r={8} className="fill-danger" /><text x={p.x - r * 0.72} y={p.y - r * 0.72 + 4} textAnchor="middle" className="fill-white text-[11px] font-bold">!</text></g>}
               {!n.builtin && <text x={p.x} y={p.y + r + 31} textAnchor="middle" className="pointer-events-none fill-primary text-[10px] font-semibold">{copy('ownShort')}</text>}
-              {picked(n.id) && <g className="pointer-events-none"><circle cx={p.x} cy={p.y} r={r + 9} fill="none" stroke={newColor} strokeWidth={3} /><circle cx={p.x + r * 0.72} cy={p.y + r * 0.72} r={10} fill={newColor} /><Check x={p.x + r * 0.72 - 7} y={p.y + r * 0.72 - 7} width={14} height={14} className="text-white" aria-hidden="true" /></g>}
-              {on && n.installed && !linking && !selecting && (() => {
+              {picked(n.id) && sel.length > 1 && ring(p.x, p.y, r + 9)}
+              {on && n.installed && !linking && sel.length <= 1 && !gesture.current?.moved && (() => {
                 // The box's own actions, right under it: its screen, a link from it, its settings.
                 const acts: { label: string; icon: LucideIcon; run: () => void }[] = [
                   { label: copy('openScreen'), icon: ArrowRight, run: () => open(n) },
                   ...(manage ? [{ label: copy('linkFromHere'), icon: Link2, run: () => startLink(n.id) }] : []),
+                  ...(manage ? [{ label: copy('addSourceTo', n.name), icon: Plug, run: () => { setPick(null); setSel([]); setPanel('addSource'); setScope(n.id); } }] : []),
                   { label: copy('settings'), icon: Settings2, run: () => navigate(moduleSettingsPath(n.id)) },
                   { label: copy('details'), icon: Info, run: () => setDetails(d => !d) },
                 ];
@@ -733,7 +1066,7 @@ export function FlowPage() {
             const count = mods.reduce((sum, n) => sum + countOf(n), 0);
             const trouble = mods.some(n => n.installed && unfed(n.id).length > 0) || inside.some(m => m.startsWith('want:'));
             return <g key={id} role="button" tabIndex={0} aria-pressed={on} aria-label={grp.name} className="cursor-pointer focus:outline-none"
-              onPointerDown={e => onDown(e, undefined, grp)} onDoubleClick={() => updateGroup(grp.id, { collapsed: false })} onKeyDown={keyAct(() => setPick({ group: grp.id }))}>
+              onPointerDown={e => onDown(e, { box: id })} onContextMenu={e => onMenu(e, { node: id })} onDoubleClick={() => updateGroup(grp.id, { collapsed: false })} onKeyDown={keyAct(() => selectOnly(id))}>
               <rect x={p.x - R_GROUP} y={p.y - R_GROUP} width={R_GROUP * 2} height={R_GROUP * 2} rx={20} fill={grp.color} fillOpacity={0.16} stroke={grp.color} strokeWidth={on ? 3.5 : 2} />
               {mods.slice(0, 4).map((n, i) => {
                 const Icon = ICONS[n.id] ?? Boxes;
@@ -747,13 +1080,17 @@ export function FlowPage() {
             </g>;
           })}
         </g>
+        {marquee && <rect x={Math.min(marquee.a.x, marquee.b.x)} y={Math.min(marquee.a.y, marquee.b.y)} width={Math.abs(marquee.a.x - marquee.b.x)} height={Math.abs(marquee.a.y - marquee.b.y)}
+          className="pointer-events-none fill-primary/10 stroke-primary" strokeWidth={1} strokeDasharray="4 3" />}
       </svg>
 
       <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start gap-2">
         <h1 className="sr-only">{copy('title')}</h1>
         <div data-tour="flow-add" role="toolbar" aria-label={copy('toolbar')} className="pointer-events-auto flex flex-wrap gap-2">
+          <IconButton label={tool === 'select' ? copy('toolSelect') : copy('toolHand')} pressed={tool === 'hand'} onClick={() => setTool(v => (v === 'select' ? 'hand' : 'select'))}>{tool === 'select' ? <MousePointer2 className="h-5 w-5" aria-hidden="true" /> : <Hand className="h-5 w-5" aria-hidden="true" />}</IconButton>
           {manage && <IconButton label={linking ? copy('linkingDone') : copy('linkStart')} pressed={!!linking} onClick={() => (linking ? stopLink() : startLink(null))}><Link2 className="h-5 w-5" aria-hidden="true" /></IconButton>}
-          <IconButton label={copy('group')} pressed={!!selecting} onClick={() => (selecting ? setSelecting(null) : startGroup())}><Group className="h-5 w-5" aria-hidden="true" /></IconButton>
+          <IconButton label={copy('group')} disabled={sel.length === 0} onClick={groupSel}><Group className="h-5 w-5" aria-hidden="true" /></IconButton>
+          <IconButton label={doc.route === 'square' ? copy('lineStraight') : copy('lineSquare')} pressed={doc.route === 'square'} onClick={toggleRoute}>{doc.route === 'square' ? <Route className="h-5 w-5" aria-hidden="true" /> : <Spline className="h-5 w-5" aria-hidden="true" />}</IconButton>
           {manage && <IconButton label={copy('addSource')} pressed={panel === 'addSource'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'addSource' ? null : 'addSource')); }}><Plug className="h-5 w-5" aria-hidden="true" /></IconButton>}
           {manage && <IconButton label={copy('mcpTitle')} pressed={panel === 'mcp'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'mcp' ? null : 'mcp')); }}><Server className="h-5 w-5" aria-hidden="true" /></IconButton>}
           <IconButton label={showAll ? copy('hideOthers') : copy('showOthers')} pressed={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}</IconButton>
@@ -762,7 +1099,7 @@ export function FlowPage() {
       </div>
       {linking && <div role="status" className="absolute inset-x-3 top-16 z-10 mx-auto flex max-w-md flex-col gap-2 rounded-xl border border-primary bg-background/95 p-3 shadow-md md:inset-x-auto md:left-1/2 md:w-[28rem] md:-translate-x-1/2">
         <div className="flex items-start gap-2">
-          <p className="min-w-0 flex-1 text-sm">{askKind ? copy('pickKind', nameOf(askKind.from), nameOf(askKind.to)) : linking.from ? copy('linkingTo', nameOf(linking.from)) : copy('linkingFrom')}</p>
+          <p className="min-w-0 flex-1 text-sm">{askKind ? copy('pickKind', nameOf(askKind.from), nameOf(askKind.to)) : linking.from ? copy('linkingTo', nameOfAny(linking.from)) : copy('linkingFrom')}</p>
           <button type="button" aria-label={copy('cancel')} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={stopLink}><X className="h-4 w-4" aria-hidden="true" /></button>
         </div>
         {askKind && (askKind.kinds.length
@@ -771,19 +1108,34 @@ export function FlowPage() {
         {wire.isPending && !askKind && <p className="text-sm text-muted-foreground">{copy('linking')}</p>}
         {wire.error != null && (reasonText(wire.error) ? <p role="alert" className="text-sm text-danger">{reasonText(wire.error)}</p> : <ErrorCallout error={wire.error} />)}
       </div>}
-      {selecting && <div role="group" aria-label={copy('group')} className="absolute bottom-3 left-16 right-3 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-background/95 p-2 shadow-md md:left-1/2 md:right-auto md:w-[34rem] md:-translate-x-1/2">
-        <span role="status" aria-label={copy('groupPicked', selecting.length)} className="inline-flex h-9 min-w-9 items-center justify-center rounded-full px-2 text-sm font-semibold text-white" style={{ background: newColor }}>{selecting.length}</span>
-        <Input aria-label={copy('groupName')} placeholder={copy('groupName')} value={newName} onChange={e => setNewName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') makeGroup(); }} className="h-9 min-w-[7rem] flex-1" />
-        <div className="flex gap-1">{GROUP_COLORS.map(c => <button key={c.key} type="button" aria-label={copy('groupColor', c.key)} aria-pressed={newColor === c.hex} onClick={() => setNewColor(c.hex)}
-          className={cn('h-6 w-6 rounded-full border-2', newColor === c.hex ? 'border-foreground' : 'border-transparent')} style={{ background: c.hex }} />)}</div>
-        <Button size="sm" className="h-9 w-9 px-0" aria-label={copy('groupMake')} title={copy('groupMake')} disabled={selecting.length === 0} onClick={makeGroup}><Check className="h-4 w-4" aria-hidden="true" /></Button>
-        <Button size="sm" variant="ghost" className="h-9 w-9 px-0" aria-label={copy('cancel')} title={copy('cancel')} onClick={() => setSelecting(null)}><X className="h-4 w-4" aria-hidden="true" /></Button>
+      {sel.length > 1 && !linking && <div role="toolbar" aria-label={copy('selection')} className="absolute left-1/2 top-16 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-2xl border border-border bg-background/95 p-1.5 shadow-md">
+        <span role="status" aria-label={copy('groupPicked', sel.length)} className="inline-flex h-8 min-w-8 items-center justify-center rounded-full bg-primary px-2 text-sm font-semibold text-primary-foreground">{sel.length}</span>
+        {[{ label: copy('group'), icon: Group, run: groupSel }, ...(sel.some(inGroup) ? [{ label: copy('ungroup'), icon: Ungroup, run: ungroupSel }] : []), ...ALIGNS.map(a => ({ label: a.label, icon: a.icon, run: () => alignSel(a.how) })), { label: copy('hide'), icon: EyeOff, run: removeSel }, { label: copy('cancel'), icon: X, run: clearSel }].map(b => {
+          const B = b.icon;
+          return <button key={b.label} type="button" aria-label={b.label} title={b.label} onClick={b.run} className="inline-flex h-8 w-8 items-center justify-center rounded-full hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><B className="h-4 w-4" aria-hidden="true" /></button>;
+        })}
+      </div>}
+      {menu && menuItems.length > 0 && <div role="menu" aria-label={copy('menu')} onContextMenu={e => e.preventDefault()}
+        className="absolute z-30 min-w-[13rem] overflow-hidden rounded-xl border border-border bg-background py-1 shadow-lg"
+        style={{ left: Math.min(menu.x, (box.current?.clientWidth ?? 9999) - 220), top: Math.min(menu.y, (box.current?.clientHeight ?? 9999) - 40 * menuItems.length - 60) }}>
+        {sel.length > 1 && menuBox && <div className="flex flex-wrap gap-0.5 border-b border-border px-1.5 pb-1">{ALIGNS.map(a => {
+          const A = a.icon;
+          return <button key={a.how} type="button" role="menuitem" aria-label={a.label} title={a.label} onClick={() => { alignSel(a.how); setMenu(null); }} className="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-surface-muted"><A className="h-4 w-4" aria-hidden="true" /></button>;
+        })}</div>}
+        {menuItems.map(it => {
+          const I = it.icon;
+          return <button key={it.label} type="button" role="menuitem" onClick={() => { setMenu(null); it.run(); }}
+            className={cn('flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-surface-muted focus-visible:bg-surface-muted focus-visible:outline-none', it.danger && 'text-danger')}>
+            <I className="h-4 w-4 shrink-0" aria-hidden="true" /><span>{it.label}</span></button>;
+        })}
       </div>}
       <div className="absolute bottom-3 left-3 flex flex-col gap-1 rounded-full border border-border bg-background/95 p-1 shadow-xs">
-        <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('zoomIn')} title={copy('zoomIn')} onClick={() => zoomAt(1.2, (box.current?.clientWidth ?? 0) / 2, (box.current?.clientHeight ?? 0) / 2)}><Plus className="h-4 w-4" aria-hidden="true" /></Button>
-        <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('zoomOut')} title={copy('zoomOut')} onClick={() => zoomAt(1 / 1.2, (box.current?.clientWidth ?? 0) / 2, (box.current?.clientHeight ?? 0) / 2)}><Minus className="h-4 w-4" aria-hidden="true" /></Button>
+        <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('undo')} title={copy('undo')} disabled={past.current.length === 0} onClick={undo}><Undo2 className="h-4 w-4" aria-hidden="true" /></Button>
+        <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('redo')} title={copy('redo')} disabled={future.current.length === 0} onClick={redo}><Redo2 className="h-4 w-4" aria-hidden="true" /></Button>
+        <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('zoomIn')} title={copy('zoomIn')} onClick={() => zoomMid(1.2)}><Plus className="h-4 w-4" aria-hidden="true" /></Button>
+        <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('zoomOut')} title={copy('zoomOut')} onClick={() => zoomMid(1 / 1.2)}><Minus className="h-4 w-4" aria-hidden="true" /></Button>
         <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('fit')} title={copy('fit')} onClick={fit}><Maximize2 className="h-4 w-4" aria-hidden="true" /></Button>
-        {Object.keys(pos).length > 0 && <Button size="sm" variant="ghost" className="h-9 w-9 rounded-full px-0" aria-label={copy('resetLayout')} title={copy('resetLayout')} onClick={() => { setPos({}); writePos(workspaceId, {}); }}><RotateCcw className="h-4 w-4" aria-hidden="true" /></Button>}
+        {doc.hidden.length > 0 && <Button size="sm" variant="ghost" className="relative h-9 w-9 rounded-full px-0" aria-label={copy('showHidden', doc.hidden.length)} title={copy('showHidden', doc.hidden.length)} onClick={restoreHidden}><Eye className="h-4 w-4" aria-hidden="true" /><span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-muted-foreground px-1 text-center text-[10px] font-semibold leading-4 text-background">{doc.hidden.length}</span></Button>}
       </div>
       <aside data-tour="flow-side" aria-live="polite" className={cn(
         'absolute z-20 flex min-w-0 flex-col gap-4 overflow-y-auto border border-border bg-background/95 p-4 shadow-md backdrop-blur [overflow-wrap:anywhere]',

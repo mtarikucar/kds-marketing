@@ -925,6 +925,35 @@ impl LedgerRepo for MemTenant {
             .max_by_key(|r| r.id)
             .map(|r| r.entry.at))
     }
+
+    async fn tool_calls_since(
+        &mut self,
+        since: OffsetDateTime,
+    ) -> Result<Vec<jt_app::ports::ToolCallCount>, AppError> {
+        let mut by: std::collections::BTreeMap<(AgentConnectionId, String), u64> =
+            Default::default();
+        for r in self.state().ledger.iter().filter(|r| {
+            r.entry.workspace_id == self.ws
+                && r.entry.at >= since
+                && r.entry.action.as_str() == jt_app::ports::TOOL_CALL_ACTION
+        }) {
+            if let (Actor::Agent { connection_id, .. }, Some(tool)) =
+                (&r.entry.actor, r.entry.payload["tool"].as_str())
+            {
+                *by.entry((*connection_id, tool.to_owned())).or_default() += 1;
+            }
+        }
+        Ok(by
+            .into_iter()
+            .map(
+                |((connection_id, tool), calls)| jt_app::ports::ToolCallCount {
+                    connection_id,
+                    tool,
+                    calls,
+                },
+            )
+            .collect())
+    }
 }
 
 #[async_trait]

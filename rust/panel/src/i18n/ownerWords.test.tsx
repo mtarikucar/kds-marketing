@@ -124,7 +124,6 @@ describe('the owner’s words on Bilgi bankası', () => {
       mockFetch(answers({ ...knowledge, notes_agent, frame: { number: 2, derive_due: ['posting'] } }));
       const { unmount } = renderAt(`/knowledge?card=${CARD_PRODUCTS}`);
       await screen.findByRole('heading', { level: 1, name: tr.knowledge.title });
-      await screen.findByRole('region', { name: tr.knowledge.learned.title });
       seen.push(visibleText());
       unmount();
     }

@@ -7,7 +7,7 @@ import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, PageHeader, Textarea, cn } from '@/components/ui';
-import { lines, modulePath, moduleSettingsPath, moduleVisibleTo, modulesKey, parseBlueprint, useModules } from '@/lib/modules';
+import { PAGELESS_MODULES, lines, modulePath, moduleSettingsPath, moduleVisibleTo, modulesKey, parseBlueprint, useModules } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
 import { useModuleCopy } from './copy';
 import { requirementLabel } from '@/lib/requirements';
@@ -36,7 +36,7 @@ export function ModulesPage() {
   const modules = registry.data?.modules ?? [];
   const catalog = registry.data?.catalog ?? [];
   const installed = modules.filter(module => module.installed);
-  const candidates = (tab === 'installed' ? installed.map(module => module.blueprint) : catalog.filter(blueprint => !installed.some(module => module.blueprint.id === blueprint.id))).filter(blueprint => moduleVisibleTo(blueprint, session.data));
+  const candidates = (tab === 'installed' ? installed.map(module => module.blueprint) : catalog.filter(blueprint => !installed.some(module => module.blueprint.id === blueprint.id))).filter(blueprint => moduleVisibleTo(blueprint, session.data) && !PAGELESS_MODULES.includes(blueprint.id));
   const shown = candidates.filter(blueprint => `${blueprint.name} ${blueprint.description}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   return <div className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
     <TourHere tour="modules" {...pageShown(registry)} />
