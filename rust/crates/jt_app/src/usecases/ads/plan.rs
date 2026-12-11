@@ -155,7 +155,9 @@ pub(crate) fn ad_shape(ad: &PlanAd, at: &str, rules: &PlatformRules) -> Result<(
     }
     // An image ad's headline is its own; a video's and a carousel's may be left out.
     match ad.format {
-        AdFormat::Image => text(&ad.headline, &format!("{at}.headline"), rules.headline)?,
+        AdFormat::Image if !rules.brand => {
+            text(&ad.headline, &format!("{at}.headline"), rules.headline)?
+        }
         AdFormat::Video | AdFormat::Carousel if !ad.headline.trim().is_empty() => {
             text(&ad.headline, &format!("{at}.headline"), rules.headline)?
         }
@@ -178,8 +180,15 @@ pub(crate) fn ad_shape(ad: &PlanAd, at: &str, rules: &PlatformRules) -> Result<(
     match ad.format {
         AdFormat::Image => {
             if rules.image {
-                if ad.material_ids.len() != 1 {
-                    return Err(malformed(&format!("{at}.material_ids"), "one_image"));
+                // A search ad shows none (the platform that takes keywords has them).
+                let least = usize::from(rules.keywords.is_none());
+                if ad.material_ids.len() < least || ad.material_ids.len() > rules.max_images {
+                    let reason = if rules.max_images == 1 {
+                        "one_image".to_owned()
+                    } else {
+                        format!("0_to_{}_images", rules.max_images)
+                    };
+                    return Err(malformed(&format!("{at}.material_ids"), &reason));
                 }
             } else if !ad.material_ids.is_empty() {
                 return Err(not_taken(&format!("{at}.material_ids")));
@@ -282,12 +291,166 @@ pub(crate) fn ad_shape(ad: &PlanAd, at: &str, rules: &PlatformRules) -> Result<(
     if ad.instagram.is_some() && !rules.instagram {
         return Err(not_taken(&format!("{at}.instagram")));
     }
-    texts(&ad.headlines, &format!("{at}.headlines"), rules.headlines)?;
-    texts(
-        &ad.descriptions,
-        &format!("{at}.descriptions"),
-        rules.descriptions,
-    )
+    if rules.brand {
+        if !ad.business_name.is_empty() {
+            length(
+                &ad.business_name,
+                &format!("{at}.business_name"),
+                MAX_BUSINESS_NAME,
+            )?;
+        }
+        if ad.long_headlines.len() > MAX_LONG_HEADLINES {
+            return Err(malformed(
+                &format!("{at}.long_headlines"),
+                &format!("1_to_{MAX_LONG_HEADLINES}_items"),
+            ));
+        }
+        for (n, line) in ad.long_headlines.iter().enumerate() {
+            length(
+                line,
+                &format!("{at}.long_headlines[{n}]"),
+                MAX_LONG_HEADLINE,
+            )?;
+        }
+    } else {
+        for (given, field) in [
+            (!ad.business_name.is_empty(), "business_name"),
+            (ad.logo.is_some(), "logo"),
+            (!ad.long_headlines.is_empty(), "long_headlines"),
+        ] {
+            if given {
+                return Err(not_taken(&format!("{at}.{field}")));
+            }
+        }
+    }
+    // Empty lists are a brand ad's own matter ([`google_fits`]); given ones hold the rule.
+    if !(rules.brand && ad.headlines.is_empty()) {
+        texts(&ad.headlines, &format!("{at}.headlines"), rules.headlines)?;
+    }
+    if !(rules.brand && ad.descriptions.is_empty()) {
+        texts(
+            &ad.descriptions,
+            &format!("{at}.descriptions"),
+            rules.descriptions,
+        )?;
+    }
+    Ok(())
+}
+
+/// A Google ad's business name at most (Demand Gen's `business_name`).
+pub const MAX_BUSINESS_NAME: usize = 25;
+/// The most long headlines of a Google ad, and their length.
+pub const MAX_LONG_HEADLINES: usize = 5;
+pub const MAX_LONG_HEADLINE: usize = 90;
+
+/// What a Google ad must be for its campaign's kind: a search ad is its headlines and
+/// descriptions alone; a Demand Gen ad and a Performance Max asset group carry the business name
+/// and the logo, and each format its own texts.
+fn google_fits(ad: &PlanAd, at: &str, p: &CampaignPlan) -> Result<(), AppError> {
+    let wrong = |field: &str, reason: &str| Err(malformed(&format!("{at}.{field}"), reason));
+    let count = |field: &str, list: &[String], least: usize, most: usize| {
+        if list.len() < least || list.len() > most {
+            Err(malformed(
+                &format!("{at}.{field}"),
+                &format!("{least}_to_{most}_items"),
+            ))
+        } else {
+            Ok(())
+        }
+    };
+    let none = |given: bool, field: &str| -> Result<(), AppError> {
+        if given {
+            Err(malformed(
+                &format!("{at}.{field}"),
+                "not_for_this_campaign_type",
+            ))
+        } else {
+            Ok(())
+        }
+    };
+    // A carousel's own headline and description: no other Google ad has them.
+    let card_texts = || -> Result<(), AppError> {
+        none(!ad.headline.trim().is_empty(), "headline")?;
+        none(ad.description.is_some(), "description")
+    };
+    match p.campaign_type() {
+        PlanCampaignType::Search => {
+            if ad.format != AdFormat::Image {
+                return wrong("format", "a_search_ad_is_text_only");
+            }
+            none(!ad.material_ids.is_empty(), "material_ids")?;
+            none(!ad.business_name.is_empty(), "business_name")?;
+            none(ad.logo.is_some(), "logo")?;
+            none(!ad.long_headlines.is_empty(), "long_headlines")?;
+            none(!ad.call_to_action.is_empty(), "call_to_action")?;
+            card_texts()?;
+            count("headlines", &ad.headlines, 3, 15)?;
+            count("descriptions", &ad.descriptions, 2, 4)?;
+        }
+        kind => {
+            if ad.business_name.trim().is_empty() {
+                return wrong("business_name", "required_for_this_campaign_type");
+            }
+            if ad.logo.is_none() {
+                return wrong("logo", "required_for_this_campaign_type");
+            }
+            let pmax = kind == PlanCampaignType::PerformanceMax;
+            if pmax && ad.format != AdFormat::Image {
+                return wrong(
+                    "format",
+                    "a_performance_max_asset_group_is_images_and_texts",
+                );
+            }
+            match ad.format {
+                AdFormat::Image if pmax => {
+                    if ad.material_ids.len() < 2 {
+                        return wrong("material_ids", "a_1.91:1_and_a_1:1_image_at_least");
+                    }
+                    card_texts()?;
+                    count("headlines", &ad.headlines, 3, 15)?;
+                    count("long_headlines", &ad.long_headlines, 1, 5)?;
+                    count("descriptions", &ad.descriptions, 2, 5)?;
+                }
+                AdFormat::Image => {
+                    if ad.material_ids.is_empty() {
+                        return wrong("material_ids", "1_to_20_images");
+                    }
+                    card_texts()?;
+                    none(!ad.long_headlines.is_empty(), "long_headlines")?;
+                    count("headlines", &ad.headlines, 1, 5)?;
+                    count("descriptions", &ad.descriptions, 1, 5)?;
+                }
+                AdFormat::Video => {
+                    card_texts()?;
+                    count("headlines", &ad.headlines, 1, 5)?;
+                    count("long_headlines", &ad.long_headlines, 1, 5)?;
+                    count("descriptions", &ad.descriptions, 1, 5)?;
+                }
+                AdFormat::Carousel => {
+                    if ad.headline.trim().is_empty() {
+                        return wrong("headline", "required_for_this_format");
+                    }
+                    if ad
+                        .description
+                        .as_deref()
+                        .is_none_or(|d| d.trim().is_empty())
+                    {
+                        return wrong("description", "required_for_this_format");
+                    }
+                    none(!ad.headlines.is_empty(), "headlines")?;
+                    none(!ad.descriptions.is_empty(), "descriptions")?;
+                    none(!ad.long_headlines.is_empty(), "long_headlines")?;
+                    for (n, card) in ad.cards.iter().enumerate() {
+                        if card.headline.trim().is_empty() {
+                            return wrong(&format!("cards[{n}].headline"), "1_to_40_characters");
+                        }
+                    }
+                }
+                AdFormat::ExistingPost => return wrong("format", "format_not_for_this_platform"),
+            }
+        }
+    }
+    Ok(())
 }
 
 /// What an ad must be for its campaign's result and destination: a video views campaign shows
@@ -318,6 +481,9 @@ pub(crate) fn ad_fits(
         if ad.headline.trim().is_empty() {
             return wrong("headline", "required_on_this_platform");
         }
+    }
+    if rules.platform == AdsPlatform::Google {
+        google_fits(ad, at, p)?;
     }
     if rules.one_format && p.ads.first().is_some_and(|first| first.format != ad.format) {
         return wrong("format", "one_format_per_campaign_on_this_platform");
@@ -351,7 +517,10 @@ pub(crate) fn ad_fits(
         }
         Destination::Website { .. } | Destination::LeadForm { .. } => {
             // Only a Meta post that runs as it is may lead somewhere without a button.
-            let exempt = ad.format == AdFormat::ExistingPost && rules.platform == AdsPlatform::Meta;
+            // Google's button is optional (a search ad has none).
+            let exempt = (ad.format == AdFormat::ExistingPost
+                && rules.platform == AdsPlatform::Meta)
+                || rules.platform == AdsPlatform::Google;
             if ad.call_to_action.is_empty() && !exempt && !rules.calls_to_action.is_empty() {
                 return wrong("call_to_action", "a_listed_call_to_action");
             }
@@ -459,7 +628,40 @@ fn platform_shape(p: &CampaignPlan, rules: &PlatformRules) -> Result<(), AppErro
         }
     }
 
-    texts(&p.keywords, "keywords", rules.keywords)?;
+    let google = rules.platform == AdsPlatform::Google;
+    if p.campaign_type.is_some() && !google {
+        return Err(not_taken("campaign_type"));
+    }
+    let search = p.campaign_type() == PlanCampaignType::Search;
+    if google && !search {
+        if !p.keywords.is_empty() {
+            return Err(malformed("keywords", "not_for_this_campaign_type"));
+        }
+    } else {
+        texts(&p.keywords, "keywords", rules.keywords)?;
+    }
+    if google {
+        let kind = p.campaign_type();
+        if kind != PlanCampaignType::DemandGen && p.placements != PlanPlacements::Automatic {
+            return Err(malformed("placements", "not_for_this_campaign_type"));
+        }
+        let takes = match kind {
+            PlanCampaignType::Search => &[AdResult::LinkClick][..],
+            PlanCampaignType::DemandGen => &[AdResult::LinkClick, AdResult::Conversions][..],
+            PlanCampaignType::PerformanceMax => &[AdResult::Conversions][..],
+        };
+        if !takes.contains(&p.result) {
+            return Err(malformed("result", "not_for_this_campaign_type"));
+        }
+        // Google counts the conversions the ad account's own goals name: no pixel is named.
+        if let Destination::Website {
+            conversion: Some(_),
+            ..
+        } = &p.destination
+        {
+            return Err(not_taken("destination.conversion"));
+        }
+    }
     for (n, keyword) in p.keywords.iter().enumerate() {
         if keyword.split_whitespace().count() > MAX_KEYWORD_WORDS
             || keyword.chars().any(char::is_control)
@@ -690,6 +892,15 @@ fn shape(c: &AdCampaign, p: &CampaignPlan, rules: Option<&PlatformRules>) -> Res
             AdResult::Conversions,
             Destination::Website {
                 url,
+                conversion: None,
+            },
+        ) if rules.is_some_and(|r| r.platform == AdsPlatform::Google) => {
+            https(url, "destination.url")?
+        }
+        (
+            AdResult::Conversions,
+            Destination::Website {
+                url,
                 conversion: Some(conversion),
             },
         ) => {
@@ -843,6 +1054,7 @@ pub(crate) async fn ad_findings(
         })),
         AdFormat::ExistingPost => {}
     }
+    uploads.extend(ad.logo.map(|id| (id, false, format!("{at}.logo"))));
     for (id, video_ok, field) in uploads {
         match r.studio_materials().get_material(id).await? {
             Some(m) if m.erased_at.is_some() => findings.push(json!({"field": field,
@@ -1245,16 +1457,16 @@ pub(crate) fn ad_schema() -> Value {
     let uuid = json!({"type":"string","format":"uuid"});
     json!({"type":"object","additionalProperties":false,
         "required":["name","hypothesis_id"],
-        "description":"What an ad carries is its platform's: the campaign's `platforms` (jeeta.ads.campaign_get) say which of these fields the platform of the plan's ad account takes, which formats and results, and how long each text may be. Leave out what it does not take: a field given anyway is refused (field_not_for_this_platform). Meta: page and a format (image: material_ids, primary_text, headline, call_to_action; video: material_ids of one MP4, optional thumbnail, primary_text, optional headline; carousel: cards; existing_post: source_post only, optional call_to_action), description and instagram optional. TikTok: no page and no headline; image (TikTok itself only), video (optional thumbnail), carousel of 2 to 35 images without card texts, existing_post = a Spark Ad of a TikTok video. LinkedIn: one format per campaign; image, video, carousel (cards of 2 to 10 images with headlines of at most 45 characters and their own link), existing_post = a post of the LinkedIn page. X: no call to action; every ad but an existing post has a headline (the card title) and leads to a website; carousel of 2 to 6 images or videos without card texts; existing_post = a published X post, promoted as it is. Google: headlines and descriptions only.",
+        "description":"What an ad carries is its platform's: the campaign's `platforms` (jeeta.ads.campaign_get) say which of these fields the platform of the plan's ad account takes, which formats and results, and how long each text may be. Leave out what it does not take: a field given anyway is refused (field_not_for_this_platform). Meta: page and a format (image: material_ids, primary_text, headline, call_to_action; video: material_ids of one MP4, optional thumbnail, primary_text, optional headline; carousel: cards; existing_post: source_post only, optional call_to_action), description and instagram optional. TikTok: no page and no headline; image (TikTok itself only), video (optional thumbnail), carousel of 2 to 35 images without card texts, existing_post = a Spark Ad of a TikTok video. LinkedIn: one format per campaign; image, video, carousel (cards of 2 to 10 images with headlines of at most 45 characters and their own link), existing_post = a post of the LinkedIn page. X: no call to action; every ad but an existing post has a headline (the card title) and leads to a website; carousel of 2 to 6 images or videos without card texts; existing_post = a published X post, promoted as it is. Google search (keywords): headlines and descriptions only. Google demand_gen and performance_max: business_name and logo always; image (1 to 20 material_ids, each 1.91:1, 1:1, 4:5 or 9:16, at least one 1.91:1 or 1:1; performance_max at least one 1.91:1 and one 1:1) with headlines and descriptions; demand_gen video (one video, sent to YouTube unlisted) with headlines, long_headlines and descriptions; demand_gen carousel (2 to 10 image cards, each with a headline) with headline and description. Google takes no existing_post.",
         "properties":{
             "name":{"type":"string","minLength":1,"maxLength":MAX_AD_NAME},
             "format":{"type":"string","enum":["image","video","carousel","existing_post"],
-                "description":"image when left out. Meta, TikTok, LinkedIn and X take all four; Google search ads image only (none: headlines and descriptions)."},
-            "material_ids":{"type":"array","items":uuid,"maxItems":1,
-                "description":"One material of the library that may be shared: an image for an image ad, a video for a video ad (MP4; TikTok also MOV, MPEG, AVI)."},
+                "description":"image when left out. Meta, TikTok, LinkedIn and X take all four; Google demand_gen takes image, video and carousel, performance_max and search image only (a search ad has no material)."},
+            "material_ids":{"type":"array","items":uuid,"maxItems":platform::all_rules().iter().map(|r| r.max_images).max().unwrap_or(1),
+                "description":"Materials of the library that may be shared: one image for an image ad (Google demand_gen and performance_max: 1 to 20 images), one video for a video ad (MP4; TikTok also MOV, MPEG, AVI; Google also MOV, MPEG, AVI, WEBM)."},
             "thumbnail":{"type":["string","null"],"format":"uuid",
                 "description":"A video ad's cover image material (Meta, TikTok); the platform picks a frame when left out. LinkedIn and X take none."},
-            "cards":{"type":"array","minItems":2,"maxItems":35,"description":"A carousel's cards (Meta 2 to 10, image or video; TikTok 2 to 35 images; LinkedIn 2 to 10 images; X 2 to 6 images or videos). A card's headline is empty where the platform takes none (TikTok, X).",
+            "cards":{"type":"array","minItems":2,"maxItems":35,"description":"A carousel's cards (Meta 2 to 10, image or video; TikTok 2 to 35 images; LinkedIn 2 to 10 images; X 2 to 6 images or videos; Google demand_gen 2 to 10 images of 1.91:1, 1:1 or 4:5, each with a headline of at most 40 characters). A card's headline is empty where the platform takes none (TikTok, X).",
                 "items":{"type":"object","additionalProperties":false,"required":["material_id","headline"],
                     "properties":{"material_id":uuid,
                         "headline":{"type":"string","maxLength":longest(|r| r.headline)},
@@ -1277,9 +1489,15 @@ pub(crate) fn ad_schema() -> Value {
                 "description":"The capability of the account the ad speaks as: a Facebook Page on Meta."},
             "instagram":{"type":["string","null"],"format":"uuid"},
             "headlines":list_schema(|r| r.headlines,
-                "A search ad's headlines (Google: 3 to 15, each at most 30 characters, none twice); the platform shows a few at a time. No two ads of a Google campaign may say the same."),
+                "Google's headlines, each at most 30 characters, none twice: search 3 to 15, performance_max 3 to 15, demand_gen image and video 1 to 5; the platform shows a few at a time. No two ads of a Google campaign may say the same."),
             "descriptions":list_schema(|r| r.descriptions,
-                "A search ad's descriptions (Google: 2 to 4, each at most 90 characters, none twice)."),
+                "Google's descriptions, each at most 90 characters, none twice: search 2 to 4, performance_max 2 to 5, demand_gen image and video 1 to 5."),
+            "long_headlines":{"type":"array","maxItems":5,"items":{"type":"string","minLength":1,"maxLength":90},
+                "description":"Google performance_max (1 to 5) and demand_gen video (1 to 5) only."},
+            "business_name":{"type":"string","maxLength":MAX_BUSINESS_NAME,
+                "description":"Google demand_gen and performance_max: the advertiser's name shown on the ad."},
+            "logo":{"type":["string","null"],"format":"uuid",
+                "description":"Google demand_gen and performance_max: a square (1:1) logo image material."},
             "hypothesis_id":uuid}})
 }
 
@@ -1292,13 +1510,13 @@ pub(crate) fn plan_schema() -> Value {
             "ad_account":{"type":"string","format":"uuid",
                 "description":"The ad account capability the campaign runs on (jeeta.capability.list, group ads). Its kind is the campaign's platform: meta_ads, tiktok_ads, linkedin_ads, x_ads, google_ads."},
             "result":{"type":"string","enum":["link_click","lead_form","reach","video_views","post_engagement","messages","conversions"],
-                "description":"What the campaign is for and counts as its result. Every platform takes link_click. reach and video_views (video or existing_post ads only): Meta, TikTok, LinkedIn, X. post_engagement: Meta, LinkedIn, X. conversions (a website with conversion): Meta, TikTok. lead_form (a lead_form destination) and messages (a messages destination): Meta. reach, video_views and post_engagement lead to a website or nowhere."},
+                "description":"What the campaign is for and counts as its result. Every platform takes link_click. reach and video_views (video or existing_post ads only): Meta, TikTok, LinkedIn, X. post_engagement: Meta, LinkedIn, X. conversions (a website with conversion): Meta, TikTok; Google demand_gen and performance_max count the ad account's own conversion goals (a website without conversion). Google: link_click (search, demand_gen) and conversions (demand_gen, performance_max) only. lead_form (a lead_form destination) and messages (a messages destination): Meta. reach, video_views and post_engagement lead to a website or nowhere."},
             "destination":{"oneOf":[
                 {"type":"object","additionalProperties":false,"required":["kind","url"],
                  "properties":{"kind":{"const":"website"},"url":https,
                     "conversion":{"type":["object","null"],"additionalProperties":false,
                         "required":["pixel_id","event"],
-                        "description":"For a conversions campaign: the platform's pixel (Meta or TikTok) and the website event counted.",
+                        "description":"For a conversions campaign on Meta or TikTok: the platform's pixel and the website event counted. Left out on Google.",
                         "properties":{"pixel_id":{"type":"string","pattern":"^[0-9]{1,32}$"},
                             "event":{"type":"string","enum":["PURCHASE","LEAD","COMPLETE_REGISTRATION","ADD_TO_CART","INITIATED_CHECKOUT","ADD_PAYMENT_INFO","ADD_TO_WISHLIST","CONTENT_VIEW","SEARCH"]}}}}},
                 {"type":"object","additionalProperties":false,"required":["kind","page","apps"],
@@ -1353,10 +1571,10 @@ pub(crate) fn plan_schema() -> Value {
                     "custom_audiences":{"type":"array","items":{"type":"string","pattern":"^[0-9]+$"},
                         "description":"Meta only: the ad account's custom or lookalike audience ids."},
                     "excluded_custom_audiences":{"type":"array","items":{"type":"string","pattern":"^[0-9]+$"},"description":"Meta only."}}},
-            "placements":{"description":"automatic when left out. Platforms: Meta (facebook, instagram, messenger, audience_network; with positions and devices), TikTok (tiktok, pangle, global_app_bundle), LinkedIn (linkedin, linkedin_audience_network).","oneOf":[{"const":"automatic"},
+            "placements":{"description":"automatic when left out. Platforms: Meta (facebook, instagram, messenger, audience_network; with positions and devices), TikTok (tiktok, pangle, global_app_bundle), LinkedIn (linkedin, linkedin_audience_network), Google demand_gen only (youtube_in_stream, youtube_in_feed, youtube_shorts, discover, gmail, display, maps).","oneOf":[{"const":"automatic"},
                 {"type":"object","additionalProperties":false,"required":["platforms"],
                  "properties":{"platforms":{"type":"array","minItems":1,
-                    "items":{"type":"string","enum":platform::META_PLATFORMS.iter().chain(platform::TIKTOK_PLATFORMS).chain(platform::LINKEDIN_PLATFORMS).collect::<Vec<_>>()}},
+                    "items":{"type":"string","enum":platform::META_PLATFORMS.iter().chain(platform::TIKTOK_PLATFORMS).chain(platform::LINKEDIN_PLATFORMS).chain(platform::GOOGLE_PLATFORMS).collect::<Vec<_>>()}},
                     "positions":{"type":"array","description":"Meta only: narrower places, each of a platform named in platforms; empty: all of them.",
                         "items":{"type":"string","enum":platform::META_POSITIONS.iter().map(|(n, ..)| *n).collect::<Vec<_>>()}},
                     "devices":{"type":"array","items":{"type":"string","enum":["mobile","desktop"]}}}}]},
@@ -1377,8 +1595,10 @@ pub(crate) fn plan_schema() -> Value {
                 "description":"Reach campaigns on Meta and TikTok (TikTok: every_days 1 to 30): at most max_impressions per person every every_days days.",
                 "properties":{"max_impressions":{"type":"integer","minimum":1,"maximum":90},
                     "every_days":{"type":"integer","minimum":1,"maximum":90}}},
+            "campaign_type":{"type":["string","null"],"enum":["search","demand_gen","performance_max",null],
+                "description":"Google only: search (text ads on Google searches, with keywords), demand_gen (image, video and carousel ads on YouTube, Discover, Gmail, Display and Maps) or performance_max (Google places one set of texts, images and a logo everywhere; conversions only). When left out: search with keywords, demand_gen without. Google's own video and display campaign types cannot be created through its API: demand_gen covers YouTube and Display."},
             "keywords":list_schema(|r| r.keywords,
-                "Google only: the searches the ads answer, 1 to 20, each at most 80 characters and 10 words, none twice. Jeeta sets them as phrase match."),
+                "Google search only: the searches the ads answer, 1 to 20, each at most 80 characters and 10 words, none twice. Jeeta sets them as phrase match."),
             "end_at":{"type":"string","format":"date-time",
                 "description":"24 hours to 90 days after the campaign's start (Google: 72 hours to 89 days after it really starts); the campaign's own end when a person set one."},
             "ads":{"type":"array","minItems":1,"maxItems":MAX_ADS,"items":ad_schema()},

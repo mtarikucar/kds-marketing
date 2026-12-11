@@ -3,8 +3,8 @@
 //! on and off (the crate docs hold the calls and the choices made).
 
 use jt_app::ports::connectors::{
-    AdAccountLimits, AdLevel, AdObjective, AdSetGoal, AdSetSpec, AdSpec, AdStatus, CampaignSpec,
-    CreativeAction, CreativeSpec,
+    AdAccountLimits, AdLevel, AdObjective, AdSetGoal, AdSetSpec, AdSpec, AdStatus, CampaignKind,
+    CampaignSpec, CreativeAction, CreativeSpec,
 };
 use jt_connector::{ConnectorError, Credential};
 use jt_outbound::Method;
@@ -21,6 +21,12 @@ pub(crate) enum Entity {
     Campaign,
     AdGroup,
     Ad,
+    /// A Performance Max campaign's asset group: its ad.
+    AssetGroup,
+    /// An image or video asset.
+    Asset,
+    /// A video sent to YouTube through Google Ads.
+    VideoUpload,
 }
 
 impl Entity {
@@ -30,6 +36,9 @@ impl Entity {
             Entity::Campaign => "campaigns",
             Entity::AdGroup => "adGroups",
             Entity::Ad => "adGroupAds",
+            Entity::AssetGroup => "assetGroups",
+            Entity::Asset => "assets",
+            Entity::VideoUpload => "youTubeVideoUploads",
         }
     }
 }
@@ -57,11 +66,22 @@ pub(crate) fn resource(name: &str) -> Option<(&str, Entity)> {
     if !digits(customer) || customer.len() > 12 {
         return None;
     }
-    let entity = [Entity::Campaign, Entity::AdGroup, Entity::Ad]
-        .into_iter()
-        .find(|e| e.collection() == collection)?;
+    let entity = [
+        Entity::Campaign,
+        Entity::AdGroup,
+        Entity::Ad,
+        Entity::AssetGroup,
+        Entity::Asset,
+        Entity::VideoUpload,
+    ]
+    .into_iter()
+    .find(|e| e.collection() == collection)?;
     let well_formed = match entity {
-        Entity::Campaign | Entity::AdGroup => digits(id),
+        Entity::Campaign
+        | Entity::AdGroup
+        | Entity::AssetGroup
+        | Entity::Asset
+        | Entity::VideoUpload => digits(id),
         Entity::Ad => id
             .split_once('~')
             .is_some_and(|(group, ad)| digits(group) && digits(ad)),
@@ -88,7 +108,7 @@ pub(crate) fn owned<'a>(
 
 /// `name` when it can be written into a query as it is: Jeeta's own object names
 /// (`jeeta:<campaign>:campaign`), letters, digits, `:`, `-` and `_`.
-fn plain_name(name: &str) -> Result<&str, ConnectorError> {
+pub(crate) fn plain_name(name: &str) -> Result<&str, ConnectorError> {
     let plain = !name.is_empty()
         && name.len() <= 200
         && name
@@ -127,7 +147,7 @@ pub(crate) fn exponent(currency: &str) -> Result<u8, ConnectorError> {
 }
 
 /// The calendar day of `at` in the time zone `zone` (an IANA name), as `YYYY-MM-DD`.
-fn local_day(zone: &str, at: OffsetDateTime) -> Result<String, ConnectorError> {
+pub(crate) fn local_day(zone: &str, at: OffsetDateTime) -> Result<String, ConnectorError> {
     use chrono::TimeZone;
     let tz: chrono_tz::Tz = zone
         .parse()
@@ -141,7 +161,7 @@ fn local_day(zone: &str, at: OffsetDateTime) -> Result<String, ConnectorError> {
 }
 
 /// The resource name the `n`-th operation of a mutate made, under its result key `result`.
-fn made(answer: &Value, result: &str) -> Result<String, ConnectorError> {
+pub(crate) fn made(answer: &Value, result: &str) -> Result<String, ConnectorError> {
     answer["mutateOperationResponses"]
         .as_array()
         .into_iter()
@@ -153,7 +173,7 @@ fn made(answer: &Value, result: &str) -> Result<String, ConnectorError> {
 
 impl GoogleConnector {
     /// One transaction of `operations` on customer `customer`.
-    async fn mutate(
+    pub(crate) async fn mutate(
         &self,
         token: &str,
         customer: &str,
@@ -235,6 +255,9 @@ pub(crate) async fn create_campaign(
     spec: &CampaignSpec,
 ) -> Result<String, ConnectorError> {
     let customer = account_of(public)?;
+    if spec.kind != CampaignKind::Standard {
+        return crate::brand::create_campaign(c, cred, &customer, spec).await;
+    }
     if spec.objective != AdObjective::Traffic {
         return Err(ConnectorError::permanent(
             "a Google search campaign brings visits to a website only",
@@ -295,7 +318,7 @@ pub(crate) async fn create_campaign(
 }
 
 /// The geo target constants of `countries` (two-letter codes), in their order.
-async fn countries(
+pub(crate) async fn countries(
     c: &GoogleConnector,
     token: &str,
     customer: &str,
@@ -358,6 +381,9 @@ pub(crate) async fn create_adset(
 ) -> Result<String, ConnectorError> {
     let customer = account_of(public)?;
     let campaign = owned(&spec.campaign_id, Entity::Campaign, &customer)?;
+    if spec.options.kind != CampaignKind::Standard {
+        return crate::brand::create_adset(c, cred, &customer, campaign, spec).await;
+    }
     if spec.goal != AdSetGoal::LinkClicks {
         return Err(ConnectorError::permanent(
             "a Google search campaign brings visits to a website only",
@@ -449,7 +475,11 @@ pub(crate) fn create_creative(
     spec: &CreativeSpec,
 ) -> Result<String, ConnectorError> {
     account_of(public)?;
-    search_ad(spec)?;
+    if spec.brand.business_name.is_some() {
+        crate::brand::check(spec)?;
+    } else {
+        search_ad(spec)?;
+    }
     Ok(INLINE.to_owned())
 }
 
@@ -471,6 +501,9 @@ pub(crate) async fn create_ad(
     spec: &AdSpec,
 ) -> Result<String, ConnectorError> {
     let customer = account_of(public)?;
+    if spec.creative.brand.business_name.is_some() {
+        return crate::brand::create_ad(c, cred, &customer, spec).await;
+    }
     let group = owned(&spec.adset_id, Entity::AdGroup, &customer)?;
     let ad = search_ad(&spec.creative)?;
     let token = c.access_token(cred).await?;
@@ -543,6 +576,12 @@ pub(crate) async fn set_status(
         Entity::Campaign => "campaignOperation",
         Entity::AdGroup => "adGroupOperation",
         Entity::Ad => "adGroupAdOperation",
+        Entity::AssetGroup => "assetGroupOperation",
+        Entity::Asset | Entity::VideoUpload => {
+            return Err(ConnectorError::permanent(
+                "not a Google Ads resource name of the expected kind",
+            ));
+        }
     };
     let status = match status {
         AdStatus::Active => "ENABLED",

@@ -26,6 +26,7 @@ fn public() -> Value {
 }
 fn campaign() -> CampaignSpec {
     CampaignSpec {
+        kind: Default::default(),
         bid_strategy: Default::default(),
         name: "test campaign".into(),
         objective: AdObjective::Traffic,
@@ -63,6 +64,7 @@ fn adset() -> AdSetSpec {
 }
 fn creative() -> CreativeSpec {
     CreativeSpec {
+        brand: Default::default(),
         format: Default::default(),
         name: "test creative".into(),
         identity_id: Some("page1".into()),

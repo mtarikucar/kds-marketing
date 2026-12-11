@@ -405,7 +405,14 @@ fn platform_name(p: AdPlatform) -> &'static str {
         | AdPlatform::Pangle
         | AdPlatform::GlobalAppBundle
         | AdPlatform::Linkedin
-        | AdPlatform::LinkedinAudienceNetwork => "facebook",
+        | AdPlatform::LinkedinAudienceNetwork
+        | AdPlatform::YoutubeInStream
+        | AdPlatform::YoutubeInFeed
+        | AdPlatform::YoutubeShorts
+        | AdPlatform::Discover
+        | AdPlatform::Gmail
+        | AdPlatform::Display
+        | AdPlatform::Maps => "facebook",
     }
 }
 

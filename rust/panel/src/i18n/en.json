@@ -47,6 +47,13 @@
     "headlines": "Headlines",
     "descriptions": "Descriptions",
     "keywords": "Keywords",
+    "businessName": "Business name",
+    "longHeadlines": "Long headlines",
+    "campaignType": {
+      "search": "Google search",
+      "demand_gen": "Google Demand Gen (YouTube, Discover, Gmail, Display, Maps)",
+      "performance_max": "Google Performance Max"
+    },
     "linkedinTargeting": "LinkedIn tools may not be used to discriminate based on personal characteristics such as gender, age, race, or ethnicity.",
     "linkedinTargetingMore": "Learn more",
     "noHardCap": "{{platform}} does not promise to stop at a campaign's total budget. Jeeta reads this campaign every {{minutes}} minutes and pauses it itself once the budget is reached; a little more than the budget can be spent in between.",

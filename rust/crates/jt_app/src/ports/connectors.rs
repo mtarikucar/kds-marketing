@@ -2443,6 +2443,8 @@ pub struct CampaignSpec {
     pub end_at: OffsetDateTime,
     #[serde(default)]
     pub bid_strategy: BidStrategy,
+    #[serde(default)]
+    pub kind: CampaignKind,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AdGender {
@@ -2502,6 +2504,24 @@ pub enum AdPlatform {
     /// LinkedIn's feed and the LinkedIn Audience Network (other apps and sites).
     Linkedin,
     LinkedinAudienceNetwork,
+    /// Google's Demand Gen channels: YouTube in-stream, in-feed and Shorts, Discover, Gmail,
+    /// the Display Network and Maps.
+    YoutubeInStream,
+    YoutubeInFeed,
+    YoutubeShorts,
+    Discover,
+    Gmail,
+    Display,
+    Maps,
+}
+/// Which kind of campaign a platform with more than one builds: Google's search, Demand Gen or
+/// Performance Max. Every other platform has one kind, `Standard`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CampaignKind {
+    #[default]
+    Standard,
+    DemandGen,
+    PerformanceMax,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AdPlacements {
@@ -2543,6 +2563,9 @@ pub struct AdHours {
 /// What an ad set takes beyond its audience, placements and run: empty is the default.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdSetOptions {
+    /// The campaign's kind (Google's search, Demand Gen or Performance Max).
+    #[serde(default)]
+    pub kind: CampaignKind,
     /// The format of the campaign's ads, on a platform whose campaign is of one format.
     #[serde(default)]
     pub ad_format: Option<crate::ports::ads::AdFormat>,
@@ -2689,6 +2712,19 @@ pub struct CreativeSpec {
     pub action: CreativeAction,
     #[serde(default)]
     pub format: CreativeFormat,
+    /// What a brand ad carries beyond the rest (Google's Demand Gen and Performance Max).
+    #[serde(default)]
+    pub brand: CreativeBrand,
+}
+/// A brand ad's own parts: the business name, its logo and more images and long headlines.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreativeBrand {
+    pub business_name: Option<String>,
+    /// What [`AdCampaignWriter::upload_image`] answered for the logo.
+    pub logo: Option<String>,
+    /// What [`AdCampaignWriter::upload_image`] answered for the ad's images after its first.
+    pub images: Vec<String>,
+    pub long_headlines: Vec<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdSpec {

@@ -112,6 +112,7 @@ fn usable(r: &Rig) {
 
 fn campaign_spec() -> CampaignSpec {
     CampaignSpec {
+        kind: Default::default(),
         bid_strategy: Default::default(),
         name: format!("{NAME}:campaign"),
         objective: AdObjective::Traffic,
@@ -148,6 +149,7 @@ fn adset_spec(countries: &[&str]) -> AdSetSpec {
 
 fn creative() -> CreativeSpec {
     CreativeSpec {
+        brand: Default::default(),
         format: Default::default(),
         name: format!("{NAME}:creative:0:0"),
         identity_id: None,

@@ -75,6 +75,8 @@ export function platforms(c: Campaign): Platform[] {
     return ['tiktok'];
   }
   if (named.some((p) => p === 'linkedin' || p === 'linkedin_audience_network')) return ['linkedin'];
+  const google = ['youtube_in_stream', 'youtube_in_feed', 'youtube_shorts', 'discover', 'gmail', 'display', 'maps'];
+  if (named.some((p) => google.includes(p))) return ['google'];
   // Messenger, Audience Network and Threads are Meta's too: the list names its two main surfaces.
   const meta = named.filter((p): p is 'facebook' | 'instagram' => p === 'facebook' || p === 'instagram');
   return meta.length ? meta : ['facebook'];

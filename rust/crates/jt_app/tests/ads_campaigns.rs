@@ -1597,22 +1597,26 @@ async fn a_plan_carries_only_what_its_platform_takes() {
     let not_taken = "field_not_for_this_platform";
 
     // A search ad is its headlines and descriptions: it has no image, no page, no texts of an
-    // image ad and no call to action.
-    for (field, value) in [
-        ("primary_text", json!("Yeni sezon başlıyor")),
-        ("headline", json!("Kayıtlar açık")),
-        ("description", json!("Kısa açıklama")),
-        ("call_to_action", json!("LEARN_MORE")),
-        ("material_ids", json!([s.t.image])),
-        ("page", json!(s.t.page)),
-        ("instagram", json!(s.t.page)),
+    // image ad and no call to action. What Google takes on its other campaign types only is
+    // refused as not for a search campaign.
+    let other_type = "not_for_this_campaign_type";
+    for (field, value, reason) in [
+        ("primary_text", json!("Yeni sezon başlıyor"), not_taken),
+        ("headline", json!("Kayıtlar açık"), other_type),
+        ("description", json!("Kısa açıklama"), other_type),
+        ("call_to_action", json!("LEARN_MORE"), other_type),
+        ("material_ids", json!([s.t.image]), other_type),
+        ("business_name", json!("Figurunica"), other_type),
+        ("long_headlines", json!(["Uzun başlık"]), other_type),
+        ("page", json!(s.t.page), not_taken),
+        ("instagram", json!(s.t.page), not_taken),
     ] {
         let mut plan = s.plan(vec![s.ad("a")]);
         plan["ads"][0][field] = value;
         let e = submit(&format!("g-{field}"), plan).await.unwrap_err();
         assert_eq!(
             refused_field(&e),
-            (format!("ads[0].{field}"), not_taken.to_owned()),
+            (format!("ads[0].{field}"), reason.to_owned()),
             "{field}"
         );
     }
@@ -1657,7 +1661,12 @@ async fn a_plan_carries_only_what_its_platform_takes() {
         plan
     };
     for (path, value, field, reason) in [
-        (vec!["keywords"], json!([]), "keywords", "1_to_20_items"),
+        (
+            vec!["placements"],
+            json!({"platforms":["youtube_shorts"]}),
+            "placements",
+            "not_for_this_campaign_type",
+        ),
         (
             vec!["keywords"],
             json!(["bir iki üç dört beş altı yedi sekiz dokuz on onbir"]),
@@ -1682,11 +1691,12 @@ async fn a_plan_carries_only_what_its_platform_takes() {
             "audience.cities",
             not_taken,
         ),
+        // Google's placements are Demand Gen's channels: Meta's are none of them.
         (
             vec!["placements"],
             json!({"platforms":["facebook"]}),
-            "placements",
-            not_taken,
+            "placements.platforms",
+            "a_listed_platform",
         ),
     ] {
         let key = format!("g-{field}-{reason}");
@@ -1697,6 +1707,25 @@ async fn a_plan_carries_only_what_its_platform_takes() {
             "{field}"
         );
     }
+    // A search campaign named as one needs its searches; without them and unnamed, the plan is
+    // a Demand Gen campaign, whose ads need a business name.
+    let mut bare = s.plan(vec![s.ad("a")]);
+    bare["keywords"] = json!([]);
+    bare["campaign_type"] = json!("search");
+    let e = submit("g-no-keywords", bare.clone()).await.unwrap_err();
+    assert_eq!(
+        refused_field(&e),
+        ("keywords".into(), "1_to_20_items".into())
+    );
+    bare["campaign_type"] = Value::Null;
+    let e = submit("g-demand-gen", bare).await.unwrap_err();
+    assert_eq!(
+        refused_field(&e),
+        (
+            "ads[0].business_name".into(),
+            "required_for_this_campaign_type".into()
+        )
+    );
     let mut broad = s.plan(vec![s.ad("a")]);
     broad["audience"]["broad"] = json!(true);
     let e = submit("g-broad", broad).await.unwrap_err();
@@ -1909,8 +1938,10 @@ async fn a_search_campaign_is_planned_built_without_an_image_and_watched() {
     let rules = serde_json::to_value(&detail.platforms).unwrap();
     assert_eq!(rules[0]["platform"], "meta");
     assert_eq!(rules[1]["platform"], "google");
-    assert_eq!(rules[1]["headlines"], json!({"min":3,"max":15,"chars":30}));
-    assert_eq!(rules[1]["image"], false);
+    // The widest of Google's campaign types: a search ad itself needs 3 to 15.
+    assert_eq!(rules[1]["headlines"], json!({"min":1,"max":15,"chars":30}));
+    assert_eq!(rules[1]["image"], true);
+    assert_eq!(rules[1]["max_images"], 20);
     assert_eq!(rules[1]["min_run_hours"], 72);
     assert_eq!(rules[1]["max_run_days"], 89);
     assert_eq!(rules[1]["distinct_ads"], true);
@@ -3503,4 +3534,141 @@ async fn a_claim_carries_the_recent_posts_and_their_results_most_engaging_first(
     };
     assert_eq!(titles(&claim.inputs.posts), vec!["post-1"]);
     assert_eq!(titles(&claim.inputs.results), vec!["loud", "quiet"]);
+}
+
+/// A Google plan without keywords is a Demand Gen campaign: its image ad carries several images,
+/// a business name and a logo, each uploaded to Google, on the channels the plan picks; a
+/// Performance Max ad needs two images at least.
+#[tokio::test]
+async fn a_google_demand_gen_ad_uploads_its_images_and_logo_on_the_channels_picked() {
+    use jt_app::ports::connectors::{AdPlacements, AdPlatform, CampaignKind, CreativeFormat};
+    let s = search_world().await;
+    let a = agent(&s.t.w);
+    let c = s.t.open("demand-gen", 50_000).await.unwrap();
+    let claim = ads::campaign_claim(
+        &s.t.w.d,
+        &a,
+        input(json!({"campaign_id":c.id,"expected_revision":c.revision})),
+    )
+    .await
+    .unwrap();
+    let submit = |key: &str, plan: Value| {
+        let d = &s.t.w.d;
+        let a = &a;
+        let body = json!({"campaign_id":c.id,"claim_token":claim.claim_token,
+            "request_key":key,"plan":plan});
+        async move { ads::plan_submit(d, a, input(body)).await }
+    };
+    let png = b"\x89PNG\r\n\x1a\n";
+    let first = material_of(&s.t.w, png, "image/png", true).await;
+    let second = material_of(&s.t.w, png, "image/png", true).await;
+    let logo = material_of(&s.t.w, png, "image/png", true).await;
+    let ad = json!({"name":"Figür","material_ids":[first, second],"logo":logo,
+        "business_name":"Figurunica","headlines":["Kendi figürün"],
+        "descriptions":["Fotoğraftan elde boyanmış figür."],"call_to_action":"SHOP_NOW",
+        "hypothesis_id":s.t.w.f.slot.chain.hypothesis_id});
+    let plan = |ad: Value| {
+        let mut plan = s.plan(vec![ad]);
+        plan.as_object_mut().unwrap().remove("keywords");
+        plan["placements"] = json!({"platforms":["youtube_shorts","discover"]});
+        plan
+    };
+
+    // Performance Max shows one set of images everywhere: it needs two at least, and picks
+    // its own places.
+    let mut pmax = plan(ad.clone());
+    pmax["campaign_type"] = json!("performance_max");
+    pmax["result"] = json!("conversions");
+    pmax["ads"][0]["material_ids"] = json!([first]);
+    let e = submit("pmax-one", pmax.clone()).await.unwrap_err();
+    assert_eq!(
+        refused_field(&e),
+        (
+            "ads[0].material_ids".into(),
+            "a_1.91:1_and_a_1:1_image_at_least".into()
+        )
+    );
+    pmax["ads"][0]["material_ids"] = json!([first, second]);
+    pmax["ads"][0]["headlines"] = json!(["Kendi figürün", "Elde boyanmış", "Hediye"]);
+    pmax["ads"][0]["long_headlines"] = json!(["Kendi figürün, elde boyanmış"]);
+    pmax["ads"][0]["descriptions"] = json!(["Fotoğraftan figür.", "Türkiye'ye kargo."]);
+    let e = submit("pmax-placed", pmax).await.unwrap_err();
+    assert_eq!(
+        refused_field(&e),
+        ("placements".into(), "not_for_this_campaign_type".into())
+    );
+    let mut no_logo = ad.clone();
+    no_logo.as_object_mut().unwrap().remove("logo");
+    let e = submit("dg-no-logo", plan(no_logo)).await.unwrap_err();
+    assert_eq!(
+        refused_field(&e),
+        (
+            "ads[0].logo".into(),
+            "required_for_this_campaign_type".into()
+        )
+    );
+
+    s.limits(0);
+    let x = &s.google;
+    x.push_find_by_name(Ok(None));
+    x.push_create_campaign(Ok("g-cmp".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_adset(Ok("g-grp".into()));
+    x.push_upload_image(Ok("customers/1/assets/1".into()));
+    x.push_upload_image(Ok("customers/1/assets/2".into()));
+    x.push_upload_image(Ok("customers/1/assets/3".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_creative(Ok("inline".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_ad(Ok("g-ad-0".into()));
+    for _ in 0..3 {
+        x.push_set_status(Ok(()));
+    }
+    let built = submit("dg", plan(ad)).await.unwrap();
+    let b = built.built.as_ref().unwrap();
+    assert!(b.activated_at.is_some(), "{b:?}");
+    let calls = s.google.calls();
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|c| matches!(c, ConnectorCall::UploadImage { .. }))
+            .count(),
+        3,
+        "both images and the logo: {calls:?}"
+    );
+    let campaign = calls
+        .iter()
+        .find_map(|c| match c {
+            ConnectorCall::CreateCampaign { spec, .. } => Some(spec.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(campaign.kind, CampaignKind::DemandGen);
+    let adset = calls
+        .iter()
+        .find_map(|c| match c {
+            ConnectorCall::CreateAdset { spec, .. } => Some(spec.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(adset.options.kind, CampaignKind::DemandGen);
+    assert_eq!(
+        adset.placements,
+        AdPlacements::Platforms(vec![AdPlatform::YoutubeShorts, AdPlatform::Discover])
+    );
+    assert!(adset.keywords.is_empty());
+    let made = calls
+        .iter()
+        .find_map(|c| match c {
+            ConnectorCall::CreateAd { spec, .. } => Some(spec.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let creative = made.creative;
+    assert_eq!(creative.format, CreativeFormat::Image);
+    assert_eq!(creative.image.as_deref(), Some("customers/1/assets/1"));
+    assert_eq!(creative.brand.business_name.as_deref(), Some("Figurunica"));
+    assert_eq!(creative.brand.images, ["customers/1/assets/2"]);
+    assert_eq!(creative.brand.logo.as_deref(), Some("customers/1/assets/3"));
+    assert_eq!(creative.headlines, ["Kendi figürün"]);
 }

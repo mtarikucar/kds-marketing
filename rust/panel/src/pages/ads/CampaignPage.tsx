@@ -124,6 +124,11 @@ function AdsPreview({ data }: { data: CampaignDetail }) {
             </ol>
           )}
           {ad.primary_text && <p className="whitespace-pre-wrap break-words">{ad.primary_text}</p>}
+          {ad.business_name && (
+            <p className="text-sm">
+              <span className="font-medium">{t('adCampaigns.businessName')}:</span> {ad.business_name}
+            </p>
+          )}
           {ad.headline && <h3 className="break-words font-medium">{ad.headline}</h3>}
           {ad.description && <p className="break-words text-sm">{ad.description}</p>}
           {Boolean(ad.headlines?.length) && (
@@ -131,6 +136,18 @@ function AdsPreview({ data }: { data: CampaignDetail }) {
               <h3 className="text-sm font-medium">{t('adCampaigns.headlines')}</h3>
               <ul className="list-disc space-y-1 ps-5">
                 {ad.headlines?.map((text, i) => (
+                  <li key={i} className="break-words">
+                    {text}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {Boolean(ad.long_headlines?.length) && (
+            <div className="space-y-1">
+              <h3 className="text-sm font-medium">{t('adCampaigns.longHeadlines')}</h3>
+              <ul className="list-disc space-y-1 ps-5">
+                {ad.long_headlines?.map((text, i) => (
                   <li key={i} className="break-words">
                     {text}
                   </li>
@@ -398,6 +415,9 @@ export function CampaignPage({ id, manage }: { id: string; manage: boolean }) {
                           ))}
                         </ul>
                       </>
+                    )}
+                    {c.plan.campaign_type && (
+                      <p className="pt-2 text-sm">{t(`adCampaigns.campaignType.${c.plan.campaign_type}`)}</p>
                     )}
                     {Boolean(c.plan.keywords?.length) && (
                       <>

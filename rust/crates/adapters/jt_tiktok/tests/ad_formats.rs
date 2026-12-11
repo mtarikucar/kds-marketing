@@ -69,6 +69,7 @@ fn enabled(r: &Rig) {
 
 fn creative(format: CreativeFormat) -> CreativeSpec {
     CreativeSpec {
+        brand: Default::default(),
         format,
         name: format!("{NAME}:creative:0:0"),
         identity_id: None,
@@ -430,6 +431,7 @@ async fn apps_a_cap_hours_and_a_frequency_cap_go_on_the_ad_group() {
     let mut spec = adset(AdSetGoal::Reach);
     spec.placements = AdPlacements::Platforms(vec![AdPlatform::Tiktok, AdPlatform::Pangle]);
     spec.options = AdSetOptions {
+        kind: Default::default(),
         positions: vec![],
         devices: vec![],
         bid_amount_minor: Some(2_550),
@@ -497,6 +499,7 @@ async fn a_campaign_is_of_its_objective_and_its_days_count_its_own_result() {
             data(json!({"campaign_id": "1810000000000001"})),
         );
         let spec = CampaignSpec {
+            kind: Default::default(),
             bid_strategy: Default::default(),
             name: format!("{NAME}:campaign"),
             objective,

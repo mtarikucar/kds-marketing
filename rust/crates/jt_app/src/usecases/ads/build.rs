@@ -29,8 +29,8 @@ use crate::{
             AdAudience, AdAudienceMore, AdBudgetWriter, AdCampaignWriter, AdGender, AdHours,
             AdInterest, AdLevel, AdObjective, AdPlace, AdPlacements, AdPlatform, AdPosition,
             AdSetGoal, AdSetOptions, AdSetSpec, AdSpec, AdStatus, BidStrategy, CallToAction,
-            CampaignSpec, CreativeAction, CreativeCard, CreativeFormat, CreativeSpec, LeadFormSpec,
-            LeadQuestion,
+            CampaignKind, CampaignSpec, CreativeAction, CreativeBrand, CreativeCard,
+            CreativeFormat, CreativeSpec, LeadFormSpec, LeadQuestion,
         },
     },
     usecases::{
@@ -198,7 +198,8 @@ pub(crate) async fn creative(
     };
     let rules = platform::rules(built.platform);
     let image = made.image_hash.clone();
-    if ad.format == AdFormat::Image && rules.image && image.is_none() {
+    if ad.format == AdFormat::Image && rules.image && !ad.material_ids.is_empty() && image.is_none()
+    {
         return Ok(None);
     }
     if made.uploaded.len() < ad.uploads().len() {
@@ -227,7 +228,10 @@ pub(crate) async fn creative(
             };
             CreativeFormat::Video {
                 video,
-                thumbnail: made.uploaded.get(1).and_then(|m| split(m).0),
+                thumbnail: ad
+                    .thumbnail
+                    .and_then(|_| made.uploaded.get(1))
+                    .and_then(|m| split(m).0),
             }
         }
         AdFormat::Carousel => CreativeFormat::Carousel {
@@ -304,7 +308,24 @@ pub(crate) async fn creative(
             _ => return Ok(None),
         },
     };
+    // An image ad's images after its first come first in its uploads; the logo is the last.
+    let brand = CreativeBrand {
+        business_name: (!ad.business_name.trim().is_empty())
+            .then(|| ad.business_name.trim().to_owned()),
+        logo: ad.logo.and_then(|_| made.uploaded.last().cloned()),
+        images: if ad.format == AdFormat::Image {
+            made.uploaded
+                .iter()
+                .take(ad.material_ids.len().saturating_sub(1))
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        },
+        long_headlines: ad.long_headlines.clone(),
+    };
     Ok(Some(CreativeSpec {
+        brand,
         name: format!("jeeta:{}:creative:{n}:{}", c.id, made.generation),
         identity_id,
         instagram_user_id,
@@ -404,6 +425,7 @@ pub async fn run(d: &Deps, ws: WorkspaceId, id: Uuid, now: OffsetDateTime) -> Re
             // 1. The campaign, with its total budget: the provider's own hard limit (B32).
             let Some(campaign_id) = built.campaign_id.clone() else {
                 let spec = CampaignSpec {
+                    kind: campaign_kind(&plan, built.platform),
                     name: format!("jeeta:{id}:campaign"),
                     objective: objective_of(&plan),
                     lifetime_budget_minor: c.budget_minor,
@@ -509,7 +531,7 @@ pub async fn run(d: &Deps, ws: WorkspaceId, id: Uuid, now: OffsetDateTime) -> Re
                     end_at: plan.end_at,
                     budget_minor: c.budget_minor,
                     keywords: plan.keywords.clone(),
-                    options: adset_options(&plan),
+                    options: adset_options(&plan, built.platform),
                 };
                 let made = found_or(&a, AdLevel::AdSet, &spec.name, || {
                     a.writer.create_adset(&a.credential, &a.public, &spec)
@@ -529,13 +551,17 @@ pub async fn run(d: &Deps, ws: WorkspaceId, id: Uuid, now: OffsetDateTime) -> Re
             let shows_image = platform::rules(built.platform).image;
             for (n, made) in built.ads.iter().enumerate() {
                 let Some(ad) = plan.ads.get(n) else { continue };
-                if ad.format == AdFormat::Image && shows_image && made.image_hash.is_none() {
+                if ad.format == AdFormat::Image
+                    && shows_image
+                    && !ad.material_ids.is_empty()
+                    && made.image_hash.is_none()
+                {
                     let hash = image(d, &c, &a, ad, n).await.map_err(|e| ("image", e))?;
                     set_ad(d, ws, id, now, n, move |x| x.image_hash = Some(hash)).await?;
                     return Ok(true);
                 }
                 let uploads = ad.uploads();
-                if ad.format != AdFormat::Image && made.uploaded.len() < uploads.len() {
+                if made.uploaded.len() < uploads.len() {
                     let k = made.uploaded.len();
                     let one = upload(d, &c, &a, uploads[k], n, k)
                         .await
@@ -633,7 +659,16 @@ async fn set_ad(
 
 /// What the ad set takes beyond its audience: narrower places, devices, a bid cap, hours and a
 /// frequency cap.
-fn adset_options(p: &CampaignPlan) -> AdSetOptions {
+/// The kind of campaign plan `p` builds on `platform`: only Google has more than one.
+fn campaign_kind(p: &CampaignPlan, platform: AdsPlatform) -> CampaignKind {
+    match (platform, p.campaign_type()) {
+        (AdsPlatform::Google, PlanCampaignType::DemandGen) => CampaignKind::DemandGen,
+        (AdsPlatform::Google, PlanCampaignType::PerformanceMax) => CampaignKind::PerformanceMax,
+        _ => CampaignKind::Standard,
+    }
+}
+
+fn adset_options(p: &CampaignPlan, platform: AdsPlatform) -> AdSetOptions {
     let (positions, devices) = match &p.placements {
         PlanPlacements::Platforms {
             positions, devices, ..
@@ -655,6 +690,7 @@ fn adset_options(p: &CampaignPlan) -> AdSetOptions {
         PlanPlacements::Automatic => (Vec::new(), Vec::new()),
     };
     AdSetOptions {
+        kind: campaign_kind(p, platform),
         ad_format: p.ads.first().map(|ad| ad.format),
         positions,
         devices,
@@ -686,6 +722,13 @@ fn ad_platform(name: &str) -> AdPlatform {
         "global_app_bundle" => AdPlatform::GlobalAppBundle,
         "linkedin" => AdPlatform::Linkedin,
         "linkedin_audience_network" => AdPlatform::LinkedinAudienceNetwork,
+        "youtube_in_stream" => AdPlatform::YoutubeInStream,
+        "youtube_in_feed" => AdPlatform::YoutubeInFeed,
+        "youtube_shorts" => AdPlatform::YoutubeShorts,
+        "discover" => AdPlatform::Discover,
+        "gmail" => AdPlatform::Gmail,
+        "display" => AdPlatform::Display,
+        "maps" => AdPlatform::Maps,
         _ => AdPlatform::Facebook,
     }
 }

@@ -12,7 +12,7 @@ use serde_json::Value;
 use time::Date;
 use url::Url;
 
-use crate::{GOOGLE_HOSTS, GoogleConnector, account, campaigns, oauth, reads};
+use crate::{GOOGLE_HOSTS, GoogleConnector, account, brand, campaigns, oauth, reads};
 
 /// What this adapter does not do for an ad account of Google's: `what`, as a refusal.
 fn not_offered(what: &str) -> ConnectorError {
@@ -152,15 +152,27 @@ impl AdCampaignWriter for GoogleConnector {
         campaigns::create_adset(self, cred, public, spec).await
     }
 
-    /// A search ad shows no image.
+    /// An image asset of the account, for a Demand Gen or Performance Max ad (a search ad
+    /// shows none).
     async fn upload_image(
         &self,
-        _cred: &Credential,
-        _public: &Value,
-        _bytes: &[u8],
-        _name: &str,
+        cred: &Credential,
+        public: &Value,
+        bytes: &[u8],
+        name: &str,
     ) -> Result<String, ConnectorError> {
-        Err(not_offered("an image"))
+        brand::upload_image(self, cred, &account::account_of(public)?, bytes, name).await
+    }
+
+    /// The video, sent to YouTube through Google Ads, for a Demand Gen video ad.
+    async fn upload_video_file(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        bytes: &[u8],
+        name: &str,
+    ) -> Result<String, ConnectorError> {
+        brand::upload_video(self, cred, &account::account_of(public)?, bytes, name).await
     }
 
     async fn create_lead_form(

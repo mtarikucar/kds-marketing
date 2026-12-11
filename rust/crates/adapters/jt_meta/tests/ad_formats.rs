@@ -27,6 +27,7 @@ fn landing() -> Url {
 }
 fn creative(format: CreativeFormat) -> CreativeSpec {
     CreativeSpec {
+        brand: Default::default(),
         name: "test creative".into(),
         identity_id: Some("111".into()),
         instagram_user_id: Some("222".into()),
@@ -307,6 +308,7 @@ async fn an_adset_takes_each_goal_its_places_hours_and_caps() {
     r.mock
         .set("POST", "/fb/v27.0/act_123/adsets", ok(json!({"id":"2001"})));
     let options = AdSetOptions {
+        kind: Default::default(),
         positions: vec![
             AdPosition {
                 platform: AdPlatform::Instagram,
@@ -400,6 +402,7 @@ async fn an_adset_takes_each_goal_its_places_hours_and_caps() {
             .set("POST", "/fb/v27.0/act_123/adsets", ok(json!({"id":"2001"})));
         let pixel = matches!(goal, AdSetGoal::Conversions { .. });
         let options = AdSetOptions {
+            kind: Default::default(),
             bid_amount_minor: Some(1500),
             ..Default::default()
         };
@@ -461,6 +464,7 @@ async fn a_campaign_takes_its_objective_and_bid_strategy() {
                 &cred(),
                 &public(),
                 &CampaignSpec {
+                    kind: Default::default(),
                     name: "c".into(),
                     objective,
                     lifetime_budget_minor: 10_000,
