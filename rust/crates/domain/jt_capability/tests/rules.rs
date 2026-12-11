@@ -89,6 +89,7 @@ const EXPECTED_KINDS: &[(KindGroup, &[&str])] = &[
         &["notion", "slack", "gmail", "apify", "firecrawl", "other"],
     ),
     (KindGroup::Commerce, &["shop_mcp"]),
+    (KindGroup::Tool, &["tool_mcp"]),
 ];
 
 fn fields(gaps: &[Gap]) -> Vec<&str> {
@@ -182,6 +183,7 @@ fn every_kind_key_is_unique_and_parses() {
             "computer_access",
             "third_party",
             "commerce",
+            "tool",
         ]
     );
     for g in KindGroup::all() {
@@ -210,7 +212,8 @@ fn default_reach_per_group() {
             | KindGroup::Community
             | KindGroup::Ads
             | KindGroup::Calendar
-            | KindGroup::Commerce => Reach::Connector,
+            | KindGroup::Commerce
+            | KindGroup::Tool => Reach::Connector,
             KindGroup::Device => Reach::Device,
             KindGroup::AgentConnection | KindGroup::ComputerAccess | KindGroup::ThirdParty => {
                 Reach::Agent

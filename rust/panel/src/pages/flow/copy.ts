@@ -39,6 +39,12 @@ const tr = {
   viewOnMap: 'Haritada gör',
   save: 'Kaydet', cancel: 'Vazgeç', edit: 'Değiştir',
   consumesHint: 'Bu modüle hangi kayıtlar gelsin?', producesHint: 'Bu modül hangi kayıtları üretir?',
+  runner: 'Bağlı araç çalıştırsın', runnerBody: 'Bekleyen her kayıt beş dakikada bir bağlı MCP aracına gönderilir; cevabı bu modülün kaydı olur.',
+  runnerNoTool: 'Önce Bağlantılar\'dan bir MCP aracı bağla (tür: Kendi aracın).', runnerTool: 'Bağlantı', runnerToolName: 'Aracın adı',
+  runnerProduces: 'Cevap ne olarak kaydedilsin?', runnerNothing: 'Kaydedilmesin', runnerArgs: 'Argümanlar (JSON, isteğe bağlı)',
+  runnerArgsHint: '{{title}}, {{summary}}, {{data}} gibi alanlar kaydın değeriyle doldurulur. Boş bırakırsan başlık, özet, tür ve veri gider.',
+  runnerArgsBad: 'Argümanlar bir JSON nesnesi olmalı.', runnerOn: 'Açık', runnerSaved: 'Çalıştırıcı kaydedildi.',
+  runnerActive: (tool: string, name: string) => `${name} üzerinden ${tool} çalışıyor.`, runnerOff: (tool: string) => `${tool} kapalı.`,
 };
 
 const en: typeof tr = {
@@ -75,6 +81,12 @@ const en: typeof tr = {
   viewOnMap: 'See on the map',
   save: 'Save', cancel: 'Cancel', edit: 'Change',
   consumesHint: 'Which records should come to this module?', producesHint: 'Which records does this module produce?',
+  runner: 'Let a connected tool run it', runnerBody: 'Every five minutes each waiting record is sent to a connected MCP tool; its answer becomes this module\'s record.',
+  runnerNoTool: 'First connect an MCP tool under Connections (kind: Your own tool).', runnerTool: 'Connection', runnerToolName: 'Tool name',
+  runnerProduces: 'Save the answer as', runnerNothing: 'Do not save', runnerArgs: 'Arguments (JSON, optional)',
+  runnerArgsHint: 'Fields such as {{title}}, {{summary}}, {{data}} are filled from the record. Left empty: title, summary, kind and data are sent.',
+  runnerArgsBad: 'The arguments must be a JSON object.', runnerOn: 'On', runnerSaved: 'Runner saved.',
+  runnerActive: (tool: string, name: string) => `${tool} runs through ${name}.`, runnerOff: (tool: string) => `${tool} is off.`,
 };
 
 export type FlowCopy = typeof tr;

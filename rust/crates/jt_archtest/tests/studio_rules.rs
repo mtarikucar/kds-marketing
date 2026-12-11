@@ -211,7 +211,7 @@ async fn studio_exact_catalog_and_gate_set() {
             assert_eq!(result.unwrap_err().code, ErrorCode::StrategyRequired);
         }
     }
-    assert_eq!(jt_mcp::registry().len(), 277);
+    assert_eq!(jt_mcp::registry().len(), 278);
     let tables = jt_archtest::tenant_tables();
     let mut all_tables = BTreeSet::new();
     for (_, sql) in jt_archtest::up_migrations() {
@@ -1366,6 +1366,14 @@ fn all_connector_write_sites_have_reservation_paths() {
             "request_password_reset".into(),
             "send".into(),
         ),
+        // A module's runner: a call to the workspace's own MCP tool, at most `MAX_PER_RUN` of
+        // the records waiting for the module per run (`waiting_for`), each sent once: it is
+        // marked in the same step (`mark`), and an unknown outcome is marked too.
+        (
+            "crates/jt_app/src/usecases/flow_run.rs".into(),
+            "run_workspace".into(),
+            "call_tool".into(),
+        ),
     ]);
     assert_eq!(
         found, expected,
@@ -1387,6 +1395,8 @@ fn all_connector_write_sites_have_reservation_paths() {
         ("inbox/autoreply/orders.rs", "decide", "orders_since"),
         ("inbox/autoreply/orders.rs", "decide", "order_insert"),
         ("auth.rs", "request_password_reset", "count_created_since"),
+        ("flow_run.rs", "run_workspace", "waiting_for"),
+        ("flow_run.rs", "run_workspace", "mark"),
     ] {
         let ast = syntax(&format!("crates/jt_app/src/usecases/{file}"));
         let funcs = functions(&ast);

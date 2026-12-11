@@ -63,6 +63,9 @@ pub enum KindGroup {
     /// The workspace's own shop, reached through a connector (an order draft for an automatic
     /// reply's accepted quote).
     Commerce,
+    /// A tool of the workspace's own that Jeeta calls itself over MCP, reached through a
+    /// connector (a module's runner in the module graph, `jt_app::usecases::flow`).
+    Tool,
 }
 
 const ALL_GROUPS: &[KindGroup] = &[
@@ -77,6 +80,7 @@ const ALL_GROUPS: &[KindGroup] = &[
     KindGroup::ComputerAccess,
     KindGroup::ThirdParty,
     KindGroup::Commerce,
+    KindGroup::Tool,
 ];
 
 impl KindGroup {
@@ -94,6 +98,7 @@ impl KindGroup {
             KindGroup::ComputerAccess => "computer_access",
             KindGroup::ThirdParty => "third_party",
             KindGroup::Commerce => "commerce",
+            KindGroup::Tool => "tool",
         }
     }
 
@@ -119,7 +124,8 @@ impl KindGroup {
             | KindGroup::Community
             | KindGroup::Ads
             | KindGroup::Calendar
-            | KindGroup::Commerce => Reach::Connector,
+            | KindGroup::Commerce
+            | KindGroup::Tool => Reach::Connector,
             KindGroup::Device => Reach::Device,
             KindGroup::AgentConnection | KindGroup::ComputerAccess | KindGroup::ThirdParty => {
                 Reach::Agent
@@ -254,6 +260,10 @@ pub const KINDS: &[CapabilityKind] = &[
     // The workspace's own shop over MCP (streamable HTTP, a bearer token): the inbox's automatic
     // replies create an order draft in it for an accepted quote (`usecases::inbox::autoreply`).
     k(KindGroup::Commerce, "shop_mcp"),
+    // A tool of the workspace's own over MCP (streamable HTTP, a bearer token) that Jeeta calls
+    // itself: a module's runner sends it the records waiting for the module and puts its answer
+    // down as the module's output (`usecases::flow::run`).
+    k(KindGroup::Tool, "tool_mcp"),
 ];
 
 impl CapabilityKind {

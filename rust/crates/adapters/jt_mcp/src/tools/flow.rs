@@ -28,7 +28,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           their own path), waiting (records waiting on it; null when only the \
                           input's total is known)}, the loose ends {module, kind, side: input \
                           (nothing installed feeds it) or output (nothing installed takes it)} \
-                          and the record kinds {key, description}. An edge exists wherever an \
+                          the record kinds {key, description} and the runners (connected MCP \
+                          tools Jeeta calls with a module's inbox: {capability_id, name, \
+                          runner}). An edge exists wherever an \
                           installed module produces a kind another consumes; nobody draws one. \
                           [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
@@ -77,6 +79,25 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::FlowWork],
             schema: ack_schema,
             run: ack,
+        },
+        ToolDef {
+            use_case: "flow.runner_set",
+            description: "Set what Jeeta itself sends a connected MCP tool: capability_id is a \
+                          tool_mcp capability (an https MCP endpoint and its token, connected \
+                          by a person), module_id an installed module that consumes something; \
+                          every few minutes each record waiting for that module is sent to the \
+                          tool named tool with arguments (an object; a string that is exactly \
+                          {{title}}, {{summary}}, {{kind}}, {{data}}, {{link}}, {{id}}, \
+                          {{inputs}}, {{producer}}, {{created_at}} or {{record}} is replaced by \
+                          that field of the record; left out: title, summary, kind and data), \
+                          the record is marked used (answered) or skipped, and the answer is \
+                          put down as the module's record of kind produces (one it produces; \
+                          left out: nothing is put down). enabled false stops it. Only a \
+                          person sets it: an agent's call is FORBIDDEN (person_only). [risk: \
+                          WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: runner_schema,
+            run: runner_set,
         },
     ]
 }
@@ -130,6 +151,22 @@ fn ack_schema() -> Schema {
     })
 }
 
+fn runner_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "capability_id": { "type": "string", "format": "uuid" },
+            "module_id": module_id(),
+            "enabled": { "type": "boolean" },
+            "tool": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "arguments": { "type": "object" },
+            "produces": { "type": "string", "description": KINDS },
+        },
+        "required": ["capability_id", "module_id", "enabled", "tool"],
+        "additionalProperties": false,
+    })
+}
+
 fn graph<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let NoArgs {} = args(v)?;
@@ -141,6 +178,9 @@ fn records<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 }
 fn emit<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&flow::emit(d, c, args(v)?).await?) })
+}
+fn runner_set<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&jt_app::usecases::flow_run::runner_set(d, c, args(v)?).await?) })
 }
 fn ack<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&flow::ack(d, c, args(v)?).await?) })

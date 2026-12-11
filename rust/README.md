@@ -1817,11 +1817,36 @@ sürüm) yalnızca onu alan ekli bir kendi modülü varsa ortak depoya da düşe
 | `flow.records` | `GET /api/flow/modules/{module_id}/records?view=inbox\|produced\|received`, `jeeta.flow.records` | Bir modülün bekleyen, ürettiği ya da işaretlediği kayıtlar |
 | `flow.emit` | `POST /api/flow/records`, `jeeta.flow.emit` | Modülün ürettiği türden bir kayıt bırakır: `title`, `summary`, `link`, `data` (en çok 32 KiB), `inputs`, `request_key` (aynı anahtar aynı kaydı döner) |
 | `flow.ack` | `POST /api/flow/receipts`, `jeeta.flow.ack` | Bekleyen kayıtları `used` ya da `skipped` işaretler |
+| `flow.runner_set` | `POST /api/flow/runners`, `jeeta.flow.runner_set` | Bir `tool_mcp` bağlantısının çalıştırıcısını kurar ya da kapatır (yalnız bir kişi): hangi modülün gelen kutusu, hangi araç, hangi argümanlar, cevabın hangi tür olarak bırakılacağı |
 
 Okumak yetki istemez; bırakmak ve işaretlemek `flow.work` ister (sahip ve yönetici taşır). Bir
 ajan yalnızca atandığı modül adına bırakır ve işaretler. Panelde **Akış** ekranı grafiği çizer;
 bir modüle tıklamak yan paneli, çift tıklamak modülün kendi ekranını açar. Modül sayfasındaki
 "Gelen ve giden kayıtlar" sekmesi gelen kutusunu, işaretlemeyi ve kayıt göndermeyi taşır.
+
+**Hazır modüllerin kendi kayıtları.** Yayınlanan her gönderi (`post`, `social`), tamamlanan her
+ölçüm (`result`, reklam bağlıysa `ads`, değilse `social`), gelen her mesaj ve yorum
+(`engagement`, e-posta `outreach`'ten, ötekiler `social`'dan) ve biten her arama (`engagement`,
+`calls`) de ortak depoya düşer, yine yalnızca onu alan ekli bir kendi modülü varsa. İçerik ajanı
+bir alanı üstlenirken (`content.area_claim`) cevabında `inputs` gelir: son 14 günün trendleri
+(en çok 10) ve içeriğe gönderilip henüz işaretlenmemiş kayıtlar.
+
+**Çalıştırıcı: Jeeta bir MCP aracını kendisi çağırır.** Alan, kendi MCP sunucusunu `tool_mcp`
+kabiliyeti olarak bağlar (https uç noktası ve bearer jetonu, dükkân MCP'si gibi
+`connector.set_credentials` + `mcp_bearer`; yoklama araç listesini okuyabiliyorsa doğrular).
+Bir kişi bu bağlantıya bir çalıştırıcı kurar (`flow.runner_set`, `connector_public.runner`'da
+saklanır; ayrılmış anahtar). `flow_run` işi her beş dakikada, doğrulanmış her bağlantının açık
+çalıştırıcısı için modülün gelen kutusunda bekleyen en çok 10 kaydı, en eskisinden başlayarak,
+araca birer kez gönderir. Argümanlardaki tam `{{alan}}` dizgesi kaydın o alanıyla (JSON değeri
+olarak), daha uzun bir dizgenin içindeki `{{alan}}` metniyle değiştirilir; argüman verilmezse
+`title`, `summary`, `kind`, `data` gider. Cevap gelince kayıt `used` işaretlenir ve cevap,
+çalıştırıcının `produces` türü verilmişse, modülün o türden kaydı olarak bırakılır (başlık ilk
+satır, özet metin, `data` aracın `structuredContent`'i, `inputs` gelen kayıt). Aracın hata
+bildirdiği ya da reddettiği kayıt `skipped` olur; cevabı bilinmeyen (zaman aşımı, kopan bağlantı)
+kayıt da `skipped` olur ve bir daha gönderilmez, çünkü araç onu işlemiş olabilir. Araca
+ulaşılamıyor ya da jetonu reddediliyorsa hiçbir şey işaretlenmez, sonraki çalışmada yeniden
+denenir. Geri alma: çalıştırıcı bir göçle gelmez; eski sürüme dönmek yalnızca işin durması
+demektir, saklanan `runner` alanı zararsız kalır.
 
 ## Zamanlanmış işler
 
@@ -1854,6 +1879,7 @@ zamanlayıcı (`bin/jeeta/src/scheduler.rs`) onu aralığında, kilidinin altın
 | `whatsapp_app_sync` | 5 dakika | WhatsApp Business uygulamasının yanında bağlanan her numara için (`connector_public.business_app`), active ve pending_payment alanlarda, uygulamanın kişilerini sonra sohbet geçmişini Meta'dan bir kez ister (`POST /{phone_number_id}/smb_app_data`), bağlanmadan sonraki 24 saat içinde. Her istek bir karşılaştır-ve-değiştir adımıdır: `requesting` işlenir, sağlayıcı işlem açıkken çağrılmaz; yanıt `requested` (istek kimliğiyle) ya da `refused` (nedeniyle) yazılır, meşgul ya da ulaşılamayan sağlayıcı bir sonraki çalışmada yeniden sorulur, kaybolmuş bir yanıt (`unknown`) asla yeniden sorulmaz, süresi dolan `expired` olur (doğrulanmamış bir kabiliyet sorulmaz, süresi yine dolar). Her yerleşen adım `connector.app_sync` yazar | `jeeta.jobs.whatsapp_app_sync` |
 | `purge_request_keys` | 1 gün | Her alanda (durumu ne olursa olsun) süresi dolmuş istek anahtarlarını siler: 24 saatten (`REQUEST_KEY_TTL`) önce saklanmış, hiçbir tekrarın artık okuyamadığı anahtarlar (`RequestKeyRepo::purge_expired`); her alan kendi işleminde, ulaşılamayan alan sayılır, ötekiler yine silinir. Günlüğe kayıt yazmaz (anahtar yanıtı değil, yalnız bir kimliği tutar) | `jeeta.jobs.purge_request_keys` |
 | `tiktok_dm_poll` | 10 dakika | TikTok mesajlarının yedeği (`usecases::inbox::tiktok`): `active` ve `pending_payment` alanlarda her doğrulanmış `tiktok_dm` kabiliyeti için TikTok'un son bir saatte etkin listelediği konuşmaları (iki türün birer sayfası) okur, en yeniden en çok onunu hesabın kendi jetonuyla geri okur ve mesajlarını gelen olay olarak saklar (`tiktok-dm:<mesaj kimliği>`: webhook'un okuduğu mesaj ikinci kez yazılmaz; ham gövde yoktur). Sağlayıcı işlem açıkken çağrılmaz | `jeeta.jobs.tiktok_dm_poll` |
+| `flow_run` | 5 dakika | Modül grafiğinin çalıştırıcıları (`usecases::flow_run`): `active` alanlarda her doğrulanmış `tool_mcp` kabiliyetinin açık çalıştırıcısı, modülünün gelen kutusunda bekleyen en çok 10 kaydı araca gönderir; cevabı modülün kaydı olarak bırakır, kaydı `used` ya da `skipped` işaretler. Araç işlem açıkken çağrılmaz | `jeeta.jobs.flow_run` |
 | `knowledge_settle` | 10 dakika | `active` ve `pending_payment` her alanda, alanın kendi işleminde (tasarım 2026-11-19 §4.10.6): bilgi bankası henüz tohumlanmadıysa tohumlar; çerçevesi olmayan ama kartında metin olan bir alanda (yalnız atlanmış bir ilk kurulumdan sonra) ilk çerçeveyi yazar; çerçevenin sistem alanları bilgi bankasının söylediğinden farklıysa (kanallar `[any]` değil, bir konu `any` dışında ya da organik kadansı yok, kanal karışımı var, bütçe hatları Kurallar'ın sınırlarından farklı) her konuyu koruyarak `normalize` nedenli yeni bir sürüm yazar; artık hiçbir paylaşımın, bağlamanın, bütçe hareketinin ya da reklamın anmadığı kapanan konuları emekliye ayırır (`close`); süresi geçmiş önerileri `expired` yapar. Hiçbir ajanı uyandırmaz. `strategy.frame_applied {cause}` ve gerektiğinde `research.task_carried` yazar | `jeeta.jobs.knowledge_settle` |
 
 - **Kilit: üst üste binme yok.** Her tıkta iş kendi kilidini ister

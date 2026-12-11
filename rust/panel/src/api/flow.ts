@@ -28,7 +28,11 @@ export interface FlowEdge {
   waiting: number | null;
 }
 export interface LooseEnd { module: string; kind: string; side: 'input' | 'output' }
-export interface GraphOut { kinds: RecordKindOut[]; nodes: FlowNode[]; edges: FlowEdge[]; loose: LooseEnd[] }
+/** A connected MCP tool Jeeta calls with a module's waiting records (`jt_app::usecases::flow_run::Runner`). */
+export interface Runner { module_id: string; enabled: boolean; tool: string; arguments: Record<string, unknown>; produces: string | null }
+export interface RunnerOut { capability_id: string; name: string; runner: Runner }
+export interface RunnerInput { capability_id: string; module_id: string; enabled: boolean; tool: string; arguments?: Record<string, unknown>; produces?: string | null }
+export interface GraphOut { kinds: RecordKindOut[]; nodes: FlowNode[]; edges: FlowEdge[]; loose: LooseEnd[]; runners?: RunnerOut[] }
 
 export type Actor =
   | { kind: 'human'; user_id: string }
@@ -73,4 +77,8 @@ export function emitFlowRecord(input: EmitInput): Promise<EmitOut> {
 }
 export function ackFlowRecords(moduleId: string, recordIds: string[], outcome: 'used' | 'skipped', note = ''): Promise<{ marked: number; already: number }> {
   return request('POST', '/api/flow/receipts', { body: { module_id: moduleId, record_ids: recordIds, outcome, note } });
+}
+/** `POST /api/flow/runners`: sets (or turns off) what Jeeta sends a connected MCP tool; a person only. */
+export function setFlowRunner(input: RunnerInput): Promise<RunnerOut> {
+  return request('POST', '/api/flow/runners', { body: input });
 }

@@ -217,6 +217,8 @@ pub struct GraphOut {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     pub loose: Vec<LooseEnd>,
+    /// The connected MCP tools Jeeta calls with a module's inbox (`usecases::flow_run`).
+    pub runners: Vec<super::flow_run::RunnerOut>,
 }
 
 /// The producers a module's inbox takes records from: any for a workspace's own module; for a
@@ -270,6 +272,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
     let pending = super::work::pending(deps, ctx).await?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let waiting = inbox_counts(repos.as_mut()).await?;
+    let runners = super::flow_run::runners(repos.as_mut()).await?;
     drop(repos);
 
     let installed: Vec<&WorkspaceModule> = listed.modules.iter().filter(|m| m.installed).collect();
@@ -425,6 +428,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         nodes,
         edges,
         loose,
+        runners,
     })
 }
 
@@ -926,13 +930,41 @@ pub(crate) async fn put_builtin(
     if consumers_of(&r, producer, kind).is_empty() {
         return Ok(());
     }
-    if repos
-        .flow()
-        .find_by_request(producer, request_key)
-        .await?
-        .is_some()
-    {
-        return Ok(());
+    put_record(
+        repos,
+        ctx,
+        producer,
+        kind,
+        request_key,
+        title,
+        summary,
+        link,
+        data,
+        Vec::new(),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Puts a record of `producer` down once per `request_key` (an existing one is answered as it
+/// is), its text clipped to the table's bounds, a link that is not a panel path or an https
+/// address dropped, data that is not an object or is too large stored as `{}`. For the system's
+/// own writes: nothing is checked against the registry here.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn put_record(
+    repos: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    producer: &str,
+    kind: &str,
+    request_key: &str,
+    title: &str,
+    summary: &str,
+    link: Option<String>,
+    data: Value,
+    inputs: Vec<Uuid>,
+) -> Result<FlowRecordRow, AppError> {
+    if let Some(old) = repos.flow().find_by_request(producer, request_key).await? {
+        return Ok(old);
     }
     let clip = |s: &str, n: usize| -> String {
         s.chars()
@@ -941,7 +973,7 @@ pub(crate) async fn put_builtin(
             .collect()
     };
     let mut title = clip(title.trim(), 200);
-    if title.is_empty() {
+    if title.trim().is_empty() {
         title = kind.to_owned();
     }
     let data = if serde_json::to_string(&data).is_ok_and(|s| s.len() <= MAX_FLOW_DATA_BYTES)
@@ -951,23 +983,54 @@ pub(crate) async fn put_builtin(
     } else {
         json!({})
     };
+    let row = FlowRecordRow {
+        id: super::studio::planner::stable_id(
+            ctx.workspace_id,
+            &format!("flow.record:{producer}:{request_key}"),
+        ),
+        kind: kind.to_owned(),
+        producer: producer.to_owned(),
+        title,
+        summary: clip(summary, 4000),
+        link: link.filter(|l| link_ok(l)),
+        data,
+        inputs,
+        request_key: clip(request_key, 200),
+        created_by: ctx.actor.clone(),
+        created_at: ctx.now,
+    };
+    repos.flow().insert_record(&row).await?;
+    Ok(row)
+}
+
+/// Marks `record_id` for `consumer` with `outcome` unless it is marked already (`false` then).
+pub(crate) async fn mark(
+    repos: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    consumer: &str,
+    record_id: Uuid,
+    outcome: ReceiptOutcome,
+    note: &str,
+) -> Result<bool, AppError> {
+    if repos
+        .flow()
+        .receipts(record_id)
+        .await?
+        .iter()
+        .any(|r| r.consumer == consumer)
+    {
+        return Ok(false);
+    }
     repos
         .flow()
-        .insert_record(&FlowRecordRow {
-            id: super::studio::planner::stable_id(
-                ctx.workspace_id,
-                &format!("flow.record:{producer}:{request_key}"),
-            ),
-            kind: kind.to_owned(),
-            producer: producer.to_owned(),
-            title,
-            summary: clip(summary, 4000),
-            link: link.filter(|l| link_ok(l)),
-            data,
-            inputs: Vec::new(),
-            request_key: clip(request_key, 200),
-            created_by: ctx.actor.clone(),
-            created_at: ctx.now,
+        .insert_receipt(&FlowReceiptRow {
+            record_id,
+            consumer: consumer.to_owned(),
+            outcome,
+            note: note.chars().filter(|c| !c.is_control()).take(500).collect(),
+            acked_by: ctx.actor.clone(),
+            acked_at: ctx.now,
         })
-        .await
+        .await?;
+    Ok(true)
 }

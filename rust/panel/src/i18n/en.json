@@ -1081,7 +1081,8 @@
       "agent_connection": "Agent connections",
       "computer_access": "Computer access",
       "third_party": "Third-party tools",
-      "commerce": "Shop"
+      "commerce": "Shop",
+      "tool": "Tool"
     },
     "kinds": {
       "instagram": "Instagram",
@@ -1137,7 +1138,8 @@
       "apify": "Apify",
       "firecrawl": "Firecrawl",
       "other": "Another tool",
-      "shop_mcp": "Shop (MCP)"
+      "shop_mcp": "Shop (MCP)",
+      "tool_mcp": "Your own tool (MCP)"
     },
     "reach": {
       "label": "Reached through",

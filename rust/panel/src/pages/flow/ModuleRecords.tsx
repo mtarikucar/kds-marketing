@@ -2,13 +2,14 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ExternalLink, Send, SkipForward, Workflow } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { ackFlowRecords, emitFlowRecord, getFlowRecords, type FlowRecord, type RecordsView } from '@/api/flow';
+import { ackFlowRecords, emitFlowRecord, getFlowRecords, setFlowRunner, type FlowRecord, type RecordsView } from '@/api/flow';
+import { listCapabilities } from '@/api/capabilities';
 import { installModule, type WorkspaceModule } from '@/api/modules';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Badge, Button, Callout, Input, Textarea, cn, toast } from '@/components/ui';
-import { flowKey, useKindWords } from '@/lib/flow';
+import { Badge, Button, Callout, Checkbox, Input, Textarea, cn, toast } from '@/components/ui';
+import { flowKey, useFlowGraph, useKindWords } from '@/lib/flow';
 import { modulesKey, useModules } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
 import { FormField } from '@/pages/modules/FormField';
@@ -124,6 +125,7 @@ export function ModuleRecords({ module }: { module: WorkspaceModule }) {
       {!produces.length ? <Callout tone="info">{copy('noProduces')}</Callout>
         : canWork ? <EmitForm module={module} onSent={() => setView('produced')} />
         : <Callout tone="info">{copy('noPermission')}</Callout>}
+      {consumes.length > 0 && <ModuleRunner module={module} />}
     </aside>
   </div>;
 }
@@ -161,5 +163,59 @@ export function ModulePlace({ module }: { module: WorkspaceModule }) {
       <div><dt className="text-xs text-muted-foreground">{copy('consumesKinds')}</dt><dd>{list(module.blueprint.consumes)}</dd></div>
       <div><dt className="text-xs text-muted-foreground">{copy('producesKinds')}</dt><dd>{list(module.blueprint.produces)}</dd></div>
     </dl>}
+  </section>;
+}
+
+/** The connected MCP tool Jeeta calls with this module's waiting records; a person sets it. */
+export function ModuleRunner({ module }: { module: WorkspaceModule }) {
+  const copy = useFlowCopy();
+  const words = useKindWords();
+  const session = useSession();
+  const workspaceId = session.data?.current_workspace;
+  const canManage = currentMembership(session.data)?.workspace_status === 'active' && can(session.data, 'capabilities.manage');
+  const id = module.blueprint.id;
+  const graph = useFlowGraph();
+  const tools = useQuery({ queryKey: ['capabilities', workspaceId, 'tool_mcp'], queryFn: () => listCapabilities({ kind: 'tool_mcp' }), enabled: !!workspaceId && canManage });
+  const current = graph.data?.runners?.find(r => r.runner.module_id === id);
+  const live = (tools.data ?? []).filter(c => c.capability.status !== 'retired');
+  const [capability, setCapability] = useState(current?.capability_id ?? '');
+  const [tool, setTool] = useState(current?.runner.tool ?? '');
+  const [produces, setProduces] = useState(current?.runner.produces ?? '');
+  const [enabled, setEnabled] = useState(current?.runner.enabled ?? true);
+  const [args, setArgs] = useState(current ? JSON.stringify(current.runner.arguments, null, 2) : '');
+  const [argsBad, setArgsBad] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const client = useQueryClient();
+  const save = useMutation({
+    mutationFn: (parsed: Record<string, unknown> | undefined) => setFlowRunner({ capability_id: capability || live[0]?.capability.id || '', module_id: id, enabled, tool: tool.trim(), arguments: parsed, produces: produces || null }),
+    onSuccess: async () => { toast.success(copy('runnerSaved')); setEditing(false); await client.invalidateQueries({ queryKey: flowKey(workspaceId) }); },
+  });
+  if (!canManage) return null;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    let parsed: Record<string, unknown> | undefined;
+    if (args.trim()) {
+      try { const v: unknown = JSON.parse(args); if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('not an object'); parsed = v as Record<string, unknown>; }
+      catch { setArgsBad(true); return; }
+    }
+    setArgsBad(false);
+    save.mutate(parsed);
+  };
+  const outputs = module.blueprint.produces ?? [];
+  return <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-4">
+    <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-medium">{copy('runner')}</h3>{current && !editing && <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>{copy('edit')}</Button>}</div>
+    <p className="text-xs text-muted-foreground">{copy('runnerBody')}</p>
+    {current && !editing ? <p className="text-sm">{current.runner.enabled ? copy('runnerActive', current.runner.tool, current.name) : copy('runnerOff', current.runner.tool)}</p>
+      : <QueryState query={tools}>{tools.data && (live.length === 0 ? <Callout tone="info">{copy('runnerNoTool')}</Callout>
+        : <form onSubmit={submit} className="flex flex-col gap-3">
+          <FormField label={copy('runnerTool')} htmlFor="flow-runner-cap"><select id="flow-runner-cap" className={selectClass} value={capability || live[0]?.capability.id} onChange={event => setCapability(event.target.value)}>{live.map(c => <option key={c.capability.id} value={c.capability.id}>{c.capability.name}</option>)}</select></FormField>
+          <FormField label={copy('runnerToolName')} htmlFor="flow-runner-tool"><Input id="flow-runner-tool" value={tool} onChange={event => setTool(event.target.value)} required maxLength={128} autoComplete="off" /></FormField>
+          <FormField label={copy('runnerProduces')} htmlFor="flow-runner-produces"><select id="flow-runner-produces" className={selectClass} value={produces} onChange={event => setProduces(event.target.value)}><option value="">{copy('runnerNothing')}</option>{outputs.map(k => <option key={k} value={k}>{words.name(k)}</option>)}</select></FormField>
+          <FormField label={copy('runnerArgs')} htmlFor="flow-runner-args" hint={copy('runnerArgsHint')}><Textarea id="flow-runner-args" value={args} onChange={event => setArgs(event.target.value)} rows={4} className="font-mono text-xs" /></FormField>
+          {argsBad && <Callout tone="danger">{copy('runnerArgsBad')}</Callout>}
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={enabled} onCheckedChange={v => setEnabled(v === true)} />{copy('runnerOn')}</label>
+          <ErrorCallout error={save.error} />
+          <div className="flex gap-2"><Button type="submit" size="sm" loading={save.isPending} disabled={!tool.trim()}>{copy('save')}</Button>{current && <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>{copy('cancel')}</Button>}</div>
+        </form>)}</QueryState>}
   </section>;
 }
