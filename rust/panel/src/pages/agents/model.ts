@@ -179,7 +179,7 @@ export function groupCounts(agents: readonly Agent[]): Record<Group, number> {
 }
 
 // What an agent does, from its key's permissions, in the order a person reads them.
-export const DOES: [Permission[], 'doesContent' | 'doesMaterials' | 'doesSocial' | 'doesAds' | 'doesProspects' | 'doesOutreach' | 'doesDesign' | 'doesInbox' | 'doesCalls' | 'doesDevices' | 'doesBridge'][] = [
+export const DOES: [Permission[], 'doesContent' | 'doesMaterials' | 'doesSocial' | 'doesAds' | 'doesProspects' | 'doesOutreach' | 'doesDesign' | 'doesFlow' | 'doesInbox' | 'doesCalls' | 'doesDevices' | 'doesBridge'][] = [
   [['content.work'], 'doesContent'],
   [['materials.work'], 'doesMaterials'],
   [['social.work'], 'doesSocial'],
@@ -187,6 +187,7 @@ export const DOES: [Permission[], 'doesContent' | 'doesMaterials' | 'doesSocial'
   [['prospects.work'], 'doesProspects'],
   [['outreach.work'], 'doesOutreach'],
   [['design.work'], 'doesDesign'],
+  [['flow.work'], 'doesFlow'],
   [['inbox.work'], 'doesInbox'],
   [['calls.work'], 'doesCalls'],
   [['devices.work'], 'doesDevices'],

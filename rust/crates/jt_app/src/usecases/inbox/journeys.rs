@@ -272,11 +272,32 @@ pub async fn report(
         duplicate: false,
     };
     let kind = event.kind.clone();
+    let event_key = event.idempotency_key.clone();
     r.journeys().apply_transition(id, transition, event).await?;
     apply_effects(r.as_mut(), &journey, &out.effects).await?;
     // A meeting, a win or a loss stops the person's outreach sequence (spec
     // 2026-10-30-leads-pool-outreach-design.md D16).
     crate::usecases::outreach::hooks::on_journey_event(r.as_mut(), ctx, id, &kind).await?;
+    // A won sale flows on to the workspace's own modules that consume sales (`usecases::flow`).
+    if let JourneyEventKind::Won {
+        product,
+        amount_minor,
+        currency,
+    } = &kind
+    {
+        crate::usecases::flow::put_builtin(
+            r.as_mut(),
+            ctx,
+            "inbox",
+            crate::usecases::flow::kind::SALE,
+            &format!("journey:{id}:won:{}", event_key),
+            &format!("{product} · {}.{:02} {currency}", amount_minor / 100, amount_minor % 100),
+            "",
+            Some("/inbox".into()),
+            json!({"product":product,"amount_minor":amount_minor,"currency":currency,"journey_id":id,"person_id":person}),
+        )
+        .await?;
+    }
     // Only status/effect metadata, never product, customer content or identity values.
     record(r.as_mut(), ctx, "inbox.event.reported", "journey", id, json!({"kind":input.kind,"from":journey.status,"to":out.transition.as_ref().map(Transition::to)})).await?;
     crate::usecases::distribution::touch(r.as_mut(), ctx, id).await?;

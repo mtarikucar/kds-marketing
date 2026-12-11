@@ -1,0 +1,342 @@
+//! `flow_records` and `flow_receipts` (migration `0069_flow_records`): the module graph's shared
+//! records and their consumers' marks. The tables' checks and the receipts' composite foreign key
+//! hold the rules of `jt_app::ports::flow`; a write that breaks one, or marks a record of no row
+//! of the workspace, is `INTERNAL`. A taken id, request key or receipt is `CONFLICT`.
+
+use async_trait::async_trait;
+use jt_app::error::AppError;
+use jt_app::ports::flow::{
+    FlowReceiptRow, FlowRecordRow, FlowRepo, FromProducers, MAX_FLOW_PAGE, ReceiptOutcome,
+    WaitingCount, receipt_row_valid, record_row_valid,
+};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use super::{map_sqlx, stored};
+use crate::uow::PgTenantRepos;
+
+const RECORD_COLUMNS: &str = "r.id, r.kind, r.producer, r.title, r.summary, r.link, r.data, \
+                              r.inputs, r.request_key, r.created_by, r.created_at";
+
+fn decode<T: DeserializeOwned>(v: Value, column: &str) -> Result<T, AppError> {
+    serde_json::from_value(v).map_err(|_| AppError::internal(format!("invalid stored {column}")))
+}
+
+fn encode<T: Serialize>(v: &T, what: &str) -> Result<Value, AppError> {
+    serde_json::to_value(v).map_err(|_| AppError::internal(format!("cannot encode {what}")))
+}
+
+fn invalid() -> AppError {
+    AppError::internal("invalid flow row")
+}
+
+/// `INTERNAL` for a write a check or a foreign key refused, `CONFLICT` for a taken key; any other
+/// failure as `map_sqlx` maps it.
+fn refused(e: sqlx::Error, what: &str) -> AppError {
+    let code = e
+        .as_database_error()
+        .and_then(|d| d.code())
+        .map(|c| c.into_owned());
+    match code.as_deref() {
+        Some("23503") => AppError::internal("a flow receipt names a record that does not exist"),
+        Some("23514") => invalid(),
+        _ => map_sqlx(e, what),
+    }
+}
+
+fn page(limit: u32) -> i64 {
+    i64::from(limit.clamp(1, MAX_FLOW_PAGE))
+}
+
+#[derive(sqlx::FromRow)]
+struct RecordRecord {
+    id: Uuid,
+    kind: String,
+    producer: String,
+    title: String,
+    summary: String,
+    link: Option<String>,
+    data: Value,
+    inputs: Value,
+    request_key: String,
+    created_by: Value,
+    created_at: OffsetDateTime,
+}
+
+impl RecordRecord {
+    fn into_row(self) -> Result<FlowRecordRow, AppError> {
+        Ok(FlowRecordRow {
+            id: self.id,
+            kind: self.kind,
+            producer: self.producer,
+            title: self.title,
+            summary: self.summary,
+            link: self.link,
+            data: self.data,
+            inputs: decode(self.inputs, "flow_records.inputs")?,
+            request_key: self.request_key,
+            created_by: decode(self.created_by, "flow_records.created_by")?,
+            created_at: self.created_at,
+        })
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct ReceiptRecord {
+    record_id: Uuid,
+    consumer: String,
+    outcome: String,
+    note: String,
+    acked_by: Value,
+    acked_at: OffsetDateTime,
+}
+
+impl ReceiptRecord {
+    fn into_row(self) -> Result<FlowReceiptRow, AppError> {
+        Ok(FlowReceiptRow {
+            record_id: self.record_id,
+            consumer: self.consumer,
+            outcome: stored(
+                ReceiptOutcome::parse(&self.outcome),
+                "flow_receipts.outcome",
+            )?,
+            note: self.note,
+            acked_by: decode(self.acked_by, "flow_receipts.acked_by")?,
+            acked_at: self.acked_at,
+        })
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct ReceivedRecord {
+    #[sqlx(flatten)]
+    record: RecordRecord,
+    #[sqlx(rename = "c_consumer")]
+    consumer: String,
+    outcome: String,
+    note: String,
+    acked_by: Value,
+    acked_at: OffsetDateTime,
+}
+
+/// The producer filter of an inbox query: `($4::text[] is null or producer = any($4))`.
+fn producers(from: FromProducers<'_>) -> Option<Vec<String>> {
+    match from {
+        FromProducers::Any => None,
+        FromProducers::Only(p) => Some(p.to_vec()),
+    }
+}
+
+const WAITING: &str = "from flow_records r where r.workspace_id = $1 and r.kind = any($3) \
+                       and r.producer <> $2 and ($4::text[] is null or r.producer = any($4)) \
+                       and not exists (select 1 from flow_receipts c where c.workspace_id = \
+                       r.workspace_id and c.record_id = r.id and c.consumer = $2)";
+
+#[async_trait]
+impl FlowRepo for PgTenantRepos {
+    async fn insert_record(&mut self, row: &FlowRecordRow) -> Result<(), AppError> {
+        if !record_row_valid(row) {
+            return Err(invalid());
+        }
+        sqlx::query(
+            "insert into flow_records (workspace_id, id, kind, producer, title, summary, link, \
+             data, inputs, request_key, created_by, created_at) \
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(row.id)
+        .bind(&row.kind)
+        .bind(&row.producer)
+        .bind(&row.title)
+        .bind(&row.summary)
+        .bind(&row.link)
+        .bind(&row.data)
+        .bind(encode(&row.inputs, "flow record inputs")?)
+        .bind(&row.request_key)
+        .bind(encode(&row.created_by, "flow record actor")?)
+        .bind(row.created_at)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| refused(e, "create flow record"))?;
+        Ok(())
+    }
+
+    async fn find_record(&mut self, id: Uuid) -> Result<Option<FlowRecordRow>, AppError> {
+        let sql = format!(
+            "select {RECORD_COLUMNS} from flow_records r where r.workspace_id = $1 and r.id = $2"
+        );
+        let row: Option<RecordRecord> = sqlx::query_as(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(id)
+            .fetch_optional(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "read flow record"))?;
+        row.map(RecordRecord::into_row).transpose()
+    }
+
+    async fn find_by_request(
+        &mut self,
+        producer: &str,
+        request_key: &str,
+    ) -> Result<Option<FlowRecordRow>, AppError> {
+        let sql = format!(
+            "select {RECORD_COLUMNS} from flow_records r where r.workspace_id = $1 \
+             and r.producer = $2 and r.request_key = $3"
+        );
+        let row: Option<RecordRecord> = sqlx::query_as(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(producer)
+            .bind(request_key)
+            .fetch_optional(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "read flow record"))?;
+        row.map(RecordRecord::into_row).transpose()
+    }
+
+    async fn inbox(
+        &mut self,
+        consumer: &str,
+        kinds: &[String],
+        from: FromProducers<'_>,
+        limit: u32,
+    ) -> Result<Vec<FlowRecordRow>, AppError> {
+        if kinds.is_empty() {
+            return Ok(Vec::new());
+        }
+        let sql = format!("select {RECORD_COLUMNS} {WAITING} order by r.created_at, r.id limit $5");
+        let rows: Vec<RecordRecord> = sqlx::query_as(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(consumer)
+            .bind(kinds)
+            .bind(producers(from))
+            .bind(page(limit))
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "list flow inbox"))?;
+        rows.into_iter().map(RecordRecord::into_row).collect()
+    }
+
+    async fn waiting_counts(
+        &mut self,
+        consumer: &str,
+        kinds: &[String],
+        from: FromProducers<'_>,
+    ) -> Result<Vec<WaitingCount>, AppError> {
+        if kinds.is_empty() {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "select r.producer, r.kind, count(*) as n {WAITING} \
+             group by r.producer, r.kind order by r.producer, r.kind"
+        );
+        let rows: Vec<(String, String, i64)> = sqlx::query_as(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(consumer)
+            .bind(kinds)
+            .bind(producers(from))
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "count flow inbox"))?;
+        Ok(rows
+            .into_iter()
+            .map(|(producer, kind, n)| WaitingCount {
+                producer,
+                kind,
+                count: u64::try_from(n).unwrap_or(0),
+            })
+            .collect())
+    }
+
+    async fn produced(
+        &mut self,
+        producer: &str,
+        limit: u32,
+    ) -> Result<Vec<FlowRecordRow>, AppError> {
+        let sql = format!(
+            "select {RECORD_COLUMNS} from flow_records r where r.workspace_id = $1 \
+             and r.producer = $2 order by r.created_at desc, r.id limit $3"
+        );
+        let rows: Vec<RecordRecord> = sqlx::query_as(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(producer)
+            .bind(page(limit))
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "list flow records"))?;
+        rows.into_iter().map(RecordRecord::into_row).collect()
+    }
+
+    async fn received(
+        &mut self,
+        consumer: &str,
+        limit: u32,
+    ) -> Result<Vec<(FlowRecordRow, FlowReceiptRow)>, AppError> {
+        let sql = format!(
+            "select {RECORD_COLUMNS}, c.consumer as c_consumer, c.outcome, c.note, c.acked_by, \
+             c.acked_at from flow_receipts c join flow_records r on r.workspace_id = \
+             c.workspace_id and r.id = c.record_id where c.workspace_id = $1 and c.consumer = $2 \
+             order by c.acked_at desc, r.id limit $3"
+        );
+        let rows: Vec<ReceivedRecord> = sqlx::query_as(&sql)
+            .bind(self.workspace_id().as_uuid())
+            .bind(consumer)
+            .bind(page(limit))
+            .fetch_all(self.tx.conn())
+            .await
+            .map_err(|e| map_sqlx(e, "list flow receipts"))?;
+        rows.into_iter()
+            .map(|r| {
+                let record_id = r.record.id;
+                Ok((
+                    r.record.into_row()?,
+                    ReceiptRecord {
+                        record_id,
+                        consumer: r.consumer,
+                        outcome: r.outcome,
+                        note: r.note,
+                        acked_by: r.acked_by,
+                        acked_at: r.acked_at,
+                    }
+                    .into_row()?,
+                ))
+            })
+            .collect()
+    }
+
+    async fn receipts(&mut self, record_id: Uuid) -> Result<Vec<FlowReceiptRow>, AppError> {
+        let rows: Vec<ReceiptRecord> = sqlx::query_as(
+            "select record_id, consumer, outcome, note, acked_by, acked_at from flow_receipts \
+             where workspace_id = $1 and record_id = $2 order by acked_at, consumer",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(record_id)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "list flow receipts"))?;
+        rows.into_iter().map(ReceiptRecord::into_row).collect()
+    }
+
+    async fn insert_receipt(&mut self, row: &FlowReceiptRow) -> Result<(), AppError> {
+        if !receipt_row_valid(row) {
+            return Err(invalid());
+        }
+        sqlx::query(
+            "insert into flow_receipts (workspace_id, record_id, consumer, outcome, note, \
+             acked_by, acked_at) values ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(row.record_id)
+        .bind(&row.consumer)
+        .bind(row.outcome.key())
+        .bind(&row.note)
+        .bind(encode(&row.acked_by, "flow receipt actor")?)
+        .bind(row.acked_at)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| refused(e, "mark flow record"))?;
+        Ok(())
+    }
+}

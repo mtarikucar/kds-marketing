@@ -166,6 +166,8 @@ fn custom(id: &str) -> InstallInput {
             requirements: vec![],
             workflow: vec!["Review the brief".into()],
             builtin: false,
+            consumes: vec![],
+            produces: vec![],
         }),
     }
 }

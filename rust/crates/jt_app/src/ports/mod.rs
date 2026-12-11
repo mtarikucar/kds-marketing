@@ -33,6 +33,7 @@ pub mod devices;
 pub mod distribution;
 pub mod draft_model;
 pub mod files;
+pub mod flow;
 pub mod inbox;
 pub mod knowledge;
 pub mod mail_files;
@@ -1872,6 +1873,9 @@ pub trait TenantRepos: Send + Sync {
     /// The design module's parts, versions, files and work orders (`ports::designs`,
     /// `0067_designs`).
     fn designs(&mut self) -> &mut dyn crate::ports::designs::DesignRepo;
+    /// The module graph's shared records and their consumers' marks (`ports::flow`,
+    /// `0069_flow_records`).
+    fn flow(&mut self) -> &mut dyn crate::ports::flow::FlowRepo;
 
     fn consents(&mut self) -> &mut dyn ConsentRepo;
     fn suppressions(&mut self) -> &mut dyn SuppressionRepo;

@@ -88,6 +88,10 @@ pub enum Permission {
     /// version to the workshop.
     #[serde(rename = "design.work")]
     DesignWork,
+    /// Work the module graph's shared records: put down what a module produced and mark what a
+    /// module consumed (`usecases::flow`).
+    #[serde(rename = "flow.work")]
+    FlowWork,
 }
 
 const ALL_PERMISSIONS: &[Permission] = &[
@@ -116,6 +120,7 @@ const ALL_PERMISSIONS: &[Permission] = &[
     Permission::OutreachWork,
     Permission::OutreachManage,
     Permission::DesignWork,
+    Permission::FlowWork,
 ];
 
 impl Permission {
@@ -139,6 +144,7 @@ impl Permission {
             Permission::OutreachWork => "outreach.work",
             Permission::OutreachManage => "outreach.manage",
             Permission::DesignWork => "design.work",
+            Permission::FlowWork => "flow.work",
             Permission::WorkspaceRead => "workspace.read",
             Permission::TeamManage => "team.manage",
             Permission::ApiKeysManage => "api_keys.manage",

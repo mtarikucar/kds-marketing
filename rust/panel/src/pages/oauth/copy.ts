@@ -89,6 +89,7 @@ const PERMISSION_TR: Record<Permission, string> = {
   'outreach.work': 'E-posta kampanyaları yazıp başlatabilir.',
   'outreach.manage': 'E-posta kampanyalarını onaylayabilir, iptal edebilir ve gönderim ayarlarını değiştirebilir.',
   'design.work': 'Tasarımları kaydedebilir, dosyalarını yükleyebilir ve atölyeye gönderebilir.',
+  'flow.work': 'Modüller arasında akan kayıtları bırakabilir ve işlendi diye işaretleyebilir.',
 };
 
 const PERMISSION_EN: Record<Permission, string> = {
@@ -117,6 +118,7 @@ const PERMISSION_EN: Record<Permission, string> = {
   'outreach.work': 'Write and launch email campaigns.',
   'outreach.manage': 'Approve and cancel email campaigns and change the sending settings.',
   'design.work': 'Record designs, upload their files and send them to the workshop.',
+  'flow.work': 'Put down the records that flow between modules and mark them handled.',
 };
 
 export type ConsentCopyKey = keyof typeof tr;

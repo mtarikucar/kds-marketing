@@ -514,7 +514,8 @@
     "workGroup": "Customer work",
     "growthGroup": "Planning",
     "workspaceGroup": "Workspace",
-    "knowledge": "Knowledge base"
+    "knowledge": "Knowledge base",
+    "flow": "Flow"
   },
   "shell": {
     "workspace": "Workspace",
@@ -617,6 +618,9 @@
     },
     "design": {
       "work": "Work on designs: recording, uploading files, sending to the workshop"
+    },
+    "flow": {
+      "work": "Move records between modules: put them down and mark them handled"
     }
   },
   "roleNames": {
@@ -5677,6 +5681,22 @@
       "proposals": {
         "title": "Agent suggestions",
         "body": "See something new the agent learned and add it or skip it."
+      }
+    },
+    "flow": {
+      "name": "Flow",
+      "purpose": "See how your modules feed each other.",
+      "map": {
+        "title": "Module map",
+        "body": "Each arrow shows what one module produces going to another."
+      },
+      "side": {
+        "title": "The module you picked",
+        "body": "See what it takes, what it produces and what waits."
+      },
+      "add": {
+        "title": "Your own module",
+        "body": "Add your own module or a tool you connected to the flow."
       }
     },
     "inbox": {

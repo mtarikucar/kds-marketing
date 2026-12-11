@@ -22,6 +22,7 @@ import {
   Plug,
   Users,
   Wallet,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -75,6 +76,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   const core: NavItem[] = [
     { to: '/', label: t('nav.home'), Icon: Home },
     { to: '/knowledge', label: t('nav.knowledge'), Icon: BookOpen },
+    { to: '/flow', label: t('nav.flow'), Icon: Workflow },
   ];
   const management: NavItem[] = [
     { to: '/budget', label: t('nav.budget'), Icon: Wallet },

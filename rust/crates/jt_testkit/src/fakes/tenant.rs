@@ -156,6 +156,10 @@ impl TenantRepos for MemTenant {
         self
     }
 
+    fn flow(&mut self) -> &mut dyn jt_app::ports::flow::FlowRepo {
+        self
+    }
+
     fn consents(&mut self) -> &mut dyn jt_app::ports::inbox::ConsentRepo {
         self
     }

@@ -22,6 +22,7 @@ pub mod device_bridge;
 pub mod devices;
 pub mod distribution;
 pub mod events;
+pub mod flow;
 pub mod groups;
 pub mod inbox;
 pub mod knowledge;
@@ -415,6 +416,10 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/designs/{key}/files"),
     ("GET", "/api/design-files/{file_id}"),
     ("POST", "/api/designs/{key}/send"),
+    ("GET", "/api/flow"),
+    ("GET", "/api/flow/modules/{module_id}/records"),
+    ("POST", "/api/flow/records"),
+    ("POST", "/api/flow/receipts"),
     ("GET", "/api/distribution"),
     ("PUT", "/api/distribution/rules"),
     ("PUT", "/api/distribution/reps/{user_id}"),
@@ -2240,6 +2245,15 @@ pub fn api_routes() -> Vec<ApiRoute> {
             design::file,
         ),
         api_route("POST", "/designs/{key}/send", "design.send", design::send),
+        api_route("GET", "/flow", "flow.graph", flow::graph),
+        api_route(
+            "GET",
+            "/flow/modules/{module_id}/records",
+            "flow.records",
+            flow::records,
+        ),
+        api_route("POST", "/flow/records", "flow.emit", flow::emit),
+        api_route("POST", "/flow/receipts", "flow.ack", flow::ack),
         api_route(
             "GET",
             "/distribution",

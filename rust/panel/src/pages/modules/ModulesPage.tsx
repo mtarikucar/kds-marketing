@@ -16,9 +16,12 @@ import { FormField } from './FormField';
 import { RequirementPicker } from './RequirementPicker';
 import { ActivationNotice } from './ActivationNotice';
 import { TourHere, pageShown } from '@/tour/TourProvider';
+import { KindPicker } from '@/pages/flow/KindPicker';
+import { useFlowCopy } from '@/pages/flow/copy';
 
-function BlueprintDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function BlueprintDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const copy = useModuleCopy();
+  const flowCopy = useFlowCopy();
   const workspaceId = useSession().data?.current_workspace;
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -30,6 +33,8 @@ function BlueprintDialog({ open, onClose }: { open: boolean; onClose: () => void
   const [description, setDescription] = useState('');
   const [workflow, setWorkflow] = useState('');
   const [requirements, setRequirements] = useState<string[]>([]);
+  const [consumes, setConsumes] = useState<string[]>([]);
+  const [produces, setProduces] = useState<string[]>([]);
   const [version, setVersion] = useState('1.0.0');
   const [fileError, setFileError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -46,12 +51,12 @@ function BlueprintDialog({ open, onClose }: { open: boolean; onClose: () => void
     try {
       const parsed = parseBlueprint(JSON.parse(await selected.text()));
       if (!parsed) throw new Error('invalid');
-      setId(parsed.id); setIdEdited(true); setName(parsed.name); setDescription(parsed.description); setWorkflow(parsed.workflow.join('\n')); setRequirements(parsed.requirements); setVersion(parsed.version);
+      setId(parsed.id); setIdEdited(true); setName(parsed.name); setDescription(parsed.description); setWorkflow(parsed.workflow.join('\n')); setRequirements(parsed.requirements); setConsumes(parsed.consumes ?? []); setProduces(parsed.produces ?? []); setVersion(parsed.version);
     } catch { setFileError(copy('invalidFile')); }
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const blueprint = parseBlueprint({ id, name, description, version, requirements, workflow: lines(workflow) });
+    const blueprint = parseBlueprint({ id, name, description, version, requirements, workflow: lines(workflow), consumes, produces });
     if (!blueprint) { setFileError(copy('invalidDefinition')); return; }
     setFileError(null); mutation.mutate({ blueprint, workspaceId });
   };
@@ -62,6 +67,10 @@ function BlueprintDialog({ open, onClose }: { open: boolean; onClose: () => void
       <FormField label={copy('name')} htmlFor="blueprint-name"><Input id="blueprint-name" value={name} onChange={event => { const name = event.target.value; setName(name); if (!idEdited) { const slug = name.toLocaleLowerCase('tr').replace(/ı/g, 'i').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64); setId(/^[a-z]/.test(slug) ? (slug.length > 1 ? slug : `${slug}-module`) : ''); } }} required maxLength={120} autoComplete="off" /></FormField>
       <FormField label={copy('id')} htmlFor="blueprint-id"><Input id="blueprint-id" value={id} onChange={event => { setIdEdited(true); setId(event.target.value); }} required pattern="[a-z][a-z0-9_-]{1,63}" maxLength={64} placeholder="my-workflow" autoComplete="off" className="font-mono" /></FormField>
       <FormField label={copy('description')} htmlFor="blueprint-description"><Textarea id="blueprint-description" value={description} onChange={event => setDescription(event.target.value)} maxLength={2000} rows={2} /></FormField>
+      <div className="flex min-w-0 flex-col gap-4 rounded-lg border border-border p-4"><p className="text-sm font-medium">{flowCopy('declares')}</p>
+        <KindPicker label={flowCopy('consumesHint')} value={consumes} onChange={setConsumes} />
+        <KindPicker label={flowCopy('producesHint')} value={produces} onChange={setProduces} />
+      </div>
       <details className="rounded-lg border border-border p-4"><summary className="cursor-pointer text-sm font-medium">{copy('workflow')} · {copy('requirements')}</summary><div className="mt-4 flex flex-col gap-4">
         <FormField label={copy('workflow')} htmlFor="blueprint-workflow" hint={copy('workflowHint')}><Textarea id="blueprint-workflow" value={workflow} onChange={event => setWorkflow(event.target.value)} rows={3} maxLength={25000} /></FormField>
         <fieldset className="flex min-w-0 flex-col gap-2"><legend className="mb-1 text-sm font-medium">{copy('requirements')}</legend><RequirementPicker value={requirements} onChange={setRequirements} /></fieldset>

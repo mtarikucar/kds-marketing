@@ -50,6 +50,8 @@ fn blueprint() -> Blueprint {
         requirements: vec!["workshop-cad".into()],
         workflow: vec!["Çizimi incele".into()],
         builtin: false,
+        consumes: vec![],
+        produces: vec![],
     }
 }
 #[tokio::test]

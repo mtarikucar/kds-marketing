@@ -651,6 +651,13 @@ pub static CATALOG: &[UseCase] = &[
     twin("design.file_upload", Exempt, "jeeta.design.file_upload", ("POST", "/api/designs/{key}/files"), Write),
     panel_only("design.file", Exempt, ("GET", "/api/design-files/{file_id}"), Read),
     twin("design.send", Exempt, "jeeta.design.send", ("POST", "/api/designs/{key}/send"), Write),
+    // The module graph (`usecases::flow`): the map of what each module consumes and produces,
+    // and the shared records a workspace's own modules take and put down. No approved strategy is
+    // needed: the graph is any module's, marketing or not.
+    twin("flow.graph", Exempt, "jeeta.flow.graph", ("GET", "/api/flow"), Read),
+    twin("flow.records", Exempt, "jeeta.flow.records", ("GET", "/api/flow/modules/{module_id}/records"), Read),
+    twin("flow.emit", Exempt, "jeeta.flow.emit", ("POST", "/api/flow/records"), Write),
+    twin("flow.ack", Exempt, "jeeta.flow.ack", ("POST", "/api/flow/receipts"), Write),
     // Lead distribution (leads spec §3.9): rules, rep profiles and the assignment log, for
     // `inbox.work` (`inbox.manage` for the rules, another member's profile and the backfill).
     twin("distribution.get", GateMode::Gated, "jeeta.distribution.get", ("GET", "/api/distribution"), Read),

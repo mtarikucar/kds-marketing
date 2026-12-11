@@ -48,8 +48,8 @@ const TABLES_AFTER_CONNECTORS: i64 = 23;
 /// log, runs, models and model settings of `0058_content_studio`; and the MCP endpoint's OAuth
 /// requests, grants, codes and tokens of `0064_mcp_oauth`; and the design module's parts,
 /// versions, files and work orders of `0067_designs`; and the password reset links of
-/// `0068_password_resets`.
-const TABLES_AFTER_ALL: i64 = 130;
+/// `0068_password_resets`; and the module graph's records and receipts of `0069_flow_records`.
+const TABLES_AFTER_ALL: i64 = 132;
 
 /// The tables before `0028_mail_files` adds `mail_files`.
 const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
@@ -57,8 +57,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0068_password_resets`.
-const MIGRATIONS: i64 = 68;
+/// Migrations `0001_foundation` through `0069_flow_records`.
+const MIGRATIONS: i64 = 69;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -276,6 +276,7 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0069_flow_records",
         "0068_password_resets",
         "0067_designs",
         "0066_tiktok_direct_messages",
@@ -1421,6 +1422,7 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0066_tiktok_direct_messages.up.sql"),
         include_str!("../../../../migrations/0067_designs.up.sql"),
         include_str!("../../../../migrations/0068_password_resets.up.sql"),
+        include_str!("../../../../migrations/0069_flow_records.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1458,6 +1460,7 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0069_flow_records.down.sql"),
         include_str!("../../../../migrations/0068_password_resets.down.sql"),
         include_str!("../../../../migrations/0067_designs.down.sql"),
         include_str!("../../../../migrations/0066_tiktok_direct_messages.down.sql"),
@@ -2933,6 +2936,7 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "module graph 0069", "0069_flow_records").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -4923,6 +4927,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "module graph 0069", "0069_flow_records").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -4967,7 +4972,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 7);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 8);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<(Uuid, String)> = sqlx::query_as(
         "select id, kind from message_media where workspace_id = $1 order by position",
@@ -5070,6 +5075,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "module graph 0069", "0069_flow_records").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5107,7 +5113,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 6);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 7);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<Uuid> = sqlx::query_scalar(
         "select id from message_media where workspace_id = $1 order by position",
@@ -5190,6 +5196,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "module graph 0069", "0069_flow_records").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5220,7 +5227,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 5);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 6);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: i64 = sqlx::query_scalar("select count(*) from mail_files where workspace_id = $1")
         .bind(f.ws.as_uuid())
@@ -5311,6 +5318,7 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "module graph 0069", "0069_flow_records").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5335,9 +5343,9 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
     .await;
     going_back_as_documented(&db.pool, &docs, "MCP OAuth 0064", "0064_mcp_oauth").await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 5);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 6);
     // The MCP endpoint's four tables and, before them, the design module's four.
-    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 9);
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 11);
     let mut t = uow.tenant(ws).await.unwrap();
     let keys = t.api_keys().list().await.unwrap();
     drop(t);
@@ -5398,6 +5406,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "module graph 0069", "0069_flow_records").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5421,7 +5430,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 4);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 5);
     for index in INDEXES {
         assert!(!index_exists(&db.pool, index).await, "{index}");
     }
@@ -5905,6 +5914,7 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "module graph 0069", "0069_flow_records").await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5913,8 +5923,8 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
     )
     .await;
     going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 2);
-    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 5);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 3);
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 7);
     let newest: i64 = sqlx::query_scalar("select max(version) from _sqlx_migrations")
         .fetch_one(&db.pool)
         .await
@@ -5926,8 +5936,70 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
     assert_eq!(applied_count(&db.pool).await, MIGRATIONS);
     assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL);
     assert_eq!(rows().await, 0);
+    // 0069 runs again after it and gives `flow.work` too.
     assert_eq!(
         role_permissions(&db.pool, owner).await,
-        as_strings(&granted)
+        as_strings(&[&granted[..], &["flow.work"]].concat())
     );
+}
+
+/// `0069_flow_records` adds the module graph's records and receipts, each table with its one
+/// tenant policy and forced row-level security, and gives `flow.work` to the system owner and
+/// manager once. Its up repeats; its down drops both tables and takes the key off the system
+/// roles only, and repeats too.
+#[tokio::test]
+async fn flow_records_migration_is_repeatable_and_grants_only_the_system_owner_and_manager() {
+    let db = TestDb::new().await; // already migrated up, 0069 included
+    let dir = migrations_dir();
+    let up = std::fs::read_to_string(dir.join("0069_flow_records.up.sql")).unwrap();
+    let down = std::fs::read_to_string(dir.join("0069_flow_records.down.sql")).unwrap();
+    let (ws, _user) = db.seed_workspace("flow").await;
+    let system = |key: &'static str| {
+        let pool = db.pool.clone();
+        async move {
+            let mut tx = PlatformTx::begin(&pool).await.unwrap();
+            let p: Vec<String> = sqlx::query_scalar(
+                "select permissions from roles where workspace_id = $1 and is_system and key = $2",
+            )
+            .bind(ws.as_uuid())
+            .bind(key)
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            p
+        }
+    };
+    let count = |p: &[String]| p.iter().filter(|k| *k == "flow.work").count();
+    for _ in 0..2 {
+        sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
+        assert_eq!(count(&system("owner").await), 1);
+        assert_eq!(count(&system("manager").await), 1);
+        assert_eq!(count(&system("rep").await), 0);
+        assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL);
+    }
+    for (table, policy) in [
+        ("flow_records", "flow_records_ws"),
+        ("flow_receipts", "flow_receipts_ws"),
+    ] {
+        let (forced, policies): (bool, i64) = sqlx::query_as(
+            "select c.relrowsecurity and c.relforcerowsecurity, \
+             (select count(*) from pg_policies p where p.tablename = c.relname and p.policyname = $2) \
+             from pg_class c where c.relname = $1",
+        )
+        .bind(table)
+        .bind(policy)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert!(forced, "{table}");
+        assert_eq!(policies, 1, "{table}");
+    }
+    for _ in 0..2 {
+        sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
+        assert_eq!(count(&system("owner").await), 0);
+        assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 2);
+    }
+    sqlx::raw_sql(&up).execute(&db.pool).await.unwrap();
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL);
 }

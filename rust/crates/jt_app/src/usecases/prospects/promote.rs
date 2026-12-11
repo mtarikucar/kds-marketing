@@ -333,6 +333,32 @@ async fn promote_in(
         }),
     )
     .await?;
+    // The promoted lead flows on to the workspace's own modules that consume leads
+    // (`usecases::flow`); the inbox takes it by its own path.
+    crate::usecases::flow::put_builtin(
+        r,
+        ctx,
+        "prospects",
+        crate::usecases::flow::kind::LEAD,
+        &format!("prospect:{}:promoted", p.id),
+        &p.business_name,
+        &[p.sector.as_deref(), p.city.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · "),
+        Some(format!("/prospects/{}", p.id)),
+        json!({
+            "prospect_id": p.id,
+            "person_id": person.id,
+            "journey_id": journey.id,
+            "name": p.business_name,
+            "sector": p.sector,
+            "city": p.city,
+            "score": score,
+        }),
+    )
+    .await?;
     let owner_id = r.journeys().get(journey.id).await?.and_then(|j| j.owner);
     Ok(Step::Done(PromoteOutcome::Promoted {
         prospect_id: id,

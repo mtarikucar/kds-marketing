@@ -230,6 +230,7 @@ async fn create_refuses_bad_input_with_structured_errors() {
             "outreach.work",
             "outreach.manage",
             "design.work",
+            "flow.work",
         ])
     );
 }

@@ -20,7 +20,7 @@ const tr = {
   open: '{name}: ayrıntıları aç',
   // What an agent does, from its key's permissions.
   doesContent: 'içerik hazırlar', doesMaterials: 'dosyaları inceleyip etiketler', doesSocial: 'paylaşımları planlar',
-  doesAds: 'reklamları yürütür', doesProspects: 'aday araştırır', doesOutreach: 'adaylara yazar', doesDesign: 'parça tasarlar',
+  doesAds: 'reklamları yürütür', doesProspects: 'aday araştırır', doesOutreach: 'adaylara yazar', doesDesign: 'parça tasarlar', doesFlow: 'modüller arasında kayıt taşır',
   doesInbox: 'gelen mesajları yanıtlar', doesCalls: 'aramaları yürütür', doesDevices: 'telefondan mesaj gönderir',
   doesBridge: 'santral ya da telefon köprüsü olarak çalışır',
   doesMore: '{n} iş daha yapar', and: 've',
@@ -134,7 +134,7 @@ const en: typeof tr = {
   revokedGroup: 'Revoked ({n})',
   open: '{name}: open details',
   doesContent: 'prepares content', doesMaterials: 'reviews and tags files', doesSocial: 'plans posts',
-  doesAds: 'runs ads', doesProspects: 'researches prospects', doesOutreach: 'writes to prospects', doesDesign: 'designs parts',
+  doesAds: 'runs ads', doesProspects: 'researches prospects', doesOutreach: 'writes to prospects', doesDesign: 'designs parts', doesFlow: 'moves records between modules',
   doesInbox: 'answers incoming messages', doesCalls: 'runs calls', doesDevices: 'sends messages from a phone',
   doesBridge: 'works as a phone or PBX bridge',
   doesMore: 'does {n} more things', and: 'and',

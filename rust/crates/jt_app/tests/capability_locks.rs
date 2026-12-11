@@ -186,6 +186,9 @@ impl TenantRepos for SpyTenant {
     fn designs(&mut self) -> &mut dyn jt_app::ports::designs::DesignRepo {
         self.inner.designs()
     }
+    fn flow(&mut self) -> &mut dyn jt_app::ports::flow::FlowRepo {
+        self.inner.flow()
+    }
 
     fn consents(&mut self) -> &mut dyn jt_app::ports::inbox::ConsentRepo {
         self.inner.consents()

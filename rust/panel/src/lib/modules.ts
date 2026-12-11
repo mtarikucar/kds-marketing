@@ -42,13 +42,13 @@ export function moduleReady(data: ModulesOut | undefined, id: string): boolean {
 export function lines(value: string): string[] { return value.split('\n').map(line => line.trim()).filter(Boolean); }
 /** Export only portable definitions. Workspace IDs, credentials and agent assignments never travel. */
 export function portableBlueprint(blueprint: Blueprint): Omit<Blueprint, 'builtin'> {
-  const { id, name, description, version, requirements, workflow } = blueprint;
-  return { id, name, description, version, requirements, workflow };
+  const { id, name, description, version, requirements, workflow, consumes, produces } = blueprint;
+  return { id, name, description, version, requirements, workflow, ...(consumes?.length ? { consumes } : {}), ...(produces?.length ? { produces } : {}) };
 }
 export function parseBlueprint(value: unknown): Blueprint | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
-  const allowed = new Set(['id', 'name', 'description', 'version', 'requirements', 'workflow']);
+  const allowed = new Set(['id', 'name', 'description', 'version', 'requirements', 'workflow', 'consumes', 'produces']);
   if (Object.keys(v).some(key => !allowed.has(key))) return null;
   if (typeof v.id !== 'string' || !/^[a-z][a-z0-9_-]{1,63}$/.test(v.id)) return null;
   if (typeof v.name !== 'string' || !v.name.trim() || v.name.length > 120) return null;
@@ -58,8 +58,16 @@ export function parseBlueprint(value: unknown): Blueprint | null {
     const a = v[key];
     if (!Array.isArray(a) || a.length > 50 || a.some(x => typeof x !== 'string' || !x.trim() || x.length > 500)) return null;
   }
+  const kinds: Record<'consumes' | 'produces', string[]> = { consumes: [], produces: [] };
+  for (const key of ['consumes', 'produces'] as const) {
+    const a = v[key];
+    if (a === undefined) continue;
+    if (!Array.isArray(a) || a.length > 13 || a.some(x => typeof x !== 'string' || !/^[a-z][a-z_]{1,31}$/.test(x)) || new Set(a).size !== a.length) return null;
+    kinds[key] = a as string[];
+  }
   return { id: v.id, name: v.name.trim(), description: v.description, version: v.version,
-    requirements: v.requirements as string[], workflow: v.workflow as string[], builtin: false };
+    requirements: v.requirements as string[], workflow: v.workflow as string[], builtin: false,
+    ...(kinds.consumes.length ? { consumes: kinds.consumes } : {}), ...(kinds.produces.length ? { produces: kinds.produces } : {}) };
 }
 
 /** Domain permissions remain in force when an optional module is installed. */

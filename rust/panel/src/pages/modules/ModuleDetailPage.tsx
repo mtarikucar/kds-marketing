@@ -17,6 +17,8 @@ import { FormField } from './FormField';
 import { ActivationNotice } from './ActivationNotice';
 import { useModuleCopy } from './copy';
 import { TourHere } from '@/tour/TourProvider';
+import { ModulePlace, ModuleRecords } from '@/pages/flow/ModuleRecords';
+import { useFlowCopy } from '@/pages/flow/copy';
 
 function ModuleSettings({ module }: { module: WorkspaceModule }) {
   const copy = useModuleCopy();
@@ -74,7 +76,8 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
   const workspaceId = session.data?.current_workspace;
   const workspaceActive = currentMembership(session.data)?.workspace_status === 'active';
   const canManage = workspaceActive && can(session.data, 'capabilities.manage');
-  const [tab, setTab] = useState<'summary' | 'setup'>('summary');
+  const flowCopy = useFlowCopy();
+  const [tab, setTab] = useState<'summary' | 'flow' | 'setup'>('summary');
   const [removing, setRemoving] = useState(false);
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -93,14 +96,14 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
     <PageHeader tour="module-head" breadcrumbs={[{ label: copy('catalog'), href: '/modules' }]} renderBreadcrumbLink={(item, children) => <Link to={item.href!}>{children}</Link>} title={module.blueprint.name} description={module.blueprint.description} actions={native && <Button asChild size="sm"><Link to={nativePath}>{copy('builtInOpen')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button>} />
     {!workspaceActive && <ActivationNotice />}
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground"><span>{module.required ? copy('required') : copy('optional')}</span><span>{module.config.agent_ids.length} {copy('agentCount')}</span><span>{module.config.capability_ids.length} {copy('capabilityCount')}</span><span>v{module.blueprint.version}</span></div>
-    <div role="group" aria-label={copy('chooseTab')} className="flex gap-5 border-b border-border">{(['summary', 'setup'] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)} className={cn('min-h-12 border-b-2 px-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', tab === value ? 'border-primary font-medium' : 'border-transparent text-muted-foreground')}>{copy(value)}</button>)}</div>
+    <div role="group" aria-label={copy('chooseTab')} className="flex gap-5 border-b border-border">{(['summary', 'flow', 'setup'] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)} className={cn('min-h-12 border-b-2 px-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', tab === value ? 'border-primary font-medium' : 'border-transparent text-muted-foreground')}>{value === 'flow' ? flowCopy('tab') : copy(value)}</button>)}</div>
     {tab === 'summary' ? <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
       <div className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
         {module.config.brief && <section><h2 className="mb-3 text-base font-medium">{copy('storedInstructions')}</h2><p className="whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{module.config.brief}</p></section>}
         <section data-tour="module-steps"><h2 className="mb-4 text-base font-medium">{copy('steps')}</h2>{module.blueprint.workflow.length ? <ol className="divide-y divide-border">{module.blueprint.workflow.map((step, index) => <li key={index} className="flex gap-4 py-4"><span className="w-6 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{String(index + 1).padStart(2, '0')}</span><p className="min-w-0 break-words text-sm leading-6 [overflow-wrap:anywhere]">{step}</p></li>)}</ol> : <p className="text-sm text-muted-foreground">{copy('emptyWorkflow')}</p>}</section>
         <Button variant="outline" size="sm" className="self-start" onClick={() => setTab('setup')}><SlidersHorizontal className="h-4 w-4" aria-hidden="true" />{copy('configure')}</Button>
       </div>
-      <aside data-tour="module-reqs" className="flex min-w-0 flex-col gap-6 border-t border-border pt-6 lg:border-s lg:border-t-0 lg:ps-6 lg:pt-0"><section><h2 className="mb-3 text-sm font-medium">{copy('requirements')}</h2>{module.blueprint.requirements.length ? <ul className="space-y-3">{module.blueprint.requirements.map((requirement, index) => {
+      <aside data-tour="module-reqs" className="flex min-w-0 flex-col gap-6 border-t border-border pt-6 lg:border-s lg:border-t-0 lg:ps-6 lg:pt-0"><ModulePlace key={`${module.blueprint.id}:${module.revision}`} module={module} /><section><h2 className="mb-3 text-sm font-medium">{copy('requirements')}</h2>{module.blueprint.requirements.length ? <ul className="space-y-3">{module.blueprint.requirements.map((requirement, index) => {
         const gating = requirementTerms(requirement) !== null;
         const unmet = missing.includes(requirement.split('|').map(term => term.trim()).join('|'));
         return <li key={index} className={cn('flex items-start gap-2 break-words border-s-2 ps-3 text-sm', !gating ? 'border-border text-muted-foreground' : unmet ? 'border-warning text-foreground' : 'border-success text-foreground')}>
@@ -108,7 +111,7 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
           <span>{requirementLabel(t, requirement, tr ? 'veya' : 'or')}</span>
         </li>;
       })}</ul> : <p className="text-sm text-muted-foreground">{copy('requirementsEmpty')}</p>}</section><p className="text-xs leading-5 text-muted-foreground">{copy('blueprintNote')}</p><Button type="button" variant="ghost" size="sm" className="self-start" onClick={download}><Download className="h-4 w-4" aria-hidden="true" />{copy('export')}</Button></aside>
-    </div> : <ModuleSettings key={module.blueprint.id} module={module} />}
+    </div> : tab === 'flow' ? <ModuleRecords key={module.blueprint.id} module={module} /> : <ModuleSettings key={module.blueprint.id} module={module} />}
     {!module.required && canManage && <div className="mt-2 border-t border-border pt-4"><Button variant="ghost" size="sm" onClick={() => setRemoving(true)}><Trash2 className="h-4 w-4" aria-hidden="true" />{copy('remove')}</Button><ErrorCallout error={remove.error} /></div>}
     <ConfirmDialog open={removing && canManage} onOpenChange={setRemoving} title={copy('removeTitle')} description={copy('removeBody')} confirmLabel={copy('remove')} loading={remove.isPending} onConfirm={() => { if (canManage) remove.mutate({ id: module.blueprint.id, workspaceId }); }} />
   </>;
