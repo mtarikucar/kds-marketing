@@ -14,7 +14,7 @@
 //!   end. A module puts down what it produced (`flow.emit`); each module that consumes that kind
 //!   finds it in its inbox (`flow.records`, view `inbox`) until it marks it used or skipped
 //!   (`flow.ack`). A builtin module puts down a record of a kind only while an installed module of
-//!   the workspace's own consumes that kind ([`put_builtin`]): nothing is written for nobody.
+//!   the workspace's own consumes that kind (`put_builtin`): nothing is written for nobody.
 //!   A builtin module's inbox holds the records of the workspace's own modules only: what builtin
 //!   modules give each other flows by their own paths.
 //!
