@@ -6,7 +6,7 @@
 
 use async_trait::async_trait;
 use jt_app::error::AppError;
-use jt_app::ports::{LedgerFilter, LedgerRepo, LedgerRow};
+use jt_app::ports::{LedgerFilter, LedgerRepo, LedgerRow, ToolCallCount};
 use jt_ledger::{Action, LedgerEntry, Subject};
 use jt_tenancy::{AgentConnectionId, WorkspaceId};
 use sqlx::PgConnection;
@@ -186,6 +186,34 @@ impl LedgerRepo for PgTenantRepos {
         .fetch_optional(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "find the last check-in"))
+    }
+
+    async fn tool_calls_since(
+        &mut self,
+        since: OffsetDateTime,
+    ) -> Result<Vec<ToolCallCount>, AppError> {
+        let ws = self.workspace_id();
+        let rows: Vec<(Uuid, Option<String>, i64)> = sqlx::query_as(
+            "select agent_connection_id, payload->>'tool', count(*) from ledger_entries \
+             where workspace_id = $1 and at >= $2 and action = 'mcp.tool_call' \
+             and agent_connection_id is not null \
+             group by 1, 2",
+        )
+        .bind(ws.as_uuid())
+        .bind(since)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "count the agents' tool calls"))?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(c, tool, n)| {
+                Some(ToolCallCount {
+                    connection_id: AgentConnectionId(c),
+                    tool: tool?,
+                    calls: u64::try_from(n).unwrap_or(0),
+                })
+            })
+            .collect())
     }
 }
 

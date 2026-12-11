@@ -226,7 +226,7 @@ pub async fn record_tool_call(deps: &Deps, ctx: &Ctx, call: ToolCall<'_>) -> Res
         .ledger()
         .append(ledger_entry(
             ctx,
-            "mcp.tool_call",
+            crate::ports::TOOL_CALL_ACTION,
             "agent_connection",
             connection_id,
             payload,

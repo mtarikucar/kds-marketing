@@ -24,7 +24,7 @@ const TR = {
   ideas: {
     title: 'Fikir ve kampanya', subtitle: 'Haftanın içerik ve reklam fikirleri; Stüdyo bunlardan üretir.',
     list: 'Fikirler', empty: 'Henüz fikir yok. Planlayıcı her hafta yenilerini yazar, ya da sağdan kendin ekle.',
-    organic: 'Organik', paid: 'Reklam', planned: 'Planlanan gün', fed: 'Neyle besleniyor', fedHint: 'Bilgi bankasından, geçmiş sonuçlardan ve günlük notlardan gelenler.',
+    organic: 'Organik', paid: 'Reklam', planned: 'Planlanan gün', fed: 'Neyle besleniyor', fedHint: 'Bilgi bankasından ve geçmiş sonuçlardan gelenler.',
     noFeed: 'Henüz bir şey gelmedi.', add: 'Fikir ekle', addTitle: 'Fikir', addBody: 'Ne anlatsın, kime, hangi açıdan', send: 'Stüdyo\'ya gönder', sent: 'Fikir Stüdyo\'ya gitti.',
     toStudio: 'Stüdyo\'da aç',
   },
@@ -34,19 +34,13 @@ const TR = {
     up: 'öne çıktı', down: 'geriledi', same: 'yerinde kaldı', chance: 'Seçilme şansı', measured: 'Son ölçümler', noMeasured: 'Henüz ölçüm gelmedi.',
     goesTo: 'Fikir ve kampanyaya gidiyor: bir sonraki haftanın fikirleri buna göre seçilir.',
   },
-  daily: {
-    title: 'Günlük içerik ajanı', subtitle: 'İçerik ajanının her gün bıraktığı not: bugün ne paylaşılmalı, neye dikkat.',
-    list: 'Günlük notlar', empty: 'Henüz not yok. Ajan her gün bir not bırakır, ya da bugünün notunu kendin yaz.',
-    write: 'Bugünün notu', noteTitle: 'Başlık', noteBody: 'Bugün ne paylaşılmalı, neye dikkat edilmeli', send: 'Notu bırak', sent: 'Not Fikir ve kampanyaya gitti.',
-    goesTo: 'Her not Fikir ve kampanyaya gider.', agent: 'Notu hangi ajan yazsın? Ayarlar\'dan seç.',
-  },
 };
 const EN: typeof TR = {
   settings: 'Settings', onMap: 'See on the map', more: 'Show more',
   ideas: {
     title: 'Ideas and campaigns', subtitle: 'The week\'s content and ad ideas; the Studio makes them.',
     list: 'Ideas', empty: 'No idea yet. The planner writes new ones each week, or add your own on the right.',
-    organic: 'Organic', paid: 'Ad', planned: 'Planned day', fed: 'What feeds it', fedHint: 'From the knowledge base, past results and daily notes.',
+    organic: 'Organic', paid: 'Ad', planned: 'Planned day', fed: 'What feeds it', fedHint: 'From the knowledge base and past results.',
     noFeed: 'Nothing came yet.', add: 'Add an idea', addTitle: 'Idea', addBody: 'What it says, to whom, from which angle', send: 'Send to the Studio', sent: 'The idea went to the Studio.',
     toStudio: 'Open in the Studio',
   },
@@ -55,12 +49,6 @@ const EN: typeof TR = {
     learned: 'Learned', empty: 'Nothing measured yet. Results gather here as posts go out.',
     up: 'rose', down: 'fell', same: 'held', chance: 'Chance of being picked', measured: 'Latest measurements', noMeasured: 'No measurement yet.',
     goesTo: 'Goes to Ideas and campaigns: next week\'s ideas are picked by it.',
-  },
-  daily: {
-    title: 'Daily content agent', subtitle: 'The note the content agent leaves each day: what to post today, what to watch.',
-    list: 'Daily notes', empty: 'No note yet. The agent leaves one each day, or write today\'s yourself.',
-    write: 'Today\'s note', noteTitle: 'Title', noteBody: 'What to post today, what to watch', send: 'Leave the note', sent: 'The note went to Ideas and campaigns.',
-    goesTo: 'Each note goes to Ideas and campaigns.', agent: 'Which agent writes it? Choose in Settings.',
   },
 };
 function useCopy() {
@@ -320,41 +308,3 @@ export function ResultsScreen() {
   );
 }
 
-// --- Günlük içerik ajanı ----------------------------------------------------------------------
-
-export function DailyScreen() {
-  const copy = useCopy();
-  const { i18n } = useTranslation();
-  const notes = useRecords('daily', 'produced');
-  const canWork = useCanWork();
-  const today = new Date().toLocaleDateString(i18n.language, { day: 'numeric', month: 'long' });
-  return (
-    <Frame id="daily" fallback={copy.daily}>
-      <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <section aria-labelledby="daily-notes" className="min-w-0">
-          <h2 id="daily-notes" className="mb-3 flex items-center gap-2 text-sm font-semibold"><BookText aria-hidden="true" className="h-4 w-4" />{copy.daily.list}</h2>
-          <QueryState query={notes}>
-            {(notes.data?.records.length ?? 0) === 0 ? <p className="text-sm text-muted-foreground">{copy.daily.empty}</p> : (
-              <ol className="relative flex flex-col gap-4 border-l border-border pl-5">
-                {notes.data!.records.map((r) => (
-                  <li key={r.id} className="relative">
-                    <span className="absolute -left-[1.6rem] top-1.5 h-2.5 w-2.5 rounded-full bg-primary" aria-hidden="true" />
-                    <p className="text-xs font-semibold text-muted-foreground">{dateWords(r.created_at, i18n.language, true)}</p>
-                    <div className="mt-1 rounded-xl border border-border bg-surface p-4">
-                      <p className="font-medium [overflow-wrap:anywhere]">{r.title}</p>
-                      {r.summary && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground [overflow-wrap:anywhere]">{r.summary}</p>}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </QueryState>
-        </section>
-        <aside className="flex min-w-0 flex-col gap-4">
-          {canWork && <WriteRecord moduleId="daily" kind="brief" title={copy.daily.write} titleLabel={copy.daily.noteTitle} bodyLabel={copy.daily.noteBody} send={copy.daily.send} sent={copy.daily.sent} defaultTitle={today} />}
-          <p className="text-xs text-muted-foreground">{copy.daily.goesTo} <Link className="underline" to={moduleSettingsPath('daily')}>{copy.daily.agent}</Link></p>
-        </aside>
-      </div>
-    </Frame>
-  );
-}

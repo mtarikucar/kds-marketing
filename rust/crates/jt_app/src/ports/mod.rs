@@ -757,6 +757,24 @@ pub trait LedgerRepo: Send + Sync {
         &mut self,
         connection_id: AgentConnectionId,
     ) -> Result<Option<OffsetDateTime>, AppError>;
+    /// How many tools each agent connection called since `since` ([`TOOL_CALL_ACTION`] entries),
+    /// by tool name: which modules an agent works, for the map's sources. In Postgres it reads
+    /// the workspace's entries by time (`ledger_entries_workspace_at_idx`).
+    async fn tool_calls_since(
+        &mut self,
+        since: OffsetDateTime,
+    ) -> Result<Vec<ToolCallCount>, AppError>;
+}
+
+/// The ledger action of an agent's tool call (`usecases::agents::record_tool_call`).
+pub const TOOL_CALL_ACTION: &str = "mcp.tool_call";
+
+/// Tool calls one agent connection made of one tool ([`LedgerRepo::tool_calls_since`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolCallCount {
+    pub connection_id: AgentConnectionId,
+    pub tool: String,
+    pub calls: u64,
 }
 
 /// The workspace's own row.

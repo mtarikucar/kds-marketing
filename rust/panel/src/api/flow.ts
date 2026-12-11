@@ -17,6 +17,8 @@ export interface FlowNode {
   /** Its own pending work items. */
   work: number;
   inputs: FlowInput[];
+  /** The connection kinds its requirements admit: what may be connected for it. */
+  accepts?: string[];
 }
 export interface FlowEdge {
   from: string;
@@ -45,12 +47,22 @@ export interface RunnerInput { capability_id: string; module_id: string; enabled
 export interface FlowSource {
   capability_id: string; name: string; kind_key: string; group: string | null;
   status: 'declared' | 'verified' | 'unreachable' | 'retired'; feeds: string[];
+  /** Those of `feeds` a person linked it to on the map; they may be taken off. */
+  linked?: string[];
+}
+/**
+ * What works the modules without being a connected account: an agent calling in with an API key (a
+ * scheduled run when `every_minutes` is known) or a model the platform asks for a module.
+ */
+export interface FlowWorker {
+  id: string; kind: 'agent' | 'model'; name: string; model: string | null; every_minutes: number | null;
+  last_seen_at: string | null; calls: number; feeds: string[];
 }
 /** What an installed module needs and nothing connected gives: any one of `kinds` meets it. */
 export interface FlowWant { module: string; requirement: string; kinds: string[] }
 export interface GraphOut {
   kinds: RecordKindOut[]; nodes: FlowNode[]; edges: FlowEdge[]; loose: LooseEnd[]; runners?: RunnerOut[]; cuts?: Cut[];
-  sources?: FlowSource[]; wants?: FlowWant[];
+  sources?: FlowSource[]; wants?: FlowWant[]; workers?: FlowWorker[];
   /** How a person arranged the map, kept for every device; null until then. */
   canvas?: Record<string, unknown> | null;
 }

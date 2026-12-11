@@ -115,6 +115,43 @@ describe('the flow screen', () => {
   });
 });
 
+describe('the sources on the map', () => {
+  const managing = { ...activeMe, memberships: activeMe.memberships.map(m => ({ ...m, permissions: [...m.permissions, 'capabilities.manage' as const] })) };
+  const withSources: GraphOut = {
+    ...graph,
+    nodes: graph.nodes.map(n => (n.id === 'outreach' ? { ...n, accepts: ['mailbox', 'whatsapp_cloud'] } : n)),
+    sources: [
+      { capability_id: 'c1', name: 'Mağaza', kind_key: 'shop_mcp', group: 'commerce', status: 'verified', feeds: [], linked: [] },
+      { capability_id: 'c2', name: 'Reklam hesabı', kind_key: 'meta_ads', group: 'ads', status: 'verified', feeds: [], linked: [] },
+    ],
+    workers: [
+      { id: 'agent:k1', kind: 'agent', name: 'content-routine', model: null, every_minutes: 60, last_seen_at: '2026-12-11T16:01:00Z', calls: 120, feeds: ['content'] },
+      { id: 'model:reply', kind: 'model', name: 'claude-haiku-5-5', model: 'claude-haiku-5-5', every_minutes: null, last_seen_at: null, calls: 0, feeds: [] },
+    ],
+  };
+
+  it('draws the scheduled agents and models that work the modules', async () => {
+    mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': withSources });
+    renderAt('/flow');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    await userEvent.click(within(map).getByRole('button', { name: 'content-routine: saatte bir' }));
+    expect(screen.getByText('Zamanlanmış ajan · saatte bir')).toBeInTheDocument();
+    expect(within(map).getByRole('button', { name: 'claude-haiku-5-5: Yapay zekâ modeli' })).toBeInTheDocument();
+  });
+
+  it('offers a module only the sources it can use, and links one to it', async () => {
+    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': withSources, 'POST /api/flow/wires': withSources });
+    renderAt('/flow');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    await userEvent.click(within(map).getByRole('button', { name: /^Kampanyalar/ }));
+    await userEvent.click(within(map).getByRole('button', { name: 'Kampanyalar: kaynak ekle' }));
+    const offered = screen.getByRole('list', { name: 'Bağlı kaynaklar' });
+    expect(within(offered).queryByText('Reklam hesabı')).not.toBeInTheDocument();
+    await userEvent.click(within(offered).getByRole('button', { name: /Mağaza/ }));
+    expect(calls.find(c => c.path === '/api/flow/wires')?.body).toEqual({ from: 'src:c1', to: 'outreach', connected: true });
+  });
+});
+
 describe('a module screen’s records', () => {
   const own = {
     blueprint: { id: 'trend-radar', name: 'Trend radarı', description: 'Trendleri izler.', version: '1', requirements: [], workflow: ['Ara'], builtin: false, consumes: ['knowledge'], produces: ['trend'] },

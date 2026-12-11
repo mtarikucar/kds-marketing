@@ -10,14 +10,14 @@ export function useModules() {
 }
 const BUILTIN_PATHS: Record<string, string> = {
   inbox: '/inbox', strategy: '/knowledge', content: '/content', social: '/social', ads: '/ads', materials: '/materials', people: '/inbox',
-  replies: '/replies', ideas: '/ideas', results: '/results', daily: '/daily',
+  replies: '/replies', ideas: '/ideas', results: '/results',
   prospects: '/prospects', outreach: '/outreach', calls: '/calls', design: '/designs',
 };
 /**
  * Modules that are part of another and have no page, menu entry or box of their own: the people
  * are the inbox's contact list (the Kişiler page is gone; one job, one name).
  */
-export const PAGELESS_MODULES = ['people'];
+export const PAGELESS_MODULES = ['people', 'daily'];
 /**
  * The studio, the calendar and the library open their own screens on the posts page's data
  * (owner request 2026-12-11); who sees them is decided by the posts page's permissions.

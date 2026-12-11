@@ -337,6 +337,12 @@ impl LedgerRepo for Tenant {
     ) -> Result<Option<OffsetDateTime>, AppError> {
         self.inner.ledger().last_checkin_at(connection_id).await
     }
+    async fn tool_calls_since(
+        &mut self,
+        since: OffsetDateTime,
+    ) -> Result<Vec<jt_app::ports::ToolCallCount>, AppError> {
+        self.inner.ledger().tool_calls_since(since).await
+    }
 }
 
 #[async_trait]

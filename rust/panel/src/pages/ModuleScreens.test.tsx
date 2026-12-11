@@ -123,20 +123,6 @@ describe('the modules of the content chain', () => {
     expect(screen.getByText('4120')).toBeInTheDocument();
   });
 
-  it('Günlük içerik ajanı shows its notes by day and takes today’s from a person', async () => {
-    const calls = mockFetch({
-      'GET /api/auth/me': activeMe,
-      'GET /api/workspace/modules': registry,
-      'GET /api/flow/modules/daily/records?view=produced&limit=50': { module_id: 'daily', view: 'produced', records: [record('d1', 'brief', 'daily', '10 Aralık', {}, 'Dünkü reel iyi gitti.')] },
-      'POST /api/flow/records': { record: record('d2', 'brief', 'daily', 'Bugün'), created: true, consumers: ['ideas'] },
-    });
-    renderAt('/daily');
-    expect(await screen.findByText('Dünkü reel iyi gitti.')).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText('Bugün ne paylaşılmalı, neye dikkat edilmeli'), 'Aciliyet vurgusu');
-    await userEvent.click(screen.getByRole('button', { name: 'Notu bırak' }));
-    await waitFor(() => expect(calls.find((c) => c.path === '/api/flow/records')?.body).toMatchObject({ module_id: 'daily', kind: 'brief', summary: 'Aciliyet vurgusu' }));
-  });
-
   it('Yorum yanıtlayıcı lists only the comment threads, the ones owing a reply first', async () => {
     const conv = (id: string, text: string, owed: number) => ({
       id, workspace_id: 'w', person_id: `p-${id}`, capability_id: 'c', kind_key: 'instagram_comment', state: 'open', executor: 'agent', executor_generation: 1,
