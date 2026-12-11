@@ -284,6 +284,12 @@ pub enum ConnectorCall {
         bytes: Vec<u8>,
         name: String,
     },
+    UploadVideo {
+        credential: Credential,
+        public: Value,
+        url: url::Url,
+        name: String,
+    },
     CreateLeadForm {
         credential: Credential,
         public: Value,
@@ -486,6 +492,7 @@ pub struct ScriptedConnector {
     create_campaign: Script<Result<String, ConnectorError>>,
     create_adset: Script<Result<String, ConnectorError>>,
     upload_image: Script<Result<String, ConnectorError>>,
+    upload_video: Script<Result<String, ConnectorError>>,
     create_lead_form: Script<Result<String, ConnectorError>>,
     create_creative: Script<Result<String, ConnectorError>>,
     create_ad: Script<Result<String, ConnectorError>>,
@@ -639,6 +646,9 @@ impl ScriptedConnector {
     pub fn push_upload_image(&self, result: Result<String, ConnectorError>) {
         self.upload_image.push(result);
     }
+    pub fn push_upload_video(&self, result: Result<String, ConnectorError>) {
+        self.upload_video.push(result);
+    }
     pub fn push_create_lead_form(&self, result: Result<String, ConnectorError>) {
         self.create_lead_form.push(result);
     }
@@ -679,6 +689,7 @@ impl ScriptedConnector {
             create_campaign: Script::default(),
             create_adset: Script::default(),
             upload_image: Script::default(),
+            upload_video: Script::default(),
             create_lead_form: Script::default(),
             create_creative: Script::default(),
             create_ad: Script::default(),
@@ -2811,6 +2822,22 @@ impl AdCampaignWriter for ScriptedConnector {
         });
         self.upload_image
             .next("connector", self.provider, "upload_image")
+    }
+    async fn upload_video(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        url: &url::Url,
+        name: &str,
+    ) -> Result<String, ConnectorError> {
+        self.record(ConnectorCall::UploadVideo {
+            credential: cred.clone(),
+            public: public.clone(),
+            url: url.clone(),
+            name: name.to_owned(),
+        });
+        self.upload_video
+            .next("connector", self.provider, "upload_video")
     }
     async fn create_lead_form(
         &self,

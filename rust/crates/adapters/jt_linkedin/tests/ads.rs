@@ -76,6 +76,7 @@ fn ends() -> OffsetDateTime {
 
 fn campaign_spec(start_at: OffsetDateTime, end_at: OffsetDateTime) -> CampaignSpec {
     CampaignSpec {
+        bid_strategy: Default::default(),
         name: format!("{NAME}:campaign"),
         objective: AdObjective::Traffic,
         lifetime_budget_minor: 50_000,
@@ -86,10 +87,12 @@ fn campaign_spec(start_at: OffsetDateTime, end_at: OffsetDateTime) -> CampaignSp
 
 fn adset_spec(start_at: OffsetDateTime, end_at: OffsetDateTime, countries: &[&str]) -> AdSetSpec {
     AdSetSpec {
+        options: Default::default(),
         name: format!("{NAME}:adset"),
         campaign_id: GROUP.into(),
         goal: AdSetGoal::LinkClicks,
         audience: AdAudience {
+            more: Default::default(),
             countries: countries.iter().map(|c| (*c).to_owned()).collect(),
             regions: vec![],
             cities: vec![],
@@ -109,6 +112,7 @@ fn adset_spec(start_at: OffsetDateTime, end_at: OffsetDateTime, countries: &[&st
 
 fn creative() -> CreativeSpec {
     CreativeSpec {
+        format: Default::default(),
         name: format!("{NAME}:creative:0:0"),
         identity_id: None,
         instagram_user_id: None,

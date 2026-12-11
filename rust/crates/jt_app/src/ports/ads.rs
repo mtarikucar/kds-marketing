@@ -121,11 +121,63 @@ pub struct CampaignClaim {
     pub lease_until: OffsetDateTime,
 }
 
+/// What the campaign is for: what Jeeta asks the platform to bring, and counts as its result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AdResult {
+    /// Visits to a website (Meta's traffic objective).
     LinkClick,
+    /// The platform's own lead form, filled in without leaving the app.
     LeadForm,
+    /// As many people as possible see the ad (awareness).
+    Reach,
+    /// Video watched to the end or for 15 seconds (ThruPlay); a video ad only.
+    VideoViews,
+    /// Likes, comments, shares and saves of the ad.
+    PostEngagement,
+    /// Conversations started in Messenger, Instagram Direct or WhatsApp.
+    Messages,
+    /// A conversion on the website, counted by the account's pixel.
+    Conversions,
+}
+
+impl AdResult {
+    /// Every result, in a fixed order.
+    pub fn all() -> &'static [AdResult] {
+        &[
+            AdResult::LinkClick,
+            AdResult::LeadForm,
+            AdResult::Reach,
+            AdResult::VideoViews,
+            AdResult::PostEngagement,
+            AdResult::Messages,
+            AdResult::Conversions,
+        ]
+    }
+}
+
+/// The website event a conversion campaign is optimized for (Meta pixel standard events).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PixelEvent {
+    Purchase,
+    Lead,
+    CompleteRegistration,
+    AddToCart,
+    InitiatedCheckout,
+    AddPaymentInfo,
+    AddToWishlist,
+    ContentView,
+    Search,
+}
+
+/// The pixel and the event a conversion campaign counts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanConversion {
+    /// The Meta pixel's id (Events Manager).
+    pub pixel_id: String,
+    pub event: PixelEvent,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +185,9 @@ pub enum AdResult {
 pub enum Destination {
     Website {
         url: String,
+        /// For a `conversions` campaign: the pixel and the event that count.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conversion: Option<PlanConversion>,
     },
     LeadForm {
         /// The Facebook Page the form belongs to.
@@ -143,6 +198,16 @@ pub enum Destination {
         privacy_policy_url: String,
         thank_you_url: String,
     },
+    /// A conversation in the apps named: `messenger`, `instagram`, `whatsapp`.
+    Messages {
+        /// The Facebook Page the conversations belong to.
+        page: CapabilityId,
+        apps: Vec<String>,
+    },
+    /// No link at all: the ad is seen, watched or engaged with where it is shown (`reach`,
+    /// `video_views`, `post_engagement`).
+    #[serde(rename = "none")]
+    NoLink,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,6 +238,42 @@ pub struct PlanAudience {
     pub interests: Vec<PlanInterest>,
     #[serde(default)]
     pub broad: bool,
+    /// Meta's language ids (`adlocale` search): only people using one of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locales: Vec<u32>,
+    /// Places with a radius around them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<PlanPlace>,
+    /// Postal codes, as Meta's keys (`US:94304`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zips: Vec<String>,
+    /// Regions and cities left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_regions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_cities: Vec<String>,
+    /// Behaviors (`adTargetingCategory` behaviors), as interests are given.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub behaviors: Vec<PlanInterest>,
+    /// Interests whose people are left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_interests: Vec<PlanInterest>,
+    /// The ad account's custom and lookalike audiences, by id: included, and left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_audiences: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_custom_audiences: Vec<String>,
+}
+
+/// A place and the distance around it the ad reaches.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanPlace {
+    /// Decimal degrees, as text (`"41.0082"`).
+    pub latitude: String,
+    pub longitude: String,
+    /// 1 to 80 kilometres.
+    pub radius_km: u16,
 }
 
 /// Where the ads are shown: left to the platform (the default, and the only choice on a platform
@@ -183,7 +284,89 @@ pub enum PlanPlacements {
     #[default]
     Automatic,
     #[serde(untagged)]
-    Platforms { platforms: Vec<String> },
+    Platforms {
+        /// `facebook`, `instagram`, `messenger`, `audience_network`, `threads`.
+        platforms: Vec<String>,
+        /// Narrower places on those platforms (`instagram_reels`, `facebook_feed`, ...: see
+        /// `usecases::ads::platform::META_POSITIONS`); empty: every place of the platforms.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        positions: Vec<String>,
+        /// `mobile`, `desktop`; empty: both.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        devices: Vec<String>,
+    },
+}
+
+/// What an ad shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdFormat {
+    /// One image (`material_ids`), or, on a platform whose ad shows none, its texts alone.
+    #[default]
+    Image,
+    /// One video (`material_ids`), with an optional cover image (`thumbnail`).
+    Video,
+    /// 2 to 10 cards, each an image or a video with its own headline and link (`cards`).
+    Carousel,
+    /// A post or Reel the account already published, run as it is (`source_post`).
+    ExistingPost,
+}
+
+/// One card of a carousel.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanCard {
+    /// An image or a video material.
+    pub material_id: MaterialId,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub headline: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Where this card leads; the campaign's website when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// A post the account already published, run as the ad.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanSourcePost {
+    /// The `instagram` or `facebook_page` capability that published it.
+    pub account: CapabilityId,
+    /// The platform's id of the post (`jeeta.social.own_posts`): an Instagram media id (a
+    /// photo, a video, a carousel or a Reel), or a Page post id.
+    pub post_id: String,
+}
+
+/// How the platform bids for the campaign's results.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanBid {
+    /// `lowest_cost` (the default), `cost_cap` (an average cost per result to stay near) or
+    /// `bid_cap` (the most bid in any auction).
+    pub strategy: String,
+    /// The cap, in minor units of the campaign's currency; none for `lowest_cost`.
+    #[serde(default)]
+    pub amount_minor: Option<i64>,
+}
+
+/// Hours of the week the ads run (in the ad account's time zone).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanHours {
+    /// 0 Sunday to 6 Saturday.
+    pub days: Vec<u8>,
+    /// Minutes after midnight, on the hour: 0 to 1380, and 60 to 1440.
+    pub start_minute: u16,
+    pub end_minute: u16,
+}
+
+/// How often one person may see the ads, for a `reach` campaign.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanFrequency {
+    pub max_impressions: u16,
+    pub every_days: u16,
 }
 
 /// One ad of a plan. Which of its fields an ad carries is its platform's
@@ -194,9 +377,21 @@ pub enum PlanPlacements {
 #[serde(deny_unknown_fields)]
 pub struct PlanAd {
     pub name: String,
-    /// One image material, on a platform whose ad shows an image.
+    /// What the ad shows; `image` when left out.
+    #[serde(default)]
+    pub format: AdFormat,
+    /// One image (an `image` ad) or one video (a `video` ad) material.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub material_ids: Vec<MaterialId>,
+    /// A video ad's cover image; the platform picks a frame when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<MaterialId>,
+    /// A carousel's cards.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cards: Vec<PlanCard>,
+    /// The post an `existing_post` ad runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_post: Option<PlanSourcePost>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub primary_text: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -221,6 +416,25 @@ pub struct PlanAd {
     pub hypothesis_id: HypothesisId,
 }
 
+impl PlanAd {
+    /// The materials the ad uploads to the provider into [`BuiltAd::uploaded`], in order: a
+    /// video and its cover, a carousel's cards. An image ad's image goes to
+    /// [`BuiltAd::image_hash`] instead, as it always did.
+    pub fn uploads(&self) -> Vec<MaterialId> {
+        match self.format {
+            AdFormat::Image => Vec::new(),
+            AdFormat::Video => self
+                .material_ids
+                .iter()
+                .copied()
+                .chain(self.thumbnail)
+                .collect(),
+            AdFormat::Carousel => self.cards.iter().map(|c| c.material_id).collect(),
+            AdFormat::ExistingPost => Vec::new(),
+        }
+    }
+}
+
 /// What the agent delivers: everything Jeeta needs to build the campaign, and nothing else.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -239,6 +453,15 @@ pub struct CampaignPlan {
     pub keywords: Vec<String>,
     #[serde(with = "jt_studio::time_compat")]
     pub end_at: OffsetDateTime,
+    /// How the platform bids; the lowest cost when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bid: Option<PlanBid>,
+    /// The hours the ads run; all the time when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub schedule: Vec<PlanHours>,
+    /// How often one person sees the ads, for a `reach` campaign.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frequency: Option<PlanFrequency>,
     pub ads: Vec<PlanAd>,
     /// What the agent decided, for the person who reads the campaign.
     pub summary: String,
@@ -265,6 +488,10 @@ pub struct BuiltAd {
     pub feedback: Option<String>,
     #[serde(default)]
     pub image_hash: Option<String>,
+    /// What the provider answered for each of the ad's uploads ([`PlanAd::uploads`]) but an
+    /// image ad's image (`image_hash`), in order: an image's hash or a video's id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uploaded: Vec<String>,
     #[serde(default)]
     pub creative_id: Option<String>,
     #[serde(default)]

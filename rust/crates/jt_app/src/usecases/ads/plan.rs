@@ -21,6 +21,7 @@ use crate::{
 };
 use jt_capability::{Capability, CapabilityId, StoredStatus};
 use jt_connector::provider_for_kind;
+use jt_studio::MaterialId;
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -106,21 +107,60 @@ fn texts(values: &[String], field: &str, rule: Option<TextList>) -> Result<(), A
     Ok(())
 }
 
-/// One ad's shape on its platform, as `ads[n]` or as the ad of a move.
+/// An `https` address, or the finding that it is not one.
+fn https_opt(url: &Option<String>, field: &str) -> Result<(), AppError> {
+    match url {
+        Some(url) => https(url, field),
+        None => Ok(()),
+    }
+}
+
+/// One ad's shape on its platform, as `ads[n]` or as the ad of a move. What the ad must be for
+/// its campaign's result and destination is [`ad_fits`].
 pub(crate) fn ad_shape(ad: &PlanAd, at: &str, rules: &PlatformRules) -> Result<(), AppError> {
     length(&ad.name, &format!("{at}.name"), MAX_AD_NAME)?;
-    text(
-        &ad.primary_text,
-        &format!("{at}.primary_text"),
-        rules.primary_text,
-    )?;
+    if !rules.formats.contains(&ad.format) {
+        return Err(malformed(
+            &format!("{at}.format"),
+            "format_not_for_this_platform",
+        ));
+    }
+    let existing = ad.format == AdFormat::ExistingPost;
+    // A post that runs as it is says what it already says.
+    if existing {
+        for (given, field) in [
+            (!ad.primary_text.trim().is_empty(), "primary_text"),
+            (!ad.headline.trim().is_empty(), "headline"),
+            (ad.description.is_some(), "description"),
+        ] {
+            if given {
+                return Err(malformed(
+                    &format!("{at}.{field}"),
+                    "an_existing_post_says_its_own",
+                ));
+            }
+        }
+    } else {
+        text(
+            &ad.primary_text,
+            &format!("{at}.primary_text"),
+            rules.primary_text,
+        )?;
+    }
     if rules.no_emoji && platform::has_emoji(&ad.primary_text) {
         return Err(malformed(&format!("{at}.primary_text"), "no_emoji"));
     }
     if rules.no_link && platform::has_link(&ad.primary_text) {
         return Err(malformed(&format!("{at}.primary_text"), "no_link"));
     }
-    text(&ad.headline, &format!("{at}.headline"), rules.headline)?;
+    // An image ad's headline is its own; a video's and a carousel's may be left out.
+    match ad.format {
+        AdFormat::Image => text(&ad.headline, &format!("{at}.headline"), rules.headline)?,
+        AdFormat::Video | AdFormat::Carousel if !ad.headline.trim().is_empty() => {
+            text(&ad.headline, &format!("{at}.headline"), rules.headline)?
+        }
+        _ => {}
+    }
     match (&ad.description, rules.description) {
         (Some(description), Some(max)) => {
             length(description, &format!("{at}.description"), max)?;
@@ -128,22 +168,93 @@ pub(crate) fn ad_shape(ad: &PlanAd, at: &str, rules: &PlatformRules) -> Result<(
         (Some(_), None) => return Err(not_taken(&format!("{at}.description"))),
         (None, _) => {}
     }
-    if rules.image {
-        if ad.material_ids.len() != 1 {
-            return Err(malformed(&format!("{at}.material_ids"), "one_image"));
+    let none_of = |given: bool, field: &str| -> Result<(), AppError> {
+        if given {
+            Err(malformed(&format!("{at}.{field}"), "not_for_this_format"))
+        } else {
+            Ok(())
         }
-    } else if !ad.material_ids.is_empty() {
-        return Err(not_taken(&format!("{at}.material_ids")));
+    };
+    match ad.format {
+        AdFormat::Image => {
+            if rules.image {
+                if ad.material_ids.len() != 1 {
+                    return Err(malformed(&format!("{at}.material_ids"), "one_image"));
+                }
+            } else if !ad.material_ids.is_empty() {
+                return Err(not_taken(&format!("{at}.material_ids")));
+            }
+            none_of(ad.thumbnail.is_some(), "thumbnail")?;
+            none_of(!ad.cards.is_empty(), "cards")?;
+            none_of(ad.source_post.is_some(), "source_post")?;
+        }
+        AdFormat::Video => {
+            if ad.material_ids.len() != 1 {
+                return Err(malformed(&format!("{at}.material_ids"), "one_video"));
+            }
+            none_of(!ad.cards.is_empty(), "cards")?;
+            none_of(ad.source_post.is_some(), "source_post")?;
+        }
+        AdFormat::Carousel => {
+            let (least, most) = rules.cards;
+            if ad.cards.len() < least || ad.cards.len() > most {
+                return Err(malformed(
+                    &format!("{at}.cards"),
+                    &format!("{least}_to_{most}_cards"),
+                ));
+            }
+            for (n, card) in ad.cards.iter().enumerate() {
+                let at = format!("{at}.cards[{n}]");
+                if let Some(max) = rules.headline {
+                    length(&card.headline, &format!("{at}.headline"), max)?;
+                }
+                match (&card.description, rules.description) {
+                    (Some(d), Some(max)) => length(d, &format!("{at}.description"), max)?,
+                    (Some(_), None) => return Err(not_taken(&format!("{at}.description"))),
+                    (None, _) => {}
+                }
+                https_opt(&card.url, &format!("{at}.url"))?;
+            }
+            none_of(!ad.material_ids.is_empty(), "material_ids")?;
+            none_of(ad.thumbnail.is_some(), "thumbnail")?;
+            none_of(ad.source_post.is_some(), "source_post")?;
+        }
+        AdFormat::ExistingPost => {
+            let Some(post) = &ad.source_post else {
+                return Err(malformed(
+                    &format!("{at}.source_post"),
+                    "required_for_this_format",
+                ));
+            };
+            let id = post.post_id.trim();
+            if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_digit() || c == '_')
+            {
+                return Err(malformed(
+                    &format!("{at}.source_post.post_id"),
+                    "the_platforms_post_id",
+                ));
+            }
+            none_of(!ad.material_ids.is_empty(), "material_ids")?;
+            none_of(ad.thumbnail.is_some(), "thumbnail")?;
+            none_of(!ad.cards.is_empty(), "cards")?;
+        }
     }
+    // Which button an ad of Meta has is its campaign's ([`ad_fits`]): a messages campaign's is
+    // the app's, an ad with no link has none, a post that runs as it is may have one.
+    let cta_optional = rules.platform == AdsPlatform::Meta;
     if rules.calls_to_action.is_empty() {
         if !ad.call_to_action.is_empty() {
             return Err(not_taken(&format!("{at}.call_to_action")));
         }
-    } else if !rules.calls_to_action.contains(&ad.call_to_action.as_str()) {
-        return Err(malformed(
-            &format!("{at}.call_to_action"),
-            "a_listed_call_to_action",
-        ));
+    } else {
+        let listed = rules.calls_to_action.contains(&ad.call_to_action.as_str());
+        let left_out = ad.call_to_action.is_empty() && cta_optional;
+        if !listed && !left_out {
+            return Err(malformed(
+                &format!("{at}.call_to_action"),
+                "a_listed_call_to_action",
+            ));
+        }
     }
     match (ad.page, rules.page_kind) {
         (None, Some(_)) => {
@@ -166,6 +277,58 @@ pub(crate) fn ad_shape(ad: &PlanAd, at: &str, rules: &PlatformRules) -> Result<(
     )
 }
 
+/// What an ad must be for its campaign's result and destination: a video views campaign shows
+/// a video; a carousel leads to a website; a messages campaign's button is the app's and one on
+/// Instagram speaks as an Instagram account; an ad with no link has no button.
+pub(crate) fn ad_fits(
+    ad: &PlanAd,
+    at: &str,
+    p: &CampaignPlan,
+    rules: &PlatformRules,
+) -> Result<(), AppError> {
+    if rules.platform != AdsPlatform::Meta {
+        return Ok(());
+    }
+    let wrong = |field: &str, reason: &str| Err(malformed(&format!("{at}.{field}"), reason));
+    if p.result == AdResult::VideoViews
+        && !matches!(ad.format, AdFormat::Video | AdFormat::ExistingPost)
+    {
+        return wrong("format", "video_views_need_a_video");
+    }
+    if ad.format == AdFormat::Carousel && !matches!(p.destination, Destination::Website { .. }) {
+        return wrong("format", "a_carousel_leads_to_a_website");
+    }
+    if ad.format == AdFormat::ExistingPost && p.result == AdResult::LeadForm {
+        return wrong("format", "not_with_a_lead_form");
+    }
+    if ad.cards.iter().any(|c| c.url.is_some())
+        && !matches!(p.destination, Destination::Website { .. })
+    {
+        return wrong("cards", "a_cards_link_needs_a_website_campaign");
+    }
+    match &p.destination {
+        Destination::Messages { apps, .. } => {
+            if !ad.call_to_action.is_empty() {
+                return wrong("call_to_action", "the_messages_app_is_the_button");
+            }
+            if apps.iter().any(|a| a == "instagram") && ad.instagram.is_none() {
+                return wrong("instagram", "required_for_instagram_messages");
+            }
+        }
+        Destination::NoLink => {
+            if !ad.call_to_action.is_empty() {
+                return wrong("call_to_action", "an_ad_without_a_link_has_no_button");
+            }
+        }
+        Destination::Website { .. } | Destination::LeadForm { .. } => {
+            if ad.call_to_action.is_empty() && ad.format != AdFormat::ExistingPost {
+                return wrong("call_to_action", "a_listed_call_to_action");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Whether two ads say the same: every text, the image, the account they speak as and the call
 /// to action are equal (texts compared trimmed; names and hypotheses are not what an ad says).
 fn says_the_same(a: &PlanAd, b: &PlanAd) -> bool {
@@ -173,6 +336,10 @@ fn says_the_same(a: &PlanAd, b: &PlanAd) -> bool {
         list.iter().map(|text| text.trim().to_owned()).collect()
     };
     a.primary_text.trim() == b.primary_text.trim()
+        && a.format == b.format
+        && a.cards == b.cards
+        && a.source_post == b.source_post
+        && a.thumbnail == b.thumbnail
         && a.headline.trim() == b.headline.trim()
         && a.description.as_deref().map(str::trim) == b.description.as_deref().map(str::trim)
         && a.call_to_action == b.call_to_action
@@ -225,9 +392,42 @@ fn platform_shape(p: &CampaignPlan, rules: &PlatformRules) -> Result<(), AppErro
     if p.placements != PlanPlacements::Automatic && !rules.placements {
         return Err(not_taken("placements"));
     }
-    if p.result == AdResult::LeadForm && !rules.lead_form {
+    if let PlanPlacements::Platforms {
+        positions, devices, ..
+    } = &p.placements
+        && (!positions.is_empty() || !devices.is_empty())
+        && !rules.positions
+    {
+        return Err(not_taken("placements.positions"));
+    }
+    if !rules.results.contains(&p.result) {
         return Err(not_taken("result"));
     }
+    if !rules.audience_more
+        && (!a.locales.is_empty()
+            || !a.places.is_empty()
+            || !a.zips.is_empty()
+            || !a.excluded_regions.is_empty()
+            || !a.excluded_cities.is_empty()
+            || !a.behaviors.is_empty()
+            || !a.excluded_interests.is_empty()
+            || !a.custom_audiences.is_empty()
+            || !a.excluded_custom_audiences.is_empty())
+    {
+        return Err(not_taken("audience"));
+    }
+    if !rules.bidding_and_schedule {
+        for (given, field) in [
+            (p.bid.is_some(), "bid"),
+            (!p.schedule.is_empty(), "schedule"),
+            (p.frequency.is_some(), "frequency"),
+        ] {
+            if given {
+                return Err(not_taken(field));
+            }
+        }
+    }
+
     texts(&p.keywords, "keywords", rules.keywords)?;
     for (n, keyword) in p.keywords.iter().enumerate() {
         if keyword.split_whitespace().count() > MAX_KEYWORD_WORDS
@@ -253,6 +453,7 @@ fn shape(c: &AdCampaign, p: &CampaignPlan, rules: Option<&PlatformRules>) -> Res
         for (n, ad) in p.ads.iter().enumerate() {
             let at = format!("ads[{n}]");
             ad_shape(ad, &at, rules)?;
+            ad_fits(ad, &at, p, rules)?;
             distinct(ad, &p.ads[..n], &at, rules)?;
         }
     }
@@ -287,16 +488,212 @@ fn shape(c: &AdCampaign, p: &CampaignPlan, rules: Option<&PlatformRules>) -> Res
     if a.interests.len() > 25 || a.regions.len() > 50 || a.cities.len() > 50 {
         return Err(malformed("audience.interests", "too_many"));
     }
-    if let PlanPlacements::Platforms { platforms } = &p.placements
-        && (platforms.is_empty()
+    if let PlanPlacements::Platforms {
+        platforms,
+        positions,
+        devices,
+    } = &p.placements
+    {
+        if platforms.is_empty()
             || platforms
                 .iter()
-                .any(|x| !matches!(x.as_str(), "facebook" | "instagram")))
+                .any(|x| !platform::META_PLATFORMS.contains(&x.as_str()))
+        {
+            return Err(malformed("placements.platforms", "a_listed_platform"));
+        }
+        if platforms.iter().all(|x| x == "audience_network") {
+            return Err(malformed(
+                "placements.platforms",
+                "audience_network_not_alone",
+            ));
+        }
+        for (n, position) in positions.iter().enumerate() {
+            match platform::META_POSITIONS
+                .iter()
+                .find(|(name, ..)| *name == position.as_str())
+            {
+                None => {
+                    return Err(malformed(
+                        &format!("placements.positions[{n}]"),
+                        "a_listed_position",
+                    ));
+                }
+                Some((_, of, _)) if !platforms.iter().any(|x| x == of) => {
+                    return Err(malformed(
+                        &format!("placements.positions[{n}]"),
+                        "its_platform_is_not_in_platforms",
+                    ));
+                }
+                _ => {}
+            }
+        }
+        if devices.len() > 2
+            || devices
+                .iter()
+                .any(|d| !matches!(d.as_str(), "mobile" | "desktop"))
+        {
+            return Err(malformed("placements.devices", "mobile_or_desktop"));
+        }
+    }
+    if let Some(bid) = &p.bid {
+        match (bid.strategy.as_str(), bid.amount_minor) {
+            ("lowest_cost", None) => {}
+            ("cost_cap" | "bid_cap", Some(amount)) if amount > 0 && amount <= c.budget_minor => {}
+            ("lowest_cost", Some(_)) => {
+                return Err(malformed("bid.amount_minor", "none_for_lowest_cost"));
+            }
+            ("cost_cap" | "bid_cap", _) => {
+                return Err(malformed(
+                    "bid.amount_minor",
+                    "positive_and_within_the_budget",
+                ));
+            }
+            _ => return Err(malformed("bid.strategy", "lowest_cost_cost_cap_or_bid_cap")),
+        }
+    }
+    if p.schedule.len() > 28 {
+        return Err(malformed("schedule", "at_most_28_entries"));
+    }
+    for (n, h) in p.schedule.iter().enumerate() {
+        let at = format!("schedule[{n}]");
+        let mut days = h.days.clone();
+        days.sort_unstable();
+        days.dedup();
+        if h.days.is_empty() || days.len() != h.days.len() || days.iter().any(|d| *d > 6) {
+            return Err(malformed(
+                &format!("{at}.days"),
+                "0_sunday_to_6_saturday_once_each",
+            ));
+        }
+        if h.start_minute % 60 != 0
+            || h.end_minute % 60 != 0
+            || h.start_minute >= h.end_minute
+            || h.end_minute > 1440
+        {
+            return Err(malformed(
+                &at,
+                "whole_hours_start_before_end_within_the_day",
+            ));
+        }
+    }
+    if let Some(f) = &p.frequency {
+        if p.result != AdResult::Reach {
+            return Err(malformed("frequency", "reach_campaigns_only"));
+        }
+        if !(1..=90).contains(&f.max_impressions) || !(1..=90).contains(&f.every_days) {
+            return Err(malformed("frequency", "1_to_90"));
+        }
+    }
+    if !p.schedule.is_empty()
+        && !matches!(
+            p.bid.as_ref().map(|b| b.strategy.as_str()),
+            None | Some("lowest_cost")
+        )
     {
-        return Err(malformed("placements.platforms", "facebook_or_instagram"));
+        return Err(malformed(
+            "schedule",
+            "a_schedule_with_the_lowest_cost_bid_only",
+        ));
+    }
+    let coords = |value: &str, bound: f64| {
+        value
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite() && v.abs() <= bound)
+    };
+    if a.places.len() > 200 {
+        return Err(malformed("audience.places", "at_most_200"));
+    }
+    for (n, place) in a.places.iter().enumerate() {
+        if coords(&place.latitude, 90.0).is_none()
+            || coords(&place.longitude, 180.0).is_none()
+            || !(1..=80).contains(&place.radius_km)
+        {
+            return Err(malformed(
+                &format!("audience.places[{n}]"),
+                "latitude_longitude_and_1_to_80_km",
+            ));
+        }
+    }
+    for (list, field) in [
+        (a.zips.len(), "audience.zips"),
+        (a.excluded_regions.len(), "audience.excluded_regions"),
+        (a.excluded_cities.len(), "audience.excluded_cities"),
+        (a.behaviors.len(), "audience.behaviors"),
+        (a.excluded_interests.len(), "audience.excluded_interests"),
+        (a.custom_audiences.len(), "audience.custom_audiences"),
+        (
+            a.excluded_custom_audiences.len(),
+            "audience.excluded_custom_audiences",
+        ),
+        (a.locales.len(), "audience.locales"),
+    ] {
+        if list > 200 {
+            return Err(malformed(field, "too_many"));
+        }
+    }
+    if a.custom_audiences
+        .iter()
+        .chain(&a.excluded_custom_audiences)
+        .any(|id| id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()))
+    {
+        return Err(malformed(
+            "audience.custom_audiences",
+            "the_audiences_numeric_id",
+        ));
     }
     match (&p.result, &p.destination) {
-        (AdResult::LinkClick, Destination::Website { url }) => https(url, "destination.url")?,
+        (
+            AdResult::LinkClick,
+            Destination::Website {
+                url,
+                conversion: None,
+            },
+        ) => https(url, "destination.url")?,
+        (
+            AdResult::Conversions,
+            Destination::Website {
+                url,
+                conversion: Some(conversion),
+            },
+        ) => {
+            https(url, "destination.url")?;
+            let id = conversion.pixel_id.trim();
+            if id.is_empty() || id.len() > 32 || !id.chars().all(|c| c.is_ascii_digit()) {
+                return Err(malformed(
+                    "destination.conversion.pixel_id",
+                    "the_pixels_numeric_id",
+                ));
+            }
+        }
+        (
+            AdResult::Reach | AdResult::VideoViews | AdResult::PostEngagement,
+            Destination::Website {
+                url,
+                conversion: None,
+            },
+        ) => https(url, "destination.url")?,
+        (
+            AdResult::Reach | AdResult::VideoViews | AdResult::PostEngagement,
+            Destination::NoLink,
+        ) => {}
+        (AdResult::Messages, Destination::Messages { apps, .. }) => {
+            let mut seen = apps.clone();
+            seen.sort();
+            seen.dedup();
+            if apps.is_empty()
+                || seen.len() != apps.len()
+                || apps
+                    .iter()
+                    .any(|a| !matches!(a.as_str(), "messenger" | "instagram" | "whatsapp"))
+            {
+                return Err(malformed(
+                    "destination.apps",
+                    "messenger_instagram_or_whatsapp_once_each",
+                ));
+            }
+        }
         (
             AdResult::LeadForm,
             Destination::LeadForm {
@@ -383,23 +780,87 @@ pub(crate) async fn ad_findings(
             "reason": "hypothesis_not_in_approved_strategy"}));
     }
     let mut shown = Vec::new();
-    for id in &ad.material_ids {
-        match r.studio_materials().get_material(*id).await? {
-            Some(m) if m.erased_at.is_none() && m.mime.starts_with("image/") => {
-                // An image of a type the platform does not take would only be refused at the
-                // build, after the plan was accepted.
-                let mime = m.mime.trim().to_ascii_lowercase();
-                if !rules.image_types.is_empty() && !rules.image_types.contains(&mime.as_str()) {
-                    findings.push(json!({"field": format!("{at}.material_ids"),
-                        "reason": "image_type_not_taken", "material_id": id,
-                        "takes": rules.image_types}));
-                }
-                shown.push(m);
-            }
-            Some(_) => findings.push(json!({"field": format!("{at}.material_ids"),
-                "reason": "not_a_live_image", "material_id": id})),
-            None => findings.push(json!({"field": format!("{at}.material_ids"),
+    // Each upload and whether it may be a video: a video ad's first, a carousel's cards.
+    let mut uploads: Vec<(MaterialId, bool, String)> = Vec::new();
+    match ad.format {
+        AdFormat::Image => uploads.extend(
+            ad.material_ids
+                .iter()
+                .map(|id| (*id, false, format!("{at}.material_ids"))),
+        ),
+        AdFormat::Video => {
+            uploads.extend(
+                ad.material_ids
+                    .iter()
+                    .map(|id| (*id, true, format!("{at}.material_ids"))),
+            );
+            uploads.extend(
+                ad.thumbnail
+                    .map(|id| (id, false, format!("{at}.thumbnail"))),
+            );
+        }
+        AdFormat::Carousel => uploads.extend(
+            ad.cards
+                .iter()
+                .enumerate()
+                .map(|(n, c)| (c.material_id, true, format!("{at}.cards[{n}].material_id"))),
+        ),
+        AdFormat::ExistingPost => {}
+    }
+    for (id, video_ok, field) in uploads {
+        match r.studio_materials().get_material(id).await? {
+            Some(m) if m.erased_at.is_some() => findings.push(json!({"field": field,
                 "reason": "material_not_found", "material_id": id})),
+            Some(m) => {
+                let mime = m.mime.trim().to_ascii_lowercase();
+                let is_image = mime.starts_with("image/");
+                let is_video = mime.starts_with("video/");
+                let must_be_video = ad.format == AdFormat::Video && field.ends_with("material_ids");
+                if must_be_video && !is_video {
+                    findings.push(json!({"field": field, "reason": "not_a_live_video",
+                        "material_id": id}));
+                } else if is_video && video_ok {
+                    if !rules.video_types.contains(&mime.as_str()) {
+                        findings.push(json!({"field": field, "reason": "video_type_not_taken",
+                            "material_id": id, "takes": rules.video_types}));
+                    }
+                    shown.push(m);
+                } else if is_image && !must_be_video {
+                    // An image of a type the platform does not take would only be refused at
+                    // the build, after the plan was accepted.
+                    if !rules.image_types.is_empty() && !rules.image_types.contains(&mime.as_str())
+                    {
+                        findings.push(json!({"field": field,
+                            "reason": "image_type_not_taken", "material_id": id,
+                            "takes": rules.image_types}));
+                    }
+                    shown.push(m);
+                } else {
+                    findings.push(json!({"field": field, "reason": "not_a_live_image",
+                        "material_id": id}));
+                }
+            }
+            None => findings.push(json!({"field": field,
+                "reason": "material_not_found", "material_id": id})),
+        }
+    }
+    if let Some(post) = &ad.source_post {
+        let field = format!("{at}.source_post.account");
+        match r.capabilities().find(post.account).await? {
+            Some(c)
+                if matches!(c.kind_key.as_str(), "instagram" | "facebook_page")
+                    && c.status != StoredStatus::Retired =>
+            {
+                if !grouped(c.id) {
+                    findings
+                        .push(json!({"field": field, "reason": "not_in_the_ad_accounts_group"}));
+                }
+                if c.external_id.is_none() {
+                    findings.push(json!({"field": field, "reason": "account_has_no_id"}));
+                }
+            }
+            _ => findings.push(json!({"field": field,
+                "reason": "not_a_live_instagram_or_facebook_page"})),
         }
     }
     // Everything the ad says, wherever its platform puts it.
@@ -423,7 +884,7 @@ pub(crate) async fn ad_findings(
                    "reason": f.code, "material_id": f.material_id})
         }));
         truth
-    } else if !rules.image {
+    } else if !rules.image || ad.format == AdFormat::ExistingPost {
         materials::check_texts(r, &said, now).await?
     } else {
         Vec::new()
@@ -507,6 +968,12 @@ async fn findings(
     if let Destination::LeadForm { page, .. } = &p.destination {
         if !modules::installed(r, "inbox").await? {
             out.push(json!({"field": "result", "reason": "lead_form_needs_the_inbox"}));
+        }
+        live(r, *page, "facebook_page", "destination.page", &mut out).await?;
+    }
+    if let Destination::Messages { page, .. } = &p.destination {
+        if !modules::installed(r, "inbox").await? {
+            out.push(json!({"field": "result", "reason": "messages_need_the_inbox"}));
         }
         live(r, *page, "facebook_page", "destination.page", &mut out).await?;
     }
@@ -682,6 +1149,7 @@ pub async fn plan_submit(d: &Deps, ctx: &Ctx, i: PlanInput) -> Result<AdCampaign
                 status: BuiltAdStatus::InReview,
                 feedback: None,
                 image_hash: None,
+                uploaded: Vec::new(),
                 creative_id: None,
                 ad_id: None,
                 held: false,
@@ -740,15 +1208,34 @@ pub(crate) fn ad_schema() -> Value {
     let uuid = json!({"type":"string","format":"uuid"});
     json!({"type":"object","additionalProperties":false,
         "required":["name","hypothesis_id"],
-        "description":"What an ad carries is its platform's: the campaign's `platforms` (jeeta.ads.campaign_get) say which of these fields the platform of the plan's ad account takes and how long each may be. Leave out what it does not take: a field given anyway is refused (field_not_for_this_platform). Meta: page, material_ids, primary_text, headline, call_to_action (description and instagram optional). Google: headlines and descriptions only.",
+        "description":"What an ad carries is its platform's: the campaign's `platforms` (jeeta.ads.campaign_get) say which of these fields the platform of the plan's ad account takes, which formats and results, and how long each text may be. Leave out what it does not take: a field given anyway is refused (field_not_for_this_platform). Meta: page and a format (image: material_ids, primary_text, headline, call_to_action; video: material_ids of one MP4, optional thumbnail, primary_text, optional headline; carousel: cards; existing_post: source_post only, optional call_to_action), description and instagram optional. Google: headlines and descriptions only.",
         "properties":{
             "name":{"type":"string","minLength":1,"maxLength":MAX_AD_NAME},
+            "format":{"type":"string","enum":["image","video","carousel","existing_post"],
+                "description":"image when left out. Meta takes all four; the other platforms image only."},
             "material_ids":{"type":"array","items":uuid,"maxItems":1,
-                "description":"One image material of the library that may be shared, on a platform whose ad shows an image."},
+                "description":"One material of the library that may be shared: an image for an image ad, an MP4 video for a video ad."},
+            "thumbnail":{"type":["string","null"],"format":"uuid",
+                "description":"A video ad's cover image material; Meta picks a frame when left out."},
+            "cards":{"type":"array","minItems":2,"maxItems":10,"description":"A carousel's cards (Meta: 2 to 10).",
+                "items":{"type":"object","additionalProperties":false,"required":["material_id","headline"],
+                    "properties":{"material_id":uuid,
+                        "headline":{"type":"string","minLength":1,"maxLength":longest(|r| r.headline)},
+                        "description":{"type":["string","null"],"maxLength":longest(|r| r.description)},
+                        "url":{"type":["string","null"],"format":"uri","pattern":"^https://",
+                            "description":"This card's link; the campaign's website when left out."}}}},
+            "source_post":{"type":["object","null"],"additionalProperties":false,
+                "required":["account","post_id"],
+                "description":"An existing_post ad's post: a photo, video, carousel or Reel the account already published, run as the ad (Meta's 'use existing post'). Its texts are the post's own: leave primary_text, headline and description out.",
+                "properties":{"account":{"type":"string","format":"uuid",
+                        "description":"The instagram or facebook_page capability that published it."},
+                    "post_id":{"type":"string","pattern":"^[0-9_]{1,64}$",
+                        "description":"The post's id as jeeta.social.own_posts lists it."}}},
             "primary_text":{"type":"string","maxLength":longest(|r| r.primary_text)},
             "headline":{"type":"string","maxLength":longest(|r| r.headline)},
             "description":{"type":["string","null"],"maxLength":longest(|r| r.description)},
-            "call_to_action":{"type":"string","enum":platform::META_CALLS_TO_ACTION},
+            "call_to_action":{"type":"string","enum":platform::META_CALLS_TO_ACTION,
+                "description":"Required on Meta for a website or lead form ad (optional for an existing post); left out for a messages campaign (the app is the button) and for an ad with no link."},
             "page":{"type":["string","null"],"format":"uuid",
                 "description":"The capability of the account the ad speaks as: a Facebook Page on Meta."},
             "instagram":{"type":["string","null"],"format":"uuid"},
@@ -767,11 +1254,24 @@ pub(crate) fn plan_schema() -> Value {
         "properties":{
             "ad_account":{"type":"string","format":"uuid",
                 "description":"The ad account capability the campaign runs on (jeeta.capability.list, group ads). Its kind is the campaign's platform: meta_ads, google_ads."},
-            "result":{"type":"string","enum":["link_click","lead_form"],
-                "description":"lead_form on Meta only."},
+            "result":{"type":"string","enum":["link_click","lead_form","reach","video_views","post_engagement","messages","conversions"],
+                "description":"What the campaign is for and counts as its result. Every platform takes link_click; the others are Meta's: lead_form (a lead_form destination), conversions (a website with conversion), reach and post_engagement (a website or none), video_views (a website or none; video or existing_post ads only), messages (a messages destination)."},
             "destination":{"oneOf":[
                 {"type":"object","additionalProperties":false,"required":["kind","url"],
-                 "properties":{"kind":{"const":"website"},"url":https}},
+                 "properties":{"kind":{"const":"website"},"url":https,
+                    "conversion":{"type":["object","null"],"additionalProperties":false,
+                        "required":["pixel_id","event"],
+                        "description":"For a conversions campaign: the Meta pixel and the website event counted.",
+                        "properties":{"pixel_id":{"type":"string","pattern":"^[0-9]{1,32}$"},
+                            "event":{"type":"string","enum":["PURCHASE","LEAD","COMPLETE_REGISTRATION","ADD_TO_CART","INITIATED_CHECKOUT","ADD_PAYMENT_INFO","ADD_TO_WISHLIST","CONTENT_VIEW","SEARCH"]}}}}},
+                {"type":"object","additionalProperties":false,"required":["kind","page","apps"],
+                 "description":"A messages campaign: conversations with the Page in the apps named.",
+                 "properties":{"kind":{"const":"messages"},"page":{"type":"string","format":"uuid"},
+                    "apps":{"type":"array","minItems":1,"maxItems":3,"uniqueItems":true,
+                        "items":{"type":"string","enum":["messenger","instagram","whatsapp"]}}}},
+                {"type":"object","additionalProperties":false,"required":["kind"],
+                 "description":"No link (reach, video_views, post_engagement): the ad is seen, watched or engaged with where it is shown; it has no call to action.",
+                 "properties":{"kind":{"const":"none"}}},
                 {"type":"object","additionalProperties":false,
                  "required":["kind","page","name","questions","privacy_policy_url","thank_you_url"],
                  "properties":{"kind":{"const":"lead_form"},"page":{"type":"string","format":"uuid"},
@@ -798,11 +1298,48 @@ pub(crate) fn plan_schema() -> Value {
                         "additionalProperties":false,"required":["id","name"],
                         "properties":{"id":{"type":"string"},"name":{"type":"string"}}}},
                     "broad":{"type":"boolean",
-                        "description":"Meta only. Let the ad platform find the people itself (Advantage+ audience). Then age_min is 18 to 25 and age_max is 65; for a narrower age range leave it false."}}},
-            "placements":{"description":"automatic when left out; naming platforms is Meta's.","oneOf":[{"const":"automatic"},
+                        "description":"Meta only. Let the ad platform find the people itself (Advantage+ audience). Then age_min is 18 to 25 and age_max is 65; for a narrower age range leave it false."},
+                    "locales":{"type":"array","items":{"type":"integer"},"description":"Meta only: language ids (Meta's adlocale search)."},
+                    "places":{"type":"array","maxItems":200,"description":"Meta only: places with a radius.",
+                        "items":{"type":"object","additionalProperties":false,"required":["latitude","longitude","radius_km"],
+                            "properties":{"latitude":{"type":"string"},"longitude":{"type":"string"},
+                                "radius_km":{"type":"integer","minimum":1,"maximum":80}}}},
+                    "zips":{"type":"array","items":{"type":"string"},"description":"Meta only: postal code keys (e.g. US:94304)."},
+                    "excluded_regions":{"type":"array","items":{"type":"string"},"description":"Meta only."},
+                    "excluded_cities":{"type":"array","items":{"type":"string"},"description":"Meta only."},
+                    "behaviors":{"type":"array","description":"Meta only, as interests.","items":{"type":"object",
+                        "additionalProperties":false,"required":["id","name"],
+                        "properties":{"id":{"type":"string"},"name":{"type":"string"}}}},
+                    "excluded_interests":{"type":"array","description":"Meta only.","items":{"type":"object",
+                        "additionalProperties":false,"required":["id","name"],
+                        "properties":{"id":{"type":"string"},"name":{"type":"string"}}}},
+                    "custom_audiences":{"type":"array","items":{"type":"string","pattern":"^[0-9]+$"},
+                        "description":"Meta only: the ad account's custom or lookalike audience ids."},
+                    "excluded_custom_audiences":{"type":"array","items":{"type":"string","pattern":"^[0-9]+$"},"description":"Meta only."}}},
+            "placements":{"description":"automatic when left out; naming platforms, positions and devices is Meta's.","oneOf":[{"const":"automatic"},
                 {"type":"object","additionalProperties":false,"required":["platforms"],
                  "properties":{"platforms":{"type":"array","minItems":1,
-                    "items":{"type":"string","enum":["facebook","instagram"]}}}}]},
+                    "items":{"type":"string","enum":platform::META_PLATFORMS}},
+                    "positions":{"type":"array","description":"Narrower places, each of a platform named in platforms; empty: all of them.",
+                        "items":{"type":"string","enum":platform::META_POSITIONS.iter().map(|(n, ..)| *n).collect::<Vec<_>>()}},
+                    "devices":{"type":"array","items":{"type":"string","enum":["mobile","desktop"]}}}}]},
+            "bid":{"type":["object","null"],"additionalProperties":false,"required":["strategy"],
+                "description":"Meta only. lowest_cost when left out.",
+                "properties":{"strategy":{"type":"string","enum":["lowest_cost","cost_cap","bid_cap"]},
+                    "amount_minor":{"type":["integer","null"],"minimum":1,
+                        "description":"The cap in minor units, for cost_cap and bid_cap."}}},
+            "schedule":{"type":"array","maxItems":28,
+                "description":"Meta only: the hours of the week the ads run, in the ad account's time zone; all the time when empty. Only with the lowest_cost bid.",
+                "items":{"type":"object","additionalProperties":false,"required":["days","start_minute","end_minute"],
+                    "properties":{"days":{"type":"array","minItems":1,"items":{"type":"integer","minimum":0,"maximum":6},
+                            "description":"0 Sunday to 6 Saturday."},
+                        "start_minute":{"type":"integer","minimum":0,"maximum":1380,"multipleOf":60},
+                        "end_minute":{"type":"integer","minimum":60,"maximum":1440,"multipleOf":60}}}},
+            "frequency":{"type":["object","null"],"additionalProperties":false,
+                "required":["max_impressions","every_days"],
+                "description":"Meta reach campaigns only: at most max_impressions per person every every_days days.",
+                "properties":{"max_impressions":{"type":"integer","minimum":1,"maximum":90},
+                    "every_days":{"type":"integer","minimum":1,"maximum":90}}},
             "keywords":list_schema(|r| r.keywords,
                 "Google only: the searches the ads answer, 1 to 20, each at most 80 characters and 10 words, none twice. Jeeta sets them as phrase match."),
             "end_at":{"type":"string","format":"date-time",

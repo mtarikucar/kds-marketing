@@ -136,10 +136,9 @@ async fn read(d: &Deps, c: &AdCampaign, now: OffsetDateTime) -> Result<bool, App
             &a.public,
             &campaign_id,
             // What counts as a result is what the campaign is for.
-            match c.plan.as_ref().map(|p| p.result) {
-                Some(AdResult::LeadForm) => AdObjective::Leads,
-                _ => AdObjective::Traffic,
-            },
+            c.plan
+                .as_ref()
+                .map_or(AdObjective::Traffic, build::objective_of),
             c.start_at.date(),
             now.date(),
         )
@@ -498,6 +497,7 @@ pub async fn campaign_move(d: &Deps, ctx: &Ctx, i: MoveInput) -> Result<AdCampai
         }
         Move::AddAd { ad, .. } => {
             plan::ad_shape(ad, "move.ad", rules)?;
+            plan::ad_fits(ad, "move.ad", c.plan.as_ref().expect("planned"), rules)?;
             plan::distinct(ad, &c.plan.as_ref().expect("planned").ads, "move.ad", rules)?;
             if count >= MAX_ADS {
                 held.push(json!({"field": "move.ad", "reason": "six_ads_at_most"}));
@@ -520,6 +520,7 @@ pub async fn campaign_move(d: &Deps, ctx: &Ctx, i: MoveInput) -> Result<AdCampai
                     status: BuiltAdStatus::InReview,
                     feedback: None,
                     image_hash: None,
+                    uploaded: Vec::new(),
                     creative_id: None,
                     ad_id: None,
                     held: false,
@@ -530,6 +531,7 @@ pub async fn campaign_move(d: &Deps, ctx: &Ctx, i: MoveInput) -> Result<AdCampai
         }
         Move::FixAd { ad, with, .. } => {
             plan::ad_shape(with, "move.with", rules)?;
+            plan::ad_fits(with, "move.with", c.plan.as_ref().expect("planned"), rules)?;
             // The ad it replaces included: a fix that says the same again fixes nothing.
             plan::distinct(
                 with,
@@ -556,6 +558,7 @@ pub async fn campaign_move(d: &Deps, ctx: &Ctx, i: MoveInput) -> Result<AdCampai
                     made.replaced_ad_ids.push(old);
                 }
                 made.image_hash = None;
+                made.uploaded.clear();
                 made.creative_id = None;
                 made.generation += 1;
                 made.status = BuiltAdStatus::InReview;
@@ -672,6 +675,12 @@ pub async fn ad_preview(d: &Deps, ctx: &Ctx, i: PreviewInput) -> Result<PreviewO
         "instagram_feed" => AdPlacement::InstagramFeed,
         "instagram_story" => AdPlacement::InstagramStory,
         "instagram_reels" => AdPlacement::InstagramReels,
+        "facebook_story" => AdPlacement::FacebookStory,
+        "facebook_reels" => AdPlacement::FacebookReels,
+        "instagram_explore" => AdPlacement::InstagramExplore,
+        "facebook_marketplace" => AdPlacement::FacebookMarketplace,
+        "messenger_inbox" => AdPlacement::MessengerInbox,
+        "audience_network" => AdPlacement::AudienceNetwork,
         _ => {
             return Err(AppError::validation(
                 "a listed placement",

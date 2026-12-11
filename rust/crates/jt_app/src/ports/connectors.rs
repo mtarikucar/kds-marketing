@@ -2412,10 +2412,25 @@ pub struct AdAccountLimits {
     #[serde(default)]
     pub min_total_budget_minor: i64,
 }
+/// What a campaign is for: what the provider optimizes, and what `ad_days` counts as a result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AdObjective {
     Traffic,
     Leads,
+    Reach,
+    VideoViews,
+    PostEngagement,
+    Messages,
+    Sales(PixelEvent),
+}
+pub use crate::ports::ads::PixelEvent;
+/// How the provider bids.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BidStrategy {
+    #[default]
+    LowestCost,
+    CostCap,
+    BidCap,
 }
 /// The campaign: its total budget and the time it runs. A platform that keeps the budget or the
 /// run on another level (Meta's ad set carries the run) reads what it needs and leaves the rest.
@@ -2426,6 +2441,8 @@ pub struct CampaignSpec {
     pub lifetime_budget_minor: i64,
     pub start_at: OffsetDateTime,
     pub end_at: OffsetDateTime,
+    #[serde(default)]
+    pub bid_strategy: BidStrategy,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AdGender {
@@ -2447,11 +2464,37 @@ pub struct AdAudience {
     pub genders: Vec<AdGender>,
     pub interests: Vec<AdInterest>,
     pub broad: bool,
+    /// What a platform with richer targeting (Meta) also takes; empty elsewhere.
+    #[serde(default)]
+    pub more: AdAudienceMore,
+}
+/// A place with a radius; degrees in millionths.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdPlace {
+    pub latitude_e6: i32,
+    pub longitude_e6: i32,
+    pub radius_km: u16,
+}
+/// Targeting beyond countries, ages, genders and interests.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdAudienceMore {
+    pub locales: Vec<u32>,
+    pub places: Vec<AdPlace>,
+    pub zips: Vec<String>,
+    pub excluded_regions: Vec<String>,
+    pub excluded_cities: Vec<String>,
+    pub behaviors: Vec<AdInterest>,
+    pub excluded_interests: Vec<AdInterest>,
+    pub custom_audiences: Vec<String>,
+    pub excluded_custom_audiences: Vec<String>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AdPlatform {
     Facebook,
     Instagram,
+    Messenger,
+    AudienceNetwork,
+    Threads,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AdPlacements {
@@ -2461,7 +2504,47 @@ pub enum AdPlacements {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AdSetGoal {
     LinkClicks,
-    Leads { page_id: String },
+    Leads {
+        page_id: String,
+    },
+    Reach,
+    ThruPlay,
+    PostEngagement,
+    /// Conversations in `apps` (`messenger`, `instagram`, `whatsapp`) with the page.
+    Conversations {
+        page_id: String,
+        apps: Vec<String>,
+    },
+    Conversions {
+        pixel_id: String,
+        event: PixelEvent,
+    },
+}
+/// One narrower place of a platform, as the platform names it (`instagram`, `reels`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdPosition {
+    pub platform: AdPlatform,
+    pub position: String,
+}
+/// Hours of the week, in the account's time zone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdHours {
+    pub days: Vec<u8>,
+    pub start_minute: u16,
+    pub end_minute: u16,
+}
+/// What an ad set takes beyond its audience, placements and run: empty is the default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdSetOptions {
+    /// The narrower places on the placements' platforms; empty: all of them.
+    pub positions: Vec<AdPosition>,
+    /// `mobile`, `desktop`; empty: both.
+    pub devices: Vec<String>,
+    /// A cost or bid cap, in minor units (with `BidStrategy::CostCap` / `BidCap`).
+    pub bid_amount_minor: Option<i64>,
+    pub schedule: Vec<AdHours>,
+    /// At most `.0` impressions per person every `.1` days (a reach goal).
+    pub frequency: Option<(u16, u16)>,
 }
 /// The level under the campaign that says who sees the ads, where and when: Meta's ad set,
 /// Google's ad group, LinkedIn's campaign, TikTok's ad group, X's line item.
@@ -2478,6 +2561,8 @@ pub struct AdSetSpec {
     pub budget_minor: i64,
     /// The search terms the ads answer, on a platform that shows ads on searches; else empty.
     pub keywords: Vec<String>,
+    #[serde(default)]
+    pub options: AdSetOptions,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LeadQuestion {
@@ -2504,11 +2589,67 @@ pub enum CallToAction {
     ApplyNow,
     BookNow,
     Download,
+    // Meta's further buttons.
+    OrderNow,
+    BuyNow,
+    GetOffer,
+    WatchMore,
+    SeeMenu,
+    CallNow,
+    GetDirections,
+    DonateNow,
+    ListenNow,
+    RequestTime,
+    InquireNow,
+    BookTravel,
+    SendWhatsappMessage,
+    NoButton,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CreativeAction {
-    Link { url: Url },
-    LeadForm { form_id: String, url: Url },
+    Link {
+        url: Url,
+    },
+    LeadForm {
+        form_id: String,
+        url: Url,
+    },
+    /// A conversation in `apps` (`messenger`, `instagram`, `whatsapp`).
+    Message {
+        apps: Vec<String>,
+    },
+    /// No link: seen, watched or engaged with where it is shown.
+    None,
+}
+/// One carousel card as uploaded: an image's hash or a video's id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreativeCard {
+    pub image: Option<String>,
+    pub video: Option<String>,
+    pub headline: String,
+    pub description: Option<String>,
+    pub url: Option<Url>,
+}
+/// What the ad shows, as uploaded to the provider.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CreativeFormat {
+    /// `CreativeSpec::image`, or no medium on a platform whose ad has none.
+    #[default]
+    Image,
+    /// A video's id and, optionally, its cover image's hash.
+    Video {
+        video: String,
+        thumbnail: Option<String>,
+    },
+    Carousel {
+        cards: Vec<CreativeCard>,
+    },
+    /// An Instagram media (`instagram_media_id`, with the creative's `instagram_user_id`) or a
+    /// Page post (`page_post_id`, `<page>_<post>`) run as it is.
+    ExistingPost {
+        instagram_media_id: Option<String>,
+        page_post_id: Option<String>,
+    },
 }
 /// What one ad shows. Each platform's ad carries its own part of this: the use case fills only
 /// what the platform takes (an image ad its image, texts and the account it speaks as; a search
@@ -2532,6 +2673,8 @@ pub struct CreativeSpec {
     pub descriptions: Vec<String>,
     pub call_to_action: Option<CallToAction>,
     pub action: CreativeAction,
+    #[serde(default)]
+    pub format: CreativeFormat,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdSpec {
@@ -2580,6 +2723,12 @@ pub enum AdPlacement {
     InstagramFeed,
     InstagramStory,
     InstagramReels,
+    FacebookStory,
+    FacebookReels,
+    InstagramExplore,
+    FacebookMarketplace,
+    MessengerInbox,
+    AudienceNetwork,
 }
 
 /// Campaign creation and reads. Creation stays paused; activation uses `AdBudgetWriter`.
@@ -2616,6 +2765,20 @@ pub trait AdCampaignWriter: Send + Sync {
         bytes: &[u8],
         name: &str,
     ) -> Result<String, ConnectorError>;
+    /// Uploads a video the provider fetches from `url` (a signed address of Jeeta's file
+    /// store): its id there. A platform without video ads refuses it.
+    async fn upload_video(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        url: &Url,
+        name: &str,
+    ) -> Result<String, ConnectorError> {
+        let _ = (cred, public, url, name);
+        Err(ConnectorError::permanent(
+            "this ad platform takes no video in this version",
+        ))
+    }
     async fn create_lead_form(
         &self,
         page_cred: &Credential,

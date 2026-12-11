@@ -68,7 +68,12 @@ export function LinkedinTargetingNotice() {
 export function platforms(c: Campaign): Platform[] {
   if (!c.plan) return [];
   if (c.built && c.built.platform !== 'meta') return [c.built.platform];
-  return c.plan.placements === 'automatic' ? ['facebook', 'instagram'] : c.plan.placements.platforms;
+  if (c.plan.placements === 'automatic') return ['facebook', 'instagram'];
+  // Messenger, Audience Network and Threads are Meta's too: the list names its two main surfaces.
+  const named = c.plan.placements.platforms.filter((p): p is 'facebook' | 'instagram' =>
+    p === 'facebook' || p === 'instagram',
+  );
+  return named.length ? named : ['facebook'];
 }
 export function useAdsKey() {
   return ['ads', useSession().data?.current_workspace] as const;

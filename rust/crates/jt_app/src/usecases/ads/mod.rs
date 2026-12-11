@@ -1042,7 +1042,7 @@ pub fn schema(name: &str) -> Value {
         ),
         "ad_preview" => (
             json!({"campaign_id":uuid,"index":{"type":"integer","minimum":0},
-                   "placement":{"type":"string","enum":["facebook_feed","instagram_feed","instagram_story","instagram_reels"]}}),
+                   "placement":{"type":"string","enum":["facebook_feed","instagram_feed","instagram_story","instagram_reels","facebook_story","facebook_reels","instagram_explore","facebook_marketplace","messenger_inbox","audience_network"]}}),
             vec!["campaign_id", "index", "placement"],
         ),
         other => panic!("no schema for ads.{other}"),
