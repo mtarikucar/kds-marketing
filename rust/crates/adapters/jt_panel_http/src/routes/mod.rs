@@ -2256,6 +2256,7 @@ pub fn api_routes() -> Vec<ApiRoute> {
         api_route("POST", "/flow/records", "flow.emit", flow::emit),
         api_route("POST", "/flow/receipts", "flow.ack", flow::ack),
         api_route("POST", "/flow/runners", "flow.runner_set", flow::runner_set),
+        api_route("POST", "/flow/wires", "flow.wire", flow::wire),
         api_route(
             "GET",
             "/distribution",

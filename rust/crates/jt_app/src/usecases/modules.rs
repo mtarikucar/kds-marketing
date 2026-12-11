@@ -24,6 +24,18 @@ pub const MATERIALS: &str = "materials";
 /// Ideas and campaigns (design `module-graph`, 2026-12-11): the Studio planner's weekly slots, put
 /// down as idea records the content studio works from. Installed with the materials library.
 pub const IDEAS: &str = "ideas";
+/// Past results (design `module-graph`, 2026-12-11): the measurements of posts and campaigns and
+/// what each taught the planner, put down as learning records. Installed with the materials library.
+pub const RESULTS: &str = "results";
+/// The daily content agent: an agent assigned to it leaves the day's note (`flow.emit`, kind
+/// `brief`) for the ideas module. Installed with the materials library.
+pub const DAILY: &str = "daily";
+/// The comment and message answerer: the inbox's assistant that answers what the posts, campaigns
+/// and channels draw. Installed with the inbox or the calendar.
+pub const REPLIES: &str = "replies";
+/// The builtin modules whose records are an agent's, not a use case's: their records reach
+/// builtin consumers as a workspace's own module's do.
+pub const AGENT_DRIVEN: &[&str] = &[DAILY];
 /// The design module (`usecases::design`): parts built by an agent with a CAD engine of its own.
 /// A workspace installs it itself: one that predates the registry never had it, so its legacy
 /// flag does not install it (`resolve`).
@@ -103,6 +115,23 @@ pub(crate) struct Registry {
     legacy: bool,
     #[serde(default)]
     pub(crate) modules: Vec<WorkspaceModule>,
+    /// The links a person took off the map (`flow.wire`): nothing flows from `from` to `to`
+    /// along the shared records, and the graph draws no edge between them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) cuts: Vec<Cut>,
+}
+
+/// A link taken off the map, from one module to another, every kind.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cut {
+    pub from: String,
+    pub to: String,
+}
+
+impl Registry {
+    pub(crate) fn is_cut(&self, from: &str, to: &str) -> bool {
+        self.cuts.iter().any(|c| c.from == from && c.to == to)
+    }
 }
 
 /// Builtin screens are an adapter catalog, not an allowlist for tenant-defined disciplines.
@@ -114,6 +143,13 @@ pub fn catalog() -> Vec<Blueprint> {
             "Tüm görüşmelerin ortak merkezi.",
             vec!["messaging"],
             vec!["Görüşmeyi incele", "Yanıtla ve takip et"],
+        ),
+        (
+            REPLIES,
+            "Yorum yanıtlayıcı",
+            "Paylaşımlara gelen yorumları ve mesajları yanıtlar; satışa dönen görüşmeyi gelen kutusunda sürdürür.",
+            vec![],
+            vec!["Yorumu ya da mesajı oku", "Yanıtla", "Satışa dönen görüşmeyi gelen kutusuna taşı"],
         ),
         (
             // The knowledge base (design 2026-11-19 §4.12); the id stays `strategy`.
@@ -128,9 +164,31 @@ pub fn catalog() -> Vec<Blueprint> {
             ],
         ),
         (
+            RESULTS,
+            "Geçmiş sonuçlar",
+            "Paylaşımların ve reklamların ölçülen sonuçları ve her birinden öğrenilen.",
+            vec![],
+            vec![
+                "Paylaşımların ve reklamların sonuçlarını topla",
+                "Hangi biçim, saat ve kanal iyi gitti, öğren",
+                "Öğrenileni fikir ve kampanyaya ver",
+            ],
+        ),
+        (
+            DAILY,
+            "Günlük içerik ajanı",
+            "İçerik ajanının her gün bıraktığı not: müşterilerin sorduğu, satılan, gündemdeki.",
+            vec![],
+            vec![
+                "Günün görüşmelerine, siparişlerine ve paylaşımlarına bak",
+                "İçeriğe dönüşebilecek olanları yaz",
+                "Notu fikir ve kampanyaya bırak (jeeta.flow.emit, tür brief)",
+            ],
+        ),
+        (
             IDEAS,
             "Fikir ve kampanya",
-            "Bilgi bankasından ve geçmiş sonuçlardan haftanın içerik fikirlerine.",
+            "Bilgi bankasından, geçmiş sonuçlardan ve günlük notlardan haftanın içerik fikirlerine.",
             vec![],
             vec![
                 "Bilgi bankasını ve geçen haftaların sonuçlarını oku",
@@ -140,7 +198,7 @@ pub fn catalog() -> Vec<Blueprint> {
         ),
         (
             CONTENT,
-            "İçerik oluşturma",
+            "Stüdyo",
             "Hedeften yayına hazır içerik paketine.",
             vec![],
             // The agent's working guide for an area (design 2026-11-10 §6.2): it reports each
@@ -164,14 +222,14 @@ pub fn catalog() -> Vec<Blueprint> {
         ),
         (
             SOCIAL,
-            "Sosyal medya yönetimi",
+            "Takvim",
             "Hazır içerikleri planla ve paylaş; hesapların performansını izle.",
             vec!["social_account"],
             vec!["Paketi al", "Zamanı seç", "Paylaş", "Sonucu ölç"],
         ),
         (
             ADS,
-            "Reklam yönetimi",
+            "Reklam",
             "Hedef ve bütçeden yayındaki reklama.",
             vec!["ads"],
             vec![
@@ -183,7 +241,7 @@ pub fn catalog() -> Vec<Blueprint> {
         ),
         (
             MATERIALS,
-            "Materyal kütüphanesi",
+            "Materyal",
             "Fotoğraf, video ve biten içeriklerin ortak deposu.",
             vec![],
             vec!["Materyali yükle", "Etiketle ve izin ver", "Kullanıma sun"],
@@ -260,24 +318,30 @@ pub fn catalog() -> Vec<Blueprint> {
 fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) {
     use super::flow::kind::*;
     match id {
-        // Conversations: what the channels, the posts' comments and the campaigns bring in, the
-        // leads handed over; out go the people it keeps and the sales it records as won.
-        "inbox" => (&[ENGAGEMENT, LEAD, PERSON], &[PERSON, SALE]),
+        // Conversations: the leads and people handed over; out go the people it keeps and the
+        // sales it records as won.
+        "inbox" => (&[LEAD, PERSON], &[PERSON, SALE]),
+        // The answerer: every comment, message, reply and call drawn; a conversation that turns
+        // to a sale goes on in the inbox by its own path.
+        REPLIES => (&[ENGAGEMENT], &[]),
         // The knowledge base: everything else reads it.
         STRATEGY => (&[], &[KNOWLEDGE]),
-        // Ideas and campaigns: the knowledge base, the trends a module brings and what the past
-        // posts did (their results and the engagement they drew) into the week's ideas.
-        IDEAS => (&[KNOWLEDGE, TREND, RESULT, ENGAGEMENT], &[IDEA]),
-        // The content studio: an idea, an olay and its materials, read against the knowledge
-        // base, into a content package.
-        CONTENT => (&[KNOWLEDGE, IDEA, OLAY, MATERIAL], &[CONTENT_PACKAGE]),
-        // The calendar and posting: a package's versions get their times and go out; their
-        // measurements and the comments they draw come back.
+        // Past results: the measurements of posts and campaigns, and what each taught.
+        RESULTS => (&[RESULT], &[LEARNING]),
+        // The daily content agent: the day's note, for the ideas.
+        DAILY => (&[], &[BRIEF]),
+        // Ideas and campaigns: the knowledge base, what the past results taught, the daily
+        // agent's notes and the trends a module brings into the week's ideas.
+        IDEAS => (&[KNOWLEDGE, LEARNING, BRIEF, TREND], &[IDEA]),
+        // The studio: an idea, an olay and its materials into a content package.
+        CONTENT => (&[IDEA, OLAY, MATERIAL], &[CONTENT_PACKAGE]),
+        // The calendar: a package's versions get their times and go out; their measurements and
+        // the comments they draw come back.
         SOCIAL => (&[CONTENT_PACKAGE], &[POST, RESULT, ENGAGEMENT]),
         // Advertising: the posts, what they drew and what they did (the campaign claim carries
-        // the recent ones, the most engaging first) and the library, into campaigns whose
-        // results and form leads come back.
-        ADS => (&[POST, ENGAGEMENT, RESULT, MATERIAL], &[RESULT, LEAD]),
+        // the recent ones, the most engaging first) into campaigns whose results and form leads
+        // come back. A campaign spends only once a person approves it.
+        ADS => (&[POST, ENGAGEMENT, RESULT], &[RESULT, LEAD]),
         // The library: files filed under their olays, and the captures the ideas ask for.
         MATERIALS => (&[IDEA], &[MATERIAL, OLAY]),
         "people" => (&[LEAD], &[PERSON]),
@@ -296,7 +360,7 @@ fn valid_text(v: &str, max: usize, required: bool) -> bool {
         && v.chars().count() <= max
         && !v.chars().any(|c| c.is_control() && c != '\n' && c != '\t')
 }
-fn validate_blueprint(b: &Blueprint, id: &str) -> Result<(), AppError> {
+pub(crate) fn validate_blueprint(b: &Blueprint, id: &str) -> Result<(), AppError> {
     if b.id != id
         || b.builtin
         || b.id.len() < 2
@@ -347,6 +411,8 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
         .map_err(|_| AppError::internal("invalid stored module registry"))?
         .unwrap_or_default();
     let builtins = catalog();
+    // The builtin modules the stored registry does not hold yet: newer than it.
+    let mut fresh: Vec<String> = Vec::new();
     r.modules
         .retain(|m| !m.blueprint.builtin || builtins.iter().any(|b| b.id == m.blueprint.id));
     for b in builtins {
@@ -360,6 +426,7 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
         } else {
             // A legacy workspace had every screen before the registry, except those newer than it.
             let installed = required || (r.legacy && b.id != DESIGN);
+            fresh.push(b.id.clone());
             r.modules.push(WorkspaceModule {
                 blueprint: b,
                 installed,
@@ -374,17 +441,29 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
         .iter()
         .any(|m| m.installed && NEEDS_MATERIALS.contains(&m.blueprint.id.as_str()));
     if needed {
-        for m in r
-            .modules
-            .iter_mut()
-            .filter(|m| m.blueprint.id == MATERIALS || m.blueprint.id == IDEAS)
-        {
+        for m in r.modules.iter_mut().filter(|m| m.blueprint.id == MATERIALS) {
+            m.installed = true;
+        }
+    }
+    // The chain's newer links come with what they serve the first time a registry meets them;
+    // after that they are installed and removed like any module.
+    let answered = r
+        .modules
+        .iter()
+        .any(|m| m.installed && (m.blueprint.id == "inbox" || m.blueprint.id == SOCIAL));
+    for m in r
+        .modules
+        .iter_mut()
+        .filter(|m| fresh.contains(&m.blueprint.id))
+    {
+        let id = m.blueprint.id.as_str();
+        if (needed && [IDEAS, RESULTS, DAILY].contains(&id)) || (answered && id == REPLIES) {
             m.installed = true;
         }
     }
     Ok(r)
 }
-async fn load(repos: &mut dyn TenantRepos) -> Result<Registry, AppError> {
+pub(crate) async fn load(repos: &mut dyn TenantRepos) -> Result<Registry, AppError> {
     resolve(repos.workspace().module_registry().await?)
 }
 /// Whether module `id` is installed in a stored registry (`None`: the workspace has no row). Pure:
@@ -465,7 +544,7 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<ModulesOut, AppError> {
     let caps = capability_states(repos.as_mut()).await?;
     Ok(out(load(repos.as_mut()).await?, &caps))
 }
-async fn save(
+pub(crate) async fn save(
     repos: &mut dyn TenantRepos,
     ctx: &Ctx,
     r: &Registry,
@@ -562,11 +641,19 @@ pub async fn install(
             revision: 1,
         });
     }
-    if NEEDS_MATERIALS.contains(&id)
-        && let Some(m) = r
-            .modules
-            .iter_mut()
-            .find(|m| m.blueprint.id == MATERIALS && !m.installed)
+    // What comes with it: the library and the chain's links with the content side, the
+    // answerer with the inbox and the calendar.
+    let mut with: Vec<&str> = Vec::new();
+    if NEEDS_MATERIALS.contains(&id) {
+        with.extend([MATERIALS, IDEAS, RESULTS, DAILY]);
+    }
+    if id == "inbox" || id == SOCIAL {
+        with.push(REPLIES);
+    }
+    for m in r
+        .modules
+        .iter_mut()
+        .filter(|m| with.contains(&m.blueprint.id.as_str()) && !m.installed)
     {
         m.installed = true;
         m.revision += 1;

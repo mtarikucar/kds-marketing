@@ -75,7 +75,7 @@ async fn new_workspaces_have_only_core_existing_seed_keeps_optional_and_tenants_
             .iter()
             .filter(|m| m.installed)
             .count(),
-        11
+        14
     );
     assert_eq!(
         modules::list(&d, &b)

@@ -61,6 +61,8 @@ pub mod kind {
     pub const SALE: &str = "sale";
     /// A part of the design module (`design` is the module's id too).
     pub const DESIGN_KIND: &str = "design";
+    pub const LEARNING: &str = "learning";
+    pub const BRIEF: &str = "brief";
 }
 
 /// A named kind of record that flows between modules. Kinds are few and each means one thing:
@@ -136,6 +138,16 @@ pub static KINDS: &[RecordKind] = &[
         key: kind::DESIGN_KIND,
         description: "A designed part or product, measured and checked. data: {key, version}.",
     },
+    RecordKind {
+        key: kind::LEARNING,
+        description: "What a past result taught: how a format, time or angle did on a channel \
+                      against the others. data: {subject, channel, format, reward, metrics}.",
+    },
+    RecordKind {
+        key: kind::BRIEF,
+        description: "The daily content agent's note of the day: what customers asked, what \
+                      sold, what is going on that content could use. data: {day, points}.",
+    },
 ];
 
 pub fn find_kind(key: &str) -> Option<&'static RecordKind> {
@@ -196,6 +208,22 @@ pub struct Edge {
     /// really went along it. `None` when that builtin producer keeps no record of the kind (its
     /// own path is not counted yet).
     pub moved: Option<u64>,
+    /// It carries results back to past results: drawn as a feedback loop, not along the chain.
+    pub feedback: bool,
+    /// What flows along it is spent only once a person approves it (an ad campaign).
+    pub approval: bool,
+    /// A person can take it off the map (`flow.wire`) and nothing flows along it after: false
+    /// for a builtin module's own path that its code takes whatever the map says.
+    pub cuttable: bool,
+}
+
+/// A builtin path the code itself keeps to the map: a link a person takes off stops it.
+pub const CUTTABLE_NATIVE: &[(&str, &str)] = &[("social", "ads")];
+
+fn cuttable(from: &WorkspaceModule, to: &WorkspaceModule) -> bool {
+    !(from.blueprint.builtin && to.blueprint.builtin)
+        || modules::AGENT_DRIVEN.contains(&from.blueprint.id.as_str())
+        || CUTTABLE_NATIVE.contains(&(from.blueprint.id.as_str(), to.blueprint.id.as_str()))
 }
 
 /// The window [`Edge::moved`] counts, in days.
@@ -205,6 +233,8 @@ pub const MOVED_DAYS: i64 = 7;
 pub const RECORDED: &[(&str, &str)] = &[
     ("strategy", kind::KNOWLEDGE),
     ("ideas", kind::IDEA),
+    ("results", kind::LEARNING),
+    ("daily", kind::BRIEF),
     ("materials", kind::MATERIAL),
     ("materials", kind::OLAY),
     ("content", kind::CONTENT_PACKAGE),
@@ -244,24 +274,47 @@ pub struct GraphOut {
     pub loose: Vec<LooseEnd>,
     /// The connected MCP tools Jeeta calls with a module's inbox (`usecases::flow_run`).
     pub runners: Vec<super::flow_run::RunnerOut>,
+    /// The links a person took off the map; a person can put them back.
+    pub cuts: Vec<modules::Cut>,
 }
 
-/// The producers a module's inbox takes records from: any for a workspace's own module; for a
-/// builtin one, the workspace's own modules only.
-fn from_for<'a>(m: &WorkspaceModule, custom: &'a [String]) -> FromProducers<'a> {
+/// The producers a module's inbox takes records from, `None` for any: for a builtin module, the
+/// workspace's own modules and the agent-driven builtin ones; for a workspace's own module, any.
+/// A link taken off the map (`Registry::cuts`) keeps its producer out.
+fn producers_for(r: &Registry, m: &WorkspaceModule) -> Option<Vec<String>> {
+    let to = m.blueprint.id.as_str();
+    let cut = |id: &str| r.is_cut(id, to);
     if m.blueprint.builtin {
-        FromProducers::Only(custom)
+        Some(
+            r.modules
+                .iter()
+                .filter(|p| {
+                    (!p.blueprint.builtin
+                        || modules::AGENT_DRIVEN.contains(&p.blueprint.id.as_str()))
+                        && p.blueprint.id != to
+                        && !cut(&p.blueprint.id)
+                })
+                .map(|p| p.blueprint.id.clone())
+                .collect(),
+        )
+    } else if r.cuts.iter().any(|c| c.to == to) {
+        Some(
+            r.modules
+                .iter()
+                .filter(|p| p.blueprint.id != to && !cut(&p.blueprint.id))
+                .map(|p| p.blueprint.id.clone())
+                .collect(),
+        )
     } else {
-        FromProducers::Any
+        None
     }
 }
 
-fn custom_ids(r: &Registry) -> Vec<String> {
-    r.modules
-        .iter()
-        .filter(|m| !m.blueprint.builtin)
-        .map(|m| m.blueprint.id.clone())
-        .collect()
+fn from_of(p: &Option<Vec<String>>) -> FromProducers<'_> {
+    match p {
+        Some(v) => FromProducers::Only(v),
+        None => FromProducers::Any,
+    }
 }
 
 /// What waits for each installed module that consumes something, by producer and kind.
@@ -269,19 +322,19 @@ pub(crate) async fn inbox_counts(
     repos: &mut dyn TenantRepos,
 ) -> Result<Vec<(String, Vec<WaitingCount>)>, AppError> {
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
-    let custom = custom_ids(&r);
     let mut out = Vec::new();
     for m in r
         .modules
         .iter()
         .filter(|m| m.installed && !m.blueprint.consumes.is_empty())
     {
-        if m.blueprint.builtin && custom.is_empty() {
+        let from = producers_for(&r, m);
+        if from.as_ref().is_some_and(Vec::is_empty) {
             continue;
         }
         let counts = repos
             .flow()
-            .waiting_counts(&m.blueprint.id, &m.blueprint.consumes, from_for(m, &custom))
+            .waiting_counts(&m.blueprint.id, &m.blueprint.consumes, from_of(&from))
             .await?;
         out.push((m.blueprint.id.clone(), counts));
     }
@@ -302,6 +355,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         .flow()
         .produced_counts(ctx.now - time::Duration::days(MOVED_DAYS))
         .await?;
+    let registry = modules::resolve(repos.workspace().module_registry().await?)?;
     drop(repos);
 
     let installed: Vec<&WorkspaceModule> = listed.modules.iter().filter(|m| m.installed).collect();
@@ -315,7 +369,8 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
     let mut edges = Vec::new();
     for a in &installed {
         for b in &installed {
-            if a.blueprint.id == b.blueprint.id {
+            if a.blueprint.id == b.blueprint.id || registry.is_cut(&a.blueprint.id, &b.blueprint.id)
+            {
                 continue;
             }
             for k in a
@@ -338,6 +393,9 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                             .map(|c| c.count)
                             .sum()
                     }),
+                    feedback: b.blueprint.id == modules::RESULTS,
+                    approval: b.blueprint.id == modules::ADS,
+                    cuttable: cuttable(a, b),
                 });
             }
         }
@@ -466,6 +524,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         edges,
         loose,
         runners,
+        cuts: registry.cuts,
     })
 }
 
@@ -582,13 +641,13 @@ pub async fn records(deps: &Deps, ctx: &Ctx, input: RecordsInput) -> Result<Reco
     let records = match input.view {
         RecordsView::Inbox => {
             let m = installed(&r, &input.module_id)?;
-            let custom = custom_ids(&r);
+            let from = producers_for(&r, m);
             repos
                 .flow()
                 .inbox(
                     &input.module_id,
                     &m.blueprint.consumes,
-                    from_for(m, &custom),
+                    from_of(&from),
                     limit,
                 )
                 .await?
@@ -675,10 +734,11 @@ fn link_ok(link: &str) -> bool {
 
 /// The installed modules other than `producer` that consume `kind`.
 fn consumers_of(r: &Registry, producer: &str, kind: &str) -> Vec<String> {
-    let producer_builtin = r
-        .modules
-        .iter()
-        .any(|m| m.blueprint.id == producer && m.blueprint.builtin);
+    let producer_builtin = r.modules.iter().any(|m| {
+        m.blueprint.id == producer
+            && m.blueprint.builtin
+            && !modules::AGENT_DRIVEN.contains(&m.blueprint.id.as_str())
+    });
     r.modules
         .iter()
         .filter(|m| {
@@ -687,6 +747,7 @@ fn consumers_of(r: &Registry, producer: &str, kind: &str) -> Vec<String> {
                 && m.blueprint.consumes.iter().any(|k| k == kind)
                 // A builtin consumer takes the shared records of a workspace's own module only.
                 && !(m.blueprint.builtin && producer_builtin)
+                && !r.is_cut(producer, &m.blueprint.id)
         })
         .map(|m| m.blueprint.id.clone())
         .collect()
@@ -913,15 +974,10 @@ pub(crate) async fn waiting_for(
     if m.blueprint.consumes.is_empty() {
         return Ok(Vec::new());
     }
-    let custom = custom_ids(&r);
+    let from = producers_for(&r, m);
     Ok(repos
         .flow()
-        .inbox(
-            module_id,
-            &m.blueprint.consumes,
-            from_for(m, &custom),
-            limit,
-        )
+        .inbox(module_id, &m.blueprint.consumes, from_of(&from), limit)
         .await?
         .into_iter()
         .map(|r| RecordOut::of(r, None))
@@ -1080,4 +1136,111 @@ pub(crate) async fn mark(
         })
         .await?;
     Ok(true)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Wiring
+// ---------------------------------------------------------------------------------------------
+
+/// `flow.wire`: a person takes a link off the map or puts one on.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WireInput {
+    pub from: String,
+    pub to: String,
+    /// `false` takes the link off, `true` puts it on.
+    pub connected: bool,
+    /// For a new link between modules that share no kind: the kind it carries, one the producer
+    /// makes (into a workspace's own consumer) or one the consumer takes (from its own producer).
+    #[serde(default)]
+    pub kind: Option<String>,
+}
+
+fn wire_refused(reason: &str, message: &str) -> AppError {
+    AppError::validation(message, json!({"field": "wire", "reason": reason}))
+}
+
+/// Takes the link from `from` to `to` off the map, or puts it on: back where it was taken off,
+/// or new, by adding the kind to the declaration of the workspace's own module at one end. Two
+/// builtin modules are linked only by the kinds their code takes. Needs `capabilities.manage`;
+/// answers the map as it is after.
+pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, AppError> {
+    ctx.require(Permission::CapabilitiesManage)?;
+    if input.from == input.to {
+        return Err(wire_refused("same_module", "a module does not feed itself"));
+    }
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    repos.workspace().lock().await?;
+    let mut r = modules::load(repos.as_mut()).await?;
+    let find = |r: &Registry, id: &str| {
+        r.modules
+            .iter()
+            .position(|m| m.blueprint.id == id && m.installed)
+            .ok_or_else(|| AppError::module_not_installed(id))
+    };
+    let (a, b) = (find(&r, &input.from)?, find(&r, &input.to)?);
+    let shared = r.modules[a]
+        .blueprint
+        .produces
+        .iter()
+        .any(|k| r.modules[b].blueprint.consumes.contains(k));
+    let was_cut = r.is_cut(&input.from, &input.to);
+    let action = if !input.connected {
+        if !shared {
+            return Err(wire_refused(
+                "no_link",
+                "nothing flows between these modules",
+            ));
+        }
+        if !cuttable(&r.modules[a], &r.modules[b]) {
+            return Err(wire_refused(
+                "builtin_path",
+                "this link is the modules' own work; remove one of them to stop it",
+            ));
+        }
+        if was_cut {
+            return graph(deps, ctx).await;
+        }
+        r.cuts.push(modules::Cut {
+            from: input.from.clone(),
+            to: input.to.clone(),
+        });
+        "flow.link_cut"
+    } else if was_cut {
+        r.cuts
+            .retain(|c| !(c.from == input.from && c.to == input.to));
+        "flow.link_restored"
+    } else if shared {
+        return graph(deps, ctx).await;
+    } else {
+        let k = input
+            .kind
+            .clone()
+            .ok_or_else(|| wire_refused("kind_needed", "name the kind the link carries"))?;
+        if find_kind(&k).is_none() {
+            return Err(wire_refused("unknown_kind", "unknown record kind"));
+        }
+        let (pa, pb) = (
+            r.modules[a].blueprint.builtin,
+            r.modules[b].blueprint.builtin,
+        );
+        if !pb && r.modules[a].blueprint.produces.contains(&k) {
+            r.modules[b].blueprint.consumes.push(k.clone());
+            r.modules[b].revision += 1;
+            modules::validate_blueprint(&r.modules[b].blueprint, &input.to)?;
+        } else if !pa && r.modules[b].blueprint.consumes.contains(&k) {
+            r.modules[a].blueprint.produces.push(k.clone());
+            r.modules[a].revision += 1;
+            modules::validate_blueprint(&r.modules[a].blueprint, &input.from)?;
+        } else {
+            return Err(wire_refused(
+                "builtin_kinds",
+                "a builtin module takes and gives only the kinds its own work uses",
+            ));
+        }
+        "flow.link_added"
+    };
+    modules::save(repos.as_mut(), ctx, &r, action, &input.to).await?;
+    repos.commit().await?;
+    graph(deps, ctx).await
 }

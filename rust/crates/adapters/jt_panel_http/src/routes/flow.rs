@@ -69,6 +69,15 @@ pub async fn runner_set(
     ))
 }
 
+/// `200` with the map after the link was taken off or put on.
+pub async fn wire(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<flow::WireInput>,
+) -> Result<Json<flow::GraphOut>, ApiError> {
+    Ok(Json(flow::wire(&state.deps, &ctx, body).await?))
+}
+
 /// `200` with how many records were marked now and how many were marked already.
 pub async fn ack(
     State(state): State<AppState>,

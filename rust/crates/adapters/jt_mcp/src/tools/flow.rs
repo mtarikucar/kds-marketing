@@ -14,7 +14,7 @@ use super::{NoArgs, ToolDef, args, to_json};
 use crate::registry::{ToolFuture, schema_for};
 
 const KINDS: &str = "knowledge, trend, idea, olay, material, content_package, post, result, \
-                     engagement, lead, person, sale, design";
+                     engagement, lead, person, sale, design, learning, brief";
 
 pub(super) fn definitions() -> Vec<ToolDef> {
     vec![
@@ -57,7 +57,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           consumes its kind. kind must be among what the module produces (its \
                           blueprint's produces; record kinds: knowledge, trend, idea, olay, \
                           material, content_package, post, result, engagement, lead, person, \
-                          sale, design). Give title (1 to 200 characters), summary, link (a \
+                          sale, design, learning, brief). Give title (1 to 200 characters), summary, link (a \
                           panel path such as /posts or an https URL), data (an object of at \
                           most 32 KiB, the kind's own fields), inputs (the ids of the records \
                           you made it from, at most 100) and request_key (the same key answers \
@@ -98,6 +98,20 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::CapabilitiesManage],
             schema: runner_schema,
             run: runner_set,
+        },
+        ToolDef {
+            use_case: "flow.wire",
+            description: "Take the link from module from to module to off the map (connected \
+                          false: nothing flows between them along the shared records after; a \
+                          builtin module's own path that its code takes is refused, reason \
+                          builtin_path) or put one on (connected true: a link taken off comes \
+                          back; between modules that share no kind, kind names what it carries \
+                          and is added to the declaration of the workspace's own module at one \
+                          end; two builtin modules are refused, reason builtin_kinds). Answers \
+                          the map as flow.graph does. [risk: WRITE]",
+            permissions: &[Permission::CapabilitiesManage],
+            schema: wire_schema,
+            run: wire,
         },
     ]
 }
@@ -165,6 +179,24 @@ fn runner_schema() -> Schema {
         "required": ["capability_id", "module_id", "enabled", "tool"],
         "additionalProperties": false,
     })
+}
+
+fn wire_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "from": module_id(),
+            "to": module_id(),
+            "connected": { "type": "boolean" },
+            "kind": { "type": "string", "description": KINDS },
+        },
+        "required": ["from", "to", "connected"],
+        "additionalProperties": false,
+    })
+}
+
+fn wire<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&flow::wire(d, c, args(v)?).await?) })
 }
 
 fn graph<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

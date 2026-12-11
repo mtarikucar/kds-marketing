@@ -33,6 +33,8 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
         return Ok(false);
     }
     let changed = r.studio().record_measurement(m.clone()).await?;
+    // What this measurement taught the planner: the arm's chance before and after it.
+    let mut learned: Option<(jt_studio::ArmKey, f64, f64)> = None;
     if changed && m.status == MeasurementStatus::Complete {
         let after = r.studio().list_measurements().await?;
         let old = observations(&before).map_err(invalid)?;
@@ -52,6 +54,7 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
         let alpha = arm.alpha + na - oa;
         let beta = arm.beta + nb - ob;
         let weight = alpha / (alpha + beta);
+        learned = Some((arm.key.clone(), arm.weight, weight));
         let observed: Vec<_> = arms
             .iter()
             .filter(|a| {
@@ -146,6 +149,46 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
                 "binding_id": m.binding_id,
                 "arm_id": m.chain.arm_id,
                 "measured_at": m.measured_at,
+            }),
+        )
+        .await?;
+    }
+    // Past results: what the measurement taught, for the ideas that the planner makes next.
+    if let Some((key, before, after)) = learned {
+        let lane = if key.lane == jt_strategy::LaneKind::Paid {
+            "reklam"
+        } else {
+            "organik"
+        };
+        let way = if after > before + 0.005 {
+            "öne çıktı"
+        } else if after + 0.005 < before {
+            "geriledi"
+        } else {
+            "yerinde kaldı"
+        };
+        crate::usecases::flow::put_builtin(
+            r.as_mut(),
+            &ctx,
+            crate::usecases::modules::RESULTS,
+            crate::usecases::flow::kind::LEARNING,
+            &format!("learning:{}", m.id.0),
+            &format!("{} · {} ({lane}) {way}", key.channel, key.content_type),
+            &format!(
+                "Planlayıcının bu biçime verdiği şans %{:.0} → %{:.0}.",
+                before * 100.0,
+                after * 100.0
+            ),
+            Some("/results".to_owned()),
+            json!({
+                "channel": key.channel,
+                "format": key.content_type,
+                "lane": key.lane,
+                "hypothesis_id": key.hypothesis_id,
+                "weight_before": before,
+                "weight_after": after,
+                "metrics": m.raw_metrics,
+                "measurement_id": m.id,
             }),
         )
         .await?;
