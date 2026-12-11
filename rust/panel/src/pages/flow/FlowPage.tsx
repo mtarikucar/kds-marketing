@@ -27,7 +27,7 @@ import { ConnectKind } from '@/pages/ConnectPage';
 import { KindMark } from '@/pages/connect/brands';
 import { invalidateCapabilities } from '@/pages/capabilities/queries';
 import { edgeKey, graphLayout, type Point } from './layout';
-import { GROUP_COLORS, addGroup, bounds, centroid, groupNodeId, visibleId, type MapGroup } from './groups';
+import { GROUP_COLORS, addGroup, ancestors, bounds, centroid, dissolve, groupNodeId, height, leaves, visibleId, type MapGroup } from './groups';
 import { aligned, bendIndex, emptyDoc, midOf, pathOf, readDoc, readLocal, routePoints, snap, writeLocal, type Align, type CanvasDoc } from './canvas';
 import { useFlowCopy } from './copy';
 import { TourHere, pageShown } from '@/tour/TourProvider';
@@ -369,7 +369,7 @@ export function FlowPage() {
   // What is on the map (not taken off it), and where a folded group's boxes are drawn: as the group's one box.
   const onMap = useMemo(() => new Set(drawn ? Object.keys(drawn.base).filter(id => !gone.has(id)) : []), [drawn, gone]);
   const vis = useMemo(() => visibleId(doc.groups, onMap), [doc.groups, onMap]);
-  const membersOn = useCallback((grp: MapGroup) => grp.members.filter(m => onMap.has(m)), [onMap]);
+  const membersOn = useCallback((grp: MapGroup) => leaves(doc.groups, grp).filter(m => onMap.has(m)), [doc.groups, onMap]);
   const at = useCallback((id: string): Point => {
     if (id.startsWith('grp:')) {
       const grp = doc.groups.find(x => groupNodeId(x) === id);
@@ -422,7 +422,8 @@ export function FlowPage() {
   const selectAll = () => { setSel(shownIds); setPick(null); setPanel(null); };
 
   const groupSel = () => {
-    const ids = expand(sel);
+    // Boxes and whole groups both go in: a group picked with others becomes a group inside the new one.
+    const ids = [...new Set(sel)].filter(id => !id.startsWith('grp:') || docRef.current.groups.some(x => groupNodeId(x) === id));
     if (ids.length === 0) return;
     const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const n = docRef.current.groups.length;
@@ -434,8 +435,9 @@ export function FlowPage() {
   const ungroupSel = () => {
     const ids = new Set(sel);
     const hit = (grp: MapGroup) => ids.has(groupNodeId(grp)) || grp.members.some(m => ids.has(m));
-    if (!docRef.current.groups.some(hit)) return;
-    edit(d => ({ ...d, groups: d.groups.filter(x => !hit(x)) }));
+    const gone = docRef.current.groups.filter(hit).map(groupNodeId);
+    if (!gone.length) return;
+    edit(d => ({ ...d, groups: dissolve(d.groups, new Set(gone)) }));
     clearSel();
   };
   const updateGroup = (id: string, patch: Partial<MapGroup>) => edit(d => ({ ...d, groups: d.groups.map(x => (x.id === id ? { ...x, ...patch } : x)) }));
@@ -465,7 +467,7 @@ export function FlowPage() {
     if (!sel.length) return;
     const groupIds = sel.filter(id => id.startsWith('grp:'));
     const boxes = sel.filter(id => !id.startsWith('grp:'));
-    edit(d => ({ ...d, groups: d.groups.filter(x => !groupIds.includes(groupNodeId(x))), hidden: [...new Set([...d.hidden, ...boxes])] }));
+    edit(d => ({ ...d, groups: dissolve(d.groups, new Set(groupIds)), hidden: [...new Set([...d.hidden, ...boxes])] }));
     clearSel();
   };
 
@@ -882,8 +884,12 @@ export function FlowPage() {
   sideOpenRef.current = sideOpen;
   const hot = (id: string) => !!pick && (('node' in pick && pick.node === id) || ('source' in pick && pick.source === id) || ('want' in pick && pick.want === id) || ('group' in pick && groupNodeId({ id: pick.group } as MapGroup) === id));
   const hidden = (id: string) => gone.has(id) || vis(id) !== id;
-  const folded = doc.groups.filter(x => x.collapsed && membersOn(x).length > 0);
-  const openGroups = doc.groups.filter(x => !x.collapsed && membersOn(x).length > 0);
+  // Only the outermost folded group is drawn; open groups inside a folded one are not.
+  const top = (x: MapGroup) => vis(groupNodeId(x)) === groupNodeId(x);
+  const folded = doc.groups.filter(x => x.collapsed && top(x) && membersOn(x).length > 0);
+  const openGroups = doc.groups.filter(x => !x.collapsed && top(x) && membersOn(x).length > 0)
+    .map(x => ({ grp: x, depth: ancestors(doc.groups, x).length, inner: height(doc.groups, x) }))
+    .sort((a, b) => a.depth - b.depth);
   /** The lines as drawn: a folded group's boxes meet the rest of the map at the group's box. */
   const merge = (list: DrawnEdge[]) => {
     const by = new Map<string, DrawnEdge>();
@@ -972,8 +978,9 @@ export function FlowPage() {
           <marker id="flow-arrow-hot" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" className="fill-primary" /></marker>
         </defs>
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
-          {openGroups.map(grp => {
-            const b = bounds(membersOn(grp).map(m => ({ p: plain(m), r: radius(m) })));
+          {openGroups.map(({ grp, inner }) => {
+            // A group around other groups sits a little wider, so every frame and name stays clear.
+            const b = bounds(membersOn(grp).map(m => { const v = vis(m); return { p: at(v), r: radius(v) }; }), 26 + inner * 24, 22 + inner * 10);
             const name = clip(grp.name, 24);
             const chipW = Math.max(70, name.length * 7.6 + 52);
             const on = group?.id === grp.id || picked(groupNodeId(grp));
