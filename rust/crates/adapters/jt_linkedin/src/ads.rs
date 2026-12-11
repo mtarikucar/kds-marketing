@@ -760,7 +760,8 @@ fn label(action: CallToAction) -> Option<&'static str> {
         CallToAction::Subscribe => Some("SUBSCRIBE"),
         CallToAction::ApplyNow => Some("APPLY"),
         CallToAction::Download => Some("DOWNLOAD"),
-        CallToAction::ContactUs | CallToAction::BookNow => None,
+        // LinkedIn has no button for the others.
+        _ => None,
     }
 }
 

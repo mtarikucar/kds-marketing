@@ -26,6 +26,7 @@ fn public() -> Value {
 }
 fn campaign() -> CampaignSpec {
     CampaignSpec {
+        bid_strategy: Default::default(),
         name: "test campaign".into(),
         objective: AdObjective::Traffic,
         lifetime_budget_minor: 12345,
@@ -35,10 +36,12 @@ fn campaign() -> CampaignSpec {
 }
 fn adset() -> AdSetSpec {
     AdSetSpec {
+        options: Default::default(),
         name: "test set".into(),
         campaign_id: "campaign1".into(),
         goal: AdSetGoal::LinkClicks,
         audience: AdAudience {
+            more: Default::default(),
             countries: vec!["TR".into()],
             regions: vec!["r1".into()],
             cities: vec!["c1".into()],
@@ -60,6 +63,7 @@ fn adset() -> AdSetSpec {
 }
 fn creative() -> CreativeSpec {
     CreativeSpec {
+        format: Default::default(),
         name: "test creative".into(),
         identity_id: Some("page1".into()),
         instagram_user_id: Some("ig1".into()),
@@ -550,7 +554,9 @@ async fn daily_numbers_preserve_missing_counters_and_exact_currency_units() {
         assert_eq!(req.param("time_increment"), Some("1"));
         assert_eq!(
             req.param("fields"),
-            Some("ad_id,date_start,spend,impressions,clicks,actions")
+            Some(
+                "ad_id,date_start,spend,impressions,clicks,reach,actions,video_thruplay_watched_actions"
+            )
         );
         assert_eq!(
             serde_json::from_str::<Value>(req.param("time_range").unwrap()).unwrap(),

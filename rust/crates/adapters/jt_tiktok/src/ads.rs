@@ -817,6 +817,11 @@ fn label(action: CallToAction) -> &'static str {
         CallToAction::ApplyNow => "APPLY_NOW",
         CallToAction::BookNow => "BOOK_NOW",
         CallToAction::Download => "DOWNLOAD_NOW",
+        CallToAction::OrderNow => "ORDER_NOW",
+        CallToAction::BuyNow => "SHOP_NOW",
+        CallToAction::WatchMore => "WATCH_NOW",
+        // A plan takes only TikTok's listed buttons: the others never reach here.
+        _ => "LEARN_MORE",
     }
 }
 

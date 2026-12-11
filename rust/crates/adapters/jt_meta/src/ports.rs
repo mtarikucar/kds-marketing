@@ -489,6 +489,15 @@ impl AdCampaignWriter for MetaConnector {
     ) -> Result<String, ConnectorError> {
         crate::campaigns::upload_image(self, cred, public, bytes, name).await
     }
+    async fn upload_video(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        url: &url::Url,
+        name: &str,
+    ) -> Result<String, ConnectorError> {
+        crate::campaigns::upload_video(self, cred, public, url, name).await
+    }
     async fn create_lead_form(
         &self,
         cred: &Credential,

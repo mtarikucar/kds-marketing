@@ -40,6 +40,7 @@ fn reason_of<T: std::fmt::Debug>(r: Result<T, ConnectorError>) -> String {
 
 fn campaign_spec() -> CampaignSpec {
     CampaignSpec {
+        bid_strategy: Default::default(),
         name: "jeeta:01a1c9ad-2710-76fc-bfee-95daa5f786da:campaign".into(),
         objective: AdObjective::Traffic,
         lifetime_budget_minor: 50_000,
@@ -51,10 +52,12 @@ fn campaign_spec() -> CampaignSpec {
 
 fn adset_spec() -> AdSetSpec {
     AdSetSpec {
+        options: Default::default(),
         name: "jeeta:01a1c9ad-2710-76fc-bfee-95daa5f786da:adset".into(),
         campaign_id: CAMPAIGN.into(),
         goal: AdSetGoal::LinkClicks,
         audience: AdAudience {
+            more: Default::default(),
             countries: vec!["TR".into(), "AZ".into()],
             regions: vec![],
             cities: vec![],
@@ -74,6 +77,7 @@ fn adset_spec() -> AdSetSpec {
 
 fn creative() -> CreativeSpec {
     CreativeSpec {
+        format: Default::default(),
         name: "jeeta:01a1c9ad-2710-76fc-bfee-95daa5f786da:creative:0:0".into(),
         identity_id: None,
         instagram_user_id: None,

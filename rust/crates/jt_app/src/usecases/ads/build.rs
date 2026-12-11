@@ -26,9 +26,11 @@ use crate::{
     ports::{
         ads::*,
         connectors::{
-            AdAudience, AdBudgetWriter, AdCampaignWriter, AdGender, AdInterest, AdLevel,
-            AdObjective, AdPlacements, AdPlatform, AdSetGoal, AdSetSpec, AdSpec, AdStatus,
-            CallToAction, CampaignSpec, CreativeAction, CreativeSpec, LeadFormSpec, LeadQuestion,
+            AdAudience, AdAudienceMore, AdBudgetWriter, AdCampaignWriter, AdGender, AdHours,
+            AdInterest, AdLevel, AdObjective, AdPlace, AdPlacements, AdPlatform, AdPosition,
+            AdSetGoal, AdSetOptions, AdSetSpec, AdSpec, AdStatus, BidStrategy, CallToAction,
+            CampaignSpec, CreativeAction, CreativeCard, CreativeFormat, CreativeSpec, LeadFormSpec,
+            LeadQuestion,
         },
     },
     usecases::{
@@ -120,8 +122,44 @@ pub(crate) async fn account(d: &Deps, c: &AdCampaign) -> Result<Option<Account>,
     }))
 }
 
+/// What campaign plan `p` asks the provider for, and counts as its result.
+pub(crate) fn objective_of(p: &CampaignPlan) -> AdObjective {
+    match (p.result, &p.destination) {
+        (AdResult::LinkClick, _) => AdObjective::Traffic,
+        (AdResult::LeadForm, _) => AdObjective::Leads,
+        (AdResult::Reach, _) => AdObjective::Reach,
+        (AdResult::VideoViews, _) => AdObjective::VideoViews,
+        (AdResult::PostEngagement, _) => AdObjective::PostEngagement,
+        (AdResult::Messages, _) => AdObjective::Messages,
+        (
+            AdResult::Conversions,
+            Destination::Website {
+                conversion: Some(c),
+                ..
+            },
+        ) => AdObjective::Sales(c.event),
+        (AdResult::Conversions, _) => AdObjective::Sales(PixelEvent::Purchase),
+    }
+}
+
+/// The prefix of an uploaded video's id in [`BuiltAd::uploaded`].
+const VIDEO: &str = "video:";
+
 fn call_to_action(value: &str) -> CallToAction {
     match value {
+        "ORDER_NOW" => CallToAction::OrderNow,
+        "BUY_NOW" => CallToAction::BuyNow,
+        "GET_OFFER" => CallToAction::GetOffer,
+        "WATCH_MORE" => CallToAction::WatchMore,
+        "SEE_MENU" => CallToAction::SeeMenu,
+        "CALL_NOW" => CallToAction::CallNow,
+        "GET_DIRECTIONS" => CallToAction::GetDirections,
+        "DONATE_NOW" => CallToAction::DonateNow,
+        "LISTEN_NOW" => CallToAction::ListenNow,
+        "REQUEST_TIME" => CallToAction::RequestTime,
+        "INQUIRE_NOW" => CallToAction::InquireNow,
+        "BOOK_TRAVEL" => CallToAction::BookTravel,
+        "NO_BUTTON" => CallToAction::NoButton,
         "SIGN_UP" => CallToAction::SignUp,
         "SHOP_NOW" => CallToAction::ShopNow,
         "CONTACT_US" => CallToAction::ContactUs,
@@ -160,7 +198,10 @@ pub(crate) async fn creative(
     };
     let rules = platform::rules(built.platform);
     let image = made.image_hash.clone();
-    if rules.image && image.is_none() {
+    if ad.format == AdFormat::Image && rules.image && image.is_none() {
+        return Ok(None);
+    }
+    if made.uploaded.len() < ad.uploads().len() {
         return Ok(None);
     }
     let identity_id = match ad.page {
@@ -170,13 +211,81 @@ pub(crate) async fn creative(
         },
         None => None,
     };
-    let instagram_user_id = match ad.instagram {
+    let mut instagram_user_id = match ad.instagram {
         Some(id) => external_id(d, c.workspace_id, id).await?,
         None => None,
     };
+    let split = |made: &str| match made.strip_prefix(VIDEO) {
+        Some(video) => (None, Some(video.to_owned())),
+        None => (Some(made.to_owned()), None),
+    };
+    let format = match ad.format {
+        AdFormat::Image => CreativeFormat::Image,
+        AdFormat::Video => {
+            let Some((_, Some(video))) = made.uploaded.first().map(|m| split(m)) else {
+                return Ok(None);
+            };
+            CreativeFormat::Video {
+                video,
+                thumbnail: made.uploaded.get(1).and_then(|m| split(m).0),
+            }
+        }
+        AdFormat::Carousel => CreativeFormat::Carousel {
+            cards: ad
+                .cards
+                .iter()
+                .zip(&made.uploaded)
+                .map(|(card, made)| {
+                    let (image, video) = split(made);
+                    CreativeCard {
+                        image,
+                        video,
+                        headline: card.headline.clone(),
+                        description: card.description.clone(),
+                        url: card.url.as_deref().and_then(|u| u.parse().ok()),
+                    }
+                })
+                .collect(),
+        },
+        AdFormat::ExistingPost => {
+            let Some(post) = &ad.source_post else {
+                return Ok(None);
+            };
+            let (kind, account) = {
+                let mut r = d.uow.tenant(c.workspace_id).await?;
+                match r.capabilities().find(post.account).await? {
+                    Some(cap) => (cap.kind_key.clone(), cap.external_id.clone()),
+                    None => return Ok(None),
+                }
+            };
+            let Some(account) = account else {
+                return Ok(None);
+            };
+            if kind == "instagram" {
+                // The post is the Instagram account's: the ad speaks as that account.
+                instagram_user_id = Some(account);
+                CreativeFormat::ExistingPost {
+                    instagram_media_id: Some(post.post_id.trim().to_owned()),
+                    page_post_id: None,
+                }
+            } else {
+                let id = post.post_id.trim();
+                CreativeFormat::ExistingPost {
+                    instagram_media_id: None,
+                    page_post_id: Some(if id.contains('_') {
+                        id.to_owned()
+                    } else {
+                        format!("{account}_{id}")
+                    }),
+                }
+            }
+        }
+    };
     let parse = |url: &str| url.parse::<url::Url>().ok();
     let action = match &plan.destination {
-        Destination::Website { url } => match parse(url) {
+        Destination::Messages { apps, .. } => CreativeAction::Message { apps: apps.clone() },
+        Destination::NoLink => CreativeAction::None,
+        Destination::Website { url, .. } => match parse(url) {
             Some(url) => CreativeAction::Link { url },
             None => return Ok(None),
         },
@@ -199,6 +308,7 @@ pub(crate) async fn creative(
         descriptions: ad.descriptions.clone(),
         call_to_action: (!ad.call_to_action.is_empty()).then(|| call_to_action(&ad.call_to_action)),
         action,
+        format,
     }))
 }
 
@@ -287,13 +397,15 @@ pub async fn run(d: &Deps, ws: WorkspaceId, id: Uuid, now: OffsetDateTime) -> Re
             let Some(campaign_id) = built.campaign_id.clone() else {
                 let spec = CampaignSpec {
                     name: format!("jeeta:{id}:campaign"),
-                    objective: match plan.result {
-                        AdResult::LinkClick => AdObjective::Traffic,
-                        AdResult::LeadForm => AdObjective::Leads,
-                    },
+                    objective: objective_of(&plan),
                     lifetime_budget_minor: c.budget_minor,
                     start_at: c.start_at.max(now),
                     end_at: plan.end_at,
+                    bid_strategy: match plan.bid.as_ref().map(|b| b.strategy.as_str()) {
+                        Some("cost_cap") => BidStrategy::CostCap,
+                        Some("bid_cap") => BidStrategy::BidCap,
+                        _ => BidStrategy::LowestCost,
+                    },
                 };
                 let made = found_or(&a, AdLevel::Campaign, &spec.name, || {
                     a.writer.create_campaign(&a.credential, &a.public, &spec)
@@ -344,18 +456,40 @@ pub async fn run(d: &Deps, ws: WorkspaceId, id: Uuid, now: OffsetDateTime) -> Re
             }
             // 3. The ad set: who sees it, where, from when to when.
             let Some(adset_id) = built.adset_id.clone() else {
-                let goal = match &plan.destination {
-                    Destination::Website { .. } => AdSetGoal::LinkClicks,
-                    Destination::LeadForm { page, .. } => AdSetGoal::Leads {
-                        page_id: external_id(d, ws, *page).await.ok().flatten().ok_or_else(
-                            || {
-                                (
-                                    "ad set",
-                                    ConnectorError::permanent("the form's page has no id"),
-                                )
-                            },
-                        )?,
+                let page_id = |page| async move {
+                    external_id(d, ws, page)
+                        .await
+                        .ok()
+                        .flatten()
+                        .ok_or_else(|| {
+                            (
+                                "ad set",
+                                ConnectorError::permanent("the campaign's page has no id"),
+                            )
+                        })
+                };
+                let goal = match (&plan.result, &plan.destination) {
+                    (_, Destination::LeadForm { page, .. }) => AdSetGoal::Leads {
+                        page_id: page_id(*page).await?,
                     },
+                    (_, Destination::Messages { page, apps }) => AdSetGoal::Conversations {
+                        page_id: page_id(*page).await?,
+                        apps: apps.clone(),
+                    },
+                    (
+                        AdResult::Conversions,
+                        Destination::Website {
+                            conversion: Some(conversion),
+                            ..
+                        },
+                    ) => AdSetGoal::Conversions {
+                        pixel_id: conversion.pixel_id.trim().to_owned(),
+                        event: conversion.event,
+                    },
+                    (AdResult::Reach, _) => AdSetGoal::Reach,
+                    (AdResult::VideoViews, _) => AdSetGoal::ThruPlay,
+                    (AdResult::PostEngagement, _) => AdSetGoal::PostEngagement,
+                    _ => AdSetGoal::LinkClicks,
                 };
                 let spec = AdSetSpec {
                     name: format!("jeeta:{id}:adset"),
@@ -367,6 +501,7 @@ pub async fn run(d: &Deps, ws: WorkspaceId, id: Uuid, now: OffsetDateTime) -> Re
                     end_at: plan.end_at,
                     budget_minor: c.budget_minor,
                     keywords: plan.keywords.clone(),
+                    options: adset_options(&plan),
                 };
                 let made = found_or(&a, AdLevel::AdSet, &spec.name, || {
                     a.writer.create_adset(&a.credential, &a.public, &spec)
@@ -386,9 +521,23 @@ pub async fn run(d: &Deps, ws: WorkspaceId, id: Uuid, now: OffsetDateTime) -> Re
             let shows_image = platform::rules(built.platform).image;
             for (n, made) in built.ads.iter().enumerate() {
                 let Some(ad) = plan.ads.get(n) else { continue };
-                if shows_image && made.image_hash.is_none() {
+                if ad.format == AdFormat::Image && shows_image && made.image_hash.is_none() {
                     let hash = image(d, &c, &a, ad, n).await.map_err(|e| ("image", e))?;
                     set_ad(d, ws, id, now, n, move |x| x.image_hash = Some(hash)).await?;
+                    return Ok(true);
+                }
+                let uploads = ad.uploads();
+                if ad.format != AdFormat::Image && made.uploaded.len() < uploads.len() {
+                    let k = made.uploaded.len();
+                    let one = upload(d, &c, &a, uploads[k], n, k)
+                        .await
+                        .map_err(|e| ("media", e))?;
+                    set_ad(d, ws, id, now, n, move |x| {
+                        if x.uploaded.len() == k {
+                            x.uploaded.push(one)
+                        }
+                    })
+                    .await?;
                     return Ok(true);
                 }
                 if made.creative_id.is_some() && made.ad_id.is_some() {
@@ -399,7 +548,9 @@ pub async fn run(d: &Deps, ws: WorkspaceId, id: Uuid, now: OffsetDateTime) -> Re
                 let spec = creative(d, &c, n).await.ok().flatten().ok_or_else(|| {
                     (
                         "creative",
-                        ConnectorError::permanent("the ad's page has no id"),
+                        ConnectorError::permanent(
+                            "the ad's page, Instagram account or post has no id",
+                        ),
                     )
                 })?;
                 if made.creative_id.is_none() {
@@ -472,6 +623,59 @@ async fn set_ad(
     .map_err(|e| ("ad", ConnectorError::transient(e.message)))
 }
 
+/// What the ad set takes beyond its audience: narrower places, devices, a bid cap, hours and a
+/// frequency cap.
+fn adset_options(p: &CampaignPlan) -> AdSetOptions {
+    let (positions, devices) = match &p.placements {
+        PlanPlacements::Platforms {
+            positions, devices, ..
+        } => (
+            positions
+                .iter()
+                .filter_map(|name| {
+                    platform::META_POSITIONS
+                        .iter()
+                        .find(|(n, ..)| n == name)
+                        .map(|(_, of, position)| AdPosition {
+                            platform: ad_platform(of),
+                            position: (*position).to_owned(),
+                        })
+                })
+                .collect(),
+            devices.clone(),
+        ),
+        PlanPlacements::Automatic => (Vec::new(), Vec::new()),
+    };
+    AdSetOptions {
+        positions,
+        devices,
+        bid_amount_minor: p.bid.as_ref().and_then(|b| b.amount_minor),
+        schedule: p
+            .schedule
+            .iter()
+            .map(|h| AdHours {
+                days: h.days.clone(),
+                start_minute: h.start_minute,
+                end_minute: h.end_minute,
+            })
+            .collect(),
+        frequency: p
+            .frequency
+            .as_ref()
+            .map(|f| (f.max_impressions, f.every_days)),
+    }
+}
+
+fn ad_platform(name: &str) -> AdPlatform {
+    match name {
+        "instagram" => AdPlatform::Instagram,
+        "messenger" => AdPlatform::Messenger,
+        "audience_network" => AdPlatform::AudienceNetwork,
+        "threads" => AdPlatform::Threads,
+        _ => AdPlatform::Facebook,
+    }
+}
+
 fn audience(a: &PlanAudience) -> AdAudience {
     AdAudience {
         countries: a.countries.clone(),
@@ -499,24 +703,51 @@ fn audience(a: &PlanAudience) -> AdAudience {
             })
             .collect(),
         broad: a.broad,
+        more: AdAudienceMore {
+            locales: a.locales.clone(),
+            places: a
+                .places
+                .iter()
+                .filter_map(|p| {
+                    let e6 = |v: &str| {
+                        v.trim()
+                            .parse::<f64>()
+                            .ok()
+                            .map(|v| (v * 1_000_000.0).round() as i32)
+                    };
+                    Some(AdPlace {
+                        latitude_e6: e6(&p.latitude)?,
+                        longitude_e6: e6(&p.longitude)?,
+                        radius_km: p.radius_km,
+                    })
+                })
+                .collect(),
+            zips: a.zips.clone(),
+            excluded_regions: a.excluded_regions.clone(),
+            excluded_cities: a.excluded_cities.clone(),
+            behaviors: interests(&a.behaviors),
+            excluded_interests: interests(&a.excluded_interests),
+            custom_audiences: a.custom_audiences.clone(),
+            excluded_custom_audiences: a.excluded_custom_audiences.clone(),
+        },
     }
+}
+
+fn interests(list: &[PlanInterest]) -> Vec<AdInterest> {
+    list.iter()
+        .map(|i| AdInterest {
+            id: i.id.clone(),
+            name: i.name.clone(),
+        })
+        .collect()
 }
 
 fn placements(p: &PlanPlacements) -> AdPlacements {
     match p {
         PlanPlacements::Automatic => AdPlacements::Automatic,
-        PlanPlacements::Platforms { platforms } => AdPlacements::Platforms(
-            platforms
-                .iter()
-                .map(|x| {
-                    if x == "instagram" {
-                        AdPlatform::Instagram
-                    } else {
-                        AdPlatform::Facebook
-                    }
-                })
-                .collect(),
-        ),
+        PlanPlacements::Platforms { platforms, .. } => {
+            AdPlacements::Platforms(platforms.iter().map(|x| ad_platform(x)).collect())
+        }
     }
 }
 
@@ -555,6 +786,63 @@ async fn image(
             &file.bytes,
             &format!("jeeta-{}-{n}", c.id),
         )
+        .await
+}
+
+/// Material `material` of the plan's `n`-th ad, the `k`-th of its uploads, sent to the ad
+/// account: an image's hash, or [`VIDEO`] and a video's id (the provider fetches a video from a
+/// signed address of the file store).
+async fn upload(
+    d: &Deps,
+    c: &AdCampaign,
+    a: &Account,
+    material: jt_studio::MaterialId,
+    n: usize,
+    k: usize,
+) -> Result<String, ConnectorError> {
+    let gone = || ConnectorError::permanent("the ad's material is not in the library any more");
+    let material = {
+        let mut r = d
+            .uow
+            .tenant(c.workspace_id)
+            .await
+            .map_err(|e| ConnectorError::transient(e.message))?;
+        r.studio_materials()
+            .get_material(material)
+            .await
+            .map_err(|e| ConnectorError::transient(e.message))?
+            .filter(|m| m.erased_at.is_none())
+            .ok_or_else(gone)?
+    };
+    let name = format!("jeeta-{}-{n}-{k}", c.id);
+    if material
+        .mime
+        .trim()
+        .to_ascii_lowercase()
+        .starts_with("video/")
+    {
+        let url = d
+            .files
+            .provider_url(
+                c.workspace_id,
+                material.file_id,
+                d.clock.now() + crate::usecases::studio::files::PROVIDER_URL_LIFETIME,
+            )
+            .await
+            .map_err(|_| gone())?;
+        let id = a
+            .writer
+            .upload_video(&a.credential, &a.public, &url, &name)
+            .await?;
+        return Ok(format!("{VIDEO}{id}"));
+    }
+    let file = d
+        .files
+        .read(c.workspace_id, material.file_id)
+        .await
+        .map_err(|_| gone())?;
+    a.writer
+        .upload_image(&a.credential, &a.public, &file.bytes, &name)
         .await
 }
 
