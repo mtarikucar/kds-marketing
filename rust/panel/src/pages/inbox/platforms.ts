@@ -72,3 +72,11 @@ export function platformOf(row: InboxConversationRow): string | null {
   if (!channel) return null;
   return COMMENT_CHANNELS.has(channel) ? 'comments' : channel;
 }
+
+/** Every private channel at once (`GET /api/inbox/conversations?platform=messages`): the inbox's "all" where Yorum yanıtlayıcı takes the comments. */
+export const MESSAGES = 'messages';
+
+/** Whether `key` names the comments, together or one public channel's. */
+export function isCommentPlatform(key: string): boolean {
+  return key === 'comments' || COMMENT_CHANNELS.has(key);
+}

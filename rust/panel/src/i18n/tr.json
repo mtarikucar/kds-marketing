@@ -1891,11 +1891,6 @@
     "platformNotConnected": "Bağlı değil",
     "platformsRetry": "Platformlar yüklenemedi, yeniden dene",
     "platformFilter": "Platform filtresi",
-    "sections": {
-      "label": "Gelen kutusu bölümleri",
-      "conversations": "Konuşmalar",
-      "campaigns": "Kampanyalar"
-    },
     "openJourney": "Yolculuğu aç",
     "followUp": "Takip",
     "search": "Kişi ara",

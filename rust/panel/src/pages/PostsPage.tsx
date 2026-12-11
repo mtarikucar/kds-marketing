@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { AtSign, ChevronLeft, Image as ImageIcon, PauseCircle, Settings } from 'lucide-react';
-import { stageOf, type ComposerState, type PostRow, type PostsFilter } from '@/api/postsPage';
+import { stageOf, type PostRow, type PostsFilter } from '@/api/postsPage';
 import type { StageKey } from '@/api/content';
 import { brake as brakeWrite } from '@/api/studio';
 import { useSession } from '@/auth/useSession';
@@ -15,7 +15,6 @@ import { can, canAny } from '@/lib/roles';
 import { TiktokDialog } from './social/TiktokDialog';
 import { AccountsSheet } from './posts/AccountsSheet';
 import { AgentLine } from './posts/AgentLine';
-import { Composer } from './posts/Composer';
 import { DetailLoadError, DetailPanel, GonePanel, isNotFound, PanelSkeleton, type VersionView } from './posts/DetailPanel';
 import { FilesDrawer } from './posts/FilesDrawer';
 import { groupKey, versionIds } from './posts/groups';
@@ -23,7 +22,6 @@ import { closedPlace, isLegacyQuery, legacyTarget, selectedRowId, usePostsPlace,
 import { Chips, PostsTable, TableSkeleton } from './posts/PostsTable';
 import { useInvalidatePosts, useMedia, usePostDetail, usePosts, useRowDetails } from './posts/queries';
 import { SettingsSheet } from './posts/SettingsSheet';
-import { SpecialDays } from './posts/SpecialDays';
 import { ProductionBoard } from './posts/ProductionBoard';
 import { PublishCalendar } from './posts/PublishCalendar';
 import { TourHere, pageShown } from '@/tour/TourProvider';
@@ -65,7 +63,6 @@ const SCOPE_STAGES: Record<'content' | 'social', readonly StageKey[]> = {
 export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }: { scope?: PostsScope; title?: string; subtitle?: string } = {}) {
   const { t } = useTranslation();
   const session = useSession();
-  const modules = useModules();
   const [place, go] = usePostsPlace();
   const allowed = canAny(session.data, POSTS_PERMISSIONS);
   const desk = useMedia('(min-width: 1024px)');
@@ -73,21 +70,16 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
   const filter = place.f;
   const posts = usePosts(filter, allowed);
   const refresh = useInvalidatePosts();
-  // The row the composer just made, and when: it shows first until a read made after it is in.
-  const [created, setCreated] = useState<{ row: PostRow; at: number } | null>(null);
   // Rows cancelled from the panel a moment ago: the panel says they are gone (§2.10).
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
   const pages = posts.data?.pages ?? [];
   const first = pages[0];
   const listed = useMemo(() => pages.flatMap((p) => p.rows), [pages]);
   const rows = useMemo(() => {
-    const all = created && !listed.some((r) => r.id === created.row.id) && !filter ? [created.row, ...listed] : listed;
+    const all = listed;
     const stages = scope === 'content' || scope === 'social' ? SCOPE_STAGES[scope] : null;
     return stages && !filter ? all.filter((r) => stages.includes(stageOf(r))) : all;
-  }, [created, listed, filter, scope]);
-  useEffect(() => {
-    if (created && !posts.isFetching && posts.dataUpdatedAt > created.at) setCreated(null);
-  }, [created, posts.isFetching, posts.dataUpdatedAt]);
+  }, [listed, filter, scope]);
   const markGone = (rowId: string, isGone: boolean) => setGone((current) => {
     const next = new Set(current);
     if (isGone) next.add(rowId);
@@ -142,14 +134,7 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
 
   const materialsWork = can(session.data, 'materials.work');
   const socialAny = canAny(session.data, ['social.work', 'social.manage']);
-  const contentModule = modules.data?.modules.find((m) => m.blueprint.id === 'content');
-  const contentInstalled = !!contentModule?.installed;
   const brake = first?.brake ?? null;
-  // Until the first read answers, the composer works from who the viewer is (§2.10 Loading).
-  const composer: ComposerState | null = first?.composer
-    ?? (posts.isPending && modules.data
-      ? { allowed: can(session.data, 'content.manage') && contentInstalled, files_allowed: materialsWork, stops: [], advice: [], connected: [] }
-      : null);
   const select = (row: { id: string }) => {
     go(withRow(closedPlace(place), row.id));
   };
@@ -162,7 +147,7 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
   const openAccounts = () => go({ ...closedPlace(place), accounts: true });
   const header = (
     <div data-tour="posts-tools" className="flex items-center gap-2">
-      {materialsWork && scope !== 'social' && (
+      {materialsWork && !scope && (
         <Button variant="outline" onClick={() => go({ ...closedPlace(place), files: true })}>
           <ImageIcon aria-hidden="true" className="h-4 w-4" />
           <span className="max-sm:sr-only">{t('postsPage.header.files')}</span>
@@ -246,7 +231,7 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
     <>
       {(place.files || (place.file && !place.settings && !place.accounts)) && materialsWork && <FilesDrawer place={place.files ? place : { ...place, files: true }} go={go} />}
       {place.accounts && socialAny && <AccountsSheet place={place} go={go} />}
-      {place.settings && <SettingsSheet place={place} go={go} brake={brake} />}
+      {place.settings && <SettingsSheet place={place} go={go} brake={brake} scope={scope} />}
       {place.tiktok && (
         <TiktokDialog
           id={place.tiktok}
@@ -283,7 +268,13 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
 
   // The library's own screen: its files, the page itself.
   if (scope === 'materials') {
-    return materialsWork ? <><TourHere tour="posts" {...pageShown(posts)} /><FilesDrawer place={place} go={go} inline title={scopeTitle} /></> : (
+    return materialsWork ? (
+      <>
+        <TourHere tour="posts" {...pageShown(posts)} />
+        <FilesDrawer place={place} go={go} inline title={scopeTitle} onSettings={() => go({ ...closedPlace(place), settings: true, section: 'files' })} />
+        {place.settings && <SettingsSheet place={place} go={go} brake={brake} scope="materials" />}
+      </>
+    ) : (
       <>
         <PageHeader title={scopeTitle ?? t('postsPage.files.title')} />
         <p role="alert">{t('postsPage.forbidden')}</p>
@@ -298,13 +289,6 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
       <div className="flex min-h-[calc(100dvh-12rem)] min-w-0 flex-col gap-[18px] [overflow-wrap:anywhere]">
         <AgentLine rows={listed} />
         {brakeLine}
-        {first && !first.composer.allowed && !contentInstalled && can(session.data, 'content.manage') && modules.data && (
-          <p className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-            {t('postsPage.composer.noModule')}
-            <Button size="sm" variant="outline" asChild><Link to="/modules/content">{t('postsPage.composer.addModule')}</Link></Button>
-          </p>
-        )}
-        {first && scope !== 'social' && <SpecialDays days={first.days} more={first.days_more} onMore={() => go({ ...closedPlace(place), settings: true, section: 'days' })} />}
         {posts.isError && !first ? (
           <Callout tone="danger">
             <p>{t('postsPage.loadError')}</p>
@@ -323,20 +307,6 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
                 {loading ? <PanelSkeleton /> : panel}
               </aside>
             )}
-          </div>
-        )}
-        {/* "Ne paylaşalım?" at the foot of the page, held there while the list scrolls under it,
-            as a chat's message box is (owner request 2026-12-10). */}
-        {composer?.allowed && scope !== 'social' && (
-          <div className="sticky bottom-0 z-20 -mx-1 mt-auto bg-gradient-to-t from-background from-70% to-transparent px-1 pb-4 pt-6 max-sm:pb-3">
-            <Composer
-              state={composer}
-              known={!!first}
-              canResume={!!brake?.can_resume}
-              onResume={() => resume.mutate()}
-              onAccounts={openAccounts}
-              onCreated={(row) => { setCreated({ row, at: Date.now() }); go(withRow({}, row.id)); }}
-            />
           </div>
         )}
       </div>

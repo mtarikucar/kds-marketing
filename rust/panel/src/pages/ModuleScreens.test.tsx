@@ -92,7 +92,6 @@ describe('the modules of the content chain', () => {
       'GET /api/flow/modules/ideas/records?view=produced&limit=50': { module_id: 'ideas', view: 'produced', records: [record('i1', 'idea', 'ideas', 'Yılbaşı kurumsal hediye', { lane: 'paid', channel: 'instagram', scheduled_at: '2026-12-13T09:00:00Z' }, 'Şirketlere toplu sipariş.')] },
       'GET /api/flow/modules/ideas/records?view=received&limit=20': { module_id: 'ideas', view: 'received', records: [record('l1', 'learning', 'results', 'Reel öne çıktı')] },
       'GET /api/flow/modules/ideas/records?view=inbox&limit=20': { module_id: 'ideas', view: 'inbox', records: [] },
-      'POST /api/content/post-requests': { row: postRow('content:n1', { kind: 'content' }), stops: [] },
       'POST /api/flow/records': { record: record('i2', 'idea', 'ideas', 'Evcil hayvan'), created: true, consumers: ['materials'] },
     });
     renderAt('/ideas');
@@ -105,8 +104,7 @@ describe('the modules of the content chain', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Stüdyo\'ya gönder' }));
     expect(await screen.findByText('Fikir Stüdyo\'ya gitti.')).toBeInTheDocument();
     const order = calls.filter((c) => c.method === 'POST').map((c) => c.path);
-    expect(order).toEqual(['/api/content/post-requests', '/api/flow/records']);
-    expect(calls.find((c) => c.path === '/api/content/post-requests')?.body).toMatchObject({ text: 'Evcil hayvan\n\nFotoğraftan figür', file_ids: [] });
+    expect(order).toEqual(['/api/flow/records']);
     expect(calls.find((c) => c.path === '/api/flow/records')?.body).toMatchObject({ module_id: 'ideas', kind: 'idea', title: 'Evcil hayvan' });
   });
 

@@ -8,6 +8,7 @@ import type { NeedWake } from '@/api/types';
 import { me } from '@/test/fixtures';
 import { CARD_PRODUCTS, emptyKnowledge, knowledge } from '@/test/knowledge';
 import { mockFetch, renderAt, type FetchRoutes } from '@/test/render';
+import { legacyModules } from '@/test/modules';
 import { COMPOSER_STOP_CODES, ROW_STATUSES, type PostRow, type Wait, type WaitCode } from '@/api/postsPage';
 import { FINDING_CODES } from '@/pages/materials/MaterialsShared';
 import { INSTAGRAM, TIKTOK, postRow, postsAnswers, postsOut, setViewport, wait } from '@/test/postsPage';
@@ -268,13 +269,18 @@ describe('the owner’s words on Paylaşımlar', () => {
       'GET /api/social/accounts': [{ capability_id: 'cap-ig', name: 'alfa.atolye', kind: 'instagram', status: 'unreachable', paused: true, requires_human_approval: true, stops: [{ code: 'reconnect', blocking: true, action: 'reconnect' }, { code: 'paused', blocking: true, action: 'resume' }, { code: 'braked', blocking: true }, { code: 'knowledge_empty', blocking: true, action: 'open_knowledge' }, { code: 'approval', blocking: false }, { code: 'lead', blocking: false, format: 'reel', hours: 48 }], latest: null, next: null }, { capability_id: 'cap-tt', name: 'alfaatolye', kind: 'tiktok', status: 'verified', paused: false, requires_human_approval: true, stops: [{ code: 'posting_screen', blocking: false }, { code: 'only_format', blocking: false }], latest: null, next: null }],
       'GET /api/studio/posts': { posts: [], settings: { tz: 'Europe/Istanbul', revision: 2, paused_capability_ids: ['cap-ig'], provider_scheduling: false, policy: { lead_minutes: { story: 120, feed_post: 1440, carousel: 1440, reel: 2880, tiktok_video: 2880 }, grace_minutes: { story: 60, feed_post: 360, carousel: 360, reel: 360, tiktok_video: 360 }, feed_cap: { per_day: 2, spacing_minutes: 180 }, story_cap: { per_day: 25, spacing_minutes: 10 }, tiktok_video_cap: { per_day: 3, spacing_minutes: 0 }, quiet_start_hour: 0, quiet_end_hour: 8, floor_days: 4, debounce_minutes: 30, horizon_days: 30 } } },
       'GET /api/studio/calendar': { year: 2026, entries: [{ key: 'ogretmenler_gunu', year: 2026, name: 'Öğretmenler Günü', kind: 'special_day', window_start: null, window_end: null, lead_days: null, enabled: true }], rows: [], policy: { lead_days: 21, reuse_days: 14, recap_days: 30, ai_standalone: false } },
+      'GET /api/workspace/modules': { ...legacyModules, modules: [...legacyModules.modules, { ...legacyModules.modules[0], blueprint: { ...legacyModules.modules[0].blueprint, id: 'ideas', name: 'Fikir ve kampanya' } }] },
+      'GET /api/flow/modules/ideas/records': { module_id: 'ideas', view: 'produced', records: [] },
     }));
-    // Stüdyo's board, then each row's panel by its address (Takvim's or Stüdyo's).
-    const { router } = renderAt('/content');
-    await screen.findByRole('list', { name: 'Üretim panosu' });
-    const input = screen.getByLabelText(tr.postsPage.composer.label);
+    // "Ne paylaşalım?" and the special days on Fikir ve kampanya; then Stüdyo's board, and each
+    // row's panel by its address (Takvim's or Stüdyo's).
+    const { router } = renderAt('/ideas');
+    const input = await screen.findByLabelText(tr.postsPage.composer.label);
     await user.click(input);
     await user.type(input, 'sadece TikTok ve LinkedIn');
+    seen.push(visibleText());
+    await router.navigate('/content');
+    await screen.findByRole('list', { name: 'Üretim panosu' });
     seen.push(visibleText());
     const panelOf = () => screen.findByRole('complementary', { name: tr.postsPage.panel.label });
     for (const row of list) {
@@ -302,6 +308,7 @@ describe('the owner’s words on Paylaşımlar', () => {
       ['?files=1&queue=1', tr.postsPage.files.title, tr.postsPage.files.state.needs_filing],
       ['?accounts=1&account=cap-ig', tr.postsPage.accounts.title, tr.postsPage.accounts.numbers],
       ['?settings=1', tr.postsPage.settings.title, 'Öğretmenler Günü'],
+      ['?settings=1&section=files', tr.postsPage.settings.title, tr.materials.policy.title],
     ];
     for (const [place, name, probe] of drawers) {
       await router.navigate(`/posts${place}`);

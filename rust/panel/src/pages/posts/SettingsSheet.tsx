@@ -60,13 +60,22 @@ function BrakeSwitch({ brake }: { brake: BrakeState | null }) {
  * Paylaşım kuralları (with the brake), Özel günler, Dosya kullanımı and Modeller (design 2026-11-29
  * §11.6); `section=` scrolls to one.
  */
-export function SettingsSheet({ place, go, brake }: { place: PostsPlace; go: (next: PostsPlace, options?: { replace?: boolean }) => void; brake: BrakeState | null }) {
+export type SettingsScope = 'content' | 'social' | 'materials' | 'ideas';
+
+/**
+ * Each module's screen shows only its own part (owner 2026-12-11): Stüdyo its models, Takvim its
+ * posting rules and brake, Materyal its file use, Fikir ve kampanya its special days.
+ */
+export function SettingsSheet({ place, go, brake, scope }: { place: PostsPlace; go: (next: PostsPlace, options?: { replace?: boolean }) => void; brake: BrakeState | null; scope?: SettingsScope }) {
   const { t } = useTranslation();
   const session = useSession();
-  const social = canAny(session.data, ['social.work', 'social.manage']);
-  const files = canAny(session.data, ['content.work', 'content.manage', 'materials.work']);
+  const mine = (s: SettingsScope) => !scope || scope === s;
+  const social = mine('social') && canAny(session.data, ['social.work', 'social.manage']);
+  const fileWork = canAny(session.data, ['content.work', 'content.manage', 'materials.work']);
+  const days = mine('ideas') && fileWork;
+  const files = mine('materials') && fileWork;
   // Modeller (design 2026-11-29 §11.6): read by the content's people, set by its owner or manager.
-  const content = canAny(session.data, ['content.work', 'content.manage']);
+  const content = mine('content') && canAny(session.data, ['content.work', 'content.manage']);
   const accounts = useAccounts(social);
   // A named day (`day={key}:{year}`) opens its own year's calendar, with it marked (§2.12 #6).
   const day = dayPlace(place.day);
@@ -90,7 +99,7 @@ export function SettingsSheet({ place, go, brake }: { place: PostsPlace; go: (ne
               <BrakeSwitch brake={brake} />
             </section>
           )}
-          {files && (
+          {days && (
             <section id="settings-days" aria-labelledby="settings-days-title" className="scroll-mt-4 space-y-3">
               <h2 id="settings-days-title" className="text-base font-semibold">{t('postsPage.settings.days')}</h2>
               <MaterialsCalendar

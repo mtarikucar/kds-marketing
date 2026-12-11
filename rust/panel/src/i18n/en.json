@@ -1891,11 +1891,6 @@
     "platformNotConnected": "Not connected",
     "platformsRetry": "Platforms did not load, try again",
     "platformFilter": "Platform filter",
-    "sections": {
-      "label": "Inbox sections",
-      "conversations": "Conversations",
-      "campaigns": "Campaigns"
-    },
     "openJourney": "Open journey",
     "followUp": "Follow-up",
     "search": "Search people",

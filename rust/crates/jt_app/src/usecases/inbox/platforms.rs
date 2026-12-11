@@ -17,6 +17,11 @@ use serde::Serialize;
 /// The key of the platform that gathers both public channels' comments.
 pub const COMMENTS: &str = "comments";
 
+/// The key that gathers every private channel: the inbox's own list where Yorum yanıtlayıcı
+/// (`replies`) takes the comments (owner request 2026-12-11: each module only its own job). It is
+/// never listed as a platform of its own.
+pub const MESSAGES: &str = "messages";
+
 /// The private channels that lead the list, in the inbox's order; the comments follow them, then
 /// every other private channel in [`Channel::ALL`] order.
 const LEADING: [Channel; 7] = [
@@ -36,6 +41,8 @@ pub enum Platform {
     Channel(Channel),
     /// The comment conversations of every public channel.
     Comments,
+    /// The conversations of every private channel ([`MESSAGES`]); not in [`Platform::all`].
+    Messages,
 }
 
 impl Platform {
@@ -59,6 +66,9 @@ impl Platform {
         if key == COMMENTS {
             return Some(Self::Comments);
         }
+        if key == MESSAGES {
+            return Some(Self::Messages);
+        }
         Channel::ALL
             .into_iter()
             .find(|c| channel_key(*c) == key)
@@ -70,6 +80,7 @@ impl Platform {
         match self {
             Self::Channel(c) => channel_key(c),
             Self::Comments => COMMENTS.to_owned(),
+            Self::Messages => MESSAGES.to_owned(),
         }
     }
 
@@ -78,6 +89,10 @@ impl Platform {
         match self {
             Self::Channel(c) => vec![c],
             Self::Comments => Channel::ALL.into_iter().filter(|c| c.is_public()).collect(),
+            Self::Messages => Channel::ALL
+                .into_iter()
+                .filter(|c| !c.is_public())
+                .collect(),
         }
     }
 
@@ -90,7 +105,8 @@ impl Platform {
     }
 }
 
-/// Every key [`Platform::parse`] takes: the platforms' own, then each public channel's.
+/// Every key [`Platform::parse`] takes: the platforms' own, then each public channel's, then
+/// [`MESSAGES`].
 pub fn keys() -> Vec<String> {
     let mut out: Vec<String> = Platform::all().into_iter().map(Platform::key).collect();
     out.extend(
@@ -99,6 +115,7 @@ pub fn keys() -> Vec<String> {
             .filter(|c| c.is_public())
             .map(channel_key),
     );
+    out.push(MESSAGES.to_owned());
     out
 }
 
@@ -225,6 +242,13 @@ mod tests {
             Platform::parse("tiktok_dm").map(Platform::kinds),
             Some(vec!["tiktok_dm".to_owned()])
         );
+        // The private channels together, never a comment's kind.
+        let messages = Platform::Messages.kinds();
+        assert!(messages.contains(&"whatsapp_cloud".to_owned()));
+        assert!(messages.contains(&"instagram_dm".to_owned()));
+        assert!(!messages.contains(&"instagram".to_owned()));
+        assert!(!messages.contains(&"facebook_page".to_owned()));
+        assert!(!Platform::all().contains(&Platform::Messages));
         for unknown in ["", "WhatsApp", "x", "tiktok", "instagram", "TikTok"] {
             assert_eq!(Platform::parse(unknown), None, "{unknown:?}");
         }

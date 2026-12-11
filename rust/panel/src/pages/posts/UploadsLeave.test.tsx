@@ -7,6 +7,7 @@ import tr from '@/i18n/tr.json';
 import { me } from '@/test/fixtures';
 import { delayed, mockFetch, renderAt, withStatus, type FetchCall } from '@/test/render';
 import { postsAnswers, postsOut, setViewport } from '@/test/postsPage';
+import { legacyModules } from '@/test/modules';
 import { UploadProvider } from '../content/uploads';
 import { addFiles } from './SpecialDays';
 
@@ -17,6 +18,7 @@ import { addFiles } from './SpecialDays';
 vi.setConfig({ testTimeout: 20_000 });
 
 const STREAM = '/api/studio/files/stream';
+const withIdeas = { ...legacyModules, modules: [...legacyModules.modules, { ...legacyModules.modules[0], blueprint: { ...legacyModules.modules[0].blueprint, id: 'ideas', name: 'Fikir ve kampanya' } }] };
 const of = (calls: FetchCall[], method: string) => calls.filter((c) => c.method === method && c.path === STREAM);
 const keyOf = (c: FetchCall | undefined) => c?.headers.get('X-Jeeta-Request-Key');
 
@@ -60,11 +62,13 @@ describe('the composer', () => {
     const user = userEvent.setup();
     setViewport('desk');
     const calls = mockFetch(postsAnswers(postsOut(), {
+      'GET /api/workspace/modules': withIdeas,
+      'GET /api/flow/modules/ideas/records': { module_id: 'ideas', view: 'produced', records: [] },
       [`POST ${STREAM}`]: delayed(3000, { id: 'f-1' }),
       [`DELETE ${STREAM}`]: { discarded: true },
       'POST /api/content/post-requests': { row: postsOut().rows[0] },
     }));
-    renderAt('/posts');
+    renderAt('/ideas');
     const region = await screen.findByRole('region', { name: tr.postsPage.composer.region }, { timeout: 5000 });
     await user.upload(screen.getByTestId('composer-file-input'), new File(['mp4'], 'atolye.mp4', { type: 'video/mp4' }));
     await user.type(within(region).getByLabelText(tr.postsPage.composer.label), 'Bir kupa');
@@ -84,8 +88,10 @@ describe('the composer', () => {
   it('a file taken away before Gönder: the post goes without it', async () => {
     const user = userEvent.setup();
     setViewport('desk');
-    const calls = mockFetch(postsAnswers(postsOut(), { 'POST /api/content/post-requests': { row: postsOut().rows[0] } }));
-    renderAt('/posts');
+    const calls = mockFetch(postsAnswers(postsOut(), {
+      'GET /api/workspace/modules': withIdeas,
+      'GET /api/flow/modules/ideas/records': { module_id: 'ideas', view: 'produced', records: [] }, 'POST /api/content/post-requests': { row: postsOut().rows[0] } }));
+    renderAt('/ideas');
     const region = await screen.findByRole('region', { name: tr.postsPage.composer.region }, { timeout: 5000 });
     await user.upload(screen.getByTestId('composer-file-input'), new File(['mp4'], 'atolye.mp4', { type: 'video/mp4' }));
     await user.click(within(region).getByRole('button', { name: tr.postsPage.composer.remove.replace('{{name}}', 'atolye.mp4') }));

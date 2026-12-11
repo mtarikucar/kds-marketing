@@ -32,7 +32,6 @@ import { ModulesPage } from '@/pages/modules/ModulesPage';
 import { ModuleDetailPage } from '@/pages/modules/ModuleDetailPage';
 import { FlowPage } from '@/pages/flow/FlowPage';
 import { ModuleGate } from '@/layout/ModuleGate';
-import { InboxSectionFrame } from '@/pages/inbox/InboxSections';
 import { LoginPage } from '@/pages/LoginPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { OAuthCallbackPage } from '@/pages/OAuthCallbackPage';
@@ -110,14 +109,14 @@ export const routes: RouteObject[] = [
           { path: 'prospects/tasks', element: <ModuleGate moduleId="prospects"><ResearchTasksPage /></ModuleGate> },
           // One route for the list and a chosen prospect: the page keeps its filters between them.
           { path: 'prospects/:prospectId?', element: <ModuleGate moduleId="prospects"><ProspectsPage /></ModuleGate> },
-          { path: 'outreach', element: <ModuleGate moduleId="outreach"><InboxSectionFrame><OutreachPage /></InboxSectionFrame></ModuleGate> },
-          { path: 'outreach/templates', element: <ModuleGate moduleId="outreach"><InboxSectionFrame><OutreachTemplates /></InboxSectionFrame></ModuleGate> },
-          { path: 'outreach/settings', element: <ModuleGate moduleId="outreach"><InboxSectionFrame><OutreachSettings /></InboxSectionFrame></ModuleGate> },
+          { path: 'outreach', element: <ModuleGate moduleId="outreach"><OutreachPage /></ModuleGate> },
+          { path: 'outreach/templates', element: <ModuleGate moduleId="outreach"><OutreachTemplates /></ModuleGate> },
+          { path: 'outreach/settings', element: <ModuleGate moduleId="outreach"><OutreachSettings /></ModuleGate> },
           // What every email to a person needs (sender details, the first-message permission for
           // businesses): email's, not the campaigns', so no module gate.
           { path: 'settings/email', element: <EmailSettingsPage /> },
-          { path: 'outreach/new', element: <ModuleGate moduleId="outreach"><InboxSectionFrame><OutreachCampaign /></InboxSectionFrame></ModuleGate> },
-          { path: 'outreach/:campaignId', element: <ModuleGate moduleId="outreach"><InboxSectionFrame><OutreachCampaign /></InboxSectionFrame></ModuleGate> },
+          { path: 'outreach/new', element: <ModuleGate moduleId="outreach"><OutreachCampaign /></ModuleGate> },
+          { path: 'outreach/:campaignId', element: <ModuleGate moduleId="outreach"><OutreachCampaign /></ModuleGate> },
           { path: 'calls', element: <ModuleGate moduleId="calls"><CallsPage /></ModuleGate> },
           { path: 'calls/:callId', element: <ModuleGate moduleId="calls"><CallDetail /></ModuleGate> },
           { path: 'designs/:key?', element: <ModuleGate moduleId="design"><DesignPage /></ModuleGate> },

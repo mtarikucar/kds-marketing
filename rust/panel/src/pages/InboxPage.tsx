@@ -10,6 +10,7 @@ import { useSession } from '@/auth/useSession';
 import { kindLabel } from '@/lib/capabilities';
 import { personName } from '@/lib/people';
 import { can } from '@/lib/roles';
+import { moduleVisibleTo, useModules } from '@/lib/modules';
 import { QueryState } from '@/components/QueryState';
 import { Badge, Button, Callout, cn, Disclosure, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Input } from '@/components/ui';
 import { InboxCompliance } from './InboxCompliance';
@@ -17,10 +18,9 @@ import { InboxErasure } from './InboxErasure';
 import { InboxConversation } from './InboxConversation';
 import { InboxJourneyPanel } from './InboxJourneyPanel';
 import { Deadline, InboxDrawer, conversationClass, useInboxKey } from './InboxShared';
-import { InboxSections } from './inbox/InboxSections';
 import { PersonMessage } from './inbox/PersonMessage';
 import { previewLine } from './inbox/MessageFiles';
-import { ALL_PLATFORMS, platformIcon, platformName, platformOf } from './inbox/platforms';
+import { ALL_PLATFORMS, isCommentPlatform, MESSAGES, platformIcon, platformName, platformOf } from './inbox/platforms';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
 /** How often the head of the open list (its first page) is read again while the page is visible: a new message moves its conversation up. */
@@ -247,7 +247,13 @@ export function InboxPage() {
   const key = useInboxKey();
   const { conversationId } = useParams();
   const [params, setParams] = useSearchParams();
-  const asked = params.get('platform') || ALL_PLATFORMS;
+  // Where Yorum yanıtlayıcı is installed the comments are its job, not the inbox's (owner request
+  // 2026-12-11: each module only its own work): the inbox lists the private messages only.
+  const modules = useModules();
+  const repliesModule = modules.data?.modules.find((m) => m.blueprint.id === 'replies' && m.installed);
+  const commentsElsewhere = !!repliesModule && moduleVisibleTo(repliesModule, session.data);
+  const rawAsked = params.get('platform') || ALL_PLATFORMS;
+  const asked = commentsElsewhere && isCommentPlatform(rawAsked) ? ALL_PLATFORMS : rawAsked;
   const waiting = params.get('waiting') === '1';
   const [approvalsOpen, setApprovalsOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -298,7 +304,7 @@ export function InboxPage() {
     if (unknownPlatform) setListParam('platform', null);
   }, [unknownPlatform]);
   const queryClient = useQueryClient();
-  const listQuery = { queue: waiting ? 'ours' : 'all', platform: platform === ALL_PLATFORMS ? undefined : platform, order: 'latest' } as const;
+  const listQuery = { queue: waiting ? 'ours' : 'all', platform: platform === ALL_PLATFORMS ? (commentsElsewhere ? MESSAGES : undefined) : platform, order: 'latest' } as const;
   const listKey = [...key, 'conversations', 'latest', platform, listQuery.queue];
   const listEnabled = allowed && !approvalsOpen && platformSettled;
   // The pages read so far, newest first. They are not read again on a timer or on focus: each
@@ -395,12 +401,13 @@ export function InboxPage() {
         {t('errors.missingPermission', { permission: t('permissions.inbox.work') })}
       </Callout>
     );
-  const known = platforms.data?.items ?? [];
+  const known = (platforms.data?.items ?? []).filter((p) => !(commentsElsewhere && isCommentPlatform(p.platform)));
   const entries = [ALL_PLATFORMS, ...known.map((p) => p.platform)];
   // A link to a platform the workspace does not have (yet) still shows where the reader is.
   if (!entries.includes(platform)) entries.push(platform);
   const current = known.find((p) => p.platform === platform);
-  const approvals = pending.data?.approvals ?? [];
+  // The held public replies wait on Yorum yanıtlayıcı's screen where it is installed.
+  const approvals = commentsElsewhere ? [] : pending.data?.approvals ?? [];
   const listTitle = search.trim() ? t('inbox.search') : approvalsOpen ? t('inbox.public.approvals') : platformName(t, platform);
   const listHidden = hasSelection && !queueExpanded;
   return (
@@ -408,7 +415,6 @@ export function InboxPage() {
       <TourHere tour="inbox" {...pageShown(rows)} />
       <header className="flex min-w-0 flex-wrap items-center gap-3 border-b border-border px-4 py-2.5">
         <h1 className="font-display text-xl font-medium">{t('inbox.title')}</h1>
-        <InboxSections />
         <label data-tour="inbox-search" className="relative min-w-[12rem] max-w-md flex-1">
           <span className="sr-only">{t('inbox.search')}</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />

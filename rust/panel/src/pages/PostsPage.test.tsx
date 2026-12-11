@@ -7,6 +7,7 @@ import type { MeOut, Permission } from '@/api/types';
 import { me } from '@/test/fixtures';
 import { emptyKnowledge } from '@/test/knowledge';
 import { delayed, mockFetch, renderAt, withStatus, type FetchCall, type FetchRoutes } from '@/test/render';
+import { withIdeas } from '@/test/modules';
 import {
   ahead,
   ago,
@@ -43,10 +44,13 @@ const withPermissions = (permissions: Permission[], role = 'owner'): MeOut => ({
   memberships: [{ ...me.memberships[0], role_key: role, permissions }],
 });
 
+
 /** The page at `path` on a desk, with `data` as the read and `extra` answers. */
 function open(path = '/posts', data: PostsOut = postsOut(), extra: FetchRoutes = {}) {
   setViewport('desk');
-  const calls = mockFetch(postsAnswers(data, extra));
+  // "Ne paylaşalım?" and the special days are Fikir ve kampanya's (owner request 2026-12-11).
+  const ideas = path.startsWith('/ideas') || path.includes('section=days') ? { 'GET /api/workspace/modules': withIdeas, 'GET /api/flow/modules/ideas/records': { module_id: 'ideas', view: 'produced', records: [] } } : {};
+  const calls = mockFetch(postsAnswers(data, { ...ideas, ...extra }));
   const view = renderAt(path);
   return { calls, ...view };
 }
@@ -470,7 +474,7 @@ describe('the brake', () => {
 describe('the composer', () => {
   it('says a stop whose time is not known without an empty time', async () => {
     const stops = (['agent_sleeps', 'agent_late'] as const).map((code) => ({ code, at: null }));
-    open('/posts', postsOut({ composer: { ...postsOut().composer, stops } }));
+    open('/ideas', postsOut({ composer: { ...postsOut().composer, stops } }));
     const region = await screen.findByRole('region', { name: P.composer.region });
     expect(await within(region).findByText(P.composer.stops.agent_sleeps_unknown)).toBeInTheDocument();
     expect(within(region).getByText(P.composer.stops.agent_late_unknown)).toBeInTheDocument();
@@ -480,7 +484,7 @@ describe('the composer', () => {
   it('says every stop, advice only on focus, and a named platform that is not connected', async () => {
     const user = userEvent.setup();
     const stops = (['knowledge_empty', 'no_account', 'no_content_agent', 'agent_sleeps', 'agent_late'] as const).map((code) => ({ code, at: ahead(3600_000) }));
-    open('/posts', postsOut({ composer: { ...postsOut().composer, stops } }));
+    open('/ideas', postsOut({ composer: { ...postsOut().composer, stops } }));
     const region = await screen.findByRole('region', { name: P.composer.region });
     // The stops are the read's: said once it has answered.
     expect(await within(region).findByText(P.composer.stops.knowledge_empty)).toBeInTheDocument();
@@ -501,7 +505,7 @@ describe('the composer', () => {
 
   it('says a failed upload and tries again', async () => {
     const user = userEvent.setup();
-    const { calls } = open('/posts', postsOut(), { 'POST /api/studio/files/stream': withStatus(500, { code: 'INTERNAL', message: 'x', details: {} }) });
+    const { calls } = open('/ideas', postsOut(), { 'POST /api/studio/files/stream': withStatus(500, { code: 'INTERNAL', message: 'x', details: {} }) });
     const region = await screen.findByRole('region', { name: P.composer.region });
     await user.upload(screen.getByTestId('composer-file-input'), new File(['a'], 'kupa.jpg', { type: 'image/jpeg' }));
     await user.type(within(region).getByLabelText(P.composer.label), 'Bir kupa');
@@ -526,7 +530,7 @@ describe('special days', () => {
     ['unchecked', day('unchecked'), /^Öğretmenler Günü: fotoğrafının paylaşılabilir olduğunu onayla\.$/, [P.actions.permit, P.days.another]],
     ['quality', day('quality'), /^Öğretmenler Günü: ajan bu fotoğrafı paylaşmaya uygun bulmadı\.$/, [P.actions.useAnyway, P.days.another]],
   ] as const)('says the %s line with its actions', async (_, line, text, actions) => {
-    open('/posts', postsOut({ days: [line] }));
+    open('/ideas', postsOut({ days: [line] }));
     const region = await screen.findByRole('region', { name: P.days.region });
     expect(within(region).getByText(text)).toBeInTheDocument();
     expect(within(region).queryAllByRole('button').map((b) => b.textContent)).toEqual([...actions]);
@@ -534,14 +538,14 @@ describe('special days', () => {
 
   it('dates a season by its day, the end of its window', async () => {
     const yilbasi = { ...day('none'), key: 'yilbasi', name: 'Yılbaşı', window_start: '2026-12-01', window_end: '2026-12-31', prepares_from: '2026-11-10' };
-    open('/posts', postsOut({ days: [yilbasi] }));
+    open('/ideas', postsOut({ days: [yilbasi] }));
     const region = await screen.findByRole('region', { name: P.days.region });
     expect(within(region).getByText(/^Yılbaşı \(31 Ara\) için fotoğrafın yok$/)).toBeInTheDocument();
   });
 
   it('adds a photo to the day and skips it for the year with an undo', async () => {
     const user = userEvent.setup();
-    const { calls } = open('/posts', postsOut({ days: [day('none')], days_more: 2 }), {
+    const { calls } = open('/ideas', postsOut({ days: [day('none')], days_more: 2 }), {
       'POST /api/studio/files/stream': { id: 'file-d' },
       'POST /api/content/files': {},
       'POST /api/content/special-days/ogretmenler_gunu/2026/skip': { key: 'ogretmenler_gunu', year: 2026, name: 'Öğretmenler Günü', kind: 'special_day', window_start: '2026-11-24', window_end: '2026-11-24', lead_days: null, enabled: false },
@@ -561,7 +565,7 @@ describe('special days', () => {
 
   it('permits the day’s photos at the revisions the read gave', async () => {
     const user = userEvent.setup();
-    const { calls } = open('/posts', postsOut({ days: [day('needs_permission', ['face'])] }), { 'PUT /api/studio/materials/m5/permission': {} });
+    const { calls } = open('/ideas', postsOut({ days: [day('needs_permission', ['face'])] }), { 'PUT /api/studio/materials/m5/permission': {} });
     const region = await screen.findByRole('region', { name: P.days.region });
     await user.click(within(region).getByRole('button', { name: P.actions.permit }));
     await waitFor(() => expect(sent(calls, 'PUT', '/api/studio/materials/m5/permission')?.body).toEqual({ expected_revision: 3, permission: 'shareable' }));
@@ -570,7 +574,7 @@ describe('special days', () => {
 
   it('says a failed undo of a skipped day', async () => {
     const user = userEvent.setup();
-    open('/posts', postsOut({ days: [day('none')] }), {
+    open('/ideas', postsOut({ days: [day('none')] }), {
       'POST /api/content/special-days/ogretmenler_gunu/2026/skip': { key: 'ogretmenler_gunu', year: 2026, name: 'Öğretmenler Günü', kind: 'special_day', window_start: '2026-11-24', window_end: '2026-11-24', lead_days: null, enabled: false },
       'PUT /api/studio/calendar/ogretmenler_gunu/2026': withStatus(500, { code: 'INTERNAL', message: 'down', details: {} }),
     });
@@ -592,7 +596,7 @@ describe('special days', () => {
 
   it('opens Ayarlar at the special days for the rest', async () => {
     const user = userEvent.setup();
-    const { router } = open('/posts', postsOut({ days: [day('none')], days_more: 4 }));
+    const { router } = open('/ideas', postsOut({ days: [day('none')], days_more: 4 }));
     await user.click(await screen.findByRole('button', { name: '4 özel gün daha' }));
     await waitFor(() => expect(router.state.location.search).toBe('?settings=1&section=days'));
   });

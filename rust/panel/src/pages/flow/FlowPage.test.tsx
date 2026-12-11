@@ -38,10 +38,33 @@ describe('the flow screen', () => {
     expect(screen.getByText('Son 7 günde akmayanlar')).toBeInTheDocument();
     expect(screen.getByText(/^Aday bulma → Kampanyalar: .* geçmedi$/)).toBeInTheDocument();
     await userEvent.click(within(map).getByRole('button', { name: /^İçerik/ }));
+    // A tapped box shows its own actions on the map; the details open only when asked.
+    expect(within(map).getByRole('button', { name: 'Ekranını aç' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'İçerik' })).not.toBeInTheDocument();
+    await userEvent.click(within(map).getByRole('button', { name: 'Ayrıntılar' }));
     expect(screen.getByRole('heading', { level: 2, name: 'İçerik' })).toBeInTheDocument();
     expect(screen.getByText('Besleyen: Trend radarı')).toBeInTheDocument();
     expect(screen.getByText('Bunu üreten ekli bir modül yok.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Ekranını aç/ })).toBeInTheDocument();
+  });
+
+  it('gathers boxes into a named group, folds it into one box and unfolds it', async () => {
+    window.localStorage.clear();
+    mockFetch({ 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': graph });
+    renderAt('/flow');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    await userEvent.click(screen.getByRole('button', { name: 'Grupla' }));
+    await userEvent.click(within(map).getByRole('button', { name: /^İçerik/ }));
+    await userEvent.click(within(map).getByRole('button', { name: /^Trend radarı(:|$)/ }));
+    expect(screen.getByRole('status', { name: '2 kutu seçili' })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Grup adı' }), 'Üretim');
+    await userEvent.click(screen.getByRole('button', { name: 'Grubu kur' }));
+    expect(within(map).getByRole('button', { name: 'Üretim' })).toBeInTheDocument();
+    await userEvent.click(within(map).getByRole('button', { name: 'Üretim: Katla' }));
+    expect(within(map).queryByRole('button', { name: /^İçerik/ })).not.toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem(Object.keys(window.localStorage).find(k => k.startsWith('jeeta.flow.groups.'))!)!)[0]).toMatchObject({ name: 'Üretim', collapsed: true });
+    await userEvent.click(within(map).getByRole('button', { name: 'Üretim' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Aç' }));
+    expect(within(map).getByRole('button', { name: /^İçerik/ })).toBeInTheDocument();
   });
 });
 

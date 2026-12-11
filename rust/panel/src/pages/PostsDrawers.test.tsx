@@ -154,10 +154,10 @@ describe('Hesaplar', () => {
 });
 
 describe('Ayarlar', () => {
-  it('holds the three sections and stops all posting', async () => {
+  it('gives each module only its own part, and Takvim stops all posting', async () => {
     const user = userEvent.setup();
     const now = new Date().toISOString().slice(0, 4);
-    const { calls } = open('/posts?settings=1&section=files', {
+    const { calls } = open('/social?settings=1&section=rules', {
       'GET /api/studio/posts': { posts: [], settings: socialSettings },
       'GET /api/studio/calendar': { year: Number(now), entries: [], rows: [], policy: { lead_days: 21, reuse_days: 14, recap_days: 30, ai_standalone: false } },
       'GET /api/studio/overview': { control: { revision: 3, brake_engaged: false, lanes: {} } },
@@ -165,8 +165,9 @@ describe('Ayarlar', () => {
     });
     const dialog = await screen.findByRole('dialog', { name: P.settings.title });
     expect(within(dialog).getByRole('heading', { name: P.settings.rules })).toBeInTheDocument();
-    expect(within(dialog).getByRole('heading', { name: P.settings.days })).toBeInTheDocument();
-    expect(within(dialog).getByRole('heading', { name: P.settings.files })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('heading', { name: P.settings.days })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('heading', { name: P.settings.files })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('heading', { name: P.settings.models })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
     const brake = within(dialog).getByRole('switch', { name: P.settings.brake });
     await waitFor(() => expect(brake).toBeEnabled());
@@ -180,9 +181,10 @@ describe('Ayarlar', () => {
       'GET /api/studio/calendar': { year: 2026, entries: [], rows: [], policy: { lead_days: 21, reuse_days: 14, recap_days: 30, ai_standalone: false } },
     }));
     setViewport('desk');
-    renderAt('/posts?settings=1');
+    renderAt('/content?settings=1&section=models');
     const dialog = await screen.findByRole('dialog', { name: P.settings.title });
     expect(within(dialog).queryByRole('heading', { name: P.settings.rules })).not.toBeInTheDocument();
-    expect(within(dialog).getByRole('heading', { name: P.settings.days })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('heading', { name: P.settings.days })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: P.settings.models })).toBeInTheDocument();
   });
 });
