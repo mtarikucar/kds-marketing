@@ -110,7 +110,19 @@ export function placeSearch(place: PostsPlace): string {
   return search ? `?${search}` : '';
 }
 
-export const placeHref = (place: PostsPlace = {}) => `/posts${placeSearch(place)}`;
+/**
+ * The module screen a place belongs to, now that Paylaşımlar is gone (owner 2026-12-11): files are
+ * Materyal's, accounts, posts on a channel and TikTok are Takvim's, the rest is Stüdyo's.
+ */
+export function placePath(place: PostsPlace): '/content' | '/social' | '/materials' {
+  if (place.files || place.file) return '/materials';
+  if (place.studio || place.content || place.need) return '/content';
+  if (place.accounts || place.tiktok || place.slot || place.version) return '/social';
+  if (place.settings && place.section === 'rules') return '/social';
+  return '/content';
+}
+
+export const placeHref = (place: PostsPlace = {}) => `${placePath(place)}${placeSearch(place)}`;
 
 /** The row the address names, as a `content.post_get` row id; `undefined` when none. */
 export function selectedRowId(place: PostsPlace): string | undefined {
@@ -246,4 +258,17 @@ export function legacyTarget(page: 'content' | 'social' | 'studio' | 'materials'
         : page === 'studio' ? fromStudio(params)
           : fromMaterials(params);
   return placeHref(place);
+}
+
+/**
+ * Whether an address of `/content`, `/social` or `/materials` is in the old pages' query (§2.11),
+ * so the screen maps it once (`legacyTarget`) instead of reading it as its own place.
+ */
+export function isLegacyQuery(page: 'content' | 'social' | 'materials', search: string, hash = ''): boolean {
+  const p = new URLSearchParams(search);
+  const has = (k: string) => p.has(k);
+  const oldSettings = has('settings') && !has('section');
+  if (page === 'content') return hash === '#eksikler' || ['view', 'olay', 'area', 'project', 'tab'].some(has) || oldSettings || (has('day') && !has('settings')) || (has('file') && !has('files'));
+  if (page === 'social') return ['view', 'filter', 'tab'].some(has) || (has('section') && !has('settings')) || (has('account') && !has('accounts')) || oldSettings;
+  return has('olay') || has('material');
 }

@@ -770,6 +770,17 @@ async fn claim_inputs(
     now: OffsetDateTime,
 ) -> Result<ClaimInputs, AppError> {
     use crate::usecases::flow::{self, kind};
+    // A person took the calendar's link to ads off the map: the plan is made without them.
+    let registry = crate::usecases::modules::resolve(r.workspace().module_registry().await?)?;
+    if registry.is_cut(
+        crate::usecases::modules::SOCIAL,
+        crate::usecases::modules::ADS,
+    ) {
+        return Ok(ClaimInputs {
+            posts: vec![],
+            results: vec![],
+        });
+    }
     let since = now - time::Duration::days(CLAIM_WINDOW_DAYS);
     let posts = flow::recent_from(r, "social", &[kind::POST], since, CLAIM_INPUTS).await?;
     let mut results = flow::recent_from(

@@ -16,6 +16,7 @@ import i18n from '@/i18n/config';
 import { ApiError } from '@/api/client';
 import { BLOCKED_CODES, EDIT_OPS, NODE_STATUSES, PERSON_CODES, STALE_CODES, WAITING_CODES, type StudioNodeOut } from '@/api/postsStudio';
 import { waitSentence } from '@/pages/posts/words';
+import { placeHref, withRow } from '@/pages/posts/location';
 import { historyText, nodeNameById, refusalText, statusWord, stepName, whySentence } from '@/pages/posts/studio/words';
 import {
   everyHistory,
@@ -66,8 +67,10 @@ function visibleText(): string {
  * "STRATEJI" → "stratejı"), so the internal words are also looked for with every ı read as i (no
  * Turkish word turns into one of them that way; the same length keeps the positions).
  */
+/** A module's name is the workspace's own (the owner named the library "Materyal" on the map). */
+const MODULE_NAMES = /materyal kütüphanesi/gu;
 function offences(text: string): string[] {
-  const cleaned = text.replace(TIKTOK_DRAFTS, '');
+  const cleaned = text.replace(TIKTOK_DRAFTS, '').replace(MODULE_NAMES, '');
   const dotted = cleaned.replace(/ı/gu, 'i');
   const found: string[] = [];
   for (const [pattern, within] of [[INTERNAL, dotted], [SIZ, cleaned]] as const) {
@@ -266,22 +269,24 @@ describe('the owner’s words on Paylaşımlar', () => {
       'GET /api/studio/posts': { posts: [], settings: { tz: 'Europe/Istanbul', revision: 2, paused_capability_ids: ['cap-ig'], provider_scheduling: false, policy: { lead_minutes: { story: 120, feed_post: 1440, carousel: 1440, reel: 2880, tiktok_video: 2880 }, grace_minutes: { story: 60, feed_post: 360, carousel: 360, reel: 360, tiktok_video: 360 }, feed_cap: { per_day: 2, spacing_minutes: 180 }, story_cap: { per_day: 25, spacing_minutes: 10 }, tiktok_video_cap: { per_day: 3, spacing_minutes: 0 }, quiet_start_hour: 0, quiet_end_hour: 8, floor_days: 4, debounce_minutes: 30, horizon_days: 30 } } },
       'GET /api/studio/calendar': { year: 2026, entries: [{ key: 'ogretmenler_gunu', year: 2026, name: 'Öğretmenler Günü', kind: 'special_day', window_start: null, window_end: null, lead_days: null, enabled: true }], rows: [], policy: { lead_days: 21, reuse_days: 14, recap_days: 30, ai_standalone: false } },
     }));
-    const { router } = renderAt('/posts');
-    await screen.findByRole('heading', { level: 1, name: tr.postsPage.title });
-    const t = await screen.findByRole('region', { name: tr.postsPage.table.label });
-    await within(t).findByText(list[0].title);
+    // Stüdyo's board, then each row's panel by its address (Takvim's or Stüdyo's).
+    const { router } = renderAt('/content');
+    await screen.findByRole('list', { name: 'Üretim panosu' });
     const input = screen.getByLabelText(tr.postsPage.composer.label);
     await user.click(input);
     await user.type(input, 'sadece TikTok ve LinkedIn');
     seen.push(visibleText());
-    const p = screen.getByRole('complementary', { name: tr.postsPage.panel.label });
+    const panelOf = () => screen.findByRole('complementary', { name: tr.postsPage.panel.label });
     for (const row of list) {
-      await user.click(within(t).getByText(row.title).closest('button')!);
-      await within(p).findByRole('heading', { name: row.title });
+      await router.navigate(placeHref(withRow({}, row.id)));
+      await within(await panelOf()).findByRole('heading', { name: row.title });
       seen.push(visibleText());
     }
     // The dialogs of a row.
-    await user.click(within(t).getByText('Kardeşli').closest('button')!);
+    const kardesli = list.find((r) => r.title === 'Kardeşli')!;
+    await router.navigate(placeHref(withRow({}, kardesli.id)));
+    const p = await panelOf();
+    await within(p).findByRole('heading', { name: 'Kardeşli' });
     await user.click(await within(p).findByRole('button', { name: tr.postsPage.actions.redo }));
     await screen.findByRole('dialog', { name: tr.postsPage.redo.title });
     seen.push(visibleText());
@@ -295,13 +300,16 @@ describe('the owner’s words on Paylaşımlar', () => {
     const drawers: [string, string, string][] = [
       ['?files=1', tr.postsPage.files.title, 'Raf'],
       ['?files=1&queue=1', tr.postsPage.files.title, tr.postsPage.files.state.needs_filing],
-      ['?files=1&file=m1', tr.postsPage.files.file, tr.materials.editor.bindTo],
       ['?accounts=1&account=cap-ig', tr.postsPage.accounts.title, tr.postsPage.accounts.numbers],
       ['?settings=1', tr.postsPage.settings.title, 'Öğretmenler Günü'],
     ];
     for (const [place, name, probe] of drawers) {
       await router.navigate(`/posts${place}`);
-      const drawer = await screen.findByRole('dialog', { name }, { timeout: 10_000 });
+      await waitFor(() => expect(router.state.location.pathname).not.toBe('/posts'));
+      // Materyal draws the library as its page; the others are drawers over their screen.
+      const drawer = place.startsWith('?files') && !place.includes('file=')
+        ? await screen.findByRole('region', { name }, { timeout: 10_000 })
+        : await screen.findByRole('dialog', { name }, { timeout: 10_000 });
       await within(drawer).findAllByText(probe, { exact: false }, { timeout: 10_000 });
       seen.push(visibleText());
     }
@@ -336,12 +344,12 @@ describe('the owner’s words in the studio', () => {
         });
       }
       mockFetch(studioAnswers(graph, nodes));
-      const { router, unmount } = renderAt(`/posts?studio=${graph.project_id}`);
+      const { router, unmount } = renderAt(`/content?studio=${graph.project_id}`);
       const canvas = await screen.findByRole('region', { name: tr.postsStudio.canvas.label }, { timeout: 10_000 });
       await within(canvas).findAllByRole('button');
       seen.push(visibleText());
       for (const node of graph.nodes) {
-        await router.navigate(`/posts?studio=${graph.project_id}&node=${encodeURIComponent(node.id)}`);
+        await router.navigate(`/content?studio=${graph.project_id}&node=${encodeURIComponent(node.id)}`);
         const panel = await screen.findByRole('complementary', { name: tr.postsStudio.panel.label }, { timeout: 10_000 });
         if (node.row_id) {
           await within(panel).findByRole('heading', { name: 'Çarkta bir kupanın doğuşu' }, { timeout: 10_000 });

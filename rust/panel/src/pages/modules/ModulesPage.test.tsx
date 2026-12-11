@@ -24,7 +24,7 @@ function answers(extra: Record<string, unknown> = {}) {
 describe('modular agent center', () => {
   it('explains activation and does not fetch agents for an inactive workspace', async () => {
     const calls = mockFetch(answers({ 'GET /api/auth/me': me }));
-    renderAt('/');
+    renderAt('/overview');
     expect(await screen.findByText('Çalışma alanı etkin olduğunda ajan bağlantıları görüntülenir ve modüller düzenlenebilir.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Hesap durumunu incele' })).toHaveAttribute('href', '/billing');
     expect(calls.some(call => call.path === '/api/agents')).toBe(false);
@@ -34,7 +34,7 @@ describe('modular agent center', () => {
   it('shows each agent compactly with its recorded contact and assigned modules, never an online claim', async () => {
     const assigned = { ...module, config: { ...module.config, agent_ids: [agents[0].id] } };
     mockFetch(answers({ 'GET /api/workspace/modules': registry([assigned]) }));
-    renderAt('/');
+    renderAt('/overview');
     expect(await screen.findByRole('heading', { name: 'Ajan merkezi', level: 1 })).toBeInTheDocument();
     const strip = screen.getByRole('region', { name: /Ajanlar/ });
     // One line per agent, named by its key, not by the client that last connected with it.
@@ -57,7 +57,7 @@ describe('modular agent center', () => {
       'GET /api/ledger': [{ id: 7, entry: { workspace_id: me.current_workspace, at, actor: { kind: 'human', user_id: me.user_id },
         action: 'strategy.knowledge_changed', subject: null, payload: null, strategy_version_id: null } }],
     }));
-    renderAt('/');
+    renderAt('/overview');
     const feed = await screen.findByRole('region', { name: /İşler ve onaylar/ });
     const pending = await within(feed).findByRole('list', { name: 'Bekleyen' });
     expect(within(pending).getByRole('link', { name: 'Aç' })).toHaveAttribute('href', '/knowledge#oneriler');
@@ -81,14 +81,14 @@ describe('modular agent center', () => {
       'GET /api/studio/summary': { week_start: '', tz: 'Europe/Istanbul', from: '', until: '', published: [], cancelled: [], scores: [],
         planned: [{ slot_id: 's1', capability_id: 'c1', format: 'reel', publish_at: planned.toISOString(), prep_start_at: planned.toISOString(), state: 'planned' }] },
     }));
-    renderAt('/');
+    renderAt('/overview');
     const calendar = await screen.findByRole('region', { name: /Takvim/ });
     const task = await within(calendar).findByRole('link', { name: /Teklifi ara/ });
     expect(task).toHaveAttribute('href', '/inbox?task=t1');
     expect(task).toHaveTextContent('Atanmamış');
     const post = await within(calendar).findByRole('link', { name: /Reels/ });
     expect(post).toHaveTextContent('ornek-istemci');
-    expect(post).toHaveAttribute('href', '/posts?slot=s1');
+    expect(post).toHaveAttribute('href', '/social?slot=s1');
     expect(within(calendar).getByText('Sosyal medya yönetimi')).toBeInTheDocument();
     expect(calls.some(call => call.path === '/api/studio/summary')).toBe(true);
     expect(calls.some(call => call.path === '/api/calls')).toBe(true);
@@ -96,7 +96,7 @@ describe('modular agent center', () => {
 
   it('asks nothing of a module that is not installed', async () => {
     const calls = mockFetch(answers());
-    renderAt('/');
+    renderAt('/overview');
     await screen.findByRole('region', { name: /Takvim/ });
     await screen.findByRole('link', { name: blueprint.name });
     expect(calls.some(call => ['/api/inbox/tasks', '/api/studio/summary', '/api/calls', '/api/outreach/campaigns'].includes(call.path))).toBe(false);

@@ -1,6 +1,8 @@
-import { LegacyRedirect } from '@/layout/LegacyRedirect';
+import { LegacyRedirect, PostsRedirect } from '@/layout/LegacyRedirect';
+import { DailyScreen, IdeasScreen, ResultsScreen } from '@/pages/modules/WorkScreens';
+import { RepliesPage } from '@/pages/RepliesPage';
 import { UsersPage } from '@/pages/UsersPage';
-import { PostsPage } from '@/pages/PostsPage';
+import { ModulePosts, PostsPage } from '@/pages/PostsPage';
 import { AdsPage } from '@/pages/ads/AdsPage';
 import { BillingPage } from '@/pages/BillingPage';
 import { OnboardingPage } from '@/pages/OnboardingPage';
@@ -92,10 +94,12 @@ export const routes: RouteObject[] = [
         path: '/',
         element: <Shell />,
         children: [
-          { index: true, element: <HomePage /> },
+          // Akış is the home page (owner request 2026-12-11); the old summary is Özet.
+          { index: true, element: <FlowPage /> },
+          { path: 'overview', element: <HomePage /> },
           { path: 'modules', element: <ModulesPage /> },
           { path: 'modules/:moduleId', element: <ModuleDetailPage /> },
-          { path: 'flow', element: <FlowPage /> },
+          { path: 'flow', element: <Navigate to="/" replace /> },
           { path: 'activity', element: <LegacyRedirect to="/" /> },
           { path: 'billing', element: <BillingPage /> },
           { path: 'onboarding', element: <OnboardingPage /> },
@@ -136,11 +140,17 @@ export const routes: RouteObject[] = [
           // Paylaşımlar (design 2026-11-19 §2): one page for the posts, the contents they are made
           // of and the library. It opens with any of the three modules (the library comes with
           // content, social and ads); the old pages' addresses land on it with their query mapped.
-          { path: 'posts', element: <ModuleGate moduleId={['content', 'social', 'materials']}><PostsPage /></ModuleGate> },
-          { path: 'content', element: <LegacyRedirect page="content" /> },
-          { path: 'social', element: <LegacyRedirect page="social" /> },
+          { path: 'posts', element: <PostsRedirect /> },
+          // Each module of the chain opens its own screen (owner request 2026-12-11): the studio's
+          // production, the calendar's posting, the library.
+          { path: 'content', element: <ModuleGate moduleId="content"><ModulePosts id="content" scope="content" /></ModuleGate> },
+          { path: 'social', element: <ModuleGate moduleId="social"><ModulePosts id="social" scope="social" /></ModuleGate> },
+          { path: 'ideas', element: <ModuleGate moduleId="ideas"><IdeasScreen /></ModuleGate> },
+          { path: 'results', element: <ModuleGate moduleId="results"><ResultsScreen /></ModuleGate> },
+          { path: 'daily', element: <ModuleGate moduleId="daily"><DailyScreen /></ModuleGate> },
+          { path: 'replies/:conversationId?', element: <ModuleGate moduleId="replies"><RepliesPage /></ModuleGate> },
           { path: 'ads', element: <ModuleGate moduleId="ads"><AdsPage /></ModuleGate> },
-          { path: 'materials', element: <LegacyRedirect page="materials" /> },
+          { path: 'materials', element: <ModuleGate moduleId="materials"><ModulePosts id="materials" scope="materials" /></ModuleGate> },
           { path: 'studio', element: <LegacyRedirect page="studio" /> },
         ],
       },

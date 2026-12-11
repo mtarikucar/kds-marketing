@@ -431,7 +431,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
             &format!("project:{}:package:{}", project.id, pkg.revision),
             &project.title,
             &pkg.summary,
-            Some("/posts".into()),
+            Some("/content".into()),
             json!({
                 "project_id": project.id,
                 "revision": pkg.revision,

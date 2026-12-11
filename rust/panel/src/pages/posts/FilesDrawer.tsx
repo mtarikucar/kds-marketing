@@ -141,7 +141,29 @@ function UploadButton() {
  * wait for a confirmation in their own block (not in "Seni bekleyen", D8). A file opens the
  * library's editor, unchanged.
  */
-export function FilesDrawer({ place, go }: { place: PostsPlace; go: (next: PostsPlace, options?: { replace?: boolean }) => void }) {
+/** The drawer's frame: a sheet over the page, or (`inline`) the page itself, the library's own screen. */
+function Frame({ inline, onClose, children }: { inline: boolean; onClose: () => void; children: React.ReactNode }) {
+  const { t } = useTranslation();
+  if (inline) return <section aria-label={t('postsPage.files.title')} className="min-w-0">{children}</section>;
+  return (
+    <Sheet open onOpenChange={(next) => { if (!next) onClose(); }}>
+      <SheetContent side="right" className="w-full max-w-none overflow-y-auto sm:max-w-2xl">{children}</SheetContent>
+    </Sheet>
+  );
+}
+function FrameTitle({ inline, children }: { inline: boolean; children: React.ReactNode }) {
+  return inline ? <h1 className="text-2xl font-semibold tracking-tight">{children}</h1> : <SheetTitle>{children}</SheetTitle>;
+}
+function FrameNote({ inline, children }: { inline: boolean; children: React.ReactNode }) {
+  return inline ? <p className="sr-only">{children}</p> : <SheetDescription className="sr-only">{children}</SheetDescription>;
+}
+function FrameHeader({ inline, children }: { inline: boolean; children: React.ReactNode }) {
+  return inline
+    ? <div className="flex flex-row flex-wrap items-center gap-3">{children}</div>
+    : <SheetHeader className="flex flex-row flex-wrap items-center gap-3 pe-8">{children}</SheetHeader>;
+}
+
+export function FilesDrawer({ place, go, inline = false, title }: { place: PostsPlace; go: (next: PostsPlace, options?: { replace?: boolean }) => void; inline?: boolean; title?: string }) {
   const { t, i18n } = useTranslation();
   const key = useMaterialsKey();
   const decider = useDecider();
@@ -185,16 +207,15 @@ export function FilesDrawer({ place, go }: { place: PostsPlace; go: (next: Posts
   };
   return (
     <UploadProvider enabled dropAnywhere={false}>
-      <Sheet open onOpenChange={(next) => { if (!next) close(); }}>
-        <SheetContent side="right" className="w-full max-w-none overflow-y-auto sm:max-w-2xl">
+      <Frame inline={inline} onClose={close}>
           {place.file ? (
             <div className="space-y-3">
               <button type="button" className="inline-flex min-h-9 items-center gap-1 text-sm text-muted-foreground" onClick={() => open(undefined)}>
                 <ChevronLeft aria-hidden="true" className="h-4 w-4" />
                 {t('postsPage.files.title')}
               </button>
-              <SheetTitle className="sr-only">{t('postsPage.files.file')}</SheetTitle>
-              <SheetDescription className="sr-only">{t('postsPage.files.help')}</SheetDescription>
+              {inline ? <h1 className="sr-only">{t('postsPage.files.file')}</h1> : <SheetTitle className="sr-only">{t('postsPage.files.file')}</SheetTitle>}
+              <FrameNote inline={inline}>{t('postsPage.files.help')}</FrameNote>
               <MaterialEditor
                 key={place.file}
                 id={place.file}
@@ -205,12 +226,12 @@ export function FilesDrawer({ place, go }: { place: PostsPlace; go: (next: Posts
             </div>
           ) : (
             <div className="space-y-4">
-              <SheetHeader className="flex flex-row flex-wrap items-center gap-3 pe-8">
-                <SheetTitle>{t('postsPage.files.title')}</SheetTitle>
-                <SheetDescription className="sr-only">{t('postsPage.files.help')}</SheetDescription>
+              <FrameHeader inline={inline}>
+                <FrameTitle inline={inline}>{title ?? t('postsPage.files.title')}</FrameTitle>
+                <FrameNote inline={inline}>{t('postsPage.files.help')}</FrameNote>
                 <span className="flex-1" />
                 <UploadButton />
-              </SheetHeader>
+              </FrameHeader>
               <AgentWakeLine need="materials" waiting={waiting} />
               <div className="flex flex-wrap items-center gap-2">
                 <div role="group" aria-label={t('postsPage.chips.label')} className="flex flex-wrap gap-2">
@@ -257,8 +278,7 @@ export function FilesDrawer({ place, go }: { place: PostsPlace; go: (next: Posts
               </QueryState>
             </div>
           )}
-        </SheetContent>
-      </Sheet>
+      </Frame>
       {editing && (
         <OlayDialog
           key={editing === 'new' ? 'new' : editing.revision}

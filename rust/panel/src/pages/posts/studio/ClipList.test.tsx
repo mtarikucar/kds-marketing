@@ -177,7 +177,7 @@ describe('a change on the page', () => {
     const calls = mockFetch(studioAnswers(graphOf(), {}, {
       [`POST /api/content/edits/${EDIT}/commands`]: delayed(300, withStatus(409, { code: 'CONFLICT', message: 'edit_changed', details: { reason: 'edit_changed', revision: 15, merged: { kind: 'video', aspects: ['9x16', '16x9'], items: [{ id: 'c2', material_id: 'm1', in_ms: 2000, out_ms: 9000, label: 'Fırça kupanın kenarında' }, { id: 'c1', material_id: 'm3', in_ms: 0, out_ms: 4000, label: 'Açılış: boyama masası' }], removed: [], captions: [] } } })),
     }));
-    renderAt(`/posts?studio=${AREA}&node=edit`);
+    renderAt(`/content?studio=${AREA}&node=edit`);
     const panel = await screen.findByRole('complementary', { name: S.panel.label }, { timeout: 5000 });
     await within(panel).findByRole('heading', { name: S.history.title }, { timeout: 5000 });
     const reads = () => calls.filter((c) => c.method === 'GET' && c.path === nodePath('edit')).length;

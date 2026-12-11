@@ -529,7 +529,7 @@ async fn finish(
             &format!("publication:{}", a.id().0),
             title,
             text,
-            url.clone().or_else(|| Some("/posts".to_owned())),
+            url.clone().or_else(|| Some("/social".to_owned())),
             json!({
                 "external_id": post.external_id,
                 "url": url,

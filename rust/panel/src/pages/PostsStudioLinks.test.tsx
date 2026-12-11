@@ -57,34 +57,34 @@ function open(path = '/posts') {
 
 describe('the two waits of the studio', () => {
   it('a guided step: its pill, the step it names and Stüdyoda aç at that node', async () => {
-    open('/posts?content=area-g');
+    open('/content?content=area-g');
     const p = await panel();
     expect(await within(p).findByText('Senaryo adımı onayını bekliyor.')).toBeInTheDocument();
     expect(within(p).getAllByText(P.waits.step_approval.status).length).toBeGreaterThan(0);
     const links = within(p).getAllByRole('link', { name: P.actions.studio });
-    expect(links.map((l) => l.getAttribute('href'))).toContain('/posts?studio=area-g&node=script');
+    expect(links.map((l) => l.getAttribute('href'))).toContain('/content?studio=area-g&node=script');
   });
 
   it('offers no way into the studio where the server gives none, a wait naming it or not', async () => {
-    open('/posts?content=area-n');
+    open('/content?content=area-n');
     const p = await panel();
     expect(await within(p).findByText('Senaryo adımı onayını bekliyor.')).toBeInTheDocument();
     expect(within(p).queryByRole('link', { name: P.actions.studio })).not.toBeInTheDocument();
   });
 
   it('a lost change: its pill, the sentence and Stüdyoda aç', async () => {
-    open('/posts?content=area-c');
+    open('/content?content=area-c');
     const p = await panel();
     expect(await within(p).findByText(P.waits.edit_conflict.sentence)).toBeInTheDocument();
     expect(within(p).getAllByText(P.waits.edit_conflict.status).length).toBeGreaterThan(0);
-    expect(within(p).getAllByRole('link', { name: P.actions.studio }).map((l) => l.getAttribute('href'))).toContain('/posts?studio=area-c');
+    expect(within(p).getAllByRole('link', { name: P.actions.studio }).map((l) => l.getAttribute('href'))).toContain('/content?studio=area-c');
   });
 });
 
 describe('Stüdyoda aç on the post panel', () => {
   it('opens the studio of the post’s production in place of the table', async () => {
     const user = userEvent.setup();
-    const { router } = open('/posts?slot=s-plain');
+    const { router } = open('/social?slot=s-plain');
     const p = await panel();
     await user.click(await within(p).findByRole('link', { name: P.actions.studio }));
     await waitFor(() => expect(router.state.location.search).toBe(`?studio=${AREA}`));
@@ -95,7 +95,7 @@ describe('Stüdyoda aç on the post panel', () => {
   });
 
   it('is not offered where the server gives no way in (a viewer with only social permissions)', async () => {
-    open('/posts?slot=s-social');
+    open('/social?slot=s-social');
     const p = await panel();
     await within(p).findByRole('heading', { name: 'Yalnız hesaplar' });
     expect(within(p).queryByRole('link', { name: P.actions.studio })).not.toBeInTheDocument();
@@ -106,8 +106,8 @@ describe('the home items', () => {
   it('link a guided step to its node and a lost change to the studio', () => {
     const step = { kind: 'content_step_approval', project_id: 'area-g', node: 'versions:9x16', priority: 2, hint: '' } as unknown as WorkItem;
     const conflict = { kind: 'content_edit_conflict', project_id: 'area-c', edit_id: 'e1', priority: 2, hint: '' } as unknown as WorkItem;
-    expect(workItemLink(step)).toBe('/posts?studio=area-g&node=versions%3A9x16');
-    expect(workItemLink(conflict)).toBe('/posts?studio=area-c');
+    expect(workItemLink(step)).toBe('/content?studio=area-g&node=versions%3A9x16');
+    expect(workItemLink(conflict)).toBe('/content?studio=area-c');
     const t = i18n.t.bind(i18n) as TFunction;
     expect(workItemText(t, step)).toBe(tr.home.pending.content_step_approval);
     expect(workItemText(t, conflict)).toBe(tr.home.pending.content_edit_conflict);

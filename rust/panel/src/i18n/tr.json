@@ -588,6 +588,7 @@
     "skipContent": "İçeriğe geç"
   },
   "nav": {
+    "overview": "Özet",
     "collapse": "Menüyü daralt",
     "expand": "Menüyü genişlet",
     "users": "Kullanıcılar",

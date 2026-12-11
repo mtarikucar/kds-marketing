@@ -9,7 +9,8 @@ export function useModules() {
   return useQuery({ queryKey: modulesKey(workspaceId), queryFn: getModules, enabled: !!workspaceId });
 }
 const BUILTIN_PATHS: Record<string, string> = {
-  inbox: '/inbox', strategy: '/knowledge', content: '/posts', social: '/posts', ads: '/ads', materials: '/posts', ideas: '/posts', people: '/inbox',
+  inbox: '/inbox', strategy: '/knowledge', content: '/content', social: '/social', ads: '/ads', materials: '/materials', people: '/inbox',
+  replies: '/replies', ideas: '/ideas', results: '/results', daily: '/daily',
   prospects: '/prospects', outreach: '/outreach', calls: '/calls', design: '/designs',
 };
 /**
@@ -19,10 +20,10 @@ const BUILTIN_PATHS: Record<string, string> = {
  */
 export const PAGELESS_MODULES = ['people', 'outreach'];
 /**
- * The contents, the posts and the library share one page and one menu entry, Paylaşımlar (design
- * 2026-11-19 §2.1).
+ * The studio, the calendar and the library open their own screens on the posts page's data
+ * (owner request 2026-12-11); who sees them is decided by the posts page's permissions.
  */
-export const POSTS_PAGE_MODULES = ['content', 'social', 'materials', 'ideas'];
+export const POSTS_PAGE_MODULES = ['content', 'social', 'materials'];
 /** Who sees Paylaşımlar: a member holding any of these. */
 const POSTS_PAGE_PERMISSIONS: Permission[] = ['content.work', 'content.manage', 'social.work', 'social.manage', 'materials.work'];
 export function modulePath(module: WorkspaceModule | Blueprint): string {

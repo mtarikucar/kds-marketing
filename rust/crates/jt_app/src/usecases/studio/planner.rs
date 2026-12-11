@@ -646,7 +646,7 @@ pub(crate) async fn put_idea(
         &format!("slot:{}", slot_id.0),
         &title,
         h.map_or("", |h| h.angle.as_str()),
-        Some("/posts".into()),
+        Some("/ideas".into()),
         data,
     )
     .await

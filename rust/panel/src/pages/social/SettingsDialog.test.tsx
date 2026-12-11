@@ -155,6 +155,6 @@ describe('Paylaşım ayarları as sentences', () => {
     await dialog();
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(router.state.location.search).toBe(''));
-    expect(router.state.location.pathname).toBe('/posts');
+    expect(router.state.location.pathname).toBe('/social');
   });
 });

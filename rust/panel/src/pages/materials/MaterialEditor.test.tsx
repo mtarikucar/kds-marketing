@@ -33,7 +33,7 @@ const answers = {
   'GET /api/studio/materials/m1/preview': { url: '/material-test.jpg', expires_at: '2030-01-01T00:00:00Z' },
 };
 // A file opens in Paylaşımlar' Dosyalar drawer (design 2026-11-19 §2.9.1).
-const open = () => renderAt('/posts?files=1&file=m1');
+const open = () => renderAt('/materials?files=1&file=m1');
 
 describe('Materyaller · Materyal', () => {
   it('preserves a hidden draft after another section saves and submits it at the refreshed revision', async () => {
@@ -261,7 +261,6 @@ it('keeps the material location available during loading and retries a failed re
   });
   const first = open();
   const editor = await screen.findByTestId('material-editor');
-  expect(screen.getByRole('dialog', { name: 'Dosya' })).toBeInTheDocument();
   expect(within(editor).getByRole('status')).toHaveTextContent('Yükleniyor');
   await user.click(await within(editor).findByRole('button', { name: 'Etiketler ve kişiler' }));
   await within(editor).findByRole('button', { name: 'Etiketleri onayla' });

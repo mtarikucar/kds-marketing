@@ -18,7 +18,7 @@ describe('Shell', () => {
     const nav = (await screen.findAllByRole('navigation', { name: tr.nav.label }))[0];
     await userEvent.click(within(nav).getByText('Yönetim'));
     for (const label of [
-      tr.nav.home,
+      tr.nav.flow,
       tr.nav.knowledge,
       tr.nav.capabilities,
       tr.nav.budget,
@@ -38,14 +38,14 @@ describe('Shell', () => {
     await user.click(await screen.findByRole('button', { name: tr.nav.label }));
     const drawer = await screen.findByRole('dialog');
     expect(within(drawer).getByRole('link', { name: tr.nav.inbox })).toHaveAttribute('href', '/inbox');
-    await user.click(await within(drawer).findByRole('link', { name: 'Paylaşımlar' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/posts'));
+    await user.click(await within(drawer).findByRole('link', { name: tr.nav.knowledge }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/knowledge'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('shows only the name, without a switcher, for a single current workspace', async () => {
     mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace': workspace });
-    renderAt('/');
+    renderAt('/overview');
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: tr.shell.switchWorkspace })).not.toBeInTheDocument();
   });
@@ -92,7 +92,7 @@ describe('Shell', () => {
     mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace': workspace });
     renderAt('/');
     const plain = (await screen.findAllByRole('navigation', { name: tr.nav.label }))[0];
-    expect(within(plain).getByRole('link', { name: tr.nav.home })).toBeInTheDocument();
+    expect(within(plain).getByRole('link', { name: tr.nav.flow })).toBeInTheDocument();
     expect(within(plain).queryByRole('link', { name: tr.nav.prospects })).not.toBeInTheDocument();
     expect(within(plain).queryByRole('link', { name: tr.nav.outreach })).not.toBeInTheDocument();
   });
@@ -162,19 +162,18 @@ it('orders core, installed modules including inbox, then management without remo
   mockFetch({ 'GET /api/auth/me': { ...me, memberships: [{ ...me.memberships[0], permissions: [...PERMISSIONS] }] } });
   renderAt('/');
   const nav = (await screen.findAllByRole('navigation', { name: tr.nav.label }))[0];
-  await within(nav).findByRole('link', { name: 'Paylaşımlar' });
-  // The contents, the posts and the library are one entry.
-  expect(within(nav).getAllByRole('link', { name: 'Paylaşımlar' })).toHaveLength(1);
+  // Each module is its own entry, opening its own screen (owner 2026-12-11).
+  await within(nav).findByRole('link', { name: tr.nav.inbox });
   await userEvent.click(within(nav).getByText('Yönetim'));
   expect(within(nav).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([
-    '/', '/knowledge', '/flow', '/inbox', '/posts', '/ads', '/prospects', '/calls', '/modules',
+    '/', '/overview', '/knowledge', '/inbox', '/content', '/social', '/ads', '/materials', '/prospects', '/calls', '/modules',
     '/budget', '/users', '/capabilities', '/agents',
   ]);
   expect(within(nav).queryByText('İş takibi')).not.toBeInTheDocument();
   expect(within(nav).queryByText('Günlük')).not.toBeInTheDocument();
 });
 
-it.each([['posts', 'content'], ['materials', 'content'], ['content', 'content'], ['social', 'content'], ['ads', 'ads']])('gates /%s before any business query', async (path, module) => {
+it.each([['posts', 'content'], ['materials', 'materials'], ['content', 'content'], ['social', 'social'], ['ads', 'ads'], ['ideas', 'ideas'], ['results', 'results'], ['daily', 'daily'], ['replies', 'replies']])('gates /%s before any business query', async (path, module) => {
   const calls = mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace/modules': coreModules });
   renderAt(`/${path}`);
   expect(await screen.findByRole('heading', { name: 'Bu modül çalışma alanına eklenmemiş' })).toBeVisible();
@@ -182,14 +181,16 @@ it.each([['posts', 'content'], ['materials', 'content'], ['content', 'content'],
   expect(calls.some(c => c.path.startsWith('/api/studio/') || c.path.startsWith('/api/content/'))).toBe(false);
 });
 
-it('opens Paylaşımlar with the social module alone, and lists it for a social member', async () => {
+it('opens Takvim, its own screen, with the social module alone, and lists it for a social member', async () => {
   const socialOnly = { ...coreModules, modules: coreModules.modules.map(m => (m.blueprint.id === 'social' ? { ...m, installed: true } : m)) };
   const member = { ...me, memberships: [{ ...me.memberships[0], permissions: ['social.work' as const] }] };
   mockFetch({ 'GET /api/auth/me': member, 'GET /api/workspace/modules': socialOnly, 'GET /api/content/posts': { rows: [], next_cursor: null, counts: { all: 0, you: 0, stages: {} }, days: [], days_more: 0, composer: { allowed: false, files_allowed: false, stops: [], advice: [], connected: [] }, knowledge_empty: false, brake: null, as_of: '2026-11-20T09:00:00Z' } });
-  renderAt('/posts');
-  expect(await screen.findByRole('heading', { level: 1, name: tr.postsPage.title })).toBeInTheDocument();
+  renderAt('/social');
+  const name = socialOnly.modules.find(m => m.blueprint.id === 'social')!.blueprint.name;
+  expect(await screen.findByRole('heading', { level: 1, name })).toBeInTheDocument();
+  expect(await screen.findByRole('list', { name: 'Hafta' })).toBeInTheDocument();
   const nav = (await screen.findAllByRole('navigation', { name: tr.nav.label }))[0];
-  expect(await within(nav).findByRole('link', { name: tr.postsPage.title })).toHaveAttribute('href', '/posts');
+  expect(await within(nav).findByRole('link', { name })).toHaveAttribute('href', '/social');
 });
 
 it('offers a module installation link when a read reports MODULE_NOT_INSTALLED', async () => {
@@ -209,8 +210,8 @@ it('narrows the side menu to its icons and keeps the choice', async () => {
   await user.click(screen.getByRole('button', { name: tr.nav.collapse }));
   expect(sidebar).toHaveAttribute('data-collapsed', 'true');
   // Icons only, each still named for a screen reader and as a tooltip.
-  const home = within(sidebar).getByRole('link', { name: tr.nav.home });
-  expect(home).toHaveAttribute('title', tr.nav.home);
+  const home = within(sidebar).getByRole('link', { name: tr.nav.flow });
+  expect(home).toHaveAttribute('title', tr.nav.flow);
   first.unmount();
   mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace': workspace });
   renderAt('/');

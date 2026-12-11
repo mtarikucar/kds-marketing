@@ -41,6 +41,17 @@ async fn all_three_windows_complete_after_first_measured_state() {
     assert_eq!(s.studio.slots[0].state, SlotState::Retired);
     assert!((s.studio.arms[0].alpha - 1.8).abs() < 1e-12);
     assert!((s.studio.arms[0].beta - 1.2).abs() < 1e-12);
+    // Each complete measurement is what past results learned, for the ideas.
+    let learned: Vec<_> = s
+        .flow
+        .records
+        .iter()
+        .map(|(_, r)| r)
+        .filter(|r| r.producer == "results" && r.kind == "learning")
+        .collect();
+    assert_eq!(learned.len(), 3);
+    assert!(learned[0].data["weight_after"].is_number());
+    assert_eq!(learned[0].link.as_deref(), Some("/results"));
 }
 #[tokio::test]
 async fn same_measurement_updates_learning_once() {

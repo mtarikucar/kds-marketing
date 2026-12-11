@@ -108,7 +108,7 @@ function NoteRow({ note, cards, canWithdraw }: { note: NoteOut; cards: CardOut[]
     }
     for (const [i, line] of (outcome.rules ?? []).entries()) lines.push({ key: `rule-${i}`, text: t('knowledge.notes.rule', { line }), link: { to: '#kurallar', label: t('knowledge.rules.title') } });
     for (const [i, line] of (outcome.goals ?? []).entries()) lines.push({ key: `goal-${i}`, text: t('knowledge.notes.goal', { line }), link: { to: '#hedefler', label: t('knowledge.goals.title') } });
-    if (outcome.post_request) lines.push({ key: 'post', text: t('knowledge.notes.post'), link: { to: `/posts?content=${encodeURIComponent(outcome.post_request.area_id)}`, label: t('knowledge.notes.postLink') } });
+    if (outcome.post_request) lines.push({ key: 'post', text: t('knowledge.notes.post'), link: { to: `/content?content=${encodeURIComponent(outcome.post_request.area_id)}`, label: t('knowledge.notes.postLink') } });
     if (outcome.proposals?.length) lines.push({ key: 'proposals', text: t('knowledge.notes.proposals'), link: { to: '#oneriler', label: t('knowledge.proposals.title') } });
     if (!lines.length) lines.push({ key: 'filed', text: outcome.summary?.trim() || t('knowledge.notes.filed') });
   }

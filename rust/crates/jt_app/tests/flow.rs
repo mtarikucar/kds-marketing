@@ -91,15 +91,32 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
             .iter()
             .any(|e| e.from == from && e.to == to && e.kind == kind && e.native)
     };
+    // The chain: the knowledge base, past results and the daily agent feed the ideas; the
+    // ideas feed the library and the studio; the studio the calendar; the calendar the answerer
+    // and, as feedback, past results.
+    assert!(has("strategy", "ideas", "knowledge"));
+    assert!(has("results", "ideas", "learning"));
+    assert!(has("daily", "ideas", "brief"));
+    assert!(has("ideas", "materials", "idea"));
+    assert!(has("ideas", "content", "idea"));
     assert!(has("materials", "content", "material"));
     assert!(has("materials", "content", "olay"));
     assert!(has("content", "social", "content_package"));
-    assert!(has("strategy", "content", "knowledge"));
-    assert!(has("strategy", "ideas", "knowledge"));
-    assert!(has("ideas", "content", "idea"));
-    assert!(has("ideas", "materials", "idea"));
-    assert!(has("social", "ideas", "result"));
-    assert!(!has("strategy", "social", "knowledge"));
+    assert!(has("social", "replies", "engagement"));
+    assert!(has("social", "results", "result"));
+    assert!(!has("strategy", "content", "knowledge"));
+    assert!(!has("social", "ideas", "result"));
+    let edge = |from: &str, to: &str| {
+        g.edges
+            .iter()
+            .find(|e| e.from == from && e.to == to)
+            .unwrap()
+    };
+    assert!(edge("social", "results").feedback);
+    assert!(!edge("content", "social").feedback);
+    // Only what the code keeps to the map can be taken off it.
+    assert!(!edge("content", "social").cuttable);
+    assert!(edge("daily", "ideas").cuttable);
     // Nothing installed makes trends, and nothing installed takes the posts social puts out.
     let loose = |m: &str, k: &str, side: Side| {
         g.loose
@@ -113,8 +130,11 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
     // Every module of the registry is a node, the installed ones first.
     let inbox = g.nodes.iter().find(|n| n.id == "inbox").unwrap();
     assert!(!inbox.installed);
-    // The ideas module comes with the content side, as the materials module does.
-    assert!(g.nodes.iter().any(|n| n.id == "ideas" && n.installed));
+    // The chain's links come with the content side, as the materials module does, and the
+    // answerer with the calendar.
+    for id in ["ideas", "results", "daily", "replies"] {
+        assert!(g.nodes.iter().any(|n| n.id == id && n.installed), "{id}");
+    }
     assert!(g.nodes.iter().take_while(|n| n.installed).count() >= 4);
     assert!(!g.edges.iter().any(|e| e.from == "inbox" || e.to == "inbox"));
 }
@@ -236,7 +256,7 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
     };
     assert_eq!(moved("trends", "ideas", "trend"), Some(1));
     assert_eq!(moved("trends", "idea-lab", "trend"), Some(1));
-    assert_eq!(moved("strategy", "content", "knowledge"), Some(0));
+    assert_eq!(moved("strategy", "ideas", "knowledge"), Some(0));
     let ideas = g.nodes.iter().find(|n| n.id == "ideas").unwrap();
     assert_eq!(
         ideas
@@ -489,4 +509,121 @@ async fn an_own_module_rewires_in_place_but_nothing_else_changes_in_place() {
     .await
     .unwrap_err();
     assert_eq!(e.code, jt_app::error::ErrorCode::Conflict);
+}
+
+/// The daily agent's note reaches the ideas module; a person takes the link off the map and the
+/// notes stop, puts it back and they wait again. A builtin module's own path cannot be taken
+/// off, and two builtin modules are linked only by the kinds their code takes.
+#[tokio::test]
+async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_is_back() {
+    use flow::WireInput;
+    let w = world().await;
+    install(&w, "content", None).await;
+    install(&w, "social", None).await;
+    let inbox = |module: &str| RecordsInput {
+        module_id: module.into(),
+        view: RecordsView::Inbox,
+        limit: None,
+    };
+    let wire = |from: &str, to: &str, connected: bool, kind: Option<&str>| WireInput {
+        from: from.into(),
+        to: to.into(),
+        connected,
+        kind: kind.map(str::to_owned),
+    };
+    let note = flow::emit(&w.deps, &w.owner, emit_input("daily", "brief", "day-1"))
+        .await
+        .unwrap();
+    assert_eq!(note.consumers, vec!["ideas".to_owned()]);
+    assert_eq!(
+        flow::records(&w.deps, &w.owner, inbox("ideas"))
+            .await
+            .unwrap()
+            .records
+            .len(),
+        1
+    );
+
+    let g = flow::wire(&w.deps, &w.owner, wire("daily", "ideas", false, None))
+        .await
+        .unwrap();
+    assert!(!g.edges.iter().any(|e| e.from == "daily" && e.to == "ideas"));
+    assert_eq!(g.cuts.len(), 1);
+    assert!(
+        g.loose
+            .iter()
+            .any(|l| l.module == "ideas" && l.kind == "brief")
+    );
+    assert!(
+        flow::records(&w.deps, &w.owner, inbox("ideas"))
+            .await
+            .unwrap()
+            .records
+            .is_empty()
+    );
+    let later = flow::emit(&w.deps, &w.owner, emit_input("daily", "brief", "day-2"))
+        .await
+        .unwrap();
+    assert!(later.consumers.is_empty());
+
+    // The calendar takes the studio's packages by its own path: refused, the map unchanged.
+    let e = flow::wire(&w.deps, &w.owner, wire("content", "social", false, None))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    assert_eq!(e.details["reason"], "builtin_path");
+    let e = flow::wire(
+        &w.deps,
+        &w.owner,
+        wire("strategy", "social", true, Some("knowledge")),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.details["reason"], "builtin_kinds");
+
+    // Back on: both notes wait for the ideas module.
+    let g = flow::wire(&w.deps, &w.owner, wire("daily", "ideas", true, None))
+        .await
+        .unwrap();
+    assert!(g.cuts.is_empty());
+    assert!(g.edges.iter().any(|e| e.from == "daily" && e.to == "ideas"));
+    assert_eq!(
+        flow::records(&w.deps, &w.owner, inbox("ideas"))
+            .await
+            .unwrap()
+            .records
+            .len(),
+        2
+    );
+
+    // A new link to a workspace's own module adds the kind to what it takes.
+    install(&w, "reader", Some(custom("reader", &[], &[]))).await;
+    let e = flow::wire(&w.deps, &w.owner, wire("daily", "reader", true, None))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "kind_needed");
+    let g = flow::wire(
+        &w.deps,
+        &w.owner,
+        wire("daily", "reader", true, Some("brief")),
+    )
+    .await
+    .unwrap();
+    assert!(
+        g.edges
+            .iter()
+            .any(|e| e.from == "daily" && e.to == "reader" && e.kind == "brief")
+    );
+    let reader = g.nodes.iter().find(|n| n.id == "reader").unwrap();
+    assert_eq!(reader.consumes, vec!["brief".to_owned()]);
+
+    // Only who manages the workspace's modules wires them.
+    let mut reader_only = w.owner.clone();
+    reader_only
+        .permissions
+        .remove(&Permission::CapabilitiesManage);
+    let e = flow::wire(&w.deps, &reader_only, wire("daily", "ideas", false, None))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
 }

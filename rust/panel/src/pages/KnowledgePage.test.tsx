@@ -483,7 +483,7 @@ describe('KnowledgePage', () => {
     expect(within(list).getByText(i18n.t('knowledge.notes.rule', { line: 'İndirim sözü verilmez.' }), { exact: false })).toBeInTheDocument();
     expect(within(list).getByText(i18n.t('knowledge.notes.goal', { line: 'Ayda bir atölye dersi' }), { exact: false })).toBeInTheDocument();
     expect(within(list).getByText(k.notes.post, { exact: false })).toBeInTheDocument();
-    expect(within(list).getByRole('link', { name: k.notes.postLink })).toHaveAttribute('href', `/posts?content=${AREA_ID}`);
+    expect(within(list).getByRole('link', { name: k.notes.postLink })).toHaveAttribute('href', `/content?content=${AREA_ID}`);
     expect(within(list).getByRole('link', { name: k.rules.title })).toHaveAttribute('href', '#kurallar');
     expect(within(list).getByRole('link', { name: k.goals.title })).toHaveAttribute('href', '#hedefler');
     expect(within(list).getByText(k.notes.proposals, { exact: false })).toBeInTheDocument();

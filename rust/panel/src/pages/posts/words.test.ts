@@ -63,9 +63,9 @@ describe('the address', () => {
   });
 
   it('maps the old pages', () => {
-    expect(legacyTarget('content', '?olay=o1&file=m1')).toBe('/posts?files=1&category=o1&file=m1');
-    expect(legacyTarget('content', '', '#eksikler')).toBe('/posts?f=you');
-    expect(legacyTarget('social', '?tab=packages', '#version-v%201')).toBe('/posts?version=v+1');
-    expect(legacyTarget('studio', '?tab=materials&olay=review')).toBe('/posts?files=1');
+    expect(legacyTarget('content', '?olay=o1&file=m1')).toBe('/materials?files=1&category=o1&file=m1');
+    expect(legacyTarget('content', '', '#eksikler')).toBe('/content?f=you');
+    expect(legacyTarget('social', '?tab=packages', '#version-v%201')).toBe('/social?version=v+1');
+    expect(legacyTarget('studio', '?tab=materials&olay=review')).toBe('/materials?files=1');
   });
 });
