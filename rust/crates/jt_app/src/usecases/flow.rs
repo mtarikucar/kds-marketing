@@ -913,7 +913,16 @@ pub(crate) async fn put_builtin(
     link: Option<String>,
     data: Value,
 ) -> Result<(), AppError> {
-    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    // The shared record is a by-product of the builtin module's own work: a registry that cannot
+    // be read puts nothing down and never fails that work.
+    let Ok(r) = modules::resolve(repos.workspace().module_registry().await?) else {
+        tracing::warn!(
+            producer,
+            kind,
+            "the module registry could not be read: no record put down"
+        );
+        return Ok(());
+    };
     if consumers_of(&r, producer, kind).is_empty() {
         return Ok(());
     }
