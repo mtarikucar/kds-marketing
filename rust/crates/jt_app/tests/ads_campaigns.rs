@@ -112,6 +112,12 @@ async fn image(w: &World) -> MaterialId {
 
 /// A shareable image of the library that starts with `magic` and is of type `mime`.
 async fn image_of(w: &World, magic: &[u8], mime: &str) -> MaterialId {
+    material_of(w, magic, mime, false).await
+}
+
+/// [`image_of`], `freed` marked by a person as free to use for any subject (an ad that shows
+/// materials of several subjects shows only such ones, as a post does).
+async fn material_of(w: &World, magic: &[u8], mime: &str, freed: bool) -> MaterialId {
     let mut bytes = magic.to_vec();
     bytes.extend(Uuid::now_v7().as_bytes());
     let file: StoredFile =
@@ -130,6 +136,12 @@ async fn image_of(w: &World, magic: &[u8], mime: &str) -> MaterialId {
     let olay = jt_testkit::studio_contract::confirmed_olay(w.f.ws);
     let mut m = jt_testkit::studio_contract::eligible_material(&olay, file.id);
     m.mime = mime.into();
+    if freed {
+        m.freed = Some(HumanMark {
+            by: jt_tenancy::UserId::new_v7(),
+            at: FIXED_NOW,
+        });
+    }
     let mut r = w.uow.tenant(w.f.ws).await.unwrap();
     r.studio().save_file(file).await.unwrap();
     r.studio_materials().insert_olay(olay).await.unwrap();
@@ -2735,4 +2747,253 @@ async fn an_x_campaign_is_a_text_and_a_card_and_is_read_every_fifteen_minutes() 
         statuses().last().unwrap(),
         &(CAMPAIGN.to_owned(), AdStatus::Paused)
     );
+}
+
+#[tokio::test]
+async fn a_meta_campaign_runs_a_video_a_carousel_and_a_published_reel() {
+    let t = ads_world().await;
+    let a = agent(&t.w);
+    let png = b"\x89PNG\r\n\x1a\n";
+    let video = material_of(&t.w, b"\0\0\0\x18ftypmp42", "video/mp4", true).await;
+    let first = material_of(&t.w, png, "image/png", true).await;
+    let second = material_of(&t.w, png, "image/png", true).await;
+    let instagram = connection(&t.w, "instagram", "17841400000000001", &["instagram_basic"]).await;
+    let c = t.open("formats", 50_000).await.unwrap();
+    let hypothesis = t.w.f.slot.chain.hypothesis_id;
+    let video_ad = json!({"name":"Video","format":"video","material_ids":[video],
+        "thumbnail":first,"primary_text":"Yeni sezon başlıyor","call_to_action":"SHOP_NOW",
+        "page":t.page,"hypothesis_id":hypothesis});
+    let carousel = json!({"name":"Kartlar","format":"carousel","primary_text":"Yeni sezon",
+        "cards":[{"material_id":first,"headline":"Bir"},
+                 {"material_id":video,"headline":"İki","url":"https://ornek.example/iki"},
+                 {"material_id":second,"headline":"Üç","description":"Son"}],
+        "call_to_action":"LEARN_MORE","page":t.page,"hypothesis_id":hypothesis});
+    let reel = json!({"name":"Reels","format":"existing_post",
+        "source_post":{"account":instagram,"post_id":"18000000000000001"},
+        "page":t.page,"hypothesis_id":hypothesis});
+    let mut plan = t.plan(vec![video_ad.clone(), carousel.clone(), reel.clone()]);
+    plan["placements"] = json!({"platforms":["facebook","instagram"],
+        "positions":["instagram_reels","instagram_story","facebook_feed"],"devices":["mobile"]});
+    plan["bid"] = json!({"strategy":"cost_cap","amount_minor":500});
+    t.limits();
+    let x = &t.w.ads;
+    x.push_find_by_name(Ok(None));
+    x.push_create_campaign(Ok("cmp-1".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_adset(Ok("set-1".into()));
+    // The video ad: its video and its cover; the carousel: three cards; the Reel: nothing.
+    x.push_upload_video(Ok("v-1".into()));
+    x.push_upload_image(Ok("cover".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_creative(Ok("cr-0".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_ad(Ok("ad-0".into()));
+    x.push_upload_image(Ok("card-1".into()));
+    x.push_upload_video(Ok("v-2".into()));
+    x.push_upload_image(Ok("card-3".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_creative(Ok("cr-1".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_ad(Ok("ad-1".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_creative(Ok("cr-2".into()));
+    x.push_find_by_name(Ok(None));
+    x.push_create_ad(Ok("ad-2".into()));
+    for _ in 0..5 {
+        x.push_set_status(Ok(()));
+    }
+    let built = t.submit(&a, &c, "formats-plan", plan).await.unwrap();
+    let b = built.built.as_ref().unwrap();
+    assert!(b.activated_at.is_some(), "{b:?}");
+    assert_eq!(b.ads[0].uploaded, ["video:v-1", "cover"]);
+    assert_eq!(b.ads[1].uploaded, ["card-1", "video:v-2", "card-3"]);
+    assert!(b.ads[2].uploaded.is_empty());
+
+    let calls = x.calls();
+    let videos: Vec<_> = calls
+        .iter()
+        .filter_map(|c| match c {
+            ConnectorCall::UploadVideo { url, .. } => Some(url.as_str().to_owned()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(videos.len(), 2);
+    assert!(videos[0].starts_with("https://files.example.com/files/"));
+    let creatives: Vec<_> = calls
+        .iter()
+        .filter_map(|c| match c {
+            ConnectorCall::CreateCreative { spec, .. } => Some(spec.clone()),
+            _ => None,
+        })
+        .collect();
+    use jt_app::ports::connectors::CreativeFormat;
+    assert_eq!(
+        creatives[0].format,
+        CreativeFormat::Video {
+            video: "v-1".into(),
+            thumbnail: Some("cover".into())
+        }
+    );
+    let CreativeFormat::Carousel { cards } = &creatives[1].format else {
+        panic!("{:?}", creatives[1].format)
+    };
+    assert_eq!(cards[1].video.as_deref(), Some("v-2"));
+    assert_eq!(
+        cards[1].url.as_ref().unwrap().as_str(),
+        "https://ornek.example/iki"
+    );
+    assert_eq!(
+        creatives[2].format,
+        CreativeFormat::ExistingPost {
+            instagram_media_id: Some("18000000000000001".into()),
+            page_post_id: None
+        }
+    );
+    // The Reel speaks as the Instagram account that published it.
+    assert_eq!(
+        creatives[2].instagram_user_id.as_deref(),
+        Some("17841400000000001")
+    );
+    assert_eq!(creatives[2].call_to_action, None);
+    let adset = calls
+        .iter()
+        .find_map(|c| match c {
+            ConnectorCall::CreateAdset { spec, .. } => Some(spec.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(adset.options.positions.len(), 3);
+    assert_eq!(adset.options.devices, ["mobile"]);
+    assert_eq!(adset.options.bid_amount_minor, Some(500));
+}
+
+#[tokio::test]
+async fn a_format_that_does_not_fit_its_campaign_or_platform_is_refused_naming_the_field() {
+    let t = ads_world().await;
+    let a = agent(&t.w);
+    let c = t.open("misfit", 50_000).await.unwrap();
+    let claim = ads::campaign_claim(
+        &t.w.d,
+        &a,
+        input(json!({"campaign_id":c.id,"expected_revision":c.revision})),
+    )
+    .await
+    .unwrap();
+    let hypothesis = t.w.f.slot.chain.hypothesis_id;
+    let try_plan = |key: &'static str, plan: Value| {
+        let d = t.w.d.clone();
+        let a = a.clone();
+        let body = json!({"campaign_id":c.id,"claim_token":claim.claim_token,
+            "request_key":key,"plan":plan});
+        async move { ads::plan_submit(&d, &a, input(body)).await.unwrap_err() }
+    };
+    let field = |e: jt_app::error::AppError| {
+        assert_eq!(e.code, ErrorCode::Validation, "{e:?}");
+        (
+            e.details["field"].as_str().unwrap().to_owned(),
+            e.details["reason"].as_str().unwrap().to_owned(),
+        )
+    };
+    // Video views need a video.
+    let mut p = t.plan(vec![t.ad("a")]);
+    p["result"] = json!("video_views");
+    assert_eq!(
+        field(try_plan("vv", p).await),
+        ("ads[0].format".into(), "video_views_need_a_video".into())
+    );
+    // A carousel leads to a website.
+    let mut p = t.plan(vec![
+        json!({"name":"k","format":"carousel","primary_text":"x",
+        "cards":[{"material_id":t.image,"headline":"a"},{"material_id":t.image,"headline":"b"}],
+        "page":t.page,"hypothesis_id":hypothesis}),
+    ]);
+    p["result"] = json!("reach");
+    p["destination"] = json!({"kind":"none"});
+    assert_eq!(
+        field(try_plan("car", p).await),
+        (
+            "ads[0].format".into(),
+            "a_carousel_leads_to_a_website".into()
+        )
+    );
+    // One card is not a carousel.
+    let p = t.plan(vec![
+        json!({"name":"k","format":"carousel","primary_text":"x",
+        "cards":[{"material_id":t.image,"headline":"a"}],"call_to_action":"LEARN_MORE",
+        "page":t.page,"hypothesis_id":hypothesis}),
+    ]);
+    assert_eq!(
+        field(try_plan("one", p).await),
+        ("ads[0].cards".into(), "2_to_10_cards".into())
+    );
+    // A published post says what it already says.
+    let p = t.plan(vec![
+        json!({"name":"r","format":"existing_post","primary_text":"x",
+        "source_post":{"account":t.page,"post_id":"1"},"page":t.page,
+        "hypothesis_id":hypothesis}),
+    ]);
+    assert_eq!(
+        field(try_plan("post", p).await),
+        (
+            "ads[0].primary_text".into(),
+            "an_existing_post_says_its_own".into()
+        )
+    );
+    // A messages campaign's button is the app's; an Instagram conversation needs the account.
+    let mut p = t.plan(vec![t.ad("a")]);
+    p["result"] = json!("messages");
+    p["destination"] = json!({"kind":"messages","page":t.page,"apps":["instagram"]});
+    assert_eq!(
+        field(try_plan("msg", p.clone()).await),
+        (
+            "ads[0].call_to_action".into(),
+            "the_messages_app_is_the_button".into()
+        )
+    );
+    p["ads"][0]["call_to_action"] = json!("");
+    assert_eq!(
+        field(try_plan("msg2", p).await),
+        (
+            "ads[0].instagram".into(),
+            "required_for_instagram_messages".into()
+        )
+    );
+    // Places are Meta's, and named from its list.
+    let mut p = t.plan(vec![t.ad("a")]);
+    p["placements"] = json!({"platforms":["instagram"],"positions":["facebook_feed"]});
+    assert_eq!(
+        field(try_plan("pos", p).await),
+        (
+            "placements.positions[0]".into(),
+            "its_platform_is_not_in_platforms".into()
+        )
+    );
+    // Hours of the week are whole hours.
+    let mut p = t.plan(vec![t.ad("a")]);
+    p["schedule"] = json!([{"days":[1],"start_minute":30,"end_minute":600}]);
+    assert_eq!(
+        field(try_plan("hours", p).await),
+        (
+            "schedule[0]".into(),
+            "whole_hours_start_before_end_within_the_day".into()
+        )
+    );
+    // A conversion campaign names its pixel.
+    let mut p = t.plan(vec![t.ad("a")]);
+    p["result"] = json!("conversions");
+    p["destination"] = json!({"kind":"website","url":"https://ornek.example/",
+        "conversion":{"pixel_id":"abc","event":"PURCHASE"}});
+    assert_eq!(
+        field(try_plan("pixel", p).await),
+        (
+            "destination.conversion.pixel_id".into(),
+            "the_pixels_numeric_id".into()
+        )
+    );
+    // Nothing reached the provider and nothing counted as a refusal.
+    assert_eq!(
+        t.calls(|c| matches!(c, ConnectorCall::CreateCampaign { .. })),
+        0
+    );
+    assert_eq!(t.get(c.id).await.refused, 0);
 }

@@ -11,7 +11,7 @@
 //!
 //! What the platform's API then needs to build that plan is its adapter's business, behind
 //! `AdCampaignWriter`.
-use crate::ports::ads::AdsPlatform;
+use crate::ports::ads::{AdFormat, AdResult, AdsPlatform};
 use serde::Serialize;
 
 /// A list of texts a plan carries: how many, and how long each may be.
@@ -72,6 +72,21 @@ pub struct PlatformRules {
     pub hard_budget_cap: bool,
     /// How often the platform is asked how a running campaign stands.
     pub watch_minutes: i64,
+    /// What an ad may show (`format`): only `image` on a platform with one format.
+    pub formats: &'static [AdFormat],
+    /// What a campaign may be for (`result`).
+    pub results: &'static [AdResult],
+    /// The media types a video ad's video may be.
+    pub video_types: &'static [&'static str],
+    /// The fewest and the most cards of a carousel.
+    pub cards: (usize, usize),
+    /// Whether `placements` may name narrower places (`positions`) and devices.
+    pub positions: bool,
+    /// Whether the audience takes languages, radius places, postal codes, exclusions,
+    /// behaviors and custom audiences.
+    pub audience_more: bool,
+    /// Whether the plan may set a bid strategy, a schedule of hours and a frequency cap.
+    pub bidding_and_schedule: bool,
     /// Whether the platform shows how an ad will look (`ads.ad_preview`).
     pub preview: bool,
     /// Whether no two ads of a campaign may say the same. On a platform where an ad has no
@@ -80,8 +95,8 @@ pub struct PlatformRules {
     pub distinct_ads: bool,
 }
 
-/// The calls to action a Meta ad takes.
-pub(crate) const META_CALLS_TO_ACTION: &[&str] = &[
+/// The calls to action every image platform's list is drawn from.
+pub(crate) const BASIC_CALLS_TO_ACTION: &[&str] = &[
     "LEARN_MORE",
     "SIGN_UP",
     "SHOP_NOW",
@@ -93,7 +108,92 @@ pub(crate) const META_CALLS_TO_ACTION: &[&str] = &[
     "DOWNLOAD",
 ];
 
-/// Meta: one image under a Page's name, with a call to action; a link or a lead form.
+/// The calls to action a Meta ad with a link takes (Meta's `call_to_action` types for a link
+/// ad). A messages campaign's button is the app's own and is not chosen; an ad with no link has
+/// none.
+pub(crate) const META_CALLS_TO_ACTION: &[&str] = &[
+    "LEARN_MORE",
+    "SIGN_UP",
+    "SHOP_NOW",
+    "CONTACT_US",
+    "GET_QUOTE",
+    "SUBSCRIBE",
+    "APPLY_NOW",
+    "BOOK_NOW",
+    "DOWNLOAD",
+    "ORDER_NOW",
+    "BUY_NOW",
+    "GET_OFFER",
+    "WATCH_MORE",
+    "SEE_MENU",
+    "CALL_NOW",
+    "GET_DIRECTIONS",
+    "DONATE_NOW",
+    "LISTEN_NOW",
+    "REQUEST_TIME",
+    "INQUIRE_NOW",
+    "BOOK_TRAVEL",
+    "NO_BUTTON",
+];
+
+/// Meta's narrower placements, by Jeeta's name: the platform and Meta's own name of the place
+/// (<https://developers.facebook.com/docs/marketing-api/audiences/reference/placement-targeting>,
+/// read 2026-12-11).
+pub const META_POSITIONS: &[(&str, &str, &str)] = &[
+    ("facebook_feed", "facebook", "feed"),
+    ("facebook_profile_feed", "facebook", "profile_feed"),
+    ("facebook_marketplace", "facebook", "marketplace"),
+    ("facebook_video_feeds", "facebook", "video_feeds"),
+    ("facebook_right_column", "facebook", "right_hand_column"),
+    ("facebook_story", "facebook", "story"),
+    ("facebook_reels", "facebook", "facebook_reels"),
+    (
+        "facebook_reels_overlay",
+        "facebook",
+        "facebook_reels_overlay",
+    ),
+    ("facebook_instream_video", "facebook", "instream_video"),
+    ("facebook_search", "facebook", "search"),
+    ("facebook_notification", "facebook", "notification"),
+    ("instagram_feed", "instagram", "stream"),
+    ("instagram_profile_feed", "instagram", "profile_feed"),
+    ("instagram_story", "instagram", "story"),
+    ("instagram_reels", "instagram", "reels"),
+    ("instagram_profile_reels", "instagram", "profile_reels"),
+    ("instagram_explore", "instagram", "explore"),
+    ("instagram_explore_home", "instagram", "explore_home"),
+    ("instagram_search", "instagram", "ig_search"),
+    ("messenger_story", "messenger", "story"),
+    (
+        "messenger_sponsored_messages",
+        "messenger",
+        "sponsored_messages",
+    ),
+    ("audience_network_classic", "audience_network", "classic"),
+    (
+        "audience_network_rewarded_video",
+        "audience_network",
+        "rewarded_video",
+    ),
+    ("threads_feed", "threads", "threads_stream"),
+];
+
+/// The platforms a Meta campaign may name.
+pub const META_PLATFORMS: &[&str] = &[
+    "facebook",
+    "instagram",
+    "messenger",
+    "audience_network",
+    "threads",
+];
+
+const IMAGE_ONLY: &[AdFormat] = &[AdFormat::Image];
+const LINK_ONLY: &[AdResult] = &[AdResult::LinkClick];
+
+/// Meta: an image, a video, a carousel of 2 to 10 cards, or a post or Reel the account already
+/// published, under a Page's name (and its Instagram account's); for a website visit, a lead
+/// form, a conversation, a website conversion, reach, video views or engagement; on any of
+/// Meta's placements.
 const META: PlatformRules = PlatformRules {
     platform: AdsPlatform::Meta,
     account_kind: "meta_ads",
@@ -119,6 +219,26 @@ const META: PlatformRules = PlatformRules {
     max_run_days: 90,
     hard_budget_cap: true,
     watch_minutes: 60,
+    formats: &[
+        AdFormat::Image,
+        AdFormat::Video,
+        AdFormat::Carousel,
+        AdFormat::ExistingPost,
+    ],
+    results: &[
+        AdResult::LinkClick,
+        AdResult::LeadForm,
+        AdResult::Reach,
+        AdResult::VideoViews,
+        AdResult::PostEngagement,
+        AdResult::Messages,
+        AdResult::Conversions,
+    ],
+    video_types: &["video/mp4"],
+    cards: (2, 10),
+    positions: true,
+    audience_more: true,
+    bidding_and_schedule: true,
     preview: true,
     distinct_ads: false,
 };
@@ -175,6 +295,13 @@ const GOOGLE: PlatformRules = PlatformRules {
     max_run_days: 89,
     hard_budget_cap: true,
     watch_minutes: 60,
+    formats: IMAGE_ONLY,
+    results: LINK_ONLY,
+    video_types: &[],
+    cards: (0, 0),
+    positions: false,
+    audience_more: false,
+    bidding_and_schedule: false,
     preview: false,
     distinct_ads: true,
 };
@@ -228,6 +355,13 @@ const LINKEDIN: PlatformRules = PlatformRules {
     max_run_days: 90,
     hard_budget_cap: true,
     watch_minutes: 60,
+    formats: IMAGE_ONLY,
+    results: LINK_ONLY,
+    video_types: &[],
+    cards: (0, 0),
+    positions: false,
+    audience_more: false,
+    bidding_and_schedule: false,
     preview: false,
     distinct_ads: false,
 };
@@ -255,7 +389,7 @@ const TIKTOK: PlatformRules = PlatformRules {
     primary_text: Some(100),
     headline: None,
     description: None,
-    calls_to_action: META_CALLS_TO_ACTION,
+    calls_to_action: BASIC_CALLS_TO_ACTION,
     headlines: None,
     descriptions: None,
     keywords: None,
@@ -268,6 +402,13 @@ const TIKTOK: PlatformRules = PlatformRules {
     max_run_days: 90,
     hard_budget_cap: true,
     watch_minutes: 60,
+    formats: IMAGE_ONLY,
+    results: LINK_ONLY,
+    video_types: &[],
+    cards: (0, 0),
+    positions: false,
+    audience_more: false,
+    bidding_and_schedule: false,
     preview: false,
     distinct_ads: false,
 };
@@ -306,6 +447,13 @@ const X: PlatformRules = PlatformRules {
     max_run_days: 90,
     hard_budget_cap: false,
     watch_minutes: 15,
+    formats: IMAGE_ONLY,
+    results: LINK_ONLY,
+    video_types: &[],
+    cards: (0, 0),
+    positions: false,
+    audience_more: false,
+    bidding_and_schedule: false,
     preview: false,
     distinct_ads: false,
 };

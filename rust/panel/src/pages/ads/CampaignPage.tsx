@@ -9,6 +9,7 @@ import {
   type Campaign,
   type CampaignDetail,
   type Placement,
+  PLACEMENTS,
 } from '@/api/ads';
 import { QueryState } from '@/components/QueryState';
 import { Button } from '@/components/ui';
@@ -44,6 +45,11 @@ function AdsPreview({ data }: { data: CampaignDetail }) {
   if (!ad)
     return <p>{t(isClosed(data.campaign) ? 'adCampaigns.noPlanClosed' : 'adCampaigns.noPlan')}</p>;
   const material = data.materials.find((m) => ad.material_ids?.includes(m.id) && !m.erased_at);
+  const materialOf = (id: string) => data.materials.find((m) => m.id === id && !m.erased_at);
+  const format = ad.format ?? 'image';
+  // Meta's further places are offered only for a Meta campaign.
+  const meta = (data.campaign.built?.platform ?? 'meta') === 'meta';
+  const offered = meta ? PLACEMENTS : PLACEMENTS.slice(0, 4);
   const built = data.campaign.built?.ads.find((a) => a.index === index);
   return (
     <section className="min-w-0 space-y-4" aria-label={t('adCampaigns.ads')}>
@@ -68,7 +74,7 @@ function AdsPreview({ data }: { data: CampaignDetail }) {
             value={placement}
             onChange={(e) => setPlacement(e.target.value as Placement)}
           >
-            {(['facebook_feed', 'instagram_feed', 'instagram_story', 'instagram_reels'] as const).map((p) => (
+            {offered.map((p) => (
               <option key={p} value={p}>
                 {t(`adCampaigns.placements.${p}`)}
               </option>
@@ -93,7 +99,30 @@ function AdsPreview({ data }: { data: CampaignDetail }) {
                 ? t('common.loading')
                 : t('adCampaigns.fallback')}
           </p>
+          {format !== 'image' && (
+            <p className="text-xs font-medium">{t(`adCampaigns.formats.${format}`)}</p>
+          )}
           {material && <MaterialPreview material={material} controls />}
+          {format === 'existing_post' && ad.source_post && (
+            <p className="break-words text-sm">
+              {t('adCampaigns.existingPost', { id: ad.source_post.post_id })}
+            </p>
+          )}
+          {format === 'carousel' && Boolean(ad.cards?.length) && (
+            <ol className="flex min-w-0 gap-3 overflow-x-auto pb-2" aria-label={t('adCampaigns.cards')}>
+              {ad.cards?.map((card, i) => {
+                const m = materialOf(card.material_id);
+                return (
+                  <li key={i} className="w-48 shrink-0 space-y-1 rounded border border-border p-2">
+                    {m && <MaterialPreview material={m} controls />}
+                    <p className="break-words text-sm font-medium">{card.headline}</p>
+                    {card.description && <p className="break-words text-xs">{card.description}</p>}
+                    {card.url && <p className="break-all text-xs text-muted-foreground">{card.url}</p>}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
           {ad.primary_text && <p className="whitespace-pre-wrap break-words">{ad.primary_text}</p>}
           {ad.headline && <h3 className="break-words font-medium">{ad.headline}</h3>}
           {ad.description && <p className="break-words text-sm">{ad.description}</p>}
@@ -334,8 +363,42 @@ export function CampaignPage({ id, manage }: { id: string; manage: boolean }) {
                     <p className="break-all text-sm">
                       {c.plan.destination.kind === 'website'
                         ? c.plan.destination.url
-                        : t('adCampaigns.leadDestination', { name: c.plan.destination.name })}
+                        : c.plan.destination.kind === 'lead_form'
+                          ? t('adCampaigns.leadDestination', { name: c.plan.destination.name })
+                          : c.plan.destination.kind === 'messages'
+                            ? t('adCampaigns.messagesDestination', {
+                                apps: c.plan.destination.apps
+                                  .map((a) => t(`adCampaigns.messageApps.${a}`))
+                                  .join(', '),
+                              })
+                            : t('adCampaigns.noDestination')}
                     </p>
+                    <h3 className="pt-2 text-sm font-medium">{t('adCampaigns.resultGoal')}</h3>
+                    <p className="text-sm">{t(`adCampaigns.resultKinds.${c.plan.result}`)}</p>
+                    {c.plan.placements !== 'automatic' && Boolean(c.plan.placements.positions?.length) && (
+                      <>
+                        <h3 className="pt-2 text-sm font-medium">{t('adCampaigns.positions')}</h3>
+                        <p className="break-words text-sm">
+                          {c.plan.placements.positions
+                            ?.map((p) => t(`adCampaigns.positionNames.${p}`, { defaultValue: p }))
+                            .join(' · ')}
+                        </p>
+                      </>
+                    )}
+                    {Boolean(c.plan.schedule?.length) && (
+                      <>
+                        <h3 className="pt-2 text-sm font-medium">{t('adCampaigns.schedule')}</h3>
+                        <ul className="text-sm">
+                          {c.plan.schedule?.map((h, i) => (
+                            <li key={i}>
+                              {h.days.map((d) => t(`adCampaigns.weekdays.${String(d) as "0" | "1" | "2" | "3" | "4" | "5" | "6"}`)).join(', ')}{' '}
+                              {String(h.start_minute / 60).padStart(2, '0')}:00–
+                              {String(h.end_minute / 60).padStart(2, '0')}:00
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
                     {Boolean(c.plan.keywords?.length) && (
                       <>
                         <h3 className="pt-2 text-sm font-medium">{t('adCampaigns.keywords')}</h3>

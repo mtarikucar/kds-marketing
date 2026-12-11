@@ -112,6 +112,7 @@ fn usable(r: &Rig) {
 
 fn campaign_spec() -> CampaignSpec {
     CampaignSpec {
+        bid_strategy: Default::default(),
         name: format!("{NAME}:campaign"),
         objective: AdObjective::Traffic,
         lifetime_budget_minor: 150_000,
@@ -122,10 +123,12 @@ fn campaign_spec() -> CampaignSpec {
 
 fn adset_spec(countries: &[&str]) -> AdSetSpec {
     AdSetSpec {
+        options: Default::default(),
         name: format!("{NAME}:adset"),
         campaign_id: CAMPAIGN.into(),
         goal: AdSetGoal::LinkClicks,
         audience: AdAudience {
+            more: Default::default(),
             countries: countries.iter().map(|c| (*c).to_owned()).collect(),
             regions: vec![],
             cities: vec![],
@@ -145,6 +148,7 @@ fn adset_spec(countries: &[&str]) -> AdSetSpec {
 
 fn creative() -> CreativeSpec {
     CreativeSpec {
+        format: Default::default(),
         name: format!("{NAME}:creative:0:0"),
         identity_id: None,
         instagram_user_id: None,

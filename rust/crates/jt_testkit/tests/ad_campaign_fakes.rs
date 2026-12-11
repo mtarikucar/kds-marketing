@@ -19,6 +19,7 @@ async fn every_campaign_operation_records_arguments_and_consumes_its_own_queue()
     };
     let public = json!({"external_id":"account1"});
     let campaign = CampaignSpec {
+        bid_strategy: Default::default(),
         name: "campaign".into(),
         objective: AdObjective::Leads,
         lifetime_budget_minor: 10000,
@@ -26,12 +27,14 @@ async fn every_campaign_operation_records_arguments_and_consumes_its_own_queue()
         end_at: datetime!(2026-11-12 0:00 UTC),
     };
     let adset = AdSetSpec {
+        options: Default::default(),
         name: "set".into(),
         campaign_id: "c1".into(),
         goal: AdSetGoal::Leads {
             page_id: "page1".into(),
         },
         audience: AdAudience {
+            more: Default::default(),
             countries: vec!["TR".into()],
             regions: vec![],
             cities: vec![],
@@ -55,6 +58,7 @@ async fn every_campaign_operation_records_arguments_and_consumes_its_own_queue()
         locale: "tr_TR".into(),
     };
     let creative = CreativeSpec {
+        format: Default::default(),
         name: "creative".into(),
         identity_id: Some("page1".into()),
         instagram_user_id: None,
@@ -319,6 +323,7 @@ async fn missing_campaign_script_fails_loudly() {
             },
             &json!({}),
             &CampaignSpec {
+                bid_strategy: Default::default(),
                 name: "test".into(),
                 objective: AdObjective::Traffic,
                 lifetime_budget_minor: 1,

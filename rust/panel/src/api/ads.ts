@@ -15,9 +15,9 @@ export type CampaignState =
   | 'expired'
   | 'declined';
 /** Where a Meta campaign's ads are shown. */
-export type MetaPlatform = 'facebook' | 'instagram';
-/** What the campaign list filters by: Meta's two surfaces, or another ad platform. */
-export type Platform = MetaPlatform | 'google' | 'linkedin' | 'tiktok' | 'x';
+export type MetaPlatform = 'facebook' | 'instagram' | 'messenger' | 'audience_network' | 'threads';
+/** What the campaign list filters by: Meta's two main surfaces, or another ad platform. */
+export type Platform = 'facebook' | 'instagram' | 'google' | 'linkedin' | 'tiktok' | 'x';
 /** The ad platform a campaign's ad account is of (`jt_app::ports::ads::AdsPlatform`). */
 export type AdsPlatform = 'meta' | 'google' | 'linkedin' | 'tiktok' | 'x';
 /**
@@ -35,12 +35,46 @@ export interface PlatformRules {
   /** How often Jeeta asks the platform how a running campaign stands, in minutes. */
   watch_minutes: number;
   preview: boolean;
+  /** What an ad may show on this platform. */
+  formats?: AdFormat[];
+  results?: AdResult[];
 }
-export type Placement = 'facebook_feed' | 'instagram_feed' | 'instagram_story' | 'instagram_reels';
+export const PLACEMENTS = [
+  'facebook_feed',
+  'instagram_feed',
+  'instagram_story',
+  'instagram_reels',
+  'facebook_story',
+  'facebook_reels',
+  'instagram_explore',
+  'facebook_marketplace',
+  'messenger_inbox',
+  'audience_network',
+] as const;
+export type Placement = (typeof PLACEMENTS)[number];
+/** What an ad shows (`jt_app::ports::ads::AdFormat`). */
+export type AdFormat = 'image' | 'video' | 'carousel' | 'existing_post';
+/** What a campaign is for (`jt_app::ports::ads::AdResult`). */
+export type AdResult =
+  | 'link_click'
+  | 'lead_form'
+  | 'reach'
+  | 'video_views'
+  | 'post_engagement'
+  | 'messages'
+  | 'conversions';
 /** One ad of a plan. Which fields it carries is its platform's: one left out is absent. */
 export interface Ad {
   name: string;
+  /** `image` when absent. */
+  format?: AdFormat;
   material_ids?: string[];
+  /** A video ad's cover image. */
+  thumbnail?: string | null;
+  /** A carousel's cards. */
+  cards?: { material_id: string; headline: string; description?: string | null; url?: string | null }[];
+  /** A post or Reel the account already published, run as the ad. */
+  source_post?: { account: string; post_id: string } | null;
   primary_text?: string;
   headline?: string;
   description: string | null;
@@ -69,9 +103,11 @@ export interface PlanFinding {
 }
 export interface CampaignPlan {
   ad_account: string;
-  result: 'link_click' | 'lead_form';
+  result: AdResult;
   destination:
-    | { kind: 'website'; url: string }
+    | { kind: 'website'; url: string; conversion?: { pixel_id: string; event: string } | null }
+    | { kind: 'messages'; page: string; apps: ('messenger' | 'instagram' | 'whatsapp')[] }
+    | { kind: 'none' }
     | {
         kind: 'lead_form';
         page: string;
@@ -91,7 +127,10 @@ export interface CampaignPlan {
     interests: { id: string; name: string }[];
     broad: boolean;
   };
-  placements: 'automatic' | { platforms: MetaPlatform[] };
+  placements: 'automatic' | { platforms: MetaPlatform[]; positions?: string[]; devices?: string[] };
+  bid?: { strategy: 'lowest_cost' | 'cost_cap' | 'bid_cap'; amount_minor?: number | null } | null;
+  schedule?: { days: number[]; start_minute: number; end_minute: number }[];
+  frequency?: { max_impressions: number; every_days: number } | null;
   /** The searches a search campaign's ads answer. */
   keywords?: string[];
   end_at: string;
@@ -139,7 +178,7 @@ export interface Campaign {
   totals: {
     spent_minor: number;
     results: number | null;
-    result_kind: 'lead_form' | 'link_click' | null;
+    result_kind: AdResult | null;
     impressions: number | null;
     clicks: number | null;
   };

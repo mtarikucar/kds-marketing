@@ -37,6 +37,7 @@ rand.workspace = true
 hex.workspace = true
 sha2.workspace = true
 zeroize.workspace = true
+url.workspace = true
 
 [features]
 # The panel's HTTP surface in process (`jt_testkit::panel`). Only the crates whose tests drive
