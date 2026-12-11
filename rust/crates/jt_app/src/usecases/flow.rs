@@ -853,6 +853,54 @@ pub async fn ack(deps: &Deps, ctx: &Ctx, input: AckInput) -> Result<AckOut, AppE
 /// modules that consume its kind. Nothing is written while no installed module of the
 /// workspace's own consumes the kind, or when `producer` put down `request_key` already.
 #[allow(clippy::too_many_arguments)]
+/// What waits for installed `module_id`, newest first, at most `limit`: what a use case hands
+/// the module's agent with its work (a content area's claim). Nothing when it is not installed
+/// or consumes nothing.
+pub(crate) async fn waiting_for(
+    repos: &mut dyn TenantRepos,
+    module_id: &str,
+    limit: u32,
+) -> Result<Vec<RecordOut>, AppError> {
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let Some(m) = r
+        .modules
+        .iter()
+        .find(|m| m.blueprint.id == module_id && m.installed)
+    else {
+        return Ok(Vec::new());
+    };
+    if m.blueprint.consumes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let custom = custom_ids(&r);
+    Ok(repos
+        .flow()
+        .inbox(
+            module_id,
+            &m.blueprint.consumes,
+            from_for(m, &custom),
+            limit,
+        )
+        .await?
+        .into_iter()
+        .map(|r| RecordOut::of(r, None))
+        .collect())
+}
+
+/// The context a job acts in when it puts a builtin module's output down: the system.
+pub(crate) fn system_ctx(ws: jt_tenancy::WorkspaceId, now: OffsetDateTime, component: &str) -> Ctx {
+    Ctx {
+        workspace_id: ws,
+        actor: jt_ledger::Actor::System {
+            component: component.into(),
+        },
+        permissions: Default::default(),
+        role_key: None,
+        now,
+        agent_connection_id: None,
+    }
+}
+
 pub(crate) async fn put_builtin(
     repos: &mut dyn TenantRepos,
     ctx: &Ctx,

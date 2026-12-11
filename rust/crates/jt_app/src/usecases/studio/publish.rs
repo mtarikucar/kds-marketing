@@ -507,9 +507,38 @@ async fn finish(
     outcome: PublishOutcome,
 ) -> Result<(), AppError> {
     let mut r = d.uow.tenant(ws).await?;
-    r.studio()
-        .finish_publication(a.id(), outcome, d.clock.now())
+    let published = match &outcome {
+        PublishOutcome::Succeeded(post) => Some(post.clone()),
+        _ => None,
+    };
+    let now = d.clock.now();
+    r.studio().finish_publication(a.id(), outcome, now).await?;
+    // The module graph: a published post goes to the workspace's own modules that take posts.
+    if let Some(post) = published {
+        let text = a.piece().text.trim();
+        let title = text
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .map_or("Gönderi yayınlandı", str::trim);
+        let url = post.url.as_ref().map(ToString::to_string);
+        crate::usecases::flow::put_builtin(
+            r.as_mut(),
+            &crate::usecases::flow::system_ctx(ws, now, "scheduler:studio_publish"),
+            crate::usecases::modules::SOCIAL,
+            crate::usecases::flow::kind::POST,
+            &format!("publication:{}", a.id().0),
+            title,
+            text,
+            url.clone().or_else(|| Some("/posts".to_owned())),
+            json!({
+                "external_id": post.external_id,
+                "url": url,
+                "slot_id": a.slot_id().0,
+                "capability_id": a.capability_id().0,
+            }),
+        )
         .await?;
+    }
     r.commit().await
 }
 /// Recovery only reads providers. Abandoned Sending becomes Unknown after two minutes;

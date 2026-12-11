@@ -4081,3 +4081,51 @@ async fn an_instagram_echo_answers_the_customer_only_when_a_person_wrote_it() {
         );
     }
 }
+
+/// A customer's message is an engagement for the workspace's own module that takes them, and
+/// nothing is written while no module does.
+#[tokio::test]
+async fn an_inbound_message_reaches_an_own_module_that_takes_engagements() {
+    use jt_app::usecases::modules::{self, Blueprint, InstallInput};
+    let (w, c) = first().await;
+    assert!(w.uow.snapshot().flow.records.is_empty());
+    modules::install(
+        &w.deps,
+        &w.owner_ctx,
+        "reply-coach",
+        InstallInput {
+            blueprint: Some(Blueprint {
+                id: "reply-coach".into(),
+                name: "Yanıt koçu".into(),
+                description: String::new(),
+                version: "1".into(),
+                requirements: vec![],
+                workflow: vec![],
+                builtin: false,
+                consumes: vec!["engagement".into()],
+                produces: vec![],
+            }),
+        },
+    )
+    .await
+    .unwrap();
+    next(&w, c).await;
+    let records = w.uow.snapshot().flow.records;
+    assert_eq!(records.len(), 1, "{records:?}");
+    let (ws, row) = &records[0];
+    assert_eq!(*ws, w.ws);
+    assert_eq!(
+        (row.kind.as_str(), row.producer.as_str()),
+        ("engagement", "social")
+    );
+    assert_eq!(row.data["type"], "message");
+    assert_eq!(row.data["kind_key"], "whatsapp_cloud");
+    assert!(
+        row.link
+            .as_deref()
+            .is_some_and(|l| l.starts_with("/inbox/"))
+    );
+    // The same event again writes nothing more.
+    next(&w, c).await;
+    assert_eq!(w.uow.snapshot().flow.records.len(), 1);
+}

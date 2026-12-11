@@ -27,6 +27,28 @@ pub async fn run_acceptance() {
     jt_app::usecases::modules::remove(&w.d, &w.ctx, jt_app::usecases::modules::CONTENT)
         .await
         .unwrap();
+    // The module graph: the workspace's own module that takes posts and results gets each
+    // published post and each complete measurement.
+    jt_app::usecases::modules::install(
+        &w.d,
+        &w.ctx,
+        "report-desk",
+        jt_app::usecases::modules::InstallInput {
+            blueprint: Some(jt_app::usecases::modules::Blueprint {
+                id: "report-desk".into(),
+                name: "Rapor masası".into(),
+                description: String::new(),
+                version: "1".into(),
+                requirements: vec![],
+                workflow: vec![],
+                builtin: false,
+                consumes: vec!["post".into(), "result".into()],
+                produces: vec![],
+            }),
+        },
+    )
+    .await
+    .unwrap();
     w.d.channels = Arc::new(jt_app::usecases::capabilities::UowChannelCatalog::new(
         Arc::new(w.uow.clone()),
     ));
@@ -231,6 +253,16 @@ pub async fn run_acceptance() {
     .unwrap();
     assert!(!ledger.entries.is_empty());
     assert_eq!(scenarios::sends(&x), 1);
+    let flow = w.uow.snapshot().flow.records;
+    let of = |kind: &str| {
+        flow.iter()
+            .filter(|(_, r)| r.kind == kind && r.producer == "social")
+            .count()
+    };
+    assert_eq!((of("post"), of("result")), (1, 3), "{flow:?}");
+    let post = flow.iter().find(|(_, r)| r.kind == "post").unwrap();
+    assert_eq!(post.1.title, "supplied by agent");
+    assert_eq!(post.1.data["external_id"], "smoke-post");
 }
 #[tokio::test]
 async fn externally_seeded_paid_set_budget_intake_join_and_projection() {

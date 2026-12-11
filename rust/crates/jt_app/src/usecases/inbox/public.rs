@@ -515,6 +515,27 @@ pub(crate) async fn intake(
     if !r.public_items().insert(item).await? {
         return Err(AppError::internal("public item appeared during intake"));
     }
+    // The module graph: a public comment is an engagement for the workspace's own modules that
+    // take engagements (written only when one does).
+    crate::usecases::flow::put_builtin(
+        r,
+        ctx,
+        crate::usecases::modules::SOCIAL,
+        crate::usecases::flow::kind::ENGAGEMENT,
+        &format!("message:{message_id}"),
+        &format!("Yorum: {}", person.display_name),
+        &env.text,
+        Some(format!("/inbox/{}", conversation.id)),
+        json!({
+            "type": "comment",
+            "kind_key": cap.kind_key,
+            "conversation_id": conversation.id,
+            "message_id": message_id,
+            "person_id": person.id,
+            "external_id": env.external_id,
+        }),
+    )
+    .await?;
     settle_state(r, conversation.id).await?;
     Ok("consumed")
 }

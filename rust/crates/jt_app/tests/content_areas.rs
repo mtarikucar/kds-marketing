@@ -1077,3 +1077,61 @@ async fn a_delivery_held_by_its_material_is_never_released() {
     assert_eq!((back.refused, back.refusal.clone()), (0, None));
     assert_eq!(back.state(w.ctx.now), AreaState::Queued);
 }
+
+/// A claim carries what feeds the production: the recent trends and what the workspace's own
+/// modules sent to content.
+#[tokio::test]
+async fn a_claim_carries_the_recent_trends_and_the_records_sent_to_content() {
+    use jt_app::usecases::{flow, modules, studio::trends};
+    let (w, _) = publishing_world().await;
+    let mut owner = w.ctx.clone();
+    owner.permissions.insert(Permission::FlowWork);
+    trends::trend_record(
+        &w.d,
+        &owner,
+        trends::TrendInput {
+            hypothesis_id: w.f.slot.chain.hypothesis_id,
+            channel: "x".into(),
+            summary: "Figür videoları yükselişte".into(),
+            source_url: None,
+            observed_at: w.ctx.now,
+            request_key: "trend-1".into(),
+        },
+    )
+    .await
+    .unwrap();
+    modules::install(
+        &w.d,
+        &owner,
+        "trend-radar",
+        modules::InstallInput {
+            blueprint: Some(modules::Blueprint {
+                id: "trend-radar".into(),
+                name: "Trend radarı".into(),
+                description: String::new(),
+                version: "1".into(),
+                requirements: vec![],
+                workflow: vec![],
+                builtin: false,
+                consumes: vec![],
+                produces: vec!["trend".into()],
+            }),
+        },
+    )
+    .await
+    .unwrap();
+    let sent = flow::emit(
+        &w.d,
+        &owner,
+        input(json!({"module_id":"trend-radar","kind":"trend","title":"#figur iki katına çıktı","request_key":"t1"})),
+    )
+    .await
+    .unwrap();
+    assert!(sent.consumers.contains(&"content".to_owned()));
+    let p = create(&w, "fed").await;
+    let c = take(&w, &agent(&w), &p).await;
+    assert_eq!(c.inputs.trends.len(), 1);
+    assert_eq!(c.inputs.trends[0].summary, "Figür videoları yükselişte");
+    assert_eq!(c.inputs.records.len(), 1);
+    assert_eq!(c.inputs.records[0].title, "#figur iki katına çıktı");
+}
