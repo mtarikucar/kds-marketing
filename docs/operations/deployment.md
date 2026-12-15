@@ -478,6 +478,27 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: e12 owner address 0071 (going back to the release before it)
+
+`0071_fix_e12_owner_email` is a data fix, not a schema change: it corrects one user's sign-in
+address (`jeenakhuram@gmail.com` to `jeenakhurram@gmail.com`) when the first exists and the second
+is free. It adds, drops and moves nothing else. The release before reads the same tables, but its
+migrator refuses a database holding 0071 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0070's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0071_fix_e12_owner_email.down.sql
+delete from _sqlx_migrations where version = 71;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 70 applied.
+
+What is lost: nothing. The corrected address stays, which is what the owner needs.
+
 ### Release note: email verification 0070 (going back to the release before it)
 
 `0070_email_verifications` adds one table, `email_verifications`: at most one row per user who
