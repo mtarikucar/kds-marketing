@@ -113,7 +113,9 @@ pub struct ContextOut {
 
 const HOW: &str = "Work this module with what is attached to it here and nothing else: these \
                    sources are the person's choice on the map, and one that is not listed is not \
-                   attached (taken off, or never linked): do not use it for this module. A \
+                   attached (taken off, or never linked): do not use it for this module, even \
+                   if you hold it; when nothing attached serves a step, skip that step and say \
+                   so. A \
                    callable source is used through jeeta.flow.source_call with this module_id; \
                    another source is held by you (reach agent) or reached by Jeeta's own tools \
                    (reach connector): follow its description. Inputs wait in \

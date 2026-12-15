@@ -77,6 +77,10 @@ pub struct PlaybookOut {
     pub version: u32,
     pub text: &'static str,
     pub workspace: PlaybookWorkspace,
+    /// What the person attached to the prospect pool on the map (`jeeta.flow.module_context`
+    /// of `prospects`, without tool lists): the sources this work may use, and only those.
+    /// `None` when the caller may not read it.
+    pub attached: Option<serde_json::Value>,
 }
 
 /// `jeeta.prospects.playbook`: the playbook's text (Appendix A, versioned) and the workspace's
@@ -101,6 +105,18 @@ pub async fn playbook(deps: &Deps, ctx: &Ctx) -> Result<PlaybookOut, AppError> {
     }
     let prospecting = version.map(|v| v.sections.prospecting).unwrap_or_default();
     let p = &policy.prospects;
+    drop(r);
+    let attached = crate::usecases::flow_context::module_context(
+        deps,
+        ctx,
+        crate::usecases::flow_context::ContextInput {
+            module_id: "prospects".to_owned(),
+            tools: Some(false),
+        },
+    )
+    .await
+    .ok()
+    .and_then(|c| serde_json::to_value(c).ok());
     Ok(PlaybookOut {
         version: jt_prospects::playbook::PLAYBOOK_VERSION,
         text: jt_prospects::playbook::TEXT,
@@ -127,6 +143,7 @@ pub async fn playbook(deps: &Deps, ctx: &Ctx) -> Result<PlaybookOut, AppError> {
                 flagged: KeyKind::ALL.iter().copied().filter(|k| !k.hard()).collect(),
             },
         },
+        attached,
     })
 }
 

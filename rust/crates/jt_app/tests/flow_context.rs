@@ -279,3 +279,46 @@ async fn an_uninstalled_module_has_no_context() {
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::ModuleNotInstalled);
 }
+
+#[tokio::test]
+async fn the_prospect_playbook_carries_what_is_attached_to_the_pool() {
+    let w = world().await;
+    modules::install(
+        &w.deps,
+        &w.owner,
+        "prospects",
+        InstallInput { blueprint: None },
+    )
+    .await
+    .unwrap();
+    let listed = |out: &jt_app::usecases::prospects::PlaybookOut| -> Vec<String> {
+        out.attached.as_ref().unwrap()["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let before = jt_app::usecases::prospects::playbook(&w.deps, &w.owner)
+        .await
+        .unwrap();
+    assert!(listed(&before).is_empty());
+    assert!(
+        before.attached.as_ref().unwrap()["how"]
+            .as_str()
+            .unwrap()
+            .contains("nothing else")
+    );
+
+    wire(&w, w.held, "prospects", true).await;
+    let after = jt_app::usecases::prospects::playbook(&w.deps, &w.owner)
+        .await
+        .unwrap();
+    assert_eq!(listed(&after), vec!["Rehber".to_owned()]);
+
+    wire(&w, w.held, "prospects", false).await;
+    let off = jt_app::usecases::prospects::playbook(&w.deps, &w.owner)
+        .await
+        .unwrap();
+    assert!(listed(&off).is_empty());
+}
