@@ -65,6 +65,7 @@ async fn setup_channel_with(
             password: "private-mail".into(),
             from_address: "support@example.com".into(),
             tls: jt_connector::MailTls::Implicit,
+            oauth: None,
         },
         "sms_line" => Credential::NetgsmSms {
             usercode: "user".into(),

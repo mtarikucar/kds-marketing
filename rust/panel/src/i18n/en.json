@@ -1640,7 +1640,12 @@
       "other": "Other",
       "address": "Email address",
       "appPassword": "App password",
-      "servers": "{{host}} server settings"
+      "servers": "{{host}} server settings",
+      "signInGoogle": "Sign in with Google",
+      "signInMicrosoft": "Sign in with Microsoft",
+      "signInAgain": "Sign in again",
+      "withPassword": "Connect with an app password",
+      "signInNotSetUp": "This sign-in is not set up on the server yet."
     },
     "title": "Connect an account",
     "description": "Pick a platform and sign in at the provider; a connected account shows green here.",

@@ -46,12 +46,18 @@ pub(crate) async fn authenticated(
     let mut smtp = AsyncSmtpConnection::connect_with_transport(Box::new(transport), &hello)
         .await
         .map_err(error)?;
-    smtp.auth(
-        &[Mechanism::Plain, Mechanism::Login],
-        &Credentials::new(cred.username.into(), cred.password.into()),
-    )
-    .await
-    .map_err(|e| {
+    let (mechanisms, credentials): (&[Mechanism], Credentials) =
+        match connector.secret(cred).await? {
+            crate::Secret::Password(password) => (
+                &[Mechanism::Plain, Mechanism::Login],
+                Credentials::new(cred.username.into(), password.into()),
+            ),
+            crate::Secret::Bearer(token) => (
+                &[Mechanism::Xoauth2],
+                Credentials::new(cred.username.into(), token),
+            ),
+        };
+    smtp.auth(mechanisms, &credentials).await.map_err(|e| {
         if e.is_permanent() || e.is_client() {
             ConnectorError::auth("SMTP authentication refused")
         } else {
@@ -388,6 +394,7 @@ mod wire_bound {
             password: "private",
             from_address: "atolye@example.com",
             tls: jt_connector::MailTls::Implicit,
+            oauth: None,
         };
         for (text, parts) in [
             ("Merhaba".to_owned(), vec![1usize, 100, 4096]),

@@ -41,6 +41,9 @@ const fn host(connector: &'static str, host: &'static str) -> AllowedHost {
 ///   Videos APIs return);
 /// - `google`: the Google Ads API (`googleads.googleapis.com`) and the OAuth token and revoke
 ///   endpoints (`oauth2.googleapis.com`);
+/// - `mail`: the token endpoints a mailbox signed in with Google or Microsoft renews its access
+///   token at (`oauth2.googleapis.com`, `login.microsoftonline.com`); its IMAP and SMTP hosts are
+///   the workspace's own, from its credential;
 /// - `anthropic`: a Claude Code routine's API trigger, which wakes an agent (`api.anthropic.com`,
 ///   `jt_wake`).
 pub const FIXED_HOSTS: &[AllowedHost] = &[
@@ -67,6 +70,8 @@ pub const FIXED_HOSTS: &[AllowedHost] = &[
     host("linkedin", "www.linkedin.com"),
     host("google", "googleads.googleapis.com"),
     host("google", "oauth2.googleapis.com"),
+    host("mail", "oauth2.googleapis.com"),
+    host("mail", "login.microsoftonline.com"),
     host("anthropic", "api.anthropic.com"),
 ];
 
@@ -127,6 +132,8 @@ mod tests {
                 ("linkedin", "www.linkedin.com"),
                 ("google", "googleads.googleapis.com"),
                 ("google", "oauth2.googleapis.com"),
+                ("mail", "oauth2.googleapis.com"),
+                ("mail", "login.microsoftonline.com"),
                 ("anthropic", "api.anthropic.com"),
             ]
         );

@@ -63,6 +63,25 @@ describe('OAuthCallbackPage', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/capabilities'));
   });
 
+  it('connects a signed-in mailbox straight away and opens it', async () => {
+    const connected = { ...smsLine, capability: { ...smsLine.capability, kind_key: 'mailbox', name: 'atolye@gmail.com', external_id: 'atolye@gmail.com' } };
+    const calls = mockFetch({
+      'GET /api/auth/me': me,
+      'GET /api/connectors/oauth/callback/google_mail': { pending_id: PENDING_ID, assets: [{
+        kind_key: 'mailbox', external_id: 'atolye@gmail.com', name: 'atolye@gmail.com', public: { address: 'atolye@gmail.com', sign_in: 'google' },
+      }] },
+      [`POST /api/connectors/oauth/${PENDING_ID}/confirm`]: [connected],
+      'GET /api/capabilities': capabilities,
+      'GET /api/capability-groups': groups,
+      'GET /api/budget/items': budgetItems,
+      'GET /api/connectors/health': [],
+    });
+    const { router } = renderAt('/oauth/callback/google_mail?state=signed-state&code=one-time-code');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/capabilities'));
+    expect(router.state.location.search).toBe(`?open=${connected.capability.id}`);
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ selected: ['atolye@gmail.com'] });
+  });
+
   it("shows the provider's refusal in its own words, never the provider's text", async () => {
     const calls = mockFetch({ 'GET /api/auth/me': me });
     renderAt('/oauth/callback/meta?error=access_denied&error_description=%3Cb%3Eraw%20provider%20text%3C%2Fb%3E');

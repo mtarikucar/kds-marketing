@@ -348,6 +348,45 @@ describe('ConnectPage', () => {
     expect(screen.getByLabelText(tr.connect.mail.appPassword)).toBeInTheDocument();
   });
 
+ it('signs a Gmail mailbox in with Google, the app password tucked away', async () => {
+    const user = userEvent.setup();
+    const assign = vi.spyOn(browser, 'assign').mockImplementation(() => {});
+    const calls = mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/oauth/start': started });
+    renderAt('/connect?kind=mailbox');
+    await user.click(await screen.findByRole('button', { name: 'Gmail' }));
+    expect(screen.queryByLabelText(tr.connect.mail.appPassword)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: new RegExp(tr.connect.mail.withPassword) })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: tr.connect.mail.signInGoogle }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(started.authorize_url));
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ kind_key: 'mailbox', flow: 'google_mail' });
+  });
+
+ it('connects Outlook only by signing in with Microsoft', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(browser, 'assign').mockImplementation(() => {});
+    const calls = mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/oauth/start': withStatus(409, { code: 'CONFLICT', message: 'x', details: { reason: 'provider_app_not_configured', app: 'microsoft_mail' } }) });
+    renderAt('/connect?kind=mailbox');
+    await user.click(await screen.findByRole('button', { name: 'Outlook' }));
+    expect(screen.queryByLabelText(tr.connect.mail.password)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: new RegExp(tr.connect.mail.withPassword) })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: tr.connect.mail.signInMicrosoft }));
+    expect(await screen.findByText(tr.connect.mail.signInNotSetUp)).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ kind_key: 'mailbox', flow: 'microsoft_mail' });
+  });
+
+ it('signs a signed-in mailbox in again instead of asking for a password', async () => {
+    const user = userEvent.setup();
+    const assign = vi.spyOn(browser, 'assign').mockImplementation(() => {});
+    const mailbox = { ...smsLine, capability: { ...smsLine.capability, kind_key: 'mailbox', name: 'Gmail', has_sealed_config: true,
+      connector_public: { access: { from_address: 'atolye@gmail.com', smtp_host: 'smtp.gmail.com', imap_host: 'imap.gmail.com', sign_in: 'google' } } } };
+    const calls = mockFetch({ 'GET /api/auth/me': me, [`GET /api/capabilities/${SMS_LINE_ID}`]: mailbox, [`POST /api/connectors/${SMS_LINE_ID}/reconnect`]: started });
+    renderAt(`/capabilities?open=${SMS_LINE_ID}`);
+    await user.click(await screen.findByRole('button', { name: tr.connect.mail.signInAgain }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(started.authorize_url));
+    expect(screen.queryByLabelText(tr.connect.mail.appPassword)).not.toBeInTheDocument();
+    expect(calls.some((c) => c.path === `/api/connectors/${SMS_LINE_ID}/reconnect`)).toBe(true);
+  });
+
  it('attaches optional IYS credentials to the existing SMS line without replacing SMS', async () => {
     const user = userEvent.setup();
     const calls = mockFetch({ 'GET /api/auth/me': me, [`GET /api/capabilities/${SMS_LINE_ID}`]: smsLine, 'POST /api/connectors/credentials': smsLine });

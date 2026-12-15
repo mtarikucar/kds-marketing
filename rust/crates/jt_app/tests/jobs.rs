@@ -1788,6 +1788,7 @@ async fn poll_crash_keeps_cursor_and_events_consistent() {
         password: "secret".into(),
         from_address: "support@example.com".into(),
         tls: jt_connector::MailTls::Implicit,
+        oauth: None,
     };
     let cap = rig
         .store(

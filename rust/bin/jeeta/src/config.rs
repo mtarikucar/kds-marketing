@@ -20,8 +20,8 @@ use std::str::FromStr;
 
 use axum::http::uri::Authority;
 use jt_app::ports::connectors::{
-    AccountMailbox, GoogleApp, InstagramApp, LinkedinApp, MetaApp, PlatformAppConfig, TiktokAdsApp,
-    TiktokApp, TiktokDmApp, Url, XApp,
+    AccountMailbox, GoogleApp, InstagramApp, LinkedinApp, MetaApp, MicrosoftApp, PlatformAppConfig,
+    TiktokAdsApp, TiktokApp, TiktokDmApp, Url, XApp,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -150,6 +150,12 @@ pub const LINKEDIN_API_VERSION: &str = "JEETA_LINKEDIN_API_VERSION";
 pub const GOOGLE_CLIENT_ID: &str = "JEETA_GOOGLE_CLIENT_ID";
 /// The Google app's client secret; set together with [`GOOGLE_CLIENT_ID`].
 pub const GOOGLE_CLIENT_SECRET: &str = "JEETA_GOOGLE_CLIENT_SECRET";
+/// The platform's Microsoft app (an Entra ID app registration for any organization's and personal
+/// accounts): Outlook, Hotmail and Microsoft 365 mailboxes sign in with it. Its redirect URI is
+/// `{public base URL}/oauth/callback/microsoft_mail`.
+pub const MICROSOFT_CLIENT_ID: &str = "JEETA_MICROSOFT_CLIENT_ID";
+/// The Microsoft app's client secret; set together with [`MICROSOFT_CLIENT_ID`].
+pub const MICROSOFT_CLIENT_SECRET: &str = "JEETA_MICROSOFT_CLIENT_SECRET";
 /// Where the panel is reached from outside (`https://host[:port]`), for OAuth redirect URIs and
 /// webhook URLs; required whenever a provider app is configured.
 pub const PUBLIC_BASE_URL: &str = "JEETA_PUBLIC_BASE_URL";
@@ -240,6 +246,8 @@ const VARS: &[&str] = &[
     LINKEDIN_API_VERSION,
     GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET,
+    MICROSOFT_CLIENT_ID,
+    MICROSOFT_CLIENT_SECRET,
     PUBLIC_BASE_URL,
     TIKTOK_VIDEO_PULL,
     ANTHROPIC_API_KEY,
@@ -342,6 +350,7 @@ pub struct EnvPlatformApps {
     tiktok_dm: Option<TiktokDmApp>,
     linkedin: Option<LinkedinApp>,
     google: Option<GoogleApp>,
+    microsoft: Option<MicrosoftApp>,
     public_base_url: Option<Url>,
     /// [`TIKTOK_VIDEO_PULL`].
     tiktok_video_pull: bool,
@@ -351,7 +360,7 @@ pub struct EnvPlatformApps {
 
 impl EnvPlatformApps {
     /// The keys of the configured apps, for the start log: `meta`, `instagram`, `x`, `tiktok`,
-    /// `tiktok_ads`, `tiktok_dm`, `linkedin`, `google`.
+    /// `tiktok_ads`, `tiktok_dm`, `linkedin`, `google`, `microsoft`.
     pub fn configured(&self) -> Vec<&'static str> {
         [
             ("meta", self.meta.is_some()),
@@ -362,6 +371,7 @@ impl EnvPlatformApps {
             ("tiktok_dm", self.tiktok_dm.is_some()),
             ("linkedin", self.linkedin.is_some()),
             ("google", self.google.is_some()),
+            ("microsoft", self.microsoft.is_some()),
         ]
         .into_iter()
         .filter_map(|(name, on)| on.then_some(name))
@@ -380,6 +390,7 @@ impl fmt::Debug for EnvPlatformApps {
             .field("tiktok_dm", &self.tiktok_dm)
             .field("linkedin", &self.linkedin)
             .field("google", &self.google)
+            .field("microsoft", &self.microsoft)
             .field(
                 "public_base_url",
                 &self.public_base_url.as_ref().map(Url::as_str),
@@ -421,6 +432,10 @@ impl PlatformAppConfig for EnvPlatformApps {
 
     fn google_app(&self) -> Option<GoogleApp> {
         self.google.clone()
+    }
+
+    fn microsoft_app(&self) -> Option<MicrosoftApp> {
+        self.microsoft.clone()
     }
 
     fn public_base_url(&self) -> Option<Url> {
@@ -911,6 +926,12 @@ fn parse_apps<'a>(get: &impl Fn(&str) -> Option<&'a str>) -> Result<EnvPlatformA
                 client_secret,
             }
         });
+    let microsoft = pair(&get, MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET)?.map(
+        |(client_id, client_secret)| MicrosoftApp {
+            client_id,
+            client_secret,
+        },
+    );
 
     let public_base_url = get(PUBLIC_BASE_URL)
         .map(|raw| parse_public_base_url(raw.trim()))
@@ -922,7 +943,8 @@ fn parse_apps<'a>(get: &impl Fn(&str) -> Option<&'a str>) -> Result<EnvPlatformA
         || tiktok_ads.is_some()
         || tiktok_dm.is_some()
         || linkedin.is_some()
-        || google.is_some();
+        || google.is_some()
+        || microsoft.is_some();
     if any_app && public_base_url.is_none() {
         return Err(ConfigError::new(
             PUBLIC_BASE_URL,
@@ -949,6 +971,7 @@ fn parse_apps<'a>(get: &impl Fn(&str) -> Option<&'a str>) -> Result<EnvPlatformA
         tiktok_dm,
         linkedin,
         google,
+        microsoft,
         public_base_url,
         tiktok_video_pull: parse_flag(TIKTOK_VIDEO_PULL, get(TIKTOK_VIDEO_PULL))?,
         account_mailbox,

@@ -73,7 +73,10 @@ interface Answer {
  * Business Messaging app, for a business account's direct messages), `tiktok_ads` (the TikTok
  * for Business app, for ad accounts), `linkedin` and `google`.
  */
-const CALLBACKS = ['meta', 'instagram', 'x', 'tiktok', 'tiktok_dm', 'tiktok_ads', 'linkedin', 'google'] as const;
+const CALLBACKS = ['meta', 'instagram', 'x', 'tiktok', 'tiktok_dm', 'tiktok_ads', 'linkedin', 'google', 'google_mail', 'microsoft_mail'] as const;
+
+/** Mailbox sign-ins: one mailbox comes back, connected without a choice. */
+const MAIL_CALLBACKS = ['google_mail', 'microsoft_mail'];
 
 function isCallback(segment: string): boolean {
   return (CALLBACKS as readonly string[]).includes(segment);
@@ -248,7 +251,11 @@ export function OAuthCallbackPage() {
     onSuccess: (out) => {
       setCompletion({ kind: 'done', out });
       // One account found (a Page with its Messenger, say): nothing to choose between.
-      if (new Set(out.assets.map((asset) => asset.external_id)).size === 1) setSelected([out.assets[0].external_id]);
+      if (new Set(out.assets.map((asset) => asset.external_id)).size === 1) {
+        setSelected([out.assets[0].external_id]);
+        // A signed-in mailbox is the one account it can be: it connects straight away.
+        if (MAIL_CALLBACKS.includes(provider)) confirm.mutate({ pendingId: out.pending_id, ids: [out.assets[0].external_id] });
+      }
       complete.reset();
     },
     onError: (error) => {
@@ -257,7 +264,7 @@ export function OAuthCallbackPage() {
     },
   });
   const confirm = useMutation({
-    mutationFn: (ids: string[]) => confirmAssets(pending?.pending_id ?? '', ids),
+    mutationFn: ({ pendingId, ids }: { pendingId: string; ids: string[] }) => confirmAssets(pendingId, ids),
     onSuccess: async (connected) => {
       forgetFlow();
       toast.success(t('oauthCallback.connected', { count: connected.length }));
@@ -266,6 +273,7 @@ export function OAuthCallbackPage() {
         .filter((c) => (SOCIAL_KINDS as readonly string[]).includes(c.capability.kind_key))
         .map((c) => c.capability.id);
       if (posting.length) setSocial(posting);
+      else if (connected.length === 1) navigate(`/capabilities?open=${encodeURIComponent(connected[0].capability.id)}`);
       else navigate('/capabilities');
     },
   });
@@ -307,7 +315,7 @@ export function OAuthCallbackPage() {
       setSelected((now) => (on ? [...now.filter((s) => s !== id), id] : now.filter((s) => s !== id)));
     const onSubmit = (e: FormEvent) => {
       e.preventDefault();
-      if (selected.length > 0) confirm.mutate(selected);
+      if (selected.length > 0) confirm.mutate({ pendingId: pending.pending_id, ids: selected });
     };
     body = (
       <Card className="w-full max-w-3xl">

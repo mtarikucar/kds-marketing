@@ -475,6 +475,7 @@ pub fn credential(smtp_port: u16, imap_port: u16, tls: MailTls) -> Credential {
         password: "mail-password".into(),
         from_address: "sender@example.com".into(),
         tls,
+        oauth: None,
     }
 }
 pub fn message() -> MailMessage {

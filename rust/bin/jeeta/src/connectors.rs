@@ -79,7 +79,7 @@ pub fn registry(
             Arc::clone(&egress),
             NetgsmBases::production(),
         )),
-        mail: Arc::new(MailConnector::new(Arc::clone(&egress))),
+        mail: Arc::new(MailConnector::new(Arc::clone(&egress)).with_apps(Arc::clone(&apps))),
         mcp: Arc::new(McpClient::new(Arc::clone(&egress))),
         mcp_tools: Arc::new(
             McpClient::new(Arc::clone(&egress)).with_timeout(jt_mcp_client::TOOL_TIMEOUT),
@@ -145,7 +145,9 @@ impl ConnectorRegistry for ProviderRegistry {
             Provider::Tiktok => Some(self.tiktok.clone()),
             Provider::Linkedin => Some(self.linkedin.clone()),
             Provider::Google => Some(self.google.clone()),
-            Provider::Netgsm | Provider::Mail | Provider::Mcp => None,
+            // A mailbox signs in with Google or Microsoft through its flow; by hand otherwise.
+            Provider::Mail => Some(self.mail.clone()),
+            Provider::Netgsm | Provider::Mcp => None,
         }
     }
 
@@ -390,7 +392,7 @@ mod tests {
             ),
             (
                 Provider::Mail,
-                vec!["connector", "mail_sender", "mailbox_poller"],
+                vec!["connector", "oauth", "mail_sender", "mailbox_poller"],
             ),
             (
                 Provider::Tiktok,
@@ -454,6 +456,7 @@ mod tests {
                     | Provider::Tiktok
                     | Provider::Linkedin
                     | Provider::Google
+                    | Provider::Mail
             ) {
                 scripted = scripted.with_oauth(Arc::new(ScriptedOAuth::new(provider)));
             }
@@ -487,7 +490,19 @@ mod tests {
                     connector.hosts().is_empty(),
                     "mail and a shop use registered tenant hosts"
                 );
-                assert!(FIXED_HOSTS.iter().all(|h| h.connector != provider.key()));
+                // Mail's fixed hosts are only the token endpoints of its Google and Microsoft
+                // sign-ins; a shop has none.
+                let fixed: BTreeSet<&str> = FIXED_HOSTS
+                    .iter()
+                    .filter(|h| h.connector == provider.key())
+                    .map(|h| h.host)
+                    .collect();
+                let expected: BTreeSet<&str> = if *provider == Provider::Mail {
+                    ["oauth2.googleapis.com", "login.microsoftonline.com"].into()
+                } else {
+                    BTreeSet::new()
+                };
+                assert_eq!(fixed, expected);
                 continue;
             }
             let connector = registry.connector(*provider).unwrap();

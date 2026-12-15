@@ -35,7 +35,7 @@ import {
   tokenNeedsExternalId,
 } from '@/lib/connectors';
 import { rememberStart } from '@/lib/oauthFlow';
-import { MAIL_HOSTS, hostOfAddress, hostOfServers } from '@/lib/mailHosts';
+import { MAIL_HOSTS, hostOfAddress, hostOfServers, type MailSignIn } from '@/lib/mailHosts';
 import { invalidateCapabilities } from '@/pages/capabilities/queries';
 
 // The forms every connection is entered and edited with, wherever it is: the connect page, the
@@ -539,6 +539,39 @@ export function IysForm({ capability }: { capability: Capability }) {
   </Disclosure>;
 }
 
+/** Which sign-in a saved mailbox was connected with, if any (`access.sign_in`). */
+const SIGN_IN_FLOWS: Record<string, MailSignIn> = { google: 'google_mail', microsoft: 'microsoft_mail' };
+
+/**
+ * Connects a mailbox by signing in with Google or Microsoft: a new mailbox, or (`capability`, one
+ * connected that way) the same mailbox signed in again. The provider asks; nothing is typed here.
+ */
+function MailSignInButton({ flow, capability }: { flow: MailSignIn; capability: Capability | null }) {
+  const { t } = useTranslation();
+  const [redirecting, setRedirecting] = useState(false);
+  const start = useMutation({
+    mutationFn: async () => {
+      const out = capability ? await reconnectConnector(capability.id) : await startOAuth('mailbox', flow);
+      const url = providerUrl(out.authorize_url);
+      if (!url) throw new Error('the provider address is not an https address');
+      rememberStart(out, capability ? capability.id : null);
+      return url;
+    },
+    onSuccess: (url) => {
+      setRedirecting(true);
+      browser.assign(url);
+    },
+  });
+  const notSetUp = isApiError(start.error) && start.error.code === 'CONFLICT' && start.error.details.reason === 'provider_app_not_configured';
+  return <div className="flex flex-col gap-2">
+    {notSetUp ? <Callout tone="warning">{t('connect.mail.signInNotSetUp')}</Callout> : <ErrorCallout error={start.error} />}
+    <div><Button type="button" variant={capability ? 'outline' : 'primary'} onClick={() => start.mutate()} loading={start.isPending || redirecting}>
+      <LogIn className="h-4 w-4" aria-hidden="true" />
+      {t(capability ? 'connect.mail.signInAgain' : flow === 'google_mail' ? 'connect.mail.signInGoogle' : 'connect.mail.signInMicrosoft')}
+    </Button></div>
+  </div>;
+}
+
 /** SMTP/IMAP credentials use the same mutation and secret-clearing lifecycle. */
 function MailboxForm({ capability, onDone }: { capability: Capability | null; onDone: (out: CapabilityOut) => void }) {
   const { t } = useTranslation();
@@ -588,6 +621,16 @@ function MailboxForm({ capability, onDone }: { capability: Capability | null; on
       <option value="implicit">TLS (SMTP 465 / IMAP 993)</option><option value="start_tls">STARTTLS (SMTP 587 / IMAP 143)</option>
     </select>}</Field>
   </div>;
+  // A host that signs in offers that first; a saved password mailbox keeps its password form.
+  const signIn = !editing && capability === null ? (host?.signIn ?? null) : null;
+  const passwordFields = <div className="flex flex-col gap-4">
+    {capability === null && <TextField label={t('connect.mail.name')} value={form.name} onChange={set('name')} />}
+    <TextField label={t('connect.mail.address')} value={form.address} onChange={set('address')} />
+    <TextField label={t(host?.appPassword ? 'connect.mail.appPassword' : 'connect.mail.password')} value={form.password} secret
+      placeholder={editing ? t('connect.edit.keep') : undefined} onChange={set('password')} />
+    {other ? servers : host && <Disclosure title={t('connect.mail.servers', { host: host.label })}>{servers}</Disclosure>}
+    <Button type="button" loading={save.isPending} disabled={!complete} onClick={submit}>{t(editing ? 'connect.edit.submit' : 'connect.credentials.submit')}</Button>
+  </div>;
   return <Card>{!editing && <CardHeader><CardTitle>{t('connect.mail.title')}</CardTitle></CardHeader>}
     <CardContent className={editing ? 'pt-4 sm:pt-6' : undefined}><CredentialForm label={t('connect.mail.title')} className="flex flex-col gap-4" onSubmit={submit}>
       <SaveError error={save.error} />
@@ -595,12 +638,10 @@ function MailboxForm({ capability, onDone }: { capability: Capability | null; on
         {MAIL_HOSTS.map((h) => chip(h.key, h.label))}
         {chip('other', t('connect.mail.other'))}
       </div>
-      {capability === null && <TextField label={t('connect.mail.name')} value={form.name} onChange={set('name')} />}
-      <TextField label={t('connect.mail.address')} value={form.address} onChange={set('address')} />
-      <TextField label={t(host?.appPassword ? 'connect.mail.appPassword' : 'connect.mail.password')} value={form.password} secret
-        placeholder={editing ? t('connect.edit.keep') : undefined} onChange={set('password')} />
-      {other ? servers : host && <Disclosure title={t('connect.mail.servers', { host: host.label })}>{servers}</Disclosure>}
-      <Button type="button" loading={save.isPending} disabled={!complete} onClick={submit}>{t(editing ? 'connect.edit.submit' : 'connect.credentials.submit')}</Button>
+      {signIn && <MailSignInButton flow={signIn} capability={null} />}
+      {/* Picked by its chip, the host's sign-in stands alone; guessed from a typed address, the
+          fields being typed in stay open. */}
+      {signIn && chosen === host?.key ? (host?.signInOnly ? null : <Disclosure title={t('connect.mail.withPassword')}>{passwordFields}</Disclosure>) : passwordFields}
     </CredentialForm></CardContent></Card>;
 }
 
@@ -705,7 +746,11 @@ export function ConnectKind({
   onDone: (out: CapabilityOut) => void;
 }) {
   const { t } = useTranslation();
-  if (kind === 'mailbox') return <MailboxForm capability={capability} onDone={onDone} />;
+  if (kind === 'mailbox') {
+    const signedIn = SIGN_IN_FLOWS[accessOf(capability).sign_in ?? ''];
+    if (signedIn && capability) return <Card><CardContent className="pt-4 sm:pt-6"><MailSignInButton flow={signedIn} capability={capability} /></CardContent></Card>;
+    return <MailboxForm capability={capability} onDone={onDone} />;
+  }
   if (isMcpKind(kind)) return <McpForm kind={kind} capability={capability} onDone={onDone} />;
   if (netgsmCredentialKind(kind)) return <NetgsmForm kind={kind} capability={capability} onDone={onDone} />;
   if (!connectsByOAuth(kind)) return <Callout tone="info">{t('connect.unsupported')}</Callout>;

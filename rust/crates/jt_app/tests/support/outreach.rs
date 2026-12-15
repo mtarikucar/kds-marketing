@@ -73,6 +73,7 @@ pub async fn add_mailbox(
         password: "private-mail".into(),
         from_address: from.into(),
         tls: jt_connector::MailTls::Implicit,
+        oauth: None,
     };
     let sealed = w
         .deps

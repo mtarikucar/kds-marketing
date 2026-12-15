@@ -1,8 +1,9 @@
 /**
  * Mail hosts whose server settings are known, so a mailbox connects with its address and
  * password alone. Each was checked against the host's own help pages (2026-12-15). Hosts that
- * mix implicit TLS and STARTTLS between IMAP and SMTP (iCloud), or that no longer accept a
- * password over IMAP/SMTP (Outlook.com), are not here: they go through "Diğer".
+ * mix implicit TLS and STARTTLS between IMAP and SMTP (iCloud) are not here: they go through
+ * "Diğer". A host with `signIn` connects by signing in with its provider (Gmail, Outlook), and
+ * Outlook only so: Microsoft no longer accepts a password over IMAP/SMTP.
  */
 export interface MailHost {
   key: string;
@@ -13,12 +14,21 @@ export interface MailHost {
   appPassword?: boolean;
   /** Address domains that mean this host. */
   domains?: string[];
+  /** The sign-in flow that connects this host's mailboxes (`/oauth/callback/<flow>`). */
+  signIn?: MailSignIn;
+  /** Signing in is the only way in: no password form. */
+  signInOnly?: boolean;
 }
+
+/** The mailbox sign-in flows the server offers. */
+export type MailSignIn = 'google_mail' | 'microsoft_mail';
 
 export const MAIL_HOSTS: MailHost[] = [
   // support.titan.email "Configure Titan on other apps using IMAP/POP".
   { key: 'titan', label: 'Titan', smtp_host: 'smtp.titan.email', imap_host: 'imap.titan.email' },
-  { key: 'gmail', label: 'Gmail', smtp_host: 'smtp.gmail.com', imap_host: 'imap.gmail.com', appPassword: true, domains: ['gmail.com', 'googlemail.com'] },
+  { key: 'gmail', label: 'Gmail', smtp_host: 'smtp.gmail.com', imap_host: 'imap.gmail.com', appPassword: true, domains: ['gmail.com', 'googlemail.com'], signIn: 'google_mail' },
+  // learn.microsoft.com "POP, IMAP, and SMTP settings for Outlook.com" / Office 365: OAuth only.
+  { key: 'outlook', label: 'Outlook', smtp_host: 'smtp.office365.com', imap_host: 'outlook.office365.com', domains: ['outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'outlook.com.tr', 'hotmail.com.tr'], signIn: 'microsoft_mail', signInOnly: true },
   { key: 'yandex', label: 'Yandex', smtp_host: 'smtp.yandex.com', imap_host: 'imap.yandex.com', appPassword: true, domains: ['yandex.com', 'yandex.com.tr', 'yandex.ru', 'ya.ru'] },
   { key: 'zoho', label: 'Zoho', smtp_host: 'smtp.zoho.com', imap_host: 'imap.zoho.com', domains: ['zoho.com', 'zohomail.com'] },
   { key: 'godaddy', label: 'GoDaddy', smtp_host: 'smtpout.secureserver.net', imap_host: 'imap.secureserver.net' },

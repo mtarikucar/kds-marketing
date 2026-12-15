@@ -2159,6 +2159,7 @@ async fn with_mailbox(t: &mut T) -> (Arc<ScriptedConnector>, CapabilityId) {
         password: "invented-password".into(),
         from_address: MAILBOX.into(),
         tls: jt_connector::MailTls::Implicit,
+        oauth: None,
     };
     let sealed = w
         .deps

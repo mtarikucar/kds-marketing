@@ -36,7 +36,8 @@ fn x_app_of(app: &OAuthApp) -> Result<&XApp, ConnectorError> {
         | OAuthApp::TiktokAds(_)
         | OAuthApp::TiktokDm(_)
         | OAuthApp::Linkedin(_)
-        | OAuthApp::Google(_) => Err(ConnectorError::permanent("only the X app signs in to X")),
+        | OAuthApp::Google(_)
+        | OAuthApp::Microsoft(_) => Err(ConnectorError::permanent("only the X app signs in to X")),
     }
 }
 

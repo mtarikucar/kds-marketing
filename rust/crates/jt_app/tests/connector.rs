@@ -611,6 +611,8 @@ async fn each_app_starts_and_exchanges_with_its_own_redirect_uri() {
             ("tiktok_dm", Provider::Tiktok),
             ("linkedin", Provider::Linkedin),
             ("google", Provider::Google),
+            ("google_mail", Provider::Mail),
+            ("microsoft_mail", Provider::Mail),
         ]
     );
     assert_eq!(
@@ -742,6 +744,159 @@ async fn a_google_ads_account_connects_through_googles_sign_in() {
         .code,
         ErrorCode::Validation
     );
+}
+
+/// A mailbox signs in with Google or Microsoft through its flow (owner 2026-12-15): the flow is
+/// kept under the provider `mail` and the app of its own callback, the signed-in mailbox becomes a
+/// `mailbox` capability holding the refresh token, its facts naming the sign-in and the app, and a
+/// reconnection signs in the same way. Without a flow, a mailbox is still entered by hand, and a
+/// sign-in whose app is not configured is `CONFLICT`.
+#[tokio::test]
+async fn a_mailbox_signs_in_with_google_or_microsoft() {
+    use jt_connector::{MailOAuth, MailOAuthProvider, MailTls};
+    let mut r = rig().await;
+    let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
+    let mail_oauth = Arc::new(ScriptedOAuth::new(Provider::Mail));
+    r.w.deps.connectors = Arc::new(
+        ScriptedRegistry::new()
+            .with_connector(mail.clone())
+            .with_oauth(mail_oauth.clone()),
+    );
+    let o = &r.w.owner_ctx;
+    // By hand without a flow, as before.
+    assert_eq!(
+        err(connector::start_oauth(&r.w.deps, o, start("mailbox")).await).details["reason"],
+        "use_set_credentials"
+    );
+    // A mail flow for another kind is refused.
+    let e = err(connector::start_oauth(
+        &r.w.deps,
+        o,
+        StartOAuth {
+            kind_key: "sms_line".into(),
+            flow: Some(OAuthFlow::GoogleMail),
+        },
+    )
+    .await);
+    assert_eq!(e.code, ErrorCode::Validation);
+
+    for (flow, callback, provider, address) in [
+        (
+            OAuthFlow::GoogleMail,
+            OAuthCallback::GoogleMail,
+            MailOAuthProvider::Google,
+            "tarik@gmail.com",
+        ),
+        (
+            OAuthFlow::MicrosoftMail,
+            OAuthCallback::MicrosoftMail,
+            MailOAuthProvider::Microsoft,
+            "tarik@outlook.com",
+        ),
+    ] {
+        let out = connector::start_oauth(
+            &r.w.deps,
+            o,
+            StartOAuth {
+                kind_key: "mailbox".into(),
+                flow: Some(flow),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(query(&out, "flow").as_deref(), Some(flow.key()));
+        assert!(
+            query(&out, "redirect_uri")
+                .unwrap()
+                .ends_with(&format!("/oauth/callback/{}", callback.key()))
+        );
+        let row = r
+            .pending_rows()
+            .into_iter()
+            .find(|p| p.state_hash == hash_token(&state_of(&out)))
+            .expect("a pending flow");
+        assert_eq!(
+            (row.provider, row.app, row.flow),
+            (Provider::Mail, callback, Some(flow))
+        );
+        let credential = Credential::Mailbox {
+            smtp_host: "smtp.example.com".into(),
+            smtp_port: 465,
+            imap_host: "imap.example.com".into(),
+            imap_port: 993,
+            username: address.into(),
+            password: String::new(),
+            from_address: address.into(),
+            tls: MailTls::Implicit,
+            oauth: Some(MailOAuth {
+                provider,
+                refresh_token: "MAIL-REFRESH-SENTINEL".into(),
+                renew_by: Some(FIXED_NOW + time::Duration::days(30)),
+            }),
+        };
+        mail_oauth.push_exchange(Ok(credential.clone()));
+        mail_oauth.push_assets(Ok(vec![Asset {
+            kind_key: "mailbox".into(),
+            external_id: address.into(),
+            name: address.into(),
+            credential: credential.clone(),
+            public: json!({ "address": address, "sign_in": provider.key(), "onboarding": flow.key() }),
+        }]));
+        let owner = r.owner().await;
+        let pending = r
+            .complete_as(&r.w.deps, &owner, &state_of(&out), "code-mail")
+            .await
+            .unwrap();
+        mail.push_probe(ok_probe(address));
+        let capability = r.confirm(&pending, &[address]).await.remove(0).capability;
+        assert_eq!(capability.kind_key, "mailbox");
+        assert_eq!(capability.external_id.as_deref(), Some(address));
+        assert_eq!(capability.status, StoredStatus::Verified);
+        assert_eq!(capability.connector_public["access"]["app"], callback.key());
+        assert_eq!(
+            capability.connector_public["access"]["sign_in"],
+            provider.key()
+        );
+        assert!(
+            !capability
+                .connector_public
+                .to_string()
+                .contains("MAIL-REFRESH-SENTINEL")
+        );
+        assert_eq!(r.sealed_credential(capability.id), credential);
+        // A reconnection signs in through the same flow and app.
+        let again = connector::reconnect(&r.w.deps, o, capability.id)
+            .await
+            .unwrap();
+        assert_eq!(query(&again, "flow").as_deref(), Some(flow.key()));
+        let row = r
+            .pending_rows()
+            .into_iter()
+            .find(|p| p.state_hash == hash_token(&state_of(&again)))
+            .expect("a pending reconnection");
+        assert_eq!(
+            (row.app, row.capability_id),
+            (callback, Some(capability.id))
+        );
+    }
+
+    // Without the Microsoft app, its sign-in cannot start.
+    let mut deps = r.w.deps.clone();
+    deps.apps = Arc::new(FakeAppConfig {
+        microsoft: None,
+        ..FakeAppConfig::with_all_apps()
+    });
+    let e = err(connector::start_oauth(
+        &deps,
+        o,
+        StartOAuth {
+            kind_key: "mailbox".into(),
+            flow: Some(OAuthFlow::MicrosoftMail),
+        },
+    )
+    .await);
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(e.details["reason"], "provider_app_not_configured");
 }
 
 /// A LinkedIn page needs the organization scopes, which LinkedIn grants only once it approved

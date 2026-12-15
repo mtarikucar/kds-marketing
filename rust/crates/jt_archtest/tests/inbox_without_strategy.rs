@@ -365,6 +365,7 @@ async fn mailbox(deps: &Deps, ws: WorkspaceId) {
         password: "private-mail".into(),
         from_address: "sales@example.com".into(),
         tls: jt_connector::MailTls::Implicit,
+        oauth: None,
     };
     let sealed = deps
         .seal
