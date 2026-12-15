@@ -285,6 +285,14 @@ describe('PhoneCard', () => {
     expect(within(steps).getAllByRole('listitem')).toHaveLength(3);
     const config = within(dialog).getByLabelText(tr.capabilities.phone.pair.configLabel) as HTMLTextAreaElement;
     expect(config.value).toBe(`base_url = "${window.location.origin}"\nkey = "${secret}"\n`);
+    // The same file, saved in one press.
+    const createURL = vi.fn(() => 'blob:config');
+    Object.assign(URL, { createObjectURL: createURL, revokeObjectURL: vi.fn() });
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    await user.click(within(dialog).getByRole('button', { name: tr.capabilities.phone.pair.download }));
+    expect(clicked).toHaveBeenCalledTimes(1);
+    expect(await (createURL.mock.calls[0] as unknown as [Blob])[0].text()).toBe(config.value);
+    clicked.mockRestore();
     expect(within(dialog).getByText(tr.capabilities.phone.pair.ownKey)).toBeInTheDocument();
 
     // Neither Escape nor a click outside dismisses it while the key is shown.

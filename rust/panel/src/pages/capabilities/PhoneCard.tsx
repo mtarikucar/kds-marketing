@@ -455,6 +455,18 @@ function PairBridgeDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
  * this server's address and the new key (`jeeta-device-bridge.toml` beside the program, which
  * reads it there by default).
  */
+/** Saves the configuration as `jeeta-device-bridge.toml` (the browser's downloads folder). */
+function saveConfig(config: string) {
+  const url = URL.createObjectURL(new Blob([config], { type: 'application/toml' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'jeeta-device-bridge.toml';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 function InstallSteps({ plaintext }: { plaintext: string }) {
   const { t } = useTranslation();
   // The panel and its API share one origin; the bridge appends `api/devices/bridge/…` to it.
@@ -466,6 +478,9 @@ function InstallSteps({ plaintext }: { plaintext: string }) {
         <div className="flex flex-col gap-2">
           <span>{t('capabilities.phone.pair.step2')}</span>
           <CopyField multiline label={t('capabilities.phone.pair.configLabel')} value={config} />
+          <Button type="button" size="sm" variant="outline" className="self-start" onClick={() => saveConfig(config)}>
+            {t('capabilities.phone.pair.download')}
+          </Button>
           <span className="text-caption text-muted-foreground">{t('capabilities.phone.pair.keyEnv')}</span>
         </div>
       </li>
