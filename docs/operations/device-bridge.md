@@ -181,7 +181,10 @@ JEETA_DEVICE_BRIDGE_KEY`); no error ever repeats the key.
 ## 4. Running the bridge
 
 The program is `jeeta-device-bridge.exe`: the `device-bridge-windows` job of the Rust CI
-workflow uploads it as the artifact `jeeta-device-bridge-windows-<commit>`, or build it in
+workflow uploads it as the artifact `jeeta-device-bridge-windows-<commit>` (on a Linux PC:
+`jeeta-device-bridge`, the artifact `jeeta-device-bridge-linux-<commit>` of the
+`device-bridge-linux` job; `adb` from the distribution's `android-tools-adb` or
+`adb` package), or build it in
 `rust/` with `cargo build --release -p jeeta-device-bridge`
 (`rust/target/release/jeeta-device-bridge.exe`). Put it in a folder of its own, say
 `C:\Jeeta\`, with `jeeta-device-bridge.toml` beside it, and run it:
@@ -363,3 +366,22 @@ the bridge with Ctrl+C instead.
   `shell`, `key`, `launch_app`, `tap_on`, ASCII and Turkish `text` (through ADBKeyBoard, the
   phone's own keyboard set back after it), `screenshot`, `pull_file`; the ledger carries each
   command with its full arguments; Ctrl+C stops the bridge cleanly.
+
+## Sending a chat message from the phone (`devices.chat_send`)
+
+Since 2026-12-15 the first message to a prospect on WhatsApp or Instagram goes from the
+workspace's own phone when one is online (owner: the press in Jeeta is the approval; nobody
+presses send on the phone). `jeeta.devices.chat_send` / `POST /api/devices/chat-send` runs, through
+`devices.act` (each step on the phone's log and in the ledger):
+
+- **WhatsApp:** `am start -W -a android.intent.action.VIEW -d https://wa.me/<number>?text=<text>
+  -p com.whatsapp.w4b` (WhatsApp Business; `com.whatsapp` when it is not installed), then
+  `tap_on id com.whatsapp.w4b:id/send` (or WhatsApp's, or the content description Gönder/Send),
+  tried for up to 9 seconds while the chat opens.
+- **Instagram:** `am start … -d https://ig.me/m/<handle> -p com.instagram.android`, the message
+  field (`row_thread_composer_edittext`, or the hint Mesaj.../Message...), the text (Turkish
+  letters need ADBKeyBoard, section 1), then the send button.
+
+What the phone needs: the business's app installed and signed in, the screen unlocked (no PIN
+while it works, or the screen kept awake), plugged into the PC running the bridge. When a step
+fails the panel offers the chat to send by hand, and the answer names the step.

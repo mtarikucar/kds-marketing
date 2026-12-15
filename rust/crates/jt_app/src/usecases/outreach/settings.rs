@@ -3,12 +3,11 @@
 //! frequency, click tracking, and the business-recipient basis with its İYS lookup, kept in the
 //! workspace's leads policy (`outreach`) and written key by key.
 //!
-//! **The business-recipient basis stays off unless a human owner opens it** (D17): giving
-//! `b2b_basis` channels, or turning `require_iys_lookup` off, needs a person whose role is
-//! `owner` and a `legal_ack {counsel_confirmed: true, note}` in the same call; recording a
-//! `legal_ack` at all is the owner's. Narrowing (no channels, the lookup on again) needs only
-//! `outreach.manage`. Whatever is stored, the basis counts only while the platform switch is on
-//! (D53).
+//! **The business-recipient basis is open on every messaging channel by default** (owner,
+//! 2026-12-15: the "until the lawyer answers" lock removed entirely). Giving `b2b_basis`
+//! channels, or turning `require_iys_lookup` off, needs a person whose role is `owner`; no
+//! counsel's confirmation is asked for any more (a `legal_ack` may still be recorded, by the
+//! owner, as a note). Narrowing (no channels, the lookup on again) needs only `outreach.manage`.
 
 use jt_inbox::Channel;
 use jt_ledger::Actor;
@@ -194,7 +193,7 @@ pub async fn settings_set(
 
 /// What `outreach.settings_set` and `inbox.email_settings_set` store, after the caller's
 /// permission was checked: the keys given and only those, the business-recipient basis opened
-/// only by a human owner with the counsel's confirmation. Answers the stored policy.
+/// only by a human owner. Answers the stored policy.
 pub(crate) async fn apply(
     deps: &Deps,
     ctx: &Ctx,
@@ -220,8 +219,8 @@ pub(crate) async fn apply(
     if changed.is_empty() {
         return Err(nothing_to_change(FIELDS));
     }
-    // The business-recipient basis: messaging channels only, opened by a human owner with the
-    // counsel's confirmation recorded in the same call.
+    // The business-recipient basis: messaging channels only, opened by a human owner (no
+    // counsel's confirmation is needed since 2026-12-15).
     if let Some(channels) = &input.b2b_basis
         && channels.iter().any(|c| !B2B_BASIS_CHANNELS.contains(c))
     {
@@ -249,17 +248,6 @@ pub(crate) async fn apply(
                 json!({ "field": "legal_ack.note", "reason": "length" }),
             ));
         }
-    }
-    if widens
-        && !input
-            .legal_ack
-            .as_ref()
-            .is_some_and(|a| a.counsel_confirmed)
-    {
-        return Err(AppError::validation(
-            "opening the business-recipient basis needs legal_ack {counsel_confirmed: true, note}",
-            json!({ "field": "legal_ack", "reason": "counsel_confirmation_required" }),
-        ));
     }
     let mut patch = Map::new();
     let mut put = |key: &str, value: Value| {

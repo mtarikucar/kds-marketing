@@ -14,6 +14,7 @@ use jt_app::usecases::Deps;
 use jt_app::usecases::devices::agent::{
     self, ActInput, LogQuery, MAX_SCREEN_PX, MAX_WAIT_S, ObserveInput, WaitQuery,
 };
+use jt_app::usecases::devices::chat_send;
 use jt_capability::CapabilityId;
 use jt_tenancy::Permission;
 use schemars::{Schema, json_schema};
@@ -130,7 +131,50 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             schema: commands_schema,
             run: commands,
         },
+        ToolDef {
+            use_case: "devices.chat_send",
+            description: "Send one message from the workspace's own phone, through a chat app \
+                          whose platform lets no program start the conversation: app whatsapp \
+                          (the chat opens with the text in WhatsApp Business, else WhatsApp, and \
+                          its send button is pressed) or instagram (the chat opens in the \
+                          Instagram app, the text is typed, send is pressed; text outside ASCII \
+                          needs the phone's text.unicode). to: a phone number or an Instagram \
+                          handle or profile address; text up to 4096 characters; phone: the \
+                          capability_id, needed only when more than one phone is online. One \
+                          message per call, each one a person's or an agent's decision: there \
+                          is no bulk path. Needs devices.work and inbox.work. Refused before \
+                          anything runs: VALIDATION (field text or to; unicode_unsupported), \
+                          CONFLICT device_offline or phone_ambiguous. A step that fails is \
+                          CONFLICT phone_send_failed with details.step (wake, open_chat, \
+                          focus_field, type_text, press_send) and details.phone_reason; the \
+                          steps before it ran (see jeeta.devices.commands). Returns {phone, app, \
+                          steps: [{step, command_id, status, attempts}]}. [risk: WRITE]",
+            permissions: &[Permission::DevicesWork, Permission::InboxWork],
+            schema: chat_send_schema,
+            run: chat_send,
+        },
     ]
+}
+
+fn chat_send_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "app": { "type": "string", "enum": ["whatsapp", "instagram"] },
+            "to": { "type": "string", "minLength": 1, "maxLength": 300, "description": "A phone number (WhatsApp) or an Instagram handle or profile address." },
+            "text": { "type": "string", "minLength": 1, "maxLength": 4096 },
+            "phone": uuid("The phone, from jeeta.devices.list; only when more than one is online."),
+        },
+        "required": ["app", "to", "text"],
+        "additionalProperties": false,
+    })
+}
+
+fn chat_send<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let input: chat_send::ChatSendInput = args(raw)?;
+        to_json(&chat_send::send(deps, ctx, input).await?)
+    })
 }
 
 fn uuid(description: &str) -> Value {

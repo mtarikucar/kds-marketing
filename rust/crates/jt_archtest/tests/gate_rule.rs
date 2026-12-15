@@ -239,6 +239,7 @@ const EXEMPT_IDS: &[&str] = &[
     "devices.act",
     "devices.command_get",
     "devices.commands",
+    "devices.chat_send",
     // A business's objection and an erasure must always be recordable (leads spec D29).
     "prospects.do_not_contact",
     "prospects.erase",

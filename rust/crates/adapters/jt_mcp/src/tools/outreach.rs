@@ -2,11 +2,11 @@
 //! §3.10–§3.16, §7.1): templates, campaigns of one to six steps, their audience and enrollments,
 //! the per-recipient personalization, a test email, the report and the settings.
 //!
-//! **Cold email is locked.** Campaigns can be prepared, but a launch, a resume, an approval that
-//! starts one, the dispatcher and a test email refuse while the platform switch
-//! `JEETA_OUTREACH_ENABLED` is off (`outreach_disabled_on_platform`). Outreach reaches consented
-//! people only, unless a human owner turned on the business-recipient basis with the counsel's
-//! confirmation; every email carries the opt-out footer and a one-click unsubscribe.
+//! **The old lock is retired** (owner, 2026-12-15): the platform switch `JEETA_OUTREACH_ENABLED`
+//! is no longer read and outreach is on (`outreach_disabled_on_platform` remains only where a
+//! server is configured without it). Outreach reaches consented people and business recipients on
+//! the business-recipient basis, open on every messaging channel by default and narrowed by the
+//! workspace; every email carries the opt-out footer and a one-click unsubscribe.
 
 use jt_app::ctx::Ctx;
 use jt_app::error::AppError;
@@ -31,11 +31,12 @@ macro_rules! locked {
     ($text:literal) => {
         concat!(
             $text,
-            " Locked while the platform switch JEETA_OUTREACH_ENABLED is off \
-             (FORBIDDEN outreach_disabled_on_platform). Outreach reaches consented people only, \
-             unless a human owner turned on the business-recipient basis (email to business \
-             recipients, with the counsel's confirmation recorded); every email carries the \
-             opt-out footer and a one-click unsubscribe. [risk: WRITE]"
+            " The platform switch JEETA_OUTREACH_ENABLED is retired: outreach is on \
+             (FORBIDDEN outreach_disabled_on_platform only on a server configured without it). \
+             Outreach reaches consented people and business recipients on the business-recipient \
+             basis (open on every messaging channel by default, narrowed by the workspace; no \
+             counsel's confirmation is needed); every email carries the opt-out footer and a \
+             one-click unsubscribe. [risk: WRITE]"
         )
     };
 }
@@ -248,8 +249,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Read the outreach settings: requires_approval, b2b_basis, \
                           require_iys_lookup, legal_ack, sender_company, sender_address, \
                           privacy_notice_url, warmup, frequency, click_tracking_default, and \
-                          what counts now: sender_identity_complete, platform_enabled (the \
-                          switch JEETA_OUTREACH_ENABLED) and b2b_channels_in_force. \
+                          what counts now: sender_identity_complete, platform_enabled (always \
+                          true: the switch JEETA_OUTREACH_ENABLED is retired) and \
+                          b2b_channels_in_force. \
                           [risk: READ]",
             permissions: &[Permission::OutreachWork],
             schema: schema_for::<NoArgs>,
@@ -261,12 +263,13 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           requires_approval, sender_company (1 to 200), sender_address (1 to \
                           300), privacy_notice_url (http(s)), warmup {enabled, start, step, \
                           max}, frequency {min_gap_days, max_per_30_days}, \
-                          click_tracking_default; an empty text clears it. Giving b2b_basis \
-                          channels (email only) or turning require_iys_lookup off needs a human \
-                          owner and legal_ack {counsel_confirmed: true, note} in the same call \
-                          (FORBIDDEN owner_required, counsel_confirmation_required); an agent \
-                          never can. Narrowing needs only outreach.manage. The business basis \
-                          counts only while JEETA_OUTREACH_ENABLED is on. [risk: WRITE]",
+                          click_tracking_default; an empty text clears it. The business basis \
+                          is open on every messaging channel by default; giving b2b_basis \
+                          channels or turning require_iys_lookup off needs a human owner \
+                          (FORBIDDEN owner_required), an agent never can; no legal_ack \
+                          {counsel_confirmed, note} is needed (one may be recorded as a note). \
+                          Narrowing needs only outreach.manage. JEETA_OUTREACH_ENABLED is \
+                          retired. [risk: WRITE]",
             permissions: &[Permission::OutreachManage],
             schema: settings_schema,
             run: settings_set,

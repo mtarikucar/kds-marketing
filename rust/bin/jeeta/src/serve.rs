@@ -342,11 +342,12 @@ pub(crate) fn log_providers(config: &Config) {
         "provider apps: OAuth needs a configured app; webhook and redirect addresses need the \
          public base URL"
     );
-    tracing::info!(
-        outreach_enabled = config.apps.outreach_enabled(),
-        "outreach email: campaigns launch and send only while {} is on",
-        config::OUTREACH_ENABLED
-    );
+    if std::env::var_os(config::OUTREACH_ENABLED).is_some() {
+        tracing::info!(
+            "{} is retired and ignored: outreach is always on",
+            config::OUTREACH_ENABLED
+        );
+    }
     tracing::info!(
         tiktok_video_pull = config.apps.tiktok_video_pull(),
         "tiktok videos: uploaded (FILE_UPLOAD) unless {} is on, then pulled from the file store \
