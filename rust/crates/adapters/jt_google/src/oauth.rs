@@ -34,7 +34,8 @@ fn google_app_of(app: &OAuthApp) -> Result<&GoogleApp, ConnectorError> {
         | OAuthApp::Tiktok(_)
         | OAuthApp::TiktokAds(_)
         | OAuthApp::TiktokDm(_)
-        | OAuthApp::Linkedin(_) => Err(ConnectorError::permanent(
+        | OAuthApp::Linkedin(_)
+        | OAuthApp::Microsoft(_) => Err(ConnectorError::permanent(
             "only the Google app signs in to Google",
         )),
     }

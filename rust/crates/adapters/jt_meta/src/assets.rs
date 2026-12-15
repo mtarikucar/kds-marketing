@@ -326,6 +326,9 @@ pub(crate) async fn list_assets_for(
     match flow {
         None => list_assets(connector, cred).await,
         Some(OAuthFlow::WhatsappBusinessApp) => business_app_numbers(connector, cred).await,
+        Some(OAuthFlow::GoogleMail | OAuthFlow::MicrosoftMail) => Err(ConnectorError::permanent(
+            "a mailbox sign-in is not a Meta flow",
+        )),
     }
 }
 

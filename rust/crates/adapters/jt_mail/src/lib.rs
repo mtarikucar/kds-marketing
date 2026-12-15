@@ -2,6 +2,8 @@
 //! mandatory. Credentials and protocol replies never enter diagnostics; attachment bytes are
 //! transport-only. No retries: the caller owns recovery and persists Message-ID before sending.
 mod imap;
+mod oauth;
+pub use oauth::{GOOGLE_SCOPES, MICROSOFT_SCOPES, MailOAuthBases, RENEW_AFTER};
 mod parse;
 pub use parse::event as parse_message;
 mod probe;
@@ -11,9 +13,10 @@ mod socket;
 
 use async_trait::async_trait;
 use jt_app::ports::connectors::{
-    Connector, MailMessage, MailSender, MailboxCursor, MailboxPoller, PolledMail, SendReceipt,
+    Asset, Connector, MailMessage, MailSender, MailboxCursor, MailboxPoller, OAuthApp, OAuthFlow,
+    OAuthProvider, PlatformAppConfig, PolledMail, SendReceipt,
 };
-use jt_connector::{ConnectorError, Credential, MailTls, ProbeResult, Provider};
+use jt_connector::{ConnectorError, Credential, MailOAuth, MailTls, ProbeResult, Provider};
 use jt_outbound::Egress;
 use jt_tenancy::WorkspaceId;
 use serde_json::Value;
@@ -30,6 +33,11 @@ pub const MAX_MESSAGE_BYTES: usize = 10 * 1024 * 1024;
 pub struct MailConnector {
     egress: Arc<Egress>,
     roots: Vec<Vec<u8>>,
+    /// The platform's apps a mailbox signs in with (Google, Microsoft); none in tests that use
+    /// passwords only.
+    apps: Option<Arc<dyn PlatformAppConfig>>,
+    bases: MailOAuthBases,
+    tokens: Arc<oauth::TokenCache>,
 }
 impl std::fmt::Debug for MailConnector {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -41,6 +49,26 @@ impl MailConnector {
         Self {
             egress,
             roots: Vec::new(),
+            apps: None,
+            bases: MailOAuthBases::production(),
+            tokens: Arc::default(),
+        }
+    }
+    /// Mailboxes may sign in with the platform's Google and Microsoft apps.
+    pub fn with_apps(mut self, apps: Arc<dyn PlatformAppConfig>) -> Self {
+        self.apps = Some(apps);
+        self
+    }
+    /// Sign-ins and token calls go to `bases` (tests).
+    pub fn with_oauth_bases(mut self, bases: MailOAuthBases) -> Self {
+        self.bases = bases;
+        self
+    }
+    /// What a mailbox logs in with: its password, or an access token its sign-in is exchanged for.
+    async fn secret<'a>(&self, cred: &MailCred<'a>) -> Result<Secret<'a>, ConnectorError> {
+        match cred.oauth {
+            Some(oauth) => Ok(Secret::Bearer(self.access_token(oauth).await?)),
+            None => Ok(Secret::Password(cred.password)),
         }
     }
     /// Trust an additional DER CA certificate (for private PKI or local TLS fixtures).
@@ -66,6 +94,13 @@ struct MailCred<'a> {
     password: &'a str,
     from_address: &'a str,
     tls: MailTls,
+    oauth: Option<&'a MailOAuth>,
+}
+
+/// What a session authenticates with: `PLAIN`/`LOGIN` with a password, or `XOAUTH2`.
+enum Secret<'a> {
+    Password(&'a str),
+    Bearer(String),
 }
 impl<'a> MailCred<'a> {
     fn of(credential: &'a Credential) -> Result<Self, ConnectorError> {
@@ -78,6 +113,7 @@ impl<'a> MailCred<'a> {
             password,
             from_address,
             tls,
+            oauth,
         } = credential
         else {
             return Err(ConnectorError::permanent("mailbox credential required"));
@@ -98,7 +134,7 @@ impl<'a> MailCred<'a> {
             }
         }
         if username.is_empty()
-            || password.is_empty()
+            || (password.is_empty() && oauth.is_none())
             || from_address.parse::<lettre::Address>().is_err()
         {
             return Err(ConnectorError::permanent("invalid mailbox credential"));
@@ -112,6 +148,7 @@ impl<'a> MailCred<'a> {
             password,
             from_address,
             tls: *tls,
+            oauth: oauth.as_ref(),
         })
     }
 }
@@ -135,8 +172,63 @@ impl Connector for MailConnector {
         workspace_from_public(public)?;
         Ok(Value::Null)
     }
-    async fn refresh(&self, _cred: &Credential) -> Result<Option<Credential>, ConnectorError> {
-        Ok(None)
+    /// A mailbox signed in with Google or Microsoft renews its refresh token; a password
+    /// mailbox has nothing to renew.
+    async fn refresh(&self, cred: &Credential) -> Result<Option<Credential>, ConnectorError> {
+        self.renew(cred).await
+    }
+}
+/// A mailbox's sign-in with Google or Microsoft: only through its flow (`OAuthFlow::GoogleMail`,
+/// `OAuthFlow::MicrosoftMail`), never the provider's own.
+#[async_trait]
+impl OAuthProvider for MailConnector {
+    fn authorize_url(
+        &self,
+        app: &OAuthApp,
+        redirect: &url::Url,
+        state: &str,
+        _pkce_challenge: Option<&str>,
+    ) -> Result<url::Url, ConnectorError> {
+        self.mail_authorize_url(app, redirect, state, None)
+    }
+    async fn exchange(
+        &self,
+        app: &OAuthApp,
+        redirect: &url::Url,
+        code: &str,
+        _pkce_verifier: Option<&str>,
+    ) -> Result<Credential, ConnectorError> {
+        self.mail_exchange(app, redirect, code, None).await
+    }
+    async fn list_assets(&self, cred: &Credential) -> Result<Vec<Asset>, ConnectorError> {
+        self.mail_assets(cred, None)
+    }
+    fn authorize_url_for(
+        &self,
+        app: &OAuthApp,
+        redirect: &url::Url,
+        state: &str,
+        _pkce_challenge: Option<&str>,
+        flow: Option<OAuthFlow>,
+    ) -> Result<url::Url, ConnectorError> {
+        self.mail_authorize_url(app, redirect, state, flow)
+    }
+    async fn exchange_for(
+        &self,
+        app: &OAuthApp,
+        redirect: &url::Url,
+        code: &str,
+        _pkce_verifier: Option<&str>,
+        flow: Option<OAuthFlow>,
+    ) -> Result<Credential, ConnectorError> {
+        self.mail_exchange(app, redirect, code, flow).await
+    }
+    async fn list_assets_for(
+        &self,
+        cred: &Credential,
+        flow: Option<OAuthFlow>,
+    ) -> Result<Vec<Asset>, ConnectorError> {
+        self.mail_assets(cred, flow)
     }
 }
 #[async_trait]

@@ -217,7 +217,8 @@ pub(crate) fn authorize_url(
         | OAuthApp::TiktokAds(_)
         | OAuthApp::TiktokDm(_)
         | OAuthApp::Linkedin(_)
-        | OAuthApp::Google(_) => Err(ConnectorError::permanent(
+        | OAuthApp::Google(_)
+        | OAuthApp::Microsoft(_) => Err(ConnectorError::permanent(
             "only a Meta or Instagram app signs in to Meta",
         )),
     }
@@ -344,7 +345,8 @@ pub(crate) async fn exchange(
         | OAuthApp::TiktokAds(_)
         | OAuthApp::TiktokDm(_)
         | OAuthApp::Linkedin(_)
-        | OAuthApp::Google(_) => Err(ConnectorError::permanent(
+        | OAuthApp::Google(_)
+        | OAuthApp::Microsoft(_) => Err(ConnectorError::permanent(
             "only a Meta or Instagram app signs in to Meta",
         )),
     }

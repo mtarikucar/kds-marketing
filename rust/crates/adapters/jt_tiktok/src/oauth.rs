@@ -39,7 +39,8 @@ fn tiktok_app_of(app: &OAuthApp) -> Result<&TiktokApp, ConnectorError> {
         | OAuthApp::Instagram(_)
         | OAuthApp::X(_)
         | OAuthApp::Linkedin(_)
-        | OAuthApp::Google(_) => Err(ConnectorError::permanent(
+        | OAuthApp::Google(_)
+        | OAuthApp::Microsoft(_) => Err(ConnectorError::permanent(
             "only the TikTok app signs in to TikTok",
         )),
     }

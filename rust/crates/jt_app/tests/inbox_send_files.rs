@@ -122,6 +122,7 @@ async fn capability(t: &T, kind: &str, account: &str) -> CapabilityId {
             password: "private-mail".into(),
             from_address: "atolye@example.com".into(),
             tls: jt_connector::MailTls::Implicit,
+            oauth: None,
         },
         "sms_line" => Credential::NetgsmSms {
             usercode: "user".into(),

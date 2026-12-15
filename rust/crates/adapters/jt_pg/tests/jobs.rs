@@ -718,6 +718,7 @@ async fn mail_send_and_probe_do_not_nest_tenant_connections() {
         password: "secret".into(),
         from_address: "support@example.com".into(),
         tls: jt_connector::MailTls::Implicit,
+        oauth: None,
     };
     let sealed = deps
         .seal

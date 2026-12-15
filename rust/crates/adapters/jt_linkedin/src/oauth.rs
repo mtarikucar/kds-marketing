@@ -30,7 +30,8 @@ fn linkedin_app_of(app: &OAuthApp) -> Result<&LinkedinApp, ConnectorError> {
         | OAuthApp::Tiktok(_)
         | OAuthApp::TiktokAds(_)
         | OAuthApp::TiktokDm(_)
-        | OAuthApp::Google(_) => Err(ConnectorError::permanent(
+        | OAuthApp::Google(_)
+        | OAuthApp::Microsoft(_) => Err(ConnectorError::permanent(
             "only the LinkedIn app signs in to LinkedIn",
         )),
     }

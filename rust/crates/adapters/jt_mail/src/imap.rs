@@ -63,15 +63,27 @@ pub(crate) async fn login(
             ))
         }
     };
-    client
-        .login(cred.username, cred.password)
-        .await
-        .map_err(|(e, _)| match e {
-            async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_) => {
-                ConnectorError::auth("IMAP authentication refused")
-            }
-            _ => error(e),
-        })
+    let authed = match connector.secret(cred).await? {
+        crate::Secret::Password(password) => client.login(cred.username, password).await,
+        crate::Secret::Bearer(token) => {
+            client
+                .authenticate(
+                    "XOAUTH2",
+                    crate::oauth::XOAuth2 {
+                        user: cred.username.to_owned(),
+                        token,
+                        sent: false,
+                    },
+                )
+                .await
+        }
+    };
+    authed.map_err(|(e, _)| match e {
+        async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_) => {
+            ConnectorError::auth("IMAP authentication refused")
+        }
+        _ => error(e),
+    })
 }
 
 pub(crate) async fn poll(

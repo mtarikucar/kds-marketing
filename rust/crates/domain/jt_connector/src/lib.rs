@@ -30,7 +30,7 @@ mod webhook;
 pub use comments::{
     CommentGrant, FACEBOOK_COMMENT_SCOPES, INSTAGRAM_COMMENT_SCOPES, comment_grant,
 };
-pub use credential::{Credential, MailTls};
+pub use credential::{Credential, MailOAuth, MailOAuthProvider, MailTls};
 pub use error::{Cause, ConnectorError};
 pub use event::{EventKind, InboundEvent, InboundEventId, dedupe_key};
 pub use health::{ProbeResult, status_after_probe};

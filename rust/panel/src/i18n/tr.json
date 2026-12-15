@@ -1640,7 +1640,12 @@
       "other": "Diğer",
       "address": "E-posta adresi",
       "appPassword": "Uygulama şifresi",
-      "servers": "{{host}} sunucu ayarları"
+      "servers": "{{host}} sunucu ayarları",
+      "signInGoogle": "Google ile giriş yap",
+      "signInMicrosoft": "Microsoft ile giriş yap",
+      "signInAgain": "Yeniden giriş yap",
+      "withPassword": "Uygulama şifresiyle bağla",
+      "signInNotSetUp": "Bu giriş sunucuda henüz açılmadı."
     },
     "title": "Hesap bağla",
     "description": "Bir platform seç, sağlayıcıda oturum aç; bağlanan hesap burada yeşil görünür.",

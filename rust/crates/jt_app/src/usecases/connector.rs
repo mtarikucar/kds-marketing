@@ -1490,12 +1490,17 @@ async fn begin_oauth(
     bound: Option<&Capability>,
     flow: Option<OAuthFlow>,
 ) -> Result<StartOut, AppError> {
-    let provider = oauth_kind(kind_key)?;
     if let Some(flow) = flow
         && flow.kind_key() != kind_key
     {
         return Err(invalid("flow", "this sign-in connects another kind"));
     }
+    // A mailbox is entered by hand, or signed in with Google or Microsoft through its flow.
+    let mail_sign_in = flow.and_then(OAuthFlow::callback);
+    let provider = match mail_sign_in {
+        Some(callback) => callback.provider(),
+        None => oauth_kind(kind_key)?,
+    };
     let dm_through_instagram =
         kind_key == INSTAGRAM_DM && dm_through_instagram_login(deps, ctx).await?;
     let callback = match bound {
@@ -1506,6 +1511,7 @@ async fn begin_oauth(
             dm_through_instagram,
         ),
         None if dm_through_instagram => Some(OAuthCallback::Instagram),
+        None if mail_sign_in.is_some() => mail_sign_in,
         None => OAuthCallback::of_flow(provider, kind_key),
     }
     .ok_or_else(|| app_not_configured(provider, None))?;
@@ -1667,7 +1673,10 @@ fn oauth_app(apps: &dyn PlatformAppConfig, app: OAuthCallback) -> Option<OAuthAp
         OAuthCallback::TiktokAds => apps.tiktok_ads_app().map(OAuthApp::TiktokAds),
         OAuthCallback::TiktokDm => apps.tiktok_dm_app().map(OAuthApp::TiktokDm),
         OAuthCallback::Linkedin => apps.linkedin_app().map(OAuthApp::Linkedin),
-        OAuthCallback::Google => apps.google_app().map(OAuthApp::Google),
+        OAuthCallback::Google | OAuthCallback::GoogleMail => {
+            apps.google_app().map(OAuthApp::Google)
+        }
+        OAuthCallback::MicrosoftMail => apps.microsoft_app().map(OAuthApp::Microsoft),
     }
 }
 
@@ -1874,7 +1883,8 @@ pub(crate) fn provider_error(provider: Provider, e: ConnectorError) -> AppError 
     }
 }
 
-/// `CONFLICT` (or `VALIDATION` for NetGSM) unless `capability` can be reconnected by OAuth.
+/// `CONFLICT` (or `VALIDATION` for NetGSM, MCP and a mailbox entered by hand) unless
+/// `capability` can be reconnected by OAuth.
 fn reconnectable(capability: &Capability) -> Result<(), AppError> {
     if capability.reach != Reach::Connector {
         return Err(AppError::conflict(
@@ -1882,7 +1892,10 @@ fn reconnectable(capability: &Capability) -> Result<(), AppError> {
         ));
     }
     not_retired(capability)?;
+    // A mailbox signed in with Google or Microsoft signs in again through its flow.
+    let signed_in_mailbox = flow_of(capability).and_then(OAuthFlow::callback).is_some();
     match provider_for_kind(&capability.kind_key) {
+        Some(Provider::Mail) if signed_in_mailbox => {}
         Some(Provider::Netgsm | Provider::Mail | Provider::Mcp) => {
             return Err(AppError::validation(
                 "this capability takes new credentials by hand (connector.set_credentials)",
@@ -2842,6 +2855,7 @@ fn built_credential(
             password,
             from_address,
             tls,
+            oauth: None,
         }),
         (Provider::Meta, "facebook_page", CredentialInput::MetaToken { access_token }) => {
             Ok(Credential::PageToken {

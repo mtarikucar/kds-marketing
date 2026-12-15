@@ -478,6 +478,29 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: mail sign-in 0072 (going back to the release before it)
+
+`0072_mail_oauth` widens three checks of `oauth_pending` so a mailbox can be connected by signing
+in with Google or Microsoft (provider `mail`, apps and flows `google_mail`, `microsoft_mail`). It
+adds no table and moves no row. The release before refuses a database holding 0072
+(`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0071's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0072_mail_oauth.down.sql
+delete from _sqlx_migrations where version = 72;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 71 applied.
+
+What is lost: mail sign-ins still pending (they expire within 30 minutes anyway). Mailboxes already
+connected by signing in stay, but the release before cannot use them: connect them again with an
+app password.
+
 ### Release note: e12 owner address 0071 (going back to the release before it)
 
 `0071_fix_e12_owner_email` is a data fix, not a schema change: it corrects one user's sign-in

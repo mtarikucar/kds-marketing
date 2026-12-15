@@ -1181,7 +1181,7 @@ export type InboxActor = 'system' | 'agent' | { human: Uuid };
 /** Who wrote a message: an actor of the workspace, the customer, or the business itself from the WhatsApp Business app on its phone. */
 export type InboxAuthor = InboxActor | 'customer' | 'business_app';
 /** A variant of a provider's sign-in: `whatsapp_business_app` connects a number already in the WhatsApp Business app. */
-export type OAuthFlow = 'whatsapp_business_app';
+export type OAuthFlow = 'whatsapp_business_app' | 'google_mail' | 'microsoft_mail';
 export interface InboxPerson {
   id: Uuid;
   workspace_id: Uuid;

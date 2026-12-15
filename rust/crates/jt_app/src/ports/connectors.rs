@@ -235,6 +235,24 @@ impl fmt::Debug for GoogleApp {
     }
 }
 
+/// The platform's Microsoft app: an Entra ID (Azure) app registration for any organization's and
+/// personal Microsoft accounts, which mailboxes on Outlook, Hotmail and Microsoft 365 sign in with
+/// (IMAP and SMTP through `XOAUTH2`). `Debug` masks the client secret.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MicrosoftApp {
+    pub client_id: String,
+    pub client_secret: String,
+}
+
+impl fmt::Debug for MicrosoftApp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MicrosoftApp")
+            .field("client_id", &self.client_id)
+            .field("client_secret", &Masked)
+            .finish()
+    }
+}
+
 /// The platform's provider apps and its public address, read-only. The binary implements it from
 /// the environment; an app that is not configured is `None`, and the kinds it serves cannot be
 /// connected by OAuth.
@@ -259,8 +277,14 @@ pub trait PlatformAppConfig: Send + Sync {
     fn linkedin_app(&self) -> Option<LinkedinApp> {
         None
     }
-    /// The Google app; `None` (the default) while it is not configured.
+    /// The Google app; `None` (the default) while it is not configured. Gmail mailboxes sign in
+    /// with it too (`OAuthCallback::GoogleMail`).
     fn google_app(&self) -> Option<GoogleApp> {
+        None
+    }
+    /// The Microsoft app; `None` (the default) while it is not configured, and then an Outlook
+    /// mailbox connects with a password only.
+    fn microsoft_app(&self) -> Option<MicrosoftApp> {
         None
     }
     /// Where the panel is reached from outside, for OAuth redirect URIs and webhook URLs; `None`
@@ -326,6 +350,7 @@ impl AccountMailbox {
             password: self.password.clone(),
             from_address: self.from_address.clone(),
             tls: self.tls,
+            oauth: None,
         }
     }
 
@@ -372,6 +397,8 @@ pub const ACCOUNT_MAIL_SCOPE: WorkspaceId = WorkspaceId(uuid::Uuid::from_u128(
 /// | `tiktok_dm` | the TikTok Business Messaging app | `tiktok_dm` | `tiktok_dm` |
 /// | `linkedin` | the LinkedIn app | `linkedin_member`, `linkedin_page` (the latter only with the organization scopes) | the same |
 /// | `google` | the Google app | `google_ads` | `google_ads` |
+/// | `google_mail` | the Google app, asking for Gmail | `mailbox` (flow `google_mail`) | a `mailbox` it issued |
+/// | `microsoft_mail` | the Microsoft app | `mailbox` (flow `microsoft_mail`) | a `mailbox` it issued |
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OAuthCallback {
@@ -383,6 +410,8 @@ pub enum OAuthCallback {
     TiktokDm,
     Linkedin,
     Google,
+    GoogleMail,
+    MicrosoftMail,
 }
 
 impl OAuthCallback {
@@ -397,11 +426,13 @@ impl OAuthCallback {
             OAuthCallback::TiktokDm,
             OAuthCallback::Linkedin,
             OAuthCallback::Google,
+            OAuthCallback::GoogleMail,
+            OAuthCallback::MicrosoftMail,
         ]
     }
 
     /// The redirect URI's last segment, also what is stored: `meta`, `instagram`, `x`, `tiktok`,
-    /// `tiktok_ads`, `tiktok_dm`, `linkedin` or `google`.
+    /// `tiktok_ads`, `tiktok_dm`, `linkedin`, `google`, `google_mail` or `microsoft_mail`.
     pub fn key(self) -> &'static str {
         match self {
             OAuthCallback::Meta => "meta",
@@ -412,6 +443,8 @@ impl OAuthCallback {
             OAuthCallback::TiktokDm => "tiktok_dm",
             OAuthCallback::Linkedin => "linkedin",
             OAuthCallback::Google => "google",
+            OAuthCallback::GoogleMail => "google_mail",
+            OAuthCallback::MicrosoftMail => "microsoft_mail",
         }
     }
 
@@ -433,6 +466,7 @@ impl OAuthCallback {
             }
             OAuthCallback::Linkedin => Provider::Linkedin,
             OAuthCallback::Google => Provider::Google,
+            OAuthCallback::GoogleMail | OAuthCallback::MicrosoftMail => Provider::Mail,
         }
     }
 
@@ -467,6 +501,7 @@ pub enum OAuthApp {
     TiktokDm(TiktokDmApp),
     Linkedin(LinkedinApp),
     Google(GoogleApp),
+    Microsoft(MicrosoftApp),
 }
 
 impl OAuthApp {
@@ -482,6 +517,7 @@ impl OAuthApp {
             OAuthApp::TiktokDm(app) => &app.app_id,
             OAuthApp::Linkedin(app) => &app.client_id,
             OAuthApp::Google(app) => &app.client_id,
+            OAuthApp::Microsoft(app) => &app.client_id,
         }
     }
 
@@ -496,6 +532,7 @@ impl OAuthApp {
             OAuthApp::TiktokDm(app) => &app.secret,
             OAuthApp::Linkedin(app) => &app.client_secret,
             OAuthApp::Google(app) => &app.client_secret,
+            OAuthApp::Microsoft(app) => &app.client_secret,
         }
     }
 }
@@ -514,18 +551,40 @@ pub enum OAuthFlow {
     /// signed in with the Meta app's WhatsApp configuration (`MetaApp::whatsapp_config_id`), it
     /// connects `whatsapp_cloud` only.
     WhatsappBusinessApp,
+    /// A Gmail or Google Workspace mailbox signed in with the Google app (`https://mail.google.com/`),
+    /// reached over IMAP and SMTP with `XOAUTH2`; it connects `mailbox` only.
+    GoogleMail,
+    /// An Outlook, Hotmail or Microsoft 365 mailbox signed in with the Microsoft app; it connects
+    /// `mailbox` only.
+    MicrosoftMail,
 }
 
 impl OAuthFlow {
     /// Every flow, in a fixed order.
     pub fn all() -> &'static [OAuthFlow] {
-        &[OAuthFlow::WhatsappBusinessApp]
+        &[
+            OAuthFlow::WhatsappBusinessApp,
+            OAuthFlow::GoogleMail,
+            OAuthFlow::MicrosoftMail,
+        ]
     }
 
-    /// Its key, also what is stored: `whatsapp_business_app`.
+    /// Its key, also what is stored: `whatsapp_business_app`, `google_mail` or `microsoft_mail`.
     pub fn key(self) -> &'static str {
         match self {
             OAuthFlow::WhatsappBusinessApp => "whatsapp_business_app",
+            OAuthFlow::GoogleMail => "google_mail",
+            OAuthFlow::MicrosoftMail => "microsoft_mail",
+        }
+    }
+
+    /// The app a new connection through the flow signs in with, when the flow fixes one (the mail
+    /// sign-ins: each its own callback).
+    pub fn callback(self) -> Option<OAuthCallback> {
+        match self {
+            OAuthFlow::WhatsappBusinessApp => None,
+            OAuthFlow::GoogleMail => Some(OAuthCallback::GoogleMail),
+            OAuthFlow::MicrosoftMail => Some(OAuthCallback::MicrosoftMail),
         }
     }
 
@@ -538,6 +597,7 @@ impl OAuthFlow {
     pub fn kind_key(self) -> &'static str {
         match self {
             OAuthFlow::WhatsappBusinessApp => "whatsapp_cloud",
+            OAuthFlow::GoogleMail | OAuthFlow::MicrosoftMail => "mailbox",
         }
     }
 }

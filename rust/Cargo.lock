@@ -1780,6 +1780,7 @@ version = "0.1.0"
 dependencies = [
  "async-imap",
  "async-trait",
+ "base64 0.23.1",
  "futures-util",
  "html5gum",
  "jt_app",
@@ -1795,6 +1796,7 @@ dependencies = [
  "time",
  "tokio",
  "tokio-rustls",
+ "url",
  "webpki-roots 1.0.10",
 ]
 

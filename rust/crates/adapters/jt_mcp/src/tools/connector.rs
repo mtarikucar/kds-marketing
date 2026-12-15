@@ -69,8 +69,13 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           which keeps working beside the inbox (Meta's coexistence onboarding; \
                           CONFLICT provider_product_not_enabled until the platform's WhatsApp \
                           Embedded Signup configuration is set); its contacts and chat history \
-                          are then asked for once and filed as past conversations. Leave flow \
-                          out for a new Cloud API number and every other kind. \
+                          are then asked for once and filed as past conversations. flow \
+                          google_mail or microsoft_mail (with mailbox only) connects a Gmail or \
+                          Outlook / Office 365 mailbox by signing in instead of a password \
+                          (CONFLICT provider_app_not_configured while the platform's Google or \
+                          Microsoft app is not set up); a mailbox without flow takes credentials \
+                          (jeeta.connector.set_credentials). Leave flow out for a new Cloud API \
+                          number and every other kind. \
                           Returns {authorize_url, pending_id, expires_at, handoff}: hand the \
                           authorize_url to the owner, who signs in in their own browser within \
                           ten minutes; the panel completes the flow and the owner chooses the \
@@ -256,7 +261,8 @@ struct StartArgs {
     kind_key: String,
     /// A variant of the sign-in: whatsapp_business_app (kind_key whatsapp_cloud only) connects
     /// a number the business already uses in the WhatsApp Business app on its phone, which keeps
-    /// working beside the inbox; left out, the provider's own sign-in (a new Cloud API number,
+    /// working beside the inbox; google_mail / microsoft_mail (kind_key mailbox only) sign a
+    /// Gmail or Outlook mailbox in; left out, the provider's own sign-in (a new Cloud API number,
     /// every other kind).
     #[serde(default)]
     #[schemars(schema_with = "oauth_flow_schema")]
@@ -315,6 +321,8 @@ fn oauth_kind_schema(_: &mut SchemaGenerator) -> Schema {
     ]
     .iter()
     .flat_map(|p| p.kinds().iter().copied())
+    // A mailbox signs in with Google or Microsoft (flow google_mail / microsoft_mail).
+    .chain(["mailbox"])
     .collect();
     json_schema!({ "type": "string", "enum": kinds })
 }

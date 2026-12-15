@@ -66,6 +66,7 @@ pub struct FakeAppConfig {
     pub tiktok_dm: Option<TiktokDmApp>,
     pub linkedin: Option<LinkedinApp>,
     pub google: Option<GoogleApp>,
+    pub microsoft: Option<jt_app::ports::connectors::MicrosoftApp>,
     pub public_base_url: Option<Url>,
     /// The platform switch `JEETA_OUTREACH_ENABLED`; off by default, as on a real platform.
     pub outreach_enabled: bool,
@@ -86,6 +87,7 @@ impl Default for FakeAppConfig {
             tiktok_dm: None,
             linkedin: None,
             google: None,
+            microsoft: None,
             public_base_url: Some(Url::parse(TEST_PUBLIC_BASE_URL).expect("a valid test URL")),
             outreach_enabled: false,
             tiktok_video_pull: false,
@@ -146,6 +148,10 @@ impl FakeAppConfig {
                 client_id: "google-client-id".into(),
                 client_secret: "google-client-secret".into(),
             }),
+            microsoft: Some(jt_app::ports::connectors::MicrosoftApp {
+                client_id: "microsoft-client-id".into(),
+                client_secret: "MICROSOFT-SECRET-SENTINEL".into(),
+            }),
             ..FakeAppConfig::default()
         }
     }
@@ -182,6 +188,10 @@ impl PlatformAppConfig for FakeAppConfig {
 
     fn google_app(&self) -> Option<GoogleApp> {
         self.google.clone()
+    }
+
+    fn microsoft_app(&self) -> Option<jt_app::ports::connectors::MicrosoftApp> {
+        self.microsoft.clone()
     }
 
     fn public_base_url(&self) -> Option<Url> {

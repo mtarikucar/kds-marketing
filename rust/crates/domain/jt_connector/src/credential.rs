@@ -17,6 +17,49 @@ pub enum MailTls {
     StartTls,
 }
 
+/// Who issued a mailbox's OAuth sign-in: the mailbox is reached over IMAP and SMTP with
+/// `XOAUTH2`, an access token the refresh token is exchanged for at the provider's token endpoint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MailOAuthProvider {
+    /// Gmail and Google Workspace (`https://mail.google.com/`).
+    Google,
+    /// Outlook, Hotmail and Microsoft 365 (`IMAP.AccessAsUser.All`, `SMTP.Send`).
+    Microsoft,
+}
+
+impl MailOAuthProvider {
+    /// Its key, also the sealed form's: `google` or `microsoft`.
+    pub fn key(self) -> &'static str {
+        match self {
+            MailOAuthProvider::Google => "google",
+            MailOAuthProvider::Microsoft => "microsoft",
+        }
+    }
+}
+
+/// A mailbox signed in with its provider instead of a password. The refresh token is private.
+/// `renew_by` is when the refresh token is exchanged again so that a provider rotating it
+/// (Microsoft's last 90 days from issue) never lets it lapse; it shows as the credential's
+/// `expires_at`, which the token renewal job reads. Missing reads as `None` (renewed at once).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MailOAuth {
+    pub provider: MailOAuthProvider,
+    pub refresh_token: String,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub renew_by: Option<OffsetDateTime>,
+}
+
+impl fmt::Debug for MailOAuth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MailOAuth")
+            .field("provider", &self.provider)
+            .field("refresh_token", &Masked)
+            .field("renew_by", &self.renew_by)
+            .finish()
+    }
+}
+
 /// What an adapter authenticates with, one variant per credential shape (spec §6.1: "kimlik
 /// bilgileri mühürlü").
 ///
@@ -31,7 +74,9 @@ pub enum MailTls {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub enum Credential {
-    /// SMTP/IMAP credentials, sealed together. The login and password are private.
+    /// SMTP/IMAP credentials, sealed together. The login and password are private. A mailbox
+    /// signed in with Google or Microsoft holds `oauth` and an empty password; missing reads as
+    /// `None` (a password mailbox).
     #[serde(rename = "mailbox")]
     Mailbox {
         smtp_host: String,
@@ -42,6 +87,8 @@ pub enum Credential {
         password: String,
         from_address: String,
         tls: MailTls,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        oauth: Option<MailOAuth>,
     },
     /// A user access token from an OAuth flow (Meta user token, Instagram login, X).
     #[serde(rename = "oauth")]
@@ -141,6 +188,8 @@ impl Credential {
     }
 
     /// The non-secret facts of the credential, fit for `connector_public`: its `kind`, and
+    /// - `Mailbox`: its hosts, ports and `from_address`; signed in with a provider, also
+    ///   `sign_in` (`google`, `microsoft`) and `expires_at` (when its refresh token is renewed);
     /// - `OAuth`: `expires_at` (RFC 3339, or `null`) and `scopes`;
     /// - `PageToken`: `page_id`;
     /// - `WhatsAppCloud`: `phone_number_id`, and `waba_id` and `expires_at` (RFC 3339) when known;
@@ -163,6 +212,7 @@ impl Credential {
                 imap_host,
                 imap_port,
                 from_address,
+                oauth,
                 ..
             } => {
                 put("smtp_host", json!(smtp_host));
@@ -170,6 +220,11 @@ impl Credential {
                 put("imap_host", json!(imap_host));
                 put("imap_port", json!(imap_port));
                 put("from_address", json!(from_address));
+                if let Some(oauth) = oauth {
+                    put("sign_in", json!(oauth.provider.key()));
+                    let renew_by = oauth.renew_by.and_then(|at| at.format(&Rfc3339).ok());
+                    put("expires_at", json!(renew_by));
+                }
             }
             Credential::OAuth {
                 expires_at, scopes, ..
@@ -246,6 +301,7 @@ impl fmt::Debug for Credential {
                 imap_port,
                 from_address,
                 tls,
+                oauth,
                 ..
             } => f
                 .debug_struct("Mailbox")
@@ -257,6 +313,7 @@ impl fmt::Debug for Credential {
                 .field("password", &Masked)
                 .field("from_address", from_address)
                 .field("tls", tls)
+                .field("oauth", oauth)
                 .finish(),
             Credential::OAuth {
                 access_token: _,
