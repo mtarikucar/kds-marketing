@@ -1630,14 +1630,17 @@
     },
     "mail": {
       "title": "E-posta kutusu bağla",
-      "body": "SMTP ve IMAP bilgilerinizi girin. Bağlantı, hesabınızı ve gönderici adresinizi TLS ile doğrular.",
       "name": "Posta kutusu adı",
       "smtp_host": "SMTP sunucusu",
       "imap_host": "IMAP sunucusu",
-      "username": "Posta kutusu kullanıcı adı",
-      "password": "Posta kutusu parolası",
-      "from_address": "Gönderici e-posta adresi",
-      "tls": "TLS modu"
+      "username": "Kullanıcı adı (adresten farklıysa)",
+      "password": "Parola",
+      "tls": "TLS modu",
+      "host": "E-posta sağlayıcın",
+      "other": "Diğer",
+      "address": "E-posta adresi",
+      "appPassword": "Uygulama şifresi",
+      "servers": "{{host}} sunucu ayarları"
     },
     "title": "Hesap bağla",
     "description": "Bir platform seç, sağlayıcıda oturum aç; bağlanan hesap burada yeşil görünür.",

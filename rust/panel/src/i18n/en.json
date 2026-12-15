@@ -1629,15 +1629,18 @@
       "first": "Save the SMS line first to add its IYS connection."
     },
     "mail": {
-      "title": "Connect an email mailbox",
-      "body": "Enter your SMTP and IMAP settings. The connection checks your account and sender address using TLS.",
+      "title": "Connect a mailbox",
       "name": "Mailbox name",
       "smtp_host": "SMTP hostname",
       "imap_host": "IMAP hostname",
-      "username": "Mailbox username",
-      "password": "Mailbox password",
-      "from_address": "Sender email address",
-      "tls": "TLS mode"
+      "username": "Username (if not the address)",
+      "password": "Password",
+      "tls": "TLS mode",
+      "host": "Your mail provider",
+      "other": "Other",
+      "address": "Email address",
+      "appPassword": "App password",
+      "servers": "{{host}} server settings"
     },
     "title": "Connect an account",
     "description": "Pick a platform and sign in at the provider; a connected account shows green here.",

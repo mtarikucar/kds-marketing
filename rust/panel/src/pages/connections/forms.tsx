@@ -35,6 +35,7 @@ import {
   tokenNeedsExternalId,
 } from '@/lib/connectors';
 import { rememberStart } from '@/lib/oauthFlow';
+import { MAIL_HOSTS, hostOfAddress, hostOfServers } from '@/lib/mailHosts';
 import { invalidateCapabilities } from '@/pages/capabilities/queries';
 
 // The forms every connection is entered and edited with, wherever it is: the connect page, the
@@ -544,32 +545,61 @@ function MailboxForm({ capability, onDone }: { capability: Capability | null; on
   const editing = isEditing(capability);
   const held = accessOf(capability);
   const heldTls: 'implicit' | 'start_tls' = held.smtp_port === '587' ? 'start_tls' : 'implicit';
-  const empty = { name: '', smtp_host: held.smtp_host ?? '', imap_host: held.imap_host ?? '', username: '', password: '', from_address: held.from_address ?? '' };
+  const heldHost = editing ? hostOfServers(held.smtp_host, held.imap_host) : null;
+  const empty = { name: '', address: held.from_address ?? '', password: '', smtp_host: held.smtp_host ?? '', imap_host: held.imap_host ?? '', username: '' };
   const [form, setForm] = useState(empty);
   const [tls, setTls] = useState<'implicit' | 'start_tls'>(heldTls);
-  const save = useCredentialsMutation((out) => { setForm({ ...form, username: '', password: '' }); onDone(out); });
-  // Editing, the login and password may stay blank: the server keeps the sealed ones.
-  const optional = (key: string) => (key === 'name' && capability !== null) || (editing && (key === 'username' || key === 'password'));
+  // The host: chosen, guessed from the address, or none ("Diğer": every server field shown).
+  const [chosen, setChosen] = useState<string | null>(editing ? (heldHost?.key ?? 'other') : null);
+  const guessed = hostOfAddress(form.address);
+  const hostKey = chosen ?? guessed?.key ?? null;
+  const host = MAIL_HOSTS.find((h) => h.key === hostKey) ?? null;
+  const other = hostKey === 'other';
+  const set = (key: keyof typeof form) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
+  const choose = (key: string) => {
+    setChosen(key);
+    const next = MAIL_HOSTS.find((h) => h.key === key);
+    if (next) { setTls('implicit'); setForm((f) => ({ ...f, smtp_host: next.smtp_host, imap_host: next.imap_host })); }
+  };
+  const smtp = (host && !other ? (form.smtp_host.trim() || host.smtp_host) : form.smtp_host).trim();
+  const imap = (host && !other ? (form.imap_host.trim() || host.imap_host) : form.imap_host).trim();
+  const save = useCredentialsMutation((out) => { setForm((f) => ({ ...f, password: '', username: '' })); onDone(out); });
   const changed = !editing || tls !== heldTls || JSON.stringify(form) !== JSON.stringify(empty);
-  const complete = changed && Object.entries(form).every(([key, value]) => optional(key) || value.trim() !== '');
+  const complete = changed && (capability !== null || form.name.trim() !== '') && form.address.includes('@')
+    && (editing || form.password !== '') && smtp !== '' && imap !== '' && (host !== null || other);
   const submit = () => {
     if (!complete) return;
+    const address = form.address.trim();
     save.mutate({ ...target('mailbox', capability, form.name), credential: {
-      kind: 'mailbox', smtp_host: form.smtp_host.trim(), smtp_port: tls === 'implicit' ? 465 : 587,
-      imap_host: form.imap_host.trim(), imap_port: tls === 'implicit' ? 993 : 143,
-      username: form.username.trim(), password: form.password, from_address: form.from_address.trim(), tls,
+      kind: 'mailbox', smtp_host: smtp, smtp_port: tls === 'implicit' ? 465 : 587,
+      imap_host: imap, imap_port: tls === 'implicit' ? 993 : 143,
+      // Editing with no new password, the login stays the sealed one too.
+      username: editing && form.password === '' && form.username.trim() === '' ? '' : (form.username.trim() || address),
+      password: form.password, from_address: address, tls,
     } });
   };
-  return <Card>{!editing && <CardHeader><CardTitle>{t('connect.mail.title')}</CardTitle><CardDescription>{t('connect.mail.body')}</CardDescription></CardHeader>}
+  const chip = (key: string, label: string) => <button key={key} type="button" aria-pressed={hostKey === key} onClick={() => choose(key)}
+    className={`rounded-full border px-3 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${hostKey === key ? 'border-foreground bg-foreground text-background' : 'border-border hover:bg-surface-muted'}`}>{label}</button>;
+  const servers = <div className="flex flex-col gap-4">
+    <TextField label={t('connect.mail.smtp_host')} value={other ? form.smtp_host : smtp} onChange={set('smtp_host')} />
+    <TextField label={t('connect.mail.imap_host')} value={other ? form.imap_host : imap} onChange={set('imap_host')} />
+    <TextField label={t('connect.mail.username')} value={form.username} placeholder={form.address || undefined} onChange={set('username')} />
+    <Field label={t('connect.mail.tls')}>{(ids) => <select id={ids.id} className="rounded-md border border-border bg-surface p-2" value={tls} onChange={(e) => setTls(e.target.value as typeof tls)}>
+      <option value="implicit">TLS (SMTP 465 / IMAP 993)</option><option value="start_tls">STARTTLS (SMTP 587 / IMAP 143)</option>
+    </select>}</Field>
+  </div>;
+  return <Card>{!editing && <CardHeader><CardTitle>{t('connect.mail.title')}</CardTitle></CardHeader>}
     <CardContent className={editing ? 'pt-4 sm:pt-6' : undefined}><CredentialForm label={t('connect.mail.title')} className="flex flex-col gap-4" onSubmit={submit}>
       <SaveError error={save.error} />
-      {(Object.keys(empty) as (keyof typeof empty)[]).filter((key) => key !== 'name' || capability === null).map((key) =>
-        <TextField key={key} label={t(`connect.mail.${key}`)} value={form[key]} secret={key === 'password'}
-          placeholder={editing && (key === 'username' || key === 'password') ? t('connect.edit.keep') : undefined}
-          onChange={(value) => setForm((f) => ({ ...f, [key]: value }))} />)}
-      <Field label={t('connect.mail.tls')}>{(ids) => <select id={ids.id} className="rounded-md border border-border bg-surface p-2" value={tls} onChange={(e) => setTls(e.target.value as typeof tls)}>
-        <option value="implicit">TLS (SMTP 465 / IMAP 993)</option><option value="start_tls">STARTTLS (SMTP 587 / IMAP 143)</option>
-      </select>}</Field>
+      <div role="group" aria-label={t('connect.mail.host')} className="flex flex-wrap gap-2">
+        {MAIL_HOSTS.map((h) => chip(h.key, h.label))}
+        {chip('other', t('connect.mail.other'))}
+      </div>
+      {capability === null && <TextField label={t('connect.mail.name')} value={form.name} onChange={set('name')} />}
+      <TextField label={t('connect.mail.address')} value={form.address} onChange={set('address')} />
+      <TextField label={t(host?.appPassword ? 'connect.mail.appPassword' : 'connect.mail.password')} value={form.password} secret
+        placeholder={editing ? t('connect.edit.keep') : undefined} onChange={set('password')} />
+      {other ? servers : host && <Disclosure title={t('connect.mail.servers', { host: host.label })}>{servers}</Disclosure>}
       <Button type="button" loading={save.isPending} disabled={!complete} onClick={submit}>{t(editing ? 'connect.edit.submit' : 'connect.credentials.submit')}</Button>
     </CredentialForm></CardContent></Card>;
 }
