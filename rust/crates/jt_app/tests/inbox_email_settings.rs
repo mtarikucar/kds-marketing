@@ -108,52 +108,15 @@ async fn a_member_without_outreach_permissions_fills_the_sender_in_and_writes_on
 }
 
 #[tokio::test]
-async fn the_business_basis_stays_the_owners_act_with_the_counsels_confirmation() {
+async fn the_business_basis_is_open_by_default_and_reopened_by_the_owner_alone() {
     let o = outreach_world().await;
     let w = &o.w;
     let bora = person(w, "Bora", "bora@example.invalid").await;
     business(w, bora).await;
-    // No basis: a first email to a business has no permission.
-    let e = err(replies::send(&w.deps, &w.owner_ctx, bora, send_input("b1")).await);
-    assert_eq!(e.message, "IZIN_YOK");
-    let open = json!({
-        "b2b_basis": ["email"],
-        "legal_ack": {"counsel_confirmed": true, "note": "Avukat görüşü"},
-    });
-    // A member who may write but not manage cannot touch the basis at all.
-    let rep = w.member("rep").await;
-    assert_forbidden(
-        &err(email_settings_set(&w.deps, &rep, input(open.clone())).await),
-        "inbox.manage",
-    );
-    assert_forbidden(
-        &err(email_settings_set(&w.deps, &rep, input(json!({"b2b_basis": []}))).await),
-        "inbox.manage",
-    );
-    // A manager is no owner; an agent never opens it.
-    let manager = w.member("manager").await;
-    let e = err(email_settings_set(&w.deps, &manager, input(open.clone())).await);
-    assert_eq!(e.details["reason"], "owner_required");
-    let agent = w.agent(&["inbox.work", "inbox.manage"]).await;
-    let e = err(email_settings_set(&w.deps, &agent, input(open.clone())).await);
-    assert_eq!(e.details["reason"], "human_only");
-    // The owner without the counsel's confirmation is refused.
-    let e = err(email_settings_set(
-        &w.deps,
-        &w.owner_ctx,
-        input(json!({"b2b_basis": ["email"]})),
-    )
-    .await);
-    assert_eq!(e.code, ErrorCode::Validation);
-    assert_eq!(e.details["reason"], "counsel_confirmation_required");
-    // With it, the basis counts, and the email goes with the public-data footer.
-    let saved = email_settings_set(&w.deps, &w.owner_ctx, input(open))
-        .await
-        .unwrap();
-    assert_eq!(saved.b2b_channels_in_force, vec![jt_inbox::Channel::Email]);
-    assert!(saved.legal_ack.is_some());
-    o.mail.push_mail(accepted("b2"));
-    replies::send(&w.deps, &w.owner_ctx, bora, send_input("b2"))
+    // Open by default (owner, 2026-12-15): a first email to a business goes, with the
+    // public-data footer.
+    o.mail.push_mail(accepted("b1"));
+    replies::send(&w.deps, &w.owner_ctx, bora, send_input("b1"))
         .await
         .unwrap();
     assert!(
@@ -162,13 +125,37 @@ async fn the_business_basis_stays_the_owners_act_with_the_counsels_confirmation(
             .contains("herkese açık iletişim bilgileri"),
         "the business basis's footer line"
     );
-    assert_eq!(w.entries("outreach.b2b_basis_set").len(), 1);
-    // A manager narrows it again.
+    // A manager narrows it.
+    let manager = w.member("manager").await;
     email_settings_set(&w.deps, &manager, input(json!({"b2b_basis": []})))
         .await
         .unwrap();
-    let e = err(replies::send(&w.deps, &w.owner_ctx, bora, send_input("b3")).await);
+    let e = err(replies::send(&w.deps, &w.owner_ctx, bora, send_input("b2")).await);
     assert_eq!(e.message, "IZIN_YOK");
+    let open = json!({"b2b_basis": ["email"]});
+    // A member who may write but not manage cannot touch the basis at all.
+    let rep = w.member("rep").await;
+    assert_forbidden(
+        &err(email_settings_set(&w.deps, &rep, input(open.clone())).await),
+        "inbox.manage",
+    );
+    // A manager is no owner; an agent never opens it.
+    let e = err(email_settings_set(&w.deps, &manager, input(open.clone())).await);
+    assert_eq!(e.details["reason"], "owner_required");
+    let agent = w.agent(&["inbox.work", "inbox.manage"]).await;
+    let e = err(email_settings_set(&w.deps, &agent, input(open.clone())).await);
+    assert_eq!(e.details["reason"], "human_only");
+    // The owner reopens it with no counsel's confirmation.
+    let saved = email_settings_set(&w.deps, &w.owner_ctx, input(open))
+        .await
+        .unwrap();
+    assert_eq!(saved.b2b_channels_in_force, vec![jt_inbox::Channel::Email]);
+    assert!(saved.legal_ack.is_none());
+    o.mail.push_mail(accepted("b3"));
+    replies::send(&w.deps, &w.owner_ctx, bora, send_input("b3"))
+        .await
+        .unwrap();
+    assert_eq!(w.entries("outreach.b2b_basis_set").len(), 2);
 }
 
 #[tokio::test]

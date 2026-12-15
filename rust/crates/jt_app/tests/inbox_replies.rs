@@ -1640,7 +1640,7 @@ fn platform(w: &mut World, on: bool) {
 }
 
 #[tokio::test]
-async fn business_basis_off_by_default_refuses_izin_yok() {
+async fn business_basis_open_by_default_unless_narrowed_or_switched_off() {
     let (mut w, id, c) = setup_channel("mailbox").await;
     recipient_kind(&w, RecipientKind::Business).await;
     platform(&mut w, true);
@@ -1654,17 +1654,31 @@ async fn business_basis_off_by_default_refuses_izin_yok() {
                 .message
         }
     };
-    // The policy's default: no business-recipient basis.
-    assert_eq!(refused(&w, "b2b-1").await, "IZIN_YOK");
-    // Stored without the counsel's confirmation, it counts for nothing.
+    // The policy's default (owner, 2026-12-15): open, with no counsel's confirmation.
+    c.push_mail(accepted());
+    let out = replies::reply(&w.deps, &w.owner_ctx, id, commercial_keyed("b2b-0"))
+        .await
+        .unwrap();
+    assert_eq!(out.state, "sent");
+    // Stored without the counsel's confirmation, it still counts.
     b2b_basis(&w, &["email"], false).await;
+    c.push_mail(Ok(SendReceipt {
+        provider_id: "provider-2".into(),
+        cost_minor: None,
+    }));
+    let out = replies::reply(&w.deps, &w.owner_ctx, id, commercial_keyed("b2b-1"))
+        .await
+        .unwrap();
+    assert_eq!(out.state, "sent");
+    // Narrowed to no channel, it counts for nothing.
+    b2b_basis(&w, &[], false).await;
     assert_eq!(refused(&w, "b2b-2").await, "IZIN_YOK");
-    // Confirmed, it still counts for nothing while the platform switch is off (D53).
+    // A server configured without outreach (a test double) refuses it too (D53).
     b2b_basis(&w, &["email"], true).await;
     platform(&mut w, false);
     assert_eq!(refused(&w, "b2b-3").await, "IZIN_YOK");
-    assert!(c.calls().is_empty(), "no email left");
-    assert_eq!(w.ledger("inbox.send.refused").len(), 3);
+    assert_eq!(c.calls().len(), 2, "no email left after the two that went");
+    assert_eq!(w.ledger("inbox.send.refused").len(), 2);
 }
 
 #[tokio::test]

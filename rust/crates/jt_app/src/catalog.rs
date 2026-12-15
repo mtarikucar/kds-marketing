@@ -615,6 +615,9 @@ pub static CATALOG: &[UseCase] = &[
     twin("devices.act", Exempt, "jeeta.devices.act", ("POST", "/api/devices/{capability_id}/act"), Write),
     twin("devices.command_get", Exempt, "jeeta.devices.command_get", ("GET", "/api/devices/commands/{command_id}"), Read),
     twin("devices.commands", Exempt, "jeeta.devices.commands", ("GET", "/api/devices/{capability_id}/commands"), Read),
+    // One message sent from the workspace's own phone through a chat app (`devices::chat_send`,
+    // owner 2026-12-15): the steps go through `devices.act`, each on the phone's log.
+    twin("devices.chat_send", Exempt, "jeeta.devices.chat_send", ("POST", "/api/devices/chat-send"), Write),
     // The prospect pool (spec 2026-10-30-leads-pool-outreach-design.md §7.1), for an agent or a
     // person holding `prospects.work` (`prospects.manage` for the settings, lifting and erasing).
     // `check` and the do-not-contact lift are `POST`: their bodies carry contact values, which never

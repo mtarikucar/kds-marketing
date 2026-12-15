@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Instagram, Mail, MessageCircle, MessageSquareText, type LucideIcon } from 'lucide-react';
 import { listCapabilities } from '@/api/capabilities';
+import { chatSend, listPhones, type Phone } from '@/api/devices';
 import { isApiError } from '@/api/client';
 import { addNote, sendCommercial } from '@/api/inbox';
 import { decideProspect, draftFirstMessage, promoteProspects } from '@/api/prospects';
@@ -32,10 +33,12 @@ import { promoteOutcomeText } from './words';
 
 // "Mesaj gönder" (spec 2026-11-10-prospects-pool-redesign-design.md): the first message to a
 // prospect, or to a person with no conversation yet. Email and SMS go out through the
-// workspace's connected account (`inbox.send`); WhatsApp and Instagram, where Meta lets no
-// program start a conversation, are handed off: the text is prepared, the chat opens, the
-// person presses send. A prospect moves into the inbox first (qualified if it was new, then
-// promoted), so the reply lands on its journey.
+// workspace's connected account (`inbox.send`). WhatsApp and Instagram, where Meta lets no
+// program start a conversation, go from the workspace's own phone when one is online
+// (`devices.chat_send`, owner 2026-12-15: the press here is the approval, nobody presses send on
+// the phone); without one, or when the phone fails, they are handed off: the text is prepared,
+// the chat opens, the person presses send. A prospect moves into the inbox first (qualified if it
+// was new, then promoted), so the reply lands on its journey.
 //
 // Whatever an email needs and lacks (the sender details under it, the first-message permission
 // for businesses) is filled in here, in place (owner report 2026-11-21): it is email's, never
@@ -191,6 +194,10 @@ export function ComposeDialog({ target, onClose, onSent }: { target: ComposeTarg
     { way: 'whatsapp', to: phone, via: null, blocked: phone ? null : { text: copy('noPhone') } },
     { way: 'instagram', to: handle, via: null, blocked: handle ? null : { text: copy('noHandle') } },
   ];
+  // The workspace's own phone, when one is online: WhatsApp and Instagram then go from it. A
+  // person who may not use the phones gets the hand-off.
+  const phones = useQuery({ queryKey: ['compose', 'phones'], queryFn: listPhones, retry: false, enabled: target.handoffs });
+  const sender: Phone | null = phones.data?.find((p) => p.online) ?? null;
   const options: Option[] = [
     direct('email', email, 'mailbox', 'noEmail', 'noMailbox'),
     direct('sms', phone, 'sms_line', 'noPhone', 'noSmsLine'),
@@ -221,6 +228,11 @@ export function ComposeDialog({ target, onClose, onSent }: { target: ComposeTarg
   // The chat a hand-off could not open itself (a blocked pop-up): offered as a link.
   const [fallback, setFallback] = useState<{ way: Way; url: string } | null>(null);
 
+  /** Whether `way` goes from the phone: an online phone, and text it can type on Instagram. */
+  const fromPhone = (w: Way | null): boolean =>
+    !!sender && (w === 'whatsapp' || (w === 'instagram' && (sender.unicode || /^[\x00-\x7F]*$/.test(text))));
+  const [phoneFailed, setPhoneFailed] = useState(false);
+
   const send = useMutation({
     mutationFn: async ({ tab }: { tab: Window | null }): Promise<{ kind: 'sent'; state: string } | { kind: 'handoff'; opened: boolean; url: string }> => {
       if (!chosen?.to || !way) throw new Error('no way chosen');
@@ -240,6 +252,17 @@ export function ComposeDialog({ target, onClose, onSent }: { target: ComposeTarg
         }
         const handoff = way as 'whatsapp' | 'instagram';
         const url = handoffUrl(handoff, chosen.to, body);
+        if (fromPhone(way) && sender) {
+          try {
+            await chatSend({ app: handoff, to: chosen.to, text: body, phone: sender.capability_id });
+          } catch {
+            // The phone could not send it: the chat is offered to send by hand.
+            setPhoneFailed(true);
+            return { kind: 'handoff', opened: false, url };
+          }
+          await addNote(promoted.journey_id, handoffNote(handoff, body));
+          return { kind: 'sent', state: 'sent' };
+        }
         await addNote(promoted.journey_id, handoffNote(handoff, body));
         if (handoff === 'instagram') await navigator.clipboard?.writeText(body).catch(() => undefined);
         if (tab) {
@@ -270,7 +293,7 @@ export function ComposeDialog({ target, onClose, onSent }: { target: ComposeTarg
     onError: () => void target.refresh(),
   });
 
-  const isHandoff = way === 'whatsapp' || way === 'instagram';
+  const isHandoff = (way === 'whatsapp' || way === 'instagram') && !fromPhone(way);
   const valid = !!chosen && !chosen.blocked && text.trim() !== '' && (way !== 'email' || subject.trim() !== '');
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -290,7 +313,7 @@ export function ComposeDialog({ target, onClose, onSent }: { target: ComposeTarg
         </DialogHeader>
         {fallback ? (
           <div className="flex flex-col gap-3">
-            <Callout tone="info">{copy('popupBlocked')}</Callout>
+            <Callout tone={phoneFailed ? 'warning' : 'info'}>{copy(phoneFailed ? 'phoneFailed' : 'popupBlocked')}</Callout>
             <Button asChild className="self-start">
               <a href={fallback.url} target="_blank" rel="noopener noreferrer" onClick={onClose}>
                 {copy('openLink', { way: copy(WAY_LABEL[fallback.way]) })}
@@ -339,6 +362,8 @@ export function ComposeDialog({ target, onClose, onSent }: { target: ComposeTarg
                               </>
                             )}
                           </>
+                        ) : (option.way === 'whatsapp' || option.way === 'instagram') && sender && fromPhone(option.way) ? (
+                          copy('viaPhone', { name: sender.name })
                         ) : option.way === 'whatsapp' ? (
                           copy('handoffWhatsapp')
                         ) : option.way === 'instagram' ? (
@@ -431,7 +456,7 @@ export function ComposeDialog({ target, onClose, onSent }: { target: ComposeTarg
                 {t('common.cancel')}
               </Button>
               <Button type="submit" disabled={!valid} loading={send.isPending}>
-                {way === 'whatsapp' ? copy('openWhatsapp') : way === 'instagram' ? copy('openInstagram') : copy('send')}
+                {isHandoff && way === 'whatsapp' ? copy('openWhatsapp') : isHandoff && way === 'instagram' ? copy('openInstagram') : copy('send')}
               </Button>
             </DialogFooter>
           </form>

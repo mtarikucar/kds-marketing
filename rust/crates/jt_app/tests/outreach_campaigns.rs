@@ -676,16 +676,15 @@ async fn b2b_basis_only_by_human_owner_with_ack() {
         );
         assert_eq!(e.details["reason"], "owner_required");
     }
-    let e = err(outreach::settings_set(
+    // No counsel's confirmation is needed any more (owner, 2026-12-15).
+    let out = outreach::settings_set(
         &o.w.deps,
         &o.w.owner_ctx,
         settings(json!({"b2b_basis": ["email"]})),
     )
-    .await);
-    assert_invalid(&e, "legal_ack");
-    let e =
-        err(outreach::settings_set(&o.w.deps, &o.w.owner_ctx, open("Avukat görüşü", false)).await);
-    assert_invalid(&e, "legal_ack");
+    .await
+    .unwrap();
+    assert_eq!(out.b2b_channels_in_force, [jt_inbox::Channel::Email]);
     let e = err(outreach::settings_set(
         &o.w.deps,
         &o.w.owner_ctx,
@@ -720,7 +719,7 @@ async fn b2b_basis_only_by_human_owner_with_ack() {
         .unwrap();
     assert!(narrowed.policy.b2b_basis.is_empty());
     let entries = o.w.entries("outreach.b2b_basis_set");
-    assert_eq!(entries.len(), 2);
+    assert_eq!(entries.len(), 3);
     for e in entries {
         assert!(!e.payload.to_string().contains("Avukat"), "{}", e.payload);
     }
@@ -823,7 +822,9 @@ async fn preview_counts_by_skip_reason_and_basis() {
     assert_eq!(preview.basis.business_recipient, 0);
     assert_eq!(preview.by_skip_reason["no_basis"], 1);
     assert_eq!(preview.by_skip_reason["suppressed"], 1);
-    assert!(!preview.business_basis_in_force);
+    // Open by default (owner, 2026-12-15); Bora is a person, not a business, so it does not
+    // reach him.
+    assert!(preview.business_basis_in_force);
     // The people filter reaches every open journey.
     let all = outreach::audience_preview(
         &w.deps,

@@ -110,3 +110,37 @@ export function phoneCommands(capabilityId: string, query: { limit?: number } = 
 export function getCommand(commandId: string, query: { wait_s?: number } = {}): Promise<CommandOut> {
   return request('GET', `/api/devices/commands/${seg(commandId)}`, { query: { wait_s: query.wait_s } });
 }
+
+/** `jt_app::usecases::devices::agent::PhoneOut`: a phone, and whether a command reaches it now. */
+export interface Phone {
+  capability_id: Uuid;
+  name: string;
+  online: boolean;
+  model: string | null;
+  features: string[];
+  unicode: boolean;
+}
+
+/** `GET /api/devices`: the workspace's phones that are not retired. */
+export function listPhones(): Promise<Phone[]> {
+  return request('GET', '/api/devices');
+}
+
+/** The chat app a phone sends through (`jt_app::usecases::devices::chat_send::ChatApp`). */
+export type ChatApp = 'whatsapp' | 'instagram';
+
+/** `jt_app::usecases::devices::chat_send::ChatSendOut`. */
+export interface ChatSendOut {
+  phone: Uuid;
+  app: ChatApp;
+  steps: { step: string; command_id: Uuid; status: CommandStatus; attempts: number }[];
+}
+
+/**
+ * `POST /api/devices/chat-send`: one message sent from the workspace's own phone: the chat opens
+ * in the app on the phone and send is pressed there. A step that fails is `409`
+ * (`phone_send_failed`, `details.step`).
+ */
+export function chatSend(input: { app: ChatApp; to: string; text: string; phone?: Uuid }): Promise<ChatSendOut> {
+  return request('POST', '/api/devices/chat-send', { body: input });
+}

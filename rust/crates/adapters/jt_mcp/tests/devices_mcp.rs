@@ -38,12 +38,19 @@ fn tools_listed_with_schemas() {
             Risk::Read,
         ),
         ("jeeta.devices.commands", "devices.commands", Risk::Read),
+        ("jeeta.devices.chat_send", "devices.chat_send", Risk::Write),
     ];
     assert_eq!(tools.len(), expected.len());
     for (name, use_case, risk) in expected {
         let tool = &tools[name];
         assert_eq!(tool.use_case, use_case, "{name}");
-        assert_eq!(tool.permissions, &[Permission::DevicesWork], "{name}");
+        let permissions: &[Permission] = if name == "jeeta.devices.chat_send" {
+            // Sending a chat message is inbox work as well as device work.
+            &[Permission::DevicesWork, Permission::InboxWork]
+        } else {
+            &[Permission::DevicesWork]
+        };
+        assert_eq!(tool.permissions, permissions, "{name}");
         assert_eq!(tool.risk, risk, "{name}");
         assert!(tool.description.ends_with(jt_mcp::risk_tag(risk)), "{name}");
         let schema = tool.input_schema.as_value();

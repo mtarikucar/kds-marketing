@@ -274,6 +274,7 @@ async fn enroll_promotes_qualified_prospects_within_cap() {
     let second = qualified_prospect(w, "Deneme Fırın", "info@deneme-firin.example.invalid").await;
     let t = hello(w).await;
     // Without the business-recipient basis a prospect is not promoted only to be skipped.
+    close_b2b(w).await;
     let c = running(
         &o,
         definition(t, json!({"prospects": {"cities": ["istanbul"]}})),

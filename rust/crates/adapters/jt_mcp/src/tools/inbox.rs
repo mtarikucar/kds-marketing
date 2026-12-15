@@ -130,9 +130,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           sender_company (up to 200), sender_address (up to 300), privacy_notice_url (http(s)); an \
                           empty text clears it. Filling an empty field needs inbox.work; changing or emptying one that \
                           has a value needs inbox.manage, as does any of b2b_basis, require_iys_lookup or legal_ack. \
-                          Giving b2b_basis channels or turning require_iys_lookup off needs a human owner and \
-                          legal_ack {counsel_confirmed: true, note} in the same call (FORBIDDEN owner_required, \
-                          counsel_confirmation_required). [risk: WRITE]",
+                          The business basis is open on every messaging channel by default; giving b2b_basis \
+                          channels or turning require_iys_lookup off needs a human owner (FORBIDDEN \
+                          owner_required); no legal_ack is needed. [risk: WRITE]",
             permissions: &[Permission::InboxWork],
             schema: || Schema::try_from(schema::tool("email_settings_set")).expect("inbox schema"),
             run: email_settings_set,

@@ -372,6 +372,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/devices/{capability_id}/act"),
     ("GET", "/api/devices/commands/{command_id}"),
     ("GET", "/api/devices/{capability_id}/commands"),
+    ("POST", "/api/devices/chat-send"),
     ("GET", "/api/prospects/playbook"),
     ("POST", "/api/prospects/check"),
     ("POST", "/api/prospects"),
@@ -2010,6 +2011,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/devices/{capability_id}/commands",
             "devices.commands",
             devices::commands,
+        ),
+        api_route(
+            "POST",
+            "/devices/chat-send",
+            "devices.chat_send",
+            devices::chat_send,
         ),
         api_route(
             "GET",

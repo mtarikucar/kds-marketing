@@ -1,5 +1,5 @@
-//! The outreach policy's defaults (spec §6.1, D15, D17, D19): the business-recipient basis is off
-//! and can only count with the counsel's confirmation, on email only.
+//! The outreach policy's defaults (spec §6.1, D15, D19): the business-recipient basis is open on
+//! every messaging channel by default and needs no counsel's confirmation (owner, 2026-12-15).
 
 mod support;
 
@@ -20,10 +20,10 @@ fn ack(counsel_confirmed: bool) -> LegalAck {
 }
 
 #[test]
-fn b2b_basis_is_off_by_default() {
+fn b2b_basis_is_open_on_every_messaging_channel_by_default() {
     let p = OutreachPolicy::default();
-    assert!(p.b2b_basis.is_empty());
-    assert!(p.b2b_channels().is_empty());
+    assert_eq!(p.b2b_basis, B2B_BASIS_CHANNELS.to_vec());
+    assert_eq!(p.b2b_channels(), B2B_BASIS_CHANNELS.to_vec());
     assert!(p.legal_ack.is_none());
     assert!(
         !p.requires_approval,
@@ -41,18 +41,28 @@ fn b2b_basis_is_off_by_default() {
     assert_eq!(read.warmup.start, 5);
     assert_eq!(read.warmup.max, WarmupPolicy::default().max);
     assert!(read.requires_approval);
-    assert!(read.b2b_channels().is_empty());
+    assert_eq!(read.b2b_channels(), B2B_BASIS_CHANNELS.to_vec());
+    let narrowed: OutreachPolicy = serde_json::from_value(json!({"b2b_basis": []})).unwrap();
+    assert!(
+        narrowed.b2b_channels().is_empty(),
+        "an owner may narrow it to none"
+    );
 }
 
 #[test]
-fn b2b_channels_need_the_counsel_confirmation_and_are_email_only() {
+fn b2b_channels_need_no_counsel_confirmation() {
     let mut p = OutreachPolicy {
         b2b_basis: vec![Channel::Sms, Channel::Email, Channel::WhatsApp],
         ..OutreachPolicy::default()
     };
-    assert!(p.b2b_channels().is_empty(), "no acknowledgement recorded");
+    let opened = vec![Channel::Sms, Channel::Email, Channel::WhatsApp];
+    assert_eq!(p.b2b_channels(), opened, "no acknowledgement recorded");
     p.legal_ack = Some(ack(false));
-    assert!(p.b2b_channels().is_empty(), "the counsel did not confirm");
+    assert_eq!(
+        p.b2b_channels(),
+        opened,
+        "an unconfirmed note changes nothing"
+    );
     p.legal_ack = Some(ack(true));
     // Every messaging channel the owner opened, in the order stored.
     assert_eq!(

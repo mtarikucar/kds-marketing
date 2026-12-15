@@ -82,10 +82,10 @@ fn descriptions_name_the_lock_the_approval_and_the_basis() {
     ] {
         let d = tools[format!("jeeta.outreach.{action}").as_str()].description;
         for word in [
-            "JEETA_OUTREACH_ENABLED",
+            "JEETA_OUTREACH_ENABLED is retired",
             "outreach_disabled_on_platform",
             "business-recipient basis",
-            "counsel's confirmation",
+            "no counsel's confirmation is needed",
             "one-click unsubscribe",
         ] {
             assert!(d.contains(word), "{action}: {word}");

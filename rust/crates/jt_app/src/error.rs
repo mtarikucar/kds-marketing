@@ -125,6 +125,11 @@ impl AppError {
         Self::new(ErrorCode::Conflict, message, json!({}))
     }
 
+    /// `CONFLICT`, with `details` saying why.
+    pub fn conflict_with(message: impl Into<String>, details: Value) -> Self {
+        Self::new(ErrorCode::Conflict, message, details)
+    }
+
     /// `VALIDATION`, with `details` naming what was wrong.
     pub fn validation(message: impl Into<String>, details: Value) -> Self {
         Self::new(ErrorCode::Validation, message, details)
