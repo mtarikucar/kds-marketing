@@ -113,7 +113,86 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             schema: wire_schema,
             run: wire,
         },
+        ToolDef {
+            use_case: "flow.module_context",
+            description: "Read everything attached to module module_id on the map, before \
+                          working it: {module {id, name, description (its job), brief (the \
+                          person's words for whoever works it)}, sources [{capability_id, \
+                          name, kind_key, key_detail, reach (connector: Jeeta reaches it; \
+                          agent: you hold it yourself), status, description (what the person \
+                          wrote: what it is for and how to use it), attached_by (person: \
+                          linked on the map; module: its own requirement), callable (use it \
+                          with jeeta.flow.source_call), tools (a callable source's tools as it \
+                          lists them now: name, description, inputSchema), tools_error}], \
+                          inputs [{kind, waiting, from}] (records other modules pass in: \
+                          jeeta.flow.records view inbox), outputs [{kind, to}], how}. The \
+                          person decides on the map what a module uses: work it with these \
+                          sources only; a source not listed is not attached (taken off or never \
+                          linked) and is not used for this module. tools false leaves the live \
+                          tool lists out. An agent assigned to other modules only is FORBIDDEN \
+                          (module_not_assigned). [risk: READ]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: context_schema,
+            run: module_context,
+        },
+        ToolDef {
+            use_case: "flow.source_call",
+            description: "Call tool (one its jeeta.flow.module_context entry lists) of a \
+                          callable source capability_id attached to module module_id, with \
+                          arguments (an object, at most 64 KiB, as the tool's inputSchema \
+                          says). Jeeta calls it once with the source's own credentials, never \
+                          shown, and answers {capability_id, tool, is_error (the tool's own \
+                          error, in result), result (content, structuredContent as the source \
+                          gave them)}. Refused FORBIDDEN not_attached when the source is not \
+                          attached to the module on the map now (a person took it off: stop \
+                          using it), not_callable when Jeeta does not reach it over MCP; \
+                          CONFLICT rejected when the source refused the call; \
+                          UPSTREAM_UNAVAILABLE (auth, unavailable, unknown, timeout) when it \
+                          could not answer: an unknown outcome may have acted, do not repeat \
+                          a call that changes something. [risk: WRITE]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: source_call_schema,
+            run: source_call,
+        },
     ]
+}
+
+fn context_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "module_id": module_id(),
+            "tools": { "type": "boolean" },
+        },
+        "required": ["module_id"],
+        "additionalProperties": false,
+    })
+}
+
+fn source_call_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "module_id": module_id(),
+            "capability_id": { "type": "string", "format": "uuid" },
+            "tool": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "arguments": { "type": "object" },
+        },
+        "required": ["module_id", "capability_id", "tool"],
+        "additionalProperties": false,
+    })
+}
+
+fn module_context<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        to_json(&jt_app::usecases::flow_context::module_context(d, c, args(v)?).await?)
+    })
+}
+
+fn source_call<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(
+        async move { to_json(&jt_app::usecases::flow_context::source_call(d, c, args(v)?).await?) },
+    )
 }
 
 fn module_id() -> Value {

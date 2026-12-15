@@ -664,6 +664,9 @@ pub static CATALOG: &[UseCase] = &[
     twin("flow.ack", Exempt, "jeeta.flow.ack", ("POST", "/api/flow/receipts"), Write),
     twin("flow.runner_set", Exempt, "jeeta.flow.runner_set", ("POST", "/api/flow/runners"), Write),
     twin("flow.wire", Exempt, "jeeta.flow.wire", ("POST", "/api/flow/wires"), Write),
+    // What the map attaches to a module, as its agent reads and uses it (`usecases::flow_context`).
+    mcp_only("flow.module_context", Exempt, "jeeta.flow.module_context", Read),
+    mcp_only("flow.source_call", Exempt, "jeeta.flow.source_call", Write),
     // How a person arranged the map: the panel's own document, read with the graph.
     panel_only("flow.canvas_set", Exempt, ("PUT", "/api/flow/canvas"), Write),
     // Lead distribution (leads spec §3.9): rules, rep profiles and the assignment log, for
