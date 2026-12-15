@@ -684,6 +684,7 @@ fn start_oauth_offers_every_kind_an_oauth_provider_serves() {
     ]
     .iter()
     .flat_map(|p| p.kinds().iter().copied())
+    .chain(["mailbox"])
     .collect();
     assert_eq!(kinds, expected);
     for kind in [
@@ -696,13 +697,16 @@ fn start_oauth_offers_every_kind_an_oauth_provider_serves() {
         assert!(kinds.contains(kind), "{kind}");
         assert!(start.description.contains(kind), "{kind}");
     }
-    assert!(!kinds.contains("sms_line") && !kinds.contains("mailbox"));
-    // The one sign-in variant: a number already in the WhatsApp Business app.
+    assert!(!kinds.contains("sms_line"));
+    // The sign-in variants: a number already in the WhatsApp Business app, and a mailbox
+    // signed in with Google or Microsoft.
     assert_eq!(
         schema["properties"]["flow"]["enum"],
-        serde_json::json!(["whatsapp_business_app"])
+        serde_json::json!(["whatsapp_business_app", "google_mail", "microsoft_mail"])
     );
-    assert!(start.description.contains("whatsapp_business_app"));
+    for flow in ["whatsapp_business_app", "google_mail", "microsoft_mail"] {
+        assert!(start.description.contains(flow), "{flow}");
+    }
 }
 
 fn required(schema: &Value) -> BTreeSet<&str> {
