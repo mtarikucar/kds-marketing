@@ -1751,7 +1751,29 @@
     "back": "All platforms",
     "signsIn": "You sign in and give access on {{provider}}'s page, then come back here.",
     "entersCredentials": "You enter the account's details; the connection is tried at once.",
-    "setup": "First setup"
+    "setup": "First setup",
+    "edit": {
+      "keep": "Saved (type to change)",
+      "submit": "Save changes and probe",
+      "refused": "The new details could not be verified ({{reason}}); the working connection was kept as it was."
+    },
+    "mcp": {
+      "title": "MCP connection",
+      "endpoint": "Address (MCP)",
+      "token": "Access key"
+    },
+    "own": {
+      "title": "Your own source",
+      "hint": "Any tool, API, database or MCP server",
+      "name": "Name",
+      "nameHint": "E.g. Orders database",
+      "about": "What it is for, how to use it",
+      "aboutHint": "E.g. Finds businesses; ask with a city and a sector.",
+      "endpoint": "Address (MCP, if any)",
+      "module": "Attached to",
+      "noModule": "None for now",
+      "submit": "Add"
+    }
   },
   "oauthCallback": {
     "title": "Account connection",
@@ -6035,6 +6057,26 @@
         "title": "Report the payment",
         "body": "Report the transfer here once you have made it."
       }
+    }
+  },
+  "connections": {
+    "new": "New connection",
+    "detail": "Connection",
+    "rename": "Edit name and description",
+    "descriptionHint": "What it is for, how to use it (the module's agent reads this)",
+    "probe": "Probe",
+    "probeOk": "The connection works.",
+    "probeFailed": "The connection could not be probed.",
+    "remove": "Remove",
+    "verifiedAt": "Last verified {{at}}",
+    "credentials": "Connection details",
+    "saved": "Saved and verified.",
+    "more": "Limits, budget and more",
+    "standing": {
+      "ok": "Working",
+      "attention": "Needs you",
+      "pending": "Waiting",
+      "retired": "Removed"
     }
   }
 }

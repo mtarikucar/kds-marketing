@@ -106,8 +106,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           meta_token, access_token}; a Page or WhatsApp token needs external_id). \
                           IYS attaches to an existing SMS line only (capability_id required), using credential {kind: netgsm_iys, usercode, password, brand_code}; its usercode must match the SMS line and it never replaces SMS credentials. A mailbox takes kind mailbox, smtp_host, smtp_port, imap_host, imap_port, username, password, from_address, tls (implicit or start_tls). The workspace's shop (kind_key shop_mcp) takes {kind: mcp_bearer, endpoint (its https MCP URL), token}; its external id is the endpoint. X, TikTok and LinkedIn connect through OAuth only. The credentials are sealed and probed \
                           at once; they are never shown again, and the ledger notes that you \
-                          entered them. A verified capability keeps its credentials until a \
-                          probe fails (CONFLICT). Returns the capability. [risk: WRITE]",
+                          entered them. To edit a connection, send capability_id with the \
+                          full credential: a secret left empty (\"\") keeps the sealed one; on \
+                          a verified capability the new credentials are probed first and, if \
+                          that fails, nothing changes (VALIDATION, probe_failed). Returns the capability. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: set_credentials_schema,
             run: set_credentials,

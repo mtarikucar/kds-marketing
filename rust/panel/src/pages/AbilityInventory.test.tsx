@@ -7,6 +7,10 @@ import tr from '@/i18n/tr.json';
 import { capabilities, connectorHealth, groups, budgetItems, me, repMe } from '@/test/fixtures';
 import { mockFetch, renderAt } from '@/test/render';
 
+/** A connection's row in the list: a button that opens its panel, named by the connection first. */
+const row = (name: string) => screen.queryByRole('button', { name: new RegExp(`^${name}`) });
+const purpose = () => screen.getByRole('combobox', { name: tr.capabilities.workbench.purposeLabel });
+
 const custom: CapabilityOut = {
   ...capabilities[0],
   capability: {
@@ -37,72 +41,72 @@ const routes = {
 };
 
 describe('extensible ability inventory', () => {
-  it('records a custom ability with its own identifier without inventing an adapter connection', async () => {
+  it('records a source of its own from the one new-connection picker, without inventing an adapter connection', async () => {
     const user = userEvent.setup();
-    const calls = mockFetch({ ...routes, 'POST /api/capabilities': custom });
+    const calls = mockFetch({ ...routes, 'POST /api/capabilities': custom, [`GET /api/capabilities/${custom.capability.id}`]: custom });
     renderAt('/capabilities');
-    await user.click(await screen.findByRole('button', { name: 'Yetenek ekle' }));
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Özel yetenek tanımla/ }));
-    const form = within(await screen.findByRole('dialog'));
-    expect(form.getByRole('heading', { name: 'Özel yetenek tanımla' })).toBeInTheDocument();
-    expect(form.getByText(/Çalıştırma, bu yeteneği kullanabilen bağlı ajan/)).toBeInTheDocument();
-    // Paste exercises the actual form inputs without rendering the entire app once per letter.
-    // This test checks validation and persistence, not individual keyboard events.
-    await user.click(form.getByRole('textbox', { name: /Görünen ad/ }));
+    await user.click(await screen.findByRole('button', { name: tr.connections.new }));
+    await user.click(await screen.findByRole('button', { name: /^Kendi kaynağın/ }));
+    await user.click(screen.getByLabelText(tr.connect.own.name));
     await user.paste('Renk ölçümü');
-    const submit = form.getByRole('button', { name: tr.capabilities.declareDialog.submit });
-    expect(submit).toBeDisabled();
-    await user.click(form.getByRole('textbox', { name: /Yetenek kimliği/ }));
-    await user.paste('invalid.identifier');
-    expect(submit).toBeDisabled();
-    await user.clear(form.getByRole('textbox', { name: /Yetenek kimliği/ }));
-    await user.paste('quality-spectrometer');
-    await user.click(form.getByRole('textbox', { name: /Ne yapabilir/ }));
+    await user.click(screen.getByLabelText(tr.connect.own.about));
     await user.paste('USB ölçüm cihazından renk değerini okur.');
-    await user.click(submit);
+    // With no address nothing asks for a key: the agent holds this one itself.
+    expect(screen.queryByLabelText(tr.connect.mcp.token)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: tr.connect.own.submit }));
     await waitFor(() => expect(calls.filter(call => call.method === 'POST')).toEqual([
       expect.objectContaining({ path: '/api/capabilities', body: {
-        kind_key: 'other', key_detail: 'quality-spectrometer', name: 'Renk ölçümü',
+        kind_key: 'other', key_detail: 'renk-olcumu', name: 'Renk ölçümü',
         description: 'USB ölçüm cihazından renk değerini okur.',
       } }),
     ]));
     expect(calls.some(call => call.path.includes('/connectors/') && call.method !== 'GET')).toBe(false);
+    // Recorded, it opens as itself.
+    expect(await screen.findByRole('heading', { level: 2, name: custom.capability.name })).toBeInTheDocument();
   });
 
   it('filters custom abilities and searches their stable identifier', async () => {
     const user = userEvent.setup();
     mockFetch(routes);
     renderAt('/capabilities');
-    await screen.findByRole('heading', { name: custom.capability.name });
-    await user.click(screen.getByRole('button', { name: 'Özel yetenekler' }));
-    expect(screen.getByRole('heading', { name: custom.capability.name })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Atölye Instagram' })).not.toBeInTheDocument();
+    await waitFor(() => expect(row(custom.capability.name)).toBeInTheDocument());
+    await user.selectOptions(purpose(), 'custom');
+    expect(row(custom.capability.name)).toBeInTheDocument();
+    expect(row('Atölye Instagram')).not.toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: tr.capabilities.workbench.search }), 'workshop-cad');
-    expect(screen.getByRole('heading', { name: custom.capability.name })).toBeInTheDocument();
+    expect(row(custom.capability.name)).toBeInTheDocument();
   });
 
   it('shows shared module usage and ignores removed module bindings', async () => {
     const user = userEvent.setup();
-    mockFetch(routes);
+    mockFetch({ ...routes, [`GET /api/capabilities/${custom.capability.id}`]: custom });
     renderAt('/capabilities');
-    const card = (await screen.findByRole('heading', { name: custom.capability.name })).closest('[data-capability-id]') as HTMLElement;
-    expect(within(card).getByRole('link', { name: 'Ürün geliştirme' })).toHaveAttribute('href', '/modules/engineering');
-    expect(within(card).getByRole('link', { name: 'Kalite kontrol' })).toHaveAttribute('href', '/modules/quality');
+    await waitFor(() => expect(row(custom.capability.name)).toHaveTextContent('Ürün geliştirme, Kalite kontrol'));
     const selector = screen.getByRole('combobox', { name: 'Kullanan modül' });
     expect(within(selector).queryByRole('option', { name: 'Kaldırılmış modül' })).not.toBeInTheDocument();
     await user.selectOptions(selector, 'engineering');
-    expect(screen.queryByRole('heading', { name: 'Atölye Instagram' })).not.toBeInTheDocument();
-    await user.selectOptions(selector, 'unassigned');
-    expect(screen.queryByRole('heading', { name: custom.capability.name })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Atölye Instagram' })).toBeInTheDocument();
+    expect(row('Atölye Instagram')).not.toBeInTheDocument();
+    await user.click(row(custom.capability.name) as HTMLElement);
+    const panel = within(await screen.findByRole('dialog'));
+    expect(await panel.findByRole('link', { name: 'Ürün geliştirme' })).toHaveAttribute('href', '/modules/engineering');
+    expect(panel.getByRole('link', { name: 'Kalite kontrol' })).toHaveAttribute('href', '/modules/quality');
   });
 
-  it('allows read-only discovery while hiding all ability creation controls', async () => {
+  it('unassigned shows only what no installed module uses', async () => {
+    const user = userEvent.setup();
+    mockFetch(routes);
+    renderAt('/capabilities');
+    await waitFor(() => expect(row(custom.capability.name)).toBeInTheDocument());
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Kullanan modül' }), 'unassigned');
+    expect(row(custom.capability.name)).not.toBeInTheDocument();
+    expect(row('Atölye Instagram')).toBeInTheDocument();
+  });
+
+  it('allows read-only discovery while hiding all creation controls', async () => {
     mockFetch({ ...routes, 'GET /api/auth/me': repMe });
     renderAt('/capabilities?goal=custom');
-    expect(await screen.findByRole('heading', { name: custom.capability.name })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Yetenek ekle' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Özel yetenek tanımla' })).not.toBeInTheDocument();
+    await waitFor(() => expect(row(custom.capability.name)).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: tr.connections.new })).not.toBeInTheDocument();
   });
 
   it('brings phones and computer access into the same device view', async () => {
@@ -113,10 +117,10 @@ describe('extensible ability inventory', () => {
     } };
     mockFetch({ ...routes, 'GET /api/capabilities': [...capabilities, computerAccess] });
     renderAt('/capabilities');
-    await user.click(await screen.findByRole('button', { name: 'Yetenek ekle' }));
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Telefon veya cihaz/ }));
-    expect(await screen.findByRole('heading', { name: 'Saha telefonu' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: computerAccess.capability.name })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Atölye Instagram' })).not.toBeInTheDocument();
+    await waitFor(() => expect(row('Saha telefonu')).toBeInTheDocument());
+    await user.selectOptions(purpose(), 'devices');
+    expect(row('Saha telefonu')).toBeInTheDocument();
+    expect(row(computerAccess.capability.name)).toBeInTheDocument();
+    expect(row('Atölye Instagram')).not.toBeInTheDocument();
   });
 });

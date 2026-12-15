@@ -1751,7 +1751,29 @@
     "back": "Tüm platformlar",
     "signsIn": "{{provider}} sayfasında oturum açıp izin verirsin, sonra buraya dönersin.",
     "entersCredentials": "Hesap bilgilerini girersin; bağlantı hemen denenir.",
-    "setup": "İlk kurulum"
+    "setup": "İlk kurulum",
+    "edit": {
+      "keep": "Kayıtlı (değiştirmek için yazın)",
+      "submit": "Değişiklikleri kaydet ve yokla",
+      "refused": "Yeni bilgiler doğrulanamadı ({{reason}}); çalışan bağlantı olduğu gibi korundu."
+    },
+    "mcp": {
+      "title": "MCP bağlantısı",
+      "endpoint": "Adresi (MCP)",
+      "token": "Erişim anahtarı"
+    },
+    "own": {
+      "title": "Kendi kaynağın",
+      "hint": "Herhangi bir araç, API, veritabanı ya da MCP sunucusu",
+      "name": "Adı",
+      "nameHint": "Örn. Sipariş veritabanı",
+      "about": "Ne için, nasıl kullanılır",
+      "aboutHint": "Örn. İşletme arar; şehir ve sektörle sor.",
+      "endpoint": "Adresi (MCP, varsa)",
+      "module": "Bağlandığı modül",
+      "noModule": "Şimdilik hiçbiri",
+      "submit": "Ekle"
+    }
   },
   "oauthCallback": {
     "title": "Hesap bağlantısı",
@@ -6035,6 +6057,26 @@
         "title": "Ödemeyi bildir",
         "body": "Havaleyi yaptıktan sonra buradan bildirirsin."
       }
+    }
+  },
+  "connections": {
+    "new": "Yeni bağlantı",
+    "detail": "Bağlantı",
+    "rename": "Adı ve açıklamayı düzenle",
+    "descriptionHint": "Ne için, nasıl kullanılır (modülün ajanı bunu okur)",
+    "probe": "Yokla",
+    "probeOk": "Bağlantı çalışıyor.",
+    "probeFailed": "Bağlantı yoklanamadı.",
+    "remove": "Kaldır",
+    "verifiedAt": "Son doğrulama {{at}}",
+    "credentials": "Bağlantı bilgileri",
+    "saved": "Kaydedildi ve doğrulandı.",
+    "more": "Sınırlar, bütçe ve diğerleri",
+    "standing": {
+      "ok": "Çalışıyor",
+      "attention": "İlgilen",
+      "pending": "Bekliyor",
+      "retired": "Kaldırıldı"
     }
   }
 }

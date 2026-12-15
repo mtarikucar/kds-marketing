@@ -141,6 +141,7 @@ function answers() {
     'GET /api/budget/items': budgetItems,
     'GET /api/connectors/health': connectorHealth,
     'GET /api/connectors/hooks': hooks,
+    ...Object.fromEntries([capabilities[0], online, plain, unlisted, silent, never].map((c) => [`GET /api/capabilities/${c.capability.id}`, c])),
     [`GET /api/devices/${ONLINE_ID}/commands`]: [],
     [`GET /api/devices/${PLAIN_ID}/commands`]: [],
     [`GET /api/devices/${UNLISTED_ID}/commands`]: [],
@@ -148,25 +149,31 @@ function answers() {
   };
 }
 
-/** The card of the capability named `name`. */
+/**
+ * Opens the connection named `name` from the list: its own panel, the same one the canvas shows.
+ * An open panel is closed first, as a person would.
+ */
 async function cardOf(name: string): Promise<HTMLElement> {
-  return (await screen.findByRole('heading', { name })).closest('[data-capability-id]') as HTMLElement;
+  if (screen.queryByRole('dialog')) {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  }
+  const row = await screen.findByRole('button', { name: new RegExp(`^${name.replace(/[()]/g, '\\$&')}`) });
+  fireEvent.click(row);
+  const dialog = await screen.findByRole('dialog');
+  await within(dialog).findByRole('heading', { level: 2, name });
+  return dialog;
 }
 
-/** Use the device purpose even before the first capability exists. */
+/** Narrow the list to devices (before the first connection there is no list to narrow). */
 async function selectDevices(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: tr.capabilities.workbench.goals.devices.label }));
-  const add = screen.queryByRole('button', { name: new RegExp(`^${tr.capabilities.workbench.addForPurpose}`) });
-  if (add && add.getAttribute('aria-expanded') !== 'true') await user.click(add);
-  const pair = screen.queryByRole('button', { name: tr.capabilities.workbench.pairDevice });
-  if (pair) await user.click(pair);
+  const purpose = screen.queryByRole('combobox', { name: tr.capabilities.workbench.purposeLabel });
+  if (purpose) await user.selectOptions(purpose, 'devices');
 }
 
-/** Open the named capability's details without folding an already-open phone panel. */
-async function panelOf(name: string, user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
+/** The phone panel of the named connection. */
+async function panelOf(name: string, _user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
   const card = await cardOf(name);
-  const details = within(card).queryByRole('button', { name: tr.capabilities.workbench.showDetails });
-  if (details) await user.click(details);
   return within(card).getByRole('group', { name: tr.capabilities.phone.title });
 }
 
@@ -204,8 +211,6 @@ describe('PhoneCard', () => {
     const lapsed = row(await panelOf('Redmi Note (R58M00000YY)', user), tr.capabilities.phone.status);
     expect(lapsed.startsWith(`${tr.capabilities.phone.states.stale} · `)).toBe(true);
     expect(tr.capabilities.phone.states.stale.startsWith(tr.status.capability.stale)).toBe(true);
-    const badge = (await cardOf('Redmi Note (R58M00000YY)')).querySelector('[data-capability-status]');
-    expect(badge).toHaveTextContent(tr.status.capability.stale);
     // Unreachable (by its silence, or marked so by hand), and how long ago it was last seen.
     const gone = row(await panelOf('Tablet (R58M00000WW)', user), tr.capabilities.phone.status);
     expect(gone).toBe(`${tr.status.capability.unreachable} · ${seen(formatRelative(seconds(2 * 3600), 'tr'))}`);
@@ -214,11 +219,11 @@ describe('PhoneCard', () => {
     expect(within(declared).getByText(tr.capabilities.phone.never)).toBeInTheDocument();
     // Only its bridge's registrations verify a phone, and no verification age applies.
     const card = await cardOf('Galaxy A52 (R58M00000XX)');
+    await user.click(within(card).getByRole('button', { name: new RegExp(tr.connections.more) }));
     expect(within(card).queryByRole('button', { name: tr.capabilities.actions.verify })).toBeNull();
     expect(within(card).queryByText(i18n.t('capabilities.policy.verifyAge', { days: 30 }))).toBeNull();
     // Another kind has no phone panel.
     const other = await cardOf('Atölye Instagram');
-    await user.click(within(other).getByRole('button', { name: tr.capabilities.workbench.showDetails }));
     expect(within(other).queryByRole('group', { name: tr.capabilities.phone.title })).toBeNull();
   });
 
@@ -257,9 +262,7 @@ describe('PhoneCard', () => {
     });
     renderAt('/capabilities');
     await screen.findByRole('heading', { name: 'İlk yeteneğinizi ekleyin' });
-    // Pairing is offered on the Devices tab.
-    expect(screen.queryByRole('button', { name: tr.capabilities.phone.pair.open })).toBeNull();
-    await selectDevices(user);
+    // Pairing is right there in the empty list.
     await user.click(await screen.findByRole('button', { name: tr.capabilities.phone.pair.open }));
     const dialog = await screen.findByRole('dialog');
     const name = within(dialog).getByRole('textbox', { name: new RegExp(`^${tr.fields.name}`) });
@@ -310,8 +313,8 @@ describe('PhoneCard', () => {
     for (const who of [me, bridgeOnlyMe, repMe]) {
       mockFetch({ ...answers(), 'GET /api/auth/me': who, 'GET /api/capabilities': [] });
       const { unmount } = renderAt('/capabilities');
-      await selectDevices(user);
       await screen.findByRole('heading', { name: 'İlk yeteneğinizi ekleyin' });
+      await selectDevices(user);
       expect(screen.queryByRole('button', { name: tr.capabilities.phone.pair.open })).toBeNull();
       unmount();
     }
@@ -322,9 +325,10 @@ describe('PhoneCard', () => {
     const who = { ...deviceMe, memberships: deviceMe.memberships.map(m => ({ ...m, permissions: m.permissions.filter(p => p !== 'capabilities.manage') })) };
     mockFetch({ ...answers(), 'GET /api/auth/me': who, 'GET /api/capabilities': [] });
     renderAt('/capabilities');
+    await screen.findByRole('heading', { name: 'İlk yeteneğinizi ekleyin' });
     await selectDevices(user);
     expect(await screen.findByRole('button', { name: tr.capabilities.phone.pair.open })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: tr.capabilities.declare })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: tr.connections.new })).not.toBeInTheDocument();
   });
 
   it('command_log_expands_args', async () => {
@@ -408,39 +412,34 @@ describe('PhoneCard', () => {
     expect(calls.some((c) => c.path.startsWith('/api/devices/'))).toBe(false);
   });
 
-  it('refreshes the phones and their logs every 15 seconds while the Devices tab is shown', async () => {
+  it('follows an open phone and its log every 15 seconds, and stops once it is closed', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       const calls = mockFetch(answers());
       renderAt('/capabilities');
-      await panelOf('Galaxy A52 (R58M00000XX)', user);
-      const count = (path: string, search?: string) =>
-        calls.filter((c) => c.method === 'GET' && c.path === path && (search === undefined || c.search === search))
-          .length;
+      const count = (path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
+      const ONE = `/api/capabilities/${ONLINE_ID}`;
       const LOG = `/api/devices/${ONLINE_ID}/commands`;
-      // Every kind at once: read once, never again on its own.
-      const [all, logs] = [count('/api/capabilities'), count(LOG)];
+      await screen.findByRole('button', { name: /^Galaxy A52/ });
+      // Every kind at once: the list is read once, never again on its own.
+      const all = count('/api/capabilities');
       await vi.advanceTimersByTimeAsync(16_000);
-      expect([count('/api/capabilities'), count(LOG)]).toEqual([all, logs]);
+      expect(count('/api/capabilities')).toBe(all);
 
-      // The Devices tab: the phones and each log, every heartbeat (15 s).
-      await selectDevices(user);
+      // An open phone: its heartbeat and its log, every 15 s.
       await panelOf('Galaxy A52 (R58M00000XX)', user);
-      const phones = count('/api/capabilities', '?group=device');
-      const logged = count(LOG);
+      const [one, logged] = [count(ONE), count(LOG)];
       await vi.advanceTimersByTimeAsync(15_000);
-      await waitFor(() => expect(count('/api/capabilities', '?group=device')).toBe(phones + 1));
+      await waitFor(() => expect(count(ONE)).toBe(one + 1));
       await waitFor(() => expect(count(LOG)).toBeGreaterThan(logged));
-      await vi.advanceTimersByTimeAsync(15_000);
-      await waitFor(() => expect(count('/api/capabilities', '?group=device')).toBe(phones + 2));
 
-      // Back to every kind: the refresh stops.
-      await user.click(screen.getByRole('button', { name: 'Tüm yetenekler' }));
-      await panelOf('Galaxy A52 (R58M00000XX)', user);
-      const [still, stillLogged] = [count('/api/capabilities', '?group=device'), count(LOG)];
+      // Closed: the refresh stops.
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      const [still, stillLogged] = [count(ONE), count(LOG)];
       await vi.advanceTimersByTimeAsync(31_000);
-      expect([count('/api/capabilities', '?group=device'), count(LOG)]).toEqual([still, stillLogged]);
+      expect([count(ONE), count(LOG)]).toEqual([still, stillLogged]);
     } finally {
       vi.useRealTimers();
     }
@@ -554,7 +553,8 @@ describe('PhoneCard', () => {
       mockFetch(working);
       renderAt('/capabilities');
       await selectDevices(user);
-      const log = await within(await panelOf('Galaxy A52 (R58M00000XX)', user)).findByRole('list', {
+      const phonePanel = await panelOf('Galaxy A52 (R58M00000XX)', user);
+      const log = await within(phonePanel).findByRole('list', {
         name: tr.capabilities.phone.log.title,
       });
       await user.click(within(log).getByRole('button', { expanded: false }));
@@ -565,6 +565,7 @@ describe('PhoneCard', () => {
       mockFetch({
         ...working,
         'GET /api/capabilities': down,
+        [`GET /api/capabilities/${ONLINE_ID}`]: down,
         [`GET /api/devices/${ONLINE_ID}/commands`]: down,
       });
       await vi.advanceTimersByTimeAsync(15_000);
@@ -574,7 +575,7 @@ describe('PhoneCard', () => {
         .queryAllByRole('alert')
         .filter((el) => within(el).queryByRole('button', { name: tr.common.retry }));
       expect(errorViews).toHaveLength(0);
-      expect(await panelOf('Galaxy A52 (R58M00000XX)', user)).toBeInTheDocument();
+      expect(phonePanel).toBeInTheDocument();
       expect(within(log).getByRole('button', { expanded: true })).toBeInTheDocument();
       expect(within(log).getByText(/"x": 540/)).toBeInTheDocument();
 

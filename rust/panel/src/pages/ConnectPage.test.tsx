@@ -55,7 +55,8 @@ it('marks the platforms already connected, and sends one that needs it to its re
   const ads=within(picker).getByRole('button',{name:tr.capabilities.kinds.meta_ads});
   expect(ads).toHaveAccessibleDescription(new RegExp(tr.connect.state.attention));
   await user.click(ads);
-  expect(await screen.findByText(i18n.t('connect.forCapability',{name:'Reklam hesabı'}),{exact:false})).toBeInTheDocument();
+  // The one that needs reconnecting opens as that connection, where it is renewed.
+  expect(await screen.findByRole('heading',{level:2,name:'Reklam hesabı'})).toBeInTheDocument();
 });
 
 describe('ConnectPage', () => {
@@ -101,7 +102,7 @@ describe('ConnectPage', () => {
 
   it('enters NetGSM credentials, never shows the password again, and shows the probe outcome', async () => {
     const user = userEvent.setup();
-    const calls = mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/credentials': smsLine });
+    const calls = mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/credentials': smsLine, [`GET /api/capabilities/${SMS_LINE_ID}`]: smsLine });
     const { client } = renderAt('/connect');
     await screen.findByRole('heading', { level: 1, name: tr.connect.title });
     await user.click(within(providerSection(tr.connect.providers.netgsm)).getByRole('button', { name: 'SMS hattı' }));
@@ -114,7 +115,9 @@ describe('ConnectPage', () => {
     await user.type(screen.getByLabelText(tr.connect.credentials.msgheader), 'ALFA');
     await user.click(screen.getByRole('button', { name: tr.connect.credentials.submit }));
 
-    expect(await screen.findByText(tr.connect.result.verified)).toBeInTheDocument();
+    // Saved, the new connection opens as itself: the same panel every saved connection has.
+    expect(await screen.findByRole('heading', { level: 2, name: 'Kampanya hattı' })).toBeInTheDocument();
+    expect(screen.getByText(tr.connections.standing.ok)).toBeInTheDocument();
     const sent = calls.find((c) => c.method === 'POST');
     expect(sent?.path).toBe('/api/connectors/credentials');
     expect(sent?.body).toEqual({
@@ -126,7 +129,6 @@ describe('ConnectPage', () => {
     expect(document.body.innerHTML).not.toContain('gizli-parola-1');
     const cached = JSON.stringify(client.getQueryCache().getAll().map((q) => q.state.data));
     expect(cached).not.toContain('gizli-parola-1');
-    expect(screen.getByRole('link', { name: tr.connect.result.toCapabilities })).toHaveAttribute('href', '/capabilities');
   });
 
   it("shows a failed probe in the panel's words", async () => {
@@ -144,7 +146,7 @@ describe('ConnectPage', () => {
       },
       effective_status: 'unreachable' as const,
     };
-    mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/credentials': failed });
+    mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/credentials': failed, [`GET /api/capabilities/${SMS_LINE_ID}`]: failed });
     renderAt('/connect?kind=netgsm_pbx');
     await user.type(await screen.findByLabelText(tr.connect.credentials.name), 'Santral');
     await user.type(screen.getByLabelText(tr.connect.credentials.username), 'santral-kullanici');
@@ -173,7 +175,7 @@ describe('ConnectPage', () => {
       },
       effective_status: 'unreachable' as const,
     };
-    mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/credentials': failed });
+    mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/credentials': failed, [`GET /api/capabilities/${SMS_LINE_ID}`]: failed });
     renderAt('/connect?kind=netgsm_pbx');
     await user.type(await screen.findByLabelText(tr.connect.credentials.name), 'Santral');
     await user.type(screen.getByLabelText(tr.connect.credentials.username), 'santral-kullanici');
@@ -202,18 +204,18 @@ describe('ConnectPage', () => {
       'POST /api/connectors/credentials': smsLine,
     });
     renderAt(`/connect?capability=${SMS_LINE_ID}`);
-    expect(await screen.findByText(i18n.t('connect.forCapability', { name: 'Kampanya hattı' }))).toBeInTheDocument();
+    // The old address opens that connection's own panel, where its credentials are entered.
+    expect(await screen.findByRole('heading', { level: 2, name: 'Kampanya hattı' })).toBeInTheDocument();
     // The kind is the capability's; no name is asked for.
     expect(screen.queryByLabelText(tr.connect.credentials.name)).not.toBeInTheDocument();
     await user.type(screen.getByLabelText(tr.connect.credentials.usercode), '8508001234');
     await user.type(screen.getByLabelText(tr.connect.credentials.password), 'gizli-parola-3');
     await user.type(screen.getByLabelText(tr.connect.credentials.msgheader), 'ALFA');
     await user.click(screen.getByRole('button', { name: tr.connect.credentials.submit }));
-    await screen.findByText(tr.connect.result.verified);
-    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
       capability_id: SMS_LINE_ID,
       credential: { kind: 'netgsm_sms', usercode: '8508001234', password: 'gizli-parola-3', msgheader: 'ALFA' },
-    });
+    }));
   });
 
   it('signs a declared page that names its account in for that capability', async () => {
@@ -296,7 +298,7 @@ describe('ConnectPage', () => {
  it('connects a TLS mailbox and clears its password after probing', async () => {
     const user = userEvent.setup();
     const mailbox = { ...smsLine, capability: { ...smsLine.capability, kind_key: 'mailbox', name: 'Support' } };
-    const calls = mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/credentials': mailbox });
+    const calls = mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/credentials': mailbox, [`GET /api/capabilities/${SMS_LINE_ID}`]: mailbox });
     const { client } = renderAt('/connect?kind=mailbox');
     await screen.findByText(tr.connect.mail.title);
     for (const [label, value] of [
@@ -308,7 +310,7 @@ describe('ConnectPage', () => {
     expect(screen.getByLabelText(tr.connect.mail.password)).toHaveClass('secret-masked');
     await user.selectOptions(screen.getByLabelText(tr.connect.mail.tls), 'start_tls');
     await user.click(screen.getByRole('button', { name: tr.connect.credentials.submit }));
-    expect(await screen.findByText(tr.connect.result.verified)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Support' })).toBeInTheDocument();
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ kind_key: 'mailbox', name: 'Support', credential: {
       kind: 'mailbox', smtp_host: 'smtp.example.com', smtp_port: 587, imap_host: 'imap.example.com', imap_port: 143,
       username: 'support@example.com', password: 'private-mail-password', from_address: 'support@example.com', tls: 'start_tls',
@@ -445,7 +447,11 @@ it('reconnect_is_visible_and_says_alone_what_to_do',async()=>{
   // Asked to reconnect: no expiry beside it, and never the raw instant.
   expect(screen.queryByText(/2026-10-24T12:00:00Z/)).not.toBeInTheDocument();
   expect(document.querySelector('[data-renewal]')).toBeNull();
-  // Provider-app setup is operator material, folded away until opened.
+});
+
+it('keeps provider-app setup folded away under the platforms until opened',async()=>{
+  mockFetch({'GET /api/auth/me':me,'GET /api/connectors/hooks':{meta:{url:'https://public.jeeta.test/jeeta/hooks/meta',verify_token_hint:'operator'},netgsm:[]}});
+  renderAt('/connect');
   fireEvent.click(await screen.findByRole('button',{name:new RegExp(tr.providerSetup.title)}));
   expect(await screen.findByDisplayValue('https://public.jeeta.test/jeeta/oauth/callback/meta')).toBeInTheDocument();
   expect(screen.getByDisplayValue('https://public.jeeta.test/jeeta/hooks/meta')).toBeInTheDocument();
@@ -453,7 +459,8 @@ it('reconnect_is_visible_and_says_alone_what_to_do',async()=>{
 
 it('shows access metadata on the freshly connected result as well as on revisit',async()=>{
   const user=userEvent.setup();
-  mockFetch({'GET /api/auth/me':me,'POST /api/connectors/credentials':{...smsLine,capability:{...smsLine.capability,connector_public:{reconnect_required:true,access:{expires_at:'2026-10-24T12:00:00Z'}}}}});
+  const fresh={...smsLine,capability:{...smsLine.capability,connector_public:{reconnect_required:true,access:{expires_at:'2026-10-24T12:00:00Z'}}}};
+  mockFetch({'GET /api/auth/me':me,'POST /api/connectors/credentials':fresh,[`GET /api/capabilities/${SMS_LINE_ID}`]:fresh});
   renderAt('/connect?kind=sms_line');
   await user.type(await screen.findByLabelText(tr.connect.credentials.name),'SMS');
   await user.type(screen.getByLabelText(tr.connect.credentials.usercode),'8508001234');
@@ -590,6 +597,7 @@ it('enter_submits_netgsm_form', async () => {
   const calls = mockFetch({
     'GET /api/auth/me': me,
     'POST /api/connectors/credentials': delayed(50, smsLine),
+    [`GET /api/capabilities/${SMS_LINE_ID}`]: smsLine,
   });
   renderAt('/connect?kind=sms_line');
   await user.type(await screen.findByLabelText(tr.connect.credentials.name), 'Kampanya hattı');
@@ -599,7 +607,7 @@ it('enter_submits_netgsm_form', async () => {
   await user.type(screen.getByLabelText(tr.connect.credentials.password), 'gizli-parola-6');
   // A second Enter while the first submission is in flight sends nothing more.
   await user.type(screen.getByLabelText(tr.connect.credentials.msgheader), 'ALFA{Enter}{Enter}');
-  expect(await screen.findByText(tr.connect.result.verified)).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 2, name: 'Kampanya hattı' })).toBeInTheDocument();
   const posts = calls.filter((c) => c.method === 'POST');
   expect(posts).toHaveLength(1);
   expect(posts[0].body).toEqual({
