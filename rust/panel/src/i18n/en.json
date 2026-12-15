@@ -5928,22 +5928,6 @@
         "body": "Click a call to see its summary and outcome."
       }
     },
-    "modules": {
-      "name": "Add module",
-      "purpose": "Add new kinds of work to your workspace.",
-      "tabs": {
-        "title": "Discover and added",
-        "body": "Modules you can add and the ones you added are on separate tabs."
-      },
-      "search": {
-        "title": "Search",
-        "body": "Find the work you need by its name."
-      },
-      "grid": {
-        "title": "Modules",
-        "body": "Add a module, or open one you added to edit it."
-      }
-    },
     "module": {
       "head": {
         "body": "What this module is for is written here."

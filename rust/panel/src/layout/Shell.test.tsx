@@ -103,7 +103,7 @@ describe('Shell', () => {
     const nav = (await screen.findAllByRole('navigation', { name: tr.nav.label }))[0];
     expect(within(nav).queryByRole('link', { name: tr.nav.inbox })).not.toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: tr.nav.knowledge })).toBeInTheDocument();
-    expect(within(nav).getByRole('link', { name: 'Modül ekle' })).toHaveAttribute('href', '/modules');
+    expect(within(nav).getByRole('link', { name: 'Modül ekle' })).toHaveAttribute('href', '/?add=module');
     expect(within(nav).queryByRole('link', { name: tr.nav.studio })).not.toBeInTheDocument();
   });
 
@@ -166,7 +166,7 @@ it('orders core, installed modules including inbox, then management without remo
   await within(nav).findByRole('link', { name: tr.nav.inbox });
   await userEvent.click(within(nav).getByText('Yönetim'));
   expect(within(nav).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([
-    '/', '/knowledge', '/inbox', '/content', '/social', '/ads', '/materials', '/prospects', '/outreach', '/calls', '/modules',
+    '/', '/knowledge', '/inbox', '/content', '/social', '/ads', '/materials', '/prospects', '/outreach', '/calls', '/?add=module',
     '/budget', '/users', '/capabilities', '/agents',
   ]);
   expect(within(nav).queryByText('İş takibi')).not.toBeInTheDocument();

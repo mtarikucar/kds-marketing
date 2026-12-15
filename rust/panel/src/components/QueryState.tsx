@@ -10,7 +10,7 @@ import { errorMessage } from '@/lib/errors';
  * (a frame exists once one card has text) or the billing page can.
  */
 const GATES = {
-  MODULE_NOT_INSTALLED: { body: 'gates.moduleBody', link: 'gates.moduleLink', to: '/modules' },
+  MODULE_NOT_INSTALLED: { body: 'gates.moduleBody', link: 'gates.moduleLink', to: '/?add=module' },
   STRATEGY_REQUIRED: { body: 'gates.knowledgeBody', link: 'gates.knowledgeLink', to: '/knowledge' },
   CAPABILITY_REQUIRED: { body: 'gates.capabilityBody', link: 'gates.capabilityLink', to: '/connect' },
   WORKSPACE_INACTIVE: { body: 'gates.inactiveBody', link: 'gates.inactiveLink', to: '/billing' },

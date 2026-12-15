@@ -8,7 +8,7 @@ import {
   Settings2, Sparkles, Spline, Undo2, Unplug, UserSearch, X, type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { wireFlow, saveFlowCanvas, type FlowEdge, type FlowNode, type FlowSource, type FlowWant, type FlowWorker, type GraphOut, type WireInput } from '@/api/flow';
 import { installModule, removeModule } from '@/api/modules';
 import { ApiError } from '@/api/client';
@@ -19,7 +19,7 @@ import { Badge, Button, Input, cn } from '@/components/ui';
 import { kindLabel } from '@/lib/capabilities';
 import { PROVIDER_KINDS, isConnectable } from '@/lib/connectors';
 import { flowKey, useFlowGraph, useKindWords } from '@/lib/flow';
-import { modulePath, moduleSettingsPath, modulesKey } from '@/lib/modules';
+import { PAGELESS_MODULES, modulePath, moduleSettingsPath, moduleVisibleTo, modulesKey, useModules } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
 import { ConnectionDetail } from '@/pages/connections/ConnectionDetail';
 import { NewConnection } from '@/pages/connections/NewConnection';
@@ -97,7 +97,7 @@ function everyWords(minutes: number, tr: boolean) {
 }
 
 type Pick = { node: string } | { edge: string } | { source: string } | { want: string } | { group: string } | { worker: string } | null;
-type Panel = 'state' | 'addSource' | 'mcp' | null;
+type Panel = 'state' | 'addSource' | 'addModule' | null;
 interface View { x: number; y: number; k: number }
 /** One step a person can take back: a change of the arrangement, or a link put on or taken off. */
 type Step = { doc: CanvasDoc; after: CanvasDoc } | { wire: WireInput; back: WireInput };
@@ -153,7 +153,12 @@ export function FlowPage() {
   const client = useQueryClient();
   const [pick, setPick] = useState<Pick>(null);
   const [sel, setSel] = useState<string[]>([]);
-  const [panel, setPanel] = useState<Panel>(null);
+  // `?add=module` (the old "Modül ekle" page's links) opens the module catalog on the map.
+  const [params, setParams] = useSearchParams();
+  const [panel, setPanel] = useState<Panel>(params.get('add') === 'module' ? 'addModule' : null);
+  useEffect(() => { if (params.has('add')) setParams((p) => { const n = new URLSearchParams(p); n.delete('add'); return n; }, { replace: true }); }, [params, setParams]);
+  const registry = useModules();
+  const [moduleSearch, setModuleSearch] = useState('');
   const [showAll, setShowAll] = useState(false);
   const [linking, setLinking] = useState<false | { from: string | null }>(false);
   const [askKind, setAskKind] = useState<{ from: string; to: string; kinds: string[] } | null>(null);
@@ -165,7 +170,7 @@ export function FlowPage() {
   const [menu, setMenu] = useState<Menu | null>(null);
   // A source added from a module: only what that module can use is offered.
   const [scope, setScope] = useState<string | null>(null);
-  useEffect(() => { if (panel !== 'addSource' && panel !== 'mcp') setScope(null); }, [panel]);
+  useEffect(() => { if (panel !== 'addSource') setScope(null); }, [panel]);
   const [marquee, setMarquee] = useState<{ a: Point; b: Point } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const sideOpenRef = useRef(false);
@@ -775,6 +780,22 @@ export function FlowPage() {
   </> : panel === 'addSource' ? <>
     <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('addSource')}</h2>{closeButton}</div>
     <NewConnection key="add" compact modules={installedModules} module={scope} onOpen={openSource} onDone={connected} />
+  </> : panel === 'addModule' ? <>
+    <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('addModule')}</h2>{closeButton}</div>
+    <Input aria-label={copy('searchModules')} placeholder={copy('searchModules')} value={moduleSearch} onChange={e => setModuleSearch(e.target.value)} />
+    <ErrorCallout error={install.error} />
+    <QueryState query={registry}>{(() => {
+      const installedIds = new Set((registry.data?.modules ?? []).filter(m => m.installed).map(m => m.blueprint.id));
+      const needle = moduleSearch.trim().toLocaleLowerCase();
+      const offered = (registry.data?.catalog ?? []).filter(b => !installedIds.has(b.id) && moduleVisibleTo(b, session.data) && !PAGELESS_MODULES.includes(b.id)
+        && `${b.name} ${b.description}`.toLocaleLowerCase().includes(needle));
+      return offered.length === 0 ? <p className="text-sm text-muted-foreground">{copy('noModules')}</p>
+        : <ul aria-label={copy('addModule')} className="flex flex-col gap-2">{offered.map(b => <li key={b.id} className="flex items-start gap-3 rounded-lg border border-border p-3">
+          <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{b.name}</span>{b.description && <span className="mt-0.5 line-clamp-2 block text-caption text-muted-foreground">{b.description}</span>}</span>
+          {manage && <Button size="sm" variant="outline" loading={install.isPending && install.variables === b.id} disabled={install.isPending}
+            onClick={() => install.mutate(b.id, { onSuccess: () => { setPanel(null); setPick({ node: b.id }); } })}><Plus className="h-4 w-4" aria-hidden="true" />{copy('install')}</Button>}
+        </li>)}</ul>;
+    })()}</QueryState>
   </> : panel === 'state' ? <>
     <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold">{copy('stateButton')}</h2>{closeButton}</div>
     {cuts.length > 0 && <div className="flex flex-col gap-2">
@@ -1062,6 +1083,7 @@ export function FlowPage() {
           {manage && <IconButton label={linking ? copy('linkingDone') : copy('linkStart')} pressed={!!linking} onClick={() => (linking ? stopLink() : startLink(null))}><Link2 className="h-5 w-5" aria-hidden="true" /></IconButton>}
           <IconButton label={copy('group')} disabled={sel.length === 0} onClick={groupSel}><Group className="h-5 w-5" aria-hidden="true" /></IconButton>
           <IconButton label={doc.route === 'square' ? copy('lineStraight') : copy('lineSquare')} pressed={doc.route === 'square'} onClick={toggleRoute}>{doc.route === 'square' ? <Route className="h-5 w-5" aria-hidden="true" /> : <Spline className="h-5 w-5" aria-hidden="true" />}</IconButton>
+          {manage && <IconButton label={copy('addModule')} pressed={panel === 'addModule'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'addModule' ? null : 'addModule')); }}><Plus className="h-5 w-5" aria-hidden="true" /></IconButton>}
           {manage && <IconButton label={copy('addSource')} pressed={panel === 'addSource'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'addSource' ? null : 'addSource')); }}><Plug className="h-5 w-5" aria-hidden="true" /></IconButton>}
           <IconButton label={showAll ? copy('hideOthers') : copy('showOthers')} pressed={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}</IconButton>
           <IconButton label={copy('stateButton')} pressed={panel === 'state'} badge={problems} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'state' ? null : 'state')); }}><Activity className="h-5 w-5" aria-hidden="true" /></IconButton>

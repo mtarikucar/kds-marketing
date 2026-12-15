@@ -92,7 +92,7 @@ export function StudioError({ error, onRetry }: { error: unknown; onRetry?: () =
   const code = isApiError(error) ? error.code : '';
   if (isApiError(error) && code === 'MODULE_NOT_INSTALLED') return <div role="alert" className="space-y-2 rounded-md bg-danger-subtle p-3 text-sm">
     <p>{t('errors.MODULE_NOT_INSTALLED')}</p>
-    <Link className="underline" to={typeof error.details.module === 'string' ? `/modules/${encodeURIComponent(error.details.module)}` : '/modules'}>{t('gates.moduleLink')}</Link>
+    <Link className="underline" to={typeof error.details.module === 'string' ? `/modules/${encodeURIComponent(error.details.module)}` : '/?add=module'}>{t('gates.moduleLink')}</Link>
   </div>;
   const reason = isApiError(error) ? String(error.details.reason ?? error.message) : '';
   const key: StudioKey =
