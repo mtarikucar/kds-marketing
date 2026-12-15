@@ -170,7 +170,7 @@ async fn ask(
 
 /// Waits until the key of `config` is paired, starting a pairing (and showing its code) whenever
 /// none waits. Answers [`Paired::Revoked`] for a key Jeeta revoked. Never gives up on a server
-/// that does not answer: it asks again after [`RETRY`].
+/// that does not answer: it asks again after `RETRY`.
 pub async fn wait_until_paired(config: &Config, code_path: &Path) -> Paired {
     let http = reqwest::Client::builder()
         .user_agent(concat!("jeeta-device-bridge/", env!("CARGO_PKG_VERSION")))
