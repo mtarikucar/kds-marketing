@@ -77,9 +77,11 @@ use serde_json::{Value, json};
 /// The MCP revision spoken, sent in `initialize` and in every request's `MCP-Protocol-Version`.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
 /// The most bytes read of one answer.
-pub const BODY_CAP: usize = 256 * 1024;
+pub const BODY_CAP: usize = 2 * 1024 * 1024;
 /// How long the whole sequence of one operation may take.
 pub const TIMEOUT: Duration = Duration::from_secs(15);
+/// How long one call of a module's attached source may take (a crawl, a search, a render).
+pub const TOOL_TIMEOUT: Duration = Duration::from_secs(120);
 /// The tool the probe looks for when the capability names no order tool.
 const DEFAULT_ORDER_TOOL: &str = "call_api_operation";
 /// The longest session id kept.
@@ -419,6 +421,21 @@ impl ShopClient for McpClient {
         endpoint: &Url,
         cred: &Credential,
     ) -> Result<Vec<String>, ShopError> {
+        Ok(self
+            .describe_tools(ws, endpoint, cred)
+            .await?
+            .iter()
+            .filter_map(|t| t.get("name").and_then(Value::as_str))
+            .map(str::to_owned)
+            .collect())
+    }
+
+    async fn describe_tools(
+        &self,
+        ws: WorkspaceId,
+        endpoint: &Url,
+        cred: &Credential,
+    ) -> Result<Vec<Value>, ShopError> {
         let Some(token) = bearer(cred) else {
             return Err(ShopError::Auth);
         };
@@ -443,8 +460,8 @@ impl ShopClient for McpClient {
         };
         Ok(tools
             .iter()
-            .filter_map(|t| t.get("name").and_then(Value::as_str))
-            .map(str::to_owned)
+            .filter(|t| t.get("name").and_then(Value::as_str).is_some())
+            .cloned()
             .collect())
     }
 

@@ -239,23 +239,49 @@ describe('the home canvas', () => {
     expect(screen.getAllByRole('button', { name: /Instagram|Facebook/ }).length).toBeGreaterThanOrEqual(2);
   });
 
-  it('connects an MCP server of the workspace’s own as a source', async () => {
+  it('adds a source Jeeta reaches and attaches it to a module', async () => {
     const calls = mockFetch({
       'GET /api/auth/me': activeMe,
       'GET /api/workspace/modules': coreModules,
       'GET /api/flow': graph,
       'POST /api/connectors/credentials': { capability: { id: 'c9', kind_key: 'tool_mcp', name: 'Sipariş veritabanı' }, effective_status: 'verified' },
+      'PATCH /api/capabilities/c9': { capability: { id: 'c9' }, verification_reset: false },
+      'POST /api/flow/wires': graph,
     });
     renderAt('/');
     await screen.findByRole('group', { name: 'Modül haritası' });
-    await userEvent.click(screen.getByRole('button', { name: 'MCP bağla' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Kendi kaynağın' }));
     await userEvent.type(screen.getByLabelText('Adı'), 'Sipariş veritabanı');
-    await userEvent.type(screen.getByLabelText('Adresi (https)'), 'https://db.example.com/mcp');
-    await userEvent.type(screen.getByLabelText('Erişim anahtarı (token)'), 'secret');
+    await userEvent.type(screen.getByLabelText('Ne için, nasıl kullanılır'), 'Siparişleri okur.');
+    await userEvent.type(screen.getByLabelText('Adresi (MCP, varsa)'), 'https://db.example.com/mcp');
+    await userEvent.type(screen.getByLabelText('Erişim anahtarı'), 'secret');
+    await userEvent.selectOptions(screen.getByLabelText('Bağlandığı modül'), 'ads');
     const form = screen.getByLabelText('Adı').closest('form') as HTMLElement;
-    await userEvent.click(within(form).getByRole('button', { name: 'Bağla' }));
-    await waitFor(() => expect(calls.find((c) => c.path === '/api/connectors/credentials')?.body).toEqual({
+    await userEvent.click(within(form).getByRole('button', { name: 'Ekle' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/flow/wires')?.body).toEqual({ from: 'src:c9', to: 'ads', connected: true }));
+    expect(calls.find((c) => c.path === '/api/connectors/credentials')?.body).toEqual({
       kind_key: 'tool_mcp', name: 'Sipariş veritabanı', credential: { kind: 'mcp_bearer', endpoint: 'https://db.example.com/mcp', token: 'secret' },
-    }));
+    });
+    expect(calls.find((c) => c.path === '/api/capabilities/c9')?.body).toEqual({ description: 'Siparişleri okur.' });
+  });
+
+  it('adds a source the agent holds itself, with no address', async () => {
+    const calls = mockFetch({
+      'GET /api/auth/me': activeMe,
+      'GET /api/workspace/modules': coreModules,
+      'GET /api/flow': graph,
+      'POST /api/capabilities': { capability: { id: 'c8', kind_key: 'other', name: 'Şehir rehberi' }, effective_status: 'declared' },
+      'POST /api/flow/wires': graph,
+    });
+    renderAt('/');
+    await screen.findByRole('group', { name: 'Modül haritası' });
+    await userEvent.click(screen.getByRole('button', { name: 'Kendi kaynağın' }));
+    await userEvent.type(screen.getByLabelText('Adı'), 'Şehir rehberi');
+    expect(screen.queryByLabelText('Erişim anahtarı')).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText('Bağlandığı modül'), 'ads');
+    const form = screen.getByLabelText('Adı').closest('form') as HTMLElement;
+    await userEvent.click(within(form).getByRole('button', { name: 'Ekle' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/flow/wires')?.body).toEqual({ from: 'src:c8', to: 'ads', connected: true }));
+    expect(calls.find((c) => c.path === '/api/capabilities')?.body).toEqual({ kind_key: 'other', key_detail: 'sehir-rehberi', name: 'Şehir rehberi', description: '' });
   });
 });

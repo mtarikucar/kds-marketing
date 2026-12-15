@@ -211,7 +211,7 @@ async fn studio_exact_catalog_and_gate_set() {
             assert_eq!(result.unwrap_err().code, ErrorCode::StrategyRequired);
         }
     }
-    assert_eq!(jt_mcp::registry().len(), 279);
+    assert_eq!(jt_mcp::registry().len(), 281);
     let tables = jt_archtest::tenant_tables();
     let mut all_tables = BTreeSet::new();
     for (_, sql) in jt_archtest::up_migrations() {
@@ -1374,6 +1374,14 @@ fn all_connector_write_sites_have_reservation_paths() {
             "run_workspace".into(),
             "call_tool".into(),
         ),
+        // A module's attached source: one call of a tool of the workspace's own MCP source per
+        // agent request, never retried, only while a person keeps it attached to the module the
+        // agent may work (`working`, then the map's own `graph`).
+        (
+            "crates/jt_app/src/usecases/flow_context.rs".into(),
+            "source_call".into(),
+            "call_tool".into(),
+        ),
     ]);
     assert_eq!(
         found, expected,
@@ -1397,6 +1405,8 @@ fn all_connector_write_sites_have_reservation_paths() {
         ("auth.rs", "request_password_reset", "count_created_since"),
         ("flow_run.rs", "run_workspace", "waiting_for"),
         ("flow_run.rs", "run_workspace", "mark"),
+        ("flow_context.rs", "source_call", "working"),
+        ("flow_context.rs", "source_call", "graph"),
     ] {
         let ast = syntax(&format!("crates/jt_app/src/usecases/{file}"));
         let funcs = functions(&ast);

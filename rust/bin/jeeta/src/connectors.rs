@@ -81,6 +81,9 @@ pub fn registry(
         )),
         mail: Arc::new(MailConnector::new(Arc::clone(&egress))),
         mcp: Arc::new(McpClient::new(Arc::clone(&egress))),
+        mcp_tools: Arc::new(
+            McpClient::new(Arc::clone(&egress)).with_timeout(jt_mcp_client::TOOL_TIMEOUT),
+        ),
         x: Arc::new(XConnector::new(
             Arc::clone(&egress),
             XBases::production(),
@@ -110,6 +113,8 @@ struct ProviderRegistry {
     meta: Arc<MetaConnector>,
     mail: Arc<MailConnector>,
     mcp: Arc<McpClient>,
+    /// The same client with more time, for a module's attached MCP sources an agent calls.
+    mcp_tools: Arc<McpClient>,
     netgsm: Arc<NetgsmConnector>,
     x: Arc<XConnector>,
     tiktok: Arc<TiktokConnector>,
@@ -245,6 +250,10 @@ impl ConnectorRegistry for ProviderRegistry {
 
     fn shop(&self) -> Option<Arc<dyn ShopClient>> {
         Some(self.mcp.clone())
+    }
+
+    fn tools(&self) -> Option<Arc<dyn ShopClient>> {
+        Some(self.mcp_tools.clone())
     }
 
     /// The first-message drafts ask the same model, with the same key: none without it.

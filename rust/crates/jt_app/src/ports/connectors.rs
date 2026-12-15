@@ -2965,6 +2965,12 @@ pub trait ConnectorRegistry: Send + Sync {
     fn shop(&self) -> Option<Arc<dyn super::shop::ShopClient>> {
         None
     }
+    /// The client a module's attached MCP sources are called through on an agent's behalf
+    /// (`usecases::flow_context`): the shop's client by default, given more time where the
+    /// platform builds one for longer tool calls.
+    fn tools(&self) -> Option<Arc<dyn super::shop::ShopClient>> {
+        self.shop()
+    }
     /// The model the first-message drafts ask (`usecases::prospects::draft`); `None`, the
     /// default, when the platform has none configured: no draft is made and the message field
     /// stays empty.

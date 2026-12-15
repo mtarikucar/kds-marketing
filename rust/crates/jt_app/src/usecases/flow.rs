@@ -845,7 +845,7 @@ fn installed<'a>(r: &'a Registry, id: &str) -> Result<&'a WorkspaceModule, AppEr
 }
 
 /// An agent works a module only when it is assigned to it, or when none is.
-fn assigned(m: &WorkspaceModule, ctx: &Ctx) -> Result<(), AppError> {
+pub(crate) fn assigned(m: &WorkspaceModule, ctx: &Ctx) -> Result<(), AppError> {
     match ctx.agent_connection_id {
         Some(a) if !m.config.agent_ids.is_empty() && !m.config.agent_ids.contains(&a) => {
             Err(AppError {
