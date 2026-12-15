@@ -153,10 +153,11 @@ export function FlowPage() {
   const client = useQueryClient();
   const [pick, setPick] = useState<Pick>(null);
   const [sel, setSel] = useState<string[]>([]);
-  // `?add=module` (the old "Modül ekle" page's links) opens the module catalog on the map.
+  // `?add=module` (the old "Modül ekle" page's links) opens the module catalog on the map;
+  // `?add=source&to=<module>` (a module page's "Kaynak ekle") the sources that module can use.
   const [params, setParams] = useSearchParams();
-  const [panel, setPanel] = useState<Panel>(params.get('add') === 'module' ? 'addModule' : null);
-  useEffect(() => { if (params.has('add')) setParams((p) => { const n = new URLSearchParams(p); n.delete('add'); return n; }, { replace: true }); }, [params, setParams]);
+  const [panel, setPanel] = useState<Panel>(() => { const add = params.get('add'); return add === 'module' ? 'addModule' : add === 'source' ? 'addSource' : null; });
+  useEffect(() => { if (params.has('add') || params.has('to')) setParams((p) => { const n = new URLSearchParams(p); n.delete('add'); n.delete('to'); return n; }, { replace: true }); }, [params, setParams]);
   const registry = useModules();
   const [moduleSearch, setModuleSearch] = useState('');
   const [showAll, setShowAll] = useState(false);
@@ -169,7 +170,7 @@ export function FlowPage() {
   const [tool, setTool] = useState<'select' | 'hand'>(() => (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 'hand' : 'select'));
   const [menu, setMenu] = useState<Menu | null>(null);
   // A source added from a module: only what that module can use is offered.
-  const [scope, setScope] = useState<string | null>(null);
+  const [scope, setScope] = useState<string | null>(() => (params.get('add') === 'source' ? params.get('to') : null));
   useEffect(() => { if (panel !== 'addSource') setScope(null); }, [panel]);
   const [marquee, setMarquee] = useState<{ a: Point; b: Point } | null>(null);
   const box = useRef<HTMLDivElement>(null);

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Bot, Check, Download, Lock, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { ArrowRight, Bot, Check, Download, Lock, Plug, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { listAgents } from '@/api/agents';
-import { listCapabilities } from '@/api/capabilities';
+import { wireFlow } from '@/api/flow';
 import { installModule, removeModule, updateModule, type ModuleConfig, type WorkspaceModule } from '@/api/modules';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
@@ -18,7 +18,45 @@ import { ActivationNotice } from './ActivationNotice';
 import { useModuleCopy } from './copy';
 import { TourHere } from '@/tour/TourProvider';
 import { ModulePlace, ModuleRecords } from '@/pages/flow/ModuleRecords';
+import { connectionPath } from '@/pages/ConnectPage';
+import { flowKey, useFlowGraph } from '@/lib/flow';
 import { useFlowCopy } from '@/pages/flow/copy';
+
+/**
+ * The sources this module uses, as the map shows them: a row opens the connection's own panel, a
+ * link a person made can be taken off, and "Kaynak ekle" opens the map's own picker for this module,
+ * so linking works one way everywhere.
+ */
+function ModuleSources({ module, canManage }: { module: WorkspaceModule; canManage: boolean }) {
+  const copy = useModuleCopy();
+  const flowCopy = useFlowCopy();
+  const id = module.blueprint.id;
+  const graph = useFlowGraph();
+  const workspaceId = useSession().data?.current_workspace;
+  const client = useQueryClient();
+  const unlink = useMutation({
+    mutationFn: (capabilityId: string) => wireFlow({ from: `src:${capabilityId}`, to: id, connected: false }),
+    onSuccess: async (next) => {
+      client.setQueryData(flowKey(workspaceId), next);
+      await client.invalidateQueries({ queryKey: modulesKey(workspaceId) });
+    },
+  });
+  const sources = (graph.data?.sources ?? []).filter(s => s.feeds.includes(id));
+  return <section aria-labelledby="module-capabilities">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <h2 id="module-capabilities" className="text-base font-medium">{flowCopy('connectedSources')}</h2>
+      {canManage && <Button asChild variant="outline" size="sm"><Link to={`/?add=source&to=${encodeURIComponent(id)}`}><Plus className="h-4 w-4" aria-hidden="true" />{flowCopy('addSource')}</Link></Button>}
+    </div>
+    <QueryState query={graph}>
+      {sources.length ? <ul className="divide-y divide-border rounded-md border border-border">{sources.map(s => <li key={s.capability_id} className="flex min-w-0 items-center gap-3 px-3 py-2">
+        <Plug className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <Link to={connectionPath(s.capability_id)} className="min-w-0 flex-1 truncate text-sm font-medium hover:underline">{s.name}</Link>
+        {canManage && s.linked?.includes(id) && <button type="button" aria-label={flowCopy('unlinkFrom', s.name)} title={flowCopy('unlinkFrom', s.name)} disabled={unlink.isPending} onClick={() => unlink.mutate(s.capability_id)} className="rounded-full p-1 text-muted-foreground hover:bg-surface-muted hover:text-danger"><X className="h-4 w-4" aria-hidden="true" /></button>}
+      </li>)}</ul> : <p className="text-sm text-muted-foreground">{copy('noBindings')}</p>}
+      <ErrorCallout error={unlink.error} />
+    </QueryState>
+  </section>;
+}
 
 function ModuleSettings({ module }: { module: WorkspaceModule }) {
   const copy = useModuleCopy();
@@ -27,24 +65,20 @@ function ModuleSettings({ module }: { module: WorkspaceModule }) {
   const workspaceActive = currentMembership(session.data)?.workspace_status === 'active';
   const canManage = workspaceActive && can(session.data, 'capabilities.manage');
   const agents = useQuery({ queryKey: ['agents', workspaceId], queryFn: listAgents, enabled: !!workspaceId && workspaceActive });
-  const capabilities = useQuery({ queryKey: ['module-capabilities', workspaceId], queryFn: () => listCapabilities(), enabled: !!workspaceId && workspaceActive });
-  const [config, setConfig] = useState<ModuleConfig>(() => structuredClone(module.config));
-  const [revision, setRevision] = useState(module.revision);
+  // Connections are linked on the map (and in the list below, through the same link); the form
+  // keeps only the instructions and the agents, and saves them over the module's current links.
+  const [config, setConfig] = useState<Pick<ModuleConfig, 'brief' | 'agent_ids'>>(() => ({ brief: module.config.brief, agent_ids: [...module.config.agent_ids] }));
   const [agentSearch, setAgentSearch] = useState('');
-  const [capabilitySearch, setCapabilitySearch] = useState('');
   const client = useQueryClient();
   const save = useMutation({
     mutationFn: ({ value, revision }: { value: ModuleConfig; revision: number; workspaceId: typeof workspaceId }) => updateModule(module.blueprint.id, value, revision),
-    onSuccess: async (result, variables) => { const saved = result.modules.find(item => item.blueprint.id === module.blueprint.id); if (saved) { setConfig(structuredClone(saved.config)); setRevision(saved.revision); } await client.invalidateQueries({ queryKey: modulesKey(variables.workspaceId) }); toast.success(copy('saved')); },
+    onSuccess: async (result, variables) => { const saved = result.modules.find(item => item.blueprint.id === module.blueprint.id); if (saved) setConfig({ brief: saved.config.brief, agent_ids: [...saved.config.agent_ids] }); await client.invalidateQueries({ queryKey: modulesKey(variables.workspaceId) }); toast.success(copy('saved')); },
   });
-  const toggle = (key: 'agent_ids' | 'capability_ids', id: string) => setConfig(old => ({ ...old, [key]: old[key].includes(id) ? old[key].filter(value => value !== id) : [...old[key], id] }));
-  const submit = (event: FormEvent) => { event.preventDefault(); if (canManage) save.mutate({ value: config, revision, workspaceId }); };
-  const activeCapabilities = capabilities.data?.filter(item => item.effective_status !== 'retired') ?? [];
+  const toggle = (key: 'agent_ids', id: string) => setConfig(old => ({ ...old, [key]: old[key].includes(id) ? old[key].filter(value => value !== id) : [...old[key], id] }));
+  const submit = (event: FormEvent) => { event.preventDefault(); if (canManage) save.mutate({ value: { ...module.config, ...config }, revision: module.revision, workspaceId }); };
   const shownAgents = agents.data?.filter(agent => `${agent.client_name} ${agent.api_key_name}`.toLocaleLowerCase().includes(agentSearch.trim().toLocaleLowerCase()));
-  const shownCapabilities = activeCapabilities.filter(item => `${item.capability.name} ${item.capability.key_detail ?? item.capability.kind_key}`.toLocaleLowerCase().includes(capabilitySearch.trim().toLocaleLowerCase()));
   // Keep missing/revoked selections visible so people can explicitly remove them, never silently drop.
   const missingAgents = agents.data ? config.agent_ids.filter(id => !agents.data.some(agent => agent.id === id)) : [];
-  const missingCapabilities = capabilities.data ? config.capability_ids.filter(id => !activeCapabilities.some(item => item.capability.id === id)) : [];
   if (!workspaceActive) return null;
   return <form onSubmit={submit} className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
     {!canManage && <Callout tone="info">{copy('readOnly')}</Callout>}
@@ -56,14 +90,9 @@ function ModuleSettings({ module }: { module: WorkspaceModule }) {
         {missingAgents.map(id => <label key={id} className="flex min-w-0 items-center gap-3 rounded-md border border-border p-4 text-sm text-muted-foreground"><input type="checkbox" checked onChange={() => toggle('agent_ids', id)} disabled={!canManage || save.isPending} /><span className="break-all">{id}</span></label>)}
       </div></QueryState>
     </section>
-    <section aria-labelledby="module-capabilities"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 id="module-capabilities" className="text-base font-medium">{copy('bindings')}</h2><Button asChild variant="ghost" size="sm"><Link to="/capabilities">{copy('capabilitiesManage')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button></div><p className="mb-4 text-sm text-muted-foreground">{copy('bindingsHint')}</p>
-      <QueryState query={capabilities}>{activeCapabilities.length > 8 && <Input className="mb-3" aria-label={copy('searchCapabilities')} placeholder={copy('searchCapabilities')} value={capabilitySearch} onChange={event => setCapabilitySearch(event.target.value)} />}<div className="grid max-h-80 gap-2 overflow-y-auto p-1 sm:grid-cols-2">{shownCapabilities.map(item => <label key={item.capability.id} className="flex min-w-0 cursor-pointer items-center gap-3 rounded-md border border-border bg-surface p-4"><input type="checkbox" checked={config.capability_ids.includes(item.capability.id)} onChange={() => toggle('capability_ids', item.capability.id)} disabled={!canManage || save.isPending} className="h-4 w-4 shrink-0 accent-primary" /><SlidersHorizontal className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0"><span className="block truncate text-sm font-medium">{item.capability.name}</span><span className="block truncate text-xs text-muted-foreground">{item.capability.key_detail ?? item.capability.kind_key}</span></span></label>)}
-        {activeCapabilities.length === 0 && <p className="text-sm text-muted-foreground">{copy('noCapabilities')}</p>}
-        {missingCapabilities.map(id => <label key={id} className="flex min-w-0 items-center gap-3 rounded-md border border-border p-4 text-sm text-muted-foreground"><input type="checkbox" checked onChange={() => toggle('capability_ids', id)} disabled={!canManage || save.isPending} /><span className="break-all">{id}</span></label>)}
-      </div></QueryState>
-    </section>
+    <ModuleSources module={module} canManage={canManage} />
     <p className="max-w-3xl text-xs leading-5 text-muted-foreground">{copy('selectionNote')}</p><ErrorCallout error={save.error} />
-    {canManage && <div className="flex justify-end border-t border-border pt-4"><Button type="submit" loading={save.isPending} disabled={agents.isLoading || capabilities.isLoading || agents.isError || capabilities.isError}>{copy('save')}</Button></div>}
+    {canManage && <div className="flex justify-end border-t border-border pt-4"><Button type="submit" loading={save.isPending} disabled={agents.isLoading || agents.isError}>{copy('save')}</Button></div>}
   </form>;
 }
 

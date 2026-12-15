@@ -18,7 +18,7 @@ const module: WorkspaceModule = {
 function registry(extra: WorkspaceModule[] = [module]): ModulesOut { return { modules: [...coreModules.modules, ...extra], catalog: [...coreModules.modules.map(m => m.blueprint), blueprint] }; }
 const activeMe = { ...me, memberships: me.memberships.map(m => ({ ...m, workspace_status: 'active' as const })) };
 function answers(extra: Record<string, unknown> = {}) {
-  return { 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': registry(), 'GET /api/agents': agents, 'GET /api/capabilities': capabilities, ...extra };
+  return { 'GET /api/auth/me': activeMe, 'GET /api/workspace/modules': registry(), 'GET /api/agents': agents, 'GET /api/capabilities': capabilities, 'GET /api/flow': { kinds: [], nodes: [], edges: [], loose: [], sources: [] }, ...extra };
 }
 
 describe('modular agent center', () => {
@@ -43,19 +43,36 @@ describe('modular agent center', () => {
     expect(screen.getByText('Serbest not').closest('li')?.querySelector('[aria-label]')).toBeNull();
   });
 
-  it('persists an agent and a reusable capability binding with the revision stamp', async () => {
+  it('persists the instructions and an agent over the module\'s current links, with the revision stamp', async () => {
     const user = userEvent.setup();
-    const next = { ...module, revision: 5, config: { brief: 'Yeni talimat', agent_ids: [agents[0].id], capability_ids: [capabilities[0].capability.id] } };
-    const calls = mockFetch(answers({ 'PATCH /api/workspace/modules/field-research': registry([next]) }));
+    const linked = { ...module, config: { ...module.config, capability_ids: [capabilities[0].capability.id] } };
+    const next = { ...linked, revision: 5, config: { brief: 'Yeni talimat', agent_ids: [agents[0].id], capability_ids: [capabilities[0].capability.id] } };
+    const calls = mockFetch(answers({ 'GET /api/workspace/modules': registry([linked]), 'PATCH /api/workspace/modules/field-research': registry([next]) }));
     renderAt('/modules/field-research');
     await user.click(await screen.findByRole('button', { name: 'Ajanlar ve yetenekler' }));
     const brief = screen.getByLabelText('Çalışma talimatı');
     await user.clear(brief); await user.type(brief, 'Yeni talimat');
     await user.click(await screen.findByRole('checkbox', { name: /ornek-istemci/ }));
-    await user.click(screen.getByRole('checkbox', { name: new RegExp(capabilities[0].capability.name) }));
     await user.click(screen.getByRole('button', { name: 'Kaydet' }));
     await waitFor(() => expect(calls.find(call => call.method === 'PATCH')?.body).toEqual({ config: next.config, revision: 4 }));
     expect(calls.filter(call => call.method !== 'GET')).toHaveLength(1);
+  });
+
+  it('lists the sources the map links to the module and links more through the map', async () => {
+    const user = userEvent.setup();
+    const source = (id: string, name: string, linked: boolean) => ({ capability_id: id, name, kind_key: 'tool_mcp', group: 'tool', status: 'verified', feeds: ['field-research'], linked: linked ? ['field-research'] : [] });
+    const graph = { kinds: [], nodes: [], edges: [], loose: [], sources: [source('c1', 'Firecrawl', true), source('c2', 'Telefon', false), { ...source('c3', 'Başka', false), feeds: ['inbox'] }] };
+    const calls = mockFetch(answers({ 'GET /api/flow': graph, 'POST /api/flow/wires': { ...graph, sources: graph.sources.slice(1) } }));
+    renderAt('/modules/field-research');
+    await user.click(await screen.findByRole('button', { name: 'Ajanlar ve yetenekler' }));
+    const list = await screen.findByRole('region', { name: 'Bağlı kaynaklar' });
+    expect(within(list).getByRole('link', { name: 'Firecrawl' })).toHaveAttribute('href', '/capabilities?open=c1');
+    expect(within(list).queryByText('Başka')).not.toBeInTheDocument();
+    // Only a link a person made comes off; one a requirement makes stays.
+    expect(within(list).queryByRole('button', { name: /Telefon/ })).not.toBeInTheDocument();
+    expect(within(list).getByRole('link', { name: 'Kaynak ekle' })).toHaveAttribute('href', '/?add=source&to=field-research');
+    await user.click(within(list).getByRole('button', { name: 'Firecrawl bağlantısını sök' }));
+    await waitFor(() => expect(calls.find(call => call.method === 'POST')?.body).toEqual({ from: 'src:c1', to: 'field-research', connected: false }));
   });
 
   it('keeps a stale edit visible when the server rejects its revision', async () => {
