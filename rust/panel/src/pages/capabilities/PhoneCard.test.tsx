@@ -264,6 +264,8 @@ describe('PhoneCard', () => {
     await screen.findByRole('heading', { name: 'İlk yeteneğinizi ekleyin' });
     // Pairing is right there in the empty list.
     await user.click(await screen.findByRole('button', { name: tr.capabilities.phone.pair.open }));
+    // A key by hand is one press past the code.
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr.capabilities.phone.pair.byKey }));
     const dialog = await screen.findByRole('dialog');
     const name = within(dialog).getByRole('textbox', { name: new RegExp(`^${tr.fields.name}`) });
     expect(name).toHaveValue(tr.capabilities.phone.pair.defaultName);
@@ -285,6 +287,14 @@ describe('PhoneCard', () => {
     expect(within(steps).getAllByRole('listitem')).toHaveLength(3);
     const config = within(dialog).getByLabelText(tr.capabilities.phone.pair.configLabel) as HTMLTextAreaElement;
     expect(config.value).toBe(`base_url = "${window.location.origin}"\nkey = "${secret}"\n`);
+    // The same file, saved in one press.
+    const createURL = vi.fn(() => 'blob:config');
+    Object.assign(URL, { createObjectURL: createURL, revokeObjectURL: vi.fn() });
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    await user.click(within(dialog).getByRole('button', { name: tr.capabilities.phone.pair.download }));
+    expect(clicked).toHaveBeenCalledTimes(1);
+    expect(await (createURL.mock.calls[0] as unknown as [Blob])[0].text()).toBe(config.value);
+    clicked.mockRestore();
     expect(within(dialog).getByText(tr.capabilities.phone.pair.ownKey)).toBeInTheDocument();
 
     // Neither Escape nor a click outside dismisses it while the key is shown.
@@ -300,11 +310,43 @@ describe('PhoneCard', () => {
     await waitFor(() => expect(listed()).toBeGreaterThan(before));
     // Opened again, it asks for a new key: the old one is gone.
     await user.click(screen.getByRole('button', { name: tr.capabilities.phone.pair.open }));
+    expect(within(await screen.findByRole('dialog')).queryByDisplayValue(secret)).not.toBeInTheDocument();
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr.capabilities.phone.pair.byKey }));
     const again = await screen.findByRole('dialog');
-    expect(within(again).queryByDisplayValue(secret)).not.toBeInTheDocument();
     expect(within(again).getByRole('button', { name: tr.apiKeys.dialog.submit })).toBeInTheDocument();
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
     for (const spy of consoles) expect(JSON.stringify(spy.mock.calls)).not.toContain(secret);
+  });
+
+  it('pairs_a_bridge_with_the_code_it_shows', async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({
+      ...answers(),
+      'GET /api/capabilities': [],
+      'POST /api/devices/pair/approve': {
+        key_id: BRIDGE_KEY_ID,
+        name: 'Telefon köprüsü · atolye-pc',
+        prefix: 'jt_live_abcd',
+        bridge_id: 'atolye-pc',
+      },
+    });
+    renderAt('/capabilities');
+    await screen.findByRole('heading', { name: 'İlk yeteneğinizi ekleyin' });
+    await user.click(await screen.findByRole('button', { name: tr.capabilities.phone.pair.open }));
+    const dialog = await screen.findByRole('dialog');
+    const pair = within(dialog).getByRole('button', { name: tr.capabilities.phone.pair.approve });
+    const code = within(dialog).getByRole('textbox', { name: new RegExp(`^${tr.capabilities.phone.pair.codeLabel}`) });
+    // Not a code yet: nothing to send.
+    await user.type(code, 'k7qp');
+    expect(pair).toBeDisabled();
+    // Typed as a person would: lower case, with the dash.
+    await user.type(code, '-3mx2');
+    await user.click(pair);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const posts = calls.filter((c) => c.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0].path).toBe('/api/devices/pair/approve');
+    expect(posts[0].body).toEqual({ code: 'K7QP3MX2' });
   });
 
   it('offers pairing only to who holds api_keys.manage and devices.bridge', async () => {
@@ -630,6 +672,7 @@ describe('PhoneCard', () => {
     renderAt('/capabilities');
     await selectDevices(user);
     await user.click(await screen.findByRole('button', { name: tr.capabilities.phone.pair.open }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr.capabilities.phone.pair.byKey }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: tr.apiKeys.dialog.submit }));
     // Closed while the key is being issued: closing is always possible.
@@ -639,6 +682,7 @@ describe('PhoneCard', () => {
     await new Promise((resolve) => setTimeout(resolve, 400));
     // Opened again: a fresh form, and the late key's plaintext nowhere.
     await user.click(screen.getByRole('button', { name: tr.capabilities.phone.pair.open }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr.capabilities.phone.pair.byKey }));
     const again = await screen.findByRole('dialog');
     expect(within(again).getByRole('button', { name: tr.apiKeys.dialog.submit })).toBeInTheDocument();
     expect(within(again).getByRole('textbox', { name: new RegExp(`^${tr.fields.name}`) })).toHaveValue(

@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 162] = [
+const POST_M4_ADDED: [(&str, &str); 163] = [
     ("modules.list", "jeeta.modules.list"),
     ("modules.install", "jeeta.modules.install"),
     ("modules.update", "jeeta.modules.update"),
@@ -62,6 +62,7 @@ const POST_M4_ADDED: [(&str, &str); 162] = [
     ("devices.command_get", "jeeta.devices.command_get"),
     ("devices.commands", "jeeta.devices.commands"),
     ("devices.chat_send", "jeeta.devices.chat_send"),
+    ("devices.pair_approve", "jeeta.devices.pair_approve"),
     ("prospects.playbook", "jeeta.prospects.playbook"),
     ("prospects.check", "jeeta.prospects.check"),
     ("prospects.create", "jeeta.prospects.create"),
@@ -293,7 +294,7 @@ const POST_M4_REMOVED: [(&str, &str); 5] = [
     ("studio.policy_set", "jeeta.studio.policy_set"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 76] = [
+const POST_M4_PANEL_ONLY: [&str; 78] = [
     // The map's own layout, kept per workspace (owner 2026-12-11).
     "flow.canvas_set",
     // Self-service password recovery: asked for before anyone is signed in, never an agent's.
@@ -323,6 +324,8 @@ const POST_M4_PANEL_ONLY: [&str; 76] = [
     "devices.bridge.commands",
     "devices.bridge.results",
     "devices.bridge.files",
+    "devices.pair.start",
+    "devices.pair.status",
     "studio.olay_confirm",
     "studio.material_permission",
     "studio.material_free",
@@ -744,6 +747,8 @@ fn only_named_billing_rows_bypass_pending_status() {
                 "modules.list",
                 "prospects.do_not_contact",
                 "prospects.erase",
+                "devices.pair.start",
+                "devices.pair.status",
             ]
             .contains(&row.id)
         {

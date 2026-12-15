@@ -14,6 +14,7 @@
 pub mod agent;
 pub mod bridge;
 pub mod chat_send;
+pub mod pairing;
 pub mod sweeps;
 pub mod uploads;
 

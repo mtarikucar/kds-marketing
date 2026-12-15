@@ -240,6 +240,9 @@ const EXEMPT_IDS: &[&str] = &[
     "devices.command_get",
     "devices.commands",
     "devices.chat_send",
+    "devices.pair.start",
+    "devices.pair.status",
+    "devices.pair_approve",
     // A business's objection and an erasure must always be recordable (leads spec D29).
     "prospects.do_not_contact",
     "prospects.erase",
@@ -284,6 +287,8 @@ fn only_auth_workspace_and_platform_run_while_suspended_and_strategy_and_work_wh
                 | "modules.list"
                 | "prospects.do_not_contact"
                 | "prospects.erase"
+                | "devices.pair.start"
+                | "devices.pair.status"
         ) || STATUS_EXEMPT_PREFIXES.iter().any(|p| id.starts_with(p))
         {
             StatusExemption::Always

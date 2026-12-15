@@ -2,7 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Smartphone } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
-import { getCommand, isFinal, phoneCommands, type CommandStatus, type LoggedCommand } from '@/api/devices';
+import { approvePairing, getCommand, isFinal, phoneCommands, type CommandStatus, type LoggedCommand } from '@/api/devices';
 import type { Capability, CapabilityOut, Permission } from '@/api/types';
 import { CopyField } from '@/components/CopyField';
 import { ErrorCallout } from '@/components/ErrorCallout';
@@ -25,6 +25,8 @@ import {
 import { browser, fileUrl } from '@/lib/browser';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime, formatRelative } from '@/lib/format';
+import { useSession } from '@/auth/useSession';
+import { can } from '@/lib/roles';
 import { useCreateKey } from '@/pages/agents/keys';
 import { PHONE_REFRESH_MS, deviceCommandKey, invalidateCapabilities, phoneLogKey } from './queries';
 
@@ -371,26 +373,127 @@ export function PairBridgePanel() {
   );
 }
 
+/** A pairing code as the bridge shows it: eight letters and digits, `K7QP-3MX2`. */
+const CODE_PATTERN = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/;
+
+function normalizeCode(raw: string): string {
+  return raw.replace(/[\s-]/g, '').toUpperCase();
+}
+
+/**
+ * Pairs a device bridge. Who may approve a code (`devices.work`, `capabilities.manage` and
+ * `devices.bridge`) types the code the bridge shows on its computer: the bridge made its own key
+ * and Jeeta stores it here, so no key is copied anywhere. Issuing a key by hand (and the
+ * configuration file around it) stays one press away, and is the only way for who may not approve.
+ */
+function PairBridgeDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const session = useSession();
+  const canCode =
+    can(session.data, 'devices.work') && can(session.data, 'capabilities.manage') && can(session.data, 'devices.bridge');
+  const [byKey, setByKey] = useState(false);
+  const close = (next: boolean) => {
+    if (!next) setByKey(false);
+    onOpenChange(next);
+  };
+  return (
+    <Dialog open={open} onOpenChange={close}>
+      {/* Mounted only while open: a key shown once is gone with it. */}
+      {!open ? null : canCode && !byKey ? (
+        <PairByCode onClose={() => close(false)} onByKey={() => setByKey(true)} />
+      ) : (
+        <PairByKey onClose={() => close(false)} />
+      )}
+    </Dialog>
+  );
+}
+
+/** The code the bridge shows, typed here and approved in one press. */
+function PairByCode({ onClose, onByKey }: { onClose: () => void; onByKey: () => void }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const normalized = normalizeCode(code);
+  const valid = CODE_PATTERN.test(normalized);
+
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!valid || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await approvePairing({ code: normalized });
+      toast.success(t('capabilities.phone.pair.paired', { name: out.bridge_id }));
+      void invalidateCapabilities(queryClient);
+      onClose();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>{t('capabilities.phone.pair.dialogTitle')}</DialogTitle>
+        <DialogDescription>{t('capabilities.phone.pair.codeDescription')}</DialogDescription>
+      </DialogHeader>
+      <form className="flex flex-col gap-4" onSubmit={(e) => void onSubmit(e)} noValidate>
+        <ErrorCallout error={error} />
+        <Field label={t('capabilities.phone.pair.codeLabel')} required>
+          {(ids) => (
+            <Input
+              id={ids.id}
+              aria-describedby={ids.describedBy}
+              required
+              autoFocus
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              maxLength={12}
+              placeholder="K7QP-3MX2"
+              className="font-mono text-lg tracking-widest"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
+          )}
+        </Field>
+        <DialogFooter className="sm:justify-between">
+          <Button type="button" variant="ghost" size="sm" onClick={onByKey}>
+            {t('capabilities.phone.pair.byKey')}
+          </Button>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" onClick={onClose}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" loading={busy} disabled={!valid}>
+              {t('capabilities.phone.pair.approve')}
+            </Button>
+          </div>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
 /**
  * Issues a device bridge's key, with exactly `devices.bridge`, and shows it once with the three
  * steps to run the bridge ({@link useCreateKey}, as the API keys page does: the plaintext is held
- * only in the dialog's state and dropped when it closes; while it is shown only the Close button
+ * only in this form's state and dropped when it closes; while it is shown only the Close button
  * closes the dialog). Closing it once a key was issued reads the phones again: the bridge may be
  * running by then.
  */
-function PairBridgeDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+function PairByKey({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [name, setName] = useState(() => t('capabilities.phone.pair.defaultName'));
-  const { created, creating, error, create, reset } = useCreateKey();
+  const { created, creating, error, create } = useCreateKey();
 
-  const close = (next: boolean) => {
-    if (!next) {
-      if (created) void invalidateCapabilities(queryClient);
-      setName(t('capabilities.phone.pair.defaultName'));
-      reset();
-    }
-    onOpenChange(next);
+  const close = () => {
+    if (created) void invalidateCapabilities(queryClient);
+    onClose();
   };
 
   const onSubmit = (e: FormEvent) => {
@@ -400,53 +503,51 @@ function PairBridgeDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
   };
 
   return (
-    <Dialog open={open} onOpenChange={close}>
-      <DialogContent dismissible={created == null}>
-        <DialogHeader>
-          <DialogTitle>{created ? t('apiKeys.dialog.plaintextTitle') : t('capabilities.phone.pair.dialogTitle')}</DialogTitle>
-          <DialogDescription>
-            {created ? t('capabilities.phone.pair.keyDescription') : t('capabilities.phone.pair.dialogDescription')}
-          </DialogDescription>
-        </DialogHeader>
-        {created ? (
-          <div className="flex flex-col gap-4">
-            <Callout tone="warning" title={t('apiKeys.dialog.plaintextTitle')}>
-              {t('apiKeys.dialog.plaintextWarning')}
-            </Callout>
-            <CopyField label={t('apiKeys.dialog.plaintextTitle')} value={created.plaintext} />
-            <InstallSteps plaintext={created.plaintext} />
-            <Callout tone="info">{t('capabilities.phone.pair.ownKey')}</Callout>
-            <DialogFooter>
-              <Button onClick={() => close(false)}>{t('common.close')}</Button>
-            </DialogFooter>
-          </div>
-        ) : (
-          <form className="flex flex-col gap-4" onSubmit={onSubmit} noValidate>
-            <ErrorCallout error={error} />
-            <Field label={t('fields.name')} hint={t('capabilities.phone.pair.nameHint')} required>
-              {(ids) => (
-                <Input
-                  id={ids.id}
-                  aria-describedby={ids.describedBy}
-                  required
-                  autoComplete="off"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              )}
-            </Field>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => close(false)}>
-                {t('common.cancel')}
-              </Button>
-              <Button type="submit" loading={creating}>
-                {t('apiKeys.dialog.submit')}
-              </Button>
-            </DialogFooter>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
+    <DialogContent dismissible={created == null}>
+      <DialogHeader>
+        <DialogTitle>{created ? t('apiKeys.dialog.plaintextTitle') : t('capabilities.phone.pair.dialogTitle')}</DialogTitle>
+        <DialogDescription>
+          {created ? t('capabilities.phone.pair.keyDescription') : t('capabilities.phone.pair.dialogDescription')}
+        </DialogDescription>
+      </DialogHeader>
+      {created ? (
+        <div className="flex flex-col gap-4">
+          <Callout tone="warning" title={t('apiKeys.dialog.plaintextTitle')}>
+            {t('apiKeys.dialog.plaintextWarning')}
+          </Callout>
+          <CopyField label={t('apiKeys.dialog.plaintextTitle')} value={created.plaintext} />
+          <InstallSteps plaintext={created.plaintext} />
+          <Callout tone="info">{t('capabilities.phone.pair.ownKey')}</Callout>
+          <DialogFooter>
+            <Button onClick={close}>{t('common.close')}</Button>
+          </DialogFooter>
+        </div>
+      ) : (
+        <form className="flex flex-col gap-4" onSubmit={onSubmit} noValidate>
+          <ErrorCallout error={error} />
+          <Field label={t('fields.name')} hint={t('capabilities.phone.pair.nameHint')} required>
+            {(ids) => (
+              <Input
+                id={ids.id}
+                aria-describedby={ids.describedBy}
+                required
+                autoComplete="off"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            )}
+          </Field>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={close}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" loading={creating}>
+              {t('apiKeys.dialog.submit')}
+            </Button>
+          </DialogFooter>
+        </form>
+      )}
+    </DialogContent>
   );
 }
 
@@ -455,6 +556,18 @@ function PairBridgeDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
  * this server's address and the new key (`jeeta-device-bridge.toml` beside the program, which
  * reads it there by default).
  */
+/** Saves the configuration as `jeeta-device-bridge.toml` (the browser's downloads folder). */
+function saveConfig(config: string) {
+  const url = URL.createObjectURL(new Blob([config], { type: 'application/toml' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'jeeta-device-bridge.toml';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 function InstallSteps({ plaintext }: { plaintext: string }) {
   const { t } = useTranslation();
   // The panel and its API share one origin; the bridge appends `api/devices/bridge/…` to it.
@@ -466,6 +579,9 @@ function InstallSteps({ plaintext }: { plaintext: string }) {
         <div className="flex flex-col gap-2">
           <span>{t('capabilities.phone.pair.step2')}</span>
           <CopyField multiline label={t('capabilities.phone.pair.configLabel')} value={config} />
+          <Button type="button" size="sm" variant="outline" className="self-start" onClick={() => saveConfig(config)}>
+            {t('capabilities.phone.pair.download')}
+          </Button>
           <span className="text-caption text-muted-foreground">{t('capabilities.phone.pair.keyEnv')}</span>
         </div>
       </li>

@@ -25,6 +25,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jeeta_device_bridge::config::FILE_NAME;
+use jeeta_device_bridge::pairing;
 use jeeta_device_bridge::{
     AndroidRegistry, Config, Stop, SystemAdb, Timing, install_panic_hook, run,
 };
@@ -156,11 +157,28 @@ async fn main() -> ExitCode {
     install_panic_hook();
 
     let path = config_path();
-    let config = match Config::load(&path) {
-        Ok(config) => config,
-        Err(error) => {
-            error!(path = %path.display(), %error, "the configuration cannot be used");
+    // A bridge with no key makes its own and pairs with a code (`pairing`); one whose key was
+    // revoked makes a new one and pairs again.
+    let config = loop {
+        if let Err(error) = pairing::ensure_key(&path) {
+            error!(path = %path.display(), %error, "the configuration file cannot be written");
             return ExitCode::from(2);
+        }
+        let config = match Config::load(&path) {
+            Ok(config) => config,
+            Err(error) => {
+                error!(path = %path.display(), %error, "the configuration cannot be used");
+                return ExitCode::from(2);
+            }
+        };
+        match pairing::wait_until_paired(&config, &pairing::code_file(&path)).await {
+            pairing::Paired::Yes => break config,
+            pairing::Paired::Revoked => {
+                if let Err(error) = pairing::replace_key(&path) {
+                    error!(path = %path.display(), %error, "the configuration file cannot be written");
+                    return ExitCode::from(2);
+                }
+            }
         }
     };
     info!(

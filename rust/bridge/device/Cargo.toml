@@ -26,6 +26,10 @@ async-trait.workspace = true
 # Text outside ASCII goes to ADBKeyBoard in base64.
 base64.workspace = true
 uuid.workspace = true
+# Pairing with a code (`pairing`): the bridge makes its own key and sends only its SHA-256.
+sha2.workspace = true
+hex.workspace = true
+rand.workspace = true
 
 [dev-dependencies]
 # The fake Jeeta of `tests/loop.rs`.

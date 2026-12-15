@@ -23,6 +23,7 @@
 pub mod client;
 pub mod config;
 pub mod driver;
+pub mod pairing;
 pub mod run_loop;
 
 pub use client::{ClientError, JeetaClient};

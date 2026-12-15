@@ -103,9 +103,14 @@ pub const PENDING_PAYMENT_EXEMPT_PREFIXES: &[&str] = &["strategy.", "work."];
 /// without an approved strategy ([`GateMode::Exempt`]).
 pub const OBJECTION_USE_CASES: &[&str] = &["prospects.do_not_contact", "prospects.erase"];
 
+/// A device bridge waiting to be paired (`usecases::devices::pairing`): it has no key Jeeta knows
+/// and so no workspace yet, so no workspace's status can bind it ([`StatusExemption::Always`]).
+pub const UNPAIRED_BRIDGE_USE_CASES: &[&str] = &["devices.pair.start", "devices.pair.status"];
+
 /// The status exemption of use case `id`. The exact `billing.status` row is Always and
 /// `billing.report_payment` and `billing.activate` are PendingPayment; no other billing name is exempt.
-/// The [`OBJECTION_USE_CASES`] and the navigation registry `modules.list` are Always.
+/// The [`OBJECTION_USE_CASES`], the [`UNPAIRED_BRIDGE_USE_CASES`] and the navigation registry
+/// `modules.list` are Always.
 /// For other rows: [`StatusExemption::Always`] for one of
 /// [`STATUS_EXEMPT_PREFIXES`], [`StatusExemption::PendingPayment`] for one of
 /// [`PENDING_PAYMENT_EXEMPT_PREFIXES`], else [`StatusExemption::Never`].
@@ -114,6 +119,7 @@ pub const fn status_exemption(id: &str) -> StatusExemption {
         || equals(id, "ops.health")
         || equals(id, "billing.status")
         || equals_any(id, OBJECTION_USE_CASES)
+        || equals_any(id, UNPAIRED_BRIDGE_USE_CASES)
         || starts_with_any(id, STATUS_EXEMPT_PREFIXES)
     {
         StatusExemption::Always
@@ -606,6 +612,11 @@ pub static CATALOG: &[UseCase] = &[
     panel_only("devices.bridge.commands", Exempt, ("GET", "/api/devices/bridge/commands"), Read),
     panel_only("devices.bridge.results", Exempt, ("POST", "/api/devices/bridge/results"), Write),
     panel_only("devices.bridge.files", Exempt, ("POST", "/api/devices/bridge/files"), Write),
+    // Pairing a bridge with a code (`usecases::devices::pairing`): `start` and `status` are the
+    // bridge's own, before it has a key Jeeta knows, so they take no credential at all; `approve`
+    // is the person's (or their agent's) side, typing the code the bridge shows.
+    panel_only("devices.pair.start", Exempt, ("POST", "/api/devices/pair/start"), Write),
+    panel_only("devices.pair.status", Exempt, ("POST", "/api/devices/pair/status"), Read),
     // The workspace's phones, for an agent or a person holding `devices.work` (spec §5.4):
     // exempt from the strategy gate like the bridge, not from the status check. `observe` and
     // `act` queue a command for a phone and wait up to 20 seconds for its result; `command_get`
@@ -618,6 +629,7 @@ pub static CATALOG: &[UseCase] = &[
     // One message sent from the workspace's own phone through a chat app (`devices::chat_send`,
     // owner 2026-12-15): the steps go through `devices.act`, each on the phone's log.
     twin("devices.chat_send", Exempt, "jeeta.devices.chat_send", ("POST", "/api/devices/chat-send"), Write),
+    twin("devices.pair_approve", Exempt, "jeeta.devices.pair_approve", ("POST", "/api/devices/pair/approve"), Write),
     // The prospect pool (spec 2026-10-30-leads-pool-outreach-design.md §7.1), for an agent or a
     // person holding `prospects.work` (`prospects.manage` for the settings, lifting and erasing).
     // `check` and the do-not-contact lift are `POST`: their bodies carry contact values, which never

@@ -315,3 +315,80 @@ async fn the_routes_take_a_session_only_and_need_devices_work() {
         assert_eq!(refused["details"]["permission"], "devices.work", "{path}");
     }
 }
+
+/// Pairing with a code end to end: the bridge starts and asks with neither a cookie nor a key
+/// (it has no key Jeeta knows yet), with the request header as every mutating call; the owner approves the code with the
+/// session; the bridge's own key then works on the bridge routes.
+#[tokio::test]
+async fn a_bridge_pairs_with_the_code_it_shows() {
+    let p = Panel::new().await;
+    let (owner, _) = p.register("owner@pairing.example", "Pairing").await;
+    let key = "jt_live_bridge-made-key-0123456789abcdefghijklmn";
+    // The bridge's own hash (hex SHA-256), as Jeeta stores a key's.
+    let hash = jt_app::usecases::hash_token(key);
+    let started = ok_json(
+        p.call(request(
+            Method::POST,
+            "/api/devices/pair/start",
+            None,
+            None,
+            true,
+            Some(json!({ "bridge_id": "tarik-pc", "key_hash": hash, "key_prefix": &key[..12] })),
+        ))
+        .await,
+    )
+    .await;
+    assert_eq!(started["status"], "pending", "{started}");
+    let code = started["code"].as_str().unwrap().to_owned();
+    let status = || {
+        request(
+            Method::POST,
+            "/api/devices/pair/status",
+            None,
+            None,
+            true,
+            Some(json!({ "key_hash": hash })),
+        )
+    };
+    let waiting = ok_json(p.call(status()).await).await;
+    assert_eq!(waiting["status"], "pending");
+    assert!(waiting.get("code").is_none(), "{waiting}");
+
+    // Approving needs a session (or an agent): no cookie, no approval.
+    let anonymous = p
+        .call(request(
+            Method::POST,
+            "/api/devices/pair/approve",
+            None,
+            None,
+            true,
+            Some(json!({ "code": code })),
+        ))
+        .await;
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+    let approved = ok_json(
+        p.send(
+            Method::POST,
+            "/api/devices/pair/approve",
+            Some(&owner),
+            Some(json!({ "code": code.to_lowercase() })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(approved["bridge_id"], "tarik-pc");
+    assert_eq!(ok_json(p.call(status()).await).await["status"], "paired");
+    let phone = register(&p, key, "SER9", &["observe"], OffsetDateTime::now_utc()).await;
+    let phones = ok_json(p.get("/api/devices", &owner).await).await;
+    assert_eq!(phones[0]["capability_id"], phone.as_str());
+
+    let again = p
+        .send(
+            Method::POST,
+            "/api/devices/pair/approve",
+            Some(&owner),
+            Some(json!({ "code": code })),
+        )
+        .await;
+    expect_error(again, StatusCode::NOT_FOUND, "NOT_FOUND").await;
+}

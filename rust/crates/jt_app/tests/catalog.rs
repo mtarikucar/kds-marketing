@@ -489,12 +489,15 @@ fn catalog_is_the_release_table() {
         ("devices.bridge.commands", None, Some(("GET", "/api/devices/bridge/commands")), true, Risk::Read),
         ("devices.bridge.results", None, Some(("POST", "/api/devices/bridge/results")), true, Risk::Write),
         ("devices.bridge.files", None, Some(("POST", "/api/devices/bridge/files")), true, Risk::Write),
+        ("devices.pair.start", None, Some(("POST", "/api/devices/pair/start")), true, Risk::Write),
+        ("devices.pair.status", None, Some(("POST", "/api/devices/pair/status")), true, Risk::Read),
         ("devices.list", Some("jeeta.devices.list"), Some(("GET", "/api/devices")), false, Risk::Read),
         ("devices.observe", Some("jeeta.devices.observe"), Some(("POST", "/api/devices/{capability_id}/observe")), false, Risk::Write),
         ("devices.act", Some("jeeta.devices.act"), Some(("POST", "/api/devices/{capability_id}/act")), false, Risk::Write),
         ("devices.command_get", Some("jeeta.devices.command_get"), Some(("GET", "/api/devices/commands/{command_id}")), false, Risk::Read),
         ("devices.commands", Some("jeeta.devices.commands"), Some(("GET", "/api/devices/{capability_id}/commands")), false, Risk::Read),
         ("devices.chat_send", Some("jeeta.devices.chat_send"), Some(("POST", "/api/devices/chat-send")), false, Risk::Write),
+        ("devices.pair_approve", Some("jeeta.devices.pair_approve"), Some(("POST", "/api/devices/pair/approve")), false, Risk::Write),
         ("prospects.playbook", Some("jeeta.prospects.playbook"), Some(("GET", "/api/prospects/playbook")), false, Risk::Read),
         ("prospects.check", Some("jeeta.prospects.check"), Some(("POST", "/api/prospects/check")), false, Risk::Read),
         ("prospects.create", Some("jeeta.prospects.create"), Some(("POST", "/api/prospects")), false, Risk::Write),
@@ -573,7 +576,7 @@ fn catalog_is_the_release_table() {
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 377);
+    assert_eq!(CATALOG.len(), 380);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "social.version_schedule" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }
@@ -601,6 +604,8 @@ fn catalog_is_the_release_table() {
             "modules.list",
             "workspace.info",
             "workspace.switch",
+            "devices.pair.start",
+            "devices.pair.status",
             "prospects.do_not_contact",
             "prospects.erase",
             "platform.login",

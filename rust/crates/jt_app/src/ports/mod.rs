@@ -2158,6 +2158,30 @@ pub trait PlatformRepos: Send + Sync {
     /// The API key with this hash, in whichever workspace it belongs to.
     async fn api_key_find_by_hash(&mut self, key_hash: &str)
     -> Result<Option<ApiKeyRow>, AppError>;
+    /// Stores a pending device bridge pairing (`0073_device_pairings`). A taken code or key hash
+    /// is `CONFLICT`.
+    async fn device_pairing_insert(
+        &mut self,
+        row: devices::DevicePairingRow,
+    ) -> Result<(), AppError>;
+    /// The pairing waiting with this key hash, expired ones included; the caller checks.
+    async fn device_pairing_by_key_hash(
+        &mut self,
+        key_hash: &str,
+    ) -> Result<Option<devices::DevicePairingRow>, AppError>;
+    /// The pairing with this code hash, locked for the rest of the transaction; expired ones
+    /// included, the caller checks.
+    async fn device_pairing_lock_by_code_hash(
+        &mut self,
+        code_hash: &str,
+    ) -> Result<Option<devices::DevicePairingRow>, AppError>;
+    /// Deletes the pairing `id`; a no-op when it is gone.
+    async fn device_pairing_delete(&mut self, id: Uuid) -> Result<(), AppError>;
+    /// Deletes every pairing that expired at or before `now`.
+    async fn device_pairings_purge(&mut self, now: OffsetDateTime) -> Result<(), AppError>;
+    /// How many pairings were started at or after `since`, expired ones still stored included.
+    async fn device_pairings_count_since(&mut self, since: OffsetDateTime)
+    -> Result<u64, AppError>;
     /// Stores a pending OAuth authorization request (`0064_mcp_oauth`). A taken handle hash is
     /// `CONFLICT`.
     async fn oauth_request_insert(

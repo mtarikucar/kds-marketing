@@ -342,3 +342,69 @@ async fn an_unknown_stored_reason_reads_as_unknown() {
     assert_eq!(row.reason, Some(FailReason::Unknown));
     assert_eq!(row.detail.as_deref(), Some("offline"));
 }
+
+/// `0073_device_pairings` through the platform bundle: insert, find by key, lock by code, count,
+/// purge what expired, delete; and a second row with the same code or key is refused.
+#[tokio::test]
+async fn device_pairings_round_trip() {
+    use jt_app::ports::devices::DevicePairingRow;
+    let db = TestDb::new().await;
+    let uow = PgUnitOfWork::new(db.pool.clone());
+    let row = |n: u128, code: &str, key: &str, expires: time::OffsetDateTime| DevicePairingRow {
+        id: uuid::Uuid::from_u128(n),
+        code_hash: code.into(),
+        key_hash: key.into(),
+        key_prefix: "jt_live_abcd".into(),
+        bridge_id: "tarik-pc".into(),
+        created_at: FIXED_NOW,
+        expires_at: expires,
+    };
+    let later = FIXED_NOW + time::Duration::minutes(30);
+    let mut p = uow.platform().await.unwrap();
+    p.device_pairing_insert(row(1, "c1", "k1", later))
+        .await
+        .unwrap();
+    p.device_pairing_insert(row(2, "c2", "k2", FIXED_NOW + time::Duration::seconds(1)))
+        .await
+        .unwrap();
+    p.commit().await.unwrap();
+
+    let mut p = uow.platform().await.unwrap();
+    assert!(
+        p.device_pairing_insert(row(3, "c1", "k3", later))
+            .await
+            .is_err()
+    );
+    drop(p);
+    let mut p = uow.platform().await.unwrap();
+    assert!(
+        p.device_pairing_insert(row(3, "c3", "k1", later))
+            .await
+            .is_err()
+    );
+    drop(p);
+
+    let mut p = uow.platform().await.unwrap();
+    assert_eq!(
+        p.device_pairing_by_key_hash("k1").await.unwrap(),
+        Some(row(1, "c1", "k1", later))
+    );
+    assert_eq!(
+        p.device_pairing_lock_by_code_hash("c1").await.unwrap(),
+        Some(row(1, "c1", "k1", later))
+    );
+    assert_eq!(
+        p.device_pairing_lock_by_code_hash("nope").await.unwrap(),
+        None
+    );
+    assert_eq!(p.device_pairings_count_since(FIXED_NOW).await.unwrap(), 2);
+    p.device_pairings_purge(FIXED_NOW + time::Duration::seconds(2))
+        .await
+        .unwrap();
+    assert_eq!(p.device_pairing_by_key_hash("k2").await.unwrap(), None);
+    p.device_pairing_delete(uuid::Uuid::from_u128(1))
+        .await
+        .unwrap();
+    assert_eq!(p.device_pairing_by_key_hash("k1").await.unwrap(), None);
+    p.commit().await.unwrap();
+}

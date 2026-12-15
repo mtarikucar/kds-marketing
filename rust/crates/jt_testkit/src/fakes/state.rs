@@ -168,6 +168,8 @@ pub struct MemState {
     pub sessions: Vec<SessionRow>,
     pub password_resets: Vec<jt_app::ports::PasswordResetRow>,
     pub email_verifications: Vec<jt_app::ports::EmailVerificationRow>,
+    /// Device bridges waiting for their pairing code (`0073_device_pairings`).
+    pub device_pairings: Vec<jt_app::ports::devices::DevicePairingRow>,
     pub roles: Vec<StoredRole>,
     pub memberships: Vec<MembershipRow>,
     pub api_keys: Vec<ApiKeyRow>,

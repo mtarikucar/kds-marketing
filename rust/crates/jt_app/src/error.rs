@@ -111,6 +111,11 @@ impl AppError {
         Self::new(ErrorCode::NotFound, message, json!({}))
     }
 
+    /// `NOT_FOUND`, with `details` saying why.
+    pub fn not_found_with(message: impl Into<String>, details: Value) -> Self {
+        Self::new(ErrorCode::NotFound, message, details)
+    }
+
     /// A hard connector ceiling, with the refused cap evidence.
     pub fn budget_cap(details: Value) -> Self {
         Self::new(

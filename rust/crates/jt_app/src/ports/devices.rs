@@ -316,3 +316,21 @@ mod tests {
         }
     }
 }
+
+/// A device bridge waiting to be paired (`usecases::devices::pairing`): the bridge made its own
+/// API key and sent only its hash and display prefix; the person approving types [`code`] in the
+/// panel (or an agent passes it), which stores that key in their workspace. Not a tenant row: its
+/// workspace is not known until it is approved. Neither the code nor the key is ever stored, only
+/// their hex SHA-256.
+///
+/// [`code`]: crate::usecases::devices::pairing
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DevicePairingRow {
+    pub id: Uuid,
+    pub code_hash: String,
+    pub key_hash: String,
+    pub key_prefix: String,
+    pub bridge_id: String,
+    pub created_at: OffsetDateTime,
+    pub expires_at: OffsetDateTime,
+}

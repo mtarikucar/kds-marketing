@@ -14,7 +14,7 @@ use jt_app::usecases::Deps;
 use jt_app::usecases::devices::agent::{
     self, ActInput, LogQuery, MAX_SCREEN_PX, MAX_WAIT_S, ObserveInput, WaitQuery,
 };
-use jt_app::usecases::devices::chat_send;
+use jt_app::usecases::devices::{chat_send, pairing};
 use jt_capability::CapabilityId;
 use jt_tenancy::Permission;
 use schemars::{Schema, json_schema};
@@ -153,6 +153,23 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             schema: chat_send_schema,
             run: chat_send,
         },
+        ToolDef {
+            use_case: "devices.pair_approve",
+            description: "Pair a device bridge with the code it shows (K7QP-3MX2, 8 letters and \
+                          digits; case and dashes do not matter): the bridge made its own key, \
+                          and approving stores that key in this workspace with devices.bridge \
+                          only, issued by the person behind this connection. The key itself \
+                          never passes through here; the bridge starts working within a few \
+                          seconds and its phones then show in jeeta.devices.list. name: the \
+                          key's name (default: the bridge's own name). Needs devices.work \
+                          and capabilities.manage. NOT_FOUND pairing_code_unknown for a code \
+                          no bridge waits with or that expired (30 minutes; the bridge then \
+                          shows a new one). Returns {key_id, name, prefix, bridge_id}. The key \
+                          is listed with the workspace's API keys and revoked there. [risk: WRITE]",
+            permissions: &[Permission::DevicesWork, Permission::CapabilitiesManage],
+            schema: pair_approve_schema,
+            run: pair_approve,
+        },
     ]
 }
 
@@ -174,6 +191,25 @@ fn chat_send<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let input: chat_send::ChatSendInput = args(raw)?;
         to_json(&chat_send::send(deps, ctx, input).await?)
+    })
+}
+
+fn pair_approve_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "code": { "type": "string", "minLength": 8, "maxLength": 16, "description": "The code the bridge shows, e.g. K7QP-3MX2." },
+            "name": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The key's name; default Telefon köprüsü · <bridge>." },
+        },
+        "required": ["code"],
+        "additionalProperties": false,
+    })
+}
+
+fn pair_approve<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let input: pairing::ApproveIn = args(raw)?;
+        to_json(&pairing::approve(deps, ctx, input).await?)
     })
 }
 
