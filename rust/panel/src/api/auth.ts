@@ -13,9 +13,37 @@ export interface LoginInput {
   password: string;
 }
 
-/** `POST /api/auth/register`: creates the user and their first workspace, and signs them in. */
-export function register(input: RegisterInput): Promise<MeOut> {
+/** What registering answers when the email must be verified first: nobody is signed in yet. */
+export interface VerificationSent {
+  verification_sent: true;
+  email: string;
+}
+
+/**
+ * `POST /api/auth/register`: creates the user and their first workspace. Signs them in (`201`
+ * with the user), or, where the server verifies emails, mails a link and signs nobody in (`202`
+ * with {@link VerificationSent}).
+ */
+export function register(input: RegisterInput & { lang?: string }): Promise<MeOut | VerificationSent> {
   return request('POST', '/api/auth/register', { body: input, redirectOn401: false });
+}
+
+export function isVerificationSent(out: MeOut | VerificationSent): out is VerificationSent {
+  return 'verification_sent' in out && out.verification_sent === true;
+}
+
+/**
+ * `POST /api/auth/verify-email`: opens the mailed link. Signs the person in (the user), or
+ * `undefined` when the email was verified already. An unknown or expired link is a 422 with
+ * `details.field = "token"`.
+ */
+export function verifyEmail(token: string): Promise<MeOut | undefined> {
+  return request('POST', '/api/auth/verify-email', { body: { token }, redirectOn401: false });
+}
+
+/** `POST /api/auth/resend-verification`: mails a fresh link if one is waiting; answered alike. */
+export function resendVerification(input: { email: string; lang?: string }): Promise<void> {
+  return request('POST', '/api/auth/resend-verification', { body: input, redirectOn401: false });
 }
 
 /** `POST /api/auth/login`. A wrong email or password is a 401 the form shows itself. */

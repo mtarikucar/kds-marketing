@@ -10,10 +10,11 @@ use jt_app::ports::billing;
 use jt_app::ports::inbox::*;
 use jt_app::ports::{
     AgentConnectionRepo, ApiKeyRepo, ApiKeyRow, BudgetRepo, CapabilityGroupRepo, CapabilityRepo,
-    ConsultationRepo, HypothesisRepo, InboundEventRepo, LedgerRepo, MembershipRepo, MembershipRow,
-    MembershipView, OAuthPendingRepo, OperatorRepo, OutboundJobRepo, PasswordResetRepo,
-    PlatformRepos, PlatformSessionRepo, ProbeRunRepo, RoleRepo, SessionRepo, StrategyRepo,
-    TenantRepos, UnitOfWork, UserRepo, UserRepos, WorkspacePolicyRepo, WorkspaceRepo, WorkspaceRow,
+    ConsultationRepo, EmailVerificationRepo, HypothesisRepo, InboundEventRepo, LedgerRepo,
+    MembershipRepo, MembershipRow, MembershipView, OAuthPendingRepo, OperatorRepo, OutboundJobRepo,
+    PasswordResetRepo, PlatformRepos, PlatformSessionRepo, ProbeRunRepo, RoleRepo, SessionRepo,
+    StrategyRepo, TenantRepos, UnitOfWork, UserRepo, UserRepos, WorkspacePolicyRepo, WorkspaceRepo,
+    WorkspaceRow,
 };
 use jt_capability::Capability;
 use jt_ledger::LedgerEntry;
@@ -412,6 +413,10 @@ impl UserRepos for PgUserRepos {
     }
 
     fn password_resets(&mut self) -> &mut dyn PasswordResetRepo {
+        self
+    }
+
+    fn email_verifications(&mut self) -> &mut dyn EmailVerificationRepo {
         self
     }
 

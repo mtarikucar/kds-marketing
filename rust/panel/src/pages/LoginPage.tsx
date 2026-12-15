@@ -8,6 +8,7 @@ import { SESSION_KEY } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { Button, Callout, Field, Input, PasswordInput, PageHeader } from '@/components/ui';
 import { returnTarget } from '@/lib/navigation';
+import { CheckInbox } from './CheckInbox';
 import { useEntryCopy } from './entryCopy';
 
 export function LoginPage() {
@@ -34,6 +35,20 @@ export function LoginPage() {
   };
 
   const wrongCredentials = isApiError(signIn.error) && signIn.error.status === 401;
+  const unverified =
+    isApiError(signIn.error) && signIn.error.code === 'FORBIDDEN' && signIn.error.details.reason === 'email_unverified';
+
+  if (unverified) {
+    return (
+      <div className="flex flex-col gap-8">
+        <PageHeader title={t('login.title')} />
+        <CheckInbox email={email.trim()} sentNow={false} />
+        <Button variant="ghost" onClick={() => signIn.reset()}>
+          {t('verifyEmail.otherAccount')}
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-8">

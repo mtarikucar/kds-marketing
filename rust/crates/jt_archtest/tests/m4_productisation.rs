@@ -292,12 +292,15 @@ const POST_M4_REMOVED: [(&str, &str); 5] = [
     ("studio.policy_set", "jeeta.studio.policy_set"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 74] = [
+const POST_M4_PANEL_ONLY: [&str; 76] = [
     // The map's own layout, kept per workspace (owner 2026-12-11).
     "flow.canvas_set",
     // Self-service password recovery: asked for before anyone is signed in, never an agent's.
     "auth.forgot_password",
     "auth.reset_password",
+    // Verifying a new account's email: asked for before anyone is signed in, never an agent's.
+    "auth.verify_email",
+    "auth.resend_verification",
     // A design file's bytes, for the page's 3D view and its downloads: an agent has them already.
     "design.file",
     // The MCP endpoint's OAuth consent page (`usecases::mcp_oauth`): a person's, never an agent's.

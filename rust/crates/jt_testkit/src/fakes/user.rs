@@ -3,8 +3,8 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::{
-    MembershipRow, MembershipView, PasswordResetRepo, PasswordResetRow, SessionRepo, SessionRow,
-    UserRepo, UserRepos, UserRow, WorkspaceRow,
+    EmailVerificationRepo, EmailVerificationRow, MembershipRow, MembershipView, PasswordResetRepo,
+    PasswordResetRow, SessionRepo, SessionRow, UserRepo, UserRepos, UserRow, WorkspaceRow,
 };
 use jt_ledger::LedgerEntry;
 use jt_tenancy::{
@@ -144,6 +144,98 @@ impl PasswordResetRepo for MemUser {
 }
 
 #[async_trait]
+impl EmailVerificationRepo for MemUser {
+    async fn put(&mut self, row: EmailVerificationRow) -> Result<(), AppError> {
+        self.call(|this| {
+            let state = this.state();
+            exists(
+                state.user(row.user_id).is_some(),
+                "email_verifications.user_id",
+            )?;
+            unique(
+                !state
+                    .email_verifications
+                    .iter()
+                    .any(|x| x.user_id != row.user_id && x.token_hash == row.token_hash),
+                "email verification token is already taken",
+            )?;
+            this.tx.write(move |s| {
+                match s
+                    .email_verifications
+                    .iter_mut()
+                    .find(|x| x.user_id == row.user_id)
+                {
+                    Some(x) if x.verified_at.is_none() => {
+                        x.token_hash = row.token_hash.clone();
+                        x.sent_at = row.sent_at;
+                        x.expires_at = row.expires_at;
+                    }
+                    Some(_) => {}
+                    None => s.email_verifications.push(row.clone()),
+                }
+            });
+            Ok(())
+        })
+    }
+
+    async fn find_by_user(
+        &mut self,
+        user_id: UserId,
+    ) -> Result<Option<EmailVerificationRow>, AppError> {
+        Ok(self
+            .state()
+            .email_verifications
+            .iter()
+            .find(|x| x.user_id == user_id)
+            .cloned())
+    }
+
+    async fn find_by_token_hash(
+        &mut self,
+        token_hash: &str,
+    ) -> Result<Option<EmailVerificationRow>, AppError> {
+        Ok(self
+            .state()
+            .email_verifications
+            .iter()
+            .find(|x| x.token_hash == token_hash)
+            .cloned())
+    }
+
+    async fn mark_verified(
+        &mut self,
+        user_id: UserId,
+        at: OffsetDateTime,
+    ) -> Result<u64, AppError> {
+        let open = self
+            .state()
+            .email_verifications
+            .iter()
+            .filter(|x| x.user_id == user_id && x.verified_at.is_none())
+            .count() as u64;
+        self.tx.write(move |s| {
+            for x in s
+                .email_verifications
+                .iter_mut()
+                .filter(|x| x.user_id == user_id && x.verified_at.is_none())
+            {
+                x.verified_at = Some(at);
+            }
+        });
+        Ok(open)
+    }
+
+    async fn count_sent_since(&mut self, since: OffsetDateTime) -> Result<u64, AppError> {
+        Ok(self
+            .state()
+            .email_verifications
+            .iter()
+            .filter(|x| x.sent_at >= since)
+            .count() as u64)
+    }
+}
+
+#[async_trait]
 impl SessionRepo for MemUser {
     async fn insert(&mut self, row: SessionRow) -> Result<(), AppError> {
         self.call(|this| {
@@ -273,6 +365,10 @@ impl UserRepos for MemUser {
     }
 
     fn password_resets(&mut self) -> &mut dyn PasswordResetRepo {
+        self
+    }
+
+    fn email_verifications(&mut self) -> &mut dyn EmailVerificationRepo {
         self
     }
 

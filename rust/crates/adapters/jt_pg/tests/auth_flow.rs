@@ -366,7 +366,12 @@ async fn a_password_reset_through_postgres() {
         connectors: Arc::new(ScriptedRegistry::new().with_connector(Arc::clone(&mail))),
         ..jt_testkit::fakes::deps(Arc::new(InMemoryUow::new()))
     };
-    let owner = auth::register(&deps, input("owner@reset.example", "Reset Ajans"))
+    // Registered before account mail was configured, so the email needs no verification.
+    let before_mail = Deps {
+        apps: Arc::new(FakeAppConfig::default()),
+        ..deps.clone()
+    };
+    let owner = auth::register(&before_mail, input("owner@reset.example", "Reset Ajans"))
         .await
         .unwrap();
 
@@ -438,4 +443,116 @@ async fn a_password_reset_through_postgres() {
     )
     .await);
     assert_eq!(again.code, ErrorCode::Validation);
+}
+
+/// Email verification end to end through Postgres: a new account is stored with an unverified
+/// row, refused at login, verified (and signed in) by the mailed link once; a resend replaces the
+/// link only after the cooldown, and leaves a verified row as it is.
+#[tokio::test]
+async fn an_email_verification_through_postgres() {
+    use jt_app::ports::connectors::{AccountMailbox, SendReceipt};
+    use jt_app::usecases::auth::{RegisterOut, VERIFY_RESEND_COOLDOWN, VerifyOut};
+    use jt_connector::{MailTls, Provider};
+    use jt_testkit::fakes::{ConnectorCall, ScriptedConnector};
+
+    let db = TestDb::new().await;
+    let uow = PgUnitOfWork::new(db.pool.clone());
+    let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
+    mail.push_mail(Ok(SendReceipt {
+        provider_id: "smtp-1".into(),
+        cost_minor: None,
+    }));
+    let t0 = datetime!(2026-12-15 10:00 UTC);
+    let deps = Deps {
+        uow: Arc::new(uow.clone()),
+        clock: Arc::new(FixedClock(t0)),
+        ids: Arc::new(UuidV7Gen),
+        tokens: Arc::new(FixedTokenGen::new([
+            "Ab1-",
+            "verify-1",
+            "verify-2",
+            "session-1",
+        ])),
+        hasher: Arc::new(PlainHasher),
+        apps: Arc::new(FakeAppConfig {
+            account_mailbox: Some(AccountMailbox {
+                smtp_host: "smtp.example.com".into(),
+                smtp_port: 587,
+                tls: MailTls::StartTls,
+                username: "noreply@jeeta.example".into(),
+                password: "app-password".into(),
+                from_address: "noreply@jeeta.example".into(),
+                from_name: "Jeeta".into(),
+            }),
+            ..FakeAppConfig::default()
+        }),
+        connectors: Arc::new(ScriptedRegistry::new().with_connector(Arc::clone(&mail))),
+        ..jt_testkit::fakes::deps(Arc::new(InMemoryUow::new()))
+    };
+    let at = |t: OffsetDateTime| Deps {
+        clock: Arc::new(FixedClock(t)),
+        ..deps.clone()
+    };
+    let out = auth::sign_up(&deps, input("new@verify.example", "Verify Ajans"), None)
+        .await
+        .unwrap();
+    assert!(matches!(out, RegisterOut::VerificationSent { .. }));
+    let stored: (String, Option<OffsetDateTime>) =
+        sqlx::query_as("select token_hash, verified_at from email_verifications")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, (hash_token("verify-1"), None));
+    let e = err(auth::login(&deps, login("new@verify.example", PASSWORD)).await);
+    assert_eq!(e.details, json!({ "reason": "email_unverified" }));
+
+    // Too soon: nothing changes. After the cooldown: the link is replaced.
+    auth::resend_verification(
+        &at(t0 + Duration::seconds(10)),
+        auth::ResendVerificationInput {
+            email: "new@verify.example".into(),
+            lang: None,
+        },
+    )
+    .await
+    .unwrap();
+    let later = at(t0 + VERIFY_RESEND_COOLDOWN);
+    auth::resend_verification(
+        &later,
+        auth::ResendVerificationInput {
+            email: "new@verify.example".into(),
+            lang: None,
+        },
+    )
+    .await
+    .unwrap();
+    let hash: String = sqlx::query_scalar("select token_hash from email_verifications")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(hash, hash_token("verify-2"));
+    assert_eq!(
+        err(auth::verify_email(&later, "verify-1").await).code,
+        ErrorCode::Validation
+    );
+    let VerifyOut::SignedIn(session) = auth::verify_email(&later, "verify-2").await.unwrap() else {
+        panic!("expected a session");
+    };
+    auth::resolve_session(&later, &session.token).await.unwrap();
+    assert_eq!(
+        auth::verify_email(&later, "verify-2").await.unwrap(),
+        VerifyOut::AlreadyVerified
+    );
+    let verified: Option<OffsetDateTime> =
+        sqlx::query_scalar("select verified_at from email_verifications")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(verified, Some(t0 + VERIFY_RESEND_COOLDOWN));
+    let mailed = mail
+        .calls()
+        .into_iter()
+        .filter(|c| matches!(c, ConnectorCall::SendMail { .. }))
+        .count();
+    assert!(mailed <= 2);
 }

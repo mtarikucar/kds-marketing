@@ -284,6 +284,32 @@ impl std::fmt::Debug for PasswordResetRow {
     }
 }
 
+/// A user's email verification (`usecases::auth::register`, `verify_email`): the latest link
+/// mailed to them and whether they opened one. A user with no such row is verified. Only the hash
+/// of the link's token is stored. Not `Serialize`; `Debug` masks the hash.
+#[derive(Clone, PartialEq, Eq)]
+pub struct EmailVerificationRow {
+    pub user_id: UserId,
+    pub token_hash: String,
+    /// When the latest link was mailed.
+    pub sent_at: OffsetDateTime,
+    pub expires_at: OffsetDateTime,
+    /// When the user opened a link; until then they may not sign in.
+    pub verified_at: Option<OffsetDateTime>,
+}
+
+impl std::fmt::Debug for EmailVerificationRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EmailVerificationRow")
+            .field("user_id", &self.user_id)
+            .field("token_hash", &"***")
+            .field("sent_at", &self.sent_at)
+            .field("expires_at", &self.expires_at)
+            .field("verified_at", &self.verified_at)
+            .finish()
+    }
+}
+
 /// A panel login session. Only the hash of its token is stored. Not `Serialize`; `Debug` masks
 /// the hash.
 #[derive(Clone, PartialEq, Eq)]
@@ -565,6 +591,30 @@ pub trait PasswordResetRepo: Send + Sync {
         user_id: UserId,
         at: OffsetDateTime,
     ) -> Result<u64, AppError>;
+}
+
+/// The users' email verifications, at most one per user. Not a tenant table.
+#[async_trait]
+pub trait EmailVerificationRepo: Send + Sync {
+    /// Stores the user's latest link: inserts their row, or replaces the token, `sent_at` and
+    /// `expires_at` of an unverified one. A verified row is left as it is.
+    async fn put(&mut self, row: EmailVerificationRow) -> Result<(), AppError>;
+    /// The user's row, if they have one.
+    async fn find_by_user(
+        &mut self,
+        user_id: UserId,
+    ) -> Result<Option<EmailVerificationRow>, AppError>;
+    /// The row with this token hash, expired and verified ones included; the caller checks.
+    async fn find_by_token_hash(
+        &mut self,
+        token_hash: &str,
+    ) -> Result<Option<EmailVerificationRow>, AppError>;
+    /// Sets `verified_at = at` on the user's row if it is unset, and returns how many rows it
+    /// changed (0 or 1).
+    async fn mark_verified(&mut self, user_id: UserId, at: OffsetDateTime)
+    -> Result<u64, AppError>;
+    /// How many rows had a link mailed at or after `since`, everybody's together.
+    async fn count_sent_since(&mut self, since: OffsetDateTime) -> Result<u64, AppError>;
 }
 
 /// Panel login sessions.
@@ -1973,6 +2023,7 @@ pub trait UserRepos: Send + Sync {
     fn users(&mut self) -> &mut dyn UserRepo;
     fn sessions(&mut self) -> &mut dyn SessionRepo;
     fn password_resets(&mut self) -> &mut dyn PasswordResetRepo;
+    fn email_verifications(&mut self) -> &mut dyn EmailVerificationRepo;
     /// The user's active memberships across workspaces, oldest first.
     async fn memberships_of_user(
         &mut self,

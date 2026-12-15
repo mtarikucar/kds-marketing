@@ -715,6 +715,12 @@ async fn forgot_and_reset_password_routes() {
         Arc::new(ScriptedRegistry::new().with_connector(Arc::clone(&mail))),
     )
     .await;
+    mail.push_mail(Ok(SendReceipt {
+        provider_id: "smtp-2".into(),
+        cost_minor: None,
+    }));
+    // With account mail, a new account verifies its email first: no cookie, and the right
+    // password is refused until the mailed link is opened.
     let resp = p
         .call(post(
             "/api/auth/register",
@@ -722,7 +728,40 @@ async fn forgot_and_reset_password_routes() {
             register_body("owner@example.com", "Acme"),
         ))
         .await;
-    assert_eq!(resp.status(), StatusCode::CREATED);
+    assert_eq!(resp.status(), StatusCode::ACCEPTED);
+    assert!(resp.headers().get(header::SET_COOKIE).is_none());
+    assert_eq!(
+        body_json(resp).await,
+        json!({ "verification_sent": true, "email": "owner@example.com" })
+    );
+    let resp = p
+        .call(post(
+            "/api/auth/login",
+            None,
+            json!({ "email": "owner@example.com", "password": PASSWORD }),
+        ))
+        .await;
+    let body = expect_error(resp, StatusCode::FORBIDDEN, "FORBIDDEN").await;
+    assert_eq!(body["details"], json!({ "reason": "email_unverified" }));
+    for email in ["owner@example.com", "nobody@example.com"] {
+        let resp = p
+            .call(post(
+                "/api/auth/resend-verification",
+                None,
+                json!({ "email": email, "lang": "en" }),
+            ))
+            .await;
+        assert_eq!(resp.status(), StatusCode::ACCEPTED, "{email}");
+    }
+    let resp = p
+        .call(post(
+            "/api/auth/verify-email",
+            None,
+            json!({ "token": "not-a-real-token" }),
+        ))
+        .await;
+    let body = expect_error(resp, StatusCode::UNPROCESSABLE_ENTITY, "VALIDATION").await;
+    assert_eq!(body["details"], json!({ "field": "token" }));
 
     for email in ["owner@example.com", "nobody@example.com"] {
         let resp = p

@@ -2,27 +2,33 @@ import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { register } from '@/api/auth';
+import { isVerificationSent, register } from '@/api/auth';
 import { SESSION_KEY } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { Button, Field, Input, PasswordInput, PageHeader } from '@/components/ui';
+import { CheckInbox } from './CheckInbox';
 import { useEntryCopy } from './entryCopy';
 
 /** The server's minimum password length (`MIN_PASSWORD_CHARS`). */
 export const MIN_PASSWORD_CHARS = 10;
 
 export function RegisterPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const copy = useEntryCopy();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ display_name: '', workspace_name: '', email: '', password: '' });
+  const [sentTo, setSentTo] = useState<string | null>(null);
   const set = (key: keyof typeof form) => (e: ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [key]: e.target.value }));
 
   const signUp = useMutation({
     mutationFn: register,
     onSuccess: (me) => {
+      if (isVerificationSent(me)) {
+        setSentTo(me.email);
+        return;
+      }
       queryClient.removeQueries();
       queryClient.setQueryData(SESSION_KEY, me);
       navigate('/', { replace: true });
@@ -31,8 +37,20 @@ export function RegisterPage() {
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    signUp.mutate(form);
+    signUp.mutate({ ...form, lang: i18n.language });
   };
+
+  if (sentTo) {
+    return (
+      <div className="flex flex-col gap-8">
+        <PageHeader title={t('register.title')} />
+        <CheckInbox email={sentTo} />
+        <Link to="/login" className="text-sm font-medium text-primary hover:underline">
+          {t('passwordReset.backToLogin')}
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-8">

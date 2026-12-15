@@ -458,6 +458,10 @@ pub static CATALOG: &[UseCase] = &[
     // asked for before anyone is signed in.
     panel_only("auth.forgot_password", Exempt, ("POST", "/api/auth/forgot-password"), Write),
     panel_only("auth.reset_password", Exempt, ("POST", "/api/auth/reset-password"), Write),
+    // Verifying a new account's email (`usecases::auth::verify_email`, `resend_verification`):
+    // asked for before anyone is signed in.
+    panel_only("auth.verify_email", Exempt, ("POST", "/api/auth/verify-email"), Write),
+    panel_only("auth.resend_verification", Exempt, ("POST", "/api/auth/resend-verification"), Write),
     // The MCP endpoint's OAuth consent page (`usecases::mcp_oauth`): a person's, never an agent's.
     panel_only("auth.oauth_request", Exempt, ("GET", "/api/oauth/requests/{handle}"), Read),
     panel_only("auth.oauth_decide", Exempt, ("POST", "/api/oauth/requests/{handle}/decision"), Write),

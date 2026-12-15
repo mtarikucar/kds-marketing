@@ -29,6 +29,7 @@ mod consultation;
 mod designs;
 mod devices;
 mod distribution;
+mod email_verifications;
 mod events;
 mod flow;
 mod groups;

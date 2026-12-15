@@ -560,9 +560,13 @@ mod password_reset {
         hosts: RecordingTenantHosts,
     }
 
-    /// A world with the account mailbox configured, and a registered owner.
+    /// A world with the account mailbox configured, and an owner registered before it was (so
+    /// their email needs no verification, as for every account older than verification).
     async fn mailed(tokens: &[&str]) -> Mailed {
         let mut w = World::new(tokens);
+        auth::register(&w.deps, input("owner@example.com", "Acme"))
+            .await
+            .unwrap();
         let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
         let hosts = RecordingTenantHosts::new();
         w.deps.apps = Arc::new(FakeAppConfig {
@@ -571,9 +575,6 @@ mod password_reset {
         });
         w.deps.connectors = Arc::new(ScriptedRegistry::new().with_connector(Arc::clone(&mail)));
         w.deps.hosts = Arc::new(hosts.clone());
-        auth::register(&w.deps, input("owner@example.com", "Acme"))
-            .await
-            .unwrap();
         Mailed { w, mail, hosts }
     }
 
@@ -810,5 +811,251 @@ mod password_reset {
         auth::login(&m.w.deps, login("owner@example.com", PASSWORD))
             .await
             .unwrap();
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Email verification
+// ---------------------------------------------------------------------------------------------
+
+mod email_verification {
+    use super::*;
+    use jt_app::ports::connectors::{ACCOUNT_MAIL_SCOPE, AccountMailbox, MailMessage, SendReceipt};
+    use jt_app::usecases::auth::{
+        RegisterOut, ResendVerificationInput, VERIFY_LIFETIME, VERIFY_RESEND_COOLDOWN, VerifyOut,
+    };
+    use jt_connector::{MailTls, Provider};
+    use jt_testkit::fakes::{ConnectorCall, FakeAppConfig, ScriptedConnector, ScriptedRegistry};
+
+    const EMAIL: &str = "new@example.com";
+
+    fn mailbox() -> AccountMailbox {
+        AccountMailbox {
+            smtp_host: "smtp.example.com".into(),
+            smtp_port: 465,
+            tls: MailTls::Implicit,
+            username: "noreply@jeeta.example".into(),
+            password: "app-password".into(),
+            from_address: "noreply@jeeta.example".into(),
+            from_name: "Jeeta".into(),
+        }
+    }
+
+    /// A world whose account mailbox is configured, and its mail connector.
+    fn mailing(tokens: &[&str]) -> (World, Arc<ScriptedConnector>) {
+        let mut w = World::new(tokens);
+        let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
+        w.deps.apps = Arc::new(FakeAppConfig {
+            account_mailbox: Some(mailbox()),
+            ..FakeAppConfig::default()
+        });
+        w.deps.connectors = Arc::new(ScriptedRegistry::new().with_connector(Arc::clone(&mail)));
+        (w, mail)
+    }
+
+    fn sent(mail: &ScriptedConnector) -> Vec<MailMessage> {
+        mail.calls()
+            .into_iter()
+            .filter_map(|c| match c {
+                ConnectorCall::SendMail {
+                    workspace_id,
+                    message,
+                    ..
+                } => {
+                    assert_eq!(workspace_id, ACCOUNT_MAIL_SCOPE);
+                    Some(message)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    async fn wait_for(mail: &ScriptedConnector, n: usize) {
+        for _ in 0..200 {
+            if sent(mail).len() >= n {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        panic!("expected {n} mails, got {}", sent(mail).len());
+    }
+
+    fn receipt() -> Result<SendReceipt, jt_connector::ConnectorError> {
+        Ok(SendReceipt {
+            provider_id: "smtp-1".into(),
+            cost_minor: None,
+        })
+    }
+
+    fn resend(email: &str) -> ResendVerificationInput {
+        ResendVerificationInput {
+            email: email.into(),
+            lang: None,
+        }
+    }
+
+    fn assert_unverified(e: AppError) {
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        assert_eq!(e.details, json!({ "reason": "email_unverified" }));
+    }
+
+    #[tokio::test]
+    async fn a_new_account_verifies_its_email_before_it_signs_in() {
+        let (w, mail) = mailing(&["Ab1-", "verify-1", "session-1", "session-2"]);
+        mail.push_mail(receipt());
+        let out = auth::sign_up(&w.deps, input(EMAIL, "Acme"), None)
+            .await
+            .unwrap();
+        assert_eq!(
+            out,
+            RegisterOut::VerificationSent {
+                email: Email::parse(EMAIL).unwrap()
+            }
+        );
+        wait_for(&mail, 1).await;
+        let message = &sent(&mail)[0];
+        assert_eq!(message.to, EMAIL);
+        assert_eq!(message.subject, "Jeeta e-posta adresinizi doğrulayın");
+        assert!(
+            message.text.contains("/verify-email?token=verify-1"),
+            "{}",
+            message.text
+        );
+        // No session was opened, and the right password is refused until the link is opened.
+        let s = w.uow.snapshot();
+        assert!(s.sessions.is_empty());
+        assert_eq!(s.email_verifications.len(), 1);
+        assert_eq!(s.email_verifications[0].expires_at, T0 + VERIFY_LIFETIME);
+        assert_unverified(err(auth::login(&w.deps, login(EMAIL, PASSWORD)).await));
+        // A wrong password still answers as before, so the refusal tells nothing to a stranger.
+        assert_eq!(
+            err(auth::login(&w.deps, login(EMAIL, "wrong password!")).await).code,
+            ErrorCode::Unauthenticated
+        );
+
+        let later = w.at(T0 + Duration::hours(1));
+        let VerifyOut::SignedIn(session) = auth::verify_email(&later, " verify-1 ").await.unwrap()
+        else {
+            panic!("expected a session");
+        };
+        assert_eq!(session.token, "session-1");
+        assert_eq!(session.me.email.as_str(), EMAIL);
+        assert!(session.me.current_workspace.is_some());
+        auth::resolve_session(&later, "session-1").await.unwrap();
+        assert_eq!(
+            w.uow.snapshot().email_verifications[0].verified_at,
+            Some(T0 + Duration::hours(1))
+        );
+
+        // The link is spent: opening it again signs nobody in, and the password now works.
+        assert_eq!(
+            auth::verify_email(&later, "verify-1").await.unwrap(),
+            VerifyOut::AlreadyVerified
+        );
+        assert!(auth::login(&later, login(EMAIL, PASSWORD)).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn accounts_older_than_verification_sign_in_as_before() {
+        // Registered while account mail was not configured: no verification row.
+        let mut w = World::new(&["Ab1-", "session-1", "session-2"]);
+        auth::register(&w.deps, input(EMAIL, "Acme")).await.unwrap();
+        w.deps.apps = Arc::new(FakeAppConfig {
+            account_mailbox: Some(mailbox()),
+            ..FakeAppConfig::default()
+        });
+        let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
+        w.deps.connectors = Arc::new(ScriptedRegistry::new().with_connector(mail));
+        assert!(auth::login(&w.deps, login(EMAIL, PASSWORD)).await.is_ok());
+        assert!(w.uow.snapshot().email_verifications.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_expired_or_unknown_link_is_refused_and_a_resend_replaces_it() {
+        let (w, mail) = mailing(&["Ab1-", "verify-1", "verify-2", "session-1"]);
+        mail.push_mail(receipt());
+        mail.push_mail(receipt());
+        auth::sign_up(&w.deps, input(EMAIL, "Acme"), None)
+            .await
+            .unwrap();
+        for token in ["", "unknown"] {
+            let e = err(auth::verify_email(&w.deps, token).await);
+            assert_eq!(e.details, json!({ "field": "token" }), "{token:?}");
+        }
+        let expired = w.at(T0 + VERIFY_LIFETIME);
+        let e = err(auth::verify_email(&expired, "verify-1").await);
+        assert_eq!(e.details, json!({ "field": "token" }));
+
+        // Asked for too soon, a resend mails nothing; after the cooldown it replaces the link.
+        auth::resend_verification(&w.at(T0 + Duration::seconds(30)), resend(EMAIL))
+            .await
+            .unwrap();
+        assert_eq!(
+            w.uow.snapshot().email_verifications[0].token_hash,
+            hash_token("verify-1")
+        );
+        auth::resend_verification(&expired, resend(" New@Example.com "))
+            .await
+            .unwrap();
+        wait_for(&mail, 2).await;
+        assert!(sent(&mail)[1].text.contains("token=verify-2"));
+        let row = &w.uow.snapshot().email_verifications[0];
+        assert_eq!(row.token_hash, hash_token("verify-2"));
+        assert_eq!(row.sent_at, T0 + VERIFY_LIFETIME);
+        assert!(err(auth::verify_email(&expired, "verify-1").await).code == ErrorCode::Validation);
+        assert!(matches!(
+            auth::verify_email(&expired, "verify-2").await.unwrap(),
+            VerifyOut::SignedIn(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_resend_is_answered_alike_for_unknown_and_verified_emails() {
+        let (w, mail) = mailing(&["Ab1-", "verify-1", "session-1"]);
+        mail.push_mail(receipt());
+        auth::sign_up(&w.deps, input(EMAIL, "Acme"), None)
+            .await
+            .unwrap();
+        auth::verify_email(&w.deps, "verify-1").await.unwrap();
+        let later = w.at(T0 + VERIFY_RESEND_COOLDOWN + Duration::minutes(1));
+        for email in [EMAIL, "nobody@example.com"] {
+            auth::resend_verification(&later, resend(email))
+                .await
+                .unwrap();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        assert_eq!(sent(&mail).len(), 1);
+        let e = err(auth::resend_verification(&later, resend("not an email")).await);
+        assert_eq!(e.details, json!({ "field": "email" }));
+    }
+
+    #[tokio::test]
+    async fn without_account_mail_registration_signs_in_and_resend_is_unavailable() {
+        let w = World::new(&["Ab1-", "session-1"]);
+        let out = auth::sign_up(&w.deps, input(EMAIL, "Acme"), Some("en"))
+            .await
+            .unwrap();
+        assert!(matches!(out, RegisterOut::SignedIn(_)));
+        let e = err(auth::resend_verification(&w.deps, resend(EMAIL)).await);
+        assert_eq!(e.code, ErrorCode::UpstreamUnavailable);
+    }
+
+    #[tokio::test]
+    async fn register_for_a_caller_that_needs_a_session_answers_unverified() {
+        let (w, mail) = mailing(&["Ab1-", "verify-1"]);
+        mail.push_mail(receipt());
+        assert_unverified(err(auth::register(&w.deps, input(EMAIL, "Acme")).await));
+        assert_eq!(w.uow.snapshot().users.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_mail_is_in_english_when_the_panel_is() {
+        let (w, mail) = mailing(&["Ab1-", "verify-1"]);
+        mail.push_mail(receipt());
+        auth::sign_up(&w.deps, input(EMAIL, "Acme"), Some("en"))
+            .await
+            .unwrap();
+        wait_for(&mail, 1).await;
+        assert_eq!(sent(&mail)[0].subject, "Verify your Jeeta email address");
     }
 }
