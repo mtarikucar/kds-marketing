@@ -1,0 +1,27 @@
+# The device bridge as a systemd user service on a Linux PC (docs/operations/device-bridge.md §5).
+# install-linux.sh puts the program and its configuration in ~/.local/share/jeeta and this file in
+# ~/.config/systemd/user. With lingering on (loginctl enable-linger), it starts when the computer
+# starts, before anyone logs in, and runs as the user so adb uses the user's RSA key (~/.android).
+# A phone unplugged or restarted is picked up again by the bridge itself at its next registration
+# (every 15 s); this unit only keeps the program running.
+[Unit]
+Description=Jeeta device bridge (phones over adb)
+# Never give up restarting: a computer that boots before its network is back keeps trying.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/jeeta
+ExecStart=%h/.local/share/jeeta/jeeta-device-bridge %h/.local/share/jeeta/jeeta-device-bridge.toml
+# The bridge names this computer from HOSTNAME, which systemd does not set.
+Environment=HOSTNAME=%H
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Restart=always
+RestartSec=10s
+# 2: the configuration cannot be used; restarting cannot fix it (journalctl names the setting).
+RestartPreventExitStatus=2
+# SIGTERM: the bridge posts its results and tells Jeeta it holds no phones within its grace.
+TimeoutStopSec=15s
+
+[Install]
+WantedBy=default.target

@@ -189,6 +189,16 @@ describe('MessageDialog', () => {
     expect(posts(calls, '/api/inbox/journeys/journey-1/notes')[0].body).toEqual({ text: '↗ WhatsApp: Merhaba & hoş geldiniz' });
   });
 
+  it('a paired phone that is not connected is shown, and WhatsApp falls back to the chat', async () => {
+    const { user, dialog } = await openDialog({
+      'GET /api/devices': [{ capability_id: 'phone-1', name: 'Figurunica telefon', online: false, model: 'Pixel', features: [], unicode: false }],
+    });
+    await user.click(dialog.getByRole('radio', { name: 'WhatsApp' }));
+    const whatsapp = within(dialog.getByRole('radio', { name: 'WhatsApp' }).closest('label')!);
+    expect(await whatsapp.findByText('“Figurunica telefon” telefonu bağlı değil · sohbet açılır')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Hazırla ve WhatsApp’ı aç' })).toBeInTheDocument();
+  });
+
   it('when the phone cannot send, the chat is offered to send by hand', async () => {
     const { user, calls, dialog } = await openDialog({
       'GET /api/devices': [{ capability_id: 'phone-1', name: 'Figurunica telefon', online: true, model: 'Pixel', features: [], unicode: false }],
