@@ -295,16 +295,17 @@ describe('ConnectPage', () => {
   });
 });
 
- it('connects a TLS mailbox and clears its password after probing', async () => {
+ it('connects a mailbox on another host with its servers, and clears its password after probing', async () => {
     const user = userEvent.setup();
     const mailbox = { ...smsLine, capability: { ...smsLine.capability, kind_key: 'mailbox', name: 'Support' } };
     const calls = mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/credentials': mailbox, [`GET /api/capabilities/${SMS_LINE_ID}`]: mailbox });
     const { client } = renderAt('/connect?kind=mailbox');
     await screen.findByText(tr.connect.mail.title);
+    await user.click(screen.getByRole('button', { name: tr.connect.mail.other }));
     for (const [label, value] of [
-      [tr.connect.mail.name, 'Support'], [tr.connect.mail.smtp_host, 'smtp.example.com'],
-      [tr.connect.mail.imap_host, 'imap.example.com'], [tr.connect.mail.username, 'support@example.com'],
-      [tr.connect.mail.password, 'private-mail-password'], [tr.connect.mail.from_address, 'support@example.com'],
+      [tr.connect.mail.name, 'Support'], [tr.connect.mail.address, 'support@example.com'],
+      [tr.connect.mail.password, 'private-mail-password'], [tr.connect.mail.smtp_host, 'smtp.example.com'],
+      [tr.connect.mail.imap_host, 'imap.example.com'],
     ]) await user.type(screen.getByLabelText(label), value);
     expect(screen.getByLabelText(tr.connect.mail.password)).toHaveAttribute('type', 'text');
     expect(screen.getByLabelText(tr.connect.mail.password)).toHaveClass('secret-masked');
@@ -317,6 +318,34 @@ describe('ConnectPage', () => {
     } });
     expect(document.body.innerHTML).not.toContain('private-mail-password');
     expect(JSON.stringify(client.getQueryCache().getAll().map((q) => q.state.data))).not.toContain('private-mail-password');
+  });
+
+ it('connects a Titan mailbox with only its address and password', async () => {
+    const user = userEvent.setup();
+    const mailbox = { ...smsLine, capability: { ...smsLine.capability, kind_key: 'mailbox', name: 'Atölye' } };
+    const calls = mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/credentials': mailbox, [`GET /api/capabilities/${SMS_LINE_ID}`]: mailbox });
+    renderAt('/connect?kind=mailbox');
+    await screen.findByText(tr.connect.mail.title);
+    await user.click(screen.getByRole('button', { name: 'Titan' }));
+    // The servers are known: folded away, never asked.
+    expect(screen.queryByLabelText(tr.connect.mail.smtp_host)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText(tr.connect.mail.name), 'Atölye');
+    await user.type(screen.getByLabelText(tr.connect.mail.address), 'info@figurunica.com');
+    await user.type(screen.getByLabelText(tr.connect.mail.password), 'titan-password');
+    await user.click(screen.getByRole('button', { name: tr.connect.credentials.submit }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ kind_key: 'mailbox', name: 'Atölye', credential: {
+      kind: 'mailbox', smtp_host: 'smtp.titan.email', smtp_port: 465, imap_host: 'imap.titan.email', imap_port: 993,
+      username: 'info@figurunica.com', password: 'titan-password', from_address: 'info@figurunica.com', tls: 'implicit',
+    } }));
+  });
+
+ it('knows a Gmail address by itself, and asks for its app password', async () => {
+    const user = userEvent.setup();
+    mockFetch({ 'GET /api/auth/me': me });
+    renderAt('/connect?kind=mailbox');
+    await user.type(await screen.findByLabelText(tr.connect.mail.address), 'atolye@gmail.com');
+    expect(screen.getByRole('button', { name: 'Gmail' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText(tr.connect.mail.appPassword)).toBeInTheDocument();
   });
 
  it('attaches optional IYS credentials to the existing SMS line without replacing SMS', async () => {
@@ -505,7 +534,7 @@ it('keeps the browser and password managers from filling any provider credential
   for (const [kind, heading] of [
     ['sms_line', tr.connect.credentials.usercode],
     ['netgsm_pbx', tr.connect.credentials.username],
-    ['mailbox', tr.connect.mail.username],
+    ['mailbox', tr.connect.mail.address],
   ] as const) {
     const { unmount } = renderAt(`/connect?kind=${kind}`);
     await screen.findByLabelText(heading);
