@@ -6005,18 +6005,6 @@
         "body": "Yeni bir hesabı buradan bağlarsın."
       }
     },
-    "connect": {
-      "name": "Hesap bağla",
-      "purpose": "Bir hesabı çalışma alanına bağlarsın.",
-      "kind": {
-        "title": "Hangi hesap",
-        "body": "Önce sağlayıcıyı, sonra hesap türünü seç."
-      },
-      "step": {
-        "title": "Erişim ver",
-        "body": "Seçtiğin hesaba girip çalışma alanına erişim verirsin."
-      }
-    },
     "agents": {
       "name": "Ajanlar",
       "purpose": "Senin için çalışan ajanları buradan bağlarsın.",

@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Clock, Server } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
 import { listCapabilities } from '@/api/capabilities';
 import { PROVIDERS, type CapabilityOut, type Provider } from '@/api/types';
 import { Button, cn } from '@/components/ui';
@@ -74,40 +73,6 @@ function StandingPill({ standing, count = 1 }: { standing: Standing; count?: num
   );
 }
 
-/** The accounts already connected, each a way to renew it. */
-export function ConnectedStrip({ connected }: { connected: Connected }) {
-  const { t } = useTranslation();
-  if (connected.length === 0) return null;
-  return (
-    <section aria-labelledby="connect-yours" className="space-y-3">
-      <div>
-        <h2 id="connect-yours" className="text-base font-semibold">{t('connect.yours')}</h2>
-        <p className="text-sm text-muted-foreground">{t('connect.yoursHelp')}</p>
-      </div>
-      <ul className="flex flex-wrap gap-2">
-        {connected.map(({ out, standing }) => (
-          <li key={out.capability.id}>
-            <Link
-              to={`/capabilities?open=${encodeURIComponent(out.capability.id)}`}
-              className={cn(
-                'flex min-h-11 items-center gap-2.5 rounded-xl border bg-surface py-1.5 pe-3 ps-1.5 text-sm transition-colors hover:bg-surface-muted',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                standing === 'attention' ? 'border-warning/50' : 'border-border',
-              )}
-            >
-              <KindMark kind={out.capability.kind_key} size="sm" />
-              <span className="flex min-w-0 flex-col leading-tight">
-                <span className="max-w-[14rem] truncate font-medium">{out.capability.name}</span>
-                <span className="text-caption text-muted-foreground">{kindLabel(t, out.capability.kind_key)}</span>
-              </span>
-              <StandingPill standing={standing} />
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 /**
  * Every platform the page connects, as tiles in sections by what they are for (owner request
@@ -129,7 +94,7 @@ export function KindPicker({ connected, onChoose, onOpen, kinds, compact = false
   const { t } = useTranslation();
   const shown = sections().map((g) => ({ ...g, kinds: kinds ? g.kinds.filter((k) => kinds.includes(k)) : g.kinds })).filter((g) => g.kinds.length > 0);
   return (
-    <section data-tour="connect-kind" aria-label={t('connect.picker')} className={compact ? 'space-y-5' : 'space-y-7'}>
+    <section aria-label={t('connect.picker')} className={compact ? 'space-y-5' : 'space-y-7'}>
       {own && <OwnSourceTile onClick={own} />}
       {shown.map((group) => (
         <section key={group.key} aria-labelledby={`connect-group-${group.key}`} className="space-y-3">
@@ -230,7 +195,9 @@ export function NewConnection({ kinds, compact = false, onDone, onOpen, initialK
 }) {
   const { t } = useTranslation();
   const offered = (kinds ?? sections().flatMap((g) => g.kinds)).filter(isConnectable);
-  const [kind, setKind] = useState<string | null>(initialKind ?? (kinds && offered.length === 1 && !modules ? offered[0] : null));
+  // A kind asked for by link is taken only if it can be connected here (or is a source of one's own).
+  const asked = initialKind === 'own' || (initialKind && isConnectable(initialKind) && (!kinds || offered.includes(initialKind))) ? initialKind : null;
+  const [kind, setKind] = useState<string | null>(asked ?? (kinds && offered.length === 1 && !modules ? offered[0] : null));
   const connected = useConnected(kind === null);
   const back = (offered.length > 1 || modules) && (
     <Button variant="ghost" size="sm" className="-ms-2 self-start text-muted-foreground" onClick={() => setKind(null)}>
@@ -241,7 +208,7 @@ export function NewConnection({ kinds, compact = false, onDone, onOpen, initialK
     <h2 className="text-lg font-semibold">{t('connect.own.title')}</h2>
     <OwnSourceForm modules={modules ?? []} initial={module ?? null} onDone={onDone} />
   </div>;
-  if (kind) return <section data-tour="connect-step" className="flex flex-col gap-5">
+  if (kind) return <section className="flex flex-col gap-5">
     {back}
     <KindHeading kind={kind} size={compact ? 'md' : 'lg'} />
     <ConnectKind key={kind} kind={kind} capability={null} onDone={onDone} />

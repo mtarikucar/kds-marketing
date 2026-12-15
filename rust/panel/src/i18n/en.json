@@ -6005,18 +6005,6 @@
         "body": "Connect a new account from here."
       }
     },
-    "connect": {
-      "name": "Connect an account",
-      "purpose": "Connect an account to your workspace.",
-      "kind": {
-        "title": "Which account",
-        "body": "Choose the provider first, then the kind of account."
-      },
-      "step": {
-        "title": "Give access",
-        "body": "Sign in to the account you chose and give your workspace access."
-      }
-    },
     "agents": {
       "name": "Agents",
       "purpose": "Connect the agents that work for you.",
