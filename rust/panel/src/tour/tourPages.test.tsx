@@ -104,7 +104,6 @@ describe('the tours of the panel’s pages', () => {
       ['/prospects', 'GET /api/prospects'],
       ['/outreach', 'GET /api/outreach/campaigns'],
       ['/calls', 'GET /api/calls'],
-      ['/modules', 'GET /api/workspace/modules'],
       ['/budget', 'GET /api/budget/items'],
       ['/users', 'GET /api/team'],
       ['/capabilities', 'GET /api/capabilities'],

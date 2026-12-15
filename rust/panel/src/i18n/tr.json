@@ -5928,22 +5928,6 @@
         "body": "Bir aramaya tıkla; özetini ve sonucunu görürsün."
       }
     },
-    "modules": {
-      "name": "Modül ekle",
-      "purpose": "Çalışma alanına yeni işler eklersin.",
-      "tabs": {
-        "title": "Keşfet ve eklenenler",
-        "body": "Ekleyebileceğin modüllerle eklediklerin ayrı sekmelerde."
-      },
-      "search": {
-        "title": "Ara",
-        "body": "Aradığın işi adıyla bul."
-      },
-      "grid": {
-        "title": "Modüller",
-        "body": "Bir modülü ekle ya da eklediğini açıp düzenle."
-      }
-    },
     "module": {
       "head": {
         "body": "Bu modülün ne işe yaradığı burada yazar."

@@ -79,7 +79,7 @@ describe('modular agent center', () => {
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('silinmez');
     await user.click(within(dialog).getByRole('button', { name: 'Modülü kaldır' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/modules'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
     expect(calls.filter(call => call.method === 'DELETE').map(call => call.path)).toEqual(['/api/workspace/modules/field-research']);
   });
 
@@ -92,10 +92,10 @@ describe('modular agent center', () => {
 
   it('does not offer mutation controls without capability management permission', async () => {
     mockFetch(answers({ 'GET /api/auth/me': { ...repMe, memberships: repMe.memberships.map(m => ({ ...m, workspace_status: 'active' })) } }));
-    renderAt('/modules');
-    await screen.findByRole('heading', { name: 'Blueprint kataloğu' });
-    expect(screen.queryByRole('button', { name: 'Blueprint oluştur' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Ekle' })).not.toBeInTheDocument();
+    const { router } = renderAt('/modules');
+    // The catalog lives on the map now; without management it offers nothing to add.
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(screen.queryByRole('button', { name: 'Modül ekle' })).not.toBeInTheDocument();
   });
 });
 

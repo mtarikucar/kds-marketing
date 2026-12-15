@@ -116,7 +116,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
         else items.push(item);
         return items;
       }, []).map(link)}
-      {link({ to: '/modules', label: tr ? 'Modül ekle' : 'Add module', Icon: Plus })}
+      {link({ to: '/?add=module', label: tr ? 'Modül ekle' : 'Add module', Icon: Plus })}
     </div>
     {collapsed ? <div className="space-y-1 border-t border-border pt-3">{management.map(link)}</div> : <details className="group border-t border-border pt-3" open={management.some(item => location.pathname === item.to)}>
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-md px-3 text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
