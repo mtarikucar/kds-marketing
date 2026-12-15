@@ -2002,12 +2002,6 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "devices.pair.status",
             devices::pair_status,
         ),
-        api_route(
-            "POST",
-            "/devices/pair/approve",
-            "devices.pair_approve",
-            devices::pair_approve,
-        ),
         api_route("GET", "/devices", "devices.list", devices::list),
         api_route(
             "POST",
@@ -2038,6 +2032,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/devices/chat-send",
             "devices.chat_send",
             devices::chat_send,
+        ),
+        api_route(
+            "POST",
+            "/devices/pair/approve",
+            "devices.pair_approve",
+            devices::pair_approve,
         ),
         api_route(
             "GET",

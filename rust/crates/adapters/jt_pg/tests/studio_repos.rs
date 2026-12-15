@@ -62,7 +62,8 @@ async fn studio_schema_exact_table_delta() {
     // MCP endpoint's OAuth requests, grants, codes and tokens (0064_mcp_oauth) and the design
     // module's parts, versions, files and work orders (0067_designs) and the password reset
     // links (0068_password_resets) and the module graph's records and receipts
-    // (0069_flow_records) and the email verifications (0070_email_verifications), less the
+    // (0069_flow_records) and the email verifications (0070_email_verifications) and the device
+    // bridge pairings (0073_device_pairings), less the
     // three commission tables of 0008 that
     // 0033_drop_commissions drops.
     assert_eq!(
@@ -96,6 +97,7 @@ async fn studio_schema_exact_table_delta() {
             + 4
             + 1
             + 2
+            + 1
             + 1
             - 3
     );
