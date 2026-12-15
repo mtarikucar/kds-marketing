@@ -9,9 +9,9 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { wireFlow, setFlowRunner, saveFlowCanvas, type FlowEdge, type FlowNode, type FlowSource, type FlowWant, type FlowWorker, type GraphOut, type WireInput } from '@/api/flow';
+import { wireFlow, saveFlowCanvas, type FlowEdge, type FlowNode, type FlowSource, type FlowWant, type FlowWorker, type GraphOut, type WireInput } from '@/api/flow';
 import { installModule, removeModule } from '@/api/modules';
-import { retireCapability } from '@/api/capabilities';
+import { declareCapability, retireCapability, updateCapability } from '@/api/capabilities';
 import { setCredentials } from '@/api/connectors';
 import { ApiError } from '@/api/client';
 import { useSession } from '@/auth/useSession';
@@ -135,20 +135,42 @@ function IconButton({ label, pressed, onClick, children, badge, tour, disabled }
 }
 
 /** Connecting a tool of the workspace's own over MCP: its address and token. */
-function McpForm({ modules, onDone }: { modules: FlowNode[]; onDone: () => void }) {
+/** A key for a source of the workspace's own (`other`): 2 to 40 of `a-z`, `0-9`, `_`, `-`. */
+export function sourceKey(name: string): string {
+  const map: Record<string, string> = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' };
+  const key = name.toLocaleLowerCase('tr').split('').map(ch => map[ch] ?? ch).join('')
+    .normalize('NFKD').replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+  return key.length >= 2 ? key : `kaynak-${key}`.slice(0, 40);
+}
+
+/**
+ * Any source of the workspace's own, attached to a module right away (owner 2026-12-15: whatever
+ * a module may use, swapped without a code change). With an address Jeeta reaches it over MCP and
+ * the module's agent calls it through Jeeta; without one it is a tool the agent holds itself and
+ * uses as its description says. Either way the module's agent finds it attached to the module.
+ */
+function SourceForm({ modules, initial, onDone }: { modules: FlowNode[]; initial: string | null; onDone: () => void }) {
   const copy = useFlowCopy();
   const client = useQueryClient();
   const workspaceId = useSession().data?.current_workspace;
   const [name, setName] = useState('');
+  const [about, setAbout] = useState('');
   const [endpoint, setEndpoint] = useState('');
   const [token, setToken] = useState('');
-  const [module, setModule] = useState('');
-  const [tool, setTool] = useState('');
+  const [module, setModule] = useState(initial ?? '');
   const save = useMutation({
     mutationFn: async () => {
-      const out = await setCredentials({ kind_key: 'tool_mcp', name: name.trim(), credential: { kind: 'mcp_bearer', endpoint: endpoint.trim(), token } });
-      if (module && tool.trim()) await setFlowRunner({ capability_id: out.capability.id, module_id: module, enabled: true, tool: tool.trim() });
-      return out;
+      const description = about.trim();
+      let id: string;
+      if (endpoint.trim()) {
+        const out = await setCredentials({ kind_key: 'tool_mcp', name: name.trim(), credential: { kind: 'mcp_bearer', endpoint: endpoint.trim(), token } });
+        id = out.capability.id;
+        if (description) await updateCapability(id, { description });
+      } else {
+        const out = await declareCapability({ kind_key: 'other', key_detail: sourceKey(name), name: name.trim(), description });
+        id = out.capability.id;
+      }
+      if (module) await wireFlow({ from: `src:${id}`, to: module, connected: true });
     },
     onSuccess: async () => {
       await Promise.all([client.invalidateQueries({ queryKey: flowKey(workspaceId) }), invalidateCapabilities(client)]);
@@ -156,17 +178,17 @@ function McpForm({ modules, onDone }: { modules: FlowNode[]; onDone: () => void 
     },
   });
   return <form className="flex flex-col gap-3" onSubmit={e => { e.preventDefault(); save.mutate(); }}>
-    <p className="text-sm text-muted-foreground">{copy('mcpBody')}</p>
     <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{copy('mcpName')}</span><Input required value={name} onChange={e => setName(e.target.value)} placeholder={copy('mcpNameHint')} /></label>
-    <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{copy('mcpEndpoint')}</span><Input required type="url" inputMode="url" value={endpoint} onChange={e => setEndpoint(e.target.value)} placeholder="https://…/mcp" /></label>
-    <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{copy('mcpToken')}</span><Input required type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} /></label>
+    <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{copy('sourceAbout')}</span>
+      <textarea className="min-h-20 rounded-md border border-border bg-background px-3 py-2 text-sm" value={about} maxLength={500} onChange={e => setAbout(e.target.value)} placeholder={copy('sourceAboutHint')} /></label>
+    <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{copy('mcpEndpoint')}</span><Input type="url" inputMode="url" value={endpoint} onChange={e => setEndpoint(e.target.value)} placeholder="https://…/mcp" /></label>
+    {endpoint.trim() && <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{copy('mcpToken')}</span><Input required type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} /></label>}
     <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{copy('mcpModule')}</span>
       <select className="h-10 rounded-md border border-border bg-background px-3 text-sm" value={module} onChange={e => setModule(e.target.value)}>
         <option value="">{copy('mcpNoModule')}</option>
         {modules.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
       </select>
     </label>
-    {module && <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{copy('runnerToolName')}</span><Input required value={tool} onChange={e => setTool(e.target.value)} /></label>}
     <ErrorCallout error={save.error} />
     <Button type="submit" size="sm" className="self-start" loading={save.isPending}><Server className="h-4 w-4" aria-hidden="true" />{copy('mcpConnect')}</Button>
   </form>;
@@ -226,7 +248,7 @@ export function FlowPage() {
   const [menu, setMenu] = useState<Menu | null>(null);
   // A source added from a module: only what that module can use is offered.
   const [scope, setScope] = useState<string | null>(null);
-  useEffect(() => { if (panel !== 'addSource') setScope(null); }, [panel]);
+  useEffect(() => { if (panel !== 'addSource' && panel !== 'mcp') setScope(null); }, [panel]);
   const [marquee, setMarquee] = useState<{ a: Point; b: Point } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const sideOpenRef = useRef(false);
@@ -854,7 +876,7 @@ export function FlowPage() {
     <ConnectHere kinds={CONNECTABLE} onDone={() => setPanel(null)} />
   </> : panel === 'mcp' ? <>
     <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('mcpTitle')}</h2>{closeButton}</div>
-    <McpForm modules={installedModules} onDone={() => setPanel(null)} />
+    <SourceForm modules={installedModules} initial={scope} onDone={() => setPanel(null)} />
   </> : panel === 'state' ? <>
     <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold">{copy('stateButton')}</h2>{closeButton}</div>
     {cuts.length > 0 && <div className="flex flex-col gap-2">
@@ -1143,7 +1165,7 @@ export function FlowPage() {
           <IconButton label={copy('group')} disabled={sel.length === 0} onClick={groupSel}><Group className="h-5 w-5" aria-hidden="true" /></IconButton>
           <IconButton label={doc.route === 'square' ? copy('lineStraight') : copy('lineSquare')} pressed={doc.route === 'square'} onClick={toggleRoute}>{doc.route === 'square' ? <Route className="h-5 w-5" aria-hidden="true" /> : <Spline className="h-5 w-5" aria-hidden="true" />}</IconButton>
           {manage && <IconButton label={copy('addSource')} pressed={panel === 'addSource'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'addSource' ? null : 'addSource')); }}><Plug className="h-5 w-5" aria-hidden="true" /></IconButton>}
-          {manage && <IconButton label={copy('mcpTitle')} pressed={panel === 'mcp'} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'mcp' ? null : 'mcp')); }}><Server className="h-5 w-5" aria-hidden="true" /></IconButton>}
+          {manage && <IconButton label={copy('mcpTitle')} pressed={panel === 'mcp'} onClick={() => { setPick(null); stopLink(); setScope(null); setPanel(p => (p === 'mcp' ? null : 'mcp')); }}><Server className="h-5 w-5" aria-hidden="true" /></IconButton>}
           <IconButton label={showAll ? copy('hideOthers') : copy('showOthers')} pressed={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}</IconButton>
           <IconButton label={copy('stateButton')} pressed={panel === 'state'} badge={problems} onClick={() => { setPick(null); stopLink(); setPanel(p => (p === 'state' ? null : 'state')); }}><Activity className="h-5 w-5" aria-hidden="true" /></IconButton>
         </div>

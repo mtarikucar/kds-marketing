@@ -422,7 +422,7 @@ async fn an_answer_over_the_cap_is_unknown_for_a_call_and_malformed_for_a_list()
     let big = |id: &Value| {
         json_reply(result(
             id,
-            json!({"tools": [], "content": [{"type": "text", "text": "x".repeat(300 * 1024)}]}),
+            json!({"tools": [], "content": [{"type": "text", "text": "x".repeat(jt_mcp_client::BODY_CAP + 1024)}]}),
         ))
     };
     let h = start(move |method, body| match method {

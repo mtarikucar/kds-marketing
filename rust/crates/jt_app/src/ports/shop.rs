@@ -84,6 +84,21 @@ pub trait ShopClient: Send + Sync {
         endpoint: &Url,
         cred: &Credential,
     ) -> Result<Vec<String>, ShopError>;
+    /// The tools the endpoint lists for `cred`, each as the endpoint describes it (`name`,
+    /// `description`, `inputSchema`, ...). By default only their names are known.
+    async fn describe_tools(
+        &self,
+        ws: WorkspaceId,
+        endpoint: &Url,
+        cred: &Credential,
+    ) -> Result<Vec<Value>, ShopError> {
+        Ok(self
+            .list_tools(ws, endpoint, cred)
+            .await?
+            .into_iter()
+            .map(|name| serde_json::json!({ "name": name }))
+            .collect())
+    }
     /// Calls tool `call.tool` with `call.arguments` once (never retried) and answers the tool's
     /// result object as the endpoint gave it (`content`, `structuredContent`, `isError`): a tool
     /// that reports an error (`isError: true`) is an `Ok` answer the caller reads.
