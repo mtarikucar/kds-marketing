@@ -850,6 +850,15 @@
     "invalidLink": "Bu sıfırlama bağlantısı geçersiz ya da süresi dolmuş. Bağlantılar 30 dakika geçerlidir ve yalnızca bir kez kullanılabilir.",
     "requestNew": "Yeni bir bağlantı isteyin"
   },
+  "verifyEmail": {
+    "title": "E-posta doğrulama",
+    "checkTitle": "Gelen kutunu kontrol et",
+    "resend": "Bağlantıyı tekrar gönder",
+    "resendIn": "Tekrar gönder ({{seconds}} sn)",
+    "otherAccount": "Başka bir hesapla giriş yap",
+    "already": "E-posta adresiniz zaten doğrulandı. Giriş yapabilirsiniz.",
+    "invalidLink": "Bu doğrulama bağlantısı geçersiz ya da süresi dolmuş. Giriş yapmayı deneyin; yeni bir bağlantı isteyebilirsiniz."
+  },
   "invite": {
     "title": "Daveti kabul et",
     "description": "Bir çalışma alanına davet edildiniz",

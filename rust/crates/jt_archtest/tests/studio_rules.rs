@@ -246,8 +246,9 @@ async fn studio_exact_catalog_and_gate_set() {
     // 0058_content_studio, and the MCP endpoint's OAuth requests, grants, codes and tokens of
     // 0064_mcp_oauth, and the design module's parts, versions, files and work orders of
     // 0067_designs, and the password reset links of 0068_password_resets, and the module graph's
-    // shared records and their receipts of 0069_flow_records.
-    assert_eq!(all_tables.len(), 135);
+    // shared records and their receipts of 0069_flow_records, and the email verifications of
+    // 0070_email_verifications.
+    assert_eq!(all_tables.len(), 136);
 
     // All 33 Studio tables are tenant-scoped, including intelligence, productions, the brand
     // tokens and the content studio's.
@@ -1366,6 +1367,14 @@ fn all_connector_write_sites_have_reservation_paths() {
             "request_password_reset".into(),
             "send".into(),
         ),
+        // An email verification link: free mail through the platform's own account mailbox, at
+        // most one per user per cooldown and capped in total per rolling hour where it is stored
+        // (`count_sent_since` in `register_once` and `resend_verification`, below).
+        (
+            "crates/jt_app/src/usecases/auth.rs".into(),
+            "mail_verification_link".into(),
+            "send".into(),
+        ),
         // A module's runner: a call to the workspace's own MCP tool, at most `MAX_PER_RUN` of
         // the records waiting for the module per run (`waiting_for`), each sent once: it is
         // marked in the same step (`mark`), and an unknown outcome is marked too.
@@ -1395,6 +1404,8 @@ fn all_connector_write_sites_have_reservation_paths() {
         ("inbox/autoreply/orders.rs", "decide", "orders_since"),
         ("inbox/autoreply/orders.rs", "decide", "order_insert"),
         ("auth.rs", "request_password_reset", "count_created_since"),
+        ("auth.rs", "register_once", "count_sent_since"),
+        ("auth.rs", "resend_verification", "count_sent_since"),
         ("flow_run.rs", "run_workspace", "waiting_for"),
         ("flow_run.rs", "run_workspace", "mark"),
     ] {

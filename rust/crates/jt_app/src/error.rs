@@ -101,6 +101,11 @@ impl AppError {
         Self::new(ErrorCode::Forbidden, message, json!({}))
     }
 
+    /// `FORBIDDEN`, with `details` saying why.
+    pub fn forbidden_with(message: impl Into<String>, details: Value) -> Self {
+        Self::new(ErrorCode::Forbidden, message, details)
+    }
+
     /// `NOT_FOUND`.
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::NotFound, message, json!({}))

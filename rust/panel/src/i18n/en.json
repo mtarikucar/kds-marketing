@@ -850,6 +850,15 @@
     "invalidLink": "This reset link is invalid or has expired. Links work for 30 minutes and only once.",
     "requestNew": "Ask for a new link"
   },
+  "verifyEmail": {
+    "title": "Email verification",
+    "checkTitle": "Check your inbox",
+    "resend": "Resend the link",
+    "resendIn": "Resend ({{seconds}} s)",
+    "otherAccount": "Sign in with another account",
+    "already": "Your email address is verified already. You can sign in.",
+    "invalidLink": "This verification link is invalid or has expired. Try signing in; you can ask for a new link."
+  },
   "invite": {
     "title": "Accept invite",
     "description": "You have been invited to a workspace",

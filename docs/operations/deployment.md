@@ -478,6 +478,30 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: email verification 0070 (going back to the release before it)
+
+`0070_email_verifications` adds one table, `email_verifications`: at most one row per user who
+registered while account mail was configured (the hash of their latest link, when it was mailed,
+when it expires, when they opened it). It changes no other table and moves or removes no row; an
+account with no row (every account registered before this release) signs in as before. The release
+before reads no such table and has no `/api/auth/verify-email` or `/api/auth/resend-verification`,
+and its migrator refuses a database holding 0070 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0069's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0070_email_verifications.down.sql
+delete from _sqlx_migrations where version = 70;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 69 applied.
+
+What is lost is only whether an email was verified: an account still waiting for its link can sign
+in again without it, and a link mailed before the switch leads nowhere.
+
 ### Release note: module graph 0069 (going back to the release before it)
 
 `0069_flow_records` adds two tables, `flow_records` and `flow_receipts`: the records modules put

@@ -9,8 +9,16 @@
 //! mailed from the platform's own mailbox (`PlatformAppConfig::account_mailbox`) and sets a new
 //! password once ([`reset_password`]). The link's token is [`RESET_TOKEN_BYTES`] random bytes,
 //! stored only as its [`hash_token`], and lives [`RESET_LIFETIME`].
+//!
+//! While the account mailbox is configured, a new account must verify its email before it can
+//! sign in: [`register`] mails a link instead of opening a session, [`login`] refuses the account
+//! (`FORBIDDEN`, `details.reason = "email_unverified"`) until the link is opened, [`verify_email`]
+//! opens the link and signs the person in, and [`resend_verification`] mails a fresh one. A user
+//! with no verification row (every account registered before verification existed, and any
+//! registered while account mail is not configured) is verified.
 
 use std::fmt;
+use std::sync::Arc;
 
 use jt_ledger::{Actor, LedgerEntry};
 use jt_tenancy::{
@@ -25,7 +33,10 @@ use super::{Deps, action, hash_token, invalid, required};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::connectors::{ACCOUNT_MAIL_SCOPE, MailMessage};
-use crate::ports::{MembershipView, PasswordResetRow, SessionRow, UserRepos, UserRow};
+use crate::ports::connectors::{AccountMailbox, MailSender};
+use crate::ports::{
+    EmailVerificationRow, MembershipView, PasswordResetRow, SessionRow, UserRepos, UserRow,
+};
 
 /// How long a session lasts from the moment it is opened.
 pub const SESSION_LIFETIME: Duration = Duration::days(30);
@@ -45,6 +56,17 @@ pub const RESET_TOTAL: u64 = 100;
 /// The window the reset caps count in.
 pub const RESET_WINDOW: Duration = Duration::hours(1);
 
+/// How long an email verification link works from the moment it is mailed.
+pub const VERIFY_LIFETIME: Duration = Duration::hours(48);
+/// Random bytes in an email verification token.
+pub const VERIFY_TOKEN_BYTES: usize = 32;
+/// The shortest wait between two verification links to one user; a resend asked for sooner is
+/// answered alike and mails nothing.
+pub const VERIFY_RESEND_COOLDOWN: Duration = Duration::minutes(2);
+/// The most verification links the platform mails within [`RESET_WINDOW`], everybody's together;
+/// past it an account is still registered, and its link is mailed when it is resent later.
+pub const VERIFY_TOTAL: u64 = 200;
+
 /// Random bytes behind a workspace slug's suffix: three bytes are four base64url characters.
 const SLUG_SUFFIX_BYTES: usize = 3;
 /// Characters in a workspace slug's suffix.
@@ -62,6 +84,10 @@ const NOT_A_MEMBER: &str = "not an active member of this workspace";
 const EMAIL_TAKEN: &str = "email is already registered";
 /// The single answer to an unknown, expired or spent reset token.
 const INVALID_RESET: &str = "the reset link is invalid or has expired";
+/// The answer to a right password on an account whose email is not verified yet.
+const EMAIL_UNVERIFIED: &str = "the email address is not verified yet";
+/// The single answer to an unknown or expired verification token.
+const INVALID_VERIFY: &str = "the verification link is invalid or has expired";
 
 // ---------------------------------------------------------------------------------------------
 // Inputs and outputs
@@ -128,6 +154,44 @@ impl fmt::Debug for ResetPasswordInput {
     }
 }
 
+/// What asking for a fresh verification link takes.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ResendVerificationInput {
+    pub email: String,
+    /// The panel's language (`tr` or `en`), the mail's language; anything else is Turkish.
+    pub lang: Option<String>,
+}
+
+/// What registering ended in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RegisterOut {
+    /// The account is ready and signed in (account mail is not configured, so no verification
+    /// is asked for).
+    SignedIn(SessionOut),
+    /// The account is stored and a verification link was mailed to `email`; nobody is signed in
+    /// until it is opened.
+    VerificationSent { email: Email },
+}
+
+impl RegisterOut {
+    /// The session, if registering opened one.
+    pub fn session(self) -> Option<SessionOut> {
+        match self {
+            RegisterOut::SignedIn(session) => Some(session),
+            RegisterOut::VerificationSent { .. } => None,
+        }
+    }
+}
+
+/// What opening a verification link ended in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VerifyOut {
+    /// The email is now verified and the person is signed in.
+    SignedIn(SessionOut),
+    /// The email was verified already, by this link or another; nobody is signed in.
+    AlreadyVerified,
+}
+
 /// The signed-in user as the panel shows them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct MeOut {
@@ -177,7 +241,8 @@ pub struct Principal {
 // Use cases
 // ---------------------------------------------------------------------------------------------
 
-/// Registers a user together with a new workspace they own, and opens their first session.
+/// Registers a user together with a new workspace they own; signs them in, or mails them a link
+/// to verify their email first.
 ///
 /// The email is normalised by `Email::parse`, the password needs at least
 /// [`MIN_PASSWORD_CHARS`] characters, and the display and workspace names are trimmed and must not
@@ -186,9 +251,20 @@ pub struct Principal {
 ///
 /// One user-level transaction stores the user, the workspace (`PendingPayment`; slug = a stem of
 /// its name, `-`, four random lowercase letters or digits), its three system roles, the user's
-/// active owner membership, the session and the `auth.register` ledger entry. If the slug is
-/// taken, the whole transaction is retried with a new suffix, up to three attempts in all.
-pub async fn register(deps: &Deps, input: RegisterInput) -> Result<SessionOut, AppError> {
+/// active owner membership and the `auth.register` ledger entry. If the slug is taken, the whole
+/// transaction is retried with a new suffix, up to three attempts in all.
+///
+/// While account mail is configured, the transaction stores an unverified email verification
+/// instead of a session, and the link is mailed after commit ([`RegisterOut::VerificationSent`]);
+/// otherwise it opens the user's first session ([`RegisterOut::SignedIn`]).
+///
+/// `lang` is the panel's language (`tr` or `en`), the verification mail's; anything else is
+/// Turkish.
+pub async fn sign_up(
+    deps: &Deps,
+    input: RegisterInput,
+    lang: Option<&str>,
+) -> Result<RegisterOut, AppError> {
     let email = Email::parse(&input.email).map_err(|e| invalid("email", &e.to_string()))?;
     if input.password.chars().count() < MIN_PASSWORD_CHARS {
         return Err(invalid(
@@ -207,9 +283,16 @@ pub async fn register(deps: &Deps, input: RegisterInput) -> Result<SessionOut, A
         display_name,
         workspace_name,
     };
+    let mail = account_mail(deps);
     for _ in 0..SLUG_ATTEMPTS {
-        match register_once(deps, &account).await {
-            Ok(out) => return Ok(out),
+        match register_once(deps, &account, mail.as_ref()).await {
+            Ok(Registered::SignedIn(out)) => return Ok(RegisterOut::SignedIn(out)),
+            Ok(Registered::Unverified { user, token, send }) => {
+                if let (true, Some(mail)) = (send, mail) {
+                    mail_verification_link(deps, mail, &user, &token, lang);
+                }
+                return Ok(RegisterOut::VerificationSent { email: user.email });
+            }
             Err(Attempt::Failed(e)) => return Err(e),
             Err(Attempt::SlugTaken) => {}
         }
@@ -217,6 +300,16 @@ pub async fn register(deps: &Deps, input: RegisterInput) -> Result<SessionOut, A
     Err(AppError::conflict(
         "no free workspace address was found; please try again",
     ))
+}
+
+/// [`sign_up`] for a caller that needs the session: registers and signs in. Where account mail is
+/// configured the account is stored and its verification link mailed, but nobody is signed in,
+/// so the answer is `FORBIDDEN` with `details.reason = "email_unverified"`, as [`login`]'s is.
+pub async fn register(deps: &Deps, input: RegisterInput) -> Result<SessionOut, AppError> {
+    sign_up(deps, input, None)
+        .await?
+        .session()
+        .ok_or_else(email_unverified)
 }
 
 /// Opens a session for the user with this email and password. Its current workspace is the
@@ -249,22 +342,113 @@ pub async fn login(deps: &Deps, input: LoginInput) -> Result<SessionOut, AppErro
 
     let now = deps.clock.now();
     let mut repos = deps.uow.user().await?;
-    let memberships = repos.memberships_of_user(user.id).await?;
-    let current_workspace = memberships.first().map(|m| m.workspace_id);
-    let (token, expires_at) =
-        open_session(deps, repos.as_mut(), user.id, current_workspace, now).await?;
+    if repos
+        .email_verifications()
+        .find_by_user(user.id)
+        .await?
+        .is_some_and(|v| v.verified_at.is_none())
+    {
+        return Err(email_unverified());
+    }
+    let session = signed_in_session(deps, repos.as_mut(), user, now).await?;
     repos.commit().await?;
-    Ok(SessionOut {
-        token,
-        expires_at,
-        me: MeOut {
+    Ok(session)
+}
+
+/// Opens the verification link with this token: verifies the user's email and signs them in.
+///
+/// An unknown token, or one whose link expired (`expires_at` not after now) before it was
+/// opened, is `VALIDATION` with `details.field = "token"`, always with the same message. A link
+/// of an email that is verified already (opened twice, say) answers
+/// [`VerifyOut::AlreadyVerified`] and opens no session. Verifying is conditional on
+/// `verified_at` being unset, so of two racing opens one signs in.
+pub async fn verify_email(deps: &Deps, token: &str) -> Result<VerifyOut, AppError> {
+    let token = token.trim();
+    if token.is_empty() || token.len() > 256 {
+        return Err(invalid_verify());
+    }
+    let now = deps.clock.now();
+    let mut repos = deps.uow.user().await?;
+    let row = repos
+        .email_verifications()
+        .find_by_token_hash(&hash_token(token))
+        .await?
+        .ok_or_else(invalid_verify)?;
+    if row.verified_at.is_some() {
+        return Ok(VerifyOut::AlreadyVerified);
+    }
+    if row.expires_at <= now {
+        return Err(invalid_verify());
+    }
+    if repos
+        .email_verifications()
+        .mark_verified(row.user_id, now)
+        .await?
+        == 0
+    {
+        return Ok(VerifyOut::AlreadyVerified);
+    }
+    let user = repos
+        .users()
+        .find_by_id(row.user_id)
+        .await?
+        .ok_or_else(invalid_verify)?;
+    let session = signed_in_session(deps, repos.as_mut(), user, now).await?;
+    repos.commit().await?;
+    tracing::info!("an email address was verified");
+    Ok(VerifyOut::SignedIn(session))
+}
+
+/// Mails a fresh verification link to the user with this email, if they have one waiting.
+///
+/// The answer never says whether the email is registered or verified: an unknown email, a
+/// verified one, one whose last link went out less than [`VERIFY_RESEND_COOLDOWN`] ago, and any
+/// past the platform's [`VERIFY_TOTAL`] per hour, get the same `Ok` and no mail. A malformed email
+/// is `VALIDATION` (`details.field = "email"`), and a server without account mail answers
+/// `UPSTREAM_UNAVAILABLE`. The new link replaces the old one, which stops working.
+pub async fn resend_verification(
+    deps: &Deps,
+    input: ResendVerificationInput,
+) -> Result<(), AppError> {
+    let email = Email::parse(&input.email).map_err(|e| invalid("email", &e.to_string()))?;
+    let Some(mail) = account_mail(deps) else {
+        tracing::warn!("a verification link was asked for, but account mail is not configured");
+        return Err(account_mail_unavailable());
+    };
+    let now = deps.clock.now();
+    let mut repos = deps.uow.user().await?;
+    let Some(user) = repos.users().find_by_email(&email).await? else {
+        return Ok(());
+    };
+    let Some(row) = repos.email_verifications().find_by_user(user.id).await? else {
+        return Ok(());
+    };
+    if row.verified_at.is_some() || row.sent_at + VERIFY_RESEND_COOLDOWN > now {
+        return Ok(());
+    }
+    if repos
+        .email_verifications()
+        .count_sent_since(now - RESET_WINDOW)
+        .await?
+        >= VERIFY_TOTAL
+    {
+        tracing::warn!("a verification link was refused: the platform's hourly cap is reached");
+        return Ok(());
+    }
+    let token = deps.tokens.token(VERIFY_TOKEN_BYTES);
+    repos
+        .email_verifications()
+        .put(EmailVerificationRow {
             user_id: user.id,
-            email: user.email,
-            display_name: user.display_name,
-            current_workspace,
-            memberships,
-        },
-    })
+            token_hash: hash_token(&token),
+            sent_at: now,
+            expires_at: now + VERIFY_LIFETIME,
+            verified_at: None,
+        })
+        .await?;
+    repos.commit().await?;
+    mail_verification_link(deps, mail, &user, &token, input.lang.as_deref());
+    Ok(())
 }
 
 /// Revokes the session with this token, at the clock's time. An unknown or already revoked
@@ -574,6 +758,117 @@ fn account_mail_unavailable() -> AppError {
     AppError::upstream_unavailable("mail", "password reset by email is not available", None)
 }
 
+/// The platform's account mail, when it is configured whole: the mailbox, the public address
+/// links point at, and a mail sender.
+#[derive(Clone)]
+struct AccountMail {
+    mailbox: AccountMailbox,
+    base: url::Url,
+    sender: Arc<dyn MailSender>,
+}
+
+fn account_mail(deps: &Deps) -> Option<AccountMail> {
+    Some(AccountMail {
+        mailbox: deps.apps.account_mailbox()?,
+        base: deps.apps.public_base_url()?,
+        sender: deps.connectors.mail_sender(jt_connector::Provider::Mail)?,
+    })
+}
+
+/// Mails `user` the verification link with this plaintext token, after the answer, in a task of
+/// its own. The callers cap it: [`register_once`] and [`resend_verification`] count the links of
+/// the rolling hour (`count_sent_since`), and a resend waits out [`VERIFY_RESEND_COOLDOWN`].
+fn mail_verification_link(
+    deps: &Deps,
+    mail: AccountMail,
+    user: &UserRow,
+    token: &str,
+    lang: Option<&str>,
+) {
+    let AccountMail {
+        mailbox,
+        base,
+        sender,
+    } = mail;
+    let mut link = base;
+    link.set_path("/verify-email");
+    link.set_query(None);
+    link.set_fragment(None);
+    link.query_pairs_mut().append_pair("token", token);
+    let english = lang.is_some_and(|l| l.starts_with("en"));
+    let domain = mailbox
+        .from_address
+        .rsplit_once('@')
+        .map_or("jeeta.invalid", |(_, d)| d)
+        .to_owned();
+    let message = MailMessage {
+        to: user.email.as_str().to_owned(),
+        subject: verify_subject(english).to_owned(),
+        text: verify_text(english, &user.display_name, link.as_str()),
+        message_id: format!("<verify.{}@{domain}>", deps.ids.uuid()),
+        in_reply_to: None,
+        references: Vec::new(),
+        attachments: Vec::new(),
+        from_name: Some(mailbox.from_name.clone()),
+        list_unsubscribe: None,
+        attachment_files: Vec::new(),
+        auto_submitted: true,
+        notice_marker: None,
+    };
+    let hosts = deps.hosts.clone();
+    tokio::spawn(async move {
+        if let Err(e) = hosts.allow(ACCOUNT_MAIL_SCOPE, &mailbox.egress_host()) {
+            tracing::error!(
+                code = e.code.as_str(),
+                "the account mailbox's host was refused"
+            );
+            return;
+        }
+        match sender
+            .send(ACCOUNT_MAIL_SCOPE, &mailbox.credential(), message)
+            .await
+        {
+            Ok(_) => tracing::info!("an email verification link was mailed"),
+            Err(e) => tracing::error!(error = %e, "an email verification link could not be mailed"),
+        }
+    });
+}
+
+fn verify_subject(english: bool) -> &'static str {
+    if english {
+        "Verify your Jeeta email address"
+    } else {
+        "Jeeta e-posta adresinizi doğrulayın"
+    }
+}
+
+fn verify_text(english: bool, name: &str, link: &str) -> String {
+    let hours = VERIFY_LIFETIME.whole_hours();
+    if english {
+        format!(
+            "Hello {name},\n\n\
+             Welcome to Jeeta. To confirm this is your email address and sign in, open this link \
+             within {hours} hours:\n\n{link}\n\n\
+             If you did not create a Jeeta account, ignore this email.\n\nJeeta"
+        )
+    } else {
+        format!(
+            "Merhaba {name},\n\n\
+             Jeeta'ya hoş geldiniz. Bu e-posta adresinin size ait olduğunu doğrulamak ve giriş \
+             yapmak için bu bağlantıyı {hours} saat içinde açın:\n\n{link}\n\n\
+             Jeeta hesabı siz açmadıysanız bu e-postayı dikkate almayın.\n\nJeeta"
+        )
+    }
+}
+
+fn email_unverified() -> AppError {
+    AppError::forbidden_with(EMAIL_UNVERIFIED, json!({ "reason": "email_unverified" }))
+}
+
+fn invalid_verify() -> AppError {
+    invalid("token", INVALID_VERIFY)
+}
+
 fn invalid_reset() -> AppError {
     invalid("token", INVALID_RESET)
 }
@@ -608,6 +903,42 @@ pub(crate) async fn open_session(
     Ok((token, expires_at))
 }
 
+/// Opens a session for `user` through `repos` (left uncommitted), in their oldest active
+/// membership's workspace, if any.
+async fn signed_in_session(
+    deps: &Deps,
+    repos: &mut dyn UserRepos,
+    user: UserRow,
+    now: OffsetDateTime,
+) -> Result<SessionOut, AppError> {
+    let memberships = repos.memberships_of_user(user.id).await?;
+    let current_workspace = memberships.first().map(|m| m.workspace_id);
+    let (token, expires_at) = open_session(deps, repos, user.id, current_workspace, now).await?;
+    Ok(SessionOut {
+        token,
+        expires_at,
+        me: MeOut {
+            user_id: user.id,
+            email: user.email,
+            display_name: user.display_name,
+            current_workspace,
+            memberships,
+        },
+    })
+}
+
+/// What one registration transaction stored.
+enum Registered {
+    SignedIn(SessionOut),
+    /// The user waits for their email to be verified; `token` is the plaintext of the stored
+    /// link, mailed when `send` (the platform's hourly cap was not reached).
+    Unverified {
+        user: UserRow,
+        token: String,
+        send: bool,
+    },
+}
+
 /// A validated registration, ready to be stored.
 struct NewAccount {
     email: Email,
@@ -631,23 +962,29 @@ impl From<AppError> for Attempt {
     }
 }
 
-/// One registration transaction, with a fresh slug suffix.
-async fn register_once(deps: &Deps, account: &NewAccount) -> Result<SessionOut, Attempt> {
+/// One registration transaction, with a fresh slug suffix. With `mail`, it stores an unverified
+/// email verification instead of opening a session.
+async fn register_once(
+    deps: &Deps,
+    account: &NewAccount,
+    mail: Option<&AccountMail>,
+) -> Result<Registered, Attempt> {
     let now = deps.clock.now();
     let mut repos = deps.uow.user().await?;
     if repos.users().find_by_email(&account.email).await?.is_some() {
         return Err(AppError::conflict(EMAIL_TAKEN).into());
     }
     let user_id = UserId(deps.ids.uuid());
+    let user = UserRow {
+        id: user_id,
+        email: account.email.clone(),
+        password_hash: account.password_hash.clone(),
+        display_name: account.display_name.clone(),
+        created_at: now,
+    };
     repos
         .users()
-        .insert(UserRow {
-            id: user_id,
-            email: account.email.clone(),
-            password_hash: account.password_hash.clone(),
-            display_name: account.display_name.clone(),
-            created_at: now,
-        })
+        .insert(user.clone())
         .await
         // A concurrent registration took the email after the check above.
         .map_err(|e| match e.code {
@@ -680,7 +1017,33 @@ async fn register_once(deps: &Deps, account: &NewAccount) -> Result<SessionOut, 
     repos
         .memberships_insert_active(MembershipId(deps.ids.uuid()), ws, user_id, owner_role, now)
         .await?;
-    let (token, expires_at) = open_session(deps, repos.as_mut(), user_id, Some(ws), now).await?;
+    let opened = match mail {
+        Some(_) => {
+            let send = repos
+                .email_verifications()
+                .count_sent_since(now - RESET_WINDOW)
+                .await?
+                < VERIFY_TOTAL;
+            if !send {
+                tracing::warn!(
+                    "a verification link was held back: the platform's hourly cap is reached"
+                );
+            }
+            let token = deps.tokens.token(VERIFY_TOKEN_BYTES);
+            repos
+                .email_verifications()
+                .put(EmailVerificationRow {
+                    user_id,
+                    token_hash: hash_token(&token),
+                    sent_at: now,
+                    expires_at: now + VERIFY_LIFETIME,
+                    verified_at: None,
+                })
+                .await?;
+            Err((token, send))
+        }
+        None => Ok(open_session(deps, repos.as_mut(), user_id, Some(ws), now).await?),
+    };
     repos
         .ledger_append(LedgerEntry::new(
             ws,
@@ -692,16 +1055,19 @@ async fn register_once(deps: &Deps, account: &NewAccount) -> Result<SessionOut, 
         .await?;
     let memberships = repos.memberships_of_user(user_id).await?;
     repos.commit().await?;
-    Ok(SessionOut {
-        token,
-        expires_at,
-        me: MeOut {
-            user_id,
-            email: account.email.clone(),
-            display_name: account.display_name.clone(),
-            current_workspace: Some(ws),
-            memberships,
-        },
+    Ok(match opened {
+        Ok((token, expires_at)) => Registered::SignedIn(SessionOut {
+            token,
+            expires_at,
+            me: MeOut {
+                user_id,
+                email: account.email.clone(),
+                display_name: account.display_name.clone(),
+                current_workspace: Some(ws),
+                memberships,
+            },
+        }),
+        Err((token, send)) => Registered::Unverified { user, token, send },
     })
 }
 

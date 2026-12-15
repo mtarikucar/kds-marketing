@@ -1,5 +1,6 @@
 //! `/api/auth/*`: registration, login, logout, `me`, switching workspace, and recovering a
-//! forgotten password (asking for a reset link, then setting a new password with it).
+//! forgotten password (asking for a reset link, then setting a new password with it), and
+//! verifying a new account's email (opening the mailed link, asking for a fresh one).
 //!
 //! A new session's token travels only in the `jt_session` cookie, never in a response body.
 
@@ -8,7 +9,8 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use jt_app::usecases::auth::{
-    self, ForgotPasswordInput, LoginInput, MeOut, RegisterInput, ResetPasswordInput, SessionOut,
+    self, ForgotPasswordInput, LoginInput, MeOut, RegisterInput, RegisterOut,
+    ResendVerificationInput, ResetPasswordInput, SessionOut, VerifyOut,
 };
 use jt_tenancy::WorkspaceId;
 use serde::Deserialize;
@@ -24,6 +26,9 @@ pub struct RegisterBody {
     pub password: String,
     pub display_name: String,
     pub workspace_name: String,
+    /// The panel's language: the verification mail is written in it.
+    #[serde(default)]
+    pub lang: Option<String>,
 }
 
 impl From<RegisterBody> for RegisterInput {
@@ -68,19 +73,69 @@ pub struct ResetBody {
     pub password: String,
 }
 
+/// `POST /api/auth/verify-email`.
+#[derive(Deserialize)]
+pub struct VerifyBody {
+    pub token: String,
+}
+
+/// `POST /api/auth/resend-verification`.
+#[derive(Deserialize)]
+pub struct ResendBody {
+    pub email: String,
+    #[serde(default)]
+    pub lang: Option<String>,
+}
+
 /// `POST /api/auth/switch-workspace`.
 #[derive(Deserialize)]
 pub struct SwitchBody {
     pub workspace_id: WorkspaceId,
 }
 
-/// `201` with the new user as [`MeOut`], signed in through the cookie.
+/// `201` with the new user as [`MeOut`], signed in through the cookie; or, where the email must
+/// be verified first, `202` with `{"verification_sent": true, "email": …}` and no cookie.
 pub async fn register(
     State(state): State<AppState>,
-    ApiJson(body): ApiJson<RegisterBody>,
+    ApiJson(mut body): ApiJson<RegisterBody>,
 ) -> Result<Response, ApiError> {
-    let session = auth::register(&state.deps, body.into()).await?;
-    signed_in(&state, StatusCode::CREATED, session)
+    let lang = body.lang.take();
+    match auth::sign_up(&state.deps, body.into(), lang.as_deref()).await? {
+        RegisterOut::SignedIn(session) => signed_in(&state, StatusCode::CREATED, session),
+        RegisterOut::VerificationSent { email } => Ok((
+            StatusCode::ACCEPTED,
+            Json(serde_json::json!({ "verification_sent": true, "email": email })),
+        )
+            .into_response()),
+    }
+}
+
+/// `200` with the user as [`MeOut`], signed in through the cookie: the link verified the email.
+/// `204` when the email was verified already; nobody is signed in.
+pub async fn verify_email(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<VerifyBody>,
+) -> Result<Response, ApiError> {
+    match auth::verify_email(&state.deps, &body.token).await? {
+        VerifyOut::SignedIn(session) => signed_in(&state, StatusCode::OK, session),
+        VerifyOut::AlreadyVerified => Ok(StatusCode::NO_CONTENT.into_response()),
+    }
+}
+
+/// `202`, whatever the email: a fresh verification link is mailed if one is waiting.
+pub async fn resend_verification(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<ResendBody>,
+) -> Result<StatusCode, ApiError> {
+    auth::resend_verification(
+        &state.deps,
+        ResendVerificationInput {
+            email: body.email,
+            lang: body.lang,
+        },
+    )
+    .await?;
+    Ok(StatusCode::ACCEPTED)
 }
 
 /// `200` with the user as [`MeOut`], signed in through the cookie.

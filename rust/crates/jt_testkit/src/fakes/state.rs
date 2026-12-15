@@ -167,6 +167,7 @@ pub struct MemState {
     pub users: Vec<UserRow>,
     pub sessions: Vec<SessionRow>,
     pub password_resets: Vec<jt_app::ports::PasswordResetRow>,
+    pub email_verifications: Vec<jt_app::ports::EmailVerificationRow>,
     pub roles: Vec<StoredRole>,
     pub memberships: Vec<MembershipRow>,
     pub api_keys: Vec<ApiKeyRow>,
