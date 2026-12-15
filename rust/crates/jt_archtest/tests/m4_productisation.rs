@@ -61,6 +61,7 @@ const POST_M4_ADDED: [(&str, &str); 161] = [
     ("devices.act", "jeeta.devices.act"),
     ("devices.command_get", "jeeta.devices.command_get"),
     ("devices.commands", "jeeta.devices.commands"),
+    ("devices.chat_send", "jeeta.devices.chat_send"),
     ("prospects.playbook", "jeeta.prospects.playbook"),
     ("prospects.check", "jeeta.prospects.check"),
     ("prospects.create", "jeeta.prospects.create"),

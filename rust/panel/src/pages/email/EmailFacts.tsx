@@ -5,8 +5,7 @@ import { getEmailSettings, setEmailSettings } from '@/api/inbox';
 import type { ContactChannel, EmailSettingsInput, EmailSettingsOut } from '@/api/types';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import { Button, Callout, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Textarea, toast } from '@/components/ui';
-import { formatDateTime } from '@/lib/format';
+import { Button, Callout, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, toast } from '@/components/ui';
 import { useInFlight } from '@/lib/leads';
 import { can, currentMembership } from '@/lib/roles';
 
@@ -124,39 +123,24 @@ export function SenderForm({
 }
 
 /**
- * The business-recipient basis for one channel, opened in place: the legal notice, the owner's
- * record of the counsel's confirmation and its note, in the same save (spec §3.12, D17), exactly
- * as on the full form.
+ * The business-recipient basis for one channel, opened in place with one press (owner,
+ * 2026-12-15: no counsel's confirmation is asked for any more).
  */
 export function BasisStep({ settings, channel, onSaved }: { settings: EmailSettingsOut; channel: ContactChannel; onSaved?: () => void }) {
   const { t } = useTranslation();
   const guard = useInFlight();
-  const [confirmed, setConfirmed] = useState(false);
-  const [note, setNote] = useState('');
   const save = useSaveEmailSettings(() => onSaved?.());
-  const valid = confirmed && note.trim().length > 0;
   const submit = () => {
-    if (!valid) return;
     const input: EmailSettingsInput = {
       b2b_basis: B2B_CHANNELS.filter((c) => c === channel || settings.b2b_basis.includes(c)),
-      legal_ack: { counsel_confirmed: true, note: note.trim() },
     };
     guard((release) => save.mutate(input, { onSettled: release }));
   };
   return (
     <div role="group" className="flex flex-col gap-3" aria-label={t('leads.settings.b2b.title')}>
-      <Callout tone="warning">{t('leads.settings.b2b.legal')}</Callout>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-        {t('leads.settings.b2b.counsel')}
-      </label>
-      <label className="flex flex-col gap-1 text-sm">
-        {t('leads.settings.b2b.note')}
-        <Textarea rows={2} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-      </label>
       <ErrorCallout error={save.error} />
       <div>
-        <Button type="button" size="sm" disabled={!valid} loading={save.isPending} onClick={submit}>
+        <Button type="button" size="sm" loading={save.isPending} onClick={submit}>
           {t('leads.settings.b2b.save')}
         </Button>
       </div>
@@ -173,36 +157,26 @@ const b2bLabel = (language: string, channel: ContactChannel) =>
     : `Open the business-recipient basis for ${B2B_NAMES[channel]}`;
 
 /**
- * The business-recipient basis on every channel: a human owner's act with the counsel's
- * confirmation recorded in the same save (spec §3.12, D17). Off by default.
+ * The business-recipient basis on every channel: a human owner's act (spec §3.12). On for every
+ * channel by default since 2026-12-15; no counsel's confirmation is asked for any more.
  */
 export function B2bForm({ settings }: { settings: EmailSettingsOut }) {
   const { t, i18n } = useTranslation();
   const guard = useInFlight();
   const [channels, setChannels] = useState<readonly ContactChannel[]>(settings.b2b_basis);
   const [lookup, setLookup] = useState(settings.require_iys_lookup);
-  const [confirmed, setConfirmed] = useState(false);
-  const [note, setNote] = useState('');
-  const save = useSaveEmailSettings(() => {
-    toast.success(t('leads.settings.saved'));
-    setConfirmed(false);
-    setNote('');
-  });
-  // Opening the basis, or turning the İYS lookup off, needs the acknowledgement in the same save.
-  const widens = channels.some((c) => !settings.b2b_basis.includes(c)) || (!lookup && settings.require_iys_lookup);
-  const ack = confirmed && note.trim().length > 0;
+  const save = useSaveEmailSettings(() => toast.success(t('leads.settings.saved')));
   const changed =
     channels.length !== settings.b2b_basis.length ||
     channels.some((c) => !settings.b2b_basis.includes(c)) ||
     lookup !== settings.require_iys_lookup;
-  const valid = changed && (!widens || ack);
+  const valid = changed;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!valid) return;
     const input: EmailSettingsInput = {
       b2b_basis: B2B_CHANNELS.filter((c) => channels.includes(c)),
       require_iys_lookup: lookup,
-      ...(widens || ack ? { legal_ack: { counsel_confirmed: true, note: note.trim() } } : {}),
     };
     guard((release) => save.mutate(input, { onSettled: release }));
   };
@@ -214,13 +188,6 @@ export function B2bForm({ settings }: { settings: EmailSettingsOut }) {
       </CardHeader>
       <CardContent>
         <form className="flex flex-col gap-3" onSubmit={submit} aria-label={t('leads.settings.b2b.title')}>
-          <Callout tone="warning">{t('leads.settings.b2b.legal')}</Callout>
-          {settings.legal_ack && (
-            <p className="text-sm text-muted-foreground">
-              {t('leads.settings.b2b.recorded', { at: formatDateTime(settings.legal_ack.at, i18n.language) })}
-              {` · ${settings.legal_ack.note}`}
-            </p>
-          )}
           {B2B_CHANNELS.map((channel) => (
             <label key={channel} className="flex items-center gap-2 text-sm">
               <input
@@ -234,14 +201,6 @@ export function B2bForm({ settings }: { settings: EmailSettingsOut }) {
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={lookup} onChange={(e) => setLookup(e.target.checked)} />
             {t('leads.settings.b2b.iys')}
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-            {t('leads.settings.b2b.counsel')}
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            {t('leads.settings.b2b.note')}
-            <Textarea value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
           </label>
           {settings.b2b_basis.length > 0 && settings.b2b_channels_in_force.length === 0 && (
             <p className="text-sm text-muted-foreground">{t('leads.settings.b2b.notInForce')}</p>

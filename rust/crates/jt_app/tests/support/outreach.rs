@@ -169,6 +169,17 @@ pub async fn open_b2b(w: &World, iys: bool) {
     .unwrap();
 }
 
+/// The business-recipient basis narrowed to no channel (it is open by default since 2026-12-15).
+pub async fn close_b2b(w: &World) {
+    outreach::settings_set(
+        &w.deps,
+        &w.owner_ctx,
+        serde_json::from_value(json!({"b2b_basis": []})).unwrap(),
+    )
+    .await
+    .unwrap();
+}
+
 /// `person` is a business recipient.
 pub async fn business(w: &World, person: PersonId) {
     let mut r = w.uow.tenant(w.ws).await.unwrap();

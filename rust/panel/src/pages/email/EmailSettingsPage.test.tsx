@@ -49,24 +49,20 @@ describe('EmailSettingsPage', () => {
     expect(calls.some((c) => c.path.startsWith('/api/outreach'))).toBe(false);
   });
 
-  it('the business basis is the owner’s, with the lawyer confirmation in the same save', async () => {
+  it('the business basis is the owner’s, saved without a lawyer confirmation', async () => {
     const user = userEvent.setup();
     const calls = mockFetch(answers());
     const view = renderAt('/settings/email');
     const form = within(await screen.findByRole('form', { name: tr.leads.settings.b2b.title }, LOADED));
-    expect(form.getByText(tr.leads.settings.b2b.legal)).toBeInTheDocument();
+    expect(form.queryByRole('checkbox', { name: tr.leads.settings.b2b.counsel })).not.toBeInTheDocument();
     const save = form.getByRole('button', { name: tr.leads.settings.b2b.save });
+    expect(save).toBeDisabled();
     await user.click(form.getByRole('checkbox', { name: tr.leads.settings.b2b.email }));
-    expect(save).toBeDisabled();
-    await user.click(form.getByRole('checkbox', { name: tr.leads.settings.b2b.counsel }));
-    expect(save).toBeDisabled();
-    await user.type(form.getByRole('textbox', { name: tr.leads.settings.b2b.note }), 'Avukat onayı');
     await user.click(save);
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
         b2b_basis: ['email'],
         require_iys_lookup: true,
-        legal_ack: { counsel_confirmed: true, note: 'Avukat onayı' },
       }),
     );
     view.unmount();

@@ -538,6 +538,40 @@ jobs:
       - run: python -m pip install pytest==8.4.2 numpy==2.5.4 websockets==17.3
       - run: python -I -m pytest -c speech/pytest.ini -m "not models" -p no:cacheprovider asterisk speech
 
+  # The device bridge's Linux binary, for an owner whose PC (the one the phone is plugged into)
+  # runs Linux. Build only: no deployment, no secret inputs.
+  device-bridge-linux:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.device_bridge == 'true') }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - name: Keep only the pinned toolchain
+        shell: bash
+        run: |
+          pinned=$(rustup default | cut -d' ' -f1)
+          test -n "$pinned"
+          for toolchain in $(rustup toolchain list --quiet | tr -d '\r'); do
+            [ "$toolchain" = "$pinned" ] || rustup toolchain uninstall "$toolchain"
+          done
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: device-bridge
+          env-vars: ImageOS
+          save-if: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/design/')) }}
+      - run: cargo build --locked --release -p jeeta-device-bridge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jeeta-device-bridge-linux-${{ github.sha }}
+          path: rust/target/release/jeeta-device-bridge
+          if-no-files-found: error
+          retention-days: 90
+
   # The voice bridge's Linux binary, for the host beside jeeta.service (plan V1-T3 D3). Build only:
   # no deployment, no secret inputs.
   voice-bridge-linux:

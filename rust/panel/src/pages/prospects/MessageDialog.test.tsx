@@ -167,6 +167,42 @@ describe('MessageDialog', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('with a phone online, WhatsApp goes from the phone on one press: nothing opens, nobody presses send there', async () => {
+    const opened = vi.spyOn(window, 'open');
+    const { user, calls, dialog } = await openDialog({
+      'GET /api/devices': [{ capability_id: 'phone-1', name: 'Figurunica telefon', online: true, model: 'Pixel', features: [], unicode: false }],
+      'POST /api/devices/chat-send': { phone: 'phone-1', app: 'whatsapp', steps: [] },
+    });
+    await user.click(dialog.getByRole('radio', { name: 'WhatsApp' }));
+    const whatsapp = within(dialog.getByRole('radio', { name: 'WhatsApp' }).closest('label')!);
+    expect(await whatsapp.findByText('“Figurunica telefon” telefonundan gider')).toBeInTheDocument();
+    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba & hoş geldiniz');
+    await user.click(dialog.getByRole('button', { name: 'Gönder' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(opened).not.toHaveBeenCalled();
+    expect(posts(calls, '/api/devices/chat-send')[0].body).toEqual({
+      app: 'whatsapp',
+      to: '+905000000000',
+      text: 'Merhaba & hoş geldiniz',
+      phone: 'phone-1',
+    });
+    expect(posts(calls, '/api/inbox/journeys/journey-1/notes')[0].body).toEqual({ text: '↗ WhatsApp: Merhaba & hoş geldiniz' });
+  });
+
+  it('when the phone cannot send, the chat is offered to send by hand', async () => {
+    const { user, calls, dialog } = await openDialog({
+      'GET /api/devices': [{ capability_id: 'phone-1', name: 'Figurunica telefon', online: true, model: 'Pixel', features: [], unicode: false }],
+      'POST /api/devices/chat-send': withStatus(409, { code: 'CONFLICT', message: 'the phone could not send the message', details: { reason: 'phone_send_failed', step: 'press_send' } }),
+    });
+    await user.click(dialog.getByRole('radio', { name: 'WhatsApp' }));
+    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba');
+    await user.click(dialog.getByRole('button', { name: 'Gönder' }));
+    const link = await dialog.findByRole('link', { name: 'WhatsApp sohbetini aç' });
+    expect(link).toHaveAttribute('href', 'https://wa.me/905000000000?text=Merhaba');
+    expect(dialog.getByText('Telefon gönderemedi. Sohbeti açıp kendin gönder:')).toBeInTheDocument();
+    expect(posts(calls, '/api/inbox/journeys/journey-1/notes')).toHaveLength(0);
+  });
+
   it('a blocked pop-up leaves a link to the chat instead', async () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
     const { user, dialog } = await openDialog();
@@ -267,7 +303,7 @@ describe('MessageDialog: what an email lacks is filled in where it is written', 
     });
   }
 
-  it('the owner opens the first-message permission in place, with the lawyer confirmation', async () => {
+  it('the owner opens the first-message permission in place with one press', async () => {
     const user = userEvent.setup();
     const closed = { ...open, b2b_basis: [], b2b_channels_in_force: [] };
     const calls = mockFetch(answers({
@@ -281,18 +317,10 @@ describe('MessageDialog: what an email lacks is filled in where it is written', 
     await waitFor(() => expect(dialog.getByRole('radio', { name: 'E-posta' })).toBeDisabled());
     await user.click(within(dialog.getByRole('radio', { name: 'E-posta' }).closest('label')!).getByRole('button', { name: 'İzni aç' }));
     const step = within(dialog.getByRole('group', { name: tr.leads.settings.b2b.title }));
-    expect(step.getByText(tr.leads.settings.b2b.legal)).toBeInTheDocument();
-    const save = step.getByRole('button', { name: tr.leads.settings.b2b.save });
-    // The lawyer's confirmation and its note, exactly as on the full form.
-    expect(save).toBeDisabled();
-    await user.click(step.getByRole('checkbox', { name: tr.leads.settings.b2b.counsel }));
-    expect(save).toBeDisabled();
-    await user.type(step.getByRole('textbox', { name: tr.leads.settings.b2b.note }), 'Avukat teyidi');
-    await user.click(save);
-    await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
-      b2b_basis: ['email'],
-      legal_ack: { counsel_confirmed: true, note: 'Avukat teyidi' },
-    }));
+    // No lawyer's confirmation is asked for any more (owner, 2026-12-15).
+    expect(step.queryByRole('checkbox')).not.toBeInTheDocument();
+    await user.click(step.getByRole('button', { name: tr.leads.settings.b2b.save }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ b2b_basis: ['email'] }));
     await waitFor(() => expect(dialog.getByRole('radio', { name: 'E-posta' })).toBeEnabled());
   });
 

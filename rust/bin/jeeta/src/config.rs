@@ -153,11 +153,10 @@ pub const GOOGLE_CLIENT_SECRET: &str = "JEETA_GOOGLE_CLIENT_SECRET";
 /// Where the panel is reached from outside (`https://host[:port]`), for OAuth redirect URIs and
 /// webhook URLs; required whenever a provider app is configured.
 pub const PUBLIC_BASE_URL: &str = "JEETA_PUBLIC_BASE_URL";
-/// The platform switch for outreach email (spec 2026-10-30-leads-pool-outreach-design.md D24):
-/// `1` or `true` turns it on, anything else unset or `0`/`false` keeps it off (the default).
-/// While it is off no campaign launches or sends, and no commercial email rests on the
-/// business-recipient basis. Turned on only after the public unsubscribe links are deployed and
-/// the owner's lawyer answered.
+/// The former platform switch for outreach (spec 2026-10-30-leads-pool-outreach-design.md D24).
+/// Retired on the owner's word (2026-12-15: "avukat cevap verene kadar şeyi kaldır tamamen"):
+/// outreach is always on and the variable is no longer read; a value left in an env file is
+/// ignored (the start log says so).
 pub const OUTREACH_ENABLED: &str = "JEETA_OUTREACH_ENABLED";
 /// The platform switch for TikTok videos sent as `PULL_FROM_URL`: `1` or `true` turns it on;
 /// unset, blank, `0` or `false` keeps it off (the default, videos uploaded as `FILE_UPLOAD`); any
@@ -242,7 +241,6 @@ const VARS: &[&str] = &[
     GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET,
     PUBLIC_BASE_URL,
-    OUTREACH_ENABLED,
     TIKTOK_VIDEO_PULL,
     ANTHROPIC_API_KEY,
     AUTOREPLY_MODEL,
@@ -345,8 +343,6 @@ pub struct EnvPlatformApps {
     linkedin: Option<LinkedinApp>,
     google: Option<GoogleApp>,
     public_base_url: Option<Url>,
-    /// [`OUTREACH_ENABLED`].
-    outreach_enabled: bool,
     /// [`TIKTOK_VIDEO_PULL`].
     tiktok_video_pull: bool,
     /// [`ACCOUNT_MAIL_HOST`] and the variables beside it.
@@ -388,7 +384,6 @@ impl fmt::Debug for EnvPlatformApps {
                 "public_base_url",
                 &self.public_base_url.as_ref().map(Url::as_str),
             )
-            .field("outreach_enabled", &self.outreach_enabled)
             .field("tiktok_video_pull", &self.tiktok_video_pull)
             .field("account_mailbox", &self.account_mailbox)
             .finish()
@@ -432,8 +427,9 @@ impl PlatformAppConfig for EnvPlatformApps {
         self.public_base_url.clone()
     }
 
+    /// Always on: the switch is retired ([`OUTREACH_ENABLED`]).
     fn outreach_enabled(&self) -> bool {
-        self.outreach_enabled
+        true
     }
 
     fn tiktok_video_pull(&self) -> bool {
@@ -954,7 +950,6 @@ fn parse_apps<'a>(get: &impl Fn(&str) -> Option<&'a str>) -> Result<EnvPlatformA
         linkedin,
         google,
         public_base_url,
-        outreach_enabled: parse_flag(OUTREACH_ENABLED, get(OUTREACH_ENABLED))?,
         tiktok_video_pull: parse_flag(TIKTOK_VIDEO_PULL, get(TIKTOK_VIDEO_PULL))?,
         account_mailbox,
     })
@@ -1471,23 +1466,14 @@ mod tests {
     }
 
     #[test]
-    fn the_outreach_switch_is_off_unless_one_or_true() {
-        let off = Config::from_map(&with(&[])).unwrap();
-        assert!(!off.apps.outreach_enabled(), "off by default");
-        for (raw, on) in [
-            ("1", true),
-            ("true", true),
-            (" TRUE ", true),
-            ("0", false),
-            ("false", false),
-            ("", false),
-        ] {
-            let config = Config::from_map(&with(&[(OUTREACH_ENABLED, raw)])).unwrap();
-            assert_eq!(config.apps.outreach_enabled(), on, "{raw:?}");
-        }
-        for bad in ["yes", "2", "on", "enabled"] {
-            let err = error(&with(&[(OUTREACH_ENABLED, bad)]));
-            assert_eq!(err.var, OUTREACH_ENABLED, "{bad}");
+    fn outreach_is_always_on_whatever_the_retired_switch_says() {
+        for raw in [None, Some("0"), Some("false"), Some("1"), Some("yes")] {
+            let vars = match raw {
+                Some(raw) => with(&[(OUTREACH_ENABLED, raw)]),
+                None => with(&[]),
+            };
+            let config = Config::from_map(&vars).unwrap();
+            assert!(config.apps.outreach_enabled(), "{raw:?}");
         }
     }
 

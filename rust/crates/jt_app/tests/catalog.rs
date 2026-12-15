@@ -494,6 +494,7 @@ fn catalog_is_the_release_table() {
         ("devices.act", Some("jeeta.devices.act"), Some(("POST", "/api/devices/{capability_id}/act")), false, Risk::Write),
         ("devices.command_get", Some("jeeta.devices.command_get"), Some(("GET", "/api/devices/commands/{command_id}")), false, Risk::Read),
         ("devices.commands", Some("jeeta.devices.commands"), Some(("GET", "/api/devices/{capability_id}/commands")), false, Risk::Read),
+        ("devices.chat_send", Some("jeeta.devices.chat_send"), Some(("POST", "/api/devices/chat-send")), false, Risk::Write),
         ("prospects.playbook", Some("jeeta.prospects.playbook"), Some(("GET", "/api/prospects/playbook")), false, Risk::Read),
         ("prospects.check", Some("jeeta.prospects.check"), Some(("POST", "/api/prospects/check")), false, Risk::Read),
         ("prospects.create", Some("jeeta.prospects.create"), Some(("POST", "/api/prospects")), false, Risk::Write),

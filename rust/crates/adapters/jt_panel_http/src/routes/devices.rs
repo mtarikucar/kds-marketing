@@ -9,6 +9,7 @@ use axum::extract::State;
 use jt_app::usecases::devices::agent::{
     self, ActInput, CommandOut, LogQuery, LoggedCommand, ObserveInput, PhoneOut, WaitQuery,
 };
+use jt_app::usecases::devices::chat_send::{self, ChatSendInput, ChatSendOut};
 use jt_capability::CapabilityId;
 use uuid::Uuid;
 
@@ -69,4 +70,15 @@ pub async fn commands(
     Ok(Json(
         agent::commands(&state.deps, &ctx, phone, query).await?,
     ))
+}
+
+/// `200` with what the phone did: one message sent from the workspace's own phone through a chat
+/// app (`devices::chat_send`). The body is `{app, to, text, phone?}`; a step that failed is `409`
+/// (`phone_send_failed`, with the step), no phone online `409` (`device_offline`).
+pub async fn chat_send(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<ChatSendInput>,
+) -> Result<Json<ChatSendOut>, ApiError> {
+    Ok(Json(chat_send::send(&state.deps, &ctx, body).await?))
 }

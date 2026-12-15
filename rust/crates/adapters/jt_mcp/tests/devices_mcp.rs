@@ -38,6 +38,7 @@ fn tools_listed_with_schemas() {
             Risk::Read,
         ),
         ("jeeta.devices.commands", "devices.commands", Risk::Read),
+        ("jeeta.devices.chat_send", "devices.chat_send", Risk::Write),
     ];
     assert_eq!(tools.len(), expected.len());
     for (name, use_case, risk) in expected {

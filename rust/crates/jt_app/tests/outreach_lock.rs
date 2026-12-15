@@ -522,21 +522,13 @@ async fn a_business_recipient_without_consent_is_skipped_while_the_b2b_basis_is_
     let w = &o.w;
     let firm = person(w, "Firma", "info@firma.example.invalid").await;
     business(w, firm).await;
+    // Open by default since 2026-12-15: narrowed to no channel here.
+    close_b2b(w).await;
     let t = template(w, &w.owner_ctx, "Merhaba", "Selam").await;
     let c = running(&o, definition(t, json!({"explicit": [firm]}))).await;
     let out = c.enrollment.unwrap();
     assert_eq!(out.enrolled, 0);
     assert_eq!(out.skipped["no_basis"], 1);
-    // Stored without the counsel's confirmation, the basis counts for nothing either.
-    let mut r = w.uow.tenant(w.ws).await.unwrap();
-    r.workspace_policy()
-        .patch_leads(
-            json!({"outreach": {"b2b_basis": ["email"]}}),
-            w.owner_ctx.now,
-        )
-        .await
-        .unwrap();
-    r.commit().await.unwrap();
     let preview = outreach::audience_preview(
         &w.deps,
         &w.owner_ctx,
