@@ -205,6 +205,15 @@ describe('the sources on the map', () => {
     await userEvent.click(within(offered).getByRole('button', { name: /Mağaza/ }));
     expect(calls.find(c => c.path === '/api/flow/wires')?.body).toEqual({ from: 'src:c1', to: 'outreach', connected: true });
   });
+
+  it('opens the same picker for a module from its page link', async () => {
+    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': withSources, 'POST /api/flow/wires': withSources });
+    renderAt('/?add=source&to=outreach');
+    expect(await screen.findByRole('heading', { name: 'Kampanyalar: kaynak ekle' })).toBeInTheDocument();
+    const offered = await screen.findByRole('list', { name: 'Bağlı kaynaklar' });
+    await userEvent.click(within(offered).getByRole('button', { name: /Mağaza/ }));
+    expect(calls.find(c => c.path === '/api/flow/wires')?.body).toEqual({ from: 'src:c1', to: 'outreach', connected: true });
+  });
 });
 
 describe('a module screen’s records', () => {
