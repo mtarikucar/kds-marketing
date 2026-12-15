@@ -565,10 +565,16 @@ jobs:
           env-vars: ImageOS
           save-if: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/design/')) }}
       - run: cargo build --locked --release -p jeeta-device-bridge
+      # One flat folder: the program, its systemd user unit and the installer (device-bridge.md §5).
+      - name: Stage the Linux bundle
+        run: |
+          mkdir -p target/device-bridge-linux
+          cp target/release/jeeta-device-bridge bridge/device/deploy/jeeta-device-bridge.service \
+             bridge/device/deploy/install-linux.sh target/device-bridge-linux/
       - uses: actions/upload-artifact@v4
         with:
           name: jeeta-device-bridge-linux-${{ github.sha }}
-          path: rust/target/release/jeeta-device-bridge
+          path: rust/target/device-bridge-linux/
           if-no-files-found: error
           retention-days: 90
 

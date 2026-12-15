@@ -265,6 +265,37 @@ Or in the Task Scheduler window: **Create Task…**
 Stop it with Ctrl+C in its console window (closing the window cuts it off, section 7); it starts
 again at the next logon, or with **Run** in Task Scheduler.
 
+### On a Linux PC: a service that starts with the computer
+
+The `jeeta-device-bridge-linux-<commit>` artifact holds the program, its systemd user unit
+(`jeeta-device-bridge.service`) and `install-linux.sh`. Unzip it, put the
+`jeeta-device-bridge.toml` from **Köprü eşleştir** beside them, and run, as yourself (not
+`sudo`):
+
+```bash
+bash install-linux.sh
+```
+
+It asks for the password once, and:
+
+- installs `adb` when it is missing;
+- adds `/etc/udev/rules.d/51-jeeta-adb.rules`, so the user (group `plugdev`) reaches a phone's
+  USB debugging interface (class `ff/42/01`) without a desktop session;
+- turns on lingering (`loginctl enable-linger`), so the user's services start at boot before
+  anyone logs in;
+- copies the program and the configuration (mode 0600) to `~/.local/share/jeeta`, the unit to
+  `~/.config/systemd/user`, and enables and starts it.
+
+The unit restarts the bridge 10 seconds after it stops for any reason, without limit, except
+exit status 2 (the configuration cannot be used). The bridge itself picks a phone up again
+within 15 seconds of it being plugged back in or restarted, as long as the phone remembers the
+computer (**Always allow from this computer** on the USB debugging prompt) and is unlocked
+(no screen lock: a phone that restarts with one stays locked). Keep the computer from
+suspending (**Settings → Power → Automatic Suspend: Off**).
+
+Log: `journalctl --user -u jeeta-device-bridge -f`. Update: run the script again from a new
+artifact. Remove: `bash install-linux.sh --uninstall`.
+
 ## 6. Heartbeat and the panel
 
 - The first registration that lists a phone declares its `phone` capability, named after its

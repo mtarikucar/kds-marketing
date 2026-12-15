@@ -198,6 +198,8 @@ export function ComposeDialog({ target, onClose, onSent }: { target: ComposeTarg
   // person who may not use the phones gets the hand-off.
   const phones = useQuery({ queryKey: ['compose', 'phones'], queryFn: listPhones, retry: false, enabled: target.handoffs });
   const sender: Phone | null = phones.data?.find((p) => p.online) ?? null;
+  // A paired phone that is not reachable now: the hand-off says so, so a missing phone is seen.
+  const asleep: Phone | null = sender ? null : (phones.data?.[0] ?? null);
   const options: Option[] = [
     direct('email', email, 'mailbox', 'noEmail', 'noMailbox'),
     direct('sms', phone, 'sms_line', 'noPhone', 'noSmsLine'),
@@ -364,6 +366,8 @@ export function ComposeDialog({ target, onClose, onSent }: { target: ComposeTarg
                           </>
                         ) : (option.way === 'whatsapp' || option.way === 'instagram') && sender && fromPhone(option.way) ? (
                           copy('viaPhone', { name: sender.name })
+                        ) : (option.way === 'whatsapp' || option.way === 'instagram') && asleep ? (
+                          copy('phoneOffline', { name: asleep.name })
                         ) : option.way === 'whatsapp' ? (
                           copy('handoffWhatsapp')
                         ) : option.way === 'instagram' ? (
