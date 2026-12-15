@@ -663,6 +663,42 @@ impl PlatformRepos for PgPlatformRepos {
         api_keys::find_by_hash(&mut self.tx, key_hash).await
     }
 
+    async fn device_pairing_insert(
+        &mut self,
+        row: jt_app::ports::devices::DevicePairingRow,
+    ) -> Result<(), AppError> {
+        crate::repos::device_pairings::insert(&mut self.tx, row).await
+    }
+
+    async fn device_pairing_by_key_hash(
+        &mut self,
+        key_hash: &str,
+    ) -> Result<Option<jt_app::ports::devices::DevicePairingRow>, AppError> {
+        crate::repos::device_pairings::by_key_hash(&mut self.tx, key_hash).await
+    }
+
+    async fn device_pairing_lock_by_code_hash(
+        &mut self,
+        code_hash: &str,
+    ) -> Result<Option<jt_app::ports::devices::DevicePairingRow>, AppError> {
+        crate::repos::device_pairings::lock_by_code_hash(&mut self.tx, code_hash).await
+    }
+
+    async fn device_pairing_delete(&mut self, id: uuid::Uuid) -> Result<(), AppError> {
+        crate::repos::device_pairings::delete(&mut self.tx, id).await
+    }
+
+    async fn device_pairings_purge(&mut self, now: OffsetDateTime) -> Result<(), AppError> {
+        crate::repos::device_pairings::purge(&mut self.tx, now).await
+    }
+
+    async fn device_pairings_count_since(
+        &mut self,
+        since: OffsetDateTime,
+    ) -> Result<u64, AppError> {
+        crate::repos::device_pairings::count_since(&mut self.tx, since).await
+    }
+
     async fn oauth_request_insert(
         &mut self,
         row: jt_app::ports::mcp_oauth::OAuthRequestRow,

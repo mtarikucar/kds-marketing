@@ -478,6 +478,36 @@ impl PlatformRepos for Platform {
     ) -> Result<Option<ApiKeyRow>, AppError> {
         self.inner.api_key_find_by_hash(key_hash).await
     }
+    async fn device_pairing_insert(
+        &mut self,
+        row: jt_app::ports::devices::DevicePairingRow,
+    ) -> Result<(), AppError> {
+        self.inner.device_pairing_insert(row).await
+    }
+    async fn device_pairing_by_key_hash(
+        &mut self,
+        key_hash: &str,
+    ) -> Result<Option<jt_app::ports::devices::DevicePairingRow>, AppError> {
+        self.inner.device_pairing_by_key_hash(key_hash).await
+    }
+    async fn device_pairing_lock_by_code_hash(
+        &mut self,
+        code_hash: &str,
+    ) -> Result<Option<jt_app::ports::devices::DevicePairingRow>, AppError> {
+        self.inner.device_pairing_lock_by_code_hash(code_hash).await
+    }
+    async fn device_pairing_delete(&mut self, id: uuid::Uuid) -> Result<(), AppError> {
+        self.inner.device_pairing_delete(id).await
+    }
+    async fn device_pairings_purge(&mut self, now: OffsetDateTime) -> Result<(), AppError> {
+        self.inner.device_pairings_purge(now).await
+    }
+    async fn device_pairings_count_since(
+        &mut self,
+        since: OffsetDateTime,
+    ) -> Result<u64, AppError> {
+        self.inner.device_pairings_count_since(since).await
+    }
     async fn oauth_request_insert(
         &mut self,
         row: jt_app::ports::mcp_oauth::OAuthRequestRow,

@@ -478,6 +478,28 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: device pairing 0073 (going back to the release before it)
+
+`0073_device_pairings` adds one platform table, `device_pairings`: a device bridge that has no key
+makes its own, sends only the key's hash, and shows a short code that a person approves in a
+workspace. It moves no row. The release before refuses a database holding 0073 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0072's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0073_device_pairings.down.sql
+delete from _sqlx_migrations where version = 73;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 72 applied.
+
+What is lost: pairing codes still waiting for approval (they expire within 30 minutes anyway).
+Bridges already paired keep their keys. A bridge still waiting for its code must be given a key
+issued in the panel instead.
+
 ### Release note: mail sign-in 0072 (going back to the release before it)
 
 `0072_mail_oauth` widens three checks of `oauth_pending` so a mailbox can be connected by signing

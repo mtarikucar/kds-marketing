@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs the Jeeta device bridge as a service that starts with the computer and restarts on
 # its own (docs/operations/device-bridge.md §5). Run it as yourself (not with sudo) in the folder
-# that holds jeeta-device-bridge and jeeta-device-bridge.toml:
+# that holds jeeta-device-bridge:
 #
 #   bash install-linux.sh             install or update, then start
 #   bash install-linux.sh --uninstall stop and remove the service (keeps ~/.local/share/jeeta)
@@ -29,12 +29,13 @@ if [ "${1:-}" = "--uninstall" ]; then
   exit 0
 fi
 
-for f in jeeta-device-bridge jeeta-device-bridge.toml; do
-  if [ ! -f "$here/$f" ] && [ ! -f "$dest/$f" ]; then
-    echo "Missing $f: put it next to this script (the toml comes from Kabiliyetler → Cihazlar → Köprü eşleştir)." >&2
-    exit 1
-  fi
-done
+# The configuration is optional: without one, the bridge makes its own key and shows a pairing
+# code (printed below) to type in Jeeta. A jeeta-device-bridge.toml put next to this script (a key
+# issued in the panel) is used as it is.
+if [ ! -f "$here/jeeta-device-bridge" ] && [ ! -f "$dest/jeeta-device-bridge" ]; then
+  echo "Missing jeeta-device-bridge: put it next to this script." >&2
+  exit 1
+fi
 
 if ! command -v adb >/dev/null 2>&1; then
   sudo apt-get install -y adb
@@ -65,14 +66,30 @@ fi
 if [ -f "$here/jeeta-device-bridge.toml" ] && [ "$here" != "$dest" ]; then
   install -m 0600 "$here/jeeta-device-bridge.toml" "$dest/jeeta-device-bridge.toml"
 fi
-chmod 0600 "$dest/jeeta-device-bridge.toml"
+[ -f "$dest/jeeta-device-bridge.toml" ] && chmod 0600 "$dest/jeeta-device-bridge.toml"
+rm -f "$dest/jeeta-pairing-code.txt"
 install -m 0644 "$here/$unit" "$unit_dir/$unit"
 
 systemctl --user daemon-reload
 systemctl --user enable --now "$unit"
-sleep 3
-systemctl --user --no-pager status "$unit" | head -n 5 || true
+
+# A bridge not paired yet writes its pairing code next to its configuration within seconds.
+code_file="$dest/jeeta-pairing-code.txt"
+for _ in $(seq 1 20); do
+  [ -s "$code_file" ] && break
+  sleep 1
+done
 echo
 echo "Installed. It starts with the computer and restarts on its own."
+if [ -s "$code_file" ]; then
+  echo
+  echo "  ┌───────────────────────────────────────────────┐"
+  printf "  │  Eşleştirme kodu / pairing code:  %-11s │\n" "$(tr -d '\n' < "$code_file")"
+  echo "  └───────────────────────────────────────────────┘"
+  echo "  Jeeta → Kabiliyetler → Cihazlar → Köprü eşleştir: write this code there (valid 30 minutes)."
+  echo "  It is also in $code_file until the bridge is paired."
+else
+  systemctl --user --no-pager status "$unit" | head -n 5 || true
+fi
 echo "Log: journalctl --user -u $unit -f"
 adb devices -l || true

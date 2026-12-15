@@ -123,7 +123,25 @@ refused (section 7).
 
 ## 2. The bridge's API key
 
-The bridge calls Jeeta with an API key issued with the single scope `devices.bridge`:
+The bridge calls Jeeta with an API key with the single scope `devices.bridge`.
+
+**Pairing with a code (the usual way).** Run the bridge with no key (no configuration file, or
+one without `key`). It makes its own key (`jt_live_…`, 32 random bytes), writes it to its
+configuration file (mode 0600), and sends Jeeta only the key's SHA-256 and display prefix
+(`POST /api/devices/pair/start`, unauthenticated). Jeeta answers with an 8-character code
+(`K7QP-3MX2`, valid 30 minutes) that the bridge logs (`PAIRING CODE …`) and writes to
+`jeeta-pairing-code.txt` beside its configuration; `install-linux.sh` prints it. Type it in
+**Kabiliyetler → Cihazlar → Köprü eşleştir**, or let an agent pass it to
+`jeeta.devices.pair_approve` (`{"code": "K7QP-3MX2"}`). The key is stored in that workspace,
+issued by the approving person (or the person who connected the agent), named
+`Telefon köprüsü · <bridge_id>`, and written to the ledger as `api_keys.create` with
+`paired: true`. The bridge asks `POST /api/devices/pair/status` every few seconds and starts once
+paired. Approving needs `devices.work` and `capabilities.manage`, and the approving user's role
+must hold `devices.bridge` (the owner's and the manager's do). The key's plaintext never leaves
+the computer. A code that expires is replaced by a new one; a key that is later revoked makes the
+bridge make a new key and show a new code. The platform starts at most 600 pairings an hour.
+
+**Issuing a key by hand.**
 
 - In the panel: **Kabiliyetler → Cihazlar → Köprü eşleştir** issues it, shows it once, with the
   three install steps and a configuration file ready to copy (this server's address and the
@@ -167,16 +185,15 @@ bridge_id = "WORKSHOP-PC"            # optional: this computer's name in Jeeta
 
 | Setting | |
 |---|---|
-| `base_url` | Required. `https`, or plain `http` only to this computer (`localhost`, `127.0.0.1`, `[::1]`); no user name, password, query or fragment. The routes are joined under it: `api/devices/bridge/…`. |
-| `key` | The `devices.bridge` key, as a quoted string. The environment variable `JEETA_DEVICE_BRIDGE_KEY` wins over it when set, so the file can be kept without the key. |
+| `base_url` | Default `https://jeetagrowth.com`. `https`, or plain `http` only to this computer (`localhost`, `127.0.0.1`, `[::1]`); no user name, password, query or fragment. The routes are joined under it: `api/devices/bridge/…`. |
+| `key` | The `devices.bridge` key, as a quoted string. The environment variable `JEETA_DEVICE_BRIDGE_KEY` wins over it when set, so the file can be kept without the key. With neither, the bridge makes its own key, writes it here and pairs with a code (section 2). |
 | `adb` | The `adb` program. Default: `adb.exe` on `PATH`, else `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`, else plain `adb`. Use single quotes for a Windows path (no escapes). |
 | `serials` | Only these phones are reported; leave it out to report every ready phone (at most 16). An empty list is refused. |
 | `bridge_id` | This bridge's name, shown on each phone's card as **Bilgisayar**. Default: the computer's name (`COMPUTERNAME`); at most 128 characters. |
 
 An unknown setting is refused, so a misspelt one does not pass unnoticed. A file that cannot be
 used stops the bridge at once with exit status 2 and a line that names the setting
-(`the configuration cannot be used`, e.g. `key: is not set: give it in the file or in
-JEETA_DEVICE_BRIDGE_KEY`); no error ever repeats the key.
+(`the configuration cannot be used`, e.g. `serials: must not be empty`); no error ever repeats the key.
 
 ## 4. Running the bridge
 
@@ -269,8 +286,8 @@ again at the next logon, or with **Run** in Task Scheduler.
 
 The `jeeta-device-bridge-linux-<commit>` artifact holds the program, its systemd user unit
 (`jeeta-device-bridge.service`) and `install-linux.sh`. Unzip it, put the
-`jeeta-device-bridge.toml` from **Köprü eşleştir** beside them, and run, as yourself (not
-`sudo`):
+run, as yourself (not `sudo`), with no configuration file to pair with a code (or a
+`jeeta-device-bridge.toml` with a key issued by hand beside them):
 
 ```bash
 bash install-linux.sh
@@ -284,7 +301,8 @@ It asks for the password once, and:
 - turns on lingering (`loginctl enable-linger`), so the user's services start at boot before
   anyone logs in;
 - copies the program and the configuration (mode 0600) to `~/.local/share/jeeta`, the unit to
-  `~/.config/systemd/user`, and enables and starts it.
+  `~/.config/systemd/user`, and enables and starts it;
+- prints the pairing code when the bridge is not paired yet: type it in **Köprü eşleştir**.
 
 The unit restarts the bridge 10 seconds after it stops for any reason, without limit, except
 exit status 2 (the configuration cannot be used). The bridge itself picks a phone up again

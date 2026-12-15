@@ -10,6 +10,7 @@ use jt_app::usecases::devices::agent::{
     self, ActInput, CommandOut, LogQuery, LoggedCommand, ObserveInput, PhoneOut, WaitQuery,
 };
 use jt_app::usecases::devices::chat_send::{self, ChatSendInput, ChatSendOut};
+use jt_app::usecases::devices::pairing::{self, ApproveIn, ApproveOut, PairingOut, StartIn};
 use jt_capability::CapabilityId;
 use uuid::Uuid;
 
@@ -81,4 +82,40 @@ pub async fn chat_send(
     ApiJson(body): ApiJson<ChatSendInput>,
 ) -> Result<Json<ChatSendOut>, ApiError> {
     Ok(Json(chat_send::send(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with where the bridge's new key stands: `pending` with the code to show, or `paired` /
+/// `revoked` when its key is already stored (`devices::pairing::start`). No credential: the bridge
+/// has no key Jeeta knows yet. The body is `{bridge_id, key_hash, key_prefix}`.
+pub async fn pair_start(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<StartIn>,
+) -> Result<Json<PairingOut>, ApiError> {
+    Ok(Json(pairing::start(&state.deps, body).await?))
+}
+
+/// The body of [`pair_status`].
+#[derive(serde::Deserialize)]
+pub struct PairStatusBody {
+    pub key_hash: String,
+}
+
+/// `200` with where the bridge's key stands: `paired`, `revoked`, `pending` (without the code) or
+/// `unknown` (`devices::pairing::status`). No credential, as [`pair_start`].
+pub async fn pair_status(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<PairStatusBody>,
+) -> Result<Json<PairingOut>, ApiError> {
+    Ok(Json(pairing::status(&state.deps, &body.key_hash).await?))
+}
+
+/// `200` with the key a pairing code was approved into, never its plaintext
+/// (`devices::pairing::approve`). The body is `{code, name?}`; an unknown or expired code is
+/// `404` (`pairing_code_unknown`).
+pub async fn pair_approve(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<ApproveIn>,
+) -> Result<Json<ApproveOut>, ApiError> {
+    Ok(Json(pairing::approve(&state.deps, &ctx, body).await?))
 }

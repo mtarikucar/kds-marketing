@@ -27,6 +27,7 @@ pub(crate) mod calls;
 pub(crate) mod capabilities;
 mod consultation;
 mod designs;
+pub(crate) mod device_pairings;
 mod devices;
 mod distribution;
 mod email_verifications;

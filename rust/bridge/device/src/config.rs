@@ -38,7 +38,7 @@ pub const DEFAULT_BRIDGE_ID: &str = "jeeta-device-bridge";
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
-    base_url: String,
+    base_url: Option<String>,
     key: Option<String>,
     adb: Option<PathBuf>,
     serials: Option<Vec<String>>,
@@ -174,7 +174,11 @@ impl Config {
         let file: File = toml::from_str(text).map_err(parse_error)?;
         let env = |name: &str| env(name).filter(|value| !value.trim().is_empty());
         Ok(Config {
-            base_url: base_url(&file.base_url)?,
+            base_url: base_url(
+                file.base_url
+                    .as_deref()
+                    .unwrap_or(crate::pairing::DEFAULT_BASE_URL),
+            )?,
             key: key(env(KEY_ENV).or(file.key))?,
             adb: match file.adb {
                 Some(adb) if adb.as_os_str().is_empty() => {

@@ -175,6 +175,7 @@ fn tenant_tables_are_read_from_the_migrations() {
         "sessions",
         "password_resets",
         "email_verifications",
+        "device_pairings",
         "platform_operators",
         "platform_sessions",
         "m4_grandfathered_manifest",

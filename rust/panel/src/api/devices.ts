@@ -144,3 +144,20 @@ export interface ChatSendOut {
 export function chatSend(input: { app: ChatApp; to: string; text: string; phone?: Uuid }): Promise<ChatSendOut> {
   return request('POST', '/api/devices/chat-send', { body: input });
 }
+
+/** `jt_app::usecases::devices::pairing::ApproveOut`: the key a code was approved into. */
+export interface PairApproveOut {
+  key_id: Uuid;
+  name: string;
+  prefix: string;
+  bridge_id: string;
+}
+
+/**
+ * `POST /api/devices/pair/approve`: approves the code a device bridge shows. The bridge made its
+ * own key; it becomes this workspace's `devices.bridge` key. An unknown or expired code is `404`
+ * (`pairing_code_unknown`).
+ */
+export function approvePairing(input: { code: string; name?: string }): Promise<PairApproveOut> {
+  return request('POST', '/api/devices/pair/approve', { body: input });
+}

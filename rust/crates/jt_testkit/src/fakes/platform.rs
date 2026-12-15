@@ -329,6 +329,71 @@ impl PlatformRepos for MemPlatform {
             .cloned())
     }
 
+    async fn device_pairing_insert(
+        &mut self,
+        row: jt_app::ports::devices::DevicePairingRow,
+    ) -> Result<(), AppError> {
+        self.call(|this| {
+            unique(
+                !this.state().device_pairings.iter().any(|p| {
+                    p.id == row.id || p.code_hash == row.code_hash || p.key_hash == row.key_hash
+                }),
+                "device pairing is already taken",
+            )?;
+            this.tx.write(move |s| s.device_pairings.push(row.clone()));
+            Ok(())
+        })
+    }
+
+    async fn device_pairing_by_key_hash(
+        &mut self,
+        key_hash: &str,
+    ) -> Result<Option<jt_app::ports::devices::DevicePairingRow>, AppError> {
+        Ok(self
+            .state()
+            .device_pairings
+            .iter()
+            .find(|p| p.key_hash == key_hash)
+            .cloned())
+    }
+
+    async fn device_pairing_lock_by_code_hash(
+        &mut self,
+        code_hash: &str,
+    ) -> Result<Option<jt_app::ports::devices::DevicePairingRow>, AppError> {
+        self.tx.lock_studio().await;
+        Ok(self
+            .state()
+            .device_pairings
+            .iter()
+            .find(|p| p.code_hash == code_hash)
+            .cloned())
+    }
+
+    async fn device_pairing_delete(&mut self, id: uuid::Uuid) -> Result<(), AppError> {
+        self.tx
+            .write(move |s| s.device_pairings.retain(|p| p.id != id));
+        Ok(())
+    }
+
+    async fn device_pairings_purge(&mut self, now: OffsetDateTime) -> Result<(), AppError> {
+        self.tx
+            .write(move |s| s.device_pairings.retain(|p| p.expires_at > now));
+        Ok(())
+    }
+
+    async fn device_pairings_count_since(
+        &mut self,
+        since: OffsetDateTime,
+    ) -> Result<u64, AppError> {
+        Ok(self
+            .state()
+            .device_pairings
+            .iter()
+            .filter(|p| p.created_at >= since)
+            .count() as u64)
+    }
+
     async fn oauth_request_insert(
         &mut self,
         row: jt_app::ports::mcp_oauth::OAuthRequestRow,

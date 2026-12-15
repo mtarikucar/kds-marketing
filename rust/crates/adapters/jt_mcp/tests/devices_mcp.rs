@@ -39,6 +39,11 @@ fn tools_listed_with_schemas() {
         ),
         ("jeeta.devices.commands", "devices.commands", Risk::Read),
         ("jeeta.devices.chat_send", "devices.chat_send", Risk::Write),
+        (
+            "jeeta.devices.pair_approve",
+            "devices.pair_approve",
+            Risk::Write,
+        ),
     ];
     assert_eq!(tools.len(), expected.len());
     for (name, use_case, risk) in expected {
@@ -47,6 +52,9 @@ fn tools_listed_with_schemas() {
         let permissions: &[Permission] = if name == "jeeta.devices.chat_send" {
             // Sending a chat message is inbox work as well as device work.
             &[Permission::DevicesWork, Permission::InboxWork]
+        } else if name == "jeeta.devices.pair_approve" {
+            // Pairing a bridge adds a key to the workspace's capabilities.
+            &[Permission::DevicesWork, Permission::CapabilitiesManage]
         } else {
             &[Permission::DevicesWork]
         };

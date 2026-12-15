@@ -177,6 +177,9 @@ fn only_auth_workspace_and_platform_use_cases_are_status_exempt_in_every_status(
         // An objection must always be recordable.
         "prospects.do_not_contact",
         "prospects.erase",
+        // A bridge waiting to be paired has no workspace yet.
+        "devices.pair.start",
+        "devices.pair.status",
     ] {
         assert_eq!(status_exemption(id), StatusExemption::Always, "{id}");
     }
