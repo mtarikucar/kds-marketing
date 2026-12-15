@@ -48,9 +48,8 @@ it('marks the platforms already connected, and sends one that needs it to its re
   const broken={effective_status:'verified' as const,capability:{...base.capability,id:'cap-ads',name:'Reklam hesabı',kind_key:'meta_ads',status:'verified' as const,connector_public:{reconnect_required:true}}};
   mockFetch({'GET /api/auth/me':me,'GET /api/capabilities':[live,broken],'GET /api/capabilities/cap-ads':broken});
   renderAt('/connect');
-  const yours=await screen.findByRole('region',{name:tr.connect.yours});
-  expect(within(yours).getByText('atolye')).toBeInTheDocument();
-  const picker=screen.getByRole('region',{name:tr.connect.picker});
+  const picker=await screen.findByRole('region',{name:tr.connect.picker});
+  await waitFor(()=>expect(within(picker).getByRole('button',{name:'Instagram'})).toHaveAccessibleDescription(new RegExp(tr.connect.state.connected)));
   expect(within(picker).getByRole('button',{name:'Instagram'})).toHaveAccessibleDescription(new RegExp(tr.connect.state.connected));
   const ads=within(picker).getByRole('button',{name:tr.capabilities.kinds.meta_ads});
   expect(ads).toHaveAccessibleDescription(new RegExp(tr.connect.state.attention));
@@ -65,7 +64,7 @@ describe('ConnectPage', () => {
     const assign = vi.spyOn(browser, 'assign').mockImplementation(() => {});
     const calls = mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/oauth/start': started });
     renderAt('/connect');
-    expect(await screen.findByRole('heading', { level: 1, name: tr.connect.title })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: tr.connect.picker })).toBeInTheDocument();
     await user.click(within(providerSection(tr.connect.providers.meta)).getByRole('button', { name: 'Facebook sayfası' }));
     // A Meta kind signs in at the provider: no credentials are asked for.
     expect(screen.queryByLabelText(tr.connect.credentials.password)).not.toBeInTheDocument();
@@ -79,7 +78,7 @@ describe('ConnectPage', () => {
   it('does not offer Facebook comments, which no sign-in can connect yet', async () => {
     mockFetch({ 'GET /api/auth/me': me });
     renderAt('/connect?kind=review_facebook');
-    expect(await screen.findByRole('heading', { level: 1, name: tr.connect.title })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: tr.connect.picker })).toBeInTheDocument();
     const meta = within(providerSection(tr.connect.providers.meta));
     expect(meta.getByRole('button', { name: 'Messenger' })).toBeInTheDocument();
     expect(meta.queryByRole('button', { name: tr.capabilities.kinds.review_facebook })).not.toBeInTheDocument();
@@ -104,7 +103,7 @@ describe('ConnectPage', () => {
     const user = userEvent.setup();
     const calls = mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/credentials': smsLine, [`GET /api/capabilities/${SMS_LINE_ID}`]: smsLine });
     const { client } = renderAt('/connect');
-    await screen.findByRole('heading', { level: 1, name: tr.connect.title });
+    await screen.findByRole('region', { name: tr.connect.picker });
     await user.click(within(providerSection(tr.connect.providers.netgsm)).getByRole('button', { name: 'SMS hattı' }));
     const password = screen.getByLabelText(tr.connect.credentials.password);
     expect(password).toHaveAttribute('type', 'text');
@@ -259,7 +258,7 @@ describe('ConnectPage', () => {
     const user = userEvent.setup();
     const calls = mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/credentials': smsLine });
     renderAt('/connect');
-    await screen.findByRole('heading', { level: 1, name: tr.connect.title });
+    await screen.findByRole('region', { name: tr.connect.picker });
     await user.click(within(providerSection(tr.connect.providers.x)).getByRole('button', { name: 'X' }));
     expect(screen.queryByLabelText(tr.connect.credentials.password)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: new RegExp(tr.connect.advanced) })).not.toBeInTheDocument();
@@ -288,9 +287,10 @@ describe('ConnectPage', () => {
   });
 
   it('offers nothing to change to someone who may not', async () => {
-    mockFetch({ 'GET /api/auth/me': repMe });
+    mockFetch({ 'GET /api/auth/me': repMe, 'GET /api/capabilities': [] });
     renderAt('/connect');
-    expect(await screen.findByText(tr.connect.noPermission)).toBeInTheDocument();
+    expect(await screen.findByText(tr.capabilities.workbench.managerNeeded)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: tr.connect.picker })).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: tr.connect.providers.meta })).not.toBeInTheDocument();
   });
 });
@@ -372,7 +372,7 @@ it('offers TikTok and LinkedIn kinds as sign-ins at their providers', async () =
   const assign = vi.spyOn(browser, 'assign').mockImplementation(() => {});
   const calls = mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/oauth/start': started });
   renderAt('/connect');
-  await screen.findByRole('heading', { level: 1, name: tr.connect.title });
+  await screen.findByRole('region', { name: tr.connect.picker });
   const linkedin = within(providerSection(tr.connect.providers.linkedin));
   expect(linkedin.getByRole('button', { name: tr.capabilities.kinds.linkedin_page })).toBeInTheDocument();
   await user.click(linkedin.getByRole('button', { name: tr.capabilities.kinds.linkedin_member }));
@@ -392,7 +392,7 @@ it('offers a Google Ads account as a sign-in at Google', async () => {
   const assign = vi.spyOn(browser, 'assign').mockImplementation(() => {});
   const calls = mockFetch({ 'GET /api/auth/me': me, 'POST /api/connectors/oauth/start': started });
   renderAt('/connect');
-  await screen.findByRole('heading', { level: 1, name: tr.connect.title });
+  await screen.findByRole('region', { name: tr.connect.picker });
   await user.click(
     within(providerSection(tr.connect.providers.google)).getByRole('button', { name: tr.capabilities.kinds.google_ads }),
   );
@@ -461,7 +461,7 @@ it('offers TikTok messages under TikTok, connected by signing in', async () => {
     },
   });
   renderAt('/connect');
-  await screen.findByRole('heading', { level: 1, name: tr.connect.title });
+  await screen.findByRole('region', { name: tr.connect.picker });
   await user.click(within(providerSection(tr.connect.providers.tiktok)).getByRole('button', { name: tr.capabilities.kinds.tiktok_dm }));
   await user.click(await screen.findByRole('button', { name: i18n.t('connect.oauth.submit', { provider: 'TikTok' }) }));
   await waitFor(() => expect(assign).toHaveBeenCalledWith('https://www.tiktok.com/v2/auth/authorize/?client_key=dm-app'));
@@ -478,12 +478,15 @@ it('reconnect_is_visible_and_says_alone_what_to_do',async()=>{
   expect(document.querySelector('[data-renewal]')).toBeNull();
 });
 
-it('keeps provider-app setup folded away under the platforms until opened',async()=>{
+it('keeps provider-app setup folded away under the technical tab until opened',async()=>{
   mockFetch({'GET /api/auth/me':me,'GET /api/connectors/hooks':{meta:{url:'https://public.jeeta.test/jeeta/hooks/meta',verify_token_hint:'operator'},netgsm:[]}});
-  renderAt('/connect');
+  renderAt('/capabilities');
+  fireEvent.mouseDown(await screen.findByRole('tab',{name:tr.capabilities.workbench.technicalTab}));
+  fireEvent.click(await screen.findByRole('tab',{name:tr.capabilities.workbench.technicalTab}));
   fireEvent.click(await screen.findByRole('button',{name:new RegExp(tr.providerSetup.title)}));
   expect(await screen.findByDisplayValue('https://public.jeeta.test/jeeta/oauth/callback/meta')).toBeInTheDocument();
-  expect(screen.getByDisplayValue('https://public.jeeta.test/jeeta/hooks/meta')).toBeInTheDocument();
+  // The webhook addresses are listed once, above it, not again here.
+  expect(screen.getAllByDisplayValue('https://public.jeeta.test/jeeta/hooks/meta')).toHaveLength(1);
 });
 
 it('shows access metadata on the freshly connected result as well as on revisit',async()=>{
