@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FlowRecord, GraphOut } from '@/api/flow';
-import { me } from '@/test/fixtures';
+import { capabilities, me } from '@/test/fixtures';
 import { coreModules, legacyModules } from '@/test/modules';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
 import { postRow, postsAnswers, postsOut, setViewport, wait, TIKTOK } from '@/test/postsPage';
@@ -228,6 +228,8 @@ describe('the home canvas', () => {
         sources: [{ capability_id: 'c1', name: 'Figurunica reklam', kind_key: 'meta_ads', group: 'ads', status: 'verified', feeds: ['ads'] }],
         wants: [{ module: 'social', requirement: 'instagram|facebook_page', kinds: ['instagram', 'facebook_page'] }],
       },
+      'GET /api/capabilities/c1': { ...capabilities[2], capability: { ...capabilities[2].capability, id: 'c1', name: 'Figurunica reklam', kind_key: 'meta_ads', reach: 'connector' } },
+      'GET /api/capabilities': [],
     });
     renderAt('/');
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
@@ -250,7 +252,8 @@ describe('the home canvas', () => {
     });
     renderAt('/');
     await screen.findByRole('group', { name: 'Modül haritası' });
-    await userEvent.click(screen.getByRole('button', { name: 'Kendi kaynağın' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Kaynak ekle' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Kendi kaynağın/ }));
     await userEvent.type(screen.getByLabelText('Adı'), 'Sipariş veritabanı');
     await userEvent.type(screen.getByLabelText('Ne için, nasıl kullanılır'), 'Siparişleri okur.');
     await userEvent.type(screen.getByLabelText('Adresi (MCP, varsa)'), 'https://db.example.com/mcp');
@@ -275,13 +278,14 @@ describe('the home canvas', () => {
     });
     renderAt('/');
     await screen.findByRole('group', { name: 'Modül haritası' });
-    await userEvent.click(screen.getByRole('button', { name: 'Kendi kaynağın' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Kaynak ekle' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Kendi kaynağın/ }));
     await userEvent.type(screen.getByLabelText('Adı'), 'Şehir rehberi');
     expect(screen.queryByLabelText('Erişim anahtarı')).toBeNull();
     await userEvent.selectOptions(screen.getByLabelText('Bağlandığı modül'), 'ads');
     const form = screen.getByLabelText('Adı').closest('form') as HTMLElement;
     await userEvent.click(within(form).getByRole('button', { name: 'Ekle' }));
     await waitFor(() => expect(calls.find((c) => c.path === '/api/flow/wires')?.body).toEqual({ from: 'src:c8', to: 'ads', connected: true }));
-    expect(calls.find((c) => c.path === '/api/capabilities')?.body).toEqual({ kind_key: 'other', key_detail: 'sehir-rehberi', name: 'Şehir rehberi', description: '' });
+    expect(calls.find((c) => c.method === 'POST' && c.path === '/api/capabilities')?.body).toEqual({ kind_key: 'other', key_detail: 'sehir-rehberi', name: 'Şehir rehberi', description: '' });
   });
 });

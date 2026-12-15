@@ -1896,29 +1896,45 @@ async fn set_credentials_seals_probes_and_binds_the_account() {
     assert_eq!(pbx.capability.status, StoredStatus::Verified);
     assert_eq!(pbx.capability.updated_at, FIXED_NOW + Duration::minutes(5));
     assert_eq!(pbx.capability.name, "Santral");
-    // A verified capability keeps its credentials: CONFLICT.
-    assert_eq!(
-        code(
-            connector::set_credentials(
-                &r.w.deps,
-                o,
-                SetCredentials {
-                    capability_id: Some(declared.id),
-                    kind_key: None,
-                    name: None,
-                    external_id: None,
-                    credential: CredentialInput::NetgsmPbx {
-                        username: "pbx-user".into(),
-                        password: "pbx-pass-1".into(),
-                        trunk: None,
-                        pbxnum: None,
-                    },
-                },
-            )
-            .await
-        ),
-        ErrorCode::Conflict
-    );
+    // A verified capability is edited in place: new credentials that fail their probe change
+    // nothing (VALIDATION naming the credential), the working ones stay sealed.
+    let pbx_edit = |password: &str, trunk: Option<&str>| SetCredentials {
+        capability_id: Some(declared.id),
+        kind_key: None,
+        name: None,
+        external_id: None,
+        credential: CredentialInput::NetgsmPbx {
+            username: "pbx-user".into(),
+            password: password.into(),
+            trunk: trunk.map(str::to_owned),
+            pbxnum: None,
+        },
+    };
+    r.netgsm.push_probe(ProbeResult::failure(
+        9,
+        ConnectorError::auth("HTTP 401 wrong password"),
+    ));
+    let refused = err(connector::set_credentials(&r.w.deps, o, pbx_edit("wrong-pass", None)).await);
+    assert_eq!(refused.code, ErrorCode::Validation);
+    assert_eq!(refused.details["field"], "credential");
+    assert_eq!(refused.details["probe_failed"], true);
+    assert_eq!(r.capability(declared.id).status, StoredStatus::Verified);
+    assert!(matches!(
+        r.sealed_credential(declared.id),
+        Credential::NetgsmPbx { ref password, .. } if password == "pbx-pass-1"
+    ));
+    // A password left blank keeps the sealed one; the rest is replaced once the probe passes.
+    r.netgsm.push_probe(ok_probe("pbx-user"));
+    r.netgsm.push_probe(ok_probe("pbx-user"));
+    let edited = connector::set_credentials(&r.w.deps, o, pbx_edit("", Some("8508851111")))
+        .await
+        .unwrap();
+    assert_eq!(edited.capability.status, StoredStatus::Verified);
+    assert!(matches!(
+        r.sealed_credential(declared.id),
+        Credential::NetgsmPbx { ref password, ref trunk, .. }
+            if password == "pbx-pass-1" && trunk.as_deref() == Some("8508851111")
+    ));
 
     // A pasted Meta page token needs the page id; with it, the page is reached as a page.
     r.meta.push_probe(ok_probe("page-7"));

@@ -122,3 +122,16 @@ export type ErrorKind = (typeof ERROR_KINDS)[number];
 export function isErrorKind(value: unknown): value is ErrorKind {
   return typeof value === 'string' && (ERROR_KINDS as readonly string[]).includes(value);
 }
+
+/** Kinds reached over MCP with an address and a bearer token: a tool of the workspace's own, its shop. */
+export const MCP_KINDS: readonly string[] = ['tool_mcp', 'shop_mcp'];
+
+/** Whether `kind` is reached over MCP ([`MCP_KINDS`]). */
+export function isMcpKind(kind: string): boolean {
+  return MCP_KINDS.includes(kind);
+}
+
+/** Whether a saved connection of `kind` takes credentials or a sign-in here (to connect or edit them). */
+export function hasConnectionForm(kind: string): boolean {
+  return isConnectable(kind) || isMcpKind(kind);
+}

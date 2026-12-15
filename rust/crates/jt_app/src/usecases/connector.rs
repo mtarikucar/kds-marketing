@@ -903,8 +903,10 @@ async fn confirm_assets_with_hosts(
 /// control characters (else `VALIDATION` naming `credential.<field>`, never echoing a value), and
 /// a pasted Page or WhatsApp token needs its account's id (`external_id`). A new capability is
 /// validated as a declaration is (its `name`); an existing one must be the workspace's
-/// (`NOT_FOUND`), not retired and not verified (`CONFLICT`: a verified capability keeps its
-/// credentials until a probe fails), and a given `external_id` must be the one it holds, if it
+/// (`NOT_FOUND`) and not retired; a secret it leaves blank (`""`) keeps the sealed one
+/// (`kept_secrets`), and a verified one's new credentials are probed before anything is written:
+/// when that probe fails the working ones stay and the answer is `VALIDATION` naming
+/// `credential` (`probe_failed`, `error_kind`, `reason`). A given `external_id` must be the one it holds, if it
 /// holds one. An existing capability without an external id given one is rebound
 /// (`rebind_account`: back to `declared`, its verification and evidence dropped) before the
 /// new binding is probed; an account another live capability of the kind holds is `CONFLICT`
@@ -948,6 +950,15 @@ async fn set_credentials_with_hosts(
         Some(raw) => Some(checked_external_id(&raw)?),
         None => None,
     };
+    // An existing capability's credentials are checked once its sealed ones filled what the
+    // edit left blank (`kept_secrets`); a new capability's and an IYS attachment's here.
+    if let Some(id) = capability_id
+        && kind_key.is_none()
+        && name.is_none()
+        && credential.kind() != "netgsm_iys"
+    {
+        return credentials_for(deps, ctx, id, external_id, credential).await;
+    }
     let credential = normalised(credential)?;
     if let CredentialInput::NetgsmIys {
         usercode,
@@ -2349,6 +2360,15 @@ async fn credentials_for(
     }
     not_retired(&capability)?;
     let kind = connector_kind(&capability.kind_key)?;
+    // A secret left blank keeps the one sealed now: an edit changes only what it names.
+    let input = match repos.capabilities().read_sealed(id).await? {
+        Some(sealed) => match open_credential(deps, ctx.workspace_id, &sealed) {
+            Ok(held) => kept_secrets(input, &held),
+            Err(_) => input,
+        },
+        None => input,
+    };
+    let input = normalised(input)?;
     let endpoint = input.endpoint().map(str::to_owned);
     let mut external_id = external_id
         .map(|e| checked_external_id_of(kind.key, &e))
@@ -2364,12 +2384,10 @@ async fn credentials_for(
         external_id = Some(endpoint.clone());
     }
     let provider = manual_provider(kind)?;
-    if capability.status == StoredStatus::Verified {
-        return Err(AppError::conflict(
-            "a verified capability keeps its credentials until a probe fails",
-        ));
-    }
+    let replacing = capability.status == StoredStatus::Verified;
     let bound = match (&capability.external_id, external_id) {
+        // A tool's or shop's account is its address: a new address rebinds it.
+        (Some(held), Some(given)) if *held != given && endpoint.is_some() => Some(given),
         (Some(held), Some(given)) if *held != given => {
             return Err(invalid(
                 "external_id",
@@ -2410,6 +2428,22 @@ async fn credentials_for(
         capability.connector_public["endpoint"] = json!(endpoint);
     }
     capability.updated_at = ctx.now;
+
+    // A working connection is replaced only by credentials that work: they are probed first,
+    // and when they fail nothing is written and the ones in use stay.
+    if replacing {
+        allow_hosts(deps, ctx, &hosts);
+        let trying = Capability {
+            external_id: bound.clone(),
+            ..capability.clone()
+        };
+        let trial = connector.probe(&credential, &adapter_public(&trying)).await;
+        if !trial.ok {
+            drop(repos);
+            sync_hosts(deps, ctx.workspace_id).await?;
+            return Err(replacement_refused(&trial));
+        }
+    }
 
     if matches!(provider, Provider::Mail | Provider::Mcp) {
         if provider == Provider::Mail {
@@ -2476,6 +2510,99 @@ async fn credentials_for(
     repos.commit().await?;
     allow_hosts(deps, ctx, &hosts);
     Ok(out)
+}
+
+/// `input` with each secret it left blank taken from `held`, the credential sealed now, when
+/// both have the same shape: a mailbox's login and password, a NetGSM password, a bearer token.
+/// Everything else is as given.
+fn kept_secrets(input: CredentialInput, held: &Credential) -> CredentialInput {
+    let keep = |given: String, old: &str| {
+        if given.is_empty() {
+            old.to_owned()
+        } else {
+            given
+        }
+    };
+    match (input, held) {
+        (
+            CredentialInput::Mailbox {
+                smtp_host,
+                smtp_port,
+                imap_host,
+                imap_port,
+                username,
+                password,
+                from_address,
+                tls,
+            },
+            Credential::Mailbox {
+                username: old_user,
+                password: old_pass,
+                ..
+            },
+        ) => CredentialInput::Mailbox {
+            smtp_host,
+            smtp_port,
+            imap_host,
+            imap_port,
+            username: keep(username, old_user),
+            password: keep(password, old_pass),
+            from_address,
+            tls,
+        },
+        (
+            CredentialInput::NetgsmSms {
+                usercode,
+                password,
+                msgheader,
+            },
+            Credential::NetgsmSms {
+                password: old_pass, ..
+            },
+        ) => CredentialInput::NetgsmSms {
+            usercode,
+            password: keep(password, old_pass),
+            msgheader,
+        },
+        (
+            CredentialInput::NetgsmPbx {
+                username,
+                password,
+                trunk,
+                pbxnum,
+            },
+            Credential::NetgsmPbx {
+                password: old_pass, ..
+            },
+        ) => CredentialInput::NetgsmPbx {
+            username,
+            password: keep(password, old_pass),
+            trunk,
+            pbxnum,
+        },
+        (CredentialInput::McpBearer { endpoint, token }, Credential::Bearer { token: old }) => {
+            CredentialInput::McpBearer {
+                endpoint,
+                token: keep(token, old),
+            }
+        }
+        (input, _) => input,
+    }
+}
+
+/// `VALIDATION` naming `credential`: the new credentials of a working connection failed their
+/// probe, so the ones in use were kept. Carries the probe's `error_kind` and redacted `reason`.
+fn replacement_refused(trial: &ProbeResult) -> AppError {
+    let error = trial.error.as_ref();
+    AppError::validation(
+        "the new credentials did not pass the probe; the working ones were kept",
+        json!({
+            "field": "credential",
+            "probe_failed": true,
+            "error_kind": error.map(|e| e.kind()),
+            "reason": error.and_then(|e| e.reason()),
+        }),
+    )
 }
 
 /// Writes `connector.credentials_set` about `capability`.
