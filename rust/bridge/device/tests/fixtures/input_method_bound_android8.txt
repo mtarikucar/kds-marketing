@@ -1,0 +1,20 @@
+Current Input Method Manager state:
+  Input Methods: mMethodMapUpdateCount=23
+  mCurMethodId=com.android.adbkeyboard/.AdbIME
+  mCurClient=ClientState{6c072ac uid 10116 pid 21285} mCurSeq=141
+  mCurFocusedWindow=android.os.BinderProxy@f46da58 softInputMode=STATE_UNSPECIFIED|ADJUST_NOTHING client=ClientState{6c072ac uid 10116 pid 21285}
+  mCurId=com.android.adbkeyboard/.AdbIME mHaveConnect=true mBoundToMethod=true
+  mCurToken=android.os.Binder@241d2ef
+  mCurIntent=Intent { act=android.view.InputMethod cmp=com.android.adbkeyboard/.AdbIME (has extras) }
+  mImeWindowVis=Active|Visible
+  mShowRequested=true mShowExplicitlyRequested=true mShowForced=false mInputShown=true
+ 
+Input method client state for android.view.inputmethod.InputMethodManager@c1d9c69:
+  mService=com.android.internal.view.IInputMethodManager$Stub$Proxy@79c6ee
+  mIInputContext=ControlledInputConnectionWrapper{connection=android.view.inputmethod.BaseInputConnection@88a678f finished=false mParentInputMethodManager.mActive=true}
+  mActive=true mHasBeenInactive=true mBindSequence=141 mCurId=com.android.adbkeyboard/.AdbIME
+  mFullscreenMode=false
+  mServedView=com.instagram.ui.widget.textview.ComposerAutoCompleteTextView{1a8cdbc VFED..CL. .F...... 0,0-375,150 #7f0b3887 app:id/row_thread_composer_edittext}
+  mServedConnecting=false
+  mServedInputConnectionWrapper=ControlledInputConnectionWrapper{connection=X.00aU@38256d1 finished=false mParentInputMethodManager.mActive=true}
+  mCompletions=null
