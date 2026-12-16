@@ -103,9 +103,24 @@ export interface ComposeTarget {
 
 const sameStep = (a: Step, b: Step) => a.kind === b.kind && (a.kind !== 'basis' || (b.kind === 'basis' && a.channel === b.channel));
 
+/** A phone number's digits as WhatsApp's link takes them (a Turkish number written the local way gets its country code). */
+export function whatsappDigits(raw: string): string {
+  let digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.length === 11 && digits.startsWith('0')) digits = `90${digits.slice(1)}`;
+  else if (digits.length === 10 && digits.startsWith('5')) digits = `90${digits}`;
+  return digits;
+}
+
+/** A Turkish landline (area codes 2xx–4xx): such a number rarely has WhatsApp. */
+export function isTurkishLandline(raw: string): boolean {
+  const digits = whatsappDigits(raw);
+  return digits.length === 12 && digits.startsWith('90') && /^[234]/.test(digits.slice(2));
+}
+
 /** The chat address a hand-off opens. */
 export function handoffUrl(way: 'whatsapp' | 'instagram', to: string, text: string): string {
-  if (way === 'whatsapp') return `https://wa.me/${to.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
+  if (way === 'whatsapp') return `https://wa.me/${whatsappDigits(to)}?text=${encodeURIComponent(text)}`;
   const handle = to.trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/^@/, '').replace(/[/?#].*$/, '');
   return `https://ig.me/m/${encodeURIComponent(handle)}`;
 }
@@ -233,7 +248,8 @@ export function ComposeDialog({ target, onClose, onSent }: { target: ComposeTarg
   /** Whether `way` goes from the phone: an online phone, and text it can type on Instagram. */
   const fromPhone = (w: Way | null): boolean =>
     !!sender && (w === 'whatsapp' || (w === 'instagram' && (sender.unicode || /^[\x00-\x7F]*$/.test(text))));
-  const [phoneFailed, setPhoneFailed] = useState(false);
+  // Why the phone did not send: its failure (the chat is offered instead), or a number with no WhatsApp.
+  const [phoneFailed, setPhoneFailed] = useState<false | 'failed' | 'no_whatsapp'>(false);
 
   const send = useMutation({
     mutationFn: async ({ tab }: { tab: Window | null }): Promise<{ kind: 'sent'; state: string } | { kind: 'handoff'; opened: boolean; url: string }> => {
@@ -257,9 +273,10 @@ export function ComposeDialog({ target, onClose, onSent }: { target: ComposeTarg
         if (fromPhone(way) && sender) {
           try {
             await chatSend({ app: handoff, to: chosen.to, text: body, phone: sender.capability_id });
-          } catch {
-            // The phone could not send it: the chat is offered to send by hand.
-            setPhoneFailed(true);
+          } catch (error) {
+            // The phone could not send it: the chat is offered to send by hand, unless the number
+            // has no WhatsApp at all.
+            setPhoneFailed(isApiError(error) && error.details.reason === 'not_on_whatsapp' ? 'no_whatsapp' : 'failed');
             return { kind: 'handoff', opened: false, url };
           }
           await addNote(promoted.journey_id, handoffNote(handoff, body));
@@ -315,12 +332,16 @@ export function ComposeDialog({ target, onClose, onSent }: { target: ComposeTarg
         </DialogHeader>
         {fallback ? (
           <div className="flex flex-col gap-3">
-            <Callout tone={phoneFailed ? 'warning' : 'info'}>{copy(phoneFailed ? 'phoneFailed' : 'popupBlocked')}</Callout>
-            <Button asChild className="self-start">
-              <a href={fallback.url} target="_blank" rel="noopener noreferrer" onClick={onClose}>
-                {copy('openLink', { way: copy(WAY_LABEL[fallback.way]) })}
-              </a>
-            </Button>
+            <Callout tone={phoneFailed ? 'warning' : 'info'}>
+              {copy(phoneFailed === 'no_whatsapp' ? 'noWhatsapp' : phoneFailed ? 'phoneFailed' : 'popupBlocked')}
+            </Callout>
+            {phoneFailed !== 'no_whatsapp' && (
+              <Button asChild className="self-start">
+                <a href={fallback.url} target="_blank" rel="noopener noreferrer" onClick={onClose}>
+                  {copy('openLink', { way: copy(WAY_LABEL[fallback.way]) })}
+                </a>
+              </Button>
+            )}
           </div>
         ) : (
           <form className="flex flex-col gap-3" onSubmit={submit} aria-label={copy('sendMessage')}>
@@ -352,6 +373,11 @@ export function ComposeDialog({ target, onClose, onSent }: { target: ComposeTarg
                       <span className="font-medium text-foreground">
                         {label}
                         {option.to && <span className="ms-2 break-all font-normal text-muted-foreground">{option.to}</span>}
+                        {option.way === 'whatsapp' && option.to && isTurkishLandline(option.to) && (
+                          <span className="ms-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-normal text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                            {copy('landline')}
+                          </span>
+                        )}
                       </span>
                       <span className="text-xs text-muted-foreground">
                         {option.blocked ? (

@@ -5,7 +5,7 @@ import tr from '@/i18n/tr.json';
 import { delayed, mockFetch, renderAt, withStatus } from '@/test/render';
 import { LOADED, agentsList, leadsManager, leadsMe, outreachSettings, prospectId, prospectOut, team } from '@/test/leads';
 import { legacyModules } from '@/test/modules';
-import { handoffUrl } from './MessageDialog';
+import { handoffUrl, isTurkishLandline } from './MessageDialog';
 
 const ID = prospectId(1);
 const live = (kind: string, name: string) => ({
@@ -213,6 +213,19 @@ describe('MessageDialog', () => {
     expect(posts(calls, '/api/inbox/journeys/journey-1/notes')).toHaveLength(0);
   });
 
+  it('a number with no WhatsApp says so, with no chat to open', async () => {
+    const { user, calls, dialog } = await openDialog({
+      'GET /api/devices': [{ capability_id: 'phone-1', name: 'Figurunica telefon', online: true, model: 'Pixel', features: [], unicode: false }],
+      'POST /api/devices/chat-send': withStatus(409, { code: 'CONFLICT', message: 'this number has no WhatsApp account', details: { reason: 'not_on_whatsapp', field: 'to' } }),
+    });
+    await user.click(dialog.getByRole('radio', { name: 'WhatsApp' }));
+    await user.type(dialog.getByRole('textbox', { name: 'Mesaj' }), 'Merhaba');
+    await user.click(dialog.getByRole('button', { name: 'Gönder' }));
+    expect(await dialog.findByText('Bu numarada WhatsApp yok, mesaj gitmedi.')).toBeInTheDocument();
+    expect(dialog.queryByRole('link', { name: 'WhatsApp sohbetini aç' })).toBeNull();
+    expect(posts(calls, '/api/inbox/journeys/journey-1/notes')).toHaveLength(0);
+  });
+
   it('a blocked pop-up leaves a link to the chat instead', async () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
     const { user, dialog } = await openDialog();
@@ -251,9 +264,20 @@ describe('MessageDialog', () => {
 
   it('builds the chat address of a hand-off', () => {
     expect(handoffUrl('whatsapp', '+90 500 000 00 02', 'Selam')).toBe('https://wa.me/905000000002?text=Selam');
+    expect(handoffUrl('whatsapp', '0332 502 10 22', 'Selam')).toBe('https://wa.me/903325021022?text=Selam');
     for (const handle of ['mavifincan', '@mavifincan', 'https://www.instagram.com/mavifincan/', 'https://instagram.com/mavifincan?hl=tr']) {
       expect(handoffUrl('instagram', handle, 'yok sayılır')).toBe('https://ig.me/m/mavifincan');
     }
+  });
+});
+
+describe('isTurkishLandline', () => {
+  it('marks area-code numbers, not mobiles, 0850 lines or other countries', () => {
+    expect(isTurkishLandline('0332 502 10 22')).toBe(true);
+    expect(isTurkishLandline('+90 212 555 00 00')).toBe(true);
+    expect(isTurkishLandline('0532 123 45 67')).toBe(false);
+    expect(isTurkishLandline('0850 840 73 03')).toBe(false);
+    expect(isTurkishLandline('+44 20 7946 0958')).toBe(false);
   });
 });
 
