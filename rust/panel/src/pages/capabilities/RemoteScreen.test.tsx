@@ -32,9 +32,13 @@ function command(kind: string, extra: Partial<CommandOut> = {}): CommandOut {
 
 const shot = command('screenshot', { result: { kind: 'file', file_id: 'f' }, file_url: SHOT_URL });
 
-/** Every `act` call that is not a screenshot. */
+type Cmd = { command: { kind: string; key?: string } };
+/** Every `act` call that is a press: not a screenshot, nor the wake the view sends itself. */
 const presses = (calls: { path: string; body: unknown }[]) =>
-  calls.filter((c) => c.path.endsWith('/act') && (c.body as { command: { kind: string } }).command.kind !== 'screenshot');
+  calls.filter((c) => {
+    const { command } = c.body as Cmd;
+    return c.path.endsWith('/act') && command.kind !== 'screenshot' && !(command.kind === 'key' && command.key === 'wakeup');
+  });
 
 function stubBox(img: HTMLImageElement) {
   Object.defineProperty(img, 'naturalWidth', { value: 1080 });
@@ -57,6 +61,10 @@ describe('RemoteScreenDialog', () => {
     const calls = mockFetch({ [`POST /api/devices/${PHONE}/act`]: shot });
     render(<RemoteScreenDialog capabilityId={PHONE} name="Telefon" features={['tap', 'key.wakeup']} open onOpenChange={() => {}} />);
     const img = (await screen.findByRole('img')) as HTMLImageElement;
+    // Opening it woke the phone before the first look, since its bridge can.
+    const acts = calls.filter((c) => c.path.endsWith('/act')).map((c) => (c.body as Cmd).command);
+    expect(acts[0]).toEqual({ kind: 'key', key: 'wakeup' });
+    expect(acts[1]).toEqual({ kind: 'screenshot' });
     expect(img.getAttribute('src')).toBe(SHOT_URL);
     stubBox(img);
 

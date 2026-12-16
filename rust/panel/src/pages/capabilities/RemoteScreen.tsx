@@ -22,6 +22,8 @@ const KEY_WAKEUP = 'key.wakeup';
 const WAIT_S = 15;
 /** The pause between two looks at the screen while nothing is pressed. */
 export const SCREEN_REFRESH_MS = 2_500;
+/** How often an open view wakes the phone again, so its screen does not time out. */
+const KEEP_AWAKE_MS = 15_000;
 /** A press held this long without moving is a long press. */
 const LONG_PRESS_MS = 600;
 /** A press that moves less than this many pixels (on the picture) is a tap, not a swipe. */
@@ -50,7 +52,7 @@ function shotOf(out: CommandOut): string | null {
  * on the picture taps there, a drag swipes, a press held still long-presses; the keys under it
  * are back, home, recent apps and wake. What is typed goes to the phone as private text: typed
  * there, shown as `•••` in every record and wiped once typed, so a password stays out of Jeeta.
- * The screen is looked at again after each press and every few seconds while the dialog is open
+ * Opening it wakes the phone (and keeps it awake while open) when its bridge can. The screen is looked at again after each press and every few seconds while the dialog is open
  * and the browser tab is shown.
  */
 export function RemoteScreenDialog({
@@ -110,13 +112,29 @@ function RemoteScreen({ capabilityId, name, features }: { capabilityId: string; 
     return run;
   }, [capabilityId, t]);
 
-  // Looks again a moment after each look ends, while the tab is shown and nothing is pressed.
+  const canWake = features.includes(KEY_WAKEUP);
+
+  // Wakes the phone first (an asleep phone shows a black picture), then looks again a moment
+  // after each look ends, while the tab is shown and nothing is pressed; wakes it again every
+  // `KEEP_AWAKE_MS` so its screen does not time out while the view is open.
   useEffect(() => {
     alive.current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let wokeAt = 0;
+    const wake = async () => {
+      wokeAt = Date.now();
+      try {
+        await act(capabilityId, { command: { kind: 'key', key: 'wakeup' }, wait_s: WAIT_S });
+      } catch {
+        // The look that follows says what is wrong with the phone.
+      }
+    };
     const loop = async () => {
       if (!alive.current) return;
-      if (!pressing.current && document.visibilityState === 'visible') await look();
+      if (!pressing.current && document.visibilityState === 'visible') {
+        if (canWake && Date.now() - wokeAt >= KEEP_AWAKE_MS) await wake();
+        await look();
+      }
       if (alive.current) timer = setTimeout(() => void loop(), SCREEN_REFRESH_MS);
     };
     void loop();
@@ -124,7 +142,7 @@ function RemoteScreen({ capabilityId, name, features }: { capabilityId: string; 
       alive.current = false;
       if (timer) clearTimeout(timer);
     };
-  }, [look]);
+  }, [look, canWake, capabilityId]);
 
   const send = async (command: DeviceCommand, secret = false) => {
     if (pressing.current) return;
@@ -196,7 +214,7 @@ function RemoteScreen({ capabilityId, name, features }: { capabilityId: string; 
     { k: 'back', label: t('capabilities.phone.screen.back'), Icon: ArrowLeft },
     { k: 'home', label: t('capabilities.phone.screen.home'), Icon: Circle },
     { k: 'app_switch', label: t('capabilities.phone.screen.apps'), Icon: LayoutGrid },
-    ...(features.includes(KEY_WAKEUP)
+    ...(canWake
       ? [{ k: 'wakeup' as DeviceKey, label: t('capabilities.phone.screen.wake'), Icon: Sun }]
       : []),
   ];
