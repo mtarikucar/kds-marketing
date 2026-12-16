@@ -8,6 +8,9 @@
 #
 #   status                         print the installed source revision (full SHA)
 #   deploy <sha> <sha256> <schema> read a release tar on stdin, verify it, run publish-prod.sh
+#   provider-apps                  read NAME=value lines on stdin (provider app keys kept as
+#                                  repository secrets), write the allowed ones into the service
+#                                  env file, restart only if something changed
 #
 # The release procedure itself (rehearsal on a database copy, verified backup, swap, readiness)
 # stays in /root/publish-prod.sh; this wrapper only receives the archive, refuses anything that
@@ -27,6 +30,10 @@ LOG_TAG=jeeta-ci-deploy
 # by creating this file on the host; every deploy then takes the full publish-prod.sh path.
 FAST_OFF=${JEETA_FAST_SWAP_OFF_FILE:-/etc/jeeta/ci-deploy-no-fast-swap}
 SERVICE=${JEETA_SERVICE:-jeeta.service}
+ENV_FILE=${JEETA_ENV_FILE:-/etc/jeeta/jeeta.env}
+# The only names provider-apps may write: OAuth apps of the platform, never database, sealing or
+# deploy settings.
+PROVIDER_APP_VARS="JEETA_GOOGLE_CLIENT_ID JEETA_GOOGLE_CLIENT_SECRET JEETA_MICROSOFT_CLIENT_ID JEETA_MICROSOFT_CLIENT_SECRET"
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; logger -t "$LOG_TAG" -- "$*" 2>/dev/null || true; }
 die() { log "ERROR: $1"; exit "${2:-1}"; }
@@ -188,7 +195,61 @@ case "${args[0]:-}" in
     die "installed $sha but readyz did not answer within 60s" 70
     ;;
 
+  provider-apps)
+    [ "${#args[@]}" -eq 1 ] || die "usage: provider-apps (NAME=value lines on stdin)" 64
+    exec 9>"$LOCK"
+    flock -w 3600 9 || die "another deploy held the lock for an hour" 75
+    [ -f "$ENV_FILE" ] || die "$ENV_FILE does not exist" 66
+    new=$(mktemp "$ENV_FILE.ci.XXXXXX")
+    trap 'rm -f "$new"' EXIT
+    cp -p "$ENV_FILE" "$new"
+    changed=()
+    while IFS= read -r line || [ -n "$line" ]; do
+      [ -n "$line" ] || continue
+      name=${line%%=*} value=${line#*=}
+      [ "$name" != "$line" ] || die "not NAME=value: refused" 64
+      case " $PROVIDER_APP_VARS " in *" $name "*) ;; *) die "refused name '$name'" 64 ;; esac
+      # Client IDs and secrets are plain tokens: anything else is refused, never quoted in.
+      [[ $value =~ ^[A-Za-z0-9._~+/=:-]{1,512}$ ]] || die "$name: value is not a plain token" 65
+      if grep -qxF "$name=$value" "$new"; then continue; fi
+      if grep -q "^$name=" "$new"; then
+        python3 - "$new" "$name" "$value" <<'PY'
+import sys
+path, name, value = sys.argv[1:4]
+lines = open(path).read().splitlines(True)
+with open(path, "w") as f:
+    for l in lines:
+        f.write(f"{name}={value}\n" if l.startswith(name + "=") else l)
+PY
+      else
+        [ -z "$(tail -c1 "$new")" ] || echo >> "$new"
+        printf '%s=%s\n' "$name" "$value" >> "$new"
+      fi
+      changed+=("$name")
+    done
+    if [ "${#changed[@]}" -eq 0 ]; then
+      log "provider apps: nothing changed"
+      exit 0
+    fi
+    old=$(mktemp "$ENV_FILE.prev.XXXXXX")
+    cp -p "$ENV_FILE" "$old"
+    mv -f "$new" "$ENV_FILE"
+    trap - EXIT
+    log "provider apps: set ${changed[*]}; restarting $SERVICE"
+    systemctl restart "$SERVICE" 9>&-
+    if wait_ready; then
+      rm -f "$old"
+      log "provider apps: live with ${changed[*]}"
+      exit 0
+    fi
+    log "not ready with the new provider apps; restoring the previous env file"
+    mv -f "$old" "$ENV_FILE"
+    systemctl restart "$SERVICE" 9>&-
+    wait_ready && die "provider apps refused at boot (bad values?); previous env restored and ready" 70
+    die "provider apps failed and the previous env did not come back ready: check the host now" 70
+    ;;
+
   *)
-    die "refused: '${SSH_ORIGINAL_COMMAND:-}' (allowed: status | deploy <sha> <sha256> <schema>)" 64
+    die "refused: '${SSH_ORIGINAL_COMMAND:-}' (allowed: status | deploy <sha> <sha256> <schema> | provider-apps)" 64
     ;;
 esac

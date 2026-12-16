@@ -807,3 +807,25 @@ jobs:
             echo "### Live on jeetagrowth.com"
             echo "\`$SHA\` (schema ${{ steps.candidate.outputs.schema }})"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Provider app keys (Google / Microsoft sign-in apps) live as repository secrets, never in the
+      # repository or on a laptop: each deploy hands the set ones to the host, which writes only
+      # these names into /etc/jeeta/jeeta.env and restarts only when one changed.
+      - name: Provider app keys
+        if: steps.tip.outputs.deploy == 'true'
+        env:
+          JEETA_GOOGLE_CLIENT_ID: ${{ secrets.JEETA_GOOGLE_CLIENT_ID }}
+          JEETA_GOOGLE_CLIENT_SECRET: ${{ secrets.JEETA_GOOGLE_CLIENT_SECRET }}
+          JEETA_MICROSOFT_CLIENT_ID: ${{ secrets.JEETA_MICROSOFT_CLIENT_ID }}
+          JEETA_MICROSOFT_CLIENT_SECRET: ${{ secrets.JEETA_MICROSOFT_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          lines=""
+          for name in JEETA_GOOGLE_CLIENT_ID JEETA_GOOGLE_CLIENT_SECRET JEETA_MICROSOFT_CLIENT_ID JEETA_MICROSOFT_CLIENT_SECRET; do
+            value=${!name}
+            [ -z "$value" ] || lines+="$name=$value"$'\n'
+          done
+          if [ -z "$lines" ]; then
+            echo "No provider app secrets set; nothing to write"; exit 0
+          fi
+          printf '%s' "$lines" | remote provider-apps
