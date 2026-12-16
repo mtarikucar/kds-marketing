@@ -22,6 +22,11 @@
 //! not be read (`screen_busy`): the app takes a moment to open the chat. A
 //! failure answers which step failed and why, and nothing after it runs; the caller falls back to
 //! opening the chat for the person.
+//!
+//! A number with no WhatsApp account makes WhatsApp show a dialog ("The phone number … isn't on
+//! WhatsApp.", Cancel / Invite to WhatsApp) instead of the chat. When the send button is not found,
+//! the screen is read once ([`whatsapp_has_no_account`]); on that dialog Jeeta presses Cancel and
+//! answers `not_on_whatsapp` at once, instead of looking for a send button that will never come.
 
 use std::time::Duration as StdDuration;
 
@@ -343,6 +348,65 @@ fn step_failed(step: &'static str, last: Option<&CommandOut>) -> AppError {
     )
 }
 
+/// Whether an observation (`devices.observe`'s result) shows WhatsApp's "this number isn't on
+/// WhatsApp" dialog: an Android alert whose message and positive button ("Invite to WhatsApp",
+/// "WhatsApp'a davet et") both name WhatsApp. The brand name is the same in every language.
+pub fn whatsapp_has_no_account(observation: &serde_json::Value) -> bool {
+    let Some(elements) = observation.get("elements").and_then(|e| e.as_array()) else {
+        return false;
+    };
+    let names_whatsapp = |id: &str| {
+        elements.iter().any(|e| {
+            e.get("id").and_then(|v| v.as_str()) == Some(id)
+                && e.get("text")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|t| t.contains("WhatsApp"))
+        })
+    };
+    names_whatsapp("android:id/message") && names_whatsapp("android:id/button1")
+}
+
+/// The dialog's Cancel button.
+const DIALOG_CANCEL: &str = "android:id/button2";
+
+/// Reads the phone's screen once; on WhatsApp's no-account dialog presses Cancel and answers
+/// `not_on_whatsapp`. Anything else (another screen, an unreadable one) answers `Ok`: the send
+/// button is looked for again.
+async fn refuse_if_no_account(deps: &Deps, ctx: &Ctx, phone: CapabilityId) -> Result<(), AppError> {
+    let seen = agent::act(
+        deps,
+        ctx,
+        phone,
+        ActInput {
+            command: DeviceCommand::Observe { screenshot: false },
+            wait_s: Some(STEP_WAIT_S),
+            private: false,
+        },
+    )
+    .await?;
+    let no_account = seen.status == CommandStatus::Done
+        && seen.result.as_ref().is_some_and(whatsapp_has_no_account);
+    if !no_account {
+        return Ok(());
+    }
+    // Best effort: the dialog is closed so the phone is ready for the next send.
+    let _ = agent::act(
+        deps,
+        ctx,
+        phone,
+        ActInput {
+            command: tap_id(DIALOG_CANCEL.to_owned()),
+            wait_s: Some(STEP_WAIT_S),
+            private: false,
+        },
+    )
+    .await;
+    Err(AppError::conflict_with(
+        "this number has no WhatsApp account",
+        json!({"reason": "not_on_whatsapp", "field": "to", "step": "press_send"}),
+    ))
+}
+
 /// Whether a shell step's program reported that it could not open the address (no such app).
 fn shell_refused(c: &CommandOut) -> bool {
     let Some(result) = &c.result else {
@@ -417,6 +481,11 @@ pub async fn send(deps: &Deps, ctx: &Ctx, input: ChatSendInput) -> Result<ChatSe
                 if !missing && !matches!(command, DeviceCommand::Shell { .. }) {
                     break 'tries;
                 }
+            }
+            // WhatsApp's send button was not there: a number with no account shows a dialog
+            // instead of the chat, and no later try finds the button.
+            if input.app == ChatApp::Whatsapp && step.name == "press_send" {
+                refuse_if_no_account(deps, ctx, phone.capability_id).await?;
             }
         }
         let ended = last.as_ref().is_some_and(|c| {
@@ -542,6 +611,28 @@ mod tests {
                 command.validate().unwrap();
             }
         }
+    }
+
+    #[test]
+    fn whatsapps_no_account_dialog_is_recognised() {
+        // As the Galaxy S7's WhatsApp Business showed it on 2026-12-16.
+        let dialog = json!({"kind": "observation", "elements": [
+            {"id": "android:id/message", "text": "The phone number +90 332 502 10 22 isn't on WhatsApp."},
+            {"id": "android:id/button2", "text": "Cancel"},
+            {"id": "android:id/button1", "text": "Invite to WhatsApp"},
+        ]});
+        assert!(whatsapp_has_no_account(&dialog));
+        let turkish = json!({"elements": [
+            {"id": "android:id/message", "text": "+90 332 502 10 22 telefon numarası WhatsApp'ta değil."},
+            {"id": "android:id/button1", "text": "WhatsApp'a davet et"},
+        ]});
+        assert!(whatsapp_has_no_account(&turkish));
+        let chat = json!({"elements": [
+            {"id": "com.whatsapp.w4b:id/entry", "text": "Merhaba"},
+            {"id": "android:id/message", "text": "Messages are end-to-end encrypted"},
+        ]});
+        assert!(!whatsapp_has_no_account(&chat));
+        assert!(!whatsapp_has_no_account(&json!({"kind": "done"})));
     }
 
     #[test]
