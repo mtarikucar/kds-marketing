@@ -152,6 +152,7 @@ async fn act(w: &World, agent: &jt_app::ctx::Ctx, p: CapabilityId, command: Devi
     let input = ActInput {
         command,
         wait_s: Some(0),
+        private: false,
     };
     agent::act(&w.deps, agent, p, input)
         .await
@@ -304,6 +305,7 @@ async fn phone_unreachable_after_10m_without_heartbeat() {
         ActInput {
             command: DeviceCommand::Tap { x: 1, y: 1 },
             wait_s: Some(0),
+            private: false,
         },
     )
     .await);
@@ -994,6 +996,7 @@ async fn the_jobs_sweep_every_workspace() {
                 },
                 created_at: FIXED_NOW,
                 expires_at: FIXED_NOW + DEFAULT_EXPIRES_IN,
+                private: false,
             })
             .await
             .unwrap();

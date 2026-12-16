@@ -478,6 +478,28 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: private device commands 0074 (going back to the release before it)
+
+`0074_device_command_private` adds one column, `device_commands.private` (default `false`): a
+`text` command typed through the panel's phone screen as private (a password) is shown nowhere
+and its value is wiped when the command ends. It moves no row. The release before refuses a
+database holding 0074 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0073's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0074_device_command_private.down.sql
+delete from _sqlx_migrations where version = 74;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 73 applied.
+
+What is lost: which commands were private. Their values are already wiped once they ended; one
+still queued (at most five minutes old) would be shown with its value by the release before.
+
 ### Release note: device pairing 0073 (going back to the release before it)
 
 `0073_device_pairings` adds one platform table, `device_pairings`: a device bridge that has no key

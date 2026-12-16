@@ -40,7 +40,8 @@ export type DeviceKey =
   | 'delete'
   | 'volume_up'
   | 'volume_down'
-  | 'power';
+  | 'power'
+  | 'wakeup';
 
 /**
  * `jt_devices::DeviceCommand`, tagged by `kind`. A `tap_on` names exactly one of `text`, `id`
@@ -109,6 +110,26 @@ export function phoneCommands(capabilityId: string, query: { limit?: number } = 
  */
 export function getCommand(commandId: string, query: { wait_s?: number } = {}): Promise<CommandOut> {
   return request('GET', `/api/devices/commands/${seg(commandId)}`, { query: { wait_s: query.wait_s } });
+}
+
+/**
+ * `POST /api/devices/{capability_id}/act`: one command queued for the phone, as it stands after
+ * up to `wait_s` seconds. A `private` text is typed on the phone but shown as `•••` everywhere
+ * else (answer, log, ledger) and wiped once it ended: for passwords.
+ */
+export function act(
+  capabilityId: string,
+  input: { command: DeviceCommand; wait_s?: number; private?: boolean },
+): Promise<CommandOut> {
+  return request('POST', `/api/devices/${seg(capabilityId)}/act`, { body: input });
+}
+
+/**
+ * `POST /api/devices/{capability_id}/observe`: what the phone's screen shows, with a screenshot
+ * when asked (its address in `file_url`, for ten minutes).
+ */
+export function observe(capabilityId: string, input: { screenshot: boolean; wait_s?: number }): Promise<CommandOut> {
+  return request('POST', `/api/devices/${seg(capabilityId)}/observe`, { body: input });
 }
 
 /** `jt_app::usecases::devices::agent::PhoneOut`: a phone, and whether a command reaches it now. */

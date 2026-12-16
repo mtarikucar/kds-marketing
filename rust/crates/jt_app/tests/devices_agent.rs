@@ -22,7 +22,7 @@ use jt_app::error::ErrorCode;
 use jt_app::ports::UnitOfWork;
 use jt_app::ports::devices::{
     CommandStatus, DEFAULT_EXPIRES_IN, DeviceCommand, DeviceKey, ElementTarget, FailReason,
-    KEY_WAKEUP, TEXT_UNICODE,
+    KEY_WAKEUP, PRIVATE_MASK, TEXT_UNICODE,
 };
 use jt_app::usecases::api_keys::{self, AgentPrincipal, CreateKey};
 use jt_app::usecases::capabilities;
@@ -165,6 +165,7 @@ fn input(command: DeviceCommand, wait_s: u32) -> ActInput {
     ActInput {
         command,
         wait_s: Some(wait_s),
+        private: false,
     }
 }
 
@@ -948,6 +949,7 @@ async fn an_unfinished_command_past_its_expiry_reads_expired() {
             requested_by: agent.actor.clone(),
             created_at: FIXED_NOW,
             expires_at: FIXED_NOW + Duration::seconds(1),
+            private: false,
         })
         .await
         .unwrap();
@@ -1076,4 +1078,53 @@ async fn another_workspaces_phone_and_file_are_not_found() {
     agent::act(&w.deps, &w.owner_ctx, p, input(push, 0))
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn private_text_reaches_the_bridge_but_no_record() {
+    let (w, key, p, agent) = rig().await;
+    let secret = "Gizli-Şifre-CANARY";
+    let out = agent::act(
+        &w.deps,
+        &agent,
+        p,
+        ActInput {
+            command: text(secret),
+            wait_s: Some(0),
+            private: true,
+        },
+    )
+    .await
+    .unwrap();
+    // The answer, the ledger and the phone's log show it masked.
+    assert_eq!(out.command, text(PRIVATE_MASK));
+    let entries = w.entries("devices.command.queued");
+    assert_eq!(entries[0].payload["command"]["value"], PRIVATE_MASK);
+    let log = agent::commands(&w.deps, &agent, p, LogQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(log[0].command, text(PRIVATE_MASK));
+    // The bridge is handed the real text, once.
+    let b = bridge_at(&key, FIXED_NOW);
+    let query = CommandsQuery {
+        wait_s: 5,
+        limit: 20,
+        instance: None,
+    };
+    let leased = bridge::commands(&w.deps, &b, query).await.unwrap().commands;
+    assert_eq!(leased[0].command, text(secret));
+    // Only typed text can be private.
+    let e = err(agent::act(
+        &w.deps,
+        &agent,
+        p,
+        ActInput {
+            command: tap(),
+            wait_s: Some(0),
+            private: true,
+        },
+    )
+    .await);
+    assert_eq!(e.code, ErrorCode::Validation, "{e:?}");
+    assert_eq!(e.details["field"], "private", "{e:?}");
 }

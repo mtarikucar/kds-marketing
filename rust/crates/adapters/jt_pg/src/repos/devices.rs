@@ -23,11 +23,16 @@ use crate::uow::PgTenantRepos;
 /// The columns a [`Record`] is read from.
 const COLUMNS: &str = "id, workspace_id, capability_id, seq, payload, status, attempts, \
                        leased_at, leased_by, expires_at, result, reason, detail, requested_by, \
-                       created_at, done_at";
+                       created_at, done_at, private";
 /// [`COLUMNS`] without the result, read as null: what a phone's log reads (`list`).
 const LOG_COLUMNS: &str = "id, workspace_id, capability_id, seq, payload, status, attempts, \
                            leased_at, leased_by, expires_at, null::jsonb as result, reason, \
-                           detail, requested_by, created_at, done_at";
+                           detail, requested_by, created_at, done_at, private";
+
+/// An ended private `text` command's payload: its typed value wiped (migration
+/// `0074_device_command_private`).
+const WIPE_PRIVATE: &str = "case when private and payload ? 'value' \
+                            then jsonb_set(payload, '{value}', '\"\"') else payload end";
 
 #[derive(sqlx::FromRow)]
 struct Record {
@@ -47,6 +52,7 @@ struct Record {
     requested_by: Value,
     created_at: OffsetDateTime,
     done_at: Option<OffsetDateTime>,
+    private: bool,
 }
 
 impl Record {
@@ -74,6 +80,7 @@ impl Record {
             requested_by: decode(self.requested_by)?,
             created_at: self.created_at,
             done_at: self.done_at,
+            private: self.private,
         })
     }
 }
@@ -149,8 +156,8 @@ impl DeviceCommandRepo for PgTenantRepos {
     async fn enqueue(&mut self, row: NewDeviceCommand) -> Result<DeviceCommandRow, AppError> {
         let record: Option<Record> = sqlx::query_as(&format!(
             "insert into device_commands (id, workspace_id, capability_id, kind, payload, \
-             status, attempts, expires_at, requested_by, created_at) \
-             values ($1, $2, $3, $4, $5, 'queued', 0, $6, $7, $8) on conflict do nothing \
+             status, attempts, expires_at, requested_by, created_at, private) \
+             values ($1, $2, $3, $4, $5, 'queued', 0, $6, $7, $8, $9) on conflict do nothing \
              returning {COLUMNS}"
         ))
         .bind(row.id)
@@ -161,6 +168,7 @@ impl DeviceCommandRepo for PgTenantRepos {
         .bind(row.expires_at)
         .bind(encode(&row.requested_by)?)
         .bind(row.created_at)
+        .bind(row.private)
         .fetch_optional(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "queue device command"))?;
@@ -255,7 +263,7 @@ impl DeviceCommandRepo for PgTenantRepos {
         }
         let records: Vec<Record> = sqlx::query_as(&format!(
             "update device_commands set status = 'failed', result = null, reason = $3, \
-             detail = $4, done_at = $5 where workspace_id = $1 and id = any($2) \
+             detail = $4, done_at = $5, payload = {WIPE_PRIVATE} where workspace_id = $1 and id = any($2) \
              returning {COLUMNS}"
         ))
         .bind(ws.as_uuid())
@@ -306,7 +314,7 @@ impl DeviceCommandRepo for PgTenantRepos {
         };
         let record: Record = sqlx::query_as(&format!(
             "update device_commands set status = $3, result = $4, reason = $5, detail = $6, \
-             done_at = $7 where workspace_id = $1 and id = $2 returning {COLUMNS}"
+             done_at = $7, payload = {WIPE_PRIVATE} where workspace_id = $1 and id = $2 returning {COLUMNS}"
         ))
         .bind(ws.as_uuid())
         .bind(id)
@@ -333,7 +341,8 @@ impl DeviceCommandRepo for PgTenantRepos {
             "with due as materialized (select id from device_commands \
              where workspace_id = $1 and status in ('queued', 'leased') and expires_at <= $2 \
              order by seq limit $3 for update skip locked) \
-             update device_commands set status = 'expired', done_at = $2 \
+             update device_commands set status = 'expired', done_at = $2, \
+             payload = {WIPE_PRIVATE} \
              where workspace_id = $1 and id in (select id from due) \
              returning {EXPIRED_COLUMNS}"
         ))

@@ -146,3 +146,9 @@ async fn a_result_counts_from_the_lease_holder_or_the_phones_bridge() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn private_text_is_wiped_once_it_ends() {
+    let uow = std::sync::Arc::new(jt_testkit::fakes::InMemoryUow::new());
+    jt_testkit::devices_contract::private_text_is_wiped_once_it_ends(uow).await;
+}

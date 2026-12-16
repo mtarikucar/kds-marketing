@@ -62,7 +62,7 @@ use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::devices::{
     CommandError, CommandStatus, DEFAULT_EXPIRES_IN, DeviceCommand, DeviceCommandRow, FailReason,
-    MAX_DEVICE_COMMAND_PAGE, NewDeviceCommand, TEXT_UNICODE, required_features,
+    MAX_DEVICE_COMMAND_PAGE, NewDeviceCommand, TEXT_UNICODE, required_features, shown,
 };
 use crate::usecases::bridges::kernel;
 use crate::usecases::capabilities::{append, version_in_force};
@@ -99,6 +99,10 @@ pub struct ActInput {
     pub command: DeviceCommand,
     #[serde(default)]
     pub wait_s: Option<u32>,
+    /// A `text` command whose value must not be kept (a password typed by a person): shown
+    /// nowhere, not in the ledger, and wiped from the command once it ended. Only for `text`.
+    #[serde(default)]
+    pub private: bool,
 }
 
 /// `devices.observe`: whether to take a screenshot with the elements, and how long to wait, as
@@ -379,8 +383,18 @@ pub async fn act(
     input: ActInput,
 ) -> Result<CommandOut, AppError> {
     ctx.require(Permission::DevicesWork)?;
-    let ActInput { command, wait_s } = input;
+    let ActInput {
+        command,
+        wait_s,
+        private,
+    } = input;
     bounded(&command)?;
+    if private && !matches!(command, DeviceCommand::Text { .. }) {
+        return Err(invalid(
+            "private",
+            "private: only a text command can be private",
+        ));
+    }
     let ws = ctx.workspace_id;
     if let DeviceCommand::PushFile { file_id, .. } = &command {
         pushable(deps, ws, *file_id).await?;
@@ -398,7 +412,7 @@ pub async fn act(
         "command_id": id,
         "phone": phone,
         "kind": command.kind(),
-        "command": serde_json::to_value(&command)
+        "command": serde_json::to_value(shown(command.clone(), private))
             .map_err(|_| AppError::internal("a device command cannot be encoded"))?,
         "expires_at": rfc3339(ctx.now + DEFAULT_EXPIRES_IN),
     });
@@ -411,6 +425,7 @@ pub async fn act(
             requested_by: ctx.actor.clone(),
             created_at: ctx.now,
             expires_at: ctx.now + DEFAULT_EXPIRES_IN,
+            private,
         })
         .await?;
     let in_force = version_in_force(r.as_mut()).await?;
@@ -462,7 +477,17 @@ pub async fn observe(
 ) -> Result<CommandOut, AppError> {
     let ObserveInput { screenshot, wait_s } = input;
     let command = DeviceCommand::Observe { screenshot };
-    act(deps, ctx, phone, ActInput { command, wait_s }).await
+    act(
+        deps,
+        ctx,
+        phone,
+        ActInput {
+            command,
+            wait_s,
+            private: false,
+        },
+    )
+    .await
 }
 
 /// `devices.command_get`: command `id` of the workspace, after waiting up to `query.wait_s`
@@ -603,7 +628,7 @@ fn view(row: DeviceCommandRow, file_url: Option<String>, now: OffsetDateTime) ->
         command_id: row.id,
         capability_id: row.capability_id,
         kind: row.command.kind(),
-        command: row.command,
+        command: shown(row.command, row.private),
         attempts: row.attempts,
         result: row.result,
         reason: row.reason,
@@ -624,7 +649,7 @@ fn logged(row: DeviceCommandRow, now: OffsetDateTime) -> LoggedCommand {
         command_id: row.id,
         capability_id: row.capability_id,
         kind: row.command.kind(),
-        command: row.command,
+        command: shown(row.command, row.private),
         attempts: row.attempts,
         reason: row.reason,
         detail: row.detail,

@@ -100,6 +100,7 @@ async fn enqueue(uow: &Arc<dyn UnitOfWork>, ws: WorkspaceId, phone: CapabilityId
             },
             created_at: FIXED_NOW,
             expires_at: FIXED_NOW + DEFAULT_EXPIRES_IN,
+            private: false,
         })
         .await
         .unwrap();

@@ -59,6 +59,7 @@ pub fn tap(cap: CapabilityId, n: u32, expires_at: OffsetDateTime) -> NewDeviceCo
         },
         created_at: FIXED_NOW,
         expires_at,
+        private: false,
     }
 }
 
@@ -233,6 +234,7 @@ pub async fn lease_returns_oldest_first(uow: Arc<dyn UnitOfWork>) {
             requested_by: first.requested_by,
             created_at: FIXED_NOW,
             done_at: None,
+            private: false,
         }
     );
     assert_eq!(get(&uow, f.ws, first.id).await.as_ref(), Some(&queued[0]));
@@ -1155,4 +1157,54 @@ pub async fn expired_device_files_are_found_and_deleted(uow: Arc<dyn UnitOfWork>
             .unwrap(),
         vec![theirs]
     );
+}
+
+/// A private `text` command (a password typed through the panel) keeps its value while a bridge
+/// may still need it (queued, leased), and has none once it ended: done, failed or expired. A
+/// command that is not private keeps its value.
+pub async fn private_text_is_wiped_once_it_ends(uow: Arc<dyn UnitOfWork>) {
+    let f = Fixture::new(uow.clone()).await;
+    let p = phone(&uow, f.ws).await;
+    let expires = FIXED_NOW + DEFAULT_EXPIRES_IN;
+    let text = |value: &str, private: bool, expires_at: OffsetDateTime| NewDeviceCommand {
+        command: DeviceCommand::Text {
+            value: value.into(),
+        },
+        private,
+        ..tap(p, 0, expires_at)
+    };
+    let rows = enqueue(
+        &uow,
+        f.ws,
+        vec![
+            text("secret-1", true, expires),
+            text("secret-2", true, expires),
+            text("plain", false, expires),
+            text("secret-3", true, at(3)),
+        ],
+    )
+    .await;
+    assert!(rows[0].private && !rows[2].private);
+    let leased = lease(&uow, f.ws, &[p], at(1), 10).await;
+    assert_eq!(
+        leased[0].command,
+        DeviceCommand::Text {
+            value: "secret-1".into()
+        },
+        "the bridge is handed the value"
+    );
+    applied(finish(&uow, f.ws, &[p], rows[0].id, done(), at(2)).await);
+    applied(finish(&uow, f.ws, &[p], rows[1].id, failed("adb"), at(2)).await);
+    applied(finish(&uow, f.ws, &[p], rows[2].id, done(), at(2)).await);
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    t.device_commands().expire_due(at(4), 10).await.unwrap();
+    t.commit().await.unwrap();
+    let value = |row: DeviceCommandRow| match row.command {
+        DeviceCommand::Text { value } => value,
+        other => panic!("{other:?}"),
+    };
+    for (i, want) in [(0, ""), (1, ""), (2, "plain"), (3, "")] {
+        let row = get(&uow, f.ws, rows[i].id).await.unwrap();
+        assert_eq!(value(row), want, "command {i}");
+    }
 }

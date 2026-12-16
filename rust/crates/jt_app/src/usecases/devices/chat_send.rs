@@ -394,6 +394,7 @@ pub async fn send(deps: &Deps, ctx: &Ctx, input: ChatSendInput) -> Result<ChatSe
                     ActInput {
                         command: command.clone(),
                         wait_s: Some(STEP_WAIT_S),
+                        private: false,
                     },
                 )
                 .await?;

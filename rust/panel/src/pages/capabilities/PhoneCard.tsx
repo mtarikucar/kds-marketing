@@ -28,6 +28,7 @@ import { formatDateTime, formatRelative } from '@/lib/format';
 import { useSession } from '@/auth/useSession';
 import { can } from '@/lib/roles';
 import { useCreateKey } from '@/pages/agents/keys';
+import { RemoteScreenButton } from './RemoteScreen';
 import { PHONE_REFRESH_MS, deviceCommandKey, invalidateCapabilities, phoneLogKey } from './queries';
 
 /** The feature a bridge lists for a phone that types text outside ASCII (`jt_devices`). */
@@ -187,6 +188,9 @@ export function PhoneCard({
             <p data-unicode-hint="" className="text-caption text-foreground">
               <Trans i18nKey="capabilities.phone.unicodeHint" components={{ b: <strong /> }} />
             </p>
+          )}
+          {canWork && item.effective_status === 'verified' && facts.listed && (
+            <RemoteScreenButton capabilityId={c.id} name={c.name} features={facts.features} />
           )}
           {canWork && <CommandLog capabilityId={c.id} live={live} />}
         </>
