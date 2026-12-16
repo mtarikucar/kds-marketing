@@ -408,3 +408,10 @@ async fn device_pairings_round_trip() {
     assert_eq!(p.device_pairing_by_key_hash("k1").await.unwrap(), None);
     p.commit().await.unwrap();
 }
+
+#[tokio::test]
+async fn private_text_is_wiped_once_it_ends() {
+    let db = TestDb::new().await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    jt_testkit::devices_contract::private_text_is_wiped_once_it_ends(uow).await;
+}

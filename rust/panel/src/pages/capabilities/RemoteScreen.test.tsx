@@ -1,0 +1,102 @@
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { CommandOut } from '@/api/devices';
+import { mockFetch } from '@/test/render';
+import { RemoteScreenDialog } from './RemoteScreen';
+
+// An invented phone; the screen is 1080 by 1920 pixels.
+const PHONE = '0193a000-0000-7000-8000-0000000000d1';
+const SHOT_URL = 'https://files.example/shot.png';
+
+function command(kind: string, extra: Partial<CommandOut> = {}): CommandOut {
+  return {
+    command_id: '0193a000-0000-7000-8000-00000000c001',
+    capability_id: PHONE,
+    kind: kind as CommandOut['kind'],
+    command: { kind: 'observe', screenshot: true },
+    status: 'done',
+    attempts: 1,
+    reason: null,
+    detail: null,
+    requested_by: { kind: 'system', component: 'test' } as unknown as CommandOut['requested_by'],
+    created_at: '2026-12-16T07:00:00Z',
+    expires_at: '2026-12-16T07:05:00Z',
+    leased_at: null,
+    done_at: '2026-12-16T07:00:01Z',
+    result: null,
+    file_url: null,
+    ...extra,
+  };
+}
+
+const observed = command('observe', {
+  result: { kind: 'observation', screen: { w: 1080, h: 1920, rotation: 0 }, elements: [], screenshot_file_id: 'f' },
+  file_url: SHOT_URL,
+});
+
+function stubBox(img: HTMLElement) {
+  vi.spyOn(img, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 270,
+    height: 480,
+    right: 270,
+    bottom: 480,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+}
+
+describe('RemoteScreenDialog', () => {
+  it('shows the screen, taps where clicked, swipes on a drag and types privately', async () => {
+    const calls = mockFetch({
+      [`POST /api/devices/${PHONE}/observe`]: observed,
+      [`POST /api/devices/${PHONE}/act`]: command('tap'),
+    });
+    render(<RemoteScreenDialog capabilityId={PHONE} name="Telefon" features={['tap', 'key.wakeup']} open onOpenChange={() => {}} />);
+    const img = await screen.findByRole('img');
+    expect(img.getAttribute('src')).toBe(SHOT_URL);
+    stubBox(img);
+
+    // A click a quarter across and a quarter down taps there on the phone, in its pixels.
+    fireEvent.pointerDown(img, { clientX: 67.5, clientY: 120 });
+    fireEvent.pointerUp(img, { clientX: 67.5, clientY: 120 });
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/act'))).toHaveLength(1));
+    expect(calls.find((c) => c.path.endsWith('/act'))?.body).toMatchObject({
+      command: { kind: 'tap', x: 270, y: 480 },
+      private: false,
+    });
+
+    // A drag swipes from where it started to where it ended.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Geri' })).toBeEnabled());
+    fireEvent.pointerDown(img, { clientX: 135, clientY: 400 });
+    fireEvent.pointerUp(img, { clientX: 135, clientY: 100 });
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/act'))).toHaveLength(2));
+    expect(calls.filter((c) => c.path.endsWith('/act'))[1].body).toMatchObject({
+      command: { kind: 'swipe', x1: 540, y1: 1600, x2: 540, y2: 400 },
+    });
+
+    // What is typed goes as private text, and the field empties.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Geri' })).toBeEnabled());
+    const field = screen.getByLabelText('Telefona yaz (kayda geçmez)');
+    await userEvent.type(field, 'gizli-şifre{Enter}');
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/act'))).toHaveLength(3));
+    expect(calls.filter((c) => c.path.endsWith('/act'))[2].body).toMatchObject({
+      command: { kind: 'text', value: 'gizli-şifre' },
+      private: true,
+    });
+    expect(field).toHaveValue('');
+
+    // The wake key is offered because the bridge lists it.
+    expect(screen.getByRole('button', { name: 'Ekranı uyandır' })).toBeInTheDocument();
+  });
+
+  it('says so when the phone gives no screen', async () => {
+    mockFetch({ [`POST /api/devices/${PHONE}/observe`]: command('observe', { status: 'failed', reason: 'device_offline' }) });
+    render(<RemoteScreenDialog capabilityId={PHONE} name="Telefon" features={[]} open onOpenChange={() => {}} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Telefon cevap vermedi');
+    expect(screen.queryByRole('button', { name: 'Ekranı uyandır' })).not.toBeInTheDocument();
+  });
+});

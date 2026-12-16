@@ -214,6 +214,7 @@ async fn enqueue(
             },
             created_at: FIXED_NOW,
             expires_at,
+            private: false,
         })
         .await
         .unwrap();

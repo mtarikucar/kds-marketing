@@ -1548,6 +1548,20 @@
         "keyEnv": "You can leave the key out of the file and set it in the JEETA_DEVICE_BRIDGE_KEY environment variable instead.",
         "step3": "Run jeeta-device-bridge.exe. Within about 15 seconds each phone it sees appears under Devices on this page, verified. To start it at every logon:",
         "ownKey": "Each computer's bridge needs a key of its own: Jeeta tells bridges apart by their keys, and refuses a phone that another running bridge holds. For another computer, pair again."
+      },
+      "screen": {
+        "open": "Open screen",
+        "description": "Click, drag, hold, type.",
+        "alt": "The phone's screen",
+        "back": "Back",
+        "home": "Home",
+        "apps": "Recent apps",
+        "wake": "Wake screen",
+        "refresh": "Refresh",
+        "type": "Type on the phone (not recorded)",
+        "send": "Type",
+        "enter": "Enter",
+        "noAnswer": "The phone did not answer; trying again."
       }
     },
     "workbench": {

@@ -114,6 +114,7 @@ impl DeviceCommandRepo for MemTenant {
                 requested_by: row.requested_by,
                 created_at: row.created_at,
                 done_at: None,
+                private: row.private,
             };
             let pushed = stored.clone();
             this.tx
@@ -184,6 +185,7 @@ impl DeviceCommandRepo for MemTenant {
             c.reason = Some(reason);
             c.detail = Some(detail.clone());
             c.done_at = Some(now);
+            wipe_private(c);
         }))
     }
 
@@ -216,6 +218,7 @@ impl DeviceCommandRepo for MemTenant {
             c.reason = reason;
             c.detail = detail.clone();
             c.done_at = Some(now);
+            wipe_private(c);
         });
         Ok(changed
             .pop()
@@ -245,6 +248,7 @@ impl DeviceCommandRepo for MemTenant {
         let expired = self.change_commands(due, move |c| {
             c.status = CommandStatus::Expired;
             c.done_at = Some(now);
+            wipe_private(c);
         });
         Ok(expired
             .into_iter()
@@ -353,5 +357,14 @@ impl DeviceCommandRepo for MemTenant {
             });
         }
         Ok(held)
+    }
+}
+
+/// An ended private `text` command keeps no value (as `jt_pg` wipes it).
+fn wipe_private(c: &mut DeviceCommandRow) {
+    if c.private
+        && let jt_app::ports::devices::DeviceCommand::Text { value } = &mut c.command
+    {
+        value.clear();
     }
 }

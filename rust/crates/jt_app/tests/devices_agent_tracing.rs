@@ -73,6 +73,7 @@ async fn round_trip(
     let input = ActInput {
         command,
         wait_s: Some(10),
+        private: false,
     };
     let (out, ()) = tokio::join!(
         agent::act(&w.deps, agent, p, input),
@@ -280,6 +281,7 @@ async fn tracing_never_carries_args() {
                 url: "https://URL-CANARY.example/x".into(),
             },
             wait_s: Some(0),
+            private: false,
         },
     )
     .await
@@ -308,6 +310,7 @@ async fn tracing_never_carries_args() {
                 value: "REFUSED-CANARY".into(),
             },
             wait_s: Some(0),
+            private: false,
         },
     )
     .await;
@@ -325,6 +328,7 @@ async fn tracing_never_carries_args() {
                 argv: vec!["echo".into(), "SWEEP-CANARY".into()],
             },
             wait_s: Some(0),
+            private: false,
         },
     )
     .await

@@ -44,7 +44,13 @@ pub struct NewDeviceCommand {
     /// From this moment on the command is never picked, and [`DeviceCommandRepo::expire_due`]
     /// ends it if it is still `queued` or `leased`.
     pub expires_at: OffsetDateTime,
+    /// What a person typed that must not be kept (a password): a `text` command's value is shown
+    /// nowhere ([`PRIVATE_MASK`]) and is wiped from the row once the command has ended.
+    pub private: bool,
 }
+
+/// What a private command's typed value reads as everywhere it is shown.
+pub const PRIVATE_MASK: &str = "•••";
 
 /// A stored command.
 #[derive(Clone, Debug, PartialEq)]
@@ -74,6 +80,18 @@ pub struct DeviceCommandRow {
     /// When it ended: set exactly when it is neither `queued` nor `leased`, and moved to the time
     /// of a late result that replaced how it ended.
     pub done_at: Option<OffsetDateTime>,
+    /// See [`NewDeviceCommand::private`]: once the command has ended its typed value is empty.
+    pub private: bool,
+}
+
+/// `command` as it may be shown: a private `text` command's value replaced by [`PRIVATE_MASK`].
+pub fn shown(command: DeviceCommand, private: bool) -> DeviceCommand {
+    match command {
+        DeviceCommand::Text { .. } if private => DeviceCommand::Text {
+            value: PRIVATE_MASK.to_owned(),
+        },
+        other => other,
+    }
 }
 
 /// A command [`DeviceCommandRepo::expire_due`] ended, read from its columns only (its payload is
