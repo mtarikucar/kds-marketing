@@ -396,6 +396,9 @@ jobs:
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl --fail --silent --show-error -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
           echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          # The runner image's packages.microsoft.com source is not needed here and has been
+          # answering 403 (unsigned InRelease), which fails the whole update: drop it first.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -qq
           sudo apt-get install -y postgresql-16 postgresql-client-16 libseccomp2 python3
           echo '/usr/lib/postgresql/16/bin' >> "$GITHUB_PATH"
