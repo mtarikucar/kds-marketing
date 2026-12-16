@@ -40,7 +40,7 @@ const presses = (calls: { path: string; body: unknown }[]) =>
     return c.path.endsWith('/act') && command.kind !== 'screenshot' && !(command.kind === 'key' && command.key === 'wakeup');
   });
 
-function stubBox(img: HTMLImageElement) {
+function stubBox(img: HTMLElement | SVGElement) {
   Object.defineProperty(img, 'naturalWidth', { value: 1080 });
   Object.defineProperty(img, 'naturalHeight', { value: 1920 });
   vi.spyOn(img, 'getBoundingClientRect').mockReturnValue({
@@ -101,8 +101,41 @@ describe('RemoteScreenDialog', () => {
     expect(screen.getByRole('button', { name: 'Ekranı uyandır' })).toBeInTheDocument();
   });
 
+  it('draws the screen from its elements when the app refuses screenshots, and taps on them', async () => {
+    const layout = command('observe', {
+      result: {
+        kind: 'observation',
+        screen: { w: 1080, h: 1920, rotation: 0 },
+        elements: [
+          { text: 'Message...', desc: null, bounds: [180, 1746, 555, 1896], clickable: true, editable: true },
+          { text: 'Tarık uçar', desc: null, bounds: [330, 105, 569, 159], clickable: false, editable: false },
+        ],
+        screenshot_file_id: null,
+      },
+    });
+    const calls = mockFetch({
+      [`POST /api/devices/${PHONE}/act`]: command('screenshot', { status: 'failed', reason: 'adb_error' }),
+      [`POST /api/devices/${PHONE}/observe`]: layout,
+    });
+    render(<RemoteScreenDialog capabilityId={PHONE} name="Telefon" features={[]} open onOpenChange={() => {}} />);
+    const drawn = await screen.findByRole('img');
+    expect(drawn.tagName.toLowerCase()).toBe('svg');
+    expect(drawn).toHaveTextContent('Message...');
+    expect(drawn).toHaveTextContent('Tarık uçar');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    stubBox(drawn);
+    // The middle of the field, a quarter of the way down a 270 by 480 box scaled to 1080 by 1920.
+    fireEvent.pointerDown(drawn, { clientX: 92, clientY: 455 });
+    fireEvent.pointerUp(drawn, { clientX: 92, clientY: 455 });
+    await waitFor(() => expect(presses(calls)).toHaveLength(1));
+    expect(presses(calls)[0].body).toMatchObject({ command: { kind: 'tap', x: 368, y: 1820 } });
+  });
+
   it('says so when the phone gives no screen', async () => {
-    mockFetch({ [`POST /api/devices/${PHONE}/act`]: command('screenshot', { status: 'failed', reason: 'device_offline' }) });
+    mockFetch({
+      [`POST /api/devices/${PHONE}/act`]: command('screenshot', { status: 'failed', reason: 'device_offline' }),
+      [`POST /api/devices/${PHONE}/observe`]: command('observe', { status: 'failed', reason: 'device_offline' }),
+    });
     render(<RemoteScreenDialog capabilityId={PHONE} name="Telefon" features={[]} open onOpenChange={() => {}} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Telefon cevap vermedi');
     expect(screen.queryByRole('button', { name: 'Ekranı uyandır' })).not.toBeInTheDocument();

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react';
 import { ArrowLeft, Circle, CornerDownLeft, LayoutGrid, RefreshCw, Send, Sun } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { act, getCommand, isFinal, type CommandOut, type DeviceCommand, type DeviceKey } from '@/api/devices';
+import { act, getCommand, isFinal, observe, type CommandOut, type DeviceCommand, type DeviceKey } from '@/api/devices';
 import {
   Button,
   Dialog,
@@ -28,6 +28,33 @@ const KEEP_AWAKE_MS = 15_000;
 const LONG_PRESS_MS = 600;
 /** A press that moves less than this many pixels (on the picture) is a tap, not a swipe. */
 const TAP_SLOP_PX = 8;
+
+type Element_ = HTMLImageElement | SVGSVGElement;
+
+/** One thing on screen, as an observation lists it (`jt_devices::Element`). */
+interface Element {
+  text: string | null;
+  desc: string | null;
+  bounds: [number, number, number, number];
+  clickable: boolean;
+  editable: boolean;
+}
+
+/**
+ * What the view shows: the screenshot, or, when the app on screen refuses screenshots (as
+ * Instagram's chats do: `screencap` gives no image), the screen's elements drawn as boxes with
+ * their text, on the screen's own size.
+ */
+type View = { kind: 'shot'; url: string } | { kind: 'layout'; w: number; h: number; elements: Element[] };
+
+/** The layout an observation produced, or `null` when it has none. */
+function layoutOf(out: CommandOut): View | null {
+  const result = out.result as { kind?: string; screen?: { w?: number; h?: number }; elements?: Element[] } | null;
+  if (out.status !== 'done' || result?.kind !== 'observation') return null;
+  const w = result.screen?.w ?? 0;
+  const h = result.screen?.h ?? 0;
+  return w > 0 && h > 0 ? { kind: 'layout', w, h, elements: result.elements ?? [] } : null;
+}
 
 /** Waits for a command to end, `WAIT_S` seconds at a time, at most three times. */
 async function settled(out: CommandOut): Promise<CommandOut> {
@@ -78,7 +105,7 @@ export function RemoteScreenDialog({
 
 function RemoteScreen({ capabilityId, name, features }: { capabilityId: string; name: string; features: string[] }) {
   const { t } = useTranslation();
-  const [shot, setShot] = useState<string | null>(null);
+  const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [typed, setTyped] = useState('');
@@ -87,7 +114,7 @@ function RemoteScreen({ capabilityId, name, features }: { capabilityId: string; 
   const looking = useRef<Promise<void> | null>(null);
   const pressing = useRef(false);
   const press = useRef<{ x: number; y: number; at: number } | null>(null);
-  const img = useRef<HTMLImageElement | null>(null);
+  const surface = useRef<HTMLImageElement | SVGSVGElement | null>(null);
 
   const look = useCallback((): Promise<void> => {
     if (looking.current) return looking.current;
@@ -95,9 +122,15 @@ function RemoteScreen({ capabilityId, name, features }: { capabilityId: string; 
       try {
         const out = await settled(await act(capabilityId, { command: { kind: 'screenshot' }, wait_s: WAIT_S }));
         if (!alive.current) return;
-        const next = shotOf(out);
+        const url = shotOf(out);
+        let next: View | null = url ? { kind: 'shot', url } : null;
+        if (!next && out.status === 'failed') {
+          // The app on screen may refuse screenshots: draw what the screen lists instead.
+          next = layoutOf(await settled(await observe(capabilityId, { screenshot: false, wait_s: WAIT_S })));
+        }
+        if (!alive.current) return;
         if (next) {
-          setShot(next);
+          setView(next);
           setError(null);
         } else {
           setError(t('capabilities.phone.screen.noAnswer'));
@@ -165,11 +198,11 @@ function RemoteScreen({ capabilityId, name, features }: { capabilityId: string; 
 
   /** A point on the picture, in the phone's pixels. */
   const toScreen = (clientX: number, clientY: number): { x: number; y: number } | null => {
-    const el = img.current;
-    if (!el) return null;
+    const el = surface.current;
+    if (!el || !view) return null;
     const box = el.getBoundingClientRect();
-    const w = el.naturalWidth;
-    const h = el.naturalHeight;
+    const w = view.kind === 'layout' ? view.w : (el as HTMLImageElement).naturalWidth;
+    const h = view.kind === 'layout' ? view.h : (el as HTMLImageElement).naturalHeight;
     if (box.width === 0 || box.height === 0 || w === 0 || h === 0) return null;
     const clamp = (v: number, max: number) => Math.min(Math.max(Math.round(v), 0), max - 1);
     return {
@@ -178,12 +211,12 @@ function RemoteScreen({ capabilityId, name, features }: { capabilityId: string; 
     };
   };
 
-  const onPointerDown = (e: PointerEvent<HTMLImageElement>) => {
+  const onPointerDown = (e: PointerEvent<Element_>) => {
     e.preventDefault();
     press.current = { x: e.clientX, y: e.clientY, at: Date.now() };
   };
 
-  const onPointerUp = (e: PointerEvent<HTMLImageElement>) => {
+  const onPointerUp = (e: PointerEvent<Element_>) => {
     const start = press.current;
     press.current = null;
     if (!start || busy) return;
@@ -226,10 +259,12 @@ function RemoteScreen({ capabilityId, name, features }: { capabilityId: string; 
         <DialogDescription>{t('capabilities.phone.screen.description')}</DialogDescription>
       </DialogHeader>
       <div className="relative flex min-h-64 items-center justify-center overflow-hidden rounded-lg border border-border bg-black">
-        {shot ? (
+        {view?.kind === 'shot' ? (
           <img
-            ref={img}
-            src={shot}
+            ref={(el) => {
+              surface.current = el;
+            }}
+            src={view.url}
             alt={t('capabilities.phone.screen.alt')}
             draggable={false}
             onPointerDown={onPointerDown}
@@ -237,6 +272,52 @@ function RemoteScreen({ capabilityId, name, features }: { capabilityId: string; 
             onPointerLeave={() => (press.current = null)}
             className="max-h-[62dvh] w-auto cursor-pointer touch-none select-none"
           />
+        ) : view?.kind === 'layout' ? (
+          <svg
+            ref={(el) => {
+              surface.current = el;
+            }}
+            role="img"
+            aria-label={t('capabilities.phone.screen.alt')}
+            viewBox={`0 0 ${view.w} ${view.h}`}
+            onPointerDown={onPointerDown}
+            onPointerUp={onPointerUp}
+            onPointerLeave={() => (press.current = null)}
+            className="h-[62dvh] max-w-full cursor-pointer touch-none select-none bg-white"
+          >
+            {view.elements.map((el, i) => {
+              const [l, top, r, b] = el.bounds;
+              const label = el.text ?? el.desc ?? '';
+              const size = Math.max(Math.min((b - top) * 0.45, view.w / 22), view.w / 40);
+              return (
+                <g key={i}>
+                  {(el.clickable || el.editable) && (
+                    <rect
+                      x={l}
+                      y={top}
+                      width={Math.max(r - l, 1)}
+                      height={Math.max(b - top, 1)}
+                      rx={view.w / 80}
+                      fill={el.editable ? '#eef2ff' : 'none'}
+                      stroke={el.editable ? '#6366f1' : '#cbd5e1'}
+                      strokeWidth={view.w / 360}
+                    />
+                  )}
+                  {label && (
+                    <text
+                      x={l + view.w / 60}
+                      y={(top + b) / 2}
+                      dominantBaseline="middle"
+                      fontSize={size}
+                      fill="#0f172a"
+                    >
+                      {label.length > 60 ? `${label.slice(0, 60)}…` : label}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
         ) : (
           !error && (
             <span className="text-white">
