@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react';
 import { ArrowLeft, Circle, CornerDownLeft, LayoutGrid, RefreshCw, Send, Sun } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { act, getCommand, isFinal, observe, type CommandOut, type DeviceCommand, type DeviceKey } from '@/api/devices';
+import { act, getCommand, isFinal, type CommandOut, type DeviceCommand, type DeviceKey } from '@/api/devices';
 import {
   Button,
   Dialog,
@@ -27,13 +27,6 @@ const LONG_PRESS_MS = 600;
 /** A press that moves less than this many pixels (on the picture) is a tap, not a swipe. */
 const TAP_SLOP_PX = 8;
 
-/** A screenshot and the size of the screen it was taken of, in the phone's pixels. */
-interface Shot {
-  url: string;
-  w: number;
-  h: number;
-}
-
 /** Waits for a command to end, `WAIT_S` seconds at a time, at most three times. */
 async function settled(out: CommandOut): Promise<CommandOut> {
   let current = out;
@@ -43,14 +36,13 @@ async function settled(out: CommandOut): Promise<CommandOut> {
   return current;
 }
 
-/** The screenshot an observation produced, or `null` when it has none. */
-function shotOf(out: CommandOut): Shot | null {
-  const result = out.result as { kind?: string; screen?: { w?: number; h?: number } } | null;
-  const url = out.file_url ? fileUrl(out.file_url) : null;
-  if (out.status !== 'done' || result?.kind !== 'observation' || !url) return null;
-  const w = result.screen?.w ?? 0;
-  const h = result.screen?.h ?? 0;
-  return w > 0 && h > 0 ? { url, w, h } : null;
+/**
+ * The screenshot a `screenshot` command produced, or `null` when it has none. A screenshot is the
+ * phone's full screen (`adb screencap`), so its own size is the screen's size in pixels; it needs
+ * no reading of the screen's elements, which an asleep or busy phone can refuse.
+ */
+function shotOf(out: CommandOut): string | null {
+  return out.status === 'done' && out.file_url ? fileUrl(out.file_url) : null;
 }
 
 /**
@@ -84,7 +76,7 @@ export function RemoteScreenDialog({
 
 function RemoteScreen({ capabilityId, name, features }: { capabilityId: string; name: string; features: string[] }) {
   const { t } = useTranslation();
-  const [shot, setShot] = useState<Shot | null>(null);
+  const [shot, setShot] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [typed, setTyped] = useState('');
@@ -99,7 +91,7 @@ function RemoteScreen({ capabilityId, name, features }: { capabilityId: string; 
     if (looking.current) return looking.current;
     const run = (async () => {
       try {
-        const out = await settled(await observe(capabilityId, { screenshot: true, wait_s: WAIT_S }));
+        const out = await settled(await act(capabilityId, { command: { kind: 'screenshot' }, wait_s: WAIT_S }));
         if (!alive.current) return;
         const next = shotOf(out);
         if (next) {
@@ -156,13 +148,15 @@ function RemoteScreen({ capabilityId, name, features }: { capabilityId: string; 
   /** A point on the picture, in the phone's pixels. */
   const toScreen = (clientX: number, clientY: number): { x: number; y: number } | null => {
     const el = img.current;
-    if (!el || !shot) return null;
+    if (!el) return null;
     const box = el.getBoundingClientRect();
-    if (box.width === 0 || box.height === 0) return null;
+    const w = el.naturalWidth;
+    const h = el.naturalHeight;
+    if (box.width === 0 || box.height === 0 || w === 0 || h === 0) return null;
     const clamp = (v: number, max: number) => Math.min(Math.max(Math.round(v), 0), max - 1);
     return {
-      x: clamp(((clientX - box.left) / box.width) * shot.w, shot.w),
-      y: clamp(((clientY - box.top) / box.height) * shot.h, shot.h),
+      x: clamp(((clientX - box.left) / box.width) * w, w),
+      y: clamp(((clientY - box.top) / box.height) * h, h),
     };
   };
 
@@ -217,7 +211,7 @@ function RemoteScreen({ capabilityId, name, features }: { capabilityId: string; 
         {shot ? (
           <img
             ref={img}
-            src={shot.url}
+            src={shot}
             alt={t('capabilities.phone.screen.alt')}
             draggable={false}
             onPointerDown={onPointerDown}

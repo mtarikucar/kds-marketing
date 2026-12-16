@@ -30,12 +30,15 @@ function command(kind: string, extra: Partial<CommandOut> = {}): CommandOut {
   };
 }
 
-const observed = command('observe', {
-  result: { kind: 'observation', screen: { w: 1080, h: 1920, rotation: 0 }, elements: [], screenshot_file_id: 'f' },
-  file_url: SHOT_URL,
-});
+const shot = command('screenshot', { result: { kind: 'file', file_id: 'f' }, file_url: SHOT_URL });
 
-function stubBox(img: HTMLElement) {
+/** Every `act` call that is not a screenshot. */
+const presses = (calls: { path: string; body: unknown }[]) =>
+  calls.filter((c) => c.path.endsWith('/act') && (c.body as { command: { kind: string } }).command.kind !== 'screenshot');
+
+function stubBox(img: HTMLImageElement) {
+  Object.defineProperty(img, 'naturalWidth', { value: 1080 });
+  Object.defineProperty(img, 'naturalHeight', { value: 1920 });
   vi.spyOn(img, 'getBoundingClientRect').mockReturnValue({
     left: 0,
     top: 0,
@@ -51,20 +54,17 @@ function stubBox(img: HTMLElement) {
 
 describe('RemoteScreenDialog', () => {
   it('shows the screen, taps where clicked, swipes on a drag and types privately', async () => {
-    const calls = mockFetch({
-      [`POST /api/devices/${PHONE}/observe`]: observed,
-      [`POST /api/devices/${PHONE}/act`]: command('tap'),
-    });
+    const calls = mockFetch({ [`POST /api/devices/${PHONE}/act`]: shot });
     render(<RemoteScreenDialog capabilityId={PHONE} name="Telefon" features={['tap', 'key.wakeup']} open onOpenChange={() => {}} />);
-    const img = await screen.findByRole('img');
+    const img = (await screen.findByRole('img')) as HTMLImageElement;
     expect(img.getAttribute('src')).toBe(SHOT_URL);
     stubBox(img);
 
     // A click a quarter across and a quarter down taps there on the phone, in its pixels.
     fireEvent.pointerDown(img, { clientX: 67.5, clientY: 120 });
     fireEvent.pointerUp(img, { clientX: 67.5, clientY: 120 });
-    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/act'))).toHaveLength(1));
-    expect(calls.find((c) => c.path.endsWith('/act'))?.body).toMatchObject({
+    await waitFor(() => expect(presses(calls)).toHaveLength(1));
+    expect(presses(calls)[0].body).toMatchObject({
       command: { kind: 'tap', x: 270, y: 480 },
       private: false,
     });
@@ -73,8 +73,8 @@ describe('RemoteScreenDialog', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Geri' })).toBeEnabled());
     fireEvent.pointerDown(img, { clientX: 135, clientY: 400 });
     fireEvent.pointerUp(img, { clientX: 135, clientY: 100 });
-    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/act'))).toHaveLength(2));
-    expect(calls.filter((c) => c.path.endsWith('/act'))[1].body).toMatchObject({
+    await waitFor(() => expect(presses(calls)).toHaveLength(2));
+    expect(presses(calls)[1].body).toMatchObject({
       command: { kind: 'swipe', x1: 540, y1: 1600, x2: 540, y2: 400 },
     });
 
@@ -82,8 +82,8 @@ describe('RemoteScreenDialog', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Geri' })).toBeEnabled());
     const field = screen.getByLabelText('Telefona yaz (kayda geçmez)');
     await userEvent.type(field, 'gizli-şifre{Enter}');
-    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/act'))).toHaveLength(3));
-    expect(calls.filter((c) => c.path.endsWith('/act'))[2].body).toMatchObject({
+    await waitFor(() => expect(presses(calls)).toHaveLength(3));
+    expect(presses(calls)[2].body).toMatchObject({
       command: { kind: 'text', value: 'gizli-şifre' },
       private: true,
     });
@@ -94,7 +94,7 @@ describe('RemoteScreenDialog', () => {
   });
 
   it('says so when the phone gives no screen', async () => {
-    mockFetch({ [`POST /api/devices/${PHONE}/observe`]: command('observe', { status: 'failed', reason: 'device_offline' }) });
+    mockFetch({ [`POST /api/devices/${PHONE}/act`]: command('screenshot', { status: 'failed', reason: 'device_offline' }) });
     render(<RemoteScreenDialog capabilityId={PHONE} name="Telefon" features={[]} open onOpenChange={() => {}} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Telefon cevap vermedi');
     expect(screen.queryByRole('button', { name: 'Ekranı uyandır' })).not.toBeInTheDocument();
