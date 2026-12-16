@@ -494,7 +494,7 @@ fn pieces(value: &str) -> Vec<&str> {
 /// the input method manager has it selected (`mCurMethodId`) and bound (its line
 /// `mCurId=… mBoundToMethod=true`), and the focused app's client is bound to it too (its line
 /// `mActive=… mBindSequence=… mCurId=…`) with a field's connection served
-/// (`mServedInputConnection` other than `null`). An app serves a connection again as soon as
+/// (`mServedInputConnection`, `mServedInputConnectionWrapper` on Android 8, other than `null`). An app serves a connection again as soon as
 /// its input restarts, while still bound to the input method before, so the connection and the
 /// selection alone prove nothing.
 fn bound_to_a_field(dumpsys: &str) -> bool {
@@ -515,9 +515,16 @@ fn bound_to_a_field(dumpsys: &str) -> bool {
                 .split_whitespace()
                 .any(|word| word == "mBoundToMethod=true");
         client |= line.contains("mBindSequence=") && named(line, "mCurId");
-        if let Some(connection) = line.strip_prefix("mServedInputConnection=") {
+        // Android 9 and later name it `mServedInputConnection`; Android 8 names its wrapper
+        // `mServedInputConnectionWrapper`, whose `connection=` is `null` once the field is gone.
+        if let Some(connection) = line
+            .strip_prefix("mServedInputConnection=")
+            .or_else(|| line.strip_prefix("mServedInputConnectionWrapper="))
+        {
             let connection = connection.trim();
-            served |= !connection.is_empty() && !connection.starts_with("null");
+            served |= !connection.is_empty()
+                && !connection.starts_with("null")
+                && !connection.contains("{connection=null");
         }
     }
     selected && bound && client && served
@@ -647,6 +654,17 @@ mod tests {
         let selected = fixture("input_method_bound.txt")
             .replace("mBoundToMethod=true", "mBoundToMethod=false");
         assert!(!bound_to_a_field(&selected));
+        // Android 8 (a Galaxy S7 edge, typing into Instagram's composer) names the served
+        // connection's wrapper instead.
+        let android8 = fixture("input_method_bound_android8.txt");
+        assert!(bound_to_a_field(&android8));
+        assert!(!bound_to_a_field(
+            &android8.replace("{connection=X.00aU@38256d1", "{connection=null")
+        ));
+        assert!(!bound_to_a_field(&android8.replace(
+            "mBindSequence=141 mCurId=com.android.adbkeyboard/.AdbIME",
+            "mBindSequence=139 mCurId=com.sec.android.inputmethod/.SamsungKeypad"
+        )));
         // Windows' line ends are read the same.
         assert!(bound_to_a_field(
             &fixture("input_method_bound.txt").replace('\n', "\r\n")

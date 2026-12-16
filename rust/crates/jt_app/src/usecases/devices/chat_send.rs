@@ -18,7 +18,8 @@
 //!   ADBKeyBoard), and its send button pressed.
 //!
 //! A step that looks for something on screen is tried again for a while
-//! ([`FIND_ATTEMPTS`] times, [`FIND_PAUSE`] apart): the app takes a moment to open the chat. A
+//! ([`FIND_ATTEMPTS`] times, [`FIND_PAUSE`] apart) while it is not on screen or the screen could
+//! not be read (`screen_busy`): the app takes a moment to open the chat. A
 //! failure answers which step failed and why, and nothing after it runs; the caller falls back to
 //! opening the chat for the person.
 
@@ -400,13 +401,19 @@ pub async fn send(deps: &Deps, ctx: &Ctx, input: ChatSendInput) -> Result<ChatSe
                 .await?;
                 let ok = out.status == CommandStatus::Done
                     && !(matches!(command, DeviceCommand::Shell { .. }) && shell_refused(&out));
+                // Not on screen yet, or the screen could not be read this time (the phone's
+                // `uiautomator` sometimes writes no screen while the app is still drawing): both
+                // are tried again.
                 let missing = out.status == CommandStatus::Failed
-                    && out.reason == Some(FailReason::ElementNotFound);
+                    && matches!(
+                        out.reason,
+                        Some(FailReason::ElementNotFound | FailReason::ScreenBusy)
+                    );
                 last = Some(out);
                 if ok {
                     break 'tries;
                 }
-                // Anything but "not on screen" (or an app that is not there) ends the step's tries.
+                // Anything else (or an app that is not there) ends the step's tries.
                 if !missing && !matches!(command, DeviceCommand::Shell { .. }) {
                     break 'tries;
                 }
