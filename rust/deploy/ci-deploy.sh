@@ -8,6 +8,9 @@
 #
 #   status                         print the installed source revision (full SHA)
 #   deploy <sha> <sha256> <schema> read a release tar on stdin, verify it, run publish-prod.sh
+#   legal-pages                    read a tar of the static legal pages (privacy.html,
+#                                  terms.html, data-deletion.html) on stdin and install the
+#                                  changed ones where nginx serves /privacy, /terms, /data-deletion
 #   provider-apps                  read NAME=value lines on stdin (provider app keys kept as
 #                                  repository secrets), write the allowed ones into the service
 #                                  env file, restart only if something changed
@@ -31,6 +34,10 @@ LOG_TAG=jeeta-ci-deploy
 FAST_OFF=${JEETA_FAST_SWAP_OFF_FILE:-/etc/jeeta/ci-deploy-no-fast-swap}
 SERVICE=${JEETA_SERVICE:-jeeta.service}
 ENV_FILE=${JEETA_ENV_FILE:-/etc/jeeta/jeeta.env}
+# Where nginx serves the static legal pages from (/etc/nginx/snippets/jeeta-legal.conf).
+LEGAL_DIR=${JEETA_LEGAL_DIR:-/var/www/jeeta-legal}
+LEGAL_PAGES="privacy.html terms.html data-deletion.html"
+LEGAL_MAX_BYTES=1048576
 # The only names provider-apps may write: OAuth apps of the platform, never database, sealing or
 # deploy settings.
 PROVIDER_APP_VARS="JEETA_GOOGLE_CLIENT_ID JEETA_GOOGLE_CLIENT_SECRET JEETA_MICROSOFT_CLIENT_ID JEETA_MICROSOFT_CLIENT_SECRET"
@@ -195,6 +202,32 @@ case "${args[0]:-}" in
     die "installed $sha but readyz did not answer within 60s" 70
     ;;
 
+  legal-pages)
+    [ "${#args[@]}" -eq 1 ] || die "usage: legal-pages (tar on stdin)" 64
+    [ -d "$LEGAL_DIR" ] || die "$LEGAL_DIR does not exist" 66
+    stage=$(mktemp -d "$LEGAL_DIR.ci.XXXXXX")
+    trap 'rm -rf "$stage"' EXIT
+    head -c "$((LEGAL_MAX_BYTES * 4))" > "$stage/pages.tar"
+    # Exactly the known pages, plain files, nothing else.
+    listing=$(tar -tvf "$stage/pages.tar") || die "not a tar archive" 65
+    names=$(tar -tf "$stage/pages.tar" | sort | tr '\n' ' ')
+    [ "$names" = "$(printf '%s\n' $LEGAL_PAGES | sort | tr '\n' ' ')" ] || die "archive must hold exactly: $LEGAL_PAGES (got: $names)" 65
+    ! grep -qv '^-' <<<"$listing" || die "archive holds something other than plain files" 65
+    tar -xf "$stage/pages.tar" -C "$stage" --no-same-owner --no-same-permissions
+    changed=()
+    for page in $LEGAL_PAGES; do
+      [ "$(stat -c %s "$stage/$page")" -le "$LEGAL_MAX_BYTES" ] || die "$page is larger than $LEGAL_MAX_BYTES bytes" 65
+      grep -qi '<html' "$stage/$page" || die "$page is not an HTML page" 65
+      if ! cmp -s "$stage/$page" "$LEGAL_DIR/$page"; then
+        chmod 0644 "$stage/$page"; chown root:root "$stage/$page" 2>/dev/null || true
+        mv -f "$stage/$page" "$LEGAL_DIR/$page"
+        changed+=("$page")
+      fi
+    done
+    if [ "${#changed[@]}" -eq 0 ]; then log "legal pages: nothing changed"; else log "legal pages: installed ${changed[*]}"; fi
+    exit 0
+    ;;
+
   provider-apps)
     [ "${#args[@]}" -eq 1 ] || die "usage: provider-apps (NAME=value lines on stdin)" 64
     exec 9>"$LOCK"
@@ -250,6 +283,6 @@ PY
     ;;
 
   *)
-    die "refused: '${SSH_ORIGINAL_COMMAND:-}' (allowed: status | deploy <sha> <sha256> <schema> | provider-apps)" 64
+    die "refused: '${SSH_ORIGINAL_COMMAND:-}' (allowed: status | deploy <sha> <sha256> <schema> | legal-pages | provider-apps)" 64
     ;;
 esac

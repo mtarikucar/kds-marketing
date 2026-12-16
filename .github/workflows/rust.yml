@@ -808,6 +808,14 @@ jobs:
             echo "\`$SHA\` (schema ${{ steps.candidate.outputs.schema }})"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The static legal pages (/privacy, /terms, /data-deletion) live in rust/deploy/legal; the
+      # host installs the ones that changed into the directory nginx serves them from.
+      - name: Legal pages
+        if: steps.tip.outputs.deploy == 'true'
+        run: |
+          set -euo pipefail
+          tar -C rust/deploy/legal -cf - privacy.html terms.html data-deletion.html | remote legal-pages
+
       # Provider app keys (Google / Microsoft sign-in apps) live as repository secrets, never in the
       # repository or on a laptop: each deploy hands the set ones to the host, which writes only
       # these names into /etc/jeeta/jeeta.env and restarts only when one changed.
