@@ -103,6 +103,18 @@ To narrow that to a key that can only deploy, run once, from a computer where
 the forced command, and stores `JEETA_DEPLOY_SSH_KEY`, `JEETA_DEPLOY_KNOWN_HOSTS`
 and `JEETA_DEPLOY_HOST` as repository secrets.
 
+Provider app keys: the Google and Microsoft sign-in apps' keys
+(`JEETA_GOOGLE_CLIENT_ID/SECRET`, `JEETA_MICROSOFT_CLIENT_ID/SECRET`) are
+repository secrets, not files on a laptop. After each deploy the job's "Provider
+app keys" step hands the set ones to `ci-deploy.sh provider-apps`, which writes
+only those four names into `/etc/jeeta/jeeta.env`, restarts `jeeta.service` only
+when one changed, and puts the previous file back if the service does not come
+back ready. A changed secret takes effect on the next deploy. Google client:
+project `jeetagrowth`, Web client "Jeeta web" (redirects
+`/oauth/callback/google_mail` and `/oauth/callback/google`); Gmail's
+`https://mail.google.com/` scope is restricted and unverified, so Google shows an
+"unverified app" screen and caps it at 100 users until Google verifies the app.
+
 Redeploy: re-run the job. Roll back: revert on the branch (CI deploys the
 revert), or run publish-prod.sh / upgrade.sh with an earlier release by hand,
 observing the schema rules below. Host log: `journalctl -t jeeta-ci-deploy`.
