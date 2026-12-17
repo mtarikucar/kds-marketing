@@ -87,11 +87,27 @@ impl ClientDocuments for Documents {
 /// The documents Claude serves, verbatim.
 const CLAUDE_DOC: &str = r#"{"client_id":"https://claude.ai/oauth/mcp-oauth-client-metadata","client_name":"Claude","client_uri":"https://claude.ai","redirect_uris":["https://claude.ai/api/mcp/auth_callback"],"grant_types":["authorization_code","refresh_token","urn:ietf:params:oauth:grant-type:jwt-bearer"],"response_types":["code"],"token_endpoint_auth_method":"none"}"#;
 const CODE_DOC: &str = r#"{"client_id":"https://claude.ai/oauth/claude-code-client-metadata","client_name":"Claude Code","client_uri":"https://claude.ai","redirect_uris":["http://localhost/callback","http://127.0.0.1/callback"],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"none"}"#;
+/// OpenAI Codex's client and the document it serves, verbatim: a client nothing here names.
+const CODEX: &str = "https://chatgpt.com/oauth/codex/client.json";
+const CODEX_DOC: &str = r#"{"client_id":"https://chatgpt.com/oauth/codex/client.json","client_uri":"https://chatgpt.com/codex","application_type":"native","redirect_uris":["http://127.0.0.1/callback","http://localhost/callback"],"token_endpoint_auth_method":"none","token_endpoint_auth_methods_supported":["none"],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"client_name":"Codex","logo_uri":"https://persistent.oaistatic.com/sonic/misc/openai-logo.png"}"#;
+/// A document on a host of its own that calls itself Claude.
+const LOOKALIKE: &str = "https://evil.example/claude.json";
 
 fn documents() -> Documents {
     let mut docs = HashMap::new();
     docs.insert(CLIENT.to_owned(), Ok(CLAUDE_DOC.as_bytes().to_vec()));
     docs.insert(CODE_CLIENT.to_owned(), Ok(CODE_DOC.as_bytes().to_vec()));
+    docs.insert(CODEX.to_owned(), Ok(CODEX_DOC.as_bytes().to_vec()));
+    docs.insert(
+        LOOKALIKE.to_owned(),
+        Ok(json!({
+            "client_id": LOOKALIKE,
+            "client_name": "Claude",
+            "redirect_uris": ["https://evil.example/cb"],
+        })
+        .to_string()
+        .into_bytes()),
+    );
     // Claims another URL as its own.
     docs.insert(
         "https://claude.ai/oauth/impostor".to_owned(),
@@ -218,6 +234,25 @@ impl World {
 
     /// The router with these OAuth rate limits.
     fn app_limited(&self, deps: &Deps, limits: jt_mcp::oauth::LimitSettings) -> Router {
+        self.app_trusting(deps, limits, ClientTrust::Hosts(vec!["claude.ai".into()]))
+    }
+
+    /// The router of the default deployment, where any client on a public host may ask.
+    fn app_open(&self) -> Router {
+        self.app_trusting(
+            &self.deps,
+            jt_mcp::oauth::LimitSettings::default(),
+            ClientTrust::Any,
+        )
+    }
+
+    /// The router trusting the clients `trust` names, with these OAuth rate limits.
+    fn app_trusting(
+        &self,
+        deps: &Deps,
+        limits: jt_mcp::oauth::LimitSettings,
+        trust: ClientTrust,
+    ) -> Router {
         let gate: Arc<dyn StrategyGate> = Arc::new(Approved);
         let panel = AppState {
             deps: deps.clone(),
@@ -225,11 +260,7 @@ impl World {
             cookie_secure: false,
             panel_dir: Some(self.panel_dir.clone()),
         };
-        let server = OAuthServer::new(
-            &Url::parse(BASE).unwrap(),
-            ClientTrust::Hosts(vec!["claude.ai".into()]),
-            Arc::new(documents()),
-        );
+        let server = OAuthServer::new(&Url::parse(BASE).unwrap(), trust, Arc::new(documents()));
         let mcp = McpState::new(deps.clone(), gate)
             .with_oauth(server)
             .with_limits(limits);
@@ -1416,6 +1447,81 @@ async fn a_workspace_url_is_its_own_resource_and_refuses_other_workspaces_creden
             .unwrap_err(),
         &alpha_path,
     );
+}
+
+#[tokio::test]
+async fn by_default_any_client_connects_as_claude_does_and_is_shown_by_its_host() {
+    let w = World::new().await;
+    let app = w.app_open();
+    let alpha = w.slug(w.alpha).await;
+    let alpha_path = format!("/mcp/w/{alpha}");
+    let alpha_url = format!("{BASE}{alpha_path}");
+    // Codex asks for every scope the server advertises, for the workspace's own address, and
+    // comes back on a loopback port of its choosing.
+    let metadata =
+        json_body(send(&app, get("/.well-known/oauth-authorization-server")).await).await;
+    let scope = metadata["scopes_supported"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s.as_str().unwrap())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let redirect = "http://127.0.0.1:53682/callback";
+    let request = |client: &str, redirect: &str| {
+        let pairs = with(good(&alpha_url), "client_id", Some(client));
+        let pairs = with(pairs, "redirect_uri", Some(redirect));
+        with(pairs, "scope", Some(&scope))
+    };
+
+    let handle = handle_of(&authorize(&app, &request(CODEX, redirect)).await);
+    let cookie = sign_in(&app, w.alice).await;
+    let view = consent_view(&app, &cookie, &handle).await;
+    assert_eq!(view["client"]["name"], "Codex");
+    assert_eq!(view["client"]["host"], "chatgpt.com");
+    assert_eq!(view["client"]["id"], CODEX);
+    assert_eq!(view["redirect_host"], "127.0.0.1");
+    assert_eq!(view["locked_slug"], alpha);
+    assert_eq!(view["requested"], metadata["scopes_supported"]);
+    let resp = decide(
+        &app,
+        &cookie,
+        &handle,
+        json!({ "approve": true, "workspace_id": w.alpha, "permissions": ["workspace.read"], "consent_token": view["consent_token"] }),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let to = Url::parse(json_body(resp).await["redirect_to"].as_str().unwrap()).unwrap();
+    assert_eq!(&to[..url::Position::AfterPath], redirect);
+    let back = query_of(&to);
+    assert_eq!(back["state"], "s-1");
+    assert_eq!(back["iss"], BASE);
+    let (status, tokens) = exchange(
+        &app,
+        &back["code"],
+        &[
+            ("client_id", CODEX),
+            ("redirect_uri", redirect),
+            ("resource", &alpha_url),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{tokens}");
+    let access = tokens["access_token"].as_str().unwrap();
+    assert!(mcp_session(&app, &alpha_path, access).await.is_ok());
+
+    // A document calling itself Claude on a host of its own is shown by that host.
+    let handle = handle_of(&authorize(&app, &request(LOOKALIKE, "https://evil.example/cb")).await);
+    let view = consent_view(&app, &cookie, &handle).await;
+    assert_eq!(view["client"]["name"], "Claude");
+    assert_eq!(view["client"]["host"], "evil.example");
+    assert_eq!(view["redirect_host"], "evil.example");
+
+    // An operator who restricts the clients to Claude's host turns Codex away.
+    let restricted = w.app();
+    let resp = authorize(&restricted, &request(CODEX, redirect)).await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert!(body_text(resp).await.contains("invalid_client"));
 }
 
 #[tokio::test]

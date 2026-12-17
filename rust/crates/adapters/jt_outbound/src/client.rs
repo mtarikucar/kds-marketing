@@ -35,6 +35,12 @@ pub enum EgressScope {
     /// only. A person holding `team.manage` names the URL; the DNS guard still drops every
     /// address that is not public, and redirects are never followed, as for every scope.
     PublicWebhook,
+    /// A document a client names by its own URL: an OAuth client's metadata document
+    /// (`crate::client_documents`), when the operator restricts neither the client ids nor their
+    /// hosts. `https` to any public host *name* ([`validate_public_host`]) on the default port:
+    /// no IP literal and no port of its own, narrower than [`EgressScope::PublicWebhook`]. The DNS
+    /// guard still drops every address that is not public, and redirects are never followed.
+    PublicDocument,
 }
 
 /// Why an outbound request did not produce a response.
@@ -410,6 +416,35 @@ mod tests {
             EgressScope::Tenant(ws),
             &Url::parse("https://agents.example.com/").unwrap()
         ));
+    }
+
+    #[test]
+    fn the_public_document_scope_reaches_public_https_host_names_on_the_default_port_only() {
+        let egress = Egress::new(&[]);
+        let reaches =
+            |url: &str| egress.permits(EgressScope::PublicDocument, &Url::parse(url).unwrap());
+        assert!(reaches("https://chatgpt.com/oauth/codex/client.json"));
+        assert!(reaches("https://claude.ai/oauth/mcp-oauth-client-metadata"));
+        assert!(reaches("https://claude.ai:443/oauth/x"));
+        for refused in [
+            "http://chatgpt.com/oauth/codex/client.json",
+            "https://chatgpt.com:8443/oauth/codex/client.json",
+            "https://93.184.216.34/client.json",
+            "https://[2606:4700:4700::1111]/client.json",
+            "https://10.0.0.5/client.json",
+            "https://169.254.169.254/latest/meta-data",
+            "https://intranet/client.json",
+            "https://printer.local/client.json",
+            "https://x.internal/client.json",
+            "ftp://chatgpt.com/client.json",
+        ] {
+            assert!(!reaches(refused), "{refused}");
+        }
+        // No other scope is widened by it.
+        let ws = WorkspaceId::new_v7();
+        let url = Url::parse("https://chatgpt.com/oauth/codex/client.json").unwrap();
+        assert!(!egress.permits(EgressScope::Tenant(ws), &url));
+        assert!(!egress.permits(EgressScope::Connector(crate::CLIENT_DOCUMENT_SCOPE), &url));
     }
 
     #[test]

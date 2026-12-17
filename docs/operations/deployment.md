@@ -131,8 +131,7 @@ JEETA_PANEL_DIR=/opt/jeeta/current/panel
 JEETA_COOKIE_SECURE=true
 JEETA_ALLOWED_HOSTS=<public-host>
 JEETA_PUBLIC_BASE_URL=https://<public-host>
-JEETA_OAUTH_CLIENT_HOSTS=claude.ai
-# Once the real connection works: JEETA_OAUTH_CLIENT_IDS=<the client_id URLs>
+# OAuth clients: leave JEETA_OAUTH_CLIENT_HOSTS and JEETA_OAUTH_CLIENT_IDS unset (any MCP client)
 JEETA_LOG_FORMAT=json
 JEETA_LOG=info,rmcp=warn
 JEETA_JOBS_ENABLED=true
@@ -153,24 +152,28 @@ documents, the authorization and token endpoints and every `resource_metadata` c
 built from it, never from the request's `Host`. Without it there is no OAuth: the documents
 answer `404` and API keys keep working.
 
-Which OAuth clients are trusted:
+Which OAuth clients may ask:
 
-- `JEETA_OAUTH_CLIENT_IDS` (optional): the exact `client_id` URLs, comma-separated (`https`, no
-  user information, port, query or fragment; anything else stops the start). When set, only
-  these are clients, nothing else is ever fetched, and `JEETA_OAUTH_CLIENT_HOSTS` is not used.
-  **Production should pin them once the real connection has been made**, e.g.
-  `JEETA_OAUTH_CLIENT_IDS=https://claude.ai/oauth/mcp-oauth-client-metadata,https://claude.ai/oauth/claude-code-client-metadata`.
-- `JEETA_OAUTH_CLIENT_HOSTS` (default `claude.ai`), used while no ids are pinned: public host
-  names whose `https` document URLs are accepted as clients.
+- By default (both variables below unset), any MCP client (Claude, Codex, Cursor, …) whose
+  `client_id` is an `https` document URL with a path on a public host name (no IP address, port,
+  user information, query or fragment). Nothing is configured per client; the consent page shows
+  the person the client's verified host next to the name it claims.
+- `JEETA_OAUTH_CLIENT_HOSTS` (optional restriction): public host names, comma-separated; only
+  document URLs on them are accepted, and only they are fetched from.
+- `JEETA_OAUTH_CLIENT_IDS` (optional, tighter restriction): the exact `client_id` URLs,
+  comma-separated (`https`, no user information, port, query or fragment; anything else stops the
+  start). When set, only these are clients, nothing else is ever fetched, and
+  `JEETA_OAUTH_CLIENT_HOSTS` is not used.
 
 Either way a client's Client ID Metadata Document is fetched through an egress client of its own
-that reaches only those hosts (16 KiB at most, 5 s, no redirect, 30 fetches of new documents a
-minute; refreshing one already held is not counted) and must declare only redirect URIs that are
+that reaches public host names only (or only the restricted hosts), through the DNS guard that
+drops every address that is not public (16 KiB at most, 5 s, no redirect, 30 fetches of new
+documents a minute; refreshing one already held is not counted) and must declare only redirect URIs that are
 `https` on its own host, or loopback. Valid documents are kept in memory for 5 minutes and stand in
 for 24 hours when their host cannot be reached; a client definitely refused (a 4xx, or a document
 that is not valid) is remembered for a minute and logged once with its host and path, while a host
 that cannot be reached is never remembered as a refusal. The outbound firewall
-must let the server reach the trusted hosts on 443.
+must let the server reach clients' document hosts on 443.
 
 The OAuth endpoints are rate limited per caller address. Behind Cloudflare and the host's Nginx
 the application sees every connection from loopback, so it takes the caller from Cloudflare's

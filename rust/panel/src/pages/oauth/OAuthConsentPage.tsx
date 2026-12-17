@@ -25,10 +25,11 @@ function Refused({ copy, error }: { copy: ConsentCopy; error: unknown }) {
 
 /**
  * `/oauth/consent?request=<handle>`: where the MCP endpoint's authorization server sends a
- * person whose agent client (a Claude connector) asks to connect. Signed out, the read answers
- * `401` and the panel signs the person in and comes back here. The page says who is asking (the
- * client's name, and the trusted host its identity document was fetched from, which a look-alike
- * name cannot fake), lets the person pick one of the workspaces they may connect agents in and
+ * person whose agent client (Claude, Codex, any MCP client) asks to connect. Signed out, the read
+ * answers `401` and the panel signs the person in and comes back here. The page says who is
+ * asking: the name the client gives itself, and beside it, as prominent, the verified host its
+ * identity document was fetched from, which a look-alike name cannot fake (a document calling
+ * itself "Claude" on evil.example shows evil.example). It lets the person pick one of the workspaces they may connect agents in and
  * the permissions to grant (never more than their role holds there, each said as a sentence), and
  * then leaves for the address the server answers: the client's own, with the code or the refusal.
  */
@@ -58,6 +59,27 @@ export function OAuthConsentPage() {
   }
   if (consent.isError) return <Refused copy={copy} error={consent.error} />;
   return <ConsentForm key={consent.data.consent_token} handle={handle} view={consent.data} copy={copy} />;
+}
+
+/**
+ * Who is really asking: the verified host of the client's identity document (the `client_id`'s
+ * host, which only whoever controls it can serve), as prominent as the name it claims, with the
+ * document's full address under it.
+ */
+function ClientIdentity({ client, copy }: { client: ConsentView['client']; copy: ConsentCopy }) {
+  return (
+    <section aria-label={copy('verifiedHost')} className="flex items-start gap-3 rounded-lg border border-border bg-surface p-4">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-success-subtle text-success">
+        <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+      </span>
+      <dl className="grid min-w-0 gap-1">
+        <dt className="text-caption text-muted-foreground">{copy('verifiedHost')}</dt>
+        <dd data-testid="client-host" className="font-mono text-lg font-semibold [overflow-wrap:anywhere]">{client.host}</dd>
+        <dt className="sr-only">{copy('identity')}</dt>
+        <dd className="font-mono text-caption text-muted-foreground [overflow-wrap:anywhere]" title={copy('identity')}>{client.id}</dd>
+      </dl>
+    </section>
+  );
 }
 
 function ConsentForm({ handle, view, copy }: { handle: string; view: ConsentView; copy: ConsentCopy }) {
@@ -102,12 +124,7 @@ function ConsentForm({ handle, view, copy }: { handle: string; view: ConsentView
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={copy('title', { client: view.client.name })} />
-      <Callout tone="info" icon={<ShieldCheck className="h-4 w-4" aria-hidden="true" />}>
-        <p>{copy('verified', { host: view.client.host })}</p>
-        <p className="mt-1 text-caption text-muted-foreground [overflow-wrap:anywhere]">
-          {copy('identity')}: <span className="font-mono">{view.client.id}</span>
-        </p>
-      </Callout>
+      <ClientIdentity client={view.client} copy={copy} />
       {me && <p className="text-sm text-muted-foreground">{copy('signedInAs', { name: me.display_name || me.email })}</p>}
 
       {view.workspaces.length === 0 ? (
