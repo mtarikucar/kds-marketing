@@ -16,7 +16,7 @@ bearer check), `rust/crates/adapters/jt_panel_http/src/routes/oauth_consent.rs` 
 | | OAuth connector (this document) | API key (`jt_live_…`) |
 |---|---|---|
 | Set up by | a member allowed to connect agents (`api_keys.manage`), from Claude's settings | the same, on the Agents page |
-| Client | claude.ai, Claude Desktop, Claude mobile | Claude Code, Codex, anything that can set a header |
+| Client | any MCP client that signs in with OAuth (claude.ai, Claude Desktop and mobile, Claude Code, Codex, Cursor…) | anything that can set a header |
 | Acts in | one workspace, chosen on the consent page | the key's workspace |
 | Permissions | chosen on the consent page, never more than your role holds there | the key's scopes, never more than the issuer's role |
 | Bound to | you (the approver): leave the workspace or lose a permission, and the connection follows at its next request | the issuer, in exactly the same way |
@@ -38,7 +38,8 @@ https://jeetagrowth.com/mcp
 
 Nothing else is needed: no client ID to create, no secret to paste, no registration step in
 Jeeta. Claude identifies itself with a **Client ID Metadata Document** (see
-[How the flow works](#how-the-flow-works)).
+[How the flow works](#how-the-flow-works)). Any other MCP client that does the same (Codex,
+Cursor, …) connects the same way, with the same address and nothing configured for it in Jeeta.
 
 ### More than one workspace
 
@@ -63,20 +64,20 @@ and come back to the consent page afterwards with the request intact.
 
 The consent page (`/oauth/consent`) shows:
 
-- **who is asking**: the client's name (e.g. "Claude") and, prominently, the host its identity
-  document was fetched from (`claude.ai`), with the document's full address. The name is whatever
-  the client says (stripped of control and invisible formatting characters); the host is what
-  Jeeta checked. Jeeta accepts only the client ids the operator pinned
-  (`JEETA_OAUTH_CLIENT_IDS`) or, until they are pinned, documents served by hosts the operator
-  trusts (`JEETA_OAUTH_CLIENT_HOSTS`, `claude.ai` by default); only whoever controls `claude.ai`
-  can serve a document at a `claude.ai` address, so a look-alike name on another host never
-  reaches this page.
+- **who is asking**: the client's name (e.g. "Claude", "Codex") and, prominently, the verified
+  host its identity document was fetched from (`claude.ai`, `chatgpt.com`), with the document's
+  full address. The name is whatever the client says (stripped of control and invisible
+  formatting characters); the host is what Jeeta checked: only whoever controls `claude.ai` can
+  serve a document at a `claude.ai` address, so a document calling itself "Claude" on
+  `evil.example` shows `evil.example`. By default any MCP client with a document on a public host
+  may ask (no client needs configuration of its own); the operator may restrict that to pinned
+  client ids (`JEETA_OAUTH_CLIENT_IDS`) or to hosts (`JEETA_OAUTH_CLIENT_HOSTS`).
 - **which workspace** it will act in: only active workspaces where your role may connect agents
   (`api_keys.manage`) are offered; for a workspace's own address, only that one.
 - **what it may do**, one sentence per permission ("Gelen kutusundaki konuşmaları okuyup
   yanıtlayabilir…"), all ticked at first; untick any you do not want to grant.
 - where the browser goes back to afterwards;
-- and, above the buttons: "Bu bağlantı isteğini az önce Claude'dan sen başlattıysan devam et.
+- and, above the buttons: "Bu bağlantı isteğini az önce sen başlattıysan devam et.
   Sana gönderilen bir bağlantıyla buraya geldiysen onaylama." A request someone else started and
   sent you as a link would connect *their* Claude to *your* workspace: never approve one.
 
@@ -128,7 +129,7 @@ Claude                          Jeeta                                  You
   │    redirect_uri=…&code_challenge=…&code_challenge_method=S256&       │
   │    resource=https://jeetagrowth.com/mcp&state=…                      │
   │                               │ fetches the client document          │
-  │                               │ (trusted hosts only) and checks it   │
+  │                               │ (public hosts only) and checks it    │
   │                               │ 302 → /oauth/consent?request=…       │
   │                               │─────────────────────────────────────►│ signs in,
   │                               │◄─────────────────────────────────────│ approves
@@ -145,15 +146,17 @@ The properties worth knowing, because they change what can go wrong:
 - **PKCE is mandatory, S256 only.** A request without `code_challenge`, or with
   `code_challenge_method=plain` or none, is refused.
 - **The client is identified by its metadata document, not by registration.** `client_id` is an
-  `https` URL: one of the pinned ids, or, while none are pinned, a document URL on a trusted host
-  (no port, query, fragment or user information). Jeeta fetches it through its egress client (a
-  client of its own that reaches only those hosts, through the DNS guard that refuses private
-  addresses, never following a redirect, at most 16 KiB, 5 seconds, 30 fetches of new documents
-  a minute; refreshing a document already held does not count) and
+  `https` URL with a path on a public host name (no IP address, port, query, fragment or user
+  information): by default on any such host; with `JEETA_OAUTH_CLIENT_HOSTS` set, only on those
+  hosts; with `JEETA_OAUTH_CLIENT_IDS` set, only those exact URLs. Jeeta fetches it through its
+  egress client (a client of its own that reaches public host names only, or only the restricted
+  hosts, through the DNS guard that refuses private addresses, never following a redirect, at
+  most 16 KiB, 5 seconds, 30 fetches of new documents a minute; refreshing a document already
+  held does not count) and
   refuses a document that does not claim that exact URL as its own `client_id`, asks for client
   authentication other than `none`, or declares **any** redirect URI that is not `https` on the
-  document's own host or loopback: a page on a trusted host whose JSON tried to send codes
-  elsewhere is refused whole. A valid document is used for 5 minutes and, when its host cannot be
+  document's own host or loopback (on any port at request time, as native clients such as Claude
+  Code and Codex use): a document whose JSON tried to send codes elsewhere is refused whole. A valid document is used for 5 minutes and, when its host cannot be
   reached, its last copy stands for 24 hours. A definite refusal (a 4xx, a redirect, a document
   too large or not valid) is remembered for a minute and logged once by its host and path; a
   failure to reach the host is never remembered as a refusal. There is no `/register` endpoint (no Dynamic Client
@@ -260,13 +263,14 @@ curl -si -X POST https://jeetagrowth.com/mcp -H 'Content-Type: application/json'
   JSON at the root. HTML there means a proxy or CDN rule sends `/.well-known/` somewhere else
   (see `docs/operations/deployment.md`, TLS proxy); `404` means `JEETA_PUBLIC_BASE_URL` is unset.
 - **"This connection request is not valid … invalid_client".** The client's document could not
-  be fetched from a trusted host, does not claim its own URL, or is too large or redirects. A
-  client on another host needs that host in `JEETA_OAUTH_CLIENT_HOSTS`.
+  be fetched (not a public host, or not reachable), does not claim its own URL, or is too large or
+  redirects. With `JEETA_OAUTH_CLIENT_HOSTS` or `JEETA_OAUTH_CLIENT_IDS` set, a client outside
+  them is refused too: unset both to let any client ask.
 - **`invalid_target` back at the client.** It asked for a `resource` that is not this
   deployment's `/mcp` or a workspace's `/mcp/w/<slug>` (none at all is fine: the plain `/mcp`).
 - **A client is turned away and you want to know which.** The server logs one line, "an
   authorization request's client was turned away", with the client's host and path and the
-  reason. With `JEETA_OAUTH_CLIENT_IDS` set, add the exact id if you trust it.
+  reason. With `JEETA_OAUTH_CLIENT_IDS` set, add the exact id if you trust it, or unset it.
 - **The consent page offers no workspace.** You have no active workspace where your role may
   connect agents (`api_keys.manage`); for a workspace's own address, you are not such a member of
   that one.

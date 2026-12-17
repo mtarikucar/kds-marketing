@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ConsentView } from '@/api/types';
 import { browser } from '@/lib/browser';
@@ -51,8 +51,9 @@ describe('the OAuth consent page', () => {
     renderAt(`/oauth/consent?request=${HANDLE}`);
 
     expect(await screen.findByRole('heading', { level: 1, name: fill(c.title, { client: 'Claude' }) })).toBeInTheDocument();
-    expect(screen.getByText(fill(c.verified, { host: 'claude.ai' }))).toBeInTheDocument();
-    expect(screen.getByText('https://claude.ai/oauth/claude-code-client-metadata')).toBeInTheDocument();
+    const identity = screen.getByRole('region', { name: c.verifiedHost });
+    expect(within(identity).getByText('claude.ai')).toBeInTheDocument();
+    expect(within(identity).getByText('https://claude.ai/oauth/claude-code-client-metadata')).toBeInTheDocument();
     // Every permission as a sentence, all chosen at first; none of the raw ids.
     for (const perm of ['workspace.read', 'ledger.read', 'inbox.work'] as const) {
       expect(screen.getByRole('checkbox', { name: p[perm] })).toBeChecked();
@@ -74,6 +75,34 @@ describe('the OAuth consent page', () => {
     expect(post?.body).toEqual({ approve: true, workspace_id: WS_ID, permissions: ['workspace.read', 'inbox.work'], consent_token: 'consent-1' });
     // The request was read once: every read hands out a new consent token.
     expect(calls.filter((call) => call.method === 'GET' && call.path === PATH)).toHaveLength(1);
+  });
+
+  it('shows any client by the host that verified it, whatever name it claims', async () => {
+    mockFetch({
+      'GET /api/auth/me': me,
+      [`GET ${PATH}`]: view({
+        client: { id: 'https://chatgpt.com/oauth/codex/client.json', name: 'Codex', host: 'chatgpt.com' },
+        redirect_host: '127.0.0.1',
+      }),
+    });
+    const first = renderAt(`/oauth/consent?request=${HANDLE}`);
+    expect(await screen.findByRole('heading', { level: 1, name: fill(c.title, { client: 'Codex' }) })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: c.verifiedHost })).getByText('chatgpt.com')).toBeInTheDocument();
+    first.unmount();
+
+    // A document calling itself Claude on a host of its own shows that host, not Claude's.
+    mockFetch({
+      'GET /api/auth/me': me,
+      [`GET ${PATH}`]: view({
+        client: { id: 'https://evil.example/claude.json', name: 'Claude', host: 'evil.example' },
+        redirect_host: 'evil.example',
+      }),
+    });
+    renderAt(`/oauth/consent?request=${HANDLE}`);
+    expect(await screen.findByRole('heading', { level: 1, name: fill(c.title, { client: 'Claude' }) })).toBeInTheDocument();
+    const identity = screen.getByRole('region', { name: c.verifiedHost });
+    expect(within(identity).getByText('evil.example')).toBeInTheDocument();
+    expect(within(identity).queryByText('claude.ai')).not.toBeInTheDocument();
   });
 
   it('refuses with the consent token and follows the answer back to the client', async () => {

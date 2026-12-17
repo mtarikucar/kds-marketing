@@ -115,7 +115,7 @@ const tr = {
   connectorApproved: '{who} {when} onayladı.',
   connectorApprovedSomeone: '{when} onaylandı.',
   connectorAddress: 'Adresi: {url}',
-  connectorRevokeBody: '{name} bağlayıcısının erişimi kesilecek; yeniden bağlanmak için Claude’da yeniden onay gerekir. Bu geri alınamaz.',
+  connectorRevokeBody: '{name} bağlayıcısının erişimi kesilecek; yeniden bağlanmak için yeniden onay gerekir. Bu geri alınamaz.',
   close: 'Kapat',
 };
 
@@ -224,7 +224,7 @@ const en: typeof tr = {
   connectorApproved: 'Approved by {who} {when}.',
   connectorApprovedSomeone: 'Approved {when}.',
   connectorAddress: 'Address: {url}',
-  connectorRevokeBody: 'The {name} connector loses its access; reconnecting needs a new approval in Claude. This cannot be undone.',
+  connectorRevokeBody: 'The {name} connector loses its access; reconnecting needs a new approval. This cannot be undone.',
   close: 'Close',
 };
 

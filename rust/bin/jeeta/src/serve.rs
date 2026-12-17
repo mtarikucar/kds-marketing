@@ -419,7 +419,7 @@ fn app_with_probes(
     if let Some(base) = config.apps.public_base_url() {
         mcp = mcp.with_oauth(oauth_server(
             &base,
-            &config.oauth_client_hosts,
+            config.oauth_client_hosts.as_deref(),
             config.oauth_client_ids.as_deref(),
         ));
     }
@@ -438,16 +438,24 @@ fn app_with_probes(
         ))
 }
 
-/// The MCP endpoint's OAuth authorization server at the public address `base`, trusting
-/// `client_hosts` to serve client metadata documents, or, when `client_ids` are pinned, only
-/// those exact clients (both already validated by the configuration), fetched through an egress
-/// client of its own that reaches those hosts (and, pinned, those URLs) only.
-fn oauth_server(base: &Url, client_hosts: &[String], client_ids: Option<&[String]>) -> OAuthServer {
-    let documents = EgressClientDocuments::new(client_hosts, client_ids)
-        .expect("JEETA_OAUTH_CLIENT_HOSTS and JEETA_OAUTH_CLIENT_IDS were validated");
-    let trust = match client_ids {
-        Some(ids) => ClientTrust::Ids(ids.to_vec()),
-        None => ClientTrust::Hosts(client_hosts.to_vec()),
+/// The MCP endpoint's OAuth authorization server at the public address `base`. By default any
+/// client whose metadata document is on a public host may ask, the document fetched through an
+/// egress client of its own that reaches public host names only; the operator may restrict that
+/// to the pinned `client_ids` (only those URLs are ever fetched) or to `client_hosts` (only those
+/// hosts are reached), both already validated by the configuration.
+fn oauth_server(
+    base: &Url,
+    client_hosts: Option<&[String]>,
+    client_ids: Option<&[String]>,
+) -> OAuthServer {
+    let restricted = |hosts: &[String], ids: Option<&[String]>| {
+        EgressClientDocuments::new(hosts, ids)
+            .expect("JEETA_OAUTH_CLIENT_HOSTS and JEETA_OAUTH_CLIENT_IDS were validated")
+    };
+    let (trust, documents) = match (client_ids, client_hosts) {
+        (Some(ids), _) => (ClientTrust::Ids(ids.to_vec()), restricted(&[], Some(ids))),
+        (None, Some(hosts)) => (ClientTrust::Hosts(hosts.to_vec()), restricted(hosts, None)),
+        (None, None) => (ClientTrust::Any, EgressClientDocuments::open()),
     };
     OAuthServer::new(base, trust, Arc::new(documents))
 }

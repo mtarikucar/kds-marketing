@@ -287,6 +287,17 @@ impl Allowlist {
                         crate::public_host::validate_public_host(&named).is_ok()
                     })
             }
+            EgressScope::PublicDocument => {
+                plain_http_allowed(&parsed)
+                    || match parsed {
+                        Host::Domain(name) => {
+                            url.scheme() == "https"
+                                && url.port().is_none()
+                                && crate::public_host::validate_public_host(name).is_ok()
+                        }
+                        Host::Ipv4(_) | Host::Ipv6(_) => false,
+                    }
+            }
         };
         if allowed { Ok(()) } else { Err(refused()) }
     }

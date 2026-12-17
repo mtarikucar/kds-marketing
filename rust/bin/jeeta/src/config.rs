@@ -44,17 +44,16 @@ pub const COOKIE_SECURE: &str = "JEETA_COOKIE_SECURE";
 pub const SECRET_KEY: &str = "JEETA_SECRET_KEY";
 /// Public `host[:port]` values the MCP endpoint accepts in `Host`, comma-separated.
 pub const ALLOWED_HOSTS: &str = "JEETA_ALLOWED_HOSTS";
-/// The hosts trusted to serve the Client ID Metadata Documents of OAuth clients of the MCP
-/// endpoint (`jt_app::usecases::mcp_oauth`), comma-separated public host names (default
-/// [`DEFAULT_OAUTH_CLIENT_HOSTS`]). Only a document at an `https` URL on one of them is accepted
-/// as a client's identity, and the egress client that fetches them reaches nothing else.
+/// An optional restriction of the MCP endpoint's OAuth clients (`jt_app::usecases::mcp_oauth`)
+/// to the hosts serving their Client ID Metadata Documents: comma-separated public host names.
+/// Unset (the default), any client whose document is at an `https` URL on a public host name may
+/// ask, as Claude does; set, only a document on one of these hosts is accepted as a client's
+/// identity, and the egress client that fetches them reaches nothing else.
 pub const OAUTH_CLIENT_HOSTS: &str = "JEETA_OAUTH_CLIENT_HOSTS";
-/// The trusted client-document host when [`OAUTH_CLIENT_HOSTS`] is unset: Claude's.
-pub const DEFAULT_OAUTH_CLIENT_HOSTS: &str = "claude.ai";
-/// The exact `client_id` URLs of the MCP endpoint's OAuth clients, comma-separated (optional).
-/// When set, only those are clients and nothing else is ever fetched, and
-/// [`OAUTH_CLIENT_HOSTS`] is not used; production should pin them once a real connection has
-/// been made (e.g. `https://claude.ai/oauth/mcp-oauth-client-metadata`).
+/// An optional, tighter restriction: the exact `client_id` URLs of the MCP endpoint's OAuth
+/// clients, comma-separated. When set, only those are clients, nothing else is ever fetched, and
+/// [`OAUTH_CLIENT_HOSTS`] is not used (e.g.
+/// `https://claude.ai/oauth/mcp-oauth-client-metadata`).
 pub const OAUTH_CLIENT_IDS: &str = "JEETA_OAUTH_CLIENT_IDS";
 /// Explicit sole-operator recovery; requires both bootstrap credentials.
 pub const BOOTSTRAP_RESET: &str = "JEETA_PLATFORM_BOOTSTRAP_RESET";
@@ -482,8 +481,9 @@ pub struct Config {
     pub secret_key: SecretKey,
     /// Public `host[:port]` values for the MCP endpoint, on top of the loopback names.
     pub allowed_hosts: Vec<String>,
-    /// The hosts trusted to serve OAuth client metadata documents ([`OAUTH_CLIENT_HOSTS`]).
-    pub oauth_client_hosts: Vec<String>,
+    /// The hosts OAuth client metadata documents are restricted to ([`OAUTH_CLIENT_HOSTS`]);
+    /// `None` (the default) for any public host.
+    pub oauth_client_hosts: Option<Vec<String>>,
     /// The pinned OAuth client ids ([`OAUTH_CLIENT_IDS`]); when set, the only clients.
     pub oauth_client_ids: Option<Vec<String>>,
     pub bootstrap: Option<Bootstrap>,
@@ -642,9 +642,9 @@ impl Config {
             ));
         }
 
-        let oauth_client_hosts = parse_oauth_client_hosts(
-            get(OAUTH_CLIENT_HOSTS).unwrap_or(DEFAULT_OAUTH_CLIENT_HOSTS),
-        )?;
+        let oauth_client_hosts = get(OAUTH_CLIENT_HOSTS)
+            .map(parse_oauth_client_hosts)
+            .transpose()?;
         let oauth_client_ids = get(OAUTH_CLIENT_IDS)
             .map(parse_oauth_client_ids)
             .transpose()?;
@@ -1222,7 +1222,7 @@ fn parse_oauth_client_ids(raw: &str) -> Result<Vec<String>, ConfigError> {
     Ok(ids)
 }
 
-/// The trusted client-document hosts of [`OAUTH_CLIENT_HOSTS`]: comma-separated public host
+/// The client-document hosts of [`OAUTH_CLIENT_HOSTS`], when set: comma-separated public host
 /// names, lower-cased, at least one (no scheme, port, path, user or IP address; a name only a
 /// private network resolves is refused too).
 fn parse_oauth_client_hosts(raw: &str) -> Result<Vec<String>, ConfigError> {
@@ -2158,6 +2158,16 @@ mod tests {
                 "https://claude.ai/oauth/claude-code-client-metadata"
             ]
         );
+        // Any client's id can be pinned, not only Claude's.
+        let config = Config::from_map(&with(&[(
+            OAUTH_CLIENT_IDS,
+            "https://chatgpt.com/oauth/codex/client.json",
+        )]))
+        .unwrap();
+        assert_eq!(
+            config.oauth_client_ids.unwrap(),
+            ["https://chatgpt.com/oauth/codex/client.json"]
+        );
         for bad in [
             "http://claude.ai/oauth/x",
             "https://u@claude.ai/oauth/x",
@@ -2177,12 +2187,25 @@ mod tests {
     }
 
     #[test]
-    fn oauth_client_hosts_default_to_claude_and_take_public_names_only() {
+    fn oauth_clients_are_open_by_default() {
         let config = Config::from_map(&with(&[])).unwrap();
-        assert_eq!(config.oauth_client_hosts, ["claude.ai"]);
+        assert_eq!(config.oauth_client_hosts, None);
+        assert_eq!(config.oauth_client_ids, None);
+        // Blank counts as unset, as in the shipped example file.
+        let config =
+            Config::from_map(&with(&[(OAUTH_CLIENT_HOSTS, " "), (OAUTH_CLIENT_IDS, "")])).unwrap();
+        assert_eq!(config.oauth_client_hosts, None);
+        assert_eq!(config.oauth_client_ids, None);
+    }
+
+    #[test]
+    fn oauth_client_hosts_restrict_to_public_names_only() {
         let config =
             Config::from_map(&with(&[(OAUTH_CLIENT_HOSTS, " Claude.ai , example.com ")])).unwrap();
-        assert_eq!(config.oauth_client_hosts, ["claude.ai", "example.com"]);
+        assert_eq!(
+            config.oauth_client_hosts.unwrap(),
+            ["claude.ai", "example.com"]
+        );
         for bad in [
             "localhost",
             "127.0.0.1",

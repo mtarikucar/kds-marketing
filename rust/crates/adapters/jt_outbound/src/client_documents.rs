@@ -1,11 +1,14 @@
 //! Client ID Metadata Documents for the MCP endpoint's OAuth server (`jt_app::usecases::mcp_oauth`):
 //! [`EgressClientDocuments`], the `ClientDocuments` port over an egress client of its own.
 //!
-//! That client's fixed tier holds only the hosts the operator trusts to serve client documents
-//! (`JEETA_OAUTH_CLIENT_HOSTS`, `claude.ai` by default; or the hosts of the pinned client ids of
-//! `JEETA_OAUTH_CLIENT_IDS`, and then nothing but those exact URLs is fetched), under the scope
-//! [`CLIENT_DOCUMENT_SCOPE`]; no connector's allowlist changes, and no client document can be
-//! fetched from anywhere else.
+//! By default ([`EgressClientDocuments::open`]) a document may live on any public host name: the
+//! fetch goes out under [`EgressScope::PublicDocument`] (`https`, a public host name, the default
+//! port; no IP literal), so any MCP client that publishes its document the standard way can sign
+//! in, and no client needs an entry of its own. The operator may restrict that
+//! ([`EgressClientDocuments::new`]): to the hosts of `JEETA_OAUTH_CLIENT_HOSTS`, or to the pinned
+//! client ids of `JEETA_OAUTH_CLIENT_IDS` (their hosts, and then nothing but those exact URLs),
+//! held in this client's fixed tier under the scope [`CLIENT_DOCUMENT_SCOPE`]. Either way no
+//! connector's allowlist changes, and no other scope reaches a client document's host.
 //! Every fetch goes through the egress client's rules (https only, the DNS guard dropping every
 //! address that is not public, redirects never followed) and then this module's:
 //!
@@ -32,7 +35,7 @@ use crate::allowlist::AllowedHost;
 use crate::client::{Egress, EgressError, EgressScope};
 use crate::public_host::validate_public_host;
 
-/// The egress scope client documents are fetched under.
+/// The egress scope client documents are fetched under when the operator restricts their hosts.
 pub const CLIENT_DOCUMENT_SCOPE: &str = "oauth_client_document";
 /// The most bytes of a client document read.
 pub const MAX_DOCUMENT_BYTES: usize = 16 * 1024;
@@ -41,9 +44,12 @@ pub const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
 /// The most fetches that reach out in a minute.
 pub const FETCHES_PER_MINUTE: u32 = 30;
 
-/// The `ClientDocuments` port over an egress client that reaches only the trusted hosts.
+/// The `ClientDocuments` port over an egress client that reaches only public hosts (or, when the
+/// operator restricts them, only the trusted ones).
 pub struct EgressClientDocuments {
     egress: Egress,
+    /// [`EgressScope::PublicDocument`], or the restricted [`CLIENT_DOCUMENT_SCOPE`].
+    scope: EgressScope,
     /// When set, the only URLs ever fetched.
     exact: Option<Vec<String>>,
     window: Mutex<(Instant, u32)>,
@@ -68,7 +74,14 @@ pub enum TrustedHostsError {
 }
 
 impl EgressClientDocuments {
-    /// The fetcher over a new egress client whose only reachable hosts are `hosts`, each a
+    /// The fetcher of the open default: a document on any public host name, `https` on the
+    /// default port, under [`EgressScope::PublicDocument`]; the egress client it uses has an
+    /// empty fixed tier, so it reaches nothing a connector does.
+    pub fn open() -> EgressClientDocuments {
+        EgressClientDocuments::with_egress(Egress::new(&[])).any_public_host()
+    }
+
+    /// The restricted fetcher over a new egress client whose only reachable hosts are `hosts`, each a
     /// public host name (no port, no IP literal), under [`CLIENT_DOCUMENT_SCOPE`]; or, with
     /// `exact` client ids, the hosts of those and nothing but those URLs. The allowlist lives for
     /// the whole process (it is built once, at start-up).
@@ -123,9 +136,17 @@ impl EgressClientDocuments {
     pub fn with_egress(egress: Egress) -> EgressClientDocuments {
         EgressClientDocuments {
             egress,
+            scope: EgressScope::Connector(CLIENT_DOCUMENT_SCOPE),
             exact: None,
             window: Mutex::new((Instant::now(), 0)),
         }
+    }
+
+    /// The same fetcher reaching any public host name under [`EgressScope::PublicDocument`]
+    /// instead of its fixed tier (a test build also lets it reach this machine).
+    pub fn any_public_host(mut self) -> EgressClientDocuments {
+        self.scope = EgressScope::PublicDocument;
+        self
     }
 
     /// The same fetcher fetching nothing but these exact URLs: for tests.
@@ -158,10 +179,7 @@ impl ClientDocuments for EgressClientDocuments {
         {
             return Err(ClientDocumentError::NotTrusted);
         }
-        if !self
-            .egress
-            .permits(EgressScope::Connector(CLIENT_DOCUMENT_SCOPE), url)
-        {
+        if !self.egress.permits(self.scope, url) {
             return Err(ClientDocumentError::NotTrusted);
         }
         // A refresh of a document already held as valid does not spend the shared budget: it is
@@ -176,7 +194,7 @@ impl ClientDocuments for EgressClientDocuments {
                 .prepare(Method::GET, url.clone())
                 .header(header::ACCEPT, "application/json")
                 .timeout(FETCH_TIMEOUT)
-                .send(EgressScope::Connector(CLIENT_DOCUMENT_SCOPE))
+                .send(self.scope)
                 .await
                 .map_err(|err| match err {
                     EgressError::HostNotAllowed { .. } | EgressError::NotPublic { .. } => {
@@ -319,6 +337,60 @@ mod tests {
             );
         }
         assert_eq!(docs.window.lock().unwrap().1, 0);
+    }
+
+    #[tokio::test]
+    async fn the_open_fetcher_reaches_a_document_on_any_public_host_and_keeps_every_limit() {
+        let addr = serve(app()).await;
+        // This test build lets the open scope reach this machine, standing in for a public host.
+        let docs = EgressClientDocuments::with_egress(Egress::new(&[])).any_public_host();
+        let at = |path: &str| Url::parse(&format!("http://{addr}{path}")).unwrap();
+        assert_eq!(
+            docs.fetch(&at("/doc"), false).await.unwrap(),
+            br#"{"client_id":"x"}"#
+        );
+        assert_eq!(
+            docs.fetch(&at("/big"), false).await,
+            Err(ClientDocumentError::TooLarge)
+        );
+        assert_eq!(
+            docs.fetch(&at("/moved"), false).await,
+            Err(ClientDocumentError::Redirected)
+        );
+        *docs.window.lock().unwrap() = (Instant::now(), FETCHES_PER_MINUTE);
+        assert_eq!(
+            docs.fetch(&at("/doc"), false).await,
+            Err(ClientDocumentError::RateLimited)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_open_fetcher_never_reaches_an_address_a_port_or_a_private_name() {
+        let docs = EgressClientDocuments::open();
+        for refused in [
+            "http://chatgpt.com/oauth/codex/client.json",
+            "https://chatgpt.com:8443/oauth/codex/client.json",
+            "https://93.184.216.34/client.json",
+            "https://10.0.0.1/client.json",
+            "https://127.0.0.2/client.json",
+            "https://169.254.169.254/latest/meta-data",
+            "https://[::2]/client.json",
+            "https://intranet/client.json",
+            "https://x.internal/client.json",
+            "https://printer.local/client.json",
+        ] {
+            assert_eq!(
+                docs.fetch(&Url::parse(refused).unwrap(), false).await,
+                Err(ClientDocumentError::NotTrusted),
+                "{refused}"
+            );
+        }
+        // Nothing refused spent the budget.
+        assert_eq!(docs.window.lock().unwrap().1, 0);
+        assert!(docs.egress.permits(
+            docs.scope,
+            &Url::parse("https://chatgpt.com/oauth/codex/client.json").unwrap()
+        ));
     }
 
     #[tokio::test]

@@ -22,13 +22,18 @@
 //! (the Agents page's "revoke"), removing the approver or demoting them takes effect at the next
 //! request. Revoking the grant deletes its codes and tokens.
 //!
-//! **Client identity.** `client_id` is the HTTPS URL of a Client ID Metadata Document. The
-//! operator either pins the exact client ids ([`ClientTrust::Ids`], `JEETA_OAUTH_CLIENT_IDS`) or
-//! trusts hosts ([`ClientTrust::Hosts`], `JEETA_OAUTH_CLIENT_HOSTS`, `claude.ai` by default); only
-//! whoever controls such a host can serve a document there. The document must claim that very URL
-//! as its `client_id`, use no client authentication, and declare only redirect URIs that are
-//! `https` on its own host or loopback (`http://localhost/…`, `http://127.0.0.1/…`,
-//! `http://[::1]/…`); one declaring anything else is refused whole. Fetched documents are cached
+//! **Client identity.** `client_id` is the HTTPS URL of a Client ID Metadata Document. By default
+//! ([`ClientTrust::Any`]) any MCP client may ask, whoever made it (Claude, Codex, Cursor…): its
+//! document may live on any public host name, and no client needs code or configuration of its
+//! own. What the client is, is then its host: only whoever controls a host can serve a document
+//! there, and the consent page shows that host next to the name the document claims, so a
+//! document calling itself "Claude" on `evil.example` shows `evil.example`. The operator may
+//! restrict who asks, by pinning the exact client ids ([`ClientTrust::Ids`],
+//! `JEETA_OAUTH_CLIENT_IDS`) or by trusting hosts ([`ClientTrust::Hosts`],
+//! `JEETA_OAUTH_CLIENT_HOSTS`). The document must claim that very URL as its `client_id`, use no
+//! client authentication, and declare only redirect URIs that are `https` on its own host or
+//! loopback (`http://localhost/…`, `http://127.0.0.1/…`, `http://[::1]/…`, any port at request
+//! time); one declaring anything else is refused whole. Fetched documents are cached
 //! ([`OAuthServer`]): a valid one for [`DOCUMENT_FRESH`], and kept as a fallback for
 //! [`DOCUMENT_STALE_MAX`] when a refresh cannot reach its host; a refusal for [`REFUSAL_FOR`], in
 //! a space of its own that never evicts a valid document.
@@ -195,9 +200,14 @@ pub fn grantable() -> BTreeSet<Permission> {
 // The server's configuration, documents and client cache
 // ---------------------------------------------------------------------------------------------
 
-/// Which clients the operator trusts.
+/// Which clients may ask.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientTrust {
+    /// Any client whose document is at an `https` URL on a public host name, the default port and
+    /// a path of its own (the default, when the operator sets neither variable below). That the
+    /// host is public (no IP literal, no private name, no address that is not public) is the
+    /// fetcher's to enforce (`jt_outbound::EgressClientDocuments::open`).
+    Any,
     /// Exactly these `client_id` URLs (`JEETA_OAUTH_CLIENT_IDS`); nothing else is ever fetched.
     Ids(Vec<String>),
     /// Any document URL on these hosts, compared in lower case (`JEETA_OAUTH_CLIENT_HOSTS`).
@@ -344,8 +354,8 @@ impl OAuthServer {
     }
 
     /// `client_id` as a URL this server may fetch a document from: with pinned ids, one of them
-    /// exactly; else `https`, a trusted host, the default port, a path, and no user information,
-    /// query or fragment.
+    /// exactly; else `https`, a host name (a trusted one when the hosts are restricted), the
+    /// default port, a path, and no user information, query or fragment.
     pub fn client_url(&self, client_id: &str) -> Result<Url, &'static str> {
         if client_id.len() > FIELD_MAX {
             return Err("client_id is too long");
@@ -373,16 +383,15 @@ impl OAuthServer {
         let Some(url::Host::Domain(host)) = url.host() else {
             return Err("client_id must name a host");
         };
-        let ClientTrust::Hosts(hosts) = &self.trust else {
-            return Err("client_id is not a trusted client");
-        };
-        if !hosts.iter().any(|trusted| trusted == host) {
-            return Err("client_id is not served by a trusted host");
+        match &self.trust {
+            ClientTrust::Any => Ok(url),
+            ClientTrust::Hosts(hosts) if hosts.iter().any(|trusted| trusted == host) => Ok(url),
+            ClientTrust::Hosts(_) => Err("client_id is not served by a trusted host"),
+            ClientTrust::Ids(_) => Err("client_id is not a trusted client"),
         }
-        Ok(url)
     }
 
-    /// The client document of `client_id` (already a trusted [`OAuthServer::client_url`]) at
+    /// The client document of `client_id` (already an accepted [`OAuthServer::client_url`]) at
     /// `now`: from the cache when it is fresh (or refused lately), else fetched. Refreshing a
     /// document held as valid does not spend the fetcher's shared budget. A fetch that cannot
     /// reach the host (unavailable, the budget spent, a server error) falls back to the last valid
@@ -942,7 +951,8 @@ pub struct ConsentClient {
     pub id: String,
     /// The name its document gives (anyone can claim any name).
     pub name: String,
-    /// The host serving the document, which the operator trusts: what vouches for the name.
+    /// The host serving the document (the `client_id`'s host): who is really asking, which only
+    /// whoever controls that host can be, whatever the name says.
     pub host: String,
 }
 
@@ -1991,6 +2001,75 @@ mod tests {
         ] {
             assert!(s.client_url(bad).is_err(), "{bad}");
         }
+    }
+
+    /// OpenAI Codex's document, verbatim: a client no line of this server names.
+    const CODEX: &str = "https://chatgpt.com/oauth/codex/client.json";
+    const CODEX_DOC: &str = r#"{"client_id":"https://chatgpt.com/oauth/codex/client.json","client_uri":"https://chatgpt.com/codex","application_type":"native","redirect_uris":["http://127.0.0.1/callback","http://localhost/callback"],"token_endpoint_auth_method":"none","token_endpoint_auth_methods_supported":["none"],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"client_name":"Codex","logo_uri":"https://persistent.oaistatic.com/sonic/misc/openai-logo.png"}"#;
+
+    #[test]
+    fn by_default_a_document_url_on_any_host_name_is_a_client_id() {
+        let s = server_with(ClientTrust::Any, Arc::new(Script::default()));
+        for good in [
+            CODEX,
+            CLAUDE,
+            ID,
+            "https://cursor.example/oauth/client.json",
+        ] {
+            assert_eq!(s.client_url(good).unwrap().as_str(), good);
+        }
+        // Every other rule of a client id still holds.
+        for bad in [
+            "http://chatgpt.com/oauth/codex/client.json",
+            "https://chatgpt.com/",
+            "https://chatgpt.com",
+            "https://user@chatgpt.com/x",
+            "https://chatgpt.com/x?y=1",
+            "https://chatgpt.com/x#f",
+            "https://chatgpt.com:8443/x",
+            "https://1.2.3.4/x",
+            "https://[2606:4700:4700::1111]/x",
+            "not a url",
+        ] {
+            assert!(s.client_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn codex_s_real_document_is_a_client_on_any_loopback_port() {
+        let codex = ClientDocument::parse(CODEX_DOC.as_bytes(), CODEX).unwrap();
+        assert_eq!(codex.client_name, "Codex");
+        assert!(codex.allows("http://127.0.0.1:53682/callback"));
+        assert!(codex.allows("http://127.0.0.1:1455/callback"));
+        assert!(codex.allows("http://localhost:39011/callback"));
+        for bad in [
+            "http://127.0.0.1:53682/other",
+            "http://[::1]:53682/callback",
+            "https://chatgpt.com/callback",
+            "http://evil.example:53682/callback",
+        ] {
+            assert!(!codex.allows(bad), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn by_default_a_client_on_its_own_host_is_shown_by_that_host_whatever_it_is_called() {
+        let script = Arc::new(Script::default());
+        let s = server_with(ClientTrust::Any, script.clone());
+        let fake = "https://evil.example/claude.json";
+        script.set(
+            fake,
+            Ok(br#"{"client_id":"https://evil.example/claude.json","client_name":"Claude","redirect_uris":["https://evil.example/cb","http://127.0.0.1/cb"]}"#.to_vec()),
+        );
+        let url = s.client_url(fake).unwrap();
+        let doc = s.document(fake, &url, at(0)).await.unwrap();
+        assert_eq!(doc.client_name, "Claude");
+        assert_eq!(host_of(&doc.client_id), "evil.example");
+        // It can still send codes nowhere but its own host and loopback.
+        assert!(!doc.allows("https://claude.ai/api/mcp/auth_callback"));
+        // A document claiming another client's URL is refused.
+        script.set(fake, Ok(CLAUDE_DOC.as_bytes().to_vec()));
+        assert!(s.document(fake, &url, at(10)).await.is_err());
     }
 
     #[test]

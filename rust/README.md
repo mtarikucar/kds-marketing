@@ -199,8 +199,8 @@ hiçbir günlük satırında görünmez.
 | `JEETA_PANEL_DIR` | — | Derlenmiş panelin dizini; göreli bir yol **çalışılan dizine** göredir: `rust/` içinden (`make dev`) `panel/dist`, depo kökünden `rust/panel/dist`. Yoksa yalnızca API ve MCP sunulur. `index.html` bulunmazsa açılış günlüğü bunu söyler |
 | `JEETA_COOKIE_SECURE` | `true` | Oturum çerezlerinde `Secure`. Yalnızca düz `http://localhost` için `false` |
 | `JEETA_ALLOWED_HOSTS` | — | MCP uç noktasının `Host` başlığında kabul ettiği genel adlar, virgülle: `jeeta.example.com,jeeta.example.com:8443`. Döngü (loopback) adları her zaman kabul edilir. `JEETA_BIND` döngü adresi değilse zorunludur |
-| `JEETA_OAUTH_CLIENT_HOSTS` | `claude.ai` | MCP uç noktasının OAuth sunucusunda istemci kimlik belgelerini (Client ID Metadata Document) sunmasına güvenilen genel alan adları, virgülle (port, yol, IP yok). Bir istemci yalnızca bunlardan birindeki `https` adresli belgesiyle kabul edilir; belgeler yalnız bu adlara ulaşan ayrı bir çıkış istemcisiyle çekilir. OAuth, `JEETA_PUBLIC_BASE_URL` doluyken açıktır (bkz. [Claude bağlayıcısı](#claude-bağlayıcısı-oauth)) |
-| `JEETA_OAUTH_CLIENT_IDS` | — | İsteğe bağlı: OAuth istemcilerinin tam `client_id` adresleri, virgülle (`https`, kullanıcı bilgisi, port, sorgu, parça yok). Doluysa yalnız bunlar istemcidir, başka hiçbir adres çekilmez ve `JEETA_OAUTH_CLIENT_HOSTS` kullanılmaz. Üretimde gerçek bağlantı kurulduktan sonra sabitlenmeli (ör. `https://claude.ai/oauth/mcp-oauth-client-metadata,https://claude.ai/oauth/claude-code-client-metadata`) |
+| `JEETA_OAUTH_CLIENT_HOSTS` | — | İsteğe bağlı kısıtlama: MCP uç noktasının OAuth istemcilerinin kimlik belgelerini (Client ID Metadata Document) sunabilecek genel alan adları, virgülle (port, yol, IP yok). Boşken (varsayılan) belgesi genel bir alan adında `https` adreste duran her MCP istemcisi (Claude, Codex, Cursor…) bağlanabilir; doluysa yalnız bu adlardaki belgeler kabul edilir ve yalnız bu adlara gidilir. OAuth, `JEETA_PUBLIC_BASE_URL` doluyken açıktır (bkz. [Claude bağlayıcısı](#claude-bağlayıcısı-oauth)) |
+| `JEETA_OAUTH_CLIENT_IDS` | — | İsteğe bağlı, daha dar kısıtlama: OAuth istemcilerinin tam `client_id` adresleri, virgülle (`https`, kullanıcı bilgisi, port, sorgu, parça yok). Doluysa yalnız bunlar istemcidir, başka hiçbir adres çekilmez ve `JEETA_OAUTH_CLIENT_HOSTS` kullanılmaz (ör. `https://claude.ai/oauth/mcp-oauth-client-metadata`) |
 | `JEETA_PLATFORM_BOOTSTRAP_EMAIL` | — | İlk platform operatörünün e-postası; parolayla birlikte verilir |
 | `JEETA_PLATFORM_BOOTSTRAP_PASSWORD` | — | İlk platform operatörünün parolası (en az 12 karakter); e-postayla birlikte verilir |
 | `JEETA_STDIO_API_KEY` | — | `jeeta mcp-stdio` kipinin kullandığı API anahtarı (`jt_live_…`) |
@@ -364,8 +364,9 @@ bağlayıcısı" olarak görünür; **Erişimi kes** onu da keser.
   `/mcp` `401` ile `WWW-Authenticate: Bearer resource_metadata="…"` döner. Uç noktalar
   `GET /oauth/authorize` ve `POST /oauth/token`. `/.well-known/*`, `/oauth/authorize`, `/oauth/token`
   ve `/mcp*` hiçbir zaman panelin sayfasına düşmez.
-- İstemci kimliği CIMD'dir (`client_id` bir `https` adresi: `JEETA_OAUTH_CLIENT_IDS` doluysa yalnız
-  oradakiler, değilse `JEETA_OAUTH_CLIENT_HOSTS`'taki adlardan); belge yalnız kendi adresindeki `https`
+- İstemci kimliği CIMD'dir (`client_id` genel bir alan adında yollu bir `https` adresi; varsayılan
+  olarak her istemci, `JEETA_OAUTH_CLIENT_IDS` doluysa yalnız oradakiler, `JEETA_OAUTH_CLIENT_HOSTS`
+  doluysa yalnız oradaki adlardan; onay sayfası istemcinin doğrulanmış alan adını gösterir); belge yalnız kendi adresindeki `https`
   ya da loopback yönlendirmeler bildirebilir. PKCE yalnız S256; `resource` yoksa düz `/mcp` sayılır, başka
   bir adres `invalid_target`; kod tek kullanımlık (60 sn), erişim tokenı 1 saat, yenileme tokenı 30 gün
   ve her kullanımda yenilenir (onaydan en çok 1 yıl). Kullanılmış bir kod bütün bağlantıyı iptal eder;
