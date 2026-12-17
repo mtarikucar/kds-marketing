@@ -106,15 +106,16 @@ export function CapabilitiesPage() {
     .filter((item) => {
       if (status === 'attention' && !needsCapabilityAttention(item, healthOf(item.capability.id))) return false;
       if (status === 'verified' && item.effective_status !== 'verified') return false;
-      if (status === 'retired' ? item.effective_status !== 'retired' : status !== 'all' && item.effective_status === 'retired') return false;
+      // A removed connection is gone from the list; the status filter still shows them.
+      if (status === 'retired' ? item.effective_status !== 'retired' : item.effective_status === 'retired') return false;
       return !needle || [item.capability.name, item.capability.external_id ?? '', item.capability.key_detail ?? '', item.capability.description ?? '', kindLabel(t, item.capability.kind_key)]
         .some((value) => value.toLocaleLowerCase(i18n.language).includes(needle));
     });
   const pageCount = Math.max(1, Math.ceil(items.length / PER_PAGE));
   const activePage = Math.min(page, pageCount);
   const visibleItems = items.slice((activePage - 1) * PER_PAGE, activePage * PER_PAGE);
-  const firstConnection = listed.isSuccess && listed.data.length === 0;
-  const hasMailbox = !!listed.data?.some((c) => c.capability.kind_key === 'mailbox') && can(session.data, 'inbox.work');
+  const firstConnection = listed.isSuccess && listed.data.every((c) => c.effective_status === 'retired');
+  const hasMailbox = !!listed.data?.some((c) => c.capability.kind_key === 'mailbox' && c.effective_status !== 'retired') && can(session.data, 'inbox.work');
   const filtered = goal !== 'all' || status !== 'all' || moduleFilter !== 'all' || !!search;
   const select = 'h-10 min-w-0 rounded-md border border-input bg-surface px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
   const goalLabel = (value: CapabilityGoal) => value === 'custom' ? copy('customGoal') : value === 'all' ? copy('allAbilities') : t(`capabilities.workbench.goals.${value}.label`);

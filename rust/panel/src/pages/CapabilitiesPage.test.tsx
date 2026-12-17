@@ -82,8 +82,19 @@ describe('CapabilitiesPage', () => {
     expect(row('Kampanya hattı')).toHaveTextContent(tr.connections.standing.ok);
     expect(row('Atölye Instagram')).toHaveTextContent(tr.connections.standing.pending);
     expect(row('Atölye sayfası')).toHaveTextContent(tr.connections.standing.attention);
-    expect(row('Eski hat')).toHaveTextContent(tr.connections.standing.retired);
+    expect(row('Eski hat')).toBeNull();
     expect(screen.getByRole('button', { name: tr.connections.new })).toBeInTheDocument();
+  });
+
+  it('keeps a removed connection out of the list until it is asked for', async () => {
+    const user = userEvent.setup();
+    mockFetch(withConnectors);
+    renderAt('/capabilities');
+    await waitFor(() => expect(row('Kampanya hattı')).toBeInTheDocument());
+    expect(row('Eski hat')).toBeNull();
+    await user.selectOptions(screen.getByRole('combobox', { name: tr.capabilities.workbench.statusLabel }), 'retired');
+    expect(row('Eski hat')).toHaveTextContent(tr.connections.standing.retired);
+    expect(row('Kampanya hattı')).toBeNull();
   });
 
   it('opens a row as the connection itself, and the address keeps it', async () => {
