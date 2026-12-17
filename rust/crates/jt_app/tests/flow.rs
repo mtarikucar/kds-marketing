@@ -531,6 +531,7 @@ async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_i
         to: to.into(),
         connected,
         kind: kind.map(str::to_owned),
+        seat: false,
     };
     let note = flow::emit(&w.deps, &w.owner, emit_input("notes", "brief", "day-1"))
         .await
@@ -683,6 +684,7 @@ async fn a_person_links_a_source_to_any_module_and_takes_it_off() {
         to: to.into(),
         connected,
         kind: None,
+        seat: false,
     };
     let feeds = |g: &flow::GraphOut| {
         let s = g
@@ -727,7 +729,8 @@ fn an_agents_tool_names_the_module_it_works() {
         ("jeeta.social.version_schedule", Some("social")),
         ("jeeta.studio.post_requests", Some("ideas")),
         ("jeeta.studio.post_render", Some("content")),
-        ("jeeta.strategy.note_file", Some("strategy")),
+        ("jeeta.strategy.note_file", None),
+        ("jeeta.strategy.frame_apply", Some("strategy")),
         ("jeeta.prospects.create", Some("prospects")),
         ("jeeta.research.tasks_claim", Some("prospects")),
         ("jeeta.work.checkin", None),

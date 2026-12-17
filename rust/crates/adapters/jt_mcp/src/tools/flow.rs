@@ -107,8 +107,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           builtin_path) or put one on (connected true: a link taken off comes \
                           back; between modules that share no kind, kind names what it carries \
                           and is added to the declaration of the workspace's own module at one \
-                          end; two builtin modules are refused, reason builtin_kinds). Answers \
-                          the map as flow.graph does. [risk: WRITE]",
+                          end; two builtin modules are refused, reason builtin_kinds). From \
+                          src:<capability id> attaches a source to the module (or, with seat \
+                          true, puts it in the module's worker place); from agent:<key id> \
+                          seats an agent there, so the module's work is its. Answers the map as \
+                          flow.graph does. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: wire_schema,
             run: wire,
@@ -264,10 +267,12 @@ fn wire_schema() -> Schema {
     json_schema!({
         "type": "object",
         "properties": {
-            "from": module_id(),
+            "from": { "type": "string", "minLength": 2, "maxLength": 100,
+                       "description": "a module id, src:<capability id> (a source) or agent:<key id> (an agent)" },
             "to": module_id(),
             "connected": { "type": "boolean" },
             "kind": { "type": "string", "description": KINDS },
+            "seat": { "type": "boolean", "description": "with from src:<id>: put the source in the module's worker place instead of attaching it" },
         },
         "required": ["from", "to", "connected"],
         "additionalProperties": false,

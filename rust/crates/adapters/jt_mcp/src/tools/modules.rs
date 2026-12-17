@@ -148,6 +148,7 @@ fn update<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
                             .into_iter()
                             .map(CapabilityId)
                             .collect(),
+                        seat: Vec::new(),
                     },
                     revision: a.revision,
                 },

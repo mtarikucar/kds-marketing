@@ -175,6 +175,9 @@ pub struct Node {
     pub produces: Vec<String>,
     /// Agents assigned to it (none: any agent that holds the permissions may work it).
     pub agents: usize,
+    /// Who sits in its worker place (`usecases::seats`): `agent:<key id>` or
+    /// `src:<capability id>`; empty when nobody does.
+    pub seat: Vec<String>,
     /// Whether the capabilities its requirements name are connected.
     pub ready: bool,
     /// The pending work items that are this module's to do (`work.pending`, as the caller sees
@@ -305,6 +308,8 @@ pub struct Source {
     /// Those of `feeds` a person linked it to on the map (`flow.wire` from `src:<id>`), which a
     /// person may take off again; the rest follow from the modules' requirements and runners.
     pub linked: Vec<String>,
+    /// The installed modules whose worker place it sits in (`usecases::seats`).
+    pub seats: Vec<String>,
 }
 
 /// What works the modules without being a connected account: an agent that calls in with an API
@@ -326,6 +331,9 @@ pub struct Worker {
     pub calls: u64,
     /// The installed modules it worked in that time, or is assigned to.
     pub feeds: Vec<String>,
+    /// The installed modules whose worker place it sits in (`usecases::seats`): a person put it
+    /// there on the map.
+    pub seats: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -335,46 +343,12 @@ pub enum WorkerKind {
     Model,
 }
 
-/// The module whose work an agent's tool does, by the tool's area (`jeeta.<area>.<verb>`; an MCP
-/// client may show it as `jeeta_<area>_<verb>`). Tools that serve no one module (check-in, the
-/// ledger, the agent's own identity, connections) answer `None`.
+/// The module whose work an agent's tool does, as the modules declare their tools
+/// (`usecases::seats::MODULE_TOOLS`; an MCP client may show `jeeta.<area>.<verb>` as
+/// `jeeta_<area>_<verb>`). Tools every agent shares (check-in, its identity, the knowledge base)
+/// and the workspace's own (keys, the ledger, connections) answer `None`.
 pub fn tool_module(tool: &str) -> Option<&'static str> {
-    let t = tool
-        .strip_prefix("jeeta.")
-        .or_else(|| tool.strip_prefix("jeeta_"))
-        .unwrap_or(tool);
-    let cut = t.find(['.', '_']).unwrap_or(t.len());
-    let (area, rest) = (&t[..cut], t.get(cut + 1..).unwrap_or(""));
-    Some(match area {
-        "strategy" => modules::STRATEGY,
-        "content" => modules::CONTENT,
-        "social" => modules::SOCIAL,
-        "ads" | "budget" => modules::ADS,
-        "prospects" | "research" => "prospects",
-        "inbox" => "inbox",
-        "outreach" => "outreach",
-        "calls" => "calls",
-        "design" => modules::DESIGN,
-        "studio" => {
-            let starts = |p: &[&str]| p.iter().any(|x| rest.starts_with(x));
-            if starts(&["material", "file", "olay", "shoot"]) {
-                modules::MATERIALS
-            } else if starts(&["calendar", "slot", "piece", "pending", "approve", "brake"]) {
-                modules::SOCIAL
-            } else if starts(&["posts_propose", "post_requests", "trend", "hypothesis"]) {
-                modules::IDEAS
-            } else if starts(&["learned", "weekly", "judgment"]) {
-                modules::RESULTS
-            } else if starts(&["adset", "budget"]) {
-                modules::ADS
-            } else if starts(&["project", "post_render", "post_templates", "posts_list"]) {
-                modules::CONTENT
-            } else {
-                return None;
-            }
-        }
-        _ => return None,
-    })
+    super::seats::modules_of_tool(tool).first().copied()
 }
 
 /// An unmet requirement of an installed module: any one of `kinds` connected meets it.
@@ -631,7 +605,8 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                 required: m.required,
                 consumes: m.blueprint.consumes.clone(),
                 produces: m.blueprint.produces.clone(),
-                agents: m.config.agent_ids.len(),
+                agents: m.config.agent_ids.len() + m.config.seat.len(),
+                seat: m.config.seat.clone(),
                 ready: listed.availability.get(id).is_none_or(|a| a.ready),
                 work: if builtin.contains(id) {
                     work.get(id).copied().unwrap_or(0)
@@ -722,6 +697,15 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
             status: c.status,
             feeds,
             linked,
+            seats: installed
+                .iter()
+                .filter(|m| {
+                    m.config
+                        .seat
+                        .contains(&format!("{}{}", super::seats::SOURCE_PREFIX, c.id.0))
+                })
+                .map(|m| m.blueprint.id.clone())
+                .collect(),
         });
     }
     let mut wants = Vec::new();
@@ -738,7 +722,15 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
             }
         }
     }
-    let workers = workers(deps, &installed, &tool_calls, &connections, &wakes, &keys);
+    let workers = workers(
+        deps,
+        &installed,
+        &tool_calls,
+        &connections,
+        &wakes,
+        &keys,
+        since,
+    );
     Ok(GraphOut {
         kinds: KINDS,
         nodes,
@@ -844,15 +836,18 @@ fn installed<'a>(r: &'a Registry, id: &str) -> Result<&'a WorkspaceModule, AppEr
     Ok(m)
 }
 
-/// An agent works a module only when it is assigned to it, or when none is.
-pub(crate) fn assigned(m: &WorkspaceModule, ctx: &Ctx) -> Result<(), AppError> {
+/// An agent works a module only when it sits on it, or when nobody does (`usecases::seats`);
+/// `key` is the key behind the caller's connection.
+pub(crate) fn assigned(
+    m: &WorkspaceModule,
+    ctx: &Ctx,
+    key: Option<jt_tenancy::ApiKeyId>,
+) -> Result<(), AppError> {
     match ctx.agent_connection_id {
-        Some(a) if !m.config.agent_ids.is_empty() && !m.config.agent_ids.contains(&a) => {
-            Err(AppError {
-                details: json!({"reason":"module_not_assigned","module":m.blueprint.id}),
-                ..AppError::forbidden("this agent is not assigned to the module")
-            })
-        }
+        Some(a) if !super::seats::works(m, a, key) => Err(AppError {
+            details: json!({"reason":"module_not_assigned","module":m.blueprint.id}),
+            ..AppError::forbidden("this agent is not assigned to the module")
+        }),
         _ => Ok(()),
     }
 }
@@ -1014,8 +1009,9 @@ pub async fn emit(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, A
     }
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let key = super::seats::key_of(repos.as_mut(), ctx).await?;
     let m = installed(&r, &input.module_id)?;
-    assigned(m, ctx)?;
+    assigned(m, ctx, key)?;
     if !m.blueprint.produces.contains(&input.kind) {
         return Err(AppError::validation(
             "the module does not produce this kind",
@@ -1121,8 +1117,9 @@ pub async fn ack(deps: &Deps, ctx: &Ctx, input: AckInput) -> Result<AckOut, AppE
     }
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let key = super::seats::key_of(repos.as_mut(), ctx).await?;
     let m = installed(&r, &input.module_id)?;
-    assigned(m, ctx)?;
+    assigned(m, ctx, key)?;
     let (mut marked, mut already) = (0, 0);
     for id in &ids {
         let rec = repos
@@ -1379,6 +1376,10 @@ pub struct WireInput {
     /// makes (into a workspace's own consumer) or one the consumer takes (from its own producer).
     #[serde(default)]
     pub kind: Option<String>,
+    /// Puts `from` in the module's worker place (or takes it out) rather than attaching it as a
+    /// source: `from` is `src:<capability id>`. A link from `agent:<key id>` is always a seat.
+    #[serde(default)]
+    pub seat: bool,
 }
 
 fn wire_refused(reason: &str, message: &str) -> AppError {
@@ -1393,6 +1394,9 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
     ctx.require(Permission::CapabilitiesManage)?;
     if input.from == input.to {
         return Err(wire_refused("same_module", "a module does not feed itself"));
+    }
+    if input.from.starts_with(super::seats::AGENT_PREFIX) || input.seat {
+        return wire_seat(deps, ctx, &input).await;
     }
     if let Some(source) = input.from.strip_prefix("src:") {
         return wire_source(deps, ctx, source, &input).await;
@@ -1599,6 +1603,74 @@ async fn wire_source(
     graph(deps, ctx).await
 }
 
+/// Puts `input.from` (an agent, `agent:<key id>`, or a source, `src:<capability id>`) in the
+/// worker place of module `input.to`, or takes it out (`usecases::seats`). Whatever sits there,
+/// the module's contract is the same; a module may seat several holders.
+async fn wire_seat(deps: &Deps, ctx: &Ctx, input: &WireInput) -> Result<GraphOut, AppError> {
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    repos.workspace().lock().await?;
+    let holder = if let Some(key) = input.from.strip_prefix(super::seats::AGENT_PREFIX) {
+        let id = Uuid::parse_str(key)
+            .map(jt_tenancy::ApiKeyId)
+            .map_err(|_| invalid("from", "unknown agent"))?;
+        let row = repos
+            .api_keys()
+            .find(id)
+            .await?
+            .filter(|k| k.revoked_at.is_none())
+            .ok_or_else(|| invalid("from", "unknown agent"))?;
+        super::seats::agent_holder(row.id)
+    } else if let Some(source) = input.from.strip_prefix(super::seats::SOURCE_PREFIX) {
+        let id = Uuid::parse_str(source)
+            .map(jt_capability::CapabilityId)
+            .map_err(|_| invalid("from", "unknown source"))?;
+        let cap = repos
+            .capabilities()
+            .find(id)
+            .await?
+            .filter(|c| c.status != jt_capability::StoredStatus::Retired)
+            .ok_or_else(|| invalid("from", "unknown source"))?;
+        format!("{}{}", super::seats::SOURCE_PREFIX, cap.id.0)
+    } else {
+        return Err(invalid("from", "an agent or a source sits in a module"));
+    };
+    let mut r = modules::load(repos.as_mut()).await?;
+    let m = r
+        .modules
+        .iter()
+        .position(|m| m.blueprint.id == input.to && m.installed)
+        .ok_or_else(|| AppError::module_not_installed(&input.to))?;
+    let seat = &mut r.modules[m].config.seat;
+    let has = seat.contains(&holder);
+    let action = match (input.connected, has) {
+        (true, false) => {
+            if seat.len() >= MAX_SEAT {
+                return Err(invalid("config", "module configuration exceeds its bounds"));
+            }
+            seat.push(holder);
+            "flow.seated"
+        }
+        (false, true) => {
+            seat.retain(|h| *h != holder);
+            "flow.unseated"
+        }
+        (false, false) => {
+            return Err(wire_refused("no_link", "it does not sit in that module"));
+        }
+        (true, true) => {
+            drop(repos);
+            return graph(deps, ctx).await;
+        }
+    };
+    r.modules[m].revision += 1;
+    modules::save(repos.as_mut(), ctx, &r, action, &input.to).await?;
+    repos.commit().await?;
+    graph(deps, ctx).await
+}
+
+/// The most holders one module's worker place takes.
+pub const MAX_SEAT: usize = 20;
+
 /// The agents that worked the installed modules in the last days, by API key, and the platform's
 /// models the modules ask.
 fn workers(
@@ -1608,6 +1680,7 @@ fn workers(
     connections: &[crate::ports::AgentConnectionRow],
     wakes: &[crate::ports::wake::AgentWakeRow],
     keys: &[crate::ports::ApiKeyRow],
+    since: OffsetDateTime,
 ) -> Vec<Worker> {
     let on = |id: &str| installed.iter().any(|m| m.blueprint.id == id);
     let mut out = Vec::new();
@@ -1632,17 +1705,26 @@ fn workers(
             .filter(|m| on(m))
             .map(|m| (*m).to_owned())
             .collect();
-        for m in installed.iter().filter(|m| {
-            m.config
-                .agent_ids
-                .iter()
-                .any(|a| mine.iter().any(|c| c.id == *a))
-        }) {
-            if !feeds.contains(&m.blueprint.id) {
-                feeds.push(m.blueprint.id.clone());
+        let holder = super::seats::agent_holder(key.id);
+        let seats: Vec<String> = installed
+            .iter()
+            .filter(|m| {
+                m.config.seat.contains(&holder)
+                    || m.config
+                        .agent_ids
+                        .iter()
+                        .any(|a| mine.iter().any(|c| c.id == *a))
+            })
+            .map(|m| m.blueprint.id.clone())
+            .collect();
+        for m in &seats {
+            if !feeds.contains(m) {
+                feeds.push(m.clone());
             }
         }
-        if calls == 0 && feeds.is_empty() {
+        // An agent that connected lately shows too, before its first call: a person may seat it.
+        let lately = mine.iter().any(|c| c.last_seen_at >= since);
+        if calls == 0 && feeds.is_empty() && !lately {
             continue;
         }
         let wake = wakes.iter().find(|w| w.api_key_id == key.id);
@@ -1656,6 +1738,7 @@ fn workers(
             last_seen_at: mine.iter().map(|c| c.last_seen_at).max(),
             calls,
             feeds,
+            seats,
         });
     }
     let models: [(&str, Option<String>, &str); 2] = [
@@ -1685,6 +1768,7 @@ fn workers(
                 } else {
                     Vec::new()
                 },
+                seats: Vec::new(),
             });
         }
     }
