@@ -149,6 +149,7 @@ pub async fn runner_set(deps: &Deps, ctx: &Ctx, input: RunnerInput) -> Result<Ru
             "only a tool_mcp capability has a runner",
         ));
     }
+    let previous = runner_of(&capability).map(|r| r.module_id);
     let registry = modules::resolve(repos.workspace().module_registry().await?)?;
     let module = registry
         .modules
@@ -189,6 +190,34 @@ pub async fn runner_set(deps: &Deps, ctx: &Ctx, input: RunnerInput) -> Result<Ru
     capability.updated_at = ctx.now;
     let name = capability.name.clone();
     repos.capabilities().update(capability).await?;
+    // The tool sits in the module it works (`usecases::seats`): its seat follows the runner, so
+    // the map, the module and any agent beside it see who does the module's work.
+    let holder = format!("{}{}", super::seats::SOURCE_PREFIX, input.capability_id.0);
+    let mut r = modules::load(repos.as_mut()).await?;
+    let mut moved = false;
+    for m in r.modules.iter_mut().filter(|m| {
+        m.blueprint.id == runner.module_id || previous.as_deref() == Some(m.blueprint.id.as_str())
+    }) {
+        let should = runner.enabled && m.blueprint.id == runner.module_id;
+        let has = m.config.seat.contains(&holder);
+        if should && !has && m.config.seat.len() < flow::MAX_SEAT {
+            m.config.seat.push(holder.clone());
+        } else if !should && has {
+            m.config.seat.retain(|h| *h != holder);
+        } else {
+            continue;
+        }
+        m.revision += 1;
+        moved = true;
+    }
+    if moved {
+        let action = if runner.enabled {
+            "flow.seated"
+        } else {
+            "flow.unseated"
+        };
+        modules::save(repos.as_mut(), ctx, &r, action, &runner.module_id).await?;
+    }
     repos
         .ledger()
         .append(ledger_entry(

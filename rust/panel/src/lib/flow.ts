@@ -34,13 +34,21 @@ const KIND_HINT_EN: Record<string, string> = {
   learning: 'What a past result taught: which format, time, channel did well', brief: 'The day\'s note: what customers asked, what sold, what is going on',
 };
 
+const FOLD: Record<string, string> = { ç: 'c', ğ: 'g', ı: 'i', i: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' };
+/** A kind's key from what a person typed (`^[a-z][a-z_]{1,31}$`, as the server keeps it); null when nothing is left. */
+export function kindKeyOf(text: string): string | null {
+  const folded = text.trim().toLocaleLowerCase('tr').split('').map(c => FOLD[c] ?? c).join('');
+  const key = folded.replace(/[^a-z]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32).replace(/_+$/, '');
+  return /^[a-z][a-z_]{1,31}$/.test(key) ? key : null;
+}
+
 /** The words of a record kind, in the panel's language; an unknown key reads as itself. */
 export function useKindWords() {
   const { i18n } = useTranslation();
   const tr = (i18n.resolvedLanguage ?? i18n.language).startsWith('tr');
   return {
     tr,
-    name: (key: string) => (tr ? KIND_TR : KIND_EN)[key] ?? key,
+    name: (key: string) => (tr ? KIND_TR : KIND_EN)[key] ?? key.replace(/_/g, ' '),
     hint: (key: string) => (tr ? KIND_HINT_TR : KIND_HINT_EN)[key] ?? '',
   };
 }

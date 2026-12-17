@@ -367,3 +367,70 @@ async fn only_a_person_sets_a_runner_and_it_is_checked_whole() {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Validation);
 }
+
+/// The tool sits in the module it works: setting its runner seats it there, turning the runner
+/// off or moving it takes the seat with it, and taking it out of the seat on the map stops it.
+#[tokio::test]
+async fn a_runner_sits_in_its_module_and_leaving_the_seat_stops_it() {
+    let w = world().await;
+    let holder = format!("src:{}", w.tool.0);
+    let seat_of = |g: &flow::GraphOut, module: &str| {
+        g.nodes
+            .iter()
+            .find(|n| n.id == module)
+            .unwrap()
+            .seat
+            .clone()
+    };
+    flow_run::runner_set(&w.deps, &w.owner, runner(&w))
+        .await
+        .unwrap();
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    assert_eq!(seat_of(&g, "idea-maker"), vec![holder.clone()]);
+
+    // Moved to another module: the seat moves with it.
+    let mut moved = runner(&w);
+    moved.module_id = "trend-watch".into();
+    moved.produces = Some("trend".into());
+    let e = flow_run::runner_set(&w.deps, &w.owner, moved)
+        .await
+        .unwrap_err();
+    // trend-watch takes nothing in: a runner has nothing to send it.
+    assert_eq!(e.code, ErrorCode::Validation);
+    let mut off = runner(&w);
+    off.enabled = false;
+    flow_run::runner_set(&w.deps, &w.owner, off).await.unwrap();
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    assert!(seat_of(&g, "idea-maker").is_empty());
+
+    // Back on, then taken out of the seat on the map: the runner is off and sends nothing.
+    flow_run::runner_set(&w.deps, &w.owner, runner(&w))
+        .await
+        .unwrap();
+    flow::wire(
+        &w.deps,
+        &w.owner,
+        flow::WireInput {
+            from: holder.clone(),
+            to: "idea-maker".into(),
+            connected: false,
+            kind: None,
+            seat: true,
+        },
+    )
+    .await
+    .unwrap();
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    assert!(seat_of(&g, "idea-maker").is_empty());
+    let r = g
+        .runners
+        .iter()
+        .find(|r| r.capability_id == w.tool)
+        .unwrap();
+    assert!(!r.runner.enabled);
+    trend(&w, "t9").await;
+    let report = flow_run::run_workspace(&w.deps, w.owner.workspace_id)
+        .await
+        .unwrap();
+    assert_eq!(report, RunReport::default());
+}

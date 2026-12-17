@@ -140,21 +140,22 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
 }
 
 #[tokio::test]
-async fn a_custom_module_declares_known_kinds_only() {
+async fn a_custom_module_names_any_well_formed_kind_and_it_flows_between_own_modules() {
     let w = world().await;
+    // A badly shaped kind or a repeated one is refused.
     let e = modules::install(
         &w.deps,
         &w.owner,
         "trends",
         InstallInput {
-            blueprint: Some(custom("trends", &[], &["trend", "rumour"])),
+            blueprint: Some(custom("trends", &[], &["trend", "Rumour!"])),
         },
     )
     .await
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::Validation);
     assert_eq!(e.details["field"], "blueprint.produces");
-    assert_eq!(e.details["kind"], "rumour");
+    assert_eq!(e.details["kind"], "Rumour!");
     let e = modules::install(
         &w.deps,
         &w.owner,
@@ -167,6 +168,29 @@ async fn a_custom_module_declares_known_kinds_only() {
     .unwrap_err();
     assert_eq!(e.code, ErrorCode::Validation);
     assert_eq!(e.details["field"], "blueprint.consumes");
+
+    // A kind Jeeta never heard of: one module puts it out, another takes it in.
+    install(
+        &w,
+        "analyser",
+        Some(custom("analyser", &["post"], &["analysis"])),
+    )
+    .await;
+    install(&w, "reader", Some(custom("reader", &["analysis"], &[]))).await;
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    assert!(
+        g.edges
+            .iter()
+            .any(|e| e.from == "analyser" && e.to == "reader" && e.kind == "analysis")
+    );
+    let own = g.kinds.iter().find(|k| k.key == "analysis").unwrap();
+    assert!(own.own);
+    assert!(g.kinds.iter().any(|k| k.key == "idea" && !k.own));
+    let out = flow::emit(&w.deps, &w.owner, emit_input("analyser", "analysis", "a1"))
+        .await
+        .unwrap();
+    assert!(out.created);
+    assert_eq!(out.consumers, vec!["reader".to_owned()]);
 }
 
 #[tokio::test]
@@ -461,13 +485,13 @@ async fn an_own_module_rewires_in_place_but_nothing_else_changes_in_place() {
         vec!["trend".to_owned(), "idea".to_owned()]
     );
     assert_eq!(m.revision, 2);
-    // An unknown kind is still refused on the way in.
+    // A badly shaped kind is still refused on the way in.
     let e = modules::install(
         &w.deps,
         &w.owner,
         "trend-radar",
         InstallInput {
-            blueprint: Some(custom("trend-radar", &["weather"], &[])),
+            blueprint: Some(custom("trend-radar", &["Weather"], &[])),
         },
     )
     .await

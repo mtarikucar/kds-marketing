@@ -29,6 +29,8 @@ import { invalidateCapabilities } from '@/pages/capabilities/queries';
 import { edgeKey, graphLayout, type Point } from './layout';
 import { GROUP_COLORS, addGroup, ancestors, bounds, centroid, dissolve, groupNodeId, height, leaves, visibleId, type MapGroup } from './groups';
 import { aligned, bendIndex, emptyDoc, midOf, pathOf, readDoc, readLocal, routePoints, snap, writeLocal, type Align, type CanvasDoc } from './canvas';
+import { NewModule } from './NewModule';
+import { ModuleRunner } from './ModuleRecords';
 import { useFlowCopy } from './copy';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
@@ -260,6 +262,7 @@ export function FlowPage() {
     await Promise.all([client.invalidateQueries({ queryKey: modulesKey(v) }), client.invalidateQueries({ queryKey: flowKey(v) })]);
     tell();
   };
+  const [making, setMaking] = useState(false);
   const install = useMutation({ mutationFn: (id: string) => installModule(id), onSuccess: () => refresh(workspaceId) });
   const remove = useMutation({ mutationFn: (id: string) => removeModule(id), onSuccess: () => { setPick(null); return refresh(workspaceId); } });
   const wire = useMutation({
@@ -613,6 +616,11 @@ export function FlowPage() {
   const startLink = (from: string | null, seat = false) => { setSel([]); setLinking({ from, seat }); setPick(null); setPanel(null); setAskKind(null); wire.reset(); };
   /** What a box sits as in a module's worker place: `agent:<key id>` or `src:<capability id>`; null when it cannot sit. */
   const holderOf = (box: string) => (box.startsWith('wk:agent:') ? box.slice(3) : box.startsWith('src:') ? box : null);
+  /** A tool sits in the module and nothing tells it what to do there yet: the runner form opens beside it. */
+  const seatedTool = (n: FlowNode) => (n.consumes?.length ?? 0) > 0 && (n.seat ?? []).some(h => {
+    const s = g?.sources?.find(x => `src:${x.capability_id}` === h);
+    return s?.kind_key === 'tool_mcp' && !g?.runners?.some(r => r.capability_id === s.capability_id && r.runner.module_id === n.id && r.runner.enabled);
+  });
   /** Puts `box` in module `to`'s worker place, or takes it out. */
   const seatStep = (box: string, to: string, connected: boolean, done?: () => void) => {
     const from = holderOf(box);
@@ -740,6 +748,7 @@ export function FlowPage() {
         ? node.seat.map(h => nameOfAny(h.startsWith('agent:') ? `wk:${h}` : h)).join(', ')
         : node.agents || copy('anyAgent')}</dd></div>
     </dl>}
+    {manage && seatedTool(node) && (() => { const m = registry.data?.modules.find(x => x.blueprint.id === node.id); return m && <ModuleRunner key={node.id} module={m} />; })()}
   </> : edge ? <>
     <div className="flex items-start gap-2">
       <h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('linkTitle', nameOf(edge.from), nameOf(edge.to))}</h2>
@@ -821,6 +830,9 @@ export function FlowPage() {
     <NewConnection key="add" compact modules={installedModules} module={scope} onOpen={openSource} onDone={connected} />
   </> : panel === 'addModule' ? <>
     <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('addModule')}</h2>{closeButton}</div>
+    {manage && (making
+      ? <NewModule onCreated={id => { setMaking(false); setPanel(null); setPick({ node: id }); }} />
+      : <Button size="sm" variant="outline" onClick={() => setMaking(true)}><Plus className="h-4 w-4" aria-hidden="true" />{copy('createModule')}</Button>)}
     <Input aria-label={copy('searchModules')} placeholder={copy('searchModules')} value={moduleSearch} onChange={e => setModuleSearch(e.target.value)} />
     <ErrorCallout error={install.error} />
     <QueryState query={registry}>{(() => {

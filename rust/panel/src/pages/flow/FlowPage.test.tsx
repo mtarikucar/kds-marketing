@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { GraphOut } from '@/api/flow';
@@ -184,6 +184,27 @@ describe('the sources on the map', () => {
       { id: 'model:reply', kind: 'model', name: 'claude-haiku-5-5', model: 'claude-haiku-5-5', every_minutes: null, last_seen_at: null, calls: 0, feeds: [] },
     ],
   };
+
+  it('makes an own module on the map that takes a kind Jeeta never named', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': withSources, 'PUT /api/workspace/modules/yorum-analizi-i': coreModules });
+    const user = userEvent.setup();
+    renderAt('/?add=module');
+    await user.click(await screen.findByRole('button', { name: 'Yeni modül' }));
+    const form = screen.getByRole('form', { name: 'Yeni modül' });
+    await user.type(within(form).getByLabelText('Adı'), 'Yorum analizi');
+    await user.type(within(form).getByLabelText('İşi'), 'Gönderileri oku{Enter}Duyguyu çıkar');
+    const takes = within(form).getByRole('group', { name: 'Bu modüle hangi kayıtlar gelsin?' });
+    await user.click(within(takes).getByRole('button', { name: 'Gönderi' }));
+    const gives = within(form).getByRole('group', { name: 'Bu modül hangi kayıtları üretir?' });
+    await user.type(within(gives).getByLabelText('Yeni tür'), 'Duygu Analizi{Enter}');
+    expect(within(gives).getByRole('button', { name: 'duygu analizi', pressed: true })).toBeInTheDocument();
+    await user.click(within(form).getByRole('button', { name: 'Oluştur' }));
+    await waitFor(() => expect(calls.some(c => c.method === 'PUT' && c.path === '/api/workspace/modules/yorum-analizi-i')).toBe(true));
+    const put = calls.find(c => c.method === 'PUT' && c.path === '/api/workspace/modules/yorum-analizi-i')!;
+    vi.restoreAllMocks();
+    expect(put.body).toMatchObject({ blueprint: { name: 'Yorum analizi', workflow: ['Gönderileri oku', 'Duyguyu çıkar'], consumes: ['post'], produces: ['duygu_analizi'], builtin: false } });
+  });
 
   it('draws the scheduled agents and models that work the modules', async () => {
     mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': withSources });

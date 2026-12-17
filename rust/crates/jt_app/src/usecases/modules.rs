@@ -413,6 +413,8 @@ fn valid_text(v: &str, max: usize, required: bool) -> bool {
         && v.chars().count() <= max
         && !v.chars().any(|c| c.is_control() && c != '\n' && c != '\t')
 }
+/// At most this many kinds a module takes in, and as many it puts out.
+pub const MAX_KINDS: usize = 32;
 pub(crate) fn validate_blueprint(b: &Blueprint, id: &str) -> Result<(), AppError> {
     if b.id != id
         || b.builtin
@@ -439,12 +441,10 @@ pub(crate) fn validate_blueprint(b: &Blueprint, id: &str) -> Result<(), AppError
         ("blueprint.consumes", &b.consumes),
         ("blueprint.produces", &b.produces),
     ] {
-        if kinds.len() > super::flow::KINDS.len()
-            || kinds.iter().collect::<BTreeSet<_>>().len() != kinds.len()
-        {
+        if kinds.len() > MAX_KINDS || kinds.iter().collect::<BTreeSet<_>>().len() != kinds.len() {
             return Err(invalid(field, "record kinds repeat or exceed the list"));
         }
-        if let Some(k) = kinds.iter().find(|k| super::flow::find_kind(k).is_none()) {
+        if let Some(k) = kinds.iter().find(|k| !super::flow::kind_ok(k)) {
             return Err(AppError::validation(
                 "unknown record kind",
                 json!({"field":field,"kind":k,"kinds":super::flow::kind_keys()}),
