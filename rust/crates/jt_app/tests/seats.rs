@@ -260,6 +260,21 @@ async fn a_seated_agent_reads_its_modules_contract_and_sees_their_work_only() {
         vec!["taker".to_owned()]
     );
     assert!(inbox_modules(&work::pending(&w.deps, &a).await.unwrap().items).is_empty());
+
+    // The module's own screen shows the person the very contract A reads, and who sits there.
+    let screen = seats::module_seat(&w.deps, &w.owner, "finder")
+        .await
+        .unwrap();
+    assert_eq!(screen.seat.steps, seat.seats[0].steps);
+    assert_eq!(screen.seat.tools, seat.seats[0].tools);
+    assert_eq!(
+        serde_json::to_value(&screen.seat.context).unwrap(),
+        serde_json::to_value(&seat.seats[0].context).unwrap()
+    );
+    assert_eq!(screen.holders.len(), 1);
+    assert_eq!(screen.holders[0].id, holder);
+    assert_eq!(screen.holders[0].name, "codex");
+    assert_eq!(screen.holders[0].kind, "agent");
     assert_eq!(
         inbox_modules(&work::pending(&w.deps, &b).await.unwrap().items),
         vec!["taker".to_owned()]

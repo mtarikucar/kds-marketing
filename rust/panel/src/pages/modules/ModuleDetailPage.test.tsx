@@ -33,6 +33,26 @@ describe('modular agent center', () => {
     expect(calls.some(call => call.path.startsWith('/api/inbox/'))).toBe(false);
   });
 
+  it('shows on the module screen who sits in it and what the seat holds, as the agent reads it', async () => {
+    const seat = {
+      module: { id: 'field-research', name: 'Saha araştırması', description: '', brief: '' },
+      sources: [{ capability_id: 'c9', name: 'Analiz MCP', kind_key: 'tool_mcp', status: 'verified', callable: true }],
+      inputs: [{ kind: 'post', waiting: 3, from: ['social'] }], outputs: [{ kind: 'duygu_analizi', to: ['ideas'] }],
+      steps: ['Kaydı al'], tools: ['jeeta.flow.records'], work: [{ kind: 'flow_inbox', priority: 2 }],
+      holders: [{ id: 'agent:k1', name: 'codex', kind: 'agent' }], shared_tools: [],
+    };
+    mockFetch(answers({ 'GET /api/flow/modules/field-research/seat': seat }));
+    renderAt('/modules/field-research');
+    const box = await screen.findByRole('region', { name: 'Koltukta' });
+    expect(await within(box).findByText('codex')).toBeInTheDocument();
+    expect(within(box).getByText('1 iş bekliyor')).toBeInTheDocument();
+    expect(within(within(box).getByRole('list', { name: 'Aldığı türler' })).getByText('Gönderi')).toBeInTheDocument();
+    expect(within(within(box).getByRole('list', { name: 'Ürettiği türler' })).getByText('duygu analizi')).toBeInTheDocument();
+    expect(within(box).getByText('Analiz MCP')).toBeInTheDocument();
+    await userEvent.click(within(box).getByRole('button', { name: /1 araç/ }));
+    expect(within(box).getByText('jeeta.flow.records')).toBeInTheDocument();
+  });
+
   it('names an either-or requirement in words and marks whether it is connected', async () => {
     const outreach = { ...legacyModules.modules.find(m => m.blueprint.id === 'outreach')!, blueprint: { ...legacyModules.modules.find(m => m.blueprint.id === 'outreach')!.blueprint, requirements: ['mailbox|sms_line|whatsapp_cloud', 'Serbest not'] } };
     const data = { ...legacyModules, modules: legacyModules.modules.map(m => m.blueprint.id === 'outreach' ? outreach : m), availability: { outreach: { ready: false, missing: ['mailbox|sms_line|whatsapp_cloud'] } } };

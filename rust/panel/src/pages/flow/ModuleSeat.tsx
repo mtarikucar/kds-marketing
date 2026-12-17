@@ -1,0 +1,45 @@
+import { useQuery } from '@tanstack/react-query';
+import { ArrowRight, Armchair, Bot, Plug } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { getModuleSeat } from '@/api/flow';
+import { useSession } from '@/auth/useSession';
+import { QueryState } from '@/components/QueryState';
+import { Disclosure } from '@/components/ui';
+import { useKindWords } from '@/lib/flow';
+import { useModules } from '@/lib/modules';
+import { useFlowCopy } from './copy';
+
+/**
+ * A module's seat on its own screen: who sits there, what it is fed, what it gives, through what
+ * and with which tools: exactly what the agent or tool in the seat reads. No prose: each part a row.
+ */
+export function ModuleSeat({ moduleId }: { moduleId: string }) {
+  const copy = useFlowCopy();
+  const words = useKindWords();
+  const workspaceId = useSession().data?.current_workspace;
+  const registry = useModules();
+  const nameOf = (id: string) => registry.data?.catalog.find(b => b.id === id)?.name ?? id;
+  const seat = useQuery({ queryKey: ['module-seat', workspaceId, moduleId], queryFn: () => getModuleSeat(moduleId), enabled: !!workspaceId, refetchInterval: 30_000 });
+  const chip = 'inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-sm';
+  return <section aria-label={copy('seatLabel')} className="flex flex-col gap-3">
+    <QueryState query={seat}>{seat.data && <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Armchair className="h-4 w-4 text-primary" aria-label={copy('seatLabel')} />
+        {seat.data.holders.length
+          ? seat.data.holders.map(h => <span key={h.id} className={`${chip} border-primary bg-primary/5`}>{h.kind === 'agent' ? <Bot className="h-3.5 w-3.5" aria-hidden="true" /> : <Plug className="h-3.5 w-3.5" aria-hidden="true" />}{h.name}</span>)
+          : <Link to="/" className="text-sm text-muted-foreground underline-offset-2 hover:underline">{copy('anyAgent')}</Link>}
+        {seat.data.work.length > 0 && <span className="ms-auto rounded-full bg-surface-muted px-2 py-0.5 text-xs font-medium">{copy('workN', seat.data.work.length)}</span>}
+      </div>
+      {seat.data.inputs.length > 0 && <ul aria-label={copy('consumesKinds')} className="flex flex-wrap gap-2">{seat.data.inputs.map(i => <li key={i.kind} className={chip} title={i.from.map(nameOf).join(', ')}>
+        <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />{words.name(i.kind)}{i.waiting > 0 && <span className="font-semibold tabular-nums">{i.waiting}</span>}
+      </li>)}</ul>}
+      {seat.data.outputs.length > 0 && <ul aria-label={copy('producesKinds')} className="flex flex-wrap gap-2">{seat.data.outputs.map(o => <li key={o.kind} className={chip} title={o.to.map(nameOf).join(', ')}>
+        {words.name(o.kind)}<ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+      </li>)}</ul>}
+      {seat.data.sources.length > 0 && <ul aria-label={copy('connectedSources')} className="flex flex-wrap gap-2">{seat.data.sources.map(s => <li key={s.capability_id} className={chip}><Plug className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />{s.name}</li>)}</ul>}
+      {seat.data.tools.length > 0 && <Disclosure title={copy('toolsN', seat.data.tools.length)}>
+        <ul className="flex flex-wrap gap-1.5">{seat.data.tools.map(t => <li key={t}><code className="rounded bg-surface-muted px-1.5 py-0.5 text-xs">{t}</code></li>)}</ul>
+      </Disclosure>}
+    </>}</QueryState>
+  </section>;
+}

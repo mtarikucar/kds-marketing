@@ -688,6 +688,8 @@ pub static CATALOG: &[UseCase] = &[
     mcp_only("flow.source_call", Exempt, "jeeta.flow.source_call", Write),
     // How a person arranged the map: the panel's own document, read with the graph.
     panel_only("flow.canvas_set", Exempt, ("PUT", "/api/flow/canvas"), Write),
+    // A module's seat as a person sees it: the contract its agent reads from jeeta.agent.seat.
+    panel_only("flow.module_seat", Exempt, ("GET", "/api/flow/modules/{module_id}/seat"), Read),
     // Lead distribution (leads spec §3.9): rules, rep profiles and the assignment log, for
     // `inbox.work` (`inbox.manage` for the rules, another member's profile and the backfill).
     twin("distribution.get", GateMode::Gated, "jeeta.distribution.get", ("GET", "/api/distribution"), Read),

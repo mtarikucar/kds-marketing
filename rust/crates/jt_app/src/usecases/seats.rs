@@ -562,32 +562,12 @@ pub async fn seat(deps: &Deps, ctx: &Ctx) -> Result<SeatsOut, AppError> {
     let pending = work::pending(deps, ctx).await?;
     let mut out = Vec::with_capacity(seats.len());
     for id in &seats {
-        let context = flow_context::module_context(
-            deps,
-            ctx,
-            ContextInput {
-                module_id: id.clone(),
-                tools: Some(false),
-            },
-        )
-        .await?;
         let steps = installed
             .iter()
             .find(|(m, ..)| m == id)
             .map(|(.., w)| w.clone())
             .unwrap_or_default();
-        let one = [id.clone()];
-        out.push(SeatOut {
-            context,
-            steps,
-            tools: tools_of_module(id),
-            work: pending
-                .items
-                .iter()
-                .filter(|i| keeps(&one, i) && !matches!(i.kind, WorkKind::KnowledgeNote { .. }))
-                .cloned()
-                .collect(),
-        });
+        out.push(contract(deps, ctx, id, steps, &pending.items).await?);
     }
     Ok(SeatsOut {
         seated: true,
@@ -595,6 +575,124 @@ pub async fn seat(deps: &Deps, ctx: &Ctx) -> Result<SeatsOut, AppError> {
         modules: Vec::new(),
         shared_tools: SHARED_TOOLS,
         how: HOW_SEATED,
+    })
+}
+
+/// One module's contract, as whoever sits in it reads it.
+async fn contract(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: &str,
+    steps: Vec<String>,
+    pending: &[WorkItem],
+) -> Result<SeatOut, AppError> {
+    let context = flow_context::module_context(
+        deps,
+        ctx,
+        ContextInput {
+            module_id: id.to_owned(),
+            tools: Some(false),
+        },
+    )
+    .await?;
+    let one = [id.to_owned()];
+    Ok(SeatOut {
+        context,
+        steps,
+        tools: tools_of_module(id),
+        work: pending
+            .iter()
+            .filter(|i| keeps(&one, i) && !matches!(i.kind, WorkKind::KnowledgeNote { .. }))
+            .cloned()
+            .collect(),
+    })
+}
+
+/// Who sits in a module's worker place, as a person sees it.
+#[derive(Clone, Debug, Serialize)]
+pub struct HolderOut {
+    /// `agent:<key id>` or `src:<capability id>`, as the map names it.
+    pub id: String,
+    pub name: String,
+    /// `agent` or `source`.
+    pub kind: &'static str,
+}
+
+/// A module's seat for a person (`flow.module_seat`): exactly the contract an agent sitting
+/// there reads from `jeeta.agent.seat`, and who sits there now.
+#[derive(Clone, Debug, Serialize)]
+pub struct ModuleSeatOut {
+    #[serde(flatten)]
+    pub seat: SeatOut,
+    pub holders: Vec<HolderOut>,
+    /// The tools every agent has, wherever it sits.
+    pub shared_tools: &'static [&'static str],
+}
+
+/// The contract of installed module `module_id` and who sits in it, for the module's own screen
+/// (`flow.module_seat`). Needs `workspace.read`.
+pub async fn module_seat(
+    deps: &Deps,
+    ctx: &Ctx,
+    module_id: &str,
+) -> Result<ModuleSeatOut, AppError> {
+    ctx.require(Permission::WorkspaceRead)?;
+    let (m, keys, caps) = {
+        let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+        let r = modules::resolve(repos.workspace().module_registry().await?)?;
+        let m = r
+            .modules
+            .into_iter()
+            .find(|m| m.blueprint.id == module_id && m.installed)
+            .ok_or_else(|| AppError::module_not_installed(module_id))?;
+        let keys = repos.api_keys().list().await?;
+        let caps = repos
+            .capabilities()
+            .list(crate::ports::CapabilityFilter::default())
+            .await?;
+        (m, keys, caps)
+    };
+    let pending = work::pending(deps, ctx).await?;
+    let seat = contract(
+        deps,
+        ctx,
+        module_id,
+        m.blueprint.workflow.clone(),
+        &pending.items,
+    )
+    .await?;
+    let holders = m
+        .config
+        .seat
+        .iter()
+        .map(|h| {
+            let (name, kind) = if let Some(k) = h.strip_prefix(AGENT_PREFIX) {
+                (
+                    keys.iter()
+                        .find(|x| x.id.0.to_string() == k)
+                        .map(|x| x.name.clone()),
+                    "agent",
+                )
+            } else {
+                let c = h.strip_prefix(SOURCE_PREFIX).unwrap_or(h);
+                (
+                    caps.iter()
+                        .find(|x| x.id.0.to_string() == c)
+                        .map(|x| x.name.clone()),
+                    "source",
+                )
+            };
+            HolderOut {
+                id: h.clone(),
+                name: name.unwrap_or_else(|| h.clone()),
+                kind,
+            }
+        })
+        .collect();
+    Ok(ModuleSeatOut {
+        seat,
+        holders,
+        shared_tools: SHARED_TOOLS,
     })
 }
 
