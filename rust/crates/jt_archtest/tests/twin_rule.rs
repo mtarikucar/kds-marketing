@@ -170,7 +170,7 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
     ("outreach", 18),
     ("events", 3),
     ("inbox", 51),
-    ("studio", 58),
+    ("studio", 59),
     ("content", 12),
     ("social", 6),
     ("ads", 9),
@@ -179,9 +179,9 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
 #[test]
 fn the_registry_holds_exactly_the_documented_tools() {
     let specs = jt_mcp::registry();
-    assert_eq!(specs.len(), 283);
+    assert_eq!(specs.len(), 284);
     let total: usize = MCP_TOOLS_BY_DOMAIN.iter().map(|(_, n)| n).sum();
-    assert_eq!(total, 283);
+    assert_eq!(total, 284);
     for (domain, expected) in MCP_TOOLS_BY_DOMAIN {
         let prefix = format!("jeeta.{domain}.");
         let found = specs.iter().filter(|s| s.name.starts_with(&prefix)).count();
@@ -190,7 +190,7 @@ fn the_registry_holds_exactly_the_documented_tools() {
     // Every catalog tool is defined.
     assert!(jt_mcp::NOT_YET_DEFINED.is_empty());
     let catalog = CATALOG.iter().filter(|uc| uc.mcp_tool.is_some()).count();
-    assert_eq!(catalog, 283);
+    assert_eq!(catalog, 284);
 }
 
 /// These MCP-only use cases are agent workflows without a panel route.
@@ -213,6 +213,8 @@ fn agent_workflows_are_mcp_only() {
             "studio.material_analysis_claim",
             "studio.material_analysis_complete",
             "studio.material_analysis_fail",
+            // An agent sends a file on its own machine to a single-use link.
+            "studio.file_upload_link",
             "studio.material_production_claim",
             "studio.material_production_complete",
             "studio.material_production_fail",
@@ -351,7 +353,7 @@ fn operational_health_is_operator_only_and_process_probes_have_no_catalog_rows()
     let row = jt_app::catalog::find("ops.health").unwrap();
     assert!(row.panel_only && row.mcp_tool.is_none());
     assert_eq!(row.panel_route, Some(("GET", "/api/platform/health")));
-    assert_eq!(CATALOG.len(), 380);
+    assert_eq!(CATALOG.len(), 381);
     for path in ["/readyz", "/metrics"] {
         assert!(
             CATALOG

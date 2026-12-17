@@ -22,6 +22,7 @@ pub mod sessions;
 mod state;
 pub mod stdio;
 mod tools;
+mod upload;
 
 pub use http::{MCP_PATH, WORKSPACE_MCP_PATH, http_service};
 pub use registry::{

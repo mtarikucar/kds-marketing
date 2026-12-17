@@ -291,6 +291,24 @@ pub async fn file_upload(d: &Deps, ctx: &Ctx, i: FileUploadInput) -> Result<Stor
     stage.compensate(d, ctx.workspace_id).await;
     result
 }
+/// What [`file_upload`] takes a file of type `mime` as: whether it is a file to send a customer
+/// only (`usecases::files::send_only`), and the most bytes it may be. A type the store does not
+/// keep, and a phone's QuickTime video (which comes as a person's stream only,
+/// `studio.file_stream`), are `VALIDATION` "invalid media".
+pub(crate) fn upload_rules(mime: &str) -> Result<(bool, u64), AppError> {
+    // A file to send a customer (an audio, a 3GP or WebM video, an Office document, plain text)
+    // is kept within its own bound and checked as the store checks it; never a medium.
+    let send_only = crate::usecases::files::send_only(mime);
+    let max = if send_only {
+        crate::usecases::files::stored_limit(mime).ok_or_else(invalid)?
+    } else {
+        limit(mime)?
+    };
+    if source_only(mime) {
+        return Err(invalid());
+    }
+    Ok((send_only, max))
+}
 async fn file_upload_in(
     d: &Deps,
     ctx: &Ctx,
@@ -298,18 +316,7 @@ async fn file_upload_in(
     stage: &mut Staging,
 ) -> Result<StoredFile, AppError> {
     key(&i.request_key)?;
-    // A file to send a customer (an audio, a 3GP or WebM video, an Office document, plain text)
-    // is kept within its own bound and checked as the store checks it; never a medium.
-    let send_only = crate::usecases::files::send_only(&i.mime);
-    let max = if send_only {
-        crate::usecases::files::stored_limit(&i.mime).ok_or_else(invalid)?
-    } else {
-        limit(&i.mime)?
-    };
-    // A phone's QuickTime video comes as a person's stream only (`studio.file_stream`).
-    if source_only(&i.mime) {
-        return Err(invalid());
-    }
+    let (send_only, max) = upload_rules(&i.mime)?;
     // Only a digest of bytes/URLs reaches request storage.
     let payload = json!(crate::usecases::hash_token(&encode(&i)?.to_string()));
     {
@@ -340,6 +347,33 @@ async fn file_upload_in(
                 .await?
         }
     };
+    store_upload(
+        d,
+        ctx,
+        &i.request_key,
+        &payload,
+        upload,
+        send_only,
+        None,
+        stage,
+    )
+    .await
+}
+/// The second half of [`file_upload`], for a file whose bytes are in hand, `upload`: checked by
+/// its bytes against its type, written to the file store under a fresh id, read back whole and
+/// compared, then recorded, ledgered (`studio.file_upload`, with `via` when given) and kept as the
+/// receipt of `request_key` (replayed with `payload`) in one transaction.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn store_upload(
+    d: &Deps,
+    ctx: &Ctx,
+    request_key: &str,
+    payload: &Value,
+    upload: MediaUpload,
+    send_only: bool,
+    via: Option<&str>,
+    stage: &mut Staging,
+) -> Result<StoredFile, AppError> {
     if send_only {
         crate::usecases::files::validate_stored(&upload)?;
     } else {
@@ -364,7 +398,7 @@ async fn file_upload_in(
     super::chain::active(r.as_mut()).await?;
     if let Some(v) = r
         .studio()
-        .request_replay("studio.file_upload", &i.request_key, &payload)
+        .request_replay("studio.file_upload", request_key, payload)
         .await?
     {
         return decode(v);
@@ -375,22 +409,21 @@ async fn file_upload_in(
         available(d, ctx.workspace_id, &file).await?;
     }
     r.studio().save_file(file.clone()).await?;
+    let mut evidence = json!({"sha256":file.sha256,"size_bytes":file.size_bytes,"mime":file.mime});
+    if let Some(via) = via {
+        evidence["via"] = json!(via);
+    }
     r.ledger()
         .append(ledger_entry(
             ctx,
             "studio.file_upload",
             "studio_file",
             file.id,
-            json!({"sha256":file.sha256,"size_bytes":file.size_bytes,"mime":file.mime}),
+            evidence,
         )?)
         .await?;
     r.studio()
-        .request_receipt(
-            "studio.file_upload",
-            &i.request_key,
-            &payload,
-            &encode(&file)?,
-        )
+        .request_receipt("studio.file_upload", request_key, payload, &encode(&file)?)
         .await?;
     stage.commit_started = true;
     r.commit().await?;
@@ -585,7 +618,7 @@ fn part_length(len: u64) -> AppError {
 }
 
 /// `VALIDATION` "invalid media" naming a file over its type's limit of `max` bytes.
-fn too_large(max: u64) -> AppError {
+pub(crate) fn too_large(max: u64) -> AppError {
     AppError::validation(
         format!("a file of this type is at most {max} bytes"),
         json!({"field":"media","reason":"too_large","max_bytes":max}),
@@ -738,6 +771,18 @@ impl ByteSource for Body<'_> {
         }
         next
     }
+}
+
+/// The whole body `source` yields, bounded as a streamed request's is ([`STREAM_IDLE`],
+/// [`STREAM_RATE_FLOOR`], [`STREAM_DEADLINE`]) and to at most `max` bytes (else `VALIDATION`
+/// `too_large`), held in memory: for a file then stored as [`file_upload`] stores one.
+pub(crate) async fn read_whole(source: &mut dyn ByteSource, max: u64) -> Result<Vec<u8>, AppError> {
+    let mut body = Body::new(source, max, false, None);
+    let mut bytes = Vec::new();
+    while let Some(chunk) = body.next().await? {
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 /// Staged upload `s`, unless it went stale (nothing came for [`STAGE_TTL`] by `now`), when its

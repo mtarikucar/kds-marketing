@@ -2182,6 +2182,23 @@ pub trait PlatformRepos: Send + Sync {
     /// How many pairings were started at or after `since`, expired ones still stored included.
     async fn device_pairings_count_since(&mut self, since: OffsetDateTime)
     -> Result<u64, AppError>;
+    /// Stores an agent's upload link (`0075_studio_upload_links`). A taken token hash is
+    /// `CONFLICT`.
+    async fn upload_link_insert(&mut self, row: files::UploadLinkRow) -> Result<(), AppError>;
+    /// Deletes the upload link whose token has this hash and answers it, expired ones included
+    /// (the caller checks): a link is taken once.
+    async fn upload_link_take(
+        &mut self,
+        token_hash: &str,
+    ) -> Result<Option<files::UploadLinkRow>, AppError>;
+    /// Deletes every upload link that expired at or before `now`; how many went.
+    async fn upload_links_purge(&mut self, now: OffsetDateTime) -> Result<u64, AppError>;
+    /// How many of key `key`'s upload links are live (expire after `now`).
+    async fn upload_links_live(
+        &mut self,
+        key: ApiKeyId,
+        now: OffsetDateTime,
+    ) -> Result<u64, AppError>;
     /// Stores a pending OAuth authorization request (`0064_mcp_oauth`). A taken handle hash is
     /// `CONFLICT`.
     async fn oauth_request_insert(

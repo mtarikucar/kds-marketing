@@ -463,7 +463,7 @@ fn every_studio_use_case_has_a_module_or_is_listed_cross_module() {
     assert_eq!(
         groups,
         BTreeMap::from([
-            ("materials", 30),
+            ("materials", 31),
             ("content", 20),
             ("social", 12),
             ("ads", 3),

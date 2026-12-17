@@ -321,6 +321,7 @@ fn expected_permissions(action: &str) -> &'static [Permission] {
     use Permission::*;
     match action {
         "file_upload" => &[MaterialsWork],
+        "file_upload_link" => &[MaterialsWork],
         "file_stream" => &[MaterialsWork],
         "file_stream_abort" => &[MaterialsWork],
         "material_add" => &[MaterialsWork],
@@ -504,6 +505,13 @@ async fn call_studio(
         .await
         .map(|_| ()),
         "file_upload" => studio::files::file_upload(
+            d,
+            ctx,
+            serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),
+        )
+        .await
+        .map(|_| ()),
+        "file_upload_link" => studio::upload_links::file_upload_link(
             d,
             ctx,
             serde_json::from_value(v).unwrap_or_else(|e| panic!("{action}: {e}")),

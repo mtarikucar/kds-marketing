@@ -2,9 +2,26 @@
 use super::{connectors::MediaUpload, studio::FileId};
 use crate::error::{AppError, ErrorCode};
 use async_trait::async_trait;
-use jt_tenancy::WorkspaceId;
+use jt_tenancy::{AgentConnectionId, ApiKeyId, WorkspaceId};
 use time::OffsetDateTime;
 use url::Url;
+/// An agent's upload link (`0075_studio_upload_links`, `usecases::studio::upload_links`): who
+/// issued it and the file it takes. Only the token's hash is kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UploadLinkRow {
+    pub id: uuid::Uuid,
+    pub workspace_id: WorkspaceId,
+    pub token_hash: String,
+    /// The key that issued it: an API key, or the key backing an OAuth grant.
+    pub api_key_id: ApiKeyId,
+    /// That key's agent connection, the actor the stored file is ledgered for.
+    pub connection_id: AgentConnectionId,
+    pub request_key: String,
+    pub filename: String,
+    pub mime: String,
+    pub created_at: OffsetDateTime,
+    pub expires_at: OffsetDateTime,
+}
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StoredFile {
     pub id: FileId,

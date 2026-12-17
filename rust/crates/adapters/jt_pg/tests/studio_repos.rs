@@ -42,7 +42,8 @@ async fn studio_schema_exact_table_delta() {
             "studio_shoot_requests",
             "studio_slots",
             "studio_spend_reservations",
-            "studio_trends"
+            "studio_trends",
+            "studio_upload_links"
         ]
     );
     let count: i64 = sqlx::query_scalar("select count(*) from pg_tables where schemaname='public' and tablename <> '_sqlx_migrations'").fetch_one(&db.pool).await.unwrap();
@@ -63,7 +64,8 @@ async fn studio_schema_exact_table_delta() {
     // module's parts, versions, files and work orders (0067_designs) and the password reset
     // links (0068_password_resets) and the module graph's records and receipts
     // (0069_flow_records) and the email verifications (0070_email_verifications) and the device
-    // bridge pairings (0073_device_pairings), less the
+    // bridge pairings (0073_device_pairings) and the agents' upload links
+    // (0075_studio_upload_links), less the
     // three commission tables of 0008 that
     // 0033_drop_commissions drops.
     assert_eq!(
@@ -97,6 +99,7 @@ async fn studio_schema_exact_table_delta() {
             + 4
             + 1
             + 2
+            + 1
             + 1
             + 1
             - 3
@@ -244,8 +247,9 @@ async fn studio_rls_and_composite_fks_reject_cross_tenant() {
     // 14 Studio tables, the materials library's seven (0021_studio_materials) and the three of
     // olay-driven publishing (0022_studio_posts), intelligence (0029), productions (0030),
     // production projects (0031), the brand tokens (0053) and the content studio's five
-    // (0058_content_studio). The module registry is outside the studio_ namespace.
-    assert_eq!(tables.len(), 14 + 7 + 3 + 3 + 1 + 5);
+    // (0058_content_studio) and the agents' upload links (0075). The module registry is outside
+    // the studio_ namespace.
+    assert_eq!(tables.len(), 14 + 7 + 3 + 3 + 1 + 5 + 1);
     for table in tables {
         let forced: bool = sqlx::query_scalar(
             "select relrowsecurity and relforcerowsecurity from pg_class where relname=$1",

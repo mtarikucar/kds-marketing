@@ -508,6 +508,28 @@ impl PlatformRepos for Platform {
     ) -> Result<u64, AppError> {
         self.inner.device_pairings_count_since(since).await
     }
+    async fn upload_link_insert(
+        &mut self,
+        row: jt_app::ports::files::UploadLinkRow,
+    ) -> Result<(), AppError> {
+        self.inner.upload_link_insert(row).await
+    }
+    async fn upload_link_take(
+        &mut self,
+        token_hash: &str,
+    ) -> Result<Option<jt_app::ports::files::UploadLinkRow>, AppError> {
+        self.inner.upload_link_take(token_hash).await
+    }
+    async fn upload_links_purge(&mut self, now: OffsetDateTime) -> Result<u64, AppError> {
+        self.inner.upload_links_purge(now).await
+    }
+    async fn upload_links_live(
+        &mut self,
+        key: jt_tenancy::ApiKeyId,
+        now: OffsetDateTime,
+    ) -> Result<u64, AppError> {
+        self.inner.upload_links_live(key, now).await
+    }
     async fn oauth_request_insert(
         &mut self,
         row: jt_app::ports::mcp_oauth::OAuthRequestRow,

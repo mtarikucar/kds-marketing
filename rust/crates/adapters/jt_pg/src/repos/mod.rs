@@ -53,6 +53,7 @@ mod research;
 pub(crate) mod roles;
 mod sessions;
 mod strategy;
+pub(crate) mod upload_links;
 mod users;
 pub(crate) mod workspaces;
 

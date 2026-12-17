@@ -699,6 +699,32 @@ impl PlatformRepos for PgPlatformRepos {
         crate::repos::device_pairings::count_since(&mut self.tx, since).await
     }
 
+    async fn upload_link_insert(
+        &mut self,
+        row: jt_app::ports::files::UploadLinkRow,
+    ) -> Result<(), AppError> {
+        crate::repos::upload_links::insert(&mut self.tx, row).await
+    }
+
+    async fn upload_link_take(
+        &mut self,
+        token_hash: &str,
+    ) -> Result<Option<jt_app::ports::files::UploadLinkRow>, AppError> {
+        crate::repos::upload_links::take(&mut self.tx, token_hash).await
+    }
+
+    async fn upload_links_purge(&mut self, now: OffsetDateTime) -> Result<u64, AppError> {
+        crate::repos::upload_links::purge(&mut self.tx, now).await
+    }
+
+    async fn upload_links_live(
+        &mut self,
+        key: jt_tenancy::ApiKeyId,
+        now: OffsetDateTime,
+    ) -> Result<u64, AppError> {
+        crate::repos::upload_links::live(&mut self.tx, key, now).await
+    }
+
     async fn oauth_request_insert(
         &mut self,
         row: jt_app::ports::mcp_oauth::OAuthRequestRow,
