@@ -96,3 +96,14 @@ pub async fn ack(
 ) -> Result<Json<AckOut>, ApiError> {
     Ok(Json(flow::ack(&state.deps, &ctx, body).await?))
 }
+
+/// `200` with a module's seat: the contract whoever sits in it reads, and who sits there.
+pub async fn module_seat(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(module_id): ApiPath<String>,
+) -> Result<Json<jt_app::usecases::seats::ModuleSeatOut>, ApiError> {
+    Ok(Json(
+        jt_app::usecases::seats::module_seat(&state.deps, &ctx, &module_id).await?,
+    ))
+}
