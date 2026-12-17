@@ -361,7 +361,7 @@ function CampaignEditor({ out }: { out: CampaignOut | null }) {
           {t('leads.campaign.mailbox')}
           <select className={selectClass} value={mailboxId} onChange={(e) => setMailboxId(e.target.value)}>
             <option value="">{t('leads.campaign.chooseMailbox')}</option>
-            {(mailboxes.data ?? []).map(({ capability }) => (
+            {(mailboxes.data ?? []).filter(({ capability }) => capability.status !== 'retired' || capability.id === mailboxId).map(({ capability }) => (
               <option key={capability.id} value={capability.id}>
                 {capability.name}
               </option>
