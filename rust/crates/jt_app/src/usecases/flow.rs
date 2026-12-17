@@ -158,6 +158,49 @@ pub fn kind_keys() -> Vec<&'static str> {
     KINDS.iter().map(|k| k.key).collect()
 }
 
+/// Whether `key` may name a record kind: one of the graph's own [`KINDS`], or a kind a person
+/// names for the workspace's own modules (`^[a-z][a-z_]{1,31}$`, the store's own rule). The list
+/// is open: a module someone adds may put down and take in a kind Jeeta never heard of, and the
+/// graph links it to every module that names the same kind.
+pub fn kind_ok(key: &str) -> bool {
+    find_kind(key).is_some() || crate::ports::flow::kind_key_valid(key)
+}
+
+/// A record kind as the graph lists it: Jeeta's own with their descriptions, then the ones the
+/// workspace's own modules named.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct KindOut {
+    pub key: String,
+    pub description: String,
+    /// Named by the workspace's own modules, not one of Jeeta's.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
+}
+
+/// Jeeta's kinds, then every other kind an installed module of `modules` takes in or puts out.
+pub(crate) fn kinds_of(modules: &[WorkspaceModule]) -> Vec<KindOut> {
+    let mut out: Vec<KindOut> = KINDS
+        .iter()
+        .map(|k| KindOut {
+            key: k.key.to_owned(),
+            description: k.description.to_owned(),
+            own: false,
+        })
+        .collect();
+    for m in modules.iter().filter(|m| m.installed) {
+        for k in m.blueprint.consumes.iter().chain(&m.blueprint.produces) {
+            if !out.iter().any(|o| &o.key == k) {
+                out.push(KindOut {
+                    key: k.clone(),
+                    description: format!("A kind named by the module {}.", m.blueprint.name),
+                    own: true,
+                });
+            }
+        }
+    }
+    out
+}
+
 // ---------------------------------------------------------------------------------------------
 // The graph
 // ---------------------------------------------------------------------------------------------
@@ -273,7 +316,7 @@ pub enum Side {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct GraphOut {
-    pub kinds: &'static [RecordKind],
+    pub kinds: Vec<KindOut>,
     /// Every module of the registry: the installed ones first, in registry order.
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
@@ -732,7 +775,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         since,
     );
     Ok(GraphOut {
-        kinds: KINDS,
+        kinds: kinds_of(&listed.modules),
         nodes,
         edges,
         loose,
@@ -977,7 +1020,7 @@ fn consumers_of(r: &Registry, producer: &str, kind: &str) -> Vec<String> {
 /// `flow.work`; the module must be installed and declare the kind among what it produces.
 pub async fn emit(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, AppError> {
     ctx.require(Permission::FlowWork)?;
-    if find_kind(&input.kind).is_none() {
+    if !kind_ok(&input.kind) {
         return Err(AppError::validation(
             "unknown record kind",
             json!({"field":"kind","kinds":kind_keys()}),
@@ -1503,7 +1546,7 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
                 }
             }
         };
-        if find_kind(&k).is_none() {
+        if !kind_ok(&k) {
             return Err(wire_refused("unknown_kind", "unknown record kind"));
         }
         let (pa, pb) = (
@@ -1609,6 +1652,9 @@ async fn wire_source(
 async fn wire_seat(deps: &Deps, ctx: &Ctx, input: &WireInput) -> Result<GraphOut, AppError> {
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     repos.workspace().lock().await?;
+    // A tool that works the module (its runner, `usecases::flow_run`) stops when it leaves the
+    // seat: the seat is where the map says who does the module's work.
+    let mut runs_here: Option<jt_capability::Capability> = None;
     let holder = if let Some(key) = input.from.strip_prefix(super::seats::AGENT_PREFIX) {
         let id = Uuid::parse_str(key)
             .map(jt_tenancy::ApiKeyId)
@@ -1630,7 +1676,11 @@ async fn wire_seat(deps: &Deps, ctx: &Ctx, input: &WireInput) -> Result<GraphOut
             .await?
             .filter(|c| c.status != jt_capability::StoredStatus::Retired)
             .ok_or_else(|| invalid("from", "unknown source"))?;
-        format!("{}{}", super::seats::SOURCE_PREFIX, cap.id.0)
+        let holder = format!("{}{}", super::seats::SOURCE_PREFIX, cap.id.0);
+        if super::flow_run::runner_of(&cap).is_some_and(|r| r.enabled && r.module_id == input.to) {
+            runs_here = Some(cap);
+        }
+        holder
     } else {
         return Err(invalid("from", "an agent or a source sits in a module"));
     };
@@ -1652,6 +1702,14 @@ async fn wire_seat(deps: &Deps, ctx: &Ctx, input: &WireInput) -> Result<GraphOut
         }
         (false, true) => {
             seat.retain(|h| *h != holder);
+            if let Some(mut cap) = runs_here.take()
+                && let Some(Value::Object(runner)) =
+                    cap.connector_public.get_mut(super::flow_run::RUNNER_KEY)
+            {
+                runner.insert("enabled".into(), Value::Bool(false));
+                cap.updated_at = ctx.now;
+                repos.capabilities().update(cap).await?;
+            }
             "flow.unseated"
         }
         (false, false) => {

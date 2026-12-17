@@ -1,7 +1,7 @@
 import { request, seg } from './client';
 
 /** A record kind of the module graph (`jt_app::usecases::flow::KINDS`). */
-export interface RecordKindOut { key: string; description: string }
+export interface RecordKindOut { key: string; description: string; /** Named by the workspace's own modules. */ own?: boolean }
 export interface FlowInput { kind: string; waiting: number; from: string[] }
 export interface FlowNode {
   id: string;
