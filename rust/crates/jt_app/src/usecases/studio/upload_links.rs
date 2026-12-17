@@ -105,7 +105,7 @@ pub fn gone() -> AppError {
 }
 
 /// Whether `token` has the shape of an upload link's token: [`LINK_PREFIX`] then base64url, at
-/// most [`TOKEN_MAX`] characters. Anything else is never looked up.
+/// most `TOKEN_MAX` (128) characters. Anything else is never looked up.
 pub fn token_shaped(token: &str) -> bool {
     token.len() <= TOKEN_MAX
         && token.strip_prefix(LINK_PREFIX).is_some_and(|rest| {
