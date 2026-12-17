@@ -1,8 +1,8 @@
 use jt_app::catalog::{CATALOG, GateMode, Risk, StatusExemption, find};
 #[test]
 fn ops_catalog_is_exactly_one_operator_row() {
-    assert_eq!(CATALOG.len(), 381);
-    assert_eq!(CATALOG.iter().filter(|r| r.mcp_tool.is_some()).count(), 284);
+    assert_eq!(CATALOG.len(), 382);
+    assert_eq!(CATALOG.iter().filter(|r| r.mcp_tool.is_some()).count(), 285);
     let row = find("ops.health").expect("operator health catalog row");
     assert!(row.panel_only);
     assert_eq!(row.panel_route, Some(("GET", "/api/platform/health")));

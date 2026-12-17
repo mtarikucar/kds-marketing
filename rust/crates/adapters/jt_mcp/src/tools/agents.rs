@@ -1,7 +1,8 @@
-//! `jeeta.agent.whoami` (`agents.whoami`) and `jeeta.agents.list` (`agents.list`).
+//! `jeeta.agent.whoami` (`agents.whoami`), `jeeta.agent.seat` (`agents.seat`) and
+//! `jeeta.agents.list` (`agents.list`).
 
 use jt_app::ctx::Ctx;
-use jt_app::usecases::{Deps, agents};
+use jt_app::usecases::{Deps, agents, seats};
 use jt_tenancy::Permission;
 use serde_json::Value;
 
@@ -20,6 +21,23 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
             run: whoami,
+        },
+        ToolDef {
+            use_case: "agents.seat",
+            description: "Where you work: call this first in every run. A person seats an \
+                          agent on a module by linking it to the module's box on the map. \
+                          Returns {seated, seats: [{module {id, name, description (its job), \
+                          brief (the person's words for whoever works it)}, steps (the job, in \
+                          order), sources (what is attached to the module: use these and no \
+                          other for it), inputs [{kind, waiting, from}] (records other modules \
+                          pass in: jeeta.flow.records view inbox), outputs [{kind, to}] (where \
+                          your output goes), tools (the Jeeta tools of this module), work (what \
+                          waits for this module now, as jeeta.work.pending lists it)}], \
+                          modules (for an agent seated nowhere: the installed modules), \
+                          shared_tools, how}. [risk: READ]",
+            permissions: &[Permission::WorkspaceRead],
+            schema: schema_for::<NoArgs>,
+            run: seat,
         },
         ToolDef {
             use_case: "agents.list",
@@ -45,5 +63,12 @@ fn list<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let NoArgs {} = args(raw)?;
         listed("connections", &agents::list(deps, ctx).await?)
+    })
+}
+
+fn seat<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let NoArgs {} = args(raw)?;
+        to_json(&seats::seat(deps, ctx).await?)
     })
 }

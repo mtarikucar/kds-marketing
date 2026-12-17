@@ -73,6 +73,11 @@ pub struct ModuleConfig {
     pub brief: String,
     pub agent_ids: Vec<AgentConnectionId>,
     pub capability_ids: Vec<CapabilityId>,
+    /// Who sits in the module's worker place (`usecases::seats`): `agent:<key id>` or
+    /// `src:<capability id>`, put there and taken off on the map (`flow.wire`) only; a module
+    /// update keeps it as it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seat: Vec<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -164,7 +169,11 @@ pub fn catalog() -> Vec<Blueprint> {
             "Gelen kutusu",
             "Tüm görüşmelerin ortak merkezi.",
             vec!["messaging"],
-            vec!["Görüşmeyi incele", "Yanıtla ve takip et"],
+            vec![
+                "Bekleyen görüşmeyi al: jeeta.inbox.pending yanıt bekleyenleri, görevleri ve süresi dolanları verir.",
+                "Görüşmeyi incele: jeeta.inbox.context ile kişiyi, geçmişi ve bilgi bankasını oku.",
+                "Yanıtla ve takip et: jeeta.inbox.reply ile yanıtla, gerekirse jeeta.inbox.tasks_create ile görev aç, bitince jeeta.inbox.close; emin değilsen jeeta.inbox.notes_add ile not bırak ve kişiye bırak.",
+            ],
         ),
         (
             REPLIES,
@@ -191,9 +200,9 @@ pub fn catalog() -> Vec<Blueprint> {
             "Paylaşımların ve reklamların ölçülen sonuçları ve her birinden öğrenilen.",
             vec![],
             vec![
-                "Paylaşımların ve reklamların sonuçlarını topla",
-                "Hangi biçim, saat ve kanal iyi gitti, öğren",
-                "Öğrenileni fikir ve kampanyaya ver",
+                "Topla: gelen sonuç kayıtlarını (jeeta.flow.records) ve haftalık özeti (jeeta.studio.weekly_summary) oku.",
+                "Öğren: hangi biçim, saat ve kanalın iyi gittiğini jeeta.studio.judgment_record ile kaydet.",
+                "Ver: öğrenileni jeeta.flow.emit ile learning kaydı olarak Fikir ve kampanyaya bırak, kullandığın kayıtları jeeta.flow.ack ile işaretle.",
             ],
         ),
         (
@@ -213,9 +222,9 @@ pub fn catalog() -> Vec<Blueprint> {
             "Bilgi bankasından, geçmiş sonuçlardan ve günlük notlardan haftanın içerik fikirlerine.",
             vec![],
             vec![
-                "Bilgi bankasını ve geçen haftaların sonuçlarını oku",
-                "Haftanın fikirlerini planla",
-                "Fikirleri içerik stüdyosuna ve çekim isteklerine ver",
+                "Oku: bilgi bankasını (jeeta.strategy.knowledge_get), öğrenilenleri (jeeta.studio.learned) ve gelen kayıtları (jeeta.flow.records: günlük notlar, trendler, sonuçlar) oku.",
+                "Haftanın fikirlerini planla: her fikir bir cümlelik amaç, kanal ve biçimle; aynı fikri tekrar etme.",
+                "Fikirleri ver: fikri jeeta.flow.emit ile idea kaydı olarak bırak (Stüdyo ve Materyal alır), paylaşım isteğini jeeta.studio.posts_propose ile yanıtla, gerçek çekim gerekiyorsa jeeta.studio.shoot_request ile iste; kullandığın kayıtları jeeta.flow.ack ile işaretle.",
             ],
         ),
         (
@@ -247,7 +256,12 @@ pub fn catalog() -> Vec<Blueprint> {
             "Takvim",
             "Hazır içerikleri planla ve paylaş; hesapların performansını izle.",
             vec!["social_account"],
-            vec!["Paketi al", "Zamanı seç", "Paylaş", "Sonucu ölç"],
+            vec![
+                "Paketi al: zamanı olmayan hazır sürümleri jeeta.social.versions_waiting ile oku.",
+                "Zamanı seç: her sürüme jeeta.social.version_schedule ile hesabın en iyi saatini ver; takvimi jeeta.studio.calendar_list ile gör.",
+                "Paylaş: zamanı gelen yuvayı jeeta.studio.piece_submit ile hazırla; kişinin onayladığını değiştirme.",
+                "Sonucu ölç: paylaşımların sonuçlarını jeeta.social.own_posts ile oku; sonuçlar Geçmiş sonuçlar modülüne kayıt olarak gider.",
+            ],
         ),
         (
             ADS,
@@ -255,10 +269,10 @@ pub fn catalog() -> Vec<Blueprint> {
             "Hedef ve bütçeden yayındaki reklama.",
             vec!["ads"],
             vec![
-                "Hedefi ve bütçeyi al",
-                "Kampanyayı planla",
-                "Kur ve izle",
-                "İyileştir",
+                "Hedefi ve bütçeyi al: açık kampanyayı jeeta.ads.campaign_claim ile al; girdileri (en çok etkileşim alan paylaşımlar, sonuçlar) oradan oku.",
+                "Kampanyayı planla: biçimi, kitleyi ve yerleşimi seç, jeeta.ads.plan_submit ile gönder; harcama kişinin onayladığı tutarı aşamaz.",
+                "Kur ve izle: kampanyanın durumunu jeeta.ads.campaign_get ile izle, tutulan reklamı düzelt.",
+                "İyileştir: kötü giden reklamı jeeta.ads.campaign_pause ile durdur, yeni kampanyayı jeeta.ads.campaign_propose ile öner; para harcayan her adım kişinin onayını bekler.",
             ],
         ),
         (
@@ -266,7 +280,15 @@ pub fn catalog() -> Vec<Blueprint> {
             "Materyal",
             "Fotoğraf, video ve biten içeriklerin ortak deposu.",
             vec![],
-            vec!["Materyali yükle", "Etiketle ve izin ver", "Kullanıma sun"],
+            // The worker's guide, whoever sits in the module's place (`usecases::seats`).
+            vec![
+                "Bekleyen işi al: jeeta.agent.seat bu modülün işini verir: incelenecek yüklemeler, üretim istekleri, çekim istekleri ve gelen fikirler.",
+                "Yükleneni incele: jeeta.studio.material_analysis_claim ile al, önizlemeye (jeeta.studio.material_preview) kendin bak, jeeta.studio.material_analysis_complete ile etiketle ve olayına bağla; bakamıyorsan jeeta.studio.material_analysis_fail.",
+                "Üretim isteğini yap: jeeta.studio.material_production_claim ile al, istenen fotoğrafı ya da düzenlemeyi kendi modelinle ya da bu modüle bağlı bir kaynakla üret, jeeta.studio.file_upload_link ile yükle, jeeta.studio.material_production_complete ile teslim et.",
+                "Fikirden görsel: gelen fikir kayıtlarını jeeta.flow.records ile oku, gereken destekleyici görseli üret, jeeta.studio.material_add ile ekle (origin ai_generated), kullandığın kaydı jeeta.flow.ack ile işaretle.",
+                "Gerçek çekim kişinindir: çekim isteğinde gerçek fotoğraf ya da video gerekiyorsa kişiye bırak; yapay zekâ görselini gerçek çekim gibi sunma.",
+                "Yapamadığını söyle: bağlı kaynak yoksa, kredisi bittiyse ya da istek senin araçlarınla yapılamıyorsa işi bırak ve nedenini yaz.",
+            ],
         ),
         (
             "people",
@@ -280,14 +302,23 @@ pub fn catalog() -> Vec<Blueprint> {
             "Aday havuzu",
             "Araştırmadan nitelikli adaylara.",
             vec![],
-            vec!["Araştır", "Adayları değerlendir"],
+            vec![
+                "Kuralı oku: jeeta.prospects.playbook kimin arandığını, puanlama ölçütünü ve bu modüle bağlı kaynakları verir.",
+                "Araştır: açık araştırma görevini jeeta.research.tasks_claim ile al, işletmeleri bağlı kaynaklarla bul, her birini jeeta.prospects.create ile kaydet; görevi jeeta.research.tasks_close ile kapat.",
+                "Puanla: yeni adayları jeeta.prospects.score ile ölçüte göre puanla.",
+                "Nitelikli adayı ilet: nitelikli olanları jeeta.prospects.promote ile gelen kutusuna kişi olarak geçir; iletişim izni olmayanı jeeta.prospects.do_not_contact ile işaretle.",
+            ],
         ),
         (
             "outreach",
             "Kampanyalar",
             "İzinli erişim ve takip akışları.",
             vec!["mailbox|sms_line|whatsapp_cloud"],
-            vec!["Kitleyi seç", "İçeriği hazırla", "Sonuçları izle"],
+            vec![
+                "Kitleyi seç: iletilmiş ama yazılmamış kişileri ve kampanyaları jeeta.outreach.campaigns_list ile oku, kitleyi jeeta.outreach.audience_preview ile gör.",
+                "İçeriği hazırla: şablonu jeeta.outreach.templates_save ile yaz, kişiye özel alanları jeeta.outreach.personalize ile doldur, kişileri jeeta.outreach.enroll ile ekle.",
+                "Sonuçları izle: jeeta.outreach.report ile izle; kampanyayı başlatmak kişinin onayıyladır.",
+            ],
         ),
         (
             "calls",
@@ -799,10 +830,12 @@ pub async fn update(
         return Err(AppError::conflict("module changed; reload before saving"));
     }
     validate_config(repos.as_mut(), &input.config).await?;
-    if m.config == input.config {
+    let mut config = input.config;
+    config.seat = m.config.seat.clone();
+    if m.config == config {
         return Ok(out(r, &caps));
     }
-    m.config = input.config;
+    m.config = config;
     m.revision += 1;
     save(repos.as_mut(), ctx, &r, "modules.configured", id).await?;
     repos.commit().await?;

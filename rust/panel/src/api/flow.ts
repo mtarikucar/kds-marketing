@@ -13,6 +13,8 @@ export interface FlowNode {
   consumes: string[];
   produces: string[];
   agents: number;
+  /** Who sits in its worker place: `agent:<key id>` or `src:<capability id>`. */
+  seat?: string[];
   ready: boolean;
   /** Its own pending work items. */
   work: number;
@@ -49,6 +51,8 @@ export interface FlowSource {
   status: 'declared' | 'verified' | 'unreachable' | 'retired'; feeds: string[];
   /** Those of `feeds` a person linked it to on the map; they may be taken off. */
   linked?: string[];
+  /** The modules whose worker place it sits in. */
+  seats?: string[];
 }
 /**
  * What works the modules without being a connected account: an agent calling in with an API key (a
@@ -57,6 +61,8 @@ export interface FlowSource {
 export interface FlowWorker {
   id: string; kind: 'agent' | 'model'; name: string; model: string | null; every_minutes: number | null;
   last_seen_at: string | null; calls: number; feeds: string[];
+  /** The modules whose worker place it sits in: a person put it there on the map. */
+  seats?: string[];
 }
 /** What an installed module needs and nothing connected gives: any one of `kinds` meets it. */
 export interface FlowWant { module: string; requirement: string; kinds: string[] }
@@ -66,7 +72,7 @@ export interface GraphOut {
   /** How a person arranged the map, kept for every device; null until then. */
   canvas?: Record<string, unknown> | null;
 }
-export interface WireInput { from: string; to: string; connected: boolean; kind?: string }
+export interface WireInput { from: string; to: string; connected: boolean; kind?: string; /** With a source: put it in the module's worker place. */ seat?: boolean }
 
 export type Actor =
   | { kind: 'human'; user_id: string }

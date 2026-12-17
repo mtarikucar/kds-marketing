@@ -1048,6 +1048,8 @@ async fn pending_as_seen(
             });
         }
     }
+    // An agent seated on modules sees their work only (`usecases::seats`).
+    let seats = super::seats::seats_of(repos.as_mut(), ctx).await?;
     drop(repos);
 
     let state = match &frame {
@@ -1349,6 +1351,9 @@ async fn pending_as_seen(
     items.retain(|item| {
         actionable(&item.kind) && work_module(&item.kind).is_none_or(|m| offered[&m])
     });
+    if !seats.is_empty() {
+        items.retain(|item| super::seats::keeps(&seats, item));
+    }
     items.sort_by_key(|item| item.priority);
     Ok(PendingOut {
         knowledge,
@@ -1943,12 +1948,13 @@ async fn module_work_offered(
     let Some(agent) = ctx.agent_connection_id else {
         return Ok(true);
     };
+    let key = super::seats::key_of(r, ctx).await?;
     let registry = super::modules::resolve(r.workspace().module_registry().await?)?;
     Ok(registry
         .modules
         .iter()
         .find(|m| m.blueprint.id == module)
-        .is_some_and(|m| m.config.agent_ids.is_empty() || m.config.agent_ids.contains(&agent)))
+        .is_some_and(|m| super::seats::works(m, agent, key)))
 }
 fn work_module(kind: &WorkKind) -> Option<&'static str> {
     use crate::ports::studio::ApprovalTarget;

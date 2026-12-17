@@ -5,7 +5,7 @@ import {
   AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowRight, BarChart3, BookOpen, BookText, Bot, Boxes, BoxSelect, Clock,
   CalendarDays, ChevronsDownUp, ChevronsUpDown, Clapperboard, Eye, EyeOff, Group, Hand, Image, Inbox, Info, Ungroup,
   Lightbulb, Link2, Maximize2, Megaphone, MessagesSquare, Minus, MousePointer2, PenTool, Phone, Plug, Plus, Redo2, RotateCcw, Route, Scissors, Send, Server,
-  Settings2, Sparkles, Spline, Undo2, Unplug, UserSearch, X, type LucideIcon,
+  Armchair, Settings2, Sparkles, Spline, Undo2, Unplug, UserSearch, X, type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -51,6 +51,8 @@ const ICONS: Record<string, LucideIcon> = {
 export interface DrawnEdge {
   from: string; to: string; kinds: string[]; waiting: number | null; moved: number | null;
   native: boolean; approval: boolean; cuttable: boolean; maybe: boolean; source?: boolean;
+  /** The line from what sits in a module's worker place to the module. */
+  seat?: boolean;
 }
 
 /** The edges a module that is not installed would get, by the same rule the server draws them. */
@@ -161,7 +163,7 @@ export function FlowPage() {
   const registry = useModules();
   const [moduleSearch, setModuleSearch] = useState('');
   const [showAll, setShowAll] = useState(false);
-  const [linking, setLinking] = useState<false | { from: string | null }>(false);
+  const [linking, setLinking] = useState<false | { from: string | null; seat?: boolean }>(false);
   const [askKind, setAskKind] = useState<{ from: string; to: string; kinds: string[] } | null>(null);
   // A tapped box shows its actions on the map; its details open only when asked for.
   const [details, setDetails] = useState(false);
@@ -297,10 +299,18 @@ export function FlowPage() {
     const wants = (g.wants ?? []).filter(w => shown.has(w.module));
     const links: DrawnEdge[] = [];
     const base = { kinds: [], waiting: null, moved: null, native: false, approval: false, cuttable: false, maybe: false, source: true };
-    for (const s of sources) for (const m of s.feeds.filter(f => shown.has(f))) links.push({ ...base, from: srcId(s), to: m });
+    for (const s of sources) {
+      const seats = (s.seats ?? []).filter(f => shown.has(f));
+      for (const m of seats) links.push({ ...base, seat: true, from: srcId(s), to: m });
+      for (const m of s.feeds.filter(f => shown.has(f) && !seats.includes(f))) links.push({ ...base, from: srcId(s), to: m });
+    }
     for (const w of wants) links.push({ ...base, maybe: true, from: wantId(w), to: w.module });
     const workers = g.workers ?? [];
-    for (const w of workers) for (const m of w.feeds.filter(f => shown.has(f))) links.push({ ...base, from: wkId(w), to: m });
+    for (const w of workers) {
+      const seats = (w.seats ?? []).filter(f => shown.has(f));
+      for (const m of seats) links.push({ ...base, seat: true, from: wkId(w), to: m });
+      for (const m of w.feeds.filter(f => shown.has(f) && !seats.includes(f))) links.push({ ...base, from: wkId(w), to: m });
+    }
     const ids = [...nodes.map(n => n.id), ...sources.map(srcId), ...wants.map(wantId), ...workers.map(wkId)];
     const small = new Set([...sources.map(srcId), ...wants.map(wantId), ...workers.map(wkId)]);
     const base0 = graphLayout(ids, [...edges, ...links], CENTER, small);
@@ -600,12 +610,23 @@ export function FlowPage() {
   /** A connection the picker opens (one that needs attention), or one just saved: its own panel. */
   const openSource = (capabilityId: string) => { setPanel(null); setSel([]); setPick({ source: `src:${capabilityId}` }); };
   const connected = (out: CapabilityOut) => { void client.invalidateQueries({ queryKey: flowKey(workspaceId) }); openSource(out.capability.id); };
-  const startLink = (from: string | null) => { setSel([]); setLinking({ from }); setPick(null); setPanel(null); setAskKind(null); wire.reset(); };
+  const startLink = (from: string | null, seat = false) => { setSel([]); setLinking({ from, seat }); setPick(null); setPanel(null); setAskKind(null); wire.reset(); };
+  /** What a box sits as in a module's worker place: `agent:<key id>` or `src:<capability id>`; null when it cannot sit. */
+  const holderOf = (box: string) => (box.startsWith('wk:agent:') ? box.slice(3) : box.startsWith('src:') ? box : null);
+  /** Puts `box` in module `to`'s worker place, or takes it out. */
+  const seatStep = (box: string, to: string, connected: boolean, done?: () => void) => {
+    const from = holderOf(box);
+    if (!from) return;
+    const seat = from.startsWith('src:');
+    wire.reset();
+    wireStep({ from, to, connected, seat }, { from, to, connected: !connected, seat }, done ? { onSuccess: done } : undefined);
+  };
   const stopLink = () => { setLinking(false); setAskKind(null); };
 
   function choose(id: string) {
     if (id.startsWith('grp:')) { if (!linking) selectOnly(id); return; }
     if (id.startsWith('src:') && linking && !linking.from) { setLinking({ from: id }); return; }
+    if (id.startsWith('wk:agent:') && linking && !linking.from) { setLinking({ from: id, seat: true }); return; }
     if (id.startsWith('src:') || id.startsWith('want:') || id.startsWith('wk:')) { if (!linking) selectOnly(id); return; }
     if (linking && g) {
       const target = g.nodes.find(n => n.id === id);
@@ -613,6 +634,8 @@ export function FlowPage() {
       if (!linking.from) { setLinking({ from: id }); return; }
       if (linking.from === id) { setLinking({ from: null }); return; }
       const from = linking.from;
+      // An agent, or a source picked to sit there, takes the module's worker place.
+      if (linking.seat || from.startsWith('wk:')) { seatStep(from, id, true, stopLink); return; }
       // A source goes to any module, as many as a person likes.
       if (from.startsWith('src:')) { wire.reset(); wireStep({ from, to: id, connected: true }, { from, to: id, connected: false }, { onSuccess: () => stopLink() }); return; }
       const a = g.nodes.find(n => n.id === from)!;
@@ -713,7 +736,9 @@ export function FlowPage() {
     })()}
     {node.installed && <dl className="grid grid-cols-2 gap-2 text-sm">
       <div><dt className="text-xs text-muted-foreground">{copy('workLabel')}</dt><dd className="font-semibold">{node.work}</dd></div>
-      <div><dt className="text-xs text-muted-foreground">{copy('agentsLabel')}</dt><dd className="font-semibold">{node.agents || copy('anyAgent')}</dd></div>
+      <div><dt className="text-xs text-muted-foreground">{copy('seatLabel')}</dt><dd className="font-semibold">{node.seat?.length
+        ? node.seat.map(h => nameOfAny(h.startsWith('agent:') ? `wk:${h}` : h)).join(', ')
+        : node.agents || copy('anyAgent')}</dd></div>
     </dl>}
   </> : edge ? <>
     <div className="flex items-start gap-2">
@@ -756,9 +781,22 @@ export function FlowPage() {
       {worker.kind === 'agent' && <div><dt className="text-xs text-muted-foreground">{copy('workerCalls')}</dt><dd className="font-semibold">{worker.calls}</dd></div>}
       {worker.last_seen_at && <div><dt className="text-xs text-muted-foreground">{copy('workerSeen')}</dt><dd className="font-semibold">{new Date(worker.last_seen_at).toLocaleString(tr ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</dd></div>}
     </dl>
-    <section><h3 className="mb-2 text-sm font-medium">{copy('workerFeeds')}</h3>
-      <ul className="flex flex-wrap gap-2">{worker.feeds.map(m => <li key={m}><button type="button" onClick={() => selectOnly(m)} className="rounded-full border border-border px-2.5 py-0.5 text-sm hover:bg-surface-muted">{nameOf(m)}</button></li>)}</ul>
-    </section>
+    {worker.kind === 'agent' && <section><h3 className="mb-2 text-sm font-medium">{copy('seatsTitle')}</h3>
+      <ul className="flex flex-wrap items-center gap-2">
+        {(worker.seats ?? []).map(m => <li key={m} className="inline-flex items-center gap-1 rounded-full border border-primary bg-primary/5 px-2.5 py-0.5 text-sm">
+          <Armchair className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+          <button type="button" onClick={() => selectOnly(m)} className="hover:underline">{nameOf(m)}</button>
+          {manage && <button type="button" aria-label={copy('unseat', nameOf(m))} title={copy('unseat', nameOf(m))} className="text-muted-foreground hover:text-danger"
+            onClick={() => seatStep(wkId(worker), m, false)}><X className="h-3.5 w-3.5" aria-hidden="true" /></button>}
+        </li>)}
+        {manage && <li><button type="button" aria-label={copy('seatIn')} title={copy('seatIn')} onClick={() => startLink(wkId(worker), true)}
+          className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-dashed border-border-strong text-muted-foreground hover:text-foreground"><Plus className="h-4 w-4" aria-hidden="true" /></button></li>}
+      </ul>
+      {wire.error != null && <ErrorCallout error={wire.error} />}
+    </section>}
+    {worker.feeds.some(m => !(worker.seats ?? []).includes(m)) && <section><h3 className="mb-2 text-sm font-medium">{copy('workerFeeds')}</h3>
+      <ul className="flex flex-wrap gap-2">{worker.feeds.filter(m => !(worker.seats ?? []).includes(m)).map(m => <li key={m}><button type="button" onClick={() => selectOnly(m)} className="rounded-full border border-border px-2.5 py-0.5 text-sm hover:bg-surface-muted">{nameOf(m)}</button></li>)}</ul>
+    </section>}
   </> : want ? <>
     <div className="flex items-start gap-2">
       <h2 className="min-w-0 flex-1 text-lg font-semibold">{copy('wantTitle', nameOf(want.module))}</h2>
@@ -839,7 +877,7 @@ export function FlowPage() {
       if (gone.has(e.from) || gone.has(e.to)) continue;
       const from = vis(e.from), to = vis(e.to);
       if (from === to) continue;
-      if (from === e.from && to === e.to) { by.set(`${edgeKey(e)}${e.maybe ? '?' : ''}${e.source ? 's' : ''}`, e); continue; }
+      if (from === e.from && to === e.to) { by.set(`${edgeKey(e)}${e.maybe ? '?' : ''}${e.source ? 's' : ''}${e.seat ? '!' : ''}`, e); continue; }
       const k = `${from}>${to}${e.source ? 's' : ''}`;
       const d = by.get(k);
       if (!d) { by.set(k, { ...e, from, to, kinds: [...e.kinds], cuttable: false }); continue; }
@@ -883,6 +921,7 @@ export function FlowPage() {
     ...(menuNode?.installed && manage ? [{ label: copy('addSourceTo', menuNode.name), icon: Plug, run: () => { clearSel(); setPanel('addSource'); setScope(menuNode.id); } }] : []),
     ...(menuNode?.installed ? [{ label: copy('settings'), icon: Settings2, run: () => navigate(moduleSettingsPath(menuNode.id)) }] : []),
     ...(menuBox.startsWith('src:') && manage ? [{ label: copy('linkFromHere'), icon: Link2, run: () => startLink(menuBox) }] : []),
+    ...(holderOf(menuBox) && manage ? [{ label: copy('seatIn'), icon: Armchair, run: () => startLink(menuBox, true) }] : []),
     { label: copy('details'), icon: Info, run: () => { selectOnly(menuBox); setDetails(true); } },
     { label: copy('group'), icon: Group, run: groupSel },
     ...(sel.some(inGroup) ? [{ label: copy('ungroup'), icon: Ungroup, run: ungroupSel }] : []),
@@ -942,6 +981,8 @@ export function FlowPage() {
           {linksV.map(e => {
             const l = line(e.from, e.to, false);
             const on = hot(e.from) || hot(e.to);
+            if (e.seat) return <path key={`${e.from}>${e.to}!`} d={l.d} fill="none" strokeWidth={on ? 3 : 2.25} strokeLinecap="round"
+              className="pointer-events-none stroke-primary" opacity={pick && !on ? 0.35 : 1} />;
             return <path key={`${e.from}>${e.to}`} d={l.d} fill="none" strokeWidth={on ? 2 : 1.25} strokeDasharray={e.maybe ? '4 4' : '1 4'} strokeLinecap="round"
               className={cn('pointer-events-none', e.maybe ? 'stroke-danger' : on ? 'stroke-primary' : 'stroke-muted-foreground')} opacity={pick && !on ? 0.3 : 0.9} />;
           })}

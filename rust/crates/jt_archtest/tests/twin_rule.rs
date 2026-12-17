@@ -146,7 +146,7 @@ fn mcp_registry_matches_catalog() {
 /// Written out, so a tool added or dropped without updating the
 /// documentation (the README lists them) fails here.
 const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
-    ("agent", 1),
+    ("agent", 2),
     ("workspace", 1),
     ("modules", 4),
     ("billing", 1),
@@ -179,9 +179,9 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
 #[test]
 fn the_registry_holds_exactly_the_documented_tools() {
     let specs = jt_mcp::registry();
-    assert_eq!(specs.len(), 284);
+    assert_eq!(specs.len(), 285);
     let total: usize = MCP_TOOLS_BY_DOMAIN.iter().map(|(_, n)| n).sum();
-    assert_eq!(total, 284);
+    assert_eq!(total, 285);
     for (domain, expected) in MCP_TOOLS_BY_DOMAIN {
         let prefix = format!("jeeta.{domain}.");
         let found = specs.iter().filter(|s| s.name.starts_with(&prefix)).count();
@@ -190,7 +190,7 @@ fn the_registry_holds_exactly_the_documented_tools() {
     // Every catalog tool is defined.
     assert!(jt_mcp::NOT_YET_DEFINED.is_empty());
     let catalog = CATALOG.iter().filter(|uc| uc.mcp_tool.is_some()).count();
-    assert_eq!(catalog, 284);
+    assert_eq!(catalog, 285);
 }
 
 /// These MCP-only use cases are agent workflows without a panel route.
@@ -210,6 +210,8 @@ fn agent_workflows_are_mcp_only() {
             // What the map attaches to a module, for the agent that works it.
             "flow.module_context",
             "flow.source_call",
+            // Where an agent sits and what its seat holds.
+            "agents.seat",
             "studio.material_analysis_claim",
             "studio.material_analysis_complete",
             "studio.material_analysis_fail",
@@ -353,7 +355,7 @@ fn operational_health_is_operator_only_and_process_probes_have_no_catalog_rows()
     let row = jt_app::catalog::find("ops.health").unwrap();
     assert!(row.panel_only && row.mcp_tool.is_none());
     assert_eq!(row.panel_route, Some(("GET", "/api/platform/health")));
-    assert_eq!(CATALOG.len(), 381);
+    assert_eq!(CATALOG.len(), 382);
     for path in ["/readyz", "/metrics"] {
         assert!(
             CATALOG

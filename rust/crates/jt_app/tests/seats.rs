@@ -1,0 +1,320 @@
+//! A module as a unit an agent sits in (`jt_app::usecases::seats`): every tool belongs to a module
+//! or is shared or the workspace's own; a person seats an agent, or a source, in a module's worker
+//! place on the map; a seated agent is told its modules' contract and sees their work only. Nothing
+//! here names an agent kind or a source kind: any module, any holder.
+use std::sync::Arc;
+
+use jt_app::catalog::CATALOG;
+use jt_app::ctx::Ctx;
+use jt_app::error::ErrorCode;
+use jt_app::usecases::agents::{self, ClientInfo};
+use jt_app::usecases::api_keys::{self, CreateKey};
+use jt_app::usecases::flow::{self, EmitInput, WireInput};
+use jt_app::usecases::flow_context::{self, ContextInput};
+use jt_app::usecases::modules::{self, Blueprint, InstallInput};
+use jt_app::usecases::seats;
+use jt_app::usecases::work::{self, WorkKind};
+use jt_app::usecases::{
+    Deps,
+    auth::{self, RegisterInput},
+};
+use jt_capability::{Capability, CapabilityId, NewCapability};
+use jt_tenancy::ApiKeyId;
+use jt_testkit::fakes::{FIXED_NOW, FixedTokenGen, InMemoryUow, deps};
+use time::Duration;
+
+struct World {
+    deps: Deps,
+    owner: Ctx,
+    source: CapabilityId,
+}
+
+fn custom(id: &str, consumes: &[&str], produces: &[&str]) -> Blueprint {
+    Blueprint {
+        id: id.into(),
+        name: format!("Modül {id}"),
+        description: format!("{id} işini yapar."),
+        version: "1".into(),
+        requirements: vec![],
+        workflow: vec!["Oku".into(), "Üret".into()],
+        builtin: false,
+        consumes: consumes.iter().map(|k| (*k).to_owned()).collect(),
+        produces: produces.iter().map(|k| (*k).to_owned()).collect(),
+    }
+}
+
+async fn world() -> World {
+    let uow = InMemoryUow::new();
+    let d = Deps {
+        tokens: Arc::new(FixedTokenGen::new([
+            "aaaa",
+            "a1",
+            "keyaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
+            "keyaaaaaaaaaaaaaaaaaaaaaaaaaaaa2",
+            "keyaaaaaaaaaaaaaaaaaaaaaaaaaaaa3",
+            "keyaaaaaaaaaaaaaaaaaaaaaaaaaaaa4",
+            "keyaaaaaaaaaaaaaaaaaaaaaaaaaaaa5",
+            "keyaaaaaaaaaaaaaaaaaaaaaaaaaaaa6",
+        ])),
+        ..deps(Arc::new(uow.clone()))
+    };
+    let r = auth::register(
+        &d,
+        RegisterInput {
+            email: "a@example.test".into(),
+            password: "correct horse battery".into(),
+            display_name: "Owner".into(),
+            workspace_name: "Alpha".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let p = auth::resolve_session(&d, "a1").await.unwrap();
+    let owner = auth::ctx_for(&p, r.me.current_workspace.unwrap(), FIXED_NOW).unwrap();
+    jt_testkit::flows::activate_workspace(&deps(Arc::new(uow.clone())), owner.workspace_id).await;
+    for (id, bp) in [
+        ("finder", custom("finder", &[], &["lead"])),
+        ("taker", custom("taker", &["lead"], &[])),
+    ] {
+        modules::install(
+            &d,
+            &owner,
+            id,
+            InstallInput {
+                blueprint: Some(bp),
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let cap = Capability::new(
+        CapabilityId::new_v7(),
+        owner.workspace_id,
+        NewCapability {
+            kind_key: "other".into(),
+            key_detail: Some("bir-api".into()),
+            name: "Bir API".into(),
+            description: "Herhangi bir API.".into(),
+            ..Default::default()
+        },
+        FIXED_NOW - Duration::days(2),
+    )
+    .unwrap();
+    let source = cap.id;
+    let mut repos = d.uow.tenant(owner.workspace_id).await.unwrap();
+    repos.capabilities().insert(cap, None).await.unwrap();
+    repos.commit().await.unwrap();
+    World {
+        deps: d,
+        owner,
+        source,
+    }
+}
+
+/// An agent of the owner, through a new key, connected now: its key and its context.
+async fn agent(w: &World, name: &str) -> (ApiKeyId, Ctx) {
+    let key = api_keys::create(
+        &w.deps,
+        &w.owner,
+        CreateKey {
+            name: name.into(),
+            scopes: vec!["workspace.read".into(), "flow.work".into()],
+        },
+    )
+    .await
+    .unwrap();
+    let principal = api_keys::authenticate(&w.deps, &key.plaintext)
+        .await
+        .unwrap();
+    let connection = agents::register_initialize(
+        &w.deps,
+        &principal,
+        ClientInfo {
+            name: name.into(),
+            version: "1.0".into(),
+            protocol_version: "2025-06-18".into(),
+        },
+        FIXED_NOW,
+    )
+    .await
+    .unwrap();
+    (
+        key.id,
+        api_keys::ctx_for_agent(&principal, connection, FIXED_NOW),
+    )
+}
+
+async fn wire(w: &World, from: String, to: &str, connected: bool, seat: bool) -> flow::GraphOut {
+    flow::wire(
+        &w.deps,
+        &w.owner,
+        WireInput {
+            from,
+            to: to.into(),
+            connected,
+            kind: None,
+            seat,
+        },
+    )
+    .await
+    .unwrap()
+}
+
+fn inbox_modules(items: &[work::WorkItem]) -> Vec<String> {
+    items
+        .iter()
+        .filter_map(|i| match &i.kind {
+            WorkKind::FlowInbox { module_id, .. } => Some(module_id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn every_tool_belongs_to_a_module_or_is_shared_or_the_workspaces_own() {
+    let admin = |t: &str| {
+        seats::ADMIN_TOOLS
+            .iter()
+            .any(|p| match p.strip_suffix('*') {
+                Some(prefix) => t.starts_with(prefix),
+                None => *p == t,
+            })
+    };
+    for tool in CATALOG.iter().filter_map(|uc| uc.mcp_tool) {
+        assert!(
+            seats::SHARED_TOOLS.contains(&tool)
+                || admin(tool)
+                || !seats::modules_of_tool(tool).is_empty(),
+            "`{tool}` belongs to no module: add it to seats::MODULE_TOOLS, SHARED_TOOLS or ADMIN_TOOLS"
+        );
+    }
+    for tool in seats::SHARED_TOOLS {
+        assert!(
+            seats::canonical(tool).is_some(),
+            "shared `{tool}` is no tool"
+        );
+    }
+    // A client's underscore spelling reads the same.
+    assert_eq!(
+        seats::modules_of_tool("jeeta_studio_material_analysis_claim"),
+        vec!["materials"]
+    );
+    assert!(
+        seats::tools_of_module("materials").contains(&"jeeta.studio.material_production_complete")
+    );
+    assert!(seats::lists(&["materials".into()], "jeeta.agent.seat"));
+    assert!(!seats::lists(
+        &["materials".into()],
+        "jeeta.ads.campaign_propose"
+    ));
+}
+
+#[tokio::test]
+async fn a_seated_agent_reads_its_modules_contract_and_sees_their_work_only() {
+    let w = world().await;
+    let (key_a, a) = agent(&w, "codex").await;
+    let (_, b) = agent(&w, "claude").await;
+    flow::emit(
+        &w.deps,
+        &w.owner,
+        EmitInput {
+            module_id: "finder".into(),
+            kind: "lead".into(),
+            title: "Bir aday".into(),
+            summary: String::new(),
+            link: None,
+            data: None,
+            inputs: vec![],
+            request_key: "one".into(),
+        },
+    )
+    .await
+    .unwrap();
+
+    // Seated nowhere: every module's work, and the modules to be seated on.
+    let pending = work::pending(&w.deps, &a).await.unwrap();
+    assert_eq!(inbox_modules(&pending.items), vec!["taker".to_owned()]);
+    let seat = seats::seat(&w.deps, &a).await.unwrap();
+    assert!(!seat.seated);
+    assert!(seat.modules.iter().any(|m| m.id == "taker"));
+
+    // The person seats agent A on the finder: the map draws it there.
+    let holder = format!("agent:{}", key_a.as_uuid());
+    let g = wire(&w, holder.clone(), "finder", true, false).await;
+    let node = g.nodes.iter().find(|n| n.id == "finder").unwrap();
+    assert_eq!(node.seat, vec![holder.clone()]);
+    let worker = g.workers.iter().find(|x| x.id == holder).unwrap();
+    assert_eq!(worker.seats, vec!["finder".to_owned()]);
+
+    // A reads its contract and sees the finder's work only; B, seated nowhere, still sees all.
+    let seat = seats::seat(&w.deps, &a).await.unwrap();
+    assert!(seat.seated);
+    assert_eq!(seat.seats.len(), 1);
+    assert_eq!(seat.seats[0].context.module.id, "finder");
+    assert_eq!(
+        seat.seats[0].steps,
+        vec!["Oku".to_owned(), "Üret".to_owned()]
+    );
+    assert_eq!(
+        seat.seats[0].context.outputs[0].to,
+        vec!["taker".to_owned()]
+    );
+    assert!(inbox_modules(&work::pending(&w.deps, &a).await.unwrap().items).is_empty());
+    assert_eq!(
+        inbox_modules(&work::pending(&w.deps, &b).await.unwrap().items),
+        vec!["taker".to_owned()]
+    );
+    // The finder is A's now: B may not work it.
+    let err = flow_context::module_context(
+        &w.deps,
+        &b,
+        ContextInput {
+            module_id: "finder".into(),
+            tools: Some(false),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Forbidden);
+    let text = seats::instructions(&w.deps, w.owner.workspace_id, key_a)
+        .await
+        .unwrap();
+    assert!(text.contains("Modül finder"), "{text}");
+    assert!(text.contains("jeeta.agent.seat"), "{text}");
+
+    // Taken out, A is seated nowhere again.
+    wire(&w, holder, "finder", false, false).await;
+    assert!(!seats::seat(&w.deps, &a).await.unwrap().seated);
+    assert_eq!(
+        inbox_modules(&work::pending(&w.deps, &a).await.unwrap().items),
+        vec!["taker".to_owned()]
+    );
+}
+
+#[tokio::test]
+async fn a_source_takes_a_worker_place_the_same_way() {
+    let w = world().await;
+    let holder = format!("src:{}", w.source.0);
+    let g = wire(&w, holder.clone(), "taker", true, true).await;
+    assert_eq!(
+        g.nodes.iter().find(|n| n.id == "taker").unwrap().seat,
+        vec![holder.clone()]
+    );
+    let s = g
+        .sources
+        .iter()
+        .find(|s| s.capability_id == w.source)
+        .unwrap();
+    assert_eq!(s.seats, vec!["taker".to_owned()]);
+    // Attaching it (no seat) is another thing: it is not seated by that.
+    assert!(!s.linked.contains(&"taker".to_owned()));
+    let g = wire(&w, holder, "taker", false, true).await;
+    assert!(
+        g.nodes
+            .iter()
+            .find(|n| n.id == "taker")
+            .unwrap()
+            .seat
+            .is_empty()
+    );
+}

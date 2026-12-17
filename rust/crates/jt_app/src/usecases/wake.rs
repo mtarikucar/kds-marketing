@@ -236,7 +236,7 @@ impl Agent {
 
 /// The modules' installation and assignment, read once.
 struct Offered {
-    modules: BTreeMap<String, (bool, Vec<jt_tenancy::AgentConnectionId>)>,
+    modules: BTreeMap<String, super::modules::WorkspaceModule>,
 }
 
 impl Offered {
@@ -246,7 +246,7 @@ impl Offered {
             modules: registry
                 .modules
                 .into_iter()
-                .map(|m| (m.blueprint.id.clone(), (m.installed, m.config.agent_ids)))
+                .map(|m| (m.blueprint.id.clone(), m))
                 .collect(),
         })
     }
@@ -254,8 +254,12 @@ impl Offered {
     /// Whether `module` is installed and offered to an agent with `connections` (as
     /// `work::module_work_offered` decides for one connection).
     fn offers(&self, module: &str, connections: &[AgentConnectionRow]) -> bool {
-        self.modules.get(module).is_some_and(|(installed, ids)| {
-            *installed && (ids.is_empty() || connections.iter().any(|c| ids.contains(&c.id)))
+        self.modules.get(module).is_some_and(|m| {
+            m.installed
+                && (!super::seats::has_seats(m)
+                    || connections
+                        .iter()
+                        .any(|c| super::seats::seated(m, c.id, Some(c.api_key_id))))
         })
     }
 }

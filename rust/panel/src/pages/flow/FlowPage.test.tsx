@@ -206,6 +206,37 @@ describe('the sources on the map', () => {
     expect(calls.find(c => c.path === '/api/flow/wires')?.body).toEqual({ from: 'src:c1', to: 'outreach', connected: true });
   });
 
+  it('seats an agent in a module, and takes it out again', async () => {
+    const seated: GraphOut = {
+      ...withSources,
+      nodes: withSources.nodes.map(n => (n.id === 'outreach' ? { ...n, seat: ['agent:k1'] } : n)),
+      workers: withSources.workers!.map(w => (w.id === 'agent:k1' ? { ...w, seats: ['outreach'] } : w)),
+    };
+    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': withSources, 'POST /api/flow/wires': seated });
+    renderAt('/flow');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    await userEvent.click(within(map).getByRole('button', { name: 'content-routine: saatte bir' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Bir modüle oturt' }));
+    await userEvent.click(within(map).getByRole('button', { name: /^Kampanyalar/ }));
+    await waitFor(() => expect(calls.find(c => c.path === '/api/flow/wires')?.body).toEqual({ from: 'agent:k1', to: 'outreach', connected: true, seat: false }));
+  });
+
+  it('shows who sits in a module and takes an agent out of its seat', async () => {
+    const seated: GraphOut = {
+      ...withSources,
+      nodes: withSources.nodes.map(n => (n.id === 'outreach' ? { ...n, seat: ['agent:k1'] } : n)),
+      workers: withSources.workers!.map(w => (w.id === 'agent:k1' ? { ...w, seats: ['outreach'] } : w)),
+    };
+    const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': seated, 'POST /api/flow/wires': withSources });
+    renderAt('/flow');
+    const map = await screen.findByRole('group', { name: 'Modül haritası' });
+    await userEvent.click(within(map).getByRole('button', { name: /^Kampanyalar/ }));
+    expect(screen.getByText('content-routine')).toBeInTheDocument();
+    await userEvent.click(within(map).getByRole('button', { name: 'content-routine: saatte bir' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Kampanyalar koltuğundan kaldır' }));
+    await waitFor(() => expect(calls.find(c => c.path === '/api/flow/wires')?.body).toEqual({ from: 'agent:k1', to: 'outreach', connected: false, seat: false }));
+  });
+
   it('opens the same picker for a module from its page link', async () => {
     const calls = mockFetch({ 'GET /api/auth/me': managing, 'GET /api/workspace/modules': coreModules, 'GET /api/flow': withSources, 'POST /api/flow/wires': withSources });
     renderAt('/?add=source&to=outreach');

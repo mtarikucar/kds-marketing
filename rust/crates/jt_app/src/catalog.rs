@@ -497,6 +497,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("api_keys.revoke", Exempt, "jeeta.api_keys.revoke", ("DELETE", "/api/api-keys/{key_id}"), Destructive),
     twin("agents.list", Exempt, "jeeta.agents.list", ("GET", "/api/agents"), Read),
     twin("agents.whoami", Exempt, "jeeta.agent.whoami", ("GET", "/api/whoami"), Read),
+    mcp_only("agents.seat", Exempt, "jeeta.agent.seat", Read),
     // An agent's wake address is a person's to read and set: no MCP tool (`usecases::wake`).
     panel_only("agents.wakes", Exempt, ("GET", "/api/agents/wakes"), Read),
     panel_only("agents.wake_set", Exempt, ("PUT", "/api/agents/{api_key_id}/wake"), Write),

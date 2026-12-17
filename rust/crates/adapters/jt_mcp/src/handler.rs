@@ -27,6 +27,7 @@ use jt_app::error::AppError;
 use jt_app::gate::check_gate;
 use jt_app::usecases::agents::{self, ClientInfo, ToolCall, UNKNOWN};
 use jt_app::usecases::api_keys::{AgentPrincipal, ctx_for_agent};
+use jt_app::usecases::seats;
 use jt_tenancy::{AgentConnectionId, ApiKeyId};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, Implementation,
@@ -238,6 +239,19 @@ impl ServerHandler for McpHandler {
             .map_err(|err| ErrorData::internal_error(public(err).message, None))?;
         self.remember(principal.api_key_id, id);
         context.peer.set_peer_info(request);
+        let mut result = result;
+        // Where the agent sits, said the moment it connects (`usecases::seats`); the generic
+        // text stays when it cannot be read.
+        match seats::instructions(
+            &self.state.deps,
+            principal.workspace_id,
+            principal.api_key_id,
+        )
+        .await
+        {
+            Ok(text) => result.instructions = Some(text),
+            Err(err) => tracing::warn!(code = err.code.as_str(), "could not read the seats"),
+        }
         Ok(result)
     }
 
@@ -247,6 +261,16 @@ impl ServerHandler for McpHandler {
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         let principal = self.principal(&context).map_err(protocol_error)?;
+        // An agent seated on modules lists the shared tools and its modules' own; one seated
+        // nowhere lists every tool its permissions allow (`usecases::seats`).
+        let seats = seats::seat_ids(
+            &self.state.deps,
+            principal.workspace_id,
+            principal.api_key_id,
+            self.known_connection(principal.api_key_id),
+        )
+        .await
+        .map_err(protocol_error)?;
         let tools: Vec<Tool> = self
             .state
             .tools()
@@ -255,6 +279,7 @@ impl ServerHandler for McpHandler {
                     .permissions
                     .iter()
                     .any(|p| principal.permissions.contains(p))
+                    && (seats.is_empty() || seats::lists(&seats, t.spec.name))
             })
             .map(|t| t.tool.clone())
             .collect();
