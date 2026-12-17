@@ -184,6 +184,8 @@ const EXEMPT_IDS: &[&str] = &[
     "studio.file_upload",
     "studio.file_stream",
     "studio.file_stream_abort",
+    // An agent's link to send a library file to, as `file_upload` takes one.
+    "studio.file_upload_link",
     "studio.olays_list",
     "studio.olay_get",
     "studio.olay_create",

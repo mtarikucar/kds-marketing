@@ -69,10 +69,17 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "studio.file_upload",
-            description: "Store validated tenant media with a replay key; needs no frame. A piece shows only materials: add the stored file to the library with jeeta.studio.material_add first. Also stores a file to send a customer with jeeta.inbox.reply or jeeta.inbox.send (files [{file_id}]): a PDF (up to 20 MB), an audio (audio/ogg, audio/mpeg, audio/mp4 for M4A, audio/aac, audio/amr, audio/wav; up to 25 MiB), a 3GP or WebM video, an Office document (DOCX, XLSX, PPTX, DOC, XLS, PPT) or plain text (up to 10 MiB), each checked by its bytes against the type you name; such a file never becomes a material. [risk: WRITE]",
+            description: "Store validated tenant media with a replay key; needs no frame. content is bytes_base64 (only for a tiny file: the whole file goes into this argument) or source_url (a public https URL Jeeta fetches). A file on your own machine (an image your own tool generated): use jeeta.studio.file_upload_link instead and send it with your shell; the answer is the same. A piece shows only materials: add the stored file to the library with jeeta.studio.material_add first. Also stores a file to send a customer with jeeta.inbox.reply or jeeta.inbox.send (files [{file_id}]): a PDF (up to 20 MB), an audio (audio/ogg, audio/mpeg, audio/mp4 for M4A, audio/aac, audio/amr, audio/wav; up to 25 MiB), a 3GP or WebM video, an Office document (DOCX, XLSX, PPTX, DOC, XLS, PPT) or plain text (up to 10 MiB), each checked by its bytes against the type you name; such a file never becomes a material. [risk: WRITE]",
             permissions: jt_app::usecases::studio::permissions::for_use_case("studio.file_upload"),
             schema: || Schema::try_from(schema::input("file_upload")).expect("studio schema"),
             run: file_upload,
+        },
+        ToolDef {
+            use_case: "studio.file_upload_link",
+            description: "Get a single-use link to send a file that is on your own machine (e.g. an image your own image tool generated) to Jeeta, without putting its bytes in a tool argument: the same way for every agent. Name it as jeeta.studio.file_upload does: request_key (replayed), filename, mime. Returns {upload_url, method: PUT, expires_at (15 minutes), max_bytes, example}: run example with <path> replaced (curl -sS -T '<path>' -H 'Content-Type: <mime>' '<upload_url>'), or PUT the file as the raw request body to upload_url any other way; no Authorization header. The response body is the stored file, exactly as jeeta.studio.file_upload returns it: use its id as file_id in jeeta.studio.material_add (origin ai_generated for a generated image). The link works once and the bytes are checked against mime; an unknown, used or expired link answers 404: ask for a new one. Use jeeta.studio.file_upload instead for a tiny file (bytes_base64) or a public URL (source_url). Over max_bytes (a video over 95 MiB): use source_url. [risk: WRITE]",
+            permissions: jt_app::usecases::studio::permissions::for_use_case("studio.file_upload_link"),
+            schema: || Schema::try_from(schema::input("file_upload_link")).expect("studio schema"),
+            run: file_upload_link,
         },
         ToolDef {
             use_case: "studio.piece_submit",
@@ -408,13 +415,13 @@ fn library_definitions() -> Vec<ToolDef> {
         ),
         def(
             "studio.material_production_claim",
-            "Agent only: claim a pending production request or reclaim an expired lease at expected_revision. Read each source with material_preview and use your own image/video tools. Keep the returned claim_token private; no server generation is performed. [risk: WRITE]",
+            "Agent only: claim a pending production request or reclaim an expired lease at expected_revision. Read each source with material_preview and use your own image/video tools. Then store the output: jeeta.studio.file_upload_link, PUT the file from your shell, jeeta.studio.material_add as ai_generated, and jeeta.studio.material_production_complete. Keep the returned claim_token private; no server generation is performed. [risk: WRITE]",
             || library_schema("material_production_claim"),
             material_production_claim,
         ),
         def(
             "studio.material_production_complete",
-            "Agent only: complete your production lease with claim_token, expected_revision and output_material_id. First upload a new distinct file and add it as ai_generated material. Source people and privacy depicts are inherited; output share permission is cleared and requires human approval. Never substitute a source file as the output. [risk: WRITE]",
+            "Agent only: complete your production lease with claim_token, expected_revision and output_material_id. First upload a new distinct file (a file on your machine: jeeta.studio.file_upload_link, then PUT it from your shell) and add it as ai_generated material with jeeta.studio.material_add. Source people and privacy depicts are inherited; output share permission is cleared and requires human approval. Never substitute a source file as the output. [risk: WRITE]",
             || library_schema("material_production_complete"),
             material_production_complete,
         ),
@@ -462,8 +469,8 @@ fn library_definitions() -> Vec<ToolDef> {
         ),
         def(
             "studio.material_add",
-            "Add a file stored by jeeta.studio.file_upload (file_id) to the library as a \
-             material, with request_key (replayed). Name its olay (olay_id) or set genel true \
+            "Add a file stored by jeeta.studio.file_upload or sent to a \
+             jeeta.studio.file_upload_link (file_id) to the library as a material, with request_key (replayed). Name its olay (olay_id) or set genel true \
              (only a person in the panel may add a file with neither: it waits unfiled for \
              analysis); \
              an agent adds no real genel material (a human frees one). origin is {kind: real} or \
@@ -618,6 +625,11 @@ fn hypothesis_propose<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 fn file_upload<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         to_json(&jt_app::usecases::studio::files::file_upload(d, c, args(v)?).await?)
+    })
+}
+fn file_upload_link<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        to_json(&jt_app::usecases::studio::upload_links::file_upload_link(d, c, args(v)?).await?)
     })
 }
 fn piece_submit<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

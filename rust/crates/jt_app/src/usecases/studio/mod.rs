@@ -9,6 +9,7 @@ pub mod owner_request;
 pub mod pieces;
 pub mod render;
 pub mod schema;
+pub mod upload_links;
 
 pub mod planner;
 pub mod posts;

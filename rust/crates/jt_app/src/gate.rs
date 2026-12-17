@@ -60,6 +60,7 @@ pub fn studio_module(id: &str) -> Option<&'static str> {
     let action = id.strip_prefix("studio.")?;
     Some(match action {
         "file_upload"
+        | "file_upload_link"
         | "file_stream"
         | "file_stream_abort"
         | "material_add"

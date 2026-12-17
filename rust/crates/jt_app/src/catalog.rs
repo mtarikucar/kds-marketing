@@ -248,6 +248,9 @@ pub static CATALOG: &[UseCase] = &[
     // A person's upload as a raw stream (design 2026-11-29 §5.6.5): a phone holding a 200 MB file
     // as base64 text fails; agents keep `studio.file_upload`.
     panel_only("studio.file_stream", Exempt, ("POST", "/api/studio/files/stream"), Write),
+    // An agent's file on its own machine, sent by its shell to a single-use link (`PUT
+    // /mcp/upload/<token>`) instead of base64 in a tool argument; a person streams instead.
+    mcp_only("studio.file_upload_link", Exempt, "jeeta.studio.file_upload_link", Write),
     // Giving up a file half sent in parts: its staged bytes go.
     panel_only("studio.file_stream_abort", Exempt, ("DELETE", "/api/studio/files/stream"), Write),
     twin("studio.piece_submit", GateMode::Gated, "jeeta.studio.piece_submit", ("POST", "/api/studio/slots/{slot_id}/piece"), Write),

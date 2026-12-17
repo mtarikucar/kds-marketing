@@ -394,6 +394,68 @@ impl PlatformRepos for MemPlatform {
             .count() as u64)
     }
 
+    async fn upload_link_insert(
+        &mut self,
+        row: jt_app::ports::files::UploadLinkRow,
+    ) -> Result<(), AppError> {
+        self.call(|this| {
+            unique(
+                !this
+                    .state()
+                    .upload_links
+                    .iter()
+                    .any(|l| l.id == row.id || l.token_hash == row.token_hash),
+                "upload link is already taken",
+            )?;
+            this.tx.write(move |s| s.upload_links.push(row.clone()));
+            Ok(())
+        })
+    }
+
+    async fn upload_link_take(
+        &mut self,
+        token_hash: &str,
+    ) -> Result<Option<jt_app::ports::files::UploadLinkRow>, AppError> {
+        self.tx.lock_studio().await;
+        let found = self
+            .state()
+            .upload_links
+            .iter()
+            .find(|l| l.token_hash == token_hash)
+            .cloned();
+        if let Some(link) = &found {
+            let id = link.id;
+            self.tx
+                .write(move |s| s.upload_links.retain(|l| l.id != id));
+        }
+        Ok(found)
+    }
+
+    async fn upload_links_purge(&mut self, now: OffsetDateTime) -> Result<u64, AppError> {
+        let gone = self
+            .state()
+            .upload_links
+            .iter()
+            .filter(|l| l.expires_at <= now)
+            .count() as u64;
+        self.tx
+            .write(move |s| s.upload_links.retain(|l| l.expires_at > now));
+        Ok(gone)
+    }
+
+    async fn upload_links_live(
+        &mut self,
+        key: jt_tenancy::ApiKeyId,
+        now: OffsetDateTime,
+    ) -> Result<u64, AppError> {
+        Ok(self
+            .state()
+            .upload_links
+            .iter()
+            .filter(|l| l.api_key_id == key && l.expires_at > now)
+            .count() as u64)
+    }
+
     async fn oauth_request_insert(
         &mut self,
         row: jt_app::ports::mcp_oauth::OAuthRequestRow,

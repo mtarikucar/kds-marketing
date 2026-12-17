@@ -193,7 +193,8 @@ proxy_set_header CF-Connecting-IP $remote_addr;
 ## TLS proxy and integrated request limits
 
 Terminate TLS at the reverse proxy and forward to `127.0.0.1:8080`. Route panel
-assets and fallback pages, `/api/`, `/mcp` (and every workspace's own `/mcp/w/<slug>`),
+assets and fallback pages, `/api/`, `/mcp` (and every workspace's own `/mcp/w/<slug>`, and agents' upload links
+`/mcp/upload/<token>`),
 `/.well-known/` (the OAuth discovery documents), `/oauth/authorize`, `/oauth/token`,
 webhook paths and signed `/files/` transport to the **same release**; a proxy or CDN rule that
 answers `/.well-known/` itself, caches it, or sends it to a static site breaks Claude's
@@ -213,6 +214,7 @@ The integrated sources define the following limits:
 | `POST /api/studio/files/stream` | Streamed, never buffered whole: the stored file's own limit by its type, **200,000,000 bytes** for an MP4 or QuickTime video (`VIDEO_LIMIT`), 25,000,000 for an image, 20,000,000 for a PDF (`jt_app::usecases::studio::files`); a declared `Content-Length` over it is refused before the body is read, a body idle for 60 s is refused (`STREAM_IDLE`), and so is one slower than 16 KiB/s on average after its first two minutes (`STREAM_RATE_FLOOR`) and a request past 30 minutes (`STREAM_DEADLINE`); at most 4 such requests of a workspace (32 in all, 2 of one person) are read at once, the next waiting up to 10 s for a turn (`UploadKind::Stream`). Behind Cloudflare a file over 100 MB goes **in parts**: each request carries `Content-Range: bytes a-b/total` and a body of at most **50,000,000 bytes** (`PART_LIMIT`; the panel sends about 32 MB), appended to one staged file per upload in the tenant's directory (`.{upload}.part`) and linked as the file by the last part; at most 5 open uploads per person and 10 per workspace (counted under a lock, so they hold under requests at once), one given up (`DELETE` on the same path with its request key) removed at once, and one idle for 24 hours (`STAGE_TTL`) removed by the next upload or the daily file cleanup job, so within 48 hours. Size the files directory for a workspace's open uploads besides its files (up to 10 × 200 MB), and for a whole file streamed in one request twice its size while it is committed (it is copied once behind its header) |
 | Other panel API body extractors | Axum's default **2,097,152 bytes (2 MiB)**; the panel router does not override it globally |
 | `/mcp` | **280,000,000 bytes**, `with_max_request_body_bytes` in [MCP HTTP service](../../rust/crates/adapters/jt_mcp/src/http.rs) |
+| `PUT /mcp/upload/{token}` (an agent's upload link) | Streamed into memory and bounded by its use case: the stored file's own limit by its type (25,000,000 bytes for an image, 20,000,000 for a PDF), never more than **99,614,720 bytes (95 MiB)** (`LINK_LIMIT`, under Cloudflare's 100 MB edge limit; a larger video goes by `source_url`); a declared `Content-Length` over it is refused before the body is read, and the body is read with the streamed upload's idle, rate and deadline bounds while it holds one of the workspace's stream turns ([`upload_links`](../../rust/crates/jt_app/src/usecases/studio/upload_links.rs)). It sits under `/mcp` so the proxy's `/mcp` location (its body ceiling, no request buffering) covers it |
 | Meta webhooks | **3,145,728 bytes (3 MiB)**, `META_BODY_LIMIT` in [webhook router](../../rust/crates/adapters/jt_webhook/src/lib.rs) |
 | NetGSM webhooks | **262,144 bytes (256 KiB)**, `NETGSM_BODY_LIMIT` in the same router |
 | `POST /api/devices/bridge/results` | **2,097,152 bytes (2 MiB)**, `MAX_RESULTS_BODY_BYTES` (`jt_device_protocol`) as an explicit `DefaultBodyLimit` in the panel router |
@@ -477,6 +479,28 @@ What is lost: the rows of those files (the down deletes them). Their messages ke
 shows as text with no file; their kept bytes go with the file store's daily sweep of files no row
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
+
+### Release note: agents' upload links 0075 (going back to the release before it)
+
+`0075_studio_upload_links` adds one table, `studio_upload_links`: the short-lived, single-use
+links an agent asks for with `jeeta.studio.file_upload_link` and sends a file from its own
+machine to (`PUT /mcp/upload/<token>`). It moves no row. The release before refuses a database
+holding 0075 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0074's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0075_studio_upload_links.down.sql
+delete from _sqlx_migrations where version = 75;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 74 applied.
+
+What is lost: the links not yet used (each lives 15 minutes). Files already sent through a link
+stay, as any `jeeta.studio.file_upload`.
 
 ### Release note: private device commands 0074 (going back to the release before it)
 

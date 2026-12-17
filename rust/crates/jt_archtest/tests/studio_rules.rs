@@ -40,6 +40,7 @@ const ACTIONS: &[&str] = &[
     "trend_record",
     "hypothesis_propose",
     "file_upload",
+    "file_upload_link",
     "piece_submit",
     "learned",
     "judgment_record",
@@ -97,6 +98,7 @@ const EXEMPT: &[&str] = &[
     "file_upload",
     "file_stream",
     "file_stream_abort",
+    "file_upload_link",
     "olays_list",
     "olay_get",
     "olay_create",
@@ -170,7 +172,7 @@ async fn studio_exact_catalog_and_gate_set() {
         .iter()
         .filter(|r| r.id.starts_with("studio."))
         .collect();
-    assert_eq!(rows.len(), 75);
+    assert_eq!(rows.len(), 76);
     assert_eq!(
         set(rows.iter().map(|r| r.id.strip_prefix("studio.").unwrap())),
         set(ACTIONS.iter().chain(PANEL_ONLY).copied())
@@ -211,7 +213,7 @@ async fn studio_exact_catalog_and_gate_set() {
             assert_eq!(result.unwrap_err().code, ErrorCode::StrategyRequired);
         }
     }
-    assert_eq!(jt_mcp::registry().len(), 283);
+    assert_eq!(jt_mcp::registry().len(), 284);
     let tables = jt_archtest::tenant_tables();
     let mut all_tables = BTreeSet::new();
     for (_, sql) in jt_archtest::up_migrations() {
@@ -247,11 +249,12 @@ async fn studio_exact_catalog_and_gate_set() {
     // 0064_mcp_oauth, and the design module's parts, versions, files and work orders of
     // 0067_designs, and the password reset links of 0068_password_resets, and the module graph's
     // shared records and their receipts of 0069_flow_records, and the email verifications of
-    // 0070_email_verifications, and the device bridge pairings of 0073_device_pairings.
-    assert_eq!(all_tables.len(), 137);
+    // 0070_email_verifications, and the device bridge pairings of 0073_device_pairings, and the
+    // agents' upload links of 0075_studio_upload_links.
+    assert_eq!(all_tables.len(), 138);
 
-    // All 33 Studio tables are tenant-scoped, including intelligence, productions, the brand
-    // tokens and the content studio's.
+    // All 34 Studio tables are tenant-scoped, including intelligence, productions, the brand
+    // tokens, the content studio's and the agents' upload links.
     assert_eq!(
         set(tables
             .iter()
@@ -290,7 +293,8 @@ async fn studio_exact_catalog_and_gate_set() {
             "studio_edit_log",
             "studio_runs",
             "studio_models",
-            "studio_model_settings"
+            "studio_model_settings",
+            "studio_upload_links"
         ])
     );
 }
@@ -360,6 +364,7 @@ fn all_studio_rows_have_handler_tool_and_schema_parity() {
             tool.permissions,
             match *action {
                 "file_upload" => &[jt_tenancy::Permission::MaterialsWork][..],
+                "file_upload_link" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_add" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_get" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "materials_list" => &[jt_tenancy::Permission::MaterialsWork][..],
@@ -589,6 +594,10 @@ fn write_args(w: &scenarios::world::World) -> Vec<(&'static str, Value)> {
         (
             "file_upload",
             json!({"filename":"a.png","mime":"image/png","request_key":"file","content":{"kind":"bytes_base64","data":"iVBORw0KGgpzbW9rZQ=="}}),
+        ),
+        (
+            "file_upload_link",
+            json!({"filename":"a.png","mime":"image/png","request_key":"link"}),
         ),
         (
             "piece_submit",

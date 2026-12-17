@@ -4,13 +4,14 @@ fn studio_tools_publish_shared_strict_schemas_and_manage_permission() {
         .into_iter()
         .filter(|t| t.name.starts_with("jeeta.studio."))
         .collect();
-    assert_eq!(tools.len(), 58);
+    assert_eq!(tools.len(), 59);
     for tool in tools {
         let action = tool.name.strip_prefix("jeeta.studio.").unwrap();
         assert_eq!(
             tool.permissions,
             match action {
                 "file_upload" => &[jt_tenancy::Permission::MaterialsWork][..],
+                "file_upload_link" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_add" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "material_get" => &[jt_tenancy::Permission::MaterialsWork][..],
                 "materials_list" => &[jt_tenancy::Permission::MaterialsWork][..],

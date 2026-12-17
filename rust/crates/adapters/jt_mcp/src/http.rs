@@ -22,7 +22,8 @@ pub const WORKSPACE_MCP_PATH: &str = "/mcp/w/{slug}";
 /// The MCP endpoint at [`MCP_PATH`] and [`WORKSPACE_MCP_PATH`]: every request is authenticated
 /// by its bearer credential first ([`crate::auth`]), then served by rmcp's streamable HTTP
 /// transport, with a session per client that initialises (and stateless serving for clients that
-/// do not); and the OAuth server's routes ([`crate::oauth::router`]). The router has no fallback,
+/// do not); an agent's upload link (`PUT /mcp/upload/<token>`, the `upload` module), outside the
+/// bearer check; and the OAuth server's routes ([`crate::oauth::router`]). The router has no fallback,
 /// so the binary can merge it with the panel's.
 pub fn http_service(state: McpState) -> Router {
     let config = StreamableHttpServerConfig::default()
@@ -41,5 +42,6 @@ pub fn http_service(state: McpState) -> Router {
             state.clone(),
             require_credential,
         ))
+        .merge(crate::upload::router(state.clone()))
         .merge(crate::oauth::router(state))
 }

@@ -170,6 +170,8 @@ pub struct MemState {
     pub email_verifications: Vec<jt_app::ports::EmailVerificationRow>,
     /// Device bridges waiting for their pairing code (`0073_device_pairings`).
     pub device_pairings: Vec<jt_app::ports::devices::DevicePairingRow>,
+    /// Agents' upload links (`0075_studio_upload_links`).
+    pub upload_links: Vec<jt_app::ports::files::UploadLinkRow>,
     pub roles: Vec<StoredRole>,
     pub memberships: Vec<MembershipRow>,
     pub api_keys: Vec<ApiKeyRow>,
