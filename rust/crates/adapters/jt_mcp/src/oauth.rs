@@ -80,6 +80,16 @@ pub fn router(state: McpState) -> Router {
             &format!("{PROTECTED_RESOURCE_METADATA}{WORKSPACE_RESOURCE_PREFIX}{{slug}}"),
             get(workspace_resource_metadata),
         )
+        .route(
+            &format!("{PROTECTED_RESOURCE_METADATA}{MCP_RESOURCE_PATH}/m/{{module}}"),
+            get(resource_metadata),
+        )
+        .route(
+            &format!(
+                "{PROTECTED_RESOURCE_METADATA}{WORKSPACE_RESOURCE_PREFIX}{{slug}}/m/{{module}}"
+            ),
+            get(workspace_module_resource_metadata),
+        )
         .route(AUTHORIZATION_SERVER_METADATA, get(server_metadata))
         .route(OPENID_CONFIGURATION, get(server_metadata))
         .route(AUTHORIZE_PATH, get(authorize))
@@ -115,6 +125,18 @@ async fn resource_metadata(State(state): State<McpState>) -> Response {
 async fn workspace_resource_metadata(
     State(state): State<McpState>,
     Path(slug): Path<String>,
+) -> Response {
+    state
+        .oauth()
+        .and_then(|server| server.resource_metadata(&format!("{WORKSPACE_RESOURCE_PREFIX}{slug}")))
+        .map_or_else(no_route, document)
+}
+
+/// `GET /.well-known/oauth-protected-resource/mcp/w/{slug}/m/{module}`: a module's own address is
+/// a view of its workspace's endpoint, the same resource.
+async fn workspace_module_resource_metadata(
+    State(state): State<McpState>,
+    Path((slug, _module)): Path<(String, String)>,
 ) -> Response {
     state
         .oauth()

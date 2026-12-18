@@ -1775,3 +1775,52 @@ async fn an_agent_cannot_declare_a_phone_holding_a_bridges_facts() {
         .unwrap();
     assert!(phones.is_empty());
 }
+
+/// A module's own MCP address (`/mcp/m/<module>`) is that module: it says so when the agent
+/// connects, lists the module's tools under the module's name with the shared ones and nothing
+/// else, runs a tool by either name, and refuses another module's tool.
+#[tokio::test]
+async fn a_module_has_its_own_address_with_its_tools_under_its_name() {
+    use jt_app::usecases::modules::{self, InstallInput};
+    let w = World::new().await;
+    modules::install(
+        &w.deps,
+        &w.owner_ctx(w.a),
+        "materials",
+        InstallInput { blueprint: None },
+    )
+    .await
+    .unwrap();
+    let key = w.key(w.a, &[]).await;
+    let url = serve(w.state()).await;
+
+    let client = connect(&format!("{url}/m/materials"), &key.plaintext, "camera").await;
+    let said = client
+        .peer_info()
+        .and_then(|i| i.instructions.clone())
+        .unwrap_or_default();
+    assert!(said.contains("materials"), "{said}");
+    let names: BTreeSet<String> = client
+        .list_all_tools()
+        .await
+        .unwrap()
+        .iter()
+        .map(|t| t.name.to_string())
+        .collect();
+    assert!(names.contains("jeeta.materials.material_add"), "{names:?}");
+    assert!(names.contains("jeeta.agent.seat"), "{names:?}");
+    assert!(!names.contains("jeeta.studio.material_add"), "{names:?}");
+    assert!(
+        !names.iter().any(|n| n.starts_with("jeeta.inbox.")),
+        "{names:?}"
+    );
+
+    // A shared tool runs; another module's tool is not on this address.
+    ok(&call(&client, "jeeta.agent.whoami", json!({})).await);
+    let refused = err(&call(&client, "jeeta.inbox.reply", json!({})).await);
+    assert_eq!(refused["code"], "NOT_FOUND");
+
+    // A module the workspace does not have has no address.
+    let nobody = connect(&format!("{url}/m/no-such-module"), &key.plaintext, "camera").await;
+    assert!(nobody.list_all_tools().await.is_err());
+}
