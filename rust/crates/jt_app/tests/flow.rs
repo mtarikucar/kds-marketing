@@ -142,7 +142,8 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
     assert!(edge("social", "results").feedback);
     assert!(!edge("content", "social").feedback);
     // Only what the code keeps to the map can be taken off it.
-    assert!(!edge("content", "social").cuttable);
+    assert!(edge("content", "social").cuttable);
+    assert!(!edge("materials", "content").cuttable);
     // Nothing installed makes trends, and nothing installed takes the posts social puts out.
     let loose = |m: &str, k: &str, side: Side| {
         g.loose
@@ -570,6 +571,7 @@ async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_i
     let w = world().await;
     install(&w, "content", None).await;
     install(&w, "social", None).await;
+    install(&w, "materials", None).await;
     install(&w, "notes", Some(custom("notes", &[], &["brief"]))).await;
     let inbox = |module: &str| RecordsInput {
         module_id: module.into(),
@@ -619,8 +621,8 @@ async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_i
         .unwrap();
     assert!(later.consumers.is_empty());
 
-    // The calendar takes the studio's packages by its own path: refused, the map unchanged.
-    let e = flow::wire(&w.deps, &w.owner, wire("content", "social", false, None))
+    // The studio takes the library's files by its own path: refused, the map unchanged.
+    let e = flow::wire(&w.deps, &w.owner, wire("materials", "content", false, None))
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Validation);
@@ -1002,7 +1004,17 @@ fn every_output_a_builtin_module_declares_is_really_written() {
 #[tokio::test]
 async fn the_builtin_paths_that_check_their_line_can_be_taken_off() {
     let w = world().await;
-    for id in ["content", "social", "ads", "results", "ideas"] {
+    for id in [
+        "content",
+        "social",
+        "ads",
+        "results",
+        "ideas",
+        "inbox",
+        "prospects",
+        "outreach",
+        "calls",
+    ] {
         install(&w, id, None).await;
     }
     let g = flow::graph(&w.deps, &w.owner).await.unwrap();

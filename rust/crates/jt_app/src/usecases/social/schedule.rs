@@ -124,6 +124,12 @@ pub async fn version_schedule(
     key(&i.request_key)?;
     let payload = json!(hash_token(&encode(&i)?.to_string()));
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
+    crate::usecases::flow::refuse_if_cut(
+        r.as_mut(),
+        crate::usecases::modules::CONTENT,
+        crate::usecases::modules::SOCIAL,
+    )
+    .await?;
     let frame = gated(r.as_mut(), ctx, &[Permission::SocialWork]).await?;
     r.studio_control().lock_control().await?;
     if let Some(saved) = r
@@ -731,6 +737,14 @@ pub async fn versions_waiting(
     ctx.require(Permission::SocialWork)?;
     let mut r = d.uow.tenant(ctx.workspace_id).await?;
     chain::active(r.as_mut()).await?;
+    // The studio's line to the calendar taken off the map: nothing waits to be scheduled.
+    if crate::usecases::modules::cut_in(
+        r.workspace().module_registry().await?.as_ref(),
+        crate::usecases::modules::CONTENT,
+        crate::usecases::modules::SOCIAL,
+    )? {
+        return Ok(Vec::new());
+    }
     waiting(d, r.as_mut(), ctx.now).await
 }
 

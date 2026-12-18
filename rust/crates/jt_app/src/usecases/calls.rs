@@ -870,6 +870,10 @@ async fn first_fence(
 /// catalog marks it SPEND.
 pub async fn place(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOut, AppError> {
     ctx.require(Permission::CallsWork)?;
+    if input.person_id.is_some() {
+        let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+        super::flow::refuse_if_cut(r.as_mut(), "inbox", "calls").await?;
+    }
     if input.mode == PlaceMode::Agent {
         return place_agent(deps, ctx, input).await;
     }

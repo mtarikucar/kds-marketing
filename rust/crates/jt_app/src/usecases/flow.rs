@@ -304,7 +304,36 @@ pub const CUT_STOPS: &[(&str, &str)] = &[
     (modules::ADS, modules::RESULTS),
     // The planner weighs its ideas by what past results learned.
     (modules::RESULTS, modules::IDEAS),
+    // A prospect promoted opens a conversation in the inbox.
+    ("prospects", "inbox"),
+    // Outreach enrolls the inbox's people and the pool's prospects.
+    ("inbox", "outreach"),
+    ("prospects", "outreach"),
+    // Calls ring the inbox's people.
+    ("inbox", "calls"),
+    // The calendar schedules the studio's delivered packages.
+    (modules::CONTENT, modules::SOCIAL),
 ];
+
+/// `CONFLICT` (`line_off`) when a person took the line `from` → `to` off the map: a builtin
+/// path of [`CUT_STOPS`] does not run along it.
+pub(crate) async fn refuse_if_cut(
+    repos: &mut dyn TenantRepos,
+    from: &str,
+    to: &str,
+) -> Result<(), AppError> {
+    if modules::cut_in(
+        repos.workspace().module_registry().await?.as_ref(),
+        from,
+        to,
+    )? {
+        return Err(AppError {
+            details: json!({"reason": "line_off", "from": from, "to": to}),
+            ..AppError::conflict("this line is taken off the map")
+        });
+    }
+    Ok(())
+}
 
 fn cuttable(from: &WorkspaceModule, to: &WorkspaceModule, kind: &str) -> bool {
     let (a, b) = (from.blueprint.id.as_str(), to.blueprint.id.as_str());

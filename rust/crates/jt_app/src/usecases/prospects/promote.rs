@@ -102,6 +102,10 @@ pub async fn promote(deps: &Deps, ctx: &Ctx, input: PromoteInput) -> Result<Prom
         }
         other => other.map(str::to_owned),
     };
+    {
+        let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+        crate::usecases::flow::refuse_if_cut(r.as_mut(), "prospects", "inbox").await?;
+    }
     let mut items = Vec::with_capacity(n);
     let mut seen = std::collections::BTreeSet::new();
     for id in input.prospect_ids {
