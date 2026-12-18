@@ -3,6 +3,7 @@ import { ArrowRight, Armchair, Bot, Plug } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { getModuleSeat } from '@/api/flow';
 import { useSession } from '@/auth/useSession';
+import { CopyField } from '@/components/CopyField';
 import { QueryState } from '@/components/QueryState';
 import { Disclosure } from '@/components/ui';
 import { useKindWords } from '@/lib/flow';
@@ -40,6 +41,7 @@ export function ModuleSeat({ moduleId }: { moduleId: string }) {
       {seat.data.tools.length > 0 && <Disclosure title={copy('toolsN', seat.data.tools.length)}>
         <ul className="flex flex-wrap gap-1.5">{seat.data.tools.map(t => <li key={t}><code className="rounded bg-surface-muted px-1.5 py-0.5 text-xs">{t}</code></li>)}</ul>
       </Disclosure>}
+      <CopyField label={copy('moduleAddress')} value={`${window.location.origin}/mcp/m/${moduleId}`} />
     </>}</QueryState>
   </section>;
 }

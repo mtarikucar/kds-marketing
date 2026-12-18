@@ -80,6 +80,14 @@ impl McpHandler {
             .ok_or_else(|| AppError::unauthenticated(INVALID_KEY))
     }
 
+    /// The module whose own address the request came to (`/mcp/…/m/<module>`), if any.
+    fn module_of(&self, ctx: &RequestContext<RoleServer>) -> Option<String> {
+        let parts = ctx.extensions.get::<http::request::Parts>()?;
+        jt_app::usecases::mcp_oauth::split_module(parts.uri.path())
+            .1
+            .map(str::to_owned)
+    }
+
     fn known_connection(&self, key: ApiKeyId) -> Option<AgentConnectionId> {
         self.connections
             .lock()
@@ -164,7 +172,12 @@ impl McpHandler {
         let CallToolRequestParams {
             name, arguments, ..
         } = request;
-        let tool = self.state.tool(&name);
+        // On a module's own address a tool goes by the module's name or the catalog's, and
+        // only the module's own and the shared tools are there.
+        let tool = match self.module_of(context) {
+            Some(module) => seats::on_module(&module, &name).and_then(|t| self.state.tool(t)),
+            None => self.state.tool(&name),
+        };
         let outcome = match tool {
             Some(tool) => {
                 let arguments = Value::Object(arguments.unwrap_or_default());
@@ -242,13 +255,20 @@ impl ServerHandler for McpHandler {
         let mut result = result;
         // Where the agent sits, said the moment it connects (`usecases::seats`); the generic
         // text stays when it cannot be read.
-        match seats::instructions(
-            &self.state.deps,
-            principal.workspace_id,
-            principal.api_key_id,
-        )
-        .await
-        {
+        let said = match self.module_of(&context) {
+            Some(module) => {
+                seats::module_instructions(&self.state.deps, principal.workspace_id, &module).await
+            }
+            None => {
+                seats::instructions(
+                    &self.state.deps,
+                    principal.workspace_id,
+                    principal.api_key_id,
+                )
+                .await
+            }
+        };
+        match said {
             Ok(text) => result.instructions = Some(text),
             Err(err) => tracing::warn!(code = err.code.as_str(), "could not read the seats"),
         }
@@ -261,6 +281,35 @@ impl ServerHandler for McpHandler {
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         let principal = self.principal(&context).map_err(protocol_error)?;
+        // A module's own address lists the shared tools and the module's own, under its name.
+        if let Some(module) = self.module_of(&context) {
+            if !seats::module_installed(&self.state.deps, principal.workspace_id, &module)
+                .await
+                .map_err(protocol_error)?
+            {
+                return Err(protocol_error(AppError::module_not_installed(&module)));
+            }
+            let allowed = |t: &crate::state::Registered| {
+                t.spec
+                    .permissions
+                    .iter()
+                    .any(|p| principal.permissions.contains(p))
+            };
+            let mut tools: Vec<Tool> = Vec::new();
+            for t in self.state.tools().filter(|t| allowed(t)) {
+                if seats::SHARED_TOOLS.contains(&t.spec.name) {
+                    tools.push(t.tool.clone());
+                }
+            }
+            for (alias, name) in seats::module_names(&module) {
+                if let Some(t) = self.state.tool(name).filter(|t| allowed(t)) {
+                    let mut tool = t.tool.clone();
+                    tool.name = alias.into();
+                    tools.push(tool);
+                }
+            }
+            return Ok(ListToolsResult::with_all_items(tools));
+        }
         // An agent seated on modules lists the shared tools and its modules' own; one seated
         // nowhere lists every tool its permissions allow (`usecases::seats`).
         let seats = seats::seat_ids(

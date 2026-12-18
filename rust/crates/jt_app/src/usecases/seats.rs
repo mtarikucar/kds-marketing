@@ -293,6 +293,43 @@ pub fn tools_of_module(module: &str) -> Vec<&'static str> {
         .collect()
 }
 
+/// The tools of `module` under the module's own name, as its own MCP address lists them:
+/// `(jeeta.<module>.<action>, catalog name)`, the action being the catalog name's last part, or
+/// `<area>_<action>` where two of the module's tools end alike. The catalog names keep working.
+pub fn module_names(module: &str) -> Vec<(String, &'static str)> {
+    let tools = tools_of_module(module);
+    let action = |t: &str| t.rsplit('.').next().unwrap_or(t).to_owned();
+    tools
+        .iter()
+        .map(|t| {
+            let a = action(t);
+            let alone = tools.iter().filter(|o| action(o) == a).count() == 1;
+            let name = if alone {
+                a
+            } else {
+                let area = t.split('.').nth(1).unwrap_or_default();
+                format!("{area}_{a}")
+            };
+            (format!("jeeta.{module}.{name}"), *t)
+        })
+        .collect()
+}
+
+/// The catalog name of `name` on `module`'s own address: one of its module-named tools
+/// ([`module_names`]), a shared tool, or one of its tools under the catalog name. `None` for a
+/// tool that is not this module's.
+pub fn on_module(module: &str, name: &str) -> Option<&'static str> {
+    let names = module_names(module);
+    if let Some((_, t)) = names
+        .iter()
+        .find(|(alias, _)| alias == name || alias.replace('.', "_") == name)
+    {
+        return Some(t);
+    }
+    let t = canonical(name)?;
+    (SHARED_TOOLS.contains(&t) || names.iter().any(|(_, own)| *own == t)).then_some(t)
+}
+
 /// Whether an agent sitting in `seats` lists `tool`: a shared tool, or one of its modules'.
 pub fn lists(seats: &[String], tool: &str) -> bool {
     SHARED_TOOLS.contains(&tool) || seats.iter().any(|m| tools_of_module(m).contains(&tool))
@@ -746,5 +783,78 @@ pub async fn seat_ids(
             .into_iter()
             .map(|(id, ..)| id)
             .collect()),
+    }
+}
+
+/// What an agent connecting at module `module`'s own MCP address is told: this address is that
+/// module, its job and steps, and that it lists the module's tools under the module's name.
+/// `NOT_FOUND` when no such module is installed.
+pub async fn module_instructions(
+    deps: &Deps,
+    workspace: jt_tenancy::WorkspaceId,
+    module: &str,
+) -> Result<String, AppError> {
+    let mut repos = deps.uow.tenant(workspace).await?;
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let m = r
+        .modules
+        .iter()
+        .find(|m| m.blueprint.id == module && m.installed)
+        .ok_or_else(|| AppError::module_not_installed(module))?;
+    let steps = m.blueprint.workflow.join(" / ");
+    Ok(format!(
+        "Jeeta module {name} ({id}): {description} This address is this module only: it lists \
+         the module's own tools under its name (jeeta.{id}.*) and the tools every agent shares. \
+         Steps: {steps}. Start every run with jeeta.flow.module_context (module_id {id}): it \
+         gives the person's note, the sources attached, the format of what it takes and gives, \
+         what came in along its connections and where its output goes. Every tool acts in the \
+         workspace of the credential, with its permissions; each description ends with the \
+         tool's risk.",
+        name = m.blueprint.name,
+        id = m.blueprint.id,
+        description = m.blueprint.description,
+    ))
+}
+
+/// Whether `module` names an installed module of `workspace`: its own MCP address answers.
+pub async fn module_installed(
+    deps: &Deps,
+    workspace: jt_tenancy::WorkspaceId,
+    module: &str,
+) -> Result<bool, AppError> {
+    let mut repos = deps.uow.tenant(workspace).await?;
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    Ok(r.modules
+        .iter()
+        .any(|m| m.blueprint.id == module && m.installed))
+}
+
+#[cfg(test)]
+mod module_address_tests {
+    use super::*;
+
+    /// On a module's own address every one of its tools has one module-named name, and the
+    /// catalog names keep working there; another module's tool is not there.
+    #[test]
+    fn a_module_lists_its_tools_under_its_own_name_one_name_each() {
+        for (module, _) in MODULE_TOOLS {
+            let names = module_names(module);
+            let mut seen = BTreeSet::new();
+            for (alias, tool) in &names {
+                assert!(alias.starts_with(&format!("jeeta.{module}.")), "{alias}");
+                assert!(seen.insert(alias.clone()), "{module}: {alias} twice");
+                assert_eq!(on_module(module, alias), Some(*tool));
+                assert_eq!(on_module(module, tool), Some(*tool));
+            }
+        }
+        assert_eq!(
+            on_module(modules::MATERIALS, "jeeta.materials.material_add"),
+            Some("jeeta.studio.material_add")
+        );
+        assert_eq!(
+            on_module(modules::MATERIALS, "jeeta.agent.seat"),
+            Some("jeeta.agent.seat")
+        );
+        assert_eq!(on_module(modules::MATERIALS, "jeeta.inbox.reply"), None);
     }
 }

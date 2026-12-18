@@ -108,6 +108,26 @@ pub const WORKSPACE_RESOURCE_PREFIX: &str = "/mcp/w/";
 /// The well-known path of the protected resource metadata (RFC 9728), to which a resource's path
 /// is appended.
 pub const PROTECTED_RESOURCE_METADATA: &str = "/.well-known/oauth-protected-resource";
+/// What a module's own MCP address adds to an endpoint's path: `/mcp/m/<module>` or
+/// `/mcp/w/<slug>/m/<module>`. The address is a view of that endpoint, the same OAuth resource.
+pub const MODULE_SEGMENT: &str = "/m/";
+
+/// `path` split into the endpoint it is under and the module it names, when it is a module's
+/// own address (`…/m/<module id>` under `/mcp` or a workspace's endpoint); else `(path, None)`.
+pub fn split_module(path: &str) -> (&str, Option<&str>) {
+    if let Some(i) = path.rfind(MODULE_SEGMENT) {
+        let (base, module) = (&path[..i], &path[i + MODULE_SEGMENT.len()..]);
+        let under = base == MCP_RESOURCE_PATH
+            || base
+                .strip_prefix(WORKSPACE_RESOURCE_PREFIX)
+                .is_some_and(|slug| !slug.is_empty() && !slug.contains('/'));
+        if under && crate::ports::flow::module_id_valid(module) {
+            return (base, Some(module));
+        }
+    }
+    (path, None)
+}
+
 /// The well-known path of the authorization server metadata (RFC 8414).
 pub const AUTHORIZATION_SERVER_METADATA: &str = "/.well-known/oauth-authorization-server";
 /// The OpenID discovery path, which some clients read instead; it serves the same document.
@@ -288,6 +308,7 @@ impl OAuthServer {
 
     /// The resource whose path is `path` (`/mcp` or `/mcp/w/<slug>`), if it is one.
     pub fn resource_at(&self, path: &str) -> Option<String> {
+        let (path, _) = split_module(path);
         if path == MCP_RESOURCE_PATH {
             return Some(self.mcp_resource());
         }
@@ -1955,6 +1976,34 @@ mod tests {
         assert_eq!(
             s.resource_metadata_url("/mcp"),
             "https://jeeta.example/.well-known/oauth-protected-resource/mcp"
+        );
+    }
+
+    /// A module's own address is a view of the endpoint it is under, the same resource.
+    #[test]
+    fn a_module_address_is_its_endpoint_s_resource() {
+        assert_eq!(
+            split_module("/mcp/m/materials"),
+            ("/mcp", Some("materials"))
+        );
+        assert_eq!(
+            split_module("/mcp/w/acme/m/my-module"),
+            ("/mcp/w/acme", Some("my-module"))
+        );
+        for plain in [
+            "/mcp",
+            "/mcp/w/acme",
+            "/mcp/m/",
+            "/mcp/m/X",
+            "/mcp/w//m/a1",
+            "/x/m/ab",
+        ] {
+            assert_eq!(split_module(plain), (plain, None), "{plain}");
+        }
+        let s = server();
+        assert_eq!(
+            s.resource_at("/mcp/w/acme/m/materials"),
+            s.resource_at("/mcp/w/acme")
         );
     }
 

@@ -106,6 +106,7 @@ async fn authenticate(
         return mcp_oauth::authenticate_access(server, &state.deps, bearer, &resource).await;
     }
     let principal = api_keys::authenticate(&state.deps, bearer).await?;
+    let (path, _) = mcp_oauth::split_module(path);
     if let Some(slug) = path.strip_prefix(WORKSPACE_RESOURCE_PREFIX) {
         let mut repos = state.deps.uow.tenant(principal.workspace_id).await?;
         let own = repos.workspace().get().await?.slug;
@@ -127,7 +128,7 @@ fn challenge(state: &McpState, path: &str, presented: bool, err: AppError) -> Re
         // Named from a valid resource only, never from the raw path (which may hold a `"`): a path
         // that is not one falls back to the plain endpoint's document.
         let resource_path = if server.resource_at(path).is_some() {
-            path
+            mcp_oauth::split_module(path).0
         } else {
             mcp_oauth::MCP_RESOURCE_PATH
         };

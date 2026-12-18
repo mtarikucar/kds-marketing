@@ -18,6 +18,10 @@ pub const MCP_PATH: &str = "/mcp";
 /// Where each workspace's own MCP endpoint is served: the same service, a resource of its own
 /// for OAuth (consent locked to that workspace), and only that workspace's credentials.
 pub const WORKSPACE_MCP_PATH: &str = "/mcp/w/{slug}";
+/// A module's own MCP address under [`MCP_PATH`]: that module's tools under its name.
+pub const MODULE_MCP_PATH: &str = "/mcp/m/{module}";
+/// A module's own MCP address under a workspace's endpoint.
+pub const WORKSPACE_MODULE_MCP_PATH: &str = "/mcp/w/{slug}/m/{module}";
 
 /// The MCP endpoint at [`MCP_PATH`] and [`WORKSPACE_MCP_PATH`]: every request is authenticated
 /// by its bearer credential first ([`crate::auth`]), then served by rmcp's streamable HTTP
@@ -37,7 +41,9 @@ pub fn http_service(state: McpState) -> Router {
     );
     Router::new()
         .route_service(MCP_PATH, service.clone())
-        .route_service(WORKSPACE_MCP_PATH, service)
+        .route_service(WORKSPACE_MCP_PATH, service.clone())
+        .route_service(MODULE_MCP_PATH, service.clone())
+        .route_service(WORKSPACE_MODULE_MCP_PATH, service)
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_credential,
