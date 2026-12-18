@@ -1035,8 +1035,7 @@ export function FlowPage() {
           {plan && (() => {
             // The rail every module reads along the top, the lane what feeds back runs along, the
             // tray of what has no place in a module yet, and the ends where the work stops.
-            const railed = drawn.edges.filter(e => plan.rails.includes(e.from) && !hidden(e.to)).map(e => at(e.to).x);
-            const xs = drawn.nodes.filter(n => !hidden(n.id) && !plan.rails.includes(n.id)).map(n => at(n.id).x);
+            const railed = drawn.edges.filter(e => plan.rails.includes(e.from) && !hidden(e.to) && !plan.islandOf[e.to]).map(e => at(e.to).x);
             const trayed = plan.tray.filter(id => !hidden(id));
             const ty = Math.min(...trayed.map(id => at(id).y), Number.POSITIVE_INFINITY);
             const tx = Math.max(...trayed.map(id => at(id).x), 0);
@@ -1045,7 +1044,8 @@ export function FlowPage() {
                 const p = at(id);
                 return <path key={id} d={`M${p.x + R},${p.y} L${Math.max(p.x + R, ...railed)},${plan.railY}`} fill="none" strokeWidth={3} strokeLinecap="round" className="stroke-primary" opacity={0.35} />;
               })}
-              {xs.length > 0 && drawn.edges.some(e => plan.back.has(edgeKey(e))) && <line x1={Math.min(...xs) - 110} x2={Math.max(...xs) + 110} y1={plan.backY} y2={plan.backY} strokeWidth={1} strokeDasharray="2 6" className="stroke-border-strong" />}
+              {plan.islands.length > 1 && plan.islands.map((isl, i) => <rect key={`isl${i}`} x={isl.left} y={isl.top} width={isl.right - isl.left} height={isl.bottom - isl.top} rx={28} fillOpacity={0.035} strokeWidth={1} className="fill-foreground stroke-border" />)}
+              {plan.islands.map((isl, i) => isl.backY !== null && <line key={`back${i}`} x1={isl.left + 40} x2={isl.right - 40} y1={isl.backY} y2={isl.backY} strokeWidth={1} strokeDasharray="2 6" className="stroke-border-strong" />)}
               {trayed.length > 0 && <>
                 <rect x={-40} y={ty - 58} width={tx + 80} height={Math.max(...trayed.map(id => at(id).y)) - ty + 118} rx={20} strokeDasharray="5 5" strokeWidth={1.25} fillOpacity={0.6} className="fill-background stroke-border-strong" />
                 <Armchair x={-26} y={ty - 50} width={14} height={14} className="text-muted-foreground" aria-hidden="true" />

@@ -8,7 +8,7 @@ describe('the flow layout', () => {
       { from: 'results', to: 'ideas' }, { from: 'ideas', to: 'content' }, { from: 'content', to: 'social' },
       { from: 'social', to: 'ads' }, { from: 'social', to: 'results', feedback: true }, { from: 'ads', to: 'results', feedback: true },
       { from: 'ads', to: 'inbox' }, { from: 'ads', to: 'outreach' }, { from: 'inbox', to: 'outreach' },
-      { from: 'prospects', to: 'inbox' }, { from: 'prospects', to: 'outreach' }, { from: 'outreach', to: 'ads' },
+      { from: 'prospects', to: 'inbox' }, { from: 'prospects', to: 'outreach' },
     ];
     const plan = flowPlan(
       ['strategy', 'results', 'ideas', 'content', 'social', 'ads', 'inbox', 'outreach', 'prospects', 'design'],
@@ -16,16 +16,16 @@ describe('the flow layout', () => {
       [{ id: 'src:ig', homes: ['social'] }, { id: 'src:mail', homes: ['outreach', 'inbox'] }, { id: 'wk:agent:claude', homes: [] }],
     );
     expect(plan.rails).toEqual(['strategy']);
-    const order = ['results', 'ideas', 'content', 'social', 'ads', 'inbox', 'outreach'];
-    order.slice(1).forEach((m, i) => expect(plan.pos[m].x).toBeGreaterThan(plan.pos[order[i]].x));
-    // What feeds back, and what closes a loop, runs back; the rest goes forward.
+    // Groups with nothing between them but a one-way hand-over stand apart, each as its own flow.
+    expect(plan.islands.map(i => i.members)).toEqual([['results', 'ideas', 'content', 'social', 'ads'], ['inbox', 'outreach', 'prospects'], ['design']]);
+    const steps = (ms: string[]) => ms.slice(1).forEach((m, i) => expect(plan.pos[m].x).toBeGreaterThan(plan.pos[ms[i]].x));
+    steps(['results', 'ideas', 'content', 'social', 'ads']);
+    steps(['prospects', 'inbox', 'outreach']);
+    expect(plan.pos.prospects.x).toBe(0);
+    expect(plan.pos.prospects.y).toBeGreaterThan(plan.islands[0].bottom);
     expect(plan.back.has('social>results')).toBe(true);
-    expect(plan.back.has('outreach>ads')).toBe(true);
     expect(plan.back.has('ads>inbox')).toBe(false);
-    // A start that only feeds later steps stands just before them.
-    expect(plan.col.prospects).toBe(plan.col.inbox - 1);
-    // A module only the rail feeds stands apart, under the lane what runs back goes along.
-    expect(plan.pos.design.y).toBeGreaterThan(plan.backY);
+    expect(plan.pos.design.y).toBeGreaterThan(plan.islands[1].bottom);
     // An account stands under the first module along the steps it serves; an agent with no place is in the tray.
     expect(plan.home['src:mail']).toBe('inbox');
     expect(plan.pos['src:ig'].x).toBe(plan.pos.social.x);
@@ -43,5 +43,15 @@ describe('the flow layout', () => {
         expect(Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo), `${a.key} / ${b.key}`).toBeLessThanOrEqual(0.5);
       }
     }
+  });
+
+  it('keeps a group whole when records go both ways between its halves, and runs the loop back', () => {
+    const links = [
+      { from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' },
+      { from: 'd', to: 'e' }, { from: 'e', to: 'f' }, { from: 'f', to: 'c' },
+    ];
+    const plan = flowPlan(['a', 'b', 'c', 'd', 'e', 'f'], links, []);
+    expect(plan.islands).toHaveLength(1);
+    expect(plan.back.has('f>c')).toBe(true);
   });
 });
