@@ -403,7 +403,8 @@ fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
         ADS => (&[POST, ENGAGEMENT, RESULT], &[RESULT, LEAD]),
         // The library: files filed under their olays, and the captures the ideas ask for.
         MATERIALS => (&[IDEA], &[MATERIAL, OLAY]),
-        "people" => (&[LEAD], &[PERSON]),
+        // Part of the inbox, not a box of its own: the people it keeps are the inbox's output.
+        "people" => (&[LEAD], &[]),
         "prospects" => (&[KNOWLEDGE], &[LEAD]),
         "outreach" => (&[KNOWLEDGE, LEAD, PERSON], &[ENGAGEMENT]),
         "calls" => (&[KNOWLEDGE, LEAD, PERSON], &[ENGAGEMENT]),

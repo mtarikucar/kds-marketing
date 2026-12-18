@@ -210,5 +210,24 @@ pub(super) async fn intake(
     };
     r.tasks().insert(task.clone()).await?;
     record(r, ctx, "inbox.leadgen.received", "journey", journey.id, json!({"person_id":matched.person.id,"source":"meta_ads","task_id":task.id,"first_touch":matched.created})).await?;
+    // Advertising's lead goes on along its connections (`usecases::flow`). The record names the
+    // person and the journey, not their details: those stay in the inbox, where erasure reaches.
+    crate::usecases::flow::put_builtin(
+        r,
+        ctx,
+        crate::usecases::modules::ADS,
+        crate::usecases::flow::kind::LEAD,
+        &format!("leadgen:meta:{}", lead.leadgen_id),
+        "Reklam formu başvurusu",
+        "",
+        None,
+        json!({
+            "name": "Reklam formu başvurusu",
+            "reason": "meta_lead_form",
+            "person_id": matched.person.id,
+            "journey_id": journey.id,
+        }),
+    )
+    .await?;
     Ok("consumed")
 }

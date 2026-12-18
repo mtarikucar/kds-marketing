@@ -980,3 +980,19 @@ async fn a_builtin_module_reads_what_its_connections_bring_whoever_brings_it() {
         .unwrap();
     assert!(ads_context().await.arrived.is_empty());
 }
+
+/// What a Jeeta module says it gives, it really puts down: every kind a builtin module declares
+/// it produces is one its code writes as a record (`flow::RECORDED`), so nothing on the map
+/// promises an output that never comes.
+#[test]
+fn every_output_a_builtin_module_declares_is_really_written() {
+    let mut never = Vec::new();
+    for m in modules::catalog() {
+        for k in &m.produces {
+            if !flow::RECORDED.contains(&(m.id.as_str(), k.as_str())) {
+                never.push(format!("{} → {k}", m.id));
+            }
+        }
+    }
+    assert!(never.is_empty(), "declared but never written: {never:?}");
+}
