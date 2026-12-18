@@ -141,9 +141,11 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
     };
     assert!(edge("social", "results").feedback);
     assert!(!edge("content", "social").feedback);
-    // Only what the code keeps to the map can be taken off it.
+    // Only what the code keeps to the map can be taken off it: every path of the chain does.
     assert!(edge("content", "social").cuttable);
-    assert!(!edge("materials", "content").cuttable);
+    assert!(edge("materials", "content").cuttable);
+    assert!(edge("ideas", "materials").cuttable);
+    assert!(edge("strategy", "ideas").cuttable);
     // Nothing installed makes trends, and nothing installed takes the posts social puts out.
     let loose = |m: &str, k: &str, side: Side| {
         g.loose
@@ -572,6 +574,8 @@ async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_i
     install(&w, "content", None).await;
     install(&w, "social", None).await;
     install(&w, "materials", None).await;
+    install(&w, "prospects", None).await;
+    install(&w, "calls", None).await;
     install(&w, "notes", Some(custom("notes", &[], &["brief"]))).await;
     let inbox = |module: &str| RecordsInput {
         module_id: module.into(),
@@ -621,8 +625,9 @@ async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_i
         .unwrap();
     assert!(later.consumers.is_empty());
 
-    // The studio takes the library's files by its own path: refused, the map unchanged.
-    let e = flow::wire(&w.deps, &w.owner, wire("materials", "content", false, None))
+    // Calls take the pool's leads by a path that does not check its line yet: refused, the
+    // map unchanged.
+    let e = flow::wire(&w.deps, &w.owner, wire("prospects", "calls", false, None))
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Validation);
@@ -1014,6 +1019,8 @@ async fn the_builtin_paths_that_check_their_line_can_be_taken_off() {
         "prospects",
         "outreach",
         "calls",
+        "materials",
+        "replies",
     ] {
         install(&w, id, None).await;
     }
@@ -1026,13 +1033,21 @@ async fn the_builtin_paths_that_check_their_line_can_be_taken_off() {
             .unwrap_or_else(|| panic!("{from} → {to} drawn"));
         assert!(e.cuttable, "{from} → {to}");
     }
+    // The knowledge base reaches every module along its own line.
+    for e in g.edges.iter().filter(|e| e.from == "strategy") {
+        assert!(e.cuttable, "strategy → {}", e.to);
+    }
     flow::wire(&w.deps, &w.owner, wire("ideas", "content", false, None))
+        .await
+        .unwrap();
+    flow::wire(&w.deps, &w.owner, wire("strategy", "inbox", false, None))
         .await
         .unwrap();
     let g = flow::graph(&w.deps, &w.owner).await.unwrap();
     assert!(
         !g.edges
             .iter()
-            .any(|e| e.from == "ideas" && e.to == "content")
+            .any(|e| (e.from == "ideas" && e.to == "content")
+                || (e.from == "strategy" && e.to == "inbox"))
     );
 }

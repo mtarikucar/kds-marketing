@@ -174,16 +174,34 @@ impl McpHandler {
         } = request;
         // On a module's own address a tool goes by the module's name or the catalog's, and
         // only the module's own and the shared tools are there.
-        let tool = match self.module_of(context) {
-            Some(module) => seats::on_module(&module, &name).and_then(|t| self.state.tool(t)),
+        let module = self.module_of(context);
+        let tool = match &module {
+            Some(module) => seats::on_module(module, &name).and_then(|t| self.state.tool(t)),
             None => self.state.tool(&name),
         };
-        let outcome = match tool {
-            Some(tool) => {
+        // The knowledge base reaches a module's address along its line on the map.
+        let knowledge_off = match (&module, tool) {
+            (Some(module), Some(t)) if seats::KNOWLEDGE_TOOLS.contains(&t.spec.name) => {
+                match seats::module_takes_knowledge(
+                    &self.state.deps,
+                    principal.workspace_id,
+                    module,
+                )
+                .await
+                {
+                    Ok(on) => (!on).then(|| line_off(module)),
+                    Err(e) => Some(e),
+                }
+            }
+            _ => None,
+        };
+        let outcome = match (tool, knowledge_off) {
+            (_, Some(e)) => Err(e),
+            (Some(tool), None) => {
                 let arguments = Value::Object(arguments.unwrap_or_default());
                 self.run(tool, &ctx, arguments).await
             }
-            None => Err(no_such_tool(&name)),
+            (None, None) => Err(no_such_tool(&name)),
         };
 
         let call = ToolCall {
@@ -295,9 +313,15 @@ impl ServerHandler for McpHandler {
                     .iter()
                     .any(|p| principal.permissions.contains(p))
             };
+            let knowledge =
+                seats::module_takes_knowledge(&self.state.deps, principal.workspace_id, &module)
+                    .await
+                    .map_err(protocol_error)?;
             let mut tools: Vec<Tool> = Vec::new();
             for t in self.state.tools().filter(|t| allowed(t)) {
-                if seats::SHARED_TOOLS.contains(&t.spec.name) {
+                if seats::SHARED_TOOLS.contains(&t.spec.name)
+                    && (knowledge || !seats::KNOWLEDGE_TOOLS.contains(&t.spec.name))
+                {
                     tools.push(t.tool.clone());
                 }
             }
@@ -345,5 +369,13 @@ impl ServerHandler for McpHandler {
 
     fn get_tool(&self, name: &str) -> Option<Tool> {
         self.state.tool(name).map(|t| t.tool.clone())
+    }
+}
+
+/// `CONFLICT` (`line_off`): the knowledge base's line to `module` is taken off the map.
+fn line_off(module: &str) -> AppError {
+    AppError {
+        details: serde_json::json!({"reason": "line_off", "from": "strategy", "to": module}),
+        ..AppError::conflict("this line is taken off the map")
     }
 }

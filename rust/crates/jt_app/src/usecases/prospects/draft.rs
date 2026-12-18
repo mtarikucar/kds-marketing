@@ -348,7 +348,7 @@ pub async fn message_draft(
     {
         return Ok(none(NoDraft::DailyLimit));
     }
-    let live = Live::read(r.as_mut()).await?;
+    let live = Live::read_for(r.as_mut(), "prospects").await?;
     let frame = r.strategy().current_approved().await?;
     // What a link in the draft must come from, as for an automatic reply.
     let cards = live.as_ref().map(Live::card_texts).unwrap_or_default();

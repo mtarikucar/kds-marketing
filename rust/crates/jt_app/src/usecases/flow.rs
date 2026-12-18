@@ -313,7 +313,29 @@ pub const CUT_STOPS: &[(&str, &str)] = &[
     ("inbox", "calls"),
     // The calendar schedules the studio's delivered packages.
     (modules::CONTENT, modules::SOCIAL),
+    // The planner asks the library for the captures an idea is short of.
+    (modules::IDEAS, modules::MATERIALS),
+    // The studio makes its contents of the library's files and olays.
+    (modules::MATERIALS, modules::CONTENT),
+    // A form lead opens a journey and a follow-up task in the inbox (the lead itself is kept).
+    (modules::ADS, "inbox"),
+    // The answerer drafts replies to the comments the calendar's posts drew (the comments
+    // themselves are kept).
+    (modules::SOCIAL, modules::REPLIES),
 ];
+
+/// Whether a person took the line `from` → `to` off the map.
+pub(crate) async fn line_off(
+    repos: &mut dyn TenantRepos,
+    from: &str,
+    to: &str,
+) -> Result<bool, AppError> {
+    modules::cut_in(
+        repos.workspace().module_registry().await?.as_ref(),
+        from,
+        to,
+    )
+}
 
 /// `CONFLICT` (`line_off`) when a person took the line `from` → `to` off the map: a builtin
 /// path of [`CUT_STOPS`] does not run along it.
@@ -341,6 +363,18 @@ fn cuttable(from: &WorkspaceModule, to: &WorkspaceModule, kind: &str) -> bool {
         || modules::AGENT_DRIVEN.contains(&a)
         || READ_BY_CONNECTION.contains(&(b, kind))
         || CUT_STOPS.contains(&(a, b))
+        // The knowledge base reaches a module along its line ([`knowledge_on`]).
+        || (a == modules::STRATEGY && kind == kind::KNOWLEDGE)
+}
+
+/// Whether the knowledge base's line to `module` is on the map: its cards and open notes reach
+/// the module's work along it. The rules (prohibitions) and settings are not knowledge passed on:
+/// they hold whatever the map says.
+pub(crate) async fn knowledge_on(
+    repos: &mut dyn TenantRepos,
+    module: &str,
+) -> Result<bool, AppError> {
+    Ok(!line_off(repos, modules::STRATEGY, module).await?)
 }
 
 /// Whether `kind` goes from installed `a` to installed `b` on the map: `a` produces it, `b`

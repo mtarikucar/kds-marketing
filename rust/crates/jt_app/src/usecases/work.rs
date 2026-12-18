@@ -1048,6 +1048,13 @@ async fn pending_as_seen(
             });
         }
     }
+    // The comments the calendar's posts drew wait for the answerer along its line.
+    let replies_on = !super::flow::line_off(
+        repos.as_mut(),
+        super::modules::SOCIAL,
+        super::modules::REPLIES,
+    )
+    .await?;
     // An agent seated on modules sees their work only (`usecases::seats`).
     let seats = super::seats::seats_of(repos.as_mut(), ctx).await?;
     drop(repos);
@@ -1083,11 +1090,15 @@ async fn pending_as_seen(
             hint: "Complete the due journey task.".into(),
         }));
         // `public_due` is soonest deadline first.
-        items.extend(p.public_due.into_iter().filter_map(|d| {
-            let deadline = d
-                .deadline
-                .filter(|at| *at - ctx.now <= ANSWER_DEADLINE_WINDOW)?;
-            Some(WorkItem {
+        items.extend(
+            p.public_due
+                .into_iter()
+                .filter(|_| replies_on)
+                .filter_map(|d| {
+                    let deadline = d
+                        .deadline
+                        .filter(|at| *at - ctx.now <= ANSWER_DEADLINE_WINDOW)?;
+                    Some(WorkItem {
                 kind: WorkKind::AnswerDeadline {
                     conversation_id: d.conversation_id,
                     item_id: Some(d.item_id),
@@ -1098,8 +1109,9 @@ async fn pending_as_seen(
                        platform takes no answer."
                     .into(),
             })
-        }));
-        items.extend(p.approvals.into_iter().map(|a| {
+                }),
+        );
+        items.extend(p.approvals.into_iter().filter(|_| replies_on).map(|a| {
             WorkItem {
                 priority: if a
                     .deadline
