@@ -4,7 +4,9 @@ import { installModule } from '@/api/modules';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { Button, Input, Textarea } from '@/components/ui';
-import { flowKey, kindKeyOf } from '@/lib/flow';
+import { FLOW_KINDS, flowKey, kindKeyOf, useFlowGraph } from '@/lib/flow';
+import type { FormatField } from '@/api/flow';
+import { FormatEditor } from './FormatEditor';
 import { modulesKey } from '@/lib/modules';
 import { FormField } from '@/pages/modules/FormField';
 import { KindPicker } from './KindPicker';
@@ -28,6 +30,11 @@ export function NewModule({ onCreated }: { onCreated: (id: string) => void }) {
   const [job, setJob] = useState('');
   const [consumes, setConsumes] = useState<string[]>([]);
   const [produces, setProduces] = useState<string[]>([]);
+  const [formats, setFormats] = useState<Record<string, FormatField[]>>({});
+  const graph = useFlowGraph();
+  // A kind it brings that has no format yet gets one here: Jeeta's and the formatted ones have theirs.
+  const formatted = new Set([...FLOW_KINDS, ...(graph.data?.kinds ?? []).filter(k => k.fields?.length).map(k => k.key)]);
+  const brought = [...new Set([...produces, ...consumes])].filter(k => !formatted.has(k));
   const create = useMutation({
     mutationFn: () => {
       const steps = job.split('\n').map(s => s.trim()).filter(Boolean).slice(0, 50);
@@ -35,6 +42,7 @@ export function NewModule({ onCreated }: { onCreated: (id: string) => void }) {
       return installModule(id, {
         id, name: name.trim(), description: steps[0] ?? '', version: '1', requirements: [],
         workflow: steps, builtin: false, consumes, produces,
+        formats: brought.map(kind => ({ kind, fields: (formats[kind] ?? []).filter(f => f.name) })).filter(f => f.fields.length),
       }).then(() => id);
     },
     onSuccess: async id => {
@@ -48,6 +56,7 @@ export function NewModule({ onCreated }: { onCreated: (id: string) => void }) {
     <FormField label={copy('moduleJob')} htmlFor="new-module-job" hint={copy('moduleJobHint')}><Textarea id="new-module-job" value={job} onChange={e => setJob(e.target.value)} rows={3} maxLength={4000} /></FormField>
     <KindPicker label={copy('consumesHint')} value={consumes} onChange={setConsumes} disabled={create.isPending} />
     <KindPicker label={copy('producesHint')} value={produces} onChange={setProduces} disabled={create.isPending} />
+    {brought.map(kind => <FormatEditor key={kind} kind={kind} value={formats[kind] ?? []} onChange={fields => setFormats(f => ({ ...f, [kind]: fields }))} disabled={create.isPending} />)}
     <ErrorCallout error={create.error} />
     <Button type="submit" size="sm" loading={create.isPending} disabled={!name.trim()}>{copy('create')}</Button>
   </form>;

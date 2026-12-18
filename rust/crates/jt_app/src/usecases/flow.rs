@@ -175,6 +175,8 @@ pub struct KindOut {
     /// Named by the workspace's own modules, not one of Jeeta's.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub own: bool,
+    /// Its format (`usecases::formats`): the fields a record of it carries. Empty: free.
+    pub fields: Vec<super::formats::Field>,
 }
 
 /// Jeeta's kinds, then every other kind an installed module of `modules` takes in or puts out.
@@ -185,15 +187,24 @@ pub(crate) fn kinds_of(modules: &[WorkspaceModule]) -> Vec<KindOut> {
             key: k.key.to_owned(),
             description: k.description.to_owned(),
             own: false,
+            fields: super::formats::builtin(k.key).unwrap_or_default(),
         })
         .collect();
     for m in modules.iter().filter(|m| m.installed) {
         for k in m.blueprint.consumes.iter().chain(&m.blueprint.produces) {
             if !out.iter().any(|o| &o.key == k) {
+                let fields = modules
+                    .iter()
+                    .filter(|m| m.installed)
+                    .flat_map(|m| &m.blueprint.formats)
+                    .find(|f| &f.kind == k)
+                    .map(|f| f.fields.clone())
+                    .unwrap_or_default();
                 out.push(KindOut {
                     key: k.clone(),
                     description: format!("A kind named by the module {}.", m.blueprint.name),
                     own: true,
+                    fields,
                 });
             }
         }
@@ -1080,6 +1091,15 @@ pub async fn emit(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, A
             json!({"field":"kind","produces":m.blueprint.produces}),
         ));
     }
+    if let Some(fields) = super::formats::of(&r, &input.kind) {
+        let wrong = super::formats::check(&fields, &data);
+        if !wrong.is_empty() {
+            return Err(AppError::validation(
+                "the record does not fit its kind's format",
+                json!({"field":"data","kind":input.kind,"wrong":wrong,"format":fields}),
+            ));
+        }
+    }
     for id in &inputs {
         if repos.flow().find_record(*id).await?.is_none() {
             return Err(AppError::validation(
@@ -1317,6 +1337,22 @@ pub(crate) async fn put_builtin(
     // The shared record is a by-product of the builtin module's own work: a registry that cannot
     // be read puts nothing down and never fails that work.
     // Every one is put down, taken or not: the map counts what really moved on each arrow.
+    // Jeeta's own records keep their kind's format; a test run stops at one that does not.
+    if let Some(fields) = super::formats::builtin(kind) {
+        let wrong = super::formats::check(&fields, &data);
+        debug_assert!(
+            wrong.is_empty(),
+            "{producer} put down a {kind} that does not fit: {wrong:?}"
+        );
+        if !wrong.is_empty() {
+            tracing::warn!(
+                producer,
+                kind,
+                ?wrong,
+                "a builtin record does not fit its format"
+            );
+        }
+    }
     put_record(
         repos,
         ctx,
@@ -1452,6 +1488,35 @@ fn wire_refused(reason: &str, message: &str) -> AppError {
 /// or new, by adding the kind to the declaration of the workspace's own module at one end. Two
 /// builtin modules are linked only by the kinds their code takes. Needs `capabilities.manage`;
 /// answers the map as it is after.
+/// A module takes a kind it does not name only when that kind carries every field one of its
+/// own inputs requires (`usecases::formats::fits`); one whose inputs require nothing takes any.
+fn fit_or_refuse(r: &Registry, kind: &str, to: &WorkspaceModule) -> Result<(), AppError> {
+    let given = super::formats::of(r, kind).unwrap_or_default();
+    let wanted: Vec<(String, Vec<super::formats::Field>)> = to
+        .blueprint
+        .consumes
+        .iter()
+        .filter_map(|c| super::formats::of(r, c).map(|f| (c.clone(), f)))
+        .filter(|(_, f)| f.iter().any(|x| x.required))
+        .collect();
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let mut missing = serde_json::Map::new();
+    for (c, fields) in &wanted {
+        match super::formats::fits(&given, fields) {
+            Ok(()) => return Ok(()),
+            Err(m) => {
+                missing.insert(c.clone(), json!(m));
+            }
+        }
+    }
+    Err(AppError::validation(
+        "the format does not fit: the module's inputs need fields this kind does not carry",
+        json!({"field":"kind","reason":"format_mismatch","kind":kind,"missing":missing}),
+    ))
+}
+
 pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, AppError> {
     ctx.require(Permission::CapabilitiesManage)?;
     if input.from == input.to {
@@ -1573,6 +1638,7 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
             r.modules[b].blueprint.builtin,
         );
         if r.modules[a].blueprint.produces.contains(&k) {
+            fit_or_refuse(&r, &k, &r.modules[b])?;
             if pb {
                 // A builtin consumer takes it into its inbox, for its agents.
                 if !r.modules[b].blueprint.consumes.contains(&k) {

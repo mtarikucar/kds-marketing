@@ -53,6 +53,11 @@ export function useKindWords() {
   };
 }
 
+/** A format as one line: its fields, a required one marked with *. */
+export function formatLine(fields: { name: string; required?: boolean }[] | undefined): string {
+  return (fields ?? []).map(f => `${f.name}${f.required ? '*' : ''}`).join(', ');
+}
+
 export const flowKey = (workspaceId: string | null | undefined) => ['flow-graph', workspaceId] as const;
 export function useFlowGraph() {
   const workspaceId = useSession().data?.current_workspace;

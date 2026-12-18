@@ -57,6 +57,7 @@ fn custom(id: &str, consumes: &[&str], produces: &[&str]) -> Blueprint {
         builtin: false,
         consumes: consumes.iter().map(|k| (*k).to_owned()).collect(),
         produces: produces.iter().map(|k| (*k).to_owned()).collect(),
+        formats: vec![],
     }
 }
 
@@ -73,7 +74,12 @@ fn emit_input(module: &str, kind: &str, key: &str) -> EmitInput {
         title: "Yapay zekâ figürleri yükselişte".into(),
         summary: "TikTok'ta #figur etiketi bu hafta iki katına çıktı.".into(),
         link: Some("https://www.tiktok.com/tag/figur".into()),
-        data: Some(json!({"channel":"tiktok","topic":"figür","strength":0.8})),
+        // Data in the kind's format: the day's note, else a trend.
+        data: Some(if kind == "brief" {
+            json!({"day":"2026-12-18","points":["Figür siparişleri arttı"]})
+        } else {
+            json!({"channel":"tiktok","topic":"figür","strength":0.8})
+        }),
         inputs: vec![],
         request_key: key.into(),
     }
@@ -628,33 +634,45 @@ async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_i
     .await
     .unwrap_err();
     assert_eq!(e.details["reason"], "builtin_kinds");
-    // Two builtin modules a person links: the consumer takes the kind into its inbox, from that
-    // producer; the link comes off whole.
-    let g = flow::wire(&w.deps, &w.owner, wire("notes", "social", true, None))
+    // A builtin consumer takes only a kind that carries what its own inputs require: the day's
+    // note is no content package, so the calendar refuses it.
+    let e = flow::wire(&w.deps, &w.owner, wire("notes", "social", true, None))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "format_mismatch");
+    // A module whose kind carries a package's fields: the calendar takes it into its inbox, from
+    // that producer; the link comes off whole.
+    let mut packer = custom("packer", &[], &["bundle"]);
+    packer.formats = vec![modules_format(
+        "bundle",
+        &[("project_id", "text", true), ("versions", "number", true)],
+    )];
+    install(&w, "packer", Some(packer)).await;
+    let g = flow::wire(&w.deps, &w.owner, wire("packer", "social", true, None))
         .await
         .unwrap();
     let linked = g
         .edges
         .iter()
-        .find(|e| e.from == "notes" && e.to == "social")
+        .find(|e| e.from == "packer" && e.to == "social")
         .expect("the new link");
-    assert_eq!(linked.kind, "brief");
+    assert_eq!(linked.kind, "bundle");
     assert!(linked.cuttable && !linked.native);
-    let g = flow::wire(&w.deps, &w.owner, wire("notes", "social", false, None))
+    let g = flow::wire(&w.deps, &w.owner, wire("packer", "social", false, None))
         .await
         .unwrap();
     assert!(
         !g.edges
             .iter()
-            .any(|e| e.from == "notes" && e.to == "social")
+            .any(|e| e.from == "packer" && e.to == "social")
     );
     assert!(
         g.cuts
             .iter()
-            .all(|c| !(c.from == "notes" && c.to == "social"))
+            .all(|c| !(c.from == "packer" && c.to == "social"))
     );
     let social = g.nodes.iter().find(|n| n.id == "social").unwrap();
-    assert!(!social.consumes.contains(&"brief".to_owned()));
+    assert!(!social.consumes.contains(&"bundle".to_owned()));
 
     // Back on: both notes wait for the ideas module.
     let g = flow::wire(&w.deps, &w.owner, wire("notes", "ideas", true, None))
@@ -781,5 +799,126 @@ fn an_agents_tool_names_the_module_it_works() {
         ("jeeta.agents.whoami", None),
     ] {
         assert_eq!(flow::tool_module(tool), module, "{tool}");
+    }
+}
+
+#[tokio::test]
+async fn what_moves_has_a_format_the_gate_keeps_and_the_fields_decide_what_connects() {
+    let w = world().await;
+    install(&w, "content", None).await;
+    // An own module brings a kind of its own with its format: a photo with its file and size.
+    let mut camera = custom("camera", &[], &["photo"]);
+    camera.formats = vec![modules_format(
+        "photo",
+        &[
+            ("material_id", "text", true),
+            ("mime", "text", true),
+            ("width", "number", false),
+        ],
+    )];
+    install(&w, "camera", Some(camera)).await;
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    let photo = g.kinds.iter().find(|k| k.key == "photo").unwrap();
+    assert_eq!(photo.fields.len(), 3);
+    let material = g.kinds.iter().find(|k| k.key == "material").unwrap();
+    assert!(
+        material
+            .fields
+            .iter()
+            .any(|f| f.name == "material_id" && f.required)
+    );
+
+    // The gate: a record that does not fit is refused with every wrong field.
+    let mut bad = emit_input("camera", "photo", "p-1");
+    bad.data = Some(json!({"mime": 3, "width": "wide"}));
+    let e = flow::emit(&w.deps, &w.owner, bad).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    assert_eq!(
+        e.details["wrong"],
+        json!([
+            "material_id: required",
+            "mime: must be text",
+            "width: must be number"
+        ])
+    );
+    let mut good = emit_input("camera", "photo", "p-2");
+    good.data = Some(json!({"material_id": "m-1", "mime": "image/jpeg", "width": 1080}));
+    flow::emit(&w.deps, &w.owner, good).await.unwrap();
+
+    // The photo carries what the studio's materials require: it may feed the studio.
+    let g = flow::wire(
+        &w.deps,
+        &w.owner,
+        wire("camera", "content", true, Some("photo")),
+    )
+    .await
+    .unwrap();
+    assert!(
+        g.edges
+            .iter()
+            .any(|e| e.from == "camera" && e.to == "content" && e.kind == "photo")
+    );
+
+    // A note with no format carries none of it: refused, naming what is missing.
+    install(&w, "notebook", Some(custom("notebook", &[], &["note"]))).await;
+    let e = flow::wire(
+        &w.deps,
+        &w.owner,
+        wire("notebook", "content", true, Some("note")),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.details["reason"], "format_mismatch");
+    assert_eq!(
+        e.details["missing"]["material"],
+        json!(["material_id (text)", "mime (text)"])
+    );
+
+    // Two modules that bring one kind must mean the same by it.
+    let mut other = custom("camera2", &[], &["photo"]);
+    other.formats = vec![modules_format("photo", &[("url", "text", true)])];
+    let e = modules::install(
+        &w.deps,
+        &w.owner,
+        "camera2",
+        InstallInput {
+            blueprint: Some(other),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    // Jeeta's own kinds keep their format.
+    let mut own = custom("cheat", &[], &["material"]);
+    own.formats = vec![modules_format("material", &[("x", "text", true)])];
+    assert!(
+        modules::install(
+            &w.deps,
+            &w.owner,
+            "cheat",
+            InstallInput {
+                blueprint: Some(own)
+            }
+        )
+        .await
+        .is_err()
+    );
+}
+
+fn modules_format(kind: &str, fields: &[(&str, &str, bool)]) -> jt_app::usecases::formats::Format {
+    serde_json::from_value(json!({
+        "kind": kind,
+        "fields": fields.iter().map(|(n, t, r)| json!({"name": n, "type": t, "required": r})).collect::<Vec<_>>(),
+    }))
+    .unwrap()
+}
+
+fn wire(from: &str, to: &str, connected: bool, kind: Option<&str>) -> flow::WireInput {
+    flow::WireInput {
+        from: from.into(),
+        to: to.into(),
+        connected,
+        kind: kind.map(str::to_owned),
+        seat: false,
     }
 }

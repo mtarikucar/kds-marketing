@@ -13,6 +13,8 @@ export interface Blueprint {
   consumes?: string[];
   /** Record kinds it puts out. */
   produces?: string[];
+  /** The formats of the kinds it brings that are not Jeeta's: what a record of each carries. */
+  formats?: { kind: string; fields: import('./flow').FormatField[] }[];
 }
 export interface ModuleConfig {
   brief: string;

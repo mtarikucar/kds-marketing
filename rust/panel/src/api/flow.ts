@@ -1,7 +1,9 @@
 import { request, seg } from './client';
 
 /** A record kind of the module graph (`jt_app::usecases::flow::KINDS`). */
-export interface RecordKindOut { key: string; description: string; /** Named by the workspace's own modules. */ own?: boolean }
+/** One field of a record kind's format: what a record of the kind carries. */
+export interface FormatField { name: string; type: 'text' | 'number' | 'boolean' | 'date' | 'list' | 'object' | 'any'; required?: boolean; about?: string }
+export interface RecordKindOut { key: string; description: string; /** Named by the workspace's own modules. */ own?: boolean; /** Its format; empty: free. */ fields?: FormatField[] }
 export interface FlowInput { kind: string; waiting: number; from: string[] }
 export interface FlowNode {
   id: string;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
-import { FLOW_KINDS, kindKeyOf, useFlowGraph, useKindWords } from '@/lib/flow';
+import { FLOW_KINDS, formatLine, kindKeyOf, useFlowGraph, useKindWords } from '@/lib/flow';
 import { cn, Input } from '@/components/ui';
 import { useFlowCopy } from './copy';
 
@@ -23,7 +23,8 @@ export function KindPicker({ value, onChange, disabled, label }: { value: string
     <div className="flex flex-wrap gap-2">
       {all.map(k => {
         const on = value.includes(k);
-        return <button key={k} type="button" aria-pressed={on} title={words.hint(k)} onClick={() => toggle(k)}
+        const fields = formatLine(graph.data?.kinds.find(x => x.key === k)?.fields);
+        return <button key={k} type="button" aria-pressed={on} title={[words.hint(k), fields].filter(Boolean).join('\n')} onClick={() => toggle(k)}
           className={cn('min-h-9 rounded-full border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             on ? 'border-primary bg-primary/10 font-medium text-primary' : 'border-border text-muted-foreground hover:text-foreground')}>
           {words.name(k)}

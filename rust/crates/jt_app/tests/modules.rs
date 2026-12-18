@@ -52,6 +52,7 @@ fn blueprint() -> Blueprint {
         builtin: false,
         consumes: vec![],
         produces: vec![],
+        formats: vec![],
     }
 }
 #[tokio::test]

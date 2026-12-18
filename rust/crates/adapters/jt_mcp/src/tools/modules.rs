@@ -66,6 +66,59 @@ struct BlueprintArgs {
     /// Record kinds the module puts out.
     #[serde(default)]
     produces: Vec<String>,
+    /// The format of each kind it brings that is not one of Jeeta's (Jeeta's own have theirs, see
+    /// jeeta.flow.graph's kinds[].fields): the fields a record of it carries. Records that do not
+    /// fit are refused; a kind with no format is free.
+    #[serde(default)]
+    formats: Vec<FormatArgs>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+struct FormatArgs {
+    kind: String,
+    fields: Vec<FieldArgs>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+struct FieldArgs {
+    /// lowercase letters, digits and _
+    name: String,
+    #[serde(rename = "type")]
+    ty: FieldTypeArg,
+    /// A record of the kind must carry it.
+    #[serde(default)]
+    required: bool,
+    #[serde(default)]
+    about: String,
+}
+#[derive(Deserialize, JsonSchema, Clone, Copy)]
+#[schemars(inline)]
+#[serde(rename_all = "snake_case")]
+enum FieldTypeArg {
+    Text,
+    Number,
+    Boolean,
+    /// A day (2026-12-18) or an RFC 3339 moment.
+    Date,
+    List,
+    Object,
+    Any,
+}
+impl From<FieldTypeArg> for jt_app::usecases::formats::FieldType {
+    fn from(t: FieldTypeArg) -> Self {
+        use jt_app::usecases::formats::FieldType as T;
+        match t {
+            FieldTypeArg::Text => T::Text,
+            FieldTypeArg::Number => T::Number,
+            FieldTypeArg::Boolean => T::Boolean,
+            FieldTypeArg::Date => T::Date,
+            FieldTypeArg::List => T::List,
+            FieldTypeArg::Object => T::Object,
+            FieldTypeArg::Any => T::Any,
+        }
+    }
 }
 impl From<BlueprintArgs> for modules::Blueprint {
     fn from(b: BlueprintArgs) -> Self {
@@ -79,6 +132,23 @@ impl From<BlueprintArgs> for modules::Blueprint {
             builtin: b.builtin,
             consumes: b.consumes,
             produces: b.produces,
+            formats: b
+                .formats
+                .into_iter()
+                .map(|f| jt_app::usecases::formats::Format {
+                    kind: f.kind,
+                    fields: f
+                        .fields
+                        .into_iter()
+                        .map(|x| jt_app::usecases::formats::Field {
+                            name: x.name,
+                            ty: x.ty.into(),
+                            required: x.required,
+                            about: x.about,
+                        })
+                        .collect(),
+                })
+                .collect(),
         }
     }
 }
