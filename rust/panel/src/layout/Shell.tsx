@@ -94,14 +94,14 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   const lockedLabel = tr ? 'Kilitli: gerekli yetenek bağlı değil' : 'Locked: its capability is not connected';
   const link = ({ to, label, Icon, locked }: NavItem) => (
     <NavLink key={to} to={to} end={to === '/'} onClick={onNavigate} title={collapsed ? label : undefined}
-      className={({ isActive: exact }) => { const isActive = exact || (to === '/inbox' && location.pathname.startsWith('/outreach')); return cn(
+      className={({ isActive }) => cn(
         'relative flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors md:min-h-9',
         collapsed && 'justify-center px-0',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         isActive
           ? 'bg-surface font-medium text-foreground shadow-xs before:absolute before:inset-y-3 before:start-0 before:w-0.5 before:bg-brand-accent'
           : 'text-muted-foreground hover:bg-surface/70 hover:text-foreground',
-      ); }}>
+      )}>
       <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span className={collapsed ? 'sr-only' : 'min-w-0 break-words [overflow-wrap:anywhere]'}>{label}</span>
       {locked && !collapsed && <Lock className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={lockedLabel} />}
