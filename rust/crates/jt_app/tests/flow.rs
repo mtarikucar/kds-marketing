@@ -996,3 +996,31 @@ fn every_output_a_builtin_module_declares_is_really_written() {
     }
     assert!(never.is_empty(), "declared but never written: {never:?}");
 }
+
+/// A builtin module's own paths that check their line (`flow::CUT_STOPS`) can be taken off the
+/// map; the ones whose code does not check it yet cannot.
+#[tokio::test]
+async fn the_builtin_paths_that_check_their_line_can_be_taken_off() {
+    let w = world().await;
+    for id in ["content", "social", "ads", "results", "ideas"] {
+        install(&w, id, None).await;
+    }
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    for (from, to) in flow::CUT_STOPS {
+        let e = g
+            .edges
+            .iter()
+            .find(|e| e.from == *from && e.to == *to)
+            .unwrap_or_else(|| panic!("{from} → {to} drawn"));
+        assert!(e.cuttable, "{from} → {to}");
+    }
+    flow::wire(&w.deps, &w.owner, wire("ideas", "content", false, None))
+        .await
+        .unwrap();
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    assert!(
+        !g.edges
+            .iter()
+            .any(|e| e.from == "ideas" && e.to == "content")
+    );
+}

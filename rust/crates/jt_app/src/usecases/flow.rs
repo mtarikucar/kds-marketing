@@ -294,10 +294,24 @@ pub const READ_BY_CONNECTION: &[(&str, &str)] = &[
     (modules::ADS, kind::ENGAGEMENT),
 ];
 
+/// Builtin modules' own paths that stop when a person takes their line off the map: the code
+/// that hands the one's output to the other checks the line first.
+pub const CUT_STOPS: &[(&str, &str)] = &[
+    // The planner opens production areas from the ideas.
+    (modules::IDEAS, modules::CONTENT),
+    // Past results learn from the measurements of posts and campaigns.
+    (modules::SOCIAL, modules::RESULTS),
+    (modules::ADS, modules::RESULTS),
+    // The planner weighs its ideas by what past results learned.
+    (modules::RESULTS, modules::IDEAS),
+];
+
 fn cuttable(from: &WorkspaceModule, to: &WorkspaceModule, kind: &str) -> bool {
+    let (a, b) = (from.blueprint.id.as_str(), to.blueprint.id.as_str());
     !(from.blueprint.builtin && to.blueprint.builtin)
-        || modules::AGENT_DRIVEN.contains(&from.blueprint.id.as_str())
-        || READ_BY_CONNECTION.contains(&(to.blueprint.id.as_str(), kind))
+        || modules::AGENT_DRIVEN.contains(&a)
+        || READ_BY_CONNECTION.contains(&(b, kind))
+        || CUT_STOPS.contains(&(a, b))
 }
 
 /// Whether `kind` goes from installed `a` to installed `b` on the map: `a` produces it, `b`

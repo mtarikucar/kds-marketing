@@ -316,7 +316,9 @@ pub async fn plan(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<u64,
     changed += plan_paid(d, r.as_mut(), &ctx, &frame, &slots, &control).await?;
     // A person's brake stops the triggers; a removed social module stops only what needs it.
     let registry = r.workspace().module_registry().await?;
-    let areas = modules::installed_in(registry.as_ref(), modules::CONTENT)?;
+    // Production areas open from the ideas while their line to the studio is on the map.
+    let areas = modules::installed_in(registry.as_ref(), modules::CONTENT)?
+        && !modules::cut_in(registry.as_ref(), modules::IDEAS, modules::CONTENT)?;
     let social = modules::installed_in(registry.as_ref(), modules::SOCIAL)?;
     if !control.brake_engaged_for(LaneKind::Organic) && (areas || social) {
         // The channels a floor area is being made for: none asks for a second one.
@@ -378,7 +380,9 @@ pub(crate) async fn calendar_for(
         return Ok(false);
     }
     let registry = r.workspace().module_registry().await?;
-    let areas = modules::installed_in(registry.as_ref(), modules::CONTENT)?;
+    // Production areas open from the ideas while their line to the studio is on the map.
+    let areas = modules::installed_in(registry.as_ref(), modules::CONTENT)?
+        && !modules::cut_in(registry.as_ref(), modules::IDEAS, modules::CONTENT)?;
     let social = modules::installed_in(registry.as_ref(), modules::SOCIAL)?;
     if !areas {
         return Ok(false);
@@ -524,7 +528,19 @@ async fn plan_paid(
     if lanes.is_empty() {
         return Ok(0);
     }
-    let arms = r.studio().list_arms().await?;
+    let mut arms = r.studio().list_arms().await?;
+    // What past results learned weighs the ideas while their line is on the map; taken off,
+    // every way is drawn as if nothing were learned yet.
+    if modules::cut_in(
+        r.workspace().module_registry().await?.as_ref(),
+        modules::RESULTS,
+        modules::IDEAS,
+    )? {
+        for a in &mut arms {
+            a.alpha = 1.0;
+            a.beta = 1.0;
+        }
+    }
     let mut existing = Vec::new();
     let by_id: BTreeMap<_, _> = slots.iter().map(|s| (s.id, s)).collect();
     for l in &lanes {

@@ -782,3 +782,39 @@ async fn broken_binding_does_not_block_later_binding() {
                 && e.entry.payload["category"] == "permission")
     );
 }
+/// Past results learn from what the map connects to them: with the calendar's line to past
+/// results taken off, a measurement is still kept and passed on as a result, but nothing is
+/// learned from it.
+#[tokio::test]
+async fn a_line_taken_off_the_map_stops_past_results_learning() {
+    let (mut w, c) = published().await;
+    let ws = w.f.ws;
+    w.uow.edit(|s| {
+        let mut v = s
+            .module_registries
+            .iter()
+            .find(|(id, _)| *id == ws)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_else(|| serde_json::json!({}));
+        v["cuts"] = serde_json::json!([{"from": "social", "to": "results"}]);
+        s.module_registries.retain(|(id, _)| *id != ws);
+        s.module_registries.push((ws, v));
+    });
+    let before = w.uow.snapshot().studio.arms;
+    w.d.clock = Arc::new(FixedClock(FIXED_NOW + Duration::days(1)));
+    metrics(&c, 20);
+    assert_eq!(measure_due(&w.d, w.f.ws).await.unwrap(), 1);
+    let s = w.uow.snapshot();
+    assert_eq!(s.studio.measurements.len(), 1);
+    assert_eq!(s.studio.arms, before);
+    let kinds: Vec<_> = s
+        .flow
+        .records
+        .iter()
+        .map(|(_, r)| r.kind.as_str())
+        .collect();
+    assert!(
+        kinds.contains(&"result") && !kinds.contains(&"learning"),
+        "{kinds:?}"
+    );
+}
