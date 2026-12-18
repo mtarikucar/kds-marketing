@@ -280,6 +280,20 @@ pub(crate) async fn match_or_create_with(
             json!({}),
         )
         .await?;
+        // The inbox's new person goes on along its connections (`usecases::flow`), by id only:
+        // the details stay in the inbox, where erasure reaches.
+        crate::usecases::flow::put_builtin(
+            r,
+            ctx,
+            "inbox",
+            crate::usecases::flow::kind::PERSON,
+            &format!("person:{}", person.id),
+            "Yeni kişi",
+            "",
+            None,
+            json!({ "person_id": person.id }),
+        )
+        .await?;
         person
     };
     let mut suggested = BTreeSet::new();
