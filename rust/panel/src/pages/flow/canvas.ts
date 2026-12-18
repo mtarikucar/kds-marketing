@@ -7,8 +7,11 @@ import type { Point } from './layout';
  * (`PUT /api/flow/canvas`) so every device shows the same map, and on the device meanwhile.
  */
 export type Route = 'straight' | 'square';
+/** `flow`: the work lays the map out (owner 2026-12-18); `free`: where a person put each box. */
+export type Mode = 'flow' | 'free';
 export interface CanvasDoc {
   v: 1;
+  mode?: Mode;
   pos: Record<string, Point>;
   groups: MapGroup[];
   hidden: string[];
@@ -30,6 +33,7 @@ export function readDoc(raw: unknown): CanvasDoc {
   if (Array.isArray(r.hidden)) d.hidden = r.hidden.filter((h): h is string => typeof h === 'string');
   if (r.bends && typeof r.bends === 'object') for (const [k, v] of Object.entries(r.bends)) if (Array.isArray(v)) d.bends[k] = v.filter(isPoint);
   if (r.route === 'straight' || r.route === 'square') d.route = r.route;
+  if (r.mode === 'free') d.mode = 'free';
   return d;
 }
 
