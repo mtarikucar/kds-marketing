@@ -30,7 +30,7 @@ import { edgeKey, graphLayout, type Point } from './layout';
 import { GROUP_COLORS, addGroup, ancestors, bounds, centroid, dissolve, groupNodeId, height, leaves, visibleId, type MapGroup } from './groups';
 import { aligned, bendIndex, emptyDoc, midOf, pathOf, readDoc, readLocal, routePoints, snap, writeLocal, type Align, type CanvasDoc } from './canvas';
 import { NewModule } from './NewModule';
-import { flowPlan, flowRoutes, type Attachment, type FlowPlan } from './flowLayout';
+import { flowPlan, islandTone, flowRoutes, type Attachment, type FlowPlan } from './flowLayout';
 import { ModuleRunner } from './ModuleRecords';
 import { useFlowCopy } from './copy';
 import { TourHere, pageShown } from '@/tour/TourProvider';
@@ -1050,7 +1050,7 @@ export function FlowPage() {
                 const p = at(id);
                 return <path key={id} d={`M${p.x + R},${p.y} L${Math.max(p.x + R, ...railed)},${plan.railY}`} fill="none" strokeWidth={3} strokeLinecap="round" className="stroke-primary" opacity={0.35} />;
               })}
-              {plan.islands.length > 1 && plan.islands.map((isl, i) => <rect key={`isl${i}`} x={isl.left} y={isl.top} width={isl.right - isl.left} height={isl.bottom - isl.top} rx={28} fillOpacity={0.035} strokeWidth={1} className="fill-foreground stroke-border" />)}
+              {plan.islands.length > 1 && plan.islands.map((isl, i) => <rect key={`isl${i}`} x={isl.left} y={isl.top} width={isl.right - isl.left} height={isl.bottom - isl.top} rx={28} fillOpacity={0.04} strokeOpacity={0.45} strokeWidth={1} className={islandTone(i).frame} />)}
               {plan.islands.map((isl, i) => isl.backY !== null && <line key={`back${i}`} x1={isl.left + 40} x2={isl.right - 40} y1={isl.backY} y2={isl.backY} strokeWidth={1} strokeDasharray="2 6" className="stroke-border-strong" />)}
               {trayed.length > 0 && <>
                 <rect x={-40} y={ty - 58} width={tx + 80} height={Math.max(...trayed.map(id => at(id).y)) - ty + 118} rx={20} strokeDasharray="5 5" strokeWidth={1.25} fillOpacity={0.6} className="fill-background stroke-border-strong" />
