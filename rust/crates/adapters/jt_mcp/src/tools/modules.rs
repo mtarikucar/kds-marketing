@@ -94,6 +94,7 @@ struct FieldArgs {
     about: String,
 }
 #[derive(Deserialize, JsonSchema, Clone, Copy)]
+#[schemars(inline)]
 #[serde(rename_all = "snake_case")]
 enum FieldTypeArg {
     Text,
