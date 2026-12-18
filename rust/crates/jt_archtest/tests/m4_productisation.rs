@@ -296,7 +296,10 @@ const POST_M4_REMOVED: [(&str, &str); 12] = [
     // The lane's approval switch (design 2026-11-10 S18, B35): each connection's own flag stays.
     ("studio.policy_set", "jeeta.studio.policy_set"),
     // The old strategy consultation's writes (2026-12-18): the knowledge base replaced them.
-    ("strategy.start_consultation", "jeeta.strategy.start_consultation"),
+    (
+        "strategy.start_consultation",
+        "jeeta.strategy.start_consultation",
+    ),
     ("strategy.record", "jeeta.strategy.record"),
     ("strategy.write_section", "jeeta.strategy.write_section"),
     ("strategy.set_hypotheses", "jeeta.strategy.set_hypotheses"),

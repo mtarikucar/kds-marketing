@@ -684,6 +684,50 @@ async fn overdue_flag_on_agents_list() {
 }
 
 #[tokio::test]
+async fn a_client_that_updates_itself_is_one_entry_on_agents_list() {
+    let w = active_world().await;
+    let key = api_keys::create(
+        &w.deps,
+        &w.owner_ctx,
+        CreateKey {
+            name: "Claude".into(),
+            scopes: Vec::new(),
+        },
+    )
+    .await
+    .unwrap();
+    let principal = api_keys::authenticate(&w.deps, &key.plaintext)
+        .await
+        .unwrap();
+    let mut seen = Vec::new();
+    for (version, at) in [
+        ("1.0", FIXED_NOW - Duration::hours(30)),
+        ("2.0", FIXED_NOW - Duration::hours(1)),
+    ] {
+        let info = ClientInfo {
+            name: "claude-code".into(),
+            version: version.into(),
+            protocol_version: "2025-06-18".into(),
+        };
+        seen.push(
+            agents::register_initialize(&w.deps, &principal, info, at)
+                .await
+                .unwrap(),
+        );
+    }
+    let newer = seen[1];
+    assert_ne!(seen[0], newer);
+
+    let listed = agents::list(&w.deps, &w.owner_ctx).await.unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    let client = &listed[0];
+    assert_eq!(client.id, newer);
+    assert_eq!(client.client_version, "2.0");
+    assert_eq!(client.first_seen_at, FIXED_NOW - Duration::hours(30));
+    assert!(!client.overdue, "the latest version was seen in time");
+}
+
+#[tokio::test]
 async fn checkin_is_agent_only_and_ledgers_at_most_hourly() {
     let w = active_world().await;
 
