@@ -3555,10 +3555,15 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
     let c = r.conversations().lock(id).await?;
     let live = Live::read(r.as_mut()).await?;
     let auto = live.as_ref().and_then(|l| l.settings.auto_reply.clone());
-    let reason = match (&c, &auto) {
+    let mut reason = match (&c, &auto) {
         (Some(c), Some(auto)) => eligible(r.as_mut(), c, auto).await?.err(),
         _ => Some("setting_off"),
     };
+    // An automatic answer is made of the knowledge base: with its line to the inbox taken off
+    // the map, nothing is answered automatically.
+    if reason.is_none() && !crate::usecases::flow::knowledge_on(r.as_mut(), "inbox").await? {
+        reason = Some("line_off");
+    }
     if let Some(reason) = reason {
         idle(r.as_mut(), row).await?;
         record(

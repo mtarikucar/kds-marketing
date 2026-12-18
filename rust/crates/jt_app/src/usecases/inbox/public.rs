@@ -1020,6 +1020,16 @@ pub(crate) async fn reply_fence(
     count_cap: bool,
     except: Option<uuid::Uuid>,
 ) -> Result<Fenced, AppError> {
+    // The answerer drafts replies to the comments along the calendar's line; taken off the map,
+    // no new reply is queued (the comments stay kept).
+    if count_cap {
+        crate::usecases::flow::refuse_if_cut(
+            r,
+            crate::usecases::modules::SOCIAL,
+            crate::usecases::modules::REPLIES,
+        )
+        .await?;
+    }
     // 2. A Meta surface without the comment grant.
     if !comments_enabled(deps.apps.as_ref(), cap) {
         return Err(refusal(PublicRefusal::CommentsNotEnabled));

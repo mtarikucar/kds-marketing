@@ -156,6 +156,28 @@ pub(super) async fn intake(
         None,
     )
     .await?;
+    // With advertising's line to the inbox taken off the map the lead is kept, its person stored
+    // where erasure reaches, but no journey or follow-up task opens: the inbox's work waits for
+    // the line.
+    if crate::usecases::flow::line_off(r, crate::usecases::modules::ADS, "inbox").await? {
+        record(
+            r,
+            ctx,
+            "inbox.leadgen.kept",
+            "person",
+            matched.person.id,
+            json!({"source":"meta_ads","reason":"line_off","first_touch":matched.created}),
+        )
+        .await?;
+        lead_record(
+            r,
+            ctx,
+            &lead.leadgen_id,
+            json!({"person_id": matched.person.id}),
+        )
+        .await?;
+        return Ok("kept_line_off");
+    }
     let previous = super::active_or_latest_journey(r, matched.person.id).await?;
     let journey = consumer::journey(deps, ctx, r, &matched.person).await?;
     // Only the submission that opened this journey may establish its attribution.
@@ -210,24 +232,39 @@ pub(super) async fn intake(
     };
     r.tasks().insert(task.clone()).await?;
     record(r, ctx, "inbox.leadgen.received", "journey", journey.id, json!({"person_id":matched.person.id,"source":"meta_ads","task_id":task.id,"first_touch":matched.created})).await?;
-    // Advertising's lead goes on along its connections (`usecases::flow`). The record names the
-    // person and the journey, not their details: those stay in the inbox, where erasure reaches.
+    lead_record(
+        r,
+        ctx,
+        &lead.leadgen_id,
+        json!({"person_id": matched.person.id, "journey_id": journey.id}),
+    )
+    .await?;
+    Ok("consumed")
+}
+
+/// Advertising's lead, on along its connections (`usecases::flow`). The record names the person
+/// (and the journey when one opened), not their details: those stay in the inbox, where erasure
+/// reaches.
+async fn lead_record(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    leadgen_id: &str,
+    ids: serde_json::Value,
+) -> Result<(), AppError> {
+    let mut data = json!({"name": "Reklam formu başvurusu", "reason": "meta_lead_form"});
+    if let (Some(d), Some(ids)) = (data.as_object_mut(), ids.as_object()) {
+        d.extend(ids.clone());
+    }
     crate::usecases::flow::put_builtin(
         r,
         ctx,
         crate::usecases::modules::ADS,
         crate::usecases::flow::kind::LEAD,
-        &format!("leadgen:meta:{}", lead.leadgen_id),
+        &format!("leadgen:meta:{leadgen_id}"),
         "Reklam formu başvurusu",
         "",
         None,
-        json!({
-            "name": "Reklam formu başvurusu",
-            "reason": "meta_lead_form",
-            "person_id": matched.person.id,
-            "journey_id": journey.id,
-        }),
+        data,
     )
-    .await?;
-    Ok("consumed")
+    .await
 }

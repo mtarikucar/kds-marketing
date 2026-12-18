@@ -829,6 +829,24 @@ pub async fn module_installed(
         .any(|m| m.blueprint.id == module && m.installed))
 }
 
+/// The shared tools that read the knowledge base: on a module's own address they are there only
+/// while the knowledge base's line to the module is on the map.
+pub const KNOWLEDGE_TOOLS: &[&str] = &["jeeta.strategy.get", "jeeta.strategy.knowledge_get"];
+
+/// Whether `module`'s own address reads the knowledge base ([`KNOWLEDGE_TOOLS`]): the knowledge
+/// base itself always, any other module along its line.
+pub async fn module_takes_knowledge(
+    deps: &Deps,
+    workspace: jt_tenancy::WorkspaceId,
+    module: &str,
+) -> Result<bool, AppError> {
+    if module == modules::STRATEGY {
+        return Ok(true);
+    }
+    let mut repos = deps.uow.tenant(workspace).await?;
+    crate::usecases::flow::knowledge_on(repos.as_mut(), module).await
+}
+
 #[cfg(test)]
 mod module_address_tests {
     use super::*;

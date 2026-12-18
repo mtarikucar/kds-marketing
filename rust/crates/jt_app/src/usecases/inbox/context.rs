@@ -513,7 +513,7 @@ pub async fn context(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Conte
     {
         prohibitions.push("human_held_for_agent".into());
     }
-    let live = crate::usecases::knowledge::read::Live::read(r.as_mut()).await?;
+    let live = crate::usecases::knowledge::read::Live::read_for(r.as_mut(), "inbox").await?;
     let frame = r.strategy().current_approved().await?;
     match (&live, &frame) {
         (Some(k), _) => prohibitions.extend(k.settings.prohibitions.iter().cloned()),

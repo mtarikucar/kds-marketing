@@ -615,6 +615,22 @@ impl Live {
         }))
     }
 
+    /// The knowledge base as it reaches `module`: with the line from the knowledge base to it
+    /// taken off the map, no card and no note (the rules and settings stay: they are not
+    /// knowledge passed on).
+    pub(crate) async fn read_for(
+        r: &mut dyn TenantRepos,
+        module: &str,
+    ) -> Result<Option<Live>, AppError> {
+        let on = crate::usecases::flow::knowledge_on(r, module).await?;
+        let mut live = Self::read(r).await?;
+        if !on && let Some(l) = &mut live {
+            l.cards.clear();
+            l.open_notes.clear();
+        }
+        Ok(live)
+    }
+
     /// The identity the cards give (design §4.10.1, D34), what sets the business apart taken
     /// from `frame` (the frame's own).
     pub(crate) fn identity(&self, frame: Option<&StrategyVersion>) -> Identity {

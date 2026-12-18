@@ -1824,3 +1824,48 @@ async fn a_module_has_its_own_address_with_its_tools_under_its_name() {
     let nobody = connect(&format!("{url}/m/no-such-module"), &key.plaintext, "camera").await;
     assert!(nobody.list_all_tools().await.is_err());
 }
+
+/// A module's own address reads the knowledge base while its line from the knowledge base is on
+/// the map; taken off, the knowledge tools are gone from it and refused by name.
+#[tokio::test]
+async fn a_module_takes_the_knowledge_base_along_its_line() {
+    use jt_app::usecases::flow::{self, WireInput};
+    let w = World::new().await;
+    let key = w.key(w.a, &[]).await;
+    let url = serve(w.state()).await;
+    let client = connect(&format!("{url}/m/ideas"), &key.plaintext, "ideas").await;
+    let before = tool_names(&client).await;
+    assert!(
+        before.contains("jeeta.strategy.knowledge_get"),
+        "{before:?}"
+    );
+
+    flow::wire(
+        &w.deps,
+        &w.owner_ctx(w.a),
+        WireInput {
+            from: "strategy".into(),
+            to: "ideas".into(),
+            connected: false,
+            kind: None,
+            seat: false,
+        },
+    )
+    .await
+    .unwrap();
+    let after = tool_names(&client).await;
+    assert!(!after.contains("jeeta.strategy.knowledge_get"), "{after:?}");
+    assert!(after.contains("jeeta.agent.whoami"), "{after:?}");
+    let refused = err(&call(&client, "jeeta.strategy.knowledge_get", json!({})).await);
+    assert_eq!(refused["code"], "CONFLICT");
+}
+
+async fn tool_names(client: &Client) -> BTreeSet<String> {
+    client
+        .list_all_tools()
+        .await
+        .unwrap()
+        .iter()
+        .map(|t| t.name.to_string())
+        .collect()
+}

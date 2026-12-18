@@ -351,6 +351,7 @@ pub async fn plan(d: &Deps, ws: WorkspaceId, now: OffsetDateTime) -> Result<u64,
             ai_standalone,
             used: BTreeSet::new(),
             debounce: true,
+            shoots: !modules::cut_in(registry.as_ref(), modules::IDEAS, modules::MATERIALS)?,
         };
         t.run(r.as_mut(), &slots, &posts).await?;
         changed += t.changed;
@@ -384,7 +385,8 @@ pub(crate) async fn calendar_for(
     let areas = modules::installed_in(registry.as_ref(), modules::CONTENT)?
         && !modules::cut_in(registry.as_ref(), modules::IDEAS, modules::CONTENT)?;
     let social = modules::installed_in(registry.as_ref(), modules::SOCIAL)?;
-    if !areas {
+    // The special day's content is made of the library's files, taken along its line.
+    if !areas || modules::cut_in(registry.as_ref(), modules::MATERIALS, modules::CONTENT)? {
         return Ok(false);
     }
     let now = ctx.now;
@@ -427,6 +429,7 @@ pub(crate) async fn calendar_for(
         ai_standalone: lib.ai_standalone,
         used,
         debounce: false,
+        shoots: !modules::cut_in(registry.as_ref(), modules::IDEAS, modules::MATERIALS)?,
     };
     t.calendar(
         r,
@@ -732,9 +735,22 @@ struct Triggers<'a> {
     /// Whether new materials wait `debounce_minutes` to settle: the clock's run waits, a
     /// person's file becoming usable for a special day does not ([`calendar_for`]).
     debounce: bool,
+    /// The ideas' line to the library is on the map: a trigger short of materials asks for a
+    /// capture (the çekim listesi).
+    shoots: bool,
 }
 
 impl Triggers<'_> {
+    /// Whether the library's line to the studio is on the map: the studio takes its materials
+    /// and olays along it.
+    async fn library(&self, r: &mut dyn TenantRepos) -> Result<bool, AppError> {
+        Ok(!modules::cut_in(
+            r.workspace().module_registry().await?.as_ref(),
+            modules::MATERIALS,
+            modules::CONTENT,
+        )?)
+    }
+
     async fn run(
         &mut self,
         r: &mut dyn TenantRepos,
@@ -764,6 +780,11 @@ impl Triggers<'_> {
         let mut shoots = r.studio_materials().list_shoot_requests().await?;
         self.used = taken_up(r, &materials, slots, posts).await?;
         let posting = self.social && !channels.is_empty();
+        // Every trigger here builds on the library's materials: with the library's line to the
+        // studio taken off the map, none runs.
+        if !self.library(r).await? {
+            return Ok(());
+        }
         if self.areas || posting {
             // The calendar first: within an occasion's lead its olay's materials are its.
             self.calendar(r, &lib, &materials, &outcomes, &policy, &mut shoots, None)
@@ -902,7 +923,7 @@ impl Triggers<'_> {
         reason: ShootReason,
         text: String,
     ) -> Result<(), AppError> {
-        if shoots.iter().any(|q| q.key == key) {
+        if !self.shoots || shoots.iter().any(|q| q.key == key) {
             return Ok(());
         }
         let request = ShootRequest {

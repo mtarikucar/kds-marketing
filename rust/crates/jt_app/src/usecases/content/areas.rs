@@ -304,7 +304,15 @@ pub async fn area_progress(d: &Deps, ctx: &Ctx, i: ProgressInput) -> Result<Prog
     r.studio_control().lock_control().await?;
     let mut p = projects::load(r.as_mut(), i.project_id, None, true).await?;
     claim(&p, ctx, &i.claim_token)?;
-    // A step names live, filed materials of the workspace.
+    // A step names live, filed materials of the workspace, taken along the library's line.
+    if !i.material_ids.is_empty() {
+        crate::usecases::flow::refuse_if_cut(
+            r.as_mut(),
+            crate::usecases::modules::MATERIALS,
+            crate::usecases::modules::CONTENT,
+        )
+        .await?;
+    }
     for id in &i.material_ids {
         projects::material(r.as_mut(), *id).await?;
     }
