@@ -802,3 +802,15 @@ async fn wal_probe_disabled_is_unknown_and_failure_is_degraded_without_advancing
             .is_cancelled()
     );
 }
+
+#[test]
+fn errors_go_to_sentry_only_when_a_valid_project_is_named() {
+    assert_eq!(ops::SENTRY_DSN, "JEETA_SENTRY_DSN");
+    assert!(ops::sentry_dsn(None).unwrap().is_none());
+    assert!(ops::sentry_dsn(Some("  ")).unwrap().is_none());
+    assert!(ops::sentry_dsn(Some("not a dsn")).is_err());
+    let dsn = ops::sentry_dsn(Some(" https://abc123@o1.ingest.de.sentry.io/42 "))
+        .unwrap()
+        .unwrap();
+    assert_eq!(dsn.project_id().to_string(), "42");
+}

@@ -460,7 +460,10 @@ pub fn install_tracing(log_filter: &str, json: bool) {
         !(metadata.target() == "rmcp" || metadata.target().starts_with("rmcp::"))
             || *metadata.level() <= tracing::Level::WARN
     });
-    let registry = tracing_subscriber::registry().with(filter).with(cap);
+    let registry = tracing_subscriber::registry()
+        .with(filter)
+        .with(cap)
+        .with(sentry::integrations::tracing::layer());
     let layer = tracing_subscriber::fmt::layer().with_writer(std::io::stderr);
     if json {
         registry.with(layer.json().with_ansi(false)).init();
@@ -468,6 +471,19 @@ pub fn install_tracing(log_filter: &str, json: bool) {
         registry
             .with(layer.compact().with_ansi(std::io::stderr().is_terminal()))
             .init();
+    }
+}
+
+/// The environment variable naming the Sentry project errors are reported to; unset or empty, no
+/// error leaves the server.
+pub const SENTRY_DSN: &str = "JEETA_SENTRY_DSN";
+
+/// The Sentry project [`SENTRY_DSN`] names: `None` when it is unset or blank, `Err` with the
+/// reason when it does not parse.
+pub fn sentry_dsn(raw: Option<&str>) -> Result<Option<sentry::types::Dsn>, String> {
+    match raw.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(raw) => raw.parse().map(Some).map_err(|e| format!("{e}")),
     }
 }
 
