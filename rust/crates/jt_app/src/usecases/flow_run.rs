@@ -482,6 +482,28 @@ pub async fn run_workspace(deps: &Deps, ws: WorkspaceId) -> Result<RunReport, Ap
             };
             let ctx = system(ws, deps.clock.now());
             let mut repos = deps.uow.tenant(ws).await?;
+            // The answer goes on only in its kind's format; one that does not fit is not used.
+            let (outcome, note, answer) = match (&answer, &w.runner.produces) {
+                (Some(a), Some(kind)) => {
+                    let registry = super::modules::load(repos.as_mut()).await?;
+                    let wrong = super::formats::of(&registry, kind)
+                        .map(|fields| super::formats::check(&fields, &a.data))
+                        .unwrap_or_default();
+                    if wrong.is_empty() {
+                        (outcome, note, answer)
+                    } else {
+                        (
+                            ReceiptOutcome::Skipped,
+                            format!(
+                                "the answer does not fit the {kind} format: {}",
+                                wrong.join(", ")
+                            ),
+                            None,
+                        )
+                    }
+                }
+                _ => (outcome, note, answer),
+            };
             if let (Some(a), Some(kind)) = (&answer, &w.runner.produces) {
                 let title = a
                     .text

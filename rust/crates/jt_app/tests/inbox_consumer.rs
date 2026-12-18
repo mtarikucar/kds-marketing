@@ -4104,6 +4104,7 @@ async fn an_inbound_message_reaches_an_own_module_that_takes_engagements() {
                 builtin: false,
                 consumes: vec!["engagement".into()],
                 produces: vec![],
+                formats: vec![],
             }),
         },
     )

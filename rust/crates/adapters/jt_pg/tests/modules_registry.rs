@@ -168,6 +168,7 @@ fn custom(id: &str) -> InstallInput {
             builtin: false,
             consumes: vec![],
             produces: vec![],
+            formats: vec![],
         }),
     }
 }

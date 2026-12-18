@@ -42,6 +42,7 @@ fn custom(id: &str, consumes: &[&str], produces: &[&str]) -> Blueprint {
         builtin: false,
         consumes: consumes.iter().map(|k| (*k).to_owned()).collect(),
         produces: produces.iter().map(|k| (*k).to_owned()).collect(),
+        formats: vec![],
     }
 }
 

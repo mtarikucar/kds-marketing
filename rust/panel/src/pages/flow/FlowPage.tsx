@@ -18,7 +18,7 @@ import { QueryState } from '@/components/QueryState';
 import { Badge, Button, Input, cn } from '@/components/ui';
 import { kindLabel } from '@/lib/capabilities';
 import { PROVIDER_KINDS, isConnectable } from '@/lib/connectors';
-import { flowKey, useFlowGraph, useKindWords } from '@/lib/flow';
+import { flowKey, formatLine, useFlowGraph, useKindWords } from '@/lib/flow';
 import { PAGELESS_MODULES, modulePath, moduleSettingsPath, moduleVisibleTo, modulesKey, useModules } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
 import { ConnectionDetail } from '@/pages/connections/ConnectionDetail';
@@ -696,11 +696,17 @@ export function FlowPage() {
     selectOnly(id);
   }
 
+  /** What a line carries: each kind with its format's fields. */
+  const formatOfKinds = (kinds: string[], sep: string) => kinds.map(k => `${words.name(k)}: ${formatLine(g?.kinds.find(x => x.key === k)?.fields) || '—'}`).join(sep);
   const reasonText = (e: unknown) => {
     switch (wireReason(e)) {
       case 'builtin_path': return copy('cutRefused');
       case 'builtin_kinds': return copy('linkRefused');
       case 'no_link': return copy('noLink');
+      case 'format_mismatch': {
+        const missing = (e instanceof ApiError ? (e.details as { missing?: Record<string, string[]> }).missing : undefined) ?? {};
+        return copy('formatMismatch', [...new Set(Object.values(missing).flat())].join(', '));
+      }
       case 'same_module': return copy('sameModule');
       default: return undefined;
     }
@@ -1102,7 +1108,8 @@ export function FlowPage() {
                 className={on ? 'stroke-primary' : stalledLine ? 'stroke-danger' : railLine ? 'stroke-primary' : 'stroke-muted-foreground'} markerEnd={`url(#${on ? 'flow-arrow-hot' : 'flow-arrow'})`} />
               {!e.maybe && <path d={l.d} fill="none" stroke="transparent" strokeWidth={18} className={viaGroup ? 'cursor-move' : 'cursor-pointer'} role="button" tabIndex={-1}
                 aria-label={copy('linkTitle', nameOfAny(e.from), nameOfAny(e.to))}
-                onPointerDown={ev => onDown(ev, { edge: e })} onContextMenu={ev => onMenu(ev, { edge: key })} />}
+                onPointerDown={ev => onDown(ev, { edge: e })} onContextMenu={ev => onMenu(ev, { edge: key })}><title>{formatOfKinds(e.kinds, '\n')}</title></path>}
+              {on && 'edge' in (pick ?? {}) && <text x={l.mx} y={l.my - 10} textAnchor="middle" className="pointer-events-none fill-primary text-[11px] font-semibold" style={{ paintOrder: 'stroke', stroke: 'var(--background)', strokeWidth: 4 }}>{formatOfKinds(e.kinds, ' · ')}</text>}
               {pick && 'edge' in pick && pick.edge === key && bendsOf(key).map((q, i) => <rect key={i} x={q.x - 6} y={q.y - 6} width={12} height={12} rx={2} role="button" tabIndex={-1}
                 aria-label={copy('bend')} className="cursor-move fill-background stroke-primary" strokeWidth={2}
                 onPointerDown={ev => onDown(ev, { bend: [key, i] })} onDoubleClick={ev => { ev.stopPropagation(); edit(d => ({ ...d, bends: { ...d.bends, [key]: (d.bends[key] ?? []).filter((_, j) => j !== i) } })); }} />)}

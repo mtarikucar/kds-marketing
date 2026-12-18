@@ -40,6 +40,7 @@ fn custom(id: &str, consumes: &[&str], produces: &[&str]) -> Blueprint {
         builtin: false,
         consumes: consumes.iter().map(|k| (*k).to_owned()).collect(),
         produces: produces.iter().map(|k| (*k).to_owned()).collect(),
+        formats: vec![],
     }
 }
 
@@ -223,7 +224,7 @@ async fn a_seated_agent_reads_its_modules_contract_and_sees_their_work_only() {
             title: "Bir aday".into(),
             summary: String::new(),
             link: None,
-            data: None,
+            data: Some(serde_json::json!({"name": "Atölye Kaya"})),
             inputs: vec![],
             request_key: "one".into(),
         },

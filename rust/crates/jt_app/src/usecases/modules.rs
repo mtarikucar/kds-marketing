@@ -66,6 +66,11 @@ pub struct Blueprint {
     /// The record kinds the module puts out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub produces: Vec<String>,
+    /// The formats of the kinds the module brings that are not Jeeta's own
+    /// (`usecases::formats`): what a record of each must carry. A kind it brings without one is
+    /// free.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub formats: Vec<super::formats::Format>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -359,6 +364,7 @@ pub fn catalog() -> Vec<Blueprint> {
             builtin: true,
             consumes: consumes.iter().map(|k| (*k).to_owned()).collect(),
             produces: produces.iter().map(|k| (*k).to_owned()).collect(),
+            formats: Vec::new(),
         }
     })
     .collect()
@@ -449,6 +455,57 @@ pub(crate) fn validate_blueprint(b: &Blueprint, id: &str) -> Result<(), AppError
                 "unknown record kind",
                 json!({"field":field,"kind":k,"kinds":super::flow::kind_keys()}),
             ));
+        }
+    }
+    for format in &b.formats {
+        if super::formats::builtin(&format.kind).is_some() {
+            return Err(AppError::validation(
+                "Jeeta's own kinds have their format already",
+                json!({"field":"blueprint.formats","kind":format.kind}),
+            ));
+        }
+        if !b.produces.contains(&format.kind) && !b.consumes.contains(&format.kind) {
+            return Err(AppError::validation(
+                "a format is for a kind the module takes or gives",
+                json!({"field":"blueprint.formats","kind":format.kind}),
+            ));
+        }
+        if let Err(why) = super::formats::valid(format) {
+            return Err(AppError::validation(
+                "invalid format",
+                json!({"field":"blueprint.formats","kind":format.kind,"reason":why}),
+            ));
+        }
+    }
+    if b.formats
+        .iter()
+        .map(|f| &f.kind)
+        .collect::<BTreeSet<_>>()
+        .len()
+        != b.formats.len()
+    {
+        return Err(invalid(
+            "blueprint.formats",
+            "a kind's format is given twice",
+        ));
+    }
+    Ok(())
+}
+/// Two installed modules that bring the same kind must mean the same by it: one format.
+fn format_conflict(r: &Registry) -> Result<(), AppError> {
+    let mut seen: Vec<(&str, &super::formats::Format)> = Vec::new();
+    for m in r.modules.iter().filter(|m| m.installed) {
+        for f in &m.blueprint.formats {
+            if let Some((other, _)) = seen
+                .iter()
+                .find(|(_, g)| g.kind == f.kind && g.fields != f.fields)
+            {
+                return Err(AppError::validation(
+                    "another module gives this kind a different format: use the same fields",
+                    json!({"field":"blueprint.formats","kind":f.kind,"module":other}),
+                ));
+            }
+            seen.push((&m.blueprint.id, f));
         }
     }
     Ok(())
@@ -687,6 +744,7 @@ pub async fn install(
                 let same_otherwise = Blueprint {
                     consumes: m.blueprint.consumes.clone(),
                     produces: m.blueprint.produces.clone(),
+                    formats: m.blueprint.formats.clone(),
                     ..b.clone()
                 } == m.blueprint;
                 if m.blueprint.builtin || !same_otherwise {
@@ -741,6 +799,7 @@ pub async fn install(
         m.installed = true;
         m.revision += 1;
     }
+    format_conflict(&r)?;
     save(repos.as_mut(), ctx, &r, "modules.installed", id).await?;
     repos.commit().await?;
     resume_or_pause(deps, ctx, id).await;

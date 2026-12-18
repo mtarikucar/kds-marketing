@@ -44,6 +44,7 @@ pub async fn run_acceptance() {
                 builtin: false,
                 consumes: vec!["post".into(), "result".into()],
                 produces: vec![],
+                formats: vec![],
             }),
         },
     )

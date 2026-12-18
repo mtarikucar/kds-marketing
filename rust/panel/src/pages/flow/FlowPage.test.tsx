@@ -207,11 +207,19 @@ describe('the sources on the map', () => {
     const gives = within(form).getByRole('group', { name: 'Bu modül hangi kayıtları üretir?' });
     await user.type(within(gives).getByLabelText('Yeni tür'), 'Duygu Analizi{Enter}');
     expect(within(gives).getByRole('button', { name: 'duygu analizi', pressed: true })).toBeInTheDocument();
+    // The new kind gets its format: what a record of it carries.
+    const format = within(form).getByRole('group', { name: 'duygu analizi biçimi' });
+    await user.click(within(format).getByRole('button', { name: 'Alan ekle' }));
+    await user.type(within(format).getByLabelText('Alan adı'), 'Duygu');
+    await user.click(within(format).getByRole('button', { name: 'Alan ekle' }));
+    await user.type(within(format).getAllByLabelText('Alan adı')[1], 'puan');
+    await user.selectOptions(within(format).getAllByLabelText('Türü')[1], 'number');
     await user.click(within(form).getByRole('button', { name: 'Oluştur' }));
     await waitFor(() => expect(calls.some(c => c.method === 'PUT' && c.path === '/api/workspace/modules/yorum-analizi-i')).toBe(true));
     const put = calls.find(c => c.method === 'PUT' && c.path === '/api/workspace/modules/yorum-analizi-i')!;
     vi.restoreAllMocks();
-    expect(put.body).toMatchObject({ blueprint: { name: 'Yorum analizi', workflow: ['Gönderileri oku', 'Duyguyu çıkar'], consumes: ['post'], produces: ['duygu_analizi'], builtin: false } });
+    expect(put.body).toMatchObject({ blueprint: { name: 'Yorum analizi', workflow: ['Gönderileri oku', 'Duyguyu çıkar'], consumes: ['post'], produces: ['duygu_analizi'], builtin: false,
+      formats: [{ kind: 'duygu_analizi', fields: [{ name: 'duygu', type: 'text', required: true }, { name: 'puan', type: 'number', required: false }] }] } });
   });
 
   it('draws the scheduled agents and models that work the modules', async () => {

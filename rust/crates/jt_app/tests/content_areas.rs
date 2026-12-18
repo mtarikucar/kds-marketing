@@ -1115,6 +1115,7 @@ async fn a_claim_carries_the_recent_trends_and_the_records_sent_to_content() {
                 builtin: false,
                 consumes: vec![],
                 produces: vec!["idea".into()],
+                formats: vec![],
             }),
         },
     )
