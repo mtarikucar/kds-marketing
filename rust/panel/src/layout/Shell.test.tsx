@@ -8,8 +8,24 @@ import { PERMISSIONS, type MeOut } from '@/api/types';
 import { WS_ID, me, workspace } from '@/test/fixtures';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
 import { coreModules, legacyModules } from '@/test/modules';
+import { ownsPage } from './Shell';
 
 const NO_SESSION = withStatus(401, { code: 'UNAUTHENTICATED', message: 'no session', details: {} });
+
+describe('ownsPage', () => {
+  it('lights the entry a page without its own entry belongs to', () => {
+    expect(ownsPage('/users', undefined, '/team/distribution')).toBe(true);
+    expect(ownsPage('/capabilities', undefined, '/connect')).toBe(true);
+    expect(ownsPage('/capabilities', undefined, '/settings/email')).toBe(true);
+    // A module's settings are the module's own entry's.
+    expect(ownsPage('/outreach', ['outreach'], '/modules/outreach')).toBe(true);
+    expect(ownsPage('/inbox', ['inbox'], '/modules/outreach')).toBe(false);
+    // A workspace's own module is at that address: its link lights itself.
+    expect(ownsPage('/modules/mine', ['mine'], '/modules/mine')).toBe(false);
+    expect(ownsPage('/users', undefined, '/users')).toBe(false);
+    expect(ownsPage('/inbox', ['inbox'], '/outreach')).toBe(false);
+  });
+});
 
 describe('Shell', () => {
   it('shows the menu, the workspace and its status in Turkish by default', async () => {

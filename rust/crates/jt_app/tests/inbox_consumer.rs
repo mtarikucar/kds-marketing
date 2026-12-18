@@ -285,6 +285,69 @@ async fn manual_ack_does_not_skip_consumption() {
     assert_eq!(run(&w).await.changed, 1);
     assert_eq!(w.uow.snapshot().inbox.messages.len(), 1);
 }
+/// What the inbox took that owes nobody a reply (a delivery status) leaves the agents' event
+/// queue; a customer's message stays there until it is answered (owner 2026-12-18: hundreds of
+/// statuses filed long ago were still offered to every agent as unhandled).
+#[tokio::test]
+async fn what_owes_no_reply_leaves_the_pending_queue() {
+    let w = world().await;
+    let c = cap(&w, "whatsapp_cloud").await;
+    let asked = put(
+        &w,
+        Some(c),
+        Provider::Meta,
+        meta("whatsapp_messages").remove(0),
+        0,
+    )
+    .await;
+    assert_eq!(run(&w).await.failed, 0);
+    let conv = w.uow.snapshot().inbox.conversations[0].clone();
+    let mut r = w.uow.tenant(w.ws).await.unwrap();
+    for id in ["wamid.TEST-SENT-1", "wamid.TEST-SENT-2"] {
+        r.messages()
+            .insert_if_new(Message {
+                id: MessageId::new_v7(),
+                workspace_id: w.ws,
+                conversation_id: conv.id,
+                direction: Direction::Outbound,
+                author: Author::Agent,
+                body: String::new(),
+                external_id: Some(id.into()),
+                status: MsgStatus::Sent,
+                cost_minor: None,
+                at: w.owner_ctx.now,
+            })
+            .await
+            .unwrap();
+    }
+    r.commit().await.unwrap();
+    let mut statuses = Vec::new();
+    for (i, d) in meta("whatsapp_statuses").into_iter().enumerate() {
+        statuses.push(put(&w, Some(c), Provider::Meta, d, 10 + i as i64).await);
+    }
+    assert_eq!(run(&w).await.failed, 0);
+    let s = w.uow.snapshot();
+    let pending = |id: InboundEventId| {
+        s.inbound_events
+            .iter()
+            .any(|e| e.event.id == id && e.event.processed_at.is_none())
+    };
+    assert!(
+        pending(asked),
+        "the customer's message is still owed a reply"
+    );
+    // The fixture's "sent" status says nothing the inbox keeps: deferred, it stays for now.
+    let deferred = |id: InboundEventId| {
+        s.inbox.consumption.iter().any(|c| {
+            c.event_id == id && c.outcome.as_ref().is_some_and(|o| o.outcome == "deferred")
+        })
+    };
+    let taken: Vec<_> = statuses.into_iter().filter(|id| !deferred(*id)).collect();
+    assert_eq!(taken.len(), 3, "delivered, read and failed are filed");
+    for id in taken {
+        assert!(!pending(id), "a filed status is handled");
+    }
+}
 #[tokio::test]
 async fn deferred_reclaimed_by_next_version() {
     let w = world().await;

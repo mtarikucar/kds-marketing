@@ -183,7 +183,7 @@ function StudioSkeleton() {
   );
 }
 
-/** The back control and where the page is (§11.1): `‹ Paylaşımlar` to the content's row. */
+/** The back control and where the page is (§11.1): `‹ İçerikler` to the content's row. */
 function Where({ projectId }: { projectId: string }) {
   const { t } = useTranslation();
   return (

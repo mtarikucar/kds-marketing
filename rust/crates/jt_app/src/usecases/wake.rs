@@ -298,7 +298,7 @@ async fn agents_in(repos: &mut dyn TenantRepos) -> Result<Vec<Agent>, AppError> 
                 held
             }
         };
-        let permissions = key.scopes.intersection(&held).copied().collect();
+        let permissions = super::api_keys::effective_scopes(&key, &held);
         let connections = connections
             .iter()
             .filter(|c| c.api_key_id == key.id)

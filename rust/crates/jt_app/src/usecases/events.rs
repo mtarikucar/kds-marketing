@@ -3,9 +3,10 @@
 //!
 //! An inbound event is what a webhook or a poll brought in through one of the workspace's
 //! connections (a message, a delivery status, a lead, a call, a consent change), stored once per
-//! provider id ([`super::webhook`]). Until the milestones that turn events into conversations
-//! and measurements consume them, an agent reads them here and acknowledges each one it has
-//! handled; `work.pending` lists them while any is unprocessed.
+//! provider id ([`super::webhook`]). The inbox consumer files what it takes and marks processed
+//! what owes nobody a reply (`inbox::consumer::consume_workspace`); what is left here is a
+//! person's message still owed an answer and what nothing in Jeeta takes: an agent reads it and
+//! acknowledges each one it has handled, and `work.pending` lists them while any is unprocessed.
 //!
 //! - **`events.pending`** reads the unprocessed events **oldest first** (a queue is worked in the
 //!   order it filled, so a steady inflow never starves the oldest), a page at a time; the next

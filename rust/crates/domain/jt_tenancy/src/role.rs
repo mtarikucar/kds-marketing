@@ -165,6 +165,41 @@ impl Permission {
     pub fn all() -> &'static [Permission] {
         ALL_PERMISSIONS
     }
+
+    /// When the permission was added to Jeeta (its first commit; a release came at or after
+    /// it). A key that held every permission there was when it was made is a key made to hold
+    /// everything: the ones added after it reach it too (`usecases::api_keys::effective_scopes`).
+    pub fn since(&self) -> time::OffsetDateTime {
+        use time::macros::datetime;
+        match self {
+            Permission::WorkspaceRead
+            | Permission::TeamManage
+            | Permission::ApiKeysManage
+            | Permission::LedgerRead => datetime!(2026-10-22 08:34 UTC),
+            Permission::CapabilitiesManage | Permission::BudgetManage => {
+                datetime!(2026-10-22 17:55 UTC)
+            }
+            Permission::InboxWork | Permission::InboxManage => datetime!(2026-10-23 11:20 UTC),
+            Permission::CallsWork | Permission::CallsManage => datetime!(2026-10-27 19:49 UTC),
+            Permission::CallsBridge => datetime!(2026-10-28 16:26 UTC),
+            Permission::DevicesWork | Permission::DevicesBridge => datetime!(2026-10-29 01:16 UTC),
+            Permission::ProspectsWork | Permission::ProspectsManage => {
+                datetime!(2026-10-30 16:28 UTC)
+            }
+            Permission::OutreachWork | Permission::OutreachManage => {
+                datetime!(2026-11-04 01:03 UTC)
+            }
+            Permission::ContentWork
+            | Permission::SocialWork
+            | Permission::AdsWork
+            | Permission::MaterialsWork
+            | Permission::ContentManage
+            | Permission::SocialManage
+            | Permission::AdsManage => datetime!(2026-11-11 04:03 UTC),
+            Permission::DesignWork => datetime!(2026-12-08 14:01 UTC),
+            Permission::FlowWork => datetime!(2026-12-11 09:08 UTC),
+        }
+    }
 }
 
 /// The built-in roles every workspace has.

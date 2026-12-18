@@ -94,6 +94,20 @@ pub async fn consume_workspace(deps: &Deps, ws: WorkspaceId, now: OffsetDateTime
             }
         }
     }
+    // What the inbox took and owes nobody a reply (a delivery status, an echo, a comment, a lead,
+    // a call) is handled: it leaves `events.pending` and `work.pending`'s `inbound_events`
+    // (before this, every status the inbox had filed stayed there as if no one had). A person's
+    // message stays until it is answered; a deferred event comes back, so it stays too.
+    let settled = async {
+        let mut r = deps.uow.tenant(ws).await?;
+        r.inbound_events().settle_consumed(CONSUMER).await?;
+        r.commit().await
+    }
+    .await;
+    if let Err(e) = settled {
+        warn(ws, None, &e);
+        report.failed += 1;
+    }
     report
 }
 /// A future whose panic, raised while it is polled, is caught: it answers `Err` with the panic's
