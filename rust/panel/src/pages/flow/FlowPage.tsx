@@ -30,7 +30,7 @@ import { edgeKey, graphLayout, type Point } from './layout';
 import { GROUP_COLORS, addGroup, ancestors, bounds, centroid, dissolve, groupNodeId, height, leaves, visibleId, type MapGroup } from './groups';
 import { aligned, bendIndex, emptyDoc, midOf, pathOf, readDoc, readLocal, routePoints, snap, writeLocal, type Align, type CanvasDoc } from './canvas';
 import { NewModule } from './NewModule';
-import { flowPlan, flowRoute, railRoute, type Attachment, type FlowPlan } from './flowLayout';
+import { flowPlan, flowRoutes, type Attachment, type FlowPlan } from './flowLayout';
 import { ModuleRunner } from './ModuleRecords';
 import { useFlowCopy } from './copy';
 import { TourHere, pageShown } from '@/tour/TourProvider';
@@ -341,6 +341,8 @@ export function FlowPage() {
   /** The arrangement drawn: in flow layout the plan's places, no person's groups or bends. */
   const doc = useMemo<CanvasDoc>(() => (flowMode && drawn ? { ...docRaw, pos: drawn.plan.pos, groups: [], bends: {} } : docRaw), [flowMode, drawn, docRaw]);
   const plan = flowMode ? drawn?.plan ?? null : null;
+  /** Every module link routed at once, each on its own lanes. */
+  const routes = useMemo(() => (plan && drawn ? flowRoutes(plan, drawn.edges.filter(e => !gone.has(e.from) && !gone.has(e.to)), R) : null), [plan, drawn, gone]);
   const plain = useCallback((id: string) => doc.pos[id] ?? drawn?.base[id] ?? { x: 0, y: 0 }, [doc.pos, drawn]);
   // What is on the map (not taken off it), and where a folded group's boxes are drawn: as the group's one box.
   const onMap = useMemo(() => new Set(drawn ? Object.keys(drawn.base).filter(id => !gone.has(id)) : []), [drawn, gone]);
@@ -943,14 +945,7 @@ export function FlowPage() {
       const key = `${from}>${to}`;
       const a = at(from), b = at(to);
       let pts: Point[];
-      if (plan.rails.includes(from) && plan.pos[to] && !plan.home[to]) pts = railRoute(plan.railY, b, radius(to), plan.row[to] === 0);
-      else if (plan.home[from] || plan.home[to] || plan.tray.includes(from) || plan.tray.includes(to)) pts = routePoints(a, b, [], 'straight', radius(from) + 3, radius(to) + 5);
-      else {
-        // Lines leaving one module, and lines reaching one, keep a little apart along the gaps.
-        const outs = drawn!.edges.filter(e => e.from === from && !plan.rails.includes(e.from)).map(e => e.to);
-        const lane = (outs.indexOf(to) - (outs.length - 1) / 2) * 6;
-        pts = flowRoute(a, b, plan.back.has(key), plan.backY, radius(from), lane);
-      }
+      pts = routes?.get(key) ?? routePoints(a, b, [], 'straight', radius(from) + 3, radius(to) + 5);
       const mid = midOf(pts);
       return { key, d: pathOf(pts), mx: mid.x, my: mid.y };
     }

@@ -160,26 +160,66 @@ export function flowPlan(modules: string[], links: FlowLink[], attachments: Atta
 }
 
 /**
- * The points of a link between two modules on the plan: out of the right of one, along the gap
- * between columns, into the left of the other. A link that skips columns runs in the channel
- * above its target's row; a link that runs back goes along the lane under everything.
+ * Every link between modules routed at once, so that no two share a stretch (owner 2026-12-18:
+ * lines must not run over each other). Each link leaves its module at its own height and reaches
+ * the next at its own height; each vertical stretch has its own lane in the gap between columns,
+ * each stretch above a row or along the bottom its own track.
  */
-export function flowRoute(a: Point, b: Point, isBack: boolean, backY: number, r: number, lane = 0): Point[] {
-  const gapA = a.x + COL / 2 + lane, gapB = b.x - COL / 2 + lane;
-  if (isBack) {
-    return [{ x: a.x + r, y: a.y }, { x: gapA, y: a.y }, { x: gapA, y: backY + lane }, { x: gapB, y: backY + lane }, { x: gapB, y: b.y }, { x: b.x - r - 6, y: b.y }];
+export function flowRoutes(plan: FlowPlan, links: { from: string; to: string }[], r: number): Map<string, Point[]> {
+  const out = new Map<string, Point[]>();
+  const P = (id: string) => plan.pos[id];
+  const all = links.filter(l => P(l.from) && P(l.to) && l.from !== l.to);
+  const ls = all.filter(l => !plan.rails.includes(l.from));
+  const PORT = 9, LANE = 10, TRACK = 10;
+  // Ports: what leaves one module spreads over its right side, what reaches one over its left, ordered by where the other end is.
+  const ports = (key: 'from' | 'to', other: 'from' | 'to') => {
+    const by = new Map<string, typeof ls>();
+    for (const l of ls) by.set(l[key], [...(by.get(l[key]) ?? []), l]);
+    const at = new Map<string, number>();
+    for (const [, group] of by) {
+      group.sort((a, b) => P(a[other]).y - P(b[other]).y || P(a[other]).x - P(b[other]).x);
+      group.forEach((l, i) => at.set(`${l.from}>${l.to}`, (i - (group.length - 1) / 2) * Math.min(PORT, (r * 1.4) / Math.max(1, group.length - 1))));
+    }
+    return at;
+  };
+  const outY = ports('from', 'to'), inY = ports('to', 'from');
+  // Ports in sit a little off the ports out, so a line into a module never lies on one leaving its neighbour.
+  for (const [k, v] of inY) inY.set(k, v + 2.5);
+  // Lanes in the gaps and tracks above rows and along the bottom, handed out in turn.
+  const lanes = new Map<number, number>(), tracks = new Map<number, number>();
+  const take = (m: Map<number, number>, k: number) => { const n = m.get(k) ?? 0; m.set(k, n + 1); return n; };
+  const spread = (n: number) => (n % 2 ? -1 : 1) * Math.ceil(n / 2);
+  const gapX = (g: number) => g * COL + COL / 2;
+  const colOf = (id: string) => Math.round(P(id).x / COL);
+  const sorted = [...ls].sort((a, b) => colOf(a.from) - colOf(b.from) || P(a.from).y - P(b.from).y || colOf(a.to) - colOf(b.to));
+  for (const l of sorted) {
+    const key = `${l.from}>${l.to}`;
+    const a = P(l.from), b = P(l.to);
+    const ya = a.y + (outY.get(key) ?? 0), yb = b.y + (inY.get(key) ?? 0);
+    const start = { x: a.x + Math.sqrt(Math.max(0, r * r - (ya - a.y) ** 2)), y: ya };
+    const end = { x: b.x - Math.sqrt(Math.max(0, r * r - (yb - b.y) ** 2)) - 6, y: yb };
+    const ca = colOf(l.from), cb = colOf(l.to);
+    const laneA = gapX(ca) + spread(take(lanes, ca)) * LANE;
+    if (plan.back.has(key) || cb <= ca) {
+      const laneB = gapX(cb - 1) + spread(take(lanes, cb - 1)) * LANE;
+      const y = plan.backY + take(tracks, -1) * TRACK;
+      out.set(key, [start, { x: laneA, y: ya }, { x: laneA, y }, { x: laneB, y }, { x: laneB, y: yb }, end]);
+    } else if (cb === ca + 1) {
+      out.set(key, Math.abs(ya - yb) < 4 ? [start, { x: end.x, y: ya }] : [start, { x: laneA, y: ya }, { x: laneA, y: yb }, end]);
+    } else {
+      const laneB = gapX(cb - 1) + spread(take(lanes, cb - 1)) * LANE;
+      const top = Math.min(a.y, b.y);
+      const y = top - r - 30 - take(tracks, Math.round(top)) * TRACK;
+      out.set(key, [start, { x: laneA, y: ya }, { x: laneA, y }, { x: laneB, y }, { x: laneB, y: yb }, end]);
+    }
   }
-  if (Math.abs(b.x - a.x - COL) < 1) {
-    return a.y === b.y ? [{ x: a.x + r, y: a.y }, { x: b.x - r - 6, y: b.y }]
-      : [{ x: a.x + r, y: a.y }, { x: gapA, y: a.y }, { x: gapA, y: b.y }, { x: b.x - r - 6, y: b.y }];
+  // The rail's drops: straight down onto the top row, else down a lane of its own before the module.
+  for (const l of all.filter(x => plan.rails.includes(x.from))) {
+    const b = P(l.to), cb = colOf(l.to);
+    if (plan.row[l.to] === 0) { out.set(`${l.from}>${l.to}`, [{ x: b.x, y: plan.railY }, { x: b.x, y: b.y - r - 6 }]); continue; }
+    const lane = gapX(cb - 1) + spread(take(lanes, cb - 1)) * LANE;
+    const y = b.y - r - 16;
+    out.set(`${l.from}>${l.to}`, [{ x: lane, y: plan.railY }, { x: lane, y }, { x: b.x, y }, { x: b.x, y: b.y - r - 6 }]);
   }
-  const channel = Math.min(a.y, b.y) - r - 34 - lane;
-  return [{ x: a.x + r, y: a.y }, { x: gapA, y: a.y }, { x: gapA, y: channel }, { x: gapB, y: channel }, { x: gapB, y: b.y }, { x: b.x - r - 6, y: b.y }];
-}
-
-/** The rail's drop into a module: straight down onto a module in the top row, else down the gap before it. */
-export function railRoute(railY: number, p: Point, r: number, firstRow: boolean): Point[] {
-  if (firstRow) return [{ x: p.x, y: railY }, { x: p.x, y: p.y - r - 6 }];
-  const gap = p.x - COL / 2 + 8;
-  return [{ x: gap, y: railY }, { x: gap, y: p.y - r - 18 }, { x: p.x, y: p.y - r - 18 }, { x: p.x, y: p.y - r - 6 }];
+  return out;
 }
