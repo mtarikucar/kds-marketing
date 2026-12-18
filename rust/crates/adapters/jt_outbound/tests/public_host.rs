@@ -199,3 +199,27 @@ fn each_refusal_says_why() {
         assert!(!err.to_string().is_empty());
     }
 }
+
+#[test]
+fn error_reports_reach_sentrys_ingest_hosts_only() {
+    let egress = jt_outbound::Egress::new(jt_outbound::FIXED_HOSTS);
+    let sentry = jt_outbound::EgressScope::Connector("sentry");
+    for ok in [
+        "https://o4510782030741584.ingest.de.sentry.io/api/1/envelope/",
+        "https://o1.ingest.us.sentry.io/api/2/envelope/",
+        "https://o1.ingest.sentry.io/api/3/envelope/",
+    ] {
+        assert!(egress.permits(sentry, &ok.parse().unwrap()), "{ok}");
+    }
+    for refused in [
+        "https://sentry.io/api/1/envelope/",
+        "https://example.com/api/1/envelope/",
+    ] {
+        assert!(
+            !egress.permits(sentry, &refused.parse().unwrap()),
+            "{refused}"
+        );
+    }
+    let ingest = "https://o1.ingest.de.sentry.io/".parse().unwrap();
+    assert!(!egress.permits(jt_outbound::EgressScope::Connector("meta"), &ingest));
+}

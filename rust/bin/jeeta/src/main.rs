@@ -14,12 +14,14 @@ mod net;
 mod ops;
 mod recovery;
 mod scheduler;
+mod sentry_transport;
 mod serve;
 mod stdio;
 mod v1_import;
 
 use std::ffi::OsString;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::config::{Config, LogFormat};
@@ -161,6 +163,7 @@ fn init_sentry() -> Option<sentry::ClientInitGuard> {
         release: Some(concat!("jeeta@", env!("CARGO_PKG_VERSION")).into()),
         environment: Some(environment.into()),
         send_default_pii: false,
+        transport: Some(Arc::new(sentry_transport::factory)),
         ..Default::default()
     }))
 }
