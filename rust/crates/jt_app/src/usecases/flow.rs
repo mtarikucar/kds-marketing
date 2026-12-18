@@ -266,6 +266,14 @@ pub struct Edge {
     pub cuttable: bool,
 }
 
+/// Builtin pairs whose kinds match by name but between which the code passes nothing: an email
+/// reply or a call is not what an ad campaign is planned from (`ads::claim_inputs` reads the
+/// calendar's posts and results only). Drawn, they made a path the work never takes.
+pub const NOT_NATIVE: &[(&str, &str, &str)] = &[
+    ("outreach", "ads", kind::ENGAGEMENT),
+    ("calls", "ads", kind::ENGAGEMENT),
+];
+
 /// A builtin path the code itself keeps to the map: a link a person takes off stops it.
 pub const CUTTABLE_NATIVE: &[(&str, &str)] = &[("social", "ads")];
 
@@ -533,6 +541,17 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                     && a.blueprint.builtin
                     && !linked
                     && !modules::AGENT_DRIVEN.contains(&a.blueprint.id.as_str())
+                {
+                    continue;
+                }
+                if a.blueprint.builtin
+                    && b.blueprint.builtin
+                    && !linked
+                    && NOT_NATIVE.contains(&(
+                        a.blueprint.id.as_str(),
+                        b.blueprint.id.as_str(),
+                        k.as_str(),
+                    ))
                 {
                     continue;
                 }

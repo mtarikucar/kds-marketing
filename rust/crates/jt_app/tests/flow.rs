@@ -80,6 +80,26 @@ fn emit_input(module: &str, kind: &str, key: &str) -> EmitInput {
 }
 
 #[tokio::test]
+async fn kinds_matching_by_name_draw_no_path_the_code_never_takes() {
+    let w = world().await;
+    for id in ["social", "ads", "outreach"] {
+        install(&w, id, None).await;
+    }
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    let has = |from: &str, to: &str, kind: &str| {
+        g.edges
+            .iter()
+            .any(|e| e.from == from && e.to == to && e.kind == kind)
+    };
+    // Ads plan from the calendar's posts and results; an email reply is not among them.
+    assert!(has("social", "ads", "post"));
+    assert!(!has("outreach", "ads", "engagement"));
+    let ads = g.nodes.iter().find(|n| n.id == "ads").unwrap();
+    let input = ads.inputs.iter().find(|i| i.kind == "engagement").unwrap();
+    assert!(!input.from.iter().any(|f| f == "outreach"));
+}
+
+#[tokio::test]
 async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends() {
     let w = world().await;
     for id in ["materials", "content", "social"] {
