@@ -139,6 +139,9 @@ mod tests {
                 ("mail", "oauth2.googleapis.com"),
                 ("mail", "login.microsoftonline.com"),
                 ("anthropic", "api.anthropic.com"),
+                ("sentry", "*.ingest.sentry.io"),
+                ("sentry", "*.ingest.de.sentry.io"),
+                ("sentry", "*.ingest.us.sentry.io"),
             ]
         );
         // Every provider host is on the public internet, and the table builds a client.
