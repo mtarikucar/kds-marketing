@@ -371,7 +371,7 @@ fn connection_and_event_use_cases_are_strategy_exempt_but_status_checked() {
 fn the_exempt_list_rejects_other_use_cases() {
     assert!(may_be_exempt("team.invite"));
     assert!(may_be_exempt("ledger.list"));
-    assert!(may_be_exempt("strategy.approve"));
+    assert!(may_be_exempt("strategy.knowledge_get"));
     assert!(may_be_exempt("capability.groups.create"));
     assert!(may_be_exempt("budget.spend.record"));
     assert!(may_be_exempt("work.pending"));

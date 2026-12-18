@@ -185,7 +185,7 @@ fn only_auth_workspace_and_platform_use_cases_are_status_exempt_in_every_status(
     }
     for id in [
         "strategy.get",
-        "strategy.approve",
+        "strategy.list_versions",
         "work.pending",
         "work.checkin",
     ] {

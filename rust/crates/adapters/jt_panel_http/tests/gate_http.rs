@@ -349,7 +349,7 @@ fn the_layer_checks_every_use_case_but_those_exempt_from_both_checks() {
         assert_eq!(applies(uc), expected, "{}", uc.id);
     }
     // The strategy and the pending work are checked: a suspended workspace closes them.
-    for id in ["strategy.get", "strategy.approve", "work.pending"] {
+    for id in ["strategy.get", "strategy.list_versions", "work.pending"] {
         assert!(applies(jt_app::catalog::find(id).unwrap()), "{id}");
     }
     for uc in [&GATED_AUTHED, &GATED_BARE, &GATED_CTX] {
