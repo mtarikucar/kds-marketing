@@ -285,7 +285,7 @@ pub const NOT_NATIVE: &[(&str, &str, &str)] = &[
     ("calls", "ads", kind::ENGAGEMENT),
 ];
 
-/// The inputs a builtin module reads from whatever the map connects to it ([`arrived`]), not
+/// The inputs a builtin module reads from whatever the map connects to it (`flow::arrived`), not
 /// from one named module: any producer whose records are of the kind feeds them, and a link a
 /// person takes off stops it.
 pub const READ_BY_CONNECTION: &[(&str, &str)] = &[
