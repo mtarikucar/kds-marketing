@@ -30,8 +30,8 @@ async fn full_productisation_smoke() {
         .await;
     assert_ne!(ws, workspace_of(&foreign_me));
     assert_eq!(
-        post(&p, &owner, "/api/strategy/consultation", None).await["status"],
-        "draft"
+        ok_json(p.get("/api/strategy", &owner).await).await["approved"],
+        serde_json::Value::Null
     );
     for path in ["/api/team", "/api/api-keys", "/api/capabilities"] {
         expect_error(

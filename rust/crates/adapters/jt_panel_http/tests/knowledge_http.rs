@@ -5,6 +5,7 @@
 
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
+use jt_app::usecases::strategy;
 use jt_testkit::panel::{Panel, expect_error, ok_json};
 use serde_json::{Value, json};
 
@@ -271,9 +272,18 @@ async fn the_owner_keeps_the_knowledge_base_on_the_panel() {
 #[tokio::test]
 async fn a_draft_left_from_the_old_page_becomes_proposals_the_owner_adds_or_skips() {
     let p = Panel::new().await;
-    let (owner, _) = p.register(OWNER, "Alpha").await;
-    // Before the knowledge base, a draft never approved (the old strategy page).
-    ok_json(send(&p, Method::POST, "/api/strategy/consultation", &owner, None).await).await;
+    let (owner, me) = p.register(OWNER, "Alpha").await;
+    // Before the knowledge base, a draft never approved (left from the old strategy page).
+    let user_id: jt_tenancy::UserId = me["user_id"].as_str().unwrap().parse().unwrap();
+    let ctx = jt_app::ctx::Ctx {
+        workspace_id: jt_testkit::panel::workspace_of(&me),
+        actor: jt_ledger::Actor::Human { user_id },
+        permissions: jt_tenancy::SystemRole::Owner.permissions(),
+        role_key: Some("owner".into()),
+        now: time::OffsetDateTime::now_utc(),
+        agent_connection_id: None,
+    };
+    strategy::start_consultation(&p.deps, &ctx).await.unwrap();
     for (key, value) in [
         (
             "identity",
@@ -281,17 +291,9 @@ async fn a_draft_left_from_the_old_page_becomes_proposals_the_owner_adds_or_skip
         ),
         ("prohibitions", json!(["Rakip adı anma"])),
     ] {
-        ok_json(
-            send(
-                &p,
-                Method::PUT,
-                &format!("/api/strategy/draft/sections/{key}"),
-                &owner,
-                Some(value),
-            )
-            .await,
-        )
-        .await;
+        strategy::write_section(&p.deps, &ctx, key.to_owned(), value)
+            .await
+            .unwrap();
     }
 
     // Seeding makes its parts proposals and archives it; nothing takes effect yet.

@@ -165,13 +165,6 @@ const TOOLS: &[&str] = &[
     "jeeta.strategy.note_file",
     "jeeta.strategy.note_release",
     "jeeta.strategy.proposal_create",
-    "jeeta.strategy.start_consultation",
-    "jeeta.strategy.record",
-    "jeeta.strategy.write_section",
-    "jeeta.strategy.set_hypotheses",
-    "jeeta.strategy.submit",
-    "jeeta.strategy.approve",
-    "jeeta.strategy.archive",
     "jeeta.strategy.list_versions",
     "jeeta.strategy.consultation",
     "jeeta.capability.list",
@@ -301,7 +294,7 @@ fn every_catalog_mcp_tool_is_registered_and_nothing_else() {
     // Every catalog tool is defined (M1b Task 8 defined the connection tools, Task 9 the hook
     // addresses and the inbound events).
     assert!(NOT_YET_DEFINED.is_empty());
-    assert_eq!(TOOLS.len(), 285);
+    assert_eq!(TOOLS.len(), 278);
     let catalog: BTreeSet<&str> = CATALOG
         .iter()
         .filter_map(|uc| uc.mcp_tool)
@@ -403,7 +396,7 @@ fn registry_with_appends_extra_tools_and_refuses_a_taken_name() {
 fn strategy_tools_read_with_workspace_read_and_change_with_team_manage() {
     // Design 2026-11-19 §5.1: reading with workspace.read; the agents' side of the knowledge
     // base with a work permission (frame_apply with the one of each part, which its use case
-    // checks); the consultation's changes, kept until the routines move, with team.manage.
+    // checks). The consultation's writing tools are retired.
     for spec in registry()
         .iter()
         .filter(|s| s.use_case.starts_with("strategy."))
@@ -422,16 +415,14 @@ fn strategy_tools_read_with_workspace_read_and_change_with_team_manage() {
             | "jeeta.strategy.note_file"
             | "jeeta.strategy.note_release"
             | "jeeta.strategy.proposal_create" => jt_app::usecases::knowledge::WORK_PERMISSIONS,
-            _ => &[Permission::TeamManage],
+            other => panic!("{other} is not a strategy tool there is"),
         };
         assert_eq!(spec.permissions, expected, "{}", spec.name);
         // The consultation's tools say they go (§5.1), first.
-        if spec.permissions == [Permission::TeamManage]
-            || matches!(
-                spec.name,
-                "jeeta.strategy.list_versions" | "jeeta.strategy.consultation"
-            )
-        {
+        if matches!(
+            spec.name,
+            "jeeta.strategy.list_versions" | "jeeta.strategy.consultation"
+        ) {
             assert!(
                 spec.description.starts_with(
                     "Retired soon: the strategy is the knowledge base now; read \
@@ -467,46 +458,6 @@ fn strategy_tools_read_with_workspace_read_and_change_with_team_manage() {
             .contains("read this at the start of every run"),
         "{}",
         read.description
-    );
-    let archive = registry()
-        .into_iter()
-        .find(|t| t.name == "jeeta.strategy.archive")
-        .unwrap();
-    assert_eq!(archive.risk, Risk::Destructive);
-    let schema = archive.input_schema.to_value();
-    assert_eq!(schema["properties"]["confirm"]["type"], "boolean");
-    assert_eq!(schema["required"], serde_json::json!(["version_id"]));
-}
-
-/// A hypothesis is read as `HypothesisInput`, whose every field has a default and whose `id` may
-/// be null (a new hypothesis): the schema asks for no field and allows a null id, so a client
-/// that validates against it sends what the use case accepts. The use case itself reports what a
-/// hypothesis lacks as gaps.
-#[test]
-fn the_hypotheses_schema_requires_no_field_and_allows_a_null_id() {
-    let set = registry()
-        .into_iter()
-        .find(|t| t.name == "jeeta.strategy.set_hypotheses")
-        .unwrap();
-    let schema = set.input_schema.to_value();
-    assert_eq!(schema["required"], serde_json::json!(["hypotheses"]));
-    let item = &schema["properties"]["hypotheses"]["items"];
-    assert_eq!(item["type"], "object");
-    assert!(item.get("required").is_none(), "{item}");
-    assert_eq!(item["additionalProperties"], false);
-    assert_eq!(
-        item["properties"]["id"]["type"],
-        serde_json::json!(["string", "null"])
-    );
-    let keys: BTreeSet<&str> = item["properties"]
-        .as_object()
-        .unwrap()
-        .keys()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(
-        keys,
-        jt_strategy::HypothesisInput::KEYS.iter().copied().collect()
     );
 }
 

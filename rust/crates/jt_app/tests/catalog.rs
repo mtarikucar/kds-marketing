@@ -418,13 +418,6 @@ fn catalog_is_the_release_table() {
         ("agents.wake_now", None, Some(("POST", "/api/agents/{api_key_id}/wake/run")), true, Risk::Write),
         ("ledger.list", Some("jeeta.ledger.list"), Some(("GET", "/api/ledger")), false, Risk::Read),
         ("strategy.get", Some("jeeta.strategy.get"), Some(("GET", "/api/strategy")), false, Risk::Read),
-        ("strategy.start_consultation", Some("jeeta.strategy.start_consultation"), Some(("POST", "/api/strategy/consultation")), false, Risk::Write),
-        ("strategy.record", Some("jeeta.strategy.record"), Some(("POST", "/api/strategy/consultation/entries")), false, Risk::Write),
-        ("strategy.write_section", Some("jeeta.strategy.write_section"), Some(("PUT", "/api/strategy/draft/sections/{section_key}")), false, Risk::Write),
-        ("strategy.set_hypotheses", Some("jeeta.strategy.set_hypotheses"), Some(("PUT", "/api/strategy/draft/hypotheses")), false, Risk::Write),
-        ("strategy.submit", Some("jeeta.strategy.submit"), Some(("POST", "/api/strategy/draft/submit")), false, Risk::Write),
-        ("strategy.approve", Some("jeeta.strategy.approve"), Some(("POST", "/api/strategy/draft/approve")), false, Risk::Write),
-        ("strategy.archive", Some("jeeta.strategy.archive"), Some(("POST", "/api/strategy/archive")), false, Risk::Destructive),
         ("strategy.list_versions", Some("jeeta.strategy.list_versions"), Some(("GET", "/api/strategy/versions")), false, Risk::Read),
         ("strategy.consultation", Some("jeeta.strategy.consultation"), Some(("GET", "/api/strategy/versions/{version_id}/consultation")), false, Risk::Read),
         ("strategy.knowledge_get", Some("jeeta.strategy.knowledge_get"), Some(("GET", "/api/knowledge")), false, Risk::Read),
@@ -582,7 +575,7 @@ fn catalog_is_the_release_table() {
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 383);
+    assert_eq!(CATALOG.len(), 376);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "social.version_schedule" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }
@@ -632,13 +625,6 @@ fn catalog_is_the_release_table() {
             "billing.activate",
             "billing.report_payment",
             "strategy.get",
-            "strategy.start_consultation",
-            "strategy.record",
-            "strategy.write_section",
-            "strategy.set_hypotheses",
-            "strategy.submit",
-            "strategy.approve",
-            "strategy.archive",
             "strategy.list_versions",
             "strategy.consultation",
             "strategy.knowledge_get",

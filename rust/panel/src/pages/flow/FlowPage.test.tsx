@@ -228,7 +228,7 @@ describe('the sources on the map', () => {
     const map = await screen.findByRole('group', { name: 'Modül haritası' });
     await userEvent.click(within(map).getByRole('button', { name: 'content-routine: saatte bir' }));
     expect(screen.getByText('Zamanlanmış ajan · saatte bir')).toBeInTheDocument();
-    expect(within(map).getByRole('button', { name: 'claude-haiku-5-5: Yapay zekâ modeli' })).toBeInTheDocument();
+    expect(within(map).getByRole('button', { name: 'Otomatik yanıt · claude-haiku-5-5: Yapay zekâ modeli' })).toBeInTheDocument();
   });
 
   it('offers a module only the sources it can use, and links one to it', async () => {

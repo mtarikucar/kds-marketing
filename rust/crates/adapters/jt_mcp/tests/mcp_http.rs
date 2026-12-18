@@ -19,7 +19,7 @@ use jt_app::ports::LedgerFilter;
 use jt_app::std_impls::{RandTokenGen, SystemClock, UuidV7Gen};
 use jt_app::usecases::api_keys::{self, CreateKey, KeyOut};
 use jt_app::usecases::auth::LoginInput;
-use jt_app::usecases::strategy::{NoChannelsYet, NoopArchivedHook};
+use jt_app::usecases::strategy::{self, ApproveInput, NoChannelsYet, NoopArchivedHook};
 use jt_app::usecases::team::{self, InviteInput};
 use jt_app::usecases::{Deps, agents, platform};
 use jt_ledger::{Action, Actor, LedgerEntry};
@@ -1000,7 +1000,7 @@ async fn gated_tool_passes_after_operator_activates_and_gate_stub_says_strategy_
     for tool in [
         "jeeta.demo.gated",
         "jeeta.strategy.get",
-        "jeeta.strategy.start_consultation",
+        "jeeta.strategy.list_versions",
         "jeeta.work.pending",
         "jeeta.work.checkin",
     ] {
@@ -1044,8 +1044,8 @@ fn strategy_sections() -> Vec<(&'static str, Value)> {
     ]
 }
 
-/// The tools of a strategy that change it.
-const STRATEGY_MUTATIONS: &[&str] = &[
+/// The old consultation's writing tools, retired.
+const RETIRED_STRATEGY_TOOLS: &[&str] = &[
     "jeeta.strategy.start_consultation",
     "jeeta.strategy.record",
     "jeeta.strategy.write_section",
@@ -1071,29 +1071,14 @@ async fn gated_test_tool_passes_only_after_a_real_approval() {
         json!({ "approved": null, "draft": null, "gaps": [], "knowledge": null })
     );
 
-    // The agent runs the consultation with the owner's key.
-    let draft = ok(&call(&client, "jeeta.strategy.start_consultation", json!({})).await);
-    assert_eq!(draft["status"], "draft");
-    for (kind, text) in [
-        ("question", "Ne satıyorsunuz?"),
-        ("answer", "Kahve"),
-        ("assumption", "Fiyatlar sabit kalır"),
-    ] {
-        let entry = ok(&call(
-            &client,
-            "jeeta.strategy.record",
-            json!({ "kind": kind, "section_key": "identity", "text": text }),
-        )
-        .await);
-        assert!(entry["id"].is_string(), "{entry}");
-    }
+    // A strategy is approved (the old consultation, which only internal fixtures still run;
+    // its MCP tools are retired): submitted is not approved, the gate opens on approval.
+    let ctx = w.owner_ctx(w.a);
+    strategy::start_consultation(&w.deps, &ctx).await.unwrap();
     for (section_key, value) in strategy_sections() {
-        ok(&call(
-            &client,
-            "jeeta.strategy.write_section",
-            json!({ "section_key": section_key, "value": value }),
-        )
-        .await);
+        strategy::write_section(&w.deps, &ctx, section_key.to_owned(), value)
+            .await
+            .unwrap();
     }
     let hypotheses = json!([{
         "title": "Sınav haftası",
@@ -1103,44 +1088,17 @@ async fn gated_test_tool_passes_only_after_a_real_approval() {
         "metric": "dm",
         "prior_confidence": 0.6,
     }]);
-    let written = ok(&call(
-        &client,
-        "jeeta.strategy.set_hypotheses",
-        json!({ "hypotheses": hypotheses }),
-    )
-    .await);
-    assert_eq!(written["gaps"], json!([]));
-    let read = ok(&call(&client, "jeeta.strategy.submit", json!({})).await);
-
-    // Submitted is not approved: the gate stays closed until the approval commits.
+    strategy::set_hypotheses(&w.deps, &ctx, hypotheses)
+        .await
+        .unwrap();
+    let submitted = strategy::submit(&w.deps, &ctx).await.unwrap();
     let refused = err(&call(&client, "jeeta.demo.gated", json!({})).await);
     assert_eq!(refused["code"], "STRATEGY_REQUIRED");
-
-    // Before approving, the agent reads the draft's assumptions to the owner.
-    let shown = ok(&call(&client, "jeeta.strategy.get", json!({})).await);
-    let assumptions = shown["draft"]["assumptions"].as_array().unwrap();
-    assert_eq!(assumptions.len(), 1);
-    assert_eq!(assumptions[0]["text"], "Fiyatlar sabit kalır");
-
-    // Approval names the draft as read; one submitted again since is refused.
-    let as_read =
-        |draft: &Value| json!({ "version_id": draft["id"], "submitted_at": draft["submitted_at"] });
-    let again = ok(&call(&client, "jeeta.strategy.submit", json!({})).await);
-    let refused = err(&call(&client, "jeeta.strategy.approve", as_read(&read)).await);
-    assert_eq!(refused["code"], "CONFLICT");
-    assert_eq!(
-        refused["details"],
-        json!({ "version_id": again["id"], "submitted_at": again["submitted_at"] })
-    );
-    let refused = err(&call(&client, "jeeta.strategy.approve", json!({})).await);
-    assert_eq!(refused["code"], "VALIDATION");
-    let approved = ok(&call(&client, "jeeta.strategy.approve", as_read(&again)).await);
-    assert_eq!(approved["status"], "approved");
-    assert_eq!(approved["assumptions"], json!([]));
-    assert_eq!(
-        approved["approved_by_email"],
-        json!(format!("owner+{}@test.local", w.a_owner))
-    );
+    let input = ApproveInput {
+        version_id: submitted.id,
+        submitted_at: submitted.submitted_at.unwrap(),
+    };
+    let approved = strategy::approve(&w.deps, &ctx, input).await.unwrap();
     assert_eq!(
         ok(&call(&client, "jeeta.demo.gated", json!({})).await),
         json!({ "ran": true })
@@ -1151,32 +1109,10 @@ async fn gated_test_tool_passes_only_after_a_real_approval() {
     let refused = err(&call(&b_client, "jeeta.demo.gated", json!({})).await);
     assert_eq!(refused["code"], "STRATEGY_REQUIRED");
 
-    // The agent reads the version in force. Archiving it is refused: the approval seeded the
-    // knowledge base, which keeps the frame (design 2026-11-19 §4.3.4, D10), so the gate stays
-    // open.
+    // The agent reads the version in force.
     let strategy = ok(&call(&client, "jeeta.strategy.get", json!({})).await);
     let version_id = strategy["approved"]["id"].clone();
-    assert_eq!(version_id, approved["id"]);
-    let refused = err(&call(
-        &client,
-        "jeeta.strategy.archive",
-        json!({ "version_id": version_id }),
-    )
-    .await);
-    assert_eq!(refused["code"], "VALIDATION");
-    assert_eq!(refused["details"], json!({ "field": "confirm" }));
-    let refused = err(&call(
-        &client,
-        "jeeta.strategy.archive",
-        json!({ "version_id": version_id, "confirm": true }),
-    )
-    .await);
-    assert_eq!(refused["code"], "CONFLICT");
-    assert_eq!(refused["details"]["reason"], "use_brake");
-    assert_eq!(
-        ok(&call(&client, "jeeta.demo.gated", json!({})).await),
-        json!({ "ran": true })
-    );
+    assert_eq!(version_id, json!(approved.id));
 
     // The record: the versions and the log over MCP, and every strategy call ledgered.
     let versions = ok(&call(&client, "jeeta.strategy.list_versions", json!({})).await);
@@ -1194,34 +1130,18 @@ async fn gated_test_tool_passes_only_after_a_real_approval() {
         .map(|e| e["kind"].as_str().unwrap())
         .collect();
     assert_eq!(kinds, ["approved"]);
-    assert_eq!(log["entries"][0]["actor"]["kind"], "agent");
+    assert_eq!(log["entries"][0]["actor"]["kind"], "human");
     assert_eq!(w.entries(w.a, "strategy.approve").await.len(), 1);
     assert!(w.entries(w.a, "strategy.archive").await.is_empty());
 }
 
 #[tokio::test]
-async fn narrowed_owner_key_cannot_see_or_call_strategy_mutations() {
+async fn the_old_consultation_tools_are_gone() {
     let w = World::new().await;
-    let reader = w.key(w.a, &["workspace.read"]).await;
     let full = w.key(w.a, &[]).await;
     let url = serve(w.served_state()).await;
-
-    // The owner's full key sees every strategy tool; a key narrowed to reading sees the reads.
     let client = connect(&url, &full.plaintext, "acme-agent").await;
     let names: BTreeSet<String> = client
-        .list_all_tools()
-        .await
-        .unwrap()
-        .iter()
-        .map(|t| t.name.to_string())
-        .collect();
-    for tool in STRATEGY_MUTATIONS {
-        assert!(names.contains(*tool), "{tool}");
-    }
-    ok(&call(&client, "jeeta.strategy.start_consultation", json!({})).await);
-
-    let narrowed = connect(&url, &reader.plaintext, "acme-agent").await;
-    let names: BTreeSet<String> = narrowed
         .list_all_tools()
         .await
         .unwrap()
@@ -1235,34 +1155,11 @@ async fn narrowed_owner_key_cannot_see_or_call_strategy_mutations() {
     ] {
         assert!(names.contains(tool), "{tool}");
     }
-    for tool in STRATEGY_MUTATIONS {
-        assert!(!names.contains(*tool), "{tool} is hidden");
+    for tool in RETIRED_STRATEGY_TOOLS {
+        assert!(!names.contains(*tool), "{tool} is retired");
+        let refused = err(&call(&client, tool, json!({})).await);
+        assert_eq!(refused["code"], "NOT_FOUND", "{tool}");
     }
-
-    // Called by name anyway, every mutation is refused, approval and archive included: a key's
-    // scopes narrow its issuer's role.
-    let id = ok(&call(&narrowed, "jeeta.strategy.get", json!({})).await)["draft"]["id"].clone();
-    for tool in STRATEGY_MUTATIONS {
-        let args = match *tool {
-            "jeeta.strategy.record" => json!({ "kind": "note", "text": "x" }),
-            "jeeta.strategy.write_section" => {
-                json!({ "section_key": "prohibitions", "value": [] })
-            }
-            "jeeta.strategy.set_hypotheses" => json!({ "hypotheses": [] }),
-            "jeeta.strategy.archive" => json!({ "version_id": id, "confirm": true }),
-            _ => json!({}),
-        };
-        let refused = err(&call(&narrowed, tool, args).await);
-        assert_eq!(refused["code"], "FORBIDDEN", "{tool}");
-        assert_eq!(
-            refused["details"],
-            json!({ "permission": "team.manage" }),
-            "{tool}"
-        );
-    }
-    // The draft is as the full key left it.
-    let draft = ok(&call(&narrowed, "jeeta.strategy.get", json!({})).await)["draft"].clone();
-    assert_eq!(draft["consultation_count"], 1);
 }
 
 /// The capability, group and budget tools a key needs more than `workspace.read` for, with the

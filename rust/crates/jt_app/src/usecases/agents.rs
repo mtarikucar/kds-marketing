@@ -248,7 +248,10 @@ pub fn overdue(
 
 /// The workspace's agent connections, first seen first, with the names of their keys and
 /// whether each is [`overdue`] at `ctx.now` under its key's check-in interval (learned, else the
-/// workspace's). Needs `workspace.read`.
+/// workspace's). A client is one entry per key and client name, whatever versions it came back
+/// as (an agent that updates itself daily is still one agent): the entry is its latest
+/// version's row (id, version, last seen), first seen when its first version was, with the tool
+/// calls of every version. Needs `workspace.read`.
 pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<Vec<AgentConnectionOut>, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
@@ -265,10 +268,25 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<Vec<AgentConnectionOut>, App
         .into_iter()
         .map(|k| (k.id, k.name))
         .collect();
-    repos
-        .agent_connections()
-        .list()
-        .await?
+    let mut clients: Vec<AgentConnectionRow> = Vec::new();
+    for c in repos.agent_connections().list().await? {
+        match clients
+            .iter_mut()
+            .find(|k| k.api_key_id == c.api_key_id && k.client_name == c.client_name)
+        {
+            Some(client) => {
+                let calls = client.tool_calls + c.tool_calls;
+                let first_seen_at = client.first_seen_at.min(c.first_seen_at);
+                if c.last_seen_at >= client.last_seen_at {
+                    *client = c;
+                }
+                client.tool_calls = calls;
+                client.first_seen_at = first_seen_at;
+            }
+            None => clients.push(c),
+        }
+    }
+    clients
         .into_iter()
         .map(|c| {
             let api_key_name = names

@@ -90,17 +90,8 @@ async fn locked_actions(p: &Panel, owner: &str) {
 async fn pending_owner_can_prepare_strategy_and_report_but_not_invite_or_create_key() {
     let p = Panel::new().await;
     let (owner, _) = p.register_pending("owner@journey.test", "Journey").await;
-    let draft = ok_json(
-        p.send(
-            Method::POST,
-            "/api/strategy/consultation",
-            Some(&owner),
-            None,
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(draft["status"], "draft");
+    let strategy = ok_json(p.get("/api/strategy", &owner).await).await;
+    assert!(strategy["approved"].is_null(), "{strategy}");
     let evidence = report(&p, &owner).await;
     assert_eq!(evidence["confirmed"], false);
     locked_actions(&p, &owner).await;
@@ -274,13 +265,7 @@ async fn suspended_reload_preserves_entitlement_and_resume_restores_access() {
     assert_eq!(reloaded["entitlement"], active["entitlement"]);
     locked_actions(&p, &owner).await;
     expect_error(
-        p.send(
-            Method::POST,
-            "/api/strategy/consultation",
-            Some(&owner),
-            None,
-        )
-        .await,
+        p.get("/api/strategy", &owner).await,
         StatusCode::LOCKED,
         "WORKSPACE_INACTIVE",
     )

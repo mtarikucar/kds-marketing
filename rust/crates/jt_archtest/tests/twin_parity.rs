@@ -10,11 +10,6 @@
 //!   2026-11-19 §5.4), with the owner's card and rules edits in it at once.
 //! - `strategy.knowledge_get`: `GET /api/knowledge` and `jeeta.strategy.knowledge_get` answer
 //!   the same knowledge base, field for field.
-//! - `strategy.archive`: once an approval seeded the knowledge base, which keeps the frame, both
-//!   surfaces refuse it: the panel as every write of the old strategy page
-//!   (`use_knowledge_base`), the tool as the archive itself (`use_brake`).
-//! - `strategy.approve`: approving a draft submitted again since it was read answers the same
-//!   `CONFLICT` on both surfaces, naming the draft as it now stands.
 //! - `capability.list`: after declarations, `GET /api/capabilities` answers the very list
 //!   `jeeta.capability.list` answers under `capabilities`.
 //! - `capability.unlink_budget`, `capability.groups.remove_member`, `capability.groups.delete`:
@@ -45,21 +40,25 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode, header};
 use axum::response::Response;
+use jt_app::ctx::Ctx;
 use jt_app::ports::connectors::ConnectorRegistry;
 use jt_app::std_impls::{RandTokenGen, SystemClock, UuidV7Gen};
 use jt_app::usecases::Deps;
 use jt_app::usecases::capabilities::UowChannelCatalog;
-use jt_app::usecases::strategy::NoopArchivedHook;
+use jt_app::usecases::strategy::{self, ApproveInput, NoopArchivedHook};
 use jt_connector::{ConnectorError, ProbeResult, Provider};
+use jt_ledger::Actor;
 use jt_mcp::McpState;
 use jt_panel_http::AppState;
 use jt_pg::{PgStrategyGate, PgUnitOfWork};
+use jt_tenancy::SystemRole;
 use jt_testkit::TestDb;
 use jt_testkit::fakes::{
     FakeAppConfig, PlainHasher, PlainSecretBox, RecordingTenantHosts, ScriptedConnector,
     ScriptedRegistry,
 };
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use tower::ServiceExt;
 
 /// The panel's router merged with the MCP endpoint's over `db`, as `jeeta serve` builds them:
@@ -363,9 +362,9 @@ fn steady(mut strategy: Value) -> Value {
 }
 
 #[tokio::test]
-async fn strategy_get_and_archive_answer_the_same_over_the_panel_and_mcp() {
+async fn strategy_get_answers_the_same_over_the_panel_and_mcp() {
     let db = TestDb::new().await;
-    let (_, user) = db.seed_workspace("alpha").await;
+    let (ws, user) = db.seed_workspace("alpha").await;
     let deps = deps(&db);
     let app = app(&db, &deps);
     let cookie = sign_in(&app, user).await;
@@ -374,22 +373,17 @@ async fn strategy_get_and_archive_answer_the_same_over_the_panel_and_mcp() {
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
 
-    // The owner works out a strategy on the panel and approves it: before the workspace has a
-    // knowledge base, the old page still writes (design 2026-11-19 §4.3.4). An older routine
-    // then opens the next draft through its tools, so both halves of the answer are filled.
-    let ok = |resp: Response| async move {
-        let status = resp.status();
-        let body = json_body(resp).await;
-        assert!(status.is_success(), "{status}: {body}");
-        body
+    // A strategy approved by the old consultation (its tools and routes are retired; only the
+    // use cases remain), then the next draft opened, so both halves of the answer are filled.
+    let owner = Ctx {
+        workspace_id: ws,
+        actor: Actor::Human { user_id: user },
+        permissions: SystemRole::Owner.permissions(),
+        role_key: Some("owner".into()),
+        now: OffsetDateTime::now_utc(),
+        agent_connection_id: None,
     };
-    let post = |path: &str, body: Option<Value>| {
-        send(&app, panel(Method::POST, path, Some(&cookie), body))
-    };
-    let put = |path: String, body: Value| {
-        send(&app, panel(Method::PUT, &path, Some(&cookie), Some(body)))
-    };
-    ok(post("/api/strategy/consultation", None).await).await;
+    strategy::start_consultation(&deps, &owner).await.unwrap();
     for (key, value) in [
         ("identity", json!({ "product": "Kahve" })),
         (
@@ -402,7 +396,9 @@ async fn strategy_get_and_archive_answer_the_same_over_the_panel_and_mcp() {
         ),
         ("cadence", json!({ "per_week": 3 })),
     ] {
-        ok(put(format!("/api/strategy/draft/sections/{key}"), value).await).await;
+        strategy::write_section(&deps, &owner, key.to_owned(), value)
+            .await
+            .unwrap();
     }
     let hypotheses = json!([{
         "title": "Sınav haftası",
@@ -412,59 +408,25 @@ async fn strategy_get_and_archive_answer_the_same_over_the_panel_and_mcp() {
         "metric": "dm",
         "prior_confidence": 0.6,
     }]);
-    ok(put("/api/strategy/draft/hypotheses".to_owned(), hypotheses).await).await;
-    let as_read = |draft: &Value| {
-        Some(json!({ "version_id": draft["id"], "submitted_at": draft["submitted_at"] }))
+    strategy::set_hypotheses(&deps, &owner, hypotheses)
+        .await
+        .unwrap();
+    let submitted = strategy::submit(&deps, &owner).await.unwrap();
+    let input = ApproveInput {
+        version_id: submitted.id,
+        submitted_at: submitted.submitted_at.unwrap(),
     };
-
-    // Approving a draft submitted again since it was read: the same refusal on both surfaces.
-    let read = ok(post("/api/strategy/draft/submit", None).await).await;
-    let submitted = ok(post("/api/strategy/draft/submit", None).await).await;
-    let resp = post("/api/strategy/draft/approve", as_read(&read)).await;
-    assert_eq!(resp.status(), StatusCode::CONFLICT);
-    let human = json_body(resp).await;
-    let agent = tool_result(
-        &app,
-        &key,
-        &session,
-        "jeeta.strategy.approve",
-        as_read(&read).unwrap(),
-    )
-    .await;
-    assert_eq!(agent["isError"], json!(true));
-    assert_eq!(human, agent["structuredContent"]);
-    assert_eq!(human["message"], "the draft changed since you read it");
-    assert_eq!(
-        human["details"],
-        json!({ "version_id": submitted["id"], "submitted_at": submitted["submitted_at"] })
-    );
-    let first =
-        ok(post("/api/strategy/draft/approve", as_read(&submitted)).await).await["id"].clone();
-
-    // The approval seeded the knowledge base: the panel's strategy writes are refused from now
-    // on (the page is Bilgi bankası), and an older routine's tools keep writing.
-    let resp = post("/api/strategy/consultation", None).await;
-    assert_eq!(resp.status(), StatusCode::CONFLICT);
-    assert_eq!(
-        json_body(resp).await["details"]["reason"],
-        "use_knowledge_base"
-    );
-    call_tool(
-        &app,
-        &key,
-        &session,
-        "jeeta.strategy.start_consultation",
-        json!({}),
-    )
-    .await;
-    call_tool(
-        &app,
-        &key,
-        &session,
-        "jeeta.strategy.write_section",
-        json!({ "section_key": "prohibitions", "value": ["rakip adı"] }),
-    )
-    .await;
+    let first = json!(strategy::approve(&deps, &owner, input).await.unwrap().id);
+    strategy::start_consultation(&deps, &owner).await.unwrap();
+    strategy::write_section(&deps, &owner, "prohibitions".into(), json!(["rakip adı"]))
+        .await
+        .unwrap();
+    let ok = |resp: Response| async move {
+        let status = resp.status();
+        let body = json_body(resp).await;
+        assert!(status.is_success(), "{status}: {body}");
+        body
+    };
 
     // The panel surface, then the MCP surface.
     let resp = send(
@@ -551,43 +513,6 @@ async fn strategy_get_and_archive_answer_the_same_over_the_panel_and_mcp() {
     );
     assert_eq!(human["draft"]["hypotheses"][0]["state"], "kept");
     assert_eq!(human["approved"]["id"], first);
-
-    // Archiving: once an approval seeded the knowledge base, which keeps the frame (design
-    // 2026-11-19 §4.3.4, D10), the archive is refused on both surfaces: on the panel as every
-    // write of the old strategy page, through the tool as the archive itself.
-    let resp = post(
-        "/api/strategy/archive",
-        Some(json!({ "version_id": first, "confirm": true })),
-    )
-    .await;
-    assert_eq!(resp.status(), StatusCode::CONFLICT);
-    assert_eq!(
-        json_body(resp).await["details"]["reason"],
-        "use_knowledge_base"
-    );
-    let agent = tool_result(
-        &app,
-        &key,
-        &session,
-        "jeeta.strategy.archive",
-        json!({ "version_id": first, "confirm": true }),
-    )
-    .await;
-    assert_eq!(agent["isError"], json!(true));
-    assert_eq!(agent["structuredContent"]["details"]["reason"], "use_brake");
-
-    // The routine's draft is approved through its tools, with the re-sync.
-    let submitted = call_tool(&app, &key, &session, "jeeta.strategy.submit", json!({})).await;
-    let second = call_tool(
-        &app,
-        &key,
-        &session,
-        "jeeta.strategy.approve",
-        as_read(&submitted).unwrap(),
-    )
-    .await["id"]
-        .clone();
-    assert_ne!(second, first);
 }
 
 #[tokio::test]
@@ -1475,28 +1400,35 @@ async fn connector_hooks_answer_the_same_over_the_panel_and_mcp() {
     assert!(!human.to_string().contains("meta-verify-token"));
 }
 
-/// Approves a minimal strategy through the panel. Since 2026-11-03 only `inbox.send` among the
-/// inbox rows needs one (and metered sends, which reserve spend in its budget frame); the other
-/// inbox tests that call this keep it as part of their fixture.
-async fn approve_inbox_strategy(app: &Router, cookie: &str) {
-    async fn ok(response: Response) -> Value {
-        let status = response.status();
-        let body = json_body(response).await;
-        assert!(status.is_success(), "{status}: {body}");
-        body
+/// The signed-in owner behind `cookie`, acting in the panel.
+async fn owner_behind(deps: &Deps, app: &Router, cookie: &str) -> Ctx {
+    let me =
+        json_body(send(app, panel(Method::GET, "/api/auth/me", Some(cookie), None)).await).await;
+    Ctx {
+        workspace_id: me["current_workspace"].as_str().unwrap().parse().unwrap(),
+        actor: Actor::Human {
+            user_id: me["user_id"].as_str().unwrap().parse().unwrap(),
+        },
+        permissions: SystemRole::Owner.permissions(),
+        role_key: Some("owner".into()),
+        now: deps.clock.now(),
+        agent_connection_id: None,
     }
-    ok(send(
-        app,
-        panel(
-            Method::POST,
-            "/api/strategy/consultation",
-            Some(cookie),
-            None,
-        ),
-    )
-    .await)
-    .await;
-    for (key, value) in [
+}
+
+/// Approves a minimal strategy (the old consultation's use cases; its routes are retired), with
+/// `prospecting` when given. Since 2026-11-03 only `inbox.send` among the inbox rows needs one
+/// (and metered sends, which reserve spend in its budget frame); the other inbox tests that call
+/// this keep it as part of their fixture.
+async fn approve_minimal_strategy(
+    deps: &Deps,
+    app: &Router,
+    cookie: &str,
+    prospecting: Option<Value>,
+) {
+    let owner = owner_behind(deps, app, cookie).await;
+    strategy::start_consultation(deps, &owner).await.unwrap();
+    let mut sections = vec![
         ("identity", json!({"product":"Service"})),
         (
             "audience",
@@ -1507,42 +1439,30 @@ async fn approve_inbox_strategy(app: &Router, cookie: &str) {
             json!([{"channel":"any","rationale":"Available"}]),
         ),
         ("cadence", json!({"per_week":3})),
-    ] {
-        ok(send(
-            app,
-            panel(
-                Method::PUT,
-                &format!("/api/strategy/draft/sections/{key}"),
-                Some(cookie),
-                Some(value),
-            ),
-        )
-        .await)
-        .await;
+    ];
+    if let Some(prospecting) = prospecting {
+        sections.push(("prospecting", prospecting));
     }
-    ok(send(app,panel(Method::PUT,"/api/strategy/draft/hypotheses",Some(cookie),Some(json!([{"title":"Contact","segment_key":"all","angle":"Help","channel":"any","metric":"dm","prior_confidence":0.6}])))).await).await;
-    let draft = ok(send(
-        app,
-        panel(
-            Method::POST,
-            "/api/strategy/draft/submit",
-            Some(cookie),
-            None,
-        ),
-    )
-    .await)
-    .await;
-    ok(send(
-        app,
-        panel(
-            Method::POST,
-            "/api/strategy/draft/approve",
-            Some(cookie),
-            Some(json!({"version_id":draft["id"],"submitted_at":draft["submitted_at"]})),
-        ),
-    )
-    .await)
-    .await;
+    for (key, value) in sections {
+        strategy::write_section(deps, &owner, key.to_owned(), value)
+            .await
+            .unwrap();
+    }
+    let hypotheses = json!([{"title":"Contact","segment_key":"all","angle":"Help","channel":"any","metric":"dm","prior_confidence":0.6}]);
+    strategy::set_hypotheses(deps, &owner, hypotheses)
+        .await
+        .unwrap();
+    let draft = strategy::submit(deps, &owner).await.unwrap();
+    let input = ApproveInput {
+        version_id: draft.id,
+        submitted_at: draft.submitted_at.unwrap(),
+    };
+    strategy::approve(deps, &owner, input).await.unwrap();
+}
+
+/// [`approve_minimal_strategy`] without prospecting.
+async fn approve_inbox_strategy(deps: &Deps, app: &Router, cookie: &str) {
+    approve_minimal_strategy(deps, app, cookie, None).await;
 }
 
 #[tokio::test]
@@ -1665,7 +1585,7 @@ async fn inbox_status_labels_have_http_mcp_parity_and_persist() {
     let deps = deps(&db);
     let app = app(&db, &deps);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&deps, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     let input = json!({"labels":{"new":"Yeni","won":"Kazanıldı"}});
@@ -1985,7 +1905,7 @@ async fn inbox_conversation_get_and_reply_have_http_mcp_parity() {
     deps.clock = Arc::new(jt_testkit::fakes::FixedClock(deps.clock.now()));
     let app = app(&db, &deps);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&deps, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     sender.push_probe(ProbeResult::success(42, json!({"account_id":"8508001234"})));
@@ -2079,7 +1999,7 @@ async fn inbox_pending_and_context_have_http_mcp_parity_without_strategy() {
     deps.clock = Arc::new(jt_testkit::fakes::FixedClock(deps.clock.now()));
     let app = app(&db, &deps);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&deps, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     sender.push_probe(ProbeResult::success(42, json!({"account_id":"8508001234"})));
@@ -2220,7 +2140,7 @@ async fn panel_mcp_consumer_effect_parity() {
     deps.clock = Arc::new(jt_testkit::fakes::FixedClock(deps.clock.now()));
     let app = app(&db, &deps);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&deps, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     let mut r = deps.uow.tenant(ws).await.unwrap();
@@ -2363,7 +2283,7 @@ async fn email_reply_headers_and_request_key_have_http_mcp_parity() {
     deps.clock = Arc::new(jt_testkit::fakes::FixedClock(deps.clock.now()));
     let app = app(&db, &deps);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&deps, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     sender.push_probe(ProbeResult::success(
@@ -2566,7 +2486,7 @@ async fn inbox_consent_suppressions_and_send_have_http_mcp_parity() {
     deps.clock = Arc::new(jt_testkit::fakes::FixedClock(deps.clock.now()));
     let app = app(&db, &deps);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&deps, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     sender.push_probe(ProbeResult::success(42, json!({"account_id":"8508001234"})));
@@ -2751,7 +2671,7 @@ async fn inbox_quotes_and_appointments_have_http_mcp_parity() {
     deps.clock = Arc::new(jt_testkit::fakes::FixedClock(deps.clock.now()));
     let app = app(&db, &deps);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&deps, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     sender.push_probe(ProbeResult::success(42, json!({"account_id":"8508001234"})));
@@ -3048,7 +2968,7 @@ async fn inbox_erasure_has_http_mcp_parity() {
     let deps = deps(&db);
     let app = app(&db, &deps);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&deps, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     let p = call_tool(&app,&key,&session,"jeeta.inbox.people_create",json!({"display_name":"Private Name","source":"form","identities":[{"channel":"email","value":"private@example.test"}]})).await;
@@ -3113,7 +3033,7 @@ async fn leadgen_people_and_journey_results_have_http_mcp_parity() {
     let cookie = sign_in(&app, user).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&deps, &app, &cookie).await;
     let now = deps.clock.now();
     let mut cap = Capability::new(
         CapabilityId::new_v7(),
@@ -3278,7 +3198,7 @@ async fn studio_controls_have_schema_error_effect_and_actor_parity() {
     let human = json_body(response).await;
     let agent = tool_result(&app, &key, &session, "jeeta.studio.brake", stale).await;
     assert_eq!(human, agent["structuredContent"]);
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&deps, &app, &cookie).await;
     // Build immutable work under the same real tenant transaction used by both surfaces.
     let mut r = deps.uow.tenant(ws).await.unwrap();
     let version = r.strategy().current_approved().await.unwrap().unwrap();
@@ -3411,7 +3331,7 @@ async fn studio_planning_rows_have_effect_and_error_parity() {
     let d = deps(&db);
     let app = app(&db, &d);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&d, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     let capability = json_body(
@@ -3647,7 +3567,7 @@ async fn studio_file_upload_and_piece_submission_have_effect_error_and_replay_pa
     d.files = Arc::new(jt_testkit::fakes::files::MemoryFiles::default());
     let app = app(&db, &d);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&d, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     let capability = json_body(
@@ -3835,7 +3755,7 @@ async fn studio_learning_has_result_filter_judgment_and_error_parity() {
     let d = deps(&db);
     let app = app(&db, &d);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&d, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     let capability = json_body(
@@ -4021,7 +3941,7 @@ async fn studio_budget_cap_http_409_mcp_parity() {
     d.clock = Arc::new(jt_testkit::fakes::FixedClock(d.clock.now()));
     let app = app(&db, &d);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&d, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     let now = d.clock.now();
@@ -4249,12 +4169,12 @@ async fn studio_budget_cap_http_409_mcp_parity() {
 #[tokio::test]
 async fn studio_overview_ledger_and_export_have_json_error_and_archive_parity() {
     let db = TestDb::new().await;
-    let (ws, user) = db.seed_workspace("studio-projection-twins").await;
+    let (_ws, user) = db.seed_workspace("studio-projection-twins").await;
     let mut d = deps(&db);
     d.clock = Arc::new(jt_testkit::fakes::FixedClock(d.clock.now()));
     let app = app(&db, &d);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&d, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     // A real mutation supplies evidence to both projections, including takeover and actor.
@@ -4350,27 +4270,7 @@ async fn studio_overview_ledger_and_export_have_json_error_and_archive_parity() 
         assert_eq!(http, mcp, "invalid {action}");
         assert_eq!(http["code"], "VALIDATION");
     }
-    // The knowledge base the approval seeded keeps the frame: archiving it is refused, on the
-    // panel as every write of the old strategy page (design 2026-11-19 §4.3.4, D10), and the
-    // overview and the ledger answer the same on both surfaces.
-    let mut r = d.uow.tenant(ws).await.unwrap();
-    let current = r.strategy().lock_execution_frame().await.unwrap().unwrap();
-    drop(r);
-    let archived = send(
-        &app,
-        panel(
-            Method::POST,
-            "/api/strategy/archive",
-            Some(&cookie),
-            Some(json!({"version_id":current.id,"confirm":true})),
-        ),
-    )
-    .await;
-    assert_eq!(archived.status(), StatusCode::CONFLICT);
-    assert_eq!(
-        json_body(archived).await["details"]["reason"],
-        "use_knowledge_base"
-    );
+    // The overview and the ledger answer the same on both surfaces.
     for action in ["overview", "ledger"] {
         let path =
             format!("/api/studio/{action}?from=2020-01-01T00:00:00Z&until=2099-01-01T00:00:00Z");
@@ -4404,7 +4304,7 @@ async fn prospects_answer_the_same_over_the_panel_and_mcp() {
     let deps = deps(&db);
     let app = app(&db, &deps);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&deps, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
 
@@ -4552,18 +4452,7 @@ async fn prospects_answer_the_same_over_the_panel_and_mcp() {
 
 /// [`approve_inbox_strategy`] with prospecting on: one ICP entry (`local`, segment `all`) and a
 /// one-criterion rubric, so the approval plans a standing research task.
-async fn approve_prospecting_strategy(app: &Router, cookie: &str) {
-    let draft = send(
-        app,
-        panel(
-            Method::POST,
-            "/api/strategy/consultation",
-            Some(cookie),
-            None,
-        ),
-    )
-    .await;
-    assert!(draft.status().is_success());
+async fn approve_prospecting_strategy(deps: &Deps, app: &Router, cookie: &str) {
     let prospecting = json!({
         "icp": [{
             "key": "local", "segment_key": "all", "sectors": ["kafe"],
@@ -4572,57 +4461,7 @@ async fn approve_prospecting_strategy(app: &Router, cookie: &str) {
         }],
         "rubric": {"criteria": [{"key": "fit", "description": "Serves coffee", "weight": 100}], "qualify_at": 60},
     });
-    for (key, value) in [
-        ("identity", json!({"product":"Service"})),
-        (
-            "audience",
-            json!([{"key":"all","name":"Everyone","description":"Local"}]),
-        ),
-        (
-            "channels",
-            json!([{"channel":"any","rationale":"Available"}]),
-        ),
-        ("cadence", json!({"per_week":3})),
-        ("prospecting", prospecting),
-    ] {
-        let r = send(
-            app,
-            panel(
-                Method::PUT,
-                &format!("/api/strategy/draft/sections/{key}"),
-                Some(cookie),
-                Some(value),
-            ),
-        )
-        .await;
-        assert!(r.status().is_success(), "{key}");
-    }
-    let r = send(app,panel(Method::PUT,"/api/strategy/draft/hypotheses",Some(cookie),Some(json!([{"title":"Contact","segment_key":"all","angle":"Help","channel":"any","metric":"dm","prior_confidence":0.6}])))).await;
-    assert!(r.status().is_success());
-    let draft = json_body(
-        send(
-            app,
-            panel(
-                Method::POST,
-                "/api/strategy/draft/submit",
-                Some(cookie),
-                None,
-            ),
-        )
-        .await,
-    )
-    .await;
-    let r = send(
-        app,
-        panel(
-            Method::POST,
-            "/api/strategy/draft/approve",
-            Some(cookie),
-            Some(json!({"version_id":draft["id"],"submitted_at":draft["submitted_at"]})),
-        ),
-    )
-    .await;
-    assert!(r.status().is_success());
+    approve_minimal_strategy(deps, app, cookie, Some(prospecting)).await;
 }
 
 #[tokio::test]
@@ -4633,7 +4472,7 @@ async fn research_tasks_and_the_playbook_answer_the_same_over_the_panel_and_mcp(
     deps.clock = Arc::new(jt_testkit::fakes::FixedClock(deps.clock.now()));
     let app = app(&db, &deps);
     let cookie = sign_in(&app, user).await;
-    approve_prospecting_strategy(&app, &cookie).await;
+    approve_prospecting_strategy(&deps, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
 
@@ -4743,7 +4582,7 @@ async fn promotion_distribution_and_the_recipient_kind_answer_the_same_over_the_
     let deps = deps(&db);
     let app = app(&db, &deps);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&deps, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
 
@@ -4856,7 +4695,7 @@ async fn the_pool_report_answers_the_same_over_the_panel_and_mcp() {
     let deps = deps(&db);
     let app = app(&db, &deps);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&deps, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     let body = json!({
@@ -4930,7 +4769,7 @@ async fn outreach_answers_the_same_over_the_panel_and_mcp() {
     let deps = deps(&db);
     let app = app(&db, &deps);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&deps, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
 
@@ -5389,7 +5228,7 @@ async fn inbox_public_rows_have_http_mcp_parity() {
 
     // Held drafts of the agent (a reply still needs the strategy): approving is a human's,
     // discarding the drafter's or a human's.
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&deps, &app, &cookie).await;
     let mut drafts = Vec::new();
     for item in &items[5..8] {
         let out = call_tool(
@@ -5706,7 +5545,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
     d.files = Arc::new(jt_testkit::fakes::files::MemoryFiles::default());
     let app = app(&db, &d);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&d, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     // The workspace has one confirmed olay, "Atölye": a text may not speak of it beside a visual
@@ -6063,7 +5902,7 @@ async fn social_accounts_read_the_same_on_both_transports_and_pausing_is_the_pan
     let d = deps(&db);
     let app = app(&db, &d);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&d, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     let capability = json_body(
@@ -6275,7 +6114,7 @@ async fn spend_and_ad_campaigns_read_the_same_on_both_transports_and_decisions_a
     let d = deps(&db);
     let app = app(&db, &d);
     let cookie = sign_in(&app, user).await;
-    approve_inbox_strategy(&app, &cookie).await;
+    approve_inbox_strategy(&d, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
     // A cash item with a spend a person recorded by hand.

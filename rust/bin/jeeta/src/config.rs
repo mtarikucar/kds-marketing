@@ -67,6 +67,9 @@ pub const STDIO_API_KEY: &str = "JEETA_STDIO_API_KEY";
 pub const LOG: &str = "JEETA_LOG";
 /// `compact` (default) or `json`.
 pub const LOG_FORMAT: &str = "JEETA_LOG_FORMAT";
+/// The Sentry project errors and panics are reported to (blank: nothing is sent); read at start
+/// by `main` through `ops::sentry_dsn`.
+pub const SENTRY_DSN: &str = "JEETA_SENTRY_DSN";
 /// Whether the database role may be a superuser or have `BYPASSRLS` (default `false`; local
 /// development only).
 pub const ALLOW_SUPERUSER: &str = "JEETA_ALLOW_SUPERUSER";
@@ -215,6 +218,7 @@ const VARS: &[&str] = &[
     STDIO_API_KEY,
     LOG,
     LOG_FORMAT,
+    SENTRY_DSN,
     ALLOW_SUPERUSER,
     ALLOW_TEST_LOOPBACK,
     JOBS_ENABLED,

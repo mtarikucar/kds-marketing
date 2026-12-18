@@ -14,12 +14,14 @@ mod net;
 mod ops;
 mod recovery;
 mod scheduler;
+mod sentry_transport;
 mod serve;
 mod stdio;
 mod v1_import;
 
 use std::ffi::OsString;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::config::{Config, LogFormat};
@@ -118,6 +120,7 @@ where
     }
     let format = config.log_format;
     init_tracing(&config);
+    let _sentry = init_sentry();
     if let Some(file) = env_file {
         tracing::info!(file, "loaded the env file");
     }
@@ -138,6 +141,31 @@ where
             "startup failed (database, migrations or runtime dependency)",
         ),
     }
+}
+
+/// Starts reporting to Sentry when `JEETA_SENTRY_DSN` names a project: every `error!` event and
+/// every panic goes there (warnings ride along as breadcrumbs), tagged with this release; no
+/// request bodies, cookies or user identities are sent. The guard flushes what is pending when
+/// dropped, so it is held while the command runs. A DSN that does not parse is logged and ignored.
+fn init_sentry() -> Option<sentry::ClientInitGuard> {
+    let raw = std::env::var(crate::ops::SENTRY_DSN).ok();
+    let dsn = match crate::ops::sentry_dsn(raw.as_deref()) {
+        Ok(dsn) => dsn?,
+        Err(e) => {
+            tracing::warn!(error = %e, "JEETA_SENTRY_DSN is not a valid DSN: errors are not reported");
+            return None;
+        }
+    };
+    let environment =
+        std::env::var("JEETA_SENTRY_ENVIRONMENT").unwrap_or_else(|_| "production".to_owned());
+    Some(sentry::init(sentry::ClientOptions {
+        dsn: Some(dsn),
+        release: Some(concat!("jeeta@", env!("CARGO_PKG_VERSION")).into()),
+        environment: Some(environment.into()),
+        send_default_pii: false,
+        transport: Some(Arc::new(sentry_transport::factory)),
+        ..Default::default()
+    }))
 }
 
 /// Logs to stderr (stdout is the MCP stream in `mcp-stdio`), compact or as JSON.

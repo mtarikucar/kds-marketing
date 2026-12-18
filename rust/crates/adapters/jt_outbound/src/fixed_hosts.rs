@@ -73,6 +73,10 @@ pub const FIXED_HOSTS: &[AllowedHost] = &[
     host("mail", "oauth2.googleapis.com"),
     host("mail", "login.microsoftonline.com"),
     host("anthropic", "api.anthropic.com"),
+    // The server's own error reports (`JEETA_SENTRY_DSN`), to Sentry's ingest hosts.
+    host("sentry", "*.ingest.sentry.io"),
+    host("sentry", "*.ingest.de.sentry.io"),
+    host("sentry", "*.ingest.us.sentry.io"),
 ];
 
 /// The endpoints reached over plain `http`, as `(connector, host, port)`: only NetGSM's
@@ -135,6 +139,9 @@ mod tests {
                 ("mail", "oauth2.googleapis.com"),
                 ("mail", "login.microsoftonline.com"),
                 ("anthropic", "api.anthropic.com"),
+                ("sentry", "*.ingest.sentry.io"),
+                ("sentry", "*.ingest.de.sentry.io"),
+                ("sentry", "*.ingest.us.sentry.io"),
             ]
         );
         // Every provider host is on the public internet, and the table builds a client.

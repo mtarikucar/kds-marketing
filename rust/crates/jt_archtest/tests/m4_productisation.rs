@@ -282,7 +282,7 @@ const POST_M4_ADDED: [(&str, &str); 165] = [
 /// accepting a delivery the text check alone holds.
 /// Rows of the ratified baseline removed after M4: commissions left the product on 2026-11-10,
 /// and the lane-level approval with the split of Growth Studio the same day.
-const POST_M4_REMOVED: [(&str, &str); 5] = [
+const POST_M4_REMOVED: [(&str, &str); 12] = [
     ("inbox.commissions.list", "jeeta.inbox.commissions_list"),
     (
         "inbox.commissions.approve",
@@ -295,6 +295,17 @@ const POST_M4_REMOVED: [(&str, &str); 5] = [
     ),
     // The lane's approval switch (design 2026-11-10 S18, B35): each connection's own flag stays.
     ("studio.policy_set", "jeeta.studio.policy_set"),
+    // The old strategy consultation's writes (2026-12-18): the knowledge base replaced them.
+    (
+        "strategy.start_consultation",
+        "jeeta.strategy.start_consultation",
+    ),
+    ("strategy.record", "jeeta.strategy.record"),
+    ("strategy.write_section", "jeeta.strategy.write_section"),
+    ("strategy.set_hypotheses", "jeeta.strategy.set_hypotheses"),
+    ("strategy.submit", "jeeta.strategy.submit"),
+    ("strategy.approve", "jeeta.strategy.approve"),
+    ("strategy.archive", "jeeta.strategy.archive"),
 ];
 
 const POST_M4_PANEL_ONLY: [&str; 79] = [
