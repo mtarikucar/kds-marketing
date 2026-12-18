@@ -630,6 +630,9 @@ impl InboundEventRepo for FailingTenant {
     async fn count_pending(&mut self, cap: u32) -> Result<u32, AppError> {
         self.0.inbound_events().count_pending(cap).await
     }
+    async fn settle_consumed(&mut self, consumer: &str) -> Result<u64, AppError> {
+        self.0.inbound_events().settle_consumed(consumer).await
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
