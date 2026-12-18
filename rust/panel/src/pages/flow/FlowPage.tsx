@@ -30,7 +30,7 @@ import { edgeKey, graphLayout, type Point } from './layout';
 import { GROUP_COLORS, addGroup, ancestors, bounds, centroid, dissolve, groupNodeId, height, leaves, visibleId, type MapGroup } from './groups';
 import { aligned, bendIndex, emptyDoc, midOf, pathOf, readDoc, readLocal, routePoints, snap, writeLocal, type Align, type CanvasDoc } from './canvas';
 import { NewModule } from './NewModule';
-import { flowPlan, flowRoute, railRoute, type Attachment, type FlowPlan } from './flowLayout';
+import { flowPlan, flowRoutes, type Attachment, type FlowPlan } from './flowLayout';
 import { ModuleRunner } from './ModuleRecords';
 import { useFlowCopy } from './copy';
 import { TourHere, pageShown } from '@/tour/TourProvider';
@@ -341,6 +341,8 @@ export function FlowPage() {
   /** The arrangement drawn: in flow layout the plan's places, no person's groups or bends. */
   const doc = useMemo<CanvasDoc>(() => (flowMode && drawn ? { ...docRaw, pos: drawn.plan.pos, groups: [], bends: {} } : docRaw), [flowMode, drawn, docRaw]);
   const plan = flowMode ? drawn?.plan ?? null : null;
+  /** Every module link routed at once, each on its own lanes. */
+  const routes = useMemo(() => (plan && drawn ? flowRoutes(plan, drawn.edges.filter(e => !gone.has(e.from) && !gone.has(e.to)), R) : null), [plan, drawn, gone]);
   const plain = useCallback((id: string) => doc.pos[id] ?? drawn?.base[id] ?? { x: 0, y: 0 }, [doc.pos, drawn]);
   // What is on the map (not taken off it), and where a folded group's boxes are drawn: as the group's one box.
   const onMap = useMemo(() => new Set(drawn ? Object.keys(drawn.base).filter(id => !gone.has(id)) : []), [drawn, gone]);
@@ -943,14 +945,7 @@ export function FlowPage() {
       const key = `${from}>${to}`;
       const a = at(from), b = at(to);
       let pts: Point[];
-      if (plan.rails.includes(from) && plan.pos[to] && !plan.home[to]) pts = railRoute(plan.railY, b, radius(to), plan.row[to] === 0);
-      else if (plan.home[from] || plan.home[to] || plan.tray.includes(from) || plan.tray.includes(to)) pts = routePoints(a, b, [], 'straight', radius(from) + 3, radius(to) + 5);
-      else {
-        // Lines leaving one module, and lines reaching one, keep a little apart along the gaps.
-        const outs = drawn!.edges.filter(e => e.from === from && !plan.rails.includes(e.from)).map(e => e.to);
-        const lane = (outs.indexOf(to) - (outs.length - 1) / 2) * 6;
-        pts = flowRoute(a, b, plan.back.has(key), plan.backY, radius(from), lane);
-      }
+      pts = routes?.get(key) ?? routePoints(a, b, [], 'straight', radius(from) + 3, radius(to) + 5);
       const mid = midOf(pts);
       return { key, d: pathOf(pts), mx: mid.x, my: mid.y };
     }
@@ -1040,8 +1035,7 @@ export function FlowPage() {
           {plan && (() => {
             // The rail every module reads along the top, the lane what feeds back runs along, the
             // tray of what has no place in a module yet, and the ends where the work stops.
-            const railed = drawn.edges.filter(e => plan.rails.includes(e.from) && !hidden(e.to)).map(e => at(e.to).x);
-            const xs = drawn.nodes.filter(n => !hidden(n.id) && !plan.rails.includes(n.id)).map(n => at(n.id).x);
+            const railed = drawn.edges.filter(e => plan.rails.includes(e.from) && !hidden(e.to) && !plan.islandOf[e.to]).map(e => at(e.to).x);
             const trayed = plan.tray.filter(id => !hidden(id));
             const ty = Math.min(...trayed.map(id => at(id).y), Number.POSITIVE_INFINITY);
             const tx = Math.max(...trayed.map(id => at(id).x), 0);
@@ -1050,7 +1044,8 @@ export function FlowPage() {
                 const p = at(id);
                 return <path key={id} d={`M${p.x + R},${p.y} L${Math.max(p.x + R, ...railed)},${plan.railY}`} fill="none" strokeWidth={3} strokeLinecap="round" className="stroke-primary" opacity={0.35} />;
               })}
-              {xs.length > 0 && drawn.edges.some(e => plan.back.has(edgeKey(e))) && <line x1={Math.min(...xs) - 110} x2={Math.max(...xs) + 110} y1={plan.backY} y2={plan.backY} strokeWidth={1} strokeDasharray="2 6" className="stroke-border-strong" />}
+              {plan.islands.length > 1 && plan.islands.map((isl, i) => <rect key={`isl${i}`} x={isl.left} y={isl.top} width={isl.right - isl.left} height={isl.bottom - isl.top} rx={28} fillOpacity={0.035} strokeWidth={1} className="fill-foreground stroke-border" />)}
+              {plan.islands.map((isl, i) => isl.backY !== null && <line key={`back${i}`} x1={isl.left + 40} x2={isl.right - 40} y1={isl.backY} y2={isl.backY} strokeWidth={1} strokeDasharray="2 6" className="stroke-border-strong" />)}
               {trayed.length > 0 && <>
                 <rect x={-40} y={ty - 58} width={tx + 80} height={Math.max(...trayed.map(id => at(id).y)) - ty + 118} rx={20} strokeDasharray="5 5" strokeWidth={1.25} fillOpacity={0.6} className="fill-background stroke-border-strong" />
                 <Armchair x={-26} y={ty - 50} width={14} height={14} className="text-muted-foreground" aria-hidden="true" />
