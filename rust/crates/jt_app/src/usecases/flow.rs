@@ -285,13 +285,47 @@ pub const NOT_NATIVE: &[(&str, &str, &str)] = &[
     ("calls", "ads", kind::ENGAGEMENT),
 ];
 
-/// A builtin path the code itself keeps to the map: a link a person takes off stops it.
-pub const CUTTABLE_NATIVE: &[(&str, &str)] = &[("social", "ads")];
+/// The inputs a builtin module reads from whatever the map connects to it ([`arrived`]), not
+/// from one named module: any producer whose records are of the kind feeds them, and a link a
+/// person takes off stops it.
+pub const READ_BY_CONNECTION: &[(&str, &str)] = &[
+    (modules::ADS, kind::POST),
+    (modules::ADS, kind::RESULT),
+    (modules::ADS, kind::ENGAGEMENT),
+];
 
-fn cuttable(from: &WorkspaceModule, to: &WorkspaceModule) -> bool {
+fn cuttable(from: &WorkspaceModule, to: &WorkspaceModule, kind: &str) -> bool {
     !(from.blueprint.builtin && to.blueprint.builtin)
         || modules::AGENT_DRIVEN.contains(&from.blueprint.id.as_str())
-        || CUTTABLE_NATIVE.contains(&(from.blueprint.id.as_str(), to.blueprint.id.as_str()))
+        || READ_BY_CONNECTION.contains(&(to.blueprint.id.as_str(), kind))
+}
+
+/// Whether `kind` goes from installed `a` to installed `b` on the map: `a` produces it, `b`
+/// takes it, no person took the link off, and, between two builtin modules a person did not
+/// link, it is one of `b`'s own inputs and not a pair whose code passes nothing ([`NOT_NATIVE`]).
+pub(crate) fn connects(r: &Registry, a: &WorkspaceModule, b: &WorkspaceModule, kind: &str) -> bool {
+    let (from, to) = (a.blueprint.id.as_str(), b.blueprint.id.as_str());
+    if from == to
+        || !a.installed
+        || !b.installed
+        || r.is_cut(from, to)
+        || !a.blueprint.produces.iter().any(|k| k == kind)
+        || !b.blueprint.consumes.iter().any(|k| k == kind)
+    {
+        return false;
+    }
+    if !a.blueprint.builtin
+        || !b.blueprint.builtin
+        || r.is_linked(from, to)
+        || modules::AGENT_DRIVEN.contains(&from)
+    {
+        return true;
+    }
+    let own = modules::catalog()
+        .into_iter()
+        .find(|c| c.id == to)
+        .is_some_and(|c| c.consumes.iter().any(|k| k == kind));
+    own && !NOT_NATIVE.contains(&(from, to, kind))
 }
 
 /// The window [`Edge::moved`] counts, in days.
@@ -523,54 +557,24 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
         .map(|m| m.blueprint.id.as_str())
         .collect();
 
-    let own_reads: BTreeMap<String, Vec<String>> = modules::catalog()
-        .into_iter()
-        .map(|c| (c.id, c.consumes))
-        .collect();
     let mut edges = Vec::new();
     for a in &installed {
         for b in &installed {
-            if a.blueprint.id == b.blueprint.id || registry.is_cut(&a.blueprint.id, &b.blueprint.id)
-            {
-                continue;
-            }
             for k in a
                 .blueprint
                 .produces
                 .iter()
-                .filter(|k| b.blueprint.consumes.contains(k))
+                .filter(|k| connects(&registry, a, b, k))
             {
                 let linked = registry.is_linked(&a.blueprint.id, &b.blueprint.id);
-                // A kind a builtin module takes only by a person's link reaches it from that
-                // link's producer and the ones whose records go to any inbox, not from another
-                // builtin module's own work.
-                let link_only = b.blueprint.builtin
-                    && !own_reads
-                        .get(&b.blueprint.id)
-                        .is_some_and(|own| own.contains(k));
-                if link_only
-                    && a.blueprint.builtin
-                    && !linked
-                    && !modules::AGENT_DRIVEN.contains(&a.blueprint.id.as_str())
-                {
-                    continue;
-                }
-                if a.blueprint.builtin
-                    && b.blueprint.builtin
-                    && !linked
-                    && NOT_NATIVE.contains(&(
-                        a.blueprint.id.as_str(),
-                        b.blueprint.id.as_str(),
-                        k.as_str(),
-                    ))
-                {
-                    continue;
-                }
                 edges.push(Edge {
                     from: a.blueprint.id.clone(),
                     to: b.blueprint.id.clone(),
                     kind: k.clone(),
-                    native: a.blueprint.builtin && b.blueprint.builtin && !linked,
+                    native: a.blueprint.builtin
+                        && b.blueprint.builtin
+                        && !linked
+                        && !READ_BY_CONNECTION.contains(&(b.blueprint.id.as_str(), k.as_str())),
                     waiting: None,
                     moved: (!a.blueprint.builtin
                         || RECORDED.contains(&(a.blueprint.id.as_str(), k.as_str())))
@@ -582,7 +586,7 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
                     }),
                     feedback: b.blueprint.id == modules::RESULTS,
                     approval: b.blueprint.id == modules::ADS,
-                    cuttable: linked || cuttable(a, b),
+                    cuttable: linked || cuttable(a, b, k),
                 });
             }
         }
@@ -1308,6 +1312,38 @@ pub(crate) async fn recent_from(
         .collect())
 }
 
+/// What came in to installed `module_id` lately: for each of `kinds` it takes, the records its
+/// connected producers ([`connects`], whoever they are) put down at or after `since`, the newest
+/// first, at most `per_kind` of each kind (read among each producer's latest [`MAX_FLOW_PAGE`]).
+/// How a builtin module reads an input by connection rather than from a module named in code.
+pub(crate) async fn arrived(
+    repos: &mut dyn TenantRepos,
+    module_id: &str,
+    kinds: &[&str],
+    since: OffsetDateTime,
+    per_kind: usize,
+) -> Result<Vec<RecordOut>, AppError> {
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let Some(to) = r
+        .modules
+        .iter()
+        .find(|m| m.blueprint.id == module_id && m.installed)
+    else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for kind in kinds {
+        let mut got = Vec::new();
+        for from in r.modules.iter().filter(|a| connects(&r, a, to, kind)) {
+            got.extend(recent_from(repos, &from.blueprint.id, &[kind], since, per_kind).await?);
+        }
+        got.sort_by_key(|o| std::cmp::Reverse(o.created_at));
+        got.truncate(per_kind);
+        out.extend(got);
+    }
+    Ok(out)
+}
+
 /// The context a job acts in when it puts a builtin module's output down: the system.
 pub(crate) fn system_ctx(ws: jt_tenancy::WorkspaceId, now: OffsetDateTime, component: &str) -> Ctx {
     Ctx {
@@ -1592,7 +1628,15 @@ pub async fn wire(deps: &Deps, ctx: &Ctx, input: WireInput) -> Result<GraphOut, 
             }
             "flow.link_cut"
         } else {
-            if !cuttable(&r.modules[a], &r.modules[b]) {
+            let (pa, pb) = (&r.modules[a], &r.modules[b]);
+            if !cuttable(pa, pb, "")
+                && !pa
+                    .blueprint
+                    .produces
+                    .iter()
+                    .filter(|k| pb.blueprint.consumes.contains(k))
+                    .any(|k| cuttable(pa, pb, k))
+            {
                 return Err(wire_refused(
                     "builtin_path",
                     "this link is the modules' own work; remove one of them to stop it",

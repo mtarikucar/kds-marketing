@@ -107,6 +107,12 @@ pub struct ContextOut {
     /// What flows in from other modules, by kind (read with `jeeta.flow.records`, view inbox).
     pub inputs: Vec<Input>,
     pub outputs: Vec<Output>,
+    /// The format of each kind it takes and gives: the fields a record carries. Anything that
+    /// gives a kind's fields can feed it; what it gives carries its kinds' fields.
+    pub formats: Vec<super::formats::Format>,
+    /// What came in along its connections in the last [`ARRIVED_DAYS`] days, from whichever
+    /// modules feed it, at most [`ARRIVED_PER_KIND`] of each kind, newest first.
+    pub arrived: Vec<flow::RecordOut>,
     /// How to use this answer.
     pub how: &'static str,
 }
@@ -119,7 +125,9 @@ const HOW: &str = "Work this module with what is attached to it here and nothing
                    callable source is used through jeeta.flow.source_call with this module_id; \
                    another source is held by you (reach agent) or reached by Jeeta's own tools \
                    (reach connector): follow its description. Inputs wait in \
-                   jeeta.flow.records (view inbox); outputs go to the modules named.";
+                   jeeta.flow.records (view inbox); arrived holds what came in lately from \
+                   whatever the map connects; formats give the fields of each kind it takes \
+                   and gives; outputs go to the modules named.";
 
 fn reach_key(c: &Capability) -> &'static str {
     c.reach.key()
@@ -160,6 +168,11 @@ async fn working(
     Ok((m, caps))
 }
 
+/// How far back [`ContextOut::arrived`] reaches, in days.
+pub const ARRIVED_DAYS: i64 = 14;
+/// At most this many records of each kind in [`ContextOut::arrived`].
+pub const ARRIVED_PER_KIND: usize = 5;
+
 /// Everything attached to module `input.module_id` (see the module docs). Needs
 /// `workspace.read`; an agent assigned to other modules only is FORBIDDEN.
 pub async fn module_context(
@@ -186,6 +199,38 @@ pub async fn module_context(
             }),
         }
     }
+    let (formats, arrived) = {
+        let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+        let r = modules::resolve(repos.workspace().module_registry().await?)?;
+        let mut kinds: Vec<&str> = m
+            .blueprint
+            .consumes
+            .iter()
+            .chain(&m.blueprint.produces)
+            .map(String::as_str)
+            .collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        let formats = kinds
+            .iter()
+            .filter_map(|k| {
+                super::formats::of(&r, k).map(|fields| super::formats::Format {
+                    kind: (*k).to_owned(),
+                    fields,
+                })
+            })
+            .collect();
+        let takes: Vec<&str> = m.blueprint.consumes.iter().map(String::as_str).collect();
+        let arrived = flow::arrived(
+            repos.as_mut(),
+            &input.module_id,
+            &takes,
+            ctx.now - time::Duration::days(ARRIVED_DAYS),
+            ARRIVED_PER_KIND,
+        )
+        .await?;
+        (formats, arrived)
+    };
     let list_tools = input.tools.unwrap_or(true);
     let client = deps.connectors.tools();
     let mut hosts_ready = false;
@@ -239,6 +284,8 @@ pub async fn module_context(
         sources,
         inputs: node.inputs.clone(),
         outputs,
+        formats,
+        arrived,
         how: HOW,
     })
 }
