@@ -625,13 +625,13 @@ async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_i
         .unwrap();
     assert!(later.consumers.is_empty());
 
-    // Calls take the pool's leads by a path that does not check its line yet: refused, the
-    // map unchanged.
-    let e = flow::wire(&w.deps, &w.owner, wire("prospects", "calls", false, None))
+    // Two builtin modules with no path between them have no line to take off: refused, the map
+    // unchanged.
+    let e = flow::wire(&w.deps, &w.owner, wire("materials", "social", false, None))
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Validation);
-    assert_eq!(e.details["reason"], "builtin_path");
+    assert_eq!(e.details["reason"], "no_link");
     // A builtin module gives only what its own work makes.
     let e = flow::wire(
         &w.deps,
@@ -1033,9 +1033,10 @@ async fn the_builtin_paths_that_check_their_line_can_be_taken_off() {
             .unwrap_or_else(|| panic!("{from} → {to} drawn"));
         assert!(e.cuttable, "{from} → {to}");
     }
-    // The knowledge base reaches every module along its own line.
-    for e in g.edges.iter().filter(|e| e.from == "strategy") {
-        assert!(e.cuttable, "strategy → {}", e.to);
+    // Every line between Jeeta's own modules can be taken off: the knowledge base's to each
+    // module included.
+    for e in &g.edges {
+        assert!(e.cuttable, "{} → {} ({})", e.from, e.to, e.kind);
     }
     flow::wire(&w.deps, &w.owner, wire("ideas", "content", false, None))
         .await
