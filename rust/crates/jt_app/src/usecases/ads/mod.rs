@@ -748,9 +748,10 @@ pub struct ClaimInput {
 pub struct ClaimOut {
     pub campaign: AdCampaign,
     pub claim_token: String,
-    /// What the posts did lately (the module graph: advertising is fed by the posts, their
-    /// results and the engagement they drew): the last [`CLAIM_WINDOW_DAYS`] days' post and
-    /// result records, the results with the most engagement first, at most [`CLAIM_INPUTS`] each.
+    /// What came in along advertising's connections on the map lately (posts, their results and
+    /// the engagement they drew, from whichever modules are connected): the last
+    /// [`CLAIM_WINDOW_DAYS`] days' records, the results with the most engagement first, at most
+    /// [`CLAIM_INPUTS`] each.
     pub inputs: ClaimInputs,
 }
 
@@ -758,6 +759,8 @@ pub struct ClaimOut {
 pub struct ClaimInputs {
     pub posts: Vec<crate::usecases::flow::RecordOut>,
     pub results: Vec<crate::usecases::flow::RecordOut>,
+    /// The comments, messages and replies the connected modules recorded, newest first.
+    pub engagement: Vec<crate::usecases::flow::RecordOut>,
 }
 
 /// How far back a claim's inputs reach, in days.
@@ -770,22 +773,14 @@ async fn claim_inputs(
     now: OffsetDateTime,
 ) -> Result<ClaimInputs, AppError> {
     use crate::usecases::flow::{self, kind};
-    // A person took the calendar's link to ads off the map: the plan is made without them.
-    let registry = crate::usecases::modules::resolve(r.workspace().module_registry().await?)?;
-    if registry.is_cut(
-        crate::usecases::modules::SOCIAL,
-        crate::usecases::modules::ADS,
-    ) {
-        return Ok(ClaimInputs {
-            posts: vec![],
-            results: vec![],
-        });
-    }
+    use crate::usecases::modules::ADS;
+    // Whatever the map connects to advertising feeds it: the calendar, or any module whose
+    // records are posts, results or engagement. A link taken off the map feeds nothing.
     let since = now - time::Duration::days(CLAIM_WINDOW_DAYS);
-    let posts = flow::recent_from(r, "social", &[kind::POST], since, CLAIM_INPUTS).await?;
-    let mut results = flow::recent_from(
+    let posts = flow::arrived(r, ADS, &[kind::POST], since, CLAIM_INPUTS).await?;
+    let mut results = flow::arrived(
         r,
-        "social",
+        ADS,
         &[kind::RESULT],
         since,
         crate::ports::flow::MAX_FLOW_PAGE as usize,
@@ -794,7 +789,12 @@ async fn claim_inputs(
     let engagement = |o: &flow::RecordOut| o.data["metrics"]["engagements"].as_i64().unwrap_or(-1);
     results.sort_by_key(|o| std::cmp::Reverse(engagement(o)));
     results.truncate(CLAIM_INPUTS);
-    Ok(ClaimInputs { posts, results })
+    let engagement = flow::arrived(r, ADS, &[kind::ENGAGEMENT], since, CLAIM_INPUTS).await?;
+    Ok(ClaimInputs {
+        posts,
+        results,
+        engagement,
+    })
 }
 
 /// The agent connection calling: a campaign is planned by an agent, never by a person.

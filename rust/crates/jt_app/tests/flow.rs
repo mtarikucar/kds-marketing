@@ -922,3 +922,61 @@ fn wire(from: &str, to: &str, connected: bool, kind: Option<&str>) -> flow::Wire
         seat: false,
     }
 }
+
+/// Advertising reads its inputs from whatever the map connects to it, not from the calendar by
+/// name: an own module whose records are posts feeds it, its contract names the fields of each
+/// kind it takes, and taking the link off stops it.
+#[tokio::test]
+async fn a_builtin_module_reads_what_its_connections_bring_whoever_brings_it() {
+    use jt_app::usecases::flow_context::{self, ContextInput};
+    let w = world().await;
+    install(&w, "social", None).await;
+    install(&w, "ads", None).await;
+    install(&w, "reels", Some(custom("reels", &[], &["post"]))).await;
+    let ads_context = || async {
+        flow_context::module_context(
+            &w.deps,
+            &w.owner,
+            ContextInput {
+                module_id: "ads".into(),
+                tools: Some(false),
+            },
+        )
+        .await
+        .unwrap()
+    };
+
+    // The calendar's link to advertising is read by connection: a person may take it off.
+    let g = flow::graph(&w.deps, &w.owner).await.unwrap();
+    let edge = |from: &str, kind: &str| {
+        g.edges
+            .iter()
+            .find(|e| e.from == from && e.to == "ads" && e.kind == kind)
+            .cloned()
+    };
+    let calendar = edge("social", "post").expect("the calendar feeds advertising");
+    assert!(calendar.cuttable && !calendar.native, "{calendar:?}");
+    assert!(edge("reels", "post").is_some_and(|e| e.cuttable));
+
+    let mut post = emit_input("reels", "post", "reel-1");
+    post.title = "Kısa video".into();
+    post.data = Some(json!({"external_id":"reel-1"}));
+    flow::emit(&w.deps, &w.owner, post).await.unwrap();
+
+    let c = ads_context().await;
+    let titles: Vec<&str> = c.arrived.iter().map(|r| r.title.as_str()).collect();
+    assert_eq!(titles, ["Kısa video"]);
+    let post_format = c.formats.iter().find(|f| f.kind == "post").unwrap();
+    assert!(
+        post_format
+            .fields
+            .iter()
+            .any(|f| f.name == "external_id" && f.required)
+    );
+
+    // Taken off the map, the module brings advertising nothing.
+    flow::wire(&w.deps, &w.owner, wire("reels", "ads", false, None))
+        .await
+        .unwrap();
+    assert!(ads_context().await.arrived.is_empty());
+}
