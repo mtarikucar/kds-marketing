@@ -322,6 +322,14 @@ pub const CUT_STOPS: &[(&str, &str)] = &[
     // The answerer drafts replies to the comments the calendar's posts drew (the comments
     // themselves are kept).
     (modules::SOCIAL, modules::REPLIES),
+    // Paths whose only way is the consumer's own reading of what its connections bring
+    // ([`arrived`], the module's context): the pool's and advertising's leads to calls and
+    // outreach, and the replies and calls outreach and calls draw to the answerer.
+    ("prospects", "calls"),
+    (modules::ADS, "calls"),
+    (modules::ADS, "outreach"),
+    ("outreach", modules::REPLIES),
+    ("calls", modules::REPLIES),
 ];
 
 /// Whether a person took the line `from` → `to` off the map.
