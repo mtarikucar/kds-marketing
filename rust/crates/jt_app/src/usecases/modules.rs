@@ -597,6 +597,11 @@ pub fn installed_in(data: Option<&serde_json::Value>, id: &str) -> Result<bool, 
         .iter()
         .any(|m| m.installed && m.blueprint.id == id))
 }
+/// Whether a person took the line `from` → `to` off the map: a builtin module's own path that
+/// [`super::flow::CUT_STOPS`] names stops there.
+pub fn cut_in(data: Option<&serde_json::Value>, from: &str, to: &str) -> Result<bool, AppError> {
+    Ok(resolve(data.cloned())?.is_cut(from, to))
+}
 /// The Studio lanes stopped because their module is removed (S25): the organic lane with social
 /// media, the paid lane with advertising. What `StudioControl::removed` is read from.
 pub fn removed_lanes(

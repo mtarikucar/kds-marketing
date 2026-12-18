@@ -35,7 +35,18 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
     let changed = r.studio().record_measurement(m.clone()).await?;
     // What this measurement taught the planner: the arm's chance before and after it.
     let mut learned: Option<(jt_studio::ArmKey, f64, f64)> = None;
-    if changed && m.status == MeasurementStatus::Complete {
+    // Past results learn from what is connected to them: a line taken off the map stops it.
+    let measured_by = if m.binding_id.is_some() {
+        crate::usecases::modules::ADS
+    } else {
+        crate::usecases::modules::SOCIAL
+    };
+    let learns = !crate::usecases::modules::cut_in(
+        r.workspace().module_registry().await?.as_ref(),
+        measured_by,
+        crate::usecases::modules::RESULTS,
+    )?;
+    if changed && learns && m.status == MeasurementStatus::Complete {
         let after = r.studio().list_measurements().await?;
         let old = observations(&before).map_err(invalid)?;
         let new = observations(&after).map_err(invalid)?;
