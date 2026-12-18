@@ -88,6 +88,14 @@ describe('Shell', () => {
     expect(within(nav).getByRole('link', { name: /Kampanyalar/ })).toHaveAttribute('href', '/outreach');
     first.unmount();
 
+    // On the campaigns' screen only the campaigns are the current page: no other module lights up.
+    mockFetch({ 'GET /api/auth/me': permitted, 'GET /api/workspace': workspace });
+    const onCampaigns = renderAt('/outreach');
+    const campaignsNav = (await screen.findAllByRole('navigation', { name: tr.nav.label }))[0];
+    expect(await within(campaignsNav).findByRole('link', { name: /Kampanyalar/ })).toHaveAttribute('aria-current', 'page');
+    expect(within(campaignsNav).getAllByRole('link').filter(l => l.getAttribute('aria-current') === 'page')).toHaveLength(1);
+    onCampaigns.unmount();
+
     // Without the permissions the pages are not offered (the server refuses them anyway).
     mockFetch({ 'GET /api/auth/me': me, 'GET /api/workspace': workspace });
     renderAt('/');
