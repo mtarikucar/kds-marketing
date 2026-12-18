@@ -1603,6 +1603,11 @@ pub trait InboundEventRepo: Send + Sync {
         id: InboundEventId,
         at: OffsetDateTime,
     ) -> Result<bool, AppError>;
+    /// Marks processed, at the time it was consumed, every event of the workspace that
+    /// `consumer` recorded with an outcome other than `deferred` and that is not processed yet,
+    /// except a person's message it filed (`consumed`, `consumed_late`): that one waits for its
+    /// answer (`inbox::consumer::settle_answered`). Answers how many it marked.
+    async fn settle_consumed(&mut self, consumer: &str) -> Result<u64, AppError>;
     /// Masks event `id`, a Meta message's whose sender deleted it after sending it: its payload
     /// masked as a person's erasure masks one (`erasure::mask_personal`, the SQL
     /// `inbox_mask_personal`), marked `unsent: true`, and the raw body of its delivery removed

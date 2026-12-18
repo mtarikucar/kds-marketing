@@ -241,6 +241,62 @@ impl InboundEventRepo for MemTenant {
         })
     }
 
+    async fn settle_consumed(&mut self, consumer: &str) -> Result<u64, AppError> {
+        let ws = self.ws;
+        let done: Vec<(InboundEventId, OffsetDateTime)> = self
+            .state()
+            .inbox
+            .consumption
+            .iter()
+            .filter(|c| c.workspace_id == ws && c.consumer == consumer)
+            .filter_map(|c| {
+                c.outcome
+                    .as_ref()
+                    .filter(|o| o.outcome != "deferred")
+                    .map(|o| (c.event_id, o.consumed_at))
+            })
+            .collect();
+        let owed: Vec<InboundEventId> = self
+            .state()
+            .inbox
+            .consumption
+            .iter()
+            .filter(|c| c.workspace_id == ws && c.consumer == consumer)
+            .filter(|c| {
+                c.outcome
+                    .as_ref()
+                    .is_some_and(|o| o.outcome == "consumed" || o.outcome == "consumed_late")
+            })
+            .map(|c| c.event_id)
+            .collect();
+        let open: Vec<(InboundEventId, OffsetDateTime)> = done
+            .into_iter()
+            .filter(|(id, _)| {
+                self.state().inbound_events.iter().any(|s| {
+                    s.event.workspace_id == ws
+                        && s.event.id == *id
+                        && s.event.processed_at.is_none()
+                        && !(s.event.kind == jt_connector::EventKind::Message && owed.contains(id))
+                })
+            })
+            .collect();
+        let n = open.len() as u64;
+        if n > 0 {
+            self.tx.write(move |s| {
+                for (id, at) in &open {
+                    if let Some(stored) = s
+                        .inbound_events
+                        .iter_mut()
+                        .find(|s| s.event.workspace_id == ws && s.event.id == *id)
+                    {
+                        stored.event.processed_at.get_or_insert(*at);
+                    }
+                }
+            });
+        }
+        Ok(n)
+    }
+
     async fn mask_unsent(&mut self, id: InboundEventId) -> Result<bool, AppError> {
         let ws = self.ws;
         let open = self.state().inbound_events.iter().any(|s| {

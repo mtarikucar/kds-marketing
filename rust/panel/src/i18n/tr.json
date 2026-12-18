@@ -1601,7 +1601,7 @@
         "publishing": {
           "label": "İçerik yayımla",
           "title": "İçeriğinizin ulaşacağı hesapları bağlayın.",
-          "description": "Yayın yapmak istediğiniz sosyal hesabı seçin. İçeriği ve onay sürecini Büyüme Stüdyosu’nda yönetin; bağlantı durumu ve yayın izinlerini burada kontrol edin."
+          "description": "Yayın yapmak istediğiniz sosyal hesabı seçin. İçeriği ve onay sürecini Stüdyo’da yönetin; bağlantı durumu ve yayın izinlerini burada kontrol edin."
         },
         "calls": {
           "label": "Aramaları yönet",
@@ -4856,7 +4856,7 @@
       "rule": "Kurallara eklendi: “{{line}}”",
       "goal": "Hedeflere eklendi: “{{line}}”",
       "post": "Paylaşım olarak açıldı",
-      "postLink": "Paylaşımlar'da gör",
+      "postLink": "Stüdyo'da gör",
       "proposals": "Önerilere eklendi",
       "filed": "Eklendi",
       "dismissed": "Eklenmedi: {{reason}}",
@@ -5295,7 +5295,7 @@
       "ai": "Görsel yapay zekâ ile üretildi; gerçek bir sipariş değil.",
       "gone": "Bu paylaşım artık listede değil.",
       "close": "Kapat",
-      "back": "Paylaşımlar",
+      "back": "Geri",
       "changed": "Bu paylaşım bu arada değişti; son hâlini gösteriyorum.",
       "approved": "Onaylandı. {{at}} paylaşılacak.",
       "approvedNow": "Onaylandı.",
@@ -5402,7 +5402,7 @@
   },
   "postsStudio": {
     "title": "Stüdyo",
-    "back": "Paylaşımlar",
+    "back": "İçerikler",
     "where": "Konum",
     "mode": {
       "label": "Çalışma biçimi",

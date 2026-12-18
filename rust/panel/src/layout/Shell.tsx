@@ -25,7 +25,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { logout, switchWorkspace } from '@/api/auth';
 import type { MeOut } from '@/api/types';
 import { SESSION_KEY, useSession } from '@/auth/useSession';
@@ -68,6 +68,29 @@ const MODULE_ICONS: Record<string, LucideIcon> = { inbox: Inbox, ads: Target, pr
 
 type NavItem = { to: string; label: string; Icon: LucideIcon; locked?: boolean; ids?: string[] };
 
+/** Pages with no menu entry of their own, and the entry each belongs to. */
+const PAGE_OWNERS: [string, string][] = [
+  ['/team/distribution', '/users'],
+  ['/connect', '/capabilities'],
+  ['/settings/email', '/capabilities'],
+];
+
+/**
+ * Whether the menu entry `to` (holding modules `ids`) is where `pathname` belongs although it is
+ * not under it: lead distribution is the team's, the connecting and email pages the connections',
+ * a module's settings (`/modules/<id>`) the module's own entry.
+ */
+export function ownsPage(to: string, ids: string[] | undefined, pathname: string): boolean {
+  if (PAGE_OWNERS.some(([page, owner]) => owner === to && (pathname === page || pathname.startsWith(`${page}/`)))) return true;
+  const settings = /^\/modules\/([^/]+)$/.exec(pathname);
+  return !!settings && !!ids?.includes(decoded(settings[1])) && to !== pathname;
+}
+
+/** An address part decoded, or as typed when it is not valid percent-encoding (`/modules/100%`). */
+function decoded(part: string): string {
+  try { return decodeURIComponent(part); } catch { return part; }
+}
+
 /** The menu's entries; `collapsed` draws icons only (the label stays for screen readers and as a tooltip). */
 function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
   const { t, i18n } = useTranslation();
@@ -92,21 +115,31 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     { to: '/agents', label: t('nav.agents'), Icon: Bot },
   ];
   const lockedLabel = tr ? 'Kilitli: gerekli yetenek bağlı değil' : 'Locked: its capability is not connected';
-  const link = ({ to, label, Icon, locked }: NavItem) => (
-    <NavLink key={to} to={to} end={to === '/'} onClick={onNavigate} title={collapsed ? label : undefined}
-      className={({ isActive }) => cn(
-        'relative flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors md:min-h-9',
-        collapsed && 'justify-center px-0',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        isActive
-          ? 'bg-surface font-medium text-foreground shadow-xs before:absolute before:inset-y-3 before:start-0 before:w-0.5 before:bg-brand-accent'
-          : 'text-muted-foreground hover:bg-surface/70 hover:text-foreground',
-      )}>
+  const linkClass = (isActive: boolean) => cn(
+    'relative flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors md:min-h-9',
+    collapsed && 'justify-center px-0',
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+    isActive
+      ? 'bg-surface font-medium text-foreground shadow-xs before:absolute before:inset-y-3 before:start-0 before:w-0.5 before:bg-brand-accent'
+      : 'text-muted-foreground hover:bg-surface/70 hover:text-foreground',
+  );
+  const link = ({ to, label, Icon, locked, ids }: NavItem) => {
+    const body = <>
       <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span className={collapsed ? 'sr-only' : 'min-w-0 break-words [overflow-wrap:anywhere]'}>{label}</span>
       {locked && !collapsed && <Lock className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={lockedLabel} />}
-    </NavLink>
-  );
+    </>;
+    // A page with no entry of its own lights the entry it belongs to.
+    if (ownsPage(to, ids, location.pathname)) {
+      return <Link key={to} to={to} onClick={onNavigate} title={collapsed ? label : undefined} aria-current="page" className={linkClass(true)}>{body}</Link>;
+    }
+    return (
+      <NavLink key={to} to={to} end={to === '/'} onClick={onNavigate} title={collapsed ? label : undefined}
+        className={({ isActive }) => linkClass(isActive)}>
+        {body}
+      </NavLink>
+    );
+  };
   const items = (modules.data?.modules ?? []).filter(m => m.installed && !m.required && !PAGELESS_MODULES.includes(m.blueprint.id) && moduleVisibleTo(m, me)).map(m => ({
     to: modulePath(m),
     label: m.blueprint.name,
@@ -151,7 +184,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
         <span className="min-w-0 break-words">{m.blueprint.name}</span>
       </button>)}
     </div>}
-    {collapsed ? <div className="space-y-1 border-t border-border pt-3">{management.map(link)}</div> : <details className="group border-t border-border pt-3" open={management.some(item => location.pathname === item.to)}>
+    {collapsed ? <div className="space-y-1 border-t border-border pt-3">{management.map(link)}</div> : <details className="group border-t border-border pt-3" open={management.some(item => location.pathname.startsWith(item.to) || ownsPage(item.to, item.ids, location.pathname))}>
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-md px-3 text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         {tr ? 'Yönetim' : 'Manage'}<ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open:rotate-180" />
       </summary>

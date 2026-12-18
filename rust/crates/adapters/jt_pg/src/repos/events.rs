@@ -243,6 +243,24 @@ impl InboundEventRepo for PgTenantRepos {
         records.into_iter().map(EventRecord::into_event).collect()
     }
 
+    async fn settle_consumed(&mut self, consumer: &str) -> Result<u64, AppError> {
+        let ws = self.workspace_id();
+        let done = sqlx::query(
+            "update inbound_events e set processed_at = c.consumed_at \
+             from event_consumption c \
+             where e.workspace_id = $1 and e.processed_at is null \
+               and c.workspace_id = e.workspace_id and c.event_id = e.id and c.consumer = $2 \
+               and c.consumed_at is not null and c.outcome is distinct from 'deferred' \
+               and not (e.kind = 'message' and c.outcome in ('consumed', 'consumed_late'))",
+        )
+        .bind(ws.as_uuid())
+        .bind(consumer)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "settle consumed inbound events"))?;
+        Ok(done.rows_affected())
+    }
+
     async fn mark_processed(
         &mut self,
         id: InboundEventId,

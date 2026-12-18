@@ -1601,7 +1601,7 @@
         "publishing": {
           "label": "Publish content",
           "title": "Connect the accounts your content will reach.",
-          "description": "Choose a social account. Manage content and approvals in Growth Studio; check connections and publishing permissions here."
+          "description": "Choose a social account. Manage content and approvals in Studio; check connections and publishing permissions here."
         },
         "calls": {
           "label": "Manage calls",
@@ -4856,7 +4856,7 @@
       "rule": "Added to the rules: “{{line}}”",
       "goal": "Added to the goals: “{{line}}”",
       "post": "Opened as a post",
-      "postLink": "See it in Posts",
+      "postLink": "See it in Studio",
       "proposals": "Added to the suggestions",
       "filed": "Added",
       "dismissed": "Not added: {{reason}}",
@@ -5295,7 +5295,7 @@
       "ai": "The image was made with AI; it is not a real order.",
       "gone": "This post is no longer in the list.",
       "close": "Close",
-      "back": "Posts",
+      "back": "Back",
       "changed": "This post changed meanwhile; showing it as it is now.",
       "approved": "Approved. It goes out {{at}}.",
       "approvedNow": "Approved.",
@@ -5402,7 +5402,7 @@
   },
   "postsStudio": {
     "title": "Studio",
-    "back": "Posts",
+    "back": "Contents",
     "where": "You are here",
     "mode": {
       "label": "How it runs",

@@ -391,11 +391,7 @@ pub(crate) async fn principal_of_key(
         .find(membership.role_id)
         .await?
         .ok_or_else(|| AppError::internal("membership refers to a missing role"))?;
-    let permissions = key
-        .scopes
-        .intersection(&role.permissions)
-        .copied()
-        .collect();
+    let permissions = effective_scopes(key, &role.permissions);
     if key
         .last_used_at
         .is_none_or(|last| now - last >= LAST_USED_RESOLUTION)
@@ -409,6 +405,32 @@ pub(crate) async fn principal_of_key(
         issuer_role_key: role.key,
         permissions,
     })
+}
+
+/// What key `key` may do for an issuer whose role holds `held`: its scopes within the role. A key
+/// that held every permission there was when it was made (the bridges' and the team's own aside,
+/// which a connection is never given: `mcp_oauth::NOT_GRANTABLE`) was made to hold everything,
+/// so a permission added to Jeeta after it reaches it too, as the role holds it. Without this a
+/// key or a connection made before a permission existed never gets it (owner 2026-12-18: the
+/// agents connected before `flow.work` could not use the map's records).
+pub fn effective_scopes(key: &ApiKeyRow, held: &BTreeSet<Permission>) -> BTreeSet<Permission> {
+    let withheld = super::mcp_oauth::NOT_GRANTABLE;
+    let existed = |p: &Permission| p.since() <= key.created_at;
+    let everything: Vec<&Permission> = Permission::all()
+        .iter()
+        .filter(|p| existed(p) && !withheld.contains(p))
+        .collect();
+    // While Jeeta's only permissions were reading ones, holding them all said nothing more than
+    // a reader's key does.
+    let reading = [Permission::WorkspaceRead, Permission::LedgerRead];
+    let held_everything = everything.iter().any(|p| !reading.contains(p))
+        && everything.iter().all(|p| key.scopes.contains(p));
+    held.iter()
+        .copied()
+        .filter(|p| {
+            key.scopes.contains(p) || (held_everything && !existed(p) && !withheld.contains(p))
+        })
+        .collect()
 }
 
 /// The context of a call an agent makes at `now` through connection `connection_id` with the
@@ -458,6 +480,81 @@ fn invalid_key() -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn key_made(at: OffsetDateTime, scopes: &[Permission]) -> ApiKeyRow {
+        ApiKeyRow {
+            id: ApiKeyId::new_v7(),
+            workspace_id: WorkspaceId::new_v7(),
+            name: "agent".into(),
+            prefix: "jt_live_abcd".into(),
+            key_hash: String::new(),
+            scopes: scopes.iter().copied().collect(),
+            issued_by: UserId::new_v7(),
+            status: ApiKeyStatus::Active,
+            created_at: at,
+            last_used_at: None,
+            revoked_at: None,
+        }
+    }
+
+    fn existing_at(at: OffsetDateTime, withheld: bool) -> Vec<Permission> {
+        Permission::all()
+            .iter()
+            .copied()
+            .filter(|p| p.since() <= at)
+            .filter(|p| withheld || !super::super::mcp_oauth::NOT_GRANTABLE.contains(p))
+            .collect()
+    }
+
+    #[test]
+    fn a_key_made_to_hold_everything_gets_the_permissions_added_after_it() {
+        let made = time::macros::datetime!(2026-12-04 13:00 UTC);
+        let owner: BTreeSet<Permission> = Permission::all().iter().copied().collect();
+        // A connection approved on 4 December: everything a connection may hold then.
+        let connection = key_made(made, &existing_at(made, false));
+        let got = effective_scopes(&connection, &owner);
+        assert!(got.contains(&Permission::FlowWork));
+        assert!(got.contains(&Permission::DesignWork));
+        // Never what a connection is not given.
+        for p in super::super::mcp_oauth::NOT_GRANTABLE {
+            assert!(!got.contains(p), "{p:?}");
+        }
+        // A key made in the panel with every permission keeps its own, and gains the new ones.
+        let panel = key_made(made, &existing_at(made, true));
+        let got = effective_scopes(&panel, &owner);
+        assert!(got.contains(&Permission::TeamManage) && got.contains(&Permission::FlowWork));
+    }
+
+    #[test]
+    fn a_key_with_chosen_scopes_keeps_only_those_within_the_role() {
+        let made = time::macros::datetime!(2026-12-04 13:00 UTC);
+        let owner: BTreeSet<Permission> = Permission::all().iter().copied().collect();
+        let chosen = key_made(
+            made,
+            &[Permission::WorkspaceRead, Permission::ProspectsWork],
+        );
+        assert_eq!(
+            effective_scopes(&chosen, &owner),
+            BTreeSet::from([Permission::WorkspaceRead, Permission::ProspectsWork])
+        );
+        // A bridge's key stays a bridge's key.
+        let bridge = key_made(made, &[Permission::CallsBridge]);
+        assert_eq!(
+            effective_scopes(&bridge, &owner),
+            BTreeSet::from([Permission::CallsBridge])
+        );
+        // A reader's key from the days when reading was all there was stays a reader's.
+        let early = time::macros::datetime!(2026-10-22 09:00 UTC);
+        let reader = key_made(early, &[Permission::WorkspaceRead, Permission::LedgerRead]);
+        assert_eq!(
+            effective_scopes(&reader, &owner),
+            BTreeSet::from([Permission::WorkspaceRead, Permission::LedgerRead])
+        );
+        // The role still caps it: a rep's key never grows past the rep.
+        let everything = key_made(made, &existing_at(made, false));
+        let rep = jt_tenancy::SystemRole::Rep.permissions();
+        assert_eq!(effective_scopes(&everything, &rep), rep);
+    }
 
     #[test]
     fn the_plaintext_is_masked_in_debug_output() {

@@ -100,6 +100,8 @@ async fn two_concurrent_first_messages_one_person_journey() {
             .unwrap()
             .is_empty()
     );
+    // A person's messages the inbox filed still wait for their answer in `events.pending`.
+    assert_eq!(r.inbound_events().list_pending(100).await.unwrap().len(), 2);
 }
 /// A WhatsApp customer who writes without their number (a username, `from_user_id`, no `from`)
 /// is consumed on PostgreSQL too: a person by their user id with the message's sender recorded,
