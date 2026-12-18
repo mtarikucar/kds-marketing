@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flowPlan, flowRoutes } from './flowLayout';
+import { flowPlan, flowRoutes, moduleGroups } from './flowLayout';
 
 describe('the flow layout', () => {
   it('stands modules in their steps, puts the knowledge base on the rail, runs feedback back and seats what serves them', () => {
@@ -53,5 +53,20 @@ describe('the flow layout', () => {
     const plan = flowPlan(['a', 'b', 'c', 'd', 'e', 'f'], links, []);
     expect(plan.islands).toHaveLength(1);
     expect(plan.back.has('f>c')).toBe(true);
+  });
+});
+
+describe('moduleGroups', () => {
+  it('puts modules that hand records to each other together in step order, the rest apart', () => {
+    const links = [
+      { from: 'kb', to: 'a' }, { from: 'kb', to: 'b' }, { from: 'kb', to: 'c' }, { from: 'kb', to: 'x' },
+      { from: 'b', to: 'c' }, { from: 'a', to: 'b' },
+    ];
+    const groups = moduleGroups(['kb', 'c', 'b', 'a', 'x', 'lone'], links);
+    expect(groups[0]).toEqual({ island: 0, members: ['a', 'b', 'c'] });
+    expect(groups).toHaveLength(2);
+    const rest = groups.at(-1)!;
+    expect(rest.island).toBeNull();
+    expect(rest.members).toEqual(expect.arrayContaining(['kb', 'x', 'lone']));
   });
 });

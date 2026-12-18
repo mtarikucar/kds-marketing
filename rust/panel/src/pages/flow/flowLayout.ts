@@ -40,6 +40,40 @@ export interface FlowPlan {
   tray: string[];
 }
 
+/** One tone per island, the same on the map's frame and in the menu's group (static class names). */
+export const ISLAND_TONES = [
+  { frame: 'fill-sky-500 stroke-sky-500', bar: 'border-sky-500' },
+  { frame: 'fill-emerald-500 stroke-emerald-500', bar: 'border-emerald-500' },
+  { frame: 'fill-amber-500 stroke-amber-500', bar: 'border-amber-500' },
+  { frame: 'fill-violet-500 stroke-violet-500', bar: 'border-violet-500' },
+  { frame: 'fill-rose-500 stroke-rose-500', bar: 'border-rose-500' },
+] as const;
+export const islandTone = (i: number) => ISLAND_TONES[i % ISLAND_TONES.length];
+
+/**
+ * The modules in the groups the work makes (the map's islands), each group in step order; the
+ * modules in no group (nothing handed to or from them, or the rail) come last on their own.
+ */
+export function moduleGroups(modules: string[], links: FlowLink[]): { island: number | null; members: string[] }[] {
+  const plan = flowPlan(modules, links, []);
+  const byStep = (a: string, b: string) => (plan.col[a] ?? 0) - (plan.col[b] ?? 0) || (plan.row[a] ?? 0) - (plan.row[b] ?? 0);
+  const grouped = new Set<string>();
+  const out: { island: number | null; members: string[] }[] = [];
+  // Only modules really linked to each other (not just all fed by the rail) make a group.
+  const own = links.filter(l => !plan.rails.includes(l.from) && !plan.rails.includes(l.to));
+  plan.islands.forEach((isl, i) => {
+    const ms = isl.members.filter(m => modules.includes(m) && !plan.rails.includes(m));
+    for (const part of parts(ms, own)) {
+      if (part.length < 2) continue;
+      part.forEach(m => grouped.add(m));
+      out.push({ island: i, members: [...part].sort(byStep) });
+    }
+  });
+  const rest = modules.filter(m => !grouped.has(m));
+  if (rest.length) out.push({ island: null, members: rest });
+  return out;
+}
+
 export const COL = 220;
 const ROW = 170;
 const R = 32;

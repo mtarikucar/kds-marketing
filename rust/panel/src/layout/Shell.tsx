@@ -54,6 +54,9 @@ import { currentMembership } from '@/lib/roles';
 import { TourButton, TourProvider } from '@/tour/TourProvider';
 import { Brand } from './Brand';
 import { PAGELESS_MODULES, POSTS_PAGE_MODULES, useModules, modulePath, moduleReady, moduleVisibleTo } from '@/lib/modules';
+import { useFlowGraph } from '@/lib/flow';
+import { installModule } from '@/api/modules';
+import { moduleGroups, islandTone } from '@/pages/flow/flowLayout';
 
 const SIDEBAR_KEY = 'jeeta.sidebar';
 function readSidebarCollapsed(): boolean {
@@ -63,7 +66,7 @@ function readSidebarCollapsed(): boolean {
 /** The marks of the built-in modules, so the narrowed menu tells them apart; others get Layers. */
 const MODULE_ICONS: Record<string, LucideIcon> = { inbox: Inbox, ads: Target, prospects: UserSearch, outreach: Send, calls: Phone, design: DraftingCompass };
 
-type NavItem = { to: string; label: string; Icon: LucideIcon; locked?: boolean };
+type NavItem = { to: string; label: string; Icon: LucideIcon; locked?: boolean; ids?: string[] };
 
 /** The menu's entries; `collapsed` draws icons only (the label stays for screen readers and as a tooltip). */
 function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
@@ -71,6 +74,12 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   const tr = i18n.language.startsWith('tr');
   const me = useSession().data;
   const modules = useModules();
+  const graph = useFlowGraph();
+  const client = useQueryClient();
+  const add = useMutation({
+    mutationFn: (id: string) => installModule(id),
+    onSuccess: () => { void client.invalidateQueries(); },
+  });
   const location = useLocation();
   const core: NavItem[] = [
     { to: '/', label: t('nav.flow'), Icon: Workflow },
@@ -98,26 +107,50 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
       {locked && !collapsed && <Lock className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={lockedLabel} />}
     </NavLink>
   );
+  const items = (modules.data?.modules ?? []).filter(m => m.installed && !m.required && !PAGELESS_MODULES.includes(m.blueprint.id) && moduleVisibleTo(m, me)).map(m => ({
+    to: modulePath(m),
+    label: m.blueprint.name,
+    Icon: POSTS_PAGE_MODULES.includes(m.blueprint.id) ? Megaphone : (m.blueprint.builtin && MODULE_ICONS[m.blueprint.id]) || Layers,
+    locked: !moduleReady(modules.data, m.blueprint.id),
+    ids: [m.blueprint.id],
+  // Two modules on one screen are one entry: listed once, locked only when none opens.
+  })).reduce<NavItem[]>((acc, item) => {
+    const same = acc.find(i => i.to === item.to);
+    if (same) { same.locked = same.locked && item.locked; same.ids = [...(same.ids ?? []), ...(item.ids ?? [])]; }
+    else acc.push(item);
+    return acc;
+  }, []);
+  // Modules that hand records to each other stand together, in step order, as on the map.
+  const groups = (() => {
+    const g = graph.data;
+    if (!g) return [{ island: null as number | null, items }];
+    const order = moduleGroups(g.nodes.filter(n => n.installed).map(n => n.id), g.edges.map(e => ({ from: e.from, to: e.to, feedback: !!e.feedback })));
+    const placed = new Set<NavItem>();
+    const out = order.map(grp => ({ island: grp.island, items: grp.members.flatMap(id => items.filter(it => !placed.has(it) && it.ids?.includes(id) && placed.add(it))) }));
+    const rest = items.filter(it => !placed.has(it));
+    if (rest.length) out.push({ island: null, items: rest });
+    return out.filter(grp => grp.items.length > 0);
+  })();
+  // What can still be added: each with its + to add it here.
+  const addable = (modules.data?.modules ?? []).filter(m => !m.installed && !m.required && !PAGELESS_MODULES.includes(m.blueprint.id));
   return <>
     <div className="space-y-1 pt-4">{core.map(link)}</div>
     <div className="space-y-1">
       {collapsed ? <div className="mx-2 border-t border-border pt-3" /> : <p className="px-3 pb-2 pt-4 text-xs text-muted-foreground">{tr ? 'Eklenen modüller' : 'Installed modules'}</p>}
       {modules.isPending && <p className="px-3 py-2 text-xs text-muted-foreground" role="status">{t('common.loading')}</p>}
       {modules.isError && <button className="px-3 py-2 text-left text-xs text-destructive underline" onClick={() => void modules.refetch()}>{tr ? 'Modüller yüklenemedi. Yeniden dene' : 'Modules unavailable. Retry'}</button>}
-      {modules.data?.modules.filter(m => m.installed && !m.required && !PAGELESS_MODULES.includes(m.blueprint.id) && moduleVisibleTo(m, me)).map(m => ({
-        to: modulePath(m),
-        label: m.blueprint.name,
-        Icon: POSTS_PAGE_MODULES.includes(m.blueprint.id) ? Megaphone : (m.blueprint.builtin && MODULE_ICONS[m.blueprint.id]) || Layers,
-        locked: !moduleReady(modules.data, m.blueprint.id),
-      // Two modules on one screen are one entry: listed once, locked only when none opens.
-      })).reduce<NavItem[]>((items, item) => {
-        const same = items.find(i => i.to === item.to);
-        if (same) same.locked = same.locked && item.locked;
-        else items.push(item);
-        return items;
-      }, []).map(link)}
+      {groups.map((g, gi) => <div key={gi} className={cn('space-y-1', g.island !== null && 'border-s-2 ps-1', g.island !== null && islandTone(g.island).bar, gi > 0 && 'mt-2')}>{g.items.map(link)}</div>)}
       {link({ to: '/?add=module', label: tr ? 'Modül ekle' : 'Add module', Icon: Plus })}
     </div>
+    {!collapsed && addable.length > 0 && <div className="space-y-1">
+      <p className="px-3 pb-1 text-xs text-muted-foreground">{tr ? 'Ekleyebileceğin modüller' : 'Modules you can add'}</p>
+      {addable.map(m => <button key={m.blueprint.id} type="button" disabled={add.isPending} onClick={() => add.mutate(m.blueprint.id)}
+        title={m.blueprint.description}
+        className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 py-2 text-start text-sm text-muted-foreground hover:bg-surface/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:min-h-9">
+        <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 break-words">{m.blueprint.name}</span>
+      </button>)}
+    </div>}
     {collapsed ? <div className="space-y-1 border-t border-border pt-3">{management.map(link)}</div> : <details className="group border-t border-border pt-3" open={management.some(item => location.pathname === item.to)}>
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-md px-3 text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         {tr ? 'Yönetim' : 'Manage'}<ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open:rotate-180" />
