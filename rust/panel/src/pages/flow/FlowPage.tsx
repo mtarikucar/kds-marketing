@@ -296,6 +296,7 @@ export function FlowPage() {
 
   const g = graph.data;
   const gone = useMemo(() => new Set(docRaw.hidden), [docRaw.hidden]);
+  const modelReply = copy('modelReply'), modelDraft = copy('modelDraft');
   const drawn = useMemo(() => {
     if (!g) return null;
     const nodes = g.nodes.filter(n => n.installed || showAll);
@@ -312,7 +313,9 @@ export function FlowPage() {
       for (const m of s.feeds.filter(f => shown.has(f) && !seats.includes(f))) links.push({ ...base, from: srcId(s), to: m });
     }
     for (const w of wants) links.push({ ...base, maybe: true, from: wantId(w), to: w.module });
-    const workers = g.workers ?? [];
+    // A model is named by the job it does here; two jobs may run the same model.
+    const roles: Record<string, string> = { 'model:reply': modelReply, 'model:draft': modelDraft };
+    const workers = (g.workers ?? []).map(w => (w.kind === 'model' && roles[w.id] ? { ...w, name: `${roles[w.id]} · ${w.model ?? w.name}` } : w));
     for (const w of workers) {
       const seats = (w.seats ?? []).filter(f => shown.has(f));
       for (const m of seats) links.push({ ...base, seat: true, from: wkId(w), to: m });
@@ -337,7 +340,7 @@ export function FlowPage() {
     const plan: FlowPlan = flowPlan(nodes.map(n => n.id), flowLinks, attachments);
     const base0 = flowMode ? plan.pos : graphLayout(ids, [...edges, ...links], CENTER, small);
     return { nodes, edges, sources, wants, workers, links, base: base0, plan };
-  }, [g, showAll, flowMode]);
+  }, [g, showAll, flowMode, modelReply, modelDraft]);
   /** The arrangement drawn: in flow layout the plan's places, no person's groups or bends. */
   const doc = useMemo<CanvasDoc>(() => (flowMode && drawn ? { ...docRaw, pos: drawn.plan.pos, groups: [], bends: {} } : docRaw), [flowMode, drawn, docRaw]);
   const plan = flowMode ? drawn?.plan ?? null : null;
