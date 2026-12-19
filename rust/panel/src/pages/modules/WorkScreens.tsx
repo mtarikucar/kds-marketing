@@ -2,7 +2,8 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Lightbulb, Minus, BookText, Settings, Workflow } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Lightbulb, Minus, BookText, Settings, Trophy, Workflow } from 'lucide-react';
+import { getCompare, getGoal, setGoal, type Goal, type SourceRow } from '@/api/results';
 import { emitFlowRecord, getFlowRecords, type FlowRecord } from '@/api/flow';
 import { brake as brakeWrite } from '@/api/studio';
 import { Composer } from '@/pages/posts/Composer';
@@ -29,10 +30,14 @@ const TR = {
     toStudio: 'Stüdyo\'da aç',
   },
   results: {
-    title: 'Geçmiş sonuçlar', subtitle: 'Paylaşımların ve reklamların ölçülen sonuçları, her birinden öğrenilen.',
+    title: 'Geçmiş sonuçlar', subtitle: 'Hangi reklam, paylaşım ve kanalın gerçekten ne getirdiği ve her birinden öğrenilen.',
     learned: 'Öğrenilenler', empty: 'Henüz ölçülen bir sonuç yok. Paylaşımlar yayınlandıkça burada birikir.',
     up: 'öne çıktı', down: 'geriledi', same: 'yerinde kaldı', chance: 'Seçilme şansı', measured: 'Son ölçümler', noMeasured: 'Henüz ölçüm gelmedi.',
     goesTo: 'Fikir ve kampanyaya gidiyor: bir sonraki haftanın fikirleri buna göre seçilir.',
+    sources: 'Kaynaklar', days: 'gün', spent: 'Harcama', resultsCol: 'Sonuç', salesCol: 'Satış', revenue: 'Ciro', sample: 'Örnek',
+    noSources: 'Bu dönemde ölçülen kaynak yok.', untraced: 'kaynağı bilinmeyen satış', leader: 'Önde',
+    smallSample: 'Örnek az', goals: { revenue: 'Ciro', sales: 'Satış', leads: 'Form', conversations: 'Konuşma' },
+    kinds: { ad: 'Reklam', post: 'Paylaşım', channel: 'Kanal', unknown: 'Bilinmiyor' },
   },
 };
 const EN: typeof TR = {
@@ -49,6 +54,10 @@ const EN: typeof TR = {
     learned: 'Learned', empty: 'Nothing measured yet. Results gather here as posts go out.',
     up: 'rose', down: 'fell', same: 'held', chance: 'Chance of being picked', measured: 'Latest measurements', noMeasured: 'No measurement yet.',
     goesTo: 'Goes to Ideas and campaigns: next week\'s ideas are picked by it.',
+    sources: 'Sources', days: 'days', spent: 'Spend', resultsCol: 'Results', salesCol: 'Sales', revenue: 'Revenue', sample: 'Sample',
+    noSources: 'No source measured in this period.', untraced: 'sales of unknown source', leader: 'Ahead',
+    smallSample: 'Small sample', goals: { revenue: 'Revenue', sales: 'Sales', leads: 'Leads', conversations: 'Conversations' },
+    kinds: { ad: 'Ad', post: 'Post', channel: 'Channel', unknown: 'Unknown' },
   },
 };
 function useCopy() {
@@ -256,6 +265,108 @@ function LearningCard({ record }: { record: FlowRecord }) {
   );
 }
 
+function money(minor: number | undefined, currency: string | undefined, language: string): string {
+  if (minor == null) return '—';
+  try {
+    return new Intl.NumberFormat(language, { style: 'currency', currency: currency || 'TRY', maximumFractionDigits: 0 }).format(minor / 100);
+  } catch {
+    return String(Math.round(minor / 100));
+  }
+}
+
+const WINDOWS = [7, 30, 90] as const;
+
+/** Every source side by side by what it brought, measured by the workspace's goal. */
+function SourcesCompare() {
+  const copy = useCopy();
+  const { i18n } = useTranslation();
+  const workspaceId = useSession().data?.current_workspace;
+  const client = useQueryClient();
+  const canWork = useCanWork();
+  const [days, setDays] = useState<number | undefined>(undefined);
+  const goal = useQuery({ queryKey: ['results-goal', workspaceId], queryFn: getGoal, enabled: !!workspaceId });
+  const compare = useQuery({ queryKey: ['results-compare', workspaceId, days], queryFn: () => getCompare(days), enabled: !!workspaceId, refetchInterval: 60_000 });
+  const change = useMutation({
+    mutationFn: (g: Goal) => setGoal({ goal: g }),
+    onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: ['results-goal', workspaceId] }), client.invalidateQueries({ queryKey: ['results-compare', workspaceId] })]),
+  });
+  const c = compare.data;
+  const current = goal.data?.goal ?? c?.goal;
+  const top = Math.max(1, ...(c?.sources ?? []).map((r) => r.value));
+  const window = days ?? goal.data?.window_days ?? 30;
+  const row = (r: SourceRow) => {
+    const leader = c?.leader === r.source;
+    return (
+      <tr key={r.source} className={cn('border-t border-border align-top', leader && 'bg-success-subtle/40')}>
+        <td className="py-2 pr-3">
+          <div className="flex items-center gap-2">
+            {leader && <Trophy aria-label={copy.results.leader} className="h-4 w-4 shrink-0 text-success" />}
+            <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium">{copy.results.kinds[r.kind] ?? r.kind}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{r.label || r.source}</span>
+          </div>
+          <div className="mt-1 h-1.5 w-full rounded-full bg-surface-muted"><div className={cn('h-1.5 rounded-full', r.enough ? 'bg-primary' : 'bg-muted-foreground/40')} style={{ width: `${Math.round((r.value / top) * 100)}%` }} /></div>
+        </td>
+        <td className="py-2 pr-3 text-right tabular-nums">{money(r.spent_minor, r.currency, i18n.language)}</td>
+        <td className="py-2 pr-3 text-right tabular-nums">{r.results ?? '—'}</td>
+        <td className="py-2 pr-3 text-right tabular-nums">{r.sales}</td>
+        <td className="py-2 pr-3 text-right tabular-nums">{money(r.revenue_minor, r.currency, i18n.language)}</td>
+        <td className="py-2 text-right tabular-nums">
+          <span className={cn('rounded-full px-2 py-0.5 text-xs', r.enough ? 'bg-success-subtle text-success' : 'bg-surface-muted text-muted-foreground')} title={r.enough ? undefined : copy.results.smallSample}>
+            {r.sample}/{c?.min_sample}
+          </span>
+        </td>
+      </tr>
+    );
+  };
+  return (
+    <section aria-labelledby="results-sources" className="mb-6 min-w-0 rounded-2xl border border-border bg-surface p-4">
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <h2 id="results-sources" className="text-sm font-semibold">{copy.results.sources}</h2>
+        <div role="radiogroup" aria-label={copy.results.sources} className="flex flex-wrap gap-1">
+          {(goal.data?.goals ?? (['revenue', 'sales', 'leads', 'conversations'] as Goal[])).map((g) => (
+            <button key={g} type="button" role="radio" aria-checked={current === g} disabled={!canWork || change.isPending}
+              onClick={() => current !== g && change.mutate(g)}
+              className={cn('rounded-full px-3 py-1 text-xs font-medium', current === g ? 'bg-primary text-primary-foreground' : 'bg-surface-muted text-muted-foreground hover:text-foreground')}>
+              {copy.results.goals[g]}
+            </button>
+          ))}
+        </div>
+        <div className="ml-auto flex gap-1">
+          {WINDOWS.map((d) => (
+            <button key={d} type="button" aria-pressed={window === d} onClick={() => setDays(d)}
+              className={cn('rounded px-2 py-0.5 text-xs', window === d ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground')}>
+              {d} {copy.results.days}
+            </button>
+          ))}
+        </div>
+      </div>
+      <ErrorCallout error={change.error} />
+      <QueryState query={compare}>
+        {!c || c.sources.length === 0 ? <p className="text-sm text-muted-foreground">{copy.results.noSources}</p> : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] text-sm">
+                <thead>
+                  <tr className="text-xs text-muted-foreground">
+                    <th className="pb-2 text-left font-medium" />
+                    <th className="pb-2 pr-3 text-right font-medium">{copy.results.spent}</th>
+                    <th className="pb-2 pr-3 text-right font-medium">{copy.results.resultsCol}</th>
+                    <th className="pb-2 pr-3 text-right font-medium">{copy.results.salesCol}</th>
+                    <th className="pb-2 pr-3 text-right font-medium">{copy.results.revenue}</th>
+                    <th className="pb-2 text-right font-medium">{copy.results.sample}</th>
+                  </tr>
+                </thead>
+                <tbody>{c.sources.map(row)}</tbody>
+              </table>
+            </div>
+            {c.totals.untraced_sales > 0 && <p className="mt-2 text-xs text-muted-foreground">{c.totals.untraced_sales} {copy.results.untraced}</p>}
+          </>
+        )}
+      </QueryState>
+    </section>
+  );
+}
+
 export function ResultsScreen() {
   const copy = useCopy();
   const { i18n } = useTranslation();
@@ -270,6 +381,7 @@ export function ResultsScreen() {
   }, { up: 0, down: 0, same: 0 });
   return (
     <Frame id="results" fallback={copy.results}>
+      <SourcesCompare />
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <section aria-labelledby="results-learned" className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center gap-3">

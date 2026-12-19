@@ -1843,6 +1843,27 @@ kullanır (konu türü ve kimliğiyle).
 | `approvals.answer` | `POST /api/approvals/{approval_id}/answer`, `jeeta_approvals_answer` | Cevabı bir kez yazar: `approved`, `changes`, `rejected`; `member` yalnızca kişidir |
 | `approvals.list` | `GET /api/approvals`, `jeeta_approvals_list` | Bir konunun onayları |
 
+## Geçmiş sonuçlar modülü (2026-12-19)
+
+`usecases::results`, migrasyon `0079_results`. Modül, bağlantılarının getirdiği `result` (reklamın günlük
+harcaması, gösterim, tıklama, platformun kendi sonuç sayısı; paylaşımın ölçümü) ve `sale` (müşterinin
+nereden geldiğiyle, `first_touch`) kayıtlarını kaynak başına yan yana koyar. Kaynak: `ad:<id>`,
+`post:<id>`, `channel:<ad>` ya da `unknown`. Kod içinde modül adı yok: dışarıdan bağlanan bir modülün
+sonuç ve satış kayıtları da aynı karşılaştırmaya girer.
+
+Kural araçtadır: lider yalnızca hedefin örneğine (`min_sample`) ulaşan, harcaması olan en az iki kaynak
+arasından seçilir; örneği az bir kaynak için öğrenme yazılmaz (`small_sample`). Öğrenilen `learning`
+kaydı olarak Fikir ve kampanyaya akar. Gelen kutusu → Geçmiş sonuçlar çizgisi (satışlar) haritada
+kesilebilir.
+
+| Kullanım | Panel ve MCP | Ne yapar |
+|---|---|---|
+| `results.goal_get` | `GET /api/results/goal`, `jeeta_results_goal_get` | Hedef (ciro, satış, form, konuşma), en az örnek, gün |
+| `results.goal_set` | `PUT /api/results/goal`, `jeeta_results_goal_set` | Hedefi değiştirir; verilmeyen aynı kalır |
+| `results.pending` | `GET /api/results/pending`, `jeeta_results_pending` | Bekleyen sonuç/satış kayıtları ve son öğrenme zamanı |
+| `results.compare` | `GET /api/results/compare`, `jeeta_results_compare` | Kaynaklar yan yana, toplamlar, lider ya da neden lider yok |
+| `results.insight_write` | `POST /api/results/insights`, `jeeta_results_insight_write` | Öğrenileni yazar; `small_sample`, `unknown_source` reddi |
+
 ## Modül grafiği: akış (2026-12-11)
 
 Jeeta modüllerden oluşan bir grafiktir: her modül başka modüllerin ürettiğini alır, işler ve

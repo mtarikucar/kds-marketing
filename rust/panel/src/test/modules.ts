@@ -34,4 +34,9 @@ export const resultsRoutes = {
     modules: [...legacyModules.modules, { ...legacyModules.modules[0], blueprint: { ...legacyModules.modules[0].blueprint, id: 'results', name: 'Geçmiş sonuçlar' } }],
   } satisfies ModulesOut,
   'GET /api/flow/modules/results/records': { module_id: 'results', view: 'produced', records: [] },
+  'GET /api/results/goal': { goal: 'sales', min_sample: 20, window_days: 30, set: false, goals: ['revenue', 'sales', 'leads', 'conversations'] },
+  'GET /api/results/compare': {
+    goal: 'sales', min_sample: 20, window_days: 30, since: '2026-11-19T00:00:00Z', sources: [],
+    totals: { spent_minor: 0, results: 0, sales: 0, revenue_minor: 0, untraced_sales: 0 }, leader: null, no_leader: 'nothing_to_compare', records: 0,
+  },
 };

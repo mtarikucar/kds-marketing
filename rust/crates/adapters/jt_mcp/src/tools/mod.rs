@@ -26,6 +26,7 @@ mod outreach;
 mod projects;
 mod prospects;
 mod research;
+mod results;
 mod roles;
 mod sales;
 mod social;
@@ -79,6 +80,7 @@ pub(crate) fn definitions() -> Vec<ToolDef> {
         research::definitions(),
         design::definitions(),
         sales::definitions(),
+        results::definitions(),
         flow::definitions(),
         distribution::definitions(),
         outreach::definitions(),

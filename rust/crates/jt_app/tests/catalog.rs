@@ -530,6 +530,11 @@ fn catalog_is_the_release_table() {
         ("approvals.ask", Some("jeeta_approvals_ask"), Some(("POST", "/api/approvals")), false, Risk::Write),
         ("approvals.answer", Some("jeeta_approvals_answer"), Some(("POST", "/api/approvals/{approval_id}/answer")), false, Risk::Write),
         ("approvals.list", Some("jeeta_approvals_list"), Some(("GET", "/api/approvals")), false, Risk::Read),
+        ("results.goal_get", Some("jeeta_results_goal_get"), Some(("GET", "/api/results/goal")), false, Risk::Read),
+        ("results.goal_set", Some("jeeta_results_goal_set"), Some(("PUT", "/api/results/goal")), false, Risk::Write),
+        ("results.pending", Some("jeeta_results_pending"), Some(("GET", "/api/results/pending")), false, Risk::Read),
+        ("results.compare", Some("jeeta_results_compare"), Some(("GET", "/api/results/compare")), false, Risk::Read),
+        ("results.insight_write", Some("jeeta_results_insight_write"), Some(("POST", "/api/results/insights")), false, Risk::Write),
         ("flow.graph", Some("jeeta_flow_graph"), Some(("GET", "/api/flow")), false, Risk::Read),
         ("flow.records", Some("jeeta_flow_records"), Some(("GET", "/api/flow/modules/{module_id}/records")), false, Risk::Read),
         ("flow.emit", Some("jeeta_flow_emit"), Some(("POST", "/api/flow/records")), false, Risk::Write),
@@ -581,7 +586,7 @@ fn catalog_is_the_release_table() {
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 387);
+    assert_eq!(CATALOG.len(), 392);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "social.version_schedule" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }

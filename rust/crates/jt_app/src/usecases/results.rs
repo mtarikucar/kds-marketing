@@ -1,0 +1,576 @@
+//! The past-results module (`results.*`, migration `0079_results`): which ad, post or channel
+//! really brings what the workspace wants, and what is learned from it.
+//!
+//! The module reads what its connections bring, never a module named in code
+//! (`flow::arrived`): `result` records (an ad's spend, reach, clicks and the platform's own
+//! count of results, per finished day; a post's measurements) and `sale` records (a sale with
+//! where its customer came from, `first_touch`). [`compare`] puts them side by side per source
+//! over the workspace's window and measures each by the workspace's goal ([`goal_set`]):
+//! revenue, sales, leads or conversations.
+//!
+//! The rule lives here, not in an agent's instructions: a source is called better than another
+//! only on enough results. [`compare`] names a leader only among sources that each reached the
+//! goal's sample, and [`insight_write`] refuses an insight that names a source below it
+//! (`small_sample`). An insight flows on as a `learning` record (Fikir ve kampanya weighs its
+//! ideas by it).
+//!
+//! Everything needs `flow.work`: the module's worker, whoever sits in it, reads, sets the goal
+//! and writes what it learned.
+
+use std::collections::BTreeMap;
+
+use jt_tenancy::Permission;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use time::{Duration, OffsetDateTime};
+
+use super::flow::{self, RecordOut, kind};
+use super::{Deps, invalid, ledger_entry};
+use crate::ctx::Ctx;
+use crate::error::AppError;
+use crate::ports::TenantRepos;
+use crate::ports::flow::MAX_FLOW_PAGE;
+use crate::ports::results::GoalRow;
+use crate::usecases::modules::RESULTS;
+
+/// What a workspace may measure its sources by.
+pub const GOALS: &[&str] = &["revenue", "sales", "leads", "conversations"];
+/// The goal of a workspace that set none.
+pub const DEFAULT_GOAL: &str = "sales";
+/// The sample of a workspace that set none.
+pub const DEFAULT_MIN_SAMPLE: u32 = 20;
+/// The window of a workspace that set none, in days.
+pub const DEFAULT_WINDOW_DAYS: u32 = 30;
+/// The most sources one comparison lists.
+pub const MAX_SOURCES: usize = 50;
+
+fn refused(reason: &str, message: &str, details: Value) -> AppError {
+    let mut d = json!({ "reason": reason });
+    if let (Some(d), Value::Object(more)) = (d.as_object_mut(), details) {
+        d.extend(more);
+    }
+    AppError::conflict_with(message, d)
+}
+
+/// The workspace's goal.
+#[derive(Clone, Debug, Serialize)]
+pub struct GoalOut {
+    pub goal: String,
+    pub min_sample: u32,
+    pub window_days: u32,
+    /// Whether the workspace set it (otherwise these are the defaults).
+    pub set: bool,
+    /// The goals it may choose from.
+    pub goals: Vec<&'static str>,
+}
+
+async fn goal_of(repos: &mut dyn TenantRepos) -> Result<(GoalRow, bool), AppError> {
+    Ok(match repos.results().goal().await? {
+        Some(g) => (g, true),
+        None => (
+            GoalRow {
+                goal: DEFAULT_GOAL.into(),
+                min_sample: DEFAULT_MIN_SAMPLE,
+                window_days: DEFAULT_WINDOW_DAYS,
+                updated_at: OffsetDateTime::UNIX_EPOCH,
+            },
+            false,
+        ),
+    })
+}
+
+fn goal_out(g: GoalRow, set: bool) -> GoalOut {
+    GoalOut {
+        goal: g.goal,
+        min_sample: g.min_sample,
+        window_days: g.window_days,
+        set,
+        goals: GOALS.to_vec(),
+    }
+}
+
+/// The workspace's goal, or the defaults before it set one.
+pub async fn goal_get(deps: &Deps, ctx: &Ctx) -> Result<GoalOut, AppError> {
+    ctx.require(Permission::FlowWork)?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let (g, set) = goal_of(repos.as_mut()).await?;
+    Ok(goal_out(g, set))
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoalSetInput {
+    /// `revenue`, `sales`, `leads` or `conversations`; unchanged when left out.
+    #[serde(default)]
+    pub goal: Option<String>,
+    /// Results a source needs before it may be called better: 3 to 1000.
+    #[serde(default)]
+    pub min_sample: Option<u32>,
+    /// Days compared: 7 to 180.
+    #[serde(default)]
+    pub window_days: Option<u32>,
+}
+
+/// Sets what the workspace measures its sources by; what is left out stays as it was.
+pub async fn goal_set(deps: &Deps, ctx: &Ctx, input: GoalSetInput) -> Result<GoalOut, AppError> {
+    ctx.require(Permission::FlowWork)?;
+    if let Some(g) = &input.goal
+        && !GOALS.contains(&g.as_str())
+    {
+        return Err(invalid("goal", "revenue, sales, leads or conversations"));
+    }
+    if input.min_sample.is_some_and(|n| !(3..=1000).contains(&n)) {
+        return Err(invalid("min_sample", "3 to 1000"));
+    }
+    if input.window_days.is_some_and(|n| !(7..=180).contains(&n)) {
+        return Err(invalid("window_days", "7 to 180"));
+    }
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let (mut g, _) = goal_of(repos.as_mut()).await?;
+    if let Some(v) = input.goal {
+        g.goal = v;
+    }
+    if let Some(v) = input.min_sample {
+        g.min_sample = v;
+    }
+    if let Some(v) = input.window_days {
+        g.window_days = v;
+    }
+    g.updated_at = ctx.now;
+    repos.results().save_goal(&g).await?;
+    repos
+        .ledger()
+        .append(ledger_entry(
+            ctx,
+            "results.goal.set",
+            "workspace",
+            ctx.workspace_id,
+            json!({ "goal": g.goal, "min_sample": g.min_sample, "window_days": g.window_days }),
+        )?)
+        .await?;
+    repos.commit().await?;
+    Ok(goal_out(g, true))
+}
+
+/// One source compared: an ad, a post, a channel or the sales whose source is not known.
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct SourceRow {
+    /// `ad:<platform id>`, `post:<id>`, `channel:<name>` or `unknown`.
+    pub source: String,
+    /// `ad`, `post`, `channel` or `unknown`.
+    pub kind: String,
+    /// What it is called, as its records named it.
+    pub label: String,
+    /// The module (or outside producer) whose records measured it.
+    pub measured_by: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spent_minor: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub impressions: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clicks: Option<i64>,
+    /// The platform's own count of results (conversations started, leads: what the campaign
+    /// was built for).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub results: Option<i64>,
+    /// Sales traced to it (their first touch).
+    pub sales: i64,
+    /// What those sales brought, in the currency's smallest unit.
+    pub revenue_minor: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    /// The goal's count for it: sales for revenue and sales, platform results for leads and
+    /// conversations.
+    pub sample: i64,
+    /// Whether the sample reached the workspace's minimum.
+    pub enough: bool,
+    /// The goal's value: revenue, sales or results.
+    pub value: i64,
+    /// The goal's value per 100 of spend (in the smallest unit), when something was spent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value_per_100_spent: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Totals {
+    pub spent_minor: i64,
+    pub results: i64,
+    pub sales: i64,
+    pub revenue_minor: i64,
+    /// Sales whose source is not known.
+    pub untraced_sales: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CompareOut {
+    pub goal: String,
+    pub min_sample: u32,
+    pub window_days: u32,
+    #[serde(with = "time::serde::rfc3339")]
+    pub since: OffsetDateTime,
+    /// The sources, the most valuable first.
+    pub sources: Vec<SourceRow>,
+    pub totals: Totals,
+    /// The source that brings the most of the goal per spend, among paid sources that each
+    /// reached the sample; none while fewer than two did.
+    pub leader: Option<String>,
+    /// Why there is no leader: `small_sample` or `nothing_to_compare`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_leader: Option<String>,
+    /// How many records it was read from.
+    pub records: usize,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompareInput {
+    /// Days compared: 7 to 180; the workspace's window when left out.
+    #[serde(default)]
+    pub window_days: Option<u32>,
+}
+
+fn num(v: &Value, key: &str) -> Option<i64> {
+    v.get(key).and_then(Value::as_i64)
+}
+fn txt<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+fn add(slot: &mut Option<i64>, v: Option<i64>) {
+    if let Some(v) = v {
+        *slot = Some(slot.unwrap_or(0) + v);
+    }
+}
+
+/// A result record's source, kind and label.
+fn result_source(r: &RecordOut) -> Option<(String, &'static str, String)> {
+    let d = &r.data;
+    // A campaign's whole total repeats its ads' days: only the days count.
+    if txt(d, "scope") == Some("campaign") {
+        return None;
+    }
+    let label = r
+        .title
+        .rsplit_once(" · ")
+        .map_or(r.title.as_str(), |(head, _)| head)
+        .to_owned();
+    if let Some(ad) = txt(d, "ad_id") {
+        return Some((format!("ad:{ad}"), "ad", label));
+    }
+    txt(d, "publication_id")
+        .or_else(|| txt(d, "post_id"))
+        .map(|p| (format!("post:{p}"), "post", label))
+}
+
+/// A sale record's source, kind and label (its first touch).
+fn sale_source(r: &RecordOut) -> (String, &'static str, String) {
+    let Some(t) = r.data.get("first_touch").filter(|t| t.is_object()) else {
+        return ("unknown".into(), "unknown", String::new());
+    };
+    let label = txt(t, "headline").unwrap_or_default().to_owned();
+    if let Some(ad) = txt(t, "ad_id") {
+        return (format!("ad:{ad}"), "ad", label);
+    }
+    if let Some(p) = txt(t, "post_id") {
+        return (format!("post:{p}"), "post", label);
+    }
+    match txt(t, "channel") {
+        Some(c) => (format!("channel:{c}"), "channel", c.to_owned()),
+        None => ("unknown".into(), "unknown", String::new()),
+    }
+}
+
+fn row<'a>(
+    rows: &'a mut BTreeMap<String, SourceRow>,
+    (source, kind, label): (String, &'static str, String),
+    producer: &str,
+) -> &'a mut SourceRow {
+    let r = rows.entry(source.clone()).or_insert_with(|| SourceRow {
+        source,
+        kind: kind.into(),
+        ..SourceRow::default()
+    });
+    if r.label.is_empty() && !label.is_empty() {
+        r.label = label;
+    }
+    if !r.measured_by.iter().any(|p| p == producer) {
+        r.measured_by.push(producer.to_owned());
+    }
+    r
+}
+
+/// Puts `records` side by side per source and measures each by `goal`.
+pub fn tally(records: &[RecordOut], goal: &GoalRow) -> (Vec<SourceRow>, Totals) {
+    let mut rows: BTreeMap<String, SourceRow> = BTreeMap::new();
+    let mut totals = Totals::default();
+    for r in records {
+        match r.kind.as_str() {
+            kind::RESULT => {
+                let Some(src) = result_source(r) else {
+                    continue;
+                };
+                let m = r.data.get("metrics").cloned().unwrap_or(Value::Null);
+                let row = row(&mut rows, src, &r.producer);
+                add(&mut row.spent_minor, num(&m, "spent_minor"));
+                add(
+                    &mut row.impressions,
+                    num(&m, "impressions").or(num(&m, "reach")),
+                );
+                add(&mut row.clicks, num(&m, "clicks"));
+                add(&mut row.results, num(&m, "results"));
+                if row.currency.is_none() {
+                    row.currency = txt(&m, "currency").map(str::to_owned);
+                }
+                totals.spent_minor += num(&m, "spent_minor").unwrap_or(0);
+                totals.results += num(&m, "results").unwrap_or(0);
+            }
+            kind::SALE => {
+                let src = sale_source(r);
+                let unknown = src.1 == "unknown";
+                let amount = num(&r.data, "amount_minor").unwrap_or(0);
+                let currency = txt(&r.data, "currency").map(str::to_owned);
+                let row = row(&mut rows, src, &r.producer);
+                row.sales += 1;
+                totals.sales += 1;
+                if unknown {
+                    totals.untraced_sales += 1;
+                }
+                // A sale in another currency than the source's counts as a sale, not as money.
+                if row.currency.is_none() {
+                    row.currency.clone_from(&currency);
+                }
+                if currency == row.currency {
+                    row.revenue_minor += amount;
+                    totals.revenue_minor += amount;
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out: Vec<SourceRow> = rows
+        .into_values()
+        .map(|mut r| {
+            let results = r.results.unwrap_or(0);
+            (r.sample, r.value) = match goal.goal.as_str() {
+                "revenue" => (r.sales, r.revenue_minor),
+                "leads" | "conversations" => (results, results),
+                _ => (r.sales, r.sales),
+            };
+            r.enough = r.sample >= i64::from(goal.min_sample);
+            r.value_per_100_spent = r
+                .spent_minor
+                .filter(|s| *s > 0)
+                .map(|s| (r.value as f64 * 100.0 / s as f64 * 1000.0).round() / 1000.0);
+            r
+        })
+        .collect();
+    out.sort_by(|a, b| b.value.cmp(&a.value).then(a.source.cmp(&b.source)));
+    out.truncate(MAX_SOURCES);
+    (out, totals)
+}
+
+/// The leader among `rows`: the most of the goal per spend among paid sources that each
+/// reached the sample, once at least two did.
+pub fn leader(rows: &[SourceRow]) -> (Option<String>, Option<String>) {
+    let paid: Vec<&SourceRow> = rows
+        .iter()
+        .filter(|r| r.value_per_100_spent.is_some())
+        .collect();
+    if paid.len() < 2 {
+        return (None, Some("nothing_to_compare".into()));
+    }
+    let enough: Vec<&SourceRow> = paid.into_iter().filter(|r| r.enough).collect();
+    if enough.len() < 2 {
+        return (None, Some("small_sample".into()));
+    }
+    let best = enough
+        .iter()
+        .max_by(|a, b| {
+            a.value_per_100_spent
+                .partial_cmp(&b.value_per_100_spent)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|r| r.source.clone());
+    (best, None)
+}
+
+async fn compare_in(
+    repos: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    window_days: Option<u32>,
+) -> Result<CompareOut, AppError> {
+    if window_days.is_some_and(|n| !(7..=180).contains(&n)) {
+        return Err(invalid("window_days", "7 to 180"));
+    }
+    let (g, _) = goal_of(repos).await?;
+    let days = window_days.unwrap_or(g.window_days);
+    let since = ctx.now - Duration::days(i64::from(days));
+    let records = flow::arrived(
+        repos,
+        RESULTS,
+        &[kind::RESULT, kind::SALE],
+        since,
+        MAX_FLOW_PAGE as usize,
+    )
+    .await?;
+    let (sources, totals) = tally(&records, &g);
+    let (leader, no_leader) = leader(&sources);
+    Ok(CompareOut {
+        goal: g.goal,
+        min_sample: g.min_sample,
+        window_days: days,
+        since,
+        sources,
+        totals,
+        leader,
+        no_leader,
+        records: records.len(),
+    })
+}
+
+/// The sources side by side over the window, measured by the workspace's goal.
+pub async fn compare(deps: &Deps, ctx: &Ctx, input: CompareInput) -> Result<CompareOut, AppError> {
+    ctx.require(Permission::FlowWork)?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    compare_in(repos.as_mut(), ctx, input.window_days).await
+}
+
+/// What waits for the module.
+#[derive(Clone, Debug, Serialize)]
+pub struct PendingOut {
+    /// Records that came in and no one here marked yet, by kind.
+    pub waiting: BTreeMap<String, usize>,
+    /// When the module last wrote what it learned.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_insight_at: Option<OffsetDateTime>,
+    pub goal: GoalOut,
+}
+
+/// What came in since the module's worker last marked it, and when it last learned something.
+pub async fn pending(deps: &Deps, ctx: &Ctx) -> Result<PendingOut, AppError> {
+    ctx.require(Permission::FlowWork)?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut waiting = BTreeMap::new();
+    for r in flow::waiting_for(repos.as_mut(), RESULTS, MAX_FLOW_PAGE).await? {
+        *waiting.entry(r.kind).or_insert(0) += 1;
+    }
+    let last = flow::recent_from(
+        repos.as_mut(),
+        RESULTS,
+        &[kind::LEARNING],
+        OffsetDateTime::UNIX_EPOCH,
+        1,
+    )
+    .await?;
+    let (g, set) = goal_of(repos.as_mut()).await?;
+    Ok(PendingOut {
+        waiting,
+        last_insight_at: last.first().map(|r| r.created_at),
+        goal: goal_out(g, set),
+    })
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InsightInput {
+    /// What was learned, in a sentence: 10 to 500 characters.
+    pub statement: String,
+    /// The sources it is about, as [`compare`] names them: 1 to 5.
+    pub sources: Vec<String>,
+    /// Days compared: 7 to 180; the workspace's window when left out.
+    #[serde(default)]
+    pub window_days: Option<u32>,
+    /// The caller's key for this insight: the same key answers the same insight.
+    pub request_key: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct InsightOut {
+    pub statement: String,
+    pub goal: String,
+    pub window_days: u32,
+    /// The named sources as they stand now.
+    pub sources: Vec<SourceRow>,
+}
+
+/// Writes what was learned about `sources` as a `learning` record, measured now. Refuses a
+/// source the window does not hold (`unknown_source`) and one whose sample is below the
+/// workspace's minimum (`small_sample`): a source is not called better on a few results.
+pub async fn insight_write(
+    deps: &Deps,
+    ctx: &Ctx,
+    input: InsightInput,
+) -> Result<InsightOut, AppError> {
+    ctx.require(Permission::FlowWork)?;
+    let statement = input.statement.trim().to_owned();
+    if !(10..=500).contains(&statement.chars().count()) {
+        return Err(invalid("statement", "10 to 500 characters"));
+    }
+    if input.sources.is_empty() || input.sources.len() > 5 {
+        return Err(invalid("sources", "1 to 5 sources"));
+    }
+    if !(1..=200).contains(&input.request_key.chars().count()) {
+        return Err(invalid("request_key", "1 to 200 characters"));
+    }
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let c = compare_in(repos.as_mut(), ctx, input.window_days).await?;
+    let mut named = Vec::new();
+    for s in &input.sources {
+        let Some(row) = c.sources.iter().find(|r| &r.source == s) else {
+            return Err(refused(
+                "unknown_source",
+                "the window holds no such source",
+                json!({ "source": s }),
+            ));
+        };
+        if !row.enough {
+            return Err(refused(
+                "small_sample",
+                "too few results to learn from this source yet",
+                json!({ "source": s, "sample": row.sample, "min_sample": c.min_sample }),
+            ));
+        }
+        if !named.iter().any(|r: &SourceRow| &r.source == s) {
+            named.push(row.clone());
+        }
+    }
+    let channel = match named[0].kind.as_str() {
+        "ad" => "ads".to_owned(),
+        "channel" => named[0].label.clone(),
+        other => other.to_owned(),
+    };
+    flow::put_builtin(
+        repos.as_mut(),
+        ctx,
+        RESULTS,
+        kind::LEARNING,
+        &format!("insight:{}", input.request_key),
+        &statement,
+        &format!("{} · {} gün", c.goal, c.window_days),
+        Some("/results".into()),
+        json!({
+            "channel": channel,
+            "metrics": { "goal": c.goal, "window_days": c.window_days, "sources": named },
+            "statement": statement,
+            "sources": input.sources,
+            "min_sample": c.min_sample,
+        }),
+    )
+    .await?;
+    repos
+        .ledger()
+        .append(ledger_entry(
+            ctx,
+            "results.insight.written",
+            "workspace",
+            ctx.workspace_id,
+            json!({ "sources": input.sources, "goal": c.goal, "window_days": c.window_days }),
+        )?)
+        .await?;
+    repos.commit().await?;
+    Ok(InsightOut {
+        statement,
+        goal: c.goal,
+        window_days: c.window_days,
+        sources: named,
+    })
+}

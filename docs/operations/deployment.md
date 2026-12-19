@@ -483,6 +483,27 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: past results 0079 (going back to the release before it)
+
+`0079_results` adds one table, `results_settings`: what a workspace measures its sources by (its
+goal, the sample a source needs before it may be called better, and the days compared). It moves
+no row. The release before refuses a database holding 0079 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0078's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0079_results.down.sql
+delete from _sqlx_migrations where version = 79;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 78 applied.
+
+What is lost: the workspace's goal (the defaults hold again). The result, sale and learning
+records the module read and wrote stay where they are.
+
 ### Release note: sales and orders 0078 (going back to the release before it)
 
 `0078_sales` adds three tables: `sales_settings` (a workspace's stages after the sale),
