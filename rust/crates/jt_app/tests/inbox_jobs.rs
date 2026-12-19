@@ -10,6 +10,7 @@ use time::Duration;
 async fn setup() -> (World, ConversationId) {
     let w = world().await;
     jt_testkit::flows::activate_workspace(&w.deps, w.ws).await;
+    w.install_module("inbox").await;
     let p=people::create(&w.deps,&w.owner_ctx,serde_json::from_value(json!({"display_name":"Ada","identities":[{"channel":"phone","value":"05321234567"}],"source":"form"})).unwrap()).await.unwrap();
     let cap = w.declare("sms_line", "SMS").await;
     let id = ConversationId::new_v7();

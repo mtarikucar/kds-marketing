@@ -26,6 +26,7 @@ use time::{Duration, OffsetDateTime};
 async fn active_world() -> World {
     let w = world().await;
     jt_testkit::flows::activate_workspace(&w.deps, w.ws).await;
+    w.install_module("inbox").await;
     w
 }
 
@@ -784,11 +785,29 @@ async fn rep_can_edit_only_own_profile() {
 async fn the_job_waits_for_an_active_workspace() {
     // A registration awaits payment: nothing is distributed until the workspace is active.
     let w = world().await;
+    w.install_module("inbox").await;
     let (_, j) = by_hand(&w, "+905000000001").await;
     tick(&w, FIXED_NOW).await;
     assert_eq!(owner_of(&w, j), None);
     assert!(decisions(&w, j).is_empty());
     jt_testkit::flows::activate_workspace(&w.deps, w.ws).await;
+    tick(&w, FIXED_NOW + Duration::minutes(1)).await;
+    assert_eq!(owner_of(&w, j), Some(w.owner));
+}
+
+#[tokio::test]
+async fn the_job_leaves_a_workspace_that_removed_the_inbox_alone_until_it_is_back() {
+    // One rule for every module (owner 2026-12-18): a removed module's scheduled work stops.
+    let w = active_world().await;
+    jt_app::usecases::modules::remove(&w.deps, &w.owner_ctx, "inbox")
+        .await
+        .unwrap();
+    let (_, j) = by_hand(&w, "+905000000002").await;
+    let report = tick(&w, FIXED_NOW).await;
+    assert_eq!(report.skipped, 1, "{report:?}");
+    assert_eq!(owner_of(&w, j), None);
+    assert!(decisions(&w, j).is_empty());
+    w.install_module("inbox").await;
     tick(&w, FIXED_NOW + Duration::minutes(1)).await;
     assert_eq!(owner_of(&w, j), Some(w.owner));
 }

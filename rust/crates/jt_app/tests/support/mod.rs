@@ -163,6 +163,14 @@ impl World {
         api_keys::ctx_for_agent(&principal, AgentConnectionId::new_v7(), FIXED_NOW)
     }
 
+    /// Installs builtin module `id` as the owner does: the scheduled jobs that do a module's
+    /// work skip a workspace without it (`jobs::Job::module`).
+    pub async fn install_module(&self, id: &str) {
+        jt_app::usecases::modules::install(&self.deps, &self.owner_ctx, id, Default::default())
+            .await
+            .unwrap_or_else(|e| panic!("install {id}: {e:?}"));
+    }
+
     /// Puts an approved strategy version in force, written straight to the repos.
     pub async fn approve_strategy(&self) -> StrategyVersionId {
         let id = StrategyVersionId::new_v7();

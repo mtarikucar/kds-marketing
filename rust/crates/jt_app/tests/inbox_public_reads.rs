@@ -54,6 +54,7 @@ async fn rig_with(comment_flag: bool) -> Rig {
     let mut w = world().await;
     jt_testkit::flows::activate_workspace(&w.deps, w.ws).await;
     w.approve_strategy().await;
+    w.install_module("inbox").await;
     let mut apps = FakeAppConfig::with_all_apps();
     apps.meta.as_mut().unwrap().comment_scopes = comment_flag;
     apps.instagram.as_mut().unwrap().comment_scopes = comment_flag;

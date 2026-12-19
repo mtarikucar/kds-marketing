@@ -6,7 +6,7 @@ use jt_tenancy::{WorkspaceId, WorkspaceStatus};
 
 use crate::catalog::{GateMode, UseCase};
 use crate::error::AppError;
-use crate::usecases::modules::{ADS, CONTENT, DESIGN, INSTALL_GATED, MATERIALS, SOCIAL};
+use crate::usecases::modules::{ADS, CONTENT, DESIGN, MATERIALS, SOCIAL, stops_when_removed};
 
 /// Answers whether a workspace has an approved strategy, and which capability requirements of a
 /// module it leaves unmet.
@@ -27,7 +27,7 @@ pub trait StrategyGate: Send + Sync {
     }
 
     /// Whether `module` is installed in `ws`. Asked only for the modules whose removal stops them
-    /// ([`INSTALL_GATED`]). The default holds every module installed, for gates over in-memory
+    /// ([`stops_when_removed`]). The default holds every module installed, for gates over in-memory
     /// ports; the binary's gate answers from the database (`jt_pg::PgStrategyGate`).
     async fn module_installed(&self, _ws: WorkspaceId, _module: &str) -> Result<bool, AppError> {
         Ok(true)
@@ -37,6 +37,11 @@ pub trait StrategyGate: Send + Sync {
 /// Use cases that stay open while their module is locked or removed: legal duties (erasure, consent and
 /// opt-out records) and stopping what is already running (the studio brake, pausing or stopping
 /// a campaign, ending or transferring a live call).
+/// Settings a module keeps that another module's work reads too, open while it is removed: the
+/// sender identity and business basis every email uses, a one-to-one email from the inbox
+/// included (owner report 2026-11-21). They still need what the module needs connected.
+pub const SHARED_SETTINGS: &[&str] = &["outreach.settings_get", "outreach.settings_set"];
+
 pub const CAPABILITY_EXEMPT: &[&str] = &[
     "inbox.people.erase",
     "inbox.consent.list",
@@ -48,6 +53,9 @@ pub const CAPABILITY_EXEMPT: &[&str] = &[
     "outreach.enrollments_stop",
     "calls.end",
     "calls.transfer",
+    // Erasing a prospect and keeping one from being contacted stay possible with the pool removed.
+    "prospects.erase",
+    "prospects.do_not_contact",
 ];
 
 /// The module of a `studio.*` use case, since the Growth Studio became four modules (design
@@ -146,9 +154,10 @@ pub const SHARED_PAGE_USE_CASES: &[&str] = &[
     "content.post_dismiss",
 ];
 
-/// The module that gates use case `id`, if any: `inbox.*` (people records excepted: the People
-/// module works without the inbox), each `studio.*` use case's own module ([`studio_module`]),
-/// `outreach.*` and `calls.*` (the device bridge's `calls.bridge.*` plumbing excepted) and
+/// The module that gates use case `id`, if any: `inbox.*` (people records excepted: a person's
+/// record, its erasure included, stays reachable whatever is installed), each `studio.*` use
+/// case's own module ([`studio_module`]), `outreach.*`, `prospects.*` and `research.*` (the
+/// prospect pool's), `calls.*` (the device bridge's `calls.bridge.*` plumbing excepted) and
 /// `design.*`, less [`CAPABILITY_EXEMPT`]; the shared page use cases
 /// ([`SHARED_PAGE_USE_CASES`]) are the library's.
 pub fn gating_module(id: &str) -> Option<&'static str> {
@@ -169,6 +178,7 @@ pub fn gating_module(id: &str) -> Option<&'static str> {
         "ads" => Some("ads"),
         "materials" => Some("materials"),
         "outreach" => Some("outreach"),
+        "prospects" | "research" => Some("prospects"),
         "calls" => Some("calls"),
         "design" => Some(DESIGN),
         _ => None,
@@ -199,8 +209,8 @@ impl StrategyGate for NoStrategyYet {
 ///    only then.
 /// 3. A use case of a module with capability requirements ([`gating_module`]) needs them met,
 ///    else `CAPABILITY_REQUIRED` (`details.module`, `details.missing`).
-/// 4. A use case of a module whose removal stops it ([`INSTALL_GATED`]) needs the module
-///    installed, else `MODULE_NOT_INSTALLED` (`details.module`).
+/// 4. A use case of a module whose removal stops it ([`stops_when_removed`]: every module but the
+///    knowledge base) needs the module installed, else `MODULE_NOT_INSTALLED` (`details.module`).
 pub async fn check_gate(
     uc: &UseCase,
     ws_status: WorkspaceStatus,
@@ -218,7 +228,10 @@ pub async fn check_gate(
         if !missing.is_empty() {
             return Err(AppError::capability_required(module, missing));
         }
-        if INSTALL_GATED.contains(&module) && !gate.module_installed(ws, module).await? {
+        if stops_when_removed(module)
+            && !SHARED_SETTINGS.contains(&uc.id)
+            && !gate.module_installed(ws, module).await?
+        {
             return Err(AppError::module_not_installed(module));
         }
     }

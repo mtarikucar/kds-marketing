@@ -139,6 +139,7 @@ fn pool_items(out: &work::PendingOut) -> Vec<(WorkKind, u8)> {
 async fn active_world() -> World {
     let w = world().await;
     set_status(&w, WorkspaceStatus::Active).await;
+    w.install_module("prospects").await;
     w
 }
 

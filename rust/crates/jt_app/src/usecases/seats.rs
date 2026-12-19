@@ -115,21 +115,6 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "people",
-        &[
-            "jeeta.inbox.people_create",
-            "jeeta.inbox.people_erase",
-            "jeeta.inbox.people_get",
-            "jeeta.inbox.people_search",
-            "jeeta.inbox.people_set_kind",
-            "jeeta.inbox.identities_add",
-            "jeeta.inbox.merges_apply",
-            "jeeta.inbox.merges_list",
-            "jeeta.inbox.merges_refuse",
-            "jeeta.inbox.merges_undo",
-        ],
-    ),
-    (
         modules::MATERIALS,
         &[
             "jeeta.studio.material_add",
@@ -227,10 +212,6 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
             "jeeta.studio.ledger_export",
             "jeeta.social.own_posts",
         ],
-    ),
-    (
-        modules::DAILY,
-        &["jeeta.inbox.conversations_list", "jeeta.social.own_posts"],
     ),
     ("prospects", &["jeeta.prospects.*", "jeeta.research.*"]),
     (
@@ -585,7 +566,6 @@ pub async fn seat(deps: &Deps, ctx: &Ctx) -> Result<SeatsOut, AppError> {
             seats: Vec::new(),
             modules: installed
                 .into_iter()
-                .filter(|(id, ..)| !HIDDEN.contains(&id.as_str()))
                 .map(|(id, name, description, _)| ModuleBrief {
                     id,
                     name,
@@ -732,9 +712,6 @@ pub async fn module_seat(
         shared_tools: SHARED_TOOLS,
     })
 }
-
-/// Modules that are no box of their own on the map.
-const HIDDEN: &[&str] = &["people", modules::DAILY];
 
 /// What the MCP server tells an agent the moment it connects with `key`: where it sits and what
 /// to call first. Generic for every agent and module.

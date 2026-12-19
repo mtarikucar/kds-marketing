@@ -14,11 +14,6 @@ const BUILTIN_PATHS: Record<string, string> = {
   prospects: '/prospects', outreach: '/outreach', calls: '/calls', design: '/designs',
 };
 /**
- * Modules that are part of another and have no page, menu entry or box of their own: the people
- * are the inbox's contact list (the Kişiler page is gone; one job, one name).
- */
-export const PAGELESS_MODULES = ['people', 'daily'];
-/**
  * The studio, the calendar and the library open their own screens on the posts page's data
  * (owner request 2026-12-11); who sees them is decided by the posts page's permissions.
  */

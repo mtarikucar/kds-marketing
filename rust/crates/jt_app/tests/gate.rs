@@ -522,11 +522,31 @@ fn a_removed_module_refuses_its_use_cases_and_nothing_else() {
             assert!(gate(id, removed).is_ok(), "{id} while {removed} is removed");
         }
     }
-    // The older modules keep their rule: removal is navigation only, the gate does not ask.
+    // One rule for every module (owner 2026-12-18): the inbox, the prospect pool, the campaigns
+    // and the calls stop the same way.
     for (id, removed) in [
         ("inbox.reply", "inbox"),
+        ("inbox.pending", "inbox"),
         ("outreach.campaigns_list", "outreach"),
         ("calls.place", "calls"),
+        ("prospects.create", "prospects"),
+        ("prospects.score", "prospects"),
+        ("research.tasks_claim", "prospects"),
+    ] {
+        assert_eq!(jt_app::gate::gating_module(id), Some(removed), "{id}");
+        let err = gate(id, removed).expect_err("a removed module refuses");
+        assert_eq!(err.code, ErrorCode::ModuleNotInstalled, "{id}");
+    }
+    // A person's record, a prospect's erasure and objection, the shared email settings and
+    // stopping what runs stay open whatever is removed.
+    for (id, removed) in [
+        ("inbox.people.erase", "inbox"),
+        ("inbox.consent.record", "inbox"),
+        ("prospects.erase", "prospects"),
+        ("prospects.do_not_contact", "prospects"),
+        ("outreach.settings_get", "outreach"),
+        ("outreach.campaigns_control", "outreach"),
+        ("calls.end", "calls"),
     ] {
         assert!(gate(id, removed).is_ok(), "{id}");
     }
