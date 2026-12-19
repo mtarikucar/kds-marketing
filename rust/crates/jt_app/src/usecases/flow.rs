@@ -368,7 +368,6 @@ pub(crate) async fn refuse_if_cut(
 fn cuttable(from: &WorkspaceModule, to: &WorkspaceModule, kind: &str) -> bool {
     let (a, b) = (from.blueprint.id.as_str(), to.blueprint.id.as_str());
     !(from.blueprint.builtin && to.blueprint.builtin)
-        || modules::AGENT_DRIVEN.contains(&a)
         || READ_BY_CONNECTION.contains(&(b, kind))
         || CUT_STOPS.contains(&(a, b))
         // The knowledge base reaches a module along its line ([`knowledge_on`]).
@@ -399,11 +398,7 @@ pub(crate) fn connects(r: &Registry, a: &WorkspaceModule, b: &WorkspaceModule, k
     {
         return false;
     }
-    if !a.blueprint.builtin
-        || !b.blueprint.builtin
-        || r.is_linked(from, to)
-        || modules::AGENT_DRIVEN.contains(&from)
-    {
+    if !a.blueprint.builtin || !b.blueprint.builtin || r.is_linked(from, to) {
         return true;
     }
     let own = modules::catalog()
@@ -421,7 +416,6 @@ pub const RECORDED: &[(&str, &str)] = &[
     ("strategy", kind::KNOWLEDGE),
     ("ideas", kind::IDEA),
     ("results", kind::LEARNING),
-    ("daily", kind::BRIEF),
     ("materials", kind::MATERIAL),
     ("materials", kind::OLAY),
     ("content", kind::CONTENT_PACKAGE),
@@ -553,9 +547,7 @@ fn producers_for(r: &Registry, m: &WorkspaceModule) -> Option<Vec<String>> {
             r.modules
                 .iter()
                 .filter(|p| {
-                    (!p.blueprint.builtin
-                        || modules::AGENT_DRIVEN.contains(&p.blueprint.id.as_str())
-                        || r.is_linked(&p.blueprint.id, to))
+                    (!p.blueprint.builtin || r.is_linked(&p.blueprint.id, to))
                         && p.blueprint.id != to
                         && !cut(&p.blueprint.id)
                 })
@@ -611,14 +603,7 @@ pub(crate) async fn inbox_counts(
 pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
     ctx.require(Permission::WorkspaceRead)?;
     // Each of these opens and ends its own bundle: never two at once.
-    let mut listed = modules::list(deps, ctx).await?;
-    // Kişiler is the inbox's own contact list (owner 2026-12-10: the People page folded into the
-    // inbox): one job, one name, one box. The inbox already takes the leads and keeps the people.
-    // The daily agent is a scheduled run, not a module (owner 2026-12-11): it shows as the agent
-    // that runs it, a source.
-    listed
-        .modules
-        .retain(|m| !NOT_BOXES.contains(&m.blueprint.id.as_str()));
+    let listed = modules::list(deps, ctx).await?;
     let pending = super::work::pending(deps, ctx).await?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let waiting = inbox_counts(repos.as_mut()).await?;
@@ -729,10 +714,6 @@ pub async fn graph(deps: &Deps, ctx: &Ctx) -> Result<GraphOut, AppError> {
     let mut loose = Vec::new();
     for m in &installed {
         for k in &m.blueprint.consumes {
-            // The daily notes come from the agent that writes them, not from a box: no gap.
-            if k == BRIEF_KIND {
-                continue;
-            }
             if !edges.iter().any(|e| e.to == m.blueprint.id && e.kind == *k) {
                 loose.push(LooseEnd {
                     module: m.blueprint.id.clone(),
@@ -1118,11 +1099,10 @@ fn link_ok(link: &str) -> bool {
 
 /// The installed modules other than `producer` that consume `kind`.
 fn consumers_of(r: &Registry, producer: &str, kind: &str) -> Vec<String> {
-    let producer_builtin = r.modules.iter().any(|m| {
-        m.blueprint.id == producer
-            && m.blueprint.builtin
-            && !modules::AGENT_DRIVEN.contains(&m.blueprint.id.as_str())
-    });
+    let producer_builtin = r
+        .modules
+        .iter()
+        .any(|m| m.blueprint.id == producer && m.blueprint.builtin);
     r.modules
         .iter()
         .filter(|m| {
@@ -2048,12 +2028,6 @@ fn workers(
     }
     out
 }
-
-/// Registry entries the map draws as no box of their own: Kişiler is the inbox's own contact list,
-/// and the daily content agent is the agent that runs it.
-const NOT_BOXES: &[&str] = &["people", modules::DAILY];
-/// The kind the daily agent's notes are.
-const BRIEF_KIND: &str = "brief";
 
 /// The largest arrangement of the map a workspace keeps.
 const CANVAS_MAX_BYTES: usize = 256 * 1024;

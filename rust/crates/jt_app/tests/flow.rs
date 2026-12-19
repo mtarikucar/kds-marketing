@@ -119,11 +119,16 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
     };
     // The chain: the knowledge base and past results feed the ideas; the ideas feed the library
     // and the studio; the studio the calendar; the calendar the answerer and, as feedback, past
-    // results. The daily agent is the agent that runs it, not a box.
+    // results. Kişiler and the daily agent are no modules (owner 2026-12-18): the day's note is
+    // an open input of the ideas that any connected module or agent gives.
     assert!(has("strategy", "ideas", "knowledge"));
     assert!(has("results", "ideas", "learning"));
     assert!(!g.nodes.iter().any(|n| n.id == "daily" || n.id == "people"));
-    assert!(!g.loose.iter().any(|l| l.kind == "brief"));
+    assert!(
+        g.loose
+            .iter()
+            .any(|l| l.module == "ideas" && l.kind == "brief")
+    );
     assert!(has("ideas", "materials", "idea"));
     assert!(has("ideas", "content", "idea"));
     assert!(has("materials", "content", "material"));
@@ -607,9 +612,9 @@ async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_i
         .unwrap();
     assert!(!g.edges.iter().any(|e| e.from == "notes" && e.to == "ideas"));
     assert_eq!(g.cuts.len(), 1);
-    // The notes are no gap on the map: they come from an agent when no box makes them.
+    // With the line off, the ideas' notes are an open input again.
     assert!(
-        !g.loose
+        g.loose
             .iter()
             .any(|l| l.module == "ideas" && l.kind == "brief")
     );

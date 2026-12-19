@@ -53,7 +53,7 @@ import { errorMessage } from '@/lib/errors';
 import { currentMembership } from '@/lib/roles';
 import { TourButton, TourProvider } from '@/tour/TourProvider';
 import { Brand } from './Brand';
-import { PAGELESS_MODULES, POSTS_PAGE_MODULES, useModules, modulePath, moduleReady, moduleVisibleTo } from '@/lib/modules';
+import { POSTS_PAGE_MODULES, useModules, modulePath, moduleReady, moduleVisibleTo } from '@/lib/modules';
 import { useFlowGraph } from '@/lib/flow';
 import { installModule } from '@/api/modules';
 import { moduleGroups, islandTone } from '@/pages/flow/flowLayout';
@@ -140,7 +140,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
       </NavLink>
     );
   };
-  const items = (modules.data?.modules ?? []).filter(m => m.installed && !m.required && !PAGELESS_MODULES.includes(m.blueprint.id) && moduleVisibleTo(m, me)).map(m => ({
+  const items = (modules.data?.modules ?? []).filter(m => m.installed && !m.required && moduleVisibleTo(m, me)).map(m => ({
     to: modulePath(m),
     label: m.blueprint.name,
     Icon: POSTS_PAGE_MODULES.includes(m.blueprint.id) ? Megaphone : (m.blueprint.builtin && MODULE_ICONS[m.blueprint.id]) || Layers,
@@ -165,7 +165,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
     return out.filter(grp => grp.items.length > 0);
   })();
   // What can still be added: each with its + to add it here.
-  const addable = (modules.data?.modules ?? []).filter(m => !m.installed && !m.required && !PAGELESS_MODULES.includes(m.blueprint.id));
+  const addable = (modules.data?.modules ?? []).filter(m => !m.installed && !m.required);
   return <>
     <div className="space-y-1 pt-4">{core.map(link)}</div>
     <div className="space-y-1">

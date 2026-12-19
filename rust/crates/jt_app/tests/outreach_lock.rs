@@ -700,6 +700,21 @@ async fn a_one_to_one_email_needs_no_campaigns_module_and_keeps_every_check() {
     use jt_app::usecases::{inbox::consent, modules};
     let o = outreach_world().await;
     let w = &o.w;
+    // The campaigns' world has the module; this one starts without it.
+    let mut stored = {
+        let mut r = w.uow.tenant(w.ws).await.unwrap();
+        r.workspace().module_registry().await.unwrap().unwrap()
+    };
+    stored["modules"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|m| m["blueprint"]["id"] != "outreach");
+    {
+        let mut r = w.uow.tenant(w.ws).await.unwrap();
+        r.workspace().lock().await.unwrap();
+        r.workspace().save_module_registry(stored).await.unwrap();
+        r.commit().await.unwrap();
+    }
     assert!(
         !campaigns_installed(&o).await,
         "the world starts without it"

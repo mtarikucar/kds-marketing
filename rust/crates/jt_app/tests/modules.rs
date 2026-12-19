@@ -76,7 +76,7 @@ async fn new_workspaces_have_only_core_existing_seed_keeps_optional_and_tenants_
             .iter()
             .filter(|m| m.installed)
             .count(),
-        14
+        12
     );
     assert_eq!(
         modules::list(&d, &b)
@@ -425,7 +425,9 @@ async fn a_module_is_ready_only_once_a_capability_it_needs_is_connected() {
         o.availability["strategy"].ready,
         "strategy never waits for a capability"
     );
-    assert!(o.availability["people"].ready);
+    // Kişiler and the daily agent are no modules any more (owner 2026-12-18).
+    assert!(!o.availability.contains_key("people"));
+    assert!(!o.availability.contains_key("daily"));
     assert_eq!(
         o.availability["outreach"].missing,
         vec!["mailbox|sms_line|whatsapp_cloud".to_owned()]
@@ -564,7 +566,7 @@ fn stored_registries_resolve_by_catalog_legacy_flag_and_dependency() {
         modules::SOCIAL,
         modules::ADS,
         modules::MATERIALS,
-        "people",
+        "prospects",
     ] {
         assert!(!installed(None, id), "{id}");
     }
@@ -577,7 +579,6 @@ fn stored_registries_resolve_by_catalog_legacy_flag_and_dependency() {
         modules::SOCIAL,
         modules::ADS,
         modules::MATERIALS,
-        "people",
         "prospects",
         "outreach",
         "calls",
@@ -595,6 +596,12 @@ fn stored_registries_resolve_by_catalog_legacy_flag_and_dependency() {
     // A builtin entry the catalog no longer has is dropped.
     let stale = json!({"legacy": false, "modules": [entry("growth-studio", true)]});
     assert!(!installed(Some(&stale), "growth-studio"));
+    // So are the entries retired on 2026-12-18, Kişiler and the daily agent, legacy or not.
+    for id in modules::RETIRED {
+        let held = json!({"legacy": true, "modules": [entry(id, true)]});
+        assert!(!installed(Some(&held), id), "{id}");
+        assert!(!installed(Some(&legacy), id), "{id}");
+    }
     // The lanes a module that is not installed stops.
     assert_eq!(
         modules::removed_lanes(None).unwrap(),

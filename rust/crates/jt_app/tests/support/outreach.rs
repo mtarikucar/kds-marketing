@@ -93,6 +93,7 @@ pub async fn outreach_world() -> Outreach {
     let mut w = world().await;
     jt_testkit::flows::activate_workspace(&w.deps, w.ws).await;
     w.approve_strategy().await;
+    w.install_module("outreach").await;
     let mail = Arc::new(ScriptedConnector::new(Provider::Mail));
     let netgsm = Arc::new(ScriptedConnector::new(Provider::Netgsm));
     w.deps.connectors = Arc::new(

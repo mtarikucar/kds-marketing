@@ -209,6 +209,60 @@ impl Job {
         Job::FlowRun,
     ];
 
+    /// The module whose work the job does, if it does one's (owner 2026-12-18, one rule for
+    /// every module, `modules::stops_when_removed`): a workspace that removed it is skipped
+    /// (`workspaces` leaves it out, counted in `skipped`), and picked up again once it is
+    /// installed. `None` for what keeps the workspace whole whatever is installed: taking in what
+    /// arrives from outside (webhooks' backups, polls, consuming events, fetching media), keeping
+    /// connections alive, purges, bridges' health, ending a call already on the line, the
+    /// knowledge base. The studio's jobs keep their own rule (`modules::removed_lanes`,
+    /// `StudioControl`), the inbox's automatic reply and the agents' wakes check the module
+    /// themselves, and the module runners (`flow_run`) run only for installed modules.
+    pub fn module(&self) -> Option<&'static str> {
+        match self {
+            Job::ResearchPlan => Some("prospects"),
+            Job::OutreachDispatch => Some("outreach"),
+            Job::LeadDistribution | Job::ResponseSla | Job::SnoozeWake => Some("inbox"),
+            Job::RefreshTokens
+            | Job::RefreshTenantHosts
+            | Job::ProbeAll
+            | Job::NetgsmDlrPoll
+            | Job::NetgsmInboxPoll
+            | Job::NetgsmCdrPoll
+            | Job::MailInboxPoll
+            | Job::IysSync
+            | Job::PurgeRawBodies
+            | Job::PurgeOAuthPending
+            | Job::PurgeProbeRuns
+            | Job::OutboxRecover
+            | Job::InboxConsume
+            | Job::StudioControl
+            | Job::StudioFilesCleanup
+            | Job::StudioPlan
+            | Job::StudioPublish
+            | Job::StudioPublishRecover
+            | Job::StudioMeasure
+            | Job::StudioReweight
+            | Job::VoiceBridgeHealth
+            | Job::CallTimers
+            | Job::PurgeCallCommands
+            | Job::DeviceBridgeHealth
+            | Job::DeviceCommandExpiry
+            | Job::DeviceFilePurge
+            | Job::ProspectsPurge
+            | Job::WhatsappAppSync
+            | Job::CommentsPoll
+            | Job::PurgeRequestKeys
+            | Job::AgentWake
+            | Job::KnowledgeSettle
+            | Job::InboxAutoReply
+            | Job::OwnerNotices
+            | Job::InboxMedia
+            | Job::TiktokDmPoll
+            | Job::FlowRun => None,
+        }
+    }
+
     /// The job's name, e.g. `"probe_all"`: in its lock's name, its log lines and its ledger
     /// entries' actor.
     pub fn name(&self) -> &'static str {
@@ -1660,7 +1714,8 @@ fn finish(job: Job, report: JobReport) -> JobReport {
 }
 
 /// The ids of the workspaces whose status is one of `statuses`; none (and one failure counted)
-/// when they cannot be listed.
+/// when they cannot be listed. For a job that does a module's work ([`Job::module`]), only those
+/// with the module installed: the others are counted in `skipped`.
 async fn workspaces(
     deps: &Deps,
     job: Job,
@@ -1671,7 +1726,7 @@ async fn workspaces(
         let mut platform = deps.uow.platform().await?;
         platform.workspaces_list().await
     };
-    match listed.await {
+    let listed: Vec<WorkspaceId> = match listed.await {
         Ok(all) => all
             .into_iter()
             .filter(|w| statuses.contains(&w.status))
@@ -1686,7 +1741,27 @@ async fn workspaces(
             );
             Vec::new()
         }
+    };
+    let Some(module) = job.module() else {
+        return listed;
+    };
+    // A workspace that removed the module the job works for is left alone.
+    let mut out = Vec::with_capacity(listed.len());
+    for ws in listed {
+        let installed = async {
+            let mut r = deps.uow.tenant(ws).await?;
+            super::modules::installed(r.as_mut(), module).await
+        };
+        match installed.await {
+            Ok(true) => out.push(ws),
+            Ok(false) => report.skipped += 1,
+            Err(e) => {
+                report.failed += 1;
+                step_failed(job, ws, None, &Failure::App(e));
+            }
+        }
     }
+    out
 }
 
 /// Each workspace whose status is one of `statuses` with its live connector capabilities

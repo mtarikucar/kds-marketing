@@ -27,25 +27,28 @@ pub const IDEAS: &str = "ideas";
 /// Past results (design `module-graph`, 2026-12-11): the measurements of posts and campaigns and
 /// what each taught the planner, put down as learning records. Installed with the materials library.
 pub const RESULTS: &str = "results";
-/// The daily content agent: an agent assigned to it leaves the day's note (`flow.emit`, kind
-/// `brief`) for the ideas module. Installed with the materials library.
-pub const DAILY: &str = "daily";
 /// The comment and message answerer: the inbox's assistant that answers what the posts, campaigns
 /// and channels draw. Installed with the inbox or the calendar.
 pub const REPLIES: &str = "replies";
-/// The builtin modules whose records are an agent's, not a use case's: their records reach
-/// builtin consumers as a workspace's own module's do.
-pub const AGENT_DRIVEN: &[&str] = &[DAILY];
+/// The builtin entries retired from the catalog (owner 2026-12-18): Kişiler is the inbox's own
+/// contact list, and the daily content agent's note (`brief`) is an input of the ideas any
+/// connected module or agent gives. A stored registry that still holds them drops them when read
+/// (`resolve`); their records stay.
+pub const RETIRED: &[&str] = &["people", "daily"];
 /// The design module (`usecases::design`): parts built by an agent with a CAD engine of its own.
 /// A workspace installs it itself: one that predates the registry never had it, so its legacy
 /// flag does not install it (`resolve`).
 pub const DESIGN: &str = "design";
 /// The modules that bring the materials library with them.
 pub const NEEDS_MATERIALS: &[&str] = &[CONTENT, SOCIAL, ADS];
-/// Removing one of these stops its automation, and the gate refuses its use cases while it is
-/// removed (S25); the design module's are refused until a workspace installs it. The other
-/// builtin modules keep the older rule: removal is navigation only.
-pub const INSTALL_GATED: &[&str] = &[CONTENT, SOCIAL, ADS, MATERIALS, DESIGN];
+/// Whether removing `module` stops it (owner 2026-12-18, one rule for every module): while it is
+/// removed the gate refuses its use cases (`MODULE_NOT_INSTALLED`), the scheduled jobs that do
+/// its work skip the workspace (`jobs::Job::module`) and its lines are off the map. What comes in
+/// from outside (webhooks, polls) is still kept. Only the knowledge base, which cannot be removed,
+/// never stops; the design module's use cases are refused until a workspace installs it.
+pub fn stops_when_removed(module: &str) -> bool {
+    module != STRATEGY
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -211,17 +214,6 @@ pub fn catalog() -> Vec<Blueprint> {
             ],
         ),
         (
-            DAILY,
-            "Günlük içerik ajanı",
-            "İçerik ajanının her gün bıraktığı not: müşterilerin sorduğu, satılan, gündemdeki.",
-            vec![],
-            vec![
-                "Günün görüşmelerine, siparişlerine ve paylaşımlarına bak",
-                "İçeriğe dönüşebilecek olanları yaz",
-                "Notu fikir ve kampanyaya bırak (jeeta.flow.emit, tür brief)",
-            ],
-        ),
-        (
             IDEAS,
             "Fikir ve kampanya",
             "Bilgi bankasından, geçmiş sonuçlardan ve günlük notlardan haftanın içerik fikirlerine.",
@@ -294,13 +286,6 @@ pub fn catalog() -> Vec<Blueprint> {
                 "Gerçek çekim kişinindir: çekim isteğinde gerçek fotoğraf ya da video gerekiyorsa kişiye bırak; yapay zekâ görselini gerçek çekim gibi sunma.",
                 "Yapamadığını söyle: bağlı kaynak yoksa, kredisi bittiyse ya da istek senin araçlarınla yapılamıyorsa işi bırak ve nedenini yaz.",
             ],
-        ),
-        (
-            "people",
-            "Kişiler",
-            "Müşteri ve kişi kayıtlarını düzenle.",
-            vec![],
-            vec!["Kişiyi kaydet", "Görüşmeleri takip et"],
         ),
         (
             "prospects",
@@ -387,10 +372,9 @@ fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
         STRATEGY => (&[], &[KNOWLEDGE]),
         // Past results: the measurements of posts and campaigns, and what each taught.
         RESULTS => (&[RESULT], &[LEARNING]),
-        // The daily content agent: the day's note, for the ideas.
-        DAILY => (&[], &[BRIEF]),
-        // Ideas and campaigns: the knowledge base, what the past results taught, the daily
-        // agent's notes and the trends a module brings into the week's ideas.
+        // Ideas and campaigns: the knowledge base, what the past results taught, the daily notes
+        // any connected module or agent gives, and the trends a module brings into the week's
+        // ideas.
         IDEAS => (&[KNOWLEDGE, LEARNING, BRIEF, TREND], &[IDEA]),
         // The studio: an idea, an olay and its materials into a content package.
         CONTENT => (&[IDEA, OLAY, MATERIAL], &[CONTENT_PACKAGE]),
@@ -403,8 +387,6 @@ fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
         ADS => (&[POST, ENGAGEMENT, RESULT], &[RESULT, LEAD]),
         // The library: files filed under their olays, and the captures the ideas ask for.
         MATERIALS => (&[IDEA], &[MATERIAL, OLAY]),
-        // Part of the inbox, not a box of its own: the people it keeps are the inbox's output.
-        "people" => (&[LEAD], &[]),
         "prospects" => (&[KNOWLEDGE], &[LEAD]),
         "outreach" => (&[KNOWLEDGE, LEAD, PERSON], &[ENGAGEMENT]),
         "calls" => (&[KNOWLEDGE, LEAD, PERSON], &[ENGAGEMENT]),
@@ -526,6 +508,16 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
     let mut fresh: Vec<String> = Vec::new();
     r.modules
         .retain(|m| !m.blueprint.builtin || builtins.iter().any(|b| b.id == m.blueprint.id));
+    // A retired entry's lines go with it.
+    let gone: Vec<&str> = RETIRED
+        .iter()
+        .copied()
+        .filter(|id| !r.modules.iter().any(|m| m.blueprint.id == *id))
+        .collect();
+    r.cuts
+        .retain(|c| !gone.contains(&c.from.as_str()) && !gone.contains(&c.to.as_str()));
+    r.links
+        .retain(|l| !gone.contains(&l.from.as_str()) && !gone.contains(&l.to.as_str()));
     for b in builtins {
         let required = b.id == STRATEGY;
         if let Some(m) = r.modules.iter_mut().find(|m| m.blueprint.id == b.id) {
@@ -568,7 +560,7 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
         .filter(|m| fresh.contains(&m.blueprint.id))
     {
         let id = m.blueprint.id.as_str();
-        if (needed && [IDEAS, RESULTS, DAILY].contains(&id)) || (answered && id == REPLIES) {
+        if (needed && [IDEAS, RESULTS].contains(&id)) || (answered && id == REPLIES) {
             m.installed = true;
         }
     }
@@ -792,7 +784,7 @@ pub async fn install(
     // answerer with the inbox and the calendar.
     let mut with: Vec<&str> = Vec::new();
     if NEEDS_MATERIALS.contains(&id) {
-        with.extend([MATERIALS, IDEAS, RESULTS, DAILY]);
+        with.extend([MATERIALS, IDEAS, RESULTS]);
     }
     if id == "inbox" || id == SOCIAL {
         with.push(REPLIES);

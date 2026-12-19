@@ -19,7 +19,7 @@ import { Badge, Button, Input, cn } from '@/components/ui';
 import { kindLabel } from '@/lib/capabilities';
 import { PROVIDER_KINDS, isConnectable } from '@/lib/connectors';
 import { flowKey, formatLine, useFlowGraph, useKindWords } from '@/lib/flow';
-import { PAGELESS_MODULES, modulePath, moduleSettingsPath, moduleVisibleTo, modulesKey, useModules } from '@/lib/modules';
+import { modulePath, moduleSettingsPath, moduleVisibleTo, modulesKey, useModules } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
 import { ConnectionDetail } from '@/pages/connections/ConnectionDetail';
 import { NewConnection } from '@/pages/connections/NewConnection';
@@ -881,7 +881,7 @@ export function FlowPage() {
     <QueryState query={registry}>{(() => {
       const installedIds = new Set((registry.data?.modules ?? []).filter(m => m.installed).map(m => m.blueprint.id));
       const needle = moduleSearch.trim().toLocaleLowerCase();
-      const offered = (registry.data?.catalog ?? []).filter(b => !installedIds.has(b.id) && moduleVisibleTo(b, session.data) && !PAGELESS_MODULES.includes(b.id)
+      const offered = (registry.data?.catalog ?? []).filter(b => !installedIds.has(b.id) && moduleVisibleTo(b, session.data)
         && `${b.name} ${b.description}`.toLocaleLowerCase().includes(needle));
       return offered.length === 0 ? <p className="text-sm text-muted-foreground">{copy('noModules')}</p>
         : <ul aria-label={copy('addModule')} className="flex flex-col gap-2">{offered.map(b => <li key={b.id} className="flex items-start gap-3 rounded-lg border border-border p-3">

@@ -176,6 +176,7 @@ fn prospect(name: &str, phone: &str, task: Option<ResearchTaskId>) -> ProspectIn
 async fn active_world() -> World {
     let w = world().await;
     set_status(&w, WorkspaceStatus::Active).await;
+    w.install_module("prospects").await;
     w
 }
 
