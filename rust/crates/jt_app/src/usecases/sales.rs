@@ -2,7 +2,7 @@
 //!
 //! One stage list: the inbox's nine stages up to the sale (`new` … `won`, their labels the
 //! inbox's own) and, after it, the stages the workspace names itself ([`stages_set`], or one of
-//! the ready-made [`TEMPLATES`]: custom product, service, shop, business to business). An order
+//! the ready-made [`templates`]: custom product, service, shop, business to business). An order
 //! is opened on a journey ([`order_open`]): the journey is reported won through the inbox's own
 //! path first, so the inbox's sale record (with where the customer came from) stays the one
 //! sale, and the order starts at the list's first stage after the sale.
