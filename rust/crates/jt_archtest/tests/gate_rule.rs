@@ -38,6 +38,7 @@ const EXEMPT_PREFIXES: &[&str] = &[
     "sales.",
     "approvals.",
     "ideas.",
+    "results.",
     "flow.",
 ];
 

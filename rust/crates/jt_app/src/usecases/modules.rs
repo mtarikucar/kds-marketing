@@ -208,12 +208,14 @@ pub fn catalog() -> Vec<Blueprint> {
         (
             RESULTS,
             "Geçmiş sonuçlar",
-            "Paylaşımların ve reklamların ölçülen sonuçları ve her birinden öğrenilen.",
+            "Hangi reklam, paylaşım ve kanalın gerçekten ne getirdiği ve her birinden öğrenilen.",
             vec![],
             vec![
-                "Topla: gelen sonuç kayıtlarını (jeeta_flow_records) ve haftalık özeti (jeeta_studio_weekly_summary) oku.",
-                "Öğren: hangi biçim, saat ve kanalın iyi gittiğini jeeta_studio_judgment_record ile kaydet.",
-                "Ver: öğrenileni jeeta_flow_emit ile learning kaydı olarak Fikir ve kampanyaya bırak, kullandığın kayıtları jeeta_flow_ack ile işaretle.",
+                "Hedefi bil: jeeta_results_goal_get işletmenin neyle ölçtüğünü (ciro, satış, form, konuşma), en az örneği ve kaç günü karşılaştırdığını verir; hedef yoksa jeeta_results_goal_set ile koy.",
+                "Ne geldiğini gör: jeeta_results_pending bekleyen sonuç ve satış kayıtlarını sayar.",
+                "Karşılaştır: jeeta_results_compare her reklamı, paylaşımı ve kanalı harcama, sonuç, satış ve ciroyla yan yana koyar; lider yalnızca örneği yeten kaynaklar arasından çıkar.",
+                "Öğren: jeeta_results_insight_write ile öğrenileni yaz (learning kaydı olarak Fikir ve kampanyaya gider); örneği az bir kaynak için reddedilir (small_sample), bekle. Biçim ve saat öğrenmeleri için jeeta_studio_judgment_record da var.",
+                "Bitir: okuduğun kayıtları jeeta_flow_ack ile işaretle.",
             ],
         ),
         (
@@ -349,7 +351,7 @@ pub fn catalog() -> Vec<Blueprint> {
                 "Aşamaları bil: jeeta_sales_stages_get gelen kutusunun aşamalarını ve satıştan sonraki aşamaları verir; liste yoksa kişi jeeta_sales_stages_set ile hazır listelerden birini seçer.",
                 "Siparişi aç: müşteri satın alınca jeeta_sales_order_open ile görüşmenin yolculuğuna sipariş aç; yolculuk kazanıldı olur, fiyat bilgi bankasının aralığı dışındaysa reddedilir.",
                 "Ödemeyi yaz: alınan her ödemeyi jeeta_sales_order_pay ile kaydet; tutardan fazlası reddedilir.",
-                "Onay iste: önizleme, sözleşme ya da dosya gösterince jeeta_sales_approval_ask ile kaydet; müşterinin cevabını jeeta_sales_approval_answer ile yaz.",
+                "Onay iste: önizleme, sözleşme ya da dosya gösterince jeeta_approvals_ask ile kaydet; müşterinin cevabını jeeta_approvals_answer ile yaz.",
                 "İlerlet: jeeta_sales_order_move ile yalnızca bir sonraki aşamaya geçir; aşamanın kuralı (onay, kapora, tam ödeme) tutmuyorsa reddedilir, zorlama, nedeni söyle.",
                 "Bekleyenleri izle: jeeta_sales_orders_list her siparişin neyi beklediğini verir.",
             ],
@@ -389,8 +391,9 @@ fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
         REPLIES => (&[KNOWLEDGE, ENGAGEMENT], &[]),
         // The knowledge base: everything else reads it.
         STRATEGY => (&[], &[KNOWLEDGE]),
-        // Past results: the measurements of posts and campaigns, and what each taught.
-        RESULTS => (&[RESULT], &[LEARNING]),
+        // Past results: the measurements of posts and campaigns and the sales with where their
+        // customers came from, side by side per source, and what each taught.
+        RESULTS => (&[RESULT, SALE], &[LEARNING]),
         // Ideas and campaigns: the knowledge base, what the past results taught, the daily notes
         // any connected module or agent gives, and the trends a module brings into the week's
         // ideas.

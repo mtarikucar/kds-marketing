@@ -160,6 +160,8 @@ pub struct MemState {
     pub designs: super::designs::MemDesigns,
     /// The sales module's stages, orders and approvals (`0078_sales`).
     pub sales: super::sales::MemSales,
+    /// The past-results module's goals (`0080_results`).
+    pub results_goals: Vec<(jt_tenancy::WorkspaceId, jt_app::ports::results::GoalRow)>,
     /// The module graph's shared records and their marks (`0069_flow_records`).
     pub flow: super::flow::MemFlow,
     /// The content studio's edit documents, their log, runs, models and model settings

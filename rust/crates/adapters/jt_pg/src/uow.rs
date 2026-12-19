@@ -209,6 +209,9 @@ impl TenantRepos for PgTenantRepos {
     fn sales(&mut self) -> &mut dyn jt_app::ports::sales::SalesRepo {
         self
     }
+    fn results(&mut self) -> &mut dyn jt_app::ports::results::ResultsRepo {
+        self
+    }
     fn flow(&mut self) -> &mut dyn jt_app::ports::flow::FlowRepo {
         self
     }

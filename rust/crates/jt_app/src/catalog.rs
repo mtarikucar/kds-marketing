@@ -689,6 +689,13 @@ pub static CATALOG: &[UseCase] = &[
     twin("ideas.propose", Exempt, "jeeta_ideas_propose", ("POST", "/api/ideas"), Write),
     twin("ideas.decide", Exempt, "jeeta_ideas_decide", ("POST", "/api/ideas/{idea_id}/decide"), Write),
     twin("ideas.start", Exempt, "jeeta_ideas_start", ("POST", "/api/ideas/{idea_id}/start"), Write),
+    // The past-results module (`usecases::results`): sources side by side by what they brought,
+    // measured by the workspace's goal, and what was learned. No approved strategy is needed.
+    twin("results.goal_get", Exempt, "jeeta_results_goal_get", ("GET", "/api/results/goal"), Read),
+    twin("results.goal_set", Exempt, "jeeta_results_goal_set", ("PUT", "/api/results/goal"), Write),
+    twin("results.pending", Exempt, "jeeta_results_pending", ("GET", "/api/results/pending"), Read),
+    twin("results.compare", Exempt, "jeeta_results_compare", ("GET", "/api/results/compare"), Read),
+    twin("results.insight_write", Exempt, "jeeta_results_insight_write", ("POST", "/api/results/insights"), Write),
     // The module graph (`usecases::flow`): the map of what each module consumes and produces,
     // and the shared records a workspace's own modules take and put down. No approved strategy is
     // needed: the graph is any module's, marketing or not.
@@ -813,6 +820,7 @@ pub const TOOL_AREAS: &[&str] = &[
     "outreach",
     "prospects",
     "research",
+    "results",
     "roles",
     "sales",
     "social",

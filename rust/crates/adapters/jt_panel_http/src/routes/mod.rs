@@ -37,6 +37,7 @@ pub mod platform;
 pub mod platform_payments;
 pub mod prospects;
 pub mod research;
+pub mod results;
 pub mod roles;
 pub mod sales;
 pub mod social;
@@ -433,6 +434,11 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/ideas"),
     ("POST", "/api/ideas/{idea_id}/decide"),
     ("POST", "/api/ideas/{idea_id}/start"),
+    ("GET", "/api/results/goal"),
+    ("PUT", "/api/results/goal"),
+    ("GET", "/api/results/pending"),
+    ("GET", "/api/results/compare"),
+    ("POST", "/api/results/insights"),
     ("GET", "/api/flow"),
     ("GET", "/api/flow/modules/{module_id}/records"),
     ("POST", "/api/flow/records"),
@@ -2330,6 +2336,36 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/ideas/{idea_id}/start",
             "ideas.start",
             ideas::start,
+        ),
+        api_route(
+            "GET",
+            "/results/goal",
+            "results.goal_get",
+            results::goal_get,
+        ),
+        api_route(
+            "PUT",
+            "/results/goal",
+            "results.goal_set",
+            results::goal_set,
+        ),
+        api_route(
+            "GET",
+            "/results/pending",
+            "results.pending",
+            results::pending,
+        ),
+        api_route(
+            "GET",
+            "/results/compare",
+            "results.compare",
+            results::compare,
+        ),
+        api_route(
+            "POST",
+            "/results/insights",
+            "results.insight_write",
+            results::insight_write,
         ),
         api_route("GET", "/flow", "flow.graph", flow::graph),
         api_route(

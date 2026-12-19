@@ -73,6 +73,7 @@ mod message_media;
 pub use message_media::media_of;
 mod designs;
 mod ideas;
+pub mod results;
 pub mod sales;
 pub use designs::MemDesigns;
 mod flow;
