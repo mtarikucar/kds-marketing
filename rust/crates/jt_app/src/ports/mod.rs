@@ -34,6 +34,7 @@ pub mod distribution;
 pub mod draft_model;
 pub mod files;
 pub mod flow;
+pub mod ideas;
 pub mod inbox;
 pub mod knowledge;
 pub mod mail_files;
@@ -1910,6 +1911,8 @@ pub trait TenantRepos: Send + Sync {
     fn studio(&mut self) -> &mut dyn crate::ports::studio::StudioRepo;
     fn studio_budget(&mut self) -> &mut dyn crate::ports::studio::StudioBudgetRepo;
     fn studio_control(&mut self) -> &mut dyn crate::ports::studio::StudioControlRepo;
+    /// The ideas module's ideas (`ports::ideas`, `0079_ideas`).
+    fn ideas(&mut self) -> &mut dyn ideas::IdeaRepo;
     /// The materials library (`ports::materials`).
     fn studio_projects(&mut self) -> &mut dyn production_projects::ProjectRepo;
     /// The content studio's edit documents and their log (`ports::studio_edits`,

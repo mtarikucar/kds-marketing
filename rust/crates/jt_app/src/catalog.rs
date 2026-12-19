@@ -681,6 +681,14 @@ pub static CATALOG: &[UseCase] = &[
     twin("approvals.ask", Exempt, "jeeta_approvals_ask", ("POST", "/api/approvals"), Write),
     twin("approvals.answer", Exempt, "jeeta_approvals_answer", ("POST", "/api/approvals/{approval_id}/answer"), Write),
     twin("approvals.list", Exempt, "jeeta_approvals_list", ("GET", "/api/approvals"), Read),
+    // The ideas module's own records (`usecases::ideas`): every production starts from an idea,
+    // and an idea's trace reads what came of it. No approved strategy is needed, as opening a
+    // production needs none.
+    twin("ideas.list", Exempt, "jeeta_ideas_list", ("GET", "/api/ideas"), Read),
+    twin("ideas.get", Exempt, "jeeta_ideas_get", ("GET", "/api/ideas/{idea_id}"), Read),
+    twin("ideas.propose", Exempt, "jeeta_ideas_propose", ("POST", "/api/ideas"), Write),
+    twin("ideas.decide", Exempt, "jeeta_ideas_decide", ("POST", "/api/ideas/{idea_id}/decide"), Write),
+    twin("ideas.start", Exempt, "jeeta_ideas_start", ("POST", "/api/ideas/{idea_id}/start"), Write),
     // The module graph (`usecases::flow`): the map of what each module consumes and produces,
     // and the shared records a workspace's own modules take and put down. No approved strategy is
     // needed: the graph is any module's, marketing or not.
@@ -798,6 +806,7 @@ pub const TOOL_AREAS: &[&str] = &[
     "distribution",
     "events",
     "flow",
+    "ideas",
     "inbox",
     "ledger",
     "modules",

@@ -35,6 +35,7 @@ mod events;
 mod flow;
 mod groups;
 mod hypotheses;
+mod ideas;
 pub(crate) mod inbox;
 mod knowledge;
 pub(crate) mod ledger;

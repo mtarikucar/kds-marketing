@@ -89,6 +89,10 @@ pub struct ProjectCreateInput {
     /// The olay the area's content is about; none: the area is shown under "Genel".
     #[serde(default)]
     pub olay_id: Option<OlayId>,
+    /// The idea the content is made from (`ideas.*`), new or accepted; none: the area's goal is
+    /// written down as its idea.
+    #[serde(default)]
+    pub idea_id: Option<jt_studio::IdeaId>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -691,6 +695,14 @@ pub async fn project_create(
     }
     .present(ctx.now);
     r.studio_projects().save_project(p.clone(), None).await?;
+    crate::usecases::ideas::for_new_area(
+        r.as_mut(),
+        ctx,
+        &p,
+        i.idea_id,
+        jt_studio::IdeaId(d.ids.uuid()),
+    )
+    .await?;
     receipt(
         r.as_mut(),
         "studio.project_create",

@@ -20,3 +20,4 @@ define_id!(PackageRequestId);
 define_id!(EditId);
 define_id!(StudioRunId);
 define_id!(StudioModelId);
+define_id!(IdeaId);

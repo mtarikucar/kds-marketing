@@ -721,6 +721,15 @@ pub async fn open_by_system(
         unknown: Default::default(),
     };
     r.studio_projects().save_project(p.clone(), None).await?;
+    // Every production starts from an idea: the planner's own is written from its goal.
+    crate::usecases::ideas::for_new_area(
+        r,
+        ctx,
+        &p,
+        None,
+        jt_studio::IdeaId(planner::stable_id(ctx.workspace_id, &format!("idea:{key}"))),
+    )
+    .await?;
     r.ledger()
         .append(ledger_entry(
             ctx,

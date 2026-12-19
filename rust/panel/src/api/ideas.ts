@@ -1,0 +1,55 @@
+import { request, seg } from './client';
+import type { PostFormat } from './posts';
+
+/** An idea's place (`jt_studio::IdeaStatus`). */
+export const IDEA_STATUSES = ['new', 'accepted', 'in_production', 'parked', 'rejected'] as const;
+export type IdeaStatus = (typeof IDEA_STATUSES)[number];
+
+/** How far an idea got: its production, a post, a measured result. */
+export type TraceStage = 'idea' | 'production' | 'posted' | 'measured';
+
+export interface IdeaTrace {
+  stage: TraceStage;
+  area?: { id: string; title: string; state: unknown };
+  posts: { row_id: string; status: unknown; format?: PostFormat; channel?: unknown; publish_at?: string; published_at?: string; url?: string }[];
+  results: { row_id: string; window: unknown; measured_at: string; metrics: Record<string, number | null> }[];
+}
+
+export interface Idea {
+  id: string;
+  title: string;
+  angle: string;
+  audience?: string;
+  format?: PostFormat;
+  channel?: string;
+  goal_metric?: string;
+  status: IdeaStatus;
+  reason?: string;
+  area_id?: string;
+  created_by: { kind: 'person' | 'agent' | 'system'; component?: string };
+  revision: number;
+  created_at: string;
+  updated_at: string;
+  trace: IdeaTrace;
+}
+
+export interface IdeasOut { ideas: Idea[]; counts: Partial<Record<IdeaStatus, number>> }
+
+export interface ProposeInput { title: string; angle?: string; format?: PostFormat; channel?: string; audience?: string }
+
+/** `GET /api/ideas`: the newest ideas with their traces, and how many sit in each status. */
+export function listIdeas(status: IdeaStatus[] = [], limit = 100): Promise<IdeasOut> {
+  return request('GET', '/api/ideas', { query: { status: status.join(',') || undefined, limit } });
+}
+/** `POST /api/ideas`: a new idea; `409 idea_repeats` when the same idea was written lately. */
+export function proposeIdea(input: ProposeInput): Promise<Idea> {
+  return request('POST', '/api/ideas', { body: input });
+}
+/** `POST /api/ideas/{id}/decide`: accept, park, reject, or bring a parked one back. */
+export function decideIdea(id: string, status: IdeaStatus, reason?: string): Promise<Idea> {
+  return request('POST', `/api/ideas/${seg(id)}/decide`, { body: { status, reason } });
+}
+/** `POST /api/ideas/{id}/start`: opens the idea's production in the Studio. */
+export function startIdea(id: string): Promise<Idea> {
+  return request('POST', `/api/ideas/${seg(id)}/start`, { body: {} });
+}

@@ -1,0 +1,69 @@
+use jt_studio::*;
+use jt_tenancy::{UserId, WorkspaceId};
+use time::macros::datetime;
+use uuid::Uuid;
+
+fn idea(title: &str) -> Idea {
+    Idea {
+        id: IdeaId(Uuid::now_v7()),
+        workspace_id: WorkspaceId(Uuid::nil()),
+        title: title.into(),
+        angle: String::new(),
+        hypothesis_id: None,
+        audience: None,
+        format: None,
+        channel: None,
+        goal_metric: None,
+        sources: vec![],
+        status: IdeaStatus::New,
+        reason: None,
+        area_id: None,
+        created_by: IdeaAuthor::Person {
+            user_id: UserId(Uuid::nil()),
+        },
+        revision: 1,
+        created_at: datetime!(2026-12-19 10:00 UTC),
+        updated_at: datetime!(2026-12-19 10:00 UTC),
+    }
+}
+
+#[test]
+fn the_same_title_on_the_same_topic_is_one_idea_for_thirty_days() {
+    let a = idea("İstanbul'da Kurumsal Hediye!");
+    let mut b = idea("istanbul da kurumsal   hediye");
+    assert!(b.repeats(&a));
+    b.created_at += time::Duration::days(31);
+    assert!(!b.repeats(&a));
+    let mut rejected = a.clone();
+    rejected.id = IdeaId(Uuid::now_v7());
+    rejected.status = IdeaStatus::Rejected;
+    rejected.reason = Some("eski".into());
+    let c = idea("İstanbul'da kurumsal hediye");
+    assert!(!c.repeats(&rejected), "a turned-down idea may come back");
+    assert_eq!(fold("Çiğ ŞÖVALYE ığüö"), "cig sovalye iguo");
+}
+
+#[test]
+fn an_idea_moves_only_along_its_life_and_says_why_it_stops() {
+    let now = datetime!(2026-12-20 10:00 UTC);
+    let mut i = idea("Önce-sonra");
+    assert_eq!(
+        i.decide(IdeaStatus::Parked, None, now),
+        Err(IdeaRefusal::ReasonRequired)
+    );
+    let mut i2 = idea("Önce-sonra");
+    i2.decide(IdeaStatus::Accepted, None, now).unwrap();
+    i2.started(Uuid::nil(), now).unwrap();
+    assert_eq!(i2.status, IdeaStatus::InProduction);
+    assert_eq!(
+        i2.decide(IdeaStatus::Rejected, Some("x".into()), now),
+        Err(IdeaRefusal::NotAllowed)
+    );
+    assert_eq!(i2.started(Uuid::nil(), now), Err(IdeaRefusal::NotAllowed));
+    assert_eq!(i.status, IdeaStatus::New, "a refused move changes nothing");
+    i.decide(IdeaStatus::Parked, Some("sonra".into()), now)
+        .unwrap();
+    i.decide(IdeaStatus::New, None, now).unwrap();
+    assert_eq!(i.reason, None);
+    assert_eq!(idea("").validate(), Err(IdeaRefusal::TitleRequired));
+}
