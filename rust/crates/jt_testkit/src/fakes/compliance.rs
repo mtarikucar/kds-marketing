@@ -1,6 +1,8 @@
 //! Tenant-scoped compliance persistence, buffered in the same transaction as inbox writes.
 use async_trait::async_trait;
-use jt_app::{error::AppError, ports::compliance::*, ports::connectors::MailboxCursor};
+use jt_app::{
+    error::AppError, ports::compliance::*, ports::connectors::MailboxCursor, ports::inbox::TouchRow,
+};
 use jt_capability::CapabilityId;
 use jt_inbox::*;
 use time::OffsetDateTime;
@@ -505,6 +507,38 @@ impl MailCursorRepo for MemTenant {
     }
 }
 
+#[async_trait]
+impl jt_app::ports::inbox::TouchRepo for MemTenant {
+    async fn insert_if_new(&mut self, row: &TouchRow) -> Result<bool, AppError> {
+        let row = row.clone();
+        self.call(|t| {
+            same_workspace(t.ws, row.workspace_id)?;
+            journey(t.state(), t.ws, row.journey_id)?;
+            if t.state()
+                .inbox
+                .touches
+                .iter()
+                .any(|r| r.workspace_id == row.workspace_id && r.event_key == row.event_key)
+            {
+                return Ok(false);
+            }
+            t.tx.write(move |s| s.inbox.touches.push(row.clone()));
+            Ok(true)
+        })
+    }
+    async fn for_journeys(&mut self, journeys: &[JourneyId]) -> Result<Vec<TouchRow>, AppError> {
+        let mut rows: Vec<TouchRow> = self
+            .state()
+            .inbox
+            .touches
+            .iter()
+            .filter(|r| r.workspace_id == self.ws && journeys.contains(&r.journey_id))
+            .cloned()
+            .collect();
+        rows.sort_by_key(|r| (r.at, r.id));
+        Ok(rows)
+    }
+}
 #[async_trait]
 impl AttributionRepo for MemTenant {
     async fn insert_once(&mut self, row: JourneyAttribution) -> Result<bool, AppError> {

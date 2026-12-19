@@ -150,6 +150,9 @@ impl TenantRepos for Tenant {
     fn designs(&mut self) -> &mut dyn jt_app::ports::designs::DesignRepo {
         self.inner.designs()
     }
+    fn sales(&mut self) -> &mut dyn jt_app::ports::sales::SalesRepo {
+        self.inner.sales()
+    }
     fn flow(&mut self) -> &mut dyn jt_app::ports::flow::FlowRepo {
         self.inner.flow()
     }
@@ -200,6 +203,9 @@ impl TenantRepos for Tenant {
     }
     fn lost_reasons(&mut self) -> &mut dyn LostReasonRepo {
         self.inner.lost_reasons()
+    }
+    fn touches(&mut self) -> &mut dyn jt_app::ports::inbox::TouchRepo {
+        self.inner.touches()
     }
     fn consumption(&mut self) -> &mut dyn ConsumptionRepo {
         self.inner.consumption()

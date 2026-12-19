@@ -101,6 +101,7 @@ mod public_items;
 mod public_subjects;
 mod request_keys;
 mod tasks_notes;
+mod touches;
 
 #[cfg(test)]
 mod usecase_contracts;

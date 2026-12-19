@@ -1026,6 +1026,7 @@ async fn the_builtin_paths_that_check_their_line_can_be_taken_off() {
         "calls",
         "materials",
         "replies",
+        "sales",
     ] {
         install(&w, id, None).await;
     }

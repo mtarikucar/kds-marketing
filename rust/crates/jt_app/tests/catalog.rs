@@ -519,6 +519,17 @@ fn catalog_is_the_release_table() {
         ("design.file_upload", Some("jeeta_design_file_upload"), Some(("POST", "/api/designs/{key}/files")), false, Risk::Write),
         ("design.file", None, Some(("GET", "/api/design-files/{file_id}")), true, Risk::Read),
         ("design.send", Some("jeeta_design_send"), Some(("POST", "/api/designs/{key}/send")), false, Risk::Write),
+        ("sales.stages_get", Some("jeeta_sales_stages_get"), Some(("GET", "/api/sales/stages")), false, Risk::Read),
+        ("sales.stages_set", Some("jeeta_sales_stages_set"), Some(("PUT", "/api/sales/stages")), false, Risk::Write),
+        ("sales.orders_list", Some("jeeta_sales_orders_list"), Some(("GET", "/api/sales/orders")), false, Risk::Read),
+        ("sales.order_get", Some("jeeta_sales_order_get"), Some(("GET", "/api/sales/orders/{order_id}")), false, Risk::Read),
+        ("sales.order_open", Some("jeeta_sales_order_open"), Some(("POST", "/api/sales/orders")), false, Risk::Write),
+        ("sales.order_move", Some("jeeta_sales_order_move"), Some(("POST", "/api/sales/orders/{order_id}/move")), false, Risk::Write),
+        ("sales.order_pay", Some("jeeta_sales_order_pay"), Some(("POST", "/api/sales/orders/{order_id}/payments")), false, Risk::Write),
+        ("sales.order_cancel", Some("jeeta_sales_order_cancel"), Some(("POST", "/api/sales/orders/{order_id}/cancel")), false, Risk::Write),
+        ("approvals.ask", Some("jeeta_approvals_ask"), Some(("POST", "/api/approvals")), false, Risk::Write),
+        ("approvals.answer", Some("jeeta_approvals_answer"), Some(("POST", "/api/approvals/{approval_id}/answer")), false, Risk::Write),
+        ("approvals.list", Some("jeeta_approvals_list"), Some(("GET", "/api/approvals")), false, Risk::Read),
         ("flow.graph", Some("jeeta_flow_graph"), Some(("GET", "/api/flow")), false, Risk::Read),
         ("flow.records", Some("jeeta_flow_records"), Some(("GET", "/api/flow/modules/{module_id}/records")), false, Risk::Read),
         ("flow.emit", Some("jeeta_flow_emit"), Some(("POST", "/api/flow/records")), false, Risk::Write),
@@ -570,7 +581,7 @@ fn catalog_is_the_release_table() {
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 376);
+    assert_eq!(CATALOG.len(), 387);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "social.version_schedule" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }

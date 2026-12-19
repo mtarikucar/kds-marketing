@@ -1810,6 +1810,39 @@ ajanın kaydettiği sürüm sayfada kendiliğinden belirir. Sayfayı yalnızca `
 getirir. Montaj, dayanım analizi ve makine programı (G kodu, büküm sırası) yoktur. İş emri bir
 kayıttır: atölyede bir sisteme ya da makineye gönderilmez. Sürümler silinmez.
 
+## Satış ve sipariş modülü (2026-12-19)
+
+Satıştan sonrası: kazanılan satış bir **sipariş** olur ve işletmenin kendi aşamalarından geçer
+(`usecases::sales`, göç `0078_sales`). Tek aşama listesi vardır: gelen kutusunun satışa kadarki
+dokuz aşaması (etiketleri gelen kutusunun kendi sözlüğünden) ve ardından işletmenin satış sonrası
+aşamaları. Hazır listeler: kişiye özel ürün, hizmet, mağaza siparişi, işletmeye satış; işletme
+birini seçip değiştirir. Modül yerleşiktir ama kendiliğinden kurulu gelmez; alan kenar çubuğundan
+ekler.
+
+**Kurallar araçlardadır, ajanın talimatında değil.** Araçlar kuralı bozanı reddeder:
+tutar bilgi bankasının fiyat aralığı (en büyük indirim düşülerek) dışındaysa `out_of_range`;
+aşama atlanırsa `skipped_stage`; onay isteyen aşamadan siparişin son onayı `approved` olmadan
+çıkılmaz (`needs_approval`), kapora isteyenden bir ödeme olmadan (`needs_payment`), tam ödeme
+isteyenden tutar ödenmeden (`needs_full_payment`); tutardan fazlası ödenmez (`overpaid`). Sipariş
+açılınca yolculuk gelen kutusunun kendi yoluyla kazanıldı olur, böylece müşterinin nereden geldiği
+(kaynak izi) ile birlikte tek satış kaydı gelen kutusununkidir. Her adım `order` kaydı olarak akışa
+çıkar. Onay kaydı (`approvals.*`) tektir: sipariş önizlemesi, tasarım, içerik, her modül aynı kaydı
+kullanır (konu türü ve kimliğiyle).
+
+| İşlem | Rota / araç | Ne yapar |
+|---|---|---|
+| `sales.stages_get` | `GET /api/sales/stages`, `jeeta_sales_stages_get` | Tüm aşama listesi ve hazır listeler |
+| `sales.stages_set` | `PUT /api/sales/stages`, `jeeta_sales_stages_set` | Satış sonrası aşamaları bütün olarak yazar (`stages` ya da `template`); açık siparişin durduğu aşama düşerse `stage_in_use` (`inbox.manage`) |
+| `sales.orders_list` | `GET /api/sales/orders`, `jeeta_sales_orders_list` | Siparişler, her biri neyi beklediğiyle (`all`, `journey_id`, `limit`) |
+| `sales.order_get` | `GET /api/sales/orders/{order_id}`, `jeeta_sales_order_get` | Bir sipariş: geçmişi, onayları, sonraki aşama ve onu tutan kural |
+| `sales.order_open` | `POST /api/sales/orders`, `jeeta_sales_order_open` | Yolculuğa sipariş açar; aynı `request_key` aynı siparişi döner |
+| `sales.order_move` | `POST /api/sales/orders/{order_id}/move`, `jeeta_sales_order_move` | Bir sonraki aşamaya geçirir; son aşama siparişi kapatır |
+| `sales.order_pay` | `POST /api/sales/orders/{order_id}/payments`, `jeeta_sales_order_pay` | Alınan ödemeyi yazar |
+| `sales.order_cancel` | `POST /api/sales/orders/{order_id}/cancel`, `jeeta_sales_order_cancel` | Siparişi nedeniyle iptal eder (`inbox.manage`); satış kaydı kalır |
+| `approvals.ask` | `POST /api/approvals`, `jeeta_approvals_ask` | Gösterilen sürümü onaya sunar |
+| `approvals.answer` | `POST /api/approvals/{approval_id}/answer`, `jeeta_approvals_answer` | Cevabı bir kez yazar: `approved`, `changes`, `rejected`; `member` yalnızca kişidir |
+| `approvals.list` | `GET /api/approvals`, `jeeta_approvals_list` | Bir konunun onayları |
+
 ## Modül grafiği: akış (2026-12-11)
 
 Jeeta modüllerden oluşan bir grafiktir: her modül başka modüllerin ürettiğini alır, işler ve

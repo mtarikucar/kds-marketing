@@ -39,6 +39,9 @@ pub const RETIRED: &[&str] = &["people", "daily"];
 /// A workspace installs it itself: one that predates the registry never had it, so its legacy
 /// flag does not install it (`resolve`).
 pub const DESIGN: &str = "design";
+/// The sales and order module (`usecases::sales`): what happens after a sale, through the
+/// workspace's own stages. A workspace installs it itself, like the design module.
+pub const SALES: &str = "sales";
 /// The modules that bring the materials library with them.
 pub const NEEDS_MATERIALS: &[&str] = &[CONTENT, SOCIAL, ADS];
 /// Whether removing `module` stops it (owner 2026-12-18, one rule for every module): while it is
@@ -335,6 +338,22 @@ pub fn catalog() -> Vec<Blueprint> {
                 "Atölyeye gönder: yalnızca kişi isteyince, jeeta_design_send ile. Açık madde varken reddedilir; zorlama, nedeni söyle.",
             ],
         ),
+        (
+            // The worker's guide (`usecases::sales`): the rules are the tools' own; they refuse
+            // what breaks them, so the guide only says the order of the work.
+            SALES,
+            "Satış ve sipariş",
+            "Kazanılan satıştan teslime: aşamalar, kapora, onay ve ödeme.",
+            vec![],
+            vec![
+                "Aşamaları bil: jeeta_sales_stages_get gelen kutusunun aşamalarını ve satıştan sonraki aşamaları verir; liste yoksa kişi jeeta_sales_stages_set ile hazır listelerden birini seçer.",
+                "Siparişi aç: müşteri satın alınca jeeta_sales_order_open ile görüşmenin yolculuğuna sipariş aç; yolculuk kazanıldı olur, fiyat bilgi bankasının aralığı dışındaysa reddedilir.",
+                "Ödemeyi yaz: alınan her ödemeyi jeeta_sales_order_pay ile kaydet; tutardan fazlası reddedilir.",
+                "Onay iste: önizleme, sözleşme ya da dosya gösterince jeeta_sales_approval_ask ile kaydet; müşterinin cevabını jeeta_sales_approval_answer ile yaz.",
+                "İlerlet: jeeta_sales_order_move ile yalnızca bir sonraki aşamaya geçir; aşamanın kuralı (onay, kapora, tam ödeme) tutmuyorsa reddedilir, zorlama, nedeni söyle.",
+                "Bekleyenleri izle: jeeta_sales_orders_list her siparişin neyi beklediğini verir.",
+            ],
+        ),
     ]
     .into_iter()
     .map(|(id, name, description, requirements, workflow)| {
@@ -391,6 +410,9 @@ fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
         "outreach" => (&[KNOWLEDGE, LEAD, PERSON], &[ENGAGEMENT]),
         "calls" => (&[KNOWLEDGE, LEAD, PERSON], &[ENGAGEMENT]),
         DESIGN => (&[KNOWLEDGE], &[DESIGN_KIND]),
+        // Sales and orders: the inbox's won sale opens an order that goes through the
+        // workspace's own stages; each step goes out as an order record.
+        SALES => (&[KNOWLEDGE, SALE], &[ORDER]),
         _ => (&[], &[]),
     }
 }
@@ -528,7 +550,7 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
             }
         } else {
             // A legacy workspace had every screen before the registry, except those newer than it.
-            let installed = required || (r.legacy && b.id != DESIGN);
+            let installed = required || (r.legacy && b.id != DESIGN && b.id != SALES);
             fresh.push(b.id.clone());
             r.modules.push(WorkspaceModule {
                 blueprint: b,

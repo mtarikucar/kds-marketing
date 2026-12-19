@@ -155,6 +155,9 @@ impl TenantRepos for MemTenant {
     fn designs(&mut self) -> &mut dyn jt_app::ports::designs::DesignRepo {
         self
     }
+    fn sales(&mut self) -> &mut dyn jt_app::ports::sales::SalesRepo {
+        self
+    }
 
     fn flow(&mut self) -> &mut dyn jt_app::ports::flow::FlowRepo {
         self
@@ -207,6 +210,9 @@ impl TenantRepos for MemTenant {
         self
     }
     fn lost_reasons(&mut self) -> &mut dyn LostReasonRepo {
+        self
+    }
+    fn touches(&mut self) -> &mut dyn jt_app::ports::inbox::TouchRepo {
         self
     }
     fn consumption(&mut self) -> &mut dyn ConsumptionRepo {

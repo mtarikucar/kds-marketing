@@ -1466,9 +1466,21 @@ export interface InboxJourneyOut {
   /** Only the labels the workspace set itself; the panel shows its own language for the rest. */
   status_label_overrides: Partial<Record<JourneyStatus, string>>;
   journey: InboxJourney;
+  /** Where the customer came from on this journey (an ad, a post, a lead form), the earliest first. */
+  touches?: InboxTouch[];
   events: InboxEvent[];
   tasks: InboxTask[];
   notes: InboxNote[];
+}
+export interface InboxTouch {
+  id: string;
+  channel: string;
+  kind: string;
+  ad_id?: string | null;
+  post_id?: string | null;
+  source_url?: string | null;
+  headline?: string | null;
+  at: string;
 }
 export interface InboxContext {
   status_labels: Record<JourneyStatus, string>;

@@ -158,6 +158,8 @@ pub struct MemState {
     )>,
     /// The design module's parts, versions, files and work orders (`0067_designs`).
     pub designs: super::designs::MemDesigns,
+    /// The sales module's stages, orders and approvals (`0078_sales`).
+    pub sales: super::sales::MemSales,
     /// The module graph's shared records and their marks (`0069_flow_records`).
     pub flow: super::flow::MemFlow,
     /// The content studio's edit documents, their log, runs, models and model settings

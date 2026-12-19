@@ -1695,6 +1695,23 @@ async fn message(
             .update_executor(conv.id, Executor::Human { user_id: None })
             .await?;
     }
+    // Where the customer came from, when the message names it (an ad, a post, a link): kept
+    // with the journey, for tracing a sale back to it.
+    if let Some(seen) = super::touches::seen_in(event, channel) {
+        super::touches::keep(
+            deps,
+            ctx,
+            r,
+            j.id,
+            Some(conv.id),
+            Some(cap),
+            &cap.kind_key,
+            format!("inbound:{}", event.id),
+            at,
+            seen,
+        )
+        .await?;
+    }
     apply(deps, ctx, r, j, key, JourneyEventKind::MessageReceived).await?;
     // A reply to an outreach email stops the person's sequence (spec
     // 2026-10-30-leads-pool-outreach-design.md §3.14); the conversation is ours as for any

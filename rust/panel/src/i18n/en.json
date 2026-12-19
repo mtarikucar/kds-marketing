@@ -2428,6 +2428,16 @@
       "gone": "This story is no longer available.",
       "busy": "Many stories are being opened right now. Try again shortly.",
       "retry": "Try again"
+    },
+    "touches": {
+      "title": "Where they came from",
+      "kind": {
+        "ad": "Ad",
+        "post": "Post",
+        "lead_form": "Form",
+        "link": "Link",
+        "shortlink": "Link"
+      }
     }
   },
   "studio": {
@@ -6079,6 +6089,59 @@
       "attention": "Needs you",
       "pending": "Waiting",
       "retired": "Removed"
+    }
+  },
+  "sales": {
+    "title": "Sales and orders",
+    "closed": "Closed",
+    "open": "Open",
+    "empty": "No orders",
+    "chooseStages": "Choose the stages after the sale",
+    "stageRules": {
+      "approval": "Approval",
+      "payment": "Deposit",
+      "full": "Full payment"
+    },
+    "blocked": {
+      "needs_approval": "Waiting for approval",
+      "needs_payment": "Waiting for a deposit",
+      "needs_full_payment": "Waiting for payment"
+    },
+    "moveTo": "Move to {{stage}}",
+    "paid": "{{paid}} / {{amount}}",
+    "pay": "Record payment",
+    "amount": "Amount",
+    "note": "Note",
+    "cancel": "Cancel",
+    "cancelReason": "Why cancel",
+    "cancelled": "Cancelled",
+    "done": "Done",
+    "history": "History",
+    "approvals": "Approvals",
+    "approve": "Approve",
+    "changes": "Ask for changes",
+    "reject": "Reject",
+    "answer": {
+      "approved": "Approved",
+      "changes": "Changes asked",
+      "rejected": "Rejected",
+      "waiting": "Waiting for an answer"
+    },
+    "step": {
+      "opened": "Opened",
+      "moved": "Moved",
+      "paid": "Payment",
+      "cancelled": "Cancelled"
+    },
+    "refused": {
+      "skipped_stage": "A stage can't be skipped",
+      "needs_approval": "Approval comes first",
+      "needs_payment": "A deposit comes first",
+      "needs_full_payment": "The whole amount must be paid first",
+      "overpaid": "More than the amount can't be paid",
+      "closed": "The order is closed",
+      "stage_in_use": "Open orders stand at these stages",
+      "already_answered": "This approval was answered"
     }
   }
 }

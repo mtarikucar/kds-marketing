@@ -483,6 +483,50 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: sales and orders 0078 (going back to the release before it)
+
+`0078_sales` adds three tables: `sales_settings` (a workspace's stages after the sale),
+`sales_orders` (the orders opened on won journeys and the stage each stands at) and `approvals`
+(what was shown for approval and its answer, for every module). It moves no row. The release
+before refuses a database holding 0078 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0077's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0078_sales.down.sql
+delete from _sqlx_migrations where version = 78;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 77 applied.
+
+What is lost: the orders, their stages and payments, and the approvals. The sales themselves stay
+on their journeys (won, with product and amount), so the inbox and its sale records are as they
+were.
+
+### Release note: journey touches 0077 (going back to the release before it)
+
+`0077_journey_touches` adds one table, `journey_touches`: where a customer came from on each
+journey (the ad, post or link a message or a lead form arrived from). It moves no row. The release
+before refuses a database holding 0077 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0076's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0077_journey_touches.down.sql
+delete from _sqlx_migrations where version = 77;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 76 applied.
+
+What is lost: the kept sources. Journeys, messages and leads are untouched; a sale recorded
+since keeps its `first_touch` in its flow record.
+
 ### Release note: registered MCP clients 0076 (going back to the release before it)
 
 `0076_mcp_oauth_clients` adds one platform-wide table, `mcp_oauth_clients`: the public clients

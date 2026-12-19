@@ -1,0 +1,85 @@
+import { request, seg } from './client';
+
+// The sales and order module (`jt_app::usecases::sales`): one stage list (the inbox's stages up
+// to the sale, then the workspace's own after it), orders through those stages, and the one
+// approval record every module uses. The rules are the server's; it refuses what breaks them.
+
+export interface StageRow {
+  key: string;
+  label: string;
+  needs_approval: boolean;
+  needs_payment: boolean;
+  needs_full_payment: boolean;
+}
+export interface ListedStage extends StageRow {
+  /** One of the inbox's stages up to the sale. */
+  inbox: boolean;
+}
+export interface StagesOut {
+  stages: ListedStage[];
+  set: boolean;
+  templates: { key: string; label: string; stages: StageRow[] }[];
+}
+export type Blocker = 'needs_approval' | 'needs_payment' | 'needs_full_payment';
+export interface OrderStep {
+  what: 'opened' | 'moved' | 'paid' | 'cancelled' | string;
+  from?: string;
+  to?: string;
+  amount_minor?: number;
+  note?: string;
+  at: string;
+}
+export interface Order {
+  id: string;
+  journey_id: string;
+  request_key: string;
+  product: string;
+  amount_minor: number;
+  currency: string;
+  paid_minor: number;
+  stage: string;
+  history: OrderStep[];
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+  cancelled: boolean;
+}
+export type ApprovalAnswer = 'approved' | 'changes' | 'rejected';
+export interface Approval {
+  id: string;
+  subject_kind: string;
+  subject_id: string;
+  version: string;
+  file_ref: string | null;
+  question: string;
+  asked_at: string;
+  answer: ApprovalAnswer | null;
+  approver: { kind: 'customer' | 'member' } | null;
+  note: string;
+  answered_at: string | null;
+}
+export interface OrderOut {
+  order: Order;
+  stage_label: string;
+  next: string | null;
+  blocked_by: Blocker | null;
+  approvals: Approval[];
+}
+export interface OrdersOut {
+  items: OrderOut[];
+  stages: StagesOut;
+}
+
+export const getStages = (): Promise<StagesOut> => request('GET', '/api/sales/stages');
+export const setStages = (input: { stages?: StageRow[]; template?: string }): Promise<StagesOut> =>
+  request('PUT', '/api/sales/stages', { body: input });
+export const listOrders = (all: boolean): Promise<OrdersOut> =>
+  request('GET', '/api/sales/orders', { query: { all: all || undefined } });
+export const moveOrder = (id: string, to: string): Promise<OrderOut> =>
+  request('POST', `/api/sales/orders/${seg(id)}/move`, { body: { to } });
+export const payOrder = (id: string, amount_minor: number, note = ''): Promise<OrderOut> =>
+  request('POST', `/api/sales/orders/${seg(id)}/payments`, { body: { amount_minor, note } });
+export const cancelOrder = (id: string, note: string): Promise<OrderOut> =>
+  request('POST', `/api/sales/orders/${seg(id)}/cancel`, { body: { note } });
+export const answerApproval = (id: string, answer: ApprovalAnswer, note = ''): Promise<Approval> =>
+  request('POST', `/api/approvals/${seg(id)}/answer`, { body: { answer, by: 'member', note } });

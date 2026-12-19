@@ -240,6 +240,18 @@ export function InboxJourneyPanel({
               </p>
               {journey.lost_reason && <p className="mt-2 text-sm">{journey.lost_reason.reason_label}</p>}
             </div>
+            {(data.data?.touches?.length ?? 0) > 0 && (
+              <ul className="flex flex-wrap gap-2" aria-label={t('inbox.touches.title')}>
+                {data.data?.touches?.map((touch) => {
+                  const label = `${t(`inbox.touches.kind.${touch.kind}`, { defaultValue: touch.kind })}${touch.headline ? ` · ${touch.headline}` : touch.ad_id ? ` · ${touch.ad_id}` : ''}`;
+                  return (
+                    <li key={touch.id} className="rounded-full border border-border px-3 py-1 text-xs" title={new Date(touch.at).toLocaleString()}>
+                      {touch.source_url ? <a className="underline" href={touch.source_url} target="_blank" rel="noreferrer">{label}</a> : label}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
             {journey.status === 'lost' && reopenInbound && manage && isOwnerOrManager(session.data) && (
               <Button loading={reopen.isPending} onClick={() => reopen.mutate()}>
                 {t('inbox.reopen')}

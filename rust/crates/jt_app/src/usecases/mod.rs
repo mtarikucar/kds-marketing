@@ -39,6 +39,7 @@ pub mod platform_payments;
 pub mod prospects;
 pub mod research;
 pub mod roles;
+pub mod sales;
 pub mod seats;
 pub mod social;
 pub mod spending;

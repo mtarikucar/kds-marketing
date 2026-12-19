@@ -223,7 +223,8 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
         ],
     ),
     ("calls", &["jeeta_calls_*"]),
-    (modules::DESIGN, &["jeeta_design_*"]),
+    (modules::DESIGN, &["jeeta_design_*", "jeeta_approvals_*"]),
+    (modules::SALES, &["jeeta_sales_*", "jeeta_approvals_*"]),
 ];
 
 /// Whether `tool` matches `pattern`: the same name, or a name under a `prefix*` pattern.

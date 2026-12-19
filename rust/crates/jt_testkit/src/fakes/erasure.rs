@@ -172,6 +172,27 @@ pub(super) fn scrub(s: &mut MemState, ws: WorkspaceId, person: PersonId) {
             a.appointment.location.clear();
         }
     }
+    for t in &mut s.inbox.touches {
+        if t.workspace_id == ws && journeys.contains(&t.journey_id) {
+            t.click_id = None;
+            t.reference = None;
+        }
+    }
+    let mut orders = Vec::new();
+    for o in &mut s.sales.orders {
+        if o.workspace_id == ws && journeys.contains(&o.journey_id) {
+            orders.push(o.id.to_string());
+            for step in &mut o.history {
+                step.note.clear();
+            }
+        }
+    }
+    for a in &mut s.sales.approvals {
+        if a.workspace_id == ws && a.subject_kind == "order" && orders.contains(&a.subject_id) {
+            a.question.clear();
+            a.note.clear();
+        }
+    }
     for o in &mut s.inbox.outbox {
         if o.workspace_id == ws && convs.contains(&o.conversation_id) {
             o.intent = match o.intent["mail"]["message_id"].as_str() {
