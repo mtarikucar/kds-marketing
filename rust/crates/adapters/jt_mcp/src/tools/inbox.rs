@@ -126,7 +126,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "inbox.email_settings_set",
-            description: "Change the email facts (a person only: an agent is refused with FORBIDDEN human_only). \
+            description: "Change the email facts; an agent writes them like a person. \
                           sender_company (up to 200), sender_address (up to 300), privacy_notice_url (http(s)); an \
                           empty text clears it. Filling an empty field needs inbox.work; changing or emptying one that \
                           has a value needs inbox.manage, as does any of b2b_basis, require_iys_lookup or legal_ack. \

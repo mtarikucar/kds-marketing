@@ -6,21 +6,20 @@
 //! They are the same stored facts the campaigns read (the workspace's leads policy,
 //! `outreach`): writing one email to a person needs them as much as a campaign does, but it
 //! needs neither the campaigns module nor an outreach permission. Whoever may write to people
-//! (`inbox.work`) reads them. **Only a person changes them**, never an agent: the sender identity
-//! is the legal footer of every commercial email and of the campaigns. A member with
+//! (`inbox.work`) reads them, and a person or an agent writes the sender identity alike (tarik
+//! 2026-12-19: an agent must be able to fill these in, no person required): whoever holds
 //! `inbox.work` fills in a field that is empty; changing or emptying one that has a value needs
-//! `inbox.manage`. Narrowing the basis needs `inbox.manage`; opening it, or turning the İYS lookup
+//! `inbox.manage`. The ledger records who wrote them. Narrowing the basis needs `inbox.manage`; opening it, or turning the İYS lookup
 //! off, stays a human owner's act with the counsel's confirmation in the same call, exactly as
 //! through `outreach.settings_set`.
 
 use jt_inbox::Channel;
-use jt_ledger::Actor;
 use jt_outreach::LegalAck;
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
 
 use crate::ctx::Ctx;
-use crate::error::{AppError, ErrorCode};
+use crate::error::AppError;
 use crate::usecases::Deps;
 use crate::usecases::outreach::settings::{self, LegalAckInput, SettingsInput};
 
@@ -85,7 +84,7 @@ pub async fn email_settings_get(deps: &Deps, ctx: &Ctx) -> Result<EmailSettingsO
 }
 
 /// `jeeta.inbox.email_settings_set`: stores the keys given (the same store and ledger entries
-/// as `outreach.settings_set`). A person only (`FORBIDDEN human_only` for an agent). Filling an
+/// as `outreach.settings_set`). A person or an agent alike. Filling an
 /// empty sender field needs `inbox.work`, changing or emptying one with a value `inbox.manage`;
 /// any key of the business-recipient basis needs `inbox.manage`, and opening it a human owner
 /// with `legal_ack {counsel_confirmed: true, note}` in the same call.
@@ -95,14 +94,6 @@ pub async fn email_settings_set(
     input: EmailSettingsInput,
 ) -> Result<EmailSettingsOut, AppError> {
     ctx.require(Permission::InboxWork)?;
-    if !matches!(ctx.actor, Actor::Human { .. }) {
-        return Err(crate::usecases::outreach::refused(
-            ErrorCode::Forbidden,
-            "human_only",
-            "only a person changes the email settings",
-            serde_json::json!({}),
-        ));
-    }
     if input.b2b_basis.is_some() || input.require_iys_lookup.is_some() || input.legal_ack.is_some()
     {
         ctx.require(Permission::InboxManage)?;

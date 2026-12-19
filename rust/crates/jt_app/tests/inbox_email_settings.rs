@@ -144,7 +144,7 @@ async fn the_business_basis_is_open_by_default_and_reopened_by_the_owner_alone()
     assert_eq!(e.details["reason"], "owner_required");
     let agent = w.agent(&["inbox.work", "inbox.manage"]).await;
     let e = err(email_settings_set(&w.deps, &agent, input(open.clone())).await);
-    assert_eq!(e.details["reason"], "human_only");
+    assert_eq!(e.details["reason"], "owner_required");
     // The owner reopens it with no counsel's confirmation.
     let saved = email_settings_set(&w.deps, &w.owner_ctx, input(open))
         .await
@@ -185,15 +185,15 @@ async fn the_email_settings_take_no_campaign_keys() {
 }
 
 #[tokio::test]
-async fn only_a_person_changes_the_sender_details_and_replacing_a_value_is_a_managers() {
+async fn an_agent_writes_the_sender_details_and_replacing_a_value_is_a_managers() {
     use jt_app::usecases::outreach;
     let o = outreach_world().await;
     let w = &o.w;
     let rep = w.member("rep").await;
-    // An agent reads them, never writes them, whatever its key holds.
-    let agent = w.agent(&["inbox.work", "inbox.manage"]).await;
+    // An agent that may write to people but not manage reads them and may not replace a value.
+    let worker = w.agent(&["inbox.work"]).await;
     assert!(
-        email_settings_get(&w.deps, &agent)
+        email_settings_get(&w.deps, &worker)
             .await
             .unwrap()
             .sender_identity_complete
@@ -203,10 +203,11 @@ async fn only_a_person_changes_the_sender_details_and_replacing_a_value_is_a_man
         json!({"sender_address": ""}),
         json!({"privacy_notice_url": "https://acme.example.invalid/yeni"}),
     ] {
-        let e = err(email_settings_set(&w.deps, &agent, input(change.clone())).await);
-        assert_eq!(e.code, ErrorCode::Forbidden, "{change}");
-        assert_eq!(e.details["reason"], "human_only", "{change}");
-        // A member who writes to people may not replace or empty a value.
+        assert_forbidden(
+            &err(email_settings_set(&w.deps, &worker, input(change.clone())).await),
+            "inbox.manage",
+        );
+        // Nor may a member who writes to people.
         assert_forbidden(
             &err(email_settings_set(&w.deps, &rep, input(change.clone())).await),
             "inbox.manage",
@@ -243,4 +244,36 @@ async fn only_a_person_changes_the_sender_details_and_replacing_a_value_is_a_man
     .await
     .unwrap();
     assert_eq!(out.sender_address, "Deneme Sk. 3, İzmir");
+}
+
+#[tokio::test]
+async fn an_agent_fills_in_and_replaces_the_sender_identity_with_no_person() {
+    let o = outreach_world().await;
+    let w = &o.w;
+    no_identity(w).await;
+    // Filling an empty workspace needs only inbox.work.
+    let worker = w.agent(&["inbox.work"]).await;
+    let out = email_settings_set(
+        &w.deps,
+        &worker,
+        input(json!({
+            "sender_company": "HummyTummy",
+            "sender_address": "Türbe Mah. 92236 Sk. No: 14, Ereğli / Konya",
+            "privacy_notice_url": "https://landing.example.invalid/tr/privacy",
+        })),
+    )
+    .await
+    .unwrap();
+    assert!(out.sender_identity_complete);
+    assert_eq!(out.sender_company, "HummyTummy");
+    // An agent with inbox.manage replaces a value.
+    let manager = w.agent(&["inbox.work", "inbox.manage"]).await;
+    let out = email_settings_set(
+        &w.deps,
+        &manager,
+        input(json!({"sender_company": "HummyTummy Ltd."})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(out.sender_company, "HummyTummy Ltd.");
 }
