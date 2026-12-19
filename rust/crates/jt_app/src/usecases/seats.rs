@@ -145,6 +145,7 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
     (
         modules::IDEAS,
         &[
+            "jeeta_ideas_*",
             "jeeta_studio_posts_propose",
             "jeeta_studio_post_requests",
             "jeeta_studio_trend_record",

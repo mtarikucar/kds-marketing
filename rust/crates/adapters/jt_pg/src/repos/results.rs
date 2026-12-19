@@ -1,4 +1,4 @@
-//! The past-results module (`ports::results`, migration `0079_results`).
+//! The past-results module (`ports::results`, migration `0080_results`).
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::results::{GoalRow, ResultsRepo};

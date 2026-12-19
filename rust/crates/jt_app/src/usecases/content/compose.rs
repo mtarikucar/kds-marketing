@@ -482,6 +482,7 @@ pub(crate) async fn open_request_in(
         unknown: Default::default(),
     };
     r.studio_projects().save_project(p.clone(), None).await?;
+    crate::usecases::ideas::for_new_area(r, ctx, &p, None, jt_studio::IdeaId(d.ids.uuid())).await?;
     r.ledger()
         .append(ledger_entry(
             ctx,

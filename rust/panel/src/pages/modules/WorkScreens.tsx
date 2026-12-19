@@ -4,7 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Lightbulb, Minus, BookText, Settings, Trophy, Workflow } from 'lucide-react';
 import { getCompare, getGoal, setGoal, type Goal, type SourceRow } from '@/api/results';
-import { emitFlowRecord, getFlowRecords, type FlowRecord } from '@/api/flow';
+import { getFlowRecords, type FlowRecord } from '@/api/flow';
+import { decideIdea, IDEA_STATUSES, listIdeas, proposeIdea, startIdea, type Idea, type IdeaStatus, type TraceStage } from '@/api/ideas';
+import { formatName, platformName } from '@/pages/posts/words';
 import { brake as brakeWrite } from '@/api/studio';
 import { Composer } from '@/pages/posts/Composer';
 import { useSession } from '@/auth/useSession';
@@ -26,8 +28,12 @@ const TR = {
     title: 'Fikir ve kampanya', subtitle: 'Haftanın içerik ve reklam fikirleri; Stüdyo bunlardan üretir.',
     list: 'Fikirler', empty: 'Henüz fikir yok. Planlayıcı her hafta yenilerini yazar, ya da sağdan kendin ekle.',
     organic: 'Organik', paid: 'Reklam', planned: 'Planlanan gün', fed: 'Neyle besleniyor', fedHint: 'Bilgi bankasından ve geçmiş sonuçlardan gelenler.',
-    noFeed: 'Henüz bir şey gelmedi.', add: 'Fikir ekle', addTitle: 'Fikir', addBody: 'Ne anlatsın, kime, hangi açıdan', send: 'Stüdyo\'ya gönder', sent: 'Fikir Stüdyo\'ya gitti.',
+    noFeed: 'Henüz bir şey gelmedi.', add: 'Fikir ekle', addTitle: 'Fikir', addBody: 'Ne anlatsın, kime, hangi açıdan', send: 'Fikri ekle', sent: 'Fikir eklendi.',
     toStudio: 'Stüdyo\'da aç',
+    status: { new: 'Yeni', accepted: 'Kabul', in_production: 'Üretimde', parked: 'Bekletilen', rejected: 'Reddedilen' },
+    all: 'Hepsi', accept: 'Kabul et', park: 'Beklet', reject: 'Reddet', back: 'Geri al', start: 'Üretime al',
+    steps: { idea: 'Fikir', production: 'Üretim', posted: 'Paylaşım', measured: 'Sonuç' },
+    by: { person: 'Kişi', agent: 'Ajan', system: 'Planlayıcı' },
   },
   results: {
     title: 'Geçmiş sonuçlar', subtitle: 'Hangi reklam, paylaşım ve kanalın gerçekten ne getirdiği ve her birinden öğrenilen.',
@@ -46,8 +52,12 @@ const EN: typeof TR = {
     title: 'Ideas and campaigns', subtitle: 'The week\'s content and ad ideas; the Studio makes them.',
     list: 'Ideas', empty: 'No idea yet. The planner writes new ones each week, or add your own on the right.',
     organic: 'Organic', paid: 'Ad', planned: 'Planned day', fed: 'What feeds it', fedHint: 'From the knowledge base and past results.',
-    noFeed: 'Nothing came yet.', add: 'Add an idea', addTitle: 'Idea', addBody: 'What it says, to whom, from which angle', send: 'Send to the Studio', sent: 'The idea went to the Studio.',
+    noFeed: 'Nothing came yet.', add: 'Add an idea', addTitle: 'Idea', addBody: 'What it says, to whom, from which angle', send: 'Add the idea', sent: 'The idea was added.',
     toStudio: 'Open in the Studio',
+    status: { new: 'New', accepted: 'Accepted', in_production: 'In production', parked: 'Parked', rejected: 'Rejected' },
+    all: 'All', accept: 'Accept', park: 'Park', reject: 'Reject', back: 'Bring back', start: 'Start production',
+    steps: { idea: 'Idea', production: 'Production', posted: 'Post', measured: 'Result' },
+    by: { person: 'Person', agent: 'Agent', system: 'Planner' },
   },
   results: {
     title: 'Past results', subtitle: 'Measured results of posts and ads, and what each taught.',
@@ -105,57 +115,127 @@ function dateWords(iso: unknown, language: string, withTime = false): string {
   return d.toLocaleDateString(language, { weekday: 'short', day: 'numeric', month: 'short', ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}) });
 }
 
-/** A small form that puts a record down as this module's own output, for its consumers. */
-function WriteRecord({ moduleId, kind, title, titleLabel, bodyLabel, send, sent, defaultTitle = '', before }: {
-  moduleId: string; kind: string; title: string; titleLabel: string; bodyLabel: string; send: string; sent: string; defaultTitle?: string;
-  /** Done first, the record after it: the idea's production in the Studio. */
-  before?: (title: string, body: string) => Promise<unknown>;
-}) {
+/** The ideas' own list: the newest first, with their counts per status. */
+function useIdeas() {
+  const workspaceId = useSession().data?.current_workspace;
+  return useQuery({
+    queryKey: ['ideas', workspaceId],
+    queryFn: () => listIdeas([], 100),
+    enabled: !!workspaceId,
+    refetchInterval: 30_000,
+  });
+}
+
+/** A new idea, written to the ideas module's own record; the Studio makes it once it is started. */
+function IdeaForm() {
+  const copy = useCopy();
   const workspaceId = useSession().data?.current_workspace;
   const client = useQueryClient();
-  const [head, setHead] = useState(defaultTitle);
+  const [head, setHead] = useState('');
   const [body, setBody] = useState('');
   const [done, setDone] = useState(false);
   const write = useMutation({
-    mutationFn: async () => { if (before) await before(head.trim(), body.trim()); return emitFlowRecord({ module_id: moduleId, kind, request_key: crypto.randomUUID(), title: head.trim(), summary: body.trim() }); },
+    mutationFn: () => proposeIdea({ title: head.trim(), angle: body.trim() }),
     onSuccess: async () => {
-      setHead(defaultTitle); setBody(''); setDone(true);
-      await Promise.all([client.invalidateQueries({ queryKey: ['flow-records', workspaceId] }), client.invalidateQueries({ queryKey: flowKey(workspaceId) })]);
+      setHead(''); setBody(''); setDone(true);
+      await Promise.all([client.invalidateQueries({ queryKey: ['ideas', workspaceId] }), client.invalidateQueries({ queryKey: flowKey(workspaceId) })]);
     },
   });
   const submit = (e: FormEvent) => { e.preventDefault(); setDone(false); if (head.trim()) write.mutate(); };
   return (
     <form onSubmit={submit} className="flex flex-col gap-2 rounded-2xl border border-border bg-surface p-4">
-      <h2 className="text-sm font-semibold">{title}</h2>
-      <label className="text-xs text-muted-foreground" htmlFor={`${moduleId}-head`}>{titleLabel}</label>
-      <Input id={`${moduleId}-head`} value={head} onChange={(e) => setHead(e.target.value)} maxLength={200} />
-      <label className="text-xs text-muted-foreground" htmlFor={`${moduleId}-body`}>{bodyLabel}</label>
-      <Textarea id={`${moduleId}-body`} value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={4000} />
+      <h2 className="text-sm font-semibold">{copy.ideas.add}</h2>
+      <label className="text-xs text-muted-foreground" htmlFor="ideas-head">{copy.ideas.addTitle}</label>
+      <Input id="ideas-head" value={head} onChange={(e) => setHead(e.target.value)} maxLength={160} />
+      <label className="text-xs text-muted-foreground" htmlFor="ideas-body">{copy.ideas.addBody}</label>
+      <Textarea id="ideas-body" value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={1000} />
       <ErrorCallout error={write.error} />
-      {done && <p role="status" className="text-xs text-success">{sent}</p>}
-      <Button type="submit" size="sm" className="self-end" loading={write.isPending} disabled={!head.trim()}>{send}</Button>
+      {done && <p role="status" className="text-xs text-success">{copy.ideas.sent}</p>}
+      <Button type="submit" size="sm" className="self-end" loading={write.isPending} disabled={!head.trim()}>{copy.ideas.send}</Button>
     </form>
   );
 }
 
 // --- Fikir ve kampanya ------------------------------------------------------------------------
 
-function IdeaCard({ record }: { record: FlowRecord }) {
+const STATUS_TONE: Record<IdeaStatus, string> = {
+  new: 'bg-warning-subtle text-warning',
+  accepted: 'bg-primary/10 text-primary',
+  in_production: 'bg-success-subtle text-success',
+  parked: 'bg-surface-muted text-muted-foreground',
+  rejected: 'bg-surface-muted text-muted-foreground line-through',
+};
+const STEPS: TraceStage[] = ['idea', 'production', 'posted', 'measured'];
+
+/** Fikir › Üretim › Paylaşım › Sonuç: how far the idea got, each reached step filled. */
+function TraceStrip({ idea }: { idea: Idea }) {
   const copy = useCopy();
-  const { i18n } = useTranslation();
-  const lane = record.data.lane === 'paid' ? 'paid' : 'organic';
-  const day = dateWords(record.data.scheduled_at, i18n.language);
-  const channel = typeof record.data.channel === 'string' ? record.data.channel : '';
+  const { t } = useTranslation();
+  const reached = STEPS.indexOf(idea.trace.stage);
+  const post = idea.trace.posts[0];
+  const result = idea.trace.results[0];
+  const firstMetric = result ? Object.entries(result.metrics).find(([, v]) => typeof v === 'number') : undefined;
+  const detail: Record<TraceStage, string> = {
+    idea: '',
+    production: idea.trace.area?.title ?? '',
+    posted: idea.trace.posts.length > 0 ? [formatName(t, post?.format), idea.trace.posts.length > 1 ? `×${idea.trace.posts.length}` : ''].filter(Boolean).join(' ') : '',
+    measured: firstMetric ? `${firstMetric[0]} ${firstMetric[1]}` : '',
+  };
   return (
-    <li className="flex flex-col gap-2 rounded-xl border border-border bg-surface p-4">
+    <ol className="flex flex-wrap items-center gap-1 text-xs" aria-label={STEPS.slice(0, reached + 1).map((s) => copy.ideas.steps[s]).join(' › ')}>
+      {STEPS.map((step, i) => {
+        const on = i <= reached;
+        const body = (
+          <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5', on ? 'bg-success-subtle text-success' : 'bg-surface-muted text-muted-foreground')}>
+            <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', on ? 'bg-success' : 'bg-border')} />
+            {copy.ideas.steps[step]}
+            {on && detail[step] && <span className="max-w-32 truncate font-medium" title={detail[step]}>{detail[step]}</span>}
+          </span>
+        );
+        return (
+          <li key={step} className="flex items-center gap-1">
+            {i > 0 && <ArrowRight aria-hidden="true" className="h-3 w-3 text-muted-foreground" />}
+            {step === 'posted' && on && post?.url ? <a href={post.url} target="_blank" rel="noreferrer">{body}</a>
+              : step === 'production' && on ? <Link to="/content">{body}</Link> : body}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function IdeaCard({ idea, canWork }: { idea: Idea; canWork: boolean }) {
+  const copy = useCopy();
+  const { t, i18n } = useTranslation();
+  const workspaceId = useSession().data?.current_workspace;
+  const client = useQueryClient();
+  const done = () => Promise.all([client.invalidateQueries({ queryKey: ['ideas', workspaceId] }), client.invalidateQueries({ queryKey: flowKey(workspaceId) })]);
+  const decide = useMutation({ mutationFn: (to: IdeaStatus) => decideIdea(idea.id, to), onSuccess: done });
+  const start = useMutation({ mutationFn: () => startIdea(idea.id), onSuccess: done });
+  const actions: { key: string; label: string; run: () => void; main?: boolean }[] = [];
+  if (idea.status === 'new' || idea.status === 'accepted') actions.push({ key: 'start', label: copy.ideas.start, run: () => start.mutate(), main: true });
+  if (idea.status === 'new' || idea.status === 'parked') actions.push({ key: 'accept', label: copy.ideas.accept, run: () => decide.mutate('accepted') });
+  if (idea.status === 'new' || idea.status === 'accepted') actions.push({ key: 'park', label: copy.ideas.park, run: () => decide.mutate('parked') });
+  if (idea.status === 'parked') actions.push({ key: 'back', label: copy.ideas.back, run: () => decide.mutate('new') });
+  if (idea.status !== 'rejected' && idea.status !== 'in_production') actions.push({ key: 'reject', label: copy.ideas.reject, run: () => decide.mutate('rejected') });
+  const busy = decide.isPending || start.isPending;
+  return (
+    <li className={cn('flex flex-col gap-2 rounded-xl border border-border bg-surface p-4', idea.status === 'rejected' && 'opacity-60')}>
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className={cn('rounded-full px-2 py-0.5 font-semibold', lane === 'paid' ? 'bg-primary/10 text-primary' : 'bg-success-subtle text-success')}>{lane === 'paid' ? copy.ideas.paid : copy.ideas.organic}</span>
-        {channel && <span className="rounded bg-surface-muted px-1.5 py-0.5 font-medium">{channel}</span>}
-        {day && <span className="text-muted-foreground">{copy.ideas.planned}: {day}</span>}
+        <span className={cn('rounded-full px-2 py-0.5 font-semibold', STATUS_TONE[idea.status])}>{copy.ideas.status[idea.status]}</span>
+        {idea.format && <span className="rounded bg-surface-muted px-1.5 py-0.5 font-medium">{formatName(t, idea.format)}</span>}
+        {idea.channel && <span className="rounded bg-surface-muted px-1.5 py-0.5 font-medium">{platformName(idea.channel)}</span>}
+        <span className="ml-auto text-muted-foreground">{copy.ideas.by[idea.created_by.kind]} · {dateWords(idea.created_at, i18n.language)}</span>
       </div>
-      <p className="font-medium [overflow-wrap:anywhere]">{record.title}</p>
-      {record.summary && <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{record.summary}</p>}
-      <Button asChild size="sm" variant="ghost" className="self-start"><Link to="/content">{copy.ideas.toStudio}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></Link></Button>
+      <p className="font-medium [overflow-wrap:anywhere]">{idea.title}</p>
+      {idea.angle && <p className="line-clamp-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">{idea.angle}</p>}
+      <TraceStrip idea={idea} />
+      {canWork && actions.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {actions.map((a) => <Button key={a.key} size="sm" variant={a.main ? 'primary' : 'ghost'} disabled={busy} loading={a.main ? start.isPending : undefined} onClick={a.run}>{a.label}</Button>)}
+        </div>
+      )}
+      <ErrorCallout error={decide.error ?? start.error} />
     </li>
   );
 }
@@ -164,7 +244,8 @@ export function IdeasScreen() {
   const copy = useCopy();
   const words = useKindWords();
   const { i18n } = useTranslation();
-  const ideas = useRecords('ideas', 'produced');
+  const ideas = useIdeas();
+  const [shown, setShown] = useState<IdeaStatus | null>(null);
   const feed = useRecords('ideas', 'arrived', 20);
   const waiting = useRecords('ideas', 'inbox', 20);
   const canWork = useCanWork();
@@ -181,19 +262,33 @@ export function IdeasScreen() {
     onSuccess: () => client.invalidateQueries(),
   });
   // "Ne paylaşalım?": a new idea is the ideas' to take (owner request 2026-12-11), not the studio's.
+  // The production it opens writes its own idea, so the list shows it on the next read.
   const composer = first?.composer;
   const incoming = [...(waiting.data?.records ?? []), ...(feed.data?.records ?? [])];
   const seen = new Set<string>();
   const fed = incoming.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true))).slice(0, 12);
+  const all = ideas.data?.ideas ?? [];
+  const list = shown ? all.filter((i) => i.status === shown) : all.filter((i) => i.status !== 'rejected');
+  const counts = ideas.data?.counts ?? {};
   return (
     <Frame id="ideas" fallback={copy.ideas}>
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <section aria-labelledby="ideas-list" className="min-w-0">
           {first && <div className="mb-5"><SpecialDays days={first.days} more={first.days_more} onMore={() => go(daysPlace)} /></div>}
           <h2 id="ideas-list" className="mb-3 flex items-center gap-2 text-sm font-semibold"><Lightbulb aria-hidden="true" className="h-4 w-4 text-warning" />{copy.ideas.list}</h2>
+          {all.length > 0 && (
+            <div role="group" aria-label={copy.ideas.list} className="mb-3 flex flex-wrap gap-1">
+              <Button size="sm" variant={shown === null ? 'secondary' : 'ghost'} aria-pressed={shown === null} onClick={() => setShown(null)}>{copy.ideas.all}</Button>
+              {IDEA_STATUSES.filter((s) => (counts[s] ?? 0) > 0).map((s) => (
+                <Button key={s} size="sm" variant={shown === s ? 'secondary' : 'ghost'} aria-pressed={shown === s} onClick={() => setShown(s)}>
+                  {copy.ideas.status[s]} <span className="tabular-nums text-muted-foreground">{counts[s]}</span>
+                </Button>
+              ))}
+            </div>
+          )}
           <QueryState query={ideas}>
-            {(ideas.data?.records.length ?? 0) === 0 ? <p className="text-sm text-muted-foreground">{copy.ideas.empty}</p> : (
-              <ul className="grid gap-3 sm:grid-cols-2">{ideas.data!.records.map((r) => <IdeaCard key={r.id} record={r} />)}</ul>
+            {list.length === 0 ? <p className="text-sm text-muted-foreground">{copy.ideas.empty}</p> : (
+              <ul className="grid gap-3 sm:grid-cols-2">{list.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} />)}</ul>
             )}
           </QueryState>
         </section>
@@ -204,13 +299,9 @@ export function IdeasScreen() {
               canResume={!!first?.brake?.can_resume}
               onResume={() => resume.mutate()}
               onAccounts={() => navigate(`/social${placeSearch({ accounts: true })}`)}
-              onCreated={(row) => {
-                const done = () => client.invalidateQueries({ queryKey: ['flow-records', workspaceId, 'ideas'] });
-                if (canWork) void emitFlowRecord({ module_id: 'ideas', kind: 'idea', request_key: `post:${row.id}`, title: row.title || copy.ideas.add }).then(done, done);
-                else void done();
-              }}
+              onCreated={() => void client.invalidateQueries({ queryKey: ['ideas', workspaceId] })}
             />
-          ) : canWork && <WriteRecord moduleId="ideas" kind="idea" title={copy.ideas.add} titleLabel={copy.ideas.addTitle} bodyLabel={copy.ideas.addBody} send={copy.ideas.send} sent={copy.ideas.sent} />}
+          ) : canWork && <IdeaForm />}
           <section className="rounded-2xl border border-border bg-surface p-4">
             <h2 className="text-sm font-semibold">{copy.ideas.fed}</h2>
             <p className="mb-3 text-xs text-muted-foreground">{copy.ideas.fedHint}</p>

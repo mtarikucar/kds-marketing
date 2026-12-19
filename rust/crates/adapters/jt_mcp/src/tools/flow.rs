@@ -42,8 +42,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "List a module's records: view inbox (records of the kinds it consumes \
                           that other modules put down and it has not marked yet, the oldest \
                           first; a builtin module's inbox holds the workspace's own modules' \
-                          records only), produced (what it put down, the newest first) or \
-                          received (what it marked, with its receipt). limit 1 to 200, 50 when \
+                          records only), produced (what it put down, the newest first), \
+                          received (what it marked, with its receipt) or arrived (what came in \
+                          along its connections in the last 14 days, marked or not, the newest \
+                          first). limit 1 to 200, 50 when \
                           left out. Each record is {id, kind, producer, title, summary, link, \
                           data, inputs (the records it was made from), created_by, created_at}. \
                           [risk: READ]",
@@ -207,7 +209,7 @@ fn records_schema() -> Schema {
         "type": "object",
         "properties": {
             "module_id": module_id(),
-            "view": { "type": "string", "enum": ["inbox", "produced", "received"] },
+            "view": { "type": "string", "enum": ["inbox", "produced", "received", "arrived"] },
             "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
         },
         "required": ["module_id", "view"],

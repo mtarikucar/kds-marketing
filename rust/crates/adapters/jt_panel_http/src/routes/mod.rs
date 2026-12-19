@@ -24,6 +24,7 @@ pub mod distribution;
 pub mod events;
 pub mod flow;
 pub mod groups;
+pub mod ideas;
 pub mod inbox;
 pub mod knowledge;
 pub mod ledger;
@@ -428,6 +429,11 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/approvals"),
     ("POST", "/api/approvals/{approval_id}/answer"),
     ("GET", "/api/approvals"),
+    ("GET", "/api/ideas"),
+    ("GET", "/api/ideas/{idea_id}"),
+    ("POST", "/api/ideas"),
+    ("POST", "/api/ideas/{idea_id}/decide"),
+    ("POST", "/api/ideas/{idea_id}/start"),
     ("GET", "/api/results/goal"),
     ("PUT", "/api/results/goal"),
     ("GET", "/api/results/pending"),
@@ -2316,6 +2322,21 @@ pub fn api_routes() -> Vec<ApiRoute> {
             sales::approval_answer,
         ),
         api_route("GET", "/approvals", "approvals.list", sales::approvals_list),
+        api_route("GET", "/ideas", "ideas.list", ideas::list),
+        api_route("GET", "/ideas/{idea_id}", "ideas.get", ideas::get),
+        api_route("POST", "/ideas", "ideas.propose", ideas::propose),
+        api_route(
+            "POST",
+            "/ideas/{idea_id}/decide",
+            "ideas.decide",
+            ideas::decide,
+        ),
+        api_route(
+            "POST",
+            "/ideas/{idea_id}/start",
+            "ideas.start",
+            ideas::start,
+        ),
         api_route(
             "GET",
             "/results/goal",

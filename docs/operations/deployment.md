@@ -483,26 +483,47 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
-### Release note: past results 0079 (going back to the release before it)
+### Release note: past results 0080 (going back to the release before it)
 
-`0079_results` adds one table, `results_settings`: what a workspace measures its sources by (its
+`0080_results` adds one table, `results_settings`: what a workspace measures its sources by (its
 goal, the sample a source needs before it may be called better, and the days compared). It moves
-no row. The release before refuses a database holding 0079 (`VersionMissing`).
+no row. The release before refuses a database holding 0080 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0079's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0080_results.down.sql
+delete from _sqlx_migrations where version = 80;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 79 applied.
+
+What is lost: the workspace's goal (the defaults hold again). The result, sale and learning
+records the module read and wrote stay where they are.
+
+### Release note: ideas 0079 (going back to the release before it)
+
+`0079_ideas` adds one table, `ideas`: the ideas module's own records (what a piece of content will
+say, its status, and the production opened from it). It moves no row. The release before refuses
+a database holding 0079 (`VersionMissing`).
 
 To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
 release, in one transaction (before 0078's, when going back further):
 
 ```sql
 begin;
-\i rust/migrations/0079_results.down.sql
+\i rust/migrations/0079_ideas.down.sql
 delete from _sqlx_migrations where version = 79;
 commit;
 ```
 
 Then switch `current` to the release before and start it once; its migrator sees 78 applied.
 
-What is lost: the workspace's goal (the defaults hold again). The result, sale and learning
-records the module read and wrote stay where they are.
+What is lost: the ideas and their statuses. The productions opened from them stay as they were,
+and the ideas' `idea` records on the module map stay too.
 
 ### Release note: sales and orders 0078 (going back to the release before it)
 

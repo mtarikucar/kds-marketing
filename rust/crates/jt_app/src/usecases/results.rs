@@ -1,4 +1,4 @@
-//! The past-results module (`results.*`, migration `0079_results`): which ad, post or channel
+//! The past-results module (`results.*`, migration `0080_results`): which ad, post or channel
 //! really brings what the workspace wants, and what is learned from it.
 //!
 //! The module reads what its connections bring, never a module named in code

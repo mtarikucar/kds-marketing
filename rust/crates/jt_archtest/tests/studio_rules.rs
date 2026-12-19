@@ -213,7 +213,7 @@ async fn studio_exact_catalog_and_gate_set() {
             assert_eq!(result.unwrap_err().code, ErrorCode::StrategyRequired);
         }
     }
-    assert_eq!(jt_mcp::registry().len(), 294);
+    assert_eq!(jt_mcp::registry().len(), 299);
     let tables = jt_archtest::tenant_tables();
     let mut all_tables = BTreeSet::new();
     for (_, sql) in jt_archtest::up_migrations() {
@@ -252,9 +252,9 @@ async fn studio_exact_catalog_and_gate_set() {
     // 0070_email_verifications, and the device bridge pairings of 0073_device_pairings, and the
     // agents' upload links of 0075_studio_upload_links, and the registered MCP clients of
     // 0076_mcp_oauth_clients, and the journeys' touches (where a customer came from) of
-    // 0077_journey_touches, and the sales module's stage list, orders and approvals of 0078_sales,
-    // and the past-results module's goal of 0079_results.
-    assert_eq!(all_tables.len(), 144);
+    // 0077_journey_touches, and the sales module's stage list, orders and approvals of 0078_sales, and the ideas
+    // module's ideas of 0079_ideas, and the past-results module's goal of 0080_results.
+    assert_eq!(all_tables.len(), 145);
 
     // All 34 Studio tables are tenant-scoped, including intelligence, productions, the brand
     // tokens, the content studio's and the agents' upload links.

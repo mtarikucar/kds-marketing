@@ -132,6 +132,15 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             f("slot_id", Text, o, "the planned slot"),
             f("hypothesis_id", Text, o, "the idea it tests"),
             f("metric", Any, o, "what decides it worked"),
+            f("idea_id", Text, o, "the idea's own record"),
+            f(
+                "status",
+                Text,
+                o,
+                "new, accepted, in_production, parked or rejected",
+            ),
+            f("format", Text, o, "the format it is meant for"),
+            f("area_id", Text, o, "the production opened from it"),
         ],
         kind::OLAY => vec![
             f("olay_id", Text, r, "the event"),

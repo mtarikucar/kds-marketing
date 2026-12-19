@@ -2672,6 +2672,26 @@ pub(crate) async fn row_of_area(
     Ok(Some(row))
 }
 
+/// The rows of the areas `areas` now (one page read), for the ideas' trace: every row whose
+/// area is one of them, siblings included.
+pub(crate) async fn rows_of_areas(
+    d: &Deps,
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    areas: &[Uuid],
+) -> Result<Vec<PostRow>, AppError> {
+    if areas.is_empty() {
+        return Ok(Vec::new());
+    }
+    let page = page(d, r, ctx).await?;
+    Ok(page
+        .rows
+        .into_iter()
+        .map(|b| b.row)
+        .filter(|row| row.area_id.is_some_and(|a| areas.contains(&a)))
+        .collect())
+}
+
 /// The line of special day `key` of `year` now, when it still has one.
 pub(crate) async fn day_in(
     d: &Deps,

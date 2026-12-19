@@ -410,6 +410,9 @@ impl TenantRepos for FailingTenant {
     fn sales(&mut self) -> &mut dyn jt_app::ports::sales::SalesRepo {
         self.0.sales()
     }
+    fn ideas(&mut self) -> &mut dyn jt_app::ports::ideas::IdeaRepo {
+        self.0.ideas()
+    }
     fn results(&mut self) -> &mut dyn jt_app::ports::results::ResultsRepo {
         self.0.results()
     }

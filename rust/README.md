@@ -1810,6 +1810,25 @@ ajanın kaydettiği sürüm sayfada kendiliğinden belirir. Sayfayı yalnızca `
 getirir. Montaj, dayanım analizi ve makine programı (G kodu, büküm sırası) yoktur. İş emri bir
 kayıttır: atölyede bir sisteme ya da makineye gönderilmez. Sürümler silinmez.
 
+## Fikir kaydı ve iş izi (2026-12-19)
+
+Fikir modülünün kendi kaydı (`usecases::ideas`, göç `0079_ideas`): fikir, bir içeriğin ne
+söyleyeceğidir; hiçbir şey üretilmeden önce yazılır. **Her üretim bir fikirden açılır**: ajan ya
+da kişi fikri önerir ve üretimini başlatır (`ideas.start`); planlayıcının kendi tetikleriyle
+(hesap sessiz kaldı, yeni materyal, özel gün) açtığı, elle ya da `studio.project_create` ile
+açılan her üretim kendi fikrini hedefinden yazar (`project_create` bir `idea_id` de alır). Fikrin
+**izi** saklanmaz, okunur: üretimin durumu, çıkan paylaşımlar ve ölçülen sonuçlar
+(`stage`: idea, production, posted, measured). Aynı konuda aynı başlıklı fikir 30 gün içinde ikinci
+kez yazılamaz (`idea_repeats`); park ve ret gerekçe ister. Her fikir `idea` kaydı olarak akışa çıkar.
+
+| İşlem | Rota / araç | Ne yapar |
+|---|---|---|
+| `ideas.list` | `GET /api/ideas`, `jeeta_ideas_list` | Fikirler, en yenisi önce, her biri iziyle (`status`, `limit`) ve durum sayıları |
+| `ideas.get` | `GET /api/ideas/{idea_id}`, `jeeta_ideas_get` | Bir fikir ve izi |
+| `ideas.propose` | `POST /api/ideas`, `jeeta_ideas_propose` | Yeni fikir (`new`); tekrar ise `idea_repeats` |
+| `ideas.decide` | `POST /api/ideas/{idea_id}/decide`, `jeeta_ideas_decide` | Kabul, park, ret (gerekçeli) ya da parktan geri |
+| `ideas.start` | `POST /api/ideas/{idea_id}/start`, `jeeta_ideas_start` | Fikrin üretimini açar (`content.manage`); fikir `in_production` olur |
+
 ## Satış ve sipariş modülü (2026-12-19)
 
 Satıştan sonrası: kazanılan satış bir **sipariş** olur ve işletmenin kendi aşamalarından geçer
@@ -1845,7 +1864,7 @@ kullanır (konu türü ve kimliğiyle).
 
 ## Geçmiş sonuçlar modülü (2026-12-19)
 
-`usecases::results`, migrasyon `0079_results`. Modül, bağlantılarının getirdiği `result` (reklamın günlük
+`usecases::results`, migrasyon `0080_results`. Modül, bağlantılarının getirdiği `result` (reklamın günlük
 harcaması, gösterim, tıklama, platformun kendi sonuç sayısı; paylaşımın ölçümü) ve `sale` (müşterinin
 nereden geldiğiyle, `first_touch`) kayıtlarını kaynak başına yan yana koyar. Kaynak: `ad:<id>`,
 `post:<id>`, `channel:<ad>` ya da `unknown`. Kod içinde modül adı yok: dışarıdan bağlanan bir modülün

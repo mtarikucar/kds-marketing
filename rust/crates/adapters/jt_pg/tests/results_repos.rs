@@ -1,5 +1,5 @@
 //! The past-results module's repository contract (`jt_testkit::results_contract`) against
-//! PostgreSQL (migration `0079_results`), row-level security binding.
+//! PostgreSQL (migration `0080_results`), row-level security binding.
 
 use std::sync::Arc;
 

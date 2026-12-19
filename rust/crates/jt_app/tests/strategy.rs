@@ -209,6 +209,9 @@ impl TenantRepos for SpyTenant {
     fn sales(&mut self) -> &mut dyn jt_app::ports::sales::SalesRepo {
         self.inner.sales()
     }
+    fn ideas(&mut self) -> &mut dyn jt_app::ports::ideas::IdeaRepo {
+        self.inner.ideas()
+    }
     fn results(&mut self) -> &mut dyn jt_app::ports::results::ResultsRepo {
         self.inner.results()
     }
