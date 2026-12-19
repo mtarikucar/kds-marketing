@@ -85,27 +85,44 @@ describe('Takvim', () => {
 });
 
 describe('the modules of the content chain', () => {
-  it('Fikir ve kampanya lists its ideas and what feeds it, and sends a new idea to the studio', async () => {
+  it('Fikir ve kampanya lists its ideas with how far each got, decides them and adds a new one', async () => {
+    const idea = (id: string, title: string, status: string, stage: string, extra: Record<string, unknown> = {}) => ({
+      id, title, angle: '', status, created_by: { kind: 'system', component: 'planner' }, revision: 1,
+      created_at: '2026-12-12T09:00:00Z', updated_at: '2026-12-12T09:00:00Z',
+      trace: { stage, posts: [], results: [] }, ...extra,
+    });
     const calls = mockFetch({
       'GET /api/auth/me': activeMe,
       'GET /api/workspace/modules': registry,
-      'GET /api/flow/modules/ideas/records?view=produced&limit=50': { module_id: 'ideas', view: 'produced', records: [record('i1', 'idea', 'ideas', 'Yılbaşı kurumsal hediye', { lane: 'paid', channel: 'instagram', scheduled_at: '2026-12-13T09:00:00Z' }, 'Şirketlere toplu sipariş.')] },
+      'GET /api/ideas?limit=100': {
+        ideas: [
+          idea('i1', 'Yılbaşı kurumsal hediye', 'in_production', 'measured', {
+            format: 'reel', channel: 'instagram', angle: 'Şirketlere toplu sipariş.',
+            trace: { stage: 'measured', area: { id: 'a1', title: 'Yılbaşı reel', state: 'done' }, posts: [{ row_id: 'p1', status: 'published', format: 'reel' }], results: [{ row_id: 'p1', window: 'd7', measured_at: '2026-12-15T09:00:00Z', metrics: { reach: 4120 } }] },
+          }),
+          idea('i2', 'Evcil hayvan figürü', 'new', 'idea'),
+        ],
+        counts: { new: 1, in_production: 1 },
+      },
       'GET /api/flow/modules/ideas/records?view=arrived&limit=20': { module_id: 'ideas', view: 'arrived', records: [record('l1', 'learning', 'results', 'Reel öne çıktı')] },
       'GET /api/flow/modules/ideas/records?view=inbox&limit=20': { module_id: 'ideas', view: 'inbox', records: [] },
-      'POST /api/flow/records': { record: record('i2', 'idea', 'ideas', 'Evcil hayvan'), created: true, consumers: ['materials'] },
+      'POST /api/ideas/i2/decide': idea('i2', 'Evcil hayvan figürü', 'accepted', 'idea'),
+      'POST /api/ideas': idea('i3', 'Düğün figürü', 'new', 'idea'),
     });
     renderAt('/ideas');
     expect(await screen.findByRole('heading', { level: 1, name: 'Fikir ve kampanya' })).toBeInTheDocument();
     expect(await screen.findByText('Yılbaşı kurumsal hediye')).toBeInTheDocument();
-    expect(screen.getByText('Reklam')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Fikir › Üretim › Paylaşım › Sonuç' })).toBeInTheDocument();
+    expect(screen.getByText('reach 4120')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Fikir' })).toBeInTheDocument();
     expect(await screen.findByText('Reel öne çıktı')).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText('Fikir'), 'Evcil hayvan');
-    await userEvent.type(screen.getByLabelText('Ne anlatsın, kime, hangi açıdan'), 'Fotoğraftan figür');
-    await userEvent.click(screen.getByRole('button', { name: 'Stüdyo\'ya gönder' }));
-    expect(await screen.findByText('Fikir Stüdyo\'ya gitti.')).toBeInTheDocument();
-    const order = calls.filter((c) => c.method === 'POST').map((c) => c.path);
-    expect(order).toEqual(['/api/flow/records']);
-    expect(calls.find((c) => c.path === '/api/flow/records')?.body).toMatchObject({ module_id: 'ideas', kind: 'idea', title: 'Evcil hayvan' });
+    await userEvent.click(screen.getByRole('button', { name: 'Kabul et' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/ideas/i2/decide')?.body).toEqual({ status: 'accepted' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Fikir' }), 'Düğün figürü');
+    await userEvent.type(screen.getByLabelText('Ne anlatsın, kime, hangi açıdan'), 'Gelin damat');
+    await userEvent.click(screen.getByRole('button', { name: 'Fikri ekle' }));
+    expect(await screen.findByText('Fikir eklendi.')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'POST' && c.path === '/api/ideas')?.body).toEqual({ title: 'Düğün figürü', angle: 'Gelin damat' });
   });
 
   it('Geçmiş sonuçlar says what rose and what fell, with the chance before and after', async () => {
