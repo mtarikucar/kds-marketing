@@ -182,7 +182,7 @@ pub(crate) async fn apply_locked(
             return Err(refused(
                 ErrorCode::Conflict,
                 "kb_revision_ahead",
-                "kb_revision is newer than the knowledge base: read jeeta.strategy.knowledge_get",
+                "kb_revision is newer than the knowledge base: read jeeta_strategy_knowledge_get",
                 json!({ "revision": settings.revision }),
             ));
         }
@@ -201,7 +201,7 @@ pub(crate) async fn apply_locked(
             return Err(conflict(
                 "knowledge_empty",
                 "the knowledge base has no card text yet: nothing to derive; propose a card \
-                 with jeeta.strategy.proposal_create",
+                 with jeeta_strategy_proposal_create",
             ));
         }
     }

@@ -40,7 +40,7 @@ use crate::usecases::{Deps, invalid};
 /// The most enrollments one personalization call writes.
 pub const MAX_PERSONALIZE_ITEMS: usize = 100;
 
-/// `jeeta.outreach.enroll`'s input: exactly one of the campaign's own `audience` (as it resolves
+/// `jeeta_outreach_enroll`'s input: exactly one of the campaign's own `audience` (as it resolves
 /// now), people named one by one, or prospects named one by one (promoted first).
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -87,7 +87,7 @@ fn enrollable(status: CampaignStatus) -> bool {
     )
 }
 
-/// `jeeta.outreach.enroll`: enrolls people into a scheduled, running or paused campaign (see the
+/// `jeeta_outreach_enroll`: enrolls people into a scheduled, running or paused campaign (see the
 /// module docs); the people a campaign's launch reaches are enrolled by the launch itself.
 pub async fn enroll(
     deps: &Deps,
@@ -331,14 +331,14 @@ pub struct PersonalizeItem {
     pub values: BTreeMap<String, String>,
 }
 
-/// `jeeta.outreach.personalize`'s input: 1 to [`MAX_PERSONALIZE_ITEMS`] enrollments.
+/// `jeeta_outreach_personalize`'s input: 1 to [`MAX_PERSONALIZE_ITEMS`] enrollments.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PersonalizeInput {
     pub items: Vec<PersonalizeItem>,
 }
 
-/// What `jeeta.outreach.personalize` wrote.
+/// What `jeeta_outreach_personalize` wrote.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PersonalizeOut {
     pub updated: u32,
@@ -372,7 +372,7 @@ async fn custom_keys(
     Ok(keys)
 }
 
-/// `jeeta.outreach.personalize`: writes each active enrollment's `custom.*` values (spec §3.10);
+/// `jeeta_outreach_personalize`: writes each active enrollment's `custom.*` values (spec §3.10);
 /// a key its campaign's steps do not use is refused (`VALIDATION personalization: unused_key`),
 /// as is a value out of `jt_outreach::validate_personalization`'s bounds. One transaction;
 /// ledger `outreach.personalized {count}` (keys and values are not recorded).

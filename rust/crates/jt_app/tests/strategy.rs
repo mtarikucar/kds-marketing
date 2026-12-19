@@ -2726,7 +2726,7 @@ async fn submitting_gives_a_hypothesis_that_names_no_organic_cadence_the_default
 }
 
 /// Approving the strategy in person wakes the agent that plans posts: content versions that
-/// waited for a time (`jeeta.social.versions_waiting`) become schedulable with it. An agent of
+/// waited for a time (`jeeta_social_versions_waiting`) become schedulable with it. An agent of
 /// other work is not woken.
 #[tokio::test]
 async fn a_persons_approval_wakes_the_agent_that_schedules_waiting_versions() {

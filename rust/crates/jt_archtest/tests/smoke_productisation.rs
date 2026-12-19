@@ -166,13 +166,13 @@ async fn full_productisation_smoke() {
     let key = post(&p,&owner,"/api/api-keys",Some(json!({"name":"Synthetic scoped agent","scopes":["workspace.read","capabilities.manage"]}))).await;
     let key = key["plaintext"].as_str().unwrap();
     let session = mcp::mcp_session(&p.app, key).await;
-    let info = mcp::call_tool(&p.app, key, &session, "jeeta.workspace.info", json!({})).await;
+    let info = mcp::call_tool(&p.app, key, &session, "jeeta_workspace_info", json!({})).await;
     assert_eq!(info["id"], json!(ws));
     let forbidden = mcp::tool_result(
         &p.app,
         key,
         &session,
-        "jeeta.team.invite",
+        "jeeta_team_invite",
         json!({"email":"escalation@productisation.test","role_key":"owner"}),
     )
     .await;
@@ -191,12 +191,12 @@ async fn full_productisation_smoke() {
         &p.app,
         key,
         &session,
-        "jeeta.capability.declare",
+        "jeeta_capability_declare",
         json!({"kind_key":"computer","name":"Synthetic agent computer"}),
     )
     .await;
     let cap_id = cap["capability"]["id"].as_str().unwrap();
-    let verified = mcp::call_tool(&p.app,key,&session,"jeeta.capability.verify",json!({"capability_id":cap_id,"evidence":{"text":"Synthetic recording evidence","refs":[]}})).await;
+    let verified = mcp::call_tool(&p.app,key,&session,"jeeta_capability_verify",json!({"capability_id":cap_id,"evidence":{"text":"Synthetic recording evidence","refs":[]}})).await;
     assert_eq!(verified["capability"]["status"], "verified");
     expect_error(
         p.get(&format!("/api/capabilities/{cap_id}"), &foreign)
@@ -237,7 +237,7 @@ async fn full_productisation_smoke() {
     )
     .await;
     let suspended =
-        mcp::tool_result(&p.app, key, &session, "jeeta.capability.list", json!({})).await;
+        mcp::tool_result(&p.app, key, &session, "jeeta_capability_list", json!({})).await;
     assert_eq!(suspended["isError"], true);
     post(
         &p,

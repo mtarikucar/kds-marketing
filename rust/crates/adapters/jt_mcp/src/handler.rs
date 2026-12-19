@@ -11,6 +11,10 @@
 //! registered first, with the client info the request itself carries in its `_meta`, else
 //! `"unknown"`: never with the session's handshake info, which belongs to the key that made it.
 //!
+//! **Tool names** are portable, `jeeta_<area>_<action>` (letters, digits and `_`: what every
+//! client and function-calling API accepts); a call by the dotted name of old
+//! (`jeeta.<area>.<action>`) finds the same tool and is ledgered under the portable name.
+//!
 //! **Tool calls** run: tool lookup (unknown: `NOT_FOUND`) → its catalog use case → the
 //! workspace's current status → `check_gate` → the tool's permission → arguments → the use
 //! case. Every call that reached a connection, failed or not, is counted on the connection and
@@ -204,8 +208,10 @@ impl McpHandler {
             (None, None) => Err(no_such_tool(&name)),
         };
 
+        // Ledgered under the tool's own name, whichever spelling the agent sent, so the old and
+        // the new spelling count as one tool; an unknown name as it was sent.
         let call = ToolCall {
-            tool: &name,
+            tool: tool.map_or(name.as_ref(), |t| t.spec.name),
             risk: tool.map(|t| t.spec.risk),
             ok: outcome.is_ok(),
             duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),

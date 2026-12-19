@@ -102,7 +102,7 @@ pub struct PostRenderInput {
     pub title: Option<String>,
     /// The content area (`project_id`) this image is for: every photo must be one of its
     /// materials (`CONFLICT` `source_not_in_area` otherwise), and the image is then the area's,
-    /// deliverable with `jeeta.content.area_deliver`.
+    /// deliverable with `jeeta_content_area_deliver`.
     #[serde(default)]
     pub project_id: Option<uuid::Uuid>,
 }
@@ -268,7 +268,7 @@ pub async fn post_templates(d: &Deps, ctx: &Ctx) -> Result<PostTemplatesOut, App
             "Photo slots take material ids of live, filed JPEG, PNG or WebP materials; a not_shareable one is refused. Every photo bound to an olay must be the same olay.",
             "A cover in the variant of the workspace's last rendered cover is refused (CONFLICT cover_variant_repeats) unless allow_repeat is true: use cover.next_variant. Vary the other roles too (last_variants).",
             "Stories keep their top and bottom 250 px free of text; a question or item story leaves sticker_area empty for the platform's poll or link sticker.",
-            "The answer's file.id goes in a piece (jeeta.studio.piece_submit), its material.id in a post proposal (jeeta.studio.posts_propose). Output is JPEG by default: Instagram takes JPEG for stories and feed images.",
+            "The answer's file.id goes in a piece (jeeta_studio_piece_submit), its material.id in a post proposal (jeeta_studio_posts_propose). Output is JPEG by default: Instagram takes JPEG for stories and feed images.",
         ],
     })
 }
@@ -766,10 +766,10 @@ fn answer(
 ) -> PostRenderOut {
     let next = match t.frame {
         Frame::Slide => {
-            "Name file.id among the piece's media in order (jeeta.studio.piece_submit, a carousel of 2-10 slides) or material.id in a post proposal (jeeta.studio.posts_propose, format carousel or feed_post)."
+            "Name file.id among the piece's media in order (jeeta_studio_piece_submit, a carousel of 2-10 slides) or material.id in a post proposal (jeeta_studio_posts_propose, format carousel or feed_post)."
         }
         Frame::Story => {
-            "Name file.id as the piece's one medium (jeeta.studio.piece_submit) or material.id in a story proposal (jeeta.studio.posts_propose, format story); leave sticker_area for the platform's sticker."
+            "Name file.id as the piece's one medium (jeeta_studio_piece_submit) or material.id in a story proposal (jeeta_studio_posts_propose, format story); leave sticker_area for the platform's sticker."
         }
     };
     PostRenderOut {
@@ -889,7 +889,7 @@ async fn in_area(
     if !missing.is_empty() {
         return Err(AppError {
             message: "every photo of an area's image is one of the area's materials; add them to \
-                      the area first (jeeta.studio.project_materials) or choose the area's own"
+                      the area first (jeeta_studio_project_materials) or choose the area's own"
                 .into(),
             details: json!({"field":"photos","reason":"source_not_in_area",
                             "project_id": project_id, "missing": missing}),

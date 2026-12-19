@@ -7,9 +7,9 @@ use std::collections::BTreeSet;
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::mcp_oauth::{
-    MAX_LIVE_ACCESS, MAX_LIVE_REFRESH, MAX_RETIRED_REFRESH, McpOAuthRepo, OAuthCodeId,
-    OAuthCodeRow, OAuthGrantId, OAuthGrantRow, OAuthRequestRow, OAuthTokenId, OAuthTokenKind,
-    OAuthTokenRow,
+    MAX_LIVE_ACCESS, MAX_LIVE_REFRESH, MAX_RETIRED_REFRESH, McpOAuthRepo, OAuthClientRow,
+    OAuthCodeId, OAuthCodeRow, OAuthGrantId, OAuthGrantRow, OAuthRequestRow, OAuthTokenId,
+    OAuthTokenKind, OAuthTokenRow,
 };
 use jt_tenancy::ApiKeyId;
 use time::OffsetDateTime;
@@ -24,6 +24,8 @@ pub struct MemOAuth {
     pub grants: Vec<OAuthGrantRow>,
     pub codes: Vec<OAuthCodeRow>,
     pub tokens: Vec<OAuthTokenRow>,
+    /// The dynamically registered clients (`0076_mcp_oauth_clients`).
+    pub clients: Vec<OAuthClientRow>,
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -4107,7 +4107,7 @@ async fn pending_lists_reconnect_at_priority_one() {
         item["hint"]
             .as_str()
             .unwrap()
-            .contains("jeeta.connector.reconnect")
+            .contains("jeeta_connector_reconnect")
     );
     assert_eq!(
         item.as_object().unwrap().keys().collect::<Vec<_>>(),

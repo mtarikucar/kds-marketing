@@ -1,6 +1,6 @@
 //! Reading the knowledge base (design §4.11.1, §4.12, §5.4):
 //!
-//! - `strategy.knowledge_get` (`GET /api/knowledge`, `jeeta.strategy.knowledge_get`): everything
+//! - `strategy.knowledge_get` (`GET /api/knowledge`, `jeeta_strategy_knowledge_get`): everything
 //!   the owner's page and the agents read. It seeds a workspace not seeded yet first, in a bundle
 //!   of its own (§4.3).
 //! - `Live`: what the agents' work reads take from the knowledge base, read once in the

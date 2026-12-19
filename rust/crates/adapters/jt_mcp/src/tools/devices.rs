@@ -1,4 +1,4 @@
-//! `jeeta.devices.*`: the workspace's phones (spec `2026-10-28-device-bridge-design.md` §5.4). An
+//! `jeeta_devices_*`: the workspace's phones (spec `2026-10-28-device-bridge-design.md` §5.4). An
 //! agent lists the phones, reads a screen, runs a command on a phone and follows it, and reads a
 //! phone's log, all through the device bridge on the PC the phone is plugged into. A queued command
 //! is not a done command: every answer says where the command stands. The bridge's own surface
@@ -56,15 +56,15 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           the lock screen is showing, and a phone with a PIN or pattern needs \
                           its owner to unlock it; either is left out when the phone does not \
                           say. Status queued or leased means the wait ended first: follow it \
-                          with jeeta.devices.command_get. Refused as \
-                          jeeta.devices.act refuses. [risk: WRITE]",
+                          with jeeta_devices_command_get. Refused as \
+                          jeeta_devices_act refuses. [risk: WRITE]",
             permissions: &[Permission::DevicesWork],
             schema: observe_schema,
             run: observe,
         },
         ToolDef {
             use_case: "devices.act",
-            description: "Run a command on a phone (capability_id from jeeta.devices.list) and \
+            description: "Run a command on a phone (capability_id from jeeta_devices_list) and \
                           wait up to wait_s seconds (at most 20, 20 when left out) for its \
                           result. command is one of: {kind: tap, x, y}; {kind: tap_on, text or \
                           id or desc, exact} (finds the element and taps it in one step); {kind: \
@@ -86,12 +86,12 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           screen_busy, timeout, bridge_error, file_not_found or \
                           device_offline), queued (no bridge has taken it yet) or leased (the \
                           phone is running it) when the wait ended first: follow it with \
-                          jeeta.devices.command_get. A command no bridge takes within 5 \
+                          jeeta_devices_command_get. A command no bridge takes within 5 \
                           minutes expires; one expired with leased_at set was handed to the \
-                          phone and may still finish: check it with jeeta.devices.command_get \
+                          phone and may still finish: check it with jeeta_devices_command_get \
                           before running it again. Once a command is queued the answer is that \
                           command: an error answer means nothing was queued; after a dropped \
-                          connection, check jeeta.devices.commands. Refused before anything is \
+                          connection, check jeeta_devices_commands. Refused before anything is \
                           queued: VALIDATION with \
                           details.field for a bound, with details.reason unsupported_by_bridge \
                           (details.kind: the phone's bridge does not run it) or \
@@ -106,8 +106,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "devices.command_get",
-            description: "Read one device command (command_id from jeeta.devices.act or \
-                          jeeta.devices.observe), waiting up to wait_s seconds (at most 20, 20 \
+            description: "Read one device command (command_id from jeeta_devices_act or \
+                          jeeta_devices_observe), waiting up to wait_s seconds (at most 20, 20 \
                           when left out, 0 answers at once) for it to end; answers at once when \
                           it has ended. A queued or leased command is not done yet: ask again. \
                           A command expired with leased_at set was handed to the phone and may \
@@ -126,7 +126,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           limit 1 to 200 (50): the phone's log, each command with its kind, \
                           arguments, status, attempts, reason, detail, who asked and when, \
                           without its result (read one command's result with \
-                          jeeta.devices.command_get). Returns {commands: [...]}. [risk: READ]",
+                          jeeta_devices_command_get). Returns {commands: [...]}. [risk: READ]",
             permissions: &[Permission::DevicesWork],
             schema: commands_schema,
             run: commands,
@@ -147,7 +147,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           CONFLICT device_offline or phone_ambiguous. A step that fails is \
                           CONFLICT phone_send_failed with details.step (wake, open_chat, \
                           focus_field, type_text, press_send) and details.phone_reason; the \
-                          steps before it ran (see jeeta.devices.commands). Returns {phone, app, \
+                          steps before it ran (see jeeta_devices_commands). Returns {phone, app, \
                           steps: [{step, command_id, status, attempts}]}. [risk: WRITE]",
             permissions: &[Permission::DevicesWork, Permission::InboxWork],
             schema: chat_send_schema,
@@ -160,7 +160,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           and approving stores that key in this workspace with devices.bridge \
                           only, issued by the person behind this connection. The key itself \
                           never passes through here; the bridge starts working within a few \
-                          seconds and its phones then show in jeeta.devices.list. name: the \
+                          seconds and its phones then show in jeeta_devices_list. name: the \
                           key's name (default: the bridge's own name). Needs devices.work \
                           and capabilities.manage. NOT_FOUND pairing_code_unknown for a code \
                           no bridge waits with or that expired (30 minutes; the bridge then \
@@ -180,7 +180,7 @@ fn chat_send_schema() -> Schema {
             "app": { "type": "string", "enum": ["whatsapp", "instagram"] },
             "to": { "type": "string", "minLength": 1, "maxLength": 300, "description": "A phone number (WhatsApp) or an Instagram handle or profile address." },
             "text": { "type": "string", "minLength": 1, "maxLength": 4096 },
-            "phone": uuid("The phone, from jeeta.devices.list; only when more than one is online."),
+            "phone": uuid("The phone, from jeeta_devices_list; only when more than one is online."),
         },
         "required": ["app", "to", "text"],
         "additionalProperties": false,
@@ -346,7 +346,7 @@ fn observe_schema() -> Schema {
     json_schema!({
         "type": "object",
         "properties": {
-            "capability_id": uuid("The phone, from jeeta.devices.list."),
+            "capability_id": uuid("The phone, from jeeta_devices_list."),
             "screenshot": { "type": "boolean", "description": "Take a screenshot too (false when left out)." },
             "wait_s": wait_s(),
         },
@@ -359,7 +359,7 @@ fn act_schema() -> Schema {
     json_schema!({
         "type": "object",
         "properties": {
-            "capability_id": uuid("The phone, from jeeta.devices.list."),
+            "capability_id": uuid("The phone, from jeeta_devices_list."),
             "command": command_schema(),
             "wait_s": wait_s(),
         },
@@ -372,7 +372,7 @@ fn command_get_schema() -> Schema {
     json_schema!({
         "type": "object",
         "properties": {
-            "command_id": uuid("The command, from jeeta.devices.act or jeeta.devices.observe."),
+            "command_id": uuid("The command, from jeeta_devices_act or jeeta_devices_observe."),
             "wait_s": wait_s(),
         },
         "required": ["command_id"],
@@ -384,7 +384,7 @@ fn commands_schema() -> Schema {
     json_schema!({
         "type": "object",
         "properties": {
-            "capability_id": uuid("The phone, from jeeta.devices.list."),
+            "capability_id": uuid("The phone, from jeeta_devices_list."),
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "How many (50 when left out)." },
         },
         "required": ["capability_id"],

@@ -8,6 +8,9 @@
 //!   an API key row of its own (`api_key_id`) through which the connection acts exactly as an API
 //!   key's agent does. Its codes ([`OAuthCodeRow`]) and tokens ([`OAuthTokenRow`]) are the
 //!   workspace's too, found platform-wide by their hashes.
+//! - A registered client ([`OAuthClientRow`]) is platform-wide: a public client that registered
+//!   itself (RFC 7591 dynamic registration) instead of naming a metadata document. Its id is
+//!   public, as a client id is; it holds no secret.
 //!
 //! No row holds a secret in the clear: handles, consent tokens, codes and tokens are kept as
 //! their SHA-256 hashes (`usecases::hash_token`), and `Debug` masks the hashes.
@@ -212,6 +215,24 @@ impl std::fmt::Debug for OAuthTokenRow {
             .field("parent_id", &self.parent_id)
             .finish()
     }
+}
+
+/// A public client that registered itself (RFC 7591), kept so an authorization request naming
+/// its `client_id` can be checked against the redirect URIs it registered. Everything but the id
+/// and the times is what the client said of itself: its name is not verified. Bounded where it is
+/// made: a registration deletes the clients never named by an authorization request a day after
+/// they registered, and those no authorization request named for longer than a grant can live.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OAuthClientRow {
+    /// `jt_dcr_` and random characters: the client's identity, public.
+    pub client_id: String,
+    /// The name the client gave itself, bounded; possibly empty.
+    pub client_name: String,
+    /// The redirect URIs it registered: `https`, or loopback `http`.
+    pub redirect_uris: Vec<String>,
+    pub created_at: OffsetDateTime,
+    /// When an authorization request last named it; `None` until one does.
+    pub last_used_at: Option<OffsetDateTime>,
 }
 
 /// The most live access tokens a grant keeps; issuing more deletes the oldest.

@@ -71,7 +71,8 @@ pub struct UseCase {
     /// Dotted id, e.g. `team.invite`.
     pub id: &'static str,
     pub gate: GateMode,
-    /// The MCP tool name, `jeeta.<domain>.<action>`.
+    /// The MCP tool name, `jeeta_<domain>_<action>` ([`portable_tool_name`]); the old dotted
+    /// spelling `jeeta.<domain>.<action>` is still accepted as an alias ([`by_mcp_tool`]).
     pub mcp_tool: Option<&'static str>,
     /// HTTP method and path of the panel route, e.g. `("GET", "/api/team")`.
     pub panel_route: Option<(&'static str, &'static str)>,
@@ -234,33 +235,33 @@ const fn mcp_only(id: &'static str, gate: GateMode, mcp_tool: &'static str, risk
 /// only `inbox.send`, which starts commercial contact, needs one.
 #[rustfmt::skip]
 pub static CATALOG: &[UseCase] = &[
-    twin("studio.overview", GateMode::Gated, "jeeta.studio.overview", ("GET", "/api/studio/overview"), Read),
-    twin("studio.ledger", Exempt, "jeeta.studio.ledger", ("GET", "/api/studio/ledger"), Read),
-    twin("studio.ledger_export", Exempt, "jeeta.studio.ledger_export", ("POST", "/api/studio/ledger/export"), Read),
-    twin("studio.adsets_list", GateMode::Gated, "jeeta.studio.adsets_list", ("GET", "/api/studio/adsets"), Read),
-    twin("studio.adset_bind", GateMode::Gated, "jeeta.studio.adset_bind", ("POST", "/api/studio/adsets/bind"), Write),
-    twin("studio.budget_move", GateMode::Gated, "jeeta.studio.budget_move", ("POST", "/api/studio/budget-moves"), Spend),
+    twin("studio.overview", GateMode::Gated, "jeeta_studio_overview", ("GET", "/api/studio/overview"), Read),
+    twin("studio.ledger", Exempt, "jeeta_studio_ledger", ("GET", "/api/studio/ledger"), Read),
+    twin("studio.ledger_export", Exempt, "jeeta_studio_ledger_export", ("POST", "/api/studio/ledger/export"), Read),
+    twin("studio.adsets_list", GateMode::Gated, "jeeta_studio_adsets_list", ("GET", "/api/studio/adsets"), Read),
+    twin("studio.adset_bind", GateMode::Gated, "jeeta_studio_adset_bind", ("POST", "/api/studio/adsets/bind"), Write),
+    twin("studio.budget_move", GateMode::Gated, "jeeta_studio_budget_move", ("POST", "/api/studio/budget-moves"), Spend),
 
-    twin("studio.learned", GateMode::Gated, "jeeta.studio.learned", ("GET", "/api/studio/learned"), Read),
-    twin("studio.judgment_record", GateMode::Gated, "jeeta.studio.judgment_record", ("POST", "/api/studio/judgments"), Write),
+    twin("studio.learned", GateMode::Gated, "jeeta_studio_learned", ("GET", "/api/studio/learned"), Read),
+    twin("studio.judgment_record", GateMode::Gated, "jeeta_studio_judgment_record", ("POST", "/api/studio/judgments"), Write),
     // The materials library needs no approved strategy (spec 2026-11-03 D35), nor its uploads.
-    twin("studio.file_upload", Exempt, "jeeta.studio.file_upload", ("POST", "/api/studio/files"), Write),
+    twin("studio.file_upload", Exempt, "jeeta_studio_file_upload", ("POST", "/api/studio/files"), Write),
     // A person's upload as a raw stream (design 2026-11-29 §5.6.5): a phone holding a 200 MB file
     // as base64 text fails; agents keep `studio.file_upload`.
     panel_only("studio.file_stream", Exempt, ("POST", "/api/studio/files/stream"), Write),
     // An agent's file on its own machine, sent by its shell to a single-use link (`PUT
     // /mcp/upload/<token>`) instead of base64 in a tool argument; a person streams instead.
-    mcp_only("studio.file_upload_link", Exempt, "jeeta.studio.file_upload_link", Write),
+    mcp_only("studio.file_upload_link", Exempt, "jeeta_studio_file_upload_link", Write),
     // Giving up a file half sent in parts: its staged bytes go.
     panel_only("studio.file_stream_abort", Exempt, ("DELETE", "/api/studio/files/stream"), Write),
-    twin("studio.piece_submit", GateMode::Gated, "jeeta.studio.piece_submit", ("POST", "/api/studio/slots/{slot_id}/piece"), Write),
-    twin("studio.pending", GateMode::Gated, "jeeta.studio.pending", ("GET", "/api/studio/pending"), Read),
-    twin("studio.slot_get", GateMode::Gated, "jeeta.studio.slot_get", ("GET", "/api/studio/slots/{slot_id}"), Read),
-    twin("studio.slot_cancel", GateMode::Gated, "jeeta.studio.slot_cancel", ("POST", "/api/studio/slots/{slot_id}/cancel"), Write),
-    twin("studio.trend_record", GateMode::Gated, "jeeta.studio.trend_record", ("POST", "/api/studio/trends"), Write),
-    twin("studio.hypothesis_propose", GateMode::Gated, "jeeta.studio.hypothesis_propose", ("POST", "/api/studio/hypotheses/proposals"), Write),
-    twin("studio.brake", Exempt, "jeeta.studio.brake", ("POST", "/api/studio/brake"), Write),
-    twin("studio.approve", GateMode::Gated, "jeeta.studio.approve", ("POST", "/api/studio/approvals"), Write),
+    twin("studio.piece_submit", GateMode::Gated, "jeeta_studio_piece_submit", ("POST", "/api/studio/slots/{slot_id}/piece"), Write),
+    twin("studio.pending", GateMode::Gated, "jeeta_studio_pending", ("GET", "/api/studio/pending"), Read),
+    twin("studio.slot_get", GateMode::Gated, "jeeta_studio_slot_get", ("GET", "/api/studio/slots/{slot_id}"), Read),
+    twin("studio.slot_cancel", GateMode::Gated, "jeeta_studio_slot_cancel", ("POST", "/api/studio/slots/{slot_id}/cancel"), Write),
+    twin("studio.trend_record", GateMode::Gated, "jeeta_studio_trend_record", ("POST", "/api/studio/trends"), Write),
+    twin("studio.hypothesis_propose", GateMode::Gated, "jeeta_studio_hypothesis_propose", ("POST", "/api/studio/hypotheses/proposals"), Write),
+    twin("studio.brake", Exempt, "jeeta_studio_brake", ("POST", "/api/studio/brake"), Write),
+    twin("studio.approve", GateMode::Gated, "jeeta_studio_approve", ("POST", "/api/studio/approvals"), Write),
     // The TikTok posting screen: a human's alone (TikTok's Content Sharing Guidelines), so no agent tool.
     panel_only("studio.tiktok_posting", GateMode::Gated, ("GET", "/api/studio/slots/{slot_id}/tiktok"), Read),
     panel_only("studio.tiktok_post", GateMode::Gated, ("POST", "/api/studio/slots/{slot_id}/tiktok"), Write),
@@ -273,22 +274,22 @@ pub static CATALOG: &[UseCase] = &[
     panel_only("content.tree", Exempt, ("GET", "/api/content/tree"), Read),
     panel_only("content.analysis_queue", Exempt, ("GET", "/api/content/analysis-queue"), Read),
     panel_only("content.areas", Exempt, ("GET", "/api/content/areas"), Read),
-    twin("content.olay_view", Exempt, "jeeta.content.olay_view", ("GET", "/api/content/olays/{olay_id}"), Read),
-    twin("content.area_claim", Exempt, "jeeta.content.area_claim", ("POST", "/api/content/areas/{project_id}/claim"), Write),
-    twin("content.area_progress", Exempt, "jeeta.content.area_progress", ("POST", "/api/content/areas/{project_id}/progress"), Write),
-    twin("content.area_release", Exempt, "jeeta.content.area_release", ("POST", "/api/content/areas/{project_id}/release"), Write),
-    twin("content.area_deliver", GateMode::Gated, "jeeta.content.area_deliver", ("POST", "/api/content/areas/{project_id}/delivery"), Write),
+    twin("content.olay_view", Exempt, "jeeta_content_olay_view", ("GET", "/api/content/olays/{olay_id}"), Read),
+    twin("content.area_claim", Exempt, "jeeta_content_area_claim", ("POST", "/api/content/areas/{project_id}/claim"), Write),
+    twin("content.area_progress", Exempt, "jeeta_content_area_progress", ("POST", "/api/content/areas/{project_id}/progress"), Write),
+    twin("content.area_release", Exempt, "jeeta_content_area_release", ("POST", "/api/content/areas/{project_id}/release"), Write),
+    twin("content.area_deliver", GateMode::Gated, "jeeta_content_area_deliver", ("POST", "/api/content/areas/{project_id}/delivery"), Write),
     panel_only("content.area_redo", Exempt, ("POST", "/api/content/areas/{project_id}/redo"), Write),
     panel_only("content.delivery_accept", GateMode::Gated, ("POST", "/api/content/areas/{project_id}/delivery/accept"), Write),
     // The content studio's agent surface (design 2026-11-29 "İçerik üretim stüdyosu" §10.1):
     // preparation, exempt from the strategy gate as the content steps are.
-    twin("content.studio_get", Exempt, "jeeta.content.studio_get", ("GET", "/api/content/areas/{project_id}/studio/state"), Read),
-    mcp_only("content.edit_plan", Exempt, "jeeta.content.edit_plan", Write),
-    twin("content.edit_command", Exempt, "jeeta.content.edit_command", ("POST", "/api/content/edits/{edit_id}/commands"), Write),
-    mcp_only("content.render_add", Exempt, "jeeta.content.render_add", Write),
-    mcp_only("content.run_record", Exempt, "jeeta.content.run_record", Write),
-    mcp_only("content.models_declare", Exempt, "jeeta.content.models_declare", Write),
-    twin("content.models_list", Exempt, "jeeta.content.models_list", ("GET", "/api/content/models"), Read),
+    twin("content.studio_get", Exempt, "jeeta_content_studio_get", ("GET", "/api/content/areas/{project_id}/studio/state"), Read),
+    mcp_only("content.edit_plan", Exempt, "jeeta_content_edit_plan", Write),
+    twin("content.edit_command", Exempt, "jeeta_content_edit_command", ("POST", "/api/content/edits/{edit_id}/commands"), Write),
+    mcp_only("content.render_add", Exempt, "jeeta_content_render_add", Write),
+    mcp_only("content.run_record", Exempt, "jeeta_content_run_record", Write),
+    mcp_only("content.models_declare", Exempt, "jeeta_content_models_declare", Write),
+    twin("content.models_list", Exempt, "jeeta_content_models_list", ("GET", "/api/content/models"), Read),
     // The person's side of the studio (§10.1, PR 4): panel only, a person in person writes.
     panel_only("content.studio_graph", Exempt, ("GET", "/api/content/areas/{project_id}/studio"), Read),
     panel_only("content.studio_node", Exempt, ("GET", "/api/content/areas/{project_id}/studio/nodes/{node_id}"), Read),
@@ -305,68 +306,68 @@ pub static CATALOG: &[UseCase] = &[
     panel_only("content.special_day_skip", Exempt, ("POST", "/api/content/special-days/{key}/{year}/skip"), Write),
     panel_only("content.version_cancel", Exempt, ("POST", "/api/content/areas/{project_id}/versions/{version_id}/cancel"), Write),
     panel_only("content.post_dismiss", Exempt, ("POST", "/api/content/posts/{row_id}/dismiss"), Write),
-    twin("social.version_schedule", GateMode::Gated, "jeeta.social.version_schedule", ("POST", "/api/social/versions/schedule"), Write),
-    twin("social.versions_waiting", Exempt, "jeeta.social.versions_waiting", ("GET", "/api/social/packages"), Read),
-    twin("social.accounts_list", Exempt, "jeeta.social.accounts_list", ("GET", "/api/social/accounts"), Read),
-    twin("social.account_get", Exempt, "jeeta.social.account_get", ("GET", "/api/social/accounts/{capability_id}"), Read),
+    twin("social.version_schedule", GateMode::Gated, "jeeta_social_version_schedule", ("POST", "/api/social/versions/schedule"), Write),
+    twin("social.versions_waiting", Exempt, "jeeta_social_versions_waiting", ("GET", "/api/social/packages"), Read),
+    twin("social.accounts_list", Exempt, "jeeta_social_accounts_list", ("GET", "/api/social/accounts"), Read),
+    twin("social.account_get", Exempt, "jeeta_social_account_get", ("GET", "/api/social/accounts/{capability_id}"), Read),
     panel_only("social.account_pause", Exempt, ("POST", "/api/social/accounts/{capability_id}/pause"), Write),
     // A connected account's own posts as its platform published them, read on demand for the
     // brand scan (docs/operations/brand-scan.md); nothing is stored. Agent reads: no panel route.
-    mcp_only("social.own_posts", Exempt, "jeeta.social.own_posts", Read),
-    mcp_only("social.own_post_image", Exempt, "jeeta.social.own_post_image", Read),
+    mcp_only("social.own_posts", Exempt, "jeeta_social_own_posts", Read),
+    mcp_only("social.own_post_image", Exempt, "jeeta_social_own_post_image", Read),
     // Reklam yönetimi (design 2026-11-10 §8). A person's decisions are panel-only; an agent
     // proposes through its tool alone.
-    twin("ads.campaigns_list", Exempt, "jeeta.ads.campaigns_list", ("GET", "/api/ads/campaigns"), Read),
+    twin("ads.campaigns_list", Exempt, "jeeta_ads_campaigns_list", ("GET", "/api/ads/campaigns"), Read),
     panel_only("ads.campaign_open", Exempt, ("POST", "/api/ads/campaigns"), Spend),
-    twin("ads.campaign_get", Exempt, "jeeta.ads.campaign_get", ("GET", "/api/ads/campaigns/{campaign_id}"), Read),
+    twin("ads.campaign_get", Exempt, "jeeta_ads_campaign_get", ("GET", "/api/ads/campaigns/{campaign_id}"), Read),
     panel_only("ads.campaign_update", GateMode::Gated, ("PATCH", "/api/ads/campaigns/{campaign_id}"), Write),
-    mcp_only("ads.campaign_propose", GateMode::Gated, "jeeta.ads.campaign_propose", Write),
+    mcp_only("ads.campaign_propose", GateMode::Gated, "jeeta_ads_campaign_propose", Write),
     panel_only("ads.campaign_approve", GateMode::Gated, ("POST", "/api/ads/campaigns/{campaign_id}/approve"), Spend),
     panel_only("ads.campaign_decline", Exempt, ("POST", "/api/ads/campaigns/{campaign_id}/decline"), Write),
-    twin("ads.campaign_claim", Exempt, "jeeta.ads.campaign_claim", ("POST", "/api/ads/campaigns/{campaign_id}/claim"), Write),
-    twin("ads.campaign_release", Exempt, "jeeta.ads.campaign_release", ("POST", "/api/ads/campaigns/{campaign_id}/release"), Write),
-    twin("ads.plan_submit", GateMode::Gated, "jeeta.ads.plan_submit", ("POST", "/api/ads/campaigns/{campaign_id}/plan"), Spend),
-    twin("ads.campaign_move", GateMode::Gated, "jeeta.ads.campaign_move", ("POST", "/api/ads/campaigns/{campaign_id}/moves"), Write),
-    twin("ads.campaign_pause", Exempt, "jeeta.ads.campaign_pause", ("POST", "/api/ads/campaigns/{campaign_id}/pause"), Write),
+    twin("ads.campaign_claim", Exempt, "jeeta_ads_campaign_claim", ("POST", "/api/ads/campaigns/{campaign_id}/claim"), Write),
+    twin("ads.campaign_release", Exempt, "jeeta_ads_campaign_release", ("POST", "/api/ads/campaigns/{campaign_id}/release"), Write),
+    twin("ads.plan_submit", GateMode::Gated, "jeeta_ads_plan_submit", ("POST", "/api/ads/campaigns/{campaign_id}/plan"), Spend),
+    twin("ads.campaign_move", GateMode::Gated, "jeeta_ads_campaign_move", ("POST", "/api/ads/campaigns/{campaign_id}/moves"), Write),
+    twin("ads.campaign_pause", Exempt, "jeeta_ads_campaign_pause", ("POST", "/api/ads/campaigns/{campaign_id}/pause"), Write),
     panel_only("ads.campaign_resume", GateMode::Gated, ("POST", "/api/ads/campaigns/{campaign_id}/resume"), Spend),
     panel_only("ads.campaign_end", Exempt, ("POST", "/api/ads/campaigns/{campaign_id}/end"), Write),
-    twin("ads.ad_preview", Exempt, "jeeta.ads.ad_preview", ("GET", "/api/ads/campaigns/{campaign_id}/ads/{index}/preview"), Read),
-    twin("studio.project_list", Exempt, "jeeta.studio.project_list", ("GET", "/api/studio/projects"), Read),
-    twin("studio.project_create", Exempt, "jeeta.studio.project_create", ("POST", "/api/studio/projects"), Write),
-    twin("studio.project_get", Exempt, "jeeta.studio.project_get", ("GET", "/api/studio/projects/{project_id}"), Read),
-    twin("studio.project_update", Exempt, "jeeta.studio.project_update", ("PATCH", "/api/studio/projects/{project_id}"), Write),
-    twin("studio.project_materials", Exempt, "jeeta.studio.project_materials", ("POST", "/api/studio/projects/{project_id}/materials"), Write),
-    twin("studio.project_request", Exempt, "jeeta.studio.project_request", ("POST", "/api/studio/projects/{project_id}/requests"), Write),
-    twin("studio.project_request_update", Exempt, "jeeta.studio.project_request_update", ("PATCH", "/api/studio/projects/{project_id}/requests/{request_id}"), Write),
+    twin("ads.ad_preview", Exempt, "jeeta_ads_ad_preview", ("GET", "/api/ads/campaigns/{campaign_id}/ads/{index}/preview"), Read),
+    twin("studio.project_list", Exempt, "jeeta_studio_project_list", ("GET", "/api/studio/projects"), Read),
+    twin("studio.project_create", Exempt, "jeeta_studio_project_create", ("POST", "/api/studio/projects"), Write),
+    twin("studio.project_get", Exempt, "jeeta_studio_project_get", ("GET", "/api/studio/projects/{project_id}"), Read),
+    twin("studio.project_update", Exempt, "jeeta_studio_project_update", ("PATCH", "/api/studio/projects/{project_id}"), Write),
+    twin("studio.project_materials", Exempt, "jeeta_studio_project_materials", ("POST", "/api/studio/projects/{project_id}/materials"), Write),
+    twin("studio.project_request", Exempt, "jeeta_studio_project_request", ("POST", "/api/studio/projects/{project_id}/requests"), Write),
+    twin("studio.project_request_update", Exempt, "jeeta_studio_project_request_update", ("PATCH", "/api/studio/projects/{project_id}/requests/{request_id}"), Write),
     panel_only("studio.project_production", Exempt, ("POST", "/api/studio/projects/{project_id}/productions"), Write),
-    twin("studio.project_publication", Exempt, "jeeta.studio.project_publication", ("POST", "/api/studio/projects/{project_id}/publications"), Write),
-    twin("studio.project_schedule", GateMode::Gated, "jeeta.studio.project_schedule", ("POST", "/api/studio/projects/{project_id}/outputs/{output_id}/schedule"), Write),
-    twin("studio.olays_list", Exempt, "jeeta.studio.olays_list", ("GET", "/api/studio/olays"), Read),
-    twin("studio.olay_get", Exempt, "jeeta.studio.olay_get", ("GET", "/api/studio/olays/{olay_id}"), Read),
-    twin("studio.olay_create", Exempt, "jeeta.studio.olay_create", ("POST", "/api/studio/olays"), Write),
-    twin("studio.olay_update", Exempt, "jeeta.studio.olay_update", ("PATCH", "/api/studio/olays/{olay_id}"), Write),
-    twin("studio.materials_list", Exempt, "jeeta.studio.materials_list", ("GET", "/api/studio/materials"), Read),
-    twin("studio.material_get", Exempt, "jeeta.studio.material_get", ("GET", "/api/studio/materials/{material_id}"), Read),
-    twin("studio.material_intelligence_list", Exempt, "jeeta.studio.material_intelligence_list", ("GET", "/api/studio/material-intelligence"), Read),
+    twin("studio.project_publication", Exempt, "jeeta_studio_project_publication", ("POST", "/api/studio/projects/{project_id}/publications"), Write),
+    twin("studio.project_schedule", GateMode::Gated, "jeeta_studio_project_schedule", ("POST", "/api/studio/projects/{project_id}/outputs/{output_id}/schedule"), Write),
+    twin("studio.olays_list", Exempt, "jeeta_studio_olays_list", ("GET", "/api/studio/olays"), Read),
+    twin("studio.olay_get", Exempt, "jeeta_studio_olay_get", ("GET", "/api/studio/olays/{olay_id}"), Read),
+    twin("studio.olay_create", Exempt, "jeeta_studio_olay_create", ("POST", "/api/studio/olays"), Write),
+    twin("studio.olay_update", Exempt, "jeeta_studio_olay_update", ("PATCH", "/api/studio/olays/{olay_id}"), Write),
+    twin("studio.materials_list", Exempt, "jeeta_studio_materials_list", ("GET", "/api/studio/materials"), Read),
+    twin("studio.material_get", Exempt, "jeeta_studio_material_get", ("GET", "/api/studio/materials/{material_id}"), Read),
+    twin("studio.material_intelligence_list", Exempt, "jeeta_studio_material_intelligence_list", ("GET", "/api/studio/material-intelligence"), Read),
     panel_only("studio.material_production_request", Exempt, ("POST", "/api/studio/material-productions"), Write),
-    twin("studio.material_production_list", Exempt, "jeeta.studio.material_production_list", ("GET", "/api/studio/material-productions"), Read),
-    mcp_only("studio.material_production_claim", Exempt, "jeeta.studio.material_production_claim", Write),
-    mcp_only("studio.material_production_complete", Exempt, "jeeta.studio.material_production_complete", Write),
-    mcp_only("studio.material_production_fail", Exempt, "jeeta.studio.material_production_fail", Write),
-    twin("studio.material_intelligence_get", Exempt, "jeeta.studio.material_intelligence_get", ("GET", "/api/studio/materials/{material_id}/intelligence"), Read),
-    twin("studio.material_preview", Exempt, "jeeta.studio.material_preview", ("GET", "/api/studio/materials/{material_id}/preview"), Read),
-    twin("studio.material_analysis_retry", Exempt, "jeeta.studio.material_analysis_retry", ("POST", "/api/studio/materials/{material_id}/analysis/retry"), Write),
+    twin("studio.material_production_list", Exempt, "jeeta_studio_material_production_list", ("GET", "/api/studio/material-productions"), Read),
+    mcp_only("studio.material_production_claim", Exempt, "jeeta_studio_material_production_claim", Write),
+    mcp_only("studio.material_production_complete", Exempt, "jeeta_studio_material_production_complete", Write),
+    mcp_only("studio.material_production_fail", Exempt, "jeeta_studio_material_production_fail", Write),
+    twin("studio.material_intelligence_get", Exempt, "jeeta_studio_material_intelligence_get", ("GET", "/api/studio/materials/{material_id}/intelligence"), Read),
+    twin("studio.material_preview", Exempt, "jeeta_studio_material_preview", ("GET", "/api/studio/materials/{material_id}/preview"), Read),
+    twin("studio.material_analysis_retry", Exempt, "jeeta_studio_material_analysis_retry", ("POST", "/api/studio/materials/{material_id}/analysis/retry"), Write),
     panel_only("studio.material_intelligence_update", Exempt, ("PATCH", "/api/studio/materials/{material_id}/intelligence"), Write),
-    mcp_only("studio.material_analysis_claim", Exempt, "jeeta.studio.material_analysis_claim", Write),
-    mcp_only("studio.material_analysis_complete", Exempt, "jeeta.studio.material_analysis_complete", Write),
-    mcp_only("studio.material_analysis_fail", Exempt, "jeeta.studio.material_analysis_fail", Write),
-    twin("studio.material_add", Exempt, "jeeta.studio.material_add", ("POST", "/api/studio/materials"), Write),
-    twin("studio.material_tag", Exempt, "jeeta.studio.material_tag", ("PATCH", "/api/studio/materials/{material_id}/tags"), Write),
-    twin("studio.slot_materials", Exempt, "jeeta.studio.slot_materials", ("GET", "/api/studio/slots/{slot_id}/materials"), Read),
-    twin("studio.calendar_list", Exempt, "jeeta.studio.calendar_list", ("GET", "/api/studio/calendar"), Read),
-    twin("studio.shoot_list", Exempt, "jeeta.studio.shoot_list", ("GET", "/api/studio/shoot-requests"), Read),
-    twin("studio.shoot_request", Exempt, "jeeta.studio.shoot_request", ("POST", "/api/studio/shoot-requests"), Write),
-    twin("studio.shoot_resolve", Exempt, "jeeta.studio.shoot_resolve", ("POST", "/api/studio/shoot-requests/{request_id}/resolve"), Write),
+    mcp_only("studio.material_analysis_claim", Exempt, "jeeta_studio_material_analysis_claim", Write),
+    mcp_only("studio.material_analysis_complete", Exempt, "jeeta_studio_material_analysis_complete", Write),
+    mcp_only("studio.material_analysis_fail", Exempt, "jeeta_studio_material_analysis_fail", Write),
+    twin("studio.material_add", Exempt, "jeeta_studio_material_add", ("POST", "/api/studio/materials"), Write),
+    twin("studio.material_tag", Exempt, "jeeta_studio_material_tag", ("PATCH", "/api/studio/materials/{material_id}/tags"), Write),
+    twin("studio.slot_materials", Exempt, "jeeta_studio_slot_materials", ("GET", "/api/studio/slots/{slot_id}/materials"), Read),
+    twin("studio.calendar_list", Exempt, "jeeta_studio_calendar_list", ("GET", "/api/studio/calendar"), Read),
+    twin("studio.shoot_list", Exempt, "jeeta_studio_shoot_list", ("GET", "/api/studio/shoot-requests"), Read),
+    twin("studio.shoot_request", Exempt, "jeeta_studio_shoot_request", ("POST", "/api/studio/shoot-requests"), Write),
+    twin("studio.shoot_resolve", Exempt, "jeeta_studio_shoot_resolve", ("POST", "/api/studio/shoot-requests/{request_id}/resolve"), Write),
     // A human's decisions (D4): an owner or manager in the panel, never an agent.
     panel_only("studio.olay_confirm", Exempt, ("POST", "/api/studio/olays/{olay_id}/confirm"), Write),
     panel_only("studio.material_permission", Exempt, ("PUT", "/api/studio/materials/{material_id}/permission"), Write),
@@ -377,19 +378,19 @@ pub static CATALOG: &[UseCase] = &[
     panel_only("studio.material_policy_set", Exempt, ("PUT", "/api/studio/materials/policy"), Write),
     // Composed posts (an agent renders slides and story frames from the library's photos; the
     // brand tokens have no panel form yet).
-    mcp_only("studio.post_templates", Exempt, "jeeta.studio.post_templates", Read),
-    mcp_only("studio.post_render", Exempt, "jeeta.studio.post_render", Write),
-    mcp_only("studio.brand_get", Exempt, "jeeta.studio.brand_get", Read),
-    mcp_only("studio.brand_set", Exempt, "jeeta.studio.brand_set", Write),
+    mcp_only("studio.post_templates", Exempt, "jeeta_studio_post_templates", Read),
+    mcp_only("studio.post_render", Exempt, "jeeta_studio_post_render", Write),
+    mcp_only("studio.brand_get", Exempt, "jeeta_studio_brand_get", Read),
+    mcp_only("studio.brand_set", Exempt, "jeeta_studio_brand_set", Write),
     // Releasing a slot's caption findings (spec 2026-11-03 §7, D19): a human's, behind the
     // strategy gate as the slot's other writes are.
     panel_only("studio.material_check_release", GateMode::Gated, ("POST", "/api/studio/slots/{slot_id}/material-check/release"), Write),
     // Olay-driven publishing (spec 2026-11-03 §14): they plan content, so behind the strategy
     // gate; the posting policy is a human's.
-    twin("studio.post_requests", GateMode::Gated, "jeeta.studio.post_requests", ("GET", "/api/studio/post-requests"), Read),
-    twin("studio.posts_propose", GateMode::Gated, "jeeta.studio.posts_propose", ("POST", "/api/studio/post-requests/{request_id}/proposal"), Write),
-    twin("studio.posts_list", GateMode::Gated, "jeeta.studio.posts_list", ("GET", "/api/studio/posts"), Read),
-    twin("studio.weekly_summary", GateMode::Gated, "jeeta.studio.weekly_summary", ("GET", "/api/studio/summary"), Read),
+    twin("studio.post_requests", GateMode::Gated, "jeeta_studio_post_requests", ("GET", "/api/studio/post-requests"), Read),
+    twin("studio.posts_propose", GateMode::Gated, "jeeta_studio_posts_propose", ("POST", "/api/studio/post-requests/{request_id}/proposal"), Write),
+    twin("studio.posts_list", GateMode::Gated, "jeeta_studio_posts_list", ("GET", "/api/studio/posts"), Read),
+    twin("studio.weekly_summary", GateMode::Gated, "jeeta_studio_weekly_summary", ("GET", "/api/studio/summary"), Read),
     panel_only("studio.posting_policy_set", Exempt, ("PUT", "/api/studio/posting-policy"), Write),
     // The inbox: reading and answering the workspace's own customers never waits for a marketing
     // strategy (owner decision of 2026-11-03), so every row is exempt from the strategy gate but
@@ -397,67 +398,67 @@ pub static CATALOG: &[UseCase] = &[
     // no customer started: outreach. None is exempt from the status check. A new row is gated
     // until it is named in the gate rule's EXEMPT_INBOX; the send fence still holds outreach and
     // metered sends from exempt rows to the strategy.
-    twin("inbox.pending", Exempt, "jeeta.inbox.pending", ("GET", "/api/inbox/pending"), Read),
-    twin("inbox.context", Exempt, "jeeta.inbox.context", ("GET", "/api/inbox/conversations/{conversation_id}/context"), Read),
-    twin("inbox.conversations.list", Exempt, "jeeta.inbox.conversations_list", ("GET", "/api/inbox/conversations"), Read),
+    twin("inbox.pending", Exempt, "jeeta_inbox_pending", ("GET", "/api/inbox/pending"), Read),
+    twin("inbox.context", Exempt, "jeeta_inbox_context", ("GET", "/api/inbox/conversations/{conversation_id}/context"), Read),
+    twin("inbox.conversations.list", Exempt, "jeeta_inbox_conversations_list", ("GET", "/api/inbox/conversations"), Read),
     // The platforms the panel's inbox is browsed by (`usecases::inbox::platforms`); an agent
     // names a platform to `conversations_list` directly.
     panel_only("inbox.platforms", Exempt, ("GET", "/api/inbox/platforms"), Read),
-    twin("inbox.conversations.get", Exempt, "jeeta.inbox.conversations_get", ("GET", "/api/inbox/conversations/{conversation_id}"), Read),
-    twin("inbox.messages.list", Exempt, "jeeta.inbox.messages_list", ("GET", "/api/inbox/conversations/{conversation_id}/messages"), Read),
-    twin("inbox.message_media", Exempt, "jeeta.inbox.message_media", ("GET", "/api/inbox/messages/{message_id}/media"), Read),
+    twin("inbox.conversations.get", Exempt, "jeeta_inbox_conversations_get", ("GET", "/api/inbox/conversations/{conversation_id}"), Read),
+    twin("inbox.messages.list", Exempt, "jeeta_inbox_messages_list", ("GET", "/api/inbox/conversations/{conversation_id}/messages"), Read),
+    twin("inbox.message_media", Exempt, "jeeta_inbox_message_media", ("GET", "/api/inbox/messages/{message_id}/media"), Read),
     // The story a message is about, read in memory for the person looking (never kept, never an
     // agent's): `usecases::inbox::story`.
     panel_only("inbox.message_story", Exempt, ("GET", "/api/inbox/messages/{message_id}/story"), Read),
-    twin("inbox.take_over", Exempt, "jeeta.inbox.take_over", ("POST", "/api/inbox/conversations/{conversation_id}/take-over"), Write),
-    twin("inbox.hand_to_agent", Exempt, "jeeta.inbox.hand_to_agent", ("POST", "/api/inbox/conversations/{conversation_id}/hand-to-agent"), Write),
-    twin("inbox.snooze", Exempt, "jeeta.inbox.snooze", ("POST", "/api/inbox/conversations/{conversation_id}/snooze"), Write),
-    twin("inbox.unsnooze", Exempt, "jeeta.inbox.unsnooze", ("POST", "/api/inbox/conversations/{conversation_id}/unsnooze"), Write),
-    twin("inbox.close", Exempt, "jeeta.inbox.close", ("POST", "/api/inbox/conversations/{conversation_id}/close"), Write),
-    twin("inbox.reply", Exempt, "jeeta.inbox.reply", ("POST", "/api/inbox/conversations/{conversation_id}/reply"), Write),
-    twin("inbox.people.search", Exempt, "jeeta.inbox.people_search", ("GET", "/api/inbox/people"), Read),
-    twin("inbox.people.get", Exempt, "jeeta.inbox.people_get", ("GET", "/api/inbox/people/{person_id}"), Read),
-    twin("inbox.people.erase", Exempt, "jeeta.inbox.people_erase", ("POST", "/api/inbox/people/{person_id}/erase"), Destructive),
-    twin("inbox.people.create", Exempt, "jeeta.inbox.people_create", ("POST", "/api/inbox/people"), Write),
-    twin("inbox.people.set_kind", Exempt, "jeeta.inbox.people_set_kind", ("POST", "/api/inbox/people/{person_id}/kind"), Write),
-    twin("inbox.identities.add", Exempt, "jeeta.inbox.identities_add", ("POST", "/api/inbox/people/{person_id}/identities"), Write),
-    twin("inbox.journeys.open", Exempt, "jeeta.inbox.journeys_open", ("POST", "/api/inbox/people/{person_id}/journeys"), Write),
-    twin("inbox.events.report", Exempt, "jeeta.inbox.events_report", ("POST", "/api/inbox/journeys/{journey_id}/events"), Write),
-    twin("inbox.lost_reasons.list", Exempt, "jeeta.inbox.lost_reasons_list", ("GET", "/api/inbox/lost-reasons"), Read),
-    twin("inbox.lost_reasons.set", Exempt, "jeeta.inbox.lost_reasons_set", ("PUT", "/api/inbox/lost-reasons"), Write),
-    twin("inbox.journeys.get", Exempt, "jeeta.inbox.journeys_get", ("GET", "/api/inbox/journeys/{journey_id}"), Read),
-    twin("inbox.journeys.assign_owner", Exempt, "jeeta.inbox.journeys_assign_owner", ("POST", "/api/inbox/journeys/{journey_id}/owner"), Write),
-    twin("inbox.status_labels.set", Exempt, "jeeta.inbox.status_labels_set", ("PUT", "/api/inbox/status-labels"), Write),
-    twin("inbox.merges.list", Exempt, "jeeta.inbox.merges_list", ("GET", "/api/inbox/merges"), Read),
-    twin("inbox.merges.apply", Exempt, "jeeta.inbox.merges_apply", ("POST", "/api/inbox/merges/{merge_id}/apply"), Write),
-    twin("inbox.merges.undo", Exempt, "jeeta.inbox.merges_undo", ("POST", "/api/inbox/merges/{merge_id}/undo"), Destructive),
-    twin("inbox.merges.refuse", Exempt, "jeeta.inbox.merges_refuse", ("POST", "/api/inbox/merges/{merge_id}/refuse"), Write),
-    twin("inbox.tasks.create", Exempt, "jeeta.inbox.tasks_create", ("POST", "/api/inbox/journeys/{journey_id}/tasks"), Write),
-    twin("inbox.tasks.complete", Exempt, "jeeta.inbox.tasks_complete", ("POST", "/api/inbox/tasks/{task_id}/complete"), Write),
-    twin("inbox.tasks.list", Exempt, "jeeta.inbox.tasks_list", ("GET", "/api/inbox/tasks"), Read),
-    twin("inbox.notes.add", Exempt, "jeeta.inbox.notes_add", ("POST", "/api/inbox/journeys/{journey_id}/notes"), Write),
-    twin("inbox.consent.record", Exempt, "jeeta.inbox.consent_record", ("POST", "/api/inbox/people/{person_id}/consents"), Write),
-    twin("inbox.consent.list", Exempt, "jeeta.inbox.consent_list", ("GET", "/api/inbox/people/{person_id}/consents"), Read),
-    twin("inbox.suppressions.add", Exempt, "jeeta.inbox.suppressions_add", ("POST", "/api/inbox/people/{person_id}/suppressions"), Write),
-    twin("inbox.suppressions.remove", Exempt, "jeeta.inbox.suppressions_remove", ("DELETE", "/api/inbox/people/{person_id}/suppressions/{channel}/{reason}"), Write),
-    twin("inbox.send", GateMode::Gated, "jeeta.inbox.send", ("POST", "/api/inbox/people/{person_id}/send"), Write),
+    twin("inbox.take_over", Exempt, "jeeta_inbox_take_over", ("POST", "/api/inbox/conversations/{conversation_id}/take-over"), Write),
+    twin("inbox.hand_to_agent", Exempt, "jeeta_inbox_hand_to_agent", ("POST", "/api/inbox/conversations/{conversation_id}/hand-to-agent"), Write),
+    twin("inbox.snooze", Exempt, "jeeta_inbox_snooze", ("POST", "/api/inbox/conversations/{conversation_id}/snooze"), Write),
+    twin("inbox.unsnooze", Exempt, "jeeta_inbox_unsnooze", ("POST", "/api/inbox/conversations/{conversation_id}/unsnooze"), Write),
+    twin("inbox.close", Exempt, "jeeta_inbox_close", ("POST", "/api/inbox/conversations/{conversation_id}/close"), Write),
+    twin("inbox.reply", Exempt, "jeeta_inbox_reply", ("POST", "/api/inbox/conversations/{conversation_id}/reply"), Write),
+    twin("inbox.people.search", Exempt, "jeeta_inbox_people_search", ("GET", "/api/inbox/people"), Read),
+    twin("inbox.people.get", Exempt, "jeeta_inbox_people_get", ("GET", "/api/inbox/people/{person_id}"), Read),
+    twin("inbox.people.erase", Exempt, "jeeta_inbox_people_erase", ("POST", "/api/inbox/people/{person_id}/erase"), Destructive),
+    twin("inbox.people.create", Exempt, "jeeta_inbox_people_create", ("POST", "/api/inbox/people"), Write),
+    twin("inbox.people.set_kind", Exempt, "jeeta_inbox_people_set_kind", ("POST", "/api/inbox/people/{person_id}/kind"), Write),
+    twin("inbox.identities.add", Exempt, "jeeta_inbox_identities_add", ("POST", "/api/inbox/people/{person_id}/identities"), Write),
+    twin("inbox.journeys.open", Exempt, "jeeta_inbox_journeys_open", ("POST", "/api/inbox/people/{person_id}/journeys"), Write),
+    twin("inbox.events.report", Exempt, "jeeta_inbox_events_report", ("POST", "/api/inbox/journeys/{journey_id}/events"), Write),
+    twin("inbox.lost_reasons.list", Exempt, "jeeta_inbox_lost_reasons_list", ("GET", "/api/inbox/lost-reasons"), Read),
+    twin("inbox.lost_reasons.set", Exempt, "jeeta_inbox_lost_reasons_set", ("PUT", "/api/inbox/lost-reasons"), Write),
+    twin("inbox.journeys.get", Exempt, "jeeta_inbox_journeys_get", ("GET", "/api/inbox/journeys/{journey_id}"), Read),
+    twin("inbox.journeys.assign_owner", Exempt, "jeeta_inbox_journeys_assign_owner", ("POST", "/api/inbox/journeys/{journey_id}/owner"), Write),
+    twin("inbox.status_labels.set", Exempt, "jeeta_inbox_status_labels_set", ("PUT", "/api/inbox/status-labels"), Write),
+    twin("inbox.merges.list", Exempt, "jeeta_inbox_merges_list", ("GET", "/api/inbox/merges"), Read),
+    twin("inbox.merges.apply", Exempt, "jeeta_inbox_merges_apply", ("POST", "/api/inbox/merges/{merge_id}/apply"), Write),
+    twin("inbox.merges.undo", Exempt, "jeeta_inbox_merges_undo", ("POST", "/api/inbox/merges/{merge_id}/undo"), Destructive),
+    twin("inbox.merges.refuse", Exempt, "jeeta_inbox_merges_refuse", ("POST", "/api/inbox/merges/{merge_id}/refuse"), Write),
+    twin("inbox.tasks.create", Exempt, "jeeta_inbox_tasks_create", ("POST", "/api/inbox/journeys/{journey_id}/tasks"), Write),
+    twin("inbox.tasks.complete", Exempt, "jeeta_inbox_tasks_complete", ("POST", "/api/inbox/tasks/{task_id}/complete"), Write),
+    twin("inbox.tasks.list", Exempt, "jeeta_inbox_tasks_list", ("GET", "/api/inbox/tasks"), Read),
+    twin("inbox.notes.add", Exempt, "jeeta_inbox_notes_add", ("POST", "/api/inbox/journeys/{journey_id}/notes"), Write),
+    twin("inbox.consent.record", Exempt, "jeeta_inbox_consent_record", ("POST", "/api/inbox/people/{person_id}/consents"), Write),
+    twin("inbox.consent.list", Exempt, "jeeta_inbox_consent_list", ("GET", "/api/inbox/people/{person_id}/consents"), Read),
+    twin("inbox.suppressions.add", Exempt, "jeeta_inbox_suppressions_add", ("POST", "/api/inbox/people/{person_id}/suppressions"), Write),
+    twin("inbox.suppressions.remove", Exempt, "jeeta_inbox_suppressions_remove", ("DELETE", "/api/inbox/people/{person_id}/suppressions/{channel}/{reason}"), Write),
+    twin("inbox.send", GateMode::Gated, "jeeta_inbox_send", ("POST", "/api/inbox/people/{person_id}/send"), Write),
     // The email facts a one-to-one email needs (sender identity, the business basis): the same
     // store the campaigns read, without the campaigns module or an outreach permission.
-    twin("inbox.email_settings_get", Exempt, "jeeta.inbox.email_settings_get", ("GET", "/api/inbox/email-settings"), Read),
-    twin("inbox.email_settings_set", Exempt, "jeeta.inbox.email_settings_set", ("PUT", "/api/inbox/email-settings"), Write),
-    twin("inbox.quotes.send", Exempt, "jeeta.inbox.quotes_send", ("POST", "/api/inbox/journeys/{journey_id}/quotes"), Write),
-    twin("inbox.quotes.accept", Exempt, "jeeta.inbox.quotes_accept", ("POST", "/api/inbox/quotes/{id}/accept"), Write),
-    twin("inbox.quotes.list", Exempt, "jeeta.inbox.quotes_list", ("GET", "/api/inbox/journeys/{journey_id}/quotes"), Read),
-    twin("inbox.appointments.book", Exempt, "jeeta.inbox.appointments_book", ("POST", "/api/inbox/journeys/{journey_id}/appointments"), Write),
-    twin("inbox.appointments.cancel", Exempt, "jeeta.inbox.appointments_cancel", ("POST", "/api/inbox/appointments/{id}/cancel"), Write),
-    twin("inbox.appointments.held", Exempt, "jeeta.inbox.appointments_held", ("POST", "/api/inbox/appointments/{id}/held"), Write),
+    twin("inbox.email_settings_get", Exempt, "jeeta_inbox_email_settings_get", ("GET", "/api/inbox/email-settings"), Read),
+    twin("inbox.email_settings_set", Exempt, "jeeta_inbox_email_settings_set", ("PUT", "/api/inbox/email-settings"), Write),
+    twin("inbox.quotes.send", Exempt, "jeeta_inbox_quotes_send", ("POST", "/api/inbox/journeys/{journey_id}/quotes"), Write),
+    twin("inbox.quotes.accept", Exempt, "jeeta_inbox_quotes_accept", ("POST", "/api/inbox/quotes/{id}/accept"), Write),
+    twin("inbox.quotes.list", Exempt, "jeeta_inbox_quotes_list", ("GET", "/api/inbox/journeys/{journey_id}/quotes"), Read),
+    twin("inbox.appointments.book", Exempt, "jeeta_inbox_appointments_book", ("POST", "/api/inbox/journeys/{journey_id}/appointments"), Write),
+    twin("inbox.appointments.cancel", Exempt, "jeeta_inbox_appointments_cancel", ("POST", "/api/inbox/appointments/{id}/cancel"), Write),
+    twin("inbox.appointments.held", Exempt, "jeeta_inbox_appointments_held", ("POST", "/api/inbox/appointments/{id}/held"), Write),
     // Comments (spec 2026-10-30 §7.1): answering customers is not planned growth work, so no
     // strategy is needed (owner decision 2026-11-03).
-    twin("inbox.public.hide", Exempt, "jeeta.inbox.public_hide", ("POST", "/api/inbox/items/{item_id}/hide"), Write),
-    twin("inbox.public.delete", Exempt, "jeeta.inbox.public_delete", ("POST", "/api/inbox/items/{item_id}/delete"), Destructive),
-    twin("inbox.public.mark_handled", Exempt, "jeeta.inbox.public_mark_handled", ("POST", "/api/inbox/items/handled"), Write),
-    twin("inbox.public.approve", Exempt, "jeeta.inbox.public_approve", ("POST", "/api/inbox/replies/{outbox_id}/approve"), Write),
-    twin("inbox.public.discard", Exempt, "jeeta.inbox.public_discard", ("POST", "/api/inbox/replies/{outbox_id}/discard"), Write),
+    twin("inbox.public.hide", Exempt, "jeeta_inbox_public_hide", ("POST", "/api/inbox/items/{item_id}/hide"), Write),
+    twin("inbox.public.delete", Exempt, "jeeta_inbox_public_delete", ("POST", "/api/inbox/items/{item_id}/delete"), Destructive),
+    twin("inbox.public.mark_handled", Exempt, "jeeta_inbox_public_mark_handled", ("POST", "/api/inbox/items/handled"), Write),
+    twin("inbox.public.approve", Exempt, "jeeta_inbox_public_approve", ("POST", "/api/inbox/replies/{outbox_id}/approve"), Write),
+    twin("inbox.public.discard", Exempt, "jeeta_inbox_public_discard", ("POST", "/api/inbox/replies/{outbox_id}/discard"), Write),
 
     panel_only("auth.register", Exempt, ("POST", "/api/auth/register"), Write),
     panel_only("auth.login", Exempt, ("POST", "/api/auth/login"), Write),
@@ -476,40 +477,40 @@ pub static CATALOG: &[UseCase] = &[
     panel_only("auth.oauth_decide", Exempt, ("POST", "/api/oauth/requests/{handle}/decision"), Write),
     panel_only("billing.status", Exempt, ("GET", "/api/billing"), Read),
     panel_only("billing.activate", Exempt, ("POST", "/api/billing/activate"), Write),
-    twin("billing.report_payment", Exempt, "jeeta.billing.report_payment", ("POST", "/api/billing/payments"), Write),
-    twin("modules.list", Exempt, "jeeta.modules.list", ("GET", "/api/workspace/modules"), Read),
-    twin("modules.install", Exempt, "jeeta.modules.install", ("PUT", "/api/workspace/modules/{module_id}"), Write),
-    twin("modules.update", Exempt, "jeeta.modules.update", ("PATCH", "/api/workspace/modules/{module_id}"), Write),
-    twin("modules.remove", Exempt, "jeeta.modules.remove", ("DELETE", "/api/workspace/modules/{module_id}"), Write),
-    twin("workspace.info", Exempt, "jeeta.workspace.info", ("GET", "/api/workspace"), Read),
+    twin("billing.report_payment", Exempt, "jeeta_billing_report_payment", ("POST", "/api/billing/payments"), Write),
+    twin("modules.list", Exempt, "jeeta_modules_list", ("GET", "/api/workspace/modules"), Read),
+    twin("modules.install", Exempt, "jeeta_modules_install", ("PUT", "/api/workspace/modules/{module_id}"), Write),
+    twin("modules.update", Exempt, "jeeta_modules_update", ("PATCH", "/api/workspace/modules/{module_id}"), Write),
+    twin("modules.remove", Exempt, "jeeta_modules_remove", ("DELETE", "/api/workspace/modules/{module_id}"), Write),
+    twin("workspace.info", Exempt, "jeeta_workspace_info", ("GET", "/api/workspace"), Read),
     panel_only("workspace.switch", Exempt, ("POST", "/api/auth/switch-workspace"), Write),
-    twin("team.list", Exempt, "jeeta.team.list", ("GET", "/api/team"), Read),
-    twin("team.invite", Exempt, "jeeta.team.invite", ("POST", "/api/team/invites"), Write),
+    twin("team.list", Exempt, "jeeta_team_list", ("GET", "/api/team"), Read),
+    twin("team.invite", Exempt, "jeeta_team_invite", ("POST", "/api/team/invites"), Write),
     panel_only("team.accept_invite", Exempt, ("POST", "/api/team/invites/accept"), Write),
-    twin("team.set_role", Exempt, "jeeta.team.set_role", ("PATCH", "/api/team/{membership_id}/role"), Write),
-    twin("team.remove", Exempt, "jeeta.team.remove", ("DELETE", "/api/team/{membership_id}"), Destructive),
-    twin("roles.list", Exempt, "jeeta.roles.list", ("GET", "/api/roles"), Read),
-    twin("roles.create", Exempt, "jeeta.roles.create", ("POST", "/api/roles"), Write),
-    twin("roles.update", Exempt, "jeeta.roles.update", ("PATCH", "/api/roles/{role_id}"), Write),
-    twin("roles.delete", Exempt, "jeeta.roles.delete", ("DELETE", "/api/roles/{role_id}"), Destructive),
-    twin("api_keys.create", Exempt, "jeeta.api_keys.create", ("POST", "/api/api-keys"), Write),
-    twin("api_keys.list", Exempt, "jeeta.api_keys.list", ("GET", "/api/api-keys"), Read),
-    twin("api_keys.revoke", Exempt, "jeeta.api_keys.revoke", ("DELETE", "/api/api-keys/{key_id}"), Destructive),
-    twin("agents.list", Exempt, "jeeta.agents.list", ("GET", "/api/agents"), Read),
-    twin("agents.whoami", Exempt, "jeeta.agent.whoami", ("GET", "/api/whoami"), Read),
-    mcp_only("agents.seat", Exempt, "jeeta.agent.seat", Read),
+    twin("team.set_role", Exempt, "jeeta_team_set_role", ("PATCH", "/api/team/{membership_id}/role"), Write),
+    twin("team.remove", Exempt, "jeeta_team_remove", ("DELETE", "/api/team/{membership_id}"), Destructive),
+    twin("roles.list", Exempt, "jeeta_roles_list", ("GET", "/api/roles"), Read),
+    twin("roles.create", Exempt, "jeeta_roles_create", ("POST", "/api/roles"), Write),
+    twin("roles.update", Exempt, "jeeta_roles_update", ("PATCH", "/api/roles/{role_id}"), Write),
+    twin("roles.delete", Exempt, "jeeta_roles_delete", ("DELETE", "/api/roles/{role_id}"), Destructive),
+    twin("api_keys.create", Exempt, "jeeta_api_keys_create", ("POST", "/api/api-keys"), Write),
+    twin("api_keys.list", Exempt, "jeeta_api_keys_list", ("GET", "/api/api-keys"), Read),
+    twin("api_keys.revoke", Exempt, "jeeta_api_keys_revoke", ("DELETE", "/api/api-keys/{key_id}"), Destructive),
+    twin("agents.list", Exempt, "jeeta_agents_list", ("GET", "/api/agents"), Read),
+    twin("agents.whoami", Exempt, "jeeta_agent_whoami", ("GET", "/api/whoami"), Read),
+    mcp_only("agents.seat", Exempt, "jeeta_agent_seat", Read),
     // An agent's wake address is a person's to read and set: no MCP tool (`usecases::wake`).
     panel_only("agents.wakes", Exempt, ("GET", "/api/agents/wakes"), Read),
     panel_only("agents.wake_set", Exempt, ("PUT", "/api/agents/{api_key_id}/wake"), Write),
     panel_only("agents.wake_remove", Exempt, ("DELETE", "/api/agents/{api_key_id}/wake"), Write),
     panel_only("agents.wake_now", Exempt, ("POST", "/api/agents/{api_key_id}/wake/run"), Write),
-    twin("ledger.list", Exempt, "jeeta.ledger.list", ("GET", "/api/ledger"), Read),
-    twin("strategy.get", Exempt, "jeeta.strategy.get", ("GET", "/api/strategy"), Read),
-    twin("strategy.list_versions", Exempt, "jeeta.strategy.list_versions", ("GET", "/api/strategy/versions"), Read),
-    twin("strategy.consultation", Exempt, "jeeta.strategy.consultation", ("GET", "/api/strategy/versions/{version_id}/consultation"), Read),
+    twin("ledger.list", Exempt, "jeeta_ledger_list", ("GET", "/api/ledger"), Read),
+    twin("strategy.get", Exempt, "jeeta_strategy_get", ("GET", "/api/strategy"), Read),
+    twin("strategy.list_versions", Exempt, "jeeta_strategy_list_versions", ("GET", "/api/strategy/versions"), Read),
+    twin("strategy.consultation", Exempt, "jeeta_strategy_consultation", ("GET", "/api/strategy/versions/{version_id}/consultation"), Read),
     // The knowledge base (design 2026-11-19 §4): read by every member and key; the owner's page
     // writes are a person's (agents write only by filing notes and through accepted proposals).
-    twin("strategy.knowledge_get", Exempt, "jeeta.strategy.knowledge_get", ("GET", "/api/knowledge"), Read),
+    twin("strategy.knowledge_get", Exempt, "jeeta_strategy_knowledge_get", ("GET", "/api/knowledge"), Read),
     panel_only("strategy.card_create", Exempt, ("POST", "/api/knowledge/cards"), Write),
     panel_only("strategy.card_update", Exempt, ("PATCH", "/api/knowledge/cards/{card_id}"), Write),
     panel_only("strategy.card_archive", Exempt, ("POST", "/api/knowledge/cards/{card_id}/archive"), Write),
@@ -524,75 +525,75 @@ pub static CATALOG: &[UseCase] = &[
     panel_only("strategy.proposal_skip", Exempt, ("POST", "/api/knowledge/proposals/{proposal_id}/skip"), Write),
     // The agents' side of the knowledge base (design 2026-11-19 §5.1): a derivation applied to
     // the frame, the owner's notes filed, the agents' proposals. Agent workflows: no panel route.
-    mcp_only("strategy.frame_apply", Exempt, "jeeta.strategy.frame_apply", Write),
-    mcp_only("strategy.note_claim", Exempt, "jeeta.strategy.note_claim", Write),
-    mcp_only("strategy.note_file", Exempt, "jeeta.strategy.note_file", Write),
-    mcp_only("strategy.note_release", Exempt, "jeeta.strategy.note_release", Write),
-    mcp_only("strategy.proposal_create", Exempt, "jeeta.strategy.proposal_create", Write),
+    mcp_only("strategy.frame_apply", Exempt, "jeeta_strategy_frame_apply", Write),
+    mcp_only("strategy.note_claim", Exempt, "jeeta_strategy_note_claim", Write),
+    mcp_only("strategy.note_file", Exempt, "jeeta_strategy_note_file", Write),
+    mcp_only("strategy.note_release", Exempt, "jeeta_strategy_note_release", Write),
+    mcp_only("strategy.proposal_create", Exempt, "jeeta_strategy_proposal_create", Write),
     // Capabilities, their groups and the budget are exempt from the strategy gate (the
     // consultation needs to know what the workspace has), but not from the status check.
-    twin("capability.list", Exempt, "jeeta.capability.list", ("GET", "/api/capabilities"), Read),
-    twin("capability.get", Exempt, "jeeta.capability.get", ("GET", "/api/capabilities/{capability_id}"), Read),
-    twin("capability.declare", Exempt, "jeeta.capability.declare", ("POST", "/api/capabilities"), Write),
+    twin("capability.list", Exempt, "jeeta_capability_list", ("GET", "/api/capabilities"), Read),
+    twin("capability.get", Exempt, "jeeta_capability_get", ("GET", "/api/capabilities/{capability_id}"), Read),
+    twin("capability.declare", Exempt, "jeeta_capability_declare", ("POST", "/api/capabilities"), Write),
     // Body and arguments `{ name?, description?, external_id? }`: at least one.
-    twin("capability.update", Exempt, "jeeta.capability.update", ("PATCH", "/api/capabilities/{capability_id}"), Write),
-    twin("capability.verify", Exempt, "jeeta.capability.verify", ("POST", "/api/capabilities/{capability_id}/verify"), Write),
-    twin("capability.mark_unreachable", Exempt, "jeeta.capability.mark_unreachable", ("POST", "/api/capabilities/{capability_id}/unreachable"), Write),
-    twin("capability.set_policy", Exempt, "jeeta.capability.set_policy", ("PUT", "/api/capabilities/{capability_id}/policy"), Write),
+    twin("capability.update", Exempt, "jeeta_capability_update", ("PATCH", "/api/capabilities/{capability_id}"), Write),
+    twin("capability.verify", Exempt, "jeeta_capability_verify", ("POST", "/api/capabilities/{capability_id}/verify"), Write),
+    twin("capability.mark_unreachable", Exempt, "jeeta_capability_mark_unreachable", ("POST", "/api/capabilities/{capability_id}/unreachable"), Write),
+    twin("capability.set_policy", Exempt, "jeeta_capability_set_policy", ("PUT", "/api/capabilities/{capability_id}/policy"), Write),
     // Body and arguments `{ confirm }`.
-    twin("capability.retire", Exempt, "jeeta.capability.retire", ("POST", "/api/capabilities/{capability_id}/retire"), Destructive),
-    twin("capability.link_budget", Exempt, "jeeta.capability.link_budget", ("POST", "/api/capabilities/{capability_id}/budget-links"), Write),
-    twin("capability.unlink_budget", Exempt, "jeeta.capability.unlink_budget", ("DELETE", "/api/capabilities/{capability_id}/budget-links/{budget_item_id}"), Write),
-    twin("capability.groups.list", Exempt, "jeeta.capability.groups_list", ("GET", "/api/capability-groups"), Read),
-    twin("capability.groups.create", Exempt, "jeeta.capability.groups_create", ("POST", "/api/capability-groups"), Write),
-    twin("capability.groups.rename", Exempt, "jeeta.capability.groups_rename", ("PATCH", "/api/capability-groups/{group_id}"), Write),
-    twin("capability.groups.delete", Exempt, "jeeta.capability.groups_delete", ("DELETE", "/api/capability-groups/{group_id}"), Destructive),
-    twin("capability.groups.add_member", Exempt, "jeeta.capability.groups_add_member", ("POST", "/api/capability-groups/{group_id}/members"), Write),
-    twin("capability.groups.remove_member", Exempt, "jeeta.capability.groups_remove_member", ("DELETE", "/api/capability-groups/{group_id}/members/{capability_id}"), Write),
-    twin("budget.items.list", Exempt, "jeeta.budget.items_list", ("GET", "/api/budget/items"), Read),
-    twin("budget.items.create", Exempt, "jeeta.budget.items_create", ("POST", "/api/budget/items"), Write),
+    twin("capability.retire", Exempt, "jeeta_capability_retire", ("POST", "/api/capabilities/{capability_id}/retire"), Destructive),
+    twin("capability.link_budget", Exempt, "jeeta_capability_link_budget", ("POST", "/api/capabilities/{capability_id}/budget-links"), Write),
+    twin("capability.unlink_budget", Exempt, "jeeta_capability_unlink_budget", ("DELETE", "/api/capabilities/{capability_id}/budget-links/{budget_item_id}"), Write),
+    twin("capability.groups.list", Exempt, "jeeta_capability_groups_list", ("GET", "/api/capability-groups"), Read),
+    twin("capability.groups.create", Exempt, "jeeta_capability_groups_create", ("POST", "/api/capability-groups"), Write),
+    twin("capability.groups.rename", Exempt, "jeeta_capability_groups_rename", ("PATCH", "/api/capability-groups/{group_id}"), Write),
+    twin("capability.groups.delete", Exempt, "jeeta_capability_groups_delete", ("DELETE", "/api/capability-groups/{group_id}"), Destructive),
+    twin("capability.groups.add_member", Exempt, "jeeta_capability_groups_add_member", ("POST", "/api/capability-groups/{group_id}/members"), Write),
+    twin("capability.groups.remove_member", Exempt, "jeeta_capability_groups_remove_member", ("DELETE", "/api/capability-groups/{group_id}/members/{capability_id}"), Write),
+    twin("budget.items.list", Exempt, "jeeta_budget_items_list", ("GET", "/api/budget/items"), Read),
+    twin("budget.items.create", Exempt, "jeeta_budget_items_create", ("POST", "/api/budget/items"), Write),
     // Body and arguments `{ name?, cap?, period? }`: at least one; the kind and unit never change.
-    twin("budget.items.update", Exempt, "jeeta.budget.items_update", ("PATCH", "/api/budget/items/{budget_item_id}"), Write),
+    twin("budget.items.update", Exempt, "jeeta_budget_items_update", ("PATCH", "/api/budget/items/{budget_item_id}"), Write),
     // Body and arguments `{ confirm }`.
-    twin("budget.items.retire", Exempt, "jeeta.budget.items_retire", ("POST", "/api/budget/items/{budget_item_id}/retire"), Destructive),
-    twin("budget.spend.record", Exempt, "jeeta.budget.spend_record", ("POST", "/api/budget/items/{budget_item_id}/spend"), Spend),
-    twin("budget.spend.list", Exempt, "jeeta.budget.spend_list", ("GET", "/api/budget/items/{budget_item_id}/spend"), Read),
+    twin("budget.items.retire", Exempt, "jeeta_budget_items_retire", ("POST", "/api/budget/items/{budget_item_id}/retire"), Destructive),
+    twin("budget.spend.record", Exempt, "jeeta_budget_spend_record", ("POST", "/api/budget/items/{budget_item_id}/spend"), Spend),
+    twin("budget.spend.list", Exempt, "jeeta_budget_spend_list", ("GET", "/api/budget/items/{budget_item_id}/spend"), Read),
     // Bütçe's spend by module and its stop switches (design 2026-11-10 §9). Stopping is a
     // person's decision: it has no tool.
-    twin("budget.breakdown", Exempt, "jeeta.budget.breakdown", ("GET", "/api/budget/breakdown"), Read),
+    twin("budget.breakdown", Exempt, "jeeta_budget_breakdown", ("GET", "/api/budget/breakdown"), Read),
     panel_only("budget.stop", Exempt, ("POST", "/api/budget/stop"), Write),
     // Connecting accounts: exempt from the strategy gate (the consultation needs the accounts),
     // not from the status check (a workspace awaiting payment connects nothing). The provider's
     // OAuth callback is the signed-in owner's browser coming back: panel only.
-    twin("connector.start_oauth", Exempt, "jeeta.connector.start_oauth", ("POST", "/api/connectors/oauth/start"), Write),
+    twin("connector.start_oauth", Exempt, "jeeta_connector_start_oauth", ("POST", "/api/connectors/oauth/start"), Write),
     panel_only("connector.complete_oauth", Exempt, ("GET", "/api/connectors/oauth/callback/{provider}"), Write),
-    twin("connector.confirm_assets", Exempt, "jeeta.connector.confirm_assets", ("POST", "/api/connectors/oauth/{pending_id}/confirm"), Write),
-    twin("connector.set_credentials", Exempt, "jeeta.connector.set_credentials", ("POST", "/api/connectors/credentials"), Write),
-    twin("connector.probe", Exempt, "jeeta.connector.probe", ("POST", "/api/connectors/{capability_id}/probe"), Write),
-    twin("connector.health", Exempt, "jeeta.connector.health", ("GET", "/api/connectors/health"), Read),
-    twin("connector.reconnect", Exempt, "jeeta.connector.reconnect", ("POST", "/api/connectors/{capability_id}/reconnect"), Write),
+    twin("connector.confirm_assets", Exempt, "jeeta_connector_confirm_assets", ("POST", "/api/connectors/oauth/{pending_id}/confirm"), Write),
+    twin("connector.set_credentials", Exempt, "jeeta_connector_set_credentials", ("POST", "/api/connectors/credentials"), Write),
+    twin("connector.probe", Exempt, "jeeta_connector_probe", ("POST", "/api/connectors/{capability_id}/probe"), Write),
+    twin("connector.health", Exempt, "jeeta_connector_health", ("GET", "/api/connectors/health"), Read),
+    twin("connector.reconnect", Exempt, "jeeta_connector_reconnect", ("POST", "/api/connectors/{capability_id}/reconnect"), Write),
     // The webhook addresses to register at the providers; the NetGSM ones carry the workspace's
     // hook tokens, so `capabilities.manage` reads them.
-    twin("connector.hooks", Exempt, "jeeta.connector.hooks", ("GET", "/api/connectors/hooks"), Read),
+    twin("connector.hooks", Exempt, "jeeta_connector_hooks", ("GET", "/api/connectors/hooks"), Read),
     // A PBX's call policy (call mode, whether calls are recorded): reserved public keys only this
     // writes, with a ledger entry.
-    twin("connector.set_pbx_policy", Exempt, "jeeta.connector.set_pbx_policy", ("PUT", "/api/connectors/{capability_id}/pbx-policy"), Write),
+    twin("connector.set_pbx_policy", Exempt, "jeeta_connector_set_pbx_policy", ("PUT", "/api/connectors/{capability_id}/pbx-policy"), Write),
     // A shop's order template (the automatic replies' orders): a reserved public key only this
     // writes, with a ledger entry.
-    twin("connector.set_shop_order", Exempt, "jeeta.connector.set_shop_order", ("PUT", "/api/connectors/{capability_id}/shop-order"), Write),
+    twin("connector.set_shop_order", Exempt, "jeeta_connector_set_shop_order", ("PUT", "/api/connectors/{capability_id}/shop-order"), Write),
     // Phone calls (voice V0, V1): gated by the strategy, except reading the policy. Placing a
     // call spends the line's tariff; an agent's call is then driven turn by turn (listen, say,
     // transfer).
-    twin("calls.policy_get", Exempt, "jeeta.calls.policy_get", ("GET", "/api/calls/policy"), Read),
-    twin("calls.policy_set", GateMode::Gated, "jeeta.calls.policy_set", ("PUT", "/api/calls/policy"), Write),
-    twin("calls.place", GateMode::Gated, "jeeta.calls.place", ("POST", "/api/calls"), Spend),
-    twin("calls.get", GateMode::Gated, "jeeta.calls.get", ("GET", "/api/calls/{call_id}"), Read),
-    twin("calls.list", GateMode::Gated, "jeeta.calls.list", ("GET", "/api/calls"), Read),
-    twin("calls.end", Exempt, "jeeta.calls.end", ("POST", "/api/calls/{call_id}/end"), Write),
+    twin("calls.policy_get", Exempt, "jeeta_calls_policy_get", ("GET", "/api/calls/policy"), Read),
+    twin("calls.policy_set", GateMode::Gated, "jeeta_calls_policy_set", ("PUT", "/api/calls/policy"), Write),
+    twin("calls.place", GateMode::Gated, "jeeta_calls_place", ("POST", "/api/calls"), Spend),
+    twin("calls.get", GateMode::Gated, "jeeta_calls_get", ("GET", "/api/calls/{call_id}"), Read),
+    twin("calls.list", GateMode::Gated, "jeeta_calls_list", ("GET", "/api/calls"), Read),
+    twin("calls.end", Exempt, "jeeta_calls_end", ("POST", "/api/calls/{call_id}/end"), Write),
     // A long-poll of at most 25 seconds: `?after_seq&wait_s`.
-    twin("calls.listen", GateMode::Gated, "jeeta.calls.listen", ("GET", "/api/calls/{call_id}/events"), Read),
-    twin("calls.say", GateMode::Gated, "jeeta.calls.say", ("POST", "/api/calls/{call_id}/say"), Write),
-    twin("calls.transfer", Exempt, "jeeta.calls.transfer", ("POST", "/api/calls/{call_id}/transfer"), Write),
+    twin("calls.listen", GateMode::Gated, "jeeta_calls_listen", ("GET", "/api/calls/{call_id}/events"), Read),
+    twin("calls.say", GateMode::Gated, "jeeta_calls_say", ("POST", "/api/calls/{call_id}/say"), Write),
+    twin("calls.transfer", Exempt, "jeeta_calls_transfer", ("POST", "/api/calls/{call_id}/transfer"), Write),
     // The voice bridge's own surface (voice V1): served under /api/voice/bridge/* to the bridge's
     // API key alone (`calls.bridge`, nothing else), never to a panel session and never as an MCP
     // tool; exempt from the strategy gate, since the line is set up before any strategy.
@@ -617,15 +618,15 @@ pub static CATALOG: &[UseCase] = &[
     // exempt from the strategy gate like the bridge, not from the status check. `observe` and
     // `act` queue a command for a phone and wait up to 20 seconds for its result; `command_get`
     // waits the same way for one command.
-    twin("devices.list", Exempt, "jeeta.devices.list", ("GET", "/api/devices"), Read),
-    twin("devices.observe", Exempt, "jeeta.devices.observe", ("POST", "/api/devices/{capability_id}/observe"), Write),
-    twin("devices.act", Exempt, "jeeta.devices.act", ("POST", "/api/devices/{capability_id}/act"), Write),
-    twin("devices.command_get", Exempt, "jeeta.devices.command_get", ("GET", "/api/devices/commands/{command_id}"), Read),
-    twin("devices.commands", Exempt, "jeeta.devices.commands", ("GET", "/api/devices/{capability_id}/commands"), Read),
+    twin("devices.list", Exempt, "jeeta_devices_list", ("GET", "/api/devices"), Read),
+    twin("devices.observe", Exempt, "jeeta_devices_observe", ("POST", "/api/devices/{capability_id}/observe"), Write),
+    twin("devices.act", Exempt, "jeeta_devices_act", ("POST", "/api/devices/{capability_id}/act"), Write),
+    twin("devices.command_get", Exempt, "jeeta_devices_command_get", ("GET", "/api/devices/commands/{command_id}"), Read),
+    twin("devices.commands", Exempt, "jeeta_devices_commands", ("GET", "/api/devices/{capability_id}/commands"), Read),
     // One message sent from the workspace's own phone through a chat app (`devices::chat_send`,
     // owner 2026-12-15): the steps go through `devices.act`, each on the phone's log.
-    twin("devices.chat_send", Exempt, "jeeta.devices.chat_send", ("POST", "/api/devices/chat-send"), Write),
-    twin("devices.pair_approve", Exempt, "jeeta.devices.pair_approve", ("POST", "/api/devices/pair/approve"), Write),
+    twin("devices.chat_send", Exempt, "jeeta_devices_chat_send", ("POST", "/api/devices/chat-send"), Write),
+    twin("devices.pair_approve", Exempt, "jeeta_devices_pair_approve", ("POST", "/api/devices/pair/approve"), Write),
     // The prospect pool (spec 2026-10-30-leads-pool-outreach-design.md §7.1), for an agent or a
     // person holding `prospects.work` (`prospects.manage` for the settings, lifting and erasing).
     // `check` and the do-not-contact lift are `POST`: their bodies carry contact values, which never
@@ -633,95 +634,95 @@ pub static CATALOG: &[UseCase] = &[
     // recordable: they are `OBJECTION_USE_CASES`, exempt from the strategy gate and from the
     // workspace status. `prospects.promote` came with distribution and `prospects.report` with
     // outreach's stop hooks and reports (leads L4-T6).
-    twin("prospects.playbook", GateMode::Gated, "jeeta.prospects.playbook", ("GET", "/api/prospects/playbook"), Read),
-    twin("prospects.check", GateMode::Gated, "jeeta.prospects.check", ("POST", "/api/prospects/check"), Read),
-    twin("prospects.create", GateMode::Gated, "jeeta.prospects.create", ("POST", "/api/prospects"), Write),
-    twin("prospects.update", GateMode::Gated, "jeeta.prospects.update", ("PATCH", "/api/prospects/{prospect_id}"), Write),
-    twin("prospects.list", GateMode::Gated, "jeeta.prospects.list", ("GET", "/api/prospects"), Read),
-    twin("prospects.get", GateMode::Gated, "jeeta.prospects.get", ("GET", "/api/prospects/{prospect_id}"), Read),
-    twin("prospects.score", GateMode::Gated, "jeeta.prospects.score", ("POST", "/api/prospects/{prospect_id}/scores"), Write),
-    twin("prospects.decide", GateMode::Gated, "jeeta.prospects.decide", ("POST", "/api/prospects/{prospect_id}/decision"), Write),
-    twin("prospects.do_not_contact", Exempt, "jeeta.prospects.do_not_contact", ("POST", "/api/prospects/do-not-contact"), Destructive),
-    twin("prospects.dnc_lift", GateMode::Gated, "jeeta.prospects.dnc_lift", ("POST", "/api/prospects/do-not-contact/lift"), Write),
-    twin("prospects.erase", Exempt, "jeeta.prospects.erase", ("POST", "/api/prospects/{prospect_id}/erase"), Destructive),
-    twin("prospects.settings_get", GateMode::Gated, "jeeta.prospects.settings_get", ("GET", "/api/prospects/settings"), Read),
-    twin("prospects.settings_set", GateMode::Gated, "jeeta.prospects.settings_set", ("PUT", "/api/prospects/settings"), Write),
-    twin("prospects.promote", GateMode::Gated, "jeeta.prospects.promote", ("POST", "/api/prospects/promote"), Write),
-    twin("prospects.report", GateMode::Gated, "jeeta.prospects.report", ("GET", "/api/prospects/report"), Read),
+    twin("prospects.playbook", GateMode::Gated, "jeeta_prospects_playbook", ("GET", "/api/prospects/playbook"), Read),
+    twin("prospects.check", GateMode::Gated, "jeeta_prospects_check", ("POST", "/api/prospects/check"), Read),
+    twin("prospects.create", GateMode::Gated, "jeeta_prospects_create", ("POST", "/api/prospects"), Write),
+    twin("prospects.update", GateMode::Gated, "jeeta_prospects_update", ("PATCH", "/api/prospects/{prospect_id}"), Write),
+    twin("prospects.list", GateMode::Gated, "jeeta_prospects_list", ("GET", "/api/prospects"), Read),
+    twin("prospects.get", GateMode::Gated, "jeeta_prospects_get", ("GET", "/api/prospects/{prospect_id}"), Read),
+    twin("prospects.score", GateMode::Gated, "jeeta_prospects_score", ("POST", "/api/prospects/{prospect_id}/scores"), Write),
+    twin("prospects.decide", GateMode::Gated, "jeeta_prospects_decide", ("POST", "/api/prospects/{prospect_id}/decision"), Write),
+    twin("prospects.do_not_contact", Exempt, "jeeta_prospects_do_not_contact", ("POST", "/api/prospects/do-not-contact"), Destructive),
+    twin("prospects.dnc_lift", GateMode::Gated, "jeeta_prospects_dnc_lift", ("POST", "/api/prospects/do-not-contact/lift"), Write),
+    twin("prospects.erase", Exempt, "jeeta_prospects_erase", ("POST", "/api/prospects/{prospect_id}/erase"), Destructive),
+    twin("prospects.settings_get", GateMode::Gated, "jeeta_prospects_settings_get", ("GET", "/api/prospects/settings"), Read),
+    twin("prospects.settings_set", GateMode::Gated, "jeeta_prospects_settings_set", ("PUT", "/api/prospects/settings"), Write),
+    twin("prospects.promote", GateMode::Gated, "jeeta_prospects_promote", ("POST", "/api/prospects/promote"), Write),
+    twin("prospects.report", GateMode::Gated, "jeeta_prospects_report", ("GET", "/api/prospects/report"), Read),
     // A draft of the first message, for the person who sends it (panel only: an agent writes its own).
     panel_only("prospects.message_draft", GateMode::Gated, ("POST", "/api/prospects/{prospect_id}/draft"), Write),
     // Research tasks (leads spec §3.7): the briefs agents fill the pool from, for `prospects.work`.
-    twin("research.tasks_list", GateMode::Gated, "jeeta.research.tasks_list", ("GET", "/api/research/tasks"), Read),
-    twin("research.tasks_get", GateMode::Gated, "jeeta.research.tasks_get", ("GET", "/api/research/tasks/{task_id}"), Read),
-    twin("research.tasks_create", GateMode::Gated, "jeeta.research.tasks_create", ("POST", "/api/research/tasks"), Write),
-    twin("research.tasks_claim", GateMode::Gated, "jeeta.research.tasks_claim", ("POST", "/api/research/tasks/{task_id}/claim"), Write),
-    twin("research.tasks_close", GateMode::Gated, "jeeta.research.tasks_close", ("POST", "/api/research/tasks/{task_id}/close"), Write),
+    twin("research.tasks_list", GateMode::Gated, "jeeta_research_tasks_list", ("GET", "/api/research/tasks"), Read),
+    twin("research.tasks_get", GateMode::Gated, "jeeta_research_tasks_get", ("GET", "/api/research/tasks/{task_id}"), Read),
+    twin("research.tasks_create", GateMode::Gated, "jeeta_research_tasks_create", ("POST", "/api/research/tasks"), Write),
+    twin("research.tasks_claim", GateMode::Gated, "jeeta_research_tasks_claim", ("POST", "/api/research/tasks/{task_id}/claim"), Write),
+    twin("research.tasks_close", GateMode::Gated, "jeeta_research_tasks_close", ("POST", "/api/research/tasks/{task_id}/close"), Write),
     // The design module (`usecases::design`): the parts an agent builds with a CAD engine of its
     // own, kept with their checks and files. No approved strategy is needed: a workshop designs
     // parts whether or not it markets them. A file's bytes are read by a person in the panel only.
-    twin("design.list", Exempt, "jeeta.design.list", ("GET", "/api/designs"), Read),
-    twin("design.get", Exempt, "jeeta.design.get", ("GET", "/api/designs/{key}"), Read),
-    twin("design.version_save", Exempt, "jeeta.design.version_save", ("POST", "/api/designs/{key}/versions"), Write),
-    twin("design.recheck", Exempt, "jeeta.design.recheck", ("POST", "/api/designs/{key}/recheck"), Write),
-    twin("design.file_upload", Exempt, "jeeta.design.file_upload", ("POST", "/api/designs/{key}/files"), Write),
+    twin("design.list", Exempt, "jeeta_design_list", ("GET", "/api/designs"), Read),
+    twin("design.get", Exempt, "jeeta_design_get", ("GET", "/api/designs/{key}"), Read),
+    twin("design.version_save", Exempt, "jeeta_design_version_save", ("POST", "/api/designs/{key}/versions"), Write),
+    twin("design.recheck", Exempt, "jeeta_design_recheck", ("POST", "/api/designs/{key}/recheck"), Write),
+    twin("design.file_upload", Exempt, "jeeta_design_file_upload", ("POST", "/api/designs/{key}/files"), Write),
     panel_only("design.file", Exempt, ("GET", "/api/design-files/{file_id}"), Read),
-    twin("design.send", Exempt, "jeeta.design.send", ("POST", "/api/designs/{key}/send"), Write),
+    twin("design.send", Exempt, "jeeta_design_send", ("POST", "/api/designs/{key}/send"), Write),
     // The module graph (`usecases::flow`): the map of what each module consumes and produces,
     // and the shared records a workspace's own modules take and put down. No approved strategy is
     // needed: the graph is any module's, marketing or not.
-    twin("flow.graph", Exempt, "jeeta.flow.graph", ("GET", "/api/flow"), Read),
-    twin("flow.records", Exempt, "jeeta.flow.records", ("GET", "/api/flow/modules/{module_id}/records"), Read),
-    twin("flow.emit", Exempt, "jeeta.flow.emit", ("POST", "/api/flow/records"), Write),
-    twin("flow.ack", Exempt, "jeeta.flow.ack", ("POST", "/api/flow/receipts"), Write),
-    twin("flow.runner_set", Exempt, "jeeta.flow.runner_set", ("POST", "/api/flow/runners"), Write),
-    twin("flow.wire", Exempt, "jeeta.flow.wire", ("POST", "/api/flow/wires"), Write),
+    twin("flow.graph", Exempt, "jeeta_flow_graph", ("GET", "/api/flow"), Read),
+    twin("flow.records", Exempt, "jeeta_flow_records", ("GET", "/api/flow/modules/{module_id}/records"), Read),
+    twin("flow.emit", Exempt, "jeeta_flow_emit", ("POST", "/api/flow/records"), Write),
+    twin("flow.ack", Exempt, "jeeta_flow_ack", ("POST", "/api/flow/receipts"), Write),
+    twin("flow.runner_set", Exempt, "jeeta_flow_runner_set", ("POST", "/api/flow/runners"), Write),
+    twin("flow.wire", Exempt, "jeeta_flow_wire", ("POST", "/api/flow/wires"), Write),
     // What the map attaches to a module, as its agent reads and uses it (`usecases::flow_context`).
-    mcp_only("flow.module_context", Exempt, "jeeta.flow.module_context", Read),
-    mcp_only("flow.source_call", Exempt, "jeeta.flow.source_call", Write),
+    mcp_only("flow.module_context", Exempt, "jeeta_flow_module_context", Read),
+    mcp_only("flow.source_call", Exempt, "jeeta_flow_source_call", Write),
     // How a person arranged the map: the panel's own document, read with the graph.
     panel_only("flow.canvas_set", Exempt, ("PUT", "/api/flow/canvas"), Write),
-    // A module's seat as a person sees it: the contract its agent reads from jeeta.agent.seat.
+    // A module's seat as a person sees it: the contract its agent reads from jeeta_agent_seat.
     panel_only("flow.module_seat", Exempt, ("GET", "/api/flow/modules/{module_id}/seat"), Read),
     // Lead distribution (leads spec §3.9): rules, rep profiles and the assignment log, for
     // `inbox.work` (`inbox.manage` for the rules, another member's profile and the backfill).
-    twin("distribution.get", GateMode::Gated, "jeeta.distribution.get", ("GET", "/api/distribution"), Read),
-    twin("distribution.rules_set", GateMode::Gated, "jeeta.distribution.rules_set", ("PUT", "/api/distribution/rules"), Write),
-    twin("distribution.rep_set", GateMode::Gated, "jeeta.distribution.rep_set", ("PUT", "/api/distribution/reps/{user_id}"), Write),
-    twin("distribution.assignments_list", GateMode::Gated, "jeeta.distribution.assignments_list", ("GET", "/api/distribution/assignments"), Read),
-    twin("distribution.backfill", GateMode::Gated, "jeeta.distribution.backfill", ("POST", "/api/distribution/backfill"), Write),
+    twin("distribution.get", GateMode::Gated, "jeeta_distribution_get", ("GET", "/api/distribution"), Read),
+    twin("distribution.rules_set", GateMode::Gated, "jeeta_distribution_rules_set", ("PUT", "/api/distribution/rules"), Write),
+    twin("distribution.rep_set", GateMode::Gated, "jeeta_distribution_rep_set", ("PUT", "/api/distribution/reps/{user_id}"), Write),
+    twin("distribution.assignments_list", GateMode::Gated, "jeeta_distribution_assignments_list", ("GET", "/api/distribution/assignments"), Read),
+    twin("distribution.backfill", GateMode::Gated, "jeeta_distribution_backfill", ("POST", "/api/distribution/backfill"), Write),
     // Email outreach (leads spec §3.10-§3.16): templates, campaigns, enrollments, a test email,
     // the report and the settings, for `outreach.work` (`outreach.manage` for an approval, a
     // cancel and the settings). All gated; nothing is sent while the platform switch
     // `JEETA_OUTREACH_ENABLED` is off. `audience-preview` is `POST`: its body carries filters.
-    twin("outreach.templates_list", GateMode::Gated, "jeeta.outreach.templates_list", ("GET", "/api/outreach/templates"), Read),
-    twin("outreach.templates_save", GateMode::Gated, "jeeta.outreach.templates_save", ("POST", "/api/outreach/templates"), Write),
-    twin("outreach.templates_archive", GateMode::Gated, "jeeta.outreach.templates_archive", ("POST", "/api/outreach/templates/{template_id}/archive"), Write),
-    twin("outreach.campaigns_list", GateMode::Gated, "jeeta.outreach.campaigns_list", ("GET", "/api/outreach/campaigns"), Read),
-    twin("outreach.campaigns_get", GateMode::Gated, "jeeta.outreach.campaigns_get", ("GET", "/api/outreach/campaigns/{campaign_id}"), Read),
-    twin("outreach.campaigns_save", GateMode::Gated, "jeeta.outreach.campaigns_save", ("POST", "/api/outreach/campaigns"), Write),
-    twin("outreach.audience_preview", GateMode::Gated, "jeeta.outreach.audience_preview", ("POST", "/api/outreach/audience-preview"), Read),
-    twin("outreach.campaigns_launch", GateMode::Gated, "jeeta.outreach.campaigns_launch", ("POST", "/api/outreach/campaigns/{campaign_id}/launch"), Write),
-    twin("outreach.campaigns_approve", GateMode::Gated, "jeeta.outreach.campaigns_approve", ("POST", "/api/outreach/campaigns/{campaign_id}/approve"), Write),
-    twin("outreach.campaigns_control", Exempt, "jeeta.outreach.campaigns_control", ("POST", "/api/outreach/campaigns/{campaign_id}/control"), Write),
-    twin("outreach.enroll", GateMode::Gated, "jeeta.outreach.enroll", ("POST", "/api/outreach/campaigns/{campaign_id}/enrollments"), Write),
-    twin("outreach.enrollments_list", GateMode::Gated, "jeeta.outreach.enrollments_list", ("GET", "/api/outreach/campaigns/{campaign_id}/enrollments"), Read),
-    twin("outreach.enrollments_stop", Exempt, "jeeta.outreach.enrollments_stop", ("POST", "/api/outreach/enrollments/{enrollment_id}/stop"), Write),
-    twin("outreach.personalize", GateMode::Gated, "jeeta.outreach.personalize", ("POST", "/api/outreach/enrollments/personalization"), Write),
-    twin("outreach.test_send", GateMode::Gated, "jeeta.outreach.test_send", ("POST", "/api/outreach/campaigns/{campaign_id}/test"), Write),
-    twin("outreach.report", GateMode::Gated, "jeeta.outreach.report", ("GET", "/api/outreach/report"), Read),
-    twin("outreach.settings_get", GateMode::Gated, "jeeta.outreach.settings_get", ("GET", "/api/outreach/settings"), Read),
-    twin("outreach.settings_set", GateMode::Gated, "jeeta.outreach.settings_set", ("PUT", "/api/outreach/settings"), Write),
+    twin("outreach.templates_list", GateMode::Gated, "jeeta_outreach_templates_list", ("GET", "/api/outreach/templates"), Read),
+    twin("outreach.templates_save", GateMode::Gated, "jeeta_outreach_templates_save", ("POST", "/api/outreach/templates"), Write),
+    twin("outreach.templates_archive", GateMode::Gated, "jeeta_outreach_templates_archive", ("POST", "/api/outreach/templates/{template_id}/archive"), Write),
+    twin("outreach.campaigns_list", GateMode::Gated, "jeeta_outreach_campaigns_list", ("GET", "/api/outreach/campaigns"), Read),
+    twin("outreach.campaigns_get", GateMode::Gated, "jeeta_outreach_campaigns_get", ("GET", "/api/outreach/campaigns/{campaign_id}"), Read),
+    twin("outreach.campaigns_save", GateMode::Gated, "jeeta_outreach_campaigns_save", ("POST", "/api/outreach/campaigns"), Write),
+    twin("outreach.audience_preview", GateMode::Gated, "jeeta_outreach_audience_preview", ("POST", "/api/outreach/audience-preview"), Read),
+    twin("outreach.campaigns_launch", GateMode::Gated, "jeeta_outreach_campaigns_launch", ("POST", "/api/outreach/campaigns/{campaign_id}/launch"), Write),
+    twin("outreach.campaigns_approve", GateMode::Gated, "jeeta_outreach_campaigns_approve", ("POST", "/api/outreach/campaigns/{campaign_id}/approve"), Write),
+    twin("outreach.campaigns_control", Exempt, "jeeta_outreach_campaigns_control", ("POST", "/api/outreach/campaigns/{campaign_id}/control"), Write),
+    twin("outreach.enroll", GateMode::Gated, "jeeta_outreach_enroll", ("POST", "/api/outreach/campaigns/{campaign_id}/enrollments"), Write),
+    twin("outreach.enrollments_list", GateMode::Gated, "jeeta_outreach_enrollments_list", ("GET", "/api/outreach/campaigns/{campaign_id}/enrollments"), Read),
+    twin("outreach.enrollments_stop", Exempt, "jeeta_outreach_enrollments_stop", ("POST", "/api/outreach/enrollments/{enrollment_id}/stop"), Write),
+    twin("outreach.personalize", GateMode::Gated, "jeeta_outreach_personalize", ("POST", "/api/outreach/enrollments/personalization"), Write),
+    twin("outreach.test_send", GateMode::Gated, "jeeta_outreach_test_send", ("POST", "/api/outreach/campaigns/{campaign_id}/test"), Write),
+    twin("outreach.report", GateMode::Gated, "jeeta_outreach_report", ("GET", "/api/outreach/report"), Read),
+    twin("outreach.settings_get", GateMode::Gated, "jeeta_outreach_settings_get", ("GET", "/api/outreach/settings"), Read),
+    twin("outreach.settings_set", GateMode::Gated, "jeeta_outreach_settings_set", ("PUT", "/api/outreach/settings"), Write),
     // What the connections brought in: observation, not planned work, so exempt from the
     // strategy gate; not from the status check. Acknowledging needs `capabilities.manage`.
-    twin("events.pending", Exempt, "jeeta.events.pending", ("GET", "/api/events/pending"), Read),
-    twin("events.ack", Exempt, "jeeta.events.ack", ("POST", "/api/events/ack"), Write),
-    twin("events.list", Exempt, "jeeta.events.list", ("GET", "/api/events"), Read),
+    twin("events.pending", Exempt, "jeeta_events_pending", ("GET", "/api/events/pending"), Read),
+    twin("events.ack", Exempt, "jeeta_events_ack", ("POST", "/api/events/ack"), Write),
+    twin("events.list", Exempt, "jeeta_events_list", ("GET", "/api/events"), Read),
     // What is pending (B11): exempt from the strategy gate, and from the status check while the
     // workspace awaits payment, since an agent asks it before any strategy exists. Checking in is
     // an agent's call only.
-    twin("work.pending", Exempt, "jeeta.work.pending", ("GET", "/api/work/pending"), Read),
-    mcp_only("work.checkin", Exempt, "jeeta.work.checkin", Write),
-    twin("work.set_checkin_interval", Exempt, "jeeta.work.set_checkin_interval", ("PUT", "/api/work/checkin-interval"), Write),
+    twin("work.pending", Exempt, "jeeta_work_pending", ("GET", "/api/work/pending"), Read),
+    mcp_only("work.checkin", Exempt, "jeeta_work_checkin", Write),
+    twin("work.set_checkin_interval", Exempt, "jeeta_work_set_checkin_interval", ("PUT", "/api/work/checkin-interval"), Write),
     panel_only("platform.login", Exempt, ("POST", "/api/platform/login"), Write),
     panel_only("platform.workspaces.list", Exempt, ("GET", "/api/platform/workspaces"), Read),
     panel_only("platform.payments.list", Exempt, ("GET", "/api/platform/payments"), Read),
@@ -739,7 +740,79 @@ pub fn find(id: &str) -> Option<&'static UseCase> {
     CATALOG.iter().find(|uc| uc.id == id)
 }
 
-/// The use case exposed as this MCP tool.
+/// What every MCP tool name starts with.
+pub const TOOL_PREFIX: &str = "jeeta_";
+/// The longest MCP tool name: well under the 64 characters many clients allow, so a client that
+/// prefixes the names with its server's (`mcp_<server>_<tool>`) still fits.
+pub const TOOL_NAME_MAX: usize = 48;
+
+/// Whether `name` is a portable tool name: 1 to [`TOOL_NAME_MAX`] ASCII letters, digits or `_`,
+/// the names every MCP client and function-calling API accepts (`^[a-zA-Z0-9_]{1,48}$`).
+pub fn is_portable_tool_name(name: &str) -> bool {
+    (1..=TOOL_NAME_MAX).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// `name` in the portable spelling: the dotted names of old (`jeeta.<domain>.<action>`, which
+/// agents, routines and notes written before may still send) with `_` for every dot; any other
+/// name as it is. Old and new spellings are one tool: everything that keys by a tool's name
+/// compares this.
+pub fn portable_tool_name(name: &str) -> std::borrow::Cow<'_, str> {
+    if name.starts_with("jeeta.") {
+        std::borrow::Cow::Owned(name.replace('.', "_"))
+    } else {
+        std::borrow::Cow::Borrowed(name)
+    }
+}
+
+/// The areas MCP tools are named under: `jeeta_<area>_<action>`. No area is another one followed
+/// by `_` and more, so a tool name splits into its area and action one way only ([`tool_parts`]).
+pub const TOOL_AREAS: &[&str] = &[
+    "ads",
+    "agent",
+    "agents",
+    "api_keys",
+    "billing",
+    "budget",
+    "calls",
+    "capability",
+    "connector",
+    "content",
+    "design",
+    "devices",
+    "distribution",
+    "events",
+    "flow",
+    "inbox",
+    "ledger",
+    "modules",
+    "outreach",
+    "prospects",
+    "research",
+    "roles",
+    "social",
+    "strategy",
+    "studio",
+    "team",
+    "work",
+    "workspace",
+];
+
+/// A tool name (either spelling, [`portable_tool_name`]) split into its area ([`TOOL_AREAS`])
+/// and its action: `jeeta_inbox_tasks_create` is `("inbox", "tasks_create")`. `None` for a name
+/// under no known area.
+pub fn tool_parts(name: &str) -> Option<(&'static str, String)> {
+    let name = portable_tool_name(name);
+    let rest = name.strip_prefix(TOOL_PREFIX)?;
+    TOOL_AREAS.iter().find_map(|area| {
+        let action = rest.strip_prefix(area)?.strip_prefix('_')?;
+        (!action.is_empty()).then(|| (*area, action.to_owned()))
+    })
+}
+
+/// The use case exposed as this MCP tool, by its name or its old dotted spelling
+/// ([`portable_tool_name`]).
 pub fn by_mcp_tool(name: &str) -> Option<&'static UseCase> {
-    CATALOG.iter().find(|uc| uc.mcp_tool == Some(name))
+    let name = portable_tool_name(name);
+    CATALOG.iter().find(|uc| uc.mcp_tool == Some(&*name))
 }

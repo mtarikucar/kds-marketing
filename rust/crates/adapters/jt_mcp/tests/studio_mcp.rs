@@ -2,11 +2,11 @@
 fn studio_tools_publish_shared_strict_schemas_and_manage_permission() {
     let tools: Vec<_> = jt_mcp::registry()
         .into_iter()
-        .filter(|t| t.name.starts_with("jeeta.studio."))
+        .filter(|t| t.name.starts_with("jeeta_studio_"))
         .collect();
     assert_eq!(tools.len(), 59);
     for tool in tools {
-        let action = tool.name.strip_prefix("jeeta.studio.").unwrap();
+        let action = tool.name.strip_prefix("jeeta_studio_").unwrap();
         assert_eq!(
             tool.permissions,
             match action {
@@ -175,7 +175,7 @@ async fn slot_get_scheduled_at_is_rfc3339() {
     };
     let tool = jt_mcp::registry()
         .into_iter()
-        .find(|t| t.name == "jeeta.studio.slot_get")
+        .find(|t| t.name == "jeeta_studio_slot_get")
         .unwrap();
     let out = (tool.run)(&deps, &ctx, serde_json::json!({ "slot_id": f.slot.id }))
         .await
@@ -262,11 +262,11 @@ async fn module_scoped_keys_list_and_call_only_matching_tools() {
             .map(|t| t.name.to_owned())
             .collect();
         assert_eq!(listed, expected, "{permission:?}");
-        assert!(listed.contains("jeeta.studio.overview"));
+        assert!(listed.contains("jeeta_studio_overview"));
         if permission == Permission::ContentWork {
             let result = client
                 .call_tool(
-                    CallToolRequestParams::new("jeeta.studio.project_list")
+                    CallToolRequestParams::new("jeeta_studio_project_list")
                         .with_arguments(json!({}).as_object().unwrap().clone()),
                 )
                 .await
@@ -274,7 +274,7 @@ async fn module_scoped_keys_list_and_call_only_matching_tools() {
             assert_eq!(result.is_error, Some(false), "{result:?}");
             let result = client
                 .call_tool(
-                    CallToolRequestParams::new("jeeta.studio.materials_list")
+                    CallToolRequestParams::new("jeeta_studio_materials_list")
                         .with_arguments(json!({}).as_object().unwrap().clone()),
                 )
                 .await

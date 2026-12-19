@@ -64,7 +64,7 @@ pub fn bucket(score: u8) -> Bucket {
     }
 }
 
-/// `jeeta.prospects.score`'s input (without the prospect id, which the route or tool names).
+/// `jeeta_prospects_score`'s input (without the prospect id, which the route or tool names).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScoreInput {

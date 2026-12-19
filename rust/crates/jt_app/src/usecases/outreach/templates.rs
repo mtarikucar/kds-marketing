@@ -20,7 +20,7 @@ use crate::usecases::{Deps, invalid, keyset_cursor};
 /// The prefix that keeps a template creation's request keys apart from every other operation's.
 pub const REQUEST_KEY_PREFIX: &str = "outreach.templates_save:";
 
-/// `jeeta.outreach.templates_save`'s input: a new template (no `template_id`), or the next
+/// `jeeta_outreach_templates_save`'s input: a new template (no `template_id`), or the next
 /// revision of one (`template_id` and the `expected_revision` it was read at).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -63,7 +63,7 @@ pub(crate) fn no_such_template() -> AppError {
     AppError::not_found("no such template")
 }
 
-/// `jeeta.outreach.templates_save`: creates a template (revision 1) or writes the next revision
+/// `jeeta_outreach_templates_save`: creates a template (revision 1) or writes the next revision
 /// of one, checked as `validate_template` says. An archived template is not edited
 /// (`CONFLICT archived`); a revision read before another save is `CONFLICT stale_revision`.
 pub async fn templates_save(
@@ -187,7 +187,7 @@ async fn replay(
     out(row).map(Some)
 }
 
-/// `jeeta.outreach.templates_archive`: hides a template from new campaigns (a campaign that
+/// `jeeta_outreach_templates_archive`: hides a template from new campaigns (a campaign that
 /// snapshotted it keeps sending its snapshot). Archiving an archived one changes nothing.
 pub async fn templates_archive(
     deps: &Deps,
@@ -223,7 +223,7 @@ pub async fn templates_archive(
     out(row)
 }
 
-/// `jeeta.outreach.templates_list`'s input: a page, most recently edited first.
+/// `jeeta_outreach_templates_list`'s input: a page, most recently edited first.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TemplateListInput {
@@ -252,7 +252,7 @@ pub struct TemplateListOut {
     pub next: Option<TemplateNext>,
 }
 
-/// `jeeta.outreach.templates_list`.
+/// `jeeta_outreach_templates_list`.
 pub async fn templates_list(
     deps: &Deps,
     ctx: &Ctx,

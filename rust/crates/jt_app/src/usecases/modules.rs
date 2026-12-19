@@ -178,9 +178,9 @@ pub fn catalog() -> Vec<Blueprint> {
             "Tüm görüşmelerin ortak merkezi.",
             vec!["messaging"],
             vec![
-                "Bekleyen görüşmeyi al: jeeta.inbox.pending yanıt bekleyenleri, görevleri ve süresi dolanları verir.",
-                "Görüşmeyi incele: jeeta.inbox.context ile kişiyi, geçmişi ve bilgi bankasını oku.",
-                "Yanıtla ve takip et: jeeta.inbox.reply ile yanıtla, gerekirse jeeta.inbox.tasks_create ile görev aç, bitince jeeta.inbox.close; emin değilsen jeeta.inbox.notes_add ile not bırak ve kişiye bırak.",
+                "Bekleyen görüşmeyi al: jeeta_inbox_pending yanıt bekleyenleri, görevleri ve süresi dolanları verir.",
+                "Görüşmeyi incele: jeeta_inbox_context ile kişiyi, geçmişi ve bilgi bankasını oku.",
+                "Yanıtla ve takip et: jeeta_inbox_reply ile yanıtla, gerekirse jeeta_inbox_tasks_create ile görev aç, bitince jeeta_inbox_close; emin değilsen jeeta_inbox_notes_add ile not bırak ve kişiye bırak.",
             ],
         ),
         (
@@ -208,9 +208,9 @@ pub fn catalog() -> Vec<Blueprint> {
             "Paylaşımların ve reklamların ölçülen sonuçları ve her birinden öğrenilen.",
             vec![],
             vec![
-                "Topla: gelen sonuç kayıtlarını (jeeta.flow.records) ve haftalık özeti (jeeta.studio.weekly_summary) oku.",
-                "Öğren: hangi biçim, saat ve kanalın iyi gittiğini jeeta.studio.judgment_record ile kaydet.",
-                "Ver: öğrenileni jeeta.flow.emit ile learning kaydı olarak Fikir ve kampanyaya bırak, kullandığın kayıtları jeeta.flow.ack ile işaretle.",
+                "Topla: gelen sonuç kayıtlarını (jeeta_flow_records) ve haftalık özeti (jeeta_studio_weekly_summary) oku.",
+                "Öğren: hangi biçim, saat ve kanalın iyi gittiğini jeeta_studio_judgment_record ile kaydet.",
+                "Ver: öğrenileni jeeta_flow_emit ile learning kaydı olarak Fikir ve kampanyaya bırak, kullandığın kayıtları jeeta_flow_ack ile işaretle.",
             ],
         ),
         (
@@ -219,9 +219,9 @@ pub fn catalog() -> Vec<Blueprint> {
             "Bilgi bankasından, geçmiş sonuçlardan ve günlük notlardan haftanın içerik fikirlerine.",
             vec![],
             vec![
-                "Oku: bilgi bankasını (jeeta.strategy.knowledge_get), öğrenilenleri (jeeta.studio.learned) ve gelen kayıtları (jeeta.flow.records: günlük notlar, trendler, sonuçlar) oku.",
+                "Oku: bilgi bankasını (jeeta_strategy_knowledge_get), öğrenilenleri (jeeta_studio_learned) ve gelen kayıtları (jeeta_flow_records: günlük notlar, trendler, sonuçlar) oku.",
                 "Haftanın fikirlerini planla: her fikir bir cümlelik amaç, kanal ve biçimle; aynı fikri tekrar etme.",
-                "Fikirleri ver: fikri jeeta.flow.emit ile idea kaydı olarak bırak (Stüdyo ve Materyal alır), paylaşım isteğini jeeta.studio.posts_propose ile yanıtla, gerçek çekim gerekiyorsa jeeta.studio.shoot_request ile iste; kullandığın kayıtları jeeta.flow.ack ile işaretle.",
+                "Fikirleri ver: fikri jeeta_flow_emit ile idea kaydı olarak bırak (Stüdyo ve Materyal alır), paylaşım isteğini jeeta_studio_posts_propose ile yanıtla, gerçek çekim gerekiyorsa jeeta_studio_shoot_request ile iste; kullandığın kayıtları jeeta_flow_ack ile işaretle.",
             ],
         ),
         (
@@ -241,7 +241,7 @@ pub fn catalog() -> Vec<Blueprint> {
                 "Başlık ve açılış: başlığı ve ilk cümleyi ya da ilk kareyi yaz.",
                 "Metin ya da senaryo: açıklama metnini ya da senaryoyu yaz; yer, tarih ve kişi bilgisi kullanılan materyalle çelişmesin.",
                 "Materyali üret ya da topla: alanın materyallerini kullan ya da görseli kendin üretip alana ekle; gerçek çekim gerekiyorsa iste ve alanı bırak.",
-                "Düzenleme ve tasarım: görseli düzenle ve tasarla; ara çıktıyı not et. Stüdyo: önce jeeta.content.studio_get ile oku; kişi seçmediyse türü ve biçimleri 3. adımda bildir. Kurguyu jeeta.content.edit_plan ile yaz (sabit kimlik, tam ms), işleri jeeta.content.run_record ile kaydet (model, maliyet), biçimleri işle, jeeta.content.render_add ile kaydet, yalnız güncelleri teslim et. Kilitliyi değiştirme, öner. İsteği düğümünden yanıtla; adım adım modda alanı bırak, bekle. Geçerli modeli kullan.",
+                "Düzenleme ve tasarım: görseli düzenle ve tasarla; ara çıktıyı not et. Stüdyo: önce jeeta_content_studio_get ile oku; kişi seçmediyse türü ve biçimleri 3. adımda bildir. Kurguyu jeeta_content_edit_plan ile yaz (sabit kimlik, tam ms), işleri jeeta_content_run_record ile kaydet (model, maliyet), biçimleri işle, jeeta_content_render_add ile kaydet, yalnız güncelleri teslim et. Kilitliyi değiştirme, öner. İsteği düğümünden yanıtla; adım adım modda alanı bırak, bekle. Geçerli modeli kullan.",
                 "Platforma uyarla: her platform sürümünü kendi biçimine, ölçüsüne ve dosya sayısına göre hazırla.",
                 "Paylaşım bilgileri: her sürümün açıklamasını, başlığını, etiketlerini ve bağlantısını yaz.",
                 "Son kontrol: materyallerin paylaşım iznini ve metnin materyalle uyumunu denetle; teslimde aynı denetim uygulanır.",
@@ -254,10 +254,10 @@ pub fn catalog() -> Vec<Blueprint> {
             "Hazır içerikleri planla ve paylaş; hesapların performansını izle.",
             vec!["social_account"],
             vec![
-                "Paketi al: zamanı olmayan hazır sürümleri jeeta.social.versions_waiting ile oku.",
-                "Zamanı seç: her sürüme jeeta.social.version_schedule ile hesabın en iyi saatini ver; takvimi jeeta.studio.calendar_list ile gör.",
-                "Paylaş: zamanı gelen yuvayı jeeta.studio.piece_submit ile hazırla; kişinin onayladığını değiştirme.",
-                "Sonucu ölç: paylaşımların sonuçlarını jeeta.social.own_posts ile oku; sonuçlar Geçmiş sonuçlar modülüne kayıt olarak gider.",
+                "Paketi al: zamanı olmayan hazır sürümleri jeeta_social_versions_waiting ile oku.",
+                "Zamanı seç: her sürüme jeeta_social_version_schedule ile hesabın en iyi saatini ver; takvimi jeeta_studio_calendar_list ile gör.",
+                "Paylaş: zamanı gelen yuvayı jeeta_studio_piece_submit ile hazırla; kişinin onayladığını değiştirme.",
+                "Sonucu ölç: paylaşımların sonuçlarını jeeta_social_own_posts ile oku; sonuçlar Geçmiş sonuçlar modülüne kayıt olarak gider.",
             ],
         ),
         (
@@ -266,10 +266,10 @@ pub fn catalog() -> Vec<Blueprint> {
             "Hedef ve bütçeden yayındaki reklama.",
             vec!["ads"],
             vec![
-                "Hedefi ve bütçeyi al: açık kampanyayı jeeta.ads.campaign_claim ile al; girdileri (en çok etkileşim alan paylaşımlar, sonuçlar) oradan oku.",
-                "Kampanyayı planla: biçimi, kitleyi ve yerleşimi seç, jeeta.ads.plan_submit ile gönder; harcama kişinin onayladığı tutarı aşamaz.",
-                "Kur ve izle: kampanyanın durumunu jeeta.ads.campaign_get ile izle, tutulan reklamı düzelt.",
-                "İyileştir: kötü giden reklamı jeeta.ads.campaign_pause ile durdur, yeni kampanyayı jeeta.ads.campaign_propose ile öner; para harcayan her adım kişinin onayını bekler.",
+                "Hedefi ve bütçeyi al: açık kampanyayı jeeta_ads_campaign_claim ile al; girdileri (en çok etkileşim alan paylaşımlar, sonuçlar) oradan oku.",
+                "Kampanyayı planla: biçimi, kitleyi ve yerleşimi seç, jeeta_ads_plan_submit ile gönder; harcama kişinin onayladığı tutarı aşamaz.",
+                "Kur ve izle: kampanyanın durumunu jeeta_ads_campaign_get ile izle, tutulan reklamı düzelt.",
+                "İyileştir: kötü giden reklamı jeeta_ads_campaign_pause ile durdur, yeni kampanyayı jeeta_ads_campaign_propose ile öner; para harcayan her adım kişinin onayını bekler.",
             ],
         ),
         (
@@ -279,10 +279,10 @@ pub fn catalog() -> Vec<Blueprint> {
             vec![],
             // The worker's guide, whoever sits in the module's place (`usecases::seats`).
             vec![
-                "Bekleyen işi al: jeeta.agent.seat bu modülün işini verir: incelenecek yüklemeler, üretim istekleri, çekim istekleri ve gelen fikirler.",
-                "Yükleneni incele: jeeta.studio.material_analysis_claim ile al, önizlemeye (jeeta.studio.material_preview) kendin bak, jeeta.studio.material_analysis_complete ile etiketle ve olayına bağla; bakamıyorsan jeeta.studio.material_analysis_fail.",
-                "Üretim isteğini yap: jeeta.studio.material_production_claim ile al, istenen fotoğrafı ya da düzenlemeyi kendi modelinle ya da bu modüle bağlı bir kaynakla üret, jeeta.studio.file_upload_link ile yükle, jeeta.studio.material_production_complete ile teslim et.",
-                "Fikirden görsel: gelen fikir kayıtlarını jeeta.flow.records ile oku, gereken destekleyici görseli üret, jeeta.studio.material_add ile ekle (origin ai_generated), kullandığın kaydı jeeta.flow.ack ile işaretle.",
+                "Bekleyen işi al: jeeta_agent_seat bu modülün işini verir: incelenecek yüklemeler, üretim istekleri, çekim istekleri ve gelen fikirler.",
+                "Yükleneni incele: jeeta_studio_material_analysis_claim ile al, önizlemeye (jeeta_studio_material_preview) kendin bak, jeeta_studio_material_analysis_complete ile etiketle ve olayına bağla; bakamıyorsan jeeta_studio_material_analysis_fail.",
+                "Üretim isteğini yap: jeeta_studio_material_production_claim ile al, istenen fotoğrafı ya da düzenlemeyi kendi modelinle ya da bu modüle bağlı bir kaynakla üret, jeeta_studio_file_upload_link ile yükle, jeeta_studio_material_production_complete ile teslim et.",
+                "Fikirden görsel: gelen fikir kayıtlarını jeeta_flow_records ile oku, gereken destekleyici görseli üret, jeeta_studio_material_add ile ekle (origin ai_generated), kullandığın kaydı jeeta_flow_ack ile işaretle.",
                 "Gerçek çekim kişinindir: çekim isteğinde gerçek fotoğraf ya da video gerekiyorsa kişiye bırak; yapay zekâ görselini gerçek çekim gibi sunma.",
                 "Yapamadığını söyle: bağlı kaynak yoksa, kredisi bittiyse ya da istek senin araçlarınla yapılamıyorsa işi bırak ve nedenini yaz.",
             ],
@@ -293,10 +293,10 @@ pub fn catalog() -> Vec<Blueprint> {
             "Araştırmadan nitelikli adaylara.",
             vec![],
             vec![
-                "Kuralı oku: jeeta.prospects.playbook kimin arandığını, puanlama ölçütünü ve bu modüle bağlı kaynakları verir.",
-                "Araştır: açık araştırma görevini jeeta.research.tasks_claim ile al, işletmeleri bağlı kaynaklarla bul, her birini jeeta.prospects.create ile kaydet; görevi jeeta.research.tasks_close ile kapat.",
-                "Puanla: yeni adayları jeeta.prospects.score ile ölçüte göre puanla.",
-                "Nitelikli adayı ilet: nitelikli olanları jeeta.prospects.promote ile gelen kutusuna kişi olarak geçir; iletişim izni olmayanı jeeta.prospects.do_not_contact ile işaretle.",
+                "Kuralı oku: jeeta_prospects_playbook kimin arandığını, puanlama ölçütünü ve bu modüle bağlı kaynakları verir.",
+                "Araştır: açık araştırma görevini jeeta_research_tasks_claim ile al, işletmeleri bağlı kaynaklarla bul, her birini jeeta_prospects_create ile kaydet; görevi jeeta_research_tasks_close ile kapat.",
+                "Puanla: yeni adayları jeeta_prospects_score ile ölçüte göre puanla.",
+                "Nitelikli adayı ilet: nitelikli olanları jeeta_prospects_promote ile gelen kutusuna kişi olarak geçir; iletişim izni olmayanı jeeta_prospects_do_not_contact ile işaretle.",
             ],
         ),
         (
@@ -305,9 +305,9 @@ pub fn catalog() -> Vec<Blueprint> {
             "İzinli erişim ve takip akışları.",
             vec!["mailbox|sms_line|whatsapp_cloud"],
             vec![
-                "Kitleyi seç: iletilmiş ama yazılmamış kişileri ve kampanyaları jeeta.outreach.campaigns_list ile oku, kitleyi jeeta.outreach.audience_preview ile gör.",
-                "İçeriği hazırla: şablonu jeeta.outreach.templates_save ile yaz, kişiye özel alanları jeeta.outreach.personalize ile doldur, kişileri jeeta.outreach.enroll ile ekle.",
-                "Sonuçları izle: jeeta.outreach.report ile izle; kampanyayı başlatmak kişinin onayıyladır.",
+                "Kitleyi seç: iletilmiş ama yazılmamış kişileri ve kampanyaları jeeta_outreach_campaigns_list ile oku, kitleyi jeeta_outreach_audience_preview ile gör.",
+                "İçeriği hazırla: şablonu jeeta_outreach_templates_save ile yaz, kişiye özel alanları jeeta_outreach_personalize ile doldur, kişileri jeeta_outreach_enroll ile ekle.",
+                "Sonuçları izle: jeeta_outreach_report ile izle; kampanyayı başlatmak kişinin onayıyladır.",
             ],
         ),
         (
@@ -319,7 +319,7 @@ pub fn catalog() -> Vec<Blueprint> {
         ),
         (
             // The agent's working guide (`usecases::design`): it builds and measures with a CAD
-            // engine of its own, and records the result with the `jeeta.design.*` tools.
+            // engine of its own, and records the result with the `jeeta_design_*` tools.
             DESIGN,
             "Tasarım",
             "Yazıyla tarif edilen parçadan ölçülmüş, atölyeyle karşılaştırılmış ve dosyaları hazır tasarıma.",
@@ -329,10 +329,10 @@ pub fn catalog() -> Vec<Blueprint> {
                 "Ölçü tablosunu yaz: istekteki her sayı, parçayı kurmadan önce, bir kontrol satırı olur.",
                 "Parçayı kur: kendi CAD motorunla, ölçüleri adlı sabitler olarak tutarak.",
                 "Ölç ve karşılaştır: her ölçü geçti, kaldı ya da bakılmadı olur; bakılmadı geçti sayılmaz.",
-                "Atölyeyle karşılaştır: atölyenin sınırlarını bilgi bankasından oku (jeeta.strategy.knowledge_get), ezbere yazma.",
-                "Kaydet: jeeta.design.version_save ile sürümü, jeeta.design.file_upload ile STEP, GLB, görüntü, teknik resim ve açınım dosyalarını.",
-                "Değişiklik isteğinde aynı parçaya yeni sürüm kaydet; atölye değişince jeeta.design.recheck ile yeniden kontrol et.",
-                "Atölyeye gönder: yalnızca kişi isteyince, jeeta.design.send ile. Açık madde varken reddedilir; zorlama, nedeni söyle.",
+                "Atölyeyle karşılaştır: atölyenin sınırlarını bilgi bankasından oku (jeeta_strategy_knowledge_get), ezbere yazma.",
+                "Kaydet: jeeta_design_version_save ile sürümü, jeeta_design_file_upload ile STEP, GLB, görüntü, teknik resim ve açınım dosyalarını.",
+                "Değişiklik isteğinde aynı parçaya yeni sürüm kaydet; atölye değişince jeeta_design_recheck ile yeniden kontrol et.",
+                "Atölyeye gönder: yalnızca kişi isteyince, jeeta_design_send ile. Açık madde varken reddedilir; zorlama, nedeni söyle.",
             ],
         ),
     ]

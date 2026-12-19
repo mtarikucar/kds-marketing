@@ -1,4 +1,4 @@
-//! `jeeta.workspace.info` (`workspace.info`).
+//! `jeeta_workspace_info` (`workspace.info`).
 
 use jt_app::ctx::Ctx;
 use jt_app::usecases::{Deps, workspace};

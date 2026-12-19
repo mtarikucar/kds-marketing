@@ -431,7 +431,7 @@ pub(crate) async fn resolve(
     Ok(out)
 }
 
-/// `jeeta.outreach.audience_preview`'s input: the audience and the mailbox it would be sent from.
+/// `jeeta_outreach_audience_preview`'s input: the audience and the mailbox it would be sent from.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PreviewInput {
@@ -502,7 +502,7 @@ pub(crate) fn count(resolved: &Resolved, business_basis_in_force: bool) -> Previ
     out
 }
 
-/// `jeeta.outreach.audience_preview`: what an enrollment of `audience` from `mailbox_id` would
+/// `jeeta_outreach_audience_preview`: what an enrollment of `audience` from `mailbox_id` would
 /// do now; writes nothing. A `POST`: the filters may carry values that do not belong in a URL.
 pub async fn audience_preview(
     deps: &Deps,

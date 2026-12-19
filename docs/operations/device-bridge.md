@@ -5,7 +5,7 @@ phone (spec `docs/superpowers/specs/2026-10-28-device-bridge-design.md`). `jeeta
 runs on the Windows PC the phone is plugged into by USB, reaches the phone through `adb`, and
 talks to Jeeta as an HTTPS **client**: Jeeta never connects to the PC or to the phone. It
 registers the phones it sees, long-polls for their commands, runs each on its phone and posts
-what it did. Agents reach the phones through the `jeeta.devices.*` tools (`list`, `observe`,
+what it did. Agents reach the phones through the `jeeta_devices_*` tools (`list`, `observe`,
 `act`, `command_get`, `commands`). In the panel, everyone who can see the capabilities sees the
 phones' cards; only a person holding `devices.work` also sees each phone's commands.
 
@@ -132,7 +132,7 @@ configuration file (mode 0600), and sends Jeeta only the key's SHA-256 and displ
 (`K7QP-3MX2`, valid 30 minutes) that the bridge logs (`PAIRING CODE …`) and writes to
 `jeeta-pairing-code.txt` beside its configuration; `install-linux.sh` prints it. Type it in
 **Kabiliyetler → Cihazlar → Köprü eşleştir**, or let an agent pass it to
-`jeeta.devices.pair_approve` (`{"code": "K7QP-3MX2"}`). The key is stored in that workspace,
+`jeeta_devices_pair_approve` (`{"code": "K7QP-3MX2"}`). The key is stored in that workspace,
 issued by the approving person (or the person who connected the agent), named
 `Telefon köprüsü · <bridge_id>`, and written to the ledger as `api_keys.create` with
 `paired: true`. The bridge asks `POST /api/devices/pair/status` every few seconds and starts once
@@ -146,7 +146,7 @@ bridge make a new key and show a new code. The platform starts at most 600 pairi
 - In the panel: **Kabiliyetler → Cihazlar → Köprü eşleştir** issues it, shows it once, with the
   three install steps and a configuration file ready to copy (this server's address and the
   key). Or **API anahtarları**, a new key with the one scope **Cihaz köprüsü olarak çalışma
-  (yalnızca köprünün anahtarı)** (`devices.bridge`); or `jeeta.api_keys.create` with
+  (yalnızca köprünün anahtarı)** (`devices.bridge`); or `jeeta_api_keys_create` with
   `{"name": "Workshop PC", "scopes": ["devices.bridge"]}`. Never issue it with no scopes: a key
   issued without scopes holds every permission of its issuer, which the bridge routes refuse.
 - Only someone holding `api_keys.manage` and `devices.bridge` can issue it: a key's scopes must
@@ -328,10 +328,10 @@ artifact. Remove: `bash install-linux.sh --uninstall`.
 - The `device_bridge_health` job (every minute) marks it **unreachable** once no registration
   listed it for 10 minutes, and writes `devices.bridge.offline` to the ledger; the next
   registration that lists it verifies it again and writes `devices.bridge.online`.
-- While a phone is declared, stale or unreachable, `jeeta.work.pending` lists `phone_offline`
+- While a phone is declared, stale or unreachable, `jeeta_work_pending` lists `phone_offline`
   for the agent, and the panel's home page shows it.
 - It cannot be verified by evidence: only its bridge's registrations verify it. A phone no longer
-  used is retired (`jeeta.capability.retire`, or **Emekliye ayır** on its card); a retired phone
+  used is retired (`jeeta_capability_retire`, or **Emekliye ayır** on its card); a retired phone
   that is still plugged in is refused at registration (`phone_retired`) and not listed again
   until the bridge restarts.
 - Its card on the **Kabiliyetler** page shows its status and how long ago its bridge last
@@ -420,7 +420,7 @@ the bridge with Ctrl+C instead.
 
 Since 2026-12-15 the first message to a prospect on WhatsApp or Instagram goes from the
 workspace's own phone when one is online (owner: the press in Jeeta is the approval; nobody
-presses send on the phone). `jeeta.devices.chat_send` / `POST /api/devices/chat-send` runs, through
+presses send on the phone). `jeeta_devices_chat_send` / `POST /api/devices/chat-send` runs, through
 `devices.act` (each step on the phone's log and in the ledger):
 
 - **WhatsApp:** `am start -W -a android.intent.action.VIEW -d https://wa.me/<number>?text=<text>

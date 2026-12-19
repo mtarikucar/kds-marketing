@@ -2227,6 +2227,29 @@ pub trait PlatformRepos: Send + Sync {
     /// Deletes the OAuth authorization request `id` (once decided). An unknown id is `NOT_FOUND`.
     async fn oauth_request_delete(&mut self, id: mcp_oauth::OAuthRequestId)
     -> Result<(), AppError>;
+    /// Stores a dynamically registered OAuth client (RFC 7591). A taken `client_id` is
+    /// `CONFLICT`.
+    async fn oauth_client_insert(&mut self, row: mcp_oauth::OAuthClientRow)
+    -> Result<(), AppError>;
+    /// The registered OAuth client with this `client_id`, if any.
+    async fn oauth_client_find(
+        &mut self,
+        client_id: &str,
+    ) -> Result<Option<mcp_oauth::OAuthClientRow>, AppError>;
+    /// Records that an authorization request named the registered client `client_id` at `now`;
+    /// an unknown id changes nothing.
+    async fn oauth_client_touch(
+        &mut self,
+        client_id: &str,
+        now: OffsetDateTime,
+    ) -> Result<(), AppError>;
+    /// Deletes the registered clients never named by an authorization request that registered
+    /// before `unused_before`, and those last named before `idle_before`; how many went.
+    async fn oauth_clients_purge(
+        &mut self,
+        unused_before: OffsetDateTime,
+        idle_before: OffsetDateTime,
+    ) -> Result<u64, AppError>;
     /// The OAuth authorization code with this hash, in whichever workspace it belongs to.
     async fn oauth_code_find_by_hash(
         &mut self,

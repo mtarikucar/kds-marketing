@@ -3,25 +3,25 @@ use jt_tenancy::Permission;
 fn content_tools_are_exact_strict_and_agent_work_scoped() {
     let tools: Vec<_> = jt_mcp::registry()
         .into_iter()
-        .filter(|t| t.name.starts_with("jeeta.content."))
+        .filter(|t| t.name.starts_with("jeeta_content_"))
         .collect();
     let mut names: Vec<_> = tools.iter().map(|t| t.name).collect();
     names.sort();
     assert_eq!(
         names,
         vec![
-            "jeeta.content.area_claim",
-            "jeeta.content.area_deliver",
-            "jeeta.content.area_progress",
-            "jeeta.content.area_release",
-            "jeeta.content.edit_command",
-            "jeeta.content.edit_plan",
-            "jeeta.content.models_declare",
-            "jeeta.content.models_list",
-            "jeeta.content.olay_view",
-            "jeeta.content.render_add",
-            "jeeta.content.run_record",
-            "jeeta.content.studio_get",
+            "jeeta_content_area_claim",
+            "jeeta_content_area_deliver",
+            "jeeta_content_area_progress",
+            "jeeta_content_area_release",
+            "jeeta_content_edit_command",
+            "jeeta_content_edit_plan",
+            "jeeta_content_models_declare",
+            "jeeta_content_models_list",
+            "jeeta_content_olay_view",
+            "jeeta_content_render_add",
+            "jeeta_content_run_record",
+            "jeeta_content_studio_get",
         ]
     );
     for t in tools {
@@ -29,7 +29,7 @@ fn content_tools_are_exact_strict_and_agent_work_scoped() {
         // The studio's reads are its agents' and its people's (design 2026-11-29 §10.1).
         if matches!(
             t.name,
-            "jeeta.content.studio_get" | "jeeta.content.models_list"
+            "jeeta_content_studio_get" | "jeeta_content_models_list"
         ) {
             assert_eq!(
                 t.permissions,
@@ -39,12 +39,12 @@ fn content_tools_are_exact_strict_and_agent_work_scoped() {
         }
         if matches!(
             t.name,
-            "jeeta.content.edit_command" | "jeeta.content.models_declare"
+            "jeeta_content_edit_command" | "jeeta_content_models_declare"
         ) {
             assert_eq!(t.permissions, &[Permission::ContentWork]);
             continue;
         }
-        if t.name == "jeeta.content.olay_view" {
+        if t.name == "jeeta_content_olay_view" {
             // The page's olay reads with the library's or the content's permission.
             assert_eq!(
                 t.permissions,
@@ -70,7 +70,7 @@ fn content_tools_are_exact_strict_and_agent_work_scoped() {
     // The progress report's two new fields are optional: an old caller's report still fits.
     let progress = jt_mcp::registry()
         .into_iter()
-        .find(|t| t.name == "jeeta.content.area_progress")
+        .find(|t| t.name == "jeeta_content_area_progress")
         .unwrap();
     let schema = progress.input_schema.as_value();
     assert_eq!(
@@ -167,13 +167,13 @@ async fn an_agent_files_a_persons_drop_and_reads_the_olay_through_the_tools() {
     };
     // (The check-in's `unfiled` flag is pinned in jt_app's content_olay_root tests.)
     let claim = run(
-        "jeeta.studio.material_analysis_claim",
+        "jeeta_studio_material_analysis_claim",
         json!({"material_id":dropped.id,"expected_revision":dropped.revision}),
     )
     .await
     .unwrap();
     let done = run(
-        "jeeta.studio.material_analysis_complete",
+        "jeeta_studio_material_analysis_complete",
         json!({"material_id":dropped.id,"expected_revision":claim["expected_revision"],
             "claim_token":claim["claim_token"],"description":"Workshop table","labels":["atölye"],
             "date_source":"unknown","filing":{"new_olay":{"kind":"workshop","title":"Kasım atölyesi",
@@ -188,25 +188,25 @@ async fn an_agent_files_a_persons_drop_and_reads_the_olay_through_the_tools() {
         json!({"kind":"olay","olay_id":olay_id})
     );
     let area = run(
-        "jeeta.studio.project_create",
+        "jeeta_studio_project_create",
         json!({"request_key":"area","brief":"Atölyeden bir gün","olay_id":olay_id}),
     )
     .await
     .unwrap();
     let claimed = run(
-        "jeeta.content.area_claim",
+        "jeeta_content_area_claim",
         json!({"project_id":area["id"],"expected_revision":area["revision"]}),
     )
     .await
     .unwrap();
     run(
-        "jeeta.content.area_progress",
+        "jeeta_content_area_progress",
         json!({"project_id":area["id"],"claim_token":claimed["claim_token"],"step":3,
             "note":"Biçimi seçtim","output":"Instagram · Reels"}),
     )
     .await
     .unwrap();
-    let view = run("jeeta.content.olay_view", json!({"olay_id":olay_id}))
+    let view = run("jeeta_content_olay_view", json!({"olay_id":olay_id}))
         .await
         .unwrap();
     assert_eq!(view["olay"]["id"], olay_id);
@@ -215,7 +215,7 @@ async fn an_agent_files_a_persons_drop_and_reads_the_olay_through_the_tools() {
     assert_eq!(stage["key"], "hazirlik");
     assert_eq!(stage["state"], "current");
     assert_eq!(stage["steps"][0]["output"], "Instagram · Reels");
-    let listed = run("jeeta.studio.project_list", json!({"olay_id":"genel"}))
+    let listed = run("jeeta_studio_project_list", json!({"olay_id":"genel"}))
         .await
         .unwrap();
     assert!(listed["projects"].as_array().unwrap().is_empty());

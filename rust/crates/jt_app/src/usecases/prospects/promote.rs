@@ -35,7 +35,7 @@ pub const MAX_PROMOTE_BATCH: usize = 50;
 /// The prefix that keeps a promotion's request keys apart from every other operation's.
 const REQUEST_KEY_PREFIX: &str = "prospects.promote:";
 
-/// `jeeta.prospects.promote`'s input.
+/// `jeeta_prospects_promote`'s input.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PromoteInput {
@@ -76,13 +76,13 @@ pub enum PromoteOutcome {
     },
 }
 
-/// `jeeta.prospects.promote`'s answer: one outcome per prospect, in the input's order.
+/// `jeeta_prospects_promote`'s answer: one outcome per prospect, in the input's order.
 #[derive(Clone, Debug, Serialize)]
 pub struct PromoteOut {
     pub items: Vec<PromoteOutcome>,
 }
 
-/// `jeeta.prospects.promote`: promotes each prospect in its own transaction. An agent promotes
+/// `jeeta_prospects_promote`: promotes each prospect in its own transaction. An agent promotes
 /// only qualified prospects (unless the policy lets it promote new ones); a person may also
 /// promote a new one. Needs `prospects.work` and `inbox.work`.
 pub async fn promote(deps: &Deps, ctx: &Ctx, input: PromoteInput) -> Result<PromoteOut, AppError> {

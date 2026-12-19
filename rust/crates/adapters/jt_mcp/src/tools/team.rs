@@ -1,4 +1,4 @@
-//! `jeeta.team.list`, `jeeta.team.invite`, `jeeta.team.set_role` and `jeeta.team.remove`.
+//! `jeeta_team_list`, `jeeta_team_invite`, `jeeta_team_set_role` and `jeeta_team_remove`.
 
 use jt_app::ctx::Ctx;
 use jt_app::usecases::Deps;
@@ -26,7 +26,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "team.invite",
             description: "Invite an email address into the workspace with one of its roles \
-                          (see jeeta.roles.list). Returns the invitation with its one-time invite \
+                          (see jeeta_roles_list). Returns the invitation with its one-time invite \
                           token, valid for 7 days, to pass on to the invitee. Only an owner may \
                           invite an owner, and a role may carry only permissions the caller \
                           holds. [risk: WRITE]",
@@ -70,7 +70,7 @@ struct InviteArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SetRoleArgs {
-    /// The membership id, from jeeta.team.list.
+    /// The membership id, from jeeta_team_list.
     membership_id: Uuid,
     /// The key of the new role, e.g. "manager".
     role_key: String,
@@ -80,7 +80,7 @@ struct SetRoleArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct MembershipArgs {
-    /// The membership id, from jeeta.team.list.
+    /// The membership id, from jeeta_team_list.
     membership_id: Uuid,
 }
 

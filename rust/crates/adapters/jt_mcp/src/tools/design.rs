@@ -1,4 +1,4 @@
-//! `jeeta.design.*`: the design module (`jt_app::usecases::design`). The agent builds a part with
+//! `jeeta_design_*`: the design module (`jt_app::usecases::design`). The agent builds a part with
 //! a CAD engine of its own, measures it and compares it with what the workshop can do; these tools
 //! keep the result (a part's versions, their checks and files) and send a version to the
 //! workshop. Jeeta builds and measures nothing; it holds the rule that an open check keeps a
@@ -36,7 +36,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           latest when left out). Answers {design, versions: [{version, note, \
                           created_at, sent}] newest first, version: {version, note, created_by, \
                           created_at, checked_at, record, open_items, files, work_order}}. \
-                          record is what jeeta.design.version_save stored (its input is what \
+                          record is what jeeta_design_version_save stored (its input is what \
                           you need to check the version again). open_items is what keeps the \
                           version from the workshop, each {kind: dimension_failed, \
                           dimension_unchecked, no_dimension_table, workshop_failed, \
@@ -61,10 +61,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           person's name closes it when the version is sent. workshop_check is \
                           {result, summary, source (which knowledge of the workshop you \
                           compared with: read its limits from the knowledge base with \
-                          jeeta.strategy.knowledge_get, never from memory), items: [{rule, \
+                          jeeta_strategy_knowledge_get, never from memory), items: [{rule, \
                           value, limit, result (passed, failed, unchecked or warning), source, \
                           advice}]}. Jeeta derives the open items itself. Then add the files \
-                          with jeeta.design.file_upload. Answers what jeeta.design.get does. \
+                          with jeeta_design_file_upload. Answers what jeeta_design_get does. \
                           [risk: WRITE]",
             permissions: &[Permission::DesignWork],
             schema: save_schema,
@@ -75,11 +75,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Write the checks of part key's latest version again, its geometry \
                           unchanged: for when the workshop changed (a new machine, a new limit \
                           on its card) and the same part is compared with it once more. Give \
-                          dimension_checks and workshop_check as jeeta.design.version_save \
+                          dimension_checks and workshop_check as jeeta_design_version_save \
                           takes them, and measurements when you measured again. The check it \
                           replaces is kept in the version's history. A changed part is a new \
                           version instead. CONFLICT already_sent for a version that went to \
-                          the workshop. Answers what jeeta.design.get does. [risk: WRITE]",
+                          the workshop. Answers what jeeta_design_get does. [risk: WRITE]",
             permissions: &[Permission::DesignWork],
             schema: recheck_schema,
             run: recheck,
@@ -109,11 +109,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           open_items with details.open_items, and nothing is written; do not \
                           force it, tell the person what is open. A failed dimension or \
                           workshop item is closed by changing the part (a new version) or by \
-                          the workshop's card changing and jeeta.design.recheck, never here. \
+                          the workshop's card changing and jeeta_design_recheck, never here. \
                           manual_checks_confirmed_by is the name of the person who made the \
                           manual checks: it closes those and nothing else; give it only when a \
                           person told you who made them. CONFLICT already_sent for a version \
-                          that went already. Answers what jeeta.design.get does, with \
+                          that went already. Answers what jeeta_design_get does, with \
                           version.work_order {number, quantity, due_date, note, \
                           manual_approval, sent_by, sent_at}. [risk: WRITE]",
             permissions: &[Permission::DesignWork],
@@ -249,7 +249,7 @@ fn recheck_schema() -> Schema {
             "key": key_schema(),
             "dimension_checks": dimension_checks(),
             "workshop_check": workshop_check(),
-            "measurements": { "type": "object", "description": "What you measured again, with the keys of jeeta.design.version_save; the version's measurements stay when left out." },
+            "measurements": { "type": "object", "description": "What you measured again, with the keys of jeeta_design_version_save; the version's measurements stay when left out." },
         },
         "required": ["key", "dimension_checks", "workshop_check"],
         "additionalProperties": false,

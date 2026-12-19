@@ -1,4 +1,4 @@
-//! `jeeta.api_keys.create`, `jeeta.api_keys.list` and `jeeta.api_keys.revoke`.
+//! `jeeta_api_keys_create`, `jeeta_api_keys_list` and `jeeta_api_keys_revoke`.
 
 use jt_app::ctx::Ctx;
 use jt_app::usecases::Deps;
@@ -59,7 +59,7 @@ struct CreateArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct KeyArgs {
-    /// The key id, from jeeta.api_keys.list.
+    /// The key id, from jeeta_api_keys_list.
     key_id: Uuid,
 }
 

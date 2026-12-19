@@ -87,7 +87,7 @@ pub struct FrequencyInput {
     pub max_per_30_days: Option<u16>,
 }
 
-/// `jeeta.outreach.settings_set`'s input: the keys to change, each within its bounds. An empty
+/// `jeeta_outreach_settings_set`'s input: the keys to change, each within its bounds. An empty
 /// `sender_company`, `sender_address` or `privacy_notice_url` clears it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -143,7 +143,7 @@ pub(crate) fn settings_out(deps: &Deps, policy: OutreachPolicy) -> SettingsOut {
     }
 }
 
-/// `jeeta.outreach.settings_get`.
+/// `jeeta_outreach_settings_get`.
 pub async fn settings_get(deps: &Deps, ctx: &Ctx) -> Result<SettingsOut, AppError> {
     ctx.require(Permission::OutreachWork)?;
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
@@ -178,7 +178,7 @@ fn line_or_empty(field: &str, v: &str, max: usize) -> Result<String, AppError> {
     Ok(t.to_owned())
 }
 
-/// `jeeta.outreach.settings_set`: stores the keys given and only those (every other key keeps
+/// `jeeta_outreach_settings_set`: stores the keys given and only those (every other key keeps
 /// following its default), after checking who may open the business-recipient basis (see the
 /// module docs). Ledger `outreach.settings_set {fields}`, and `outreach.b2b_basis_set` when the
 /// basis, the İYS lookup or the acknowledgement changed.

@@ -104,7 +104,7 @@ pub struct ClaimOut {
     /// What feeds the production (the module graph): the trends recorded in the last
     /// [`TREND_WINDOW_DAYS`] days, newest first, and the records waiting for the content module
     /// from the workspace's own modules (trends, ideas, events, materials). Use what fits; mark a
-    /// record with `jeeta.flow.ack` once used or skipped.
+    /// record with `jeeta_flow_ack` once used or skipped.
     pub inputs: ClaimInputs,
 }
 

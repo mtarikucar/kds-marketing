@@ -172,6 +172,8 @@ export interface OAuthKeyInfo {
   client_id: string;
   /** The host serving that document, which vouches for the name. */
   client_host: string;
+  /** False for a client that registered itself: nothing vouches for its name or host. */
+  client_verified: boolean;
   client_name: string;
   /** The MCP address the connection may use. */
   resource: string;
@@ -182,7 +184,12 @@ export interface OAuthKeyInfo {
 
 /** `jt_app::usecases::mcp_oauth::ConsentView`: what the consent page shows. */
 export interface ConsentView {
-  client: { id: string; name: string; host: string };
+  /**
+   * `verified`: `host` is the host of the client's identity document, which only whoever
+   * controls it can serve. Not verified: a client that registered itself (RFC 7591); its name is
+   * its own claim and `host` is only where the browser goes back to.
+   */
+  client: { id: string; name: string; host: string; verified: boolean };
   redirect_host: string;
   resource: string;
   locked_slug: string | null;
@@ -789,7 +796,7 @@ export interface GroupOut {
   members: CapabilityOut[];
 }
 
-/** `jt_panel_http::routes::strategy::ArchivedBody`, as `jeeta.strategy.archive` answers too. */
+/** `jt_panel_http::routes::strategy::ArchivedBody`, as `jeeta_strategy_archive` answers too. */
 export interface ArchivedOut {
   version_id: Uuid;
   archived: boolean;

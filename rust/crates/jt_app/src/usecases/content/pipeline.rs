@@ -167,7 +167,7 @@ pub struct Stage {
 }
 
 /// A version of a finished current package that no planned post was made of yet: it waits for
-/// an account and a time (`jeeta.social.version_schedule`), given by the agent on its next run or
+/// an account and a time (`jeeta_social_version_schedule`), given by the agent on its next run or
 /// by a person, unless nothing can take it now (`blocked`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TimeWait {
@@ -177,7 +177,7 @@ pub struct TimeWait {
     pub capability_id: Option<CapabilityId>,
     /// The accounts it could go out on now.
     pub accounts: Vec<CapabilityId>,
-    /// Why no account can take it now, as `jeeta.social.versions_waiting` says it
+    /// Why no account can take it now, as `jeeta_social_versions_waiting` says it
     /// (`material_removed`, `braked`, `knowledge_empty`, `no_connected_account`, `account_paused`,
     /// `its_account_unavailable`, `format_not_supported`, `media_not_accepted`,
     /// `hypothesis_does_not_post`): a problem a person fixes, read

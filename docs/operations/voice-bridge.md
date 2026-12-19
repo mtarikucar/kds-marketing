@@ -32,7 +32,7 @@ add-on is not approved in advance (owner decision D1).
 The bridge calls Jeeta with an API key issued with the single scope `calls.bridge`:
 
 - In the panel: **API anahtarları**, a new key with the one scope **Ses köprüsü olarak
-  çalışma** (`calls.bridge`); or `jeeta.api_keys.create` with
+  çalışma** (`calls.bridge`); or `jeeta_api_keys_create` with
   `{"name": "voice bridge", "scopes": ["calls.bridge"]}`.
 - Only an owner or a manager can issue it: they are the roles holding `calls.bridge`.
 - A key holding any other permission is refused by every bridge route (`403`,
@@ -142,7 +142,7 @@ Commands are kept 7 days after they were queued, then deleted.
 - The `voice_bridge_health` job (every minute) marks it **unreachable** once the last
   registration is more than 10 minutes old, and writes `calls.bridge.offline` to the ledger. The
   next registration verifies it again and writes `calls.bridge.online`.
-- While it is declared, stale or unreachable, `jeeta.work.pending` lists `voice_bridge_offline`
+- While it is declared, stale or unreachable, `jeeta_work_pending` lists `voice_bridge_offline`
   for the agent, and the panel's home page shows it.
 - Its card on the **Kabiliyetler** page shows the extension, the engines, the version, how many
   calls it carries and how long ago it last registered. It cannot be verified by evidence: only

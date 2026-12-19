@@ -85,7 +85,7 @@ connected on staging to staging, whatever the app's callback URL is.
   capability is verified (an unreachable one waits, and turns `expired` once its 24 hours pass).
   Where each stands is on the capability, `connector_public.business_app`
   (panel: "WhatsApp Business uygulamasından aktarım" on the connection; MCP:
-  `jeeta.capability.get`):
+  `jeeta_capability_get`):
 
   | State | Meaning | What to do |
   |---|---|---|
@@ -142,7 +142,7 @@ What a customer sends, and what the business sends from the WhatsApp Business ap
 (every 15 s) by the media id the webhook names (`GET /{media-id}`, then its address on
 `lookaside.fbsbx.com` with the number's token), checked by its bytes, kept in the workspace's file
 store, listed on the message and opened in the panel (an image, an audio or a video inline, a
-document as a download) or by an agent (`jeeta.inbox.message_media`). Meta's media ids expire after
+document as a download) or by an agent (`jeeta_inbox_message_media`). Meta's media ids expire after
 7 days, a media address after 5 minutes; a file Meta no longer serves ends `failed` `expired` and
 the thread says a file was there.
 
@@ -160,9 +160,9 @@ with the person's erasure.
 
 ## 5b. Sending files
 
-A person in the panel (the reply box's paperclip) and an agent (`jeeta.inbox.reply`,
-`jeeta.inbox.send`: `files [{file_id}]` or `[{material_id}]`) send one file per message: any
-studio upload of the workspace (`jeeta.studio.file_upload`, which also takes audio, 3GP/WebM video,
+A person in the panel (the reply box's paperclip) and an agent (`jeeta_inbox_reply`,
+`jeeta_inbox_send`: `files [{file_id}]` or `[{material_id}]`) send one file per message: any
+studio upload of the workspace (`jeeta_studio_file_upload`, which also takes audio, 3GP/WebM video,
 Office documents and plain text for this; whoever may reply may send the workspace's uploads, as
 `image {file_id}` always could, and upload ids cannot be guessed or listed through the inbox
 tools) or a library material that may be shared (`material_refusal`: the share and AI rules,

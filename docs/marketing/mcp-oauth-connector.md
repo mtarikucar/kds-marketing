@@ -57,6 +57,27 @@ page which workspace to connect; a connection made at the plain address is also 
 own workspace's address (as an API key is), never at another's. (The slug is the workspace's
 address name, e.g. `acme-x1y2`.)
 
+### A module's own address
+
+A module also has an address, inside its workspace's or the plain one:
+`https://jeetagrowth.com/mcp/w/<slug>/m/<module>` and `https://jeetagrowth.com/mcp/m/<module>`
+(e.g. `…/m/materials`). Each is a resource of its own as well: its `401` names its own metadata,
+`/.well-known/oauth-protected-resource/mcp/w/<slug>/m/<module>`, whose `resource` is that
+address itself (some clients, such as those built on the Go MCP SDK, refuse anything else).
+
+**The rule: a connection is accepted at its own address and at every address within it.**
+
+| Connection approved for | Accepted at |
+|---|---|
+| `/mcp` | `/mcp`, its own workspace's `/mcp/w/<slug>`, every module address of its workspace (`/mcp/m/<module>`, `/mcp/w/<slug>/m/<module>`) |
+| `/mcp/w/<slug>` | that address and its module addresses `/mcp/w/<slug>/m/<module>` |
+| `/mcp/m/<module>` | that address and the same module under its own workspace, `/mcp/w/<slug>/m/<module>` |
+| `/mcp/w/<slug>/m/<module>` | that address only |
+
+Never at another workspace's address, and a workspace's or a module's connection never at the
+plain `/mcp`: a narrower connection never opens anything wider. Connections made before module
+addresses were resources (a workspace's, e.g. Codex's) keep working at their module addresses.
+
 ## 2. Approve it
 
 Claude opens a browser window at Jeeta. If you are not signed in, you get the normal sign-in page
@@ -101,7 +122,7 @@ the workspace stops it.
 
 ## 3. Check it works
 
-Ask Claude to call `jeeta.agent.whoami`. It answers the workspace, your role, the effective
+Ask Claude to call `jeeta_agent_whoami`. It answers the workspace, your role, the effective
 permissions and `credential: {"kind": "oauth", "client_id": …}` (an API key says `"api_key"`).
 The Agents page shows the connector on its own row; its ledger entries are the agent's, on your
 authority, as for a key you issued.
@@ -159,8 +180,22 @@ The properties worth knowing, because they change what can go wrong:
   Code and Codex use): a document whose JSON tried to send codes elsewhere is refused whole. A valid document is used for 5 minutes and, when its host cannot be
   reached, its last copy stands for 24 hours. A definite refusal (a 4xx, a redirect, a document
   too large or not valid) is remembered for a minute and logged once by its host and path; a
-  failure to reach the host is never remembered as a refusal. There is no `/register` endpoint (no Dynamic Client
-  Registration).
+  failure to reach the host is never remembered as a refusal.
+- **A client may also register itself (RFC 7591)**, for clients that cannot publish a document
+  (Gemini CLI, several IDEs): `POST /oauth/register` with JSON naming its `redirect_uris` (1 to
+  10), optionally `client_name`, and nothing but a public client (`token_endpoint_auth_method`
+  `none`, `grant_types` within `authorization_code` and `refresh_token`, `response_types`
+  `code`). Each redirect must be `https` with a host, or loopback `http` (`127.0.0.1`, `[::1]`,
+  `localhost`, any port at request time); none may carry user information or a fragment. The
+  answer is `201` with a `client_id` starting `jt_dcr_`, no secret. PKCE S256 is required as for
+  every client. The endpoint is open, and advertised as `registration_endpoint` in the server
+  metadata, only while no client restriction is set (`JEETA_OAUTH_CLIENT_HOSTS` and
+  `JEETA_OAUTH_CLIENT_IDS` empty); with one set it answers `404` and registered ids are refused.
+  Registrations are limited to 10 a minute per address and 20 a minute in all (`429`), a body
+  to 16 KiB; a registration never used is deleted a day later, one idle for 400 days then too
+  (by the next registration). Nothing vouches for such a client's name: the consent page shows it
+  as **unverified**, with the host its codes go back to, and the Agents page marks its connection
+  so. Its connections are listed and revoked like any other.
 - **`redirect_uri` must be one the document declares.** An `https` one is compared as the exact
   string. A loopback one (`http://localhost/…`, `http://127.0.0.1/…`, `http://[::1]/…`: Claude
   Code's) is compared by scheme, host as written (`localhost` and `127.0.0.1` are not
@@ -168,11 +203,11 @@ The properties worth knowing, because they change what can go wrong:
   fragment is refused. Until the redirect is validated, an error is shown on Jeeta's page and
   nothing is redirected.
 - **Tokens are bound to the resource (RFC 8707).** An authorization request without `resource`
-  means the plain `/mcp`; one naming anything but this deployment's `/mcp` or a workspace's
-  `/mcp/w/<slug>` is refused (`invalid_target`). On the token request `resource`, when sent, must
-  be the grant's, or, for a grant of the plain address, its own workspace's address. The MCP
-  endpoint accepts a token at its own resource and, for a plain grant, at its own workspace's
-  address; anywhere else it is a `401`.
+  means the plain `/mcp`; one naming anything but one of this deployment's MCP addresses (`/mcp`,
+  `/mcp/w/<slug>`, either with `/m/<module>`) is refused (`invalid_target`). On the token request
+  `resource`, when sent, must be an address the grant is accepted at (see the table above), else
+  `invalid_target`. The MCP endpoint accepts a token at those addresses only; anywhere else it is
+  a `401`.
 - **The authorization response carries `iss` (RFC 9207).**
 - **Nothing secret is stored in the clear**: request handles, consent tokens, codes and tokens
   are kept as SHA-256 hashes, as API keys are; none of them, nor a verifier or a client document,
@@ -224,11 +259,13 @@ The properties worth knowing, because they change what can go wrong:
 |---|---|
 | Protected resource (RFC 9728) of `/mcp` | `https://jeetagrowth.com/.well-known/oauth-protected-resource/mcp` (also `/.well-known/oauth-protected-resource`) |
 | Protected resource of a workspace's address | `https://jeetagrowth.com/.well-known/oauth-protected-resource/mcp/w/<slug>` |
+| Protected resource of a module's address | `https://jeetagrowth.com/.well-known/oauth-protected-resource/mcp/w/<slug>/m/<module>` (and `…/mcp/m/<module>`) |
+| Client registration (RFC 7591) | `POST https://jeetagrowth.com/oauth/register` (only while any client may ask) |
 | Authorization server (RFC 8414) | `https://jeetagrowth.com/.well-known/oauth-authorization-server` (also `/.well-known/openid-configuration`) |
 
 The issuer and every URL in them come from `JEETA_PUBLIC_BASE_URL`, never from the request's
 `Host` header; a deployment without it has no OAuth (the documents answer `404`, API keys keep
-working). No `/.well-known/*`, `/oauth/authorize`, `/oauth/token` or `/mcp*` path ever falls
+working). No `/.well-known/*`, `/oauth/authorize`, `/oauth/token`, `/oauth/register` or `/mcp*` path ever falls
 through to the panel's page.
 
 ## Smoke tests
@@ -266,8 +303,12 @@ curl -si -X POST https://jeetagrowth.com/mcp -H 'Content-Type: application/json'
   be fetched (not a public host, or not reachable), does not claim its own URL, or is too large or
   redirects. With `JEETA_OAUTH_CLIENT_HOSTS` or `JEETA_OAUTH_CLIENT_IDS` set, a client outside
   them is refused too: unset both to let any client ask.
-- **`invalid_target` back at the client.** It asked for a `resource` that is not this
-  deployment's `/mcp` or a workspace's `/mcp/w/<slug>` (none at all is fine: the plain `/mcp`).
+- **`invalid_target` back at the client.** It asked for a `resource` that is not one of this
+  deployment's MCP addresses (none at all is fine: the plain `/mcp`), or, at the token endpoint,
+  one wider than the address the connection was approved for.
+- **A client says a tool name is invalid.** Tool names are `jeeta_<area>_<action>`
+  (`^[a-zA-Z0-9_]{1,48}$`), valid for every client; the older dotted names (`jeeta.inbox.reply`)
+  are still accepted by `tools/call` but are no longer listed.
 - **A client is turned away and you want to know which.** The server logs one line, "an
   authorization request's client was turned away", with the client's host and path and the
   reason. With `JEETA_OAUTH_CLIENT_IDS` set, add the exact id if you trust it, or unset it.

@@ -1,4 +1,4 @@
-//! `jeeta.calls.*`: the workspace's phone calls (spec `2026-10-27-agent-voice-calls-design.md`
+//! `jeeta_calls_*`: the workspace's phone calls (spec `2026-10-27-agent-voice-calls-design.md`
 //! §7). An agent reads and sets the call policy, places a rep's call (the rep's PBX extension
 //! rings first, then the person) or a call it talks on itself through the workspace's voice
 //! bridge (`listen`, `say`, `transfer`, turn by turn), reads the call log and records how a call
@@ -42,7 +42,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "calls.policy_set",
             description: "Replace the workspace's call policy with the given one (every field \
-                          as jeeta.calls.policy_get returns it; a field left out takes its \
+                          as jeeta_calls_policy_get returns it; a field left out takes its \
                           default, except opening_outbound, transcript_notice, closing, \
                           phrases, disclosure_sentence and greeting_inbound, which only a \
                           person changes: left out or sent as read, they keep their stored \
@@ -73,11 +73,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           fillers did not cover it), fallback (0 to 3 lines played when you \
                           stay silent), closing (optional; played before the call is hung up; \
                           left out, the call policy's closing plays, the one \
-                          jeeta.calls.policy_get shows), max_duration_s (1 to 900), language \
+                          jeeta_calls_policy_get shows), max_duration_s (1 to 900), language \
                           tr, hotwords (at most 19 names or product words the speech \
                           recognition should expect; the workspace's name is added); every \
                           sentence at most 600 characters. One live agent call per \
-                          connection. Then loop jeeta.calls.listen and jeeta.calls.say. Every \
+                          connection. Then loop jeeta_calls_listen and jeeta_calls_say. Every \
                           gate is checked again right before dialing: a refusal is CONFLICT \
                           with details.reason one of workspace_inactive, strategy_required (the \
                           knowledge gate: the knowledge base has no card yet), \
@@ -86,7 +86,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           no_relationship, no_recent_inbound, outside_work_hours, \
                           daily_ops_cap, budget_exhausted, disclosure_missing. Returns {call, \
                           turns}; the number is masked. After the call, record its outcome \
-                          with jeeta.calls.end. [risk: SPEND]",
+                          with jeeta_calls_end. [risk: SPEND]",
             permissions: &[Permission::CallsWork],
             schema: place_schema,
             run: place,
@@ -100,11 +100,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           you listen again with the same after_seq. Returns {call_id, state, \
                           events: [{seq, at, kind, text, meta}], timed_out}; pass the last \
                           event's seq as after_seq next time. After the person speaks, reply \
-                          with jeeta.calls.say within 10 seconds: the bridge acknowledges and \
+                          with jeeta_calls_say within 10 seconds: the bridge acknowledges and \
                           fills a wait on its own; after 4 s the caller hears a holding phrase \
                           if the bridge did not, after 20 s a fallback line from your plan, and \
                           the call ends by script once the fallback lines are spent. \
-                          jeeta.calls.say with wait_reply_s returns the reply itself. \
+                          jeeta_calls_say with wait_reply_s returns the reply itself. \
                           [risk: READ]",
             permissions: &[Permission::CallsWork],
             schema: listen_schema,
@@ -118,7 +118,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           right away: the first one plays while you write the next. \
                           wait_reply_s (0 to 25): after queuing, wait for the person's reply \
                           (their words, a key, caller_silence or the hangup) and return \
-                          {events, timed_out} as jeeta.calls.listen would, which saves you one \
+                          {events, timed_out} as jeeta_calls_listen would, which saves you one \
                           listen per turn. expect_reply (default true): false when you will \
                           speak again before the person answers. allow_barge_in (default \
                           true): the person may cut it by speaking (the turn then records \
@@ -183,11 +183,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CallArgs {
-    /// The call id, from jeeta.calls.list or jeeta.calls.place.
+    /// The call id, from jeeta_calls_list or jeeta_calls_place.
     call_id: Uuid,
 }
 
-/// The schema of `jeeta.calls.list`; read as [`ListQuery`].
+/// The schema of `jeeta_calls_list`; read as [`ListQuery`].
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]

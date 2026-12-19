@@ -5,13 +5,13 @@ use jt_tenancy::Permission;
 fn module_tools_are_discoverable_with_strict_schemas_and_explicit_permissions() {
     let tools: Vec<_> = jt_mcp::registry()
         .into_iter()
-        .filter(|tool| tool.name.starts_with("jeeta.modules."))
+        .filter(|tool| tool.name.starts_with("jeeta_modules_"))
         .collect();
     assert_eq!(tools.len(), 4);
     for tool in tools {
         assert_eq!(
             tool.permissions,
-            &[if tool.name == "jeeta.modules.list" {
+            &[if tool.name == "jeeta_modules_list" {
                 Permission::WorkspaceRead
             } else {
                 Permission::CapabilitiesManage

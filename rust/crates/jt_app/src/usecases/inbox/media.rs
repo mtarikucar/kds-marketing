@@ -1272,7 +1272,7 @@ pub const SENT_TYPES: [&str; 24] = [
 ];
 
 /// A file a reply or a send carries (`inbox.reply`, `inbox.send`): exactly one of a stored file
-/// (`jeeta.studio.file_upload`'s id) or a library material.
+/// (`jeeta_studio_file_upload`'s id) or a library material.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FileInput {

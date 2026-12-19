@@ -17,24 +17,24 @@ one.
 
 ## 2. The flow at a glance
 
-1. `jeeta.content.area_claim` (its answer carries `studio`, as `jeeta.content.studio_get` without
-   the runs), then `jeeta.content.studio_get` whenever an answer says `stale`,
+1. `jeeta_content_area_claim` (its answer carries `studio`, as `jeeta_content_studio_get` without
+   the runs), then `jeeta_content_studio_get` whenever an answer says `stale`,
    `request_unanswered` or `node_awaits_person`.
 2. Work the node the server names in `next` (`{node, aspect?, because}`): `request` (a person's
    standing request names that node), `first_incomplete`, `kind_undecided` (the kind is not
    known yet: report it at step 3), `stale`, `render_due` (a format's
    render is missing or stale) or `deliver`.
-3. Report the 14 steps as before with `jeeta.content.area_progress`; at step 3 send `kind`
+3. Report the 14 steps as before with `jeeta_content_area_progress`; at step 3 send `kind`
    (`video` or `photo`) and `aspects` (`9x16`, `16x9`, `1x1`, `4x5`) unless the person chose them
    (`aspects_by_person`, `kind_by: person`). Once you wrote a plan, its formats hold: change them
    with a new plan (a step 3 naming others is kept aside, `locked: ["aspects"]`). Until the kind
    is known the production stops at `idea` and `next` stays there: report it at step 3.
-4. Video: write the edit with `jeeta.content.edit_plan`; photos: the same tool with candidates,
-   picks and crops. Fix single fields with `jeeta.content.edit_command`.
-5. Render each format yourself, store the file with `jeeta.studio.file_upload` and register it
-   with `jeeta.content.render_add` for the edit revision you rendered.
-6. Record each piece of work with `jeeta.content.run_record`.
-7. Deliver with `jeeta.content.area_deliver`, each version showing the fresh render of its
+4. Video: write the edit with `jeeta_content_edit_plan`; photos: the same tool with candidates,
+   picks and crops. Fix single fields with `jeeta_content_edit_command`.
+5. Render each format yourself, store the file with `jeeta_studio_file_upload` and register it
+   with `jeeta_content_render_add` for the edit revision you rendered.
+6. Record each piece of work with `jeeta_content_run_record`.
+7. Deliver with `jeeta_content_area_deliver`, each version showing the fresh render of its
    format.
 
 Nodes, in order. Video: `source`, `idea` (steps 1-6), `script` (7-8), `material` (9), `edit`,
@@ -46,7 +46,7 @@ render.
 
 ## 3. Downloading sources
 
-`jeeta.studio.material_preview` gives a signed address for one material: a whole-file `GET`, up to
+`jeeta_studio_material_preview` gives a signed address for one material: a whole-file `GET`, up to
 200 MB. Keep the files on your side by material id and never upload a source again: the edit names
 sources by their material id, and the server checks every clip against its source's length.
 
@@ -66,7 +66,7 @@ Do not use: ultralytics YOLO (AGPL-3.0), InsightFace models (non-commercial), ma
 
 ## 5. Writing the edit
 
-`jeeta.content.edit_plan {project_id, claim_token, request_key, expected_base, kind, aspects,
+`jeeta_content_edit_plan {project_id, claim_token, request_key, expected_base, kind, aspects,
 items, captions?, overlays?, voice?, music?, cover?, run_id?}` writes your whole edit as a new
 base:
 
@@ -86,7 +86,7 @@ base:
   text.
 
 ```text
-jeeta.content.edit_plan {
+jeeta_content_edit_plan {
   "project_id": "...", "claim_token": "...", "request_key": "plan-1",
   "expected_base": 0, "kind": "video", "aspects": ["9x16", "16x9"],
   "items": [
@@ -104,7 +104,7 @@ stands (its merged view, the person's locks, proposals, conflicts, renders and t
 each render key), the person's changes your plan turned into conflicts, your values for fields
 the person locked (kept aside), and the formats whose render the plan made stale.
 
-`jeeta.content.edit_command {edit_id, expected_revision, claim_token, request_key?, commands}`
+`jeeta_content_edit_command {edit_id, expected_revision, claim_token, request_key?, commands}`
 changes single fields: `trim`, `move`, `remove`, `replace`, `caption_edit`, `frame_set`,
 `cover_set`, and `propose` for a field the person locked. Up to 20 commands, applied together or
 not at all.
@@ -116,7 +116,7 @@ one edit revision: H.264 High, `yuv420p`, AAC 128 kb/s, `-movflags +faststart`, 
 (9:16), 1920 x 1080 (16:9), 1080 x 1080 (1:1), 1080 x 1350 (4:5), at most 200 MB stored, and
 in practice at most about 70 MB (see section 7). Burn the
 captions from an ASS file made from the cues, with the workspace's brand fonts (Bricolage
-Grotesque and Figtree, OFL; `jeeta.studio.brand_get`); mix the voice and the music in.
+Grotesque and Figtree, OFL; `jeeta_studio_brand_get`); mix the voice and the music in.
 
 Trim, join, crop and scale two clips into a 9:16 cut:
 
@@ -141,7 +141,7 @@ ffmpeg -i source.mov -vf "scale=-2:540" -c:v libx264 -crf 28 -c:a aac -b:a 96k \
 
 ## 7. Registering
 
-Store the file with `jeeta.studio.file_upload`, then register it. The site sits behind a proxy
+Store the file with `jeeta_studio_file_upload`, then register it. The site sits behind a proxy
 that refuses any request body over 100 MB, so a base64 upload (`content.kind: bytes_base64`,
 the file a third larger as text) works up to about 70 MB of file: keep renders under that (a
 lower bitrate, `-crf 23` or above, for long cuts), or put the file at a public address of your
@@ -149,7 +149,7 @@ own and send it as `content: {"kind": "source_url", "url": "https://..."}`, whic
 itself (up to 200 MB):
 
 ```text
-jeeta.content.render_add {"project_id": "...", "claim_token": "...", "request_key": "cut-9x16-7",
+jeeta_content_render_add {"project_id": "...", "claim_token": "...", "request_key": "cut-9x16-7",
   "kind": "cut", "aspect": "9x16", "edit_revision": 7, "file_id": "...", "run_id": "..."}
 ```
 
@@ -183,7 +183,7 @@ never a reason to render the cut again (`stale_aspects` names formats only).
 
 ## 8. Recording runs and costs
 
-One run per piece of work: `jeeta.content.run_record {project_id, claim_token, request_key,
+One run per piece of work: `jeeta_content_run_record {project_id, claim_token, request_key,
 run_id?, node, aspect?, step?, status, tool, model_key?, job_kind?, cost?, inputs?, outputs?,
 prompt?, params?, summary?, error_code?}`.
 
@@ -208,7 +208,7 @@ prompt?, params?, summary?, error_code?}`.
 
 ## 9. Models
 
-Declare the generation models you can call yourself with `jeeta.content.models_declare {models:
+Declare the generation models you can call yourself with `jeeta_content_models_declare {models:
 [{key, label, provider, kinds, price?, note?}]}` at your first run and whenever they change; it
 replaces your list (one you leave out is retired), and an empty list says you have none. It is
 optional: an agent that calls no model sends an empty list once (the `studio_models_declare`
@@ -264,18 +264,18 @@ To paste into the content agent's routine once this release is deployed:
 
 ```text
 Studio (video and photo productions):
-1. After jeeta.content.area_claim, read jeeta.content.studio_get and work the node it names as next.
+1. After jeeta_content_area_claim, read jeeta_content_studio_get and work the node it names as next.
    At step 3 report kind and aspects unless the person chose them.
-2. Video: download the sources (jeeta.studio.material_preview), analyse them on your side, write the
-   edit with jeeta.content.edit_plan (stable item ids, integer milliseconds), render every format with
-   your ffmpeg (H.264, faststart), store each file with jeeta.studio.file_upload and register it with
-   jeeta.content.render_add for the edit revision you rendered. Photo: write candidates, picks and crops
+2. Video: download the sources (jeeta_studio_material_preview), analyse them on your side, write the
+   edit with jeeta_content_edit_plan (stable item ids, integer milliseconds), render every format with
+   your ffmpeg (H.264, faststart), store each file with jeeta_studio_file_upload and register it with
+   jeeta_content_render_add for the edit revision you rendered. Photo: write candidates, picks and crops
    the same way and register one still per item and format.
-3. Record every piece of work with jeeta.content.run_record: tool, model (as declared with
-   jeeta.content.models_declare), declared cost and currency, a one-line summary in the workspace's
+3. Record every piece of work with jeeta_content_run_record: tool, model (as declared with
+   jeeta_content_models_declare), declared cost and currency, a one-line summary in the workspace's
    language. Use the effective model of each job kind.
 4. Never change what the person changed: it is locked. If it matters, propose with
-   jeeta.content.edit_command op propose and a short reason.
+   jeeta_content_edit_command op propose and a short reason.
 5. A standing request names a node: redo from that node, keeping what the person locked.
 6. When an answer says released or node_awaits_person, stop: the person approves, and you are woken.
 7. Deliver only fresh renders; if area_deliver refuses, fix what it names and deliver again.

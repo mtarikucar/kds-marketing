@@ -761,7 +761,7 @@ async fn the_whole_flow_discovers_consents_calls_refreshes_and_is_revoked() {
 
     // An MCP call: the same agent actor an API key gives, said to be an OAuth one.
     let session = mcp_session(&app, "/mcp", &access).await.unwrap();
-    let me = call(&app, "/mcp", &access, &session, "jeeta.agent.whoami")
+    let me = call(&app, "/mcp", &access, &session, "jeeta_agent_whoami")
         .await
         .unwrap();
     let me = &me["structuredContent"];
@@ -774,7 +774,7 @@ async fn the_whole_flow_discovers_consents_calls_refreshes_and_is_revoked() {
         json!(["workspace.read", "ledger.read", "inbox.work"])
     );
     // A tool the grant does not cover is refused as for an API key.
-    let team = call(&app, "/mcp", &access, &session, "jeeta.api_keys.list")
+    let team = call(&app, "/mcp", &access, &session, "jeeta_api_keys_list")
         .await
         .unwrap();
     assert_eq!(team["isError"], json!(true));
@@ -799,7 +799,7 @@ async fn the_whole_flow_discovers_consents_calls_refreshes_and_is_revoked() {
     assert_ne!(renewed["refresh_token"], json!(refresh_token));
     let session2 = mcp_session(&app, "/mcp", &access2).await.unwrap();
     assert!(
-        call(&app, "/mcp", &access2, &session2, "jeeta.agent.whoami")
+        call(&app, "/mcp", &access2, &session2, "jeeta_agent_whoami")
             .await
             .is_ok()
     );
@@ -843,7 +843,7 @@ async fn the_whole_flow_discovers_consents_calls_refreshes_and_is_revoked() {
     )
     .await;
     assert!(resp.status().is_success(), "{}", resp.status());
-    let refused = call(&app, "/mcp", &access2, &session2, "jeeta.agent.whoami")
+    let refused = call(&app, "/mcp", &access2, &session2, "jeeta_agent_whoami")
         .await
         .unwrap_err();
     assert_challenge(&refused, "/mcp");
@@ -1322,7 +1322,7 @@ async fn consent_offers_and_grants_only_what_the_role_holds_and_follows_a_demoti
     let (_, tokens) = exchange(&app, &query_of(&to)["code"], &[]).await;
     let access = tokens["access_token"].as_str().unwrap();
     let session = mcp_session(&app, "/mcp", access).await.unwrap();
-    let me = call(&app, "/mcp", access, &session, "jeeta.agent.whoami")
+    let me = call(&app, "/mcp", access, &session, "jeeta_agent_whoami")
         .await
         .unwrap();
     assert_eq!(
@@ -1339,7 +1339,7 @@ async fn consent_offers_and_grants_only_what_the_role_holds_and_follows_a_demoti
     )
     .await
     .unwrap();
-    let me = call(&app, "/mcp", access, &session, "jeeta.agent.whoami")
+    let me = call(&app, "/mcp", access, &session, "jeeta_agent_whoami")
         .await
         .unwrap();
     assert_eq!(
@@ -1352,7 +1352,7 @@ async fn consent_offers_and_grants_only_what_the_role_holds_and_follows_a_demoti
         .await
         .unwrap();
     assert_challenge(
-        &call(&app, "/mcp", access, &session, "jeeta.agent.whoami")
+        &call(&app, "/mcp", access, &session, "jeeta_agent_whoami")
             .await
             .unwrap_err(),
         "/mcp",
@@ -1554,7 +1554,7 @@ async fn a_suspended_workspace_and_an_expired_token_behave_as_for_api_keys() {
         .await
         .unwrap();
     platform.commit().await.unwrap();
-    let ledger = call(&app, "/mcp", access, &session, "jeeta.ledger.list")
+    let ledger = call(&app, "/mcp", access, &session, "jeeta_ledger_list")
         .await
         .unwrap();
     assert_eq!(ledger["structuredContent"]["code"], "WORKSPACE_INACTIVE");
@@ -2014,4 +2014,454 @@ async fn a_lost_refresh_response_is_survived_and_a_late_reuse_is_not() {
             .iter()
             .any(|(a, _)| a == "oauth.refresh_grace")
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Module addresses as resources of their own
+// ---------------------------------------------------------------------------------------------
+
+/// Authorizes `pairs`, has `user` approve `ws` with `permissions` and exchanges the code with
+/// `exchange_extra`; the token response.
+async fn grant_for(
+    app: &Router,
+    user: UserId,
+    pairs: &[(&'static str, String)],
+    ws: WorkspaceId,
+    exchange_extra: &[(&str, &str)],
+) -> Value {
+    let handle = handle_of(&authorize(app, pairs).await);
+    let cookie = sign_in(app, user).await;
+    let view = consent_view(app, &cookie, &handle).await;
+    let resp = decide(
+        app,
+        &cookie,
+        &handle,
+        json!({
+            "approve": true,
+            "workspace_id": ws,
+            "permissions": ["workspace.read"],
+            "consent_token": view["consent_token"],
+        }),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let to = Url::parse(json_body(resp).await["redirect_to"].as_str().unwrap()).unwrap();
+    let (status, tokens) = exchange(app, &query_of(&to)["code"], exchange_extra).await;
+    assert_eq!(status, StatusCode::OK, "{tokens}");
+    tokens
+}
+
+/// A module's own address answers with a challenge naming its own metadata, whose `resource` is
+/// that very address (RFC 9728; the Go MCP SDK, Antigravity's, refuses anything else), and a
+/// token granted for it opens that module only. A workspace's or the plain address's grant keeps
+/// working at the module addresses within it, as Codex's did before.
+#[tokio::test]
+async fn a_module_address_is_a_resource_of_its_own_and_its_grant_opens_that_module_only() {
+    let w = World::new().await;
+    let app = w.app();
+    let alpha = w.slug(w.alpha).await;
+    let ws_path = format!("/mcp/w/{alpha}");
+    let module_path = format!("{ws_path}/m/ideas");
+    let other_module_path = format!("{ws_path}/m/inbox");
+    let plain_module_path = "/mcp/m/ideas".to_owned();
+    let beta_module_path = format!("/mcp/w/{}/m/ideas", w.slug(w.beta).await);
+
+    // Discovery names the module address itself, in both of its forms.
+    for path in [&module_path, &plain_module_path] {
+        assert_challenge(&send(&app, mcp(path, "", None, &json!({}))).await, path);
+        let resp = send(
+            &app,
+            get(&format!("/.well-known/oauth-protected-resource{path}")),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK, "{path}");
+        let doc = json_body(resp).await;
+        assert_eq!(doc["resource"], format!("{BASE}{path}"));
+        assert_eq!(doc["authorization_servers"], json!([BASE]));
+    }
+    // An invalid module id is no resource.
+    let resp = send(
+        &app,
+        get(&format!(
+            "/.well-known/oauth-protected-resource{ws_path}/m/BAD"
+        )),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+
+    // A grant for the module's address: consent locked to its workspace; that module only.
+    let module_url = format!("{BASE}{module_path}");
+    let handle = handle_of(&authorize(&app, &good(&module_url)).await);
+    let cookie = sign_in(&app, w.alice).await;
+    let view = consent_view(&app, &cookie, &handle).await;
+    assert_eq!(view["locked_slug"], alpha);
+    assert_eq!(view["resource"], module_url);
+    let ws_url = format!("{BASE}{ws_path}");
+    // The module's code cannot be exchanged for the whole workspace.
+    let resp = decide(
+        &app,
+        &cookie,
+        &handle,
+        json!({ "approve": true, "workspace_id": w.alpha, "permissions": ["workspace.read"], "consent_token": view["consent_token"] }),
+    )
+    .await;
+    let to = Url::parse(json_body(resp).await["redirect_to"].as_str().unwrap()).unwrap();
+    let code = query_of(&to)["code"].clone();
+    let (status, err) = exchange(&app, &code, &[("resource", &ws_url)]).await;
+    assert_eq!(
+        (status, err["error"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_target"))
+    );
+    let (status, tokens) = exchange(&app, &code, &[("resource", &module_url)]).await;
+    assert_eq!(status, StatusCode::OK, "{tokens}");
+    let access = tokens["access_token"].as_str().unwrap();
+    assert!(mcp_session(&app, &module_path, access).await.is_ok());
+    for path in [
+        "/mcp",
+        ws_path.as_str(),
+        other_module_path.as_str(),
+        plain_module_path.as_str(),
+        beta_module_path.as_str(),
+    ] {
+        assert_challenge(&mcp_session(&app, path, access).await.unwrap_err(), path);
+    }
+
+    // A grant for the workspace's address (today's grants): its module addresses too.
+    let tokens = grant_for(&app, w.alice, &good(&ws_url), w.alpha, &[]).await;
+    let access = tokens["access_token"].as_str().unwrap();
+    for path in [&ws_path, &module_path, &other_module_path] {
+        assert!(mcp_session(&app, path, access).await.is_ok(), "{path}");
+    }
+    for path in [
+        "/mcp",
+        plain_module_path.as_str(),
+        beta_module_path.as_str(),
+    ] {
+        assert_challenge(&mcp_session(&app, path, access).await.unwrap_err(), path);
+    }
+
+    // A grant for the plain address: every module address of its own workspace.
+    let tokens = grant_for(&app, w.alice, &good(&format!("{BASE}/mcp")), w.alpha, &[]).await;
+    let access = tokens["access_token"].as_str().unwrap();
+    for path in [&plain_module_path, &module_path, &other_module_path] {
+        assert!(mcp_session(&app, path, access).await.is_ok(), "{path}");
+    }
+    assert_challenge(
+        &mcp_session(&app, &beta_module_path, access)
+            .await
+            .unwrap_err(),
+        &beta_module_path,
+    );
+
+    // A grant for a module's address under `/mcp`: that module, under its workspace's address
+    // too, and nothing else.
+    let plain_module_url = format!("{BASE}{plain_module_path}");
+    let tokens = grant_for(
+        &app,
+        w.alice,
+        &good(&plain_module_url),
+        w.alpha,
+        &[("resource", &plain_module_url)],
+    )
+    .await;
+    let access = tokens["access_token"].as_str().unwrap();
+    for path in [&plain_module_path, &module_path] {
+        assert!(mcp_session(&app, path, access).await.is_ok(), "{path}");
+    }
+    for path in [
+        "/mcp",
+        ws_path.as_str(),
+        other_module_path.as_str(),
+        beta_module_path.as_str(),
+    ] {
+        assert_challenge(&mcp_session(&app, path, access).await.unwrap_err(), path);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dynamic client registration (RFC 7591)
+// ---------------------------------------------------------------------------------------------
+
+/// A registration request with this JSON body.
+fn registration(body: &str) -> Request<Body> {
+    Request::post("/oauth/register")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_owned()))
+        .unwrap()
+}
+
+/// Registers a client with these redirect URIs; its `client_id`.
+async fn register_client(app: &Router, name: &str, redirect_uris: &[&str]) -> String {
+    let body = json!({
+        "client_name": name,
+        "redirect_uris": redirect_uris,
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+    });
+    let resp = send(app, registration(&body.to_string())).await;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store");
+    let out = json_body(resp).await;
+    assert_eq!(out["token_endpoint_auth_method"], "none");
+    assert_eq!(out["redirect_uris"], json!(redirect_uris));
+    assert!(out["client_id_issued_at"].is_i64());
+    let id = out["client_id"].as_str().unwrap().to_owned();
+    assert!(id.starts_with("jt_dcr_"), "{id}");
+    id
+}
+
+/// A client that can only register itself (Gemini CLI, several IDEs) does: it signs in with the
+/// authorization code and PKCE as any client does, the consent page shows it as unverified by the
+/// host it goes back to, its connection is listed with the others and revoked like them.
+#[tokio::test]
+async fn a_client_that_registers_itself_signs_in_with_pkce_and_is_revoked_like_any() {
+    let w = World::new().await;
+    let app = w.app_open();
+    let metadata =
+        json_body(send(&app, get("/.well-known/oauth-authorization-server")).await).await;
+    assert_eq!(
+        metadata["registration_endpoint"],
+        format!("{BASE}/oauth/register")
+    );
+    assert_eq!(
+        metadata["client_id_metadata_document_supported"],
+        json!(true)
+    );
+
+    let client = register_client(
+        &app,
+        "Gemini CLI",
+        &["http://localhost:7777/oauth2callback"],
+    )
+    .await;
+    // A loopback redirect on any port (RFC 8252).
+    let redirect = "http://localhost:43123/oauth2callback";
+    let pairs = with(good(&format!("{BASE}/mcp")), "client_id", Some(&client));
+    let pairs = with(pairs, "redirect_uri", Some(redirect));
+
+    // Without PKCE, refused back to the client.
+    let resp = authorize(&app, &with(pairs.clone(), "code_challenge", None)).await;
+    assert_eq!(resp.status(), StatusCode::FOUND);
+    assert_eq!(query_of(&location(&resp))["error"], "invalid_request");
+    // A redirect it did not register, an unknown registration: shown, never redirected.
+    for (name, value) in [
+        ("redirect_uri", "http://127.0.0.1:43123/oauth2callback"),
+        ("redirect_uri", "https://evil.example/oauth2callback"),
+        ("client_id", "jt_dcr_unknown"),
+    ] {
+        let resp = authorize(&app, &with(pairs.clone(), name, Some(value))).await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{name}={value}");
+    }
+
+    let handle = handle_of(&authorize(&app, &pairs).await);
+    let cookie = sign_in(&app, w.alice).await;
+    let view = consent_view(&app, &cookie, &handle).await;
+    assert_eq!(view["client"]["name"], "Gemini CLI");
+    assert_eq!(view["client"]["id"], client);
+    assert_eq!(view["client"]["verified"], json!(false));
+    assert_eq!(view["client"]["host"], "localhost");
+    assert_eq!(view["redirect_host"], "localhost");
+    let resp = decide(
+        &app,
+        &cookie,
+        &handle,
+        json!({ "approve": true, "workspace_id": w.alpha, "permissions": ["workspace.read"], "consent_token": view["consent_token"] }),
+    )
+    .await;
+    let to = Url::parse(json_body(resp).await["redirect_to"].as_str().unwrap()).unwrap();
+    assert_eq!(&to[..url::Position::AfterPath], redirect);
+    let code = query_of(&to)["code"].clone();
+    // A wrong verifier, another client's id: refused.
+    for extra in [
+        [("client_id", client.as_str()), ("code_verifier", CHALLENGE)],
+        [("client_id", CLIENT), ("code_verifier", VERIFIER)],
+    ] {
+        let mut extra = extra.to_vec();
+        extra.push(("redirect_uri", redirect));
+        let (status, err) = exchange(&app, &code, &extra).await;
+        assert_eq!(
+            (status, err["error"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("invalid_grant"))
+        );
+    }
+    let (status, tokens) = exchange(
+        &app,
+        &code,
+        &[("client_id", &client), ("redirect_uri", redirect)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{tokens}");
+    let access = tokens["access_token"].as_str().unwrap();
+    let session = mcp_session(&app, "/mcp", access).await.unwrap();
+    let me = call(&app, "/mcp", access, &session, "jeeta_agent_whoami")
+        .await
+        .unwrap();
+    assert_eq!(me["structuredContent"]["credential"]["kind"], "oauth");
+    let resp = send(
+        &app,
+        form(&[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", tokens["refresh_token"].as_str().unwrap()),
+            ("client_id", &client),
+        ]),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Listed with the other connections (a hidden key, prefix `oauth`), and revoked like them.
+    let keys = json_body(
+        send(
+            &app,
+            panel(Method::GET, "/api/api-keys", Some(&cookie), None),
+        )
+        .await,
+    )
+    .await;
+    let key = keys
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["oauth"]["client_id"] == json!(client))
+        .expect("the connection's key")
+        .clone();
+    assert_eq!(key["prefix"], "oauth");
+    assert_eq!(key["oauth"]["client_name"], "Gemini CLI");
+    assert_eq!(key["oauth"]["client_verified"], json!(false));
+    let resp = send(
+        &app,
+        panel(
+            Method::DELETE,
+            &format!("/api/api-keys/{}", key["id"].as_str().unwrap()),
+            Some(&cookie),
+            None,
+        ),
+    )
+    .await;
+    assert!(resp.status().is_success(), "{}", resp.status());
+    assert_challenge(
+        &call(&app, "/mcp", access, &session, "jeeta_agent_whoami")
+            .await
+            .unwrap_err(),
+        "/mcp",
+    );
+
+    // An operator who restricts the clients closes registration, and the registered ids with it.
+    let restricted = w.app();
+    let metadata =
+        json_body(send(&restricted, get("/.well-known/oauth-authorization-server")).await).await;
+    assert!(metadata.get("registration_endpoint").is_none());
+    let resp = send(
+        &restricted,
+        registration(r#"{"redirect_uris":["http://127.0.0.1/cb"]}"#),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let resp = authorize(&restricted, &pairs).await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+/// A registration is refused unless it is a public client's with https or loopback redirects;
+/// each address may register only so often.
+#[tokio::test]
+async fn a_registration_needs_a_public_client_and_safe_redirects_and_is_limited() {
+    let w = World::new().await;
+    let app = w.app_open();
+    for (body, error) in [
+        (
+            r#"{"redirect_uris":["http://ide.example/cb"]}"#,
+            "invalid_redirect_uri",
+        ),
+        (
+            r#"{"redirect_uris":["http://192.168.1.5:8080/cb"]}"#,
+            "invalid_redirect_uri",
+        ),
+        (
+            r#"{"redirect_uris":["cursor://anysphere.cursor-retrieval/oauth"]}"#,
+            "invalid_redirect_uri",
+        ),
+        (
+            r#"{"redirect_uris":["https://ide.example/cb#x"]}"#,
+            "invalid_redirect_uri",
+        ),
+        (
+            r#"{"redirect_uris":["https://u:p@ide.example/cb"]}"#,
+            "invalid_redirect_uri",
+        ),
+        (
+            r#"{"redirect_uris":["javascript:alert(1)"]}"#,
+            "invalid_redirect_uri",
+        ),
+        (r#"{"redirect_uris":[]}"#, "invalid_redirect_uri"),
+        (r#"{"client_name":"x"}"#, "invalid_redirect_uri"),
+        (
+            r#"{"redirect_uris":["https://ide.example/cb"],"token_endpoint_auth_method":"client_secret_basic"}"#,
+            "invalid_client_metadata",
+        ),
+        (
+            r#"{"redirect_uris":["https://ide.example/cb"],"grant_types":["client_credentials"]}"#,
+            "invalid_client_metadata",
+        ),
+        (
+            r#"{"redirect_uris":["https://ide.example/cb"],"response_types":["token"]}"#,
+            "invalid_client_metadata",
+        ),
+        (
+            r#"{"redirect_uris":"https://ide.example/cb"}"#,
+            "invalid_client_metadata",
+        ),
+        ("not json", "invalid_client_metadata"),
+    ] {
+        let resp = send(&app, registration(body)).await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(json_body(resp).await["error"], error, "{body}");
+    }
+    let many: Vec<String> = (0..11)
+        .map(|i| format!("https://ide.example/cb{i}"))
+        .collect();
+    let resp = send(
+        &app,
+        registration(&json!({ "redirect_uris": many }).to_string()),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    // An https redirect on the client's own host, and every loopback form, are fine.
+    register_client(
+        &app,
+        "IDE",
+        &[
+            "https://ide.example/callback",
+            "http://127.0.0.1/callback",
+            "http://[::1]:9000/callback",
+        ],
+    )
+    .await;
+
+    let settings = jt_mcp::oauth::LimitSettings {
+        register_per_address: 2,
+        register_total: 3,
+        ..jt_mcp::oauth::LimitSettings::default()
+    };
+    let limited = w.app_trusting(&w.deps, settings, ClientTrust::Any);
+    let ok = || registration(r#"{"redirect_uris":["http://127.0.0.1/cb"]}"#);
+    for _ in 0..2 {
+        let resp = send(&limited, through_proxy(ok(), "203.0.113.5")).await;
+        assert_eq!(resp.status(), StatusCode::CREATED);
+    }
+    let resp = send(&limited, through_proxy(ok(), "203.0.113.5")).await;
+    assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(resp.headers()[header::RETRY_AFTER], "60");
+    // Malformed registrations spend no part of the total; the total holds across addresses.
+    for i in 0..2 {
+        let resp = send(
+            &limited,
+            through_proxy(registration("{}"), &format!("198.51.100.{}", i + 1)),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+    let resp = send(&limited, through_proxy(ok(), "203.0.113.6")).await;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let resp = send(&limited, through_proxy(ok(), "203.0.113.7")).await;
+    assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
 }

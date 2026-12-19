@@ -162,7 +162,7 @@ mod tests {
     const DEMO: UseCase = UseCase {
         id: "demo.read",
         gate: GateMode::Gated,
-        mcp_tool: Some("jeeta.demo.read"),
+        mcp_tool: Some("jeeta_demo_read"),
         panel_route: Some(("GET", "/api/demo")),
         panel_only: false,
         mcp_only: false,

@@ -262,7 +262,7 @@ fn note(key: &str, text: &str) -> NoteAddInput {
 }
 
 // ---------------------------------------------------------------------------------------------
-// jeeta.strategy.frame_apply
+// jeeta_strategy_frame_apply
 // ---------------------------------------------------------------------------------------------
 
 #[tokio::test]
@@ -427,7 +427,7 @@ async fn a_derivation_answers_its_item_replays_and_keeps_ids() {
     assert_eq!(item.priority, 2);
     assert!(item.hint.is_ascii());
     assert!(
-        item.hint.contains("jeeta.strategy.frame_apply"),
+        item.hint.contains("jeeta_strategy_frame_apply"),
         "{}",
         item.hint
     );
@@ -589,7 +589,7 @@ async fn a_note_is_listed_to_every_work_permission_until_another_agent_claims_it
         .unwrap()
         .hint;
     assert!(
-        hint.is_ascii() && hint.contains("jeeta.strategy.note_claim"),
+        hint.is_ascii() && hint.contains("jeeta_strategy_note_claim"),
         "{hint}"
     );
 

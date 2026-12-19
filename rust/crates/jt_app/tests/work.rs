@@ -166,7 +166,7 @@ async fn an_empty_knowledge_base_asks_the_person_who_keeps_it_for_a_card() {
     let declare = item(&out, &WorkKind::DeclareFirstCapability);
     assert_eq!(declare.priority, 3);
     assert!(
-        declare.hint.contains("jeeta.capability.declare"),
+        declare.hint.contains("jeeta_capability_declare"),
         "{}",
         declare.hint
     );
@@ -314,7 +314,7 @@ async fn pending_lists_stale_devices() {
     );
     for i in &out.items[1..] {
         assert_eq!(i.priority, 2);
-        assert!(i.hint.contains("jeeta.capability.verify"), "{}", i.hint);
+        assert!(i.hint.contains("jeeta_capability_verify"), "{}", i.hint);
     }
     assert_ne!(
         out.items[1].hint, out.items[2].hint,
@@ -549,8 +549,8 @@ async fn pending_lists_inbound_events_while_some_are_unprocessed() {
     let out = pending(&w, &w.owner_ctx).await;
     let item = item(&out, &WorkKind::InboundEvents { count: 3 });
     assert_eq!(item.priority, 2);
-    assert!(item.hint.contains("jeeta.events.pending"), "{}", item.hint);
-    assert!(item.hint.contains("jeeta.events.ack"), "{}", item.hint);
+    assert!(item.hint.contains("jeeta_events_pending"), "{}", item.hint);
+    assert!(item.hint.contains("jeeta_events_ack"), "{}", item.hint);
     let wire = serde_json::to_value(item).unwrap();
     assert_eq!(wire["kind"], "inbound_events");
     assert_eq!(wire["count"], 3);

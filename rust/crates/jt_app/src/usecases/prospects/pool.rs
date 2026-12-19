@@ -164,7 +164,7 @@ async fn purpose(
     }
 }
 
-/// `jeeta.prospects.create`: records one business. The recorder is the caller; the checks run in
+/// `jeeta_prospects_create`: records one business. The recorder is the caller; the checks run in
 /// spec §3.3's order under the pool lock; a request key replays the prospect it recorded, read
 /// again, for 24 hours (a create racing with the same key replays once the first commits). The
 /// prospect's purpose is its research task's ICP entry, else the `icp_key` given, which must be
@@ -287,7 +287,7 @@ fn duplicate(holder: ProspectId) -> AppError {
     )
 }
 
-/// `jeeta.prospects.check`'s input: what is known of a business, raw. Values never go into a URL
+/// `jeeta_prospects_check`'s input: what is known of a business, raw. Values never go into a URL
 /// (the route is a `POST`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -375,7 +375,7 @@ fn check_keys(input: &CheckInput) -> Result<Vec<Key>, AppError> {
     Ok(keys)
 }
 
-/// `jeeta.prospects.check`: runs `create`'s dedupe checks for what the caller knows of a
+/// `jeeta_prospects_check`: runs `create`'s dedupe checks for what the caller knows of a
 /// business, writing nothing.
 pub async fn check(deps: &Deps, ctx: &Ctx, input: CheckInput) -> Result<CheckOut, AppError> {
     ctx.require(Permission::ProspectsWork)?;
@@ -406,7 +406,7 @@ pub async fn check(deps: &Deps, ctx: &Ctx, input: CheckInput) -> Result<CheckOut
     }
 }
 
-/// `jeeta.prospects.update`: sets and clears fields of a `new`, `qualified` or `rejected`
+/// `jeeta_prospects_update`: sets and clears fields of a `new`, `qualified` or `rejected`
 /// prospect at a known revision, each set field with new evidence; the checks run again for the
 /// keys the edit adds. A purpose set must be an entry of the approved strategy's ICP.
 pub async fn update(
@@ -493,7 +493,7 @@ pub(crate) fn stale(current: u32) -> AppError {
     )
 }
 
-/// `jeeta.prospects.list`'s input: filters, a page size and the previous page's `next`.
+/// `jeeta_prospects_list`'s input: filters, a page size and the previous page's `next`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ListInput {
@@ -596,7 +596,7 @@ async fn counts_of(r: &mut dyn TenantRepos, q: &ProspectQuery) -> Result<PoolCou
     Ok(out)
 }
 
-/// `jeeta.prospects.list`; with `counts`, also how many prospects each filter value holds.
+/// `jeeta_prospects_list`; with `counts`, also how many prospects each filter value holds.
 pub async fn list(deps: &Deps, ctx: &Ctx, input: ListInput) -> Result<ListOut, AppError> {
     ctx.require(Permission::ProspectsWork)?;
     let limit = input.limit.unwrap_or(50);
@@ -659,7 +659,7 @@ pub struct GetOut {
     pub scored_under: Option<Rubric>,
 }
 
-/// `jeeta.prospects.get`: the prospect with its evidence, its latest scores and the rubric the
+/// `jeeta_prospects_get`: the prospect with its evidence, its latest scores and the rubric the
 /// latest was computed under, the research task it came from, the prospects it may duplicate and
 /// its ledger history.
 pub async fn get(deps: &Deps, ctx: &Ctx, id: ProspectId) -> Result<GetOut, AppError> {

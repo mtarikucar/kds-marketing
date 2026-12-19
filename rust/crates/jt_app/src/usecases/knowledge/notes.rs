@@ -567,7 +567,7 @@ pub async fn note_file(deps: &Deps, ctx: &Ctx, input: NoteFileInput) -> Result<N
                 ErrorCode::Conflict,
                 "proposal_closed",
                 "this proposal no longer waits for the owner: make a new one with \
-                 jeeta.strategy.proposal_create",
+                 jeeta_strategy_proposal_create",
                 json!({ "field": format!("proposals[{i}]"), "status": p.status.key() }),
             ));
         }

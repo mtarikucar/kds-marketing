@@ -1,4 +1,4 @@
-//! `jeeta.roles.list`, `jeeta.roles.create`, `jeeta.roles.update` and `jeeta.roles.delete`.
+//! `jeeta_roles_list`, `jeeta_roles_create`, `jeeta_roles_update` and `jeeta_roles_delete`.
 
 use jt_app::ctx::Ctx;
 use jt_app::usecases::Deps;
@@ -69,7 +69,7 @@ struct CreateArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateArgs {
-    /// The role id, from jeeta.roles.list.
+    /// The role id, from jeeta_roles_list.
     role_id: Uuid,
     /// The permission keys the role grants from now on.
     #[schemars(schema_with = "super::permission_keys_schema")]
@@ -80,7 +80,7 @@ struct UpdateArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RoleArgs {
-    /// The role id, from jeeta.roles.list.
+    /// The role id, from jeeta_roles_list.
     role_id: Uuid,
 }
 

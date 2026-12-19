@@ -22,7 +22,8 @@
 //! (the Agents page's "revoke"), removing the approver or demoting them takes effect at the next
 //! request. Revoking the grant deletes its codes and tokens.
 //!
-//! **Client identity.** `client_id` is the HTTPS URL of a Client ID Metadata Document. By default
+//! **Client identity.** `client_id` is the HTTPS URL of a Client ID Metadata Document, or the id
+//! of a client that registered itself ([`register`], RFC 7591; see below). By default
 //! ([`ClientTrust::Any`]) any MCP client may ask, whoever made it (Claude, Codex, Cursor…): its
 //! document may live on any public host name, and no client needs code or configuration of its
 //! own. What the client is, is then its host: only whoever controls a host can serve a document
@@ -38,11 +39,20 @@
 //! [`DOCUMENT_STALE_MAX`] when a refresh cannot reach its host; a refusal for [`REFUSAL_FOR`], in
 //! a space of its own that never evicts a valid document.
 //!
-//! **Resources.** A token is bound to the resource it was granted for: the plain `/mcp`, where
-//! the person chooses the workspace, or a workspace's own `/mcp/w/<slug>`. An authorization
-//! request without `resource` means the plain one. A grant for the plain resource is also good at
-//! its own workspace's address (the rule an API key has there); a grant for a workspace's address
-//! only there.
+//! **Resources.** Every MCP address is a resource of its own (RFC 8707, RFC 9728): the plain
+//! `/mcp`, where the person chooses the workspace; a workspace's own `/mcp/w/<slug>`; and a
+//! module's own address under either, `/mcp/m/<module>` and `/mcp/w/<slug>/m/<module>`. The
+//! `401` challenge of an address and its protected resource metadata (at the well-known path with
+//! the address's path appended) name that very address, so a client that checks the metadata's
+//! `resource` against the address it connects to (the MCP authorization spec asks it to) can sign
+//! in at a module's address too. A token is bound to the resource it was granted for; an
+//! authorization request without `resource` means the plain one. A grant is good at its own
+//! address and at every address within it ([`Target::holds`]): one for the plain `/mcp` also at
+//! its own workspace's address and at every module address of that workspace (the rule an API key
+//! has there; connections made before module addresses were resources of their own, Codex's among
+//! them, keep working at the module addresses they use); one for a workspace's address also at
+//! its modules' addresses; one for a module's address at that module only (under `/mcp` also the
+//! same module under its own workspace's address), never the whole workspace.
 //!
 //! **Lifetimes.** A pending request lives [`REQUEST_TTL`], a code [`CODE_TTL`], an access token
 //! [`ACCESS_TTL`]. A refresh token lives [`REFRESH_TTL`] and is replaced at every use (each new one
@@ -90,8 +100,9 @@ use super::{Deps, hash_token, ledger_entry, parse_permissions, permission_keys};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::mcp_oauth::{
-    ClientDocumentError, ClientDocuments, OAuthCodeId, OAuthCodeRow, OAuthGrantId, OAuthGrantRow,
-    OAuthRequestId, OAuthRequestRow, OAuthTokenId, OAuthTokenKind, OAuthTokenRow, scope_string,
+    ClientDocumentError, ClientDocuments, OAuthClientRow, OAuthCodeId, OAuthCodeRow, OAuthGrantId,
+    OAuthGrantRow, OAuthRequestId, OAuthRequestRow, OAuthTokenId, OAuthTokenKind, OAuthTokenRow,
+    scope_string,
 };
 use crate::ports::{ApiKeyRow, ApiKeyStatus, TenantRepos};
 
@@ -99,6 +110,8 @@ use crate::ports::{ApiKeyRow, ApiKeyStatus, TenantRepos};
 pub const AUTHORIZE_PATH: &str = "/oauth/authorize";
 /// Where the token endpoint is served.
 pub const TOKEN_PATH: &str = "/oauth/token";
+/// Where clients register themselves (RFC 7591), while [`OAuthServer::registration_open`].
+pub const REGISTER_PATH: &str = "/oauth/register";
 /// The panel page that asks the person (`?request=<handle>`).
 pub const CONSENT_PAGE: &str = "/oauth/consent";
 /// The MCP endpoint's path, the plain resource.
@@ -264,13 +277,66 @@ impl fmt::Debug for OAuthServer {
     }
 }
 
-/// What a token is for: the plain MCP endpoint, or one workspace's own.
+/// What a token is for: an MCP address of this deployment, which is a resource of its own
+/// (RFC 8707, RFC 9728). `<base>/mcp` (neither field): the person chooses the workspace at
+/// consent. `<base>/mcp/w/<slug>`: consent is locked to that workspace. `<base>/mcp/m/<module>`
+/// and `<base>/mcp/w/<slug>/m/<module>`: a module's own address, that module only (of the chosen
+/// workspace, or of that one).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Target {
-    /// `<base>/mcp`: the person chooses the workspace at consent.
-    Plain,
-    /// `<base>/mcp/w/<slug>`: consent is locked to that workspace.
-    Workspace(String),
+pub struct Target {
+    /// The workspace slug the address names, if any.
+    pub slug: Option<String>,
+    /// The module whose own address it is, if any.
+    pub module: Option<String>,
+}
+
+impl Target {
+    /// The address's path: `/mcp`, `/mcp/w/<slug>`, and either followed by `/m/<module>`.
+    pub fn path(&self) -> String {
+        let mut path = match &self.slug {
+            Some(slug) => format!("{WORKSPACE_RESOURCE_PREFIX}{slug}"),
+            None => MCP_RESOURCE_PATH.to_owned(),
+        };
+        if let Some(module) = &self.module {
+            path.push_str(MODULE_SEGMENT);
+            path.push_str(module);
+        }
+        path
+    }
+
+    /// The address at `path`, if it is one of the four shapes with a valid slug and module id.
+    pub fn at(path: &str) -> Option<Target> {
+        let (base, module) = split_module(path);
+        let module = module.map(str::to_owned);
+        if base == MCP_RESOURCE_PATH {
+            return Some(Target { slug: None, module });
+        }
+        let slug = base.strip_prefix(WORKSPACE_RESOURCE_PREFIX)?;
+        valid_slug(slug).then(|| Target {
+            slug: Some(slug.to_owned()),
+            module,
+        })
+    }
+
+    /// Whether a grant bound to this address may be used at `requested`, for a grant of the
+    /// workspace whose slug is `own`: an address is good at itself and at every address within
+    /// it. The plain `/mcp` holds its own workspace's address and every module address of that
+    /// workspace (`/mcp/m/<m>`, `/mcp/w/<own>/m/<m>`); a workspace's address holds its modules'
+    /// addresses; a module's address under `/mcp` holds the same module's address under its own
+    /// workspace's. Never wider: a module's grant opens that module only, a workspace's grant
+    /// never another workspace's address nor the plain `/mcp`.
+    pub fn holds(&self, requested: &Target, own: &str) -> bool {
+        if self == requested {
+            return true;
+        }
+        let slug_ok = match (&self.slug, &requested.slug) {
+            (_, Some(slug)) if slug != own => false,
+            (Some(bound), requested) => requested.as_deref() == Some(bound.as_str()),
+            (None, _) => true,
+        };
+        let module_ok = self.module.is_none() || self.module == requested.module;
+        slug_ok && module_ok
+    }
 }
 
 impl OAuthServer {
@@ -306,25 +372,18 @@ impl OAuthServer {
         format!("{}{WORKSPACE_RESOURCE_PREFIX}{slug}", self.issuer)
     }
 
-    /// The resource whose path is `path` (`/mcp` or `/mcp/w/<slug>`), if it is one.
+    /// The resource whose path is `path`, if it is one: `/mcp`, `/mcp/w/<slug>`, or a module's
+    /// own address under either (`…/m/<module>`), each a resource of its own (RFC 9728: a client
+    /// checks that the metadata names the very address it connects to).
     pub fn resource_at(&self, path: &str) -> Option<String> {
-        let (path, _) = split_module(path);
-        if path == MCP_RESOURCE_PATH {
-            return Some(self.mcp_resource());
-        }
-        let slug = path.strip_prefix(WORKSPACE_RESOURCE_PREFIX)?;
-        valid_slug(slug).then(|| self.workspace_resource(slug))
+        Target::at(path).map(|t| format!("{}{}", self.issuer, t.path()))
     }
 
-    /// What `resource` names, compared exactly (RFC 8707): this deployment's MCP endpoint or a
-    /// workspace's, else `None`.
+    /// What `resource` names, compared exactly (RFC 8707): one of this deployment's MCP
+    /// addresses ([`Target`]), else `None`.
     pub fn target(&self, resource: &str) -> Option<Target> {
         let path = resource.strip_prefix(&self.issuer)?;
-        if path == MCP_RESOURCE_PATH {
-            return Some(Target::Plain);
-        }
-        let slug = path.strip_prefix(WORKSPACE_RESOURCE_PREFIX)?;
-        valid_slug(slug).then(|| Target::Workspace(slug.to_owned()))
+        Target::at(path)
     }
 
     /// The absolute URL of the protected resource metadata of `resource_path` (RFC 9728: the
@@ -354,7 +413,7 @@ impl OAuthServer {
     /// token is issued with every code exchange whatever the scope, and an `offline_access` scope
     /// a client sends anyway is ignored like any scope this server does not know.
     pub fn server_metadata(&self) -> Value {
-        json!({
+        let mut doc = json!({
             "issuer": self.issuer,
             "authorization_endpoint": format!("{}{AUTHORIZE_PATH}", self.issuer),
             "token_endpoint": format!("{}{TOKEN_PATH}", self.issuer),
@@ -366,7 +425,17 @@ impl OAuthServer {
             "client_id_metadata_document_supported": true,
             "authorization_response_iss_parameter_supported": true,
             "scopes_supported": permission_keys(&grantable()),
-        })
+        });
+        if self.registration_open() {
+            doc["registration_endpoint"] = json!(format!("{}{REGISTER_PATH}", self.issuer));
+        }
+        doc
+    }
+
+    /// Whether clients may register themselves ([`register`]): only while any client may ask
+    /// ([`ClientTrust::Any`]); an operator who pinned client ids or hosts closed it.
+    pub fn registration_open(&self) -> bool {
+        self.trust == ClientTrust::Any
     }
 
     /// The consent page's address for the request with handle `handle`.
@@ -712,6 +781,236 @@ fn bounded_name(raw: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Dynamic client registration (RFC 7591)
+// ---------------------------------------------------------------------------------------------
+
+/// What every registered client's id starts with; a `client_id` starting with it is looked up
+/// among the registered clients, never fetched.
+pub const REGISTERED_PREFIX: &str = "jt_dcr_";
+/// The most redirect URIs one client registers.
+pub const REGISTERED_REDIRECTS_MAX: usize = 10;
+/// The largest registration request read, in bytes.
+pub const REGISTRATION_BODY_MAX: usize = 16 * 1024;
+/// How long a registered client no authorization request named yet is kept: a client registers
+/// right before it asks.
+pub const REGISTERED_UNUSED_FOR: Duration = Duration::days(1);
+/// How long a registered client is kept after an authorization request last named it: longer
+/// than a grant approved then can be refreshed ([`GRANT_MAX_AGE`]), so a client coming back to
+/// ask again a year on still finds its registration. A grant itself never needs the row.
+pub const REGISTERED_IDLE_MAX: Duration = Duration::days(400);
+
+/// Whether `client_id` is shaped as a registered client's id.
+pub fn is_registered(client_id: &str) -> bool {
+    client_id.starts_with(REGISTERED_PREFIX)
+}
+
+/// The fields of a registration request this server reads (RFC 7591 §2); every other field is
+/// ignored, as the RFC allows.
+#[derive(Deserialize)]
+struct RawRegistration {
+    #[serde(default)]
+    redirect_uris: Option<Vec<String>>,
+    #[serde(default)]
+    client_name: Option<String>,
+    #[serde(default)]
+    token_endpoint_auth_method: Option<String>,
+    #[serde(default)]
+    grant_types: Option<Vec<String>>,
+    #[serde(default)]
+    response_types: Option<Vec<String>>,
+}
+
+/// A registered client, as the registration endpoint answers it (RFC 7591 §3.2.1): a public
+/// client using the authorization code grant with PKCE and refresh tokens.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RegisteredClient {
+    pub client_id: String,
+    /// Seconds since the epoch.
+    pub client_id_issued_at: i64,
+    /// Omitted when the client gave none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub client_name: String,
+    /// The redirect URIs as stored (normalised): the ones an authorization request must use.
+    pub redirect_uris: Vec<String>,
+    pub grant_types: [&'static str; 2],
+    pub response_types: [&'static str; 1],
+    pub token_endpoint_auth_method: &'static str,
+}
+
+/// Why a registration was refused.
+#[derive(Clone, Debug)]
+pub enum RegisterError {
+    /// An RFC 7591 §3.2.2 error (`invalid_redirect_uri`, `invalid_client_metadata`) with a
+    /// description that holds nothing of the request.
+    Refused {
+        error: &'static str,
+        description: &'static str,
+    },
+    /// The registration budget is spent for now: try again later.
+    Busy,
+    /// The server could not register the client.
+    Internal(AppError),
+}
+
+impl From<AppError> for RegisterError {
+    fn from(err: AppError) -> Self {
+        RegisterError::Internal(err)
+    }
+}
+
+/// Whether `url` may be registered as a redirect URI: no user information or fragment, and either
+/// `https` with a host, or loopback `http` (`127.0.0.1`, `[::1]`, `localhost`, any port: RFC 8252
+/// §7.3). Nothing else: no other scheme, no plain `http` off this machine.
+fn registrable(url: &Url) -> bool {
+    if !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() {
+        return false;
+    }
+    match url.scheme() {
+        "https" => url.host_str().is_some_and(|h| !h.is_empty()),
+        "http" => is_loopback(url),
+        _ => false,
+    }
+}
+
+/// Registers a public client (RFC 7591) from the JSON `body` and answers its registration.
+///
+/// The body must be a JSON object with 1 to [`REGISTERED_REDIRECTS_MAX`] `redirect_uris`, each
+/// at most [`REDIRECT_URI_MAX`] bytes and [`registrable`] (else `invalid_redirect_uri`);
+/// `token_endpoint_auth_method`, when given, `none` (a public client: this server holds no client
+/// secret); `grant_types`, when given, `authorization_code` with at most `refresh_token` besides;
+/// `response_types`, when given, only `code` (else `invalid_client_metadata`). `client_name` is
+/// kept bounded and cleaned as a document's is; it is the client's own claim, which the consent
+/// page shows as unverified. PKCE S256 is required at the authorization endpoint as for every
+/// client. Only then is `admit` asked whether the server's total budget allows one more
+/// ([`RegisterError::Busy`] if not). Registering deletes the clients that stayed unused for
+/// [`REGISTERED_UNUSED_FOR`] or idle for [`REGISTERED_IDLE_MAX`]. The caller answers `404` while
+/// registration is closed ([`OAuthServer::registration_open`]).
+pub async fn register(
+    deps: &Deps,
+    body: &[u8],
+    admit: impl FnOnce() -> bool,
+) -> Result<RegisteredClient, RegisterError> {
+    let metadata = |description: &'static str| RegisterError::Refused {
+        error: "invalid_client_metadata",
+        description,
+    };
+    let redirect = |description: &'static str| RegisterError::Refused {
+        error: "invalid_redirect_uri",
+        description,
+    };
+    if body.len() > REGISTRATION_BODY_MAX {
+        return Err(metadata("the registration request is too large"));
+    }
+    let raw: RawRegistration = serde_json::from_slice(body)
+        .map_err(|_| metadata("the registration request is not a valid JSON object"))?;
+    if raw
+        .token_endpoint_auth_method
+        .as_deref()
+        .is_some_and(|m| m != "none")
+    {
+        return Err(metadata(
+            "only public clients register: token_endpoint_auth_method must be none",
+        ));
+    }
+    if let Some(grants) = &raw.grant_types
+        && (!grants.iter().any(|g| g == "authorization_code")
+            || grants
+                .iter()
+                .any(|g| g != "authorization_code" && g != "refresh_token"))
+    {
+        return Err(metadata(
+            "grant_types must be authorization_code, with refresh_token at most",
+        ));
+    }
+    if let Some(types) = &raw.response_types
+        && (types.is_empty() || types.iter().any(|t| t != "code"))
+    {
+        return Err(metadata("response_types must be code"));
+    }
+    let declared = raw.redirect_uris.unwrap_or_default();
+    if declared.is_empty() {
+        return Err(redirect("redirect_uris is required"));
+    }
+    if declared.len() > REGISTERED_REDIRECTS_MAX {
+        return Err(redirect("too many redirect_uris"));
+    }
+    let mut redirect_uris: Vec<String> = Vec::with_capacity(declared.len());
+    for uri in &declared {
+        let url = (uri.len() <= REDIRECT_URI_MAX)
+            .then(|| Url::parse(uri).ok())
+            .flatten()
+            .filter(registrable)
+            .ok_or(redirect(
+                "every redirect URI must be https, or http on a loopback address \
+                 (127.0.0.1, [::1], localhost), without user information or fragment",
+            ))?;
+        if !redirect_uris.iter().any(|u| u == url.as_str()) {
+            redirect_uris.push(url.as_str().to_owned());
+        }
+    }
+    let client_name = raw
+        .client_name
+        .as_deref()
+        .map(bounded_name)
+        .unwrap_or_default();
+
+    // Counted only now: a malformed registration cannot spend the total.
+    if !admit() {
+        return Err(RegisterError::Busy);
+    }
+    let now = deps.clock.now();
+    let row = OAuthClientRow {
+        client_id: format!("{REGISTERED_PREFIX}{}", deps.tokens.token(TOKEN_BYTES)),
+        client_name,
+        redirect_uris,
+        created_at: now,
+        last_used_at: None,
+    };
+    let mut platform = deps.uow.platform().await?;
+    platform
+        .oauth_clients_purge(now - REGISTERED_UNUSED_FOR, now - REGISTERED_IDLE_MAX)
+        .await?;
+    platform.oauth_client_insert(row.clone()).await?;
+    platform.commit().await?;
+    Ok(RegisteredClient {
+        client_id: row.client_id,
+        client_id_issued_at: now.unix_timestamp(),
+        client_name: row.client_name,
+        redirect_uris: row.redirect_uris,
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none",
+    })
+}
+
+/// The registered client `client_id` as a client document: its registered redirect URIs, which
+/// an authorization request's must match as a document's do ([`ClientDocument::allows`]), and its
+/// name, its claim, else `None` when no such client is registered.
+async fn registered_document(
+    deps: &Deps,
+    client_id: &str,
+) -> Result<Option<ClientDocument>, AppError> {
+    if client_id.len() > FIELD_MAX {
+        return Ok(None);
+    }
+    let found = {
+        let mut platform = deps.uow.platform().await?;
+        let found = platform.oauth_client_find(client_id).await?;
+        platform.commit().await?;
+        found
+    };
+    Ok(found.map(|row| ClientDocument {
+        client_id: row.client_id,
+        client_name: row.client_name,
+        redirect_uris: row
+            .redirect_uris
+            .iter()
+            .filter_map(|u| Url::parse(u).ok())
+            .collect(),
+    }))
+}
+
+// ---------------------------------------------------------------------------------------------
 // The authorization endpoint
 // ---------------------------------------------------------------------------------------------
 
@@ -854,13 +1153,18 @@ pub async fn begin(
         .as_deref()
         .ok_or(page("client_id is required"))?;
     let now = deps.clock.now();
-    let url = server.client_url(client_id).map_err(|description| {
-        server.refuse(client_id, description, now);
-        AuthorizeError::Page {
-            error: "invalid_client",
-            description,
-        }
-    })?;
+    let registered = is_registered(client_id) && server.registration_open();
+    let url = if registered {
+        None
+    } else {
+        Some(server.client_url(client_id).map_err(|description| {
+            server.refuse(client_id, description, now);
+            AuthorizeError::Page {
+                error: "invalid_client",
+                description,
+            }
+        })?)
+    };
     let redirect_uri = query
         .redirect_uri
         .as_deref()
@@ -868,16 +1172,31 @@ pub async fn begin(
     if redirect_uri.len() > REDIRECT_URI_MAX {
         return Err(page("redirect_uri is too long"));
     }
-    let document = server
-        .document(client_id, &url, now)
-        .await
-        .map_err(|description| AuthorizeError::Page {
-            error: "invalid_client",
-            description,
-        })?;
+    let document = match &url {
+        Some(url) => server
+            .document(client_id, url, now)
+            .await
+            .map_err(|description| AuthorizeError::Page {
+                error: "invalid_client",
+                description,
+            })?,
+        None => registered_document(deps, client_id)
+            .await?
+            .ok_or(AuthorizeError::Page {
+                error: "invalid_client",
+                description: "client_id is not a registered client",
+            })?,
+    };
     if !document.allows(redirect_uri) {
         return Err(page("redirect_uri is not one the client declares"));
     }
+    // A registered client's name is its own claim, possibly none: the page then names it by the
+    // host it goes back to.
+    let client_name = if document.client_name.is_empty() {
+        host_of(redirect_uri)
+    } else {
+        document.client_name.clone()
+    };
 
     let issuer = server.issuer();
     let state = query.state.as_deref();
@@ -925,7 +1244,7 @@ pub async fn begin(
     let target = server.target(&resource).ok_or_else(|| {
         refuse(
             "invalid_target",
-            "resource is not this server's MCP endpoint",
+            "resource is not one of this server's MCP addresses",
         )
     })?;
 
@@ -939,15 +1258,12 @@ pub async fn begin(
         id: OAuthRequestId(deps.ids.uuid()),
         handle_hash: hash_token(&handle),
         client_id: document.client_id,
-        client_name: document.client_name,
+        client_name,
         redirect_uri: redirect_uri.to_owned(),
         state: state.map(str::to_owned),
         code_challenge: challenge.to_owned(),
         resource,
-        locked_slug: match target {
-            Target::Plain => None,
-            Target::Workspace(slug) => Some(slug),
-        },
+        locked_slug: target.slug,
         requested: requested_scopes(query.scope.as_deref()),
         user_id: None,
         consent_hash: None,
@@ -956,6 +1272,9 @@ pub async fn begin(
     };
     let mut platform = deps.uow.platform().await?;
     platform.oauth_requests_purge(now).await?;
+    if registered {
+        platform.oauth_client_touch(client_id, now).await?;
+    }
     platform.oauth_request_insert(row).await?;
     platform.commit().await?;
     Ok(server.consent_url(&handle))
@@ -968,13 +1287,17 @@ pub async fn begin(
 /// The client as the consent page shows it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ConsentClient {
-    /// The URL of its metadata document: its real identity.
+    /// The URL of its metadata document, or its registered id: its real identity.
     pub id: String,
-    /// The name its document gives (anyone can claim any name).
+    /// The name its document or registration gives (anyone can claim any name).
     pub name: String,
-    /// The host serving the document (the `client_id`'s host): who is really asking, which only
-    /// whoever controls that host can be, whatever the name says.
+    /// For a metadata document (`verified`), the host serving it (the `client_id`'s host): who is
+    /// really asking, which only whoever controls that host can be, whatever the name says. For a
+    /// client that registered itself, nothing vouches for it: the host it goes back to.
     pub host: String,
+    /// Whether `host` is verified: `true` for a metadata document, `false` for a client that
+    /// registered itself (RFC 7591), whose name and identity are its own claims.
+    pub verified: bool,
 }
 
 /// A workspace the person may connect, with what the connection could be granted there.
@@ -1110,7 +1433,12 @@ pub async fn view(
     );
     Ok(ConsentView {
         client: ConsentClient {
-            host: host_of(&request.client_id),
+            host: if is_registered(&request.client_id) {
+                host_of(&request.redirect_uri)
+            } else {
+                host_of(&request.client_id)
+            },
+            verified: !is_registered(&request.client_id),
             id: request.client_id,
             name: request.client_name,
         },
@@ -1502,8 +1830,10 @@ pub async fn token(
 }
 
 /// Whether `requested` may be used with a grant bound to `bound`, in the bundle of the grant's
-/// workspace: the same resource, or, for a grant of the plain resource, the workspace's own
-/// address (found through the bundle's workspace, never through the presented slug alone).
+/// workspace: the same resource, or an address within it ([`Target::holds`]: the plain `/mcp`
+/// holds the workspace's own address and its modules' addresses, a workspace's address its
+/// modules', a module's address under `/mcp` the same module under the workspace's address).
+/// The workspace is the bundle's, never found through the presented slug alone.
 pub async fn resource_fits(
     server: &OAuthServer,
     repos: &mut dyn TenantRepos,
@@ -1513,11 +1843,11 @@ pub async fn resource_fits(
     if requested == bound {
         return Ok(true);
     }
-    if bound != server.mcp_resource() {
+    let (Some(bound), Some(requested)) = (server.target(bound), server.target(requested)) else {
         return Ok(false);
-    }
-    let slug = repos.workspace().get().await?.slug;
-    Ok(requested == server.workspace_resource(&slug))
+    };
+    let own = repos.workspace().get().await?.slug;
+    Ok(bound.holds(&requested, &own))
 }
 
 /// The principal behind grant `grant`'s key, or `invalid_grant` when the grant, its key or its
@@ -1957,10 +2287,13 @@ mod tests {
             s.workspace_resource("acme"),
             "https://jeeta.example/mcp/w/acme"
         );
-        assert_eq!(s.target("https://jeeta.example/mcp"), Some(Target::Plain));
+        assert_eq!(
+            s.target("https://jeeta.example/mcp"),
+            Some(target(None, None))
+        );
         assert_eq!(
             s.target("https://jeeta.example/mcp/w/acme-x1"),
-            Some(Target::Workspace("acme-x1".into()))
+            Some(target(Some("acme-x1"), None))
         );
         for other in [
             "https://jeeta.example/mcp/",
@@ -1979,9 +2312,17 @@ mod tests {
         );
     }
 
-    /// A module's own address is a view of the endpoint it is under, the same resource.
+    fn target(slug: Option<&str>, module: Option<&str>) -> Target {
+        Target {
+            slug: slug.map(str::to_owned),
+            module: module.map(str::to_owned),
+        }
+    }
+
+    /// A module's own address is a resource of its own: what `resource_at` and `target` name, and
+    /// what its metadata says (RFC 9728: the client checks it is the address it connects to).
     #[test]
-    fn a_module_address_is_its_endpoint_s_resource() {
+    fn a_module_address_is_a_resource_of_its_own() {
         assert_eq!(
             split_module("/mcp/m/materials"),
             ("/mcp", Some("materials"))
@@ -2002,9 +2343,130 @@ mod tests {
         }
         let s = server();
         assert_eq!(
-            s.resource_at("/mcp/w/acme/m/materials"),
-            s.resource_at("/mcp/w/acme")
+            s.resource_at("/mcp/w/acme/m/materials").as_deref(),
+            Some("https://jeeta.example/mcp/w/acme/m/materials")
         );
+        assert_eq!(
+            s.resource_at("/mcp/m/materials").as_deref(),
+            Some("https://jeeta.example/mcp/m/materials")
+        );
+        assert_eq!(
+            s.target("https://jeeta.example/mcp/w/acme/m/materials"),
+            Some(target(Some("acme"), Some("materials")))
+        );
+        assert_eq!(
+            s.target("https://jeeta.example/mcp/m/materials"),
+            Some(target(None, Some("materials")))
+        );
+        for bad in [
+            "https://jeeta.example/mcp/m/",
+            "https://jeeta.example/mcp/m/BAD",
+            "https://jeeta.example/mcp/w/acme/m/a/b",
+            "https://jeeta.example/mcp/w//m/materials",
+        ] {
+            assert_eq!(s.target(bad), None, "{bad}");
+        }
+        for path in ["/mcp/w/acme/m/materials", "/mcp/m/materials"] {
+            let doc = s.resource_metadata(path).unwrap();
+            assert_eq!(
+                doc["resource"],
+                json!(format!("https://jeeta.example{path}"))
+            );
+            assert_eq!(
+                doc["authorization_servers"],
+                json!(["https://jeeta.example"])
+            );
+        }
+        assert_eq!(
+            s.resource_metadata_url(&target(Some("acme"), Some("materials")).path()),
+            "https://jeeta.example/.well-known/oauth-protected-resource/mcp/w/acme/m/materials"
+        );
+    }
+
+    /// A grant is good at its own address and every address within it, never wider.
+    #[test]
+    fn a_grant_holds_its_address_and_the_addresses_within_it() {
+        let plain = target(None, None);
+        let own = target(Some("acme"), None);
+        let other = target(Some("beta"), None);
+        let plain_module = target(None, Some("materials"));
+        let own_module = target(Some("acme"), Some("materials"));
+        let own_other_module = target(Some("acme"), Some("inbox"));
+        let other_module = target(Some("beta"), Some("materials"));
+        let holds = |bound: &Target, requested: &Target| bound.holds(requested, "acme");
+        // The plain address: its workspace's address and every module address of it.
+        for at in [&plain, &own, &plain_module, &own_module, &own_other_module] {
+            assert!(holds(&plain, at), "{at:?}");
+        }
+        assert!(!holds(&plain, &other));
+        assert!(!holds(&plain, &other_module));
+        // A workspace's address (today's grants, Codex's among them): its own modules too.
+        for at in [&own, &own_module, &own_other_module] {
+            assert!(holds(&own, at), "{at:?}");
+        }
+        for at in [&plain, &plain_module, &other, &other_module] {
+            assert!(!holds(&own, at), "{at:?}");
+        }
+        // A module's address: that module only, never the workspace.
+        assert!(holds(&own_module, &own_module));
+        for at in [
+            &plain,
+            &own,
+            &plain_module,
+            &own_other_module,
+            &other_module,
+        ] {
+            assert!(!holds(&own_module, at), "{at:?}");
+        }
+        assert!(holds(&plain_module, &plain_module));
+        assert!(holds(&plain_module, &own_module));
+        for at in [&plain, &own, &own_other_module, &other_module] {
+            assert!(!holds(&plain_module, at), "{at:?}");
+        }
+    }
+
+    /// Registration is advertised while any client may ask, and closed with a restriction.
+    #[test]
+    fn the_registration_endpoint_is_advertised_only_while_any_client_may_ask() {
+        let open = server_with(ClientTrust::Any, Arc::new(Script::default()));
+        assert!(open.registration_open());
+        assert_eq!(
+            open.server_metadata()["registration_endpoint"],
+            json!("https://jeeta.example/oauth/register")
+        );
+        let closed = server();
+        assert!(!closed.registration_open());
+        assert!(
+            closed
+                .server_metadata()
+                .get("registration_endpoint")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn only_https_or_loopback_redirects_may_be_registered() {
+        for good in [
+            "https://ide.example/callback",
+            "https://ide.example:8443/cb?x=1",
+            "http://127.0.0.1/callback",
+            "http://127.0.0.1:7777/oauth2callback",
+            "http://localhost:53682/callback",
+            "http://[::1]:9/cb",
+        ] {
+            assert!(registrable(&Url::parse(good).unwrap()), "{good}");
+        }
+        for bad in [
+            "http://ide.example/callback",
+            "http://192.168.1.2:80/cb",
+            "https://u:p@ide.example/cb",
+            "https://ide.example/cb#frag",
+            "cursor://anysphere.cursor-retrieval/oauth",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+        ] {
+            assert!(!registrable(&Url::parse(bad).unwrap()), "{bad}");
+        }
     }
 
     /// Claude uses the metadata-document method only when both of these are advertised.

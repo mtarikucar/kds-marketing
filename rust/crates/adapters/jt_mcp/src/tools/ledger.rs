@@ -1,4 +1,4 @@
-//! `jeeta.ledger.list` (`ledger.list`).
+//! `jeeta_ledger_list` (`ledger.list`).
 
 use jt_app::ctx::Ctx;
 use jt_app::ports::LedgerFilter;

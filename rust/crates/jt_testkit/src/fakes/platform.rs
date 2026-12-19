@@ -542,6 +542,79 @@ impl PlatformRepos for MemPlatform {
         })
     }
 
+    async fn oauth_client_insert(
+        &mut self,
+        row: jt_app::ports::mcp_oauth::OAuthClientRow,
+    ) -> Result<(), AppError> {
+        self.call(|this| {
+            unique(
+                !this
+                    .state()
+                    .mcp_oauth
+                    .clients
+                    .iter()
+                    .any(|c| c.client_id == row.client_id),
+                "OAuth client is already registered",
+            )?;
+            this.tx
+                .write(move |s| s.mcp_oauth.clients.push(row.clone()));
+            Ok(())
+        })
+    }
+
+    async fn oauth_client_find(
+        &mut self,
+        client_id: &str,
+    ) -> Result<Option<jt_app::ports::mcp_oauth::OAuthClientRow>, AppError> {
+        Ok(self
+            .state()
+            .mcp_oauth
+            .clients
+            .iter()
+            .find(|c| c.client_id == client_id)
+            .cloned())
+    }
+
+    async fn oauth_client_touch(
+        &mut self,
+        client_id: &str,
+        now: OffsetDateTime,
+    ) -> Result<(), AppError> {
+        let client_id = client_id.to_owned();
+        self.tx.write(move |s| {
+            if let Some(c) = s
+                .mcp_oauth
+                .clients
+                .iter_mut()
+                .find(|c| c.client_id == client_id)
+            {
+                c.last_used_at = Some(now);
+            }
+        });
+        Ok(())
+    }
+
+    async fn oauth_clients_purge(
+        &mut self,
+        unused_before: OffsetDateTime,
+        idle_before: OffsetDateTime,
+    ) -> Result<u64, AppError> {
+        let stale = move |c: &jt_app::ports::mcp_oauth::OAuthClientRow| match c.last_used_at {
+            None => c.created_at < unused_before,
+            Some(at) => at < idle_before,
+        };
+        let gone = self
+            .state()
+            .mcp_oauth
+            .clients
+            .iter()
+            .filter(|c| stale(c))
+            .count();
+        self.tx
+            .write(move |s| s.mcp_oauth.clients.retain(|c| !stale(c)));
+        Ok(gone as u64)
+    }
+
     async fn oauth_code_find_by_hash(
         &mut self,
         code_hash: &str,

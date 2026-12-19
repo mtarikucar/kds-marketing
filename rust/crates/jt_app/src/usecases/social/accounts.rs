@@ -78,7 +78,7 @@ pub struct SocialAccount {
     pub status: StoredStatus,
     pub paused: bool,
     /// Whether every post planned on it waits for a person before it goes out: the account's
-    /// policy (`jeeta.capability.get`'s `policy.requires_human_approval`), or a platform whose
+    /// policy (`jeeta_capability_get`'s `policy.requires_human_approval`), or a platform whose
     /// own posting screen a person fills for every post (TikTok), whatever that policy says.
     /// Scheduling is not refused for it; the planned post waits for that person.
     pub requires_human_approval: bool,

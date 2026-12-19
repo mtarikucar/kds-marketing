@@ -1,4 +1,4 @@
-//! The `jeeta.outreach.*` tools (leads L4-T7): their permissions, risks and schemas, and what
+//! The `jeeta_outreach_*` tools (leads L4-T7): their permissions, risks and schemas, and what
 //! they tell an agent about the lock (`JEETA_OUTREACH_ENABLED`), the approval and the
 //! business-recipient basis.
 
@@ -11,7 +11,7 @@ use serde_json::json;
 fn tools() -> BTreeMap<&'static str, jt_mcp::ToolSpec> {
     jt_mcp::registry()
         .into_iter()
-        .filter(|t| t.name.starts_with("jeeta.outreach."))
+        .filter(|t| t.name.starts_with("jeeta_outreach_"))
         .map(|t| (t.name, t))
         .collect()
 }
@@ -42,7 +42,7 @@ fn outreach_tools_listed_with_risks_and_permissions() {
     ];
     assert_eq!(tools.len(), expected.len());
     for (action, risk, permission) in expected {
-        let name = format!("jeeta.outreach.{action}");
+        let name = format!("jeeta_outreach_{action}");
         let tool = &tools[name.as_str()];
         assert_eq!(tool.use_case, format!("outreach.{action}"), "{name}");
         assert_eq!(tool.permissions, &[permission], "{name}");
@@ -55,15 +55,15 @@ fn outreach_tools_listed_with_risks_and_permissions() {
     }
     let schema = |name: &str| tools[name].input_schema.as_value().clone();
     assert_eq!(
-        schema("jeeta.outreach.campaigns_launch")["required"],
+        schema("jeeta_outreach_campaigns_launch")["required"],
         json!(["campaign_id", "expected_revision"])
     );
     assert_eq!(
-        schema("jeeta.outreach.test_send")["required"],
+        schema("jeeta_outreach_test_send")["required"],
         json!(["campaign_id"])
     );
     assert_eq!(
-        schema("jeeta.outreach.report")["required"],
+        schema("jeeta_outreach_report")["required"],
         json!(["from", "to"])
     );
 }
@@ -80,7 +80,7 @@ fn descriptions_name_the_lock_the_approval_and_the_basis() {
         "enroll",
         "test_send",
     ] {
-        let d = tools[format!("jeeta.outreach.{action}").as_str()].description;
+        let d = tools[format!("jeeta_outreach_{action}").as_str()].description;
         for word in [
             "JEETA_OUTREACH_ENABLED is retired",
             "outreach_disabled_on_platform",
@@ -91,7 +91,7 @@ fn descriptions_name_the_lock_the_approval_and_the_basis() {
             assert!(d.contains(word), "{action}: {word}");
         }
     }
-    let launch = tools["jeeta.outreach.campaigns_launch"].description;
+    let launch = tools["jeeta_outreach_campaigns_launch"].description;
     for word in [
         "awaiting_approval",
         "outreach.manage",
@@ -99,9 +99,9 @@ fn descriptions_name_the_lock_the_approval_and_the_basis() {
     ] {
         assert!(launch.contains(word), "{word}");
     }
-    let approve = tools["jeeta.outreach.campaigns_approve"].description;
+    let approve = tools["jeeta_outreach_campaigns_approve"].description;
     assert!(approve.contains("human_required"));
-    let settings = tools["jeeta.outreach.settings_set"].description;
+    let settings = tools["jeeta_outreach_settings_set"].description;
     for word in [
         "b2b_basis",
         "legal_ack",
@@ -112,23 +112,23 @@ fn descriptions_name_the_lock_the_approval_and_the_basis() {
     ] {
         assert!(settings.contains(word), "{word}");
     }
-    let test = tools["jeeta.outreach.test_send"].description;
+    let test = tools["jeeta_outreach_test_send"].description;
     assert!(test.contains("own login address only"));
     assert!(test.contains("not_a_members_login_address"));
-    let preview = tools["jeeta.outreach.audience_preview"].description;
+    let preview = tools["jeeta_outreach_audience_preview"].description;
     assert!(preview.contains("no_basis"));
 }
 
-/// Every `jeeta.*` tool an outreach description names is a registered tool.
+/// Every `jeeta_*` tool an outreach description names is a registered tool.
 #[test]
 fn outreach_descriptions_name_only_registered_tools() {
     let registered: Vec<&str> = jt_mcp::registry().iter().map(|t| t.name).collect();
     let mut named = Vec::new();
     for tool in tools().values() {
-        for (i, _) in tool.description.match_indices("jeeta.") {
+        for (i, _) in tool.description.match_indices("jeeta_") {
             let name: String = tool.description[i..]
                 .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_')
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
                 .collect();
             named.push((tool.name, name.trim_end_matches('.').to_owned()));
         }

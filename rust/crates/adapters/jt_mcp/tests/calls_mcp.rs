@@ -1,4 +1,4 @@
-//! The `jeeta.calls.*` tools (voice V0, V1): their permissions, risks, schemas and what they tell
+//! The `jeeta_calls_*` tools (voice V0, V1): their permissions, risks, schemas and what they tell
 //! an agent; one place → end round trip through the dispatcher with numbers masked; and the
 //! shape of the agent's long-poll on its call.
 
@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 fn tools() -> BTreeMap<&'static str, jt_mcp::ToolSpec> {
     jt_mcp::registry()
         .into_iter()
-        .filter(|t| t.name.starts_with("jeeta.calls."))
+        .filter(|t| t.name.starts_with("jeeta_calls_"))
         .map(|t| (t.name, t))
         .collect()
 }
@@ -30,31 +30,31 @@ fn calls_tools_have_their_permissions_risks_and_strict_schemas() {
     let tools = tools();
     let expected = [
         (
-            "jeeta.calls.policy_get",
+            "jeeta_calls_policy_get",
             &[Permission::CallsWork][..],
             Risk::Read,
         ),
         (
-            "jeeta.calls.policy_set",
+            "jeeta_calls_policy_set",
             &[Permission::CallsManage][..],
             Risk::Write,
         ),
         (
-            "jeeta.calls.place",
+            "jeeta_calls_place",
             &[Permission::CallsWork][..],
             Risk::Spend,
         ),
-        ("jeeta.calls.get", &[Permission::CallsWork][..], Risk::Read),
-        ("jeeta.calls.list", &[Permission::CallsWork][..], Risk::Read),
-        ("jeeta.calls.end", &[Permission::CallsWork][..], Risk::Write),
+        ("jeeta_calls_get", &[Permission::CallsWork][..], Risk::Read),
+        ("jeeta_calls_list", &[Permission::CallsWork][..], Risk::Read),
+        ("jeeta_calls_end", &[Permission::CallsWork][..], Risk::Write),
         (
-            "jeeta.calls.listen",
+            "jeeta_calls_listen",
             &[Permission::CallsWork][..],
             Risk::Read,
         ),
-        ("jeeta.calls.say", &[Permission::CallsWork][..], Risk::Write),
+        ("jeeta_calls_say", &[Permission::CallsWork][..], Risk::Write),
         (
-            "jeeta.calls.transfer",
+            "jeeta_calls_transfer",
             &[Permission::CallsWork][..],
             Risk::Write,
         ),
@@ -72,19 +72,19 @@ fn calls_tools_have_their_permissions_risks_and_strict_schemas() {
         assert_eq!(schema["type"], "object", "{name}");
         assert_eq!(schema["additionalProperties"], false, "{name}");
     }
-    let place = tools["jeeta.calls.place"].input_schema.as_value().clone();
+    let place = tools["jeeta_calls_place"].input_schema.as_value().clone();
     assert_eq!(place["required"], json!(["purpose", "mode"]));
     assert_eq!(
         place["properties"]["purpose"]["enum"],
         json!(["service", "commercial", "callback"])
     );
     // The agent is told what the gates refuse and that a rep's call rings the rep first.
-    let text = tools["jeeta.calls.place"].description;
+    let text = tools["jeeta_calls_place"].description;
     for word in [
         "consent_missing",
         "bridge_offline",
         "rep_extension",
-        "jeeta.calls.end",
+        "jeeta_calls_end",
     ] {
         assert!(text.contains(word), "{word}");
     }
@@ -93,7 +93,7 @@ fn calls_tools_have_their_permissions_risks_and_strict_schemas() {
 #[test]
 fn the_policy_schema_names_every_policy_field_and_marks_the_approved_texts_person_only() {
     let tools = tools();
-    let schema = tools["jeeta.calls.policy_set"]
+    let schema = tools["jeeta_calls_policy_set"]
         .input_schema
         .as_value()
         .clone();
@@ -110,7 +110,7 @@ fn the_policy_schema_names_every_policy_field_and_marks_the_approved_texts_perso
         );
     }
     assert_eq!(props["phrases"]["additionalProperties"], false);
-    let get = tools["jeeta.calls.policy_get"].description;
+    let get = tools["jeeta_calls_policy_get"].description;
     let person_only = [
         "opening_outbound",
         "transcript_notice",
@@ -133,7 +133,7 @@ fn the_policy_schema_names_every_policy_field_and_marks_the_approved_texts_perso
 #[test]
 fn place_takes_hotwords_and_tells_the_opening_order() {
     let tools = tools();
-    let place = tools["jeeta.calls.place"].input_schema.as_value().clone();
+    let place = tools["jeeta_calls_place"].input_schema.as_value().clone();
     let hotwords = &place["properties"]["plan"]["properties"]["hotwords"];
     assert_eq!(hotwords["maxItems"], 19);
     assert_eq!(hotwords["items"]["maxLength"], 40);
@@ -141,12 +141,12 @@ fn place_takes_hotwords_and_tells_the_opening_order() {
     let required = place["properties"]["plan"]["required"].as_array().unwrap();
     assert!(!required.iter().any(|r| r == "closing"), "{required:?}");
     assert!(required.iter().any(|r| r == "opening"), "{required:?}");
-    let text = tools["jeeta.calls.place"].description;
+    let text = tools["jeeta_calls_place"].description;
     assert!(text.contains("transcript notice"), "{text}");
     assert!(text.contains("the call policy's closing plays"), "{text}");
     // Which closing that is, the agent reads (descriptions stay ASCII: `registry.rs`).
     assert!(
-        text.contains("the one jeeta.calls.policy_get shows"),
+        text.contains("the one jeeta_calls_policy_get shows"),
         "{text}"
     );
 }
@@ -260,7 +260,7 @@ async fn place_and_end_through_the_dispatcher_keep_numbers_masked() {
     };
     // A service call needs a relationship; this person has none: the refusal names the reason.
     let refused = run(
-        "jeeta.calls.place",
+        "jeeta_calls_place",
         json!({ "person_id": person.id, "purpose": "service", "mode": "human", "rep_extension": "101" }),
     )
     .await
@@ -282,15 +282,15 @@ async fn place_and_end_through_the_dispatcher_keep_numbers_masked() {
     .await
     .unwrap();
     let placed = run(
-        "jeeta.calls.place",
+        "jeeta_calls_place",
         json!({ "person_id": person.id, "purpose": "commercial", "mode": "human", "rep_extension": "101" }),
     )
     .await
     .unwrap();
     let id = placed["call"]["id"].clone();
-    let listed = run("jeeta.calls.list", json!({})).await.unwrap();
+    let listed = run("jeeta_calls_list", json!({})).await.unwrap();
     let ended = run(
-        "jeeta.calls.end",
+        "jeeta_calls_end",
         json!({ "call_id": id, "outcome": "no_answer" }),
     )
     .await
@@ -305,10 +305,10 @@ async fn place_and_end_through_the_dispatcher_keep_numbers_masked() {
 #[test]
 fn say_offers_wait_reply_s_and_asks_for_one_short_sentence() {
     let tools = tools();
-    let say = tools["jeeta.calls.say"].input_schema.as_value().clone();
+    let say = tools["jeeta_calls_say"].input_schema.as_value().clone();
     assert_eq!(say["properties"]["wait_reply_s"]["maximum"], 25);
     assert_eq!(say["properties"]["wait_reply_s"]["minimum"], 0);
-    let text = tools["jeeta.calls.say"].description;
+    let text = tools["jeeta_calls_say"].description;
     assert!(text.contains("one short sentence"), "{text}");
     assert!(text.contains("wait_reply_s"), "{text}");
 }
@@ -318,10 +318,10 @@ async fn listen_long_poll_shape() {
     let tools = tools();
     // The schema bounds the wait; the description tells the agent the loop and how long it may
     // think before the script covers for it.
-    let schema = tools["jeeta.calls.listen"].input_schema.as_value().clone();
+    let schema = tools["jeeta_calls_listen"].input_schema.as_value().clone();
     assert_eq!(schema["required"], json!(["call_id"]));
     assert_eq!(schema["properties"]["wait_s"]["maximum"], 25);
-    for name in ["jeeta.calls.listen", "jeeta.calls.say"] {
+    for name in ["jeeta_calls_listen", "jeeta_calls_say"] {
         let text = tools[name].description;
         for rule in [
             "within 10 seconds",
@@ -332,7 +332,7 @@ async fn listen_long_poll_shape() {
             assert!(text.contains(rule), "{name}: {rule}");
         }
     }
-    let say = tools["jeeta.calls.say"].input_schema.as_value().clone();
+    let say = tools["jeeta_calls_say"].input_schema.as_value().clone();
     assert_eq!(say["required"], json!(["call_id", "text"]));
     assert_eq!(say["properties"]["text"]["maxLength"], 600);
 
@@ -453,7 +453,7 @@ async fn listen_long_poll_shape() {
         (tool.run)(&deps, &agent, args)
     };
     let placed = run(
-        "jeeta.calls.place",
+        "jeeta_calls_place",
         json!({
             "person_id": person.id,
             "purpose": "commercial",
@@ -473,7 +473,7 @@ async fn listen_long_poll_shape() {
     assert_eq!(placed["call"]["state"], "dialing");
     let id = placed["call"]["id"].clone();
     let started = std::time::Instant::now();
-    let heard = run("jeeta.calls.listen", json!({ "call_id": id, "wait_s": 1 }))
+    let heard = run("jeeta_calls_listen", json!({ "call_id": id, "wait_s": 1 }))
         .await
         .unwrap();
     let took = started.elapsed();
@@ -485,12 +485,12 @@ async fn listen_long_poll_shape() {
     );
     // A sentence before the answer is refused with its reason; a field it does not take is
     // refused as an argument error.
-    let refused = run("jeeta.calls.say", json!({ "call_id": id, "text": "Alo?" }))
+    let refused = run("jeeta_calls_say", json!({ "call_id": id, "text": "Alo?" }))
         .await
         .unwrap_err();
     assert_eq!(refused.details["reason"], "not_live");
     assert!(
-        run("jeeta.calls.listen", json!({ "call_id": id, "wait": 1 }),)
+        run("jeeta_calls_listen", json!({ "call_id": id, "wait": 1 }),)
             .await
             .is_err()
     );

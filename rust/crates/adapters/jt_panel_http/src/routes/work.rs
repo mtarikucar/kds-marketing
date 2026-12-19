@@ -1,6 +1,6 @@
 //! `/api/work`: what is pending for the session's current workspace (the home page's data: the
 //! strategy's state, the items to act on and the agent check-in warning), and the check-in
-//! interval. An agent's own check-in is MCP-only (`jeeta.work.checkin`): no route serves it.
+//! interval. An agent's own check-in is MCP-only (`jeeta_work_checkin`): no route serves it.
 
 use axum::Json;
 use axum::extract::State;

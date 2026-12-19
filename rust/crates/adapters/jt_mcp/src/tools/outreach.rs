@@ -1,4 +1,4 @@
-//! `jeeta.outreach.*`: plain-text email outreach (spec `2026-10-30-leads-pool-outreach-design.md`
+//! `jeeta_outreach_*`: plain-text email outreach (spec `2026-10-30-leads-pool-outreach-design.md`
 //! §3.10–§3.16, §7.1): templates, campaigns of one to six steps, their audience and enrollments,
 //! the per-recipient personalization, a test email, the report and the settings.
 //!
@@ -61,7 +61,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           link), body (1 to 20000). Variables {{name}} or {{name|fallback}}: \
                           first_name, contact_name, company, city, district, sector, \
                           sender_name, sender_company, custom.<key> (written per recipient with \
-                          jeeta.outreach.personalize); links only http(s). Jeeta appends the \
+                          jeeta_outreach_personalize); links only http(s). Jeeta appends the \
                           footer (sender identity, why the email comes, privacy notice, \
                           unsubscribe): never write one. A running campaign keeps the snapshot \
                           it launched with. VALIDATION names the field and reason; CONFLICT \
@@ -112,7 +112,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           person ids)}, schedule {start_at, window {tz, from, to, days}}, \
                           throttle {per_hour 1 to 60, per_day 1 to 500}, click_tracking, \
                           evergreen, segment_key}. Needs a frame (the knowledge base has a card). Check the audience \
-                          with jeeta.outreach.audience_preview first. [risk: WRITE]",
+                          with jeeta_outreach_audience_preview first. [risk: WRITE]",
             permissions: &[Permission::OutreachWork],
             schema: campaigns_save_schema,
             run: campaigns_save,
@@ -136,7 +136,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: locked!(
                 "Launch a draft campaign (campaign_id) at the expected_revision you read: \
                  needs the sender identity (sender_company, sender_address, \
-                 privacy_notice_url in jeeta.outreach.settings_set, else FORBIDDEN \
+                 privacy_notice_url in jeeta_outreach_settings_set, else FORBIDDEN \
                  sender_identity_missing). When the outreach settings or the mailbox require \
                  approval, the campaign waits in awaiting_approval for a person with \
                  outreach.manage (a person with outreach.manage launching approves it); else it \
@@ -212,7 +212,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           without custom., [a-z0-9_]{1,32}, up to 20, values up to 500 \
                           characters about the business). A step whose template uses a custom \
                           variable without a fallback waits for it (personalization_due in \
-                          jeeta.work.pending) up to 72 hours. Answers {updated}. [risk: WRITE]",
+                          jeeta_work_pending) up to 72 hours. Answers {updated}. [risk: WRITE]",
             permissions: &[Permission::OutreachWork],
             schema: personalize_schema,
             run: personalize,
@@ -239,7 +239,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           (threaded and unthreaded), unsubscribed, unique_clicks (when tracked), \
                           automated_clicks, meetings_30d and won_30d (within 30 days of the \
                           person's first email), stopped by reason. Read it weekly with \
-                          jeeta.prospects.report. [risk: READ]",
+                          jeeta_prospects_report. [risk: READ]",
             permissions: &[Permission::OutreachWork],
             schema: report_schema,
             run: report_run,

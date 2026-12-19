@@ -122,6 +122,9 @@ pub struct OAuthKeyInfo {
     pub client_id: String,
     /// The host serving that document, which vouches for the client's name.
     pub client_host: String,
+    /// `false` for a client that registered itself (RFC 7591): nothing vouches for its name, and
+    /// `client_host` is only its id.
+    pub client_verified: bool,
     pub client_name: String,
     /// The MCP address the connection may use.
     pub resource: String,
@@ -264,6 +267,7 @@ pub async fn list(deps: &Deps, ctx: &Ctx) -> Result<Vec<KeySummary>, AppError> {
                 .map(|g| OAuthKeyInfo {
                     grant_id: g.id,
                     client_host: super::mcp_oauth::host_of(&g.client_id),
+                    client_verified: !super::mcp_oauth::is_registered(&g.client_id),
                     client_id: g.client_id.clone(),
                     client_name: g.client_name.clone(),
                     resource: g.resource.clone(),

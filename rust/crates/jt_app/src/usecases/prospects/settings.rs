@@ -20,7 +20,7 @@ pub struct SettingsOut {
     pub prospects: ProspectsPolicy,
 }
 
-/// `jeeta.prospects.settings_set`'s input: the keys to change, each within its bounds.
+/// `jeeta_prospects_settings_set`'s input: the keys to change, each within its bounds.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsInput {
@@ -60,7 +60,7 @@ fn within(field: &str, v: Option<u16>, min: u16, max: u16) -> Result<(), AppErro
     }
 }
 
-/// `jeeta.prospects.settings_get`.
+/// `jeeta_prospects_settings_get`.
 pub async fn settings_get(deps: &Deps, ctx: &Ctx) -> Result<SettingsOut, AppError> {
     ctx.require(Permission::ProspectsWork)?;
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
@@ -71,7 +71,7 @@ pub async fn settings_get(deps: &Deps, ctx: &Ctx) -> Result<SettingsOut, AppErro
     })
 }
 
-/// `jeeta.prospects.settings_set`: stores the keys given and only those (every other key keeps
+/// `jeeta_prospects_settings_set`: stores the keys given and only those (every other key keeps
 /// following its default: `WorkspacePolicyRepo::patch_leads`); new retention periods apply to
 /// every prospect at the next purge, which reads the current policy. It takes the
 /// workspace-policy lock and no pool lock.

@@ -190,7 +190,7 @@ pub struct Distributed {
 // Use cases
 // ---------------------------------------------------------------------------------------------
 
-/// `jeeta.distribution.get`: the mode, the rules, each member's profile and load, and the
+/// `jeeta_distribution_get`: the mode, the rules, each member's profile and load, and the
 /// ownerless and stalled counts.
 pub async fn get(deps: &Deps, ctx: &Ctx) -> Result<DistributionOut, AppError> {
     ctx.require(Permission::InboxWork)?;
@@ -222,7 +222,7 @@ pub async fn get(deps: &Deps, ctx: &Ctx) -> Result<DistributionOut, AppError> {
     })
 }
 
-/// `jeeta.distribution.rules_set`: replaces the ordered rules (a rule keeping its id keeps its
+/// `jeeta_distribution_rules_set`: replaces the ordered rules (a rule keeping its id keeps its
 /// round robin cursor), and sets the mode and the reassignment limit when given. Every member a
 /// pool names must be an active member who holds `inbox.work`.
 pub async fn rules_set(
@@ -323,7 +323,7 @@ pub async fn rules_set(
     get(deps, ctx).await
 }
 
-/// `jeeta.distribution.rep_set`: replaces member `user`'s profile. A member sets their own with
+/// `jeeta_distribution_rep_set`: replaces member `user`'s profile. A member sets their own with
 /// `inbox.work`; another's needs `inbox.manage`. The member must be active and hold `inbox.work`.
 pub async fn rep_set(
     deps: &Deps,
@@ -388,7 +388,7 @@ pub async fn rep_set(
     })
 }
 
-/// `jeeta.distribution.assignments_list`: the assignment log, newest first.
+/// `jeeta_distribution_assignments_list`: the assignment log, newest first.
 pub async fn assignments_list(
     deps: &Deps,
     ctx: &Ctx,
@@ -416,7 +416,7 @@ pub async fn assignments_list(
     })
 }
 
-/// `jeeta.distribution.backfill`: distributes up to `limit` open journeys that have no owner,
+/// `jeeta_distribution_backfill`: distributes up to `limit` open journeys that have no owner,
 /// whatever their decision (an import's, nobody eligible, a manager's unassignment), longest open
 /// first: the manager's way to hand out imported journeys without flooding anyone.
 pub async fn backfill(

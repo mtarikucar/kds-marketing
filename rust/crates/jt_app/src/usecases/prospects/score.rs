@@ -53,7 +53,7 @@ fn system(ctx: &Ctx, component: &str) -> Ctx {
     }
 }
 
-/// `jeeta.prospects.score`: appends a score computed under the approved rubric (its digest must
+/// `jeeta_prospects_score`: appends a score computed under the approved rubric (its digest must
 /// be the one sent), and qualifies a `new` prospect whose score reaches `qualify_at`. A lower
 /// score never un-qualifies.
 pub async fn score(
@@ -158,7 +158,7 @@ pub enum DecideKind {
     Reopen,
 }
 
-/// `jeeta.prospects.decide`'s input.
+/// `jeeta_prospects_decide`'s input.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DecideInput {
@@ -201,7 +201,7 @@ pub(crate) fn human_only(ctx: &Ctx, what: &str) -> Result<(), AppError> {
     }
 }
 
-/// `jeeta.prospects.decide`: qualify a new prospect, reject a new or qualified one with a
+/// `jeeta_prospects_decide`: qualify a new prospect, reject a new or qualified one with a
 /// reason, or (a person with `prospects.manage`) reopen a rejection.
 pub async fn decide(
     deps: &Deps,

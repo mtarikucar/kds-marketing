@@ -20,7 +20,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "studio.project_create",
-            description: "Create a production workspace within the tenant; does not publish or start a model. olay_id (optional) names the olay its content is about (jeeta.studio.olays_list); without it the area is about no olay and the owner sees it under Genel. Its materials must be filed (an unfiled upload is refused, CONFLICT material_unfiled). [risk: WRITE]",
+            description: "Create a production workspace within the tenant; does not publish or start a model. olay_id (optional) names the olay its content is about (jeeta_studio_olays_list); without it the area is about no olay and the owner sees it under Genel. Its materials must be filed (an unfiled upload is refused, CONFLICT material_unfiled). [risk: WRITE]",
             permissions: jt_app::usecases::studio::permissions::for_use_case(
                 "studio.project_create",
             ),

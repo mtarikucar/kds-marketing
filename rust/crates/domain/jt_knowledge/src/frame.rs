@@ -77,7 +77,7 @@ pub fn default_organic_cadence(per_week: u16) -> HypothesisCadence {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FrameCause {
-    /// An agent's derivation from the cards (`jeeta.strategy.frame_apply`).
+    /// An agent's derivation from the cards (`jeeta_strategy_frame_apply`).
     Derive,
     /// The first card text of a workspace without a frame.
     Bootstrap,

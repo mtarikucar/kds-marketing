@@ -73,7 +73,7 @@
 //! asks an agent to redo what a person already approved: a post a person approved stays as it
 //! is unless a person asked for a change, and the hints say so.
 //!
-//! **Check-in.** The agent calls `jeeta.work.checkin` on its own schedule, at least once per
+//! **Check-in.** The agent calls `jeeta_work_checkin` on its own schedule, at least once per
 //! check-in interval (learned from its own check-ins, else
 //! `WorkspacePolicy::agent_checkin_interval_minutes`, a day unless set: [`wake::interval_of`]),
 //! and the system warns when it is late ([`agents::overdue`]). Besides, a person's action that
@@ -140,7 +140,7 @@ pub struct PendingOut {
 pub struct KnowledgeState {
     /// No live card has text (design §4.5.1): nothing is planned, delivered or sent.
     pub empty: bool,
-    /// The knowledge base's revision (what `jeeta.strategy.frame_apply` names as `kb_revision`).
+    /// The knowledge base's revision (what `jeeta_strategy_frame_apply` names as `kb_revision`).
     pub revision: u64,
     /// The number of the frame in force; none before the first card text.
     pub frame: Option<i32>,
@@ -207,7 +207,7 @@ pub enum WorkKind {
         expected_revision: u64,
         redo_note: Option<String>,
         /// What the studio expects next of the area (design 2026-11-29 §10.5); absent when it
-        /// could not be read (`jeeta.content.studio_get` says it).
+        /// could not be read (`jeeta_content_studio_get` says it).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         studio: Option<Box<super::content::studio::StudioSummary>>,
     },
@@ -308,7 +308,7 @@ pub enum WorkKind {
     /// The knowledge base is empty: the owner writes a card (a person with `team.manage`).
     KnowledgeEmpty,
     /// A card a part of the frame is derived from changed at `kb_revision`: derive `part` again
-    /// and apply it with `jeeta.strategy.frame_apply`.
+    /// and apply it with `jeeta_strategy_frame_apply`.
     KnowledgeDerive {
         kb_revision: u64,
         part: DerivePart,
@@ -411,8 +411,8 @@ pub enum WorkKind {
         count: u32,
     },
     /// `count` records other modules put down, of the `kinds` module `module_id` consumes, wait
-    /// for it in the module graph (`usecases::flow`): read them with `jeeta.flow.records`
-    /// (`view: inbox`), work them, and mark each with `jeeta.flow.ack`.
+    /// for it in the module graph (`usecases::flow`): read them with `jeeta_flow_records`
+    /// (`view: inbox`), work them, and mark each with `jeeta_flow_ack`.
     FlowInbox {
         module_id: String,
         count: u64,
@@ -757,7 +757,7 @@ async fn pending_as_seen(
                 analyses.push(WorkItem {
                     kind: WorkKind::StudioMaterialAnalysis { material_id: material.id, expected_revision: material.revision, unfiled },
                     priority: 2,
-                    hint: if unfiled { UNFILED_ANALYSIS_HINT.into() } else { "Claim this material with jeeta.studio.material_analysis_claim at expected_revision and inspect the actual short-lived preview with your own tools. Read jeeta.strategy.knowledge_get (products_prices, who_we_are) and jeeta.studio.material_intelligence_list to reuse existing groups and labels. Look for every face, name, child, client logo and corporate reference and mark each in depicts, then send sensitive_checked true: a file a person attached to a post becomes shareable by itself only when you checked and found none. Never infer capture or event dates from upload time; leave uncertain facts unknown. Complete or fail with your claim_token; never infer share permission or overwrite manual edits. A person's upload may wake you; otherwise poll jeeta.work.checkin on your own schedule.".into() },
+                    hint: if unfiled { UNFILED_ANALYSIS_HINT.into() } else { "Claim this material with jeeta_studio_material_analysis_claim at expected_revision and inspect the actual short-lived preview with your own tools. Read jeeta_strategy_knowledge_get (products_prices, who_we_are) and jeeta_studio_material_intelligence_list to reuse existing groups and labels. Look for every face, name, child, client logo and corporate reference and mark each in depicts, then send sensitive_checked true: a file a person attached to a post becomes shareable by itself only when you checked and found none. Never infer capture or event dates from upload time; leave uncertain facts unknown. Complete or fail with your claim_token; never infer share permission or overwrite manual edits. A person's upload may wake you; otherwise poll jeeta_work_checkin on your own schedule.".into() },
                 });
             }
         }
@@ -771,7 +771,7 @@ async fn pending_as_seen(
                 productions.push(WorkItem {
                     kind: WorkKind::StudioMaterialProduction { production_id: row.production.id, expected_revision: row.production.revision },
                     priority: 2,
-                    hint: "Read jeeta.studio.material_production_list, claim this request at expected_revision, and inspect each source with jeeta.studio.material_preview. Use your own image/video tools; upload a new distinct file and add it as ai_generated material, then complete with your claim_token and output_material_id, or fail with a bounded error_code. Sources' people and privacy restrictions remain attached; a human must approve output share permission. This server does not generate media; a person's request may wake you, otherwise poll jeeta.work.checkin.".into(),
+                    hint: "Read jeeta_studio_material_production_list, claim this request at expected_revision, and inspect each source with jeeta_studio_material_preview. Use your own image/video tools; upload a new distinct file and add it as ai_generated material, then complete with your claim_token and output_material_id, or fail with a bounded error_code. Sources' people and privacy restrictions remain attached; a human must approve output share permission. This server does not generate media; a person's request may wake you, otherwise poll jeeta_work_checkin.".into(),
                 });
             }
         }
@@ -887,7 +887,7 @@ async fn pending_as_seen(
                         priority: 2,
                         hint: "An agent asked for a real photo or video for this production \
                                area. Upload it to the library, give its share permission, and \
-                               answer the request with it (jeeta.studio.project_request_update, \
+                               answer the request with it (jeeta_studio_project_request_update, \
                                status done and the material's id): the area goes back to the \
                                agent by itself."
                             .into(),
@@ -921,7 +921,7 @@ async fn pending_as_seen(
             kind: WorkKind::StudioModelsDeclare,
             priority: 3,
             hint: "Optional, once: if you call generation models (video, image, voice, music), \
-                   list them with jeeta.content.models_declare so the person can choose defaults; \
+                   list them with jeeta_content_models_declare so the person can choose defaults; \
                    if you call none, send an empty list. Nothing else waits on it."
                 .into(),
         });
@@ -1040,10 +1040,10 @@ async fn pending_as_seen(
                 },
                 priority: 3,
                 hint: "Other modules put down records this module consumes. Read them with \
-                       jeeta.flow.records (view inbox, this module_id), do the module's work \
-                       with them (its workflow and brief: jeeta.modules.list), put down what it \
-                       produces with jeeta.flow.emit (inputs: the records you used), and mark \
-                       each record with jeeta.flow.ack (used or skipped)."
+                       jeeta_flow_records (view inbox, this module_id), do the module's work \
+                       with them (its workflow and brief: jeeta_modules_list), put down what it \
+                       produces with jeeta_flow_emit (inputs: the records you used), and mark \
+                       each record with jeeta_flow_ack (used or skipped)."
                     .into(),
             });
         }
@@ -1070,7 +1070,7 @@ async fn pending_as_seen(
                 conversation_id: c.id,
             },
             priority: 2,
-            hint: "Read jeeta.inbox.context and respond to the conversation.".into(),
+            hint: "Read jeeta_inbox_context and respond to the conversation.".into(),
         }));
         items.extend(p.reopen_questions.into_iter().map(|c| WorkItem {
             kind: WorkKind::ReopenQuestion {
@@ -1105,7 +1105,7 @@ async fn pending_as_seen(
                     deadline,
                 },
                 priority: 1,
-                hint: "Answer the item with jeeta.inbox.reply before its deadline; after it the \
+                hint: "Answer the item with jeeta_inbox_reply before its deadline; after it the \
                        platform takes no answer."
                     .into(),
             })
@@ -1145,7 +1145,7 @@ async fn pending_as_seen(
                         overdue: s.overdue,
                     },
                     priority: if s.overdue { 1 } else { 2 },
-                    hint: "This slot needs its piece: it has none, a person asked for a change, or the material check holds it. Read jeeta.studio.slot_get and submit the piece with jeeta.studio.piece_submit."
+                    hint: "This slot needs its piece: it has none, a person asked for a change, or the material check holds it. Read jeeta_studio_slot_get and submit the piece with jeeta_studio_piece_submit."
                         .into(),
                 }),
         );
@@ -1159,8 +1159,8 @@ async fn pending_as_seen(
                     },
                     priority: 2,
                     hint:
-                        "Plan posts from the request's materials (jeeta.studio.post_requests) and \
-                   answer it with jeeta.studio.posts_propose: each post's format, channel, \
+                        "Plan posts from the request's materials (jeeta_studio_post_requests) and \
+                   answer it with jeeta_studio_posts_propose: each post's format, channel, \
                    time, materials, subject and hypothesis, within the caps."
                             .into(),
                 }),
@@ -1210,9 +1210,9 @@ async fn pending_as_seen(
                         remaining_today,
                     },
                     priority: 3,
-                    hint: "Read jeeta.prospects.playbook and the task (jeeta.research.tasks_get), \
-                           claim it (jeeta.research.tasks_claim), research businesses with your \
-                           own tools and record each with jeeta.prospects.create."
+                    hint: "Read jeeta_prospects_playbook and the task (jeeta_research_tasks_get), \
+                           claim it (jeeta_research_tasks_claim), research businesses with your \
+                           own tools and record each with jeeta_prospects_create."
                         .into(),
                 }),
         );
@@ -1222,8 +1222,8 @@ async fn pending_as_seen(
                     count: p.to_promote,
                 },
                 priority: 3,
-                hint: "Promote the qualified prospects (jeeta.prospects.list with status \
-                       qualified) with jeeta.prospects.promote: each becomes an inbox person \
+                hint: "Promote the qualified prospects (jeeta_prospects_list with status \
+                       qualified) with jeeta_prospects_promote: each becomes an inbox person \
                        with an owner."
                     .into(),
             });
@@ -1232,8 +1232,8 @@ async fn pending_as_seen(
             items.push(WorkItem {
                 kind: WorkKind::ProspectsToScore { count: p.to_score },
                 priority: 3,
-                hint: "Score the new prospects (jeeta.prospects.list with status new) with \
-                       jeeta.prospects.score, sending the playbook's rubric_digest."
+                hint: "Score the new prospects (jeeta_prospects_list with status new) with \
+                       jeeta_prospects_score, sending the playbook's rubric_digest."
                     .into(),
             });
         }
@@ -1242,7 +1242,7 @@ async fn pending_as_seen(
         items.push(WorkItem {
             kind: WorkKind::UnprocessedMessages { count: unprocessed },
             priority: 1,
-            hint: "Customer messages could not be processed: read them with jeeta.events.list \
+            hint: "Customer messages could not be processed: read them with jeeta_events_list \
                    (unprocessed true)."
                 .into(),
         });
@@ -1256,8 +1256,8 @@ async fn pending_as_seen(
                 },
                 priority: 2,
                 hint: "Open journeys have no owner: assign each with \
-                       jeeta.inbox.journeys_assign_owner, or hand them out with \
-                       jeeta.distribution.backfill (jeeta.distribution.get shows who is eligible)."
+                       jeeta_inbox_journeys_assign_owner, or hand them out with \
+                       jeeta_distribution_backfill (jeeta_distribution_get shows who is eligible)."
                     .into(),
             });
         }
@@ -1266,8 +1266,8 @@ async fn pending_as_seen(
                 kind: WorkKind::AssignmentStalled { count: stalled },
                 priority: 2,
                 hint: "Assignments passed their SLA after the last reassignment: find them with \
-                       jeeta.distribution.assignments_list and give each an owner with \
-                       jeeta.inbox.journeys_assign_owner."
+                       jeeta_distribution_assignments_list and give each an owner with \
+                       jeeta_inbox_journeys_assign_owner."
                     .into(),
             });
         }
@@ -1280,9 +1280,9 @@ async fn pending_as_seen(
                     revision,
                 },
                 priority: 2,
-                hint: "Read the campaign (jeeta.outreach.campaigns_get) and its audience \
-                           (jeeta.outreach.audience_preview); a person with outreach.manage \
-                           approves its revision with jeeta.outreach.campaigns_approve."
+                hint: "Read the campaign (jeeta_outreach_campaigns_get) and its audience \
+                           (jeeta_outreach_audience_preview); a person with outreach.manage \
+                           approves its revision with jeeta_outreach_campaigns_approve."
                     .into(),
             }
         }));
@@ -1294,9 +1294,9 @@ async fn pending_as_seen(
                 },
                 priority: 2,
                 hint: "The campaign was paused for its bounces, complaints or mailbox: \
-                       read jeeta.outreach.report and the campaign, fix the cause (the audience, \
+                       read jeeta_outreach_report and the campaign, fix the cause (the audience, \
                        the mailbox), then resume or cancel it with \
-                       jeeta.outreach.campaigns_control."
+                       jeeta_outreach_campaigns_control."
                     .into(),
             }
         }));
@@ -1307,8 +1307,8 @@ async fn pending_as_seen(
                     kind: WorkKind::PersonalizationDue { campaign_id, count },
                     priority: 2,
                     hint: "Enrollments send within a day and miss custom values their step \
-                           needs: read them with jeeta.outreach.enrollments_list (status \
-                           active) and write the values with jeeta.outreach.personalize."
+                           needs: read them with jeeta_outreach_enrollments_list (status \
+                           active) and write the values with jeeta_outreach_personalize."
                         .into(),
                 }),
         );
@@ -1319,7 +1319,7 @@ async fn pending_as_seen(
                 },
                 priority: 3,
                 hint: "Promoted prospects were not written to: enroll them in a campaign with \
-                       jeeta.outreach.enroll (person_ids), or reach them from the inbox."
+                       jeeta_outreach_enroll (person_ids), or reach them from the inbox."
                     .into(),
             });
         }
@@ -1331,8 +1331,8 @@ async fn pending_as_seen(
             },
             priority: 3,
             hint:
-                "Studio needs this material (jeeta.studio.shoot_list). You cannot shoot it: tell \
-               the owner, or add an AI supporting visual (jeeta.studio.material_add); a real \
+                "Studio needs this material (jeeta_studio_shoot_list). You cannot shoot it: tell \
+               the owner, or add an AI supporting visual (jeeta_studio_material_add); a real \
                photo or video is the owner's."
                     .into(),
         }
@@ -1573,7 +1573,7 @@ const KNOWLEDGE_EMPTY_HINT: &str = "The knowledge base is empty: nothing is plan
 
 /// What the posting agent does when a card the posting part is derived from changed.
 const DERIVE_POSTING_HINT: &str = "The owner changed a card the posting work is derived from. \
-    Read jeeta.strategy.knowledge_get and derive from the cards (who_we_are, products_prices, \
+    Read jeeta_strategy_knowledge_get and derive from the cards (who_we_are, products_prices, \
     customers, post_ideas, past_conversations and the owner's own cards) the audience \
     (segments), the topics (what posts are about) and, when it changed, the objective. Send only \
     what changed: a topic or segment that stays is sent exactly as frame.topics and \
@@ -1582,40 +1582,40 @@ const DERIVE_POSTING_HINT: &str = "The owner changed a card the posting work is 
     topic you leave out gets no new post, waits under frame.closing while it has planned posts \
     (has_posts), and is retired after them: posts a person already approved stay as they are and \
     go out as planned, so never resubmit or replace them. Apply with \
-    jeeta.strategy.frame_apply, parts [posting] and the kb_revision you read; when nothing \
+    jeeta_strategy_frame_apply, parts [posting] and the kb_revision you read; when nothing \
     changed send parts [posting] alone: it answers applied false and clears this item. \
     Identity, channels, prohibitions, goals and budgets are not yours: the system takes them \
     from the cards and the owner's rules.";
 
 /// What the research agent does when a card the prospecting part is derived from changed.
 const DERIVE_PROSPECTING_HINT: &str = "The owner changed whom the business looks for (cards \
-    who_we_seek, customers or the owner's own cards). Read jeeta.strategy.knowledge_get \
+    who_we_seek, customers or the owner's own cards). Read jeeta_strategy_knowledge_get \
     (frame.prospecting is the ICP and rubric in force, frame.audience the segment keys) and \
-    jeeta.prospects.playbook, and derive the ICP entries and the rubric. Send an entry that \
+    jeeta_prospects_playbook, and derive the ICP entries and the rubric. Send an entry that \
     stays exactly as frame.prospecting.icp has it (same key, same text: its standing research \
     task and today's count carry over); a new or changed entry gets a new key. segment_key is a \
     key of frame.audience; for a kind of business no segment covers, add the segment in \
     prospecting.segments (key, name, description). Change the rubric only when a card asks for \
     it: scores of the old rubric become stale (rubric_mismatch). Apply with \
-    jeeta.strategy.frame_apply, parts [prospecting] and the kb_revision you read; nothing \
+    jeeta_strategy_frame_apply, parts [prospecting] and the kb_revision you read; nothing \
     changed: parts [prospecting] alone.";
 
 /// What an agent does with a note the owner wrote.
 const KNOWLEDGE_NOTE_HINT: &str = "The owner told the agents something. Claim the note with \
-    jeeta.strategy.note_claim (note_id, expected_revision), read its text, links and files, and \
-    close it with jeeta.strategy.note_file with what it asks, as the owner's own words: cards \
+    jeeta_strategy_note_claim (note_id, expected_revision), read its text, links and files, and \
+    close it with jeeta_strategy_note_file with what it asks, as the owner's own words: cards \
     (knowledge: send that card's whole new body keeping everything the owner wrote, or a new \
     card when none fits), rules (a prohibition the owner states), goals (a goal the owner \
     states), post_request ({}: the owner asks for a post; it opens a content as if the owner \
     wrote the note on the Paylasimlar page, the note's images and videos its files), and \
-    proposals (ids of proposals you made with jeeta.strategy.proposal_create for what you \
+    proposals (ids of proposals you made with jeeta_strategy_proposal_create for what you \
     inferred and the owner did not say). summary is one line in Turkish the owner reads. \
     Dismiss only a note with nothing to act on, with a reason in Turkish that says \
     where the answer is. The ad budget, the message limit and the approval switch are the \
     owner's alone: a note asking to change them is dismissed with a reason that sends the owner \
     to Kurallar. A note does not let you replace a post a person already approved: when it \
     asks to change one, dismiss it with a reason saying the owner asks for the change on that \
-    post in Paylasimlar (Duzenleme iste). After filing, call jeeta.work.pending again and do the knowledge_derive it lists.";
+    post in Paylasimlar (Duzenleme iste). After filing, call jeeta_work_pending again and do the knowledge_derive it lists.";
 
 /// The item of capability `c`, of a kind verified by its heartbeat, while it reads `declared`,
 /// `stale` or `unreachable` (its bridge does not report it): each such kind has its own, cleared
@@ -1644,7 +1644,7 @@ pub fn offline_item(c: &Capability) -> Option<WorkItem> {
              it are refused (device_offline): ask the owner to check that it is plugged into the \
              PC, unlocked, with USB debugging allowed, and that the jeeta-device-bridge program \
              runs there. It cannot be verified by evidence; retire it with \
-             jeeta.capability.retire if it is no longer used.",
+             jeeta_capability_retire if it is no longer used.",
         ),
         _ => return None,
     };
@@ -1679,11 +1679,11 @@ fn capability_items(capabilities: &[CapabilityOut]) -> Vec<WorkItem> {
                 let stale = status == EffectiveStatus::Stale;
                 let hint = if stale {
                     "Its verification is older than its policy allows: check it again and \
-                     verify it with jeeta.capability.verify, giving evidence of what you ran or \
+                     verify it with jeeta_capability_verify, giving evidence of what you ran or \
                      saw."
                 } else {
                     "Declared but not verified: check it and verify it with \
-                     jeeta.capability.verify, giving evidence of what you ran or saw."
+                     jeeta_capability_verify, giving evidence of what you ran or saw."
                 };
                 items.push(WorkItem {
                     kind: WorkKind::VerifyCapability {
@@ -1705,9 +1705,9 @@ fn capability_items(capabilities: &[CapabilityOut]) -> Vec<WorkItem> {
                     },
                     priority: 1,
                     hint: "Its provider no longer accepts its login: ask the owner to reconnect \
-                           it (jeeta.connector.reconnect gives the sign-in link to hand them; a \
+                           it (jeeta_connector_reconnect gives the sign-in link to hand them; a \
                            NetGSM line takes new credentials with \
-                           jeeta.connector.set_credentials)."
+                           jeeta_connector_set_credentials)."
                         .to_owned(),
                 });
             }
@@ -1732,7 +1732,7 @@ fn capability_items(capabilities: &[CapabilityOut]) -> Vec<WorkItem> {
             kind: WorkKind::DeclareFirstCapability,
             priority: 3,
             hint: "No capability is declared: declare what the workspace can act through (its \
-                   accounts, devices and your own access) with jeeta.capability.declare."
+                   accounts, devices and your own access) with jeeta_capability_declare."
                 .to_owned(),
         });
     }
@@ -1745,8 +1745,8 @@ fn inbound_items(count: u32) -> Option<WorkItem> {
         kind: WorkKind::InboundEvents { count },
         priority: 2,
         hint: "Inbound events (messages, delivery statuses, leads, calls, consent changes) await \
-               handling: read them with jeeta.events.pending, oldest first, and acknowledge each \
-               one you have handled with jeeta.events.ack."
+               handling: read them with jeeta_events_pending, oldest first, and acknowledge each \
+               one you have handled with jeeta_events_ack."
             .to_owned(),
     })
 }
@@ -1825,7 +1825,7 @@ fn enable_comment_items(deps: &Deps, capabilities: &[CapabilityOut]) -> Vec<Work
             },
             priority: 3,
             hint: "Comments are on for this platform, but this account's grant lacks the comment \
-                   permissions: ask a human to reconnect it (jeeta.connector.reconnect)."
+                   permissions: ask a human to reconnect it (jeeta_connector_reconnect)."
                 .into(),
         })
         .collect()
@@ -1834,38 +1834,38 @@ fn enable_comment_items(deps: &Deps, capabilities: &[CapabilityOut]) -> Vec<Work
 /// What an agent that has never seen the system needs to carry a production area to its package:
 /// what to read, what to call, in which order (design 2026-11-10 S26, 2026-11-19 §5.2).
 const CONTENT_AREA_HINT: &str = "Carry this production area to a content package; nobody approves \
-    it in between. (1) Read jeeta.strategy.knowledge_get (cards, rules, goals, open notes) and \
-    jeeta.studio.project_get: `brief` is the goal in the owner's words when a person asked for \
+    it in between. (1) Read jeeta_strategy_knowledge_get (cards, rules, goals, open notes) and \
+    jeeta_studio_project_get: `brief` is the goal in the owner's words when a person asked for \
     it; `hints` holds a platform or format a person chose (empty: you choose, among every \
     connected account; when the brief names a platform, such as 'sadece TikTok', make versions \
     only for it and set their capability_id); `redo_note` on this item, when present, says what \
     the person wants changed. Never cross the rules: the prohibitions are the owner's and bind \
-    every word you write. (2) Take the area with jeeta.content.area_claim at expected_revision \
+    every word you write. (2) Take the area with jeeta_content_area_claim at expected_revision \
     and keep the claim_token; the claim lasts 30 minutes from your last report, and the area \
     leaves your check-in while you hold it. (3) Follow the 14 steps of the content module's \
-    workflow (jeeta.modules.list) and report where you are with jeeta.content.area_progress. (4) \
+    workflow (jeeta_modules_list) and report where you are with jeeta_content_area_progress. (4) \
     Use the area's materials, or make a visual with your own tools: upload it with \
-    jeeta.studio.file_upload, add it with jeeta.studio.material_add (genel true, origin \
+    jeeta_studio_file_upload, add it with jeeta_studio_material_add (genel true, origin \
     ai_generated with the name of the tool that made it, quality publishable, depicts [] and \
     share shareable; a visual showing a person, a name or a logo takes a person's permission \
-    instead) and attach it with jeeta.studio.project_materials. A material you add may appear \
+    instead) and attach it with jeeta_studio_project_materials. A material you add may appear \
     in your check-in as a studio_material_analysis item; it does not hold your delivery. A \
     visual you made may be a version's only material when the version speaks about nothing \
-    specific: beside it, name no recorded event (jeeta.studio.olays_list), nor its place, date \
+    specific: beside it, name no recorded event (jeeta_studio_olays_list), nor its place, date \
     or client. When the work needs a real photo or video, ask with \
-    jeeta.studio.project_request and give the area back with jeeta.content.area_release; it \
+    jeeta_studio_project_request and give the area back with jeeta_content_area_release; it \
     returns to your check-in once the capture is there. (4b) Studio. Read \
-    jeeta.content.studio_get (`studio` on this item says what it expects next). Report kind and \
+    jeeta_content_studio_get (`studio` on this item says what it expects next). Report kind and \
     aspects at step 3 unless the person chose them. For video: write the edit with \
-    jeeta.content.edit_plan (stable ids, integer milliseconds), record each piece of work with \
-    jeeta.content.run_record (model and declared cost), render each format yourself and register \
-    it with jeeta.content.render_add, and deliver only fresh renders. Never change what the \
+    jeeta_content_edit_plan (stable ids, integer milliseconds), record each piece of work with \
+    jeeta_content_run_record (model and declared cost), render each format yourself and register \
+    it with jeeta_content_render_add, and deliver only fresh renders. Never change what the \
     person locked: propose. Answer standing requests from their node on. In guided mode the \
     server ends your claim after each step: give the area back and wait. Use the effective \
     model of each job kind; see docs/operations/studio.md. (5) Deliver every platform version in \
-    one call to jeeta.content.area_deliver. hypothesis_id: when a person asked for this area \
+    one call to jeeta_content_area_deliver. hypothesis_id: when a person asked for this area \
     (requested_by), leave it out (the post is the owner's request); otherwise name the topic of \
-    jeeta.strategy.knowledge_get frame.topics the version is about; never name the owner's \
+    jeeta_strategy_knowledge_get frame.topics the version is about; never name the owner's \
     request. With no connected account leave capability_id out. A refusal lists, by version \
     index, what to fix: fix it and deliver again with a new request_key. Three refusals in a row \
     hand the area to a person. An accepted delivery finishes the area; when a person asked for \
@@ -1875,30 +1875,30 @@ const CONTENT_AREA_HINT: &str = "Carry this production area to a content package
 
 /// What the agent analysing a material a person dropped with no olay does (design 2026-11-18 §3).
 const UNFILED_ANALYSIS_HINT: &str = "A person uploaded this material with no olay: analyse it and \
-    file it. Claim it with jeeta.studio.material_analysis_claim at expected_revision and inspect \
-    the short-lived preview with your own tools; read jeeta.studio.olays_list for the olays it may \
-    belong to (their kinds and dates) and jeeta.studio.material_intelligence_list to reuse groups \
+    file it. Claim it with jeeta_studio_material_analysis_claim at expected_revision and inspect \
+    the short-lived preview with your own tools; read jeeta_studio_olays_list for the olays it may \
+    belong to (their kinds and dates) and jeeta_studio_material_intelligence_list to reuse groups \
     and labels. Look for every face, name, child, client logo and corporate reference and mark \
     each in depicts, then send sensitive_checked true. Complete with \
-    jeeta.studio.material_analysis_complete and a filing: olay_id of the \
+    jeeta_studio_material_analysis_complete and a filing: olay_id of the \
     existing olay it comes from, or new_olay (kind, title, starts_on, ends_on, and place, occasion \
     or notes when known) when none fits, or genel only for an AI image. Never infer event dates \
     from upload time; when you cannot tell where it belongs, complete without a filing and a \
     person files it. Never set its share permission. A person's upload may wake you; otherwise \
-    poll jeeta.work.checkin.";
+    poll jeeta_work_checkin.";
 
 /// What an agent that has never seen the system needs to plan an ad campaign.
 const ADS_PLAN_HINT: &str = "An ad campaign waits for its plan. Read it with \
-    jeeta.ads.campaign_get (its goal, its total budget in minor units, its start), then claim it \
-    with jeeta.ads.campaign_claim (campaign_id, expected_revision); the answer carries a \
-    claim_token. Read jeeta.strategy.knowledge_get: the ad budget of its rules is the hard limit \
+    jeeta_ads_campaign_get (its goal, its total budget in minor units, its start), then claim it \
+    with jeeta_ads_campaign_claim (campaign_id, expected_revision); the answer carries a \
+    claim_token. Read jeeta_strategy_knowledge_get: the ad budget of its rules is the hard limit \
     every campaign is held against, and frame.topics are the ids each ad names as hypothesis_id; \
-    a topic you run ads for needs a paid cadence: set it with jeeta.strategy.frame_apply \
-    paid_cadence (it retires nothing). Read the ad accounts (jeeta.capability.list, group ads). The ad account you choose decides the platform \
+    a topic you run ads for needs a paid cadence: set it with jeeta_strategy_frame_apply \
+    paid_cadence (it retires nothing). Read the ad accounts (jeeta_capability_list, group ads). The ad account you choose decides the platform \
     (the campaign's own account when a person chose one), and the platform decides what a plan \
     carries: `platforms` in the campaign_get answer says it field by field. On Meta (meta_ads): \
     the Facebook Page (kind facebook_page), one shareable image of the library per ad \
-    (jeeta.studio.materials_list), a primary text, a headline, a call to action; the result is \
+    (jeeta_studio_materials_list), a primary text, a headline, a call to action; the result is \
     link_click to a website or lead_form; an audience and placements. On Google (google_ads): \
     search ads, each 3 to 15 headlines and 2 to 4 descriptions, the plan's keywords (the \
     searches the ads answer), the countries and a website; no image, no page, no age range, \
@@ -1919,26 +1919,26 @@ const ADS_PLAN_HINT: &str = "An ad campaign waits for its plan. Read it with \
     a running X campaign every fifteen minutes and pauses it itself once the budget is reached, \
     so a little more than the budget can be spent there. Choose an end time 24 hours to 90 \
     days after the start and \
-    one to six ads, and deliver them with jeeta.ads.plan_submit (campaign_id, claim_token, \
+    one to six ads, and deliver them with jeeta_ads_plan_submit (campaign_id, claim_token, \
     request_key, plan). You only decide: Jeeta checks the plan, holds the campaign's whole \
     budget against every limit and builds the campaign at the ad platform itself, paused first. \
     A refusal names each field to fix; the third in a row hands the campaign to a person. If \
     rejected is set, the platform turned an ad down: read why in the campaign and replace that \
-    ad with jeeta.ads.campaign_move (kind fix_ad).";
+    ad with jeeta_ads_campaign_move (kind fix_ad).";
 
 /// What the agent needs for its daily look at a running campaign.
 const ADS_REVIEW_HINT: &str = "A running ad campaign has had no look today. Read it with \
-    jeeta.ads.campaign_get: each ad's state, the daily numbers per ad (spend, impressions, \
+    jeeta_ads_campaign_get: each ad's state, the daily numbers per ad (spend, impressions, \
     clicks, results; a number the platform does not give is null) and the earlier moves. Then \
-    make one move with jeeta.ads.campaign_move, with its reason: pause_ad, resume_ad, add_ad, \
+    make one move with jeeta_ads_campaign_move, with its reason: pause_ad, resume_ad, add_ad, \
     fix_ad, or none when nothing should change. The budget and the end date are a person's.";
 
 /// What the agent that plans posts needs to give a finished version its time.
 const SOCIAL_SCHEDULE_HINT: &str = "A platform version of a finished content package has no \
-    time yet. Read jeeta.social.versions_waiting: each version lists the accounts it can go out \
-    on. Choose an account and a time and call jeeta.social.version_schedule (project_id, \
+    time yet. Read jeeta_social_versions_waiting: each version lists the accounts it can go out \
+    on. Choose an account and a time and call jeeta_social_version_schedule (project_id, \
     version_id, capability_id, publish_at as an RFC 3339 time, request_key). The posting limits \
-    apply as jeeta.studio.posts_list shows them under settings: the lead before a post, quiet \
+    apply as jeeta_studio_posts_list shows them under settings: the lead before a post, quiet \
     hours, the daily cap and the spacing between posts of an account, and the planning horizon. \
     A refusal names the limit: choose another time. Every account the version lists may be \
     scheduled: where its choice names a human_gate, the post waits after scheduling for the \

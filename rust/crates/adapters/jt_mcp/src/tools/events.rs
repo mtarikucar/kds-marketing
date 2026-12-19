@@ -1,4 +1,4 @@
-//! `jeeta.events.pending`, `jeeta.events.ack` and `jeeta.events.list`: what the workspace's
+//! `jeeta_events_pending`, `jeeta_events_ack` and `jeeta_events_list`: what the workspace's
 //! connections brought in (messages, delivery statuses, leads, calls, consent changes), for the
 //! agent to read and acknowledge until later milestones turn events into conversations and
 //! measurements.
@@ -31,7 +31,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           provider's item, with occurred_at when known), received_at and \
                           processed_at. Returns {events, next}: when next is not null, pass its \
                           after_at and after_id for the following page. Acknowledge each event \
-                          you have handled with jeeta.events.ack. [risk: READ]",
+                          you have handled with jeeta_events_ack. [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<PendingArgs>,
             run: pending,
@@ -39,7 +39,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "events.ack",
             description: "Acknowledge inbound events you have handled: ids lists 1 to 200 event \
-                          ids from jeeta.events.pending. They are marked processed and leave the \
+                          ids from jeeta_events_pending. They are marked processed and leave the \
                           pending list; one already acknowledged keeps its time and is not \
                           counted again. All or nothing: an id that is not one of the \
                           workspace's events is NOT_FOUND and nothing is marked. Returns \
@@ -65,7 +65,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
     ]
 }
 
-/// The schema of `jeeta.events.pending`; the arguments are read as the panel's query is
+/// The schema of `jeeta_events_pending`; the arguments are read as the panel's query is
 /// ([`Pending`]).
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -83,7 +83,7 @@ struct PendingArgs {
     after_id: Option<Uuid>,
 }
 
-/// The schema of `jeeta.events.list`; the arguments are read as [`List`].
+/// The schema of `jeeta_events_list`; the arguments are read as [`List`].
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
@@ -112,12 +112,12 @@ struct ListArgs {
     unprocessed: Option<bool>,
 }
 
-/// The schema of `jeeta.events.ack`; the arguments are read as [`Ack`].
+/// The schema of `jeeta_events_ack`; the arguments are read as [`Ack`].
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
 struct AckArgs {
-    /// The ids of the events handled, from jeeta.events.pending.
+    /// The ids of the events handled, from jeeta_events_pending.
     #[schemars(length(min = 1, max = MAX_ACK_IDS))]
     ids: Vec<Uuid>,
 }

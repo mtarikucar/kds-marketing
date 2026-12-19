@@ -1,7 +1,7 @@
-//! `jeeta.research.*`: research tasks (spec `2026-10-30-leads-pool-outreach-design.md` §3.7,
+//! `jeeta_research_*`: research tasks (spec `2026-10-30-leads-pool-outreach-design.md` §3.7,
 //! §7.1), the briefs agents fill the prospect pool from with their own tools. Jeeta never
 //! researches: a task says what to look for, and the agent records what it finds with
-//! `jeeta.prospects.create`.
+//! `jeeta_prospects_create`.
 
 use jt_app::ctx::Ctx;
 use jt_app::error::AppError;

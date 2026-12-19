@@ -29,7 +29,7 @@ const TWINS: &[(&str, Risk, &[&str])] = &[
 fn tools() -> BTreeMap<&'static str, jt_mcp::ToolSpec> {
     jt_mcp::registry()
         .into_iter()
-        .filter(|t| t.name.starts_with("jeeta.studio."))
+        .filter(|t| t.name.starts_with("jeeta_studio_"))
         .map(|t| (t.name, t))
         .collect()
 }
@@ -38,7 +38,7 @@ fn tools() -> BTreeMap<&'static str, jt_mcp::ToolSpec> {
 async fn posting_tools_are_gated_twins_and_the_policy_has_no_tool() {
     let tools = tools();
     for (action, risk, required) in TWINS {
-        let name = format!("jeeta.studio.{action}");
+        let name = format!("jeeta_studio_{action}");
         let tool = &tools[name.as_str()];
         assert_eq!(tool.use_case, format!("studio.{action}"), "{name}");
         assert_eq!(tool.permissions, &[Permission::SocialWork], "{name}");
@@ -66,9 +66,9 @@ async fn posting_tools_are_gated_twins_and_the_policy_has_no_tool() {
     }
     let row = jt_app::catalog::find("studio.posting_policy_set").unwrap();
     assert!(row.panel_only && row.mcp_tool.is_none());
-    assert!(!tools.contains_key("jeeta.studio.posting_policy_set"));
+    assert!(!tools.contains_key("jeeta_studio_posting_policy_set"));
     // A package's schema names the formats and needs each post's essentials.
-    let propose = tools["jeeta.studio.posts_propose"].input_schema.as_value();
+    let propose = tools["jeeta_studio_posts_propose"].input_schema.as_value();
     let post = &propose["properties"]["posts"]["items"];
     assert_eq!(
         post["properties"]["format"]["enum"],
@@ -88,10 +88,10 @@ async fn posting_tools_are_gated_twins_and_the_policy_has_no_tool() {
     for word in [
         "package_refused",
         "preparation start",
-        "jeeta.studio.piece_submit",
+        "jeeta_studio_piece_submit",
     ] {
         assert!(
-            tools["jeeta.studio.posts_propose"]
+            tools["jeeta_studio_posts_propose"]
                 .description
                 .contains(word),
             "{word}"
@@ -145,7 +145,7 @@ async fn an_agent_answers_a_request_and_reads_its_posts_and_the_week() {
         let tool = &tools[name];
         (tool.run)(&deps, &agent, args)
     };
-    let requests = run("jeeta.studio.post_requests", json!({})).await.unwrap();
+    let requests = run("jeeta_studio_post_requests", json!({})).await.unwrap();
     let request = &requests["requests"][0];
     assert_eq!(request["trigger"], "olay");
     let material = request["material_ids"][0].clone();
@@ -158,7 +158,7 @@ async fn an_agent_answers_a_request_and_reads_its_posts_and_the_week() {
     let mut carousel = post("2026-10-25T07:00:00Z");
     carousel["format"] = json!("carousel");
     let e = run(
-        "jeeta.studio.posts_propose",
+        "jeeta_studio_posts_propose",
         json!({"request_id":request["id"],"request_key":"refused",
             "posts":[post("2026-10-24T07:00:00Z"), carousel]}),
     )
@@ -170,7 +170,7 @@ async fn an_agent_answers_a_request_and_reads_its_posts_and_the_week() {
         json!([{"index":1,"reason":"format_unsupported"}])
     );
     let out = run(
-        "jeeta.studio.posts_propose",
+        "jeeta_studio_posts_propose",
         json!({"request_id":request["id"],"request_key":"package",
             "posts":[post("2026-10-24T07:00:00Z")]}),
     )
@@ -183,22 +183,22 @@ async fn an_agent_answers_a_request_and_reads_its_posts_and_the_week() {
     );
     assert_eq!(out["posts"][0]["slot"]["state"], "planned");
     let slot = out["posts"][0]["slot"]["id"].clone();
-    let posts = run("jeeta.studio.posts_list", json!({})).await.unwrap();
+    let posts = run("jeeta_studio_posts_list", json!({})).await.unwrap();
     assert_eq!(posts["posts"][0]["slot"]["id"], slot);
     assert_eq!(posts["posts"][0]["pending"], false);
     assert_eq!(posts["settings"]["tz"], "Europe/Istanbul");
-    let week = run("jeeta.studio.weekly_summary", json!({"week":"2026-10-19"}))
+    let week = run("jeeta_studio_weekly_summary", json!({"week":"2026-10-19"}))
         .await
         .unwrap();
     assert_eq!(week["planned"][0]["slot_id"], slot);
     assert_eq!(week["cancelled"][0]["reason"], "replanned");
     // Unknown arguments and an empty package are refused.
-    let e = run("jeeta.studio.posts_list", json!({"x":1}))
+    let e = run("jeeta_studio_posts_list", json!({"x":1}))
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Validation);
     let e = run(
-        "jeeta.studio.posts_propose",
+        "jeeta_studio_posts_propose",
         json!({"request_id":request["id"],"request_key":"empty","posts":[]}),
     )
     .await

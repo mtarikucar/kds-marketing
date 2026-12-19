@@ -15,7 +15,7 @@ use crate::error::{AppError, ErrorCode};
 use crate::ports::outreach::{EnrollmentQuery, EnrollmentRow};
 use crate::usecases::Deps;
 
-/// `jeeta.outreach.enrollments_list`'s input: a page of the campaign's enrollments by id, of one
+/// `jeeta_outreach_enrollments_list`'s input: a page of the campaign's enrollments by id, of one
 /// status or all.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -37,7 +37,7 @@ pub struct EnrollmentListOut {
     pub next: Option<EnrollmentId>,
 }
 
-/// `jeeta.outreach.enrollments_list`. Needs `outreach.work`.
+/// `jeeta_outreach_enrollments_list`. Needs `outreach.work`.
 pub async fn enrollments_list(
     deps: &Deps,
     ctx: &Ctx,
@@ -68,12 +68,12 @@ pub async fn enrollments_list(
     })
 }
 
-/// `jeeta.outreach.enrollments_stop`'s input: nothing (the stop reason is `manual`).
+/// `jeeta_outreach_enrollments_stop`'s input: nothing (the stop reason is `manual`).
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StopInput {}
 
-/// `jeeta.outreach.enrollments_stop`: stops an active enrollment (`manual`, ledger
+/// `jeeta_outreach_enrollments_stop`: stops an active enrollment (`manual`, ledger
 /// `outreach.enrollment_stopped`) and answers it. One that is not active is `CONFLICT
 /// {reason: not_active, status}`; one that is not the workspace's `NOT_FOUND`. Needs
 /// `outreach.work`.

@@ -757,6 +757,36 @@ impl PlatformRepos for PgPlatformRepos {
         mcp_oauth::request_delete(&mut self.tx, id).await
     }
 
+    async fn oauth_client_insert(
+        &mut self,
+        row: jt_app::ports::mcp_oauth::OAuthClientRow,
+    ) -> Result<(), AppError> {
+        mcp_oauth::client_insert(&mut self.tx, row).await
+    }
+
+    async fn oauth_client_find(
+        &mut self,
+        client_id: &str,
+    ) -> Result<Option<jt_app::ports::mcp_oauth::OAuthClientRow>, AppError> {
+        mcp_oauth::client_find(&mut self.tx, client_id).await
+    }
+
+    async fn oauth_client_touch(
+        &mut self,
+        client_id: &str,
+        now: OffsetDateTime,
+    ) -> Result<(), AppError> {
+        mcp_oauth::client_touch(&mut self.tx, client_id, now).await
+    }
+
+    async fn oauth_clients_purge(
+        &mut self,
+        unused_before: OffsetDateTime,
+        idle_before: OffsetDateTime,
+    ) -> Result<u64, AppError> {
+        mcp_oauth::clients_purge(&mut self.tx, unused_before, idle_before).await
+    }
+
     async fn oauth_code_find_by_hash(
         &mut self,
         code_hash: &str,

@@ -65,7 +65,7 @@ async fn studio_schema_exact_table_delta() {
     // links (0068_password_resets) and the module graph's records and receipts
     // (0069_flow_records) and the email verifications (0070_email_verifications) and the device
     // bridge pairings (0073_device_pairings) and the agents' upload links
-    // (0075_studio_upload_links), less the
+    // (0075_studio_upload_links) and the registered MCP clients (0076_mcp_oauth_clients), less the
     // three commission tables of 0008 that
     // 0033_drop_commissions drops.
     assert_eq!(
@@ -99,6 +99,7 @@ async fn studio_schema_exact_table_delta() {
             + 4
             + 1
             + 2
+            + 1
             + 1
             + 1
             + 1

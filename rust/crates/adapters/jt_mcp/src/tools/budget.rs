@@ -1,5 +1,5 @@
-//! `jeeta.budget.items_list`, `jeeta.budget.items_create`, `jeeta.budget.items_update`,
-//! `jeeta.budget.items_retire`, `jeeta.budget.spend_record` and `jeeta.budget.spend_list`: the
+//! `jeeta_budget_items_list`, `jeeta_budget_items_create`, `jeeta_budget_items_update`,
+//! `jeeta_budget_items_retire`, `jeeta_budget_spend_record` and `jeeta_budget_spend_list`: the
 //! workspace's own money and caps, never the system's credit.
 //!
 //! Creating, editing and retiring an item need `budget.manage`; reading and recording spend need
@@ -41,7 +41,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           unit (minor units of a currency, so 100000 is 1000.00 TRY) and a \
                           period (daily, weekly, monthly or total). The general ad budget may \
                           not exceed the ad budget of the owner's rules (Kurallar, \
-                          jeeta.strategy.knowledge_get rules.ad_cap): above it is refused \
+                          jeeta_strategy_knowledge_get rules.ad_cap): above it is refused \
                           (above_rules_cap). You may lower it; only the owner raises the \
                           ceiling, in Kurallar. Returns the item. [risk: WRITE]",
             permissions: &[Permission::BudgetManage],
@@ -56,7 +56,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           spent in the period is allowed: the spend stays recorded and the item \
                           reads over its cap. A retired item is not edited. The general ad \
                           budget may not exceed the ad budget of the owner's rules (Kurallar, \
-                          jeeta.strategy.knowledge_get rules.ad_cap): above it is refused \
+                          jeeta_strategy_knowledge_get rules.ad_cap): above it is refused \
                           (above_rules_cap). You may lower it; only the owner raises the \
                           ceiling, in Kurallar. Returns the item with what was spent and what \
                           remains in its period. [risk: WRITE]",
@@ -183,7 +183,7 @@ struct ItemCreateArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ItemUpdateArgs {
-    /// The budget item id, from jeeta.budget.items_list.
+    /// The budget item id, from jeeta_budget_items_list.
     budget_item_id: Uuid,
     /// The new name, 1 to 64 characters.
     #[serde(default)]
@@ -208,7 +208,7 @@ struct ItemUpdateArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ItemRetireArgs {
-    /// The budget item id, from jeeta.budget.items_list.
+    /// The budget item id, from jeeta_budget_items_list.
     budget_item_id: Uuid,
     /// Must be true: retiring is final.
     #[serde(default)]
@@ -219,7 +219,7 @@ struct ItemRetireArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SpendRecordArgs {
-    /// The budget item id, from jeeta.budget.items_list.
+    /// The budget item id, from jeeta_budget_items_list.
     budget_item_id: Uuid,
     /// How much, in the item's unit; positive.
     #[schemars(range(min = 1))]
@@ -233,7 +233,7 @@ struct SpendRecordArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SpendListArgs {
-    /// The budget item id, from jeeta.budget.items_list.
+    /// The budget item id, from jeeta_budget_items_list.
     budget_item_id: Uuid,
     /// At most this many entries: 1 to 500, default 50.
     #[schemars(range(min = 1, max = 500))]

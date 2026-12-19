@@ -1,5 +1,5 @@
-//! `jeeta.agent.whoami` (`agents.whoami`), `jeeta.agent.seat` (`agents.seat`) and
-//! `jeeta.agents.list` (`agents.list`).
+//! `jeeta_agent_whoami` (`agents.whoami`), `jeeta_agent_seat` (`agents.seat`) and
+//! `jeeta_agents_list` (`agents.list`).
 
 use jt_app::ctx::Ctx;
 use jt_app::usecases::{Deps, agents, seats};
@@ -30,9 +30,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           brief (the person's words for whoever works it)}, steps (the job, in \
                           order), sources (what is attached to the module: use these and no \
                           other for it), inputs [{kind, waiting, from}] (records other modules \
-                          pass in: jeeta.flow.records view inbox), outputs [{kind, to}] (where \
+                          pass in: jeeta_flow_records view inbox), outputs [{kind, to}] (where \
                           your output goes), tools (the Jeeta tools of this module), work (what \
-                          waits for this module now, as jeeta.work.pending lists it)}], \
+                          waits for this module now, as jeeta_work_pending lists it)}], \
                           modules (for an agent seated nowhere: the installed modules), \
                           shared_tools, how}. [risk: READ]",
             permissions: &[Permission::WorkspaceRead],

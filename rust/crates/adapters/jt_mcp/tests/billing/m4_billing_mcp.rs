@@ -147,7 +147,7 @@ async fn http_mcp_payment_effect_parity_without_code() {
     let read_session = mcp_session(&p.app, &read_key).await;
     let status = body_json(p.get("/api/billing", &cookie).await).await;
     let mut input = json!({"reference":status["payment_reference"],"amount_minor":17,"paid_at":"2026-01-01T00:00:00Z","request_key":"agent-first"});
-    let name = "jeeta.billing.report_payment";
+    let name = "jeeta_billing_report_payment";
     let denied = tool_result(&p.app, &read_key, &read_session, name, input.clone()).await;
     assert_eq!(denied["isError"], true);
     assert!(denied.to_string().contains("FORBIDDEN"));
@@ -260,7 +260,7 @@ fn billing_surface_schema_and_exact_exemptions() {
     let tools = jt_mcp::registry();
     let tool = tools
         .iter()
-        .find(|t| t.name == "jeeta.billing.report_payment")
+        .find(|t| t.name == "jeeta_billing_report_payment")
         .unwrap();
     assert_eq!(tool.permissions, &[jt_tenancy::Permission::TeamManage]);
     let schema = tool.input_schema.as_value();
@@ -317,7 +317,7 @@ async fn code_never_returned_to_agent() {
         &p.app,
         &key,
         &session,
-        "jeeta.billing.report_payment",
+        "jeeta_billing_report_payment",
         input.clone(),
     )
     .await;
@@ -335,9 +335,9 @@ async fn code_never_returned_to_agent() {
     let listed = sse_message(send(&p.app, mcp(&key, Some(&session), &listing)).await, 900).await;
     let tools = listed["result"]["tools"].as_array().unwrap();
     assert_eq!(tools.len(), 278);
-    assert!(!listed.to_string().contains("jeeta.billing.activate"));
+    assert!(!listed.to_string().contains("jeeta_billing_activate"));
     assert!(!listed.to_string().contains(&delivered.code));
-    let call = json!({"jsonrpc":"2.0","id":901,"method":"tools/call","params":{"name":"jeeta.billing.activate","arguments":{"code":delivered.code}}});
+    let call = json!({"jsonrpc":"2.0","id":901,"method":"tools/call","params":{"name":"jeeta_billing_activate","arguments":{"code":delivered.code}}});
     let refused = sse_message(send(&p.app, mcp(&key, Some(&session), &call)).await, 901).await;
     assert!(refused["error"].is_object() || refused["result"]["isError"] == true);
     assert!(!refused.to_string().contains(&delivered.code));
@@ -345,7 +345,7 @@ async fn code_never_returned_to_agent() {
         &p.app,
         &key,
         &session,
-        "jeeta.billing.report_payment",
+        "jeeta_billing_report_payment",
         input,
     )
     .await;
@@ -382,7 +382,7 @@ async fn code_never_returned_to_agent() {
         .status(),
         StatusCode::OK
     );
-    let ledger = call_tool(&p.app, &key, &session, "jeeta.ledger.list", json!({})).await;
+    let ledger = call_tool(&p.app, &key, &session, "jeeta_ledger_list", json!({})).await;
     assert!(!ledger.to_string().contains(&delivered.code));
     assert!(
         !ledger

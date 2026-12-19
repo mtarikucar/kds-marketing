@@ -22,7 +22,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "modules.install",
-            description: "Install an existing or bounded custom declarative blueprint. A custom blueprint may declare consumes and produces (record kinds: knowledge, trend, idea, olay, material, content_package, post, result, engagement, lead, person, sale, design, learning, brief): the module graph then connects it to every installed module that produces what it consumes or consumes what it produces (jeeta.flow.graph). Does not execute code or grant permissions. [risk: WRITE]",
+            description: "Install an existing or bounded custom declarative blueprint. A custom blueprint may declare consumes and produces (record kinds: knowledge, trend, idea, olay, material, content_package, post, result, engagement, lead, person, sale, design, learning, brief): the module graph then connects it to every installed module that produces what it consumes or consumes what it produces (jeeta_flow_graph). Does not execute code or grant permissions. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<InstallArgs>,
             run: install,
@@ -60,14 +60,14 @@ struct BlueprintArgs {
     workflow: Vec<String>,
     #[serde(default)]
     builtin: bool,
-    /// Record kinds the module takes in (see jeeta.flow.graph's kinds).
+    /// Record kinds the module takes in (see jeeta_flow_graph's kinds).
     #[serde(default)]
     consumes: Vec<String>,
     /// Record kinds the module puts out.
     #[serde(default)]
     produces: Vec<String>,
     /// The format of each kind it brings that is not one of Jeeta's (Jeeta's own have theirs, see
-    /// jeeta.flow.graph's kinds[].fields): the fields a record of it carries. Records that do not
+    /// jeeta_flow_graph's kinds[].fields): the fields a record of it carries. Records that do not
     /// fit are refused; a kind with no format is free.
     #[serde(default)]
     formats: Vec<FormatArgs>,

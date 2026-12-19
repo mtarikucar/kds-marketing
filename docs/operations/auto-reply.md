@@ -429,7 +429,7 @@ a call whose outcome is unknown.
 passes through an AI agent's conversation: put the token in a root-only file first
 (`install -m 600 /dev/null /root/shop-token`, then paste it with an editor), and let the shell
 read it. The first call takes an API key with `capabilities.manage`, through the MCP tool
-`jeeta.connector.set_credentials` on `/mcp` (the panel's `/api` accepts only a signed-in panel
+`jeeta_connector_set_credentials` on `/mcp` (the panel's `/api` accepts only a signed-in panel
 session, not a key); the second is a person's act and takes a signed-in owner's session (an API
 key or an MCP connection is refused, `403 person_only`). Invented example values:
 
@@ -446,7 +446,7 @@ SESSION=$(curl -s -D - -o /dev/null -X POST http://127.0.0.1:8080/mcp "${MCP[@]}
 curl -s -X POST http://127.0.0.1:8080/mcp "${MCP[@]}" -H "Mcp-Session-Id: $SESSION" \
   -d @- <<JSON
 {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
- "params": {"name": "jeeta.connector.set_credentials", "arguments": {
+ "params": {"name": "jeeta_connector_set_credentials", "arguments": {
    "kind_key": "shop_mcp", "name": "shop.example.com",
    "credential": {"kind": "mcp_bearer", "endpoint": "https://shop.example.com/api/mcp", "token": "$TOKEN"}}}}
 JSON
@@ -477,8 +477,8 @@ curl -s -b /root/jar -X PUT http://127.0.0.1:8080/api/connectors/$CAPABILITY_ID/
 rm /root/jar
 ```
 
-The MCP twin of the first call is `jeeta.connector.set_credentials` (never pass the token through
-it); `jeeta.connector.set_shop_order` exists but refuses an agent, like the route under an API key.
+The MCP twin of the first call is `jeeta_connector_set_credentials` (never pass the token through
+it); `jeeta_connector_set_shop_order` exists but refuses an agent, like the route under an API key.
 Template rules: a JSON string that is exactly `"{{var}}"` becomes the value (`amount` a number of
 whole units, `amount_minor` an integer, the rest strings), `"{{var?}}"` drops its key when empty,
 and nothing is interpolated inside a longer string. The variables are `ref` (the order's id,

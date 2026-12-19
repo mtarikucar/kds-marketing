@@ -250,8 +250,9 @@ async fn studio_exact_catalog_and_gate_set() {
     // 0067_designs, and the password reset links of 0068_password_resets, and the module graph's
     // shared records and their receipts of 0069_flow_records, and the email verifications of
     // 0070_email_verifications, and the device bridge pairings of 0073_device_pairings, and the
-    // agents' upload links of 0075_studio_upload_links.
-    assert_eq!(all_tables.len(), 138);
+    // agents' upload links of 0075_studio_upload_links, and the registered MCP clients of
+    // 0076_mcp_oauth_clients.
+    assert_eq!(all_tables.len(), 139);
 
     // All 34 Studio tables are tenant-scoped, including intelligence, productions, the brand
     // tokens, the content studio's and the agents' upload links.

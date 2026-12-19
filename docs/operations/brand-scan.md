@@ -10,8 +10,8 @@ This page is written for the agent that runs the scan, and for every content age
 result. Nothing on it is specific to one business: everything about a brand is workspace data.
 
 **Permissions.** The agent that runs the scan needs `social.work` (to list the accounts and read
-their posts: `jeeta.social.accounts_list`, `jeeta.social.own_posts`,
-`jeeta.social.own_post_image`), `materials.work` for the photo materials, and a work permission
+their posts: `jeeta_social_accounts_list`, `jeeta_social_own_posts`,
+`jeeta_social_own_post_image`), `materials.work` for the photo materials, and a work permission
 such as `content.work` to propose cards. A content agent without `social.work` cannot run it.
 
 ## Rules
@@ -20,7 +20,7 @@ such as `content.work` to propose cards. A content agent without `social.work` c
    on the knowledge page, or a person's request). Never on a schedule, never because the posts
    "feel off".
 2. **A later run proposes a diff, it never replaces.** Read the approved cards first
-   (`jeeta.strategy.knowledge_get`). Propose only what the new evidence changes, as a `card_edit`
+   (`jeeta_strategy_knowledge_get`). Propose only what the new evidence changes, as a `card_edit`
    of the card as it now is (its `card_id`; the owner's words that still hold stay word for
    word). Agents cannot write a card directly: every change waits for the owner, and a proposal
    written against a card the owner has changed since is superseded, not applied.
@@ -38,7 +38,7 @@ such as `content.work` to propose cards. A content agent without `social.work` c
 
 ## What the content agents do with it
 
-Before every piece, a content agent reads `jeeta.strategy.knowledge_get` and follows the
+Before every piece, a content agent reads `jeeta_strategy_knowledge_get` and follows the
 **approved** cards: `voice` (keyed `voice`, "Ses tonu") and the visual style card (keyed
 `visual_style`, "Görsel stil"; the owner may rename it, the key stays). A proposal that waits in
 `proposals` is not a source: until the owner adds it, it says nothing about the brand.
@@ -47,10 +47,10 @@ Before every piece, a content agent reads `jeeta.strategy.knowledge_get` and fol
 
 ### 0. Before you start
 
-- `jeeta.strategy.knowledge_get`: the cards (with their `key` and `card_id`), the rules, and the
+- `jeeta_strategy_knowledge_get`: the cards (with their `key` and `card_id`), the rules, and the
   `proposals` waiting. If a brand scan proposal of the same card is still waiting, stop: the owner
   has not decided yet.
-- `jeeta.social.accounts_list`: the connected accounts. Choose the business's own account on
+- `jeeta_social_accounts_list`: the connected accounts. Choose the business's own account on
   Instagram (and on TikTok, when it has one).
 
 ### 1. Website
@@ -67,14 +67,14 @@ its logo.
 - **Brand name** as the business writes it.
 - **Product facts** you read there are for your own understanding only (rule 3).
 
-Set the colours, fonts, brand name and logo with `jeeta.studio.brand_set` (read the current ones
-and their `revision` with `jeeta.studio.brand_get` first). The fonts are `bricolage_grotesque` or
+Set the colours, fonts, brand name and logo with `jeeta_studio_brand_set` (read the current ones
+and their `revision` with `jeeta_studio_brand_get` first). The fonts are `bricolage_grotesque` or
 `figtree`; a colour pair under WCAG AA contrast is drawn with a fallback the answer names. See
 [Composed posts](composed-posts.md#brand-tokens).
 
 ### 2. The account's own posts
 
-`jeeta.social.own_posts {capability_id}` lists the account's posts as the platform published them,
+`jeeta_social_own_posts {capability_id}` lists the account's posts as the platform published them,
 newest first, those made before the account was connected to Jeeta included: Instagram and TikTok.
 Each post has `post_id`, `permalink`, `kind` (image, carousel, video, reel), `caption`,
 `published_at` and `numbers` {likes, comments, reach, saves, shares, views}.
@@ -88,7 +88,7 @@ Each post has `post_id`, `permalink`, `kind` (image, carousel, video, reel), `ca
 - **Rank** the posts by the account's own numbers: reach where it is given, else views (videos)
   or likes plus comments. Compare like with like (a reel with reels, an image with images), and
   posts of the same months: an old post's numbers are not comparable to last week's.
-- **Look at** the top five and the bottom five: `jeeta.social.own_post_image {capability_id,
+- **Look at** the top five and the bottom five: `jeeta_social_own_post_image {capability_id,
   post_id, index}` returns the post's image as image content (a carousel's item by `index`, from
   0; a video's cover). Instagram only. Platform image addresses expire, so none is kept: call it
   again whenever you need to see a post.
@@ -98,13 +98,13 @@ Each post has `post_id`, `permalink`, `kind` (image, carousel, video, reel), `ca
 
 ### 3. Real materials
 
-`jeeta.studio.materials_list` and `jeeta.studio.material_preview`: look at the workspace's real
+`jeeta_studio_materials_list` and `jeeta_studio_material_preview`: look at the workspace's real
 photos (not AI images) for the photo style: background, light, angle, framing, props, people or
 none. Note which materials you looked at (their `material_id`).
 
 ### 4. Output: two proposals and the tokens
 
-Make two proposals with `jeeta.strategy.proposal_create`, each with its own `request_key` (for
+Make two proposals with `jeeta_strategy_proposal_create`, each with its own `request_key` (for
 example `brand-scan-<date>-voice`; repeating a call with the same key answers the same proposal
 and makes no second one):
 
@@ -141,7 +141,7 @@ knowledge page.
 | | `VALIDATION` with `provider_error: auth` | the platform no longer accepts the login: the owner reconnects the account |
 | | `UPSTREAM_UNAVAILABLE` (`retry_after_s`) | the platform is busy: wait and try again later |
 | | `VALIDATION not_a_cursor`, or `VALIDATION` with `provider_error: permanent` on a call with a `cursor` | the cursor is not one the platform takes (it may have expired): list again from the first page, without a cursor |
-| `social.own_post_image` | `CONFLICT post_not_the_accounts` | Jeeta found the post is not the connected account's own (its details say what was compared): use only `post_id`s of `jeeta.social.own_posts` for the same `capability_id`; if it happens with one, tell the owner |
+| `social.own_post_image` | `CONFLICT post_not_the_accounts` | Jeeta found the post is not the connected account's own (its details say what was compared): use only `post_id`s of `jeeta_social_own_posts` for the same `capability_id`; if it happens with one, tell the owner |
 | | `FORBIDDEN` (`social.work`) | the key lacks `social.work`: the scan cannot run with it; tell the owner |
 | `strategy.proposal_create` | `CONFLICT card_exists` | the card is live: propose a `card_edit` of the card it names |
 | | `CONFLICT proposal_exists` | the same proposal already waits for the owner: stop |

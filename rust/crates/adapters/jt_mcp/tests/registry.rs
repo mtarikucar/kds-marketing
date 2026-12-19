@@ -9,284 +9,284 @@ use jt_tenancy::Permission;
 use serde_json::Value;
 
 const TOOLS: &[&str] = &[
-    "jeeta.content.olay_view",
-    "jeeta.content.area_claim",
-    "jeeta.content.area_progress",
-    "jeeta.content.area_release",
-    "jeeta.content.area_deliver",
-    "jeeta.content.studio_get",
-    "jeeta.content.edit_plan",
-    "jeeta.content.edit_command",
-    "jeeta.content.render_add",
-    "jeeta.content.run_record",
-    "jeeta.content.models_declare",
-    "jeeta.content.models_list",
-    "jeeta.social.version_schedule",
-    "jeeta.social.versions_waiting",
-    "jeeta.social.accounts_list",
-    "jeeta.social.account_get",
-    "jeeta.social.own_posts",
-    "jeeta.social.own_post_image",
-    "jeeta.studio.adsets_list",
-    "jeeta.studio.adset_bind",
-    "jeeta.studio.budget_move",
-    "jeeta.studio.learned",
-    "jeeta.studio.judgment_record",
-    "jeeta.studio.file_upload",
-    "jeeta.studio.file_upload_link",
-    "jeeta.studio.piece_submit",
-    "jeeta.studio.pending",
-    "jeeta.studio.slot_get",
-    "jeeta.studio.slot_cancel",
-    "jeeta.studio.trend_record",
-    "jeeta.studio.hypothesis_propose",
-    "jeeta.studio.overview",
-    "jeeta.studio.ledger",
-    "jeeta.studio.ledger_export",
-    "jeeta.studio.brake",
-    "jeeta.studio.approve",
-    "jeeta.studio.project_schedule",
-    "jeeta.studio.project_list",
-    "jeeta.studio.project_create",
-    "jeeta.studio.project_get",
-    "jeeta.studio.project_update",
-    "jeeta.studio.project_materials",
-    "jeeta.studio.project_request",
-    "jeeta.studio.project_request_update",
-    "jeeta.studio.project_publication",
-    "jeeta.studio.olays_list",
-    "jeeta.studio.olay_get",
-    "jeeta.studio.olay_create",
-    "jeeta.studio.olay_update",
-    "jeeta.studio.materials_list",
-    "jeeta.studio.material_get",
-    "jeeta.studio.material_intelligence_list",
-    "jeeta.studio.material_production_list",
-    "jeeta.studio.material_production_claim",
-    "jeeta.studio.post_templates",
-    "jeeta.studio.post_render",
-    "jeeta.studio.brand_get",
-    "jeeta.studio.brand_set",
-    "jeeta.studio.material_production_complete",
-    "jeeta.studio.material_production_fail",
-    "jeeta.studio.material_intelligence_get",
-    "jeeta.studio.material_preview",
-    "jeeta.studio.material_analysis_retry",
-    "jeeta.studio.material_analysis_claim",
-    "jeeta.studio.material_analysis_complete",
-    "jeeta.studio.material_analysis_fail",
-    "jeeta.studio.material_add",
-    "jeeta.studio.material_tag",
-    "jeeta.studio.slot_materials",
-    "jeeta.studio.calendar_list",
-    "jeeta.studio.shoot_list",
-    "jeeta.studio.shoot_request",
-    "jeeta.studio.shoot_resolve",
-    "jeeta.studio.post_requests",
-    "jeeta.studio.posts_propose",
-    "jeeta.studio.posts_list",
-    "jeeta.studio.weekly_summary",
-    "jeeta.inbox.pending",
-    "jeeta.inbox.context",
-    "jeeta.inbox.conversations_list",
-    "jeeta.inbox.conversations_get",
-    "jeeta.inbox.messages_list",
-    "jeeta.inbox.message_media",
-    "jeeta.inbox.take_over",
-    "jeeta.inbox.hand_to_agent",
-    "jeeta.inbox.snooze",
-    "jeeta.inbox.unsnooze",
-    "jeeta.inbox.close",
-    "jeeta.inbox.reply",
-    "jeeta.inbox.consent_record",
-    "jeeta.inbox.consent_list",
-    "jeeta.inbox.suppressions_add",
-    "jeeta.inbox.suppressions_remove",
-    "jeeta.inbox.send",
-    "jeeta.inbox.email_settings_get",
-    "jeeta.inbox.email_settings_set",
-    "jeeta.inbox.quotes_send",
-    "jeeta.inbox.quotes_accept",
-    "jeeta.inbox.quotes_list",
-    "jeeta.inbox.appointments_book",
-    "jeeta.inbox.appointments_cancel",
-    "jeeta.inbox.appointments_held",
-    "jeeta.inbox.public_hide",
-    "jeeta.inbox.public_delete",
-    "jeeta.inbox.public_mark_handled",
-    "jeeta.inbox.public_approve",
-    "jeeta.inbox.public_discard",
-    "jeeta.inbox.people_search",
-    "jeeta.inbox.people_get",
-    "jeeta.inbox.people_create",
-    "jeeta.inbox.people_set_kind",
-    "jeeta.inbox.people_erase",
-    "jeeta.inbox.identities_add",
-    "jeeta.inbox.journeys_open",
-    "jeeta.inbox.events_report",
-    "jeeta.inbox.lost_reasons_list",
-    "jeeta.inbox.lost_reasons_set",
-    "jeeta.inbox.journeys_get",
-    "jeeta.inbox.journeys_assign_owner",
-    "jeeta.inbox.status_labels_set",
-    "jeeta.inbox.merges_list",
-    "jeeta.inbox.merges_apply",
-    "jeeta.inbox.merges_undo",
-    "jeeta.inbox.merges_refuse",
-    "jeeta.inbox.tasks_create",
-    "jeeta.inbox.tasks_complete",
-    "jeeta.inbox.tasks_list",
-    "jeeta.inbox.notes_add",
-    "jeeta.agent.whoami",
-    "jeeta.agent.seat",
-    "jeeta.billing.report_payment",
-    "jeeta.modules.list",
-    "jeeta.modules.install",
-    "jeeta.modules.update",
-    "jeeta.modules.remove",
-    "jeeta.workspace.info",
-    "jeeta.team.list",
-    "jeeta.team.invite",
-    "jeeta.team.set_role",
-    "jeeta.team.remove",
-    "jeeta.roles.list",
-    "jeeta.roles.create",
-    "jeeta.roles.update",
-    "jeeta.roles.delete",
-    "jeeta.api_keys.create",
-    "jeeta.api_keys.list",
-    "jeeta.api_keys.revoke",
-    "jeeta.agents.list",
-    "jeeta.ledger.list",
-    "jeeta.strategy.get",
-    "jeeta.strategy.knowledge_get",
-    "jeeta.strategy.frame_apply",
-    "jeeta.strategy.note_claim",
-    "jeeta.strategy.note_file",
-    "jeeta.strategy.note_release",
-    "jeeta.strategy.proposal_create",
-    "jeeta.strategy.list_versions",
-    "jeeta.strategy.consultation",
-    "jeeta.capability.list",
-    "jeeta.capability.get",
-    "jeeta.capability.declare",
-    "jeeta.capability.update",
-    "jeeta.capability.verify",
-    "jeeta.capability.mark_unreachable",
-    "jeeta.capability.set_policy",
-    "jeeta.capability.retire",
-    "jeeta.capability.link_budget",
-    "jeeta.capability.unlink_budget",
-    "jeeta.capability.groups_list",
-    "jeeta.capability.groups_create",
-    "jeeta.capability.groups_rename",
-    "jeeta.capability.groups_delete",
-    "jeeta.capability.groups_add_member",
-    "jeeta.capability.groups_remove_member",
-    "jeeta.budget.items_list",
-    "jeeta.budget.items_create",
-    "jeeta.budget.items_update",
-    "jeeta.budget.items_retire",
-    "jeeta.budget.spend_record",
-    "jeeta.budget.spend_list",
-    "jeeta.budget.breakdown",
-    "jeeta.ads.campaigns_list",
-    "jeeta.ads.campaign_get",
-    "jeeta.ads.campaign_propose",
-    "jeeta.ads.campaign_claim",
-    "jeeta.ads.campaign_release",
-    "jeeta.ads.plan_submit",
-    "jeeta.ads.campaign_move",
-    "jeeta.ads.campaign_pause",
-    "jeeta.ads.ad_preview",
-    "jeeta.work.pending",
-    "jeeta.work.checkin",
-    "jeeta.work.set_checkin_interval",
-    "jeeta.connector.start_oauth",
-    "jeeta.connector.confirm_assets",
-    "jeeta.connector.set_credentials",
-    "jeeta.connector.probe",
-    "jeeta.connector.health",
-    "jeeta.connector.reconnect",
-    "jeeta.connector.hooks",
-    "jeeta.connector.set_pbx_policy",
-    "jeeta.connector.set_shop_order",
-    "jeeta.calls.policy_get",
-    "jeeta.calls.policy_set",
-    "jeeta.calls.place",
-    "jeeta.calls.get",
-    "jeeta.calls.list",
-    "jeeta.calls.end",
-    "jeeta.calls.listen",
-    "jeeta.calls.say",
-    "jeeta.calls.transfer",
-    "jeeta.devices.list",
-    "jeeta.devices.observe",
-    "jeeta.devices.act",
-    "jeeta.devices.command_get",
-    "jeeta.devices.commands",
-    "jeeta.devices.chat_send",
-    "jeeta.devices.pair_approve",
-    "jeeta.prospects.playbook",
-    "jeeta.prospects.check",
-    "jeeta.prospects.create",
-    "jeeta.prospects.update",
-    "jeeta.prospects.list",
-    "jeeta.prospects.get",
-    "jeeta.prospects.score",
-    "jeeta.prospects.decide",
-    "jeeta.prospects.do_not_contact",
-    "jeeta.prospects.dnc_lift",
-    "jeeta.prospects.erase",
-    "jeeta.prospects.settings_get",
-    "jeeta.prospects.settings_set",
-    "jeeta.prospects.promote",
-    "jeeta.prospects.report",
-    "jeeta.research.tasks_list",
-    "jeeta.research.tasks_get",
-    "jeeta.research.tasks_create",
-    "jeeta.research.tasks_claim",
-    "jeeta.research.tasks_close",
-    "jeeta.design.list",
-    "jeeta.design.get",
-    "jeeta.design.version_save",
-    "jeeta.design.recheck",
-    "jeeta.design.file_upload",
-    "jeeta.design.send",
-    "jeeta.flow.graph",
-    "jeeta.flow.records",
-    "jeeta.flow.emit",
-    "jeeta.flow.ack",
-    "jeeta.flow.runner_set",
-    "jeeta.flow.wire",
-    "jeeta.flow.module_context",
-    "jeeta.flow.source_call",
-    "jeeta.distribution.get",
-    "jeeta.distribution.rules_set",
-    "jeeta.distribution.rep_set",
-    "jeeta.distribution.assignments_list",
-    "jeeta.distribution.backfill",
-    "jeeta.outreach.templates_list",
-    "jeeta.outreach.templates_save",
-    "jeeta.outreach.templates_archive",
-    "jeeta.outreach.campaigns_list",
-    "jeeta.outreach.campaigns_get",
-    "jeeta.outreach.campaigns_save",
-    "jeeta.outreach.audience_preview",
-    "jeeta.outreach.campaigns_launch",
-    "jeeta.outreach.campaigns_approve",
-    "jeeta.outreach.campaigns_control",
-    "jeeta.outreach.enroll",
-    "jeeta.outreach.enrollments_list",
-    "jeeta.outreach.enrollments_stop",
-    "jeeta.outreach.personalize",
-    "jeeta.outreach.test_send",
-    "jeeta.outreach.report",
-    "jeeta.outreach.settings_get",
-    "jeeta.outreach.settings_set",
-    "jeeta.events.pending",
-    "jeeta.events.ack",
-    "jeeta.events.list",
+    "jeeta_content_olay_view",
+    "jeeta_content_area_claim",
+    "jeeta_content_area_progress",
+    "jeeta_content_area_release",
+    "jeeta_content_area_deliver",
+    "jeeta_content_studio_get",
+    "jeeta_content_edit_plan",
+    "jeeta_content_edit_command",
+    "jeeta_content_render_add",
+    "jeeta_content_run_record",
+    "jeeta_content_models_declare",
+    "jeeta_content_models_list",
+    "jeeta_social_version_schedule",
+    "jeeta_social_versions_waiting",
+    "jeeta_social_accounts_list",
+    "jeeta_social_account_get",
+    "jeeta_social_own_posts",
+    "jeeta_social_own_post_image",
+    "jeeta_studio_adsets_list",
+    "jeeta_studio_adset_bind",
+    "jeeta_studio_budget_move",
+    "jeeta_studio_learned",
+    "jeeta_studio_judgment_record",
+    "jeeta_studio_file_upload",
+    "jeeta_studio_file_upload_link",
+    "jeeta_studio_piece_submit",
+    "jeeta_studio_pending",
+    "jeeta_studio_slot_get",
+    "jeeta_studio_slot_cancel",
+    "jeeta_studio_trend_record",
+    "jeeta_studio_hypothesis_propose",
+    "jeeta_studio_overview",
+    "jeeta_studio_ledger",
+    "jeeta_studio_ledger_export",
+    "jeeta_studio_brake",
+    "jeeta_studio_approve",
+    "jeeta_studio_project_schedule",
+    "jeeta_studio_project_list",
+    "jeeta_studio_project_create",
+    "jeeta_studio_project_get",
+    "jeeta_studio_project_update",
+    "jeeta_studio_project_materials",
+    "jeeta_studio_project_request",
+    "jeeta_studio_project_request_update",
+    "jeeta_studio_project_publication",
+    "jeeta_studio_olays_list",
+    "jeeta_studio_olay_get",
+    "jeeta_studio_olay_create",
+    "jeeta_studio_olay_update",
+    "jeeta_studio_materials_list",
+    "jeeta_studio_material_get",
+    "jeeta_studio_material_intelligence_list",
+    "jeeta_studio_material_production_list",
+    "jeeta_studio_material_production_claim",
+    "jeeta_studio_post_templates",
+    "jeeta_studio_post_render",
+    "jeeta_studio_brand_get",
+    "jeeta_studio_brand_set",
+    "jeeta_studio_material_production_complete",
+    "jeeta_studio_material_production_fail",
+    "jeeta_studio_material_intelligence_get",
+    "jeeta_studio_material_preview",
+    "jeeta_studio_material_analysis_retry",
+    "jeeta_studio_material_analysis_claim",
+    "jeeta_studio_material_analysis_complete",
+    "jeeta_studio_material_analysis_fail",
+    "jeeta_studio_material_add",
+    "jeeta_studio_material_tag",
+    "jeeta_studio_slot_materials",
+    "jeeta_studio_calendar_list",
+    "jeeta_studio_shoot_list",
+    "jeeta_studio_shoot_request",
+    "jeeta_studio_shoot_resolve",
+    "jeeta_studio_post_requests",
+    "jeeta_studio_posts_propose",
+    "jeeta_studio_posts_list",
+    "jeeta_studio_weekly_summary",
+    "jeeta_inbox_pending",
+    "jeeta_inbox_context",
+    "jeeta_inbox_conversations_list",
+    "jeeta_inbox_conversations_get",
+    "jeeta_inbox_messages_list",
+    "jeeta_inbox_message_media",
+    "jeeta_inbox_take_over",
+    "jeeta_inbox_hand_to_agent",
+    "jeeta_inbox_snooze",
+    "jeeta_inbox_unsnooze",
+    "jeeta_inbox_close",
+    "jeeta_inbox_reply",
+    "jeeta_inbox_consent_record",
+    "jeeta_inbox_consent_list",
+    "jeeta_inbox_suppressions_add",
+    "jeeta_inbox_suppressions_remove",
+    "jeeta_inbox_send",
+    "jeeta_inbox_email_settings_get",
+    "jeeta_inbox_email_settings_set",
+    "jeeta_inbox_quotes_send",
+    "jeeta_inbox_quotes_accept",
+    "jeeta_inbox_quotes_list",
+    "jeeta_inbox_appointments_book",
+    "jeeta_inbox_appointments_cancel",
+    "jeeta_inbox_appointments_held",
+    "jeeta_inbox_public_hide",
+    "jeeta_inbox_public_delete",
+    "jeeta_inbox_public_mark_handled",
+    "jeeta_inbox_public_approve",
+    "jeeta_inbox_public_discard",
+    "jeeta_inbox_people_search",
+    "jeeta_inbox_people_get",
+    "jeeta_inbox_people_create",
+    "jeeta_inbox_people_set_kind",
+    "jeeta_inbox_people_erase",
+    "jeeta_inbox_identities_add",
+    "jeeta_inbox_journeys_open",
+    "jeeta_inbox_events_report",
+    "jeeta_inbox_lost_reasons_list",
+    "jeeta_inbox_lost_reasons_set",
+    "jeeta_inbox_journeys_get",
+    "jeeta_inbox_journeys_assign_owner",
+    "jeeta_inbox_status_labels_set",
+    "jeeta_inbox_merges_list",
+    "jeeta_inbox_merges_apply",
+    "jeeta_inbox_merges_undo",
+    "jeeta_inbox_merges_refuse",
+    "jeeta_inbox_tasks_create",
+    "jeeta_inbox_tasks_complete",
+    "jeeta_inbox_tasks_list",
+    "jeeta_inbox_notes_add",
+    "jeeta_agent_whoami",
+    "jeeta_agent_seat",
+    "jeeta_billing_report_payment",
+    "jeeta_modules_list",
+    "jeeta_modules_install",
+    "jeeta_modules_update",
+    "jeeta_modules_remove",
+    "jeeta_workspace_info",
+    "jeeta_team_list",
+    "jeeta_team_invite",
+    "jeeta_team_set_role",
+    "jeeta_team_remove",
+    "jeeta_roles_list",
+    "jeeta_roles_create",
+    "jeeta_roles_update",
+    "jeeta_roles_delete",
+    "jeeta_api_keys_create",
+    "jeeta_api_keys_list",
+    "jeeta_api_keys_revoke",
+    "jeeta_agents_list",
+    "jeeta_ledger_list",
+    "jeeta_strategy_get",
+    "jeeta_strategy_knowledge_get",
+    "jeeta_strategy_frame_apply",
+    "jeeta_strategy_note_claim",
+    "jeeta_strategy_note_file",
+    "jeeta_strategy_note_release",
+    "jeeta_strategy_proposal_create",
+    "jeeta_strategy_list_versions",
+    "jeeta_strategy_consultation",
+    "jeeta_capability_list",
+    "jeeta_capability_get",
+    "jeeta_capability_declare",
+    "jeeta_capability_update",
+    "jeeta_capability_verify",
+    "jeeta_capability_mark_unreachable",
+    "jeeta_capability_set_policy",
+    "jeeta_capability_retire",
+    "jeeta_capability_link_budget",
+    "jeeta_capability_unlink_budget",
+    "jeeta_capability_groups_list",
+    "jeeta_capability_groups_create",
+    "jeeta_capability_groups_rename",
+    "jeeta_capability_groups_delete",
+    "jeeta_capability_groups_add_member",
+    "jeeta_capability_groups_remove_member",
+    "jeeta_budget_items_list",
+    "jeeta_budget_items_create",
+    "jeeta_budget_items_update",
+    "jeeta_budget_items_retire",
+    "jeeta_budget_spend_record",
+    "jeeta_budget_spend_list",
+    "jeeta_budget_breakdown",
+    "jeeta_ads_campaigns_list",
+    "jeeta_ads_campaign_get",
+    "jeeta_ads_campaign_propose",
+    "jeeta_ads_campaign_claim",
+    "jeeta_ads_campaign_release",
+    "jeeta_ads_plan_submit",
+    "jeeta_ads_campaign_move",
+    "jeeta_ads_campaign_pause",
+    "jeeta_ads_ad_preview",
+    "jeeta_work_pending",
+    "jeeta_work_checkin",
+    "jeeta_work_set_checkin_interval",
+    "jeeta_connector_start_oauth",
+    "jeeta_connector_confirm_assets",
+    "jeeta_connector_set_credentials",
+    "jeeta_connector_probe",
+    "jeeta_connector_health",
+    "jeeta_connector_reconnect",
+    "jeeta_connector_hooks",
+    "jeeta_connector_set_pbx_policy",
+    "jeeta_connector_set_shop_order",
+    "jeeta_calls_policy_get",
+    "jeeta_calls_policy_set",
+    "jeeta_calls_place",
+    "jeeta_calls_get",
+    "jeeta_calls_list",
+    "jeeta_calls_end",
+    "jeeta_calls_listen",
+    "jeeta_calls_say",
+    "jeeta_calls_transfer",
+    "jeeta_devices_list",
+    "jeeta_devices_observe",
+    "jeeta_devices_act",
+    "jeeta_devices_command_get",
+    "jeeta_devices_commands",
+    "jeeta_devices_chat_send",
+    "jeeta_devices_pair_approve",
+    "jeeta_prospects_playbook",
+    "jeeta_prospects_check",
+    "jeeta_prospects_create",
+    "jeeta_prospects_update",
+    "jeeta_prospects_list",
+    "jeeta_prospects_get",
+    "jeeta_prospects_score",
+    "jeeta_prospects_decide",
+    "jeeta_prospects_do_not_contact",
+    "jeeta_prospects_dnc_lift",
+    "jeeta_prospects_erase",
+    "jeeta_prospects_settings_get",
+    "jeeta_prospects_settings_set",
+    "jeeta_prospects_promote",
+    "jeeta_prospects_report",
+    "jeeta_research_tasks_list",
+    "jeeta_research_tasks_get",
+    "jeeta_research_tasks_create",
+    "jeeta_research_tasks_claim",
+    "jeeta_research_tasks_close",
+    "jeeta_design_list",
+    "jeeta_design_get",
+    "jeeta_design_version_save",
+    "jeeta_design_recheck",
+    "jeeta_design_file_upload",
+    "jeeta_design_send",
+    "jeeta_flow_graph",
+    "jeeta_flow_records",
+    "jeeta_flow_emit",
+    "jeeta_flow_ack",
+    "jeeta_flow_runner_set",
+    "jeeta_flow_wire",
+    "jeeta_flow_module_context",
+    "jeeta_flow_source_call",
+    "jeeta_distribution_get",
+    "jeeta_distribution_rules_set",
+    "jeeta_distribution_rep_set",
+    "jeeta_distribution_assignments_list",
+    "jeeta_distribution_backfill",
+    "jeeta_outreach_templates_list",
+    "jeeta_outreach_templates_save",
+    "jeeta_outreach_templates_archive",
+    "jeeta_outreach_campaigns_list",
+    "jeeta_outreach_campaigns_get",
+    "jeeta_outreach_campaigns_save",
+    "jeeta_outreach_audience_preview",
+    "jeeta_outreach_campaigns_launch",
+    "jeeta_outreach_campaigns_approve",
+    "jeeta_outreach_campaigns_control",
+    "jeeta_outreach_enroll",
+    "jeeta_outreach_enrollments_list",
+    "jeeta_outreach_enrollments_stop",
+    "jeeta_outreach_personalize",
+    "jeeta_outreach_test_send",
+    "jeeta_outreach_report",
+    "jeeta_outreach_settings_get",
+    "jeeta_outreach_settings_set",
+    "jeeta_events_pending",
+    "jeeta_events_ack",
+    "jeeta_events_list",
 ];
 
 #[test]
@@ -321,13 +321,12 @@ fn registry_names_are_unique_and_prefixed() {
     let names: BTreeSet<&str> = specs.iter().map(|t| t.name).collect();
     assert_eq!(names.len(), specs.len(), "duplicate tool names");
     for name in names {
-        let parts: Vec<&str> = name.split('.').collect();
-        assert_eq!(parts.len(), 3, "{name} is jeeta.<domain>.<action>");
-        assert_eq!(parts[0], "jeeta", "{name}");
         assert!(
-            parts[1..]
-                .iter()
-                .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_lowercase() || c == '_')),
+            name.starts_with("jeeta_"),
+            "{name} is jeeta_<domain>_<action>"
+        );
+        assert!(
+            name.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
             "{name}"
         );
     }
@@ -361,7 +360,7 @@ fn input_schemas_are_objects() {
     }
     let invite = registry()
         .into_iter()
-        .find(|t| t.name == "jeeta.team.invite")
+        .find(|t| t.name == "jeeta_team_invite")
         .unwrap();
     let schema = invite.input_schema.to_value();
     let required: BTreeSet<&str> = schema["required"]
@@ -377,16 +376,16 @@ fn input_schemas_are_objects() {
 fn registry_with_appends_extra_tools_and_refuses_a_taken_name() {
     let whoami = registry()
         .into_iter()
-        .find(|t| t.name == "jeeta.agent.whoami")
+        .find(|t| t.name == "jeeta_agent_whoami")
         .unwrap();
     let extra = ToolSpec {
-        name: "jeeta.demo.read",
+        name: "jeeta_demo_read",
         use_case: "demo.read",
         ..whoami.clone()
     };
     let all = registry_with(vec![extra]);
     assert_eq!(all.len(), TOOLS.len() + 1);
-    assert_eq!(all.last().unwrap().name, "jeeta.demo.read");
+    assert_eq!(all.last().unwrap().name, "jeeta_demo_read");
 
     let taken = std::panic::catch_unwind(|| registry_with(vec![whoami]));
     assert!(taken.is_err(), "a duplicate tool name must be refused");
@@ -402,31 +401,31 @@ fn strategy_tools_read_with_workspace_read_and_change_with_team_manage() {
         .filter(|s| s.use_case.starts_with("strategy."))
     {
         let expected: &[Permission] = match spec.name {
-            "jeeta.strategy.get"
-            | "jeeta.strategy.knowledge_get"
-            | "jeeta.strategy.list_versions"
-            | "jeeta.strategy.consultation" => &[Permission::WorkspaceRead],
-            "jeeta.strategy.frame_apply" => &[
+            "jeeta_strategy_get"
+            | "jeeta_strategy_knowledge_get"
+            | "jeeta_strategy_list_versions"
+            | "jeeta_strategy_consultation" => &[Permission::WorkspaceRead],
+            "jeeta_strategy_frame_apply" => &[
                 Permission::ContentWork,
                 Permission::ProspectsWork,
                 Permission::AdsWork,
             ],
-            "jeeta.strategy.note_claim"
-            | "jeeta.strategy.note_file"
-            | "jeeta.strategy.note_release"
-            | "jeeta.strategy.proposal_create" => jt_app::usecases::knowledge::WORK_PERMISSIONS,
+            "jeeta_strategy_note_claim"
+            | "jeeta_strategy_note_file"
+            | "jeeta_strategy_note_release"
+            | "jeeta_strategy_proposal_create" => jt_app::usecases::knowledge::WORK_PERMISSIONS,
             other => panic!("{other} is not a strategy tool there is"),
         };
         assert_eq!(spec.permissions, expected, "{}", spec.name);
         // The consultation's tools say they go (§5.1), first.
         if matches!(
             spec.name,
-            "jeeta.strategy.list_versions" | "jeeta.strategy.consultation"
+            "jeeta_strategy_list_versions" | "jeeta_strategy_consultation"
         ) {
             assert!(
                 spec.description.starts_with(
                     "Retired soon: the strategy is the knowledge base now; read \
-                     jeeta.strategy.knowledge_get and apply with jeeta.strategy.frame_apply."
+                     jeeta_strategy_knowledge_get and apply with jeeta_strategy_frame_apply."
                 ),
                 "{}",
                 spec.description
@@ -435,7 +434,7 @@ fn strategy_tools_read_with_workspace_read_and_change_with_team_manage() {
     }
     let get = registry()
         .into_iter()
-        .find(|t| t.name == "jeeta.strategy.get")
+        .find(|t| t.name == "jeeta_strategy_get")
         .unwrap();
     // The old entry point is the knowledge base's compatibility projection (design 2026-11-19
     // §5.4): it says where the owner's words are and sends agents to knowledge_get.
@@ -444,13 +443,13 @@ fn strategy_tools_read_with_workspace_read_and_change_with_team_manage() {
             .contains("Read the knowledge base in the shape older routines read the strategy")
             && get
                 .description
-                .contains("Prefer jeeta.strategy.knowledge_get."),
+                .contains("Prefer jeeta_strategy_knowledge_get."),
         "{}",
         get.description
     );
     let read = registry()
         .into_iter()
-        .find(|t| t.name == "jeeta.strategy.knowledge_get")
+        .find(|t| t.name == "jeeta_strategy_knowledge_get")
         .unwrap();
     assert_eq!(read.risk, Risk::Read);
     assert!(
@@ -470,7 +469,7 @@ fn capability_tools_need_the_permissions_their_use_cases_check() {
     assert_eq!(specs.len(), 23);
     for spec in &specs {
         // Spend by module is read by whoever manages the budget or works in a module.
-        if spec.name == "jeeta.budget.breakdown" {
+        if spec.name == "jeeta_budget_breakdown" {
             assert_eq!(
                 spec.permissions,
                 &[
@@ -487,16 +486,16 @@ fn capability_tools_need_the_permissions_their_use_cases_check() {
         let expected = match spec.name {
             // Reading, and what an agent reports about its own hands and spend: the use cases
             // decide per actor (a person verifies only with capabilities.manage).
-            "jeeta.capability.list"
-            | "jeeta.capability.get"
-            | "jeeta.capability.verify"
-            | "jeeta.capability.groups_list"
-            | "jeeta.budget.items_list"
-            | "jeeta.budget.spend_record"
-            | "jeeta.budget.spend_list" => Permission::WorkspaceRead,
-            "jeeta.budget.items_create"
-            | "jeeta.budget.items_update"
-            | "jeeta.budget.items_retire" => Permission::BudgetManage,
+            "jeeta_capability_list"
+            | "jeeta_capability_get"
+            | "jeeta_capability_verify"
+            | "jeeta_capability_groups_list"
+            | "jeeta_budget_items_list"
+            | "jeeta_budget_spend_record"
+            | "jeeta_budget_spend_list" => Permission::WorkspaceRead,
+            "jeeta_budget_items_create"
+            | "jeeta_budget_items_update"
+            | "jeeta_budget_items_retire" => Permission::BudgetManage,
             _ => Permission::CapabilitiesManage,
         };
         assert_eq!(spec.permissions, &[expected], "{}", spec.name);
@@ -509,14 +508,14 @@ fn capability_tools_need_the_permissions_their_use_cases_check() {
     assert_eq!(
         destructive,
         BTreeSet::from([
-            "jeeta.capability.retire",
-            "jeeta.capability.groups_delete",
-            "jeeta.budget.items_retire",
+            "jeeta_capability_retire",
+            "jeeta_capability_groups_delete",
+            "jeeta_budget_items_retire",
         ])
     );
 
     let find = |name: &str| specs.iter().find(|s| s.name == name).unwrap();
-    let declare = find("jeeta.capability.declare");
+    let declare = find("jeeta_capability_declare");
     for group in jt_capability::KindGroup::all() {
         assert!(
             declare.description.contains(group.key()),
@@ -536,7 +535,7 @@ fn capability_tools_need_the_permissions_their_use_cases_check() {
     assert_eq!(kinds.len(), jt_capability::KINDS.len());
     assert_eq!(required(&schema), BTreeSet::from(["kind_key", "name"]));
 
-    let verify = find("jeeta.capability.verify");
+    let verify = find("jeeta_capability_verify");
     assert!(
         verify.description.contains(
             "for your own agent/device capabilities; connectors are verified by their probe"
@@ -549,12 +548,12 @@ fn capability_tools_need_the_permissions_their_use_cases_check() {
         required(&schema["properties"]["evidence"]),
         BTreeSet::from(["text"])
     );
-    let retire = find("jeeta.capability.retire")
+    let retire = find("jeeta_capability_retire")
         .input_schema
         .clone()
         .to_value();
     assert_eq!(retire["properties"]["confirm"]["type"], "boolean");
-    let create = find("jeeta.budget.items_create")
+    let create = find("jeeta_budget_items_create")
         .input_schema
         .clone()
         .to_value();
@@ -568,12 +567,12 @@ fn capability_tools_need_the_permissions_their_use_cases_check() {
     // fields of an edit.
     for (name, id, fields) in [
         (
-            "jeeta.capability.update",
+            "jeeta_capability_update",
             "capability_id",
             &["name", "description", "external_id"][..],
         ),
         (
-            "jeeta.budget.items_update",
+            "jeeta_budget_items_update",
             "budget_item_id",
             &["name", "cap", "period", "unit_cost_minor", "general"][..],
         ),
@@ -591,7 +590,7 @@ fn capability_tools_need_the_permissions_their_use_cases_check() {
         assert_eq!(keys, expected, "{name}");
         assert_eq!(schema["additionalProperties"], false, "{name}");
     }
-    let update = find("jeeta.capability.update");
+    let update = find("jeeta_capability_update");
     assert!(
         update
             .description
@@ -599,7 +598,7 @@ fn capability_tools_need_the_permissions_their_use_cases_check() {
         "{}",
         update.description
     );
-    let retire = find("jeeta.budget.items_retire")
+    let retire = find("jeeta_budget_items_retire")
         .input_schema
         .clone()
         .to_value();
@@ -620,7 +619,7 @@ fn start_oauth_offers_every_kind_an_oauth_provider_serves() {
     let specs = registry();
     let start = specs
         .iter()
-        .find(|s| s.name == "jeeta.connector.start_oauth")
+        .find(|s| s.name == "jeeta_connector_start_oauth")
         .unwrap();
     let schema = start.input_schema.clone().to_value();
     let kinds: BTreeSet<&str> = schema["properties"]["kind_key"]["enum"]
@@ -686,17 +685,17 @@ fn work_tools_read_and_check_in_with_workspace_read_and_set_the_interval_with_te
         permissions,
         [
             (
-                "jeeta.work.pending",
+                "jeeta_work_pending",
                 &[Permission::WorkspaceRead][..],
                 Risk::Read
             ),
             (
-                "jeeta.work.checkin",
+                "jeeta_work_checkin",
                 &[Permission::WorkspaceRead][..],
                 Risk::Write
             ),
             (
-                "jeeta.work.set_checkin_interval",
+                "jeeta_work_set_checkin_interval",
                 &[Permission::TeamManage][..],
                 Risk::Write
             ),
@@ -704,13 +703,13 @@ fn work_tools_read_and_check_in_with_workspace_read_and_set_the_interval_with_te
     );
     let find = |name: &str| specs.iter().find(|s| s.name == name).unwrap();
     // The check-in tells the agent that waking up is its own job (spec §4.2 rule 3).
-    let checkin = find("jeeta.work.checkin");
+    let checkin = find("jeeta_work_checkin");
     assert!(
         checkin.description.contains("on your own schedule"),
         "{}",
         checkin.description
     );
-    let interval = find("jeeta.work.set_checkin_interval")
+    let interval = find("jeeta_work_set_checkin_interval")
         .input_schema
         .clone()
         .to_value();
@@ -733,47 +732,47 @@ fn connector_tools_change_with_capabilities_manage_and_probe_and_read_with_works
         permissions,
         [
             (
-                "jeeta.connector.start_oauth",
+                "jeeta_connector_start_oauth",
                 &[Permission::CapabilitiesManage][..],
                 Risk::Write
             ),
             (
-                "jeeta.connector.confirm_assets",
+                "jeeta_connector_confirm_assets",
                 &[Permission::CapabilitiesManage][..],
                 Risk::Write
             ),
             (
-                "jeeta.connector.set_credentials",
+                "jeeta_connector_set_credentials",
                 &[Permission::CapabilitiesManage][..],
                 Risk::Write
             ),
             (
-                "jeeta.connector.probe",
+                "jeeta_connector_probe",
                 &[Permission::WorkspaceRead][..],
                 Risk::Write
             ),
             (
-                "jeeta.connector.health",
+                "jeeta_connector_health",
                 &[Permission::WorkspaceRead][..],
                 Risk::Read
             ),
             (
-                "jeeta.connector.reconnect",
+                "jeeta_connector_reconnect",
                 &[Permission::CapabilitiesManage][..],
                 Risk::Write
             ),
             (
-                "jeeta.connector.hooks",
+                "jeeta_connector_hooks",
                 &[Permission::CapabilitiesManage][..],
                 Risk::Read
             ),
             (
-                "jeeta.connector.set_pbx_policy",
+                "jeeta_connector_set_pbx_policy",
                 &[Permission::CapabilitiesManage][..],
                 Risk::Write
             ),
             (
-                "jeeta.connector.set_shop_order",
+                "jeeta_connector_set_shop_order",
                 &[Permission::CapabilitiesManage][..],
                 Risk::Write
             ),
@@ -786,7 +785,7 @@ fn connector_tools_change_with_capabilities_manage_and_probe_and_read_with_works
             .all(|s| s.use_case != "connector.complete_oauth")
     );
     let find = |name: &str| specs.iter().find(|s| s.name == name).unwrap();
-    let start = find("jeeta.connector.start_oauth");
+    let start = find("jeeta_connector_start_oauth");
     assert!(
         start
             .description
@@ -798,7 +797,7 @@ fn connector_tools_change_with_capabilities_manage_and_probe_and_read_with_works
     assert_eq!(required(&schema), BTreeSet::from(["kind_key"]));
     assert_eq!(schema["additionalProperties"], false);
 
-    let confirm = find("jeeta.connector.confirm_assets")
+    let confirm = find("jeeta_connector_confirm_assets")
         .input_schema
         .clone()
         .to_value();
@@ -808,7 +807,7 @@ fn connector_tools_change_with_capabilities_manage_and_probe_and_read_with_works
     );
 
     // The credentials' shapes are named in the schema; X takes none.
-    let set = find("jeeta.connector.set_credentials");
+    let set = find("jeeta_connector_set_credentials");
     let schema = set.input_schema.clone().to_value();
     assert_eq!(required(&schema), BTreeSet::from(["credential"]));
     assert_eq!(schema["additionalProperties"], false);
@@ -833,7 +832,7 @@ fn connector_tools_change_with_capabilities_manage_and_probe_and_read_with_works
         schema["allOf"][0]["then"]["required"],
         serde_json::json!(["capability_id"])
     );
-    for name in ["jeeta.connector.probe", "jeeta.connector.reconnect"] {
+    for name in ["jeeta_connector_probe", "jeeta_connector_reconnect"] {
         let schema = find(name).input_schema.clone().to_value();
         assert_eq!(
             required(&schema),
@@ -842,7 +841,7 @@ fn connector_tools_change_with_capabilities_manage_and_probe_and_read_with_works
         );
     }
     // The hook addresses take no argument and say the tokens are the workspace's.
-    let hooks = find("jeeta.connector.hooks");
+    let hooks = find("jeeta_connector_hooks");
     let schema = hooks.input_schema.clone().to_value();
     assert!(requires_nothing(&schema), "{schema}");
     assert!(
@@ -866,17 +865,17 @@ fn event_tools_read_with_workspace_read_and_acknowledge_with_capabilities_manage
         permissions,
         [
             (
-                "jeeta.events.pending",
+                "jeeta_events_pending",
                 &[Permission::WorkspaceRead][..],
                 Risk::Read
             ),
             (
-                "jeeta.events.ack",
+                "jeeta_events_ack",
                 &[Permission::CapabilitiesManage][..],
                 Risk::Write
             ),
             (
-                "jeeta.events.list",
+                "jeeta_events_list",
                 &[Permission::WorkspaceRead][..],
                 Risk::Read
             ),
@@ -899,7 +898,7 @@ fn event_tools_read_with_workspace_read_and_acknowledge_with_capabilities_manage
             .cloned()
             .collect()
     };
-    let pending = find("jeeta.events.pending");
+    let pending = find("jeeta_events_pending");
     assert!(requires_nothing(&pending), "{pending}");
     assert_eq!(pending["additionalProperties"], false);
     assert_eq!(
@@ -907,7 +906,7 @@ fn event_tools_read_with_workspace_read_and_acknowledge_with_capabilities_manage
         ["after_at", "after_id", "limit"].map(String::from).into()
     );
     assert_eq!(pending["properties"]["limit"]["maximum"], 200);
-    let list = find("jeeta.events.list");
+    let list = find("jeeta_events_list");
     assert!(requires_nothing(&list), "{list}");
     assert_eq!(
         properties(&list),
@@ -923,8 +922,81 @@ fn event_tools_read_with_workspace_read_and_acknowledge_with_capabilities_manage
         .map(String::from)
         .into()
     );
-    let ack = find("jeeta.events.ack");
+    let ack = find("jeeta_events_ack");
     assert_eq!(required(&ack), BTreeSet::from(["ids"]));
     assert_eq!(ack["properties"]["ids"]["minItems"], 1);
     assert_eq!(ack["properties"]["ids"]["maxItems"], 200);
+}
+
+/// Every advertised name is portable: `^[a-zA-Z0-9_]{1,48}$` (OpenAI's and Gemini's function
+/// names, and the IDEs'), and the mapping from the older dotted spelling is one to one, so an
+/// alias never reaches two tools.
+#[test]
+fn tool_names_are_portable_and_their_dotted_aliases_unique() {
+    use jt_app::catalog::{by_mcp_tool, is_portable_tool_name, portable_tool_name};
+    let specs = registry();
+    let mut dotted = BTreeSet::new();
+    for spec in &specs {
+        assert!(is_portable_tool_name(spec.name), "{}", spec.name);
+        assert!(
+            (1..=48).contains(&spec.name.len())
+                && spec
+                    .name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_'),
+            "{}",
+            spec.name
+        );
+        assert_eq!(portable_tool_name(spec.name), spec.name);
+    }
+    for uc in CATALOG {
+        let Some(name) = uc.mcp_tool else { continue };
+        // The dotted spelling is the catalog id behind `jeeta.`, as the names were before.
+        let old = format!("jeeta.{}", uc.id);
+        if portable_tool_name(&old) == name {
+            assert!(dotted.insert(old.clone()), "{old}");
+            assert_eq!(by_mcp_tool(&old).and_then(|u| u.mcp_tool), Some(name));
+        }
+        assert_eq!(by_mcp_tool(name).and_then(|u| u.mcp_tool), Some(name));
+    }
+    assert!(!dotted.is_empty());
+    for name in ["jeeta.team.list", "jeeta.inbox.reply", "jeeta.agent.whoami"] {
+        let portable = portable_tool_name(name);
+        assert!(
+            specs.iter().any(|s| s.name == portable),
+            "{name} → {portable}"
+        );
+    }
+    assert!(!is_portable_tool_name("jeeta.team.list"));
+    assert!(!is_portable_tool_name(&"a".repeat(49)));
+    assert!(!is_portable_tool_name(""));
+}
+
+/// What a description tells an agent to call is a tool that exists, by its portable name: no
+/// description still names a dotted one.
+#[test]
+fn descriptions_name_tools_by_their_portable_names() {
+    let specs = registry();
+    let names: BTreeSet<&str> = specs.iter().map(|t| t.name).collect();
+    for spec in &specs {
+        assert!(
+            !spec.description.contains("jeeta."),
+            "{}: {}",
+            spec.name,
+            spec.description
+        );
+        for (at, _) in spec.description.match_indices("jeeta_") {
+            let named: String = spec.description[at..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            let named = named.trim_end_matches('_');
+            // A family (`jeeta_inbox_*`) is named by its prefix.
+            assert!(
+                names.contains(named) || names.iter().any(|n| n.starts_with(named)),
+                "{}: names {named}",
+                spec.name
+            );
+        }
+    }
 }

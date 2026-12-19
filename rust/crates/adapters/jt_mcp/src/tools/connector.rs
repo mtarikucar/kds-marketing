@@ -1,7 +1,7 @@
-//! `jeeta.connector.start_oauth`, `jeeta.connector.confirm_assets`,
-//! `jeeta.connector.set_credentials`, `jeeta.connector.probe`, `jeeta.connector.health`,
-//! `jeeta.connector.reconnect`, `jeeta.connector.hooks`, `jeeta.connector.set_pbx_policy` and
-//! `jeeta.connector.set_shop_order`: connecting the workspace's accounts through their providers,
+//! `jeeta_connector_start_oauth`, `jeeta_connector_confirm_assets`,
+//! `jeeta_connector_set_credentials`, `jeeta_connector_probe`, `jeeta_connector_health`,
+//! `jeeta_connector_reconnect`, `jeeta_connector_hooks`, `jeeta_connector_set_pbx_policy` and
+//! `jeeta_connector_set_shop_order`: connecting the workspace's accounts through their providers,
 //! the webhook addresses to register at them, the PBX's call policy and a shop's order template.
 //!
 //! **An agent cannot complete an OAuth flow.** It starts one (or a reconnection) and gets the
@@ -11,7 +11,7 @@
 //! The answer says so in a `handoff` sentence, in Turkish and English ([`handoff`]). Once the
 //! owner's browser has come back, the agent may confirm the assets the flow found.
 //!
-//! NetGSM credentials the owner gave the agent are entered with `jeeta.connector.set_credentials`;
+//! NetGSM credentials the owner gave the agent are entered with `jeeta_connector_set_credentials`;
 //! the ledger entry notes that an agent entered them (`by_agent: true`, from the caller), never a
 //! value. Changes need `capabilities.manage`; probing and reading health need `workspace.read`.
 //! The arguments are the panel's bodies, read by the same types (unknown fields are refused, and
@@ -60,7 +60,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           is approved for organizations) or google_ads (the Google Ads accounts \
                           the signed-in user reaches directly) (review_facebook cannot be connected \
                           yet: no sign-in finds Facebook comments); NetGSM kinds (sms_line, \
-                          netgsm_pbx) take credentials instead (jeeta.connector.set_credentials). \
+                          netgsm_pbx) take credentials instead (jeeta_connector_set_credentials). \
                           instagram_dm signs in through Instagram Login (no Facebook Page needed) \
                           when the workspace's Instagram account was connected that way and the \
                           platform enabled Instagram messages, else through Facebook Login. \
@@ -74,7 +74,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           Outlook / Office 365 mailbox by signing in instead of a password \
                           (CONFLICT provider_app_not_configured while the platform's Google or \
                           Microsoft app is not set up); a mailbox without flow takes credentials \
-                          (jeeta.connector.set_credentials). Leave flow out for a new Cloud API \
+                          (jeeta_connector_set_credentials). Leave flow out for a new Cloud API \
                           number and every other kind. \
                           Returns {authorize_url, pending_id, expires_at, handoff}: hand the \
                           authorize_url to the owner, who signs in in their own browser within \
@@ -90,7 +90,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Confirm which assets of a flow the owner completed become \
                           capabilities: selected lists their external ids, as the panel showed \
                           them. Each becomes a connector capability; in a flow bound to a \
-                          capability (jeeta.connector.reconnect) the first selected asset of its \
+                          capability (jeeta_connector_reconnect) the first selected asset of its \
                           kind becomes that capability (renewing it, or giving a declared one its \
                           account) and the rest new capabilities. Each is probed and returned as \
                           it stands after the probe. Before the owner's browser came back the \
@@ -147,7 +147,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           one whose login expired or was refused (a LinkedIn login lasts 60 \
                           days), or a declared one never connected yet. Returns \
                           {authorize_url, pending_id, expires_at, handoff} as \
-                          jeeta.connector.start_oauth does; hand the authorize_url to the owner. \
+                          jeeta_connector_start_oauth does; hand the authorize_url to the owner. \
                           Confirming the flow renews the capability's credentials, or gives the \
                           declared capability the account chosen first. A NetGSM capability \
                           takes new credentials instead (VALIDATION, details.reason \
@@ -196,7 +196,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
     ]
 }
 
-/// The arguments of `jeeta.connector.set_shop_order`: the capability and its order template.
+/// The arguments of `jeeta_connector_set_shop_order`: the capability and its order template.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ShopOrderArgs {
@@ -231,7 +231,7 @@ fn shop_order_schema(_: &mut SchemaGenerator) -> Schema {
     })
 }
 
-/// The arguments of `jeeta.connector.set_pbx_policy`: the capability and a [`PbxPolicyInput`].
+/// The arguments of `jeeta_connector_set_pbx_policy`: the capability and a [`PbxPolicyInput`].
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PbxPolicyArgs {
@@ -250,7 +250,7 @@ fn call_mode_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": "string", "enum": ["originate", "linkup"] })
 }
 
-/// The schema of `jeeta.connector.start_oauth`: the kind of capability to connect. The arguments
+/// The schema of `jeeta_connector_start_oauth`: the kind of capability to connect. The arguments
 /// are read as the panel's body is ([`StartOAuth`]).
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -269,20 +269,20 @@ struct StartArgs {
     flow: Option<String>,
 }
 
-/// The schema of `jeeta.connector.confirm_assets`: a completed flow and the assets to connect. The
+/// The schema of `jeeta_connector_confirm_assets`: a completed flow and the assets to connect. The
 /// arguments are read as [`ConfirmAssets`].
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
 struct ConfirmArgs {
-    /// The pending_id jeeta.connector.start_oauth returned.
+    /// The pending_id jeeta_connector_start_oauth returned.
     pending_id: Uuid,
     /// External ids of the assets to connect, at least one.
     #[schemars(length(min = 1))]
     selected: Vec<String>,
 }
 
-/// The schema of `jeeta.connector.set_credentials`; the arguments themselves are read as the
+/// The schema of `jeeta_connector_set_credentials`; the arguments themselves are read as the
 /// panel's body is ([`SetCredentials`]).
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -305,7 +305,7 @@ struct SetCredentialsArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CapabilityArgs {
-    /// The capability id, from jeeta.capability.list or jeeta.connector.health.
+    /// The capability id, from jeeta_capability_list or jeeta_connector_health.
     capability_id: Uuid,
 }
 

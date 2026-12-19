@@ -1,4 +1,4 @@
-//! `jeeta.work.pending`, `jeeta.work.checkin` and `jeeta.work.set_checkin_interval`: what is
+//! `jeeta_work_pending`, `jeeta_work_checkin` and `jeeta_work_set_checkin_interval`: what is
 //! pending for the workspace, the agent's check-in (an agent's call only, so it has no panel
 //! twin) and how often the agent is expected to check in.
 //!
@@ -23,48 +23,48 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "What is pending for the workspace, most urgent first: start here. \
                           knowledge is {empty, revision, frame, derive_due}: the knowledge \
                           base's state (empty: no card has text yet, so nothing is planned, \
-                          delivered or sent; revision: what jeeta.strategy.frame_apply names as \
+                          delivered or sent; revision: what jeeta_strategy_frame_apply names as \
                           kb_revision; frame: the number of the frame in force; derive_due: \
                           posting or prospecting, the derivations a card change waits for). \
                           strategy is deprecated: missing without a frame, {approved: {number}} \
                           with one. Each item has a kind (knowledge_derive with kb_revision and \
                           part (to an agent with content.work for posting, prospects.work for \
-                          prospecting: read jeeta.strategy.knowledge_get and apply with \
-                          jeeta.strategy.frame_apply), knowledge_note with note_id and \
+                          prospecting: read jeeta_strategy_knowledge_get and apply with \
+                          jeeta_strategy_frame_apply), knowledge_note with note_id and \
                           expected_revision (to an agent with any work permission: claim it \
-                          with jeeta.strategy.note_claim and file it with \
-                          jeeta.strategy.note_file), knowledge_proposal with proposal_id and \
+                          with jeeta_strategy_note_claim and file it with \
+                          jeeta_strategy_note_file), knowledge_proposal with proposal_id and \
                           knowledge_empty (to a person who keeps the knowledge base), \
                           verify_capability with capability_id, name and stale, \
                           connect_connector and reconnect_connector with capability_id and name, \
                           voice_bridge_offline and phone_offline with capability_id, name and \
                           last_seen_at (its bridge does not report it: no evidence verifies it), \
                           inbound_events with count (up to 1000: unacknowledged events to read \
-                          with jeeta.events.pending; listed only to a key that may acknowledge \
+                          with jeeta_events_pending; listed only to a key that may acknowledge \
                           them, with capabilities.manage), studio_shoot_request with \
                           shoot_request_id (a material Studio needs, listed with \
-                          jeeta.studio.shoot_list: tell the owner, who shoots it), \
+                          jeeta_studio_shoot_list: tell the owner, who shoots it), \
                           studio_material_analysis with material_id, expected_revision and \
                           unfiled (to an agent with materials.work: claim, inspect the preview with \
                           your own tools, and complete or fail; unfiled true: a person uploaded it \
                           with no olay, so file it with the completion, reading \
-                          jeeta.studio.olays_list; live leases and terminal results are omitted), \
+                          jeeta_studio_olays_list; live leases and terminal results are omitted), \
                           studio_material_production with production_id and expected_revision \
                           (human-requested edit/crop/poster: claim and produce with your own tools, \
                           then upload a distinct AI result; no server generation), \
                           studio_post_request with post_request_id (plan posts from \
-                          its materials and answer it with jeeta.studio.posts_propose), \
+                          its materials and answer it with jeeta_studio_posts_propose), \
                           content_area with project_id, expected_revision, redo_note and studio \
                           (kind, mode, next: the node the studio expects next and why, \
                           requests, stale nodes, renders_due, edit and the effective models) (to \
                           an agent with content.work: a production area whose start time has \
-                          come; take it with jeeta.content.area_claim and carry it to a \
+                          come; take it with jeeta_content_area_claim and carry it to a \
                           package; it leaves the list while an agent holds it), \
                           studio_models_declare (to an agent key with content.work that never \
-                          declared its generation models: jeeta.content.models_declare), \
+                          declared its generation models: jeeta_content_models_declare), \
                           social_schedule with project_id and version_id (to an agent with \
                           social.work: a finished platform version without a time; give it one \
-                          with jeeta.social.version_schedule), content_material_request with \
+                          with jeeta_social_version_schedule), content_material_request with \
                           project_id and request_id and content_area_held with project_id (to \
                           a person: a capture an agent asked for, and an area whose delivery \
                           was refused three times), \
@@ -90,7 +90,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           and the owner sees a warning when you are late. When a person gives \
                           you work in the panel and your key has a wake address, Jeeta also \
                           wakes you; call this first then too. Returns what is pending, as \
-                          jeeta.work.pending does; act on the items. The check-in is recorded \
+                          jeeta_work_pending does; act on the items. The check-in is recorded \
                           at most once an hour. Uploaded materials remain pending until an \
                           external agent claims and analyzes them; no server vision job runs. \
                           [risk: WRITE]",

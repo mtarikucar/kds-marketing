@@ -33,7 +33,7 @@ How they relate: an approved connector is backed by an API key row of its own, i
 person who approved it, with the permissions they chose. It therefore acts exactly as a key
 that person issued: the same tools, the same permission checks against their current role, the
 same strategy and workspace-status gates, the same ledger entries, and the same row on the
-Agents page, where **Erişimi kes** ends either. `jeeta.agent.whoami` tells them apart
+Agents page, where **Erişimi kes** ends either. `jeeta_agent_whoami` tells them apart
 (`credential.kind`: `api_key` or `oauth`). A connection works in one workspace; for another, add
 the connector again with that workspace's own address, `https://jeetagrowth.com/mcp/w/<slug>`.
 
