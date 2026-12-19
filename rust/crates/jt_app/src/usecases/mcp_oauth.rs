@@ -875,7 +875,7 @@ fn registrable(url: &Url) -> bool {
 /// Registers a public client (RFC 7591) from the JSON `body` and answers its registration.
 ///
 /// The body must be a JSON object with 1 to [`REGISTERED_REDIRECTS_MAX`] `redirect_uris`, each
-/// at most [`REDIRECT_URI_MAX`] bytes and [`registrable`] (else `invalid_redirect_uri`);
+/// at most [`REDIRECT_URI_MAX`] bytes and registrable: https, or http on a loopback host (else `invalid_redirect_uri`);
 /// `token_endpoint_auth_method`, when given, `none` (a public client: this server holds no client
 /// secret); `grant_types`, when given, `authorization_code` with at most `refresh_token` besides;
 /// `response_types`, when given, only `code` (else `invalid_client_metadata`). `client_name` is
