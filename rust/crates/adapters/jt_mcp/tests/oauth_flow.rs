@@ -2366,7 +2366,13 @@ async fn a_client_that_registers_itself_signs_in_with_pkce_and_is_revoked_like_a
 #[tokio::test]
 async fn a_registration_needs_a_public_client_and_safe_redirects_and_is_limited() {
     let w = World::new().await;
-    let app = w.app_open();
+    // Every request counts against its address, refused ones too (they cost the parsing): room
+    // for this test's refusals from one address, which the limited router below checks.
+    let roomy = jt_mcp::oauth::LimitSettings {
+        register_per_address: 100,
+        ..jt_mcp::oauth::LimitSettings::default()
+    };
+    let app = w.app_trusting(&w.deps, roomy, ClientTrust::Any);
     for (body, error) in [
         (
             r#"{"redirect_uris":["http://ide.example/cb"]}"#,

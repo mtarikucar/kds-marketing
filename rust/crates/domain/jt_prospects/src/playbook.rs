@@ -3,10 +3,10 @@
 //! the two never drift: change both together, and bump [`PLAYBOOK_VERSION`].
 
 /// The playbook's version; agents see it with the text.
-pub const PLAYBOOK_VERSION: u32 = 3;
+pub const PLAYBOOK_VERSION: u32 = 4;
 
 /// The playbook, in English, for agents.
-pub const TEXT: &str = r#"JEETA PROSPECTING PLAYBOOK v3
+pub const TEXT: &str = r#"JEETA PROSPECTING PLAYBOOK v4
 
 Purpose. You find businesses that fit this workspace's ideal customer profile (ICP), which the owner's knowledge
 base sets (its card who_we_seek), record them in Jeeta's prospect pool with evidence, score them against the workspace's rubric, and promote the ones worth
