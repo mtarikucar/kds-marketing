@@ -890,7 +890,7 @@ pub struct OwnPostsPage {
     pub unavailable: BTreeMap<String, Unavailable>,
 }
 
-/// The counters [`OwnPostDeep::metrics`] may carry, by the port's own names: those of
+/// The counters an [`OwnPostDeep`]'s post may carry, by the port's own names: those of
 /// [`OWN_POST_METRICS`], and `reposts`, `interactions` (likes, saves, comments and shares
 /// together), `follows` and `profile_visits` (what the post brought the account),
 /// `avg_watch_ms` and `total_watch_ms` (a video's average and whole play time, in
