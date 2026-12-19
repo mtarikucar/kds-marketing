@@ -262,7 +262,7 @@ pub fn catalog() -> Vec<Blueprint> {
                 "Paketi al: zamanı olmayan hazır sürümleri jeeta_social_versions_waiting ile oku.",
                 "Zamanı seç: her sürüme jeeta_social_version_schedule ile hesabın en iyi saatini ver; takvimi jeeta_studio_calendar_list ile gör.",
                 "Paylaş: zamanı gelen yuvayı jeeta_studio_piece_submit ile hazırla; kişinin onayladığını değiştirme.",
-                "Sonucu ölç: paylaşımların sonuçlarını jeeta_social_own_posts ile oku; sonuçlar Geçmiş sonuçlar modülüne kayıt olarak gider.",
+                "Sonucu ölç: paylaşımların sonuçlarını jeeta_social_own_posts ile oku, öne çıkanı ve geride kalanı jeeta_social_own_post ile derinlemesine incele (izlenme süresi, elde tutma, getirdiği takip), kitleyi jeeta_social_audience ile oku; sonuçlar Geçmiş sonuçlar modülüne kayıt olarak gider.",
             ],
         ),
         (

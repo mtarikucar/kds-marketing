@@ -890,6 +890,86 @@ pub struct OwnPostsPage {
     pub unavailable: BTreeMap<String, Unavailable>,
 }
 
+/// The counters [`OwnPostDeep::metrics`] may carry, by the port's own names: those of
+/// [`OWN_POST_METRICS`], and `reposts`, `interactions` (likes, saves, comments and shares
+/// together), `follows` and `profile_visits` (what the post brought the account),
+/// `avg_watch_ms` and `total_watch_ms` (a video's average and whole play time, in
+/// milliseconds) and `skip_rate_bp` (the share of a video's views skipped in its first three
+/// seconds, in hundredths of a percent).
+pub const OWN_POST_DEEP_METRICS: &[&str] = &[
+    "likes",
+    "comments",
+    "reach",
+    "saves",
+    "shares",
+    "views",
+    "reposts",
+    "interactions",
+    "follows",
+    "profile_visits",
+    "avg_watch_ms",
+    "total_watch_ms",
+    "skip_rate_bp",
+];
+
+/// One of an account's own posts in depth ([`InsightsReader::own_post`]): the post with every
+/// counter its platform gives for its kind, each counter of [`OWN_POST_DEEP_METRICS`] it lacks
+/// with why, and for a video where its file is now and what its first bytes are. Read on
+/// demand, never stored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnPostDeep {
+    /// The post; its `metrics` under the names of [`OWN_POST_DEEP_METRICS`].
+    pub post: OwnPost,
+    pub unavailable: BTreeMap<String, Unavailable>,
+    /// A video's length as its platform states it, in milliseconds.
+    pub duration_ms: Option<u64>,
+    /// A video's file at the platform now: an address that expires, never kept.
+    pub video_url: Option<Url>,
+    /// The first bytes of the video's file (enough for a length to be read from them), when
+    /// the platform states no length; empty otherwise.
+    pub video_head: Vec<u8>,
+}
+
+/// What [`InsightsReader::own_post`] found: the post, or that it is not the connected
+/// account's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OwnPostRead {
+    Post(Box<OwnPostDeep>),
+    NotTheAccounts(OwnershipCheck),
+}
+
+/// One share of an audience ([`AudienceCut::rows`]): its key as the platform names it (an age
+/// band, a gender letter, a city, a country code, an hour of the day) and how many people.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudienceRow {
+    pub key: String,
+    pub people: i64,
+}
+
+/// One way an audience is cut: by `age`, `gender`, `city`, `country` or, for the hours the
+/// followers are online, `hour`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudienceCut {
+    pub by: String,
+    pub rows: Vec<AudienceRow>,
+}
+
+/// Who an account's audience is ([`InsightsReader::audience`]): its followers and the people
+/// who engaged with it lately, each cut by age, gender, city and country, the hours its
+/// followers are online, and how many followed and unfollowed. A cut the platform did not
+/// give is absent and named in `unavailable`. Read on demand, never stored.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountAudience {
+    pub followers: Vec<AudienceCut>,
+    pub engaged: Vec<AudienceCut>,
+    pub online_hours: Vec<AudienceRow>,
+    /// Over the last 30 days: people who followed, and who unfollowed.
+    pub follows: Option<i64>,
+    pub unfollows: Option<i64>,
+    /// `followers`, `engaged`, `online_hours`, `follows`: each one missing, and why.
+    pub unavailable: BTreeMap<String, Unavailable>,
+}
+
 /// An ad set and its budget, in the ad account's currency's minor units.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdSet {
@@ -1625,6 +1705,31 @@ pub trait InsightsReader: Send + Sync {
         max_bytes: usize,
     ) -> Result<Option<PostImage>, ConnectorError> {
         let _ = (cred, public, post_id, index, max_bytes);
+        Ok(None)
+    }
+    /// The account's own post `post_id` in depth (see [`OwnPostDeep`]); `insights` says whether
+    /// the counters that need the insights permission are asked for at all. A post the adapter
+    /// finds is not the connected account's is [`OwnPostRead::NotTheAccounts`]. `Ok(None)`, the
+    /// default, for a provider or a kind that reads none.
+    async fn own_post(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        post_id: &str,
+        insights: bool,
+    ) -> Result<Option<OwnPostRead>, ConnectorError> {
+        let _ = (cred, public, post_id, insights);
+        Ok(None)
+    }
+    /// Who the account's audience is at `now` (see [`AccountAudience`]). `Ok(None)`, the
+    /// default, for a provider or a kind that tells none.
+    async fn audience(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        now: OffsetDateTime,
+    ) -> Result<Option<AccountAudience>, ConnectorError> {
+        let _ = (cred, public, now);
         Ok(None)
     }
     /// The video of the account's own post `post_id`: where its file is and its caption.

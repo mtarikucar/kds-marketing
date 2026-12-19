@@ -67,13 +67,13 @@ const INSIGHT_METRICS: &[&str] = &["reach", "saves", "shares", "views"];
 
 /// Where a read goes, with which token.
 #[derive(Clone, Copy)]
-enum Via<'a> {
+pub(crate) enum Via<'a> {
     Graph(&'a str),
     Instagram(&'a str),
 }
 
 impl Via<'_> {
-    async fn get(
+    pub(crate) async fn get(
         &self,
         connector: &MetaConnector,
         segments: &[&str],
@@ -90,7 +90,10 @@ impl Via<'_> {
 }
 
 /// How an Instagram capability is read; `None` for another kind.
-fn via<'a>(cred: &'a Credential, public: &Value) -> Result<Option<Via<'a>>, ConnectorError> {
+pub(crate) fn via<'a>(
+    cred: &'a Credential,
+    public: &Value,
+) -> Result<Option<Via<'a>>, ConnectorError> {
     if kind_of(public)? != "instagram" {
         return Ok(None);
     }
@@ -134,7 +137,7 @@ pub(crate) struct Identity {
 
 impl Identity {
     /// What the connection stored: its account id (`external_id`) and username.
-    fn stored(public: &Value) -> Identity {
+    pub(crate) fn stored(public: &Value) -> Identity {
         Identity {
             ids: account_of(public).map(str::to_owned).into_iter().collect(),
             username: name(&public["username"]).map(str::to_owned),
@@ -184,7 +187,7 @@ pub(crate) fn ownership(answer: &Value, account: &Identity) -> Result<(), Owners
 /// The connected account's live identity, read with the same token: `GET /me?fields=id,user_id,
 /// username` with an Instagram Login token, `GET /{account}?fields=id,username` through a Page.
 /// A read Meta refuses leaves what the connection stored.
-async fn identity(
+pub(crate) async fn identity(
     connector: &MetaConnector,
     via: Via<'_>,
     public: &Value,
@@ -233,7 +236,7 @@ fn kind(item: &Value) -> Option<OwnPostKind> {
 }
 
 /// One listed post, or `None` without an id or a known kind.
-fn post(item: &Value) -> Option<OwnPost> {
+pub(crate) fn post(item: &Value) -> Option<OwnPost> {
     let id = text(&item["id"]).filter(|id| node(id).is_ok())?;
     let kind = kind(item)?;
     let mut metrics = BTreeMap::new();

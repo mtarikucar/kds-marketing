@@ -7,6 +7,7 @@ use jt_app::ports::connectors::{
     CampaignProviderState, CampaignSpec, CreativeSpec, LeadFormSpec,
 };
 
+use jt_app::ports::connectors::{AccountAudience, OwnPostRead};
 use jt_app::ports::connectors::{
     AccountMetrics, AdBudgetWriter, AdInsights, AdSet, AppSync, Asset, Connector,
     InboundEventDraft, InsightsReader, LeadGenFetcher, LeadGenRecord, Media, MessagingSender,
@@ -18,12 +19,12 @@ use jt_app::ports::connectors::{OwnPostsPage, OwnPostsQuery, PostImage, SourceVi
 use jt_connector::{ConnectorError, Credential, ProbeResult, Provider};
 use jt_tenancy::WorkspaceId;
 use serde_json::Value;
-use time::Date;
+use time::{Date, OffsetDateTime};
 use url::Url;
 
 use crate::{
     META_HOSTS, MetaConnector, ads, assets, comments, insights, leadgen, messaging, oauth,
-    own_posts, probe, publish, schedule,
+    own_posts, post_depth, probe, publish, schedule,
 };
 
 #[async_trait]
@@ -224,6 +225,27 @@ impl InsightsReader for MetaConnector {
         post_id: &str,
     ) -> Result<Option<SourceVideo>, ConnectorError> {
         own_posts::own_post_video(self, cred, public, post_id).await
+    }
+
+    /// An Instagram post in depth; `None` for another kind.
+    async fn own_post(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        post_id: &str,
+        insights: bool,
+    ) -> Result<Option<OwnPostRead>, ConnectorError> {
+        post_depth::own_post(self, cred, public, post_id, insights).await
+    }
+
+    /// An Instagram account's audience; `None` for another kind.
+    async fn audience(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        now: OffsetDateTime,
+    ) -> Result<Option<AccountAudience>, ConnectorError> {
+        post_depth::audience(self, cred, public, now).await
     }
 }
 
