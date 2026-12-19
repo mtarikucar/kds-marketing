@@ -259,6 +259,8 @@ async fn read(d: &Deps, c: &AdCampaign, now: OffsetDateTime) -> Result<bool, App
         c.ended = Some(CampaignEnd { at: now, reason });
         c.claim = None;
     }
+    // The campaign's own results, for the workspace's modules that take results.
+    put_results(r.as_mut(), &system(ws, now), &c, now).await?;
     save(r.as_mut(), &system(ws, now), c, "ads.campaign.watched").await?;
     r.commit().await?;
     for ad_id in quiet {
@@ -269,6 +271,169 @@ async fn read(d: &Deps, c: &AdCampaign, now: OffsetDateTime) -> Result<bool, App
             .await;
     }
     Ok(true)
+}
+
+/// How many finished days back a reading puts results down for: the platform may still correct
+/// a day's numbers for a while, so a day is put down once it is over, from the latest reading.
+const RESULT_DAYS: i64 = 3;
+
+/// Puts campaign `c`'s results down as shared `result` records (`usecases::flow`): one per ad
+/// and finished day of the last [`RESULT_DAYS`] days (every finished day once it ended), and the
+/// whole campaign's once it ended.
+/// Each is put down once (its request key); a number the provider did not give is absent.
+pub(crate) async fn put_results(
+    r: &mut dyn crate::ports::TenantRepos,
+    ctx: &Ctx,
+    c: &AdCampaign,
+    now: OffsetDateTime,
+) -> Result<(), AppError> {
+    let today = now.date();
+    let counts = c.plan.as_ref().map(|p| p.result);
+    let ad_of = |index: usize| {
+        let planned = c.plan.as_ref().and_then(|p| p.ads.get(index));
+        let built = c
+            .built
+            .as_ref()
+            .and_then(|b| b.ads.iter().find(|a| a.index == index));
+        (
+            built.and_then(|a| a.ad_id.clone()),
+            planned.map(|a| a.hypothesis_id),
+        )
+    };
+    for row in &c.results {
+        let age = (today - row.day).whole_days();
+        if age < 1 || (age > RESULT_DAYS && c.ended.is_none()) {
+            continue;
+        }
+        let (ad_id, hypothesis_id) = ad_of(row.ad);
+        let metrics = result_metrics(
+            row.spent_minor,
+            row.impressions,
+            row.clicks,
+            row.results,
+            &c.currency,
+        );
+        crate::usecases::flow::put_builtin(
+            r,
+            ctx,
+            modules::ADS,
+            crate::usecases::flow::kind::RESULT,
+            &format!("ads:{}:ad:{}:day:{}", c.id, row.ad, row.day),
+            &format!(
+                "Reklam sonucu: {} · reklam {} · {}",
+                c.title,
+                row.ad + 1,
+                row.day
+            ),
+            &summary(&metrics),
+            Some(format!("/ads?campaign={}", c.id)),
+            json!({
+                "metrics": metrics,
+                "scope": "ad",
+                "window": {"day": row.day.to_string()},
+                "campaign_id": c.id,
+                "ad_id": ad_id,
+                "ad_index": row.ad,
+                "hypothesis_id": hypothesis_id,
+                "counts": counts,
+                "measured_at": now,
+            }),
+        )
+        .await?;
+    }
+    if let Some(end) = &c.ended {
+        let sum = |f: fn(&AdDayRow) -> Option<i64>| {
+            let values: Vec<i64> = c.results.iter().filter_map(f).collect();
+            (!values.is_empty()).then(|| values.iter().sum())
+        };
+        let metrics = result_metrics(
+            sum(|x| x.spent_minor),
+            sum(|x| x.impressions),
+            sum(|x| x.clicks),
+            sum(|x| x.results),
+            &c.currency,
+        );
+        crate::usecases::flow::put_builtin(
+            r,
+            ctx,
+            modules::ADS,
+            crate::usecases::flow::kind::RESULT,
+            &format!("ads:{}:total", c.id),
+            &format!("Reklam sonucu: {} · bitti", c.title),
+            &summary(&metrics),
+            Some(format!("/ads?campaign={}", c.id)),
+            json!({
+                "metrics": metrics,
+                "scope": "campaign",
+                "window": {"from": c.start_at.date().to_string(), "to": end.at.date().to_string()},
+                "campaign_id": c.id,
+                "counts": counts,
+                "measured_at": now,
+            }),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// A result's numbers, with what follows from them: cost per result and click rate, when both
+/// sides are known and the divisor is not zero.
+fn result_metrics(
+    spent_minor: Option<i64>,
+    impressions: Option<i64>,
+    clicks: Option<i64>,
+    results: Option<i64>,
+    currency: &str,
+) -> Value {
+    let cost_per_result_minor = match (spent_minor, results) {
+        (Some(s), Some(n)) if n > 0 => Some(s / n),
+        _ => None,
+    };
+    let click_rate = match (clicks, impressions) {
+        (Some(c), Some(i)) if i > 0 => Some((c as f64 / i as f64 * 10_000.0).round() / 10_000.0),
+        _ => None,
+    };
+    let mut m = serde_json::Map::new();
+    let mut put = |k: &str, v: Value| {
+        if !v.is_null() {
+            m.insert(k.to_owned(), v);
+        }
+    };
+    put("spent_minor", json!(spent_minor));
+    put("currency", json!(currency));
+    put("impressions", json!(impressions));
+    put("clicks", json!(clicks));
+    put("results", json!(results));
+    put("cost_per_result_minor", json!(cost_per_result_minor));
+    put("click_rate", json!(click_rate));
+    Value::Object(m)
+}
+
+/// One line of a result's numbers, for a record's summary.
+fn summary(metrics: &Value) -> String {
+    let get = |k: &str| metrics.get(k).and_then(Value::as_i64);
+    let money = |minor: i64| format!("{}.{:02}", minor / 100, minor % 100);
+    let currency = metrics
+        .get("currency")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let mut parts = Vec::new();
+    if let Some(s) = get("spent_minor") {
+        parts.push(format!("harcama {} {currency}", money(s)));
+    }
+    if let Some(n) = get("results") {
+        parts.push(format!("{n} sonuç"));
+    }
+    if let Some(c) = get("cost_per_result_minor") {
+        parts.push(format!("sonuç başı {} {currency}", money(c)));
+    }
+    if let Some(i) = get("impressions") {
+        parts.push(format!("{i} gösterim"));
+    }
+    if let Some(c) = get("clicks") {
+        parts.push(format!("{c} tıklama"));
+    }
+    parts.join(", ")
 }
 
 /// The reason a stop of the budget carries while a person stopped the spending.

@@ -19,7 +19,7 @@ use jt_app::{
     },
     usecases::{
         ads::{self, watch::watch_all},
-        budget, jobs,
+        budget, flow, jobs,
         knowledge::{rules, seed},
         modules, spending,
         work::{self, WorkKind},
@@ -1129,6 +1129,41 @@ async fn a_campaign_is_stopped_let_go_on_and_ended_and_the_budget_ends_it_too() 
     assert_eq!(Ads::state(&ended), CampaignState::Ended);
     assert_eq!(ended.ended.as_ref().unwrap().reason, EndReason::EndDate);
     assert_eq!(ended.totals.as_ref().unwrap().spent_minor, 4_000);
+    // What it brought is the ads module's own result: the ad's finished day and the whole
+    // campaign, each once, for the modules that take results.
+    let produced = flow::records(
+        &t.w.d,
+        &ctx,
+        flow::RecordsInput {
+            module_id: "ads".into(),
+            view: flow::RecordsView::Produced,
+            limit: None,
+        },
+    )
+    .await
+    .unwrap()
+    .records;
+    let results: Vec<&Value> = produced
+        .iter()
+        .filter(|r| r.kind == "result")
+        .map(|r| &r.data)
+        .collect();
+    assert_eq!(results.len(), 2, "{results:?}");
+    let total = results.iter().find(|d| d["scope"] == "campaign").unwrap();
+    assert_eq!(total["campaign_id"], json!(c.id));
+    assert_eq!(total["metrics"]["spent_minor"], 4_000);
+    assert_eq!(total["metrics"]["results"], 9);
+    assert_eq!(total["metrics"]["cost_per_result_minor"], 444);
+    assert!(
+        total["metrics"].get("clicks").is_none(),
+        "an unknown number is absent"
+    );
+    let one = results.iter().find(|d| d["scope"] == "ad").unwrap();
+    assert_eq!(one["ad_id"], "ad-0");
+    assert_eq!(
+        one["window"]["day"],
+        (FIXED_NOW + Duration::days(1)).date().to_string()
+    );
     assert_eq!(
         t.statuses().last().unwrap(),
         &("cmp-1".to_owned(), AdStatus::Paused)
@@ -1138,6 +1173,27 @@ async fn a_campaign_is_stopped_let_go_on_and_ended_and_the_budget_ends_it_too() 
         .await
         .unwrap_err();
     assert_eq!(e.details["reason"], "not_running");
+    // Read again, nothing is put down twice.
+    t.provider(
+        &[("ad-0", ProviderAdStatus::Paused, None)],
+        vec![day("ad-0", 1, 4_000, Some(9))],
+    );
+    watch_all(&t.w.d, t.w.f.ws, next_month + Duration::hours(2))
+        .await
+        .unwrap();
+    let again = flow::records(
+        &t.w.d,
+        &ctx,
+        flow::RecordsInput {
+            module_id: "ads".into(),
+            view: flow::RecordsView::Produced,
+            limit: None,
+        },
+    )
+    .await
+    .unwrap()
+    .records;
+    assert_eq!(again.iter().filter(|r| r.kind == "result").count(), 2);
 
     // A campaign whose budget is spent ends as soon as the provider says so.
     let t = ads_world().await;

@@ -168,6 +168,10 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             f("publication_id", Text, o, "the post measured"),
             f("binding_id", Text, o, "the campaign measured"),
             f("arm_id", Text, o, "the arm it counts for"),
+            f("campaign_id", Text, o, "the ad campaign measured"),
+            f("ad_id", Text, o, "the platform's ad measured"),
+            f("hypothesis_id", Text, o, "the hypothesis the ad tests"),
+            f("counts", Text, o, "what counts as the campaign's result"),
             f("measured_at", Any, o, "when"),
         ],
         kind::ENGAGEMENT => vec![
