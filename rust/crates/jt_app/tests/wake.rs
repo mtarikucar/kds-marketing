@@ -145,7 +145,7 @@ async fn a_persons_request_wakes_only_the_agents_that_can_take_it_once_it_settle
         [WakeCall::Routine {
             routine_id: "trig_01Content".into(),
             token: TOKEN.into(),
-            text: "A person asked for a new content. Check in now with jeeta.work.checkin and \
+            text: "A person asked for a new content. Check in now with jeeta_work_checkin and \
                    do the pending work."
                 .into(),
         }]

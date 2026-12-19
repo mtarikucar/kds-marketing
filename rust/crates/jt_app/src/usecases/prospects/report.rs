@@ -48,7 +48,7 @@ pub enum GroupBy {
     RubricDigest,
 }
 
-/// `jeeta.prospects.report`'s input: the range `[from, to)` (RFC 3339 instants, at most 366
+/// `jeeta_prospects_report`'s input: the range `[from, to)` (RFC 3339 instants, at most 366
 /// days) and the grouping (`source` unless given).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -134,7 +134,7 @@ fn rate(n: u32, d: u32) -> Option<f64> {
     (d > 0).then(|| (f64::from(n) / f64::from(d) * 10_000.0).round() / 10_000.0)
 }
 
-/// `jeeta.prospects.report` (see the module docs). Needs `prospects.work`.
+/// `jeeta_prospects_report` (see the module docs). Needs `prospects.work`.
 pub async fn report(deps: &Deps, ctx: &Ctx, input: ReportInput) -> Result<ReportOut, AppError> {
     ctx.require(Permission::ProspectsWork)?;
     let (from, to) = report_range(&input.from, &input.to)?;

@@ -3,7 +3,7 @@ use jt_tenancy::Permission;
 fn inbox_tools_publish_strict_schemas_and_permissions() {
     let tools: Vec<_> = jt_mcp::registry()
         .into_iter()
-        .filter(|s| s.name.starts_with("jeeta.inbox."))
+        .filter(|s| s.name.starts_with("jeeta_inbox_"))
         .collect();
     assert_eq!(tools.len(), 51);
     for tool in tools {
@@ -68,7 +68,7 @@ fn merge_task_and_note_schemas_share_panel_inputs_with_path_ids() {
         ("tasks.list", None),
         ("notes.add", Some("journey_id")),
     ] {
-        let name = format!("jeeta.inbox.{}", action.replace('.', "_"));
+        let name = format!("jeeta_inbox_{}", action.replace('.', "_"));
         let tool = jt_mcp::registry()
             .into_iter()
             .find(|s| s.name == name)

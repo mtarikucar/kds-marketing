@@ -797,18 +797,18 @@ async fn a_person_links_a_source_to_any_module_and_takes_it_off() {
 #[test]
 fn an_agents_tool_names_the_module_it_works() {
     for (tool, module) in [
-        ("jeeta.content.area_claim", Some("content")),
+        ("jeeta_content_area_claim", Some("content")),
         ("jeeta_studio_material_analysis_claim", Some("materials")),
-        ("jeeta.studio.olays_list", Some("materials")),
-        ("jeeta.social.version_schedule", Some("social")),
-        ("jeeta.studio.post_requests", Some("ideas")),
-        ("jeeta.studio.post_render", Some("content")),
-        ("jeeta.strategy.note_file", None),
-        ("jeeta.strategy.frame_apply", Some("strategy")),
-        ("jeeta.prospects.create", Some("prospects")),
-        ("jeeta.research.tasks_claim", Some("prospects")),
-        ("jeeta.work.checkin", None),
-        ("jeeta.agents.whoami", None),
+        ("jeeta_studio_olays_list", Some("materials")),
+        ("jeeta_social_version_schedule", Some("social")),
+        ("jeeta_studio_post_requests", Some("ideas")),
+        ("jeeta_studio_post_render", Some("content")),
+        ("jeeta_strategy_note_file", None),
+        ("jeeta_strategy_frame_apply", Some("strategy")),
+        ("jeeta_prospects_create", Some("prospects")),
+        ("jeeta_research_tasks_claim", Some("prospects")),
+        ("jeeta_work_checkin", None),
+        ("jeeta_agents_whoami", None),
     ] {
         assert_eq!(flow::tool_module(tool), module, "{tool}");
     }

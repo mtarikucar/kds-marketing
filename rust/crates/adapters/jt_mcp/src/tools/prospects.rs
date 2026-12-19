@@ -1,4 +1,4 @@
-//! `jeeta.prospects.*`: the prospect pool (spec `2026-10-30-leads-pool-outreach-design.md` §3,
+//! `jeeta_prospects_*`: the prospect pool (spec `2026-10-30-leads-pool-outreach-design.md` §3,
 //! §7.1). Agents research businesses with their own tools and record them here with evidence;
 //! Jeeta stores, checks, dedupes and fences, and never researches. A prospect is never contacted
 //! before it is promoted into the inbox.
@@ -43,7 +43,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Before researching a business in depth, check what you know of it \
                           (business_name with city, phone, email, website, instagram, tiktok; \
                           distinct_from: prospects you know it is not). Writes nothing. Answers \
-                          {ok: false, reason, ...} with the refusal jeeta.prospects.create would \
+                          {ok: false, reason, ...} with the refusal jeeta_prospects_create would \
                           meet: erased_identity, do_not_contact, previously_rejected, in_inbox \
                           (person_id) or duplicate (prospect_id); skip the business on any of \
                           them. Else {ok: true, flags}: possible_duplicate and \
@@ -71,8 +71,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           resets_at) or task_closed; FORBIDDEN with details.reason \
                           do_not_contact or erased_identity; VALIDATION with details.field and \
                           details.reason. A request_key replays the prospect it recorded, read \
-                          again, for 24 hours. Read jeeta.prospects.playbook first, and call \
-                          jeeta.prospects.check before researching a business in depth. A \
+                          again, for 24 hours. Read jeeta_prospects_playbook first, and call \
+                          jeeta_prospects_check before researching a business in depth. A \
                           research_task_id records it for that task (CONFLICT task_closed when \
                           the task is closed; an ad-hoc task closes itself at its target) and \
                           gives it the task's ICP entry as its purpose (icp_key, which the \
@@ -226,7 +226,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "prospects.report",
-            description: "Read the pool's report for [from, to) (RFC 3339 instants, at most 366                           days; computed now, nothing stored), grouped by group_by: source                           (default), research_task, segment, purpose (icp_key), sector, city, score_bucket or                           rubric_digest (a promoted prospect by its record at promotion). Each                           group {key, created, scored, qualified, rejected {reason: n}} over the                           prospects created in the range, and {promoted, contacted, replied,                           meetings, quoted, won, lost {reason: n}, won_revenue {currency: minor                           units}, rates {promoted_to_replied, replied_to_meeting,                           meeting_to_won}} over those promoted in it (revenue is never summed                           across currencies). Read it weekly with jeeta.outreach.report:                           adapt targeting within the ICP of the frame; change the ICP or the rubric through                           jeeta.strategy.frame_apply (prospecting) when the card who_we_seek says so, else propose it                           with jeeta.strategy.proposal_create. [risk: READ]",
+            description: "Read the pool's report for [from, to) (RFC 3339 instants, at most 366                           days; computed now, nothing stored), grouped by group_by: source                           (default), research_task, segment, purpose (icp_key), sector, city, score_bucket or                           rubric_digest (a promoted prospect by its record at promotion). Each                           group {key, created, scored, qualified, rejected {reason: n}} over the                           prospects created in the range, and {promoted, contacted, replied,                           meetings, quoted, won, lost {reason: n}, won_revenue {currency: minor                           units}, rates {promoted_to_replied, replied_to_meeting,                           meeting_to_won}} over those promoted in it (revenue is never summed                           across currencies). Read it weekly with jeeta_outreach_report:                           adapt targeting within the ICP of the frame; change the ICP or the rubric through                           jeeta_strategy_frame_apply (prospecting) when the card who_we_seek says so, else propose it                           with jeeta_strategy_proposal_create. [risk: READ]",
             permissions: &[Permission::ProspectsWork],
             schema: report_schema,
             run: report,

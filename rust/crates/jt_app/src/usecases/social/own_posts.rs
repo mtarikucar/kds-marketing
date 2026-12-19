@@ -2,12 +2,12 @@
 //! and whenever (before the account was connected to Jeeta included): what a content agent
 //! learns the account's voice and look from (the brand scan, `docs/operations/brand-scan.md`).
 //!
-//! - `social.own_posts` (`jeeta.social.own_posts`): one page, newest first, of at most
+//! - `social.own_posts` (`jeeta_social_own_posts`): one page, newest first, of at most
 //!   [`MAX_OWN_POSTS`] posts ([`DEFAULT_OWN_POSTS`] when not asked), each with its platform id,
 //!   permalink, kind, caption, time and the counters its platform gives; the page names every
 //!   counter it lacks and why, never a zero for one. Instagram and TikTok list; another kind is
 //!   `CONFLICT` `own_posts_not_supported`.
-//! - `social.own_post_image` (`jeeta.social.own_post_image`): the image of one of those posts
+//! - `social.own_post_image` (`jeeta_social_own_post_image`): the image of one of those posts
 //!   (a carousel's item by `index`, a video's cover), read from the platform now, so an agent can
 //!   look at it: a platform's own image address expires, so none is handed out to be kept.
 //!   Instagram only; TikTok is `CONFLICT` `own_post_image_not_supported`. A post the adapter finds
@@ -58,7 +58,7 @@ pub const MAX_CAPTION_CHARS: usize = 2_200;
 pub const MAX_ITEM_INDEX: u32 = 19;
 
 /// Who may read an account's own posts: `social.work`, as every other `social.*` read (the
-/// accounts are listed with `jeeta.social.accounts_list`, which needs it too).
+/// accounts are listed with `jeeta_social_accounts_list`, which needs it too).
 pub const OWN_POSTS_PERMISSIONS: &[Permission] = &[Permission::SocialWork];
 
 /// `social.own_posts`'s input.

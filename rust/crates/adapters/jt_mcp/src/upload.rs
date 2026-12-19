@@ -2,7 +2,7 @@
 //! (`usecases::studio::upload_links`). No bearer: the token in the path is the capability, and the
 //! key that asked for the link is resolved again by the use case. The request's whole body is the
 //! file, read as a stream and bounded by the use case; the answer is `200` with the stored file,
-//! as `jeeta.studio.file_upload` answers it, or the structured error with its HTTP status.
+//! as `jeeta_studio_file_upload` answers it, or the structured error with its HTTP status.
 
 use axum::Router;
 use axum::body::{Body, BodyDataStream};

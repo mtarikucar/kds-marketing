@@ -106,7 +106,7 @@ function Details({ agent, ledger, onRevoke }: { agent: Agent; ledger: LedgerEntr
         ) : null}
         {key?.oauth ? (
           <Group title={copy('connectorTitle')}>
-            <p>{copy('connectorBadge', { client: key.oauth.client_name, host: key.oauth.client_host })}</p>
+            <p>{copy(key.oauth.client_verified === false ? 'connectorBadgeUnverified' : 'connectorBadge', { client: key.oauth.client_name, host: key.oauth.client_host })}</p>
             <p className="text-muted-foreground" title={formatDateTime(key.oauth.approved_at, lang)}>
               {key.oauth.approved_by_name
                 ? copy('connectorApproved', { who: key.oauth.approved_by_name, when: formatRelative(key.oauth.approved_at, lang) })
@@ -165,7 +165,7 @@ export function AgentRow({ agent, now, expanded, onToggle, manage, onRevoke, led
           <span aria-hidden="true" className={cn('mt-2 h-2 w-2 shrink-0 rounded-full', dot)} />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className={cn('block font-medium [overflow-wrap:anywhere]', !live && 'text-muted-foreground')}>{agent.name}</span>
-            {key?.oauth && <span className="text-xs font-medium text-muted-foreground [overflow-wrap:anywhere]">{copy('connectorBadge', { client: key.oauth.client_name, host: key.oauth.client_host })}</span>}
+            {key?.oauth && <span className="text-xs font-medium text-muted-foreground [overflow-wrap:anywhere]">{copy(key.oauth.client_verified === false ? 'connectorBadgeUnverified' : 'connectorBadge', { client: key.oauth.client_name, host: key.oauth.client_host })}</span>}
             {key && live && <span className="line-clamp-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">{doesText(copy, key.scopes)}</span>}
             {state && <span id={`${panel}-state`} className={cn('text-sm [overflow-wrap:anywhere]', stays ? 'font-medium text-danger' : 'text-foreground')}>{state}</span>}
           </span>

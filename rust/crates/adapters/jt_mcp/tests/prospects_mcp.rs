@@ -1,4 +1,4 @@
-//! The `jeeta.prospects.*` and `jeeta.research.*` tools (leads L1-T6, L2): their permissions,
+//! The `jeeta_prospects_*` and `jeeta_research_*` tools (leads L1-T6, L2): their permissions,
 //! risks and schemas, what they tell an agent, and a create through the tool that records the
 //! agent's connection.
 
@@ -13,7 +13,7 @@ use jt_testkit::fakes::{FIXED_NOW, InMemoryUow};
 use serde_json::json;
 
 fn tools() -> BTreeMap<&'static str, jt_mcp::ToolSpec> {
-    tools_of("jeeta.prospects.")
+    tools_of("jeeta_prospects_")
 }
 
 fn tools_of(prefix: &str) -> BTreeMap<&'static str, jt_mcp::ToolSpec> {
@@ -26,7 +26,7 @@ fn tools_of(prefix: &str) -> BTreeMap<&'static str, jt_mcp::ToolSpec> {
 
 #[test]
 fn research_tools_listed_with_risks() {
-    let tools = tools_of("jeeta.research.");
+    let tools = tools_of("jeeta_research_");
     let expected = [
         ("tasks_list", Risk::Read),
         ("tasks_get", Risk::Read),
@@ -36,7 +36,7 @@ fn research_tools_listed_with_risks() {
     ];
     assert_eq!(tools.len(), expected.len());
     for (action, risk) in expected {
-        let name = format!("jeeta.research.{action}");
+        let name = format!("jeeta_research_{action}");
         let tool = &tools[name.as_str()];
         assert_eq!(tool.use_case, format!("research.{action}"), "{name}");
         assert_eq!(tool.permissions, &[Permission::ProspectsWork], "{name}");
@@ -46,13 +46,13 @@ fn research_tools_listed_with_risks() {
         assert_eq!(schema["additionalProperties"], false, "{name}");
         assert!(!schema.to_string().contains("recorder"), "{name}");
     }
-    let create = tools["jeeta.research.tasks_create"].input_schema.as_value();
+    let create = tools["jeeta_research_tasks_create"].input_schema.as_value();
     assert_eq!(
         create["required"],
         json!(["brief", "target_count", "daily_cap"])
     );
     assert!(
-        tools["jeeta.research.tasks_close"]
+        tools["jeeta_research_tasks_close"]
             .description
             .contains("standing_task")
     );
@@ -65,12 +65,12 @@ fn descriptions_name_only_registered_tools() {
     let mut named = Vec::new();
     for tool in jt_mcp::registry()
         .iter()
-        .filter(|t| t.name.starts_with("jeeta.prospects.") || t.name.starts_with("jeeta.research."))
+        .filter(|t| t.name.starts_with("jeeta_prospects_") || t.name.starts_with("jeeta_research_"))
     {
-        for (i, _) in tool.description.match_indices("jeeta.") {
+        for (i, _) in tool.description.match_indices("jeeta_") {
             let name: String = tool.description[i..]
                 .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_')
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
                 .collect();
             named.push((tool.name, name.trim_end_matches('.').to_owned()));
         }
@@ -107,7 +107,7 @@ fn tools_listed_with_risks() {
     ];
     assert_eq!(tools.len(), expected.len());
     for (action, risk, permission) in expected {
-        let name = format!("jeeta.prospects.{action}");
+        let name = format!("jeeta_prospects_{action}");
         let tool = &tools[name.as_str()];
         assert_eq!(tool.use_case, format!("prospects.{action}"), "{name}");
         assert_eq!(tool.permissions, &[permission], "{name}");
@@ -122,22 +122,22 @@ fn tools_listed_with_risks() {
     }
     let schema = |name: &str| tools[name].input_schema.as_value().clone();
     assert_eq!(
-        schema("jeeta.prospects.create")["required"],
+        schema("jeeta_prospects_create")["required"],
         json!(["business_name", "entity_kind"])
     );
-    let phone = &schema("jeeta.prospects.create")["properties"]["phone"];
+    let phone = &schema("jeeta_prospects_create")["properties"]["phone"];
     assert_eq!(
         phone["required"],
         json!(["value", "sources", "captured_at"])
     );
     assert_eq!(phone["properties"]["sources"]["minItems"], 1);
-    for name in ["jeeta.prospects.do_not_contact", "jeeta.prospects.erase"] {
+    for name in ["jeeta_prospects_do_not_contact", "jeeta_prospects_erase"] {
         assert!(
             tools[name].description.contains("Requires confirm: true"),
             "{name}"
         );
     }
-    let create = tools["jeeta.prospects.create"].description;
+    let create = tools["jeeta_prospects_create"].description;
     for word in [
         "public source URL",
         "captured_at",
@@ -152,9 +152,9 @@ fn tools_listed_with_risks() {
     ] {
         assert!(create.contains(word), "{word}");
     }
-    assert!(create.contains("jeeta.prospects.playbook"));
+    assert!(create.contains("jeeta_prospects_playbook"));
     // The do-not-contact list holds hard keys only.
-    for name in ["jeeta.prospects.do_not_contact", "jeeta.prospects.dnc_lift"] {
+    for name in ["jeeta_prospects_do_not_contact", "jeeta_prospects_dnc_lift"] {
         let schema = schema(name).to_string();
         assert!(!schema.contains("name_city"), "{name}");
         assert!(!schema.contains("\"domain\""), "{name}");
@@ -200,7 +200,7 @@ async fn create_through_mcp_records_connection() {
             "captured_at": "2026-10-20T10:00:00Z",
         },
     });
-    let created = (tools["jeeta.prospects.create"].run)(&deps, &agent, args)
+    let created = (tools["jeeta_prospects_create"].run)(&deps, &agent, args)
         .await
         .unwrap();
     let recorder = &created["prospect"]["contact"]["phone"]["evidence"]["recorder"];
@@ -214,12 +214,12 @@ async fn create_through_mcp_records_connection() {
         "entity_kind": "sole_trader",
         "recorder": {"kind": "human", "user_id": owner},
     });
-    let e = (tools["jeeta.prospects.create"].run)(&deps, &agent, forged)
+    let e = (tools["jeeta_prospects_create"].run)(&deps, &agent, forged)
         .await
         .unwrap_err();
     assert_eq!(e.code, jt_app::error::ErrorCode::Validation);
     let id = created["prospect"]["id"].clone();
-    let got = (tools["jeeta.prospects.get"].run)(&deps, &agent, json!({ "prospect_id": id }))
+    let got = (tools["jeeta_prospects_get"].run)(&deps, &agent, json!({ "prospect_id": id }))
         .await
         .unwrap();
     assert_eq!(got["prospect"], created["prospect"]);
@@ -230,12 +230,12 @@ async fn create_through_mcp_records_connection() {
 #[test]
 fn the_purpose_and_the_counts_are_in_the_schemas() {
     let tools = tools();
-    let research = tools_of("jeeta.research.");
+    let research = tools_of("jeeta_research_");
     let schema = |name: &str| tools[name].input_schema.as_value().clone();
     let key_pattern = json!("^[a-z0-9_]{2,32}$");
-    let create = schema("jeeta.prospects.create");
+    let create = schema("jeeta_prospects_create");
     assert_eq!(create["properties"]["icp_key"]["pattern"], key_pattern);
-    let update = schema("jeeta.prospects.update");
+    let update = schema("jeeta_prospects_update");
     assert_eq!(
         update["properties"]["set"]["properties"]["icp_key"]["pattern"],
         key_pattern
@@ -246,16 +246,16 @@ fn the_purpose_and_the_counts_are_in_the_schemas() {
             .unwrap()
             .contains(&json!("icp_key"))
     );
-    let list = schema("jeeta.prospects.list");
+    let list = schema("jeeta_prospects_list");
     assert_eq!(list["properties"]["icp_key"]["type"], "string");
     assert_eq!(list["properties"]["counts"]["type"], "boolean");
     assert!(
-        schema("jeeta.prospects.report")["properties"]["group_by"]["enum"]
+        schema("jeeta_prospects_report")["properties"]["group_by"]["enum"]
             .as_array()
             .unwrap()
             .contains(&json!("purpose"))
     );
-    let tasks_create = research["jeeta.research.tasks_create"]
+    let tasks_create = research["jeeta_research_tasks_create"]
         .input_schema
         .as_value()
         .clone();
@@ -265,12 +265,12 @@ fn the_purpose_and_the_counts_are_in_the_schemas() {
     );
     for (name, words) in [
         (
-            "jeeta.prospects.create",
+            "jeeta_prospects_create",
             &["icp_key", "not_the_tasks_entry"][..],
         ),
-        ("jeeta.prospects.list", &["icp_key", "counts"][..]),
+        ("jeeta_prospects_list", &["icp_key", "counts"][..]),
         (
-            "jeeta.prospects.get",
+            "jeeta_prospects_get",
             &["research_task", "scored_under"][..],
         ),
     ] {
@@ -279,7 +279,7 @@ fn the_purpose_and_the_counts_are_in_the_schemas() {
         }
     }
     assert!(
-        research["jeeta.research.tasks_create"]
+        research["jeeta_research_tasks_create"]
             .description
             .contains("icp_key")
     );

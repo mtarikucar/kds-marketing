@@ -46,7 +46,7 @@ pub struct RawKey {
     pub value: String,
 }
 
-/// `jeeta.prospects.do_not_contact`'s input: a prospect, or raw values (an objection that reached
+/// `jeeta_prospects_do_not_contact`'s input: a prospect, or raw values (an objection that reached
 /// a rep by phone), never both.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -180,7 +180,7 @@ async fn mark_dnc(
     Ok(kinds)
 }
 
-/// `jeeta.prospects.do_not_contact`: puts a business on the list. With a prospect, the prospect
+/// `jeeta_prospects_do_not_contact`: puts a business on the list. With a prospect, the prospect
 /// becomes `do_not_contact`, its personal fields and score history are emptied and its hard keys
 /// live on only as hashes; with raw values, each is normalised by its kind and hashed, and every
 /// live prospect holding one is marked as if named (a promoted one is the inbox person's: its
@@ -312,7 +312,7 @@ async fn record_pool(
     .await
 }
 
-/// `jeeta.prospects.dnc_lift`'s input: the raw value whose objection is lifted (the hash is
+/// `jeeta_prospects_dnc_lift`'s input: the raw value whose objection is lifted (the hash is
 /// computed again; the list holds no value).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -329,7 +329,7 @@ pub struct LiftOut {
     pub lifted: bool,
 }
 
-/// `jeeta.prospects.dnc_lift`: a person with `prospects.manage` lifts a do-not-contact entry.
+/// `jeeta_prospects_dnc_lift`: a person with `prospects.manage` lifts a do-not-contact entry.
 /// An agent never can; an erasure never lifts.
 pub async fn dnc_lift(deps: &Deps, ctx: &Ctx, input: LiftInput) -> Result<LiftOut, AppError> {
     human_only(ctx, "lift a do-not-contact entry")?;
@@ -361,7 +361,7 @@ pub async fn dnc_lift(deps: &Deps, ctx: &Ctx, input: LiftInput) -> Result<LiftOu
     })
 }
 
-/// `jeeta.prospects.erase`'s input.
+/// `jeeta_prospects_erase`'s input.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EraseInput {
@@ -378,7 +378,7 @@ pub struct EraseOut {
     pub kinds: Vec<KeyKind>,
 }
 
-/// `jeeta.prospects.erase`: a person with `prospects.manage` deletes a prospect now (its keys and
+/// `jeeta_prospects_erase`: a person with `prospects.manage` deletes a prospect now (its keys and
 /// scores with it, and the create requests that recorded it) and writes every hard key it held
 /// as an erased hash, so it is never recorded again. A promoted prospect is erased with its
 /// person (`inbox.people.erase`). Runs in a suspended workspace too.

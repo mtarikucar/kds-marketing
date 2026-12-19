@@ -362,7 +362,7 @@ bağlayıcısı" olarak görünür; **Erişimi kes** onu da keser.
 - Keşif: `GET /.well-known/oauth-protected-resource[/mcp]` (RFC 9728),
   `GET /.well-known/oauth-authorization-server` ve `/.well-known/openid-configuration` (RFC 8414); anahtarsız
   `/mcp` `401` ile `WWW-Authenticate: Bearer resource_metadata="…"` döner. Uç noktalar
-  `GET /oauth/authorize` ve `POST /oauth/token`. `/.well-known/*`, `/oauth/authorize`, `/oauth/token`
+  `GET /oauth/authorize`, `POST /oauth/token` ve `POST /oauth/register`. `/.well-known/*`, `/oauth/authorize`, `/oauth/token`, `/oauth/register`
   ve `/mcp*` hiçbir zaman panelin sayfasına düşmez.
 - İstemci kimliği CIMD'dir (`client_id` genel bir alan adında yollu bir `https` adresi; varsayılan
   olarak her istemci, `JEETA_OAUTH_CLIENT_IDS` doluysa yalnız oradakiler, `JEETA_OAUTH_CLIENT_HOSTS`
@@ -376,11 +376,31 @@ bağlayıcısı" olarak görünür; **Erişimi kes** onu da keser.
 - Hız sınırları çağıranın adresine göredir (Cloudflare → Nginx arkasında `CF-Connecting-IP`, yalnız
   bağlantı bu makineden geliyorsa); `429` `Retry-After` taşır.
 - Bir bağlantı tek bir çalışma alanında, onaylayanın o alandaki rolünün hâlâ taşıdığı izinlerle çalışır
-  (API anahtarıyla aynı kural, aynı ajan kimliği); `jeeta.agent.whoami` `credential.kind` alanında
+  (API anahtarıyla aynı kural, aynı ajan kimliği); `jeeta_agent_whoami` `credential.kind` alanında
   `oauth` der. Birden çok çalışma alanı için her alanın kendi adresi vardır: `https://<alan>/mcp/w/<slug>`
   (onay o alana kilitli, başka alanın kimliği orada `401`); düz `/mcp` için verilen bir bağlantı kendi
   alanının adresinde de geçer. API anahtarları `/mcp`'de eskisi gibi çalışır; `jt_oat_` ile başlamayan
   her bearer eskisi gibi API anahtarı sayılır.
+- Modül adresleri (`/mcp/w/<slug>/m/<modül>`, `/mcp/m/<modül>`) kendi başlarına birer kaynaktır: `401`
+  meydan okuması ve `/.well-known/oauth-protected-resource/mcp/w/<slug>/m/<modül>` belgesi o adresin
+  kendisini `resource` olarak adlar (RFC 9728; Antigravity gibi Go SDK istemcileri başkasını reddeder).
+  Kabul kuralı: bir bağlantı kendi adresinde ve onun içindeki adreslerde geçer. Düz `/mcp` bağlantısı
+  kendi alanının bütün modül adreslerinde; bir alan adresinin bağlantısı (bugünkü Codex bağlantıları)
+  o alanın modül adreslerinde; bir modül adresinin bağlantısı yalnız o modülde geçer (`/mcp/m/<modül>`
+  için verilen, aynı modülün kendi alanındaki adresinde de). Hiçbir bağlantı başka bir alanın adresinde,
+  bir alan ya da modül bağlantısı düz `/mcp`'de geçmez; tokenı istenen `resource` kodun adresinin içinde
+  değilse `invalid_target`.
+- Kendini kaydeden istemciler (RFC 7591, Gemini CLI ve bazı IDE'ler): `POST /oauth/register`, yalnız
+  herkese açık istemci (`token_endpoint_auth_method: none`, PKCE S256 zorunlu); yönlendirmeler `https`
+  ya da loopback `http` (`127.0.0.1`, `[::1]`, `localhost`, her port). Kayıt, sunucu belgesinde
+  `registration_endpoint` olarak yalnız istemci kısıtlaması yokken (`JEETA_OAUTH_CLIENT_HOSTS` ve
+  `JEETA_OAUTH_CLIENT_IDS` boş) ilan edilir ve açıktır; adres başına dakikada 10, toplam 20 kayıt.
+  Kayıtlar `mcp_oauth_clients` tablosundadır (`0076_mcp_oauth_clients`); hiç kullanılmayanlar bir gün,
+  kullanılanlar 400 gün boşta kalınca bir sonraki kayıtta silinir. Onay sayfası böyle bir istemciyi
+  **doğrulanmamış** gösterir, yönlendirme alan adıyla; bağlantısı Ajanlar sayfasında ötekiler gibi
+  listelenir ve kesilir.
+- Araç adları her istemcide geçerlidir: `jeeta_<alan>_<eylem>` (`^[a-zA-Z0-9_]{1,48}$`). Eski noktalı
+  adlar (`jeeta.inbox.reply`) `tools/call`'da hâlâ kabul edilir; defter yalnız yeni adı yazar.
 
 Ayrıntı ve sorun giderme: [`docs/marketing/mcp-oauth-connector.md`](../docs/marketing/mcp-oauth-connector.md).
 
@@ -389,10 +409,10 @@ Ayrıntı ve sorun giderme: [`docs/marketing/mcp-oauth-connector.md`](../docs/ma
 Sunucu 125 araç tanımlar; `tools/list` her ajana yalnızca anahtarının etkin izinlerinin yettiğini
 gösterir (ör. `team.manage` taşımayan bir anahtar ekibi değiştiren araçları görmez). Her açıklama
 risk etiketiyle biter (`[risk: READ]`, `WRITE`, `SPEND`, `DESTRUCTIVE`); geri dönüşü olmayan üç araç,
-`jeeta.strategy.archive` (strateji kapısını kapatır), `jeeta.capability.retire` (kabiliyeti kesin olarak
-emekliye ayırır) ve `jeeta.budget.items_retire` (bütçe kalemini kesin olarak emekliye ayırır), ayrıca
+`jeeta_strategy_archive` (strateji kapısını kapatır), `jeeta_capability_retire` (kabiliyeti kesin olarak
+emekliye ayırır) ve `jeeta_budget_items_retire` (bütçe kalemini kesin olarak emekliye ayırır), ayrıca
 `confirm: true` ister, yoksa `VALIDATION`. Birleştirmeyi geri alan
-`jeeta.inbox.merges_undo` ve `jeeta.inbox.people_erase` de `DESTRUCTIVE` olarak işaretlidir
+`jeeta_inbox_merges_undo` ve `jeeta_inbox_people_erase` de `DESTRUCTIVE` olarak işaretlidir
 ve `confirm: true` ister. Panel, silme onayı için Türkçe `SİL`, İngilizce `ERASE` yazılmasını ister.
 Öteki yıkıcı araçlar istemez, çünkü
 etkileri onarılabilir: çıkarılan üye yeniden davet edilir, silinen rol ya da grup yeniden açılır, iptal
@@ -401,82 +421,82 @@ edilen anahtarın yerine yenisi çıkarılır; bir grup ancak strateji ona başv
 rolünü ve izinlerini kapsamı içinde taşır (onay ve arşiv için sahip ya da yönetici + `team.manage`, bkz.
 [Strateji](#strateji)). Hatalar yapısaldır: `{"code": …, "message": …, "details": …}` hem
 `structuredContent` hem metin olarak döner. Panelde her aracın ikiz bir rotası vardır, yalnızca
-ajanın yoklaması (`jeeta.work.checkin`) hariç; panelin ise bir OAuth akışını tamamlayan geri dönüş
+ajanın yoklaması (`jeeta_work_checkin`) hariç; panelin ise bir OAuth akışını tamamlayan geri dönüş
 rotasının (`connector.complete_oauth`) aracı yoktur: ajan sahibin tarayıcı oturumunu hiç tutmaz (bkz.
-[Bağlayıcılar](#bağlayıcılar)). Ajanın giriş noktası `jeeta.work.pending`'dir
+[Bağlayıcılar](#bağlayıcılar)). Ajanın giriş noktası `jeeta_work_pending`'dir
 (bkz. [Sırada ne var](#sırada-ne-var)).
 
 | Alan | Araç | Ne yapar | Risk |
 |---|---|---|---|
-| ajan | `jeeta.agent.whoami` | Anahtarın kimin adına çalıştığı: ajan bağlantısı, anahtarı çıkaran üye, alan, rol ve etkin izinler | READ |
-| ödeme | `jeeta.billing.report_payment` | Sahip yetkisi ve `team.manage` kapsamında havale kanıtı kaydeder; ödeme doğrulamaz, alanı açmaz, kod almaz | WRITE |
-| alan | `jeeta.workspace.info` | Çalışma alanının kimliği, adı, kısa adı ve durumu | READ |
-| ekip | `jeeta.team.list` | Üyeler ve açık davetler | READ |
-| | `jeeta.team.invite` | Bir e-postayı bir rolle davet eder; tek seferlik davet jetonunu döndürür | WRITE |
-| | `jeeta.team.set_role` | Bir üyenin rolünü değiştirir | WRITE |
-| | `jeeta.team.remove` | Bir üyeyi çıkarır (açtığı anahtarlar iptal olur) ya da bir daveti iptal eder | DESTRUCTIVE |
-| roller | `jeeta.roles.list` | Sistem ve özel roller, izinleriyle | READ |
-| | `jeeta.roles.create` | Özel rol açar | WRITE |
-| | `jeeta.roles.update` | Özel rolün izinlerini değiştirir | WRITE |
-| | `jeeta.roles.delete` | Kullanılmayan bir özel rolü siler | DESTRUCTIVE |
-| API anahtarları | `jeeta.api_keys.create` | Anahtar çıkarır; düz metni yalnızca bu yanıtta görünür | WRITE |
-| | `jeeta.api_keys.list` | Anahtarlar, önekleri, kapsamları ve son kullanımları (sırları asla) | READ |
-| | `jeeta.api_keys.revoke` | Anahtarı hemen iptal eder | DESTRUCTIVE |
-| ajanlar | `jeeta.agents.list` | Bağlanan istemciler: sürüm, kullanılan anahtar, ilk/son görülme, araç çağrısı, `overdue` | READ |
-| günlük | `jeeta.ledger.list` | Alanın değişmez günlüğü, en yenisi başta, sır değerleri maskeli | READ |
-| strateji | `jeeta.strategy.get` | Bilgi bankası, eski rutinlerin okuduğu strateji biçiminde: kimlik kartlardan, yasaklar ve hedefler Kurallar ve Hedefler'den, `knowledge` alanında bilgi bankasının tamamı (tasarım 2026-11-19 §5.4) | READ |
-| | `jeeta.strategy.knowledge_get` | Bilgi bankası: kartlar, Kurallar (yasaklar, reklam ve ücretli mesaj sınırı, onay bekleyen hesaplar), Hedefler, notlar, öneriler ve iç çerçeve; ilk okuma alanı kurar | READ |
-| | `jeeta.strategy.frame_apply` | Ajanın kartlardan türettiğini çerçeveye uygular: `posting` (kitle, amaç, konular; `content.work`), `prospecting` (ICP, puanlama; `prospects.work`), `paid_cadence` (`ads.work`, hiçbir konuyu emekliye ayırmaz); yalnız yapısal bir değişiklik sürüm yazar, `parts` tek başına "değişmedi" demektir | WRITE |
-| | `jeeta.strategy.note_claim` | Sahibin ajanlara yazdığı notu 30 dakikalığına alır | WRITE |
-| | `jeeta.strategy.note_file` | Notu istediğiyle kapatır (kartlar, kurallar, hedefler, paylaşım isteği, öneriler) ya da gerekçeyle geçer; paylaşım isteği notun metni ve görselleriyle, notu yazan kişi adına bir içerik açar (`content.post_request` gibi) | WRITE |
-| | `jeeta.strategy.note_release` | Alınan notu dosyalamadan bırakır | WRITE |
-| | `jeeta.strategy.proposal_create` | Sahibe öneri: yeni kart, kartın yeni metni, kural ya da hedef; sahip ekleyene kadar hiçbir şey değişmez | WRITE |
-| | `jeeta.strategy.start_consultation` | Taslağı açar (onaylı sürümün kopyası) ya da açık olanı döndürür | WRITE |
-| | `jeeta.strategy.record` | İstişareye soru, cevap, varsayım ya da not yazar | WRITE |
-| | `jeeta.strategy.write_section` | Taslağın bir bölümünü bütünüyle yazar | WRITE |
-| | `jeeta.strategy.set_hypotheses` | Taslağın hipotezlerini yazar (kimliğiyle tutar, kimliksiz ekler, eksik olanı emekliye ayırır) | WRITE |
-| | `jeeta.strategy.submit` | Taslağı onaya sunar; eksik varsa `VALIDATION` ve `details.gaps` | WRITE |
-| | `jeeta.strategy.approve` | Sunulmuş taslağı okunduğu gibi (`version_id`, `submitted_at`) onaylar, önceki onaylı sürümü arşivler; okunduktan sonra değişmiş bir taslak `CONFLICT` | WRITE |
-| | `jeeta.strategy.archive` | Adı verilen onaylı sürümü arşivler, strateji kapısını kapatır | DESTRUCTIVE |
-| | `jeeta.strategy.list_versions` | Bütün sürümler, en yenisi başta | READ |
-| | `jeeta.strategy.consultation` | Bir sürümün istişare kaydı, sayfa sayfa | READ |
-| kabiliyet | `jeeta.capability.list` | Kabiliyetler, etkin durumlarıyla; grup, tür, durum ve kabiliyet grubu süzgeçleri | READ |
-| | `jeeta.capability.get` | Tek bir kabiliyet | READ |
-| | `jeeta.capability.declare` | Bir kabiliyet bildirir (`declared` başlar) | WRITE |
-| | `jeeta.capability.update` | Kabiliyetin adını, açıklamasını ya da dış hesap kimliğini değiştirir; bağlayıcı kabiliyetin hesabı değişirse doğrulaması sıfırlanır ve mühürlü kimlik bilgileri silinir (`verification_reset: true`) | WRITE |
-| | `jeeta.capability.verify` | Ajan ya da cihaz kabiliyetini kanıtıyla doğrular (ajan, kendi bağlantısının bildirdiğini `workspace.read` ile) | WRITE |
-| | `jeeta.capability.mark_unreachable` | Kabiliyeti nedeniyle ulaşılamaz işaretler | WRITE |
-| | `jeeta.capability.set_policy` | Çalışma saatleri, günlük işlem ve harcama tavanı, insan onayı, doğrulama yaşı | WRITE |
-| | `jeeta.capability.retire` | Kabiliyeti kesin olarak emekliye ayırır, gruplardan ve bütçe kalemlerinden çıkarır | DESTRUCTIVE |
-| | `jeeta.capability.link_budget` | Kabiliyeti türüne uyan bir bütçe kalemine bağlar | WRITE |
-| | `jeeta.capability.unlink_budget` | Bütçe bağını kaldırır | WRITE |
-| | `jeeta.capability.groups_list` | Kabiliyet grupları, üyeleriyle | READ |
-| | `jeeta.capability.groups_create` | Grup açar (marka, şube, amaç …) | WRITE |
-| | `jeeta.capability.groups_rename` | Grubu yeniden adlandırır | WRITE |
-| | `jeeta.capability.groups_delete` | Grubu siler; üyeler kalır. Stratejinin daralttığı bir grup silinemez (`CONFLICT`) | DESTRUCTIVE |
-| | `jeeta.capability.groups_add_member` | Gruba bir kabiliyet ekler | WRITE |
-| | `jeeta.capability.groups_remove_member` | Gruptan bir kabiliyeti çıkarır | WRITE |
-| bütçe | `jeeta.budget.items_list` | Bütçe kalemleri, dönemdeki harcama ve kalanla | READ |
-| | `jeeta.budget.items_create` | Bütçe kalemi açar (tür, birim, tavan, dönem) | WRITE |
-| | `jeeta.budget.items_update` | Kalemin adını, tavanını ya da dönemini değiştirir; tür ve birim değişmez | WRITE |
-| | `jeeta.budget.items_retire` | Kalemi kesin olarak emekliye ayırır (`confirm: true`): bağları kalkar, bağ ve harcama almaz, harcama geçmişi kalır | DESTRUCTIVE |
-| | `jeeta.budget.spend_record` | Bir kaleme harcama yazar; tavan aşılsa da kaydedilir ve işaretlenir | SPEND |
-| | `jeeta.budget.spend_list` | Bir kalemin harcamaları, sayfa sayfa | READ |
-| bağlayıcı | `jeeta.connector.start_oauth` | Bir Meta ya da X hesabını sağlayıcının girişiyle bağlamayı başlatır; sahibe iletilecek `authorize_url` ve bunu söyleyen `handoff` cümlesi (`tr`, `en`) döner, ajan akışı tamamlayamaz | WRITE |
-| | `jeeta.connector.confirm_assets` | Sahibin tamamladığı akışın seçilen varlıklarını kabiliyete çevirir ve yoklar | WRITE |
-| | `jeeta.connector.set_credentials` | Sahibin verdiği NetGSM kimlik bilgilerini (ya da yapıştırılmış Meta jetonunu) mühürler ve yoklar; günlük bunu ajanın girdiğini yazar (`by_agent: true`) | WRITE |
-| | `jeeta.connector.probe` | Bağlayıcı kabiliyeti sağlayıcısına karşı yoklar: sonuç ve sonraki durum | WRITE |
-| | `jeeta.connector.health` | Bütün bağlayıcıların sağlığı: durum, son yoklama, jetonun bitişi, yeniden bağlama gereği | READ |
-| | `jeeta.connector.reconnect` | Girişi düşen ya da hiç bağlanmamış (`declared`) Meta ya da X kabiliyeti için ona bağlı bir giriş başlatır (`handoff` ile); onayda ilk seçilen varlık o kabiliyet olur | WRITE |
-| | `jeeta.connector.hooks` | Sağlayıcılara girilecek webhook adresleri: alanın her amaç için NetGSM adresi (alanın anahtarıyla) ve platformun Meta adresi (doğrulama anahtarı asla) | READ |
-| | `jeeta.connector.set_pbx_policy` | NetGSM santralinin çağrı politikası: `call_mode` (`originate` ya da `linkup`) ve `recording_allowed` (görüşmeler santralde kaydedilsin mi); verilmeyen alan değişmez | WRITE |
-| | `jeeta.connector.set_shop_order` | Alanın mağazasının (`shop_mcp`) sipariş şablonu: otomatik yanıtın kabul edilen teklif için mağazada sipariş taslağı açarken çağırdığı araç, argümanları (yer tutucularla) ve sonuçta ödeme bağlantısının ve tutarın yeri; `enabled: false` kapatır. Yalnız bir kişi ayarlar: ajan `403 person_only` alır | WRITE |
-| olaylar | `jeeta.events.pending` | İşlenmemiş gelen olaylar, en eskisi başta, sayfa sayfa (`next` ile ileri) | READ |
-| | `jeeta.events.ack` | İşlenen olayları işaretler (1–200 kimlik, hepsi ya da hiçbiri); `{acked}` | WRITE |
-| | `jeeta.events.list` | Bütün gelen olaylar, en yenisi başta; işlenenler dahil, sağlayıcı ve tür süzgeçleri | READ |
-| iş | `jeeta.work.pending` | Bekleyen işler, stratejinin durumu, ajanın gecikmesi | READ |
-| | `jeeta.work.checkin` | Ajanın yoklaması: kaydedilir ve bekleyen işleri döndürür (yalnızca MCP) | WRITE |
-| | `jeeta.work.set_checkin_interval` | Beklenen yoklama aralığını değiştirir | WRITE |
+| ajan | `jeeta_agent_whoami` | Anahtarın kimin adına çalıştığı: ajan bağlantısı, anahtarı çıkaran üye, alan, rol ve etkin izinler | READ |
+| ödeme | `jeeta_billing_report_payment` | Sahip yetkisi ve `team.manage` kapsamında havale kanıtı kaydeder; ödeme doğrulamaz, alanı açmaz, kod almaz | WRITE |
+| alan | `jeeta_workspace_info` | Çalışma alanının kimliği, adı, kısa adı ve durumu | READ |
+| ekip | `jeeta_team_list` | Üyeler ve açık davetler | READ |
+| | `jeeta_team_invite` | Bir e-postayı bir rolle davet eder; tek seferlik davet jetonunu döndürür | WRITE |
+| | `jeeta_team_set_role` | Bir üyenin rolünü değiştirir | WRITE |
+| | `jeeta_team_remove` | Bir üyeyi çıkarır (açtığı anahtarlar iptal olur) ya da bir daveti iptal eder | DESTRUCTIVE |
+| roller | `jeeta_roles_list` | Sistem ve özel roller, izinleriyle | READ |
+| | `jeeta_roles_create` | Özel rol açar | WRITE |
+| | `jeeta_roles_update` | Özel rolün izinlerini değiştirir | WRITE |
+| | `jeeta_roles_delete` | Kullanılmayan bir özel rolü siler | DESTRUCTIVE |
+| API anahtarları | `jeeta_api_keys_create` | Anahtar çıkarır; düz metni yalnızca bu yanıtta görünür | WRITE |
+| | `jeeta_api_keys_list` | Anahtarlar, önekleri, kapsamları ve son kullanımları (sırları asla) | READ |
+| | `jeeta_api_keys_revoke` | Anahtarı hemen iptal eder | DESTRUCTIVE |
+| ajanlar | `jeeta_agents_list` | Bağlanan istemciler: sürüm, kullanılan anahtar, ilk/son görülme, araç çağrısı, `overdue` | READ |
+| günlük | `jeeta_ledger_list` | Alanın değişmez günlüğü, en yenisi başta, sır değerleri maskeli | READ |
+| strateji | `jeeta_strategy_get` | Bilgi bankası, eski rutinlerin okuduğu strateji biçiminde: kimlik kartlardan, yasaklar ve hedefler Kurallar ve Hedefler'den, `knowledge` alanında bilgi bankasının tamamı (tasarım 2026-11-19 §5.4) | READ |
+| | `jeeta_strategy_knowledge_get` | Bilgi bankası: kartlar, Kurallar (yasaklar, reklam ve ücretli mesaj sınırı, onay bekleyen hesaplar), Hedefler, notlar, öneriler ve iç çerçeve; ilk okuma alanı kurar | READ |
+| | `jeeta_strategy_frame_apply` | Ajanın kartlardan türettiğini çerçeveye uygular: `posting` (kitle, amaç, konular; `content.work`), `prospecting` (ICP, puanlama; `prospects.work`), `paid_cadence` (`ads.work`, hiçbir konuyu emekliye ayırmaz); yalnız yapısal bir değişiklik sürüm yazar, `parts` tek başına "değişmedi" demektir | WRITE |
+| | `jeeta_strategy_note_claim` | Sahibin ajanlara yazdığı notu 30 dakikalığına alır | WRITE |
+| | `jeeta_strategy_note_file` | Notu istediğiyle kapatır (kartlar, kurallar, hedefler, paylaşım isteği, öneriler) ya da gerekçeyle geçer; paylaşım isteği notun metni ve görselleriyle, notu yazan kişi adına bir içerik açar (`content.post_request` gibi) | WRITE |
+| | `jeeta_strategy_note_release` | Alınan notu dosyalamadan bırakır | WRITE |
+| | `jeeta_strategy_proposal_create` | Sahibe öneri: yeni kart, kartın yeni metni, kural ya da hedef; sahip ekleyene kadar hiçbir şey değişmez | WRITE |
+| | `jeeta_strategy_start_consultation` | Taslağı açar (onaylı sürümün kopyası) ya da açık olanı döndürür | WRITE |
+| | `jeeta_strategy_record` | İstişareye soru, cevap, varsayım ya da not yazar | WRITE |
+| | `jeeta_strategy_write_section` | Taslağın bir bölümünü bütünüyle yazar | WRITE |
+| | `jeeta_strategy_set_hypotheses` | Taslağın hipotezlerini yazar (kimliğiyle tutar, kimliksiz ekler, eksik olanı emekliye ayırır) | WRITE |
+| | `jeeta_strategy_submit` | Taslağı onaya sunar; eksik varsa `VALIDATION` ve `details.gaps` | WRITE |
+| | `jeeta_strategy_approve` | Sunulmuş taslağı okunduğu gibi (`version_id`, `submitted_at`) onaylar, önceki onaylı sürümü arşivler; okunduktan sonra değişmiş bir taslak `CONFLICT` | WRITE |
+| | `jeeta_strategy_archive` | Adı verilen onaylı sürümü arşivler, strateji kapısını kapatır | DESTRUCTIVE |
+| | `jeeta_strategy_list_versions` | Bütün sürümler, en yenisi başta | READ |
+| | `jeeta_strategy_consultation` | Bir sürümün istişare kaydı, sayfa sayfa | READ |
+| kabiliyet | `jeeta_capability_list` | Kabiliyetler, etkin durumlarıyla; grup, tür, durum ve kabiliyet grubu süzgeçleri | READ |
+| | `jeeta_capability_get` | Tek bir kabiliyet | READ |
+| | `jeeta_capability_declare` | Bir kabiliyet bildirir (`declared` başlar) | WRITE |
+| | `jeeta_capability_update` | Kabiliyetin adını, açıklamasını ya da dış hesap kimliğini değiştirir; bağlayıcı kabiliyetin hesabı değişirse doğrulaması sıfırlanır ve mühürlü kimlik bilgileri silinir (`verification_reset: true`) | WRITE |
+| | `jeeta_capability_verify` | Ajan ya da cihaz kabiliyetini kanıtıyla doğrular (ajan, kendi bağlantısının bildirdiğini `workspace.read` ile) | WRITE |
+| | `jeeta_capability_mark_unreachable` | Kabiliyeti nedeniyle ulaşılamaz işaretler | WRITE |
+| | `jeeta_capability_set_policy` | Çalışma saatleri, günlük işlem ve harcama tavanı, insan onayı, doğrulama yaşı | WRITE |
+| | `jeeta_capability_retire` | Kabiliyeti kesin olarak emekliye ayırır, gruplardan ve bütçe kalemlerinden çıkarır | DESTRUCTIVE |
+| | `jeeta_capability_link_budget` | Kabiliyeti türüne uyan bir bütçe kalemine bağlar | WRITE |
+| | `jeeta_capability_unlink_budget` | Bütçe bağını kaldırır | WRITE |
+| | `jeeta_capability_groups_list` | Kabiliyet grupları, üyeleriyle | READ |
+| | `jeeta_capability_groups_create` | Grup açar (marka, şube, amaç …) | WRITE |
+| | `jeeta_capability_groups_rename` | Grubu yeniden adlandırır | WRITE |
+| | `jeeta_capability_groups_delete` | Grubu siler; üyeler kalır. Stratejinin daralttığı bir grup silinemez (`CONFLICT`) | DESTRUCTIVE |
+| | `jeeta_capability_groups_add_member` | Gruba bir kabiliyet ekler | WRITE |
+| | `jeeta_capability_groups_remove_member` | Gruptan bir kabiliyeti çıkarır | WRITE |
+| bütçe | `jeeta_budget_items_list` | Bütçe kalemleri, dönemdeki harcama ve kalanla | READ |
+| | `jeeta_budget_items_create` | Bütçe kalemi açar (tür, birim, tavan, dönem) | WRITE |
+| | `jeeta_budget_items_update` | Kalemin adını, tavanını ya da dönemini değiştirir; tür ve birim değişmez | WRITE |
+| | `jeeta_budget_items_retire` | Kalemi kesin olarak emekliye ayırır (`confirm: true`): bağları kalkar, bağ ve harcama almaz, harcama geçmişi kalır | DESTRUCTIVE |
+| | `jeeta_budget_spend_record` | Bir kaleme harcama yazar; tavan aşılsa da kaydedilir ve işaretlenir | SPEND |
+| | `jeeta_budget_spend_list` | Bir kalemin harcamaları, sayfa sayfa | READ |
+| bağlayıcı | `jeeta_connector_start_oauth` | Bir Meta ya da X hesabını sağlayıcının girişiyle bağlamayı başlatır; sahibe iletilecek `authorize_url` ve bunu söyleyen `handoff` cümlesi (`tr`, `en`) döner, ajan akışı tamamlayamaz | WRITE |
+| | `jeeta_connector_confirm_assets` | Sahibin tamamladığı akışın seçilen varlıklarını kabiliyete çevirir ve yoklar | WRITE |
+| | `jeeta_connector_set_credentials` | Sahibin verdiği NetGSM kimlik bilgilerini (ya da yapıştırılmış Meta jetonunu) mühürler ve yoklar; günlük bunu ajanın girdiğini yazar (`by_agent: true`) | WRITE |
+| | `jeeta_connector_probe` | Bağlayıcı kabiliyeti sağlayıcısına karşı yoklar: sonuç ve sonraki durum | WRITE |
+| | `jeeta_connector_health` | Bütün bağlayıcıların sağlığı: durum, son yoklama, jetonun bitişi, yeniden bağlama gereği | READ |
+| | `jeeta_connector_reconnect` | Girişi düşen ya da hiç bağlanmamış (`declared`) Meta ya da X kabiliyeti için ona bağlı bir giriş başlatır (`handoff` ile); onayda ilk seçilen varlık o kabiliyet olur | WRITE |
+| | `jeeta_connector_hooks` | Sağlayıcılara girilecek webhook adresleri: alanın her amaç için NetGSM adresi (alanın anahtarıyla) ve platformun Meta adresi (doğrulama anahtarı asla) | READ |
+| | `jeeta_connector_set_pbx_policy` | NetGSM santralinin çağrı politikası: `call_mode` (`originate` ya da `linkup`) ve `recording_allowed` (görüşmeler santralde kaydedilsin mi); verilmeyen alan değişmez | WRITE |
+| | `jeeta_connector_set_shop_order` | Alanın mağazasının (`shop_mcp`) sipariş şablonu: otomatik yanıtın kabul edilen teklif için mağazada sipariş taslağı açarken çağırdığı araç, argümanları (yer tutucularla) ve sonuçta ödeme bağlantısının ve tutarın yeri; `enabled: false` kapatır. Yalnız bir kişi ayarlar: ajan `403 person_only` alır | WRITE |
+| olaylar | `jeeta_events_pending` | İşlenmemiş gelen olaylar, en eskisi başta, sayfa sayfa (`next` ile ileri) | READ |
+| | `jeeta_events_ack` | İşlenen olayları işaretler (1–200 kimlik, hepsi ya da hiçbiri); `{acked}` | WRITE |
+| | `jeeta_events_list` | Bütün gelen olaylar, en yenisi başta; işlenenler dahil, sağlayıcı ve tür süzgeçleri | READ |
+| iş | `jeeta_work_pending` | Bekleyen işler, stratejinin durumu, ajanın gecikmesi | READ |
+| | `jeeta_work_checkin` | Ajanın yoklaması: kaydedilir ve bekleyen işleri döndürür (yalnızca MCP) | WRITE |
+| | `jeeta_work_set_checkin_interval` | Beklenen yoklama aralığını değiştirir | WRITE |
 
 ## Hatalar
 
@@ -523,7 +543,7 @@ beklemez (sahip kararı, 2026-11-03): diğer bütün `inbox.*` satırları kapı
 Tasarım: `docs/superpowers/specs/2026-11-10-uc-modul-ve-panel-iskeleti-design.md`; yapım planları
 `docs/superpowers/plans/2026-11-10-step*.md`. Bu README'nin eski bölümlerinde geçen `studio.work` ve
 `studio.manage`, aşağıdaki modül izinlerinin karşılığıdır; işlem adları (`studio.*`), panel yolları
-(`/api/studio/...`) ve MCP araç adları (`jeeta.studio.*`) değişmedi.
+(`/api/studio/...`) ve MCP araç adları (`jeeta_studio_*`) değişmedi.
 
 - **Modüller.** `growth-studio` yerine dört yerleşik modül: `content` (İçerik oluşturma), `social` (Sosyal
   medya yönetimi), `ads` (Reklam yönetimi) ve üçünün ortak deposu `materials` (Materyal kütüphanesi).
@@ -628,7 +648,7 @@ kuralı). Sunucu görsele bakmaz: ajanın "ben ürettim" dediği görselin neyi 
 
 **İş listesi.** `content_area {project_id, expected_revision, redo_note}` ajana (`content.work`),
 saati gelmiş sıradaki alan için; ipucu, sistemi hiç görmemiş bir ajanın neyi okuyup neyi hangi sırayla
-çağıracağını yazar, 14 adım modülün `workflow` alanındadır (`jeeta.modules.list`).
+çağıracağını yazar, 14 adım modülün `workflow` alanındadır (`jeeta_modules_list`).
 `content_material_request {project_id, request_id}` insana (`content.work`), açık çekim talebi için.
 `content_area_held {project_id}` insana (`content.manage`). `studio_project` türü kalktı. Bir modülün
 ajan işleri yalnızca modül kuruluyken ve, modüle ajan atanmışsa (`config.agent_ids`), yalnızca atanan
@@ -650,7 +670,7 @@ satır kilitlemeyen bir nottur. Bir satırı yalnız `verified` ya da `unreachab
 `social_account`, Reklam yönetimi `ads`, Kampanyalar `mailbox|sms_line|whatsapp_cloud`, Aramalar `telephony`;
 Strateji, İçerik oluşturma, Materyal kütüphanesi, Kişiler ve Aday havuzu hiçbir şey beklemez.
 
-`GET /api/workspace/modules` (ve `jeeta.modules.list`) her modül için `availability: {ready, missing}` döner.
+`GET /api/workspace/modules` (ve `jeeta_modules_list`) her modül için `availability: {ready, missing}` döner.
 `check_gate`, alan durumu ve strateji denetiminden sonra `inbox.*` (kişi kayıtları `inbox.people.*` hariç),
 her `studio.*` işleminin kendi modülü, `outreach.*` ve `calls.*` (ses köprüsünün `calls.bridge.*` satırları
 hariç) için modülün hazır olmasını ister; değilse panel ve MCP aynı
@@ -658,21 +678,21 @@ hariç) için modülün hazır olmasını ister; değilse panel ve MCP aynı
 kayıtları, stüdyo freni, kampanyayı duraklatma/durdurma, aramayı bitirme/aktarma (`jt_app::gate::CAPABILITY_EXEMPT`).
 Webhook'lar, gelen olay işleme ve zamanlanmış işler kapıdan geçmez.
 
-Strateji kayıtlı bir istişareyle kurulur; ajan ya da panel aynı adımları izler (`jeeta.strategy.get`
+Strateji kayıtlı bir istişareyle kurulur; ajan ya da panel aynı adımları izler (`jeeta_strategy_get`
 açıklaması ajana bu sırayı söyler):
 
 | Adım | Panel | MCP aracı | İzin |
 |---|---|---|---|
-| Okuma (onaylı sürüm, taslak, eksikler) | `GET /api/strategy` | `jeeta.strategy.get` | `workspace.read` |
-| İstişareyi açma | `POST /api/strategy/consultation` | `jeeta.strategy.start_consultation` | `team.manage` |
-| Soru, cevap, varsayım, not | `POST /api/strategy/consultation/entries` | `jeeta.strategy.record` | `team.manage` |
-| Bölüm yazma | `PUT /api/strategy/draft/sections/{section_key}` | `jeeta.strategy.write_section` | `team.manage` |
-| Hipotezler | `PUT /api/strategy/draft/hypotheses` | `jeeta.strategy.set_hypotheses` | `team.manage` |
-| Onaya sunma | `POST /api/strategy/draft/submit` | `jeeta.strategy.submit` | `team.manage` |
-| Onaylama (gövde `{"version_id": …, "submitted_at": …}`: taslak okunduğu gibi) | `POST /api/strategy/draft/approve` | `jeeta.strategy.approve` | sahip ya da yönetici + `team.manage` |
-| Arşivleme (gövde `{"version_id": …, "confirm": true}`; yanıt iki kapıda da `200 {"version_id": …, "archived": true}`) | `POST /api/strategy/archive` | `jeeta.strategy.archive` | sahip ya da yönetici + `team.manage` |
-| Sürümler | `GET /api/strategy/versions` | `jeeta.strategy.list_versions` | `workspace.read` |
-| İstişare kaydı (`limit`, `before_at` + `before_id`) | `GET /api/strategy/versions/{version_id}/consultation` | `jeeta.strategy.consultation` | `workspace.read` |
+| Okuma (onaylı sürüm, taslak, eksikler) | `GET /api/strategy` | `jeeta_strategy_get` | `workspace.read` |
+| İstişareyi açma | `POST /api/strategy/consultation` | `jeeta_strategy_start_consultation` | `team.manage` |
+| Soru, cevap, varsayım, not | `POST /api/strategy/consultation/entries` | `jeeta_strategy_record` | `team.manage` |
+| Bölüm yazma | `PUT /api/strategy/draft/sections/{section_key}` | `jeeta_strategy_write_section` | `team.manage` |
+| Hipotezler | `PUT /api/strategy/draft/hypotheses` | `jeeta_strategy_set_hypotheses` | `team.manage` |
+| Onaya sunma | `POST /api/strategy/draft/submit` | `jeeta_strategy_submit` | `team.manage` |
+| Onaylama (gövde `{"version_id": …, "submitted_at": …}`: taslak okunduğu gibi) | `POST /api/strategy/draft/approve` | `jeeta_strategy_approve` | sahip ya da yönetici + `team.manage` |
+| Arşivleme (gövde `{"version_id": …, "confirm": true}`; yanıt iki kapıda da `200 {"version_id": …, "archived": true}`) | `POST /api/strategy/archive` | `jeeta_strategy_archive` | sahip ya da yönetici + `team.manage` |
+| Sürümler | `GET /api/strategy/versions` | `jeeta_strategy_list_versions` | `workspace.read` |
+| İstişare kaydı (`limit`, `before_at` + `before_id`) | `GET /api/strategy/versions/{version_id}/consultation` | `jeeta_strategy_consultation` | `workspace.read` |
 
 Bilgi bankası (tasarım `docs/superpowers/specs/2026-11-19-paylasimlar-ve-bilgi-bankasi-design.md` §4)
 sahibin kendi sözleridir ve hemen geçerlidir: taslak, sunma ya da onay yoktur. İç çerçeveyi (onaylı
@@ -688,7 +708,7 @@ materyal olmaz (`material_add` `422 VALIDATION file_not_media`) ve paylaşılmaz
 
 | Adım | Panel | MCP aracı | İzin |
 |---|---|---|---|
-| Okuma (ilk okuma alanı kurar) | `GET /api/knowledge` | `jeeta.strategy.knowledge_get` | `workspace.read` |
+| Okuma (ilk okuma alanı kurar) | `GET /api/knowledge` | `jeeta_strategy_knowledge_get` | `workspace.read` |
 | Kart ekleme (`201`) | `POST /api/knowledge/cards` | — | `team.manage`, kişi kendisi |
 | Kart düzenleme (`expected_revision`) | `PATCH /api/knowledge/cards/{card_id}` | — | `team.manage`, kişi kendisi |
 | Kart kaldırma ya da geri getirme | `POST /api/knowledge/cards/{card_id}/archive` | — | `team.manage`, kişi kendisi |
@@ -699,9 +719,9 @@ materyal olmaz (`material_add` `422 VALIDATION file_not_media`) ve paylaşılmaz
 | Ajanlara not (`201`, `request_key` ile tekrarı aynı notu döndürür) | `POST /api/knowledge/notes` | — | `team.manage`, kişi kendisi |
 | Notu geri alma | `POST /api/knowledge/notes/{note_id}/withdraw` | — | notu yazan, sahip ya da yönetici |
 | Öneriyi ekleme / geçme | `POST /api/knowledge/proposals/{proposal_id}/accept`, `…/skip` | — | `team.manage`, kişi kendisi |
-| Türetmeyi çerçeveye uygulama (`request_key` ile tekrar) | — | `jeeta.strategy.frame_apply` | bölüm başına `content.work`, `prospects.work`, `ads.work`; yalnız ajan |
-| Notu alma, dosyalama, bırakma | — | `jeeta.strategy.note_claim`, `note_file`, `note_release` | herhangi bir iş izni; yalnız ajan |
-| Öneri (`request_key` ile tekrar) | — | `jeeta.strategy.proposal_create` | herhangi bir iş izni; yalnız ajan |
+| Türetmeyi çerçeveye uygulama (`request_key` ile tekrar) | — | `jeeta_strategy_frame_apply` | bölüm başına `content.work`, `prospects.work`, `ads.work`; yalnız ajan |
+| Notu alma, dosyalama, bırakma | — | `jeeta_strategy_note_claim`, `note_file`, `note_release` | herhangi bir iş izni; yalnız ajan |
+| Öneri (`request_key` ile tekrar) | — | `jeeta_strategy_proposal_create` | herhangi bir iş izni; yalnız ajan |
 
 Eksikleri olan bir taslak onaya sunulamaz: `422 VALIDATION`, `details.gaps` her eksiği alan yoluyla sayar.
 Bir bölüm yazılırken bilinmeyen bir alan, `lane` ya da `period`'u olmayan bir bütçe şeridi ve sınırını aşan
@@ -714,7 +734,7 @@ karakter. Saklanmış bir sürüm okunurken bunların hiçbiri uygulanmaz (eksik
 cevap alınmadan konan varsayımları (`assumptions`: `assumption` türündeki kayıtlar, en yenisi başta) taşır;
 onaylı ve arşivlenmiş sürümlerde bu liste boştur. Panel onaylamadan önce bir onay penceresi açar: varsayımları
 ve yürürlüğe girecek hipotez sayısını gösterir, istek ancak orada onaylanınca gider. Onay, taslağı okunduğu
-gibi adlandırır (`version_id` ve `submitted_at`, `GET /api/strategy`'nin ya da `jeeta.work.pending`'in
+gibi adlandırır (`version_id` ve `submitted_at`, `GET /api/strategy`'nin ya da `jeeta_work_pending`'in
 verdiği hâliyle); kilitler alındıktan sonra taslak başka bir sürümse ya da o arada yeniden sunulmuşsa
 `409 {"code":"CONFLICT","message":"the draft changed since you read it","details":{"version_id": …,
 "submitted_at": …}}` döner (ayrıntılar taslağın şimdiki hâlidir) ve hiçbir şey değişmez.
@@ -731,27 +751,27 @@ iken durum denetiminden muaftır); askıya alınmış bir alanda strateji araçl
 **Ajan için istişare protokolü.** İstişare sohbette ajanla sahip arasında geçer; sistem onu yapılandırır
 ve kaydeder. Ajan şu sırayı izler:
 
-1. `jeeta.work.pending` bir `consult_strategy` işi gösterir (strateji yok ya da taslak açık).
-2. `jeeta.strategy.get`: onaylı sürümü, açık taslağı ve taslağın eksiklerini (`gaps`) okur.
-3. `jeeta.strategy.start_consultation`: taslak açar; onaylı bir sürüm varsa taslak onun kopyasıdır ve her
+1. `jeeta_work_pending` bir `consult_strategy` işi gösterir (strateji yok ya da taslak açık).
+2. `jeeta_strategy_get`: onaylı sürümü, açık taslağı ve taslağın eksiklerini (`gaps`) okur.
+3. `jeeta_strategy_start_consultation`: taslak açar; onaylı bir sürüm varsa taslak onun kopyasıdır ve her
    hipotezi korur. Açık bir taslak varsa onu döndürür, yeniden açmaz.
 4. Sahibe açık soruları sohbette sorar ve her soruyu, cevabı, cevapsız koyduğu varsayımı ve notu
-   `jeeta.strategy.record` ile yazar (`kind`: `question`, `answer`, `assumption`, `note`; isteğe bağlı
+   `jeeta_strategy_record` ile yazar (`kind`: `question`, `answer`, `assumption`, `note`; isteğe bağlı
    `section_key`). Metin günlüğe değil istişare kaydına girer. Onaya sunulmuş bir taslağa yazılan varsayım
    sunumu geri çeker (onay varsayımları sahibe okur; günlükte `strategy.submission_withdrawn`); ajan
    taslağı yeniden sunar.
-5. `jeeta.strategy.write_section` ile her bölümü bütünüyle yazar: `identity`, `audience`, `channels`,
+5. `jeeta_strategy_write_section` ile her bölümü bütünüyle yazar: `identity`, `audience`, `channels`,
    `goals`, `budget_frame`, `prohibitions`, `cadence`, `paid_enabled`. Yanıt kalan eksikleri gösterir;
    eksikler yazmayı engellemez.
-6. `jeeta.strategy.set_hypotheses` ile hipotezleri yazar: tutulan hipotez kimliğiyle verilir, yenisi
+6. `jeeta_strategy_set_hypotheses` ile hipotezleri yazar: tutulan hipotez kimliğiyle verilir, yenisi
    kimliksiz (ya da `id: null`); onaylı sürümde olup listede olmayan emekliye ayrılır.
-7. `jeeta.strategy.submit`: eksik kalmadıysa taslak onaya sunulur; kalmışsa `VALIDATION` ve
+7. `jeeta_strategy_submit`: eksik kalmadıysa taslak onaya sunulur; kalmışsa `VALIDATION` ve
    `details.gaps` döner, ajan 4–6'ya döner.
-8. Onay sahibin ya da yöneticinin işidir. Ajan önce taslağın varsayımlarını (`jeeta.strategy.get` →
+8. Onay sahibin ya da yöneticinin işidir. Ajan önce taslağın varsayımlarını (`jeeta_strategy_get` →
    `draft.assumptions`) sahibe okur; sahip panelde onaylar ya da sohbette onayladığını söyler ve ajan,
    sahibin ya da yöneticinin `team.manage` taşıyan anahtarıyla, okuduğu taslağın `version_id` ve
-   `submitted_at` değerleriyle `jeeta.strategy.approve` çağırır (ek kod istenmez; taslak o arada değiştiyse
-   `CONFLICT` döner ve ajan yeniden okur). `jeeta.work.pending` artık `{"approved": {"number": …}}` okur.
+   `submitted_at` değerleriyle `jeeta_strategy_approve` çağırır (ek kod istenmez; taslak o arada değiştiyse
+   `CONFLICT` döner ve ajan yeniden okur). `jeeta_work_pending` artık `{"approved": {"number": …}}` okur.
 
 ## Kabiliyetler
 
@@ -777,8 +797,8 @@ alanı durumu denetiminden muaf değildir.
 | `third_party` Üçüncü taraf araçlar (ajan) | `notion`: Notion, `slack`: Slack, `gmail`: Gmail, `apify`: Apify, `firecrawl`: Firecrawl, `other`: Başka bir araç (`key_detail` ile) |
 
 **Ajan kendi ellerini nasıl bildirir.** Ajan, kendi tuttuğu bir cihazı (`phone`, `printer` …) ya da
-erişimi (`shell`, `adb`, `browser_profile` …) `jeeta.capability.declare` ile bildirir; kabiliyet
-`declared` durumunda başlar. Sonra `jeeta.capability.verify` ile kanıtını verir: ne çalıştırdığı ya da
+erişimi (`shell`, `adb`, `browser_profile` …) `jeeta_capability_declare` ile bildirir; kabiliyet
+`declared` durumunda başlar. Sonra `jeeta_capability_verify` ile kanıtını verir: ne çalıştırdığı ya da
 ne gördüğü (`evidence.text`) ve isteğe bağlı dayanaklar (`evidence.refs`: seri numarası, dosya ya da ekran
 görüntüsü kimliği). Kanıt ajanın beyanı olarak kaydedilir, sistem onu denetlemez; doğrulama, politikanın
 `verify_max_age_days` süresi (varsayılan 30 gün) dolunca `stale` okunur ve ajan yeniden doğrular.
@@ -817,26 +837,26 @@ açmaz.
 
 | Adım | Panel | MCP aracı | İzin |
 |---|---|---|---|
-| Liste (`group`, `kind`, `status`, `group_id` süzgeçleri) | `GET /api/capabilities` | `jeeta.capability.list` | `workspace.read` |
-| Okuma | `GET /api/capabilities/{capability_id}` | `jeeta.capability.get` | `workspace.read` |
-| Bildirme | `POST /api/capabilities` | `jeeta.capability.declare` | `capabilities.manage` |
-| Düzenleme (`{"name"?, "description"?, "external_id"?}`, en az biri; yanıt: kabiliyet ve `verification_reset`) | `PATCH /api/capabilities/{capability_id}` | `jeeta.capability.update` | `capabilities.manage` |
-| Doğrulama (gövde `{"evidence": {"text": …, "refs": […]}}`) | `POST /api/capabilities/{capability_id}/verify` | `jeeta.capability.verify` | ajan: kendi bağlantısının bildirdiğine `workspace.read`, başkasınınkine `capabilities.manage`; kişi: `capabilities.manage` |
-| Ulaşılamaz işaretleme (`{"reason": …}`) | `POST /api/capabilities/{capability_id}/unreachable` | `jeeta.capability.mark_unreachable` | `capabilities.manage` |
-| Politika (gövde politikanın kendisi) | `PUT /api/capabilities/{capability_id}/policy` | `jeeta.capability.set_policy` | `capabilities.manage` |
-| Emekliye ayırma (`{"confirm": true}`) | `POST /api/capabilities/{capability_id}/retire` | `jeeta.capability.retire` | `capabilities.manage` |
-| Bütçe kalemine bağlama | `POST /api/capabilities/{capability_id}/budget-links` | `jeeta.capability.link_budget` | `capabilities.manage` |
-| Bağı kaldırma (yanıt: kabiliyetin kendisi) | `DELETE /api/capabilities/{capability_id}/budget-links/{budget_item_id}` | `jeeta.capability.unlink_budget` | `capabilities.manage` |
-| Gruplar | `GET /api/capability-groups` | `jeeta.capability.groups_list` | `workspace.read` |
-| Grup açma, adlandırma | `POST /api/capability-groups`, `PATCH /api/capability-groups/{group_id}` | `jeeta.capability.groups_create`, `groups_rename` | `capabilities.manage` |
-| Grup silme (yanıt: `{"group_id": …, "deleted": true}`; onaylı sürüm ya da açık taslak bir kanalı ona daraltmışsa `409`, `details.version_ids`) | `DELETE /api/capability-groups/{group_id}` | `jeeta.capability.groups_delete` | `capabilities.manage` |
-| Grup üyeliği (yanıt: grubun kendisi) | `POST /api/capability-groups/{group_id}/members`, `DELETE …/members/{capability_id}` | `jeeta.capability.groups_add_member`, `groups_remove_member` | `capabilities.manage` |
-| Bütçe kalemleri | `GET /api/budget/items` | `jeeta.budget.items_list` | `workspace.read` |
-| Bütçe kalemi açma | `POST /api/budget/items` | `jeeta.budget.items_create` | `budget.manage` |
-| Bütçe kalemi düzenleme (`{"name"?, "cap"?, "period"?}`, en az biri) | `PATCH /api/budget/items/{budget_item_id}` | `jeeta.budget.items_update` | `budget.manage` |
-| Bütçe kalemini emekliye ayırma (`{"confirm": true}`) | `POST /api/budget/items/{budget_item_id}/retire` | `jeeta.budget.items_retire` | `budget.manage` |
-| Harcama bildirme (`{"amount": …, "reference": …}`) | `POST /api/budget/items/{budget_item_id}/spend` | `jeeta.budget.spend_record` | `workspace.read` |
-| Harcamalar (`limit`, `before_at` + `before_id`) | `GET /api/budget/items/{budget_item_id}/spend` | `jeeta.budget.spend_list` | `workspace.read` |
+| Liste (`group`, `kind`, `status`, `group_id` süzgeçleri) | `GET /api/capabilities` | `jeeta_capability_list` | `workspace.read` |
+| Okuma | `GET /api/capabilities/{capability_id}` | `jeeta_capability_get` | `workspace.read` |
+| Bildirme | `POST /api/capabilities` | `jeeta_capability_declare` | `capabilities.manage` |
+| Düzenleme (`{"name"?, "description"?, "external_id"?}`, en az biri; yanıt: kabiliyet ve `verification_reset`) | `PATCH /api/capabilities/{capability_id}` | `jeeta_capability_update` | `capabilities.manage` |
+| Doğrulama (gövde `{"evidence": {"text": …, "refs": […]}}`) | `POST /api/capabilities/{capability_id}/verify` | `jeeta_capability_verify` | ajan: kendi bağlantısının bildirdiğine `workspace.read`, başkasınınkine `capabilities.manage`; kişi: `capabilities.manage` |
+| Ulaşılamaz işaretleme (`{"reason": …}`) | `POST /api/capabilities/{capability_id}/unreachable` | `jeeta_capability_mark_unreachable` | `capabilities.manage` |
+| Politika (gövde politikanın kendisi) | `PUT /api/capabilities/{capability_id}/policy` | `jeeta_capability_set_policy` | `capabilities.manage` |
+| Emekliye ayırma (`{"confirm": true}`) | `POST /api/capabilities/{capability_id}/retire` | `jeeta_capability_retire` | `capabilities.manage` |
+| Bütçe kalemine bağlama | `POST /api/capabilities/{capability_id}/budget-links` | `jeeta_capability_link_budget` | `capabilities.manage` |
+| Bağı kaldırma (yanıt: kabiliyetin kendisi) | `DELETE /api/capabilities/{capability_id}/budget-links/{budget_item_id}` | `jeeta_capability_unlink_budget` | `capabilities.manage` |
+| Gruplar | `GET /api/capability-groups` | `jeeta_capability_groups_list` | `workspace.read` |
+| Grup açma, adlandırma | `POST /api/capability-groups`, `PATCH /api/capability-groups/{group_id}` | `jeeta_capability_groups_create`, `groups_rename` | `capabilities.manage` |
+| Grup silme (yanıt: `{"group_id": …, "deleted": true}`; onaylı sürüm ya da açık taslak bir kanalı ona daraltmışsa `409`, `details.version_ids`) | `DELETE /api/capability-groups/{group_id}` | `jeeta_capability_groups_delete` | `capabilities.manage` |
+| Grup üyeliği (yanıt: grubun kendisi) | `POST /api/capability-groups/{group_id}/members`, `DELETE …/members/{capability_id}` | `jeeta_capability_groups_add_member`, `groups_remove_member` | `capabilities.manage` |
+| Bütçe kalemleri | `GET /api/budget/items` | `jeeta_budget_items_list` | `workspace.read` |
+| Bütçe kalemi açma | `POST /api/budget/items` | `jeeta_budget_items_create` | `budget.manage` |
+| Bütçe kalemi düzenleme (`{"name"?, "cap"?, "period"?}`, en az biri) | `PATCH /api/budget/items/{budget_item_id}` | `jeeta_budget_items_update` | `budget.manage` |
+| Bütçe kalemini emekliye ayırma (`{"confirm": true}`) | `POST /api/budget/items/{budget_item_id}/retire` | `jeeta_budget_items_retire` | `budget.manage` |
+| Harcama bildirme (`{"amount": …, "reference": …}`) | `POST /api/budget/items/{budget_item_id}/spend` | `jeeta_budget_spend_record` | `workspace.read` |
+| Harcamalar (`limit`, `before_at` + `before_id`) | `GET /api/budget/items/{budget_item_id}/spend` | `jeeta_budget_spend_list` | `workspace.read` |
 
 Her değişiklik iki kapıda da aynı yanıtı verir: panel rotası, `DELETE` rotaları dahil, ikiz MCP aracının
 döndürdüğü JSON'u döndürür (açma `201`, gerisi `200`). Panelde sorgu parametresi alan her liste ve sayfa
@@ -943,7 +963,7 @@ alınmış bir alan hesap bağlamaz (`423 WORKSPACE_INACTIVE`).
 hatları (ve bir Meta jetonu, panelde "Gelişmiş" altında) elle girilen kimlik bilgileriyle. X'in elle giriş
 yolu yoktur. Bir OAuth akışı şöyle yürür:
 
-1. Sahip panelde (ya da ajan `jeeta.connector.start_oauth` ile) akışı başlatır; yanıt sağlayıcının
+1. Sahip panelde (ya da ajan `jeeta_connector_start_oauth` ile) akışı başlatır; yanıt sağlayıcının
    `authorize_url`'idir. Ajan bu adresi sahibe iletir (yanıtın `handoff` cümlesi bunu söyler); akışı
    tamamlayamaz.
 2. Sahip kendi tarayıcısında sağlayıcıda oturum açar; sağlayıcı tarayıcıyı panelin sayfasına,
@@ -1094,7 +1114,7 @@ dışındadır (sağlayıcının oturumu yoktur), güvenlik başlıkları ve eri
 şablonuyla yazar, bu yüzden adresteki anahtar günlüğe hiç düşmez. Adresler genel adresin
 (`JEETA_PUBLIC_BASE_URL`) altındadır; panelde **Kabiliyetler** sayfasının "Webhook adresleri" bölümü
 (yalnız `capabilities.manage` taşıyana) her birini kopyalanacak biçimde gösterir, ajan aynı listeyi
-`jeeta.connector.hooks` ile okur (`GET /api/connectors/hooks`, yanıt `{meta, netgsm: [{purpose, url}]}`).
+`jeeta_connector_hooks` ile okur (`GET /api/connectors/hooks`, yanıt `{meta, netgsm: [{purpose, url}]}`).
 Genel adres yapılandırılmamışsa liste `409 CONFLICT`'tır (`details.reason =
 "public_base_url_not_configured"`).
 
@@ -1184,17 +1204,17 @@ sayfanın imlecidir ve olduğu gibi geri gönderilir.
 
 | Adım | Panel | MCP aracı | İzin |
 |---|---|---|---|
-| İşlenmemişler, en eskisi başta (`limit` varsayılan 50, en çok 200; `after_at`, `after_id`) | `GET /api/events/pending` | `jeeta.events.pending` | `workspace.read` |
-| İşaretleme (gövde `{"ids": [...]}`, 1–200; bilinmeyen kimlik `404` ve hiçbiri işaretlenmez; yanıt `{acked}`; günlük `events.acked {n}`) | `POST /api/events/ack` | `jeeta.events.ack` | `capabilities.manage` |
-| Hepsi, en yenisi başta (`limit`, `before_at`, `before_id`, `include_processed` varsayılan `true`, `kind`, `provider`) | `GET /api/events` | `jeeta.events.list` | `workspace.read` |
-| Webhook adresleri | `GET /api/connectors/hooks` | `jeeta.connector.hooks` | `capabilities.manage` |
+| İşlenmemişler, en eskisi başta (`limit` varsayılan 50, en çok 200; `after_at`, `after_id`) | `GET /api/events/pending` | `jeeta_events_pending` | `workspace.read` |
+| İşaretleme (gövde `{"ids": [...]}`, 1–200; bilinmeyen kimlik `404` ve hiçbiri işaretlenmez; yanıt `{acked}`; günlük `events.acked {n}`) | `POST /api/events/ack` | `jeeta_events_ack` | `capabilities.manage` |
+| Hepsi, en yenisi başta (`limit`, `before_at`, `before_id`, `include_processed` varsayılan `true`, `kind`, `provider`) | `GET /api/events` | `jeeta_events_list` | `workspace.read` |
+| Webhook adresleri | `GET /api/connectors/hooks` | `jeeta_connector_hooks` | `capabilities.manage` |
 
 İşaretleme `capabilities.manage` ister: olayların geldiği bağlantıları yöneten izindir ve daha hafif bir
 yazma izni yoktur; `workspace.read` olayları yalnız okur.
 
 - **Devir noktası.** Gelen olaylar M2'ye (gelen kutusu: konuşmalar, kişiler) ve M3'e (ölçüm) devrin
-  kendisidir: o aşamaların tüketicileri gelene dek ajan `jeeta.events.pending` ile okur, işlediğini
-  `jeeta.events.ack` ile işaretler, geçmişe `jeeta.events.list` ile bakar. Olay kaydı günlüğe yazılmaz;
+  kendisidir: o aşamaların tüketicileri gelene dek ajan `jeeta_events_pending` ile okur, işlediğini
+  `jeeta_events_ack` ile işaretler, geçmişe `jeeta_events_list` ile bakar. Olay kaydı günlüğe yazılmaz;
   yalnız işaretleme `events.acked` olarak yazılır.
 - **İmleç.** `events.pending` en eskiden ileri gider: yanıtın `next`'i (`after_at`, `after_id`) bir sonraki
   sayfanın başıdır. Bir olay geç kaydedilip (işlemi geç biterse) imlecin gerisine düşebilir; o yüzden ajan
@@ -1207,15 +1227,15 @@ yazma izni yoktur; `workspace.read` olayları yalnız okur.
 
 | Adım | Panel | MCP aracı | İzin |
 |---|---|---|---|
-| OAuth başlatma (gövde `{"kind_key": …}`; yanıt `{authorize_url, pending_id, expires_at}`, araç ayrıca `handoff`) | `POST /api/connectors/oauth/start` | `jeeta.connector.start_oauth` | `capabilities.manage` |
+| OAuth başlatma (gövde `{"kind_key": …}`; yanıt `{authorize_url, pending_id, expires_at}`, araç ayrıca `handoff`) | `POST /api/connectors/oauth/start` | `jeeta_connector_start_oauth` | `capabilities.manage` |
 | Geri dönüş (yalnızca panel; sorgu `state`, `code`; yanıt `{pending_id, assets}`) | `GET /api/connectors/oauth/callback/{provider}` | — | `capabilities.manage` |
-| Varlık onayı (gövde `{"selected": […]}`; yanıt kabiliyetlerin listesi, araçta `{capabilities}`) | `POST /api/connectors/oauth/{pending_id}/confirm` | `jeeta.connector.confirm_assets` | `capabilities.manage` |
-| Elle kimlik bilgisi (gövde `{capability_id}` ya da `{kind_key, name}`, isteğe bağlı `external_id`, `credential`) | `POST /api/connectors/credentials` | `jeeta.connector.set_credentials` | `capabilities.manage` |
-| Yoklama (gövdesiz; yanıt `{result, status}`) | `POST /api/connectors/{capability_id}/probe` | `jeeta.connector.probe` | `workspace.read` |
-| Sağlık (yanıt liste, araçta `{connectors}`) | `GET /api/connectors/health` | `jeeta.connector.health` | `workspace.read` |
-| Kabiliyete bağlı giriş: yeniden bağlama ya da `declared` bir kabiliyetin ilk bağlanması (gövdesiz; yanıt başlatma gibi) | `POST /api/connectors/{capability_id}/reconnect` | `jeeta.connector.reconnect` | `capabilities.manage` |
-| Santralin çağrı politikası (gövde `{call_mode?, recording_allowed?}`, en az biri; yalnız `netgsm_pbx`, başka tür `409`; yanıt `{capability_id, call_mode, recording_allowed}`; günlük `connector.pbx_policy_set`). Bu iki `connector_public` anahtarı ayrılmıştır: bildirim ve bağlantı adımı yazamaz, kaydın açılması tek ve günlüklü bir karardır | `PUT /api/connectors/{capability_id}/pbx-policy` | `jeeta.connector.set_pbx_policy` | `capabilities.manage` |
-| Mağazanın sipariş şablonu (gövde `{enabled, tool, currency, arguments, result}`, bütünüyle denetlenir, kuralı çiğneyen `422`; yalnız `shop_mcp`, başka tür `409`; yanıt `{capability_id, enabled, tool, currency}`; günlük `connector.shop_order_set {tool, enabled}`; yalnız oturum açmış bir kişi, API anahtarı ya da MCP bağlantısı `403 person_only`). `connector_public.order` ayrılmış bir anahtardır: yalnız bu yazar (bkz. `docs/operations/auto-reply.md`) | `PUT /api/connectors/{capability_id}/shop-order` | `jeeta.connector.set_shop_order` | `capabilities.manage` |
+| Varlık onayı (gövde `{"selected": […]}`; yanıt kabiliyetlerin listesi, araçta `{capabilities}`) | `POST /api/connectors/oauth/{pending_id}/confirm` | `jeeta_connector_confirm_assets` | `capabilities.manage` |
+| Elle kimlik bilgisi (gövde `{capability_id}` ya da `{kind_key, name}`, isteğe bağlı `external_id`, `credential`) | `POST /api/connectors/credentials` | `jeeta_connector_set_credentials` | `capabilities.manage` |
+| Yoklama (gövdesiz; yanıt `{result, status}`) | `POST /api/connectors/{capability_id}/probe` | `jeeta_connector_probe` | `workspace.read` |
+| Sağlık (yanıt liste, araçta `{connectors}`) | `GET /api/connectors/health` | `jeeta_connector_health` | `workspace.read` |
+| Kabiliyete bağlı giriş: yeniden bağlama ya da `declared` bir kabiliyetin ilk bağlanması (gövdesiz; yanıt başlatma gibi) | `POST /api/connectors/{capability_id}/reconnect` | `jeeta_connector_reconnect` | `capabilities.manage` |
+| Santralin çağrı politikası (gövde `{call_mode?, recording_allowed?}`, en az biri; yalnız `netgsm_pbx`, başka tür `409`; yanıt `{capability_id, call_mode, recording_allowed}`; günlük `connector.pbx_policy_set`). Bu iki `connector_public` anahtarı ayrılmıştır: bildirim ve bağlantı adımı yazamaz, kaydın açılması tek ve günlüklü bir karardır | `PUT /api/connectors/{capability_id}/pbx-policy` | `jeeta_connector_set_pbx_policy` | `capabilities.manage` |
+| Mağazanın sipariş şablonu (gövde `{enabled, tool, currency, arguments, result}`, bütünüyle denetlenir, kuralı çiğneyen `422`; yalnız `shop_mcp`, başka tür `409`; yanıt `{capability_id, enabled, tool, currency}`; günlük `connector.shop_order_set {tool, enabled}`; yalnız oturum açmış bir kişi, API anahtarı ya da MCP bağlantısı `403 person_only`). `connector_public.order` ayrılmış bir anahtardır: yalnız bu yazar (bkz. `docs/operations/auto-reply.md`) | `PUT /api/connectors/{capability_id}/shop-order` | `jeeta_connector_set_shop_order` | `capabilities.manage` |
 
 Kimlik bilgisi biçimleri (`credential.kind`): `netgsm_sms` (`usercode`, `password`, `msgheader`;
 `sms_line` için), `netgsm_pbx` (`username`, `password`, isteğe bağlı `trunk`, `pbxnum`; `netgsm_pbx` için)
@@ -1257,8 +1277,8 @@ denetimi ve yayını bugünkü paylaşım motoru yapar. Modül kendi başına hi
 | `social.accounts_list` (`GET /api/social/accounts`) | `social.work` | Bağlı sosyal hesaplar (emekli olanlar hariç), ada göre: duraklatıldı mı, platformun son söylediği sayılar, sıradaki planlı paylaşım |
 | `social.account_get` (`GET /api/social/accounts/{capability_id}?from=&until=`) | `social.work` | Bir hesabın dönemi (varsayılan son 30 gün, en çok 366): gün gün sayılar, sıradaki paylaşımlar, çıkan paylaşımlar ve her birinin ulaştığı, dönem toplamları |
 | `social.account_pause` (`POST /api/social/accounts/{capability_id}/pause`) | insan, `social.manage`; yalnızca panel | `{paused, expected_revision}`: bir hesabın paylaşımını duraklatır ya da sürdürür |
-| `social.own_posts` (yalnızca MCP, `jeeta.social.own_posts`) | ajan, `social.work` | `{capability_id, limit?, cursor?}`: hesabın platformda yayımlanmış kendi paylaşımları (Jeeta'ya bağlanmadan öncekiler de), en yenisi başta, sayfa başına varsayılan 30, en çok 50: kimlik, kalıcı bağlantı, tür, metin, zaman ve platformun verdiği sayılar; verilmeyen sayı `null`, `unavailable` nedenini söyler. Instagram ve TikTok. Hiçbir şey saklanmaz (marka taraması, `docs/operations/brand-scan.md`) |
-| `social.own_post_image` (yalnızca MCP, `jeeta.social.own_post_image`) | ajan, `social.work` | `{capability_id, post_id, index?}`: o paylaşımın görselini (karuselde `index`, videoda kapak) platformdan şimdi okur ve MCP görsel içeriği olarak verir, en çok 5 MiB. Yalnız Instagram. Saklanmaz, platform adresi verilmez |
+| `social.own_posts` (yalnızca MCP, `jeeta_social_own_posts`) | ajan, `social.work` | `{capability_id, limit?, cursor?}`: hesabın platformda yayımlanmış kendi paylaşımları (Jeeta'ya bağlanmadan öncekiler de), en yenisi başta, sayfa başına varsayılan 30, en çok 50: kimlik, kalıcı bağlantı, tür, metin, zaman ve platformun verdiği sayılar; verilmeyen sayı `null`, `unavailable` nedenini söyler. Instagram ve TikTok. Hiçbir şey saklanmaz (marka taraması, `docs/operations/brand-scan.md`) |
+| `social.own_post_image` (yalnızca MCP, `jeeta_social_own_post_image`) | ajan, `social.work` | `{capability_id, post_id, index?}`: o paylaşımın görselini (karuselde `index`, videoda kapak) platformdan şimdi okur ve MCP görsel içeriği olarak verir, en çok 5 MiB. Yalnız Instagram. Saklanmaz, platform adresi verilmez |
 
 **Sayılar asla uydurulmaz.** Platformun vermediği sayı her yerde `null`'dır, sıfır değil: hesabın beş
 sayısı (`followers`, `reach`, `views`, `engagement`, `profile_visits`), bir paylaşımın ulaştığı
@@ -1388,7 +1408,7 @@ Tasarım §9; plan `docs/superpowers/plans/2026-11-10-step3-budget-and-ads.md`.
 gerçek harcaması bu kaleme yazılır.
 
 **Modül bazında harcama (S6).** `budget.breakdown` (`GET /api/budget/breakdown?from=&until=`,
-`jeeta.budget.breakdown`; `budget.manage` ya da bir modülün iş izni): her canlı kalem için dönemde
+`jeeta_budget_breakdown`; `budget.manage` ya da bir modülün iş izni): her canlı kalem için dönemde
 modül modül (`ads`, `inbox`, `outreach`, `calls`, `social`) ve reklamda kampanya kampanya harcama;
 hiçbir modülün yapmadığı (elle girilen) harcama `unattributed_minor`. Üç kayıt birlikte okunur:
 harcama kayıtları (`module`, `campaign_id`), kesinleşmiş harcama rezervasyonları (mesaj, paylaşım) ve
@@ -1729,24 +1749,24 @@ kontrol varken sürüm atölyeye gitmez.** Jeeta parça kurmaz, ölçmez; geomet
 
 **Kurulum.** Modül yerleşiktir ama hiçbir alanda kendiliğinden kurulu gelmez (modül kayıt
 defterinden önce açılmış alanlarda da: `legacy` bayrağı onu kurmaz). `capabilities.manage` taşıyan biri Modüller sayfasından
-ya da `jeeta.modules.install` ile kurar. Kurulana kadar `design.*` işlemlerinin hepsi
+ya da `jeeta_modules_install` ile kurar. Kurulana kadar `design.*` işlemlerinin hepsi
 `MODULE_NOT_INSTALLED` (`details.module = "design"`, HTTP 409) döner; kaldırılınca yine döner,
 kayıtlar yerinde kalır. Modülün kabiliyet şartı yoktur ve strateji kapısının dışındadır: parça
 tasarlamak pazarlama stratejisinin onayını beklemez. Atölyenin sınırları bir kabiliyet değil,
-işletmenin bilgi bankasındaki bir karttır; ajan onu `jeeta.strategy.knowledge_get` ile okur.
+işletmenin bilgi bankasındaki bir karttır; ajan onu `jeeta_strategy_knowledge_get` ile okur.
 
 **İşlemler.** Hepsi `design.work` ister (sahip ve yönetici taşır; temsilci taşımaz, özel bir role
 verilebilir). Panel ikizleri aynı JSON'u döner.
 
 | İşlem | Rota / araç | Ne yapar |
 |---|---|---|
-| `design.list` | `GET /api/designs`, `jeeta.design.list` | Alanın parçaları, son değişen başta (`limit` 1-200) |
-| `design.get` | `GET /api/designs/{key}?version=`, `jeeta.design.get` | Parça, sürüm geçmişi ve bir sürüm (verilmezse sonuncusu): kayıt, açık maddeler, dosyalar, iş emri |
-| `design.version_save` | `POST /api/designs/{key}/versions`, `jeeta.design.version_save` | Yeni sürüm; o anahtarda parça yoksa parçayı da açar. Kayıt: ölçümler, ölçü kontrolleri, atölye kontrolü, varsayımlar, yeniden kontrol için girdiler |
-| `design.recheck` | `POST /api/designs/{key}/recheck`, `jeeta.design.recheck` | Son sürümün kontrollerini geometri değişmeden yeniden yazar (atölye değişince); yerini aldığı atölye kontrolü sürümün geçmişinde kalır (son 20) |
-| `design.file_upload` | `POST /api/designs/{key}/files`, `jeeta.design.file_upload` | Son sürüme dosya: `step`, `glb`, `image` (PNG), `drawing` (PDF), `flat_pattern` (metin DXF), `source` (metin, en çok 10). Rol başına bir dosya; yenisi eskisinin yerini alır |
+| `design.list` | `GET /api/designs`, `jeeta_design_list` | Alanın parçaları, son değişen başta (`limit` 1-200) |
+| `design.get` | `GET /api/designs/{key}?version=`, `jeeta_design_get` | Parça, sürüm geçmişi ve bir sürüm (verilmezse sonuncusu): kayıt, açık maddeler, dosyalar, iş emri |
+| `design.version_save` | `POST /api/designs/{key}/versions`, `jeeta_design_version_save` | Yeni sürüm; o anahtarda parça yoksa parçayı da açar. Kayıt: ölçümler, ölçü kontrolleri, atölye kontrolü, varsayımlar, yeniden kontrol için girdiler |
+| `design.recheck` | `POST /api/designs/{key}/recheck`, `jeeta_design_recheck` | Son sürümün kontrollerini geometri değişmeden yeniden yazar (atölye değişince); yerini aldığı atölye kontrolü sürümün geçmişinde kalır (son 20) |
+| `design.file_upload` | `POST /api/designs/{key}/files`, `jeeta_design_file_upload` | Son sürüme dosya: `step`, `glb`, `image` (PNG), `drawing` (PDF), `flat_pattern` (metin DXF), `source` (metin, en çok 10). Rol başına bir dosya; yenisi eskisinin yerini alır |
 | `design.file` | `GET /api/design-files/{file_id}`, yalnızca panel | Dosyanın baytları: sayfanın 3B görünümü ve indirmeler için |
-| `design.send` | `POST /api/designs/{key}/send`, `jeeta.design.send` | Son sürümü iş emri olarak atölyeye gönderir: `quantity`, `due_date`, `note`, `manual_checks_confirmed_by` |
+| `design.send` | `POST /api/designs/{key}/send`, `jeeta_design_send` | Son sürümü iş emri olarak atölyeye gönderir: `quantity`, `due_date`, `note`, `manual_checks_confirmed_by` |
 
 Parçanın anahtarı küçük harfle başlar; küçük harf, rakam ve tire içerir (`motor-braketi`, 2-64
 karakter). Her yazma deftere düşer (`design.version_saved`, `design.rechecked`,
@@ -1802,7 +1822,7 @@ B'nin aldığı türse A'dan B'ye bir kenar vardır.
 **Hazır modüller.** Hazır modüllerin yeri kodlarıyla sabittir (`modules::builtin_flow`) ve
 saklanmaz; aralarındaki akış kendi yollarından geçer (bekleyen işleri `work.pending`'ten sayılır).
 Alanın kendi modülü yerini blueprint'inde taşır ve yalnızca `consumes`/`produces` değişikliğiyle
-aynı kimlikle yeniden kurularak (`jeeta.modules.install`) yerini değiştirebilir.
+aynı kimlikle yeniden kurularak (`jeeta_modules_install`) yerini değiştirebilir.
 
 **Ortak kayıtlar.** Alanın kendi modülü (bir MCP aracı ya da ajanın yürüttüğü bir iş) kaydını ortak
 depoya bırakır (`flow_records`); onu alan her modülün gelen kutusunda, o modül işaretleyene
@@ -1816,11 +1836,11 @@ hazır yol `null`, hiçbir şey geçmeyen ok kırık olarak çizilir. Bekleyen k
 
 | İşlem | Rota / araç | Ne yapar |
 |---|---|---|
-| `flow.graph` | `GET /api/flow`, `jeeta.flow.graph` | Düğümler (ne aldığı, ne ürettiği, bekleyen), kenarlar ve kimsenin beslemediği girdiler |
-| `flow.records` | `GET /api/flow/modules/{module_id}/records?view=inbox\|produced\|received`, `jeeta.flow.records` | Bir modülün bekleyen, ürettiği ya da işaretlediği kayıtlar |
-| `flow.emit` | `POST /api/flow/records`, `jeeta.flow.emit` | Modülün ürettiği türden bir kayıt bırakır: `title`, `summary`, `link`, `data` (en çok 32 KiB), `inputs`, `request_key` (aynı anahtar aynı kaydı döner) |
-| `flow.ack` | `POST /api/flow/receipts`, `jeeta.flow.ack` | Bekleyen kayıtları `used` ya da `skipped` işaretler |
-| `flow.runner_set` | `POST /api/flow/runners`, `jeeta.flow.runner_set` | Bir `tool_mcp` bağlantısının çalıştırıcısını kurar ya da kapatır (yalnız bir kişi): hangi modülün gelen kutusu, hangi araç, hangi argümanlar, cevabın hangi tür olarak bırakılacağı |
+| `flow.graph` | `GET /api/flow`, `jeeta_flow_graph` | Düğümler (ne aldığı, ne ürettiği, bekleyen), kenarlar ve kimsenin beslemediği girdiler |
+| `flow.records` | `GET /api/flow/modules/{module_id}/records?view=inbox\|produced\|received`, `jeeta_flow_records` | Bir modülün bekleyen, ürettiği ya da işaretlediği kayıtlar |
+| `flow.emit` | `POST /api/flow/records`, `jeeta_flow_emit` | Modülün ürettiği türden bir kayıt bırakır: `title`, `summary`, `link`, `data` (en çok 32 KiB), `inputs`, `request_key` (aynı anahtar aynı kaydı döner) |
+| `flow.ack` | `POST /api/flow/receipts`, `jeeta_flow_ack` | Bekleyen kayıtları `used` ya da `skipped` işaretler |
+| `flow.runner_set` | `POST /api/flow/runners`, `jeeta_flow_runner_set` | Bir `tool_mcp` bağlantısının çalıştırıcısını kurar ya da kapatır (yalnız bir kişi): hangi modülün gelen kutusu, hangi araç, hangi argümanlar, cevabın hangi tür olarak bırakılacağı |
 
 Okumak yetki istemez; bırakmak ve işaretlemek `flow.work` ister (sahip ve yönetici taşır). Bir
 ajan yalnızca atandığı modül adına bırakır ve işaretler. Panelde **Akış** ekranı grafiği çizer;
@@ -1944,7 +1964,7 @@ zamanlayıcı (`bin/jeeta/src/scheduler.rs`) onu aralığında, kilidinin altın
 
 ## Sırada ne var
 
-Ajanın giriş noktası `jeeta.work.pending`'dir (panelde `GET /api/work/pending`, ana sayfanın verisi): stratejinin
+Ajanın giriş noktası `jeeta_work_pending`'dir (panelde `GET /api/work/pending`, ana sayfanın verisi): stratejinin
 durumu, en acil olanı başta bekleyen işler ve ajanın son görülme uyarısı. Strateji kapısından muaftır, çalışma
 alanı durumu denetiminden ise alan ödeme beklerken muaftır: ajan, strateji yokken ve alan ödeme beklerken de
 neyin beklediğini sorabilir; askıya alınmış bir alanda `work.*` de `WORKSPACE_INACTIVE` alır. Yalnız alanın
@@ -1972,12 +1992,12 @@ stratejinin işleridir (`consult_strategy`, `approve_strategy`); kabiliyet, bağ
 
 - **`agent`**: `last_seen_at` (alanın ajan bağlantılarından en son görüleni, hiç yoksa `null`),
   `interval_minutes` (yoklama aralığı) ve `overdue` (hiç bağlantı yok ya da en son görülen aralıktan eski).
-  `GET /api/agents` ve `jeeta.agents.list` her bağlantı için aynı `overdue` bayrağını verir. Panelde ana
+  `GET /api/agents` ve `jeeta_agents_list` her bağlantı için aynı `overdue` bayrağını verir. Panelde ana
   sayfanın ajan kartı gecikmeyi kırmızı bir uyarıyla, **Ajanlar** sayfası her bağlantının satırında
   "Gecikti" ya da "Zamanında" olarak gösterir (anahtarı iptal edilmiş bir bağlantıda göstermez).
 
 **Ajanın yoklaması.** Ajanı uyandırmak sistemin değil kiracının işidir: ajan kendi zamanlayıcısıyla en az
-yoklama aralığında bir `jeeta.work.checkin` çağırır (yanıtı `jeeta.work.pending` ile aynıdır, ama yoklayan
+yoklama aralığında bir `jeeta_work_checkin` çağırır (yanıtı `jeeta_work_pending` ile aynıdır, ama yoklayan
 bağlantı o an görülmüş sayılır: geç kalmış bir ajan yokladığında `agent.overdue` `false` okur); geç kaldığında
 sistem yalnızca uyarır. Yoklama yalnızca bir ajanın çağrısıdır, panelde rotası yoktur (`mcp_only`); bir kişi
 çağıramaz (`403 FORBIDDEN`, `details.reason = "agents_only"`). Ajanın her çağrısı bağlantısının
@@ -1990,9 +2010,9 @@ birbirini bekleyerek tüketmez. Aralık
 
 | Adım | Panel | MCP aracı | İzin |
 |---|---|---|---|
-| Bekleyen işler | `GET /api/work/pending` | `jeeta.work.pending` | `workspace.read` |
-| Yoklama (yalnızca ajan) | — | `jeeta.work.checkin` | `workspace.read` |
-| Yoklama aralığı (gövde `{"minutes": 15…10080}`, varsayılan 1440) | `PUT /api/work/checkin-interval` | `jeeta.work.set_checkin_interval` | `team.manage` |
+| Bekleyen işler | `GET /api/work/pending` | `jeeta_work_pending` | `workspace.read` |
+| Yoklama (yalnızca ajan) | — | `jeeta_work_checkin` | `workspace.read` |
+| Yoklama aralığı (gövde `{"minutes": 15…10080}`, varsayılan 1440) | `PUT /api/work/checkin-interval` | `jeeta_work_set_checkin_interval` | `team.manage` |
 
 ## stdio kipi
 
@@ -2202,38 +2222,38 @@ birleştirme işlemleri `inbox.manage` gerektirir.
 
 | İşlem | Panel | MCP | Risk / izin |
 |---|---|---|---|
-| Kişi arama (`q`, `limit`) | `GET /api/inbox/people` | `jeeta.inbox.people_search` | READ / `inbox.work` |
-| Kişi, kimlikler, açık yolculuk, konuşmalar | `GET /api/inbox/people/{person_id}` | `jeeta.inbox.people_get` | READ / `inbox.work` |
-| Kişi eşleştir/oluştur | `POST /api/inbox/people` | `jeeta.inbox.people_create` | WRITE / `inbox.work` |
-| Alıcı türü (işletme/bireysel) | `POST /api/inbox/people/{person_id}/kind` | `jeeta.inbox.people_set_kind` | WRITE / `inbox.work` |
-| Kimlik ekle / birleştirme öner | `POST /api/inbox/people/{person_id}/identities` | `jeeta.inbox.identities_add` | WRITE / `inbox.work` |
-| Yolculuk aç | `POST /api/inbox/people/{person_id}/journeys` | `jeeta.inbox.journeys_open` | WRITE / `inbox.work` |
-| Yolculuk, son 50 olay, görevler, notlar | `GET /api/inbox/journeys/{journey_id}` | `jeeta.inbox.journeys_get` | READ / `inbox.work` |
-| Yolculuk olayı | `POST /api/inbox/journeys/{journey_id}/events` | `jeeta.inbox.events_report` | WRITE / `inbox.work` |
-| Süreç sahibi ata/kaldır | `POST /api/inbox/journeys/{journey_id}/owner` | `jeeta.inbox.journeys_assign_owner` | WRITE / `inbox.manage` |
-| Kayıp nedenlerini oku | `GET /api/inbox/lost-reasons` | `jeeta.inbox.lost_reasons_list` | READ / `inbox.work` |
-| Kayıp nedeni düzenle | `PUT /api/inbox/lost-reasons` | `jeeta.inbox.lost_reasons_set` | WRITE / `inbox.manage` |
-| Durum etiketlerini düzenle | `PUT /api/inbox/status-labels` | `jeeta.inbox.status_labels_set` | WRITE / `inbox.manage` |
-| Birleştirme önerilerini listele | `GET /api/inbox/merges` | `jeeta.inbox.merges_list` | READ / `inbox.manage` |
-| Birleştir (`{keep}`) | `POST /api/inbox/merges/{merge_id}/apply` | `jeeta.inbox.merges_apply` | WRITE / `inbox.manage` |
-| Birleştirmeyi geri al (`{confirm:true}`) | `POST /api/inbox/merges/{merge_id}/undo` | `jeeta.inbox.merges_undo` | DESTRUCTIVE / `inbox.manage` |
-| Birleştirme önerisini reddet | `POST /api/inbox/merges/{merge_id}/refuse` | `jeeta.inbox.merges_refuse` | WRITE / `inbox.manage` |
-| Görev oluştur (`{title,due_at,assignee?}`) | `POST /api/inbox/journeys/{journey_id}/tasks` | `jeeta.inbox.tasks_create` | WRITE / `inbox.work` |
-| Görevi tamamla | `POST /api/inbox/tasks/{task_id}/complete` | `jeeta.inbox.tasks_complete` | WRITE / `inbox.work` |
-| Görev kuyruğunu oku (`queue`, `assignee`) | `GET /api/inbox/tasks` | `jeeta.inbox.tasks_list` | READ / `inbox.work` |
-| Not ekle (`{text}`) | `POST /api/inbox/journeys/{journey_id}/notes` | `jeeta.inbox.notes_add` | WRITE / `inbox.work` |
-| `pending` | `GET /api/inbox/pending` | `jeeta.inbox.pending` | READ / `inbox.work` |
-| `context` | `GET /api/inbox/conversations/{conversation_id}/context` | `jeeta.inbox.context` | READ / `inbox.work` |
-| `conversations.list` | `GET /api/inbox/conversations` | `jeeta.inbox.conversations_list` | READ / `inbox.work` |
-| `conversations.get` | `GET /api/inbox/conversations/{conversation_id}` | `jeeta.inbox.conversations_get` | READ / `inbox.work` |
-| `messages.list` | `GET /api/inbox/conversations/{conversation_id}/messages` | `jeeta.inbox.messages_list` | READ / `inbox.work` |
-| `message_media` | `GET /api/inbox/messages/{message_id}/media` | `jeeta.inbox.message_media` | READ / `inbox.work` |
-| `take_over` | `POST /api/inbox/conversations/{conversation_id}/take-over` | `jeeta.inbox.take_over` | WRITE / `inbox.work` |
-| `hand_to_agent` | `POST /api/inbox/conversations/{conversation_id}/hand-to-agent` | `jeeta.inbox.hand_to_agent` | WRITE / `inbox.work` |
-| `snooze` | `POST /api/inbox/conversations/{conversation_id}/snooze` | `jeeta.inbox.snooze` | WRITE / `inbox.work` |
-| `unsnooze` | `POST /api/inbox/conversations/{conversation_id}/unsnooze` | `jeeta.inbox.unsnooze` | WRITE / `inbox.work` |
-| `close` | `POST /api/inbox/conversations/{conversation_id}/close` | `jeeta.inbox.close` | WRITE / `inbox.work` |
-| `reply` | `POST /api/inbox/conversations/{conversation_id}/reply` | `jeeta.inbox.reply` | WRITE / `inbox.work` |
+| Kişi arama (`q`, `limit`) | `GET /api/inbox/people` | `jeeta_inbox_people_search` | READ / `inbox.work` |
+| Kişi, kimlikler, açık yolculuk, konuşmalar | `GET /api/inbox/people/{person_id}` | `jeeta_inbox_people_get` | READ / `inbox.work` |
+| Kişi eşleştir/oluştur | `POST /api/inbox/people` | `jeeta_inbox_people_create` | WRITE / `inbox.work` |
+| Alıcı türü (işletme/bireysel) | `POST /api/inbox/people/{person_id}/kind` | `jeeta_inbox_people_set_kind` | WRITE / `inbox.work` |
+| Kimlik ekle / birleştirme öner | `POST /api/inbox/people/{person_id}/identities` | `jeeta_inbox_identities_add` | WRITE / `inbox.work` |
+| Yolculuk aç | `POST /api/inbox/people/{person_id}/journeys` | `jeeta_inbox_journeys_open` | WRITE / `inbox.work` |
+| Yolculuk, son 50 olay, görevler, notlar | `GET /api/inbox/journeys/{journey_id}` | `jeeta_inbox_journeys_get` | READ / `inbox.work` |
+| Yolculuk olayı | `POST /api/inbox/journeys/{journey_id}/events` | `jeeta_inbox_events_report` | WRITE / `inbox.work` |
+| Süreç sahibi ata/kaldır | `POST /api/inbox/journeys/{journey_id}/owner` | `jeeta_inbox_journeys_assign_owner` | WRITE / `inbox.manage` |
+| Kayıp nedenlerini oku | `GET /api/inbox/lost-reasons` | `jeeta_inbox_lost_reasons_list` | READ / `inbox.work` |
+| Kayıp nedeni düzenle | `PUT /api/inbox/lost-reasons` | `jeeta_inbox_lost_reasons_set` | WRITE / `inbox.manage` |
+| Durum etiketlerini düzenle | `PUT /api/inbox/status-labels` | `jeeta_inbox_status_labels_set` | WRITE / `inbox.manage` |
+| Birleştirme önerilerini listele | `GET /api/inbox/merges` | `jeeta_inbox_merges_list` | READ / `inbox.manage` |
+| Birleştir (`{keep}`) | `POST /api/inbox/merges/{merge_id}/apply` | `jeeta_inbox_merges_apply` | WRITE / `inbox.manage` |
+| Birleştirmeyi geri al (`{confirm:true}`) | `POST /api/inbox/merges/{merge_id}/undo` | `jeeta_inbox_merges_undo` | DESTRUCTIVE / `inbox.manage` |
+| Birleştirme önerisini reddet | `POST /api/inbox/merges/{merge_id}/refuse` | `jeeta_inbox_merges_refuse` | WRITE / `inbox.manage` |
+| Görev oluştur (`{title,due_at,assignee?}`) | `POST /api/inbox/journeys/{journey_id}/tasks` | `jeeta_inbox_tasks_create` | WRITE / `inbox.work` |
+| Görevi tamamla | `POST /api/inbox/tasks/{task_id}/complete` | `jeeta_inbox_tasks_complete` | WRITE / `inbox.work` |
+| Görev kuyruğunu oku (`queue`, `assignee`) | `GET /api/inbox/tasks` | `jeeta_inbox_tasks_list` | READ / `inbox.work` |
+| Not ekle (`{text}`) | `POST /api/inbox/journeys/{journey_id}/notes` | `jeeta_inbox_notes_add` | WRITE / `inbox.work` |
+| `pending` | `GET /api/inbox/pending` | `jeeta_inbox_pending` | READ / `inbox.work` |
+| `context` | `GET /api/inbox/conversations/{conversation_id}/context` | `jeeta_inbox_context` | READ / `inbox.work` |
+| `conversations.list` | `GET /api/inbox/conversations` | `jeeta_inbox_conversations_list` | READ / `inbox.work` |
+| `conversations.get` | `GET /api/inbox/conversations/{conversation_id}` | `jeeta_inbox_conversations_get` | READ / `inbox.work` |
+| `messages.list` | `GET /api/inbox/conversations/{conversation_id}/messages` | `jeeta_inbox_messages_list` | READ / `inbox.work` |
+| `message_media` | `GET /api/inbox/messages/{message_id}/media` | `jeeta_inbox_message_media` | READ / `inbox.work` |
+| `take_over` | `POST /api/inbox/conversations/{conversation_id}/take-over` | `jeeta_inbox_take_over` | WRITE / `inbox.work` |
+| `hand_to_agent` | `POST /api/inbox/conversations/{conversation_id}/hand-to-agent` | `jeeta_inbox_hand_to_agent` | WRITE / `inbox.work` |
+| `snooze` | `POST /api/inbox/conversations/{conversation_id}/snooze` | `jeeta_inbox_snooze` | WRITE / `inbox.work` |
+| `unsnooze` | `POST /api/inbox/conversations/{conversation_id}/unsnooze` | `jeeta_inbox_unsnooze` | WRITE / `inbox.work` |
+| `close` | `POST /api/inbox/conversations/{conversation_id}/close` | `jeeta_inbox_close` | WRITE / `inbox.work` |
+| `reply` | `POST /api/inbox/conversations/{conversation_id}/reply` | `jeeta_inbox_reply` | WRITE / `inbox.work` |
 
 `reply`: `{text,intent:"reply"|"commercial",request_key?}`. Ticari gönderim güncel izin ve bastırma kayıtlarını iki çitte denetler.
 Yanıt penceresi aynı konuşmadaki son gelen mesajdan itibaren 24 saattir. İki gönderim çiti
@@ -2371,7 +2391,7 @@ has a panel HTTP twin and a shared strict input schema. Every inbox operation bu
 is strategy-exempt (since 2026-11-03; at M2a only `inbox.pending` and `inbox.context` were). All
 retain the workspace-status check. `inbox.work` covers normal work; `inbox.manage` covers owner assignment, dictionaries
 and merges. Owner/manager have both, Rep has work; custom grants are preserved.
-`jeeta.inbox.merges_undo` requires explicit confirmation. Agents cannot take over as a person.
+`jeeta_inbox_merges_undo` requires explicit confirmation. Agents cannot take over as a person.
 
 A person owns active identities and conversations (one per capability), with at most one open
 journey. SMS, WhatsApp and calls share the normalized `phone` identity; email is trimmed and
@@ -2503,7 +2523,7 @@ in-memory unit of work. Reads establish the workspace context, use the half-open
 ### Mailbox connection and email replies (M2b Task 4)
 
 The existing `connector.set_credentials` operation accepts a `mailbox` credential on both
-`POST /api/connectors/credentials` and `jeeta.connector.set_credentials`:
+`POST /api/connectors/credentials` and `jeeta_connector_set_credentials`:
 `smtp_host`, `smtp_port`, `imap_host`, `imap_port`, `username`, `password`, `from_address`,
 `tls` (`implicit`: 465/993; `start_tls`: 587/143). The panel Connect page offers the same form
 in Turkish and English. Credentials are sealed; committed public hosts authorize the initial
@@ -2517,7 +2537,7 @@ outside the cursor transaction; the account, credential and previous cursor are 
 before drafts and both mailbox positions commit atomically. The normal inbox consumer matches
 normalized email identities, including MIME senders with display names.
 
-`inbox.reply` / `POST /api/inbox/conversations/{id}/reply` / `jeeta.inbox.reply` accept optional
+`inbox.reply` / `POST /api/inbox/conversations/{id}/reply` / `jeeta_inbox_reply` accept optional
 `subject`, `in_reply_to`, `references` and `request_key`. Email replies persist the full typed
 mail and stable `<outbox-uuid@public-base-host>` Message-ID before sending through MailSender;
 they require the configured public base URL, the same 24-hour inbound window and both normal
@@ -2541,13 +2561,13 @@ Five compliance operations are included in the 46 inbox tools (106 total); since
 
 | Row | Panel route | MCP tool | Permission |
 |---|---|---|---|
-| `inbox.consent.record` | POST `/api/inbox/people/{person_id}/consents` | `jeeta.inbox.consent_record` | InboxWork |
-| `inbox.consent.list` | GET `/api/inbox/people/{person_id}/consents` | `jeeta.inbox.consent_list` | InboxWork |
-| `inbox.suppressions.add` | POST `/api/inbox/people/{person_id}/suppressions` | `jeeta.inbox.suppressions_add` | InboxManage |
-| `inbox.suppressions.remove` | DELETE `/api/inbox/people/{person_id}/suppressions/{channel}/{reason}` | `jeeta.inbox.suppressions_remove` | InboxManage |
-| `inbox.send` | POST `/api/inbox/people/{person_id}/send` | `jeeta.inbox.send` | InboxWork |
-| `inbox.email_settings_get` | GET `/api/inbox/email-settings` | `jeeta.inbox.email_settings_get` | InboxWork |
-| `inbox.email_settings_set` | PUT `/api/inbox/email-settings` | `jeeta.inbox.email_settings_set` | a person only (an agent: `FORBIDDEN human_only`); InboxWork fills an empty sender field, InboxManage changes or empties one and sets the business basis keys; opening the basis a human owner with `legal_ack` |
+| `inbox.consent.record` | POST `/api/inbox/people/{person_id}/consents` | `jeeta_inbox_consent_record` | InboxWork |
+| `inbox.consent.list` | GET `/api/inbox/people/{person_id}/consents` | `jeeta_inbox_consent_list` | InboxWork |
+| `inbox.suppressions.add` | POST `/api/inbox/people/{person_id}/suppressions` | `jeeta_inbox_suppressions_add` | InboxManage |
+| `inbox.suppressions.remove` | DELETE `/api/inbox/people/{person_id}/suppressions/{channel}/{reason}` | `jeeta_inbox_suppressions_remove` | InboxManage |
+| `inbox.send` | POST `/api/inbox/people/{person_id}/send` | `jeeta_inbox_send` | InboxWork |
+| `inbox.email_settings_get` | GET `/api/inbox/email-settings` | `jeeta_inbox_email_settings_get` | InboxWork |
+| `inbox.email_settings_set` | PUT `/api/inbox/email-settings` | `jeeta_inbox_email_settings_set` | a person only (an agent: `FORBIDDEN human_only`); InboxWork fills an empty sender field, InboxManage changes or empties one and sets the business basis keys; opening the basis a human owner with `legal_ack` |
 
 The email settings are the sender identity (footer) and the business-recipient basis every
 commercial email needs, the same stored facts `outreach.settings_*` reads and writes, without
@@ -2601,7 +2621,7 @@ and creates a human follow-up task. Sent/failed_final rows are not retried. Prov
 no tenant transaction. Lost acknowledgements may repeat submissions: there is no exactly-once
 provider guarantee. As with other jobs, enable scheduling on one server instance.
 
-Provision İYS through `POST /api/connectors/credentials` or `jeeta.connector.set_credentials`:
+Provision İYS through `POST /api/connectors/credentials` or `jeeta_connector_set_credentials`:
 `{"capability_id":"<existing SMS line>","credential":{"kind":"netgsm_iys","usercode":"<same SMS usercode>","password":"<IYS password>","brand_code":"<brand>"}}`.
 The line must be live and hold SMS credentials; a mismatched usercode returns `VALIDATION`
 with reason `iys_usercode_mismatch`. İYS credentials are sealed in the line's separate
@@ -2627,12 +2647,12 @@ exempt since). Each operation uses the same input, output and permission on HTTP
 
 | Use case | MCP tool | HTTP route |
 |---|---|---|
-| `inbox.quotes.send` | `jeeta.inbox.quotes_send` | POST `/api/inbox/journeys/{journey_id}/quotes` |
-| `inbox.quotes.list` | `jeeta.inbox.quotes_list` | GET `/api/inbox/journeys/{journey_id}/quotes` |
-| `inbox.quotes.accept` | `jeeta.inbox.quotes_accept` | POST `/api/inbox/quotes/{id}/accept` |
-| `inbox.appointments.book` | `jeeta.inbox.appointments_book` | POST `/api/inbox/journeys/{journey_id}/appointments` |
-| `inbox.appointments.cancel` | `jeeta.inbox.appointments_cancel` | POST `/api/inbox/appointments/{id}/cancel` |
-| `inbox.appointments.held` | `jeeta.inbox.appointments_held` | POST `/api/inbox/appointments/{id}/held` |
+| `inbox.quotes.send` | `jeeta_inbox_quotes_send` | POST `/api/inbox/journeys/{journey_id}/quotes` |
+| `inbox.quotes.list` | `jeeta_inbox_quotes_list` | GET `/api/inbox/journeys/{journey_id}/quotes` |
+| `inbox.quotes.accept` | `jeeta_inbox_quotes_accept` | POST `/api/inbox/quotes/{id}/accept` |
+| `inbox.appointments.book` | `jeeta_inbox_appointments_book` | POST `/api/inbox/journeys/{journey_id}/appointments` |
+| `inbox.appointments.cancel` | `jeeta_inbox_appointments_cancel` | POST `/api/inbox/appointments/{id}/cancel` |
+| `inbox.appointments.held` | `jeeta_inbox_appointments_held` | POST `/api/inbox/appointments/{id}/held` |
 
 MCP uses `journey_id`, `quote_id` or `appointment_id` for the corresponding path identifier.
 Quote send accepts `{amount_minor,currency,valid_until,file_ref?,channel,text,intent,request_key?}`.
@@ -2678,7 +2698,7 @@ and its open tasks, and `0033_drop_commissions` drops the three tables. The jour
 
 ### Person erasure and replay protection
 
-`POST /api/inbox/people/{person_id}/erase` and `jeeta.inbox.people_erase` require
+`POST /api/inbox/people/{person_id}/erase` and `jeeta_inbox_people_erase` require
 `inbox.manage`, an active workspace and explicit `{ "confirm": true }`, no strategy (since
 2026-11-03; the strategy gate applied before). The panel provides
 this action on the selected person's page and conversation, with a typed confirmation dialog:
@@ -2764,11 +2784,11 @@ planned growth work (owner decision 2026-11-03). Each still needs an `active` wo
 
 | Row | Panel route | MCP tool | Risk / permission |
 |---|---|---|---|
-| `inbox.public.hide` | POST `/api/inbox/items/{item_id}/hide` `{hidden}` | `jeeta.inbox.public_hide` | WRITE / `inbox.work` |
-| `inbox.public.delete` | POST `/api/inbox/items/{item_id}/delete` `{confirm}` | `jeeta.inbox.public_delete` | DESTRUCTIVE / `inbox.manage`, humans only |
-| `inbox.public.mark_handled` | POST `/api/inbox/items/handled` `{item_ids, reason}` | `jeeta.inbox.public_mark_handled` | WRITE / `inbox.work` |
-| `inbox.public.approve` | POST `/api/inbox/replies/{outbox_id}/approve` `{text?}` | `jeeta.inbox.public_approve` | WRITE / `inbox.work`, humans only |
-| `inbox.public.discard` | POST `/api/inbox/replies/{outbox_id}/discard` | `jeeta.inbox.public_discard` | WRITE / `inbox.work`, the drafter or a human |
+| `inbox.public.hide` | POST `/api/inbox/items/{item_id}/hide` `{hidden}` | `jeeta_inbox_public_hide` | WRITE / `inbox.work` |
+| `inbox.public.delete` | POST `/api/inbox/items/{item_id}/delete` `{confirm}` | `jeeta_inbox_public_delete` | DESTRUCTIVE / `inbox.manage`, humans only |
+| `inbox.public.mark_handled` | POST `/api/inbox/items/handled` `{item_ids, reason}` | `jeeta_inbox_public_mark_handled` | WRITE / `inbox.work` |
+| `inbox.public.approve` | POST `/api/inbox/replies/{outbox_id}/approve` `{text?}` | `jeeta_inbox_public_approve` | WRITE / `inbox.work`, humans only |
+| `inbox.public.discard` | POST `/api/inbox/replies/{outbox_id}/discard` | `jeeta_inbox_public_discard` | WRITE / `inbox.work`, the drafter or a human |
 
 Moderation calls the provider with no transaction open: the item is checked, the call made, and
 the result written on the item as it then is; a moderation another one beat is `skipped`, an
@@ -2963,17 +2983,17 @@ removes their calls' commands and the bridge's event notes, and empties their ca
 
 | Use case | Panel | MCP | Risk | Permission |
 |---|---|---|---|---|
-| `calls.policy_get` | `GET /api/calls/policy` | `jeeta.calls.policy_get` | READ | `calls.work` |
-| `calls.policy_set` | `PUT /api/calls/policy` | `jeeta.calls.policy_set` | WRITE | `calls.manage` (only a person turns the disclosure off) |
-| `calls.place` | `POST /api/calls` | `jeeta.calls.place` | SPEND | `calls.work`; refusals are `409` with `details.reason` and one `calls.refused` |
-| `calls.get` | `GET /api/calls/{call_id}` | `jeeta.calls.get` | READ | `calls.work` |
-| `calls.list` | `GET /api/calls` | `jeeta.calls.list` | READ | `calls.work` |
-| `calls.end` | `POST /api/calls/{call_id}/end` | `jeeta.calls.end` | WRITE | `calls.work`; journey `CallMade`, note, task, spend once |
-| `calls.listen` | `GET /api/calls/{call_id}/events?after_seq&wait_s` | `jeeta.calls.listen` | READ | `calls.work`; long-poll of at most 25 s: `{call_id, state, events, timed_out}` |
-| `calls.say` | `POST /api/calls/{call_id}/say` | `jeeta.calls.say` | WRITE | `calls.work`; `{text ≤ 600, expect_reply, allow_barge_in}`; `409 not_live` off the line |
-| `calls.transfer` | `POST /api/calls/{call_id}/transfer` | `jeeta.calls.transfer` | WRITE | `calls.work`; to `to_extension` or the policy's `handoff_extension`; ends the agent's part |
+| `calls.policy_get` | `GET /api/calls/policy` | `jeeta_calls_policy_get` | READ | `calls.work` |
+| `calls.policy_set` | `PUT /api/calls/policy` | `jeeta_calls_policy_set` | WRITE | `calls.manage` (only a person turns the disclosure off) |
+| `calls.place` | `POST /api/calls` | `jeeta_calls_place` | SPEND | `calls.work`; refusals are `409` with `details.reason` and one `calls.refused` |
+| `calls.get` | `GET /api/calls/{call_id}` | `jeeta_calls_get` | READ | `calls.work` |
+| `calls.list` | `GET /api/calls` | `jeeta_calls_list` | READ | `calls.work` |
+| `calls.end` | `POST /api/calls/{call_id}/end` | `jeeta_calls_end` | WRITE | `calls.work`; journey `CallMade`, note, task, spend once |
+| `calls.listen` | `GET /api/calls/{call_id}/events?after_seq&wait_s` | `jeeta_calls_listen` | READ | `calls.work`; long-poll of at most 25 s: `{call_id, state, events, timed_out}` |
+| `calls.say` | `POST /api/calls/{call_id}/say` | `jeeta_calls_say` | WRITE | `calls.work`; `{text ≤ 600, expect_reply, allow_barge_in}`; `409 not_live` off the line |
+| `calls.transfer` | `POST /api/calls/{call_id}/transfer` | `jeeta_calls_transfer` | WRITE | `calls.work`; to `to_extension` or the policy's `handoff_extension`; ends the agent's part |
 
-#### The prospect pool (`jeeta.prospects.*`, leads L1)
+#### The prospect pool (`jeeta_prospects_*`, leads L1)
 
 Businesses that agents research with their own tools and record with evidence (spec
 `docs/superpowers/specs/2026-10-30-leads-pool-outreach-design.md`). Jeeta never researches and calls
@@ -3020,23 +3040,23 @@ from the panel; `prospects.promote` itself is unchanged for agents and keys.
 
 | Use case | Panel | MCP | Risk | Notes |
 |---|---|---|---|---|
-| `prospects.playbook` | `GET /api/prospects/playbook` | `jeeta.prospects.playbook` | READ | the playbook (Appendix A, versioned) and the workspace's ICP, rubric digest, caps, remaining per task, retention and blocklist rules |
-| `prospects.check` | `POST /api/prospects/check` | `jeeta.prospects.check` | READ | `{ok, flags}` or the refusal create would meet; writes nothing |
-| `prospects.create` | `POST /api/prospects` | `jeeta.prospects.create` | WRITE | one business with evidence per field; `{prospect, flags}`; `request_key` replays the recorded prospect 24 h |
-| `prospects.update` | `PATCH /api/prospects/{prospect_id}` | `jeeta.prospects.update` | WRITE | `{expected_revision, set, clear, distinct_from}`; new keys re-checked |
-| `prospects.list` | `GET /api/prospects` | `jeeta.prospects.list` | READ | filters (status, task, city, segment, purpose `icp_key`, bucket), newest first, no contact values; `counts=true` adds each filter's values with their counts |
-| `prospects.get` | `GET /api/prospects/{prospect_id}` | `jeeta.prospects.get` | READ | evidence, latest 20 scores and the rubric of the latest (`scored_under`), its research task, duplicate candidates, history |
-| `prospects.score` | `POST /api/prospects/{prospect_id}/scores` | `jeeta.prospects.score` | WRITE | under the approved rubric's digest; `qualify_at` qualifies |
-| `prospects.decide` | `POST /api/prospects/{prospect_id}/decision` | `jeeta.prospects.decide` | WRITE | qualify, reject (fixed reasons), reopen (a person with `prospects.manage`) |
-| `prospects.do_not_contact` | `POST /api/prospects/do-not-contact` | `jeeta.prospects.do_not_contact` | DESTRUCTIVE | `confirm`; a prospect (scrubbed, scores deleted) or raw hard keys (their holders marked too); agents too; any workspace status |
-| `prospects.dnc_lift` | `POST /api/prospects/do-not-contact/lift` | `jeeta.prospects.dnc_lift` | WRITE | a person with `prospects.manage`; an erasure never lifts |
-| `prospects.erase` | `POST /api/prospects/{prospect_id}/erase` | `jeeta.prospects.erase` | DESTRUCTIVE | `confirm`; a person with `prospects.manage`; hard keys kept as erased hashes; any workspace status |
-| `prospects.settings_get` | `GET /api/prospects/settings` | `jeeta.prospects.settings_get` | READ | time zone, retention, promotion cap |
-| `prospects.settings_set` | `PUT /api/prospects/settings` | `jeeta.prospects.settings_set` | WRITE | `prospects.manage`; bounded; stores only the keys given |
-| `prospects.promote` | `POST /api/prospects/promote` | `jeeta.prospects.promote` | WRITE | 1 to 50, each in its own transaction; also `inbox.work`; a person, an identity per deliverable phone and email, a business recipient, a journey of source `prospect`, no consent; distributed at once; one outcome per prospect; `prospects_to_promote` in `work.pending` |
-| `prospects.report` | `GET /api/prospects/report` | `jeeta.prospects.report` | READ | `?from&to&group_by` (`[from, to)`, RFC 3339, at most 366 days); computed at read time; per group the prospects created in the range (created, scored, qualified, rejected by reason) and those promoted in it (contacted, replied, meetings, quoted, won, lost by reason, won revenue per currency, never summed across currencies, and the funnel's rates); grouped by the record at promotion (source, research task, segment, purpose, sector, city, score bucket, rubric digest) |
+| `prospects.playbook` | `GET /api/prospects/playbook` | `jeeta_prospects_playbook` | READ | the playbook (Appendix A, versioned) and the workspace's ICP, rubric digest, caps, remaining per task, retention and blocklist rules |
+| `prospects.check` | `POST /api/prospects/check` | `jeeta_prospects_check` | READ | `{ok, flags}` or the refusal create would meet; writes nothing |
+| `prospects.create` | `POST /api/prospects` | `jeeta_prospects_create` | WRITE | one business with evidence per field; `{prospect, flags}`; `request_key` replays the recorded prospect 24 h |
+| `prospects.update` | `PATCH /api/prospects/{prospect_id}` | `jeeta_prospects_update` | WRITE | `{expected_revision, set, clear, distinct_from}`; new keys re-checked |
+| `prospects.list` | `GET /api/prospects` | `jeeta_prospects_list` | READ | filters (status, task, city, segment, purpose `icp_key`, bucket), newest first, no contact values; `counts=true` adds each filter's values with their counts |
+| `prospects.get` | `GET /api/prospects/{prospect_id}` | `jeeta_prospects_get` | READ | evidence, latest 20 scores and the rubric of the latest (`scored_under`), its research task, duplicate candidates, history |
+| `prospects.score` | `POST /api/prospects/{prospect_id}/scores` | `jeeta_prospects_score` | WRITE | under the approved rubric's digest; `qualify_at` qualifies |
+| `prospects.decide` | `POST /api/prospects/{prospect_id}/decision` | `jeeta_prospects_decide` | WRITE | qualify, reject (fixed reasons), reopen (a person with `prospects.manage`) |
+| `prospects.do_not_contact` | `POST /api/prospects/do-not-contact` | `jeeta_prospects_do_not_contact` | DESTRUCTIVE | `confirm`; a prospect (scrubbed, scores deleted) or raw hard keys (their holders marked too); agents too; any workspace status |
+| `prospects.dnc_lift` | `POST /api/prospects/do-not-contact/lift` | `jeeta_prospects_dnc_lift` | WRITE | a person with `prospects.manage`; an erasure never lifts |
+| `prospects.erase` | `POST /api/prospects/{prospect_id}/erase` | `jeeta_prospects_erase` | DESTRUCTIVE | `confirm`; a person with `prospects.manage`; hard keys kept as erased hashes; any workspace status |
+| `prospects.settings_get` | `GET /api/prospects/settings` | `jeeta_prospects_settings_get` | READ | time zone, retention, promotion cap |
+| `prospects.settings_set` | `PUT /api/prospects/settings` | `jeeta_prospects_settings_set` | WRITE | `prospects.manage`; bounded; stores only the keys given |
+| `prospects.promote` | `POST /api/prospects/promote` | `jeeta_prospects_promote` | WRITE | 1 to 50, each in its own transaction; also `inbox.work`; a person, an identity per deliverable phone and email, a business recipient, a journey of source `prospect`, no consent; distributed at once; one outcome per prospect; `prospects_to_promote` in `work.pending` |
+| `prospects.report` | `GET /api/prospects/report` | `jeeta_prospects_report` | READ | `?from&to&group_by` (`[from, to)`, RFC 3339, at most 366 days); computed at read time; per group the prospects created in the range (created, scored, qualified, rejected by reason) and those promoted in it (contacted, replied, meetings, quoted, won, lost by reason, won revenue per currency, never summed across currencies, and the funnel's rates); grouped by the record at promotion (source, research task, segment, purpose, sector, city, score bucket, rubric digest) |
 
-#### Research tasks (`jeeta.research.*`, leads L2)
+#### Research tasks (`jeeta_research_*`, leads L2)
 
 The briefs agents fill the pool from (spec §3.7). Approving a strategy whose `prospecting` section
 has ICP entries plans one open **standing** task per entry (in the approval's transaction, and
@@ -3052,13 +3072,13 @@ without a score under the approved rubric) to keys with `prospects.work`. Gated 
 
 | Use case | Panel | MCP | Risk | Notes |
 |---|---|---|---|---|
-| `research.tasks_list` | `GET /api/research/tasks` | `jeeta.research.tasks_list` | READ | `?status&limit&before_at&before_id`; each `{task, remaining_today}` |
-| `research.tasks_get` | `GET /api/research/tasks/{task_id}` | `jeeta.research.tasks_get` | READ | the task, `remaining_today`, `found` and its 20 newest prospects (rows) |
-| `research.tasks_create` | `POST /api/research/tasks` | `jeeta.research.tasks_create` | WRITE | an ad-hoc `{brief, target_count, daily_cap, icp_key?}` (the ICP entry it serves; its prospects take it as their purpose); `prospecting_off` without ICP; `request_key` replays 24 h |
-| `research.tasks_claim` | `POST /api/research/tasks/{task_id}/claim` | `jeeta.research.tasks_claim` | WRITE | two hours; another recorder's live claim is answered (`held_by_other`), never taken |
-| `research.tasks_close` | `POST /api/research/tasks/{task_id}/close` | `jeeta.research.tasks_close` | WRITE | an ad-hoc task, `done` or `canceled`; a standing one is `standing_task` |
+| `research.tasks_list` | `GET /api/research/tasks` | `jeeta_research_tasks_list` | READ | `?status&limit&before_at&before_id`; each `{task, remaining_today}` |
+| `research.tasks_get` | `GET /api/research/tasks/{task_id}` | `jeeta_research_tasks_get` | READ | the task, `remaining_today`, `found` and its 20 newest prospects (rows) |
+| `research.tasks_create` | `POST /api/research/tasks` | `jeeta_research_tasks_create` | WRITE | an ad-hoc `{brief, target_count, daily_cap, icp_key?}` (the ICP entry it serves; its prospects take it as their purpose); `prospecting_off` without ICP; `request_key` replays 24 h |
+| `research.tasks_claim` | `POST /api/research/tasks/{task_id}/claim` | `jeeta_research_tasks_claim` | WRITE | two hours; another recorder's live claim is answered (`held_by_other`), never taken |
+| `research.tasks_close` | `POST /api/research/tasks/{task_id}/close` | `jeeta_research_tasks_close` | WRITE | an ad-hoc task, `done` or `canceled`; a standing one is `standing_task` |
 
-#### Lead distribution (`jeeta.distribution.*`, leads L3)
+#### Lead distribution (`jeeta_distribution_*`, leads L3)
 
 Who owns a new journey (spec §3.9). The ordered rules (`when`: sources, cities, sectors,
 languages, segments, minimum score; `to`: listed members or every eligible one; round robin or
@@ -3076,13 +3096,13 @@ it acted on; an agent's does not. `inbox.journeys.assign_owner` writes a `manual
 
 | Use case | Panel | MCP | Risk | Notes |
 |---|---|---|---|---|
-| `distribution.get` | `GET /api/distribution` | `jeeta.distribution.get` | READ | mode, rules, members with load and eligibility, ownerless and stalled counts |
-| `distribution.rules_set` | `PUT /api/distribution/rules` | `jeeta.distribution.rules_set` | WRITE | `inbox.manage`; replaces every rule; optional `mode`, `max_reassignments` |
-| `distribution.rep_set` | `PUT /api/distribution/reps/{user_id}` | `jeeta.distribution.rep_set` | WRITE | own profile with `inbox.work`, another's with `inbox.manage`; replaced whole |
-| `distribution.assignments_list` | `GET /api/distribution/assignments` | `jeeta.distribution.assignments_list` | READ | the log, newest first; `?journey_id&user_id&limit&before_at&before_id` |
-| `distribution.backfill` | `POST /api/distribution/backfill` | `jeeta.distribution.backfill` | WRITE | `inbox.manage`; up to 200 ownerless journeys, whatever their decision |
+| `distribution.get` | `GET /api/distribution` | `jeeta_distribution_get` | READ | mode, rules, members with load and eligibility, ownerless and stalled counts |
+| `distribution.rules_set` | `PUT /api/distribution/rules` | `jeeta_distribution_rules_set` | WRITE | `inbox.manage`; replaces every rule; optional `mode`, `max_reassignments` |
+| `distribution.rep_set` | `PUT /api/distribution/reps/{user_id}` | `jeeta_distribution_rep_set` | WRITE | own profile with `inbox.work`, another's with `inbox.manage`; replaced whole |
+| `distribution.assignments_list` | `GET /api/distribution/assignments` | `jeeta_distribution_assignments_list` | READ | the log, newest first; `?journey_id&user_id&limit&before_at&before_id` |
+| `distribution.backfill` | `POST /api/distribution/backfill` | `jeeta_distribution_backfill` | WRITE | `inbox.manage`; up to 200 ownerless journeys, whatever their decision |
 
-#### Email outreach (`jeeta.outreach.*`, leads L4)
+#### Email outreach (`jeeta_outreach_*`, leads L4)
 
 Plain-text email campaigns from the workspace's own mailbox (spec §3.10–§3.17). **Cold email is
 locked**: campaigns can be prepared, but a launch, a resume, an approval that starts one, the
@@ -3109,24 +3129,24 @@ and `promoted_not_contacted` to keys with `outreach.work`. Gated by the strategy
 
 | Use case | Panel | MCP | Risk | Notes |
 |---|---|---|---|---|
-| `outreach.templates_list` | `GET /api/outreach/templates` | `jeeta.outreach.templates_list` | READ | `?include_archived&limit&before_at&before_id`; each template with its variables and links |
-| `outreach.templates_save` | `POST /api/outreach/templates` | `jeeta.outreach.templates_save` | WRITE | new, or the next revision (`template_id`, `expected_revision`); fixed variables and `custom.<key>`; `http(s)` links only |
-| `outreach.templates_archive` | `POST /api/outreach/templates/{template_id}/archive` | `jeeta.outreach.templates_archive` | WRITE | hidden from new campaigns; snapshots keep sending |
-| `outreach.campaigns_list` | `GET /api/outreach/campaigns` | `jeeta.outreach.campaigns_list` | READ | `?status&limit&before_at&before_id`, newest first |
-| `outreach.campaigns_get` | `GET /api/outreach/campaigns/{campaign_id}` | `jeeta.outreach.campaigns_get` | READ | definition, status, revision, approval, active enrollments |
-| `outreach.campaigns_save` | `POST /api/outreach/campaigns` | `jeeta.outreach.campaigns_save` | WRITE | draft or paused only; each save the next revision, the approval voided |
-| `outreach.audience_preview` | `POST /api/outreach/audience-preview` | `jeeta.outreach.audience_preview` | READ | eligible, by skip reason, by basis, promotions needed; writes nothing |
-| `outreach.campaigns_launch` | `POST /api/outreach/campaigns/{campaign_id}/launch` | `jeeta.outreach.campaigns_launch` | WRITE | the switch, then the sender identity; awaits approval or runs; snapshots and enrolls |
-| `outreach.campaigns_approve` | `POST /api/outreach/campaigns/{campaign_id}/approve` | `jeeta.outreach.campaigns_approve` | WRITE | a person with `outreach.manage`; bound to `expected_revision` |
-| `outreach.campaigns_control` | `POST /api/outreach/campaigns/{campaign_id}/control` | `jeeta.outreach.campaigns_control` | WRITE | `pause`, `resume` (approval again), `cancel` (`outreach.manage`; stops every enrollment) |
-| `outreach.enroll` | `POST /api/outreach/campaigns/{campaign_id}/enrollments` | `jeeta.outreach.enroll` | WRITE | `audience: true`, `person_ids` or `prospect_ids` (promoted first); skips with reasons |
-| `outreach.enrollments_list` | `GET /api/outreach/campaigns/{campaign_id}/enrollments` | `jeeta.outreach.enrollments_list` | READ | `?status&limit&after`; `{items, next}` |
-| `outreach.enrollments_stop` | `POST /api/outreach/enrollments/{enrollment_id}/stop` | `jeeta.outreach.enrollments_stop` | WRITE | body `{}`; stops an active enrollment (`manual`), `409 not_active` otherwise |
-| `outreach.personalize` | `POST /api/outreach/enrollments/personalization` | `jeeta.outreach.personalize` | WRITE | 1 to 100 enrollments' `custom.*` values; the whole personalization replaced |
-| `outreach.test_send` | `POST /api/outreach/campaigns/{campaign_id}/test` | `jeeta.outreach.test_send` | WRITE | body `{}` (or `{step, to}`); one step to the caller's own login address only (`403 not_a_members_login_address` for any other), through the outbox with the footer; locked like every send |
-| `outreach.report` | `GET /api/outreach/report` | `jeeta.outreach.report` | READ | `?campaign_id&from&to&group_by` (`campaign`, `step`, `template`); computed at read time over `[from, to)` |
-| `outreach.settings_get` | `GET /api/outreach/settings` | `jeeta.outreach.settings_get` | READ | the policy, `sender_identity_complete`, `platform_enabled`, `b2b_channels_in_force` |
-| `outreach.settings_set` | `PUT /api/outreach/settings` | `jeeta.outreach.settings_set` | WRITE | `outreach.manage`; the business basis (a list of messaging channels) and the İYS lookup's waiver need a human owner and `legal_ack` |
+| `outreach.templates_list` | `GET /api/outreach/templates` | `jeeta_outreach_templates_list` | READ | `?include_archived&limit&before_at&before_id`; each template with its variables and links |
+| `outreach.templates_save` | `POST /api/outreach/templates` | `jeeta_outreach_templates_save` | WRITE | new, or the next revision (`template_id`, `expected_revision`); fixed variables and `custom.<key>`; `http(s)` links only |
+| `outreach.templates_archive` | `POST /api/outreach/templates/{template_id}/archive` | `jeeta_outreach_templates_archive` | WRITE | hidden from new campaigns; snapshots keep sending |
+| `outreach.campaigns_list` | `GET /api/outreach/campaigns` | `jeeta_outreach_campaigns_list` | READ | `?status&limit&before_at&before_id`, newest first |
+| `outreach.campaigns_get` | `GET /api/outreach/campaigns/{campaign_id}` | `jeeta_outreach_campaigns_get` | READ | definition, status, revision, approval, active enrollments |
+| `outreach.campaigns_save` | `POST /api/outreach/campaigns` | `jeeta_outreach_campaigns_save` | WRITE | draft or paused only; each save the next revision, the approval voided |
+| `outreach.audience_preview` | `POST /api/outreach/audience-preview` | `jeeta_outreach_audience_preview` | READ | eligible, by skip reason, by basis, promotions needed; writes nothing |
+| `outreach.campaigns_launch` | `POST /api/outreach/campaigns/{campaign_id}/launch` | `jeeta_outreach_campaigns_launch` | WRITE | the switch, then the sender identity; awaits approval or runs; snapshots and enrolls |
+| `outreach.campaigns_approve` | `POST /api/outreach/campaigns/{campaign_id}/approve` | `jeeta_outreach_campaigns_approve` | WRITE | a person with `outreach.manage`; bound to `expected_revision` |
+| `outreach.campaigns_control` | `POST /api/outreach/campaigns/{campaign_id}/control` | `jeeta_outreach_campaigns_control` | WRITE | `pause`, `resume` (approval again), `cancel` (`outreach.manage`; stops every enrollment) |
+| `outreach.enroll` | `POST /api/outreach/campaigns/{campaign_id}/enrollments` | `jeeta_outreach_enroll` | WRITE | `audience: true`, `person_ids` or `prospect_ids` (promoted first); skips with reasons |
+| `outreach.enrollments_list` | `GET /api/outreach/campaigns/{campaign_id}/enrollments` | `jeeta_outreach_enrollments_list` | READ | `?status&limit&after`; `{items, next}` |
+| `outreach.enrollments_stop` | `POST /api/outreach/enrollments/{enrollment_id}/stop` | `jeeta_outreach_enrollments_stop` | WRITE | body `{}`; stops an active enrollment (`manual`), `409 not_active` otherwise |
+| `outreach.personalize` | `POST /api/outreach/enrollments/personalization` | `jeeta_outreach_personalize` | WRITE | 1 to 100 enrollments' `custom.*` values; the whole personalization replaced |
+| `outreach.test_send` | `POST /api/outreach/campaigns/{campaign_id}/test` | `jeeta_outreach_test_send` | WRITE | body `{}` (or `{step, to}`); one step to the caller's own login address only (`403 not_a_members_login_address` for any other), through the outbox with the footer; locked like every send |
+| `outreach.report` | `GET /api/outreach/report` | `jeeta_outreach_report` | READ | `?campaign_id&from&to&group_by` (`campaign`, `step`, `template`); computed at read time over `[from, to)` |
+| `outreach.settings_get` | `GET /api/outreach/settings` | `jeeta_outreach_settings_get` | READ | the policy, `sender_identity_complete`, `platform_enabled`, `b2b_channels_in_force` |
+| `outreach.settings_set` | `PUT /api/outreach/settings` | `jeeta_outreach_settings_set` | WRITE | `outreach.manage`; the business basis (a list of messaging channels) and the İYS lookup's waiver need a human owner and `legal_ack` |
 
 #### The voice bridge (voice V1)
 
@@ -3201,11 +3221,11 @@ Exempt from the strategy gate, not from the status check.
 
 | Use case | Panel | MCP | Risk | Notes |
 |---|---|---|---|---|
-| `devices.list` | `GET /api/devices` | `jeeta.devices.list` | READ | the phones that are not retired: `online`, status, platform, serial, model, OS, screen, features, `unicode`, bridge, last seen |
-| `devices.observe` | `POST /api/devices/{capability_id}/observe` | `jeeta.devices.observe` | WRITE | `act` with `observe {screenshot}`: the observation, and a 10-minute `file_url` for the screenshot |
-| `devices.act` | `POST /api/devices/{capability_id}/act` | `jeeta.devices.act` | WRITE | `{command, wait_s ≤ 20}`; `422` `unsupported_by_bridge` (`details.kind`) or `unicode_unsupported` (install and enable ADBKeyBoard), `409` `device_offline` or `phone_retired` |
-| `devices.command_get` | `GET /api/devices/commands/{command_id}?wait_s` | `jeeta.devices.command_get` | READ | waits up to 20 s for the command to end; at once once it has |
-| `devices.commands` | `GET /api/devices/{capability_id}/commands?limit` | `jeeta.devices.commands` | READ | the phone's log, newest first, 1 to 200 (50), with arguments, without results (`command_get` reads one) |
+| `devices.list` | `GET /api/devices` | `jeeta_devices_list` | READ | the phones that are not retired: `online`, status, platform, serial, model, OS, screen, features, `unicode`, bridge, last seen |
+| `devices.observe` | `POST /api/devices/{capability_id}/observe` | `jeeta_devices_observe` | WRITE | `act` with `observe {screenshot}`: the observation, and a 10-minute `file_url` for the screenshot |
+| `devices.act` | `POST /api/devices/{capability_id}/act` | `jeeta_devices_act` | WRITE | `{command, wait_s ≤ 20}`; `422` `unsupported_by_bridge` (`details.kind`) or `unicode_unsupported` (install and enable ADBKeyBoard), `409` `device_offline` or `phone_retired` |
+| `devices.command_get` | `GET /api/devices/commands/{command_id}?wait_s` | `jeeta_devices_command_get` | READ | waits up to 20 s for the command to end; at once once it has |
+| `devices.commands` | `GET /api/devices/{capability_id}/commands?limit` | `jeeta_devices_commands` | READ | the phone's log, newest first, 1 to 200 (50), with arguments, without results (`command_get` reads one) |
 
 The signed file address (`GET /files/{id}`, which a `push_file` download and a `file_url` use) is
 served as a stream: 64 KiB read at a time, hashed as it is read, its length announced and its last
@@ -3333,7 +3353,7 @@ At the T3 boundary the release contained **109 MCP tools**, including **3 Studio
 The T0–T2 tables above describe their historical boundaries; T3 keeps **62 tables**
 and migration **0009**, with no new migration or permission seed.
 
-| Use case / MCP suffix after `jeeta.` | HTTP | Permission | Strategy gate |
+| Use case / MCP tool after `jeeta_` (dots as `_`) | HTTP | Permission | Strategy gate |
 |---|---|---|---|
 | `studio.brake` | `POST /api/studio/brake` | `studio.manage` | Exempt |
 | `studio.policy_set` | `PUT /api/studio/policy` | `studio.manage` | Required |
@@ -3412,7 +3432,7 @@ At the T4 boundary the release had **114 MCP tools**, including **8 Studio opera
 the schema remains **62 tables** at migration **0009**. No provider or content
 generation service was added.
 
-| Use case / MCP suffix after `jeeta.` | HTTP | Permission | Strategy gate |
+| Use case / MCP tool after `jeeta_` (dots as `_`) | HTTP | Permission | Strategy gate |
 |---|---|---|---|
 | `studio.pending` | `GET /api/studio/pending` | `studio.work` | Required |
 | `studio.slot_get` | `GET /api/studio/slots/{slot_id}` | `studio.work` | Required |
@@ -3609,8 +3629,8 @@ Istanbul midnight rollover and broken media followed by healthy work.
 
 At the Task 7 boundary the release had **118 MCP tools / 12 Studio operations**, **62 tables**,
 migration **0009_studio**, and **21 scheduled jobs**. The two new operations are
-`studio.learned` (`GET /api/studio/learned`, `jeeta.studio.learned`) and
-`studio.judgment_record` (`POST /api/studio/judgments`, `jeeta.studio.judgment_record`).
+`studio.learned` (`GET /api/studio/learned`, `jeeta_studio_learned`) and
+`studio.judgment_record` (`POST /api/studio/judgments`, `jeeta_studio_judgment_record`).
 Both require `studio.work`, an active workspace and a current approved strategy,
 and use shared strict schemas. Learned queries take RFC3339 `from`/`until` and
 optional `hypothesis_id`/`lane`; intervals are half-open. Judgments require a
@@ -3672,9 +3692,9 @@ metadata lives in the existing tenant-scoped durable JSON records.
 
 | Catalog / tool suffix | HTTP route | Permission |
 |---|---|---|
-| `studio.adsets_list` / `jeeta.studio.adsets_list` | `GET /api/studio/adsets?capability_id=…` | `studio.work` |
-| `studio.adset_bind` / `jeeta.studio.adset_bind` | `POST /api/studio/adsets/bind` | `studio.work` |
-| `studio.budget_move` / `jeeta.studio.budget_move` | `POST /api/studio/budget-moves` | `studio.manage` |
+| `studio.adsets_list` / `jeeta_studio_adsets_list` | `GET /api/studio/adsets?capability_id=…` | `studio.work` |
+| `studio.adset_bind` / `jeeta_studio_adset_bind` | `POST /api/studio/adsets/bind` | `studio.work` |
+| `studio.budget_move` / `jeeta_studio_budget_move` | `POST /api/studio/budget-moves` | `studio.manage` |
 
 All three require an active workspace, approved paid strategy, selected channel/group
 and a connected, scoped ad account. Binding checks authenticated account membership;
@@ -3781,9 +3801,9 @@ migration **0009_studio**, and **21 scheduled jobs**. This task adds no tables o
 
 | Shared row / MCP tool | HTTP | Strategy gate / permission |
 |---|---|---|
-| `studio.overview` / `jeeta.studio.overview` | `GET /api/studio/overview` | Gated / `studio.work` |
-| `studio.ledger` / `jeeta.studio.ledger` | `GET /api/studio/ledger` | Exempt / `studio.work` |
-| `studio.ledger_export` / `jeeta.studio.ledger_export` | `POST /api/studio/ledger/export` | Exempt / `studio.work` |
+| `studio.overview` / `jeeta_studio_overview` | `GET /api/studio/overview` | Gated / `studio.work` |
+| `studio.ledger` / `jeeta_studio_ledger` | `GET /api/studio/ledger` | Exempt / `studio.work` |
+| `studio.ledger_export` / `jeeta_studio_ledger_export` | `POST /api/studio/ledger/export` | Exempt / `studio.work` |
 
 All three independently require an active workspace. Ledger read/export remain available
 when the strategy is absent or archived. Queries use a half-open RFC3339 `from`/`until`
@@ -3823,7 +3843,7 @@ M3's implemented release contains **62 tables (48 + 14)**, **124 MCP tools
 **0009_studio**. The earlier Task 0–9 release tables above are historical snapshots.
 Task 11 adds tests and documentation; it adds no product operation, provider or migration.
 
-The exact `studio.*` / `jeeta.studio.*` suffix set is:
+The exact `studio.*` / `jeeta_studio_*` suffix set is:
 `brake`, `policy_set`, `approve`, `pending`, `slot_get`, `slot_cancel`,
 `trend_record`, `hypothesis_propose`, `file_upload`, `piece_submit`, `learned`,
 `judgment_record`, `adsets_list`, `adset_bind`, `budget_move`, `overview`,
@@ -3889,7 +3909,7 @@ never releasable. Pieces submitted before the library record no material use and
 
 The library needs no approved strategy (D35); planning and publishing do.
 
-| Use case / MCP suffix after `jeeta.` | HTTP | Gate |
+| Use case / MCP tool after `jeeta_` (dots as `_`) | HTTP | Gate |
 |---|---|---|
 | `studio.olays_list`, `studio.olay_get` | `GET /api/studio/olays[/{olay_id}]` | Exempt |
 | `studio.olay_create`, `studio.olay_update` | `POST /api/studio/olays`, `PATCH …/{olay_id}` | Exempt |
@@ -3998,7 +4018,7 @@ claim those flows are implemented.
 | Use case | Panel route | MCP tool | Permission / status |
 |---|---|---|---|
 | `billing.status` | `GET /api/billing` | None (panel only) | Active membership + `workspace.read`; every workspace status |
-| `billing.report_payment` | `POST /api/billing/payments` | `jeeta.billing.report_payment` | Current owner + `team.manage`, including effective key scopes; active or pending, never suspended |
+| `billing.report_payment` | `POST /api/billing/payments` | `jeeta_billing_report_payment` | Current owner + `team.manage`, including effective key scopes; active or pending, never suspended |
 
 Both are strategy-exempt. These are exact status exceptions; team, keys and capabilities
 remain unavailable while pending. Fresh registrations report through their panel session;
@@ -4037,7 +4057,7 @@ At the Task 3 boundary: **141 catalog rows**, **125 MCP tools**, **67 tables**,
 **12 migration pairs**, **21 scheduled jobs**. No new migrations, jobs or MCP tools.
 The six rows below are **panel-only**, strategy-exempt and available regardless of workspace
 status, with a separate authenticated operator session and the existing mutation request header.
-There are no `jeeta.platform.*` or `jeeta.ops.*` tools.
+There are no `jeeta_platform_*` or `jeeta_ops_*` tools.
 
 | Use case | HTTP | Risk |
 |---|---|---|
@@ -4388,7 +4408,7 @@ proxy limits, upgrade/rollback and the required monthly isolated restore drill.
 The ratified boundary is **144 catalog rows, 125 MCP tools, 67 tables,
 12 reversible migration pairs (0001–0012), and 21 scheduled jobs**. Relative to
 M3's 134 rows/124 tools, M4 adds eleven named rows and removes
-`platform.workspaces.set_status`; only `jeeta.billing.report_payment` is a new
+`platform.workspaces.set_status`; only `jeeta_billing_report_payment` is a new
 MCP tool. Activation, operator administration and health remain panel-only.
 `/healthz`, `/readyz` and `/metrics` are infrastructure, without catalog rows.
 Payment evidence, operator confirmation, current-owner redemption, workspace

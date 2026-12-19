@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ShieldCheck } from 'lucide-react';
+import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { isApiError } from '@/api/client';
@@ -64,9 +64,26 @@ export function OAuthConsentPage() {
 /**
  * Who is really asking: the verified host of the client's identity document (the `client_id`'s
  * host, which only whoever controls it can serve), as prominent as the name it claims, with the
- * document's full address under it.
+ * document's full address under it. A client that registered itself has nothing that vouches for
+ * it: it is shown as unverified, with the host it goes back to.
  */
 function ClientIdentity({ client, copy }: { client: ConsentView['client']; copy: ConsentCopy }) {
+  if (!client.verified) {
+    return (
+      <section aria-label={copy('unverifiedClient')} className="flex items-start gap-3 rounded-lg border border-border bg-surface p-4">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-warning-subtle text-warning">
+          <ShieldAlert className="h-5 w-5" aria-hidden="true" />
+        </span>
+        <dl className="grid min-w-0 gap-1">
+          <dt className="text-caption text-muted-foreground">{copy('unverifiedClient')}</dt>
+          <dd data-testid="client-host" className="font-mono text-lg font-semibold [overflow-wrap:anywhere]">{client.host}</dd>
+          <dd className="text-sm text-muted-foreground">{copy('unverifiedHelp', { host: client.host })}</dd>
+          <dt className="sr-only">{copy('identity')}</dt>
+          <dd className="font-mono text-caption text-muted-foreground [overflow-wrap:anywhere]" title={copy('identity')}>{client.id}</dd>
+        </dl>
+      </section>
+    );
+  }
   return (
     <section aria-label={copy('verifiedHost')} className="flex items-start gap-3 rounded-lg border border-border bg-surface p-4">
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-success-subtle text-success">

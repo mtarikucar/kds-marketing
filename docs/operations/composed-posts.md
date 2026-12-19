@@ -7,10 +7,10 @@ given). This page tells a content agent how to use the four tools and what they 
 
 | Tool | Permission | What it does |
 |---|---|---|
-| `jeeta.studio.post_templates` | `content.work` | Templates, slots and limits; the brand tokens; the render history and the cover to use next |
-| `jeeta.studio.post_render` | `content.work` | Renders one slide or story frame, stores it and adds it to the library |
-| `jeeta.studio.brand_get` | `content.work` or `content.manage` | The workspace's brand tokens, as set and as drawn |
-| `jeeta.studio.brand_set` | `content.manage` | Replaces the brand tokens at their revision |
+| `jeeta_studio_post_templates` | `content.work` | Templates, slots and limits; the brand tokens; the render history and the cover to use next |
+| `jeeta_studio_post_render` | `content.work` | Renders one slide or story frame, stores it and adds it to the library |
+| `jeeta_studio_brand_get` | `content.work` or `content.manage` | The workspace's brand tokens, as set and as drawn |
+| `jeeta_studio_brand_set` | `content.manage` | Replaces the brand tokens at their revision |
 
 None of them needs an approved strategy; all need an active workspace. There is no panel screen
 for them yet.
@@ -32,7 +32,7 @@ variants that differ in composition, not only in colour:
 | `question` | story | `photo_top`, `photo_full` | `photo`, `label`, `heading` (+ an empty poll sticker area) |
 | `item` | story | `card_bottom`, `framed_dark` | `photo`, `label`, `name`, `line`, `price` (+ an empty link sticker area) |
 
-`jeeta.studio.post_templates` lists every slot with `kind` (`photo`, `text` or `price`),
+`jeeta_studio_post_templates` lists every slot with `kind` (`photo`, `text` or `price`),
 `required`, and for text `max_chars`, `max_lines` and `width` at the template's size. Read it
 before writing the texts.
 
@@ -71,9 +71,9 @@ The image is stored as a Studio file (JPEG by default; `output: "png"` on reques
 the library as a material in the same call, so the answer already holds what the next call
 needs:
 
-- `file.id`: a piece's medium (`jeeta.studio.piece_submit`), in slide order for a carousel.
-- `material.id`: a post proposal's material (`jeeta.studio.posts_propose`), or a content area
-  version's material (`jeeta.content.area_deliver`), see [The three paths](#the-three-paths).
+- `file.id`: a piece's medium (`jeeta_studio_piece_submit`), in slide order for a carousel.
+- `material.id`: a post proposal's material (`jeeta_studio_posts_propose`), or a content area
+  version's material (`jeeta_content_area_deliver`), see [The three paths](#the-three-paths).
 
 A rendered image is never a "new material" of its olay: it opens no content area, answers no
 shoot request and fills no season prompt (otherwise each render would ask for content made of
@@ -96,7 +96,7 @@ while a render is drawn, the render is refused (`CONFLICT` `brand_logo_changed`)
 
 A rendered material is created analysed: it takes its labels, quality, people, `depicts` and
 permission from its (analysed) sources, its analysis keeps them as its own, and it never appears
-as a `studio_material_analysis` item in your work list. `jeeta.studio.material_analysis_claim`
+as a `studio_material_analysis` item in your work list. `jeeta_studio_material_analysis_claim`
 and `material_analysis_retry` refuse it (`CONFLICT` `composed_material`), so no analysis can make
 it more shareable than its sources.
 
@@ -116,7 +116,7 @@ from those in turn:
 ## Variety
 
 Consecutive posts must not look alike. The render history is the library itself (every composed
-material). `jeeta.studio.post_templates` answers `cover.last_variant`, `cover.next_variant` and
+material). `jeeta_studio_post_templates` answers `cover.last_variant`, `cover.next_variant` and
 `last_variants` per role. A cover in the variant of the workspace's last rendered cover is
 refused, `CONFLICT` `cover_variant_repeats` with `details.next_variant`, unless the call passes
 `allow_repeat: true` (use it only when the owner asked for that look). Rotate the other roles'
@@ -131,29 +131,29 @@ null). A workspace that never set them is drawn with neutral defaults. Every tex
 against WCAG AA for large text (3:1; the templates draw no text under 24 px): ink on background,
 white on ink, muted on background, accent against ink. A failing pair is stored as given but
 drawn with a fallback, and every answer names it under `fallbacks` / `brand_fallbacks`.
-`jeeta.studio.brand_set` takes `expected_revision` from `jeeta.studio.brand_get`, and refuses a
+`jeeta_studio_brand_set` takes `expected_revision` from `jeeta_studio_brand_get`, and refuses a
 brand name with a character no bundled font draws (`VALIDATION` `unsupported_character`).
 
 ## Example: a three-slide carousel
 
 ```text
-1. jeeta.studio.post_templates {}
+1. jeeta_studio_post_templates {}
    -> cover.next_variant = "full_top", slots and limits, brand
-2. jeeta.studio.post_render {
+2. jeeta_studio_post_render {
      "request_key": "carousel-2026-11-24-cover",
      "role": "cover", "variant": "full_top",
      "texts": {"heading": "Sabah ışığında küçük bir masa.", "line": "Yeni düzen · el yapımı"},
      "photos": {"photo": {"material_id": "<anchor photo>", "focus_y": 0.6}},
      "counter": {"index": 1, "total": 3}
    } -> {file: {id: F1}, material: {id: M1}, ai_generated: false, ...}
-3. jeeta.studio.post_render { ..."role": "steps", "variant": "photo_top",
+3. jeeta_studio_post_render { ..."role": "steps", "variant": "photo_top",
      "texts": {"heading": "...", "step_1": "...", "step_2": "..."},
      "photos": {"photo": {"material_id": "<detail photo>"}}, "counter": {"index": 2, "total": 3} }
    -> F2 / M2
-4. jeeta.studio.post_render { ..."role": "cta", "variant": "photos_bottom", ... "counter": {"index": 3, "total": 3} }
+4. jeeta_studio_post_render { ..."role": "cta", "variant": "photos_bottom", ... "counter": {"index": 3, "total": 3} }
    -> F3 / M3
-5. jeeta.studio.piece_submit for the carousel slot with media [F1, F2, F3] in order
-   (or jeeta.studio.posts_propose with material_ids [M1, M2, M3], format carousel).
+5. jeeta_studio_piece_submit for the carousel slot with media [F1, F2, F3] in order
+   (or jeeta_studio_posts_propose with material_ids [M1, M2, M3], format carousel).
 ```
 
 If step 2 answers `text_overflow` for `heading`, shorten the heading and call again with a new
@@ -171,35 +171,35 @@ is delivered by its `material.id`. No separate attach step. The brand logo drawn
 workspace's and never needs to be one of the area's materials.
 
 ```text
-jeeta.content.area_claim {project_id, expected_revision}             -> claim_token
-jeeta.studio.post_render {request_key, role, variant, texts,
+jeeta_content_area_claim {project_id, expected_revision}             -> claim_token
+jeeta_studio_post_render {request_key, role, variant, texts,
   photos: {photo: {material_id: <one of the area's materials>}},
   project_id: <the area>}                                             -> material.id M
-jeeta.content.area_deliver {project_id, claim_token, request_key, summary,
+jeeta_content_area_deliver {project_id, claim_token, request_key, summary,
   versions: [{format, text, material_ids: [M], hypothesis_id, ...}]}   -> the package waits for the owner
 ```
 
 A photo that is not the area's is refused before drawing: `CONFLICT` `source_not_in_area`,
 `details.missing` names it. Either add it first with
-`jeeta.studio.project_materials {project_id, expected_revision, add: [<material ids>]}` (the area's
-current `revision` from `jeeta.studio.project_get`), or choose one of the area's materials. A
+`jeeta_studio_project_materials {project_id, expected_revision, add: [<material ids>]}` (the area's
+current `revision` from `jeeta_studio_project_get`), or choose one of the area's materials. A
 delivery that names a rendered image of other photos is refused with `material_not_in_area`,
 `composed: true`, `missing_sources` and a `hint`; fix it before the next delivery (three refused
 deliveries hold the area for the owner).
 
-**2. A post request** (`jeeta.studio.post_requests`).
+**2. A post request** (`jeeta_studio_post_requests`).
 
 ```text
-jeeta.studio.post_render {...}                                        -> material.id M
-jeeta.studio.posts_propose {request_id, request_key,
+jeeta_studio_post_render {...}                                        -> material.id M
+jeeta_studio_posts_propose {request_id, request_key,
   posts: [{format, capability_id, publish_at, material_ids: [M], subject, hypothesis_id}]}
 ```
 
-**3. A planned slot** (`jeeta.studio.pending`, feed post, carousel or story).
+**3. A planned slot** (`jeeta_studio_pending`, feed post, carousel or story).
 
 ```text
-jeeta.studio.post_render {...}                                        -> file.id F (one per slide)
-jeeta.studio.piece_submit {slot_id, expected_revision, request_key, text,
+jeeta_studio_post_render {...}                                        -> file.id F (one per slide)
+jeeta_studio_piece_submit {slot_id, expected_revision, request_key, text,
   media: [{"kind": "file", "id": F}, ...]}                             -> the slot is ready for the owner
 ```
 

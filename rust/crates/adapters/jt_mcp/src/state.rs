@@ -108,6 +108,11 @@ impl McpState {
             "the tool must name its use case"
         );
         assert!(
+            jt_app::catalog::is_portable_tool_name(spec.name),
+            "`{}` must be a portable tool name",
+            spec.name
+        );
+        assert!(
             self.tool(spec.name).is_none(),
             "tool name `{}` is already registered",
             spec.name
@@ -144,8 +149,12 @@ impl McpState {
         &self.sessions
     }
 
-    /// The tool called `name`.
+    /// The tool called `name`, in either spelling: the portable `jeeta_<area>_<action>` it is
+    /// listed under, or the dotted `jeeta.<area>.<action>` of old
+    /// ([`jt_app::catalog::portable_tool_name`]), so agents, routines and notes written before
+    /// keep working.
     pub(crate) fn tool(&self, name: &str) -> Option<&Registered> {
+        let name = jt_app::catalog::portable_tool_name(name);
         self.tools.iter().find(|t| t.spec.name == name)
     }
 

@@ -19,7 +19,7 @@ use crate::error::{ApiError, ApiJson, ApiPath};
 use crate::session::{self, SESSION_COOKIE, WorkspaceCtx};
 use crate::state::AppState;
 
-/// `POST /api/team/invites`. An unknown field is refused, as `jeeta.team.invite` refuses it.
+/// `POST /api/team/invites`. An unknown field is refused, as `jeeta_team_invite` refuses it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InviteBody {
@@ -39,7 +39,7 @@ pub struct AcceptBody {
 }
 
 /// `PATCH /api/team/{membership_id}/role`. An unknown field is refused, as
-/// `jeeta.team.set_role` refuses it.
+/// `jeeta_team_set_role` refuses it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SetRoleBody {

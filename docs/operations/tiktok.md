@@ -79,7 +79,7 @@ with its keys:
 A host that receives another app's webhooks answers `401` (the signature is the other app's
 secret); TikTok then retries for 72 hours and drops the event. Nothing is lost for good: the status
 poll settles posts and the hourly probe notices a lost access, only later. The panel shows the
-address to paste under Capabilities → Webhook addresses → TikTok (MCP: `jeeta.connector.hooks`,
+address to paste under Capabilities → Webhook addresses → TikTok (MCP: `jeeta_connector_hooks`,
 field `tiktok`), with the events Jeeta acts on. TikTok's documentation describes no per-event
 subscription for these events; if the portal offers a choice, select at least the five below.
 
@@ -87,7 +87,7 @@ subscription for these events; if the portal offers a choice, select at least th
 |---|---|
 | `authorization.removed` | the account removed the app (or its account was deleted, banned, ...): every capability holding the account, in any workspace, turns unreachable and its owner is asked to reconnect (`connector.authorization_removed` in the ledger once, a reconnect item in pending work). An event older than the capability's last verification (it was reconnected since, or the event reports the revocation of a retired sibling's token) is stored and changes nothing |
 | `post.publish.failed`, `post.publish.complete`, `post.publish.inbox_delivered`, `post.publish.publicly_available` | stored in the workspace that sent the post; the post's status is read back at once, exactly as the minute's recovery job does, so the slot settles in seconds. A public post waits up to 15 minutes for its public id; if TikTok's moderation takes longer, the post settles under its publish id (no link, no counters yet), and `post.publish.publicly_available` then upgrades it to its public id and link (`studio.publish.public_id` in the ledger), so its counters read from then on. The event is marked processed once its read-back ran; a read that failed leaves it pending for the agent |
-| anything else (`post.publish.no_longer_publicaly_available`, a future event) | stored, left for the agent (`jeeta.events.pending`) |
+| anything else (`post.publish.no_longer_publicaly_available`, a future event) | stored, left for the agent (`jeeta_events_pending`) |
 
 The delivery is checked before anything is read: header `TikTok-Signature: t=<unix>,s=<hex>`,
 HMAC-SHA256 under the client secret over `"{t}.{raw body}"`
@@ -136,7 +136,7 @@ On staging:
 
    An environment change needs only the restart, no release.
 4. In the panel: Connect → TikTok, sign in with the TikTok account (the consent page lists the
-   five scopes), confirm the account, and probe it (its card → Probe; MCP `jeeta.connector.probe`):
+   five scopes), confirm the account, and probe it (its card → Probe; MCP `jeeta_connector_probe`):
    it reads **Verified**. A sandbox capability retired only after the switch logs that its access
    could not be given back (the production app cannot revoke a sandbox token): remove the sandbox
    app from that TikTok account's settings by hand if wanted.
@@ -264,7 +264,7 @@ early.
   (<https://developers.tiktok.com/doc/oauth-user-access-token-management>): a year after the owner
   connected, the refresh is refused and the capability asks to be reconnected.
 - A capability whose access was lost (a refused refresh, `authorization.removed`) is reconnected
-  from its card (Reconnect; MCP `jeeta.connector.reconnect`) with the same TikTok account.
+  from its card (Reconnect; MCP `jeeta_connector_reconnect`) with the same TikTok account.
 - Retiring a TikTok capability erases its sealed credential and revokes its token at TikTok
   (`POST /v2/oauth/revoke/`; an expired token is renewed first), unless another capability, in
   any workspace, still holds the same account: TikTok's revocation ends the account's whole

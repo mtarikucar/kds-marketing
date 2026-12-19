@@ -257,7 +257,7 @@ async fn a_workspace_without_a_strategy_reads_and_answers_its_customers_on_both_
         app,
         key,
         session,
-        "jeeta.inbox.people_create",
+        "jeeta_inbox_people_create",
         json!({"display_name":"Bo","identities":[{"channel":"phone","value":"05327654321"}],"source":"form"}),
     )
     .await;
@@ -267,7 +267,7 @@ async fn a_workspace_without_a_strategy_reads_and_answers_its_customers_on_both_
         app,
         key,
         session,
-        "jeeta.inbox.conversations_list",
+        "jeeta_inbox_conversations_list",
         json!({"queue":"all"}),
     )
     .await;
@@ -276,7 +276,7 @@ async fn a_workspace_without_a_strategy_reads_and_answers_its_customers_on_both_
         app,
         key,
         session,
-        "jeeta.inbox.messages_list",
+        "jeeta_inbox_messages_list",
         json!({"conversation_id":ours}),
     )
     .await;
@@ -285,7 +285,7 @@ async fn a_workspace_without_a_strategy_reads_and_answers_its_customers_on_both_
         app,
         key,
         session,
-        "jeeta.inbox.reply",
+        "jeeta_inbox_reply",
         json!({"conversation_id":ours,"text":"Hello Bo","intent":"reply"}),
     )
     .await;
@@ -314,7 +314,7 @@ async fn a_workspace_without_a_strategy_reads_and_answers_its_customers_on_both_
         app,
         key,
         session,
-        "jeeta.studio.overview",
+        "jeeta_studio_overview",
         json!({"from":"2020-01-01T00:00:00Z","until":"2099-01-01T00:00:00Z"}),
     )
     .await;
@@ -335,7 +335,7 @@ async fn a_workspace_without_a_strategy_reads_and_answers_its_customers_on_both_
     );
     let mut arguments = outreach;
     arguments["person_id"] = json!(bo);
-    let refused = mcp::tool_result(app, key, session, "jeeta.inbox.send", arguments).await;
+    let refused = mcp::tool_result(app, key, session, "jeeta_inbox_send", arguments).await;
     assert_eq!(refused["structuredContent"]["code"], "STRATEGY_REQUIRED");
     assert_eq!(connector.calls().len(), 2, "nothing more was sent");
 }
@@ -424,7 +424,7 @@ async fn a_quote_or_appointment_that_opens_a_conversation_still_needs_a_strategy
         app,
         &s.key,
         &s.session,
-        "jeeta.inbox.quotes_send",
+        "jeeta_inbox_quotes_send",
         arguments,
     )
     .await;
@@ -569,7 +569,7 @@ async fn a_story_is_opened_in_the_panel_as_its_bytes_and_never_offered_to_an_age
     );
 }
 
-/// What an agent's `jeeta.inbox.conversations_list` previews (owner request 2026-12-04), end to
+/// What an agent's `jeeta_inbox_conversations_list` previews (owner request 2026-12-04), end to
 /// end over MCP: a conversation whose newest message is a reply held for approval previews the
 /// message before it (the held reply never left; the row counts it in `held_replies`), and an
 /// erased person's row carries no preview at all.
@@ -586,7 +586,7 @@ async fn the_agents_list_previews_only_what_arrived_or_left_and_nothing_of_an_er
             app,
             key,
             session,
-            "jeeta.inbox.people_create",
+            "jeeta_inbox_people_create",
             json!({"display_name":name,"identities":[{"channel":"phone","value":phone}],"source":"form"}),
         )
     };
@@ -656,7 +656,7 @@ async fn the_agents_list_previews_only_what_arrived_or_left_and_nothing_of_an_er
         app,
         key,
         session,
-        "jeeta.inbox.people_erase",
+        "jeeta_inbox_people_erase",
         json!({"person_id":bo,"confirm":true}),
     )
     .await;
@@ -666,7 +666,7 @@ async fn the_agents_list_previews_only_what_arrived_or_left_and_nothing_of_an_er
         app,
         key,
         session,
-        "jeeta.inbox.conversations_list",
+        "jeeta_inbox_conversations_list",
         json!({"queue":"all","order":"latest"}),
     )
     .await;

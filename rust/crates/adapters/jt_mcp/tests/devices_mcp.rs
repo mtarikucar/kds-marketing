@@ -1,4 +1,4 @@
-//! The `jeeta.devices.*` tools (device bridge D1-T6): their permissions, risks and schemas, what
+//! The `jeeta_devices_*` tools (device bridge D1-T6): their permissions, risks and schemas, what
 //! they tell an agent, and a round trip through the tools: a phone listed, a command run on it and
 //! answered by its bridge, a command left queued and followed, a refusal with its reason, and the
 //! phone's log.
@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 fn tools() -> BTreeMap<&'static str, jt_mcp::ToolSpec> {
     jt_mcp::registry()
         .into_iter()
-        .filter(|t| t.name.starts_with("jeeta.devices."))
+        .filter(|t| t.name.starts_with("jeeta_devices_"))
         .map(|t| (t.name, t))
         .collect()
 }
@@ -29,18 +29,18 @@ fn tools() -> BTreeMap<&'static str, jt_mcp::ToolSpec> {
 fn tools_listed_with_schemas() {
     let tools = tools();
     let expected = [
-        ("jeeta.devices.list", "devices.list", Risk::Read),
-        ("jeeta.devices.observe", "devices.observe", Risk::Write),
-        ("jeeta.devices.act", "devices.act", Risk::Write),
+        ("jeeta_devices_list", "devices.list", Risk::Read),
+        ("jeeta_devices_observe", "devices.observe", Risk::Write),
+        ("jeeta_devices_act", "devices.act", Risk::Write),
         (
-            "jeeta.devices.command_get",
+            "jeeta_devices_command_get",
             "devices.command_get",
             Risk::Read,
         ),
-        ("jeeta.devices.commands", "devices.commands", Risk::Read),
-        ("jeeta.devices.chat_send", "devices.chat_send", Risk::Write),
+        ("jeeta_devices_commands", "devices.commands", Risk::Read),
+        ("jeeta_devices_chat_send", "devices.chat_send", Risk::Write),
         (
-            "jeeta.devices.pair_approve",
+            "jeeta_devices_pair_approve",
             "devices.pair_approve",
             Risk::Write,
         ),
@@ -49,10 +49,10 @@ fn tools_listed_with_schemas() {
     for (name, use_case, risk) in expected {
         let tool = &tools[name];
         assert_eq!(tool.use_case, use_case, "{name}");
-        let permissions: &[Permission] = if name == "jeeta.devices.chat_send" {
+        let permissions: &[Permission] = if name == "jeeta_devices_chat_send" {
             // Sending a chat message is inbox work as well as device work.
             &[Permission::DevicesWork, Permission::InboxWork]
-        } else if name == "jeeta.devices.pair_approve" {
+        } else if name == "jeeta_devices_pair_approve" {
             // Pairing a bridge adds a key to the workspace's capabilities.
             &[Permission::DevicesWork, Permission::CapabilitiesManage]
         } else {
@@ -68,37 +68,37 @@ fn tools_listed_with_schemas() {
     }
     let schema = |name: &str| tools[name].input_schema.as_value().clone();
     // Listing takes no argument.
-    let list = schema("jeeta.devices.list");
+    let list = schema("jeeta_devices_list");
     assert!(list["required"].is_null(), "{list}");
     assert!(
         list["properties"].as_object().is_none_or(|p| p.is_empty()),
         "{list}"
     );
     assert_eq!(
-        schema("jeeta.devices.act")["required"],
+        schema("jeeta_devices_act")["required"],
         json!(["capability_id", "command"])
     );
     assert_eq!(
-        schema("jeeta.devices.observe")["required"],
+        schema("jeeta_devices_observe")["required"],
         json!(["capability_id"])
     );
     assert_eq!(
-        schema("jeeta.devices.command_get")["required"],
+        schema("jeeta_devices_command_get")["required"],
         json!(["command_id"])
     );
     assert_eq!(
-        schema("jeeta.devices.commands")["required"],
+        schema("jeeta_devices_commands")["required"],
         json!(["capability_id"])
     );
     assert_eq!(
-        schema("jeeta.devices.commands")["properties"]["limit"]["maximum"],
+        schema("jeeta_devices_commands")["properties"]["limit"]["maximum"],
         200
     );
     // Every wait is bounded to 20 seconds.
     for name in [
-        "jeeta.devices.act",
-        "jeeta.devices.observe",
-        "jeeta.devices.command_get",
+        "jeeta_devices_act",
+        "jeeta_devices_observe",
+        "jeeta_devices_command_get",
     ] {
         assert_eq!(
             schema(name)["properties"]["wait_s"]["maximum"],
@@ -108,7 +108,7 @@ fn tools_listed_with_schemas() {
         assert_eq!(schema(name)["properties"]["wait_s"]["minimum"], 0, "{name}");
     }
     // The command is one object per kind, each tagged as the bridge reads it.
-    let command = &schema("jeeta.devices.act")["properties"]["command"];
+    let command = &schema("jeeta_devices_act")["properties"]["command"];
     let kinds: Vec<&str> = command["oneOf"]
         .as_array()
         .unwrap()
@@ -131,23 +131,23 @@ fn tools_listed_with_schemas() {
         .unwrap();
     assert_eq!(tap["properties"]["x"]["maximum"], 20_000);
     // The log says it carries no result, and where the result is read.
-    let log = tools["jeeta.devices.commands"].description;
+    let log = tools["jeeta_devices_commands"].description;
     assert!(log.contains("without its result"), "{log}");
-    assert!(log.contains("jeeta.devices.command_get"), "{log}");
+    assert!(log.contains("jeeta_devices_command_get"), "{log}");
     assert_eq!(shell["properties"]["argv"]["maxItems"], 64);
     // The agent is told that a queued command is not a done one, how long it may wait, and that
     // text outside ASCII needs text.unicode.
-    for name in ["jeeta.devices.act", "jeeta.devices.observe"] {
+    for name in ["jeeta_devices_act", "jeeta_devices_observe"] {
         let text = tools[name].description;
         for rule in [
             "A queued command is not a done command",
             "at most 20",
-            "jeeta.devices.command_get",
+            "jeeta_devices_command_get",
         ] {
             assert!(text.contains(rule), "{name}: {rule}");
         }
     }
-    let act = tools["jeeta.devices.act"].description;
+    let act = tools["jeeta_devices_act"].description;
     for word in [
         "text.unicode",
         "ADBKeyBoard",
@@ -156,12 +156,12 @@ fn tools_listed_with_schemas() {
         "device_offline",
         "ledger",
         "an error answer means nothing was queued",
-        "after a dropped connection, check jeeta.devices.commands",
+        "after a dropped connection, check jeeta_devices_commands",
         "expired with leased_at set",
     ] {
         assert!(act.contains(word), "{word}");
     }
-    let get = tools["jeeta.devices.command_get"].description;
+    let get = tools["jeeta_devices_command_get"].description;
     for word in ["expired with leased_at set", "may still finish"] {
         assert!(get.contains(word), "{word}");
     }
@@ -246,7 +246,7 @@ async fn a_command_round_trips_through_the_tools() {
         (tool.run)(&deps, &agent, args)
     };
 
-    let listed = run("jeeta.devices.list", json!({})).await.unwrap();
+    let listed = run("jeeta_devices_list", json!({})).await.unwrap();
     let phone = listed["phones"][0].clone();
     assert_eq!(phone["serial"], "SER1");
     assert_eq!(phone["online"], true);
@@ -283,7 +283,7 @@ async fn a_command_round_trips_through_the_tools() {
     };
     let (done, ()) = tokio::join!(
         run(
-            "jeeta.devices.act",
+            "jeeta_devices_act",
             json!({
                 "capability_id": p,
                 "command": { "kind": "shell", "argv": ["getprop", "ro.product.model"] },
@@ -303,14 +303,14 @@ async fn a_command_round_trips_through_the_tools() {
 
     // Left queued when nothing answers in time; followed by its id.
     let queued = run(
-        "jeeta.devices.act",
+        "jeeta_devices_act",
         json!({ "capability_id": p, "command": { "kind": "tap", "x": 1, "y": 2 }, "wait_s": 0 }),
     )
     .await
     .unwrap();
     assert_eq!(queued["status"], "queued");
     let followed = run(
-        "jeeta.devices.command_get",
+        "jeeta_devices_command_get",
         json!({ "command_id": queued["command_id"], "wait_s": 0 }),
     )
     .await
@@ -320,14 +320,14 @@ async fn a_command_round_trips_through_the_tools() {
 
     // A refusal carries its reason; an argument a tool does not take is refused.
     let refused = run(
-        "jeeta.devices.act",
+        "jeeta_devices_act",
         json!({ "capability_id": p, "command": { "kind": "text", "value": "Ayşe" } }),
     )
     .await
     .unwrap_err();
     assert_eq!(refused.details["reason"], "unicode_unsupported");
     let refused = run(
-        "jeeta.devices.act",
+        "jeeta_devices_act",
         json!({ "capability_id": p, "command": { "kind": "screenshot" }, "wait_s": 0 }),
     )
     .await
@@ -336,7 +336,7 @@ async fn a_command_round_trips_through_the_tools() {
     assert_eq!(refused.details["kind"], "screenshot");
     assert!(
         run(
-            "jeeta.devices.act",
+            "jeeta_devices_act",
             json!({ "capability_id": p, "command": { "kind": "tap", "x": 1, "y": 2 }, "wait": 1 }),
         )
         .await
@@ -344,7 +344,7 @@ async fn a_command_round_trips_through_the_tools() {
     );
     assert!(
         run(
-            "jeeta.devices.act",
+            "jeeta_devices_act",
             json!({ "capability_id": p, "command": { "kind": "tap", "x": 1, "y": 2, "z": 3 } }),
         )
         .await
@@ -353,7 +353,7 @@ async fn a_command_round_trips_through_the_tools() {
 
     // The phone's log, newest first.
     let log = run(
-        "jeeta.devices.commands",
+        "jeeta_devices_commands",
         json!({ "capability_id": p, "limit": 5 }),
     )
     .await
@@ -370,7 +370,7 @@ async fn a_command_round_trips_through_the_tools() {
     }
     // One command, read by its id, carries its result.
     let one = run(
-        "jeeta.devices.command_get",
+        "jeeta_devices_command_get",
         json!({ "command_id": done["command_id"], "wait_s": 0 }),
     )
     .await

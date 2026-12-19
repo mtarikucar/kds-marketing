@@ -53,7 +53,7 @@ pub enum GroupBy {
     Template,
 }
 
-/// `jeeta.outreach.report`'s input: the range `[from, to)` (RFC 3339 instants, at most 366
+/// `jeeta_outreach_report`'s input: the range `[from, to)` (RFC 3339 instants, at most 366
 /// days), one campaign or all, and the grouping (`campaign` unless given).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -145,7 +145,7 @@ impl Groups {
     }
 }
 
-/// `jeeta.outreach.report` (see the module docs). Needs `outreach.work`.
+/// `jeeta_outreach_report` (see the module docs). Needs `outreach.work`.
 pub async fn report(deps: &Deps, ctx: &Ctx, input: ReportInput) -> Result<ReportOut, AppError> {
     ctx.require(Permission::OutreachWork)?;
     let (from, to) = report_range(&input.from, &input.to)?;

@@ -77,13 +77,13 @@ pub struct PlaybookOut {
     pub version: u32,
     pub text: &'static str,
     pub workspace: PlaybookWorkspace,
-    /// What the person attached to the prospect pool on the map (`jeeta.flow.module_context`
+    /// What the person attached to the prospect pool on the map (`jeeta_flow_module_context`
     /// of `prospects`, without tool lists): the sources this work may use, and only those.
     /// `None` when the caller may not read it.
     pub attached: Option<serde_json::Value>,
 }
 
-/// `jeeta.prospects.playbook`: the playbook's text (Appendix A, versioned) and the workspace's
+/// `jeeta_prospects_playbook`: the playbook's text (Appendix A, versioned) and the workspace's
 /// section: the approved ICP and rubric with its digest, today's caps and every open task's
 /// remaining count, the retention and the blocklist's rules.
 pub async fn playbook(deps: &Deps, ctx: &Ctx) -> Result<PlaybookOut, AppError> {

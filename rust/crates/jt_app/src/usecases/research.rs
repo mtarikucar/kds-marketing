@@ -1,7 +1,7 @@
 //! Research tasks (spec 2026-10-30-leads-pool-outreach-design.md §3.7; §7.1 `research.*`; the
 //! `research_plan` job): the briefs agents fill the prospect pool from, with their caps and an
 //! advisory claim. Jeeta never researches: a task tells a connected agent what to look for, and
-//! the agent records what it finds with `jeeta.prospects.create`.
+//! the agent records what it finds with `jeeta_prospects_create`.
 //!
 //! - **Standing tasks**: one open task per ICP entry of the approved strategy version, kept by
 //!   the planner ([`plan_in`]: the hourly job, `strategy.approve` and every frame apply in their
@@ -362,7 +362,7 @@ pub async fn plan(deps: &Deps, ctx: &Ctx) -> Result<Option<Planned>, AppError> {
     Ok(Some(out))
 }
 
-/// `jeeta.research.tasks_list`'s input.
+/// `jeeta_research_tasks_list`'s input.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ListInput {
@@ -400,7 +400,7 @@ pub struct ListOut {
     pub next: Option<NextPage>,
 }
 
-/// `jeeta.research.tasks_list`: what each task found is counted for the whole page in one read.
+/// `jeeta_research_tasks_list`: what each task found is counted for the whole page in one read.
 pub async fn tasks_list(deps: &Deps, ctx: &Ctx, input: ListInput) -> Result<ListOut, AppError> {
     ctx.require(Permission::ProspectsWork)?;
     let limit = input.limit.unwrap_or(50);
@@ -467,7 +467,7 @@ fn no_such_task() -> AppError {
     AppError::not_found("no such research task")
 }
 
-/// `jeeta.research.tasks_get`: the task, what it may still record today, how many it found and
+/// `jeeta_research_tasks_get`: the task, what it may still record today, how many it found and
 /// its 20 newest prospects.
 pub async fn tasks_get(deps: &Deps, ctx: &Ctx, id: ResearchTaskId) -> Result<GetOut, AppError> {
     ctx.require(Permission::ProspectsWork)?;
@@ -510,7 +510,7 @@ async fn get_in(
     })
 }
 
-/// `jeeta.research.tasks_create`'s input.
+/// `jeeta_research_tasks_create`'s input.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateInput {
@@ -530,7 +530,7 @@ pub struct CreateInput {
 /// The longest request key, in characters.
 const MAX_REQUEST_KEY_CHARS: usize = 128;
 
-/// `jeeta.research.tasks_create`: an ad-hoc task under the approved strategy's rubric, while
+/// `jeeta_research_tasks_create`: an ad-hoc task under the approved strategy's rubric, while
 /// prospecting is on (`CONFLICT prospecting_off` else); a brief's segment must be one of the
 /// strategy's audience, and an `icp_key` one of its ICP entries (whose segment the brief keeps).
 /// A request key replays the task it created, read again, for 24 hours.
@@ -700,7 +700,7 @@ fn task_closed(task: &ResearchTask) -> AppError {
     )
 }
 
-/// `jeeta.research.tasks_claim`: claims an open task for the caller for two hours
+/// `jeeta_research_tasks_claim`: claims an open task for the caller for two hours
 /// (`CLAIM_LEASE`), or renews the caller's claim. Another recorder's live claim stays: the
 /// answer says so, with `200`.
 pub async fn tasks_claim(deps: &Deps, ctx: &Ctx, id: ResearchTaskId) -> Result<ClaimOut, AppError> {
@@ -757,7 +757,7 @@ pub enum CloseOutcome {
     Canceled,
 }
 
-/// `jeeta.research.tasks_close`'s input.
+/// `jeeta_research_tasks_close`'s input.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CloseInput {
@@ -767,7 +767,7 @@ pub struct CloseInput {
     pub note: Option<String>,
 }
 
-/// `jeeta.research.tasks_close`: closes an open ad-hoc task as done or canceled. A standing
+/// `jeeta_research_tasks_close`: closes an open ad-hoc task as done or canceled. A standing
 /// task is the frame's (`CONFLICT standing_task`: the ICP comes from the knowledge base's card
 /// `who_we_seek`, so the card is what changes).
 pub async fn tasks_close(

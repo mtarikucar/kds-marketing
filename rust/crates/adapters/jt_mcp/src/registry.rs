@@ -29,7 +29,8 @@ pub type ToolRun = for<'a> fn(&'a Deps, &'a Ctx, Value) -> ToolFuture<'a>;
 /// One MCP tool.
 #[derive(Clone, Debug)]
 pub struct ToolSpec {
-    /// `jeeta.<domain>.<action>`, as the catalog names it.
+    /// `jeeta_<domain>_<action>`, as the catalog names it (letters, digits and `_` only, so every
+    /// client accepts it; the dotted spelling of old is an alias, [`jt_app::catalog::by_mcp_tool`]).
     pub name: &'static str,
     /// The id of the use case behind the tool.
     pub use_case: &'static str,
@@ -103,6 +104,10 @@ pub fn registry() -> Vec<ToolSpec> {
             .find(|d| d.use_case == uc.id)
             .unwrap_or_else(|| panic!("catalog tool `{name}` (`{}`) has no definition", uc.id));
         assert!(
+            jt_app::catalog::is_portable_tool_name(name),
+            "`{name}` must be a portable tool name (`^[a-zA-Z0-9_]{{1,48}}$`)"
+        );
+        assert!(
             def.description.ends_with(risk_tag(uc.risk)),
             "the description of `{name}` must end with `{}`",
             risk_tag(uc.risk)
@@ -135,6 +140,11 @@ pub fn registry() -> Vec<ToolSpec> {
 pub fn registry_with(extra: Vec<ToolSpec>) -> Vec<ToolSpec> {
     let mut specs = registry();
     for spec in extra {
+        assert!(
+            jt_app::catalog::is_portable_tool_name(spec.name),
+            "`{}` must be a portable tool name",
+            spec.name
+        );
         assert!(
             specs.iter().all(|s| s.name != spec.name),
             "tool name `{}` is already registered",

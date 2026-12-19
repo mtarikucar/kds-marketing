@@ -560,6 +560,34 @@ impl PlatformRepos for Platform {
     ) -> Result<(), AppError> {
         self.inner.oauth_request_delete(id).await
     }
+    async fn oauth_client_insert(
+        &mut self,
+        row: jt_app::ports::mcp_oauth::OAuthClientRow,
+    ) -> Result<(), AppError> {
+        self.inner.oauth_client_insert(row).await
+    }
+    async fn oauth_client_find(
+        &mut self,
+        client_id: &str,
+    ) -> Result<Option<jt_app::ports::mcp_oauth::OAuthClientRow>, AppError> {
+        self.inner.oauth_client_find(client_id).await
+    }
+    async fn oauth_client_touch(
+        &mut self,
+        client_id: &str,
+        now: time::OffsetDateTime,
+    ) -> Result<(), AppError> {
+        self.inner.oauth_client_touch(client_id, now).await
+    }
+    async fn oauth_clients_purge(
+        &mut self,
+        unused_before: time::OffsetDateTime,
+        idle_before: time::OffsetDateTime,
+    ) -> Result<u64, AppError> {
+        self.inner
+            .oauth_clients_purge(unused_before, idle_before)
+            .await
+    }
     async fn oauth_code_find_by_hash(
         &mut self,
         code_hash: &str,

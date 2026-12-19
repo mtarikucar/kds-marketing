@@ -975,7 +975,7 @@ async fn record_tool_call_counts_the_call_and_ledgers_it() {
         &t.w.deps,
         &ctx,
         agents::ToolCall {
-            tool: "jeeta.team.list",
+            tool: "jeeta_team_list",
             risk: Some(Risk::Read),
             ok: true,
             duration_ms: 12,
@@ -1020,7 +1020,7 @@ async fn record_tool_call_counts_the_call_and_ledgers_it() {
     );
     assert_eq!(
         calls[0].payload,
-        json!({ "tool": "jeeta.team.list", "risk": "read", "ok": true, "duration_ms": 12 })
+        json!({ "tool": "jeeta_team_list", "risk": "read", "ok": true, "duration_ms": 12 })
     );
     assert_eq!(
         calls[1].payload,
@@ -1038,7 +1038,7 @@ async fn record_tool_call_counts_the_call_and_ledgers_it() {
         &t.w.deps,
         &t.owner_ctx,
         agents::ToolCall {
-            tool: "jeeta.team.list",
+            tool: "jeeta_team_list",
             risk: Some(Risk::Read),
             ok: true,
             duration_ms: 0,

@@ -2,16 +2,16 @@
 //! the one router the binary serves.
 //!
 //! - `agents.whoami`: the same seeded user asks `GET /api/whoami` with their panel session and
-//!   `jeeta.agent.whoami` with an API key they issued. Workspace, role and permissions are
+//!   `jeeta_agent_whoami` with an API key they issued. Workspace, role and permissions are
 //!   identical; only the actor and the credential differ, by design: the human with a session in
 //!   the panel, the agent on the human's authority with an API key over MCP.
-//! - `strategy.get`: after an approval, `GET /api/strategy` and `jeeta.strategy.get` answer the
+//! - `strategy.get`: after an approval, `GET /api/strategy` and `jeeta_strategy_get` answer the
 //!   same JSON, field for field: the knowledge base's compatibility projection (design
 //!   2026-11-19 §5.4), with the owner's card and rules edits in it at once.
-//! - `strategy.knowledge_get`: `GET /api/knowledge` and `jeeta.strategy.knowledge_get` answer
+//! - `strategy.knowledge_get`: `GET /api/knowledge` and `jeeta_strategy_knowledge_get` answer
 //!   the same knowledge base, field for field.
 //! - `capability.list`: after declarations, `GET /api/capabilities` answers the very list
-//!   `jeeta.capability.list` answers under `capabilities`.
+//!   `jeeta_capability_list` answers under `capabilities`.
 //! - `capability.unlink_budget`, `capability.groups.remove_member`, `capability.groups.delete`:
 //!   the panel's `DELETE` routes answer the JSON their MCP tools answer for the same ids (the
 //!   capability, the group, the deletion confirmed), and the same error once the group is gone.
@@ -278,7 +278,7 @@ async fn whoami_answers_the_same_over_the_panel_and_mcp() {
     // The same user issues a key and asks the MCP surface.
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
-    let agent = call_tool(&app, &key, &session, "jeeta.agent.whoami", json!({})).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_agent_whoami", json!({})).await;
 
     // One answer: the same fields, the same workspace, role and permissions.
     let fields = |v: &Value| {
@@ -435,7 +435,7 @@ async fn strategy_get_answers_the_same_over_the_panel_and_mcp() {
     )
     .await;
     let human = ok(resp).await;
-    let agent = call_tool(&app, &key, &session, "jeeta.strategy.get", json!({})).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_strategy_get", json!({})).await;
 
     assert_eq!(steady(human.clone()), steady(agent));
     // The approval seeded the knowledge base: the projection answers it, live.
@@ -477,7 +477,7 @@ async fn strategy_get_answers_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.strategy.knowledge_get",
+        "jeeta_strategy_knowledge_get",
         json!({}),
     )
     .await;
@@ -489,7 +489,7 @@ async fn strategy_get_answers_the_same_over_the_panel_and_mcp() {
     )
     .await)
     .await;
-    let agent = call_tool(&app, &key, &session, "jeeta.strategy.get", json!({})).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_strategy_get", json!({})).await;
     assert_eq!(steady(human.clone()), steady(agent));
     assert_eq!(
         human["approved"]["sections"]["identity"]["product"],
@@ -592,7 +592,7 @@ async fn capability_list_answers_the_same_over_the_panel_and_mcp() {
     .await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
-    let agent = call_tool(&app, &key, &session, "jeeta.capability.list", json!({})).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_capability_list", json!({})).await;
 
     assert_eq!(agent, json!({ "capabilities": human }));
     assert_eq!(human.as_array().unwrap().len(), 2);
@@ -620,7 +620,7 @@ async fn capability_list_answers_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.capability.list",
+        "jeeta_capability_list",
         json!({ "group_id": group_id }),
     )
     .await;
@@ -701,7 +701,7 @@ async fn capability_mutations_answer_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.capability.unlink_budget",
+        "jeeta_capability_unlink_budget",
         json!({ "capability_id": phone_id, "budget_item_id": item_id }),
     )
     .await;
@@ -721,7 +721,7 @@ async fn capability_mutations_answer_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.capability.groups_remove_member",
+        "jeeta_capability_groups_remove_member",
         json!({ "group_id": group_id, "capability_id": phone_id }),
     )
     .await;
@@ -738,7 +738,7 @@ async fn capability_mutations_answer_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.capability.groups_delete",
+        "jeeta_capability_groups_delete",
         json!({ "group_id": other }),
     )
     .await;
@@ -750,7 +750,7 @@ async fn capability_mutations_answer_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.capability.groups_delete",
+        "jeeta_capability_groups_delete",
         json!({ "group_id": group_id }),
     )
     .await;
@@ -820,7 +820,7 @@ async fn capability_update_answers_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.capability.get",
+        "jeeta_capability_get",
         json!({ "capability_id": phone }),
     )
     .await;
@@ -830,7 +830,7 @@ async fn capability_update_answers_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.capability.update",
+        "jeeta_capability_update",
         json!({ "capability_id": phone, "description": "Kampanya telefonu" }),
     )
     .await;
@@ -855,7 +855,7 @@ async fn capability_update_answers_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.capability.get",
+        "jeeta_capability_get",
         json!({ "capability_id": inbox }),
     )
     .await;
@@ -864,7 +864,7 @@ async fn capability_update_answers_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.capability.update",
+        "jeeta_capability_update",
         json!({ "capability_id": inbox, "external_id": "info@alpha.example" }),
     )
     .await;
@@ -884,7 +884,7 @@ async fn capability_update_answers_the_same_over_the_panel_and_mcp() {
         let human = json_body(resp).await;
         let mut args = body.clone();
         args["capability_id"] = json!(other);
-        let agent = tool_result(&app, &key, &session, "jeeta.capability.update", args).await;
+        let agent = tool_result(&app, &key, &session, "jeeta_capability_update", args).await;
         assert_eq!(agent["isError"], json!(true), "{body}");
         assert_eq!(human, agent["structuredContent"], "{body}");
         assert_eq!(human["code"], code, "{status} {body}");
@@ -900,7 +900,7 @@ async fn capability_update_answers_the_same_over_the_panel_and_mcp() {
         let human = json_body(resp).await;
         let mut args = body.clone();
         args["capability_id"] = json!(other);
-        let agent = tool_result(&app, &key, &session, "jeeta.capability.update", args).await;
+        let agent = tool_result(&app, &key, &session, "jeeta_capability_update", args).await;
         assert_eq!(human["code"], "VALIDATION", "{body}");
         assert_eq!(agent["structuredContent"]["code"], "VALIDATION", "{body}");
     }
@@ -974,7 +974,7 @@ async fn budget_unit_cost_schema_and_twins() {
     )
     .await)
     .await;
-    let listed = call_tool(&app, &key, &session, "jeeta.budget.items_list", json!({})).await;
+    let listed = call_tool(&app, &key, &session, "jeeta_budget_items_list", json!({})).await;
     assert_eq!(human, entry(&listed["items"], &first));
     assert_eq!(
         (
@@ -987,7 +987,7 @@ async fn budget_unit_cost_schema_and_twins() {
         &app,
         &key,
         &session,
-        "jeeta.budget.items_update",
+        "jeeta_budget_items_update",
         json!({ "budget_item_id": second, "cap": 5000, "period": "weekly", "unit_cost_minor": 6 }),
     )
     .await;
@@ -999,7 +999,7 @@ async fn budget_unit_cost_schema_and_twins() {
         &app,
         &key,
         &session,
-        "jeeta.budget.items_update",
+        "jeeta_budget_items_update",
         json!({"budget_item_id":second,"unit_cost_minor":null}),
     )
     .await;
@@ -1012,7 +1012,7 @@ async fn budget_unit_cost_schema_and_twins() {
     .await)
     .await;
     assert!(human["item"]["unit_cost_minor"].is_null());
-    let listed = call_tool(&app, &key, &session, "jeeta.budget.items_list", json!({})).await;
+    let listed = call_tool(&app, &key, &session, "jeeta_budget_items_list", json!({})).await;
     assert_eq!(human, entry(&listed["items"], &first));
 
     // Retiring: the same, with its retirement time; the phone's link goes.
@@ -1023,13 +1023,13 @@ async fn budget_unit_cost_schema_and_twins() {
     .await)
     .await;
     assert!(human["item"]["retired_at"].is_string(), "{human}");
-    let listed = call_tool(&app, &key, &session, "jeeta.budget.items_list", json!({})).await;
+    let listed = call_tool(&app, &key, &session, "jeeta_budget_items_list", json!({})).await;
     assert_eq!(human, entry(&listed["items"], &first));
     let agent = call_tool(
         &app,
         &key,
         &session,
-        "jeeta.budget.items_retire",
+        "jeeta_budget_items_retire",
         json!({ "budget_item_id": second, "confirm": true }),
     )
     .await;
@@ -1039,7 +1039,7 @@ async fn budget_unit_cost_schema_and_twins() {
         &app,
         &key,
         &session,
-        "jeeta.capability.get",
+        "jeeta_capability_get",
         json!({ "capability_id": phone_id }),
     )
     .await;
@@ -1052,7 +1052,7 @@ async fn budget_unit_cost_schema_and_twins() {
             Method::POST,
             format!("/api/budget/items/{first}/retire"),
             json!({ "confirm": true }),
-            "jeeta.budget.items_retire",
+            "jeeta_budget_items_retire",
             json!({ "budget_item_id": first, "confirm": true }),
             "CONFLICT",
         ),
@@ -1060,7 +1060,7 @@ async fn budget_unit_cost_schema_and_twins() {
             Method::PATCH,
             format!("/api/budget/items/{first}"),
             json!({ "cap": 1 }),
-            "jeeta.budget.items_update",
+            "jeeta_budget_items_update",
             json!({ "budget_item_id": first, "cap": 1 }),
             "CONFLICT",
         ),
@@ -1068,7 +1068,7 @@ async fn budget_unit_cost_schema_and_twins() {
             Method::POST,
             format!("/api/budget/items/{first}/spend"),
             json!({ "amount": 1 }),
-            "jeeta.budget.spend_record",
+            "jeeta_budget_spend_record",
             json!({ "budget_item_id": first, "amount": 1 }),
             "CONFLICT",
         ),
@@ -1076,7 +1076,7 @@ async fn budget_unit_cost_schema_and_twins() {
             Method::POST,
             format!("/api/budget/items/{third}/retire"),
             json!({}),
-            "jeeta.budget.items_retire",
+            "jeeta_budget_items_retire",
             json!({ "budget_item_id": third }),
             "VALIDATION",
         ),
@@ -1084,7 +1084,7 @@ async fn budget_unit_cost_schema_and_twins() {
             Method::PATCH,
             format!("/api/budget/items/{third}"),
             json!({}),
-            "jeeta.budget.items_update",
+            "jeeta_budget_items_update",
             json!({ "budget_item_id": third }),
             "VALIDATION",
         ),
@@ -1106,7 +1106,7 @@ async fn budget_unit_cost_schema_and_twins() {
         assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         let mut args = body.clone();
         args["budget_item_id"] = json!(third);
-        let agent = tool_result(&app, &key, &session, "jeeta.budget.items_update", args).await;
+        let agent = tool_result(&app, &key, &session, "jeeta_budget_items_update", args).await;
         assert_eq!(agent["structuredContent"]["code"], "VALIDATION", "{body}");
     }
     let listed = ok(list().await).await;
@@ -1172,7 +1172,7 @@ async fn connector_health_and_probe_answer_the_same_over_the_panel_and_mcp() {
         }
     };
     let human = health(cookie.clone()).await;
-    let agent = call_tool(&app, &key, &session, "jeeta.connector.health", json!({})).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_connector_health", json!({})).await;
     assert_eq!(human, agent["connectors"]);
     assert_eq!(human.as_array().unwrap().len(), 1);
     assert_eq!(human[0]["ok"], true);
@@ -1192,14 +1192,14 @@ async fn connector_health_and_probe_answer_the_same_over_the_panel_and_mcp() {
             &app,
             &key,
             &session,
-            "jeeta.connector.probe",
+            "jeeta_connector_probe",
             json!({ "capability_id": id }),
         )
         .await;
         assert_eq!(human, agent);
     }
     let human = health(cookie.clone()).await;
-    let agent = call_tool(&app, &key, &session, "jeeta.connector.health", json!({})).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_connector_health", json!({})).await;
     assert_eq!(human, agent["connectors"]);
     assert_eq!(human[0]["status"], "unreachable");
     assert_eq!(human[0]["error_kind"], "auth");
@@ -1223,7 +1223,7 @@ async fn connector_health_and_probe_answer_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.connector.probe",
+        "jeeta_connector_probe",
         json!({ "capability_id": unknown }),
     )
     .await;
@@ -1285,7 +1285,7 @@ async fn events_pending_and_ack_answer_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.events.pending",
+        "jeeta_events_pending",
         json!({ "limit": 3 }),
     )
     .await;
@@ -1298,7 +1298,7 @@ async fn events_pending_and_ack_answer_the_same_over_the_panel_and_mcp() {
         next["after_id"].as_str().unwrap()
     ))
     .await;
-    let agent = call_tool(&app, &key, &session, "jeeta.events.pending", next.clone()).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_events_pending", next.clone()).await;
     assert_eq!(human, agent);
     assert_eq!(human["events"][0]["id"], json!(ids[3]));
 
@@ -1319,14 +1319,14 @@ async fn events_pending_and_ack_answer_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.events.ack",
+        "jeeta_events_ack",
         json!({ "ids": [ids[1]] }),
     )
     .await;
     assert_eq!(human, json!({ "acked": 1 }));
     assert_eq!(human, agent);
     let human = get("/api/events/pending".into()).await;
-    let agent = call_tool(&app, &key, &session, "jeeta.events.pending", json!({})).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_events_pending", json!({})).await;
     assert_eq!(human, agent);
     assert_eq!(human["events"].as_array().unwrap().len(), 2);
     let human = get("/api/events?include_processed=true".into()).await;
@@ -1334,7 +1334,7 @@ async fn events_pending_and_ack_answer_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.events.list",
+        "jeeta_events_list",
         json!({ "include_processed": true }),
     )
     .await;
@@ -1357,7 +1357,7 @@ async fn events_pending_and_ack_answer_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.events.pending",
+        "jeeta_events_pending",
         json!({ "after_id": "0192f0c4-0000-7000-8000-000000000000" }),
     )
     .await;
@@ -1383,7 +1383,7 @@ async fn connector_hooks_answer_the_same_over_the_panel_and_mcp() {
     .await;
     assert_eq!(resp.status(), StatusCode::OK);
     let human = json_body(resp).await;
-    let agent = call_tool(&app, &key, &session, "jeeta.connector.hooks", json!({})).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_connector_hooks", json!({})).await;
     assert_eq!(human, agent);
     assert_eq!(human["meta"]["url"], "https://panel.test/hooks/meta");
     assert_eq!(
@@ -1493,7 +1493,7 @@ async fn inbox_people_get_and_events_report_have_http_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.people_get",
+        "jeeta_inbox_people_get",
         json!({"person_id":person}),
     )
     .await;
@@ -1526,16 +1526,16 @@ async fn inbox_people_get_and_events_report_have_http_mcp_parity() {
         first["effects"],
         json!(["close_conversations", "cancel_open_tasks"])
     );
-    let second = call_tool(&app, &key, &session, "jeeta.inbox.people_create", json!({"display_name":"Grace","identities":[{"channel":"phone","value":"05321234568"}],"source":"form"})).await;
+    let second = call_tool(&app, &key, &session, "jeeta_inbox_people_create", json!({"display_name":"Grace","identities":[{"channel":"phone","value":"05321234568"}],"source":"form"})).await;
     let second = call_tool(
         &app,
         &key,
         &session,
-        "jeeta.inbox.people_get",
+        "jeeta_inbox_people_get",
         json!({"person_id":second["person"]["id"]}),
     )
     .await;
-    let second = call_tool(&app, &key, &session, "jeeta.inbox.events_report", json!({"journey_id":second["open_journey"]["id"],"kind":"lost","idempotency_key":"parity-loss-second","payload":{"reason_key":"fiyat"}})).await;
+    let second = call_tool(&app, &key, &session, "jeeta_inbox_events_report", json!({"journey_id":second["open_journey"]["id"],"kind":"lost","idempotency_key":"parity-loss-second","payload":{"reason_key":"fiyat"}})).await;
     assert_eq!(
         first, second,
         "successful transition and effects are identical across surfaces"
@@ -1550,7 +1550,7 @@ async fn inbox_people_get_and_events_report_have_http_mcp_parity() {
     .await;
     let mut args = input;
     args["journey_id"] = json!(journey);
-    let agent = call_tool(&app, &key, &session, "jeeta.inbox.events_report", args).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_inbox_events_report", args).await;
     assert_eq!(repeat, agent);
     assert_eq!(
         agent,
@@ -1571,7 +1571,7 @@ async fn inbox_people_get_and_events_report_have_http_mcp_parity() {
         .await;
         let mut args = input;
         args["journey_id"] = json!(journey);
-        let agent = tool_result(&app, &key, &session, "jeeta.inbox.events_report", args).await;
+        let agent = tool_result(&app, &key, &session, "jeeta_inbox_events_report", args).await;
         assert_eq!(human["code"], "VALIDATION", "{human}");
         assert_eq!(human["code"], agent["structuredContent"]["code"]);
     }
@@ -1606,7 +1606,7 @@ async fn inbox_status_labels_have_http_mcp_parity_and_persist() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.status_labels_set",
+        "jeeta_inbox_status_labels_set",
         input.clone(),
     )
     .await;
@@ -1638,7 +1638,7 @@ async fn inbox_status_labels_have_http_mcp_parity_and_persist() {
             &app,
             &key,
             &session,
-            "jeeta.inbox.status_labels_set",
+            "jeeta_inbox_status_labels_set",
             invalid,
         )
         .await;
@@ -1670,23 +1670,23 @@ async fn inbox_merges_apply_and_tasks_list_have_http_mcp_parity() {
     .await;
     assert_eq!(response.status(), StatusCode::OK);
     let human = json_body(response).await;
-    let agent = call_tool(&app, &key, &session, "jeeta.inbox.tasks_list", json!({})).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_inbox_tasks_list", json!({})).await;
     assert_eq!(human, agent);
     call_tool(
         &app,
         &key,
         &session,
-        "jeeta.inbox.lost_reasons_set",
+        "jeeta_inbox_lost_reasons_set",
         json!({"key":"parity","label":"Parity","active":true}),
     )
     .await;
 
     for (index, via_mcp) in [(0, false), (1, true)] {
-        let keeper = call_tool(&app, &key, &session, "jeeta.inbox.people_create", json!({
+        let keeper = call_tool(&app, &key, &session, "jeeta_inbox_people_create", json!({
             "display_name":"Keeper", "identities":[{"channel":"email","value":format!("keeper{index}@example.test")}], "source":"form"
         })).await;
         let donor_email = format!("donor{index}@example.test");
-        let donor = call_tool(&app, &key, &session, "jeeta.inbox.people_create", json!({
+        let donor = call_tool(&app, &key, &session, "jeeta_inbox_people_create", json!({
             "display_name":"Donor", "identities":[{"channel":"email","value":donor_email}], "source":"form"
         })).await;
         let keep = &keeper["person"]["id"];
@@ -1694,7 +1694,7 @@ async fn inbox_merges_apply_and_tasks_list_have_http_mcp_parity() {
             &app,
             &key,
             &session,
-            "jeeta.inbox.identities_add",
+            "jeeta_inbox_identities_add",
             json!({
                 "person_id":keep, "channel":"email", "value":donor_email
             }),
@@ -1718,7 +1718,7 @@ async fn inbox_merges_apply_and_tasks_list_have_http_mcp_parity() {
             &app,
             &key,
             &session,
-            "jeeta.inbox.merges_apply",
+            "jeeta_inbox_merges_apply",
             json!({"merge_id":merge_id,"keep":keep}),
         )
         .await;
@@ -1729,11 +1729,11 @@ async fn inbox_merges_apply_and_tasks_list_have_http_mcp_parity() {
             &app,
             &key,
             &session,
-            "jeeta.inbox.people_get",
+            "jeeta_inbox_people_get",
             json!({"person_id":donor["person"]["id"]}),
         )
         .await;
-        call_tool(&app, &key, &session, "jeeta.inbox.events_report", json!({
+        call_tool(&app, &key, &session, "jeeta_inbox_events_report", json!({
             "journey_id":donor["open_journey"]["id"],"kind":"lost", "idempotency_key":format!("close-donor-{index}"),"payload":{"reason_key":"parity"}
         })).await;
         let applied = if via_mcp {
@@ -1741,7 +1741,7 @@ async fn inbox_merges_apply_and_tasks_list_have_http_mcp_parity() {
                 &app,
                 &key,
                 &session,
-                "jeeta.inbox.merges_apply",
+                "jeeta_inbox_merges_apply",
                 json!({"merge_id":merge_id,"keep":keep}),
             )
             .await
@@ -1772,7 +1772,7 @@ async fn inbox_merges_apply_and_tasks_list_have_http_mcp_parity() {
             assert_eq!(response.status(), StatusCode::OK);
             json_body(response).await
         } else {
-            call_tool(&app, &key, &session, "jeeta.inbox.merges_list", json!({})).await
+            call_tool(&app, &key, &session, "jeeta_inbox_merges_list", json!({})).await
         };
         assert_eq!(
             observed
@@ -1795,7 +1795,7 @@ async fn inbox_merges_apply_and_tasks_list_have_http_mcp_parity() {
             &app,
             &key,
             &session,
-            "jeeta.inbox.merges_undo",
+            "jeeta_inbox_merges_undo",
             json!({"merge_id":merge_id}),
         )
         .await;
@@ -1806,7 +1806,7 @@ async fn inbox_merges_apply_and_tasks_list_have_http_mcp_parity() {
                 &app,
                 &key,
                 &session,
-                "jeeta.inbox.people_get",
+                "jeeta_inbox_people_get",
                 json!({"person_id":keep}),
             )
             .await;
@@ -1855,7 +1855,7 @@ async fn inbox_merges_apply_and_tasks_list_have_http_mcp_parity() {
                 .await;
                 assert_eq!(response.status(), StatusCode::OK);
                 let human = json_body(response).await;
-                let agent = call_tool(&app, &key, &session, "jeeta.inbox.tasks_list", args).await;
+                let agent = call_tool(&app, &key, &session, "jeeta_inbox_tasks_list", args).await;
                 assert_eq!(human, agent);
                 assert_eq!(human.as_array().unwrap().len(), count, "{query}");
             }
@@ -1877,7 +1877,7 @@ async fn inbox_merges_apply_and_tasks_list_have_http_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.tasks_list",
+        "jeeta_inbox_tasks_list",
         json!({"queue":"invalid"}),
     )
     .await;
@@ -1948,7 +1948,7 @@ async fn inbox_conversation_get_and_reply_have_http_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.conversations_get",
+        "jeeta_inbox_conversations_get",
         json!({"conversation_id":id}),
     )
     .await;
@@ -1972,7 +1972,7 @@ async fn inbox_conversation_get_and_reply_have_http_mcp_parity() {
     .await;
     let mut args = input;
     args["conversation_id"] = json!(id);
-    let agent = call_tool(&app, &key, &session, "jeeta.inbox.reply", args).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_inbox_reply", args).await;
     assert_eq!(human, agent);
     assert_eq!(human["state"], "sent");
     let mut r = deps.uow.tenant(ws).await.unwrap();
@@ -2063,7 +2063,7 @@ async fn inbox_pending_and_context_have_http_mcp_parity_without_strategy() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.context",
+        "jeeta_inbox_context",
         json!({"conversation_id":id}),
     )
     .await;
@@ -2089,7 +2089,7 @@ async fn inbox_pending_and_context_have_http_mcp_parity_without_strategy() {
     )
     .await)
     .await;
-    let agent = call_tool(&app, &key, &session, "jeeta.inbox.pending", json!({})).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_inbox_pending", json!({})).await;
     assert_eq!(human, agent);
     assert_eq!(human["ours"][0]["id"], json!(id));
     for status in ["pending_payment", "suspended"] {
@@ -2108,12 +2108,12 @@ async fn inbox_pending_and_context_have_http_mcp_parity_without_strategy() {
         for (path, tool, input) in [
             (
                 "/api/inbox/pending".to_string(),
-                "jeeta.inbox.pending",
+                "jeeta_inbox_pending",
                 json!({}),
             ),
             (
                 format!("/api/inbox/conversations/{id}/context"),
-                "jeeta.inbox.context",
+                "jeeta_inbox_context",
                 json!({"conversation_id":id}),
             ),
         ] {
@@ -2194,7 +2194,7 @@ async fn panel_mcp_consumer_effect_parity() {
             1 => {
                 let mut input = input;
                 input["journey_id"] = json!(journey.id);
-                call_tool(&app, &key, &session, "jeeta.inbox.events_report", input).await
+                call_tool(&app, &key, &session, "jeeta_inbox_events_report", input).await
             }
             _ => {
                 let ctx = Ctx {
@@ -2237,7 +2237,7 @@ async fn panel_mcp_consumer_effect_parity() {
             &app,
             &key,
             &session,
-            "jeeta.inbox.journeys_get",
+            "jeeta_inbox_journeys_get",
             json!({"journey_id":journey.id}),
         )
         .await;
@@ -2329,7 +2329,7 @@ async fn email_reply_headers_and_request_key_have_http_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.conversations_get",
+        "jeeta_inbox_conversations_get",
         json!({"conversation_id":id}),
     )
     .await;
@@ -2352,7 +2352,7 @@ async fn email_reply_headers_and_request_key_have_http_mcp_parity() {
     .await;
     let mut args = input;
     args["conversation_id"] = json!(id);
-    let agent = call_tool(&app, &key, &session, "jeeta.inbox.reply", args).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_inbox_reply", args).await;
     assert_eq!(human, agent);
     assert_eq!(human["state"], "sent");
     let mut r = deps.uow.tenant(ws).await.unwrap();
@@ -2399,7 +2399,7 @@ async fn mailbox_hosts_probe_and_retire_surface_parity() {
                 &app,
                 &key,
                 &session,
-                "jeeta.connector.set_credentials",
+                "jeeta_connector_set_credentials",
                 body,
             )
             .await
@@ -2431,7 +2431,7 @@ async fn mailbox_hosts_probe_and_retire_surface_parity() {
             &app,
             &key,
             &session,
-            "jeeta.connector.probe",
+            "jeeta_connector_probe",
             json!({"capability_id":id}),
         )
         .await;
@@ -2455,7 +2455,7 @@ async fn mailbox_hosts_probe_and_retire_surface_parity() {
                 &app,
                 &key,
                 &session,
-                "jeeta.capability.retire",
+                "jeeta_capability_retire",
                 json!({"capability_id":id,"confirm":true}),
             )
             .await
@@ -2510,7 +2510,7 @@ async fn inbox_consent_suppressions_and_send_have_http_mcp_parity() {
     .await;
     let mut args = input.clone();
     args["person_id"] = json!(person);
-    let agent = tool_result(&app, &key, &session, "jeeta.inbox.send", args.clone()).await;
+    let agent = tool_result(&app, &key, &session, "jeeta_inbox_send", args.clone()).await;
     assert_eq!(human["code"], "FORBIDDEN");
     assert_eq!(human["message"], "IZIN_YOK");
     assert_eq!(agent["structuredContent"], human);
@@ -2533,7 +2533,7 @@ async fn inbox_consent_suppressions_and_send_have_http_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.consent_record",
+        "jeeta_inbox_consent_record",
         record_args,
     )
     .await;
@@ -2566,7 +2566,7 @@ async fn inbox_consent_suppressions_and_send_have_http_mcp_parity() {
             &app,
             &key,
             &session,
-            "jeeta.inbox.consent_list",
+            "jeeta_inbox_consent_list",
             json!({"person_id":person})
         )
         .await
@@ -2589,7 +2589,7 @@ async fn inbox_consent_suppressions_and_send_have_http_mcp_parity() {
             &app,
             &key,
             &session,
-            "jeeta.inbox.suppressions_add",
+            "jeeta_inbox_suppressions_add",
             json!({"person_id":person,"channel":"sms","reason":"manual"})
         )
         .await
@@ -2611,7 +2611,7 @@ async fn inbox_consent_suppressions_and_send_have_http_mcp_parity() {
             &app,
             &key,
             &session,
-            "jeeta.inbox.suppressions_remove",
+            "jeeta_inbox_suppressions_remove",
             json!({"person_id":person,"channel":"sms","reason":"manual"})
         )
         .await
@@ -2634,7 +2634,7 @@ async fn inbox_consent_suppressions_and_send_have_http_mcp_parity() {
     .await;
     assert_eq!(
         human,
-        call_tool(&app, &key, &session, "jeeta.inbox.send", args).await
+        call_tool(&app, &key, &session, "jeeta_inbox_send", args).await
     );
     assert_eq!(human["state"], "sent");
     let mut r = deps.uow.tenant(ws).await.unwrap();
@@ -2709,7 +2709,7 @@ async fn inbox_quotes_and_appointments_have_http_mcp_parity() {
     args["journey_id"] = json!(j.id);
     assert_eq!(
         human,
-        call_tool(&app, &key, &session, "jeeta.inbox.quotes_send", args).await
+        call_tool(&app, &key, &session, "jeeta_inbox_quotes_send", args).await
     );
     assert_eq!(human["delivery"]["state"], "sent");
     let quote_id = human["quote"]["id"].as_str().unwrap();
@@ -2725,7 +2725,7 @@ async fn inbox_quotes_and_appointments_have_http_mcp_parity() {
             &app,
             &key,
             &session,
-            "jeeta.inbox.quotes_list",
+            "jeeta_inbox_quotes_list",
             json!({"journey_id":j.id})
         )
         .await
@@ -2747,7 +2747,7 @@ async fn inbox_quotes_and_appointments_have_http_mcp_parity() {
             &app,
             &key,
             &session,
-            "jeeta.inbox.quotes_accept",
+            "jeeta_inbox_quotes_accept",
             json!({"quote_id":quote_id})
         )
         .await
@@ -2768,7 +2768,7 @@ async fn inbox_quotes_and_appointments_have_http_mcp_parity() {
     .await;
     let mut args = booking.clone();
     args["journey_id"] = json!(j.id);
-    let agent = call_tool(&app, &key, &session, "jeeta.inbox.appointments_book", args).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_inbox_appointments_book", args).await;
     assert_ne!(human["appointment"]["id"], agent["appointment"]["id"]);
     for field in [
         "journey_id",
@@ -2806,7 +2806,7 @@ async fn inbox_quotes_and_appointments_have_http_mcp_parity() {
             &app,
             &key,
             &session,
-            "jeeta.inbox.journeys_get",
+            "jeeta_inbox_journeys_get",
             json!({"journey_id":j.id})
         )
         .await
@@ -2831,7 +2831,7 @@ async fn inbox_quotes_and_appointments_have_http_mcp_parity() {
                 &app,
                 &key,
                 &session,
-                &format!("jeeta.inbox.appointments_{action}"),
+                &format!("jeeta_inbox_appointments_{action}"),
                 json!({"appointment_id":id})
             )
             .await
@@ -2857,7 +2857,7 @@ async fn inbox_quotes_and_appointments_have_http_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.appointments_book",
+        "jeeta_inbox_appointments_book",
         invalid,
     )
     .await;
@@ -2954,7 +2954,7 @@ async fn inbox_quotes_and_appointments_have_http_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.quotes_accept",
+        "jeeta_inbox_quotes_accept",
         json!({"quote_id":missing}),
     )
     .await;
@@ -2971,7 +2971,7 @@ async fn inbox_erasure_has_http_mcp_parity() {
     approve_inbox_strategy(&deps, &app, &cookie).await;
     let key = issue_key(&app, &cookie).await;
     let session = mcp_session(&app, &key).await;
-    let p = call_tool(&app,&key,&session,"jeeta.inbox.people_create",json!({"display_name":"Private Name","source":"form","identities":[{"channel":"email","value":"private@example.test"}]})).await;
+    let p = call_tool(&app,&key,&session,"jeeta_inbox_people_create",json!({"display_name":"Private Name","source":"form","identities":[{"channel":"email","value":"private@example.test"}]})).await;
     let id = p["person"]["id"].as_str().unwrap();
     for body in [json!({}), json!({"confirm":false})] {
         let human = json_body(
@@ -2989,7 +2989,7 @@ async fn inbox_erasure_has_http_mcp_parity() {
         .await;
         let mut args = body;
         args["person_id"] = json!(id);
-        let agent = tool_result(&app, &key, &session, "jeeta.inbox.people_erase", args).await;
+        let agent = tool_result(&app, &key, &session, "jeeta_inbox_people_erase", args).await;
         assert_eq!(human["code"], "VALIDATION");
         assert_eq!(human, agent["structuredContent"]);
     }
@@ -3011,7 +3011,7 @@ async fn inbox_erasure_has_http_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.people_erase",
+        "jeeta_inbox_people_erase",
         json!({"person_id":id,"confirm":true}),
     )
     .await;
@@ -3098,12 +3098,12 @@ async fn leadgen_people_and_journey_results_have_http_mcp_parity() {
     for (path, tool, args) in [
         (
             format!("/api/inbox/people/{}", p.id),
-            "jeeta.inbox.people_get",
+            "jeeta_inbox_people_get",
             json!({"person_id":p.id}),
         ),
         (
             format!("/api/inbox/journeys/{}", j.id),
-            "jeeta.inbox.journeys_get",
+            "jeeta_inbox_journeys_get",
             json!({"journey_id":j.id}),
         ),
     ] {
@@ -3177,7 +3177,7 @@ async fn studio_controls_have_schema_error_effect_and_actor_parity() {
         &app,
         &key,
         &session,
-        "jeeta.studio.brake",
+        "jeeta_studio_brake",
         json!({"engaged":false,"expected_revision":1}),
     )
     .await;
@@ -3196,7 +3196,7 @@ async fn studio_controls_have_schema_error_effect_and_actor_parity() {
     .await;
     assert_eq!(response.status(), StatusCode::CONFLICT);
     let human = json_body(response).await;
-    let agent = tool_result(&app, &key, &session, "jeeta.studio.brake", stale).await;
+    let agent = tool_result(&app, &key, &session, "jeeta_studio_brake", stale).await;
     assert_eq!(human, agent["structuredContent"]);
     approve_inbox_strategy(&deps, &app, &cookie).await;
     // Build immutable work under the same real tenant transaction used by both surfaces.
@@ -3288,13 +3288,13 @@ async fn studio_controls_have_schema_error_effect_and_actor_parity() {
     };
     let tool = jt_mcp::registry()
         .into_iter()
-        .find(|t| t.name == "jeeta.studio.approve")
+        .find(|t| t.name == "jeeta_studio_approve")
         .unwrap();
     assert_eq!(
         human,
         (tool.run)(&deps, &ctx, approval.clone()).await.unwrap()
     );
-    let agent = tool_result(&app, &key, &session, "jeeta.studio.approve", approval).await;
+    let agent = tool_result(&app, &key, &session, "jeeta_studio_approve", approval).await;
     assert_eq!(agent["structuredContent"]["code"], "FORBIDDEN");
     assert_eq!(
         agent["structuredContent"]["details"]["reason"],
@@ -3304,13 +3304,13 @@ async fn studio_controls_have_schema_error_effect_and_actor_parity() {
         (
             Method::POST,
             "/api/studio/brake",
-            "jeeta.studio.brake",
+            "jeeta_studio_brake",
             json!({"engaged":true,"expected_revision":2,"extra":true}),
         ),
         (
             Method::POST,
             "/api/studio/approvals",
-            "jeeta.studio.approve",
+            "jeeta_studio_approve",
             json!({"target":{"slot":slot.id},"expected_revision":1,"extra":true}),
         ),
     ] {
@@ -3387,12 +3387,12 @@ async fn studio_planning_rows_have_effect_and_error_parity() {
     for (path, tool, args) in [
         (
             "/api/studio/pending".to_owned(),
-            "jeeta.studio.pending",
+            "jeeta_studio_pending",
             json!({}),
         ),
         (
             format!("/api/studio/slots/{}", first.id),
-            "jeeta.studio.slot_get",
+            "jeeta_studio_slot_get",
             json!({"slot_id":first.id}),
         ),
     ] {
@@ -3420,7 +3420,7 @@ async fn studio_planning_rows_have_effect_and_error_parity() {
         &app,
         &key,
         &session,
-        "jeeta.studio.slot_cancel",
+        "jeeta_studio_slot_cancel",
         json!({"slot_id":second.id,"expected_revision":0,"reason":"new plan"}),
     )
     .await;
@@ -3442,7 +3442,7 @@ async fn studio_planning_rows_have_effect_and_error_parity() {
         &app,
         &key,
         &session,
-        "jeeta.studio.slot_cancel",
+        "jeeta_studio_slot_cancel",
         json!({"slot_id":first.id,"expected_revision":0,"reason":"new plan"}),
     )
     .await;
@@ -3451,12 +3451,12 @@ async fn studio_planning_rows_have_effect_and_error_parity() {
     for (path, tool, input) in [
         (
             "/api/studio/trends",
-            "jeeta.studio.trend_record",
+            "jeeta_studio_trend_record",
             json!({"hypothesis_id":h.id,"channel":"x","summary":"Observation","observed_at":"2026-10-22T00:00:00Z","request_key":"panel-trend"}),
         ),
         (
             "/api/studio/hypotheses/proposals",
-            "jeeta.studio.hypothesis_propose",
+            "jeeta_studio_hypothesis_propose",
             json!({"title":"A new angle","channel":"x","metric":"reply"}),
         ),
     ] {
@@ -3496,14 +3496,14 @@ async fn studio_planning_rows_have_effect_and_error_parity() {
         (
             Method::GET,
             format!("/api/studio/slots/{missing}"),
-            "jeeta.studio.slot_get",
+            "jeeta_studio_slot_get",
             json!({"slot_id":missing}),
             None,
         ),
         (
             Method::POST,
             cancel(missing),
-            "jeeta.studio.slot_cancel",
+            "jeeta_studio_slot_cancel",
             json!({"slot_id":missing,"expected_revision":0,"reason":"cancel"}),
             Some(json!({"expected_revision":0,"reason":"cancel"})),
         ),
@@ -3543,7 +3543,7 @@ async fn studio_planning_rows_have_effect_and_error_parity() {
             &app,
             &key,
             &session,
-            "jeeta.studio.pending",
+            "jeeta_studio_pending",
             json!({"unknown":true})
         )
         .await["isError"],
@@ -3639,7 +3639,7 @@ async fn studio_file_upload_and_piece_submission_have_effect_error_and_replay_pa
         &app,
         &key,
         &session,
-        "jeeta.studio.file_upload",
+        "jeeta_studio_file_upload",
         upload.clone(),
     )
     .await;
@@ -3660,7 +3660,7 @@ async fn studio_file_upload_and_piece_submission_have_effect_error_and_replay_pa
         .await,
     )
     .await;
-    let tool = tool_result(&app, &key, &session, "jeeta.studio.file_upload", changed).await;
+    let tool = tool_result(&app, &key, &session, "jeeta_studio_file_upload", changed).await;
     assert_eq!(err["code"], "CONFLICT");
     assert_eq!(err["code"], tool["structuredContent"]["code"]);
     // A human makes the upload a material of a confirmed olay (spec 2026-11-03 D2): the piece
@@ -3693,7 +3693,7 @@ async fn studio_file_upload_and_piece_submission_have_effect_error_and_replay_pa
         &app,
         &key,
         &session,
-        "jeeta.studio.piece_submit",
+        "jeeta_studio_piece_submit",
         args.clone(),
     )
     .await;
@@ -3713,16 +3713,16 @@ async fn studio_file_upload_and_piece_submission_have_effect_error_and_replay_pa
     )
     .await;
     bad["slot_id"] = json!(first.id);
-    let agent = tool_result(&app, &key, &session, "jeeta.studio.piece_submit", bad).await;
+    let agent = tool_result(&app, &key, &session, "jeeta_studio_piece_submit", bad).await;
     assert_eq!(human["code"], "NOT_FOUND");
     assert_eq!(human["code"], agent["structuredContent"]["code"]);
     for (path, name, mut value) in [
         (
             "/api/studio/files".to_owned(),
-            "jeeta.studio.file_upload",
+            "jeeta_studio_file_upload",
             upload,
         ),
-        (path, "jeeta.studio.piece_submit", body),
+        (path, "jeeta_studio_piece_submit", body),
     ] {
         value["extra"] = json!(true);
         let human = json_body(
@@ -3843,7 +3843,7 @@ async fn studio_learning_has_result_filter_judgment_and_error_parity() {
         h.id
     );
     let human = json_body(send(&app, panel(Method::GET, &path, Some(&cookie), None)).await).await;
-    let agent = call_tool(&app, &key, &session, "jeeta.studio.learned", query.clone()).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_studio_learned", query.clone()).await;
     assert_eq!(human, agent);
     assert_eq!(human["arms"][0]["evidence"][0]["id"], json!(m.id));
     assert_eq!(human["lane_performance"][0]["reward"], json!(0.2));
@@ -3865,7 +3865,7 @@ async fn studio_learning_has_result_filter_judgment_and_error_parity() {
         &app,
         &key,
         &session,
-        "jeeta.studio.judgment_record",
+        "jeeta_studio_judgment_record",
         body.clone(),
     )
     .await;
@@ -3875,7 +3875,7 @@ async fn studio_learning_has_result_filter_judgment_and_error_parity() {
     assert_eq!(human["judgments"].as_array().unwrap().len(), 1);
     assert_eq!(
         human,
-        call_tool(&app, &key, &session, "jeeta.studio.learned", query).await
+        call_tool(&app, &key, &session, "jeeta_studio_learned", query).await
     );
     let empty_path = format!("/api/studio/learned?from={from}&until={until}&lane=organic");
     let human =
@@ -3888,7 +3888,7 @@ async fn studio_learning_has_result_filter_judgment_and_error_parity() {
             &app,
             &key,
             &session,
-            "jeeta.studio.learned",
+            "jeeta_studio_learned",
             json!({"from":from,"until":until,"lane":"organic"})
         )
         .await
@@ -3912,7 +3912,7 @@ async fn studio_learning_has_result_filter_judgment_and_error_parity() {
         &app,
         &key,
         &session,
-        "jeeta.studio.judgment_record",
+        "jeeta_studio_judgment_record",
         changed,
     )
     .await;
@@ -4070,7 +4070,7 @@ async fn studio_budget_cap_http_409_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.studio.adsets_list",
+        "jeeta_studio_adsets_list",
         json!({"capability_id":c.id}),
     )
     .await;
@@ -4094,7 +4094,7 @@ async fn studio_budget_cap_http_409_mcp_parity() {
             &app,
             &key,
             &session,
-            "jeeta.studio.adset_bind",
+            "jeeta_studio_adset_bind",
             bind.clone()
         )
         .await
@@ -4120,7 +4120,7 @@ async fn studio_budget_cap_http_409_mcp_parity() {
             &app,
             &key,
             &session,
-            "jeeta.studio.budget_move",
+            "jeeta_studio_budget_move",
             input.clone()
         )
         .await
@@ -4140,14 +4140,14 @@ async fn studio_budget_cap_http_409_mcp_parity() {
     .await;
     assert_eq!(response.status(), StatusCode::CONFLICT);
     let human = json_body(response).await;
-    let agent = tool_result(&app, &key, &session, "jeeta.studio.budget_move", over).await;
+    let agent = tool_result(&app, &key, &session, "jeeta_studio_budget_move", over).await;
     assert_eq!(human["code"], "BUDGET_CAP");
     assert_eq!(human, agent["structuredContent"]);
     for (path, name, mut body) in [
-        ("/api/studio/adsets/bind", "jeeta.studio.adset_bind", bind),
+        ("/api/studio/adsets/bind", "jeeta_studio_adset_bind", bind),
         (
             "/api/studio/budget-moves",
-            "jeeta.studio.budget_move",
+            "jeeta_studio_budget_move",
             input,
         ),
     ] {
@@ -4223,7 +4223,7 @@ async fn studio_overview_ledger_and_export_have_json_error_and_archive_parity() 
             &app,
             &key,
             &session,
-            &format!("jeeta.studio.{action}"),
+            &format!("jeeta_studio_{action}"),
             args,
         )
         .await["structuredContent"]
@@ -4262,7 +4262,7 @@ async fn studio_overview_ledger_and_export_have_json_error_and_archive_parity() 
             &app,
             &key,
             &session,
-            &format!("jeeta.studio.{action}"),
+            &format!("jeeta_studio_{action}"),
             invalid,
         )
         .await["structuredContent"]
@@ -4280,7 +4280,7 @@ async fn studio_overview_ledger_and_export_have_json_error_and_archive_parity() 
             &app,
             &key,
             &session,
-            &format!("jeeta.studio.{action}"),
+            &format!("jeeta_studio_{action}"),
             json!({"from":q["from"],"until":q["until"]}),
         )
         .await["structuredContent"]
@@ -4344,7 +4344,7 @@ async fn prospects_answer_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.prospects.get",
+        "jeeta_prospects_get",
         json!({ "prospect_id": id }),
     )
     .await;
@@ -4365,7 +4365,7 @@ async fn prospects_answer_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.prospects.list",
+        "jeeta_prospects_list",
         json!({ "limit": 10 }),
     )
     .await;
@@ -4391,7 +4391,7 @@ async fn prospects_answer_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.prospects.list",
+        "jeeta_prospects_list",
         json!({ "limit": 10, "counts": true }),
     )
     .await;
@@ -4423,7 +4423,7 @@ async fn prospects_answer_the_same_over_the_panel_and_mcp() {
     .await;
     assert_eq!(resp.status(), StatusCode::OK);
     let human = json_body(resp).await;
-    let agent = call_tool(&app, &key, &session, "jeeta.prospects.check", check).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_prospects_check", check).await;
     assert_eq!(human, agent);
     assert_eq!(
         human,
@@ -4441,7 +4441,7 @@ async fn prospects_answer_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.prospects.settings_get",
+        "jeeta_prospects_settings_get",
         json!({}),
     )
     .await;
@@ -4484,7 +4484,7 @@ async fn research_tasks_and_the_playbook_answer_the_same_over_the_panel_and_mcp(
     .await;
     assert_eq!(resp.status(), StatusCode::OK);
     let human = json_body(resp).await;
-    let agent = call_tool(&app, &key, &session, "jeeta.research.tasks_list", json!({})).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_research_tasks_list", json!({})).await;
     assert_eq!(human, agent);
     assert_eq!(human["items"].as_array().unwrap().len(), 1);
     assert_eq!(human["items"][0]["task"]["kind"]["type"], "standing");
@@ -4511,7 +4511,7 @@ async fn research_tasks_and_the_playbook_answer_the_same_over_the_panel_and_mcp(
         &app,
         &key,
         &session,
-        "jeeta.research.tasks_get",
+        "jeeta_research_tasks_get",
         json!({ "task_id": id }),
     )
     .await;
@@ -4525,7 +4525,7 @@ async fn research_tasks_and_the_playbook_answer_the_same_over_the_panel_and_mcp(
     .await;
     assert_eq!(resp.status(), StatusCode::OK);
     let human = json_body(resp).await;
-    let agent = call_tool(&app, &key, &session, "jeeta.prospects.playbook", json!({})).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_prospects_playbook", json!({})).await;
     assert_eq!(human, agent);
     assert_eq!(human["workspace"]["prospecting_on"], true);
     assert_eq!(human["workspace"]["remaining_today"][0]["remaining"], 20);
@@ -4564,7 +4564,7 @@ async fn research_tasks_and_the_playbook_answer_the_same_over_the_panel_and_mcp(
         &app,
         &key,
         &session,
-        "jeeta.research.tasks_get",
+        "jeeta_research_tasks_get",
         json!({ "task_id": id }),
     )
     .await;
@@ -4635,15 +4635,15 @@ async fn promotion_distribution_and_the_recipient_kind_answer_the_same_over_the_
     )
     .await;
     let human = json_body(resp).await;
-    let agent = call_tool(&app, &key, &session, "jeeta.prospects.promote", promote).await;
+    let agent = call_tool(&app, &key, &session, "jeeta_prospects_promote", promote).await;
     assert_eq!(human, agent);
     assert_eq!(human["items"][0]["outcome"], "already_promoted");
 
     for (path, tool) in [
-        ("/api/distribution", "jeeta.distribution.get"),
+        ("/api/distribution", "jeeta_distribution_get"),
         (
             "/api/distribution/assignments",
-            "jeeta.distribution.assignments_list",
+            "jeeta_distribution_assignments_list",
         ),
     ] {
         let resp = send(&app, panel(Method::GET, path, Some(&cookie), None)).await;
@@ -4681,7 +4681,7 @@ async fn promotion_distribution_and_the_recipient_kind_answer_the_same_over_the_
         &app,
         &key,
         &session,
-        "jeeta.inbox.people_set_kind",
+        "jeeta_inbox_people_set_kind",
         json!({ "person_id": person, "kind": "individual" }),
     )
     .await;
@@ -4752,7 +4752,7 @@ async fn the_pool_report_answers_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.prospects.report",
+        "jeeta_prospects_report",
         json!({ "from": from, "to": to, "group_by": "sector" }),
     )
     .await;
@@ -4805,22 +4805,22 @@ async fn outreach_answers_the_same_over_the_panel_and_mcp() {
     for (path, tool, args) in [
         (
             "/api/outreach/templates".to_owned(),
-            "jeeta.outreach.templates_list",
+            "jeeta_outreach_templates_list",
             json!({}),
         ),
         (
             "/api/outreach/campaigns".to_owned(),
-            "jeeta.outreach.campaigns_list",
+            "jeeta_outreach_campaigns_list",
             json!({}),
         ),
         (
             "/api/outreach/settings".to_owned(),
-            "jeeta.outreach.settings_get",
+            "jeeta_outreach_settings_get",
             json!({}),
         ),
         (
             format!("/api/outreach/report?from={from}&to={to}&group_by=step"),
-            "jeeta.outreach.report",
+            "jeeta_outreach_report",
             json!({ "from": from, "to": to, "group_by": "step" }),
         ),
     ] {
@@ -4835,7 +4835,7 @@ async fn outreach_answers_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.outreach.settings_get",
+        "jeeta_outreach_settings_get",
         json!({}),
     )
     .await;
@@ -4871,7 +4871,7 @@ async fn outreach_answers_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.outreach.campaigns_save",
+        "jeeta_outreach_campaigns_save",
         campaign,
     )
     .await;
@@ -4897,7 +4897,7 @@ async fn outreach_answers_the_same_over_the_panel_and_mcp() {
         &app,
         &key,
         &session,
-        "jeeta.outreach.enrollments_stop",
+        "jeeta_outreach_enrollments_stop",
         json!({ "enrollment_id": enrollment }),
     )
     .await;
@@ -5134,7 +5134,7 @@ async fn inbox_public_rows_have_http_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.public_hide",
+        "jeeta_inbox_public_hide",
         json!({"item_id": items[1], "hidden": true}),
     )
     .await;
@@ -5160,7 +5160,7 @@ async fn inbox_public_rows_have_http_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.public_hide",
+        "jeeta_inbox_public_hide",
         json!({"item_id": unknown, "hidden": true}),
     )
     .await;
@@ -5184,7 +5184,7 @@ async fn inbox_public_rows_have_http_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.public_mark_handled",
+        "jeeta_inbox_public_mark_handled",
         json!({"item_ids": [items[3]], "reason": "spam"}),
     )
     .await;
@@ -5203,7 +5203,7 @@ async fn inbox_public_rows_have_http_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.public_delete",
+        "jeeta_inbox_public_delete",
         json!({"item_id": items[4], "confirm": true}),
     )
     .await;
@@ -5235,7 +5235,7 @@ async fn inbox_public_rows_have_http_mcp_parity() {
             &app,
             &key,
             &session,
-            "jeeta.inbox.reply",
+            "jeeta_inbox_reply",
             json!({"conversation_id": ig.id, "text": "Merhaba", "intent": "reply",
                 "item_id": item}),
         )
@@ -5250,7 +5250,7 @@ async fn inbox_public_rows_have_http_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.public_approve",
+        "jeeta_inbox_public_approve",
         json!({"outbox_id": drafts[0]}),
     )
     .await;
@@ -5290,7 +5290,7 @@ async fn inbox_public_rows_have_http_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.public_discard",
+        "jeeta_inbox_public_discard",
         json!({"outbox_id": drafts[2]}),
     )
     .await;
@@ -5314,7 +5314,7 @@ async fn inbox_public_rows_have_http_mcp_parity() {
         &app,
         &key,
         &session,
-        "jeeta.inbox.public_discard",
+        "jeeta_inbox_public_discard",
         json!({"outbox_id": drafts[2]}),
     )
     .await;
@@ -5356,7 +5356,7 @@ async fn a_locked_module_refuses_over_both_transports_and_opens_when_connected()
         &app,
         &key,
         &session,
-        "jeeta.inbox.conversations_list",
+        "jeeta_inbox_conversations_list",
         json!({"queue": "ours"}),
     )
     .await;
@@ -5419,7 +5419,7 @@ async fn a_locked_module_refuses_over_both_transports_and_opens_when_connected()
         &app,
         &key,
         &session,
-        "jeeta.inbox.conversations_list",
+        "jeeta_inbox_conversations_list",
         json!({"queue": "ours"}),
     )
     .await;
@@ -5451,7 +5451,7 @@ async fn a_removed_module_refuses_over_both_transports_and_opens_when_installed(
         &app,
         &key,
         &session,
-        "jeeta.studio.materials_list",
+        "jeeta_studio_materials_list",
         json!({}),
     )
     .await;
@@ -5479,7 +5479,7 @@ async fn a_removed_module_refuses_over_both_transports_and_opens_when_installed(
         &app,
         &key,
         &session,
-        "jeeta.studio.materials_list",
+        "jeeta_studio_materials_list",
         json!({}),
     )
     .await;
@@ -5519,7 +5519,7 @@ async fn a_removed_module_refuses_over_both_transports_and_opens_when_installed(
         &app,
         &key,
         &session,
-        "jeeta.studio.materials_list",
+        "jeeta_studio_materials_list",
         json!({}),
     )
     .await;
@@ -5590,7 +5590,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
         &app,
         &key,
         &session,
-        "jeeta.studio.project_list",
+        "jeeta_studio_project_list",
         json!({"scope":"open"}),
     )
     .await;
@@ -5598,7 +5598,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
     assert_eq!(human["projects"][0]["id"], json!(id));
 
     // Check-in offers it to the agent; the person's own list does not carry an agent's work.
-    let checkin = call_tool(&app, &key, &session, "jeeta.work.checkin", json!({})).await;
+    let checkin = call_tool(&app, &key, &session, "jeeta_work_checkin", json!({})).await;
     let item = checkin["items"]
         .as_array()
         .unwrap()
@@ -5610,7 +5610,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
         item["hint"]
             .as_str()
             .unwrap()
-            .contains("jeeta.content.area_deliver")
+            .contains("jeeta_content_area_deliver")
     );
     let own = ok(send(
         &app,
@@ -5646,7 +5646,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
         &app,
         &key,
         &session,
-        "jeeta.content.area_claim",
+        "jeeta_content_area_claim",
         with_id.clone(),
     )
     .await;
@@ -5665,14 +5665,14 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
     .await)
     .await;
     assert!(!shown.to_string().contains(&token));
-    let again = tool_result(&app, &key, &session, "jeeta.content.area_claim", with_id).await;
+    let again = tool_result(&app, &key, &session, "jeeta_content_area_claim", with_id).await;
     assert_eq!(again["isError"], json!(true));
     assert_eq!(again["structuredContent"]["code"], "CONFLICT");
     let progress = call_tool(
         &app,
         &key,
         &session,
-        "jeeta.content.area_progress",
+        "jeeta_content_area_progress",
         json!({"project_id":id,"claim_token":token,"step":9,"note":"Making the visual"}),
     )
     .await;
@@ -5684,7 +5684,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
         &app,
         &key,
         &session,
-        "jeeta.studio.file_upload",
+        "jeeta_studio_file_upload",
         json!({"request_key":"twins-visual","filename":"visual.png","mime":"image/png",
                "content":{"kind":"bytes_base64","data":"iVBORw0KGgp2aXN1YWw="}}),
     )
@@ -5693,7 +5693,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
         &app,
         &key,
         &session,
-        "jeeta.studio.material_add",
+        "jeeta_studio_material_add",
         json!({"request_key":"twins-material","file_id":file["id"],"genel":true,
                "origin":{"kind":"ai_generated","generator":"parity-agent"},
                "quality":"publishable","depicts":[],"share":"shareable"}),
@@ -5704,7 +5704,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
         &app,
         &key,
         &session,
-        "jeeta.studio.project_materials",
+        "jeeta_studio_project_materials",
         json!({"project_id":id,"expected_revision":progress["project"]["revision"],
                "add":[material_id]}),
     )
@@ -5718,7 +5718,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
         &app,
         &key,
         &session,
-        "jeeta.content.area_deliver",
+        "jeeta_content_area_deliver",
         json!({"project_id":id,"claim_token":token,"request_key":"twins-held",
                "summary":"One post","versions":[version("Atölye günümüzden bir kare")]}),
     )
@@ -5741,7 +5741,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
         &app,
         &key,
         &session,
-        "jeeta.studio.project_get",
+        "jeeta_studio_project_get",
         json!({"project_id":id}),
     )
     .await;
@@ -5751,7 +5751,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
         &app,
         &key,
         &session,
-        "jeeta.content.area_deliver",
+        "jeeta_content_area_deliver",
         json!({"project_id":id,"claim_token":token,"request_key":"twins-delivery",
                "summary":"One post","versions":[version("Yeni sezon başlıyor")]}),
     )
@@ -5773,7 +5773,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
         &app,
         &key,
         &session,
-        "jeeta.studio.project_get",
+        "jeeta_studio_project_get",
         json!({"project_id":id}),
     )
     .await;
@@ -5801,7 +5801,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
             &app,
             &key,
             &session,
-            "jeeta.studio.project_list",
+            "jeeta_studio_project_list",
             json!({"scope":"done"}),
         )
         .await
@@ -5821,7 +5821,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
     .await)
     .await;
     assert_eq!(redo["project"]["state"]["state"], "queued");
-    let checkin = call_tool(&app, &key, &session, "jeeta.work.checkin", json!({})).await;
+    let checkin = call_tool(&app, &key, &session, "jeeta_work_checkin", json!({})).await;
     let item = checkin["items"]
         .as_array()
         .unwrap()
@@ -5854,7 +5854,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
             &app,
             &key,
             &session,
-            "jeeta.content.studio_get",
+            "jeeta_content_studio_get",
             json!({"project_id":id}),
         )
         .await
@@ -5867,7 +5867,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
     .await;
     assert_eq!(
         models,
-        call_tool(&app, &key, &session, "jeeta.content.models_list", json!({})).await
+        call_tool(&app, &key, &session, "jeeta_content_models_list", json!({})).await
     );
     assert_eq!(models["kinds"].as_array().unwrap().len(), 7);
     let missing = "0193a7c0-0000-7000-8000-000000000001";
@@ -5886,7 +5886,7 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
     assert_eq!(refused.status(), StatusCode::NOT_FOUND);
     let mut with_id = command;
     with_id["edit_id"] = json!(missing);
-    let tool = tool_result(&app, &key, &session, "jeeta.content.edit_command", with_id).await;
+    let tool = tool_result(&app, &key, &session, "jeeta_content_edit_command", with_id).await;
     assert_eq!(tool["structuredContent"]["code"], "NOT_FOUND");
 }
 
@@ -5949,17 +5949,17 @@ async fn social_accounts_read_the_same_on_both_transports_and_pausing_is_the_pan
     for (path, tool, args) in [
         (
             "/api/social/accounts".to_owned(),
-            "jeeta.social.accounts_list",
+            "jeeta_social_accounts_list",
             json!({}),
         ),
         (
             format!("/api/social/accounts/{account}?from={from}&until={until}"),
-            "jeeta.social.account_get",
+            "jeeta_social_account_get",
             json!({"capability_id":account,"from":from,"until":until}),
         ),
         (
             "/api/social/packages".to_owned(),
-            "jeeta.social.versions_waiting",
+            "jeeta_social_versions_waiting",
             json!({}),
         ),
     ] {
@@ -5977,7 +5977,7 @@ async fn social_accounts_read_the_same_on_both_transports_and_pausing_is_the_pan
         &app,
         &key,
         &session,
-        "jeeta.social.accounts_list",
+        "jeeta_social_accounts_list",
         json!({}),
     )
     .await;
@@ -5994,7 +5994,7 @@ async fn social_accounts_read_the_same_on_both_transports_and_pausing_is_the_pan
         &app,
         &key,
         &session,
-        "jeeta.social.account_get",
+        "jeeta_social_account_get",
         json!({"capability_id":account}),
     )
     .await;
@@ -6013,7 +6013,7 @@ async fn social_accounts_read_the_same_on_both_transports_and_pausing_is_the_pan
             Method::GET,
             format!("/api/social/accounts/{account}?from={until}&until={from}"),
             None,
-            "jeeta.social.account_get",
+            "jeeta_social_account_get",
             json!({"capability_id":account,"from":until,"until":from}),
             StatusCode::UNPROCESSABLE_ENTITY,
             "VALIDATION",
@@ -6022,7 +6022,7 @@ async fn social_accounts_read_the_same_on_both_transports_and_pausing_is_the_pan
             Method::GET,
             format!("/api/social/accounts/{unknown}"),
             None,
-            "jeeta.social.account_get",
+            "jeeta_social_account_get",
             json!({"capability_id":unknown}),
             StatusCode::NOT_FOUND,
             "NOT_FOUND",
@@ -6034,7 +6034,7 @@ async fn social_accounts_read_the_same_on_both_transports_and_pausing_is_the_pan
                 json!({"project_id":unknown,"version_id":unknown,"capability_id":account,
                         "publish_at":"2030-01-01T10:00:00Z","request_key":"twins-none"}),
             ),
-            "jeeta.social.version_schedule",
+            "jeeta_social_version_schedule",
             json!({"project_id":unknown,"version_id":unknown,"capability_id":account,
                    "publish_at":"2030-01-01T10:00:00Z","request_key":"twins-none"}),
             StatusCode::NOT_FOUND,
@@ -6093,7 +6093,7 @@ async fn social_accounts_read_the_same_on_both_transports_and_pausing_is_the_pan
             &app,
             &key,
             &session,
-            "jeeta.social.accounts_list",
+            "jeeta_social_accounts_list",
             json!({})
         )
         .await
@@ -6150,11 +6150,11 @@ async fn spend_and_ad_campaigns_read_the_same_on_both_transports_and_decisions_a
 
     // The reads answer the same.
     for (path, tool, args) in [
-        ("/api/budget/breakdown", "jeeta.budget.breakdown", json!({})),
-        ("/api/ads/campaigns", "jeeta.ads.campaigns_list", json!({})),
+        ("/api/budget/breakdown", "jeeta_budget_breakdown", json!({})),
+        ("/api/ads/campaigns", "jeeta_ads_campaigns_list", json!({})),
         (
             "/api/ads/campaigns?scope=closed",
-            "jeeta.ads.campaigns_list",
+            "jeeta_ads_campaigns_list",
             json!({"scope":"closed"}),
         ),
     ] {
@@ -6168,7 +6168,7 @@ async fn spend_and_ad_campaigns_read_the_same_on_both_transports_and_decisions_a
             "{path}"
         );
     }
-    let breakdown = call_tool(&app, &key, &session, "jeeta.budget.breakdown", json!({})).await;
+    let breakdown = call_tool(&app, &key, &session, "jeeta_budget_breakdown", json!({})).await;
     assert_eq!(
         breakdown["items"],
         json!([{"item_id": item_id, "modules": [], "unattributed_minor": 250}])
@@ -6180,14 +6180,14 @@ async fn spend_and_ad_campaigns_read_the_same_on_both_transports_and_decisions_a
     for (path, tool, args, status, code) in [
         (
             format!("/api/ads/campaigns/{unknown}"),
-            "jeeta.ads.campaign_get",
+            "jeeta_ads_campaign_get",
             json!({"campaign_id":unknown}),
             StatusCode::NOT_FOUND,
             "NOT_FOUND",
         ),
         (
             "/api/budget/breakdown?from=2026-02-01T00:00:00Z&until=2026-01-01T00:00:00Z".to_owned(),
-            "jeeta.budget.breakdown",
+            "jeeta_budget_breakdown",
             json!({"from":"2026-02-01T00:00:00Z","until":"2026-01-01T00:00:00Z"}),
             StatusCode::UNPROCESSABLE_ENTITY,
             "VALIDATION",
@@ -6230,7 +6230,7 @@ async fn spend_and_ad_campaigns_read_the_same_on_both_transports_and_decisions_a
         &app,
         &key,
         &session,
-        "jeeta.ads.campaign_propose",
+        "jeeta_ads_campaign_propose",
         json!({"request_key":"twins-propose","goal":"Yeni sezon","budget_minor":1000,
                "start_at":"2030-01-01T10:00:00Z","reason":"İlgi var"}),
     )
@@ -6253,7 +6253,7 @@ async fn spend_and_ad_campaigns_read_the_same_on_both_transports_and_decisions_a
         assert!(
             !jt_mcp::registry()
                 .iter()
-                .any(|t| t.name == format!("jeeta.ads.{name}")),
+                .any(|t| t.name == format!("jeeta_ads_{name}")),
             "{name}"
         );
     }
@@ -6303,7 +6303,7 @@ async fn spend_and_ad_campaigns_read_the_same_on_both_transports_and_decisions_a
     assert_eq!(human["stop"]["modules"], json!(["inbox"]));
     assert_eq!(
         human,
-        call_tool(&app, &key, &session, "jeeta.budget.breakdown", json!({})).await
+        call_tool(&app, &key, &session, "jeeta_budget_breakdown", json!({})).await
     );
     let all = json_body(send(&app, stop(json!("all"), true, &state["revision"])).await).await;
     assert_eq!(all["all"], true);

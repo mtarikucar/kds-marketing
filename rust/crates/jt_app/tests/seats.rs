@@ -201,12 +201,12 @@ fn every_tool_belongs_to_a_module_or_is_shared_or_the_workspaces_own() {
         vec!["materials"]
     );
     assert!(
-        seats::tools_of_module("materials").contains(&"jeeta.studio.material_production_complete")
+        seats::tools_of_module("materials").contains(&"jeeta_studio_material_production_complete")
     );
-    assert!(seats::lists(&["materials".into()], "jeeta.agent.seat"));
+    assert!(seats::lists(&["materials".into()], "jeeta_agent_seat"));
     assert!(!seats::lists(
         &["materials".into()],
-        "jeeta.ads.campaign_propose"
+        "jeeta_ads_campaign_propose"
     ));
 }
 
@@ -296,7 +296,7 @@ async fn a_seated_agent_reads_its_modules_contract_and_sees_their_work_only() {
         .await
         .unwrap();
     assert!(text.contains("Modül finder"), "{text}");
-    assert!(text.contains("jeeta.agent.seat"), "{text}");
+    assert!(text.contains("jeeta_agent_seat"), "{text}");
 
     // Taken out, A is seated nowhere again.
     wire(&w, holder, "finder", false, false).await;

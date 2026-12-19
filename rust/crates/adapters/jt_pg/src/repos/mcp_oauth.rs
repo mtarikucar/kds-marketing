@@ -1,5 +1,6 @@
 //! `mcp_oauth_*` (`0064_mcp_oauth`): the MCP endpoint's OAuth grants, codes and tokens of a
-//! workspace, plus the platform-wide pending requests and lookups by hash.
+//! workspace, plus the platform-wide pending requests and lookups by hash, and the dynamically
+//! registered clients (`0076_mcp_oauth_clients`).
 //!
 //! Every statement that deletes is part of the bound the port describes (`McpOAuthRepo`): rows
 //! are removed in the transactions that make or end them, never by a sweeper.
@@ -9,9 +10,9 @@ use std::collections::BTreeSet;
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::mcp_oauth::{
-    MAX_LIVE_ACCESS, MAX_LIVE_REFRESH, MAX_RETIRED_REFRESH, McpOAuthRepo, OAuthCodeId,
-    OAuthCodeRow, OAuthGrantId, OAuthGrantRow, OAuthRequestId, OAuthRequestRow, OAuthTokenId,
-    OAuthTokenKind, OAuthTokenRow,
+    MAX_LIVE_ACCESS, MAX_LIVE_REFRESH, MAX_RETIRED_REFRESH, McpOAuthRepo, OAuthClientRow,
+    OAuthCodeId, OAuthCodeRow, OAuthGrantId, OAuthGrantRow, OAuthRequestId, OAuthRequestRow,
+    OAuthTokenId, OAuthTokenKind, OAuthTokenRow,
 };
 use jt_tenancy::{ApiKeyId, Permission, UserId, WorkspaceId};
 use time::OffsetDateTime;
@@ -287,6 +288,106 @@ pub(crate) async fn requests_purge(
     .execute(tx.conn())
     .await
     .map_err(|e| map_sqlx(e, "purge OAuth requests"))?;
+    Ok(done.rows_affected())
+}
+
+#[derive(sqlx::FromRow)]
+struct ClientRecord {
+    client_id: String,
+    client_name: String,
+    redirect_uris: Vec<String>,
+    created_at: OffsetDateTime,
+    last_used_at: Option<OffsetDateTime>,
+}
+
+impl From<ClientRecord> for OAuthClientRow {
+    fn from(r: ClientRecord) -> Self {
+        OAuthClientRow {
+            client_id: r.client_id,
+            client_name: r.client_name,
+            redirect_uris: r.redirect_uris,
+            created_at: r.created_at,
+            last_used_at: r.last_used_at,
+        }
+    }
+}
+
+/// Stores a registered client; a taken `client_id` is `CONFLICT`.
+pub(crate) async fn client_insert(
+    tx: &mut PlatformTx<'_>,
+    row: OAuthClientRow,
+) -> Result<(), AppError> {
+    let done = sqlx::query(
+        // archtest: platform-wide
+        "insert into mcp_oauth_clients (client_id, client_name, redirect_uris, created_at, \
+         last_used_at) values ($1, $2, $3, $4, $5) on conflict do nothing",
+    )
+    .bind(&row.client_id)
+    .bind(&row.client_name)
+    .bind(&row.redirect_uris)
+    .bind(row.created_at)
+    .bind(row.last_used_at)
+    .execute(tx.conn())
+    .await
+    .map_err(|e| map_sqlx(e, "insert OAuth client"))?;
+    if done.rows_affected() == 0 {
+        return Err(AppError::conflict("OAuth client is already registered"));
+    }
+    Ok(())
+}
+
+/// The registered client with this id.
+pub(crate) async fn client_find(
+    tx: &mut PlatformTx<'_>,
+    client_id: &str,
+) -> Result<Option<OAuthClientRow>, AppError> {
+    let record: Option<ClientRecord> = sqlx::query_as(
+        // archtest: platform-wide
+        "select client_id, client_name, redirect_uris, created_at, last_used_at \
+         from mcp_oauth_clients where client_id = $1",
+    )
+    .bind(client_id)
+    .fetch_optional(tx.conn())
+    .await
+    .map_err(|e| map_sqlx(e, "read OAuth client"))?;
+    Ok(record.map(Into::into))
+}
+
+/// Records that an authorization request named the client at `now`.
+pub(crate) async fn client_touch(
+    tx: &mut PlatformTx<'_>,
+    client_id: &str,
+    now: OffsetDateTime,
+) -> Result<(), AppError> {
+    sqlx::query(
+        // archtest: platform-wide
+        "update mcp_oauth_clients set last_used_at = $2 where client_id = $1",
+    )
+    .bind(client_id)
+    .bind(now)
+    .execute(tx.conn())
+    .await
+    .map_err(|e| map_sqlx(e, "touch OAuth client"))?;
+    Ok(())
+}
+
+/// Deletes the clients never used that registered before `unused_before`, and those last used
+/// before `idle_before`.
+pub(crate) async fn clients_purge(
+    tx: &mut PlatformTx<'_>,
+    unused_before: OffsetDateTime,
+    idle_before: OffsetDateTime,
+) -> Result<u64, AppError> {
+    let done = sqlx::query(
+        // archtest: platform-wide
+        "delete from mcp_oauth_clients where (last_used_at is null and created_at < $1) \
+         or last_used_at < $2",
+    )
+    .bind(unused_before)
+    .bind(idle_before)
+    .execute(tx.conn())
+    .await
+    .map_err(|e| map_sqlx(e, "purge OAuth clients"))?;
     Ok(done.rows_affected())
 }
 

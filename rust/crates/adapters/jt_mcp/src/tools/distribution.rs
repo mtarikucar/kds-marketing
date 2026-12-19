@@ -1,4 +1,4 @@
-//! `jeeta.distribution.*`: lead distribution (spec `2026-10-30-leads-pool-outreach-design.md`
+//! `jeeta_distribution_*`: lead distribution (spec `2026-10-30-leads-pool-outreach-design.md`
 //! §3.9, §7.1): who owns a new journey. Ordered rules, then the default rule (unless the mode is
 //! manual), pick among the eligible members; every decision is in the assignment log, and no open
 //! journey is ever ownerless without one.
@@ -40,7 +40,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           {kind: all_eligible}, method round_robin | least_loaded, sla_minutes \
                           (5 to 10080 working minutes of the owner) }; and optionally mode auto | \
                           manual and max_reassignments (0 to 10). Needs inbox.manage. Answers as \
-                          jeeta.distribution.get. [risk: WRITE]",
+                          jeeta_distribution_get. [risk: WRITE]",
             permissions: &[Permission::InboxManage],
             schema: rules_schema,
             run: rules_set,

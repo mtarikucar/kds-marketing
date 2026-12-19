@@ -7,8 +7,8 @@
 //! of the MCP endpoint, `PUT /mcp/upload/<token>` ([`UPLOAD_ROUTE`]), with a ready-to-run `curl`
 //! line. Its own shell sends the file there as the request's whole body; no `Authorization`
 //! header: the unguessable token is the capability. The answer is the stored file exactly as
-//! `jeeta.studio.file_upload` answers it ([`upload_link_put`]), and the agent goes on with
-//! `jeeta.studio.material_add`.
+//! `jeeta_studio_file_upload` answers it ([`upload_link_put`]), and the agent goes on with
+//! `jeeta_studio_material_add`.
 //!
 //! **One upload, as `file_upload`'s.** The body goes through `studio.file_upload`'s own path
 //! (`files::store_upload`): its type's rules (`files::upload_rules`), checked by its bytes against
@@ -99,7 +99,7 @@ pub struct UploadLinkOut {
 /// resolves, alike.
 pub fn gone() -> AppError {
     AppError::not_found(
-        "no such upload link (unknown, used or expired): ask jeeta.studio.file_upload_link for a \
+        "no such upload link (unknown, used or expired): ask jeeta_studio_file_upload_link for a \
          new one",
     )
 }

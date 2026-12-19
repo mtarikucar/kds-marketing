@@ -4,7 +4,8 @@
 //! `Authorization: Bearer <credential>`. A bearer starting with the access-token prefix
 //! (`jt_oat_`), when the deployment has an authorization server ([`crate::McpState::with_oauth`]),
 //! is resolved by `mcp_oauth::authenticate_access`, which needs the token's grant to fit the
-//! resource the request names; every other bearer is resolved by `api_keys::authenticate`
+//! resource the request names (each MCP address, a module's own included, is a resource; a grant
+//! fits its own address and the addresses within it, `mcp_oauth::Target::holds`); every other bearer is resolved by `api_keys::authenticate`
 //! exactly as before OAuth (`invalid api key` when it is not a usable key). Both resolve to the same
 //! [`AgentPrincipal`] (an access token through the API key row backing its grant), so every tool,
 //! gate, ledger entry and session binding behaves alike. On a workspace's own endpoint an API key
@@ -126,13 +127,13 @@ fn challenge(state: &McpState, path: &str, presented: bool, err: AppError) -> Re
     let mut resp = http_error(err);
     if unauthenticated && let Some(server) = state.oauth() {
         // Named from a valid resource only, never from the raw path (which may hold a `"`): a path
-        // that is not one falls back to the plain endpoint's document.
-        let resource_path = if server.resource_at(path).is_some() {
-            mcp_oauth::split_module(path).0
-        } else {
-            mcp_oauth::MCP_RESOURCE_PATH
+        // that is not one falls back to the plain endpoint's document. A module's own address is
+        // a resource of its own: its challenge names its own metadata, whose `resource` is that
+        // very address (RFC 9728 §3.3: the client checks the two match).
+        let metadata = match mcp_oauth::Target::at(path) {
+            Some(target) => server.resource_metadata_url(&target.path()),
+            None => server.resource_metadata_url(mcp_oauth::MCP_RESOURCE_PATH),
         };
-        let metadata = server.resource_metadata_url(resource_path);
         let mut value = format!("Bearer resource_metadata=\"{metadata}\"");
         if presented {
             value.push_str(", error=\"invalid_token\"");

@@ -1,5 +1,5 @@
 //! The design tools over MCP, end to end through Postgres and the database's own gate: an agent
-//! with `design.work` keeps a part it built (`jeeta.design.version_save`, `file_upload`), checks
+//! with `design.work` keeps a part it built (`jeeta_design_version_save`, `file_upload`), checks
 //! it again when the workshop changed (`recheck`) and sends it to the workshop (`send`), which
 //! Jeeta refuses while a check is open. The module is a workspace's to install.
 
@@ -187,19 +187,19 @@ fn err(result: &CallToolResult) -> Value {
 fn design_tools_are_exact_strict_and_scoped_to_design_work() {
     let tools: Vec<_> = jt_mcp::registry()
         .into_iter()
-        .filter(|t| t.name.starts_with("jeeta.design."))
+        .filter(|t| t.name.starts_with("jeeta_design_"))
         .collect();
     let mut names: Vec<_> = tools.iter().map(|t| t.name).collect();
     names.sort();
     assert_eq!(
         names,
         vec![
-            "jeeta.design.file_upload",
-            "jeeta.design.get",
-            "jeeta.design.list",
-            "jeeta.design.recheck",
-            "jeeta.design.send",
-            "jeeta.design.version_save",
+            "jeeta_design_file_upload",
+            "jeeta_design_get",
+            "jeeta_design_list",
+            "jeeta_design_recheck",
+            "jeeta_design_send",
+            "jeeta_design_version_save",
         ]
     );
     let required = |name: &str| -> Vec<String> {
@@ -220,21 +220,21 @@ fn design_tools_are_exact_strict_and_scoped_to_design_work() {
             t.name
         );
     }
-    assert!(required("jeeta.design.list").is_empty());
-    assert_eq!(required("jeeta.design.get"), ["key"]);
+    assert!(required("jeeta_design_list").is_empty());
+    assert_eq!(required("jeeta_design_get"), ["key"]);
     assert_eq!(
-        required("jeeta.design.version_save"),
+        required("jeeta_design_version_save"),
         ["key", "name", "process", "record"]
     );
     assert_eq!(
-        required("jeeta.design.recheck"),
+        required("jeeta_design_recheck"),
         ["dimension_checks", "key", "workshop_check"]
     );
     assert_eq!(
-        required("jeeta.design.file_upload"),
+        required("jeeta_design_file_upload"),
         ["content_base64", "filename", "key", "role", "version"]
     );
-    assert_eq!(required("jeeta.design.send"), ["key", "quantity"]);
+    assert_eq!(required("jeeta_design_send"), ["key", "quantity"]);
     // A file's bytes are read by the panel only: the agent wrote them.
     let file = jt_app::catalog::find("design.file").unwrap();
     assert!(file.panel_only && file.mcp_tool.is_none());
@@ -263,10 +263,10 @@ async fn an_agent_keeps_a_part_checks_it_again_and_sends_it_to_the_workshop() {
 
     // The module is a workspace's to install: until then every tool refuses, by its name.
     for (tool, args) in [
-        ("jeeta.design.list", json!({})),
-        ("jeeta.design.get", json!({"key": "uzun-ray"})),
+        ("jeeta_design_list", json!({})),
+        ("jeeta_design_get", json!({"key": "uzun-ray"})),
         (
-            "jeeta.design.send",
+            "jeeta_design_send",
             json!({"key": "uzun-ray", "quantity": 4}),
         ),
     ] {
@@ -277,7 +277,7 @@ async fn an_agent_keeps_a_part_checks_it_again_and_sends_it_to_the_workshop() {
     // The design key cannot install it; a key that manages the workspace's modules can.
     let refused = err(&call(
         &client,
-        "jeeta.modules.install",
+        "jeeta_modules_install",
         json!({"module_id": "design"}),
     )
     .await);
@@ -285,7 +285,7 @@ async fn an_agent_keeps_a_part_checks_it_again_and_sends_it_to_the_workshop() {
     let owner = w.connect(&w.key(&[]).await, "owner-agent").await;
     let listed = ok(&call(
         &owner,
-        "jeeta.modules.install",
+        "jeeta_modules_install",
         json!({"module_id": "design"}),
     )
     .await);
@@ -298,14 +298,14 @@ async fn an_agent_keeps_a_part_checks_it_again_and_sends_it_to_the_workshop() {
         "{listed}"
     );
     assert_eq!(
-        ok(&call(&client, "jeeta.design.list", json!({})).await),
+        ok(&call(&client, "jeeta_design_list", json!({})).await),
         json!({"items": []})
     );
 
     // The part does not fit the workshop's laser: it is kept, with what keeps it from there.
     let saved = ok(&call(
         &client,
-        "jeeta.design.version_save",
+        "jeeta_design_version_save",
         json!({
             "key": "uzun-ray",
             "name": "Uzun ray",
@@ -347,7 +347,7 @@ async fn an_agent_keeps_a_part_checks_it_again_and_sends_it_to_the_workshop() {
     // Sending is refused, with the open item, and nothing is written.
     let refused = err(&call(
         &client,
-        "jeeta.design.send",
+        "jeeta_design_send",
         json!({"key": "uzun-ray", "quantity": 4, "manual_checks_confirmed_by": "Ayşe Usta"}),
     )
     .await);
@@ -365,12 +365,12 @@ async fn an_agent_keeps_a_part_checks_it_again_and_sends_it_to_the_workshop() {
         json!({"key": "uzun-ray", "version": 1, "role": "glb", "filename": "uzun-ray.glb",
                "content_base64": STANDARD.encode(bytes)})
     };
-    let refused = err(&call(&client, "jeeta.design.file_upload", upload(b"not a model")).await);
+    let refused = err(&call(&client, "jeeta_design_file_upload", upload(b"not a model")).await);
     assert_eq!(refused["code"], "VALIDATION");
-    let first = ok(&call(&client, "jeeta.design.file_upload", upload(glb)).await);
+    let first = ok(&call(&client, "jeeta_design_file_upload", upload(glb)).await);
     assert_eq!(first["mime"], "model/gltf-binary");
-    let second = ok(&call(&client, "jeeta.design.file_upload", upload(glb)).await);
-    let read = ok(&call(&client, "jeeta.design.get", json!({"key": "uzun-ray"})).await);
+    let second = ok(&call(&client, "jeeta_design_file_upload", upload(glb)).await);
+    let read = ok(&call(&client, "jeeta_design_get", json!({"key": "uzun-ray"})).await);
     let files = read["version"]["files"].as_array().unwrap();
     assert_eq!(files.len(), 1);
     assert_eq!(files[0]["id"], second["id"]);
@@ -383,7 +383,7 @@ async fn an_agent_keeps_a_part_checks_it_again_and_sends_it_to_the_workshop() {
     passing["items"][0]["limit"] = json!("4000 × 2000 mm");
     let rechecked = ok(&call(
         &client,
-        "jeeta.design.recheck",
+        "jeeta_design_recheck",
         json!({"key": "uzun-ray", "dimension_checks": dimensions(), "workshop_check": passing}),
     )
     .await);
@@ -403,7 +403,7 @@ async fn an_agent_keeps_a_part_checks_it_again_and_sends_it_to_the_workshop() {
     // Now it goes, as the agent's act, once.
     let sent = ok(&call(
         &client,
-        "jeeta.design.send",
+        "jeeta_design_send",
         json!({"key": "uzun-ray", "quantity": 4, "due_date": "2026-12-20"}),
     )
     .await);
@@ -416,15 +416,15 @@ async fn an_agent_keeps_a_part_checks_it_again_and_sends_it_to_the_workshop() {
     assert_eq!(order["sent_by"], json!(agent));
     for (tool, args) in [
         (
-            "jeeta.design.send",
+            "jeeta_design_send",
             json!({"key": "uzun-ray", "quantity": 4}),
         ),
         (
-            "jeeta.design.recheck",
+            "jeeta_design_recheck",
             json!({"key": "uzun-ray", "dimension_checks": dimensions(),
                    "workshop_check": workshop("passed")}),
         ),
-        ("jeeta.design.file_upload", upload(glb)),
+        ("jeeta_design_file_upload", upload(glb)),
     ] {
         let refused = err(&call(&client, tool, args).await);
         assert_eq!(refused["code"], "CONFLICT", "{tool}");
@@ -450,10 +450,10 @@ async fn an_agent_keeps_a_part_checks_it_again_and_sends_it_to_the_workshop() {
         .connect(&w.key(&["workspace.read"]).await, "blind-agent")
         .await;
     for (tool, args) in [
-        ("jeeta.design.list", json!({})),
-        ("jeeta.design.get", json!({"key": "uzun-ray"})),
+        ("jeeta_design_list", json!({})),
+        ("jeeta_design_get", json!({"key": "uzun-ray"})),
         (
-            "jeeta.design.send",
+            "jeeta_design_send",
             json!({"key": "uzun-ray", "quantity": 1}),
         ),
     ] {
@@ -465,9 +465,9 @@ async fn an_agent_keeps_a_part_checks_it_again_and_sends_it_to_the_workshop() {
             "{tool}"
         );
     }
-    let refused = err(&call(&client, "jeeta.design.list", json!({"all": true})).await);
+    let refused = err(&call(&client, "jeeta_design_list", json!({"all": true})).await);
     assert_eq!(refused["code"], "VALIDATION");
-    let list = ok(&call(&client, "jeeta.design.list", json!({})).await);
+    let list = ok(&call(&client, "jeeta_design_list", json!({})).await);
     assert_eq!(list["items"].as_array().unwrap().len(), 1);
     assert_eq!(list["items"][0]["key"], "uzun-ray");
     assert_eq!(list["items"][0]["status"], "sent");

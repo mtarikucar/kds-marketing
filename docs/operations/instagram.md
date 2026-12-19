@@ -147,7 +147,7 @@ same read, a file row the release before recorded for such a page and gave up on
 
 ### Sending files (Instagram and Messenger)
 
-A person in the panel and an agent (`jeeta.inbox.reply`, `jeeta.inbox.send` with
+A person in the panel and an agent (`jeeta_inbox_reply`, `jeeta_inbox_send` with
 `files [{file_id} or {material_id}]`) send one file per message, any studio upload of the
 workspace (whoever may reply may send the workspace's uploads, as `image {file_id}` always could)
 or a library material that may be shared, of a kind the channel takes by its bytes (nothing is

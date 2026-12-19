@@ -53,7 +53,7 @@ pub fn schema(name: &str) -> Value {
         "own_post_image" => (
             json!({"capability_id":uuid,
                    "post_id":{"type":"string","minLength":1,"maxLength":128,
-                       "description":"A post_id of jeeta.social.own_posts."},
+                       "description":"A post_id of jeeta_social_own_posts."},
                    "index":{"type":"integer","minimum":0,"maximum":19,
                        "description":"A carousel's item, from 0; 0 when left out."}}),
             vec!["capability_id", "post_id"],

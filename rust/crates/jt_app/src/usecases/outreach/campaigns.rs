@@ -38,7 +38,7 @@ use crate::usecases::{Deps, invalid, keyset_cursor};
 /// The prefix that keeps a campaign creation's request keys apart from every other operation's.
 pub const REQUEST_KEY_PREFIX: &str = "outreach.campaigns_save:";
 
-/// `jeeta.outreach.campaigns_save`'s input: a new draft (no `campaign_id`), or the next revision
+/// `jeeta_outreach_campaigns_save`'s input: a new draft (no `campaign_id`), or the next revision
 /// of a draft or paused campaign (`campaign_id` and the `expected_revision` it was read at).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -190,7 +190,7 @@ async fn enroll_started(
     Ok(out)
 }
 
-/// `jeeta.outreach.campaigns_save`: creates a draft (revision 1) under the approved strategy in
+/// `jeeta_outreach_campaigns_save`: creates a draft (revision 1) under the approved strategy in
 /// force, or writes the next revision of a draft or paused campaign, voiding its approval and
 /// its snapshots. The definition is checked (`validate_definition`), its templates must exist and
 /// not be archived, and the sender must be a mailbox.
@@ -325,7 +325,7 @@ async fn saved(r: &mut dyn TenantRepos, ctx: &Ctx, c: &CampaignRow) -> Result<()
     .await
 }
 
-/// `jeeta.outreach.campaigns_get`.
+/// `jeeta_outreach_campaigns_get`.
 pub async fn campaigns_get(
     deps: &Deps,
     ctx: &Ctx,
@@ -341,7 +341,7 @@ pub async fn campaigns_get(
     campaign_out(r.as_mut(), row).await
 }
 
-/// `jeeta.outreach.campaigns_list`'s input: a page, newest first.
+/// `jeeta_outreach_campaigns_list`'s input: a page, newest first.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CampaignListInput {
@@ -370,7 +370,7 @@ pub struct CampaignListOut {
     pub next: Option<CampaignNext>,
 }
 
-/// `jeeta.outreach.campaigns_list`.
+/// `jeeta_outreach_campaigns_list`.
 pub async fn campaigns_list(
     deps: &Deps,
     ctx: &Ctx,
@@ -405,7 +405,7 @@ pub async fn campaigns_list(
     })
 }
 
-/// `jeeta.outreach.campaigns_launch`'s input: the revision the caller read and launches.
+/// `jeeta_outreach_campaigns_launch`'s input: the revision the caller read and launches.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LaunchInput {
@@ -494,7 +494,7 @@ async fn go(
     Ok(approved_now)
 }
 
-/// `jeeta.outreach.campaigns_launch`: launches a draft at the revision the caller read (see the
+/// `jeeta_outreach_campaigns_launch`: launches a draft at the revision the caller read (see the
 /// module docs). `scheduled` when its start is ahead, `running` from now, `awaiting_approval`
 /// when a person's approval is required and the caller cannot give it.
 pub async fn campaigns_launch(
@@ -558,14 +558,14 @@ async fn approved_entry(
     .await
 }
 
-/// `jeeta.outreach.campaigns_approve`'s input: the revision the person read and approves.
+/// `jeeta_outreach_campaigns_approve`'s input: the revision the person read and approves.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApproveInput {
     pub expected_revision: u32,
 }
 
-/// `jeeta.outreach.campaigns_approve`: a person with `outreach.manage` approves the revision they
+/// `jeeta_outreach_campaigns_approve`: a person with `outreach.manage` approves the revision they
 /// read (`human_required` for anyone else, `stale_revision` for another revision). An approval
 /// that starts the campaign passes the launch fences first; one while paused keeps it paused.
 pub async fn campaigns_approve(
@@ -633,7 +633,7 @@ pub async fn campaigns_approve(
     Ok(out)
 }
 
-/// What `jeeta.outreach.campaigns_control` does.
+/// What `jeeta_outreach_campaigns_control` does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ControlAction {
@@ -642,14 +642,14 @@ pub enum ControlAction {
     Cancel,
 }
 
-/// `jeeta.outreach.campaigns_control`'s input.
+/// `jeeta_outreach_campaigns_control`'s input.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ControlInput {
     pub action: ControlAction,
 }
 
-/// `jeeta.outreach.campaigns_control`: pause (a scheduled or running campaign), resume (a paused
+/// `jeeta_outreach_campaigns_control`: pause (a scheduled or running campaign), resume (a paused
 /// one, through the launch fences and the approval rule at its current revision) or cancel (any
 /// campaign not completed or canceled; `outreach.manage`; every active enrollment stops with
 /// `campaign_canceled`).

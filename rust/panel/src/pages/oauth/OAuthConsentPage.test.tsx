@@ -19,7 +19,7 @@ const PATH = `/api/oauth/requests/${HANDLE}`;
 const OTHER_WS = '0190a000-0000-7000-8000-0000000000ff';
 
 const view = (over: Partial<ConsentView> = {}): ConsentView => ({
-  client: { id: 'https://claude.ai/oauth/claude-code-client-metadata', name: 'Claude', host: 'claude.ai' },
+  client: { id: 'https://claude.ai/oauth/claude-code-client-metadata', name: 'Claude', host: 'claude.ai', verified: true },
   redirect_host: 'claude.ai',
   resource: 'https://panel.test/mcp',
   locked_slug: null,
@@ -81,7 +81,7 @@ describe('the OAuth consent page', () => {
     mockFetch({
       'GET /api/auth/me': me,
       [`GET ${PATH}`]: view({
-        client: { id: 'https://chatgpt.com/oauth/codex/client.json', name: 'Codex', host: 'chatgpt.com' },
+        client: { id: 'https://chatgpt.com/oauth/codex/client.json', name: 'Codex', host: 'chatgpt.com', verified: true },
         redirect_host: '127.0.0.1',
       }),
     });
@@ -94,7 +94,7 @@ describe('the OAuth consent page', () => {
     mockFetch({
       'GET /api/auth/me': me,
       [`GET ${PATH}`]: view({
-        client: { id: 'https://evil.example/claude.json', name: 'Claude', host: 'evil.example' },
+        client: { id: 'https://evil.example/claude.json', name: 'Claude', host: 'evil.example', verified: true },
         redirect_host: 'evil.example',
       }),
     });
@@ -103,6 +103,23 @@ describe('the OAuth consent page', () => {
     const identity = screen.getByRole('region', { name: c.verifiedHost });
     expect(within(identity).getByText('evil.example')).toBeInTheDocument();
     expect(within(identity).queryByText('claude.ai')).not.toBeInTheDocument();
+  });
+
+  it('shows a client that registered itself as unverified, by the host it goes back to', async () => {
+    mockFetch({
+      'GET /api/auth/me': me,
+      [`GET ${PATH}`]: view({
+        client: { id: 'jt_dcr_abc', name: 'Claude', host: 'ide.example', verified: false },
+        redirect_host: 'ide.example',
+      }),
+    });
+    renderAt(`/oauth/consent?request=${HANDLE}`);
+    expect(await screen.findByRole('heading', { level: 1, name: fill(c.title, { client: 'Claude' }) })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: c.verifiedHost })).not.toBeInTheDocument();
+    const identity = screen.getByRole('region', { name: c.unverifiedClient });
+    expect(within(identity).getByTestId('client-host')).toHaveTextContent('ide.example');
+    expect(within(identity).getByText(fill(c.unverifiedHelp, { host: 'ide.example' }))).toBeInTheDocument();
+    expect(within(identity).getByText('jt_dcr_abc')).toBeInTheDocument();
   });
 
   it('refuses with the consent token and follows the answer back to the client', async () => {

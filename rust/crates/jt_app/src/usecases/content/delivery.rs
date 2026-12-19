@@ -209,9 +209,9 @@ async fn held_versions(
                         available
                     ));
                     finding["hint"] = json!(concat!(
-                        "render it from the area's own materials (jeeta.studio.post_render with ",
+                        "render it from the area's own materials (jeeta_studio_post_render with ",
                         "project_id), or add the missing sources to the area first ",
-                        "(jeeta.studio.project_materials {project_id, expected_revision, add: [ids]})"
+                        "(jeeta_studio_project_materials {project_id, expected_revision, add: [ids]})"
                     ));
                 }
                 findings.push(finding);
@@ -350,7 +350,7 @@ pub async fn area_deliver(d: &Deps, ctx: &Ctx, i: DeliverInput) -> Result<AreaOu
         if v.hypothesis_id.is_none() && p.requested_by.is_none() {
             return Err(invalid(
                 &format!("versions[{index}].hypothesis_id"),
-                "hypothesis_id is required: name a topic of the frame (jeeta.strategy.knowledge_get frame.topics)",
+                "hypothesis_id is required: name a topic of the frame (jeeta_strategy_knowledge_get frame.topics)",
             ));
         }
         assigned.push(v.hypothesis_id.is_none());

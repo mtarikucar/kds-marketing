@@ -50,7 +50,7 @@ use tower::ServiceExt as _;
 static GATED: UseCase = UseCase {
     id: "demo.gated",
     gate: GateMode::Gated,
-    mcp_tool: Some("jeeta.demo.gated"),
+    mcp_tool: Some("jeeta_demo_gated"),
     panel_route: None,
     panel_only: false,
     mcp_only: true,
@@ -65,10 +65,10 @@ fn run_gated<'a>(_deps: &'a Deps, _ctx: &'a Ctx, _args: Value) -> ToolFuture<'a>
 fn gated_spec() -> ToolSpec {
     let whoami = registry()
         .into_iter()
-        .find(|t| t.name == "jeeta.agent.whoami")
+        .find(|t| t.name == "jeeta_agent_whoami")
         .unwrap();
     ToolSpec {
-        name: "jeeta.demo.gated",
+        name: "jeeta_demo_gated",
         use_case: "demo.gated",
         description: "A gated demonstration tool used by the tests. [risk: READ]",
         run: run_gated,
@@ -391,12 +391,12 @@ async fn a_revoked_key_is_refused_on_its_next_request() {
     let key = w.key(w.a, &[]).await;
     let url = serve(w.state()).await;
     let client = connect(&url, &key.plaintext, "acme-agent").await;
-    ok(&call(&client, "jeeta.agent.whoami", json!({})).await);
+    ok(&call(&client, "jeeta_agent_whoami", json!({})).await);
 
     api_keys::revoke(&w.deps, &w.owner_ctx(w.a), key.id)
         .await
         .unwrap();
-    let params = CallToolRequestParams::new("jeeta.agent.whoami");
+    let params = CallToolRequestParams::new("jeeta_agent_whoami");
     let refused = client.call_tool(params).await.unwrap_err();
     let ServiceError::TransportSend(transport) = &refused else {
         panic!("expected a transport error, got {refused:?}");
@@ -639,7 +639,7 @@ async fn initialize_records_agent_connection_with_client_name() {
     assert_eq!(connected[0].payload["client_name"], "acme-agent");
 
     // The session's calls run through that connection.
-    let me = ok(&call(&client, "jeeta.agent.whoami", json!({})).await);
+    let me = ok(&call(&client, "jeeta_agent_whoami", json!({})).await);
     assert_eq!(
         me["actor"]["connection_id"],
         json!(connection.id.to_string())
@@ -672,7 +672,7 @@ async fn a_stateless_client_is_registered_on_its_first_call() {
     );
 
     for _ in 0..2 {
-        ok(&call(&client, "jeeta.workspace.info", json!({})).await);
+        ok(&call(&client, "jeeta_workspace_info", json!({})).await);
     }
     let listed = agents::list(&w.deps, &w.owner_ctx(w.a)).await.unwrap();
     assert_eq!(listed.len(), 1);
@@ -693,35 +693,35 @@ async fn tools_list_hides_tools_the_key_cannot_use() {
     let tools = client.list_all_tools().await.unwrap();
     let names: BTreeSet<String> = tools.iter().map(|t| t.name.to_string()).collect();
     let expected: BTreeSet<String> = [
-        "jeeta.agent.whoami",
-        "jeeta.agent.seat",
-        "jeeta.workspace.info",
-        "jeeta.modules.list",
-        "jeeta.team.list",
-        "jeeta.roles.list",
-        "jeeta.agents.list",
-        "jeeta.strategy.get",
-        "jeeta.strategy.knowledge_get",
-        "jeeta.strategy.list_versions",
-        "jeeta.strategy.consultation",
-        "jeeta.capability.list",
-        "jeeta.capability.get",
-        "jeeta.capability.verify",
-        "jeeta.capability.groups_list",
-        "jeeta.budget.items_list",
-        "jeeta.budget.spend_record",
-        "jeeta.budget.spend_list",
-        "jeeta.work.pending",
-        "jeeta.work.checkin",
-        "jeeta.connector.probe",
-        "jeeta.connector.health",
-        "jeeta.events.pending",
-        "jeeta.events.list",
-        "jeeta.demo.gated",
-        "jeeta.flow.graph",
-        "jeeta.flow.module_context",
-        "jeeta.flow.records",
-        "jeeta.flow.source_call",
+        "jeeta_agent_whoami",
+        "jeeta_agent_seat",
+        "jeeta_workspace_info",
+        "jeeta_modules_list",
+        "jeeta_team_list",
+        "jeeta_roles_list",
+        "jeeta_agents_list",
+        "jeeta_strategy_get",
+        "jeeta_strategy_knowledge_get",
+        "jeeta_strategy_list_versions",
+        "jeeta_strategy_consultation",
+        "jeeta_capability_list",
+        "jeeta_capability_get",
+        "jeeta_capability_verify",
+        "jeeta_capability_groups_list",
+        "jeeta_budget_items_list",
+        "jeeta_budget_spend_record",
+        "jeeta_budget_spend_list",
+        "jeeta_work_pending",
+        "jeeta_work_checkin",
+        "jeeta_connector_probe",
+        "jeeta_connector_health",
+        "jeeta_events_pending",
+        "jeeta_events_list",
+        "jeeta_demo_gated",
+        "jeeta_flow_graph",
+        "jeeta_flow_module_context",
+        "jeeta_flow_records",
+        "jeeta_flow_source_call",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -749,7 +749,7 @@ async fn tools_list_hides_tools_the_key_cannot_use() {
     let client = connect(&url, &reader.plaintext, "acme-agent").await;
     let refused = err(&call(
         &client,
-        "jeeta.team.invite",
+        "jeeta_team_invite",
         json!({ "email": "x@alpha.example", "role_key": "rep" }),
     )
     .await);
@@ -771,7 +771,7 @@ async fn call_team_list_returns_only_own_workspace_members() {
     let url = serve(w.state()).await;
     let client = connect(&url, &key.plaintext, "acme-agent").await;
 
-    let out = ok(&call(&client, "jeeta.team.list", json!({})).await);
+    let out = ok(&call(&client, "jeeta_team_list", json!({})).await);
     let members = out["members"].as_array().unwrap();
     let emails: BTreeSet<&str> = members
         .iter()
@@ -803,18 +803,18 @@ async fn call_writes_ledger_mcp_tool_call_entry() {
     let client = connect(&url, &key.plaintext, "acme-agent").await;
     let connection = agents::list(&w.deps, &w.owner_ctx(w.a)).await.unwrap()[0].id;
 
-    ok(&call(&client, "jeeta.team.list", json!({})).await);
+    ok(&call(&client, "jeeta_team_list", json!({})).await);
     let refused = err(&call(
         &client,
-        "jeeta.team.invite",
+        "jeeta_team_invite",
         json!({ "email": "not an email", "role_key": "rep" }),
     )
     .await);
     assert_eq!(refused["code"], "VALIDATION");
-    let unknown = err(&call(&client, "jeeta.nothing.here", json!({})).await);
+    let unknown = err(&call(&client, "jeeta_nothing_here", json!({})).await);
     assert_eq!(unknown["code"], "NOT_FOUND");
-    assert_eq!(unknown["details"], json!({ "tool": "jeeta.nothing.here" }));
-    let bad_args = err(&call(&client, "jeeta.team.remove", json!({ "membership_id": 7 })).await);
+    assert_eq!(unknown["details"], json!({ "tool": "jeeta_nothing_here" }));
+    let bad_args = err(&call(&client, "jeeta_team_remove", json!({ "membership_id": 7 })).await);
     assert_eq!(bad_args["code"], "VALIDATION");
 
     let calls = w.entries(w.a, "mcp.tool_call").await;
@@ -837,12 +837,12 @@ async fn call_writes_ledger_mcp_tool_call_entry() {
     };
     assert_eq!(
         payload(3),
-        json!({ "tool": "jeeta.team.list", "risk": "read", "ok": true })
+        json!({ "tool": "jeeta_team_list", "risk": "read", "ok": true })
     );
     assert_eq!(
         payload(2),
         json!({
-            "tool": "jeeta.team.invite",
+            "tool": "jeeta_team_invite",
             "risk": "write",
             "ok": false,
             "error_code": "VALIDATION",
@@ -851,7 +851,7 @@ async fn call_writes_ledger_mcp_tool_call_entry() {
     assert_eq!(
         payload(1),
         json!({
-            "tool": "jeeta.nothing.here",
+            "tool": "jeeta_nothing_here",
             "risk": null,
             "ok": false,
             "error_code": "NOT_FOUND",
@@ -871,7 +871,7 @@ async fn call_of_gated_tool_returns_strategy_required() {
     let url = serve(w.state().with_test_tool(gated_spec(), &GATED)).await;
     let client = connect(&url, &key.plaintext, "acme-agent").await;
 
-    let refused = err(&call(&client, "jeeta.demo.gated", json!({})).await);
+    let refused = err(&call(&client, "jeeta_demo_gated", json!({})).await);
     assert_eq!(refused["code"], "STRATEGY_REQUIRED");
     assert_eq!(refused["details"], json!({}));
     let calls = w.entries(w.a, "mcp.tool_call").await;
@@ -883,7 +883,7 @@ async fn call_of_gated_tool_returns_strategy_required() {
     let url = serve(approved).await;
     let client = connect(&url, &key.plaintext, "acme-agent").await;
     assert_eq!(
-        ok(&call(&client, "jeeta.demo.gated", json!({})).await),
+        ok(&call(&client, "jeeta_demo_gated", json!({})).await),
         json!({ "ran": true })
     );
 }
@@ -898,29 +898,29 @@ async fn call_on_pending_payment_workspace_returns_workspace_inactive() {
     let url = serve(approved).await;
     let client = connect(&url, &key.plaintext, "acme-agent").await;
 
-    let refused = err(&call(&client, "jeeta.demo.gated", json!({})).await);
+    let refused = err(&call(&client, "jeeta_demo_gated", json!({})).await);
     assert_eq!(refused["code"], "WORKSPACE_INACTIVE");
     assert_eq!(refused["details"], json!({ "status": "pending_payment" }));
 
     // Status-exempt tools keep working while the workspace awaits payment, the strategy and the
     // pending work among them; every other tool, exempt from the strategy gate or not, meets
     // the status check.
-    let info = ok(&call(&client, "jeeta.workspace.info", json!({})).await);
+    let info = ok(&call(&client, "jeeta_workspace_info", json!({})).await);
     assert_eq!(info["status"], "pending_payment");
     for tool in [
-        "jeeta.strategy.get",
-        "jeeta.work.pending",
-        "jeeta.work.checkin",
+        "jeeta_strategy_get",
+        "jeeta_work_pending",
+        "jeeta_work_checkin",
     ] {
         ok(&call(&client, tool, json!({})).await);
     }
     for tool in [
-        "jeeta.team.list",
-        "jeeta.api_keys.list",
-        "jeeta.ledger.list",
-        "jeeta.capability.list",
-        "jeeta.capability.groups_list",
-        "jeeta.budget.items_list",
+        "jeeta_team_list",
+        "jeeta_api_keys_list",
+        "jeeta_ledger_list",
+        "jeeta_capability_list",
+        "jeeta_capability_groups_list",
+        "jeeta_budget_items_list",
     ] {
         let refused = err(&call(&client, tool, json!({})).await);
         assert_eq!(refused["code"], "WORKSPACE_INACTIVE", "{tool}");
@@ -938,7 +938,7 @@ async fn gated_tool_passes_after_operator_activates_and_gate_stub_says_strategy_
         McpState::new(w.deps.clone(), Arc::new(Approved)).with_test_tool(gated_spec(), &GATED);
     let url = serve(approved).await;
     let client = connect(&url, &key.plaintext, "acme-agent").await;
-    let refused = err(&call(&client, "jeeta.demo.gated", json!({})).await);
+    let refused = err(&call(&client, "jeeta_demo_gated", json!({})).await);
     assert_eq!(refused["code"], "WORKSPACE_INACTIVE");
     assert_eq!(refused["details"], json!({ "status": "pending_payment" }));
 
@@ -982,14 +982,14 @@ async fn gated_tool_passes_after_operator_activates_and_gate_stub_says_strategy_
     // The same session's next call passes: the gate reads the status afresh, and the stub says
     // a strategy is approved.
     assert_eq!(
-        ok(&call(&client, "jeeta.demo.gated", json!({})).await),
+        ok(&call(&client, "jeeta_demo_gated", json!({})).await),
         json!({ "ran": true })
     );
 
     // Without an approved strategy, the now active workspace meets the strategy check instead.
     let url = serve(w.state().with_test_tool(gated_spec(), &GATED)).await;
     let no_strategy = connect(&url, &key.plaintext, "acme-agent").await;
-    let refused = err(&call(&no_strategy, "jeeta.demo.gated", json!({})).await);
+    let refused = err(&call(&no_strategy, "jeeta_demo_gated", json!({})).await);
     assert_eq!(refused["code"], "STRATEGY_REQUIRED");
 
     // Suspension closes the gate again, and the strategy and the pending work with it; the key
@@ -998,11 +998,11 @@ async fn gated_tool_passes_after_operator_activates_and_gate_stub_says_strategy_
         .await
         .unwrap();
     for tool in [
-        "jeeta.demo.gated",
-        "jeeta.strategy.get",
-        "jeeta.strategy.list_versions",
-        "jeeta.work.pending",
-        "jeeta.work.checkin",
+        "jeeta_demo_gated",
+        "jeeta_strategy_get",
+        "jeeta_strategy_list_versions",
+        "jeeta_work_pending",
+        "jeeta_work_checkin",
     ] {
         let refused = err(&call(&client, tool, json!({})).await);
         assert_eq!(refused["code"], "WORKSPACE_INACTIVE", "{tool}");
@@ -1012,7 +1012,7 @@ async fn gated_tool_passes_after_operator_activates_and_gate_stub_says_strategy_
             "{tool}"
         );
     }
-    let info = ok(&call(&client, "jeeta.workspace.info", json!({})).await);
+    let info = ok(&call(&client, "jeeta_workspace_info", json!({})).await);
     assert_eq!(info["status"], "suspended");
     assert_eq!(w.entries(w.a, "platform.workspace_status").await.len(), 3);
 }
@@ -1046,13 +1046,13 @@ fn strategy_sections() -> Vec<(&'static str, Value)> {
 
 /// The old consultation's writing tools, retired.
 const RETIRED_STRATEGY_TOOLS: &[&str] = &[
-    "jeeta.strategy.start_consultation",
-    "jeeta.strategy.record",
-    "jeeta.strategy.write_section",
-    "jeeta.strategy.set_hypotheses",
-    "jeeta.strategy.submit",
-    "jeeta.strategy.approve",
-    "jeeta.strategy.archive",
+    "jeeta_strategy_start_consultation",
+    "jeeta_strategy_record",
+    "jeeta_strategy_write_section",
+    "jeeta_strategy_set_hypotheses",
+    "jeeta_strategy_submit",
+    "jeeta_strategy_approve",
+    "jeeta_strategy_archive",
 ];
 
 #[tokio::test]
@@ -1063,9 +1063,9 @@ async fn gated_test_tool_passes_only_after_a_real_approval() {
     let client = connect(&url, &key.plaintext, "acme-agent").await;
 
     // No strategy yet: the real gate is closed.
-    let refused = err(&call(&client, "jeeta.demo.gated", json!({})).await);
+    let refused = err(&call(&client, "jeeta_demo_gated", json!({})).await);
     assert_eq!(refused["code"], "STRATEGY_REQUIRED");
-    let strategy = ok(&call(&client, "jeeta.strategy.get", json!({})).await);
+    let strategy = ok(&call(&client, "jeeta_strategy_get", json!({})).await);
     assert_eq!(
         strategy,
         json!({ "approved": null, "draft": null, "gaps": [], "knowledge": null })
@@ -1092,7 +1092,7 @@ async fn gated_test_tool_passes_only_after_a_real_approval() {
         .await
         .unwrap();
     let submitted = strategy::submit(&w.deps, &ctx).await.unwrap();
-    let refused = err(&call(&client, "jeeta.demo.gated", json!({})).await);
+    let refused = err(&call(&client, "jeeta_demo_gated", json!({})).await);
     assert_eq!(refused["code"], "STRATEGY_REQUIRED");
     let input = ApproveInput {
         version_id: submitted.id,
@@ -1100,26 +1100,26 @@ async fn gated_test_tool_passes_only_after_a_real_approval() {
     };
     let approved = strategy::approve(&w.deps, &ctx, input).await.unwrap();
     assert_eq!(
-        ok(&call(&client, "jeeta.demo.gated", json!({})).await),
+        ok(&call(&client, "jeeta_demo_gated", json!({})).await),
         json!({ "ran": true })
     );
     // Only this workspace's gate opened.
     let b_key = w.key(w.b, &[]).await;
     let b_client = connect(&url, &b_key.plaintext, "beta-agent").await;
-    let refused = err(&call(&b_client, "jeeta.demo.gated", json!({})).await);
+    let refused = err(&call(&b_client, "jeeta_demo_gated", json!({})).await);
     assert_eq!(refused["code"], "STRATEGY_REQUIRED");
 
     // The agent reads the version in force.
-    let strategy = ok(&call(&client, "jeeta.strategy.get", json!({})).await);
+    let strategy = ok(&call(&client, "jeeta_strategy_get", json!({})).await);
     let version_id = strategy["approved"]["id"].clone();
     assert_eq!(version_id, json!(approved.id));
 
     // The record: the versions and the log over MCP, and every strategy call ledgered.
-    let versions = ok(&call(&client, "jeeta.strategy.list_versions", json!({})).await);
+    let versions = ok(&call(&client, "jeeta_strategy_list_versions", json!({})).await);
     assert_eq!(versions["versions"][0]["status"], "approved");
     let log = ok(&call(
         &client,
-        "jeeta.strategy.consultation",
+        "jeeta_strategy_consultation",
         json!({ "version_id": version_id, "limit": 1 }),
     )
     .await);
@@ -1149,9 +1149,9 @@ async fn the_old_consultation_tools_are_gone() {
         .map(|t| t.name.to_string())
         .collect();
     for tool in [
-        "jeeta.strategy.get",
-        "jeeta.strategy.list_versions",
-        "jeeta.strategy.consultation",
+        "jeeta_strategy_get",
+        "jeeta_strategy_list_versions",
+        "jeeta_strategy_consultation",
     ] {
         assert!(names.contains(tool), "{tool}");
     }
@@ -1165,24 +1165,24 @@ async fn the_old_consultation_tools_are_gone() {
 /// The capability, group and budget tools a key needs more than `workspace.read` for, with the
 /// permission each needs.
 const CAPABILITY_MUTATIONS: &[(&str, &str)] = &[
-    ("jeeta.capability.declare", "capabilities.manage"),
-    ("jeeta.capability.update", "capabilities.manage"),
-    ("jeeta.capability.mark_unreachable", "capabilities.manage"),
-    ("jeeta.capability.set_policy", "capabilities.manage"),
-    ("jeeta.capability.retire", "capabilities.manage"),
-    ("jeeta.capability.link_budget", "capabilities.manage"),
-    ("jeeta.capability.unlink_budget", "capabilities.manage"),
-    ("jeeta.capability.groups_create", "capabilities.manage"),
-    ("jeeta.capability.groups_rename", "capabilities.manage"),
-    ("jeeta.capability.groups_delete", "capabilities.manage"),
-    ("jeeta.capability.groups_add_member", "capabilities.manage"),
+    ("jeeta_capability_declare", "capabilities.manage"),
+    ("jeeta_capability_update", "capabilities.manage"),
+    ("jeeta_capability_mark_unreachable", "capabilities.manage"),
+    ("jeeta_capability_set_policy", "capabilities.manage"),
+    ("jeeta_capability_retire", "capabilities.manage"),
+    ("jeeta_capability_link_budget", "capabilities.manage"),
+    ("jeeta_capability_unlink_budget", "capabilities.manage"),
+    ("jeeta_capability_groups_create", "capabilities.manage"),
+    ("jeeta_capability_groups_rename", "capabilities.manage"),
+    ("jeeta_capability_groups_delete", "capabilities.manage"),
+    ("jeeta_capability_groups_add_member", "capabilities.manage"),
     (
-        "jeeta.capability.groups_remove_member",
+        "jeeta_capability_groups_remove_member",
         "capabilities.manage",
     ),
-    ("jeeta.budget.items_create", "budget.manage"),
-    ("jeeta.budget.items_update", "budget.manage"),
-    ("jeeta.budget.items_retire", "budget.manage"),
+    ("jeeta_budget_items_create", "budget.manage"),
+    ("jeeta_budget_items_update", "budget.manage"),
+    ("jeeta_budget_items_retire", "budget.manage"),
 ];
 
 #[tokio::test]
@@ -1220,13 +1220,13 @@ async fn narrowed_key_cannot_see_capability_mutations() {
     }
     // Reading, and the agent's own report tools, stay visible to the reader.
     for tool in [
-        "jeeta.capability.list",
-        "jeeta.capability.get",
-        "jeeta.capability.verify",
-        "jeeta.capability.groups_list",
-        "jeeta.budget.items_list",
-        "jeeta.budget.spend_record",
-        "jeeta.budget.spend_list",
+        "jeeta_capability_list",
+        "jeeta_capability_get",
+        "jeeta_capability_verify",
+        "jeeta_capability_groups_list",
+        "jeeta_budget_items_list",
+        "jeeta_budget_spend_record",
+        "jeeta_budget_spend_list",
     ] {
         assert!(reading.contains(tool), "{tool}");
     }
@@ -1237,31 +1237,31 @@ async fn narrowed_key_cannot_see_capability_mutations() {
     let some_id = "0192f0c4-0000-7000-8000-000000000000";
     for (tool, permission) in CAPABILITY_MUTATIONS {
         let args = match *tool {
-            "jeeta.capability.declare" => json!({ "kind_key": "phone", "name": "Telefon" }),
-            "jeeta.capability.update" => json!({ "capability_id": some_id, "name": "Telefon" }),
-            "jeeta.capability.mark_unreachable" => {
+            "jeeta_capability_declare" => json!({ "kind_key": "phone", "name": "Telefon" }),
+            "jeeta_capability_update" => json!({ "capability_id": some_id, "name": "Telefon" }),
+            "jeeta_capability_mark_unreachable" => {
                 json!({ "capability_id": some_id, "reason": "kapalı" })
             }
-            "jeeta.capability.set_policy" => json!({ "capability_id": some_id, "policy": {} }),
-            "jeeta.capability.retire" => json!({ "capability_id": some_id, "confirm": true }),
-            "jeeta.capability.link_budget" | "jeeta.capability.unlink_budget" => {
+            "jeeta_capability_set_policy" => json!({ "capability_id": some_id, "policy": {} }),
+            "jeeta_capability_retire" => json!({ "capability_id": some_id, "confirm": true }),
+            "jeeta_capability_link_budget" | "jeeta_capability_unlink_budget" => {
                 json!({ "capability_id": some_id, "budget_item_id": some_id })
             }
-            "jeeta.capability.groups_create" => json!({ "name": "Marka A" }),
-            "jeeta.capability.groups_rename" => json!({ "group_id": some_id, "name": "B" }),
-            "jeeta.capability.groups_delete" => json!({ "group_id": some_id }),
-            "jeeta.capability.groups_add_member" | "jeeta.capability.groups_remove_member" => {
+            "jeeta_capability_groups_create" => json!({ "name": "Marka A" }),
+            "jeeta_capability_groups_rename" => json!({ "group_id": some_id, "name": "B" }),
+            "jeeta_capability_groups_delete" => json!({ "group_id": some_id }),
+            "jeeta_capability_groups_add_member" | "jeeta_capability_groups_remove_member" => {
                 json!({ "group_id": some_id, "capability_id": some_id })
             }
-            "jeeta.budget.items_create" => json!({
+            "jeeta_budget_items_create" => json!({
                 "name": "Nakit",
                 "kind": "cash",
                 "unit": { "kind": "currency", "value": "TRY" },
                 "cap": 1000,
                 "period": "total",
             }),
-            "jeeta.budget.items_update" => json!({ "budget_item_id": some_id, "cap": 1 }),
-            "jeeta.budget.items_retire" => {
+            "jeeta_budget_items_update" => json!({ "budget_item_id": some_id, "cap": 1 }),
+            "jeeta_budget_items_retire" => {
                 json!({ "budget_item_id": some_id, "confirm": true })
             }
             other => panic!("no arguments for {other}"),
@@ -1274,7 +1274,7 @@ async fn narrowed_key_cannot_see_capability_mutations() {
             "{tool}"
         );
     }
-    let listed = ok(&call(&client, "jeeta.capability.list", json!({})).await);
+    let listed = ok(&call(&client, "jeeta_capability_list", json!({})).await);
     assert_eq!(listed, json!({ "capabilities": [] }));
     assert!(w.entries(w.a, "capability.declare").await.is_empty());
 }
@@ -1290,7 +1290,7 @@ async fn declare_then_list_over_mcp() {
     // reach through a connector.
     let phone = ok(&call(
         &client,
-        "jeeta.capability.declare",
+        "jeeta_capability_declare",
         json!({ "kind_key": "phone", "name": "Saha telefonu", "description": "Android 14" }),
     )
     .await);
@@ -1299,7 +1299,7 @@ async fn declare_then_list_over_mcp() {
     let phone_id = phone["capability"]["id"].clone();
     let tool = ok(&call(
         &client,
-        "jeeta.capability.declare",
+        "jeeta_capability_declare",
         json!({
             "kind_key": "other",
             "key_detail": "airtable",
@@ -1312,7 +1312,7 @@ async fn declare_then_list_over_mcp() {
     assert_eq!(tool["capability"]["policy"]["daily_ops_cap"], 100);
     let mailbox = ok(&call(
         &client,
-        "jeeta.capability.declare",
+        "jeeta_capability_declare",
         json!({
             "kind_key": "mailbox",
             "name": "Destek kutusu",
@@ -1326,7 +1326,7 @@ async fn declare_then_list_over_mcp() {
     // Refusals: a key_detail on another kind, an unknown kind, a misspelt policy field.
     let refused = err(&call(
         &client,
-        "jeeta.capability.declare",
+        "jeeta_capability_declare",
         json!({ "kind_key": "phone", "key_detail": "x1", "name": "Telefon" }),
     )
     .await);
@@ -1334,14 +1334,14 @@ async fn declare_then_list_over_mcp() {
     assert_eq!(refused["details"], json!({ "field": "key_detail" }));
     let refused = err(&call(
         &client,
-        "jeeta.capability.declare",
+        "jeeta_capability_declare",
         json!({ "kind_key": "pager", "name": "Çağrı cihazı" }),
     )
     .await);
     assert_eq!(refused["details"], json!({ "field": "kind_key" }));
     let refused = err(&call(
         &client,
-        "jeeta.capability.declare",
+        "jeeta_capability_declare",
         json!({ "kind_key": "phone", "name": "T", "policy": { "requires_human_aproval": true } }),
     )
     .await);
@@ -1349,14 +1349,14 @@ async fn declare_then_list_over_mcp() {
     // A connector is verified by its probe, never by a claim.
     let refused = err(&call(
         &client,
-        "jeeta.capability.verify",
+        "jeeta_capability_verify",
         json!({ "capability_id": mailbox["capability"]["id"], "evidence": { "text": "logged in" } }),
     )
     .await);
     assert_eq!(refused["code"], "CONFLICT");
 
     // The list, whole and filtered.
-    let all = ok(&call(&client, "jeeta.capability.list", json!({})).await);
+    let all = ok(&call(&client, "jeeta_capability_list", json!({})).await);
     let names: Vec<&str> = all["capabilities"]
         .as_array()
         .unwrap()
@@ -1366,7 +1366,7 @@ async fn declare_then_list_over_mcp() {
     assert_eq!(names, ["Saha telefonu", "Airtable", "Destek kutusu"]);
     let devices = ok(&call(
         &client,
-        "jeeta.capability.list",
+        "jeeta_capability_list",
         json!({ "group": "device" }),
     )
     .await);
@@ -1374,16 +1374,16 @@ async fn declare_then_list_over_mcp() {
     assert_eq!(devices["capabilities"][0]["capability"]["id"], phone_id);
     let messaging = ok(&call(
         &client,
-        "jeeta.capability.list",
+        "jeeta_capability_list",
         json!({ "kind": "mailbox", "status": "declared" }),
     )
     .await);
     assert_eq!(messaging["capabilities"].as_array().unwrap().len(), 1);
-    let refused = err(&call(&client, "jeeta.capability.list", json!({ "kind": "pager" })).await);
+    let refused = err(&call(&client, "jeeta_capability_list", json!({ "kind": "pager" })).await);
     assert_eq!(refused["details"], json!({ "field": "kind" }));
     let got = ok(&call(
         &client,
-        "jeeta.capability.get",
+        "jeeta_capability_get",
         json!({ "capability_id": phone_id }),
     )
     .await);
@@ -1392,23 +1392,23 @@ async fn declare_then_list_over_mcp() {
     // A group, a cash item, a link and a spend, all over MCP.
     let group = ok(&call(
         &client,
-        "jeeta.capability.groups_create",
+        "jeeta_capability_groups_create",
         json!({ "name": "Saha", "purpose": "sahadaki cihazlar" }),
     )
     .await);
     let group_id = group["group"]["id"].clone();
     let group = ok(&call(
         &client,
-        "jeeta.capability.groups_add_member",
+        "jeeta_capability_groups_add_member",
         json!({ "group_id": group_id, "capability_id": phone_id }),
     )
     .await);
     assert_eq!(group["members"][0]["capability"]["id"], phone_id);
-    let groups = ok(&call(&client, "jeeta.capability.groups_list", json!({})).await);
+    let groups = ok(&call(&client, "jeeta_capability_groups_list", json!({})).await);
     assert_eq!(groups["groups"].as_array().unwrap().len(), 1);
     let item = ok(&call(
         &client,
-        "jeeta.budget.items_create",
+        "jeeta_budget_items_create",
         json!({
             "name": "Nakit",
             "kind": "cash",
@@ -1421,14 +1421,14 @@ async fn declare_then_list_over_mcp() {
     let item_id = item["item"]["id"].clone();
     let linked = ok(&call(
         &client,
-        "jeeta.capability.link_budget",
+        "jeeta_capability_link_budget",
         json!({ "capability_id": phone_id, "budget_item_id": item_id }),
     )
     .await);
     assert_eq!(linked["capability"]["budget_item_ids"], json!([item_id]));
     let spent = ok(&call(
         &client,
-        "jeeta.budget.spend_record",
+        "jeeta_budget_spend_record",
         json!({ "budget_item_id": item_id, "amount": 1_200, "reference": "kontör" }),
     )
     .await);
@@ -1436,25 +1436,25 @@ async fn declare_then_list_over_mcp() {
     assert_eq!(spent["spend"]["source"], json!({ "kind": "agent" }));
     let spend = ok(&call(
         &client,
-        "jeeta.budget.spend_list",
+        "jeeta_budget_spend_list",
         json!({ "budget_item_id": item_id }),
     )
     .await);
     assert_eq!(spend["spend"].as_array().unwrap().len(), 1);
-    let items = ok(&call(&client, "jeeta.budget.items_list", json!({})).await);
+    let items = ok(&call(&client, "jeeta_budget_items_list", json!({})).await);
     assert_eq!(items["items"][0]["spent_in_period"], 1_200);
 
     // Deleting the group is confirmed; the phone stays.
     let deleted = ok(&call(
         &client,
-        "jeeta.capability.groups_delete",
+        "jeeta_capability_groups_delete",
         json!({ "group_id": group_id }),
     )
     .await);
     assert_eq!(deleted, json!({ "group_id": group_id, "deleted": true }));
     let got = ok(&call(
         &client,
-        "jeeta.capability.get",
+        "jeeta_capability_get",
         json!({ "capability_id": phone_id }),
     )
     .await);
@@ -1496,7 +1496,7 @@ async fn call_ledger_list_returns_redacted_entries() {
 
     let out = ok(&call(
         &client,
-        "jeeta.ledger.list",
+        "jeeta_ledger_list",
         json!({ "action_prefix": "test.", "limit": 10 }),
     )
     .await);
@@ -1511,7 +1511,7 @@ async fn call_ledger_list_returns_redacted_entries() {
 
     let refused = err(&call(
         &client,
-        "jeeta.ledger.list",
+        "jeeta_ledger_list",
         json!({ "actor_kind": "robot" }),
     )
     .await);
@@ -1527,7 +1527,7 @@ async fn write_tools_act_in_the_keys_workspace() {
 
     let invite = ok(&call(
         &client,
-        "jeeta.team.invite",
+        "jeeta_team_invite",
         json!({ "email": "new@alpha.example", "role_key": "rep" }),
     )
     .await);
@@ -1536,7 +1536,7 @@ async fn write_tools_act_in_the_keys_workspace() {
 
     let role = ok(&call(
         &client,
-        "jeeta.roles.create",
+        "jeeta_roles_create",
         json!({ "key": "auditor", "name": "Auditor", "permissions": ["ledger.read"] }),
     )
     .await);
@@ -1544,7 +1544,7 @@ async fn write_tools_act_in_the_keys_workspace() {
     let role_id = role["id"].as_str().unwrap().to_owned();
     let updated = ok(&call(
         &client,
-        "jeeta.roles.update",
+        "jeeta_roles_update",
         json!({ "role_id": role_id, "permissions": ["ledger.read", "workspace.read"] }),
     )
     .await);
@@ -1552,14 +1552,14 @@ async fn write_tools_act_in_the_keys_workspace() {
         updated["permissions"],
         json!(["workspace.read", "ledger.read"])
     );
-    let deleted = ok(&call(&client, "jeeta.roles.delete", json!({ "role_id": role_id })).await);
+    let deleted = ok(&call(&client, "jeeta_roles_delete", json!({ "role_id": role_id })).await);
     assert_eq!(deleted, json!({ "role_id": role_id, "deleted": true }));
-    let roles = ok(&call(&client, "jeeta.roles.list", json!({})).await);
+    let roles = ok(&call(&client, "jeeta_roles_list", json!({})).await);
     assert_eq!(roles["roles"].as_array().unwrap().len(), 3);
 
     let removed = ok(&call(
         &client,
-        "jeeta.team.remove",
+        "jeeta_team_remove",
         json!({ "membership_id": membership_id }),
     )
     .await);
@@ -1570,7 +1570,7 @@ async fn write_tools_act_in_the_keys_workspace() {
 
     let created = ok(&call(
         &client,
-        "jeeta.api_keys.create",
+        "jeeta_api_keys_create",
         json!({ "name": "Child", "scopes": ["workspace.read"] }),
     )
     .await);
@@ -1580,21 +1580,21 @@ async fn write_tools_act_in_the_keys_workspace() {
             .unwrap()
             .starts_with("jt_live_")
     );
-    let keys = ok(&call(&client, "jeeta.api_keys.list", json!({})).await);
+    let keys = ok(&call(&client, "jeeta_api_keys_list", json!({})).await);
     assert_eq!(keys["keys"].as_array().unwrap().len(), 2);
     assert!(!keys.to_string().contains("key_hash"));
     let revoked = ok(&call(
         &client,
-        "jeeta.api_keys.revoke",
+        "jeeta_api_keys_revoke",
         json!({ "key_id": created["id"] }),
     )
     .await);
     assert_eq!(revoked, json!({ "key_id": created["id"], "revoked": true }));
-    let connections = ok(&call(&client, "jeeta.agents.list", json!({})).await);
+    let connections = ok(&call(&client, "jeeta_agents_list", json!({})).await);
     assert_eq!(connections["connections"].as_array().unwrap().len(), 1);
 
     // Unknown argument fields are refused.
-    let refused = err(&call(&client, "jeeta.team.list", json!({ "workspace_id": w.b })).await);
+    let refused = err(&call(&client, "jeeta_team_list", json!({ "workspace_id": w.b })).await);
     assert_eq!(refused["code"], "VALIDATION");
 
     // Nothing of this reached the other workspace.
@@ -1623,14 +1623,14 @@ async fn stdio_transport_serves_the_same_handler_for_a_fixed_principal() {
 
     let tools = client.list_all_tools().await.unwrap();
     assert_eq!(tools.len(), 28, "only the workspace.read tools");
-    let me = ok(&call(&client, "jeeta.agent.whoami", json!({})).await);
+    let me = ok(&call(&client, "jeeta_agent_whoami", json!({})).await);
     assert_eq!(me["permissions"], json!(["workspace.read"]));
     let listed = agents::list(&w.deps, &w.owner_ctx(w.a)).await.unwrap();
     assert_eq!(listed[0].client_name, "acme-agent");
     assert_eq!(listed[0].tool_calls, 1);
     let mut map = Map::new();
     map.insert("x".into(), json!(1));
-    let refused = err(&call(&client, "jeeta.agent.whoami", Value::Object(map)).await);
+    let refused = err(&call(&client, "jeeta_agent_whoami", Value::Object(map)).await);
     assert_eq!(refused["code"], "VALIDATION");
 
     client.cancel().await.unwrap();
@@ -1647,7 +1647,7 @@ async fn an_agent_cannot_declare_a_phone_holding_a_bridges_facts() {
     // runs. An agent naming it is refused, and nothing is declared.
     let refused = err(&call(
         &client,
-        "jeeta.capability.declare",
+        "jeeta_capability_declare",
         json!({
             "kind_key": "phone",
             "name": "Telefon",
@@ -1704,17 +1704,17 @@ async fn a_module_has_its_own_address_with_its_tools_under_its_name() {
         .iter()
         .map(|t| t.name.to_string())
         .collect();
-    assert!(names.contains("jeeta.materials.material_add"), "{names:?}");
-    assert!(names.contains("jeeta.agent.seat"), "{names:?}");
-    assert!(!names.contains("jeeta.studio.material_add"), "{names:?}");
+    assert!(names.contains("jeeta_materials_material_add"), "{names:?}");
+    assert!(names.contains("jeeta_agent_seat"), "{names:?}");
+    assert!(!names.contains("jeeta_studio_material_add"), "{names:?}");
     assert!(
-        !names.iter().any(|n| n.starts_with("jeeta.inbox.")),
+        !names.iter().any(|n| n.starts_with("jeeta_inbox_")),
         "{names:?}"
     );
 
     // A shared tool runs; another module's tool is not on this address.
-    ok(&call(&client, "jeeta.agent.whoami", json!({})).await);
-    let refused = err(&call(&client, "jeeta.inbox.reply", json!({})).await);
+    ok(&call(&client, "jeeta_agent_whoami", json!({})).await);
+    let refused = err(&call(&client, "jeeta_inbox_reply", json!({})).await);
     assert_eq!(refused["code"], "NOT_FOUND");
 
     // A module the workspace does not have has no address.
@@ -1733,7 +1733,7 @@ async fn a_module_takes_the_knowledge_base_along_its_line() {
     let client = connect(&format!("{url}/m/ideas"), &key.plaintext, "ideas").await;
     let before = tool_names(&client).await;
     assert!(
-        before.contains("jeeta.strategy.knowledge_get"),
+        before.contains("jeeta_strategy_knowledge_get"),
         "{before:?}"
     );
 
@@ -1751,9 +1751,9 @@ async fn a_module_takes_the_knowledge_base_along_its_line() {
     .await
     .unwrap();
     let after = tool_names(&client).await;
-    assert!(!after.contains("jeeta.strategy.knowledge_get"), "{after:?}");
-    assert!(after.contains("jeeta.agent.whoami"), "{after:?}");
-    let refused = err(&call(&client, "jeeta.strategy.knowledge_get", json!({})).await);
+    assert!(!after.contains("jeeta_strategy_knowledge_get"), "{after:?}");
+    assert!(after.contains("jeeta_agent_whoami"), "{after:?}");
+    let refused = err(&call(&client, "jeeta_strategy_knowledge_get", json!({})).await);
     assert_eq!(refused["code"], "CONFLICT");
 }
 
@@ -1765,4 +1765,40 @@ async fn tool_names(client: &Client) -> BTreeSet<String> {
         .iter()
         .map(|t| t.name.to_string())
         .collect()
+}
+
+/// Every listed name is portable (`^[a-zA-Z0-9_]{1,48}$`, what OpenAI, Gemini and the IDEs
+/// accept), the older dotted spelling still calls the same tool, and the ledger records the one
+/// canonical name whichever spelling was called.
+#[tokio::test]
+async fn tools_are_listed_by_portable_names_and_called_by_their_old_dotted_ones_too() {
+    let w = World::new().await;
+    let key = w.key(w.a, &[]).await;
+    let url = serve(w.state()).await;
+    let client = connect(&url, &key.plaintext, "gemini-cli").await;
+
+    let names = tool_names(&client).await;
+    assert!(!names.is_empty());
+    for name in &names {
+        assert!(
+            (1..=48).contains(&name.len())
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
+            "{name}"
+        );
+    }
+
+    let team = ok(&call(&client, "jeeta.team.list", json!({})).await);
+    assert_eq!(team, ok(&call(&client, "jeeta_team_list", json!({})).await));
+    let refused = err(&call(&client, "jeeta.nothing.here", json!({})).await);
+    assert_eq!(refused["code"], "NOT_FOUND");
+
+    let calls = w.entries(w.a, "mcp.tool_call").await;
+    let tools: Vec<&str> = calls
+        .iter()
+        .map(|e| e.payload["tool"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        tools,
+        ["jeeta.nothing.here", "jeeta_team_list", "jeeta_team_list"]
+    );
 }

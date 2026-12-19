@@ -396,7 +396,7 @@ async fn a_person_opens_a_campaign_and_two_cannot_share_one_remainder() {
         .filter(|i| matches!(i.kind, WorkKind::AdsCampaignPlan { .. }))
         .collect();
     assert_eq!(plans.len(), 2);
-    assert!(plans[0].hint.contains("jeeta.ads.plan_submit"));
+    assert!(plans[0].hint.contains("jeeta_ads_plan_submit"));
     ads::campaign_end(
         &t.w.d,
         &t.w.ctx,

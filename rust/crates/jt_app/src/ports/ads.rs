@@ -333,7 +333,7 @@ pub struct PlanCard {
 pub struct PlanSourcePost {
     /// The `instagram` or `facebook_page` capability that published it.
     pub account: CapabilityId,
-    /// The platform's id of the post (`jeeta.social.own_posts`): an Instagram media id (a
+    /// The platform's id of the post (`jeeta_social_own_posts`): an Instagram media id (a
     /// photo, a video, a carousel or a Reel), or a Page post id.
     pub post_id: String,
 }

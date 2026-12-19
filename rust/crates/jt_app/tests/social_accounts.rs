@@ -403,7 +403,7 @@ async fn an_accounts_page_shows_what_is_coming_why_it_waits_and_what_went_out() 
     assert!(!detail.account.requires_human_approval);
 
     // The connection asks for a person's approval: the post waits for it, and says so. An agent
-    // reads that policy where it reads the account (it is `jeeta.capability.get`'s too).
+    // reads that policy where it reads the account (it is `jeeta_capability_get`'s too).
     w.approval(true).await;
     let listed = social::accounts_list(&w.d, &a, input(json!({})))
         .await

@@ -32,7 +32,8 @@ pub const ASSET_CACHE: &str = "public, max-age=31536000, immutable";
 pub const ASSETS_PREFIX: &str = "/assets/";
 /// Path prefixes that belong to the server, not the panel: the API, the MCP endpoint (and every
 /// workspace's own, `/mcp/w/<slug>`), the probes, every well-known document (the OAuth discovery
-/// documents among them) and the OAuth server's authorization and token endpoints. The panel's
+/// documents among them) and the OAuth server's authorization, token and registration endpoints.
+/// The panel's
 /// own `/oauth/consent` and `/oauth/callback/*` pages are not among them.
 const RESERVED: &[&str] = &[
     "/api",
@@ -43,6 +44,7 @@ const RESERVED: &[&str] = &[
     "/.well-known",
     "/oauth/authorize",
     "/oauth/token",
+    "/oauth/register",
 ];
 /// The longest file name a path segment can name, in bytes (`NAME_MAX`).
 const MAX_NAME_BYTES: usize = 255;
@@ -145,6 +147,7 @@ mod tests {
             "/oauth/authorize",
             "/oauth/token",
             "/oauth/token/x",
+            "/oauth/register",
         ] {
             assert!(is_reserved(path), "{path}");
         }

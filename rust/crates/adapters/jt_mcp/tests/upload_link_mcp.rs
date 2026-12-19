@@ -1,6 +1,6 @@
 //! An agent's upload link end to end (`usecases::studio::upload_links`): the tool that issues it
 //! over MCP, the `PUT /mcp/upload/<token>` that stores a file sent from the agent's own shell as
-//! `jeeta.studio.file_upload` stores one, and what the link refuses: an expired, used or unknown
+//! `jeeta_studio_file_upload` stores one, and what the link refuses: an expired, used or unknown
 //! token (alike), bytes of another type, a body over the limit, a revoked key. Backed by a fresh
 //! Postgres database and an in-memory file store.
 
@@ -245,7 +245,7 @@ fn err(result: &CallToolResult) -> Value {
 async fn link(client: &Client, request_key: &str, name: &str) -> Value {
     ok(&call(
         client,
-        "jeeta.studio.file_upload_link",
+        "jeeta_studio_file_upload_link",
         json!({"request_key":request_key,"filename":name,"mime":"image/png"}),
     )
     .await)
@@ -287,7 +287,7 @@ fn the_tool_is_listed_with_its_schema_and_tells_when_to_use_it() {
     let tools = registry();
     let tool = tools
         .iter()
-        .find(|t| t.name == "jeeta.studio.file_upload_link")
+        .find(|t| t.name == "jeeta_studio_file_upload_link")
         .expect("the tool");
     assert_eq!(tool.use_case, "studio.file_upload_link");
     assert!(tool.description.ends_with("[risk: WRITE]"));
@@ -302,17 +302,17 @@ fn the_tool_is_listed_with_its_schema_and_tells_when_to_use_it() {
     }
     let upload = tools
         .iter()
-        .find(|t| t.name == "jeeta.studio.file_upload")
+        .find(|t| t.name == "jeeta_studio_file_upload")
         .unwrap();
     assert_eq!(upload.permissions, tool.permissions);
-    assert!(upload.description.contains("jeeta.studio.file_upload_link"));
+    assert!(upload.description.contains("jeeta_studio_file_upload_link"));
     for name in [
-        "jeeta.studio.material_production_claim",
-        "jeeta.studio.material_production_complete",
+        "jeeta_studio_material_production_claim",
+        "jeeta_studio_material_production_complete",
     ] {
         let t = tools.iter().find(|t| t.name == name).unwrap();
         assert!(
-            t.description.contains("jeeta.studio.file_upload_link"),
+            t.description.contains("jeeta_studio_file_upload_link"),
             "{name}"
         );
     }
@@ -408,7 +408,7 @@ async fn a_file_sent_to_its_link_is_stored_as_file_upload_stores_it() {
     // The agent goes on as after `file_upload`.
     let added = ok(&call(
         &client,
-        "jeeta.studio.material_add",
+        "jeeta_studio_material_add",
         json!({"request_key":"m-1","file_id":id,"genel":true,
                "origin":{"kind":"ai_generated","generator":"codex"},"depicts":[]}),
     )
@@ -423,7 +423,7 @@ async fn an_expired_link_is_gone_and_goes() {
     let state = w.state();
     let url = serve(state.clone()).await;
     let client = connect(&url, &key.plaintext).await;
-    ok(&call(&client, "jeeta.agent.whoami", json!({})).await);
+    ok(&call(&client, "jeeta_agent_whoami", json!({})).await);
     let token = format!("{LINK_PREFIX}expired");
     w.stored_link(
         &key,
@@ -493,7 +493,7 @@ async fn bytes_of_another_type_and_a_body_over_the_limit_are_refused_and_the_lin
     // A video's link never promises more than the edge passes.
     let out = ok(&call(
         &client,
-        "jeeta.studio.file_upload_link",
+        "jeeta_studio_file_upload_link",
         json!({"request_key":"video","filename":"v.mp4","mime":"video/mp4"}),
     )
     .await);
@@ -534,7 +534,7 @@ async fn the_tool_checks_the_file_as_file_upload_would_and_bounds_the_open_links
             "media",
         ),
     ] {
-        let e = err(&call(&client, "jeeta.studio.file_upload_link", args).await);
+        let e = err(&call(&client, "jeeta_studio_file_upload_link", args).await);
         assert_eq!(e["code"], "VALIDATION");
         assert_eq!(e["details"]["field"], field);
     }
@@ -543,7 +543,7 @@ async fn the_tool_checks_the_file_as_file_upload_would_and_bounds_the_open_links
     }
     let e = err(&call(
         &client,
-        "jeeta.studio.file_upload_link",
+        "jeeta_studio_file_upload_link",
         json!({"request_key":"one-more","filename":"a.png","mime":"image/png"}),
     )
     .await);
@@ -563,7 +563,7 @@ async fn without_a_public_address_or_an_agent_there_is_no_link() {
     let client = connect(&url, &key.plaintext).await;
     let e = err(&call(
         &client,
-        "jeeta.studio.file_upload_link",
+        "jeeta_studio_file_upload_link",
         json!({"request_key":"k","filename":"a.png","mime":"image/png"}),
     )
     .await);

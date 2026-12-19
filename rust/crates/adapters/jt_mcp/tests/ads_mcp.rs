@@ -3,22 +3,22 @@ use jt_tenancy::Permission;
 fn ads_tools_are_exact_strict_and_agent_work_scoped() {
     let tools: Vec<_> = jt_mcp::registry()
         .into_iter()
-        .filter(|t| t.name.starts_with("jeeta.ads."))
+        .filter(|t| t.name.starts_with("jeeta_ads_"))
         .collect();
     let mut names: Vec<_> = tools.iter().map(|t| t.name).collect();
     names.sort();
     assert_eq!(
         names,
         vec![
-            "jeeta.ads.ad_preview",
-            "jeeta.ads.campaign_claim",
-            "jeeta.ads.campaign_get",
-            "jeeta.ads.campaign_move",
-            "jeeta.ads.campaign_pause",
-            "jeeta.ads.campaign_propose",
-            "jeeta.ads.campaign_release",
-            "jeeta.ads.campaigns_list",
-            "jeeta.ads.plan_submit",
+            "jeeta_ads_ad_preview",
+            "jeeta_ads_campaign_claim",
+            "jeeta_ads_campaign_get",
+            "jeeta_ads_campaign_move",
+            "jeeta_ads_campaign_pause",
+            "jeeta_ads_campaign_propose",
+            "jeeta_ads_campaign_release",
+            "jeeta_ads_campaigns_list",
+            "jeeta_ads_plan_submit",
         ]
     );
     for t in &tools {
@@ -33,7 +33,7 @@ fn ads_tools_are_exact_strict_and_agent_work_scoped() {
     // The plan is a closed schema: an unknown field is refused at every level an agent fills.
     let plan = tools
         .iter()
-        .find(|t| t.name == "jeeta.ads.plan_submit")
+        .find(|t| t.name == "jeeta_ads_plan_submit")
         .unwrap()
         .input_schema
         .as_value()["properties"]["plan"]

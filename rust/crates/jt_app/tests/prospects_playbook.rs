@@ -243,7 +243,7 @@ async fn research_due_lists_the_open_tasks_with_what_remains() {
         .find(|i| matches!(i.kind, WorkKind::ResearchDue { .. }))
         .unwrap();
     assert!(
-        item.hint.contains("jeeta.prospects.create"),
+        item.hint.contains("jeeta_prospects_create"),
         "{}",
         item.hint
     );
@@ -406,7 +406,7 @@ async fn prospects_to_promote_counts_qualified() {
     assert_eq!(item.priority, 3);
     assert_eq!(item.kind.cleared_by(), "prospects.promote");
     assert!(
-        item.hint.contains("jeeta.prospects.promote"),
+        item.hint.contains("jeeta_prospects_promote"),
         "{}",
         item.hint
     );

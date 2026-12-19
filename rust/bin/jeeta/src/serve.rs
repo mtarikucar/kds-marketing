@@ -805,6 +805,20 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["issuer"], "https://jeeta.example");
         assert_eq!(body["client_id_metadata_document_supported"], json!(true));
+        assert_eq!(
+            body["registration_endpoint"],
+            "https://jeeta.example/oauth/register"
+        );
+        // A client that registers itself reaches the registration endpoint, never the panel.
+        let req = Request::post("/oauth/register")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"redirect_uris":["http://127.0.0.1/callback"]}"#,
+            ))
+            .unwrap();
+        let (status, _, body) = call(&app, req).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert!(body["client_id"].as_str().unwrap().starts_with("jt_dcr_"));
         let resp = app
             .clone()
             .oneshot(mcp_initialize("localhost:8080", "bad"))

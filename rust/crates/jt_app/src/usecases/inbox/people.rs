@@ -87,7 +87,7 @@ pub struct SetKindInput {
     pub note: Option<String>,
 }
 
-/// `jeeta.inbox.people_set_kind`: sets whom a commercial message to the person reaches (spec
+/// `jeeta_inbox_people_set_kind`: sets whom a commercial message to the person reaches (spec
 /// 2026-10-30-leads-pool-outreach-design.md §3.12): a business's own contact point or a private
 /// individual (promotion never overrides `individual`, L-02). A note is kept on the person's
 /// current journey; the ledger names the kinds and whether a note was kept, never its text.

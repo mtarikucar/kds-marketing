@@ -175,7 +175,7 @@ fn body(expected_revision: u64, body: &str) -> CardUpdateInput {
     }
 }
 
-/// An agent's derivation, applied in its own bundle as `jeeta.strategy.frame_apply` will, by
+/// An agent's derivation, applied in its own bundle as `jeeta_strategy_frame_apply` will, by
 /// `ctx` on behalf of the knowledge base's last editor.
 async fn derive_in(
     uow: &dyn UnitOfWork,
@@ -729,7 +729,7 @@ async fn a_skipped_bootstrap_is_repaired_by_the_job_and_wakes_nobody() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// A derivation (the core of `jeeta.strategy.frame_apply`)
+// A derivation (the core of `jeeta_strategy_frame_apply`)
 // ---------------------------------------------------------------------------------------------
 
 /// A world seeded from the sample and normalised: the frame in force is version 6.
@@ -2305,7 +2305,7 @@ async fn a_note_filed_into_a_card_bootstraps_the_frame_as_the_notes_persons() {
 // ---------------------------------------------------------------------------------------------
 
 /// An old routine opens a consultation (a copy of the frame in force), submits and approves it,
-/// as `jeeta.strategy.start_consultation`, `submit` and `approve` do.
+/// as `jeeta_strategy_start_consultation`, `submit` and `approve` do.
 async fn routine_approval(w: &World) {
     strategy::start_consultation(&w.deps, &w.owner_ctx)
         .await

@@ -301,7 +301,7 @@ pub struct SignalInput {
     pub source: SourceRefInput,
 }
 
-/// `jeeta.prospects.create`'s input.
+/// `jeeta_prospects_create`'s input.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateInput {
@@ -395,7 +395,7 @@ pub struct SetFields {
     pub notes: Option<String>,
 }
 
-/// `jeeta.prospects.update`'s input: set some fields, clear others, at a known revision.
+/// `jeeta_prospects_update`'s input: set some fields, clear others, at a known revision.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateInput {

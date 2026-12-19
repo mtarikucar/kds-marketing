@@ -735,7 +735,7 @@ pub fn schema(name: &str) -> Value {
             (
                 json!({"project_id":uuid,"claim_token":token,"request_key":key,
                     "expected_base":{"type":"integer","minimum":0,
-                        "description":"The base number you replace (edit.base_number of jeeta.content.studio_get); 0 for the first plan."},
+                        "description":"The base number you replace (edit.base_number of jeeta_content_studio_get); 0 for the first plan."},
                     "kind":{"enum":["video","photo"]},
                     "aspects":{"type":"array","minItems":1,"maxItems":4,"uniqueItems":true,"items":aspect},
                     "items":{"type":"array","maxItems":200,"items":item},

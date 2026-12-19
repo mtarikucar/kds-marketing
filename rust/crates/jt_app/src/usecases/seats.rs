@@ -42,188 +42,188 @@ use crate::ports::TenantRepos;
 /// Tools every agent uses wherever it sits: who it is, where it sits, what waits, the knowledge
 /// base, the map's records and attached sources, and the uploads every producing module needs.
 pub const SHARED_TOOLS: &[&str] = &[
-    "jeeta.agent.whoami",
-    "jeeta.agent.seat",
-    "jeeta.workspace.info",
-    "jeeta.work.pending",
-    "jeeta.work.checkin",
-    "jeeta.work.set_checkin_interval",
-    "jeeta.modules.list",
-    "jeeta.flow.graph",
-    "jeeta.flow.module_context",
-    "jeeta.flow.records",
-    "jeeta.flow.emit",
-    "jeeta.flow.ack",
-    "jeeta.flow.source_call",
-    "jeeta.strategy.get",
-    "jeeta.strategy.knowledge_get",
-    "jeeta.strategy.note_claim",
-    "jeeta.strategy.note_file",
-    "jeeta.strategy.note_release",
-    "jeeta.strategy.proposal_create",
-    "jeeta.capability.list",
-    "jeeta.capability.get",
-    "jeeta.capability.declare",
-    "jeeta.capability.verify",
-    "jeeta.studio.file_upload",
-    "jeeta.studio.file_upload_link",
+    "jeeta_agent_whoami",
+    "jeeta_agent_seat",
+    "jeeta_workspace_info",
+    "jeeta_work_pending",
+    "jeeta_work_checkin",
+    "jeeta_work_set_checkin_interval",
+    "jeeta_modules_list",
+    "jeeta_flow_graph",
+    "jeeta_flow_module_context",
+    "jeeta_flow_records",
+    "jeeta_flow_emit",
+    "jeeta_flow_ack",
+    "jeeta_flow_source_call",
+    "jeeta_strategy_get",
+    "jeeta_strategy_knowledge_get",
+    "jeeta_strategy_note_claim",
+    "jeeta_strategy_note_file",
+    "jeeta_strategy_note_release",
+    "jeeta_strategy_proposal_create",
+    "jeeta_capability_list",
+    "jeeta_capability_get",
+    "jeeta_capability_declare",
+    "jeeta_capability_verify",
+    "jeeta_studio_file_upload",
+    "jeeta_studio_file_upload_link",
 ];
 
 /// Tools that run the workspace itself rather than a module's job: keys, roles and the team,
 /// billing, the connections and the map. An agent seated on a module does not list them.
 pub const ADMIN_TOOLS: &[&str] = &[
-    "jeeta.agents.*",
-    "jeeta.api_keys.*",
-    "jeeta.roles.*",
-    "jeeta.team.*",
-    "jeeta.billing.*",
-    "jeeta.ledger.*",
-    "jeeta.connector.*",
-    "jeeta.capability.*",
-    "jeeta.modules.*",
-    "jeeta.flow.wire",
-    "jeeta.flow.runner_set",
-    "jeeta.devices.pair_approve",
+    "jeeta_agents_*",
+    "jeeta_api_keys_*",
+    "jeeta_roles_*",
+    "jeeta_team_*",
+    "jeeta_billing_*",
+    "jeeta_ledger_*",
+    "jeeta_connector_*",
+    "jeeta_capability_*",
+    "jeeta_modules_*",
+    "jeeta_flow_wire",
+    "jeeta_flow_runner_set",
+    "jeeta_devices_pair_approve",
 ];
 
 /// Each builtin module's own tools. An entry ending in `.*` is a whole namespace; the others
 /// are exact names. A tool may serve more than one module.
 pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
-    (modules::STRATEGY, &["jeeta.strategy.*"]),
+    (modules::STRATEGY, &["jeeta_strategy_*"]),
     (
         "inbox",
         &[
-            "jeeta.inbox.*",
-            "jeeta.events.*",
-            "jeeta.distribution.*",
-            "jeeta.devices.*",
+            "jeeta_inbox_*",
+            "jeeta_events_*",
+            "jeeta_distribution_*",
+            "jeeta_devices_*",
         ],
     ),
     (
         modules::REPLIES,
         &[
-            "jeeta.inbox.context",
-            "jeeta.inbox.public_approve",
-            "jeeta.inbox.public_delete",
-            "jeeta.inbox.public_discard",
-            "jeeta.inbox.public_hide",
-            "jeeta.inbox.public_mark_handled",
-            "jeeta.inbox.reply",
-            "jeeta.inbox.hand_to_agent",
-            "jeeta.social.own_posts",
-            "jeeta.social.own_post_image",
+            "jeeta_inbox_context",
+            "jeeta_inbox_public_approve",
+            "jeeta_inbox_public_delete",
+            "jeeta_inbox_public_discard",
+            "jeeta_inbox_public_hide",
+            "jeeta_inbox_public_mark_handled",
+            "jeeta_inbox_reply",
+            "jeeta_inbox_hand_to_agent",
+            "jeeta_social_own_posts",
+            "jeeta_social_own_post_image",
         ],
     ),
     (
         modules::MATERIALS,
         &[
-            "jeeta.studio.material_add",
-            "jeeta.studio.material_analysis_claim",
-            "jeeta.studio.material_analysis_complete",
-            "jeeta.studio.material_analysis_fail",
-            "jeeta.studio.material_analysis_retry",
-            "jeeta.studio.material_get",
-            "jeeta.studio.material_intelligence_get",
-            "jeeta.studio.material_intelligence_list",
-            "jeeta.studio.material_preview",
-            "jeeta.studio.material_production_claim",
-            "jeeta.studio.material_production_complete",
-            "jeeta.studio.material_production_fail",
-            "jeeta.studio.material_production_list",
-            "jeeta.studio.material_tag",
-            "jeeta.studio.materials_list",
-            "jeeta.studio.olay_create",
-            "jeeta.studio.olay_get",
-            "jeeta.studio.olay_update",
-            "jeeta.studio.olays_list",
-            "jeeta.studio.shoot_list",
-            "jeeta.studio.shoot_request",
-            "jeeta.studio.shoot_resolve",
-            "jeeta.studio.brand_get",
+            "jeeta_studio_material_add",
+            "jeeta_studio_material_analysis_claim",
+            "jeeta_studio_material_analysis_complete",
+            "jeeta_studio_material_analysis_fail",
+            "jeeta_studio_material_analysis_retry",
+            "jeeta_studio_material_get",
+            "jeeta_studio_material_intelligence_get",
+            "jeeta_studio_material_intelligence_list",
+            "jeeta_studio_material_preview",
+            "jeeta_studio_material_production_claim",
+            "jeeta_studio_material_production_complete",
+            "jeeta_studio_material_production_fail",
+            "jeeta_studio_material_production_list",
+            "jeeta_studio_material_tag",
+            "jeeta_studio_materials_list",
+            "jeeta_studio_olay_create",
+            "jeeta_studio_olay_get",
+            "jeeta_studio_olay_update",
+            "jeeta_studio_olays_list",
+            "jeeta_studio_shoot_list",
+            "jeeta_studio_shoot_request",
+            "jeeta_studio_shoot_resolve",
+            "jeeta_studio_brand_get",
         ],
     ),
     (
         modules::IDEAS,
         &[
-            "jeeta.studio.posts_propose",
-            "jeeta.studio.post_requests",
-            "jeeta.studio.trend_record",
-            "jeeta.studio.hypothesis_propose",
-            "jeeta.studio.learned",
-            "jeeta.studio.calendar_list",
-            "jeeta.studio.olays_list",
-            "jeeta.studio.shoot_request",
+            "jeeta_studio_posts_propose",
+            "jeeta_studio_post_requests",
+            "jeeta_studio_trend_record",
+            "jeeta_studio_hypothesis_propose",
+            "jeeta_studio_learned",
+            "jeeta_studio_calendar_list",
+            "jeeta_studio_olays_list",
+            "jeeta_studio_shoot_request",
         ],
     ),
     (
         modules::CONTENT,
         &[
-            "jeeta.content.*",
-            "jeeta.studio.project_*",
-            "jeeta.studio.post_render",
-            "jeeta.studio.post_templates",
-            "jeeta.studio.posts_list",
-            "jeeta.studio.brand_get",
-            "jeeta.studio.brand_set",
-            "jeeta.studio.materials_list",
-            "jeeta.studio.material_get",
-            "jeeta.studio.material_preview",
-            "jeeta.studio.material_add",
-            "jeeta.studio.material_production_claim",
-            "jeeta.studio.material_production_complete",
-            "jeeta.studio.material_production_fail",
-            "jeeta.studio.material_production_list",
-            "jeeta.studio.olay_get",
-            "jeeta.studio.olays_list",
+            "jeeta_content_*",
+            "jeeta_studio_project_*",
+            "jeeta_studio_post_render",
+            "jeeta_studio_post_templates",
+            "jeeta_studio_posts_list",
+            "jeeta_studio_brand_get",
+            "jeeta_studio_brand_set",
+            "jeeta_studio_materials_list",
+            "jeeta_studio_material_get",
+            "jeeta_studio_material_preview",
+            "jeeta_studio_material_add",
+            "jeeta_studio_material_production_claim",
+            "jeeta_studio_material_production_complete",
+            "jeeta_studio_material_production_fail",
+            "jeeta_studio_material_production_list",
+            "jeeta_studio_olay_get",
+            "jeeta_studio_olays_list",
         ],
     ),
     (
         modules::SOCIAL,
         &[
-            "jeeta.social.*",
-            "jeeta.studio.calendar_list",
-            "jeeta.studio.slot_*",
-            "jeeta.studio.piece_submit",
-            "jeeta.studio.pending",
-            "jeeta.studio.approve",
-            "jeeta.studio.brake",
-            "jeeta.studio.overview",
-            "jeeta.studio.posts_list",
+            "jeeta_social_*",
+            "jeeta_studio_calendar_list",
+            "jeeta_studio_slot_*",
+            "jeeta_studio_piece_submit",
+            "jeeta_studio_pending",
+            "jeeta_studio_approve",
+            "jeeta_studio_brake",
+            "jeeta_studio_overview",
+            "jeeta_studio_posts_list",
         ],
     ),
     (
         modules::ADS,
         &[
-            "jeeta.ads.*",
-            "jeeta.budget.*",
-            "jeeta.studio.adset_bind",
-            "jeeta.studio.adsets_list",
-            "jeeta.studio.budget_move",
-            "jeeta.social.own_posts",
+            "jeeta_ads_*",
+            "jeeta_budget_*",
+            "jeeta_studio_adset_bind",
+            "jeeta_studio_adsets_list",
+            "jeeta_studio_budget_move",
+            "jeeta_social_own_posts",
         ],
     ),
     (
         modules::RESULTS,
         &[
-            "jeeta.studio.learned",
-            "jeeta.studio.weekly_summary",
-            "jeeta.studio.judgment_record",
-            "jeeta.studio.ledger",
-            "jeeta.studio.ledger_export",
-            "jeeta.social.own_posts",
+            "jeeta_studio_learned",
+            "jeeta_studio_weekly_summary",
+            "jeeta_studio_judgment_record",
+            "jeeta_studio_ledger",
+            "jeeta_studio_ledger_export",
+            "jeeta_social_own_posts",
         ],
     ),
-    ("prospects", &["jeeta.prospects.*", "jeeta.research.*"]),
+    ("prospects", &["jeeta_prospects_*", "jeeta_research_*"]),
     (
         "outreach",
         &[
-            "jeeta.outreach.*",
-            "jeeta.prospects.list",
-            "jeeta.prospects.get",
+            "jeeta_outreach_*",
+            "jeeta_prospects_list",
+            "jeeta_prospects_get",
         ],
     ),
-    ("calls", &["jeeta.calls.*"]),
-    (modules::DESIGN, &["jeeta.design.*"]),
+    ("calls", &["jeeta_calls_*"]),
+    (modules::DESIGN, &["jeeta_design_*"]),
 ];
 
 /// Whether `tool` matches `pattern`: the same name, or a name under a `prefix*` pattern.
@@ -234,16 +234,11 @@ fn matches(pattern: &str, tool: &str) -> bool {
     }
 }
 
-/// `tool` as the catalog names it: `jeeta.<area>.<action>`. Some clients send the names with
-/// underscores for dots (`jeeta_inbox_reply`); those are read back through the catalog.
+/// `tool` as the catalog names it: `jeeta_<area>_<action>`. The dotted spelling of old
+/// (`jeeta.inbox.reply`), which agents and the ledger's older entries still hold, is read back
+/// through the catalog as the same tool ([`crate::catalog::portable_tool_name`]).
 pub fn canonical(tool: &str) -> Option<&'static str> {
-    if let Some(uc) = crate::catalog::by_mcp_tool(tool) {
-        return uc.mcp_tool;
-    }
-    crate::catalog::CATALOG
-        .iter()
-        .filter_map(|uc| uc.mcp_tool)
-        .find(|name| name.replace('.', "_") == tool)
+    crate::catalog::by_mcp_tool(tool).and_then(|uc| uc.mcp_tool)
 }
 
 /// The modules whose own tools hold `tool`, in [`MODULE_TOOLS`] order. Empty for a shared or an
@@ -275,23 +270,20 @@ pub fn tools_of_module(module: &str) -> Vec<&'static str> {
 }
 
 /// The tools of `module` under the module's own name, as its own MCP address lists them:
-/// `(jeeta.<module>.<action>, catalog name)`, the action being the catalog name's last part, or
-/// `<area>_<action>` where two of the module's tools end alike. The catalog names keep working.
+/// `(jeeta_<module>_<action>, catalog name)`, the action being the catalog name's action
+/// ([`crate::catalog::tool_parts`]), or `<area>_<action>` where two of the module's tools have
+/// the same action. The catalog names keep working, and so does each alias's old dotted spelling
+/// (`jeeta.<module>.<action>`).
 pub fn module_names(module: &str) -> Vec<(String, &'static str)> {
     let tools = tools_of_module(module);
-    let action = |t: &str| t.rsplit('.').next().unwrap_or(t).to_owned();
+    let parts = |t: &str| crate::catalog::tool_parts(t).unwrap_or(("", t.to_owned()));
     tools
         .iter()
         .map(|t| {
-            let a = action(t);
-            let alone = tools.iter().filter(|o| action(o) == a).count() == 1;
-            let name = if alone {
-                a
-            } else {
-                let area = t.split('.').nth(1).unwrap_or_default();
-                format!("{area}_{a}")
-            };
-            (format!("jeeta.{module}.{name}"), *t)
+            let (area, a) = parts(t);
+            let alone = tools.iter().filter(|o| parts(o).1 == a).count() == 1;
+            let name = if alone { a } else { format!("{area}_{a}") };
+            (format!("jeeta_{module}_{name}"), *t)
         })
         .collect()
 }
@@ -301,10 +293,8 @@ pub fn module_names(module: &str) -> Vec<(String, &'static str)> {
 /// tool that is not this module's.
 pub fn on_module(module: &str, name: &str) -> Option<&'static str> {
     let names = module_names(module);
-    if let Some((_, t)) = names
-        .iter()
-        .find(|(alias, _)| alias == name || alias.replace('.', "_") == name)
-    {
+    let portable = crate::catalog::portable_tool_name(name);
+    if let Some((_, t)) = names.iter().find(|(alias, _)| *alias == *portable) {
         return Some(t);
     }
     let t = canonical(name)?;
@@ -527,13 +517,13 @@ pub struct SeatsOut {
 const HOW_SEATED: &str = "You are seated on the modules in seats: each is your job. For each, \
     read its description, steps and brief (the person's words) and do that work, using its \
     tools, its attached sources (and no other source for this module), the records in its \
-    inputs (jeeta.flow.records, view inbox), and sending what you make to its outputs. Its work \
+    inputs (jeeta_flow_records, view inbox), and sending what you make to its outputs. Its work \
     lists what waits now; take items most urgent first. Work you cannot do (a source is out of \
     credit, a real photo is needed): say so in your answer and leave the item. Call \
-    jeeta.agent.seat again at the start of every run: the person may move you.";
+    jeeta_agent_seat again at the start of every run: the person may move you.";
 
 const HOW_UNSEATED: &str = "No person has seated you on a module yet, so you see every tool your \
-    permissions allow and the workspace's whole pending work (jeeta.work.pending). A person \
+    permissions allow and the workspace's whole pending work (jeeta_work_pending). A person \
     seats an agent by linking it to a module's box on the Jeeta map; then this call gives you \
     that module's job, tools, sources, inputs, outputs and work.";
 
@@ -636,7 +626,7 @@ pub struct HolderOut {
 }
 
 /// A module's seat for a person (`flow.module_seat`): exactly the contract an agent sitting
-/// there reads from `jeeta.agent.seat`, and who sits there now.
+/// there reads from `jeeta_agent_seat`, and who sits there now.
 #[derive(Clone, Debug, Serialize)]
 pub struct ModuleSeatOut {
     #[serde(flatten)]
@@ -727,8 +717,8 @@ pub async fn instructions(
                 each description ends with the tool's risk.";
     if seats.is_empty() {
         return Ok(format!(
-            "{base} No person has seated you on a module yet: call jeeta.agent.seat to see the \
-             modules, and jeeta.work.pending for what waits."
+            "{base} No person has seated you on a module yet: call jeeta_agent_seat to see the \
+             modules, and jeeta_work_pending for what waits."
         ));
     }
     let names: BTreeSet<String> = seats
@@ -736,7 +726,7 @@ pub async fn instructions(
         .map(|(id, name, description)| format!("{name} ({id}): {description}"))
         .collect();
     Ok(format!(
-        "{base} You are this workspace's worker on: {}. Start every run with jeeta.agent.seat: \
+        "{base} You are this workspace's worker on: {}. Start every run with jeeta_agent_seat: \
          it gives each module's job and steps, the person's note, the sources attached to it, \
          what flows in and where your output goes, its tools and the work waiting now. Do that \
          work with those tools and sources.",
@@ -781,8 +771,8 @@ pub async fn module_instructions(
     let steps = m.blueprint.workflow.join(" / ");
     Ok(format!(
         "Jeeta module {name} ({id}): {description} This address is this module only: it lists \
-         the module's own tools under its name (jeeta.{id}.*) and the tools every agent shares. \
-         Steps: {steps}. Start every run with jeeta.flow.module_context (module_id {id}): it \
+         the module's own tools under its name (jeeta_{id}_*) and the tools every agent shares. \
+         Steps: {steps}. Start every run with jeeta_flow_module_context (module_id {id}): it \
          gives the person's note, the sources attached, the format of what it takes and gives, \
          what came in along its connections and where its output goes. Every tool acts in the \
          workspace of the credential, with its permissions; each description ends with the \
@@ -808,7 +798,7 @@ pub async fn module_installed(
 
 /// The shared tools that read the knowledge base: on a module's own address they are there only
 /// while the knowledge base's line to the module is on the map.
-pub const KNOWLEDGE_TOOLS: &[&str] = &["jeeta.strategy.get", "jeeta.strategy.knowledge_get"];
+pub const KNOWLEDGE_TOOLS: &[&str] = &["jeeta_strategy_get", "jeeta_strategy_knowledge_get"];
 
 /// Whether `module`'s own address reads the knowledge base ([`KNOWLEDGE_TOOLS`]): the knowledge
 /// base itself always, any other module along its line.
@@ -836,19 +826,30 @@ mod module_address_tests {
             let names = module_names(module);
             let mut seen = BTreeSet::new();
             for (alias, tool) in &names {
-                assert!(alias.starts_with(&format!("jeeta.{module}.")), "{alias}");
+                assert!(alias.starts_with(&format!("jeeta_{module}_")), "{alias}");
+                assert!(crate::catalog::is_portable_tool_name(alias), "{alias}");
                 assert!(seen.insert(alias.clone()), "{module}: {alias} twice");
                 assert_eq!(on_module(module, alias), Some(*tool));
                 assert_eq!(on_module(module, tool), Some(*tool));
             }
         }
         assert_eq!(
-            on_module(modules::MATERIALS, "jeeta.materials.material_add"),
-            Some("jeeta.studio.material_add")
+            on_module(modules::MATERIALS, "jeeta_materials_material_add"),
+            Some("jeeta_studio_material_add")
         );
         assert_eq!(
-            on_module(modules::MATERIALS, "jeeta.agent.seat"),
-            Some("jeeta.agent.seat")
+            on_module(modules::MATERIALS, "jeeta_agent_seat"),
+            Some("jeeta_agent_seat")
+        );
+        assert_eq!(on_module(modules::MATERIALS, "jeeta_inbox_reply"), None);
+        // The dotted spellings of old are the same tools, alias and catalog name alike.
+        assert_eq!(
+            on_module(modules::MATERIALS, "jeeta.materials.material_add"),
+            Some("jeeta_studio_material_add")
+        );
+        assert_eq!(
+            on_module(modules::MATERIALS, "jeeta.studio.material_add"),
+            Some("jeeta_studio_material_add")
         );
         assert_eq!(on_module(modules::MATERIALS, "jeeta.inbox.reply"), None);
     }

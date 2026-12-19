@@ -1,6 +1,6 @@
-//! `jeeta.strategy.get`, `jeeta.strategy.knowledge_get`, `jeeta.strategy.list_versions` and
-//! `jeeta.strategy.consultation` (reading the old versions' logs); and the agents' side of the
-//! knowledge base: `jeeta.strategy.frame_apply`, `note_claim`, `note_file`, `note_release` and
+//! `jeeta_strategy_get`, `jeeta_strategy_knowledge_get`, `jeeta_strategy_list_versions` and
+//! `jeeta_strategy_consultation` (reading the old versions' logs); and the agents' side of the
+//! knowledge base: `jeeta_strategy_frame_apply`, `note_claim`, `note_file`, `note_release` and
 //! `proposal_create`.
 //!
 //! The knowledge base (design 2026-11-19 §4) is read with `knowledge_get`; `get` answers it in
@@ -33,11 +33,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           strategy: approved.sections.identity (product, voice and positioning \
                           from the owner's cards), prohibitions and goals (the owner's rules \
                           and goals), audience and prospecting (derived), hypotheses (the \
-                          topics), and knowledge (everything jeeta.strategy.knowledge_get \
+                          topics), and knowledge (everything jeeta_strategy_knowledge_get \
                           answers; null until the knowledge base is set up, which reading \
-                          jeeta.strategy.knowledge_get does). approved is null until the \
+                          jeeta_strategy_knowledge_get does). approved is null until the \
                           knowledge base has a card. The owner's edits apply at once: nothing \
-                          here waits for an approval. Prefer jeeta.strategy.knowledge_get. \
+                          here waits for an approval. Prefer jeeta_strategy_knowledge_get. \
                           [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
@@ -67,7 +67,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "strategy.frame_apply",
             description: "Apply what you derived from the knowledge base to the frame the \
                           engine works from. Send kb_revision as you read it \
-                          (jeeta.strategy.knowledge_get revision) and parts, the derivations you \
+                          (jeeta_strategy_knowledge_get revision) and parts, the derivations you \
                           answer: posting (audience, objective, topics; needs content.work) and \
                           prospecting (prospecting: icp, rubric, segments; needs \
                           prospects.work). Send only what changed: a topic that stays is sent with \
@@ -85,7 +85,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           rules. paid_cadence (needs ads.work) sets the paid cadence of named \
                           topics and retires nothing; it may be sent alone, with parts empty. \
                           Refusals: CONFLICT kb_revision_ahead or derivation_stale (read \
-                          jeeta.strategy.knowledge_get again and derive again), CONFLICT \
+                          jeeta_strategy_knowledge_get again and derive again), CONFLICT \
                           knowledge_empty (nothing to derive yet), VALIDATION with details.gaps \
                           naming your input's paths, part_not_listed, part_permission. A replay \
                           of request_key answers the first answer. [risk: WRITE]",
@@ -100,12 +100,12 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "strategy.note_claim",
             description: "Claim a note the owner wrote to the agents (a knowledge_note item of \
-                          jeeta.work.pending) at expected_revision; the answer carries a \
+                          jeeta_work_pending) at expected_revision; the answer carries a \
                           claim_token, until when it lasts (30 minutes) and the note (text, \
-                          links, file ids; jeeta.strategy.knowledge_get gives the files' \
+                          links, file ids; jeeta_strategy_knowledge_get gives the files' \
                           short-lived links). Another agent's live claim is CONFLICT \
-                          note_claimed with its until. Close it with jeeta.strategy.note_file, \
-                          or give it back with jeeta.strategy.note_release. [risk: WRITE]",
+                          note_claimed with its until. Close it with jeeta_strategy_note_file, \
+                          or give it back with jeeta_strategy_note_release. [risk: WRITE]",
             permissions: knowledge::WORK_PERMISSIONS,
             schema: note_claim_schema,
             run: note_claim,
@@ -123,7 +123,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           note's text its brief, the note's images and MP4 videos its files, \
                           PDFs staying knowledge; the note records the content), proposals (ids \
                           of proposals you made with \
-                          jeeta.strategy.proposal_create for this note, after it was written, \
+                          jeeta_strategy_proposal_create for this note, after it was written, \
                           for what you inferred and the owner did not say; each still waiting \
                           for the owner). summary is one line in Turkish the owner reads under the \
                           note. Dismiss ({dismiss: {reason}}, a reason in Turkish that \
@@ -139,7 +139,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           at most 2000 characters: file it as a card or dismiss it); NOT_FOUND \
                           no_such_proposal (not yours, or made before the note). A filing \
                           that changes a card the frame is derived from makes a \
-                          knowledge_derive item: call jeeta.work.pending again after it. \
+                          knowledge_derive item: call jeeta_work_pending again after it. \
                           [risk: WRITE]",
             permissions: knowledge::WORK_PERMISSIONS,
             schema: note_file_schema,
@@ -175,7 +175,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "strategy.list_versions",
             description: "Retired soon: the strategy is the knowledge base now; read \
-                          jeeta.strategy.knowledge_get and apply with jeeta.strategy.frame_apply. \
+                          jeeta_strategy_knowledge_get and apply with jeeta_strategy_frame_apply. \
                           List every version of the workspace's strategy, newest first, with \
                           its number, status and dates. Returns {versions: [...]}. \
                           [risk: READ]",
@@ -186,7 +186,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "strategy.consultation",
             description: "Retired soon: the strategy is the knowledge base now; read \
-                          jeeta.strategy.knowledge_get and apply with jeeta.strategy.frame_apply. \
+                          jeeta_strategy_knowledge_get and apply with jeeta_strategy_frame_apply. \
                           Read one page of a version's consultation log, newest first: the \
                           questions, answers, assumptions, notes, section drafts, submission, \
                           approval and archiving. Page back with before_at and before_id set to \
@@ -202,7 +202,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ConsultationArgs {
-    /// The version, from jeeta.strategy.get or jeeta.strategy.list_versions.
+    /// The version, from jeeta_strategy_get or jeeta_strategy_list_versions.
     version_id: Uuid,
     /// At most this many entries: 1 to 500, default 50.
     #[schemars(range(min = 1, max = 500))]
@@ -299,8 +299,8 @@ fn cadence_schema() -> Value {
     })
 }
 
-/// `jeeta.strategy.frame_apply`'s arguments. The shapes of ICP entries and the rubric are those
-/// of `knowledge_get` frame.prospecting (and of `jeeta.prospects.playbook`'s workspace section).
+/// `jeeta_strategy_frame_apply`'s arguments. The shapes of ICP entries and the rubric are those
+/// of `knowledge_get` frame.prospecting (and of `jeeta_prospects_playbook`'s workspace section).
 fn frame_apply_schema() -> Schema {
     let schema = json!({
         "type": "object",
@@ -310,7 +310,7 @@ fn frame_apply_schema() -> Schema {
             "request_key": { "type": "string", "minLength": 1, "maxLength": 128 },
             "kb_revision": {
                 "type": "integer", "minimum": 0,
-                "description": "The revision of jeeta.strategy.knowledge_get you derived from."
+                "description": "The revision of jeeta_strategy_knowledge_get you derived from."
             },
             "parts": {
                 "type": "array",

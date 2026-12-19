@@ -2238,7 +2238,7 @@ async fn a_production_composed_without_a_document_reads_finished() {
         &a,
         input(
             json!({"project_id": p.id, "claim_token": token, "request_key": "slides",
-            "node": "image", "status": "done", "tool": "jeeta.studio.post_render",
+            "node": "image", "status": "done", "tool": "jeeta_studio_post_render",
             "outputs": {"material_ids": [image.id]}}),
         ),
     )

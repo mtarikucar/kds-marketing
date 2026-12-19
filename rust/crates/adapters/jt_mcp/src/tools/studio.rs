@@ -55,7 +55,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "studio.learned",
-            description: "Read the results and evidence of each topic (hypothesis_id: a topic id of jeeta.strategy.knowledge_get frame.topics), lane performance and spend versus caps. [risk: READ]",
+            description: "Read the results and evidence of each topic (hypothesis_id: a topic id of jeeta_strategy_knowledge_get frame.topics), lane performance and spend versus caps. [risk: READ]",
             permissions: jt_app::usecases::studio::permissions::for_use_case("studio.learned"),
             schema: || Schema::try_from(schema::input("learned")).expect("studio schema"),
             run: learned,
@@ -69,14 +69,14 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "studio.file_upload",
-            description: "Store validated tenant media with a replay key; needs no frame. content is bytes_base64 (only for a tiny file: the whole file goes into this argument) or source_url (a public https URL Jeeta fetches). A file on your own machine (an image your own tool generated): use jeeta.studio.file_upload_link instead and send it with your shell; the answer is the same. A piece shows only materials: add the stored file to the library with jeeta.studio.material_add first. Also stores a file to send a customer with jeeta.inbox.reply or jeeta.inbox.send (files [{file_id}]): a PDF (up to 20 MB), an audio (audio/ogg, audio/mpeg, audio/mp4 for M4A, audio/aac, audio/amr, audio/wav; up to 25 MiB), a 3GP or WebM video, an Office document (DOCX, XLSX, PPTX, DOC, XLS, PPT) or plain text (up to 10 MiB), each checked by its bytes against the type you name; such a file never becomes a material. [risk: WRITE]",
+            description: "Store validated tenant media with a replay key; needs no frame. content is bytes_base64 (only for a tiny file: the whole file goes into this argument) or source_url (a public https URL Jeeta fetches). A file on your own machine (an image your own tool generated): use jeeta_studio_file_upload_link instead and send it with your shell; the answer is the same. A piece shows only materials: add the stored file to the library with jeeta_studio_material_add first. Also stores a file to send a customer with jeeta_inbox_reply or jeeta_inbox_send (files [{file_id}]): a PDF (up to 20 MB), an audio (audio/ogg, audio/mpeg, audio/mp4 for M4A, audio/aac, audio/amr, audio/wav; up to 25 MiB), a 3GP or WebM video, an Office document (DOCX, XLSX, PPTX, DOC, XLS, PPT) or plain text (up to 10 MiB), each checked by its bytes against the type you name; such a file never becomes a material. [risk: WRITE]",
             permissions: jt_app::usecases::studio::permissions::for_use_case("studio.file_upload"),
             schema: || Schema::try_from(schema::input("file_upload")).expect("studio schema"),
             run: file_upload,
         },
         ToolDef {
             use_case: "studio.file_upload_link",
-            description: "Get a single-use link to send a file that is on your own machine (e.g. an image your own image tool generated) to Jeeta, without putting its bytes in a tool argument: the same way for every agent. Name it as jeeta.studio.file_upload does: request_key (replayed), filename, mime. Returns {upload_url, method: PUT, expires_at (15 minutes), max_bytes, example}: run example with <path> replaced (curl -sS -T '<path>' -H 'Content-Type: <mime>' '<upload_url>'), or PUT the file as the raw request body to upload_url any other way; no Authorization header. The response body is the stored file, exactly as jeeta.studio.file_upload returns it: use its id as file_id in jeeta.studio.material_add (origin ai_generated for a generated image). The link works once and the bytes are checked against mime; an unknown, used or expired link answers 404: ask for a new one. Use jeeta.studio.file_upload instead for a tiny file (bytes_base64) or a public URL (source_url). Over max_bytes (a video over 95 MiB): use source_url. [risk: WRITE]",
+            description: "Get a single-use link to send a file that is on your own machine (e.g. an image your own image tool generated) to Jeeta, without putting its bytes in a tool argument: the same way for every agent. Name it as jeeta_studio_file_upload does: request_key (replayed), filename, mime. Returns {upload_url, method: PUT, expires_at (15 minutes), max_bytes, example}: run example with <path> replaced (curl -sS -T '<path>' -H 'Content-Type: <mime>' '<upload_url>'), or PUT the file as the raw request body to upload_url any other way; no Authorization header. The response body is the stored file, exactly as jeeta_studio_file_upload returns it: use its id as file_id in jeeta_studio_material_add (origin ai_generated for a generated image). The link works once and the bytes are checked against mime; an unknown, used or expired link answers 404: ask for a new one. Use jeeta_studio_file_upload instead for a tiny file (bytes_base64) or a public URL (source_url). Over max_bytes (a video over 95 MiB): use source_url. [risk: WRITE]",
             permissions: jt_app::usecases::studio::permissions::for_use_case("studio.file_upload_link"),
             schema: || Schema::try_from(schema::input("file_upload_link")).expect("studio schema"),
             run: file_upload_link,
@@ -104,7 +104,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "studio.slot_cancel",
-            description: "Cancel a Planned or Ready slot at its expected revision with a reason. A post you planned from a content version and never sent is moved this way: its version waits for a time again (jeeta.social.versions_waiting). A version whose post the owner cancelled in the panel is never planned again: jeeta.social.version_schedule refuses it (version_cancelled). [risk: WRITE]",
+            description: "Cancel a Planned or Ready slot at its expected revision with a reason. A post you planned from a content version and never sent is moved this way: its version waits for a time again (jeeta_social_versions_waiting). A version whose post the owner cancelled in the panel is never planned again: jeeta_social_version_schedule refuses it (version_cancelled). [risk: WRITE]",
             permissions: jt_app::usecases::studio::permissions::for_use_case("studio.slot_cancel"),
             schema: || Schema::try_from(schema::input("slot_cancel")).expect("studio schema"),
             run: slot_cancel,
@@ -118,7 +118,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "studio.hypothesis_propose",
-            description: "Retired soon: the strategy is the knowledge base now; read jeeta.strategy.knowledge_get and apply with jeeta.strategy.frame_apply. Append one hypothesis to the strategy draft, requiring team.manage as well as content.work, social.work or ads.work. [risk: WRITE]",
+            description: "Retired soon: the strategy is the knowledge base now; read jeeta_strategy_knowledge_get and apply with jeeta_strategy_frame_apply. Append one hypothesis to the strategy draft, requiring team.manage as well as content.work, social.work or ads.work. [risk: WRITE]",
             permissions: jt_app::usecases::studio::permissions::for_use_case("studio.hypothesis_propose"),
             schema: || {
                 Schema::try_from(schema::input("hypothesis_propose")).expect("studio schema")
@@ -186,7 +186,7 @@ fn render_definitions() -> Vec<ToolDef> {
              cover_variant_repeats (details.next_variant) unless allow_repeat. The image is \
              stored and added to the library at once: returns {file, material, ai_generated, \
              sticker_area, brand_fallbacks, reused, next}; file.id goes in \
-             jeeta.studio.piece_submit, material.id in jeeta.studio.posts_propose. The material \
+             jeeta_studio_piece_submit, material.id in jeeta_studio_posts_propose. The material \
              is composed by the server: its composition names the template and the sources, it \
              is AI-generated when any source is, and it takes its sources' olay, people, \
              depicts and share permission. [risk: WRITE]",
@@ -205,7 +205,7 @@ fn render_definitions() -> Vec<ToolDef> {
         def(
             "studio.brand_set",
             "Replace the workspace's brand tokens at expected_revision (from \
-             jeeta.studio.brand_get): tokens {background, ink, accent, muted: #rrggbb; \
+             jeeta_studio_brand_get): tokens {background, ink, accent, muted: #rrggbb; \
              heading_font, body_font; brand_name (up to 32 characters); logo_material_id (a live \
              image material) or null}. A colour pair under WCAG AA large-text contrast (3:1) is \
              drawn with a fallback the answer names (fallbacks). Requires content.manage. \
@@ -278,13 +278,13 @@ fn posting_definitions() -> Vec<ToolDef> {
              images; LinkedIn feed_post images or one video; TikTok tiktok_video one video), \
              publish_at (at least the format's lead ahead, within the horizon, outside the quiet \
              hours), material_ids (eligible for the subject at publish_at, one an anchor), \
-             subject, hypothesis_id (a topic id of jeeta.strategy.knowledge_get frame.topics \
+             subject, hypothesis_id (a topic id of jeeta_strategy_knowledge_get frame.topics \
              whose organic cadence names a content type for the channel) and content_type (default the cadence's first). All or \
              nothing: a refused package names each refused post's reason (VALIDATION \
              package_refused, details.items: index, reason) and writes nothing; caps and spacing \
              count every planned or published post. A valid package becomes planned slots at \
-             once; each enters jeeta.studio.pending at its preparation start (publish_at minus \
-             the format's lead), when you submit its piece with jeeta.studio.piece_submit. \
+             once; each enters jeeta_studio_pending at its preparation start (publish_at minus \
+             the format's lead), when you submit its piece with jeeta_studio_piece_submit. \
              [risk: WRITE]",
             || posting_schema("posts_propose"),
             posts_propose,
@@ -349,7 +349,7 @@ fn library_definitions() -> Vec<ToolDef> {
              its count of live materials; status filters proposed or confirmed. Only a confirmed \
              olay makes its materials usable, and only an owner or manager confirms one, in the \
              panel. Read it before filing a material a person uploaded with no olay \
-             (jeeta.studio.material_analysis_complete's filing): its kinds and dates tell you \
+             (jeeta_studio_material_analysis_complete's filing): its kinds and dates tell you \
              which olay the files come from. Returns {olays: [{olay, materials}]}. Needs no \
              frame. [risk: READ]",
             || library_schema("olays_list"),
@@ -415,13 +415,13 @@ fn library_definitions() -> Vec<ToolDef> {
         ),
         def(
             "studio.material_production_claim",
-            "Agent only: claim a pending production request or reclaim an expired lease at expected_revision. Read each source with material_preview and use your own image/video tools. Then store the output: jeeta.studio.file_upload_link, PUT the file from your shell, jeeta.studio.material_add as ai_generated, and jeeta.studio.material_production_complete. Keep the returned claim_token private; no server generation is performed. [risk: WRITE]",
+            "Agent only: claim a pending production request or reclaim an expired lease at expected_revision. Read each source with material_preview and use your own image/video tools. Then store the output: jeeta_studio_file_upload_link, PUT the file from your shell, jeeta_studio_material_add as ai_generated, and jeeta_studio_material_production_complete. Keep the returned claim_token private; no server generation is performed. [risk: WRITE]",
             || library_schema("material_production_claim"),
             material_production_claim,
         ),
         def(
             "studio.material_production_complete",
-            "Agent only: complete your production lease with claim_token, expected_revision and output_material_id. First upload a new distinct file (a file on your machine: jeeta.studio.file_upload_link, then PUT it from your shell) and add it as ai_generated material with jeeta.studio.material_add. Source people and privacy depicts are inherited; output share permission is cleared and requires human approval. Never substitute a source file as the output. [risk: WRITE]",
+            "Agent only: complete your production lease with claim_token, expected_revision and output_material_id. First upload a new distinct file (a file on your machine: jeeta_studio_file_upload_link, then PUT it from your shell) and add it as ai_generated material with jeeta_studio_material_add. Source people and privacy depicts are inherited; output share permission is cleared and requires human approval. Never substitute a source file as the output. [risk: WRITE]",
             || library_schema("material_production_complete"),
             material_production_complete,
         ),
@@ -451,7 +451,7 @@ fn library_definitions() -> Vec<ToolDef> {
         ),
         def(
             "studio.material_analysis_complete",
-            "Agent only: complete your unexpired analysis lease using claim_token and expected_revision. Read jeeta.strategy.knowledge_get (products_prices, who_we_are) and material_intelligence_list to reuse existing groups and labels. Look for every face, name, child, client logo and corporate reference and mark each in depicts, then send sensitive_checked true: a file a person attached to a post becomes shareable by itself only when you checked and found none. Record a factual description, labels, optional title and grouping, and date_source; never infer capture/event dates from upload time and leave uncertain facts unknown; do not invent dates or infer share permission. Revision conflicts preserve manual edits: reread the material instead of overwriting them. filing (optional, only for a material a person uploaded with no olay: the work item's unfiled is true and the material's binding is {kind: unfiled}) files it with exactly one of: olay_id, an existing olay it comes from (jeeta.studio.olays_list); new_olay {kind, title, starts_on, ends_on, place, occasion, notes} when no olay fits (it is created; occasion is required for a season or special_day and absent otherwise); or genel true, only for an AI image (a real photo goes genel only by a person, FORBIDDEN human_required). Read jeeta.studio.olays_list first and name an existing olay with olay_id whenever one fits. A new_olay that is plainly an olay the workspace already has (the same kind, the same starts_on and ends_on, and the same occasion or the same title, case and spacing aside) opens nothing: the material is filed into that olay and its confirmation stays exactly as it is, so the photos of one event analysed one by one make one olay. An olay you open this way for a real material a person uploaded is confirmed by the owner's rule (the person supplied the files; the ledger records it as confirmed by that rule from their upload) only when that person could confirm an olay themselves at the time of filing (an owner or manager); for anyone else's upload, and for an AI image, it stays proposed until a person confirms it. Filing into an existing olay, proposed or not, never confirms it. Leave filing out when unsure: the material stays unfiled and a person files it. A filing on a material already filed is refused (CONFLICT material_already_filed). Returns {material, intelligence, olay, filed}: olay is the one the filing named, opened or reused; filed is existing (olay_id), opened (a new olay), reused (new_olay matched an olay the workspace has) or genel, absent without a filing. [risk: WRITE]",
+            "Agent only: complete your unexpired analysis lease using claim_token and expected_revision. Read jeeta_strategy_knowledge_get (products_prices, who_we_are) and material_intelligence_list to reuse existing groups and labels. Look for every face, name, child, client logo and corporate reference and mark each in depicts, then send sensitive_checked true: a file a person attached to a post becomes shareable by itself only when you checked and found none. Record a factual description, labels, optional title and grouping, and date_source; never infer capture/event dates from upload time and leave uncertain facts unknown; do not invent dates or infer share permission. Revision conflicts preserve manual edits: reread the material instead of overwriting them. filing (optional, only for a material a person uploaded with no olay: the work item's unfiled is true and the material's binding is {kind: unfiled}) files it with exactly one of: olay_id, an existing olay it comes from (jeeta_studio_olays_list); new_olay {kind, title, starts_on, ends_on, place, occasion, notes} when no olay fits (it is created; occasion is required for a season or special_day and absent otherwise); or genel true, only for an AI image (a real photo goes genel only by a person, FORBIDDEN human_required). Read jeeta_studio_olays_list first and name an existing olay with olay_id whenever one fits. A new_olay that is plainly an olay the workspace already has (the same kind, the same starts_on and ends_on, and the same occasion or the same title, case and spacing aside) opens nothing: the material is filed into that olay and its confirmation stays exactly as it is, so the photos of one event analysed one by one make one olay. An olay you open this way for a real material a person uploaded is confirmed by the owner's rule (the person supplied the files; the ledger records it as confirmed by that rule from their upload) only when that person could confirm an olay themselves at the time of filing (an owner or manager); for anyone else's upload, and for an AI image, it stays proposed until a person confirms it. Filing into an existing olay, proposed or not, never confirms it. Leave filing out when unsure: the material stays unfiled and a person files it. A filing on a material already filed is refused (CONFLICT material_already_filed). Returns {material, intelligence, olay, filed}: olay is the one the filing named, opened or reused; filed is existing (olay_id), opened (a new olay), reused (new_olay matched an olay the workspace has) or genel, absent without a filing. [risk: WRITE]",
             || library_schema("material_analysis_complete"),
             material_analysis_complete,
         ),
@@ -463,14 +463,14 @@ fn library_definitions() -> Vec<ToolDef> {
         ),
         def(
             "studio.material_analysis_retry",
-            "Return a failed or completed material analysis to pending at expected_revision. Your external agent claims it at its next check-in (jeeta.work.checkin); when a person asks from the panel, an agent with a wake address is woken for it. This call runs no analysis itself. [risk: WRITE]",
+            "Return a failed or completed material analysis to pending at expected_revision. Your external agent claims it at its next check-in (jeeta_work_checkin); when a person asks from the panel, an agent with a wake address is woken for it. This call runs no analysis itself. [risk: WRITE]",
             || library_schema("material_analysis_retry"),
             material_analysis_retry,
         ),
         def(
             "studio.material_add",
-            "Add a file stored by jeeta.studio.file_upload or sent to a \
-             jeeta.studio.file_upload_link (file_id) to the library as a material, with request_key (replayed). Name its olay (olay_id) or set genel true \
+            "Add a file stored by jeeta_studio_file_upload or sent to a \
+             jeeta_studio_file_upload_link (file_id) to the library as a material, with request_key (replayed). Name its olay (olay_id) or set genel true \
              (only a person in the panel may add a file with neither: it waits unfiled for \
              analysis); \
              an agent adds no real genel material (a human frees one). origin is {kind: real} or \
@@ -503,7 +503,7 @@ fn library_definitions() -> Vec<ToolDef> {
              its anchor needs, from its hypothesis's segment and content type), candidates best \
              first (material_id, file_id, mime, subject {kind: olay, archive or generic, \
              olay_id}, role anchor or support, matches_need) and refused (material_id, code). \
-             Submit the piece with jeeta.studio.piece_submit naming candidates' file ids and one \
+             Submit the piece with jeeta_studio_piece_submit naming candidates' file ids and one \
              subject they all take, at least one as an anchor; the caption speaks about that \
              subject only. Explicit content-type requirements may include label:<value> (e.g. story.label:fresh bread); multiple markers use . or / separators, so labels in that syntax cannot contain ., / or :. [risk: READ]",
             || library_schema("slot_materials"),

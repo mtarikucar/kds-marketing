@@ -1191,7 +1191,7 @@ pub fn schema(name: &str) -> Value {
         "create" => (
             json!({"request_key":string,"title":{"type":"string","minLength":1,"maxLength":160},"brief":{"type":"string","minLength":1,"maxLength":2000},"material_ids":ids,"start_at":{"type":["string","null"],"format":"date-time"},"formats":{"type":"array","items":{"enum":["story","feed_post","carousel","reel","tiktok_video"]},"maxItems":5,"uniqueItems":true},"capability_ids":ids,
                    "olay_id":{"type":["string","null"],"format":"uuid",
-                       "description":"The olay the content is about (jeeta.studio.olays_list); leave out for content about no olay."}}),
+                       "description":"The olay the content is about (jeeta_studio_olays_list); leave out for content about no olay."}}),
             vec!["request_key", "brief"],
         ),
         "update" => (

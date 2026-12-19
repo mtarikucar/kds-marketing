@@ -1009,7 +1009,7 @@ pub fn schema(name: &str) -> serde_json::Value {
     match name {
         "olay_view" => json!({"type":"object","additionalProperties":false,
             "properties":{"olay_id":{"anyOf":[{"type":"string","format":"uuid"},{"const":"genel"}],
-                "description":"The olay's id (jeeta.studio.olays_list), or genel for the materials bound genel and the contents of no olay."}},
+                "description":"The olay's id (jeeta_studio_olays_list), or genel for the materials bound genel and the contents of no olay."}},
             "required":["olay_id"]}),
         _ => panic!("unknown content view schema"),
     }

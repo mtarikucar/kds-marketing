@@ -483,10 +483,33 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: registered MCP clients 0076 (going back to the release before it)
+
+`0076_mcp_oauth_clients` adds one platform-wide table, `mcp_oauth_clients`: the public clients
+that registered themselves at `POST /oauth/register` (RFC 7591) to connect to the MCP endpoint
+over OAuth. It moves no row. The release before refuses a database holding 0076
+(`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0075's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0076_mcp_oauth_clients.down.sql
+delete from _sqlx_migrations where version = 76;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 75 applied.
+
+What is lost: the registrations. A client that registered itself cannot start a new
+authorization against the release before (it has no registration endpoint); connections already
+approved through one keep working until revoked, since a grant carries its client's id itself.
+
 ### Release note: agents' upload links 0075 (going back to the release before it)
 
 `0075_studio_upload_links` adds one table, `studio_upload_links`: the short-lived, single-use
-links an agent asks for with `jeeta.studio.file_upload_link` and sends a file from its own
+links an agent asks for with `jeeta_studio_file_upload_link` and sends a file from its own
 machine to (`PUT /mcp/upload/<token>`). It moves no row. The release before refuses a database
 holding 0075 (`VersionMissing`).
 
@@ -503,7 +526,7 @@ commit;
 Then switch `current` to the release before and start it once; its migrator sees 74 applied.
 
 What is lost: the links not yet used (each lives 15 minutes). Files already sent through a link
-stay, as any `jeeta.studio.file_upload`.
+stay, as any `jeeta_studio_file_upload`.
 
 ### Release note: private device commands 0074 (going back to the release before it)
 
@@ -622,7 +645,7 @@ in again without it, and a link mailed before the switch leads nowhere.
 `0069_flow_records` adds two tables, `flow_records` and `flow_receipts`: the records modules put
 down for the modules that consume their kind, and each consumer's mark on one. It gives
 `flow.work` to the owner and manager system roles. It changes no other table and moves or removes
-no row. The release before reads no such table, has no `/api/flow` routes and no `jeeta.flow.*`
+no row. The release before reads no such table, has no `/api/flow` routes and no `jeeta_flow_*`
 tools, skips the `flow.work` key it does not know, and its migrator refuses a database holding
 0069 (`VersionMissing`).
 

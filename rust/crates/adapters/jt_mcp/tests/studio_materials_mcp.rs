@@ -131,7 +131,7 @@ const HUMAN_ONLY: &[&str] = &[
 fn tools() -> BTreeMap<&'static str, jt_mcp::ToolSpec> {
     jt_mcp::registry()
         .into_iter()
-        .filter(|t| t.name.starts_with("jeeta.studio."))
+        .filter(|t| t.name.starts_with("jeeta_studio_"))
         .map(|t| (t.name, t))
         .collect()
 }
@@ -140,7 +140,7 @@ fn tools() -> BTreeMap<&'static str, jt_mcp::ToolSpec> {
 async fn library_tools_listed_with_schemas_and_no_tool_for_a_humans_decision() {
     let tools = tools();
     for (action, risk, required) in TWINS {
-        let name = format!("jeeta.studio.{action}");
+        let name = format!("jeeta_studio_{action}");
         let tool = &tools[name.as_str()];
         assert_eq!(tool.use_case, format!("studio.{action}"), "{name}");
         assert_eq!(
@@ -179,7 +179,7 @@ async fn library_tools_listed_with_schemas_and_no_tool_for_a_humans_decision() {
         let row = jt_app::catalog::find(&format!("studio.{action}")).unwrap();
         assert!(row.panel_only && row.mcp_tool.is_none(), "{action}");
         assert!(
-            !tools.contains_key(format!("jeeta.studio.{action}").as_str()),
+            !tools.contains_key(format!("jeeta_studio_{action}").as_str()),
             "{action}"
         );
     }
@@ -191,7 +191,7 @@ async fn library_tools_listed_with_schemas_and_no_tool_for_a_humans_decision() {
         3 + HUMAN_ONLY.len()
     );
     // The schemas name the closed vocabularies.
-    let add = tools["jeeta.studio.material_add"].input_schema.as_value();
+    let add = tools["jeeta_studio_material_add"].input_schema.as_value();
     assert_eq!(
         add["properties"]["depicts"]["items"]["enum"],
         json!(["face", "name", "child", "client_logo", "corporate_ref"])
@@ -200,12 +200,12 @@ async fn library_tools_listed_with_schemas_and_no_tool_for_a_humans_decision() {
         add["properties"]["share"]["enum"],
         json!(["shareable", "not_shareable", "product_only", null])
     );
-    let tag = tools["jeeta.studio.material_tag"].input_schema.as_value();
+    let tag = tools["jeeta_studio_material_tag"].input_schema.as_value();
     assert_eq!(
         tag["properties"]["quality"]["enum"],
         json!(["publishable", "needs_crop", "unusable", null])
     );
-    let complete = tools["jeeta.studio.material_analysis_complete"]
+    let complete = tools["jeeta_studio_material_analysis_complete"]
         .input_schema
         .as_value();
     assert_eq!(complete["properties"]["labels"]["maxItems"], 32);
@@ -232,9 +232,9 @@ async fn library_tools_listed_with_schemas_and_no_tool_for_a_humans_decision() {
         }
     };
     says(
-        "jeeta.studio.material_add",
+        "jeeta_studio_material_add",
         &[
-            "jeeta.studio.file_upload",
+            "jeeta_studio_file_upload",
             "a human's decision",
             "depicts",
             "olay_suggestions",
@@ -242,26 +242,26 @@ async fn library_tools_listed_with_schemas_and_no_tool_for_a_humans_decision() {
         ],
     );
     says(
-        "jeeta.studio.olay_create",
+        "jeeta_studio_olay_create",
         &["proposed", "owner or manager confirms", "never invent"],
     );
     says(
-        "jeeta.studio.olay_update",
+        "jeeta_studio_olay_update",
         &["proposed olays only", "owner_or_manager_human"],
     );
     says(
-        "jeeta.studio.material_tag",
+        "jeeta_studio_material_tag",
         &[
             "never remove them",
             "human_required",
             "clears that permission",
         ],
     );
-    says("jeeta.studio.calendar_list", &["Only an owner or manager"]);
-    says("jeeta.studio.shoot_resolve", &["closes_itself"]);
+    says("jeeta_studio_calendar_list", &["Only an owner or manager"]);
+    says("jeeta_studio_shoot_resolve", &["closes_itself"]);
     says(
-        "jeeta.studio.slot_materials",
-        &["jeeta.studio.piece_submit", "anchor"],
+        "jeeta_studio_slot_materials",
+        &["jeeta_studio_piece_submit", "anchor"],
     );
 }
 
@@ -302,14 +302,14 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
     };
     let png = "iVBORw0KGgpwb3N0ZXI=";
     let file = run(
-        "jeeta.studio.file_upload",
+        "jeeta_studio_file_upload",
         json!({"request_key":"poster","filename":"poster.png","mime":"image/png",
             "content":{"kind":"bytes_base64","data":png}}),
     )
     .await
     .unwrap();
     let olay = run(
-        "jeeta.studio.olay_create",
+        "jeeta_studio_olay_create",
         json!({"request_key":"workshop","kind":"workshop","title":"Kasım atölyesi",
             "starts_on":"2026-11-16","ends_on":"2026-11-16"}),
     )
@@ -317,7 +317,7 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
     .unwrap();
     assert_eq!(olay["status"], "proposed");
     let added = run(
-        "jeeta.studio.material_add",
+        "jeeta_studio_material_add",
         json!({"request_key":"poster","file_id":file["id"],"olay_id":olay["id"],
             "origin":{"kind":"ai_generated","generator":"codex"},"depicts":[],
             "share":"shareable","quality":"publishable","captured_at":"2026-11-16T07:00:00Z"}),
@@ -333,67 +333,67 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
     assert_eq!(added["olay_suggestions"][0]["id"], olay["id"]);
     // A real material's permission is a human's.
     let refused = run(
-        "jeeta.studio.material_add",
+        "jeeta_studio_material_add",
         json!({"request_key":"real","file_id":file["id"],"olay_id":olay["id"],
             "origin":{"kind":"real"},"share":"shareable"}),
     )
     .await
     .unwrap_err();
     assert_eq!(refused.details["reason"], "owner_or_manager_human");
-    let listed = run("jeeta.studio.materials_list", json!({"olay_id":olay["id"]}))
+    let listed = run("jeeta_studio_materials_list", json!({"olay_id":olay["id"]}))
         .await
         .unwrap();
     assert_eq!(listed["materials"][0]["id"], material["id"]);
     let tagged = run(
-        "jeeta.studio.material_tag",
+        "jeeta_studio_material_tag",
         json!({"material_id":material["id"],"expected_revision":1,"product_groups":["figur"]}),
     )
     .await
     .unwrap();
     assert_eq!(tagged["tags"]["product_groups"], json!(["figur"]));
     let detail = run(
-        "jeeta.studio.material_get",
+        "jeeta_studio_material_get",
         json!({"material_id":material["id"]}),
     )
     .await
     .unwrap();
     assert_eq!(detail["used_in"], json!([]));
     let updated = run(
-        "jeeta.studio.olay_update",
+        "jeeta_studio_olay_update",
         json!({"olay_id":olay["id"],"expected_revision":1,"place":"Moda"}),
     )
     .await
     .unwrap();
     assert_eq!(updated["place"], "Moda");
-    let olays = run("jeeta.studio.olays_list", json!({})).await.unwrap();
+    let olays = run("jeeta_studio_olays_list", json!({})).await.unwrap();
     assert_eq!(olays["olays"][0]["materials"], 1);
-    let got = run("jeeta.studio.olay_get", json!({"olay_id":olay["id"]}))
+    let got = run("jeeta_studio_olay_get", json!({"olay_id":olay["id"]}))
         .await
         .unwrap();
     assert_eq!(got["materials"][0]["material"]["id"], material["id"]);
     let asked = run(
-        "jeeta.studio.shoot_request",
+        "jeeta_studio_shoot_request",
         json!({"request_key":"photo","text":"Atölyeden bir fotoğraf yükle"}),
     )
     .await
     .unwrap();
     assert_eq!(asked["key"], "agent:photo");
-    let list = run("jeeta.studio.shoot_list", json!({})).await.unwrap();
+    let list = run("jeeta_studio_shoot_list", json!({})).await.unwrap();
     assert_eq!(list["requests"][0]["id"], asked["id"]);
     let done = run(
-        "jeeta.studio.shoot_resolve",
+        "jeeta_studio_shoot_resolve",
         json!({"request_id":asked["id"],"status":"done"}),
     )
     .await
     .unwrap();
     assert_eq!(done["status"], "done");
-    let calendar = run("jeeta.studio.calendar_list", json!({"year":2027}))
+    let calendar = run("jeeta_studio_calendar_list", json!({"year":2027}))
         .await
         .unwrap();
     assert_eq!(calendar["year"], 2027);
     assert_eq!(calendar["policy"]["lead_days"], 21);
     let slot = run(
-        "jeeta.studio.slot_materials",
+        "jeeta_studio_slot_materials",
         json!({"slot_id":uuid::Uuid::from_u128(77)}),
     )
     .await
@@ -401,7 +401,7 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
     assert_eq!(slot.code, jt_app::error::ErrorCode::NotFound);
     // Unknown arguments are refused.
     let e = run(
-        "jeeta.studio.olays_list",
+        "jeeta_studio_olays_list",
         json!({"status":"proposed","x":1}),
     )
     .await
@@ -409,18 +409,18 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
     assert_eq!(e.code, jt_app::error::ErrorCode::Validation);
     let id = material["id"].clone();
     let public = run(
-        "jeeta.studio.material_intelligence_get",
+        "jeeta_studio_material_intelligence_get",
         json!({"material_id":id}),
     )
     .await
     .unwrap();
     assert_eq!(public["intelligence"]["status"], "pending");
-    let batch = run("jeeta.studio.material_intelligence_list", json!({}))
+    let batch = run("jeeta_studio_material_intelligence_list", json!({}))
         .await
         .unwrap();
     assert_eq!(batch["materials"][0]["material"]["id"], id);
     let claim = run(
-        "jeeta.studio.material_analysis_claim",
+        "jeeta_studio_material_analysis_claim",
         json!({"material_id":id,"expected_revision":2}),
     )
     .await
@@ -433,7 +433,7 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
             .contains("files.example.com")
     );
     let public = run(
-        "jeeta.studio.material_intelligence_get",
+        "jeeta_studio_material_intelligence_get",
         json!({"material_id":id}),
     )
     .await
@@ -441,27 +441,27 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
     assert!(public.get("claim_token").is_none());
     assert!(public["intelligence"].get("lease").is_none());
     let second = run(
-        "jeeta.studio.material_analysis_claim",
+        "jeeta_studio_material_analysis_claim",
         json!({"material_id":id,"expected_revision":2}),
     )
     .await
     .unwrap_err();
     assert_eq!(second.code, jt_app::error::ErrorCode::Conflict);
-    let failed=run("jeeta.studio.material_analysis_fail",json!({"material_id":id,"expected_revision":2,"claim_token":claim["claim_token"],"error_code":"unsupported_media"})).await.unwrap();
+    let failed=run("jeeta_studio_material_analysis_fail",json!({"material_id":id,"expected_revision":2,"claim_token":claim["claim_token"],"error_code":"unsupported_media"})).await.unwrap();
     assert_eq!(failed["intelligence"]["status"], "failed");
     run(
-        "jeeta.studio.material_analysis_retry",
+        "jeeta_studio_material_analysis_retry",
         json!({"material_id":id,"expected_revision":2}),
     )
     .await
     .unwrap();
     let claim = run(
-        "jeeta.studio.material_analysis_claim",
+        "jeeta_studio_material_analysis_claim",
         json!({"material_id":id,"expected_revision":2}),
     )
     .await
     .unwrap();
-    let result=run("jeeta.studio.material_analysis_complete",json!({"material_id":id,"expected_revision":2,"claim_token":claim["claim_token"],"description":"A poster for the workshop","labels":["workshop"],"group_name":"Workshop posters","date_source":"unknown"})).await.unwrap();
+    let result=run("jeeta_studio_material_analysis_complete",json!({"material_id":id,"expected_revision":2,"claim_token":claim["claim_token"],"description":"A poster for the workshop","labels":["workshop"],"group_name":"Workshop posters","date_source":"unknown"})).await.unwrap();
     assert_eq!(result["intelligence"]["status"], "completed");
     assert_eq!(result["material"]["tags"]["labels"], json!(["workshop"]));
     assert_eq!(result["material"]["revision"], 3);
@@ -469,7 +469,7 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
     let mut human = agent.clone();
     human.actor = Actor::Human { user_id: owner };
     human.agent_connection_id = None;
-    let tool = &tools["jeeta.studio.material_analysis_claim"];
+    let tool = &tools["jeeta_studio_material_analysis_claim"];
     assert_eq!(
         (tool.run)(
             &deps,
@@ -484,7 +484,7 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
     let mut restricted = agent.clone();
     restricted.permissions.remove(&Permission::MaterialsWork);
     assert_eq!(
-        (tools["jeeta.studio.material_intelligence_get"].run)(
+        (tools["jeeta_studio_material_intelligence_get"].run)(
             &deps,
             &restricted,
             json!({"material_id":id})
@@ -510,7 +510,7 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
     let mut foreign = agent.clone();
     foreign.workspace_id = other_ws;
     assert_eq!(
-        (tools["jeeta.studio.material_preview"].run)(&deps, &foreign, json!({"material_id":id}))
+        (tools["jeeta_studio_material_preview"].run)(&deps, &foreign, json!({"material_id":id}))
             .await
             .unwrap_err()
             .code,
@@ -519,37 +519,37 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
     // A human requests production; the external agent claims, then reports an honest failure.
     let production=jt_app::usecases::studio::library::material_production_request(&deps,&human,serde_json::from_value(json!({"request_key":"crop","kind":"crop","instructions":"Square crop","sources":[{"material_id":id,"expected_revision":3}]})).unwrap()).await.unwrap();
     let listed = run(
-        "jeeta.studio.material_production_list",
+        "jeeta_studio_material_production_list",
         json!({"source_material_id":id}),
     )
     .await
     .unwrap();
     assert_eq!(listed["productions"][0]["id"], json!(production.id));
     let claim = run(
-        "jeeta.studio.material_production_claim",
+        "jeeta_studio_material_production_claim",
         json!({"production_id":production.id,"expected_revision":1}),
     )
     .await
     .unwrap();
     assert_eq!(claim["production"]["revision"], 2);
-    let wrong_output=run("jeeta.studio.material_production_complete",json!({"production_id":production.id,"expected_revision":2,"claim_token":claim["claim_token"],"output_material_id":id})).await.unwrap_err();
+    let wrong_output=run("jeeta_studio_material_production_complete",json!({"production_id":production.id,"expected_revision":2,"claim_token":claim["claim_token"],"output_material_id":id})).await.unwrap_err();
     assert_eq!(wrong_output.code, jt_app::error::ErrorCode::Conflict);
-    let failed=run("jeeta.studio.material_production_fail",json!({"production_id":production.id,"expected_revision":2,"claim_token":claim["claim_token"],"error_code":"editing_unavailable"})).await.unwrap();
+    let failed=run("jeeta_studio_material_production_fail",json!({"production_id":production.id,"expected_revision":2,"claim_token":claim["claim_token"],"error_code":"editing_unavailable"})).await.unwrap();
     assert_eq!(failed["status"], "failed");
     let production=jt_app::usecases::studio::library::material_production_request(&deps,&human,serde_json::from_value(json!({"request_key":"crop-success","kind":"crop","instructions":"Square crop","sources":[{"material_id":id,"expected_revision":3}]})).unwrap()).await.unwrap();
     let claim = run(
-        "jeeta.studio.material_production_claim",
+        "jeeta_studio_material_production_claim",
         json!({"production_id":production.id,"expected_revision":1}),
     )
     .await
     .unwrap();
-    let file=run("jeeta.studio.file_upload",json!({"request_key":"derivative-file","filename":"crop.png","mime":"image/png","content":{"kind":"bytes_base64","data":"iVBORw0KGgpkZXJpdmF0aXZl"}})).await.unwrap();
-    let output=run("jeeta.studio.material_add",json!({"request_key":"derivative","file_id":file["id"],"olay_id":olay["id"],"origin":{"kind":"ai_generated","generator":"fixture"},"depicts":[],"share":"shareable"})).await.unwrap();
-    let complete=run("jeeta.studio.material_production_complete",json!({"production_id":production.id,"expected_revision":2,"claim_token":claim["claim_token"],"output_material_id":output["material"]["id"]})).await.unwrap();
+    let file=run("jeeta_studio_file_upload",json!({"request_key":"derivative-file","filename":"crop.png","mime":"image/png","content":{"kind":"bytes_base64","data":"iVBORw0KGgpkZXJpdmF0aXZl"}})).await.unwrap();
+    let output=run("jeeta_studio_material_add",json!({"request_key":"derivative","file_id":file["id"],"olay_id":olay["id"],"origin":{"kind":"ai_generated","generator":"fixture"},"depicts":[],"share":"shareable"})).await.unwrap();
+    let complete=run("jeeta_studio_material_production_complete",json!({"production_id":production.id,"expected_revision":2,"claim_token":claim["claim_token"],"output_material_id":output["material"]["id"]})).await.unwrap();
     assert_eq!(complete["status"], "completed");
     assert_eq!(complete["output_material_id"], output["material"]["id"]);
     let output = run(
-        "jeeta.studio.material_get",
+        "jeeta_studio_material_get",
         json!({"material_id":output["material"]["id"]}),
     )
     .await

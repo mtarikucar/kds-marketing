@@ -102,7 +102,8 @@ pub enum Credential {
 /// One tool call an agent made, as the ledger records it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolCall<'a> {
-    /// The tool's name as the agent sent it (cut to [`CLIENT_FIELD_MAX`] characters).
+    /// The tool's own (portable) name, whichever spelling the agent sent; for a name no tool
+    /// has, the name as the agent sent it (cut to [`CLIENT_FIELD_MAX`] characters).
     pub tool: &'a str,
     /// The tool's risk; `None` when no such tool exists.
     pub risk: Option<Risk>,

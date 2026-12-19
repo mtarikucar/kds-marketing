@@ -78,7 +78,7 @@ pub fn schema(name: &str) -> Value {
                 "material_ids":{"type":"array","minItems":1,"maxItems":jt_studio::MAX_POST_MATERIALS,"uniqueItems":true,"items":uuid,
                     "description":"The area's materials this version shows, in display order (material ids, not file ids)."},
                 "hypothesis_id":{"type":"string","format":"uuid",
-                    "description":"The topic this content is about: a topic id of jeeta.strategy.knowledge_get frame.topics. Required for an area an agent or the system opened. For an area a person asked for (requested_by) leave it out: the post is the owner's request and is measured on its own; name a topic only when the request is plainly that topic. Never the owner's request's id."},
+                    "description":"The topic this content is about: a topic id of jeeta_strategy_knowledge_get frame.topics. Required for an area an agent or the system opened. For an area a person asked for (requested_by) leave it out: the post is the owner's request and is measured on its own; name a topic only when the request is plainly that topic. Never the owner's request's id."},
                 "content_type":{"type":["string","null"],"maxLength":MAX_CONTENT_TYPE_CHARS,
                     "description":"One of the hypothesis's organic content types, when it names any; otherwise leave out."}
             },"required":["format","text","material_ids"]});

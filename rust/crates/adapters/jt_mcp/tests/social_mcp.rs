@@ -3,19 +3,19 @@ use jt_tenancy::Permission;
 fn social_tools_are_exact_strict_and_agent_work_scoped() {
     let tools: Vec<_> = jt_mcp::registry()
         .into_iter()
-        .filter(|t| t.name.starts_with("jeeta.social."))
+        .filter(|t| t.name.starts_with("jeeta_social_"))
         .collect();
     let mut names: Vec<_> = tools.iter().map(|t| t.name).collect();
     names.sort();
     assert_eq!(
         names,
         vec![
-            "jeeta.social.account_get",
-            "jeeta.social.accounts_list",
-            "jeeta.social.own_post_image",
-            "jeeta.social.own_posts",
-            "jeeta.social.version_schedule",
-            "jeeta.social.versions_waiting",
+            "jeeta_social_account_get",
+            "jeeta_social_accounts_list",
+            "jeeta_social_own_post_image",
+            "jeeta_social_own_posts",
+            "jeeta_social_version_schedule",
+            "jeeta_social_versions_waiting",
         ]
     );
     for t in &tools {
@@ -30,7 +30,7 @@ fn social_tools_are_exact_strict_and_agent_work_scoped() {
     // Giving a version a time names all it needs, and nothing is optional about it.
     let schedule = tools
         .iter()
-        .find(|t| t.name == "jeeta.social.version_schedule")
+        .find(|t| t.name == "jeeta_social_version_schedule")
         .unwrap();
     let mut required: Vec<_> = schedule.input_schema.as_value()["required"]
         .as_array()

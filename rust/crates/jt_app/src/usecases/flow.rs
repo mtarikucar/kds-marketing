@@ -521,8 +521,8 @@ pub enum WorkerKind {
 }
 
 /// The module whose work an agent's tool does, as the modules declare their tools
-/// (`usecases::seats::MODULE_TOOLS`; an MCP client may show `jeeta.<area>.<verb>` as
-/// `jeeta_<area>_<verb>`). Tools every agent shares (check-in, its identity, the knowledge base)
+/// (`usecases::seats::MODULE_TOOLS`; the ledger's older entries hold the dotted spelling
+/// `jeeta.<area>.<verb>`, the same tool). Tools every agent shares (check-in, its identity, the knowledge base)
 /// and the workspace's own (keys, the ledger, connections) answer `None`.
 pub fn tool_module(tool: &str) -> Option<&'static str> {
     super::seats::modules_of_tool(tool).first().copied()

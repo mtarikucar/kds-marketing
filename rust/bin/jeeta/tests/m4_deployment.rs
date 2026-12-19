@@ -389,10 +389,10 @@ async fn stdio_session(mut c: Command, media: Option<String>) -> String {
             .as_array()
             .unwrap()
             .iter()
-            .any(|t| t["name"] == "jeeta.studio.file_upload")
+            .any(|t| t["name"] == "jeeta_studio_file_upload")
     );
     if let Some(url) = media {
-        let result = rpc(&mut input, &mut output, json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"jeeta.studio.file_upload","arguments":{"request_key":"loopback-refusal","filename":"synthetic.png","mime":"image/png","content":{"kind":"source_url","url":url}}}})).await;
+        let result = rpc(&mut input, &mut output, json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"jeeta_studio_file_upload","arguments":{"request_key":"loopback-refusal","filename":"synthetic.png","mime":"image/png","content":{"kind":"source_url","url":url}}}})).await;
         assert_eq!(result["result"]["isError"], true, "{result}");
         assert!(result.to_string().contains("invalid media"), "{result}");
     }

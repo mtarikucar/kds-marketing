@@ -27,6 +27,7 @@ const connector = key({
     grant_id: 'grant-1',
     client_id: 'https://claude.ai/oauth/claude-code-client-metadata',
     client_host: 'claude.ai',
+    client_verified: true,
     client_name: 'Claude',
     resource: 'https://panel.test/mcp',
     approved_by: USER_ID,

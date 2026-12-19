@@ -38,7 +38,7 @@ describe('modular agent center', () => {
       module: { id: 'field-research', name: 'Saha araştırması', description: '', brief: '' },
       sources: [{ capability_id: 'c9', name: 'Analiz MCP', kind_key: 'tool_mcp', status: 'verified', callable: true }],
       inputs: [{ kind: 'post', waiting: 3, from: ['social'] }], outputs: [{ kind: 'duygu_analizi', to: ['ideas'] }],
-      steps: ['Kaydı al'], tools: ['jeeta.flow.records'], work: [{ kind: 'flow_inbox', priority: 2 }],
+      steps: ['Kaydı al'], tools: ['jeeta_flow_records'], work: [{ kind: 'flow_inbox', priority: 2 }],
       holders: [{ id: 'agent:k1', name: 'codex', kind: 'agent' }], shared_tools: [],
     };
     mockFetch(answers({ 'GET /api/flow/modules/field-research/seat': seat }));
@@ -50,7 +50,7 @@ describe('modular agent center', () => {
     expect(within(within(box).getByRole('list', { name: 'Ürettiği türler' })).getByText('duygu analizi')).toBeInTheDocument();
     expect(within(box).getByText('Analiz MCP')).toBeInTheDocument();
     await userEvent.click(within(box).getByRole('button', { name: /1 araç/ }));
-    expect(within(box).getByText('jeeta.flow.records')).toBeInTheDocument();
+    expect(within(box).getByText('jeeta_flow_records')).toBeInTheDocument();
   });
 
   it('names an either-or requirement in words and marks whether it is connected', async () => {

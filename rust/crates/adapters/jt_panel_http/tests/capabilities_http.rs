@@ -558,7 +558,7 @@ async fn agent_verifies_a_computer_over_mcp_and_panel_shows_verified() {
         &app,
         &key,
         &session,
-        "jeeta.capability.declare",
+        "jeeta_capability_declare",
         json!({ "kind_key": "computer", "name": "Saha bilgisayarı" }),
     )
     .await;
@@ -577,7 +577,7 @@ async fn agent_verifies_a_computer_over_mcp_and_panel_shows_verified() {
         &app,
         &reader,
         &reader_session,
-        "jeeta.capability.declare",
+        "jeeta_capability_declare",
         json!({ "kind_key": "printer", "name": "Yazıcı" }),
     )
     .await;
@@ -587,7 +587,7 @@ async fn agent_verifies_a_computer_over_mcp_and_panel_shows_verified() {
         &app,
         &reader,
         &reader_session,
-        "jeeta.capability.verify",
+        "jeeta_capability_verify",
         json!({ "capability_id": computer, "evidence": { "text": "bende" } }),
     )
     .await;
@@ -606,7 +606,7 @@ async fn agent_verifies_a_computer_over_mcp_and_panel_shows_verified() {
         &app,
         &key,
         &session,
-        "jeeta.capability.verify",
+        "jeeta_capability_verify",
         json!({ "capability_id": computer, "evidence": evidence }),
     )
     .await;

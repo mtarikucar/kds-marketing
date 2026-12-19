@@ -203,7 +203,7 @@ async fn a_finished_version_waits_is_scheduled_ready_and_goes_out_through_the_pu
         matches!(item.kind, WorkKind::SocialSchedule { project_id, version_id }
         if project_id == p.id && version_id == v.version_id)
     );
-    assert!(item.hint.contains("jeeta.social.version_schedule"));
+    assert!(item.hint.contains("jeeta_social_version_schedule"));
     // A person has nothing to do about it.
     assert!(
         !work::pending(&w.d, &w.ctx)

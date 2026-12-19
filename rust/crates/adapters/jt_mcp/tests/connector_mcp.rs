@@ -233,20 +233,20 @@ async fn agent_gets_an_authorize_url_but_cannot_complete() {
         .unwrap()
         .iter()
         .map(|t| t["name"].as_str().unwrap())
-        .filter(|n| n.starts_with("jeeta.connector."))
+        .filter(|n| n.starts_with("jeeta_connector_"))
         .collect();
     assert_eq!(
         names,
         [
-            "jeeta.connector.start_oauth",
-            "jeeta.connector.confirm_assets",
-            "jeeta.connector.set_credentials",
-            "jeeta.connector.probe",
-            "jeeta.connector.health",
-            "jeeta.connector.reconnect",
-            "jeeta.connector.hooks",
-            "jeeta.connector.set_pbx_policy",
-            "jeeta.connector.set_shop_order",
+            "jeeta_connector_start_oauth",
+            "jeeta_connector_confirm_assets",
+            "jeeta_connector_set_credentials",
+            "jeeta_connector_probe",
+            "jeeta_connector_health",
+            "jeeta_connector_reconnect",
+            "jeeta_connector_hooks",
+            "jeeta_connector_set_pbx_policy",
+            "jeeta_connector_set_shop_order",
         ]
     );
 
@@ -256,7 +256,7 @@ async fn agent_gets_an_authorize_url_but_cannot_complete() {
         .ok(
             &key,
             &session,
-            "jeeta.connector.start_oauth",
+            "jeeta_connector_start_oauth",
             json!({ "kind_key": "facebook_page" }),
         )
         .await;
@@ -296,7 +296,7 @@ async fn agent_gets_an_authorize_url_but_cannot_complete() {
         .refused(
             &key,
             &session,
-            "jeeta.connector.complete_oauth",
+            "jeeta_connector_complete_oauth",
             json!({ "state": state, "code": "code-1" }),
             "NOT_FOUND",
         )
@@ -308,7 +308,7 @@ async fn agent_gets_an_authorize_url_but_cannot_complete() {
         .refused(
             &key,
             &session,
-            "jeeta.connector.confirm_assets",
+            "jeeta_connector_confirm_assets",
             json!({ "pending_id": started["pending_id"], "selected": ["page-1"] }),
             "CONFLICT",
         )
@@ -317,7 +317,7 @@ async fn agent_gets_an_authorize_url_but_cannot_complete() {
     w.refused(
         &key,
         &session,
-        "jeeta.connector.confirm_assets",
+        "jeeta_connector_confirm_assets",
         json!({ "pending_id": "0192f0c4-0000-7000-8000-000000000000", "selected": ["page-1"] }),
         "NOT_FOUND",
     )
@@ -328,7 +328,7 @@ async fn agent_gets_an_authorize_url_but_cannot_complete() {
     w.refused(
         &key,
         &session,
-        "jeeta.connector.start_oauth",
+        "jeeta_connector_start_oauth",
         json!({ "kind_key": "facebook_page", "redirect_uri": "https://evil.example" }),
         "VALIDATION",
     )
@@ -349,7 +349,7 @@ async fn agent_enters_credentials_the_owner_gave_it_and_the_ledger_notes_it() {
         .tool(
             &key,
             &session,
-            "jeeta.connector.set_credentials",
+            "jeeta_connector_set_credentials",
             json!({
                 "kind_key": "sms_line",
                 "name": "SMS hattı",
@@ -404,14 +404,14 @@ async fn agent_enters_credentials_the_owner_gave_it_and_the_ledger_notes_it() {
         .ok(
             &key,
             &session,
-            "jeeta.connector.probe",
+            "jeeta_connector_probe",
             json!({ "capability_id": id }),
         )
         .await;
     assert_eq!(probed["status"], "verified");
     assert_eq!(probed["result"]["ok"], true);
     let health = w
-        .ok(&key, &session, "jeeta.connector.health", json!({}))
+        .ok(&key, &session, "jeeta_connector_health", json!({}))
         .await;
     assert_eq!(health["connectors"].as_array().unwrap().len(), 1);
     assert_eq!(health["connectors"][0]["capability_id"], json!(id));
@@ -424,7 +424,7 @@ async fn agent_enters_credentials_the_owner_gave_it_and_the_ledger_notes_it() {
         .refused(
             &reader,
             &reader_session,
-            "jeeta.connector.start_oauth",
+            "jeeta_connector_start_oauth",
             json!({ "kind_key": "facebook_page" }),
             "FORBIDDEN",
         )
@@ -436,7 +436,7 @@ async fn agent_enters_credentials_the_owner_gave_it_and_the_ledger_notes_it() {
     w.ok(
         &reader,
         &reader_session,
-        "jeeta.connector.health",
+        "jeeta_connector_health",
         json!({}),
     )
     .await;
@@ -476,7 +476,7 @@ async fn set_credentials_arguments_are_strict_and_never_echoed() {
             .tool(
                 &key,
                 &session,
-                "jeeta.connector.set_credentials",
+                "jeeta_connector_set_credentials",
                 arguments.clone(),
             )
             .await;
@@ -501,7 +501,7 @@ async fn set_credentials_arguments_are_strict_and_never_echoed() {
         .tool(
             &key,
             &session,
-            "jeeta.connector.set_credentials",
+            "jeeta_connector_set_credentials",
             json!({ "kind_key": "sms_line", "name": "H", "credential": credential(json!({})) }),
         )
         .await;
@@ -516,15 +516,15 @@ async fn agent_provisions_iys_on_existing_sms_line() {
     let session = w.session(&key).await;
     w.netgsm
         .push_probe(ProbeResult::success(12, json!({"account_id":"8508001234"})));
-    let sms=w.ok(&key,&session,"jeeta.connector.set_credentials",json!({"kind_key":"sms_line","name":"SMS","credential":{"kind":"netgsm_sms","usercode":"8508001234","password":"sms-secret","msgheader":"ALFA"}})).await;
-    let out=w.ok(&key,&session,"jeeta.connector.set_credentials",json!({"capability_id":sms["capability"]["id"],"credential":{"kind":"netgsm_iys","usercode":"8508001234","password":"iys-private","brand_code":"brand-42"}})).await;
+    let sms=w.ok(&key,&session,"jeeta_connector_set_credentials",json!({"kind_key":"sms_line","name":"SMS","credential":{"kind":"netgsm_sms","usercode":"8508001234","password":"sms-secret","msgheader":"ALFA"}})).await;
+    let out=w.ok(&key,&session,"jeeta_connector_set_credentials",json!({"capability_id":sms["capability"]["id"],"credential":{"kind":"netgsm_iys","usercode":"8508001234","password":"iys-private","brand_code":"brand-42"}})).await;
     assert_eq!(out["capability"]["id"], sms["capability"]["id"]);
     assert_eq!(
         out["capability"]["connector_public"]["iys"]["brand_code"],
         "brand-42"
     );
     assert!(!out.to_string().contains("iys-private"));
-    let error=w.refused(&key,&session,"jeeta.connector.set_credentials",json!({"capability_id":sms["capability"]["id"],"credential":{"kind":"netgsm_iys","usercode":"wrong","password":"iys-private","brand_code":"brand-42"}}),"VALIDATION").await;
+    let error=w.refused(&key,&session,"jeeta_connector_set_credentials",json!({"capability_id":sms["capability"]["id"],"credential":{"kind":"netgsm_iys","usercode":"wrong","password":"iys-private","brand_code":"brand-42"}}),"VALIDATION").await;
     assert_eq!(error["details"]["reason"], "iys_usercode_mismatch");
     assert!(!error.to_string().contains("iys-private"));
 }
@@ -540,7 +540,7 @@ async fn set_pbx_policy_tool() {
         .ok(
             &key,
             &session,
-            "jeeta.connector.set_credentials",
+            "jeeta_connector_set_credentials",
             json!({"kind_key":"netgsm_pbx","name":"Santral","credential":{"kind":"netgsm_pbx","username":"santral","password":"pbx-secret","trunk":"8508401234"}}),
         )
         .await;
@@ -549,7 +549,7 @@ async fn set_pbx_policy_tool() {
         .ok(
             &key,
             &session,
-            "jeeta.connector.set_pbx_policy",
+            "jeeta_connector_set_pbx_policy",
             json!({"capability_id": id, "recording_allowed": true}),
         )
         .await;
@@ -561,7 +561,7 @@ async fn set_pbx_policy_tool() {
         .ok(
             &key,
             &session,
-            "jeeta.connector.set_pbx_policy",
+            "jeeta_connector_set_pbx_policy",
             json!({"capability_id": id, "call_mode": "linkup"}),
         )
         .await;
@@ -576,7 +576,7 @@ async fn set_pbx_policy_tool() {
         w.refused(
             &key,
             &session,
-            "jeeta.connector.set_pbx_policy",
+            "jeeta_connector_set_pbx_policy",
             arguments,
             "VALIDATION",
         )
@@ -589,7 +589,7 @@ async fn set_pbx_policy_tool() {
         .tool(
             &reader,
             &reader_session,
-            "jeeta.connector.set_pbx_policy",
+            "jeeta_connector_set_pbx_policy",
             json!({"capability_id": id, "recording_allowed": false}),
         )
         .await;
@@ -602,7 +602,7 @@ async fn set_pbx_policy_tool() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["name"] == "jeeta.connector.set_pbx_policy")
+        .find(|t| t["name"] == "jeeta_connector_set_pbx_policy")
         .expect("listed")
         .clone();
     assert!(

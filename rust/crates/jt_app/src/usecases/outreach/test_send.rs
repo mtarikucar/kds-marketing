@@ -33,7 +33,7 @@ use crate::usecases::inbox::people::{CreateInput, IdentityInput, match_or_create
 use crate::usecases::inbox::replies::{self, Enqueued, Purpose, ReplyInput, Target, TestSend};
 use crate::usecases::{Deps, acting_user};
 
-/// `jeeta.outreach.test_send`'s input: the step (1 unless given) and, optionally, the address,
+/// `jeeta_outreach_test_send`'s input: the step (1 unless given) and, optionally, the address,
 /// which must be the caller's own login address.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -114,7 +114,7 @@ fn render_test(
     Err(AppError::internal("a step names too many variables"))
 }
 
-/// `jeeta.outreach.test_send` (see the module docs). Needs `outreach.work`.
+/// `jeeta_outreach_test_send` (see the module docs). Needs `outreach.work`.
 pub async fn test_send(
     deps: &Deps,
     ctx: &Ctx,

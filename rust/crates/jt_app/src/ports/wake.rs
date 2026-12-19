@@ -191,7 +191,7 @@ impl WakeReason {
 }
 
 /// The closing sentence of every routine `text`.
-pub const WAKE_TEXT_CLOSING: &str = "Check in now with jeeta.work.checkin and do the pending work.";
+pub const WAKE_TEXT_CLOSING: &str = "Check in now with jeeta_work_checkin and do the pending work.";
 
 /// The `text` sent to a routine for `reasons`: one sentence per distinct reason, then
 /// [`WAKE_TEXT_CLOSING`]. Far below the endpoint's 65,536 characters.
@@ -715,7 +715,7 @@ mod tests {
         assert_eq!(
             text,
             "A person asked for a revision of a content. A person uploaded a file that waits \
-             for analysis. Check in now with jeeta.work.checkin and do the pending work."
+             for analysis. Check in now with jeeta_work_checkin and do the pending work."
         );
     }
 

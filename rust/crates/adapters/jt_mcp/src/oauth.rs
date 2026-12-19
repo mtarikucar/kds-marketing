@@ -4,7 +4,9 @@
 //!
 //! - `GET /.well-known/oauth-protected-resource` and `…/oauth-protected-resource/mcp`: the
 //!   protected resource metadata (RFC 9728) of `/mcp`; `…/oauth-protected-resource/mcp/w/<slug>`:
-//!   that of a workspace's own endpoint. `GET /.well-known/oauth-authorization-server` and
+//!   that of a workspace's own endpoint; `…/mcp/m/<module>` and `…/mcp/w/<slug>/m/<module>`: that
+//!   of a module's own address, each naming its very address as the `resource` (a client checks
+//!   it against the address it connects to). `GET /.well-known/oauth-authorization-server` and
 //!   `/.well-known/openid-configuration`: the authorization server metadata (RFC 8414). All JSON,
 //!   readable cross-origin (`Access-Control-Allow-Origin: *`: public documents, no credentials).
 //! - `GET /oauth/authorize`: checks the request and sends the browser to the consent page (`302`),
@@ -12,6 +14,10 @@
 //!   shows the error itself (`400`, plain text in Turkish and English; nothing is redirected).
 //! - `POST /oauth/token` (`application/x-www-form-urlencoded`): the token response, or an
 //!   RFC 6749 error (`400`; `401` for `invalid_client`), always `Cache-Control: no-store`.
+//! - `POST /oauth/register` (JSON): dynamic client registration of a public client (RFC 7591),
+//!   `201` with the registration, or `400` with an RFC 7591 error; `404` while the operator
+//!   restricts the clients (`mcp_oauth::OAuthServer::registration_open`). Limited per address and
+//!   in total like the authorization endpoint.
 //!
 //! Without an authorization server (no public base URL) every one of them answers the structured
 //! `404` of an unknown route.
@@ -40,8 +46,9 @@ use axum::{Json, Router};
 use jt_app::error::AppError;
 use jt_app::usecases::mcp_oauth::{
     self, AUTHORIZATION_SERVER_METADATA, AUTHORIZE_PATH, AuthorizeError, AuthorizeQuery,
-    MCP_RESOURCE_PATH, OPENID_CONFIGURATION, PROTECTED_RESOURCE_METADATA, TOKEN_PATH, TokenError,
-    TokenForm, WORKSPACE_RESOURCE_PREFIX,
+    MCP_RESOURCE_PATH, MODULE_SEGMENT, OPENID_CONFIGURATION, PROTECTED_RESOURCE_METADATA,
+    REGISTER_PATH, REGISTRATION_BODY_MAX, RegisterError, TOKEN_PATH, TokenError, TokenForm,
+    WORKSPACE_RESOURCE_PREFIX,
 };
 use serde_json::{Value, json};
 
@@ -60,6 +67,11 @@ pub const TOKEN_PER_ADDRESS: u32 = 600;
 /// Failed token requests (`invalid_grant`, `invalid_client`: an unknown, used or wrong code or
 /// refresh token) one address may make in a minute before it is refused outright.
 pub const TOKEN_FAILURES_PER_ADDRESS: u32 = 60;
+/// Registrations one address may make in a minute: a client registers once, then keeps its id.
+pub const REGISTER_PER_ADDRESS: u32 = 10;
+/// Registrations from every address together in a minute. With the unused clients' one-day life
+/// (`mcp_oauth::REGISTERED_UNUSED_FOR`) this bounds the never-used registrations at 28,800.
+pub const REGISTER_TOTAL: u32 = 20;
 /// The most addresses one window counts; a new address beyond it is refused like one over its
 /// limit, so a flood of addresses cannot grow memory (addresses already counted keep working).
 pub const MAX_ADDRESSES: usize = 50_000;
@@ -82,7 +94,7 @@ pub fn router(state: McpState) -> Router {
         )
         .route(
             &format!("{PROTECTED_RESOURCE_METADATA}{MCP_RESOURCE_PATH}/m/{{module}}"),
-            get(resource_metadata),
+            get(module_resource_metadata),
         )
         .route(
             &format!(
@@ -94,6 +106,7 @@ pub fn router(state: McpState) -> Router {
         .route(OPENID_CONFIGURATION, get(server_metadata))
         .route(AUTHORIZE_PATH, get(authorize))
         .route(TOKEN_PATH, post(token))
+        .route(REGISTER_PATH, post(register))
         .with_state(state)
 }
 
@@ -132,15 +145,33 @@ async fn workspace_resource_metadata(
         .map_or_else(no_route, document)
 }
 
-/// `GET /.well-known/oauth-protected-resource/mcp/w/{slug}/m/{module}`: a module's own address is
-/// a view of its workspace's endpoint, the same resource.
-async fn workspace_module_resource_metadata(
+/// `GET /.well-known/oauth-protected-resource/mcp/m/{module}`: the metadata of a module's own
+/// address under `/mcp`, naming that address as the resource (an invalid module id: `404`).
+async fn module_resource_metadata(
     State(state): State<McpState>,
-    Path((slug, _module)): Path<(String, String)>,
+    Path(module): Path<String>,
 ) -> Response {
     state
         .oauth()
-        .and_then(|server| server.resource_metadata(&format!("{WORKSPACE_RESOURCE_PREFIX}{slug}")))
+        .and_then(|server| {
+            server.resource_metadata(&format!("{MCP_RESOURCE_PATH}{MODULE_SEGMENT}{module}"))
+        })
+        .map_or_else(no_route, document)
+}
+
+/// `GET /.well-known/oauth-protected-resource/mcp/w/{slug}/m/{module}`: the metadata of a
+/// module's own address under a workspace's endpoint, naming that address as the resource.
+async fn workspace_module_resource_metadata(
+    State(state): State<McpState>,
+    Path((slug, module)): Path<(String, String)>,
+) -> Response {
+    state
+        .oauth()
+        .and_then(|server| {
+            server.resource_metadata(&format!(
+                "{WORKSPACE_RESOURCE_PREFIX}{slug}{MODULE_SEGMENT}{module}"
+            ))
+        })
         .map_or_else(no_route, document)
 }
 
@@ -362,6 +393,62 @@ async fn token(
     }
 }
 
+/// `POST /oauth/register`: dynamic client registration (RFC 7591), public clients only.
+async fn register(
+    State(state): State<McpState>,
+    extensions: Extensions,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let Some(server) = state.oauth() else {
+        return no_route();
+    };
+    if !server.registration_open() {
+        return no_route();
+    }
+    let limits = state.limits();
+    let busy = || {
+        too_many(token_answer(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({
+                "error": "temporarily_unavailable",
+                "error_description": "too many registrations; try again in a minute",
+            }),
+        ))
+    };
+    if !limits.register.admit_key(
+        &address_key(&extensions, &headers),
+        limits.settings.register_per_address,
+    ) {
+        return busy();
+    }
+    if body.len() > REGISTRATION_BODY_MAX {
+        return token_answer(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            json!({
+                "error": "invalid_client_metadata",
+                "error_description": "the registration request is too large",
+            }),
+        );
+    }
+    let admit = || limits.register.admit_total(limits.settings.register_total);
+    match mcp_oauth::register(&state.deps, &body, admit).await {
+        Ok(client) => token_answer(StatusCode::CREATED, json!(client)),
+        Err(RegisterError::Refused { error, description }) => token_answer(
+            StatusCode::BAD_REQUEST,
+            json!({ "error": error, "error_description": description }),
+        ),
+        Err(RegisterError::Busy) => busy(),
+        Err(RegisterError::Internal(err)) => {
+            tracing::error!(code = err.code.as_str(), "a client registration failed");
+            token_answer(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({ "error": "server_error", "error_description": "internal error" }),
+            )
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Rate limits
 // ---------------------------------------------------------------------------------------------
@@ -374,6 +461,8 @@ pub struct LimitSettings {
     pub authorize_total: u32,
     pub token_per_address: u32,
     pub token_failures_per_address: u32,
+    pub register_per_address: u32,
+    pub register_total: u32,
     pub max_addresses: usize,
 }
 
@@ -384,6 +473,8 @@ impl Default for LimitSettings {
             authorize_total: AUTHORIZE_TOTAL,
             token_per_address: TOKEN_PER_ADDRESS,
             token_failures_per_address: TOKEN_FAILURES_PER_ADDRESS,
+            register_per_address: REGISTER_PER_ADDRESS,
+            register_total: REGISTER_TOTAL,
             max_addresses: MAX_ADDRESSES,
         }
     }
@@ -401,6 +492,8 @@ pub struct Limits {
     pub token: Window,
     /// Failed `POST /oauth/token` requests.
     pub token_failures: Window,
+    /// `POST /oauth/register`.
+    pub register: Window,
 }
 
 impl Limits {
@@ -412,6 +505,7 @@ impl Limits {
             authorize: window(),
             token: window(),
             token_failures: window(),
+            register: window(),
         }
     }
 }

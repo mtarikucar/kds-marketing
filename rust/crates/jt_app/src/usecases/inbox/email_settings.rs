@@ -75,7 +75,7 @@ fn out(deps: &Deps, policy: jt_outreach::OutreachPolicy) -> EmailSettingsOut {
     }
 }
 
-/// `jeeta.inbox.email_settings_get`.
+/// `jeeta_inbox_email_settings_get`.
 pub async fn email_settings_get(deps: &Deps, ctx: &Ctx) -> Result<EmailSettingsOut, AppError> {
     ctx.require(Permission::InboxWork)?;
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
@@ -83,7 +83,7 @@ pub async fn email_settings_get(deps: &Deps, ctx: &Ctx) -> Result<EmailSettingsO
     Ok(out(deps, policy))
 }
 
-/// `jeeta.inbox.email_settings_set`: stores the keys given (the same store and ledger entries
+/// `jeeta_inbox_email_settings_set`: stores the keys given (the same store and ledger entries
 /// as `outreach.settings_set`). A person or an agent alike. Filling an
 /// empty sender field needs `inbox.work`, changing or emptying one with a value `inbox.manage`;
 /// any key of the business-recipient basis needs `inbox.manage`, and opening it a human owner

@@ -37,7 +37,10 @@ fn studio_permissions_and_public_rows_are_explicit() {
     ] {
         let row = CATALOG.iter().find(|r| r.id == id).expect("Studio row");
         assert_eq!(row.panel_route, Some((method, path)));
-        assert_eq!(row.mcp_tool, Some(format!("jeeta.{id}").as_str()));
+        assert_eq!(
+            row.mcp_tool,
+            Some(format!("jeeta_{}", id.replace('.', "_")).as_str())
+        );
         assert_eq!(row.gate, gate);
         assert_eq!(row.status_exemption, StatusExemption::Never);
     }

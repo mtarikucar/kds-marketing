@@ -1,7 +1,7 @@
-//! `jeeta.capability.list`, `jeeta.capability.get`, `jeeta.capability.declare`,
-//! `jeeta.capability.update`, `jeeta.capability.verify`, `jeeta.capability.mark_unreachable`,
-//! `jeeta.capability.set_policy`, `jeeta.capability.retire`, `jeeta.capability.link_budget`,
-//! `jeeta.capability.unlink_budget` and the group tools `jeeta.capability.groups_*`.
+//! `jeeta_capability_list`, `jeeta_capability_get`, `jeeta_capability_declare`,
+//! `jeeta_capability_update`, `jeeta_capability_verify`, `jeeta_capability_mark_unreachable`,
+//! `jeeta_capability_set_policy`, `jeeta_capability_retire`, `jeeta_capability_link_budget`,
+//! `jeeta_capability_unlink_budget` and the group tools `jeeta_capability_groups_*`.
 //!
 //! Reading needs `workspace.read`, and so does verifying: the use case lets an agent verify its
 //! own agent or device capability on its evidence alone. Every other change needs
@@ -68,7 +68,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           tool's name, 2 to 40 of a-z, 0-9, _ and -. connector_public holds \
                           public settings only, never a secret; a connector may name its hosts \
                           in connector_public.hosts. policy is optional. The capability starts \
-                          declared: verify your own with jeeta.capability.verify, except a \
+                          declared: verify your own with jeeta_capability_verify, except a \
                           voice_bridge or a phone, which only its bridge's registration verifies \
                           (a phone is declared by its device bridge on its own). Returns the \
                           capability. [risk: WRITE]",
@@ -81,7 +81,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Edit a capability's name, description or external_id (the \
                           provider's id of its account, page or line); a field left out stays, \
                           and at least one must be given. Its kind, public settings and policy \
-                          are not edited here (jeeta.capability.set_policy sets the policy); a \
+                          are not edited here (jeeta_capability_set_policy sets the policy); a \
                           retired capability is not edited. Changing the account of a connector \
                           capability resets its verification and drops its stored credentials: \
                           connect the account again, then it is probed. Returns the capability \
@@ -145,7 +145,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "capability.link_budget",
             description: "Link a capability to a budget item it spends from (from \
-                          jeeta.budget.items_list). The item's kind must suit the capability: \
+                          jeeta_budget_items_list). The item's kind must suit the capability: \
                           cash for most; an ad budget for ad accounts; the SMS budget for the \
                           SMS line; agent quotas or hours (never cash) for agent connections; \
                           consumables for printers. Returns the capability. [risk: WRITE]",
@@ -230,7 +230,7 @@ struct ListArgs {
     #[serde(default)]
     #[schemars(schema_with = "optional_status_schema")]
     status: Option<String>,
-    /// Members of this capability group only, from jeeta.capability.groups_list.
+    /// Members of this capability group only, from jeeta_capability_groups_list.
     #[serde(default)]
     group_id: Option<Uuid>,
 }
@@ -239,7 +239,7 @@ struct ListArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CapabilityArgs {
-    /// The capability id, from jeeta.capability.list.
+    /// The capability id, from jeeta_capability_list.
     capability_id: Uuid,
 }
 
@@ -275,7 +275,7 @@ struct DeclareArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateArgs {
-    /// The capability id, from jeeta.capability.list.
+    /// The capability id, from jeeta_capability_list.
     capability_id: Uuid,
     /// The new name, 1 to 64 characters.
     #[serde(default)]
@@ -305,7 +305,7 @@ struct EvidenceArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct VerifyArgs {
-    /// The capability id, from jeeta.capability.list.
+    /// The capability id, from jeeta_capability_list.
     capability_id: Uuid,
     evidence: EvidenceArgs,
 }
@@ -314,7 +314,7 @@ struct VerifyArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct UnreachableArgs {
-    /// The capability id, from jeeta.capability.list.
+    /// The capability id, from jeeta_capability_list.
     capability_id: Uuid,
     /// Why, 1 to 500 characters.
     reason: String,
@@ -324,7 +324,7 @@ struct UnreachableArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SetPolicyArgs {
-    /// The capability id, from jeeta.capability.list.
+    /// The capability id, from jeeta_capability_list.
     capability_id: Uuid,
     /// The policy, replacing the current one.
     #[schemars(schema_with = "policy_schema")]
@@ -335,7 +335,7 @@ struct SetPolicyArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RetireArgs {
-    /// The capability id, from jeeta.capability.list.
+    /// The capability id, from jeeta_capability_list.
     capability_id: Uuid,
     /// Must be true: retiring is final.
     #[serde(default)]
@@ -346,9 +346,9 @@ struct RetireArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct LinkArgs {
-    /// The capability id, from jeeta.capability.list.
+    /// The capability id, from jeeta_capability_list.
     capability_id: Uuid,
-    /// The budget item id, from jeeta.budget.items_list.
+    /// The budget item id, from jeeta_budget_items_list.
     budget_item_id: Uuid,
 }
 
@@ -367,7 +367,7 @@ struct GroupCreateArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct GroupRenameArgs {
-    /// The group id, from jeeta.capability.groups_list.
+    /// The group id, from jeeta_capability_groups_list.
     group_id: Uuid,
     /// 1 to 64 characters, unique in the workspace whatever its case.
     name: String,
@@ -377,7 +377,7 @@ struct GroupRenameArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct GroupArgs {
-    /// The group id, from jeeta.capability.groups_list.
+    /// The group id, from jeeta_capability_groups_list.
     group_id: Uuid,
 }
 
@@ -385,9 +385,9 @@ struct GroupArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct MemberArgs {
-    /// The group id, from jeeta.capability.groups_list.
+    /// The group id, from jeeta_capability_groups_list.
     group_id: Uuid,
-    /// The capability id, from jeeta.capability.list.
+    /// The capability id, from jeeta_capability_list.
     capability_id: Uuid,
 }
 

@@ -1,7 +1,7 @@
 //! The work tools over MCP, end to end through Postgres (B11): an agent asks what is pending
-//! (`jeeta.work.pending`), checks in (`jeeta.work.checkin`, an agent's call only, ledgered at
+//! (`jeeta_work_pending`), checks in (`jeeta_work_checkin`, an agent's call only, ledgered at
 //! most once an hour per connection) and sets the check-in interval
-//! (`jeeta.work.set_checkin_interval`).
+//! (`jeeta_work_set_checkin_interval`).
 
 use std::sync::Arc;
 
@@ -200,7 +200,7 @@ async fn checkin_is_agent_only_and_returns_pending() {
     let client = w.connect(&key, "acme-agent").await;
 
     // What is pending, asked plainly: the agent connected a moment ago, so it is in time.
-    let pending = ok(&call(&client, "jeeta.work.pending", json!({})).await);
+    let pending = ok(&call(&client, "jeeta_work_pending", json!({})).await);
     assert_eq!(pending["strategy"], "missing");
     // The key cannot declare a capability (no capabilities.manage), nor write the owner's
     // cards: it is asked for neither (design 2026-11-19 §5.2). The knowledge base's state says
@@ -212,7 +212,7 @@ async fn checkin_is_agent_only_and_returns_pending() {
     assert!(pending["agent"]["last_seen_at"].is_string());
 
     // The check-in answers the same pending work.
-    let checkin = ok(&call(&client, "jeeta.work.checkin", json!({})).await);
+    let checkin = ok(&call(&client, "jeeta_work_checkin", json!({})).await);
     assert_eq!(checkin["strategy"], pending["strategy"]);
     assert_eq!(checkin["items"], pending["items"]);
     assert_eq!(checkin["agent"]["overdue"], false);
@@ -229,11 +229,11 @@ async fn checkin_is_agent_only_and_returns_pending() {
             user_id: w.owner,
         }
     );
-    ok(&call(&client, "jeeta.work.checkin", json!({})).await);
+    ok(&call(&client, "jeeta_work_checkin", json!({})).await);
     assert_eq!(w.entries("work.checkin").await.len(), 1);
 
     // Arguments are refused, as for every tool.
-    let refused = err(&call(&client, "jeeta.work.checkin", json!({ "now": "later" })).await);
+    let refused = err(&call(&client, "jeeta_work_checkin", json!({ "now": "later" })).await);
     assert_eq!(refused["code"], "VALIDATION");
 
     // A person cannot check in: the use case refuses any actor but an agent.
@@ -243,7 +243,7 @@ async fn checkin_is_agent_only_and_returns_pending() {
     // A key that cannot read the workspace cannot check in either.
     let blind = w.key(&["ledger.read"]).await;
     let client = w.connect(&blind, "blind-agent").await;
-    let refused = err(&call(&client, "jeeta.work.checkin", json!({})).await);
+    let refused = err(&call(&client, "jeeta_work_checkin", json!({})).await);
     assert_eq!(refused["code"], "FORBIDDEN");
     assert_eq!(
         refused["details"],
@@ -259,7 +259,7 @@ async fn an_owner_key_sets_the_checkin_interval() {
     let client = w.connect(&reader, "reader-agent").await;
     let refused = err(&call(
         &client,
-        "jeeta.work.set_checkin_interval",
+        "jeeta_work_set_checkin_interval",
         json!({ "minutes": 60 }),
     )
     .await);
@@ -269,7 +269,7 @@ async fn an_owner_key_sets_the_checkin_interval() {
     let client = w.connect(&full, "owner-agent").await;
     let state = ok(&call(
         &client,
-        "jeeta.work.set_checkin_interval",
+        "jeeta_work_set_checkin_interval",
         json!({ "minutes": 60 }),
     )
     .await);
@@ -277,7 +277,7 @@ async fn an_owner_key_sets_the_checkin_interval() {
     assert_eq!(state["overdue"], false);
     let refused = err(&call(
         &client,
-        "jeeta.work.set_checkin_interval",
+        "jeeta_work_set_checkin_interval",
         json!({ "minutes": 5 }),
     )
     .await);

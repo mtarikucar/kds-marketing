@@ -1,8 +1,8 @@
 //! The inbound-event tools and the hook addresses over MCP, end to end through Postgres: an agent
-//! sees what is pending (`jeeta.work.pending` lists the events), reads the events oldest first
-//! (`jeeta.events.pending`) and acknowledges what it handled (`jeeta.events.ack`), and reads the
-//! history (`jeeta.events.list`) and the NetGSM callback URLs to hand to the owner
-//! (`jeeta.connector.hooks`). A key with `workspace.read` alone reads but neither acknowledges
+//! sees what is pending (`jeeta_work_pending` lists the events), reads the events oldest first
+//! (`jeeta_events_pending`) and acknowledges what it handled (`jeeta_events_ack`), and reads the
+//! history (`jeeta_events_list`) and the NetGSM callback URLs to hand to the owner
+//! (`jeeta_connector_hooks`). A key with `workspace.read` alone reads but neither acknowledges
 //! nor sees the hook tokens.
 
 use std::sync::Arc;
@@ -246,7 +246,7 @@ async fn an_agent_reads_and_acknowledges_the_inbound_events() {
     let session = w.session(&key).await;
 
     // What is pending says so.
-    let pending = w.ok(&key, &session, "jeeta.work.pending", json!({})).await;
+    let pending = w.ok(&key, &session, "jeeta_work_pending", json!({})).await;
     let item = pending["items"]
         .as_array()
         .unwrap()
@@ -261,7 +261,7 @@ async fn an_agent_reads_and_acknowledges_the_inbound_events() {
         .ok(
             &key,
             &session,
-            "jeeta.events.pending",
+            "jeeta_events_pending",
             json!({ "limit": 2 }),
         )
         .await;
@@ -271,7 +271,7 @@ async fn an_agent_reads_and_acknowledges_the_inbound_events() {
         .ok(
             &key,
             &session,
-            "jeeta.events.pending",
+            "jeeta_events_pending",
             json!({ "limit": 2, "after_at": page["next"]["after_at"], "after_id": id(1) }),
         )
         .await;
@@ -282,20 +282,20 @@ async fn an_agent_reads_and_acknowledges_the_inbound_events() {
         .ok(
             &key,
             &session,
-            "jeeta.events.ack",
+            "jeeta_events_ack",
             json!({ "ids": [id(0), id(1)] }),
         )
         .await;
     assert_eq!(acked, json!({ "acked": 2 }));
     let left = w
-        .ok(&key, &session, "jeeta.events.pending", json!({}))
+        .ok(&key, &session, "jeeta_events_pending", json!({}))
         .await;
     assert_eq!(ids(&left), [id(2)]);
     let history = w
         .ok(
             &key,
             &session,
-            "jeeta.events.list",
+            "jeeta_events_list",
             json!({ "provider": "netgsm", "kind": "message" }),
         )
         .await;
@@ -307,14 +307,14 @@ async fn an_agent_reads_and_acknowledges_the_inbound_events() {
         .tool(
             &key,
             &session,
-            "jeeta.events.ack",
+            "jeeta_events_ack",
             json!({ "ids": [], "all": true }),
         )
         .await;
     assert_eq!(refused["isError"], json!(true));
     assert_eq!(refused["structuredContent"]["code"], "VALIDATION");
     let refused = w
-        .tool(&key, &session, "jeeta.events.ack", json!({ "ids": [] }))
+        .tool(&key, &session, "jeeta_events_ack", json!({ "ids": [] }))
         .await;
     assert_eq!(refused["structuredContent"]["code"], "VALIDATION");
     assert_eq!(refused["structuredContent"]["details"]["field"], "ids");
@@ -327,21 +327,21 @@ async fn a_read_only_key_reads_events_but_neither_acknowledges_nor_sees_hook_tok
     let key = w.key(&["workspace.read"]).await;
     let session = w.session(&key).await;
     let tools = w.tools(&key, &session).await;
-    for name in ["jeeta.events.pending", "jeeta.events.list"] {
+    for name in ["jeeta_events_pending", "jeeta_events_list"] {
         assert!(tools.iter().any(|t| t == name), "{name} in {tools:?}");
     }
-    for name in ["jeeta.events.ack", "jeeta.connector.hooks"] {
+    for name in ["jeeta_events_ack", "jeeta_connector_hooks"] {
         assert!(!tools.iter().any(|t| t == name), "{name} in {tools:?}");
     }
     let page = w
-        .ok(&key, &session, "jeeta.events.pending", json!({}))
+        .ok(&key, &session, "jeeta_events_pending", json!({}))
         .await;
     assert_eq!(page["events"].as_array().unwrap().len(), 1);
     let refused = w
         .tool(
             &key,
             &session,
-            "jeeta.events.ack",
+            "jeeta_events_ack",
             json!({ "ids": [stored[0]] }),
         )
         .await;
@@ -355,7 +355,7 @@ async fn an_agent_reads_the_hook_addresses_to_hand_to_the_owner() {
     let key = w.key(&[]).await;
     let session = w.session(&key).await;
     let hooks = w
-        .ok(&key, &session, "jeeta.connector.hooks", json!({}))
+        .ok(&key, &session, "jeeta_connector_hooks", json!({}))
         .await;
     assert_eq!(hooks["meta"], Value::Null);
     let netgsm = hooks["netgsm"].as_array().unwrap();

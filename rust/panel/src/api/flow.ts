@@ -135,7 +135,7 @@ export function setFlowRunner(input: RunnerInput): Promise<RunnerOut> {
 
 /** Who sits in a module's worker place: an agent (`agent:<key id>`) or a source (`src:<capability id>`). */
 export interface SeatHolder { id: string; name: string; kind: 'agent' | 'source' }
-/** A module's seat for a person: the very contract an agent sitting there reads (`jeeta.agent.seat`). */
+/** A module's seat for a person: the very contract an agent sitting there reads (`jeeta_agent_seat`). */
 export interface ModuleSeat {
   module: { id: string; name: string; description: string; brief: string };
   sources: { capability_id: string; name: string; kind_key: string; status: string; callable: boolean }[];

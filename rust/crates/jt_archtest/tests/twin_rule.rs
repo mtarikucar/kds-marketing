@@ -106,12 +106,12 @@ fn mcp_registry_matches_catalog() {
 
 /// The MCP tools the registry defines, by domain: 15 from M0 (`agent`, `workspace`, `team`,
 /// `roles`, `api_keys`, `agents`, `ledger`), 10 `strategy`, 19 `capability` and `budget` from
-/// M1a, 3 `work`: 47; then M1b adds the three edits of Task 4b (`jeeta.capability.update`,
-/// capability +1; `jeeta.budget.items_update` and `jeeta.budget.items_retire`, budget +2), the 7
-/// `connector` tools (six from Task 8 and `jeeta.connector.hooks` from Task 9; the eighth
+/// M1a, 3 `work`: 47; then M1b adds the three edits of Task 4b (`jeeta_capability_update`,
+/// capability +1; `jeeta_budget_items_update` and `jeeta_budget_items_retire`, budget +2), the 7
+/// `connector` tools (six from Task 8 and `jeeta_connector_hooks` from Task 9; the eighth
 /// connection use case, completing an OAuth flow, is the panel's callback only) and the 3
 /// `events` tools: 60. Inbox adds 46 and Studio operations add 18, giving 124; billing evidence adds one (125);
-/// the PBX call policy (`jeeta.connector.set_pbx_policy`, connector +1) gives 126; the six
+/// the PBX call policy (`jeeta_connector_set_pbx_policy`, connector +1) gives 126; the six
 /// `calls` tools of voice V0 give 132; the agent's turns on a call of voice V1 (`listen`, `say`,
 /// `transfer`) give 135; the five `devices` tools of the device bridge (D1-T6: `list`, `observe`,
 /// `act`, `command_get`, `commands`) give 140; the six `inbox.public` tools of public items
@@ -122,22 +122,22 @@ fn mcp_registry_matches_catalog() {
 /// (spec 2026-11-03 §14.3: the post requests, a request's proposal, the posts, the weekly
 /// summary) give 163; the 12 `prospects` tools of the pool (leads L1-T6) give 175; the playbook
 /// (`prospects` +1) and the five `research` tools of leads L2 give 181; promotion (`prospects`
-/// +1), the five `distribution` tools and `jeeta.inbox.people_set_kind` (`inbox` +1) of leads L3
+/// +1), the five `distribution` tools and `jeeta_inbox_people_set_kind` (`inbox` +1) of leads L3
 /// give 188; the pool's report (`prospects` +1, leads L4-T6) gives 189; the 18 `outreach` tools
 /// of leads L4-T7 give 207; eleven material intelligence and production tools give 218;
 /// nine production-project tools give 231; four declarative module tools give 231; dropping the
 /// four commission tools (2026-11-10, `inbox` -4) gives 231; the two `social` tools that give
 /// a finished content version its time (design 2026-11-10 §7) give 233, the two that read the
-/// social accounts 235, and dropping the lane approval's `jeeta.studio.policy_set` (`studio`
+/// social accounts 235, and dropping the lane approval's `jeeta_studio_policy_set` (`studio`
 /// -1: the approval that remains is each connection's own, design B35) gives 234. The count
-/// stood at 244 when `jeeta.inbox.public_report` left with the marketplace module (owner
+/// stood at 244 when `jeeta_inbox_public_report` left with the marketplace module (owner
 /// decision 2026-11-12, `inbox` -1: no surface takes reports): 243. The knowledge base's read
-/// (`jeeta.strategy.knowledge_get`, design 2026-11-19 §5.1, `strategy` +1) gives 245, and the
+/// (`jeeta_strategy_knowledge_get`, design 2026-11-19 §5.1, `strategy` +1) gives 245, and the
 /// agents' side of it (`frame_apply`, `note_claim`, `note_file`, `note_release`,
 /// `proposal_create`, §5.1, `strategy` +5) 250. A shop's order template for the automatic
-/// replies' orders (`jeeta.connector.set_shop_order`, `connector` +1) adds one, and the two that
-/// read a connected account's own posts for the brand scan (`jeeta.social.own_posts`,
-/// `own_post_image`, `social` +2) give 255. Opening a message's file (`jeeta.inbox.message_media`,
+/// replies' orders (`jeeta_connector_set_shop_order`, `connector` +1) adds one, and the two that
+/// read a connected account's own posts for the brand scan (`jeeta_social_own_posts`,
+/// `own_post_image`, `social` +2) give 255. Opening a message's file (`jeeta_inbox_message_media`,
 /// `inbox` +1) gives 260. The content studio's seven agent tools (design 2026-11-29 §10.1,
 /// `content` +7) give 267. The design module's six (`design` +6: a part's versions, checks,
 /// files and the way to the workshop) give 273. The module graph's four (`flow` +4: the map, a
@@ -183,7 +183,7 @@ fn the_registry_holds_exactly_the_documented_tools() {
     let total: usize = MCP_TOOLS_BY_DOMAIN.iter().map(|(_, n)| n).sum();
     assert_eq!(total, 278);
     for (domain, expected) in MCP_TOOLS_BY_DOMAIN {
-        let prefix = format!("jeeta.{domain}.");
+        let prefix = format!("jeeta_{domain}_");
         let found = specs.iter().filter(|s| s.name.starts_with(&prefix)).count();
         assert_eq!(found, *expected, "tools named {prefix}*");
     }
@@ -271,13 +271,13 @@ fn destructive_confirmation_tools_are_explicitly_listed() {
     assert_eq!(
         confirmed,
         BTreeSet::from([
-            "jeeta.capability.retire",
-            "jeeta.budget.items_retire",
-            "jeeta.inbox.merges_undo",
-            "jeeta.inbox.people_erase",
-            "jeeta.prospects.do_not_contact",
-            "jeeta.prospects.erase",
-            "jeeta.inbox.public_delete",
+            "jeeta_capability_retire",
+            "jeeta_budget_items_retire",
+            "jeeta_inbox_merges_undo",
+            "jeeta_inbox_people_erase",
+            "jeeta_prospects_do_not_contact",
+            "jeeta_prospects_erase",
+            "jeeta_inbox_public_delete",
         ])
     );
 }
@@ -288,10 +288,10 @@ fn activation_is_panel_only_without_mcp_schema_or_handler() {
     assert!(row.panel_only);
     assert_eq!(row.panel_route, Some(("POST", "/api/billing/activate")));
     assert!(row.mcp_tool.is_none());
-    assert!(by_mcp_tool("jeeta.billing.activate").is_none());
+    assert!(by_mcp_tool("jeeta_billing_activate").is_none());
     assert!(
         !jt_mcp::registry().iter().any(
-            |tool| tool.name == "jeeta.billing.activate" || tool.use_case == "billing.activate"
+            |tool| tool.name == "jeeta_billing_activate" || tool.use_case == "billing.activate"
         )
     );
 }
@@ -366,6 +366,6 @@ fn operational_health_is_operator_only_and_process_probes_have_no_catalog_rows()
     assert!(
         jt_mcp::registry()
             .iter()
-            .all(|r| !r.name.starts_with("jeeta.ops."))
+            .all(|r| !r.name.starts_with("jeeta_ops_"))
     );
 }

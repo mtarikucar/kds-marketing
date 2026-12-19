@@ -1,4 +1,4 @@
-//! `jeeta.flow.*`: the module graph (`jt_app::usecases::flow`). Every module declares the record
+//! `jeeta_flow_*`: the module graph (`jt_app::usecases::flow`). Every module declares the record
 //! kinds it consumes and produces; the graph's edges follow from those declarations. An agent
 //! that works one of the workspace's own modules reads the module's inbox, does the module's
 //! work, puts down what it produced and marks what it used.
@@ -125,10 +125,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           agent: you hold it yourself), status, description (what the person \
                           wrote: what it is for and how to use it), attached_by (person: \
                           linked on the map; module: its own requirement), callable (use it \
-                          with jeeta.flow.source_call), tools (a callable source's tools as it \
+                          with jeeta_flow_source_call), tools (a callable source's tools as it \
                           lists them now: name, description, inputSchema), tools_error}], \
                           inputs [{kind, waiting, from}] (records other modules pass in: \
-                          jeeta.flow.records view inbox), outputs [{kind, to}], how}. The \
+                          jeeta_flow_records view inbox), outputs [{kind, to}], how}. The \
                           person decides on the map what a module uses: work it with these \
                           sources only; a source not listed is not attached (taken off or never \
                           linked) and is not used for this module. tools false leaves the live \
@@ -140,7 +140,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "flow.source_call",
-            description: "Call tool (one its jeeta.flow.module_context entry lists) of a \
+            description: "Call tool (one its jeeta_flow_module_context entry lists) of a \
                           callable source capability_id attached to module module_id, with \
                           arguments (an object, at most 64 KiB, as the tool's inputSchema \
                           says). Jeeta calls it once with the source's own credentials, never \

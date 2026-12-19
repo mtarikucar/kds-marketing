@@ -39,7 +39,7 @@ pub struct AddMemberBody {
     pub capability_id: CapabilityId,
 }
 
-/// The answer to deleting a group, as `jeeta.capability.groups_delete` answers it.
+/// The answer to deleting a group, as `jeeta_capability_groups_delete` answers it.
 #[derive(Serialize)]
 pub struct DeletedBody {
     pub group_id: CapabilityGroupId,

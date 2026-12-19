@@ -82,7 +82,7 @@ pub struct AttachedSource {
     /// `person`: linked on the map, a person may take it off; `module`: the module's own
     /// requirement or work admits it.
     pub attached_by: &'static str,
-    /// Jeeta calls it on the agent's behalf with `jeeta.flow.source_call`.
+    /// Jeeta calls it on the agent's behalf with `jeeta_flow_source_call`.
     pub callable: bool,
     /// Its tools as it lists them now (name, description, input schema), for a callable source.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -104,7 +104,7 @@ pub struct Output {
 pub struct ContextOut {
     pub module: ModuleOut,
     pub sources: Vec<AttachedSource>,
-    /// What flows in from other modules, by kind (read with `jeeta.flow.records`, view inbox).
+    /// What flows in from other modules, by kind (read with `jeeta_flow_records`, view inbox).
     pub inputs: Vec<Input>,
     pub outputs: Vec<Output>,
     /// The format of each kind it takes and gives: the fields a record carries. Anything that
@@ -122,10 +122,10 @@ const HOW: &str = "Work this module with what is attached to it here and nothing
                    attached (taken off, or never linked): do not use it for this module, even \
                    if you hold it; when nothing attached serves a step, skip that step and say \
                    so. A \
-                   callable source is used through jeeta.flow.source_call with this module_id; \
+                   callable source is used through jeeta_flow_source_call with this module_id; \
                    another source is held by you (reach agent) or reached by Jeeta's own tools \
                    (reach connector): follow its description. Inputs wait in \
-                   jeeta.flow.records (view inbox); arrived holds what came in lately from \
+                   jeeta_flow_records (view inbox); arrived holds what came in lately from \
                    whatever the map connects; formats give the fields of each kind it takes \
                    and gives; outputs go to the modules named.";
 

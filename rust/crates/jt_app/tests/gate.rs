@@ -21,7 +21,7 @@ const fn use_case(gate: GateMode, status_exemption: StatusExemption) -> UseCase 
     UseCase {
         id: "test.use_case",
         gate,
-        mcp_tool: Some("jeeta.test.use_case"),
+        mcp_tool: Some("jeeta_test_use_case"),
         panel_route: Some(("POST", "/api/test")),
         panel_only: false,
         mcp_only: false,
