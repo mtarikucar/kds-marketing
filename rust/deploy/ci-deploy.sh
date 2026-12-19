@@ -40,7 +40,9 @@ LEGAL_PAGES="privacy.html terms.html data-deletion.html"
 LEGAL_MAX_BYTES=1048576
 # The only names provider-apps may write: OAuth apps of the platform, never database, sealing or
 # deploy settings.
-PROVIDER_APP_VARS="JEETA_GOOGLE_CLIENT_ID JEETA_GOOGLE_CLIENT_SECRET JEETA_MICROSOFT_CLIENT_ID JEETA_MICROSOFT_CLIENT_SECRET"
+# JEETA_SENTRY_DSN rides along: it is Sentry's client key (write-only, meant to sit in shipped
+# apps), an https URL with the key before the @.
+PROVIDER_APP_VARS="JEETA_GOOGLE_CLIENT_ID JEETA_GOOGLE_CLIENT_SECRET JEETA_MICROSOFT_CLIENT_ID JEETA_MICROSOFT_CLIENT_SECRET JEETA_SENTRY_DSN"
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; logger -t "$LOG_TAG" -- "$*" 2>/dev/null || true; }
 die() { log "ERROR: $1"; exit "${2:-1}"; }
@@ -243,7 +245,11 @@ case "${args[0]:-}" in
       [ "$name" != "$line" ] || die "not NAME=value: refused" 64
       case " $PROVIDER_APP_VARS " in *" $name "*) ;; *) die "refused name '$name'" 64 ;; esac
       # Client IDs and secrets are plain tokens: anything else is refused, never quoted in.
-      [[ $value =~ ^[A-Za-z0-9._~+/=:-]{1,512}$ ]] || die "$name: value is not a plain token" 65
+      if [ "$name" = JEETA_SENTRY_DSN ]; then
+        [[ $value =~ ^https://[0-9a-f]{32}@[a-z0-9.-]+\.sentry\.io/[0-9]{1,20}$ ]] || die "$name: value is not a Sentry DSN" 65
+      else
+        [[ $value =~ ^[A-Za-z0-9._~+/=:-]{1,512}$ ]] || die "$name: value is not a plain token" 65
+      fi
       if grep -qxF "$name=$value" "$new"; then continue; fi
       if grep -q "^$name=" "$new"; then
         python3 - "$new" "$name" "$value" <<'PY'

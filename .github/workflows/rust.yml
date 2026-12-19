@@ -829,10 +829,13 @@ jobs:
           JEETA_GOOGLE_CLIENT_SECRET: ${{ secrets.JEETA_GOOGLE_CLIENT_SECRET }}
           JEETA_MICROSOFT_CLIENT_ID: ${{ secrets.JEETA_MICROSOFT_CLIENT_ID }}
           JEETA_MICROSOFT_CLIENT_SECRET: ${{ secrets.JEETA_MICROSOFT_CLIENT_SECRET }}
+          # Sentry project hummytummy/jeeta. A DSN is a write-only client key, safe in the
+          # repository; a JEETA_SENTRY_DSN secret overrides it.
+          JEETA_SENTRY_DSN: ${{ secrets.JEETA_SENTRY_DSN || 'https://d6c854f40152ba052262e72c1237b70e@o4510782030675968.ingest.de.sentry.io/4512628404977744' }}
         run: |
           set -euo pipefail
           lines=""
-          for name in JEETA_GOOGLE_CLIENT_ID JEETA_GOOGLE_CLIENT_SECRET JEETA_MICROSOFT_CLIENT_ID JEETA_MICROSOFT_CLIENT_SECRET; do
+          for name in JEETA_GOOGLE_CLIENT_ID JEETA_GOOGLE_CLIENT_SECRET JEETA_MICROSOFT_CLIENT_ID JEETA_MICROSOFT_CLIENT_SECRET JEETA_SENTRY_DSN; do
             value=${!name}
             [ -z "$value" ] || lines+="$name=$value"$'\n'
           done
