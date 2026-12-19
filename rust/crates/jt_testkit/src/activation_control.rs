@@ -82,6 +82,9 @@ impl TenantRepos for Tenant {
     fn studio_projects(&mut self) -> &mut dyn jt_app::ports::production_projects::ProjectRepo {
         self.inner.studio_projects()
     }
+    fn ideas(&mut self) -> &mut dyn jt_app::ports::ideas::IdeaRepo {
+        self.inner.ideas()
+    }
     fn studio_edits(&mut self) -> &mut dyn jt_app::ports::studio_edits::StudioEditRepo {
         self.inner.studio_edits()
     }

@@ -27,6 +27,7 @@ pub mod flow_run;
 pub mod formats;
 pub mod groups;
 pub mod hours;
+pub mod ideas;
 pub mod inbox;
 pub mod jobs;
 pub mod knowledge;

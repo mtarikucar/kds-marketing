@@ -165,6 +165,8 @@ pub struct MemState {
     /// The content studio's edit documents, their log, runs, models and model settings
     /// (`0058_content_studio`).
     pub studio_store: super::studio_edits::MemStudioStore,
+    /// The ideas module's ideas (`0079_ideas`), each with its workspace.
+    pub ideas: Vec<(WorkspaceId, jt_studio::Idea)>,
     pub workspaces: Vec<WorkspaceRow>,
     pub users: Vec<UserRow>,
     pub sessions: Vec<SessionRow>,

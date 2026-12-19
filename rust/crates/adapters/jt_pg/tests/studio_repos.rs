@@ -66,7 +66,8 @@ async fn studio_schema_exact_table_delta() {
     // (0069_flow_records) and the email verifications (0070_email_verifications) and the device
     // bridge pairings (0073_device_pairings) and the agents' upload links
     // (0075_studio_upload_links) and the registered MCP clients (0076_mcp_oauth_clients) and the
-    // journeys' touches (0077_journey_touches) and the sales module's three (0078_sales), less the
+    // journeys' touches (0077_journey_touches) and the sales module's three (0078_sales) and the
+    // ideas (0079_ideas), less the
     // three commission tables of 0008 that
     // 0033_drop_commissions drops.
     assert_eq!(
@@ -106,6 +107,7 @@ async fn studio_schema_exact_table_delta() {
             + 1
             + 1
             + 3
+            + 1
             - 3
     );
 }
