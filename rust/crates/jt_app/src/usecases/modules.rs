@@ -33,7 +33,7 @@ pub const REPLIES: &str = "replies";
 /// The builtin entries retired from the catalog (owner 2026-12-18): Kişiler is the inbox's own
 /// contact list, and the daily content agent's note (`brief`) is an input of the ideas any
 /// connected module or agent gives. A stored registry that still holds them drops them when read
-/// ([`resolve`]); their records stay.
+/// (`resolve`); their records stay.
 pub const RETIRED: &[&str] = &["people", "daily"];
 /// The design module (`usecases::design`): parts built by an agent with a CAD engine of its own.
 /// A workspace installs it itself: one that predates the registry never had it, so its legacy

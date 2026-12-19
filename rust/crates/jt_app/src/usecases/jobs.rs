@@ -211,7 +211,7 @@ impl Job {
 
     /// The module whose work the job does, if it does one's (owner 2026-12-18, one rule for
     /// every module, `modules::stops_when_removed`): a workspace that removed it is skipped
-    /// ([`workspaces`] leaves it out, counted in `skipped`), and picked up again once it is
+    /// (`workspaces` leaves it out, counted in `skipped`), and picked up again once it is
     /// installed. `None` for what keeps the workspace whole whatever is installed: taking in what
     /// arrives from outside (webhooks' backups, polls, consuming events, fetching media), keeping
     /// connections alive, purges, bridges' health, ending a call already on the line, the
