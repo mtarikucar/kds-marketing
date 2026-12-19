@@ -213,6 +213,12 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             f("product", Text, o, "what"),
             f("journey_id", Text, o, "the conversation's journey"),
             f("person_id", Text, o, "who bought"),
+            f(
+                "first_touch",
+                Object,
+                o,
+                "what brought the customer: channel, kind, ad_id, post_id, headline",
+            ),
         ],
         kind::DESIGN_KIND => vec![
             f("key", Text, r, "the design"),

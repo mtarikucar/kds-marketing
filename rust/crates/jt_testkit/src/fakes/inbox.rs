@@ -53,6 +53,7 @@ pub struct MemInbox {
     pub erased_identities: Vec<(WorkspaceId, IdentityChannel, String)>,
     pub mail_cursors: Vec<(WorkspaceId, CapabilityId, MailboxCursor)>,
     pub attribution: Vec<JourneyAttribution>,
+    pub touches: Vec<TouchRow>,
     pub journey_reducer_revisions: std::collections::BTreeMap<JourneyId, i64>,
     pub conversation_send_states: std::collections::BTreeMap<ConversationId, ConversationSendState>,
     pub message_senders: std::collections::BTreeMap<MessageId, IdentityId>,

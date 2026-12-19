@@ -2427,6 +2427,16 @@
       "gone": "This story is no longer available.",
       "busy": "Many stories are being opened right now. Try again shortly.",
       "retry": "Try again"
+    },
+    "touches": {
+      "title": "Where they came from",
+      "kind": {
+        "ad": "Ad",
+        "post": "Post",
+        "lead_form": "Form",
+        "link": "Link",
+        "shortlink": "Link"
+      }
     }
   },
   "studio": {

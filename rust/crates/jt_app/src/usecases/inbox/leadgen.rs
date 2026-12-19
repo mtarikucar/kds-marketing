@@ -196,6 +196,24 @@ pub(super) async fn intake(
             })
             .await?;
     }
+    // The lead form is where the customer came from: one source of the journey among others.
+    super::touches::keep(
+        deps,
+        ctx,
+        r,
+        journey.id,
+        None,
+        None,
+        "lead_form",
+        format!("leadgen:meta:{}", lead.leadgen_id),
+        fetched.acquired_at,
+        super::touches::Seen {
+            kind: "lead_form".into(),
+            ad_id: lead.ad_id.clone(),
+            ..Default::default()
+        },
+    )
+    .await?;
     let event = JourneyEvent {
         id: JourneyEventId::from(deps.ids.uuid()),
         workspace_id: ctx.workspace_id,

@@ -209,6 +209,9 @@ impl TenantRepos for MemTenant {
     fn lost_reasons(&mut self) -> &mut dyn LostReasonRepo {
         self
     }
+    fn touches(&mut self) -> &mut dyn jt_app::ports::inbox::TouchRepo {
+        self
+    }
     fn consumption(&mut self) -> &mut dyn ConsumptionRepo {
         self
     }

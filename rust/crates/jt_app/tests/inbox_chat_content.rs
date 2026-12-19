@@ -921,3 +921,59 @@ async fn an_echo_whose_deletion_came_first_is_filed_deleted() {
     let c = &t.w.uow.snapshot().inbox.conversations[0];
     assert_eq!(c.state, state.state, "it answered nothing");
 }
+
+/// Kaynak izi: a message that came through an ad names it, and the journey keeps where the
+/// customer came from once (a later message without a referral adds nothing); the click id stays
+/// inside Jeeta and is cleared with the person.
+#[tokio::test]
+async fn a_message_from_an_ad_keeps_where_the_customer_came_from_on_the_journey() {
+    let t = setup().await;
+    let wa = capability(&t, "whatsapp_cloud", NUMBER).await;
+    deliver(&t, wa, "whatsapp_referral", 0).await;
+    let first = message(&t, "wamid.TEST-REFERRAL-AD-1");
+    assert_eq!(outcome(&t, "wamid.TEST-REFERRAL-TEXT-2"), "consumed");
+    let touches = t.w.uow.snapshot().inbox.touches;
+    assert_eq!(touches.len(), 1, "{touches:?}");
+    let touch = &touches[0];
+    assert_eq!(touch.kind, "ad");
+    assert_eq!(touch.channel, "whatsapp_cloud");
+    assert_eq!(touch.ad_id.as_deref(), Some("120000000000000001"));
+    assert_eq!(touch.headline.as_deref(), Some("Kendi figürünü yaptır"));
+    assert_eq!(
+        touch.source_url.as_deref(),
+        Some("https://fb.me/INVENTED-AD")
+    );
+    assert_eq!(touch.click_id.as_deref(), Some("INVENTED-CLICK-ID-1"));
+    assert_eq!(touch.conversation_id, Some(first.conversation_id));
+    // The journey shows it.
+    let journey =
+        jt_app::usecases::inbox::journeys::get(&t.w.deps, &t.w.owner_ctx, touch.journey_id)
+            .await
+            .unwrap();
+    assert_eq!(journey.touches.len(), 1);
+    // Delivered again, it is not kept twice.
+    deliver(&t, wa, "whatsapp_referral", 100).await;
+    assert_eq!(t.w.uow.snapshot().inbox.touches.len(), 1);
+    // Erasing the person clears the click id and the reference; which ad it was stays.
+    erase_the_person(&t).await;
+    let touch = &t.w.uow.snapshot().inbox.touches[0];
+    assert!(touch.click_id.is_none());
+    assert_eq!(touch.ad_id.as_deref(), Some("120000000000000001"));
+}
+
+#[tokio::test]
+async fn an_instagram_message_from_an_ad_names_the_ad_and_its_post() {
+    let t = setup().await;
+    let ig = capability(&t, "instagram_dm", IG_ACCOUNT).await;
+    deliver(&t, ig, "instagram_ad_referral", 0).await;
+    assert_eq!(outcome(&t, "aWdfZAG1faXRlbTpURVNULUlHLVJFRi0x"), "consumed");
+    let touches = t.w.uow.snapshot().inbox.touches;
+    assert_eq!(touches.len(), 1, "{touches:?}");
+    let touch = &touches[0];
+    assert_eq!(touch.kind, "ad");
+    assert_eq!(touch.ad_id.as_deref(), Some("120000000000000077"));
+    assert_eq!(touch.post_id.as_deref(), Some("18000000000000001"));
+    assert_eq!(touch.headline.as_deref(), Some("Yılbaşı figürü"));
+    assert_eq!(touch.reference.as_deref(), Some("INVENTED-REF"));
+    assert!(touch.click_id.is_none());
+}

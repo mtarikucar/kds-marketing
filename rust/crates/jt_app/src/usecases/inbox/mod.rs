@@ -24,6 +24,7 @@ pub mod replies;
 pub mod story;
 pub mod tasks;
 pub mod tiktok;
+pub mod touches;
 
 use crate::{ctx::Ctx, error::AppError, ports::TenantRepos};
 pub use jt_inbox::{ConversationId, JourneyId, MergeId, MessageId, PersonId, PublicItemId, TaskId};

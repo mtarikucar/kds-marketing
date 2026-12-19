@@ -33,6 +33,8 @@ pub struct JourneyOut {
     pub status_label_overrides: std::collections::BTreeMap<String, String>,
     pub journey: Journey,
     pub attribution: Option<crate::ports::inbox::JourneyAttribution>,
+    /// Where the customer came from on this journey (kaynak izi), the earliest first.
+    pub touches: Vec<crate::ports::inbox::TouchRow>,
     pub events: Vec<JourneyEvent>,
     pub tasks: Vec<Task>,
     pub notes: Vec<Note>,
@@ -115,6 +117,7 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: JourneyId) -> Result<JourneyOut, Ap
         status_labels: labels.effective,
         status_label_overrides: labels.overrides,
         attribution: r.attribution().by_journey(id).await?,
+        touches: r.touches().for_journeys(&[id]).await?,
         journey,
         events,
         tasks: r.tasks().list(id).await?,
@@ -285,16 +288,25 @@ pub async fn report(
         currency,
     } = &kind
     {
+        let mut data = json!({"product":product,"amount_minor":amount_minor,"currency":currency,"journey_id":id,"person_id":person});
+        // What brought the customer, so the sale can be traced to its ad or post.
+        if let Some(t) = super::touches::first(r.as_mut(), id).await? {
+            data["first_touch"] = super::touches::as_record(&t);
+        }
         crate::usecases::flow::put_builtin(
             r.as_mut(),
             ctx,
             "inbox",
             crate::usecases::flow::kind::SALE,
             &format!("journey:{id}:won:{}", event_key),
-            &format!("{product} · {}.{:02} {currency}", amount_minor / 100, amount_minor % 100),
+            &format!(
+                "{product} · {}.{:02} {currency}",
+                amount_minor / 100,
+                amount_minor % 100
+            ),
             "",
             Some("/inbox".into()),
-            json!({"product":product,"amount_minor":amount_minor,"currency":currency,"journey_id":id,"person_id":person}),
+            data,
         )
         .await?;
     }

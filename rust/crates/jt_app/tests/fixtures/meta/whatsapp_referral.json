@@ -1,0 +1,43 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "100000000000001",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {"display_phone_number": "905550000000", "phone_number_id": "5555555555"},
+            "contacts": [{"profile": {"name": "Ayşe Örnek"}, "wa_id": "905551111111"}],
+            "messages": [
+              {
+                "from": "905551111111",
+                "id": "wamid.TEST-REFERRAL-AD-1",
+                "timestamp": "1790000300",
+                "type": "text",
+                "text": {"body": "Bu figürden istiyorum"},
+                "referral": {
+                  "source_url": "https://fb.me/INVENTED-AD",
+                  "source_id": "120000000000000001",
+                  "source_type": "ad",
+                  "headline": "Kendi figürünü yaptır",
+                  "body": "Fotoğrafından figür",
+                  "media_type": "image",
+                  "ctwa_clid": "INVENTED-CLICK-ID-1"
+                }
+              },
+              {
+                "from": "905551111111",
+                "id": "wamid.TEST-REFERRAL-TEXT-2",
+                "timestamp": "1790000360",
+                "type": "text",
+                "text": {"body": "Fiyatı nedir?"}
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

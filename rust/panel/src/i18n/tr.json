@@ -2427,6 +2427,16 @@
       "gone": "Bu hikâye artık görüntülenemiyor.",
       "busy": "Şu an çok sayıda hikâye açılıyor. Birazdan yeniden dene.",
       "retry": "Yeniden dene"
+    },
+    "touches": {
+      "title": "Nereden geldi",
+      "kind": {
+        "ad": "Reklam",
+        "post": "Gönderi",
+        "lead_form": "Form",
+        "link": "Bağlantı",
+        "shortlink": "Bağlantı"
+      }
     }
   },
   "studio": {

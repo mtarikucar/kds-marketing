@@ -460,6 +460,9 @@ impl TenantRepos for FailingTenant {
     fn lost_reasons(&mut self) -> &mut dyn jt_app::ports::inbox::LostReasonRepo {
         self.0.lost_reasons()
     }
+    fn touches(&mut self) -> &mut dyn jt_app::ports::inbox::TouchRepo {
+        self.0.touches()
+    }
     fn consumption(&mut self) -> &mut dyn jt_app::ports::inbox::ConsumptionRepo {
         self.0.consumption()
     }

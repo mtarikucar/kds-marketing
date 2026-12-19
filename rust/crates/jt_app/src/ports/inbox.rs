@@ -557,6 +557,52 @@ pub trait MergeRepo: Send + Sync {
     async fn mark_undone(&mut self, id: MergeId, at: OffsetDateTime) -> Result<(), AppError>;
 }
 
+/// Where a customer came from (kaynak izi): one ad, post, lead form or link that brought them,
+/// as the platform named it. Kept per journey, so a sale can be traced to what brought it.
+/// Holds no customer content: the platform's ids, its own link and headline.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TouchRow {
+    pub id: uuid::Uuid,
+    pub workspace_id: WorkspaceId,
+    pub journey_id: JourneyId,
+    #[serde(default)]
+    pub conversation_id: Option<ConversationId>,
+    #[serde(default)]
+    pub capability_id: Option<CapabilityId>,
+    /// The channel's key (`whatsapp`, `instagram_dm`, `messenger`, `lead_form`, …).
+    pub channel: String,
+    /// What it was: `ad`, `post`, `lead_form`, or the platform's own word for another source.
+    pub kind: String,
+    #[serde(default)]
+    pub ad_id: Option<String>,
+    #[serde(default)]
+    pub post_id: Option<String>,
+    /// The platform's address of the ad or post, when it gave one.
+    #[serde(default)]
+    pub source_url: Option<String>,
+    /// The ad's or post's headline, when the platform gave one.
+    #[serde(default)]
+    pub headline: Option<String>,
+    /// The platform's click id (WhatsApp's `ctwa_clid`), which a sale reported back carries.
+    #[serde(default)]
+    pub click_id: Option<String>,
+    /// A shortlink's or ad's own `ref` parameter.
+    #[serde(default)]
+    pub reference: Option<String>,
+    /// What it was read from (an inbound event, a lead): a touch is kept once per key.
+    pub event_key: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+}
+
+#[async_trait]
+pub trait TouchRepo: Send + Sync {
+    /// Keeps `row` unless a touch of the same `event_key` is kept already (`false` then).
+    async fn insert_if_new(&mut self, row: &TouchRow) -> Result<bool, AppError>;
+    /// The touches of the given journeys, the earliest first.
+    async fn for_journeys(&mut self, journeys: &[JourneyId]) -> Result<Vec<TouchRow>, AppError>;
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LostReasonRow {
     pub workspace_id: WorkspaceId,

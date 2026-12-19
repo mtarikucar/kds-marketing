@@ -1967,6 +1967,7 @@ pub trait TenantRepos: Send + Sync {
     fn notes(&mut self) -> &mut dyn NoteRepo;
     fn merges(&mut self) -> &mut dyn MergeRepo;
     fn lost_reasons(&mut self) -> &mut dyn LostReasonRepo;
+    fn touches(&mut self) -> &mut dyn TouchRepo;
     fn consumption(&mut self) -> &mut dyn ConsumptionRepo;
     fn request_keys(&mut self) -> &mut dyn RequestKeyRepo;
     fn outbox(&mut self) -> &mut dyn OutboxRepo;

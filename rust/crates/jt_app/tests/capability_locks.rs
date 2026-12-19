@@ -239,6 +239,9 @@ impl TenantRepos for SpyTenant {
     fn lost_reasons(&mut self) -> &mut dyn jt_app::ports::inbox::LostReasonRepo {
         self.inner.lost_reasons()
     }
+    fn touches(&mut self) -> &mut dyn jt_app::ports::inbox::TouchRepo {
+        self.inner.touches()
+    }
     fn consumption(&mut self) -> &mut dyn jt_app::ports::inbox::ConsumptionRepo {
         self.inner.consumption()
     }

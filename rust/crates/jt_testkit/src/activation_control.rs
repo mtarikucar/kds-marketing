@@ -201,6 +201,9 @@ impl TenantRepos for Tenant {
     fn lost_reasons(&mut self) -> &mut dyn LostReasonRepo {
         self.inner.lost_reasons()
     }
+    fn touches(&mut self) -> &mut dyn jt_app::ports::inbox::TouchRepo {
+        self.inner.touches()
+    }
     fn consumption(&mut self) -> &mut dyn ConsumptionRepo {
         self.inner.consumption()
     }
