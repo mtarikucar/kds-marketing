@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { stageOf, type PostRow } from '@/api/postsPage';
 import { Button, cn, Skeleton } from '@/components/ui';
 import { ChannelBadge, StatusPill } from './PostsTable';
+import { failReason } from './words';
 
 const COPY = {
   tr: {
@@ -31,7 +32,7 @@ function mondayOf(d: Date): Date {
 const when = (r: PostRow) => r.published_at ?? r.publish_at;
 
 function Entry({ row, onSelect, selected }: { row: PostRow; onSelect: (r: PostRow) => void; selected: boolean }) {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const at = when(row);
   const time = at ? new Date(at).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' }) : '';
   return (
@@ -41,6 +42,9 @@ function Entry({ row, onSelect, selected }: { row: PostRow; onSelect: (r: PostRo
         <span className="min-w-0"><ChannelBadge channel={row.channel} /></span>
         <span className="line-clamp-3 min-w-0 text-[0.8125rem] font-medium leading-4 [overflow-wrap:anywhere]">{row.title}</span>
         <StatusPill row={row} />
+        {row.status === 'failed' && (
+          <span className="line-clamp-2 text-[0.6875rem] leading-4 text-danger first-letter:uppercase">{failReason(t, row.fail_reason ?? row.waits.find((w) => w.code === 'failed')?.facts.reason)}</span>
+        )}
       </button>
     </li>
   );

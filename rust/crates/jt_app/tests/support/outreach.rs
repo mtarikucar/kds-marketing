@@ -190,6 +190,7 @@ pub async fn business(w: &World, person: PersonId) {
         .await
         .unwrap();
     r.commit().await.unwrap();
+    crate::support::in_turkey(w, person).await;
 }
 
 /// A draft of `definition` saved and launched by the owner: running, its audience enrolled.

@@ -20,9 +20,12 @@ use crate::credential::{MetaCred, account_of, kind_of};
 use crate::graph::{integer, node};
 use crate::{Masked, MetaConnector};
 
-/// The metrics read for a Facebook post.
+/// The metrics read for a Facebook post: views (`post_media_view`, which replaced
+/// `post_impressions` in 2025-11), unique viewers (`post_total_media_view_unique`, which replaced
+/// `post_impressions_unique` in 2026-06) and likes. `post_clicks` answers with an object, never a
+/// whole number, so it is not asked for.
 pub(crate) const FACEBOOK_POST_METRICS: &str =
-    "post_impressions_unique,post_reactions_like_total,post_clicks";
+    "post_media_view,post_total_media_view_unique,post_reactions_like_total";
 
 /// The metrics read for an Instagram media.
 pub(crate) const INSTAGRAM_MEDIA_METRICS: &str =
@@ -116,14 +119,27 @@ pub(crate) async fn post_metrics(
     } else {
         FACEBOOK_POST_METRICS
     };
-    let answer = reader
-        .get(
-            connector,
-            &[node(post_id)?, "insights"],
-            &[("metric", metrics)],
-        )
-        .await?;
-    Ok(metrics_of(&answer))
+    let path = [node(post_id)?, "insights"];
+    match reader.get(connector, &path, &[("metric", metrics)]).await {
+        Ok(answer) => Ok(metrics_of(&answer)),
+        // Meta refuses the whole read when one metric of the list was retired: each metric is
+        // then read on its own, and those still served are kept. Nothing served, the first
+        // refusal stands.
+        Err(first @ ConnectorError::Permanent { .. }) if metrics.contains(',') => {
+            let mut out = PostMetrics::default();
+            for metric in metrics.split(',') {
+                if let Ok(answer) = reader.get(connector, &path, &[("metric", metric)]).await {
+                    out.metrics.extend(metrics_of(&answer).metrics);
+                }
+            }
+            if out.metrics.is_empty() {
+                Err(first)
+            } else {
+                Ok(out)
+            }
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// The counters of the account itself.

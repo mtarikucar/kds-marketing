@@ -176,6 +176,7 @@ fn interactions_are_off_unless_allowed_and_never_over_the_creators_settings() {
             disable_stitch: true,
             brand_content_toggle: false,
             brand_organic_toggle: false,
+            is_aigc: false,
         }
     );
     let all = TiktokPost {

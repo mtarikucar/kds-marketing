@@ -1164,6 +1164,7 @@ async fn scripted_connector_covers_every_operation() {
         Ok(None)
     );
     let request = PublishRequest {
+        ai_generated: false,
         text: "Yeni menü".into(),
         media_urls: vec![Url::parse("https://cdn.test/a.jpg").unwrap()],
         link: None,

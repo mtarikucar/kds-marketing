@@ -90,7 +90,7 @@ describe('the modules of the content chain', () => {
       'GET /api/auth/me': activeMe,
       'GET /api/workspace/modules': registry,
       'GET /api/flow/modules/ideas/records?view=produced&limit=50': { module_id: 'ideas', view: 'produced', records: [record('i1', 'idea', 'ideas', 'Yılbaşı kurumsal hediye', { lane: 'paid', channel: 'instagram', scheduled_at: '2026-12-13T09:00:00Z' }, 'Şirketlere toplu sipariş.')] },
-      'GET /api/flow/modules/ideas/records?view=received&limit=20': { module_id: 'ideas', view: 'received', records: [record('l1', 'learning', 'results', 'Reel öne çıktı')] },
+      'GET /api/flow/modules/ideas/records?view=arrived&limit=20': { module_id: 'ideas', view: 'arrived', records: [record('l1', 'learning', 'results', 'Reel öne çıktı')] },
       'GET /api/flow/modules/ideas/records?view=inbox&limit=20': { module_id: 'ideas', view: 'inbox', records: [] },
       'POST /api/flow/records': { record: record('i2', 'idea', 'ideas', 'Evcil hayvan'), created: true, consumers: ['materials'] },
     });
@@ -113,7 +113,7 @@ describe('the modules of the content chain', () => {
       'GET /api/auth/me': activeMe,
       'GET /api/workspace/modules': registry,
       'GET /api/flow/modules/results/records?view=produced&limit=50': { module_id: 'results', view: 'produced', records: [record('r1', 'learning', 'results', 'Instagram · reel öne çıktı', { weight_before: 0.2, weight_after: 0.3, metrics: { erişim: 4120 } }), record('r2', 'learning', 'results', 'TikTok · video geriledi', { weight_before: 0.3, weight_after: 0.25 })] },
-      'GET /api/flow/modules/results/records?view=received&limit=20': { module_id: 'results', view: 'received', records: [] },
+      'GET /api/flow/modules/results/records?view=arrived&limit=20': { module_id: 'results', view: 'arrived', records: [] },
     });
     renderAt('/results');
     expect(await screen.findByText('Instagram · reel öne çıktı')).toBeInTheDocument();

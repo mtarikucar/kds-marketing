@@ -101,11 +101,13 @@ async fn request(
     p.validate_persisted()
         .map_err(|_| AppError::validation("invalid piece", json!({"reason":"invalid_piece"})))?;
     let (text, media, link, privacy) = content(p, c);
+    let ai_generated = ai_made(d, ws, media).await?;
     let (media_urls, media_mimes, media) =
         super::files::resolve_typed_media(d, ws, media, &c.kind_key).await?;
     let out = match tiktok {
         // A draft names no privacy: it is chosen in TikTok.
         Some(post) => PublishRequest {
+            ai_generated,
             text: post.title.clone(),
             link: None,
             media_urls,
@@ -116,6 +118,7 @@ async fn request(
             media_mimes: media_mimes.clone(),
         },
         None => PublishRequest {
+            ai_generated,
             text: text.to_owned(),
             link: link.cloned(),
             media_urls,
@@ -127,6 +130,30 @@ async fn request(
         },
     };
     Ok(out)
+}
+/// Whether a file of `media` is a material made by AI (`Origin::AiGenerated`, a composition with
+/// an AI source included): the post then carries the AI-generated label where the provider
+/// takes one.
+async fn ai_made(d: &Deps, ws: WorkspaceId, media: &[MediaAsset]) -> Result<bool, AppError> {
+    let files: Vec<_> = media
+        .iter()
+        .filter_map(|m| match m {
+            MediaAsset::File { id } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    if files.is_empty() {
+        return Ok(false);
+    }
+    let mut r = d.uow.tenant(ws).await?;
+    for id in files {
+        if let Some(m) = r.studio_materials().material_by_file(id).await?
+            && m.is_ai()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 /// The posting screen's choice approved for `s`'s revision, for a TikTok slot; `None` otherwise.
 async fn screen_choice(
@@ -957,6 +984,7 @@ pub async fn hold_ahead(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
             let format = r.studio_posts().get_post(slot.id).await?.map(|x| x.format);
             // Can this account's platform hold a post of this format at all?
             let shape = PublishRequest {
+                ai_generated: false,
                 format,
                 ..Default::default()
             };

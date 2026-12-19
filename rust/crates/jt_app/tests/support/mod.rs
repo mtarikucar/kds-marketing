@@ -290,3 +290,29 @@ pub fn payload(entry: &LedgerEntry) -> Value {
 }
 
 pub mod outbound;
+
+/// `person` gets a Turkish phone number when they have none, so their country is known: the
+/// business-recipient basis covers only a business whose country is known (owner, 2026-12-19).
+#[allow(dead_code)]
+pub async fn in_turkey(w: &World, person: jt_inbox::PersonId) {
+    use jt_inbox::{Identity, IdentityChannel, IdentityId};
+    let mut r = w.uow.tenant(w.ws).await.unwrap();
+    let known = r.identities().list(person).await.unwrap();
+    if known.iter().any(|i| i.channel == IdentityChannel::Phone) {
+        return;
+    }
+    r.identities()
+        .insert(Identity {
+            id: IdentityId::new_v7(),
+            workspace_id: w.ws,
+            person_id: person,
+            channel: IdentityChannel::Phone,
+            value_normalized: format!("+90555{:07}", person.as_uuid().as_u128() % 10_000_000),
+            value_display: "iş telefonu".into(),
+            active: true,
+            first_seen_at: w.owner_ctx.now,
+        })
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+}

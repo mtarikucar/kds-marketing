@@ -1609,6 +1609,9 @@ async fn recipient_kind(w: &World, kind: RecipientKind) {
         .await
         .unwrap();
     r.commit().await.unwrap();
+    if kind == RecipientKind::Business {
+        crate::support::in_turkey(w, person).await;
+    }
 }
 
 /// The owner turned the business-recipient basis on for `channels`, the counsel's confirmation
@@ -1641,10 +1644,25 @@ fn platform(w: &mut World, on: bool) {
 }
 
 #[tokio::test]
-async fn business_basis_open_by_default_unless_narrowed_or_switched_off() {
+async fn business_basis_open_by_default_for_a_known_country_unless_narrowed_or_switched_off() {
     let (mut w, id, c) = setup_channel("mailbox").await;
-    recipient_kind(&w, RecipientKind::Business).await;
     platform(&mut w, true);
+    // A business whose country nothing tells (owner, 2026-12-19): no basis, consent only.
+    let person = w.uow.snapshot().inbox.people[0].id;
+    {
+        let mut r = w.uow.tenant(w.ws).await.unwrap();
+        r.people()
+            .set_recipient_kind(person, RecipientKind::Business, w.owner_ctx.now)
+            .await
+            .unwrap();
+        r.commit().await.unwrap();
+    }
+    let e = replies::reply(&w.deps, &w.owner_ctx, id, commercial_keyed("b2b-unknown"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.message, "IZIN_YOK");
+    // Its Turkish phone number tells the country: Turkey's rule covers it.
+    recipient_kind(&w, RecipientKind::Business).await;
     let refused = |w: &World, key: &'static str| {
         let deps = w.deps.clone();
         let ctx = w.owner_ctx.clone();
@@ -1679,7 +1697,7 @@ async fn business_basis_open_by_default_unless_narrowed_or_switched_off() {
     platform(&mut w, false);
     assert_eq!(refused(&w, "b2b-3").await, "IZIN_YOK");
     assert_eq!(c.calls().len(), 2, "no email left after the two that went");
-    assert_eq!(w.ledger("inbox.send.refused").len(), 2);
+    assert_eq!(w.ledger("inbox.send.refused").len(), 3);
 }
 
 #[tokio::test]
@@ -2037,4 +2055,38 @@ async fn messages_read_newest_first_page_back_in_time() {
     assert!(read(Some(cursor), "oldest").await.is_err());
     let oldest = read(None, "oldest").await.unwrap();
     assert_eq!(bodies(&oldest), ["Hello 0", "Hello 1"]);
+}
+
+#[tokio::test]
+async fn an_agents_reply_states_no_price_or_link_the_business_did_not_give() {
+    let (w, id, c) = setup().await;
+    let agent = w.agent(&["inbox.work"]).await;
+    let text = |t: &str| -> replies::ReplyInput {
+        serde_json::from_value(json!({"text": t, "intent": "reply"})).unwrap()
+    };
+    for (t, reason) in [
+        ("Size özel 1.990 TL yapabiliriz.", "price_not_in_cards"),
+        ("%20 indirim yapalım, hemen alın.", "price_not_in_cards"),
+        (
+            "Ödeme: https://baska-bir-site.example/odeme",
+            "link_not_in_cards",
+        ),
+    ] {
+        let e = replies::enqueue(&w.deps, &agent, id, text(t))
+            .await
+            .unwrap_err();
+        assert_eq!(e.details["reason"], reason, "{t}");
+    }
+    // Plain words pass, and the owner's own reply is the owner's call.
+    assert!(
+        replies::enqueue(
+            &w.deps,
+            &agent,
+            id,
+            text("Merhaba, fotoğrafınızı bekliyoruz.")
+        )
+        .await
+        .is_ok()
+    );
+    assert!(c.calls().is_empty());
 }

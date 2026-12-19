@@ -19,6 +19,7 @@ fn line(e: &ConnectorError) -> String {
 
 fn video(len: usize) -> PublishRequest {
     PublishRequest {
+        ai_generated: false,
         text: "Bugünün menüsü".into(),
         media: vec![MediaUpload {
             bytes: vec![7; len],
@@ -32,6 +33,7 @@ fn video(len: usize) -> PublishRequest {
 
 fn photos() -> PublishRequest {
     PublishRequest {
+        ai_generated: false,
         text: "Bugünün menüsü".into(),
         media_urls: vec![Url::parse("https://media.jeeta.test/p/0.jpg").unwrap()],
         tiktok: Some(choice("PUBLIC_TO_EVERYONE")),
@@ -107,6 +109,7 @@ async fn failure_lines_read_kind_provider_and_tiktoks_words() {
             .unwrap_err();
     assert_eq!(line(&e), "throttle: tiktok");
     let text_only = PublishRequest {
+        ai_generated: false,
         text: "Merhaba".into(),
         ..PublishRequest::default()
     };

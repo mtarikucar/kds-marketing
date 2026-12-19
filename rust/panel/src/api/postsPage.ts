@@ -280,6 +280,8 @@ export interface PostRow {
   waits: Wait[];
   actions: RowActions;
   ai_illustration: boolean;
+  /** Why a failed post did not go out (§2.6), also once nothing waits on it; absent otherwise. */
+  fail_reason?: FailReason;
   siblings: Sibling[];
   /**
    * A TikTok post sent to the creator's drafts (§2.4 `tiktok_draft`), kept true once it reads

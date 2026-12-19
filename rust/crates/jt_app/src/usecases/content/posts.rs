@@ -385,6 +385,10 @@ pub struct PostRow {
     pub waits: Vec<Wait>,
     pub actions: RowActions,
     pub ai_illustration: bool,
+    /// Why a failed post did not go out, in the codes of §2.6 (`missed_grace`, `auth`, …), also
+    /// once nothing waits on it any more; absent on every other row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fail_reason: Option<&'static str>,
     /// The other rows of the same content.
     pub siblings: Vec<Sibling>,
 }
@@ -1266,6 +1270,7 @@ fn content_row(f: &Facts, v: &Viewer, p: &ProductionProject) -> Built {
             waits,
             actions,
             ai_illustration: f.ai(&shows),
+            fail_reason: None,
             siblings: Vec::new(),
         },
         shows,
@@ -1349,6 +1354,7 @@ fn post_row(
     let created = post.map_or(slot.scheduled_at, |p| p.created_at);
     let mut waits = Vec::new();
     let mut actions = RowActions::default();
+    let mut fail_reason = None;
     let unsent = matches!(slot.state, SlotState::Planned | SlotState::Ready) && attempts.is_empty();
     let manage_post = v.person() && v.any(&[Permission::SocialManage, Permission::ContentManage]);
     let (status, progress) = if let Some(at) = published_at.filter(|_| draft) {
@@ -1387,6 +1393,7 @@ fn post_row(
         )
     } else if failed {
         let (reason, recovered) = failure(f, fact);
+        fail_reason = Some(reason);
         // A content's failed post waits until the owner acts on it or lets it go; once a redo
         // stands, or for a post of no content, it waits for nothing (D26).
         let waiting = area.is_some_and(|p| p.redo.is_none()) && acknowledged.is_none();
@@ -1597,6 +1604,7 @@ fn post_row(
             waits,
             actions,
             ai_illustration: f.ai(&shows),
+            fail_reason,
             siblings: Vec::new(),
         },
         shows,
@@ -1743,6 +1751,7 @@ fn version_row(f: &Facts, v: &Viewer, p: &ProductionProject, ver: &PackageVersio
             waits,
             actions,
             ai_illustration: f.ai(&ver.material_ids),
+            fail_reason: None,
             siblings: Vec::new(),
         },
         shows: ver.material_ids.clone(),
@@ -1827,6 +1836,7 @@ fn need_row(f: &Facts, v: &Viewer, q: &ShootRequest) -> Built {
             waits,
             actions,
             ai_illustration: false,
+            fail_reason: None,
             siblings: Vec::new(),
         },
         shows: files,
@@ -2597,6 +2607,7 @@ async fn gone_row(
                     waits: Vec::new(),
                     actions: RowActions::default(),
                     ai_illustration: facts.ai(&shows),
+                    fail_reason: None,
                     siblings: Vec::new(),
                 },
                 shows,

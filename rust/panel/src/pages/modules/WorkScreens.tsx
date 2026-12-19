@@ -56,7 +56,7 @@ function useCopy() {
   return i18n.language?.startsWith('en') ? EN : TR;
 }
 
-function useRecords(moduleId: string, view: 'produced' | 'inbox' | 'received', limit = 50) {
+function useRecords(moduleId: string, view: 'produced' | 'inbox' | 'received' | 'arrived', limit = 50) {
   const workspaceId = useSession().data?.current_workspace;
   return useQuery({
     queryKey: ['flow-records', workspaceId, moduleId, view, limit],
@@ -156,7 +156,7 @@ export function IdeasScreen() {
   const words = useKindWords();
   const { i18n } = useTranslation();
   const ideas = useRecords('ideas', 'produced');
-  const feed = useRecords('ideas', 'received', 20);
+  const feed = useRecords('ideas', 'arrived', 20);
   const waiting = useRecords('ideas', 'inbox', 20);
   const canWork = useCanWork();
   const navigate = useNavigate();
@@ -260,7 +260,7 @@ export function ResultsScreen() {
   const copy = useCopy();
   const { i18n } = useTranslation();
   const learned = useRecords('results', 'produced');
-  const measured = useRecords('results', 'received', 20);
+  const measured = useRecords('results', 'arrived', 20);
   const records = learned.data?.records ?? [];
   const tally = records.reduce((acc, r) => {
     const b = num(r.data.weight_before); const a = num(r.data.weight_after);

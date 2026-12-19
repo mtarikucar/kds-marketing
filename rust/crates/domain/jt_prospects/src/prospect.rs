@@ -45,6 +45,11 @@ pub struct Prospect {
     /// ISO 3166-1 alpha-2, upper-case; `"TR"` unless given.
     #[serde(default = "default_country")]
     pub country: String,
+    /// Whether whoever added the business named its country. `country` reads `"TR"` when nobody
+    /// did, which is a guess: a commercial message's legal basis takes the country only when it
+    /// was named (`jt_outreach::business_channels`).
+    #[serde(default)]
+    pub country_given: bool,
     /// A BCP 47 primary tag, lower-case.
     #[serde(default)]
     pub language: Option<String>,
@@ -865,6 +870,7 @@ pub fn build(
         sector: trimmed(input.sector),
         city: trimmed(input.city),
         district: trimmed(input.district),
+        country_given: input.country.is_some(),
         country: input
             .country
             .map(|c| c.trim().to_ascii_uppercase())

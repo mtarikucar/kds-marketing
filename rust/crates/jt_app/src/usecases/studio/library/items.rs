@@ -506,6 +506,37 @@ async fn add_checks(
     Ok(file)
 }
 
+/// The generator name as one model, however it was spelled: the same letters and digits, `-`,
+/// `.` and `_` alike, ignoring case.
+fn same_model(a: &str, b: &str) -> bool {
+    let bare = |s: &str| -> String {
+        s.chars()
+            .filter(|c| !matches!(c, '-' | '.' | '_'))
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    bare(a) == bare(b)
+}
+
+/// An AI material's origin, its generator named as the model an agent declared
+/// (`content.models_declare`) when one is spelled the same way ([`same_model`]), so that one
+/// model is one name whoever adds its images; a generator no model matches stays as written.
+async fn declared_origin(r: &mut dyn TenantRepos, origin: &Origin) -> Result<Origin, AppError> {
+    let Origin::AiGenerated { generator } = origin else {
+        return Ok(origin.clone());
+    };
+    let models = r.studio_models().models().await?;
+    let named = models
+        .iter()
+        .filter(|m| m.status == crate::ports::studio_models::ModelStatus::Live)
+        .chain(models.iter())
+        .map(|m| m.key.to_lowercase())
+        .find(|k| same_model(k, generator) && jt_studio::valid_generator(k));
+    Ok(Origin::AiGenerated {
+        generator: named.unwrap_or_else(|| generator.clone()),
+    })
+}
+
 /// What a new material is given by who adds it.
 struct Decided {
     binding: Binding,
@@ -623,6 +654,7 @@ pub async fn material_add(
         share,
     } = decide(ctx, &i)?;
     let file = add_checks(r.as_mut(), ctx, &i).await?;
+    let origin = declared_origin(r.as_mut(), &i.origin).await?;
     drop(r);
     // The capture time, from what the stored bytes say of themselves, read under no transaction
     // and without holding the file (D41).
@@ -634,7 +666,7 @@ pub async fn material_add(
         file_id: file.id,
         mime: file.mime.clone(),
         title: i.title.clone(),
-        origin: i.origin.clone(),
+        origin,
         binding,
         freed,
         share,

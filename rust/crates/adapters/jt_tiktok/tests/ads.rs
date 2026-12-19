@@ -1050,6 +1050,7 @@ async fn an_ad_account_posts_nothing_and_an_accounts_credential_builds_no_campai
             &ads_cred(),
             &ads_public(),
             &PublishRequest {
+                ai_generated: false,
                 text: "Merhaba".into(),
                 ..PublishRequest::default()
             },

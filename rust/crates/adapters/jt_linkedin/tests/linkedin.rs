@@ -66,6 +66,7 @@ fn mp4(len: usize) -> MediaUpload {
 
 fn post(text: &str, media: Vec<MediaUpload>) -> PublishRequest {
     PublishRequest {
+        ai_generated: false,
         text: text.into(),
         media,
         ..PublishRequest::default()
@@ -1194,6 +1195,7 @@ async fn video_init_parts_finalize() {
 async fn publish_refuses_before_any_call() {
     let r = rig().await;
     let with_urls = PublishRequest {
+        ai_generated: false,
         text: "Merhaba".into(),
         media_urls: vec![Url::parse("https://cdn.test/a.png").unwrap()],
         ..PublishRequest::default()
@@ -1212,6 +1214,7 @@ async fn publish_refuses_before_any_call() {
             "more bytes than URLs",
             member_public(),
             PublishRequest {
+                ai_generated: false,
                 media: vec![png(8), png(8)],
                 ..with_urls.clone()
             },
@@ -1266,6 +1269,7 @@ async fn publish_refuses_before_any_call() {
     r.mock.on("PUT", IMAGE_UPLOAD_1, raw(201, ""));
     r.mock.on("POST", POSTS, created(SHARE));
     let both = PublishRequest {
+        ai_generated: false,
         media: vec![png(32)],
         ..with_urls
     };

@@ -338,6 +338,7 @@ async fn the_footer_and_one_click_unsubscribe_are_on_every_commercial_email() {
             .unwrap();
         r.commit().await.unwrap();
     }
+    crate::support::in_turkey(&o.w, bora).await;
     outreach::settings_set(
         &o.w.deps,
         &o.w.owner_ctx,

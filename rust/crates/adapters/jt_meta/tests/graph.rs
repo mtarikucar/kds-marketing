@@ -670,6 +670,7 @@ async fn no_appsecret_proof_on_instagram_graph() {
             &cred,
             &p,
             &PublishRequest {
+                ai_generated: false,
                 text: "Merhaba".into(),
                 media_urls: vec![Url::parse("https://cdn.test/a.jpg").unwrap()],
                 link: None,
@@ -1569,6 +1570,7 @@ async fn on_connected_overrides_nothing_without_a_verify_token() {
 
 fn post(text: &str, media: &[&str], link: Option<&str>) -> PublishRequest {
     PublishRequest {
+        ai_generated: false,
         text: text.into(),
         media_urls: media.iter().map(|m| Url::parse(m).unwrap()).collect(),
         link: link.map(|l| Url::parse(l).unwrap()),
@@ -2416,6 +2418,51 @@ async fn ig_login_publish_goes_to_instagram_graph() {
 // ---------------------------------------------------------------------------------------------
 
 #[tokio::test]
+async fn a_retired_facebook_metric_does_not_blank_the_others() {
+    let r = rig().await;
+    let m = &r.mock;
+    let path = "/fb/v19.0/1234567890_222/insights";
+    // The list is refused as a whole, then each metric is read alone: the first is retired.
+    m.on(
+        "GET",
+        path,
+        status(400, graph_fixture(m, "error_invalid_parameter")),
+    );
+    m.on(
+        "GET",
+        path,
+        status(400, graph_fixture(m, "error_invalid_parameter")),
+    );
+    m.on(
+        "GET",
+        path,
+        ok(json!({ "data": [ { "name": "post_total_media_view_unique", "values": [ { "value": 700 } ] } ] })),
+    );
+    m.on(
+        "GET",
+        path,
+        ok(json!({ "data": [ { "name": "post_reactions_like_total", "values": [ { "value": 9 } ] } ] })),
+    );
+    let metrics = r
+        .meta
+        .post_metrics(
+            &page_cred(),
+            &public("facebook_page", Some(PAGE)),
+            "1234567890_222",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        metrics.metrics.into_iter().collect::<Vec<_>>(),
+        vec![
+            ("post_reactions_like_total".to_owned(), 9),
+            ("post_total_media_view_unique".to_owned(), 700),
+        ]
+    );
+    assert_eq!(m.requests("GET", path).len(), 4);
+}
+
+#[tokio::test]
 async fn insights_read_post_and_account_counters() {
     let r = rig().await;
     let m = &r.mock;
@@ -2423,9 +2470,9 @@ async fn insights_read_post_and_account_counters() {
         "GET",
         "/fb/v19.0/1234567890_111/insights",
         ok(json!({ "data": [
-            { "name": "post_impressions_unique", "period": "lifetime", "values": [ { "value": 1500 } ] },
+            { "name": "post_media_view", "period": "lifetime", "values": [ { "value": 2100 } ] },
+            { "name": "post_total_media_view_unique", "period": "lifetime", "values": [ { "value": 1500 } ] },
             { "name": "post_reactions_like_total", "values": [ { "value": 42 } ] },
-            { "name": "post_clicks", "values": [ { "value": { "link clicks": 3 } } ] },
         ]})),
     );
     let metrics = r
@@ -2440,14 +2487,15 @@ async fn insights_read_post_and_account_counters() {
     assert_eq!(
         metrics.metrics.into_iter().collect::<Vec<_>>(),
         vec![
-            ("post_impressions_unique".to_owned(), 1500),
+            ("post_media_view".to_owned(), 2100),
             ("post_reactions_like_total".to_owned(), 42),
+            ("post_total_media_view_unique".to_owned(), 1500),
         ]
     );
     let read = m.request("GET", "/fb/v19.0/1234567890_111/insights");
     assert_eq!(
         read.param("metric"),
-        Some("post_impressions_unique,post_reactions_like_total,post_clicks")
+        Some("post_media_view,post_total_media_view_unique,post_reactions_like_total")
     );
 
     m.on(

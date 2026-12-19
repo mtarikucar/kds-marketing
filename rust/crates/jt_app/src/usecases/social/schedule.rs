@@ -165,6 +165,14 @@ pub async fn version_schedule(
     if version.capability_id.is_some_and(|c| c != i.capability_id) {
         return Err(invalid("capability_id", "version_made_for_another_account"));
     }
+    // A platform's hashtag cap holds on the account the post goes out on (a version made for no
+    // account was not checked at delivery).
+    if version.format != jt_studio::PostFormat::Story
+        && let Some(account) = r.capabilities().find(i.capability_id).await?
+        && !jt_studio::hashtags_ok(&account.kind_key, &version.text, &version.tags)
+    {
+        return Err(chain::refuse("too_many_hashtags"));
+    }
     let mut shown = Vec::new();
     for id in &version.material_ids {
         shown.push(projects::material(r.as_mut(), *id).await?);

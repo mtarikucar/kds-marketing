@@ -144,7 +144,8 @@
 //! `duration_check_failed`) are `Permanent`; nothing else is sent. `disable_comment`,
 //! `disable_duet` and `disable_stitch` are off only for what the human allowed and the creator
 //! has not turned off since; `brand_organic_toggle` ("Your brand") and `brand_content_toggle`
-//! ("Branded content") are the disclosure's boxes; `is_aigc` is not sent.
+//! ("Branded content") are the disclosure's boxes; `is_aigc` is sent, `true`, when a material of
+//! the post was made by AI (`request.ai_generated`), and left out otherwise.
 //!
 //! A draft (`TiktokPostMode::Draft`, the upload:
 //! <https://developers.tiktok.com/doc/content-posting-api-reference-upload-video>) is sent to the

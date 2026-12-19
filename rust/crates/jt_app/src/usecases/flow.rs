@@ -948,6 +948,10 @@ pub enum RecordsView {
     Produced,
     /// What it marked, with its mark, the latest first.
     Received,
+    /// What came in to it along its connections lately ([`arrived`], the rule a builtin module
+    /// reads its inputs by), the newest first of each kind: what its screen shows it is fed by,
+    /// marked or not. Nothing once the line is cut.
+    Arrived,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1039,6 +1043,22 @@ pub async fn records(deps: &Deps, ctx: &Ctx, input: RecordsInput) -> Result<Reco
                 .into_iter()
                 .map(|(r, c)| RecordOut::of(r, Some(c)))
                 .collect()
+        }
+        RecordsView::Arrived => {
+            let m = installed(&r, &input.module_id)?;
+            let takes: Vec<String> = m.blueprint.consumes.clone();
+            let takes: Vec<&str> = takes.iter().map(String::as_str).collect();
+            let mut got = arrived(
+                repos.as_mut(),
+                &input.module_id,
+                &takes,
+                ctx.now - time::Duration::days(super::flow_context::ARRIVED_DAYS),
+                limit as usize,
+            )
+            .await?;
+            got.sort_by_key(|o| std::cmp::Reverse(o.created_at));
+            got.truncate(limit as usize);
+            got
         }
     };
     Ok(RecordsOut {

@@ -419,6 +419,7 @@
       "media_type": "a file’s type does not fit the format",
       "version_already_scheduled": "this post already has a time",
       "area_redo_open": "a change was asked for in the content",
+      "too_many_hashtags": "this account takes at most 5 hashtags",
       "version_made_for_another_account": "the post was made for another account",
       "account_paused": "posting is stopped on the account"
     },
@@ -3209,6 +3210,7 @@
       "material_not_found": "The file was not found.",
       "media_count": "This format does not take this many images or videos.",
       "media_type": "This format and account do not take this kind of file.",
+      "too_many_hashtags": "Instagram takes at most 5 hashtags (#) per post; those written in the text count too.",
       "account_refused": "The chosen account is not ready to post or does not take this format.",
       "hypothesis_not_in_approved_strategy": "The post is not tied to one of the agents' topics.",
       "unknown": "A check holds this post ({{code}})."

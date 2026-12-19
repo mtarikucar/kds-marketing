@@ -537,6 +537,83 @@ fn price_card_amounts(live: &Live, year: i32) -> Vec<i64> {
     out
 }
 
+/// The reply rules an agent's own message to a customer is held to (`inbox.reply`, an agent
+/// writing, never a person and never the automatic replies, which keep theirs): on a channel the
+/// automatic replies serve ([`AUTO_REPLY_KINDS`]), no price but one the business already gave this
+/// customer or its price cards state, no discount or money word, no link the cards lack
+/// ([`rules::check_written`]); the payment words are allowed once the business named the payment
+/// method. The same rules as the automatic replies, so that whichever agent sits in the inbox a
+/// customer is told nothing of money the business did not give. A price is given by a quote
+/// (`inbox.quotes_send`), which keeps the owner's range. Refused: `VALIDATION` with the reason
+/// (`price_not_in_cards`, `link_not_in_cards`) and the refused words.
+pub(crate) async fn agent_text_rules(
+    r: &mut dyn TenantRepos,
+    c: &Conversation,
+    text: &str,
+    now: time::OffsetDateTime,
+) -> Result<(), AppError> {
+    if text.trim().is_empty() || !AUTO_REPLY_KINDS.contains(&c.kind_key.as_str()) {
+        return Ok(());
+    }
+    let live = Live::read(r).await?;
+    let year = now.year();
+    let messages = r.messages().recent(c.id, MAX_HISTORY).await?;
+    let journey = r.journeys().open_for(c.person_id).await?;
+    let from = [
+        journey.as_ref().map(|j| j.opened_at),
+        messages.first().map(|m| m.at),
+    ]
+    .into_iter()
+    .flatten()
+    .min()
+    .unwrap_or(now);
+    let around = super::presence::Around::read(r, c, from).await?;
+    let quotes = match &journey {
+        Some(j) => journey_quotes(r, j.id).await?,
+        None => Vec::new(),
+    };
+    let notes = customer_notes(r, c).await?;
+    let quoted: Vec<i64> = quotes.iter().map(|q| q.amount_minor).collect();
+    let mut known = given_prices(&around, &notes, &quoted, year);
+    if let Some(live) = &live {
+        known.extend(price_card_amounts(live, year));
+    }
+    known.sort_unstable();
+    known.dedup();
+    let reading = if names_payment(&messages, &notes) {
+        rules::Reading::Ordering
+    } else {
+        rules::Reading::Reply
+    };
+    let cards = live.as_ref().map(Live::card_texts).unwrap_or_default();
+    match rules::check_written(text, &cards, year, reading, &known) {
+        Ok(()) => Ok(()),
+        Err(refusal) => {
+            let (reason, message) = if refusal == rules::Refusal::LinkInReply {
+                (
+                    "link_not_in_cards",
+                    "the text carries a link the knowledge cards do not hold",
+                )
+            } else {
+                (
+                    "price_not_in_cards",
+                    "the text states money the business did not give this customer: send a \
+                     price with inbox.quotes_send",
+                )
+            };
+            let words: Vec<String> =
+                rules::refused_parts_known(text, &cards, year, reading, &known)
+                    .into_iter()
+                    .map(|p| p.text)
+                    .collect();
+            Err(AppError::validation(
+                message,
+                json!({"field":"text","reason":reason,"refused":words}),
+            ))
+        }
+    }
+}
+
 /// The capabilities the automatic replies answer on now: none while the model is missing, the
 /// setting is off, or the range or the standard card is missing.
 pub(crate) async fn serving(deps: &Deps, r: &mut dyn TenantRepos) -> Result<Vec<Uuid>, AppError> {

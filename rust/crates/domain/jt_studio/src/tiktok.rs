@@ -127,6 +127,9 @@ pub struct TiktokPostFlags {
     pub disable_stitch: bool,
     pub brand_content_toggle: bool,
     pub brand_organic_toggle: bool,
+    /// TikTok's AI-generated content label: set by the adapter when a material of the post was
+    /// made by AI, never by the screen.
+    pub is_aigc: bool,
 }
 
 /// Why a choice cannot be posted; [`TiktokPostRefusal::reason`] is its stable reason.
@@ -271,6 +274,7 @@ impl TiktokPost {
             disable_stitch: !self.allow_stitch || creator.stitch_disabled,
             brand_content_toggle: self.disclose_commercial && self.branded_content,
             brand_organic_toggle: self.disclose_commercial && self.your_brand,
+            is_aigc: false,
         }
     }
 }

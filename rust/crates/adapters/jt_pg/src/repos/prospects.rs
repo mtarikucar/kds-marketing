@@ -85,6 +85,10 @@ struct Data {
     origin: Origin,
     #[serde(default)]
     decision: Option<Decision>,
+    /// Whether the country was named (`Prospect::country_given`); absent on a prospect stored
+    /// before 2026-12-19, whose country nobody can tell was named.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    country_given: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -165,6 +169,7 @@ impl Record {
             city: self.city,
             district: self.district,
             country: self.country,
+            country_given: data.country_given,
             language: self.language,
             segment_key: self.segment_key,
             icp_key: self.icp_key,
@@ -195,6 +200,7 @@ fn data_of(p: &Prospect) -> Result<Value, AppError> {
         notes: p.notes.clone(),
         origin: p.origin.clone(),
         decision: p.decision.clone(),
+        country_given: p.country_given,
     })
     .map_err(|_| AppError::internal("cannot encode prospect data"))
 }
