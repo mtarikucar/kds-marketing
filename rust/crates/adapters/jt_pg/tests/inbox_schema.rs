@@ -12,11 +12,16 @@ const COMPLIANCE_DOWN: &str = include_str!("../../../../migrations/0008_inbox_co
 /// The call tables of `0015_voice_calls` reference `journeys`, so they go before the inbox's own.
 const CALLS_DOWN: &str = include_str!("../../../../migrations/0015_voice_calls.down.sql");
 /// The mail files and the leads tables reference `people`, `messages`, `journeys` and one another,
-/// so they go first, newest first: the chat files of `0055_message_media` (they name messages),
+/// so they go first, newest first: the sales module's orders of `0078_sales` and the journeys'
+/// touches of `0077_journey_touches` (they name journeys), the chat files of `0055_message_media` (they name messages),
 /// the mail files of `0028_mail_files` (they name messages and
 /// people), the assignment log of `0027_distribution` (it names journeys), the outreach tables of
 /// `0026_outreach` (enrollments name prospects), then the pool of `0020_prospects`.
 const PROSPECTS_DOWN: &str = concat!(
+    include_str!("../../../../migrations/0078_sales.down.sql"),
+    "\n",
+    include_str!("../../../../migrations/0077_journey_touches.down.sql"),
+    "\n",
     include_str!("../../../../migrations/0055_message_media.down.sql"),
     "
 ",

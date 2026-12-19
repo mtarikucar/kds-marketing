@@ -667,6 +667,20 @@ pub static CATALOG: &[UseCase] = &[
     twin("design.file_upload", Exempt, "jeeta_design_file_upload", ("POST", "/api/designs/{key}/files"), Write),
     panel_only("design.file", Exempt, ("GET", "/api/design-files/{file_id}"), Read),
     twin("design.send", Exempt, "jeeta_design_send", ("POST", "/api/designs/{key}/send"), Write),
+    // The sales and order module (`usecases::sales`): orders after a sale through the
+    // workspace's own stages, and the approvals every module records. No approved strategy is
+    // needed: a sale is a sale.
+    twin("sales.stages_get", Exempt, "jeeta_sales_stages_get", ("GET", "/api/sales/stages"), Read),
+    twin("sales.stages_set", Exempt, "jeeta_sales_stages_set", ("PUT", "/api/sales/stages"), Write),
+    twin("sales.orders_list", Exempt, "jeeta_sales_orders_list", ("GET", "/api/sales/orders"), Read),
+    twin("sales.order_get", Exempt, "jeeta_sales_order_get", ("GET", "/api/sales/orders/{order_id}"), Read),
+    twin("sales.order_open", Exempt, "jeeta_sales_order_open", ("POST", "/api/sales/orders"), Write),
+    twin("sales.order_move", Exempt, "jeeta_sales_order_move", ("POST", "/api/sales/orders/{order_id}/move"), Write),
+    twin("sales.order_pay", Exempt, "jeeta_sales_order_pay", ("POST", "/api/sales/orders/{order_id}/payments"), Write),
+    twin("sales.order_cancel", Exempt, "jeeta_sales_order_cancel", ("POST", "/api/sales/orders/{order_id}/cancel"), Write),
+    twin("approvals.ask", Exempt, "jeeta_approvals_ask", ("POST", "/api/approvals"), Write),
+    twin("approvals.answer", Exempt, "jeeta_approvals_answer", ("POST", "/api/approvals/{approval_id}/answer"), Write),
+    twin("approvals.list", Exempt, "jeeta_approvals_list", ("GET", "/api/approvals"), Read),
     // The module graph (`usecases::flow`): the map of what each module consumes and produces,
     // and the shared records a workspace's own modules take and put down. No approved strategy is
     // needed: the graph is any module's, marketing or not.
@@ -772,6 +786,7 @@ pub const TOOL_AREAS: &[&str] = &[
     "agent",
     "agents",
     "api_keys",
+    "approvals",
     "billing",
     "budget",
     "calls",
@@ -790,6 +805,7 @@ pub const TOOL_AREAS: &[&str] = &[
     "prospects",
     "research",
     "roles",
+    "sales",
     "social",
     "strategy",
     "studio",

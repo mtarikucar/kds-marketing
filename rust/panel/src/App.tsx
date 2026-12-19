@@ -17,6 +17,7 @@ import { BudgetPage } from '@/pages/BudgetPage';
 import { CallDetail } from '@/pages/CallDetail';
 import { CallsPage } from '@/pages/CallsPage';
 import { DesignPage } from '@/pages/DesignPage';
+import { SalesPage } from '@/pages/SalesPage';
 import { CapabilitiesPage } from '@/pages/CapabilitiesPage';
 import { ConnectPage } from '@/pages/ConnectPage';
 import { InboxPage } from '@/pages/InboxPage';
@@ -122,6 +123,7 @@ export const routes: RouteObject[] = [
           { path: 'calls', element: <ModuleGate moduleId="calls"><CallsPage /></ModuleGate> },
           { path: 'calls/:callId', element: <ModuleGate moduleId="calls"><CallDetail /></ModuleGate> },
           { path: 'designs/:key?', element: <ModuleGate moduleId="design"><DesignPage /></ModuleGate> },
+          { path: 'sales', element: <ModuleGate moduleId="sales"><SalesPage /></ModuleGate> },
           { path: 'knowledge', element: <KnowledgePage /> },
           // The strategy page became Bilgi bankası (design 2026-11-19 §4.11): every old address lands on it.
           { path: 'strategy', element: <Navigate to="/knowledge" replace /> },

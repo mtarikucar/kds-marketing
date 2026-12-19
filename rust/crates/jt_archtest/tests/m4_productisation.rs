@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 165] = [
+const POST_M4_ADDED: [(&str, &str); 176] = [
     ("modules.list", "jeeta_modules_list"),
     ("modules.install", "jeeta_modules_install"),
     ("modules.update", "jeeta_modules_update"),
@@ -87,6 +87,17 @@ const POST_M4_ADDED: [(&str, &str); 165] = [
     ("design.recheck", "jeeta_design_recheck"),
     ("design.file_upload", "jeeta_design_file_upload"),
     ("design.send", "jeeta_design_send"),
+    ("sales.stages_get", "jeeta_sales_stages_get"),
+    ("sales.stages_set", "jeeta_sales_stages_set"),
+    ("sales.orders_list", "jeeta_sales_orders_list"),
+    ("sales.order_get", "jeeta_sales_order_get"),
+    ("sales.order_open", "jeeta_sales_order_open"),
+    ("sales.order_move", "jeeta_sales_order_move"),
+    ("sales.order_pay", "jeeta_sales_order_pay"),
+    ("sales.order_cancel", "jeeta_sales_order_cancel"),
+    ("approvals.ask", "jeeta_approvals_ask"),
+    ("approvals.answer", "jeeta_approvals_answer"),
+    ("approvals.list", "jeeta_approvals_list"),
     ("flow.graph", "jeeta_flow_graph"),
     ("flow.records", "jeeta_flow_records"),
     ("flow.emit", "jeeta_flow_emit"),

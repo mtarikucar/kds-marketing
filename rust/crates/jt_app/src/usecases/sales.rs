@@ -1,0 +1,1044 @@
+//! The sales and order module (`sales.*`, migration `0078_sales`): what happens after a sale.
+//!
+//! One stage list: the inbox's nine stages up to the sale (`new` … `won`, their labels the
+//! inbox's own) and, after it, the stages the workspace names itself ([`stages_set`], or one of
+//! the ready-made [`TEMPLATES`]: custom product, service, shop, business to business). An order
+//! is opened on a journey ([`order_open`]): the journey is reported won through the inbox's own
+//! path first, so the inbox's sale record (with where the customer came from) stays the one
+//! sale, and the order starts at the list's first stage after the sale.
+//!
+//! The rules live here, not in an agent's instructions, and the tools refuse what breaks them:
+//! - an order's amount stays inside the knowledge base's price range less the largest discount
+//!   (`out_of_range`), when the workspace has one;
+//! - an order moves one stage at a time (`skipped_stage`), never back;
+//! - a stage that needs an approval is left only once the order's latest approval is approved
+//!   (`needs_approval`), one that needs a payment once something is paid (`needs_payment`), one
+//!   that needs the whole amount once it is paid (`needs_full_payment`);
+//! - more than the amount is never paid (`overpaid`).
+//!
+//! Approvals ([`approval_ask`], [`approval_answer`]) are one record for every module that shows
+//! something for approval (a proof of an order, a design, a content): their subject is named by
+//! kind and id. Each order step flows on as an `order` record (`usecases::flow`).
+//!
+//! The work needs `inbox.work`; the stage list and a cancellation need `inbox.manage`.
+
+use jt_inbox::{JourneyId, JourneyStatus};
+use jt_ledger::Actor;
+use jt_tenancy::Permission;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::{Deps, invalid, ledger_entry};
+use crate::ctx::Ctx;
+use crate::error::AppError;
+use crate::ports::TenantRepos;
+use crate::ports::sales::{
+    ApprovalAnswer, ApprovalRow, Approver, MAX_HISTORY, MAX_ORDER_PAGE, MAX_STAGES, OrderRow,
+    OrderStep, StageRow,
+};
+use crate::usecases::modules::SALES;
+
+/// The inbox's stages up to the sale, in their order: every list starts with them.
+pub const BEFORE_SALE: &[&str] = &[
+    "new",
+    "contacted",
+    "unreachable",
+    "appointment",
+    "met",
+    "quoted",
+    "pending",
+    "won",
+    "lost",
+];
+
+/// A ready-made list of stages after the sale.
+#[derive(Clone, Debug, Serialize)]
+pub struct Template {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub stages: Vec<StageRow>,
+}
+
+fn stage(key: &str, label: &str, approval: bool, payment: bool, full: bool) -> StageRow {
+    StageRow {
+        key: key.into(),
+        label: label.into(),
+        needs_approval: approval,
+        needs_payment: payment,
+        needs_full_payment: full,
+    }
+}
+
+/// The ready-made lists: a workspace starts from one and changes it as it works.
+pub fn templates() -> Vec<Template> {
+    vec![
+        Template {
+            key: "custom_product",
+            label: "Kişiye özel ürün",
+            stages: vec![
+                stage("deposit", "Kapora", false, true, false),
+                stage("proof", "Önizleme onayı", true, false, false),
+                stage("production", "Üretim", false, false, false),
+                stage("shipping", "Kargo", false, false, true),
+                stage("delivered", "Teslim edildi", false, false, false),
+            ],
+        },
+        Template {
+            key: "service",
+            label: "Hizmet",
+            stages: vec![
+                stage("scheduled", "Planlandı", false, false, false),
+                stage("in_progress", "Yapılıyor", false, false, false),
+                stage("review", "Müşteri onayı", true, false, false),
+                stage("done", "Tamamlandı", false, false, true),
+            ],
+        },
+        Template {
+            key: "shop",
+            label: "Mağaza siparişi",
+            stages: vec![
+                stage("paid", "Ödendi", false, false, true),
+                stage("packed", "Hazırlandı", false, false, false),
+                stage("shipped", "Kargoda", false, false, false),
+                stage("delivered", "Teslim edildi", false, false, false),
+            ],
+        },
+        Template {
+            key: "b2b",
+            label: "İşletmeye satış",
+            stages: vec![
+                stage("contract", "Sözleşme onayı", true, false, false),
+                stage("invoice", "Fatura", false, false, false),
+                stage("delivery", "Teslimat", false, true, false),
+                stage("paid", "Tahsil edildi", false, false, true),
+            ],
+        },
+    ]
+}
+
+fn key_ok(field: &str, key: &str) -> Result<(), AppError> {
+    let b = key.as_bytes();
+    if !(2..=32).contains(&b.len())
+        || !b[0].is_ascii_lowercase()
+        || !b
+            .iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
+    {
+        return Err(invalid(
+            field,
+            "a key is 2 to 32 of a-z, 0-9 and _, a letter first",
+        ));
+    }
+    Ok(())
+}
+
+fn text(field: &str, v: &str, min: usize, max: usize) -> Result<(), AppError> {
+    let n = v.trim().chars().count();
+    if n < min || v.chars().count() > max {
+        return Err(invalid(
+            field,
+            &format!("{field} is {min} to {max} characters"),
+        ));
+    }
+    if v.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+        return Err(invalid(
+            field,
+            &format!("{field} holds a control character"),
+        ));
+    }
+    Ok(())
+}
+
+fn refused(reason: &str, message: &str, details: Value) -> AppError {
+    let mut d = json!({ "reason": reason });
+    if let (Some(d), Value::Object(more)) = (d.as_object_mut(), details) {
+        d.extend(more);
+    }
+    AppError::conflict_with(message, d)
+}
+
+/// One stage of the whole list.
+#[derive(Clone, Debug, Serialize)]
+pub struct ListedStage {
+    pub key: String,
+    pub label: String,
+    /// One of the inbox's stages up to the sale: those move with the conversation, not here.
+    pub inbox: bool,
+    pub needs_approval: bool,
+    pub needs_payment: bool,
+    pub needs_full_payment: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct StagesOut {
+    /// The whole list: the inbox's stages, then the workspace's own.
+    pub stages: Vec<ListedStage>,
+    /// Whether the workspace named its stages after the sale; until it does no order opens.
+    pub set: bool,
+    pub templates: Vec<Template>,
+}
+
+async fn after_sale(repos: &mut dyn TenantRepos) -> Result<Option<Vec<StageRow>>, AppError> {
+    repos.sales().stages().await
+}
+
+async fn stages_out(repos: &mut dyn TenantRepos) -> Result<StagesOut, AppError> {
+    let labels = crate::usecases::inbox::dictionaries::status_labels(repos)
+        .await?
+        .effective;
+    let own = after_sale(repos).await?;
+    let mut stages: Vec<ListedStage> = BEFORE_SALE
+        .iter()
+        .map(|k| ListedStage {
+            key: (*k).into(),
+            label: labels.get(*k).cloned().unwrap_or_else(|| (*k).into()),
+            inbox: true,
+            needs_approval: false,
+            needs_payment: false,
+            needs_full_payment: false,
+        })
+        .collect();
+    stages.extend(own.iter().flatten().map(|s| ListedStage {
+        key: s.key.clone(),
+        label: s.label.clone(),
+        inbox: false,
+        needs_approval: s.needs_approval,
+        needs_payment: s.needs_payment,
+        needs_full_payment: s.needs_full_payment,
+    }));
+    Ok(StagesOut {
+        stages,
+        set: own.is_some(),
+        templates: templates(),
+    })
+}
+
+/// The workspace's whole stage list and the ready-made lists.
+pub async fn stages_get(deps: &Deps, ctx: &Ctx) -> Result<StagesOut, AppError> {
+    ctx.require(Permission::InboxWork)?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    stages_out(repos.as_mut()).await
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StagesSetInput {
+    /// The stages after the sale, in their order. Or leave out and name a template.
+    #[serde(default)]
+    pub stages: Option<Vec<StageRow>>,
+    /// A ready-made list's key ([`templates`]).
+    #[serde(default)]
+    pub template: Option<String>,
+}
+
+fn check_stages(stages: &[StageRow]) -> Result<(), AppError> {
+    if stages.is_empty() || stages.len() > MAX_STAGES {
+        return Err(invalid(
+            "stages",
+            "a list has 1 to 20 stages after the sale",
+        ));
+    }
+    for (i, s) in stages.iter().enumerate() {
+        key_ok("stages.key", &s.key)?;
+        if BEFORE_SALE.contains(&s.key.as_str()) {
+            return Err(invalid(
+                "stages.key",
+                "the inbox's stages come before; name another",
+            ));
+        }
+        if stages[..i].iter().any(|o| o.key == s.key) {
+            return Err(invalid("stages.key", "each stage has its own key"));
+        }
+        text("stages.label", &s.label, 1, 60)?;
+    }
+    Ok(())
+}
+
+/// Sets the stages after the sale, whole: from `stages` or a template. An open order's stage
+/// stays in the list: `CONFLICT stage_in_use` names the keys that would leave it.
+pub async fn stages_set(
+    deps: &Deps,
+    ctx: &Ctx,
+    input: StagesSetInput,
+) -> Result<StagesOut, AppError> {
+    ctx.require(Permission::InboxManage)?;
+    let stages = match (input.stages, input.template.as_deref()) {
+        (Some(s), None) => s,
+        (None, Some(t)) => {
+            templates()
+                .into_iter()
+                .find(|x| x.key == t)
+                .ok_or_else(|| invalid("template", "no such template"))?
+                .stages
+        }
+        _ => return Err(invalid("stages", "give either stages or a template")),
+    };
+    let stages: Vec<StageRow> = stages
+        .into_iter()
+        .map(|mut s| {
+            s.label = s.label.trim().to_owned();
+            s
+        })
+        .collect();
+    check_stages(&stages)?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let open = repos.sales().orders(true, MAX_ORDER_PAGE).await?;
+    let mut gone: Vec<String> = open
+        .iter()
+        .filter(|o| !stages.iter().any(|s| s.key == o.stage))
+        .map(|o| o.stage.clone())
+        .collect();
+    gone.sort();
+    gone.dedup();
+    if !gone.is_empty() {
+        return Err(refused(
+            "stage_in_use",
+            "open orders stand at stages the new list drops",
+            json!({ "stages": gone }),
+        ));
+    }
+    repos.sales().save_stages(&stages, ctx.now).await?;
+    repos
+        .ledger()
+        .append(ledger_entry(
+            ctx,
+            "sales.stages.set",
+            "workspace",
+            ctx.workspace_id,
+            json!({ "keys": stages.iter().map(|s| s.key.as_str()).collect::<Vec<_>>() }),
+        )?)
+        .await?;
+    let out = stages_out(repos.as_mut()).await?;
+    repos.commit().await?;
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrderOpenInput {
+    pub journey_id: JourneyId,
+    /// What was sold: 1 to 200 characters.
+    pub product: String,
+    /// How much, in the currency's smallest unit: more than 0.
+    pub amount_minor: i64,
+    /// Three capital letters; `TRY` when left out.
+    #[serde(default)]
+    pub currency: Option<String>,
+    /// Paid already (a deposit taken with the sale).
+    #[serde(default)]
+    pub paid_minor: Option<i64>,
+    /// The caller's own key for this order: a second call with it answers the same order.
+    pub request_key: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct OrderOut {
+    pub order: OrderRow,
+    /// The stage's label, and the next stage's key and what keeps the order from it (none when
+    /// nothing does).
+    pub stage_label: String,
+    pub next: Option<String>,
+    pub blocked_by: Option<String>,
+    pub approvals: Vec<ApprovalRow>,
+}
+
+/// The approval the order's current stage waits for: its latest one.
+fn latest_answer(approvals: &[ApprovalRow]) -> Option<ApprovalAnswer> {
+    approvals.last().and_then(|a| a.answer)
+}
+
+/// What keeps `order` from leaving its stage, as a refusal's reason.
+fn blocker(order: &OrderRow, here: &StageRow, approvals: &[ApprovalRow]) -> Option<&'static str> {
+    if here.needs_approval && latest_answer(approvals) != Some(ApprovalAnswer::Approved) {
+        Some("needs_approval")
+    } else if here.needs_payment && order.paid_minor <= 0 {
+        Some("needs_payment")
+    } else if here.needs_full_payment && order.paid_minor < order.amount_minor {
+        Some("needs_full_payment")
+    } else {
+        None
+    }
+}
+
+async fn order_out(repos: &mut dyn TenantRepos, order: OrderRow) -> Result<OrderOut, AppError> {
+    let stages = after_sale(repos).await?.unwrap_or_default();
+    let approvals = repos
+        .sales()
+        .approvals_for("order", &order.id.to_string())
+        .await?;
+    let at = stages.iter().position(|s| s.key == order.stage);
+    let here = at.map(|i| &stages[i]);
+    let closed = order.closed_at.is_some();
+    Ok(OrderOut {
+        stage_label: here.map_or_else(|| order.stage.clone(), |s| s.label.clone()),
+        next: if closed {
+            None
+        } else {
+            at.and_then(|i| stages.get(i + 1)).map(|s| s.key.clone())
+        },
+        blocked_by: if closed {
+            None
+        } else {
+            here.and_then(|h| blocker(&order, h, &approvals))
+                .map(str::to_owned)
+        },
+        approvals,
+        order,
+    })
+}
+
+/// The amount an order may have: inside the knowledge base's price range less its largest
+/// discount, when the workspace set one in the same currency.
+async fn price_ok(
+    repos: &mut dyn TenantRepos,
+    amount: i64,
+    currency: &str,
+) -> Result<(), AppError> {
+    let Some(auto) = repos
+        .knowledge()
+        .settings()
+        .await?
+        .and_then(|s| s.auto_reply)
+    else {
+        return Ok(());
+    };
+    let Some(range) = auto.price.clone() else {
+        return Ok(());
+    };
+    if range.currency != currency {
+        return Ok(());
+    }
+    let max_off = i64::from(auto.discount().1);
+    let floor = range.min_minor * (100 - max_off) / 100;
+    if amount < floor || amount > range.max_minor {
+        return Err(refused(
+            "out_of_range",
+            "the amount is outside the price range the knowledge base sets",
+            json!({ "min_minor": floor, "max_minor": range.max_minor, "currency": currency }),
+        ));
+    }
+    Ok(())
+}
+
+fn step(ctx: &Ctx, what: &str, note: String) -> OrderStep {
+    OrderStep {
+        what: what.into(),
+        from: None,
+        to: None,
+        amount_minor: None,
+        note,
+        by: ctx.actor.clone(),
+        at: ctx.now,
+    }
+}
+
+fn push(order: &mut OrderRow, s: OrderStep) {
+    order.history.push(s);
+    if order.history.len() > MAX_HISTORY {
+        let extra = order.history.len() - MAX_HISTORY;
+        order.history.drain(..extra);
+    }
+}
+
+/// The order's step flows on as an `order` record to the modules that take orders.
+async fn put_record(
+    repos: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    order: &OrderRow,
+    label: &str,
+    event: &str,
+) -> Result<(), AppError> {
+    crate::usecases::flow::put_builtin(
+        repos,
+        ctx,
+        SALES,
+        crate::usecases::flow::kind::ORDER,
+        &format!("order:{}:{event}", order.id),
+        &format!("{} · {label}", order.product),
+        &format!(
+            "{}.{:02} {} · ödenen {}.{:02}",
+            order.amount_minor / 100,
+            order.amount_minor % 100,
+            order.currency,
+            order.paid_minor / 100,
+            order.paid_minor % 100
+        ),
+        Some(format!("/sales?order={}", order.id)),
+        json!({
+            "order_id": order.id, "journey_id": order.journey_id, "product": order.product,
+            "amount_minor": order.amount_minor, "currency": order.currency,
+            "paid_minor": order.paid_minor, "stage": order.stage, "event": event,
+            "closed": order.closed_at.is_some(), "cancelled": order.cancelled,
+        }),
+    )
+    .await
+}
+
+/// Opens an order on journey `journey_id` at the first stage after the sale. A journey not won
+/// yet is reported won first, through the inbox's own path (its sale record, with where the
+/// customer came from, is the one sale). `CONFLICT no_stages` before the workspace set its
+/// stages; `out_of_range` for an amount outside the price range; `line_off` when the inbox's
+/// line to this module is taken off the map. The same request key answers the same order.
+pub async fn order_open(
+    deps: &Deps,
+    ctx: &Ctx,
+    input: OrderOpenInput,
+) -> Result<OrderOut, AppError> {
+    ctx.require(Permission::InboxWork)?;
+    let product = input.product.trim().to_owned();
+    text("product", &product, 1, 200)?;
+    text("note", &input.note, 0, 500)?;
+    text("request_key", &input.request_key, 1, 120)?;
+    let currency = input.currency.unwrap_or_else(|| "TRY".into());
+    if currency.len() != 3 || !currency.bytes().all(|b| b.is_ascii_uppercase()) {
+        return Err(invalid("currency", "currency is three capital letters"));
+    }
+    if input.amount_minor <= 0 {
+        return Err(invalid("amount_minor", "amount_minor is more than 0"));
+    }
+    let paid = input.paid_minor.unwrap_or(0);
+    if !(0..=input.amount_minor).contains(&paid) {
+        return Err(invalid("paid_minor", "paid_minor is 0 to the amount"));
+    }
+    {
+        let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+        if let Some(o) = repos.sales().order_by_request(&input.request_key).await? {
+            return order_out(repos.as_mut(), o).await;
+        }
+        crate::usecases::flow::refuse_if_cut(repos.as_mut(), "inbox", SALES).await?;
+        if after_sale(repos.as_mut()).await?.is_none() {
+            return Err(refused(
+                "no_stages",
+                "name the stages after the sale first (sales.stages_set)",
+                json!({ "templates": templates().iter().map(|t| t.key).collect::<Vec<_>>() }),
+            ));
+        }
+        price_ok(repos.as_mut(), input.amount_minor, &currency).await?;
+        let journey = repos
+            .journeys()
+            .get(input.journey_id)
+            .await?
+            .ok_or_else(|| AppError::not_found("no such journey"))?;
+        if journey.status == JourneyStatus::Lost {
+            return Err(refused("journey_lost", "the journey was lost", json!({})));
+        }
+        if journey.status != JourneyStatus::Won {
+            drop(repos);
+            crate::usecases::inbox::journeys::report(
+                deps,
+                ctx,
+                input.journey_id,
+                crate::usecases::inbox::journeys::ReportInput {
+                    kind: "won".into(),
+                    idempotency_key: Some(format!("order:{}", input.request_key)),
+                    payload: json!({"product": product, "amount_minor": input.amount_minor,
+                                    "currency": currency}),
+                },
+            )
+            .await?;
+        }
+    }
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let stages = after_sale(repos.as_mut()).await?.unwrap_or_default();
+    let first = stages
+        .first()
+        .ok_or_else(|| AppError::internal("a stage list without stages"))?;
+    let mut order = OrderRow {
+        id: deps.ids.uuid(),
+        workspace_id: ctx.workspace_id,
+        journey_id: input.journey_id,
+        request_key: input.request_key.clone(),
+        product,
+        amount_minor: input.amount_minor,
+        currency,
+        paid_minor: paid,
+        stage: first.key.clone(),
+        history: Vec::new(),
+        created_at: ctx.now,
+        updated_at: ctx.now,
+        closed_at: None,
+        cancelled: false,
+    };
+    let mut opened = step(ctx, "opened", input.note);
+    opened.to = Some(first.key.clone());
+    opened.amount_minor = Some(paid).filter(|p| *p > 0);
+    push(&mut order, opened);
+    let label = first.label.clone();
+    if !repos.sales().insert_order(&order).await? {
+        let o = repos
+            .sales()
+            .order_by_request(&input.request_key)
+            .await?
+            .ok_or_else(|| AppError::internal("a taken request key without its order"))?;
+        return order_out(repos.as_mut(), o).await;
+    }
+    repos
+        .ledger()
+        .append(ledger_entry(
+            ctx,
+            "sales.order.opened",
+            "order",
+            order.id,
+            json!({"journey_id": order.journey_id, "stage": order.stage,
+                   "amount_minor": order.amount_minor, "currency": order.currency}),
+        )?)
+        .await?;
+    put_record(repos.as_mut(), ctx, &order, &label, "opened").await?;
+    let out = order_out(repos.as_mut(), order).await?;
+    repos.commit().await?;
+    Ok(out)
+}
+
+async fn locked(repos: &mut dyn TenantRepos, id: Uuid) -> Result<OrderRow, AppError> {
+    let o = repos
+        .sales()
+        .lock_order(id)
+        .await?
+        .ok_or_else(|| AppError::not_found("no such order"))?;
+    if o.closed_at.is_some() {
+        return Err(refused("closed", "the order is closed", json!({})));
+    }
+    Ok(o)
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrderMoveInput {
+    /// The next stage's key: one step at a time.
+    pub to: String,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// Moves order `id` to the next stage. `CONFLICT skipped_stage` for any other stage; the rule of
+/// the stage it leaves (`needs_approval`, `needs_payment`, `needs_full_payment`) refuses until
+/// it is kept. The list's last stage closes the order.
+pub async fn order_move(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: Uuid,
+    input: OrderMoveInput,
+) -> Result<OrderOut, AppError> {
+    ctx.require(Permission::InboxWork)?;
+    text("note", &input.note, 0, 500)?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut order = locked(repos.as_mut(), id).await?;
+    let stages = after_sale(repos.as_mut()).await?.unwrap_or_default();
+    let at = stages
+        .iter()
+        .position(|s| s.key == order.stage)
+        .ok_or_else(|| AppError::internal("an order at a stage the list lacks"))?;
+    let next = stages.get(at + 1);
+    if next.map(|s| s.key.as_str()) != Some(input.to.as_str()) {
+        return Err(refused(
+            "skipped_stage",
+            "an order moves to the next stage only",
+            json!({ "next": next.map(|s| s.key.clone()) }),
+        ));
+    }
+    let approvals = repos
+        .sales()
+        .approvals_for("order", &id.to_string())
+        .await?;
+    if let Some(reason) = blocker(&order, &stages[at], &approvals) {
+        return Err(refused(
+            reason,
+            "the stage's rule is not kept yet",
+            json!({ "stage": order.stage }),
+        ));
+    }
+    let to = next
+        .cloned()
+        .ok_or_else(|| AppError::internal("no next stage"))?;
+    let mut moved = step(ctx, "moved", input.note);
+    moved.from = Some(order.stage.clone());
+    moved.to = Some(to.key.clone());
+    push(&mut order, moved);
+    order.stage = to.key.clone();
+    order.updated_at = ctx.now;
+    let last = at + 2 == stages.len();
+    if last {
+        order.closed_at = Some(ctx.now);
+    }
+    repos.sales().save_order(&order).await?;
+    repos
+        .ledger()
+        .append(ledger_entry(
+            ctx,
+            "sales.order.moved",
+            "order",
+            order.id,
+            json!({"from": stages[at].key, "to": to.key, "closed": last}),
+        )?)
+        .await?;
+    put_record(
+        repos.as_mut(),
+        ctx,
+        &order,
+        &to.label,
+        &format!("stage:{}", to.key),
+    )
+    .await?;
+    let out = order_out(repos.as_mut(), order).await?;
+    repos.commit().await?;
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrderPayInput {
+    /// What was paid now: more than 0.
+    pub amount_minor: i64,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// Records a payment on order `id`. `CONFLICT overpaid` past the amount.
+pub async fn order_pay(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: Uuid,
+    input: OrderPayInput,
+) -> Result<OrderOut, AppError> {
+    ctx.require(Permission::InboxWork)?;
+    text("note", &input.note, 0, 500)?;
+    if input.amount_minor <= 0 {
+        return Err(invalid("amount_minor", "amount_minor is more than 0"));
+    }
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut order = locked(repos.as_mut(), id).await?;
+    let paid = order.paid_minor.saturating_add(input.amount_minor);
+    if paid > order.amount_minor {
+        return Err(refused(
+            "overpaid",
+            "more than the order's amount would be paid",
+            json!({ "left_minor": order.amount_minor - order.paid_minor }),
+        ));
+    }
+    order.paid_minor = paid;
+    order.updated_at = ctx.now;
+    let mut s = step(ctx, "paid", input.note);
+    s.amount_minor = Some(input.amount_minor);
+    push(&mut order, s);
+    repos.sales().save_order(&order).await?;
+    repos
+        .ledger()
+        .append(ledger_entry(
+            ctx,
+            "sales.order.paid",
+            "order",
+            order.id,
+            json!({"amount_minor": input.amount_minor, "paid_minor": paid}),
+        )?)
+        .await?;
+    let n = order.history.len();
+    put_record(
+        repos.as_mut(),
+        ctx,
+        &order,
+        "ödeme",
+        &format!("paid:{n}:{paid}"),
+    )
+    .await?;
+    let out = order_out(repos.as_mut(), order).await?;
+    repos.commit().await?;
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrderCancelInput {
+    /// Why: 1 to 500 characters.
+    pub note: String,
+}
+
+/// Cancels order `id`: it closes where it stands. The sale on the journey stays as it was.
+pub async fn order_cancel(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: Uuid,
+    input: OrderCancelInput,
+) -> Result<OrderOut, AppError> {
+    ctx.require(Permission::InboxManage)?;
+    text("note", &input.note, 1, 500)?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut order = locked(repos.as_mut(), id).await?;
+    order.cancelled = true;
+    order.closed_at = Some(ctx.now);
+    order.updated_at = ctx.now;
+    push(
+        &mut order,
+        step(ctx, "cancelled", input.note.trim().to_owned()),
+    );
+    repos.sales().save_order(&order).await?;
+    repos
+        .ledger()
+        .append(ledger_entry(
+            ctx,
+            "sales.order.cancelled",
+            "order",
+            order.id,
+            json!({"stage": order.stage}),
+        )?)
+        .await?;
+    put_record(repos.as_mut(), ctx, &order, "iptal", "cancelled").await?;
+    let out = order_out(repos.as_mut(), order).await?;
+    repos.commit().await?;
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrdersListInput {
+    /// Closed ones too; open ones only when left out.
+    #[serde(default)]
+    pub all: bool,
+    /// Only this journey's.
+    #[serde(default)]
+    pub journey_id: Option<JourneyId>,
+    /// 1 to 200; 200 when left out.
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct OrdersOut {
+    pub items: Vec<OrderOut>,
+    pub stages: StagesOut,
+}
+
+/// The orders, the one changed last first, each with what keeps it from its next stage.
+pub async fn orders_list(
+    deps: &Deps,
+    ctx: &Ctx,
+    input: OrdersListInput,
+) -> Result<OrdersOut, AppError> {
+    ctx.require(Permission::InboxWork)?;
+    let limit = input.limit.unwrap_or(MAX_ORDER_PAGE);
+    if !(1..=MAX_ORDER_PAGE).contains(&limit) {
+        return Err(invalid("limit", "limit is 1 to 200"));
+    }
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let rows = match input.journey_id {
+        Some(j) => repos.sales().orders_for_journey(j).await?,
+        None => repos.sales().orders(!input.all, limit).await?,
+    };
+    let mut items = Vec::with_capacity(rows.len());
+    for o in rows {
+        items.push(order_out(repos.as_mut(), o).await?);
+    }
+    Ok(OrdersOut {
+        items,
+        stages: stages_out(repos.as_mut()).await?,
+    })
+}
+
+/// Order `id` with its history and approvals.
+pub async fn order_get(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<OrderOut, AppError> {
+    ctx.require(Permission::InboxWork)?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let o = repos
+        .sales()
+        .order(id)
+        .await?
+        .ok_or_else(|| AppError::not_found("no such order"))?;
+    order_out(repos.as_mut(), o).await
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalAskInput {
+    /// What it is about: `order`, `design`, `content`, or another module's word.
+    pub subject_kind: String,
+    pub subject_id: String,
+    /// Which version is shown: 1 to 60 characters.
+    pub version: String,
+    /// The file shown, as the module that keeps it names it.
+    #[serde(default)]
+    pub file_ref: Option<String>,
+    /// What is asked: up to 1000 characters.
+    #[serde(default)]
+    pub question: String,
+}
+
+/// Records that something was shown for approval. An order must exist and be open.
+pub async fn approval_ask(
+    deps: &Deps,
+    ctx: &Ctx,
+    input: ApprovalAskInput,
+) -> Result<ApprovalRow, AppError> {
+    ctx.require(Permission::InboxWork)?;
+    key_ok("subject_kind", &input.subject_kind)?;
+    text("subject_id", &input.subject_id, 1, 120)?;
+    text("version", &input.version, 1, 60)?;
+    text("question", &input.question, 0, 1000)?;
+    if let Some(f) = &input.file_ref {
+        text("file_ref", f, 1, 300)?;
+    }
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    if input.subject_kind == "order" {
+        let id: Uuid = input
+            .subject_id
+            .parse()
+            .map_err(|_| invalid("subject_id", "an order's id"))?;
+        locked(repos.as_mut(), id).await?;
+    }
+    let row = ApprovalRow {
+        id: deps.ids.uuid(),
+        workspace_id: ctx.workspace_id,
+        subject_kind: input.subject_kind,
+        subject_id: input.subject_id,
+        version: input.version.trim().to_owned(),
+        file_ref: input.file_ref,
+        question: input.question,
+        asked_by: ctx.actor.clone(),
+        asked_at: ctx.now,
+        answer: None,
+        approver: None,
+        note: String::new(),
+        answered_at: None,
+    };
+    repos.sales().insert_approval(&row).await?;
+    repos
+        .ledger()
+        .append(ledger_entry(
+            ctx,
+            "sales.approval.asked",
+            "approval",
+            row.id,
+            json!({"subject_kind": row.subject_kind, "subject_id": row.subject_id,
+                   "version": row.version}),
+        )?)
+        .await?;
+    repos.commit().await?;
+    Ok(row)
+}
+
+/// Who answered: the customer (in a message) or the person calling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnsweredBy {
+    Customer,
+    Member,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalAnswerInput {
+    pub answer: ApprovalAnswer,
+    pub by: AnsweredBy,
+    /// The customer's message that answered, when there is one.
+    #[serde(default)]
+    pub message_id: Option<Uuid>,
+    /// The answer's words: up to 1000 characters.
+    #[serde(default)]
+    pub note: String,
+}
+
+/// Records approval `id`'s answer, once. `by: member` is the person calling, never an agent;
+/// `by: customer` is the customer's answer as a person or an agent read it.
+pub async fn approval_answer(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: Uuid,
+    input: ApprovalAnswerInput,
+) -> Result<ApprovalRow, AppError> {
+    ctx.require(Permission::InboxWork)?;
+    text("note", &input.note, 0, 1000)?;
+    let approver = match input.by {
+        AnsweredBy::Customer => Approver::Customer {
+            message_id: input.message_id,
+        },
+        AnsweredBy::Member => match ctx.actor {
+            Actor::Human { user_id } => Approver::Member { user_id: user_id.0 },
+            _ => {
+                return Err(AppError {
+                    details: json!({"reason": "person_only"}),
+                    ..AppError::forbidden("only a person approves as a member")
+                });
+            }
+        },
+    };
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut row = repos
+        .sales()
+        .approval(id)
+        .await?
+        .ok_or_else(|| AppError::not_found("no such approval"))?;
+    if row.answer.is_some() {
+        return Err(refused(
+            "already_answered",
+            "the approval was answered",
+            json!({}),
+        ));
+    }
+    row.answer = Some(input.answer);
+    row.approver = Some(approver);
+    row.note = input.note;
+    row.answered_at = Some(ctx.now);
+    repos.sales().save_approval(&row).await?;
+    repos
+        .ledger()
+        .append(ledger_entry(
+            ctx,
+            "sales.approval.answered",
+            "approval",
+            row.id,
+            json!({"subject_kind": row.subject_kind, "subject_id": row.subject_id,
+                   "answer": input.answer, "by": match input.by {
+                       AnsweredBy::Customer => "customer", AnsweredBy::Member => "member" }}),
+        )?)
+        .await?;
+    repos.commit().await?;
+    Ok(row)
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalsListInput {
+    pub subject_kind: String,
+    pub subject_id: String,
+}
+
+/// A subject's approvals, the oldest first.
+pub async fn approvals_list(
+    deps: &Deps,
+    ctx: &Ctx,
+    input: ApprovalsListInput,
+) -> Result<Vec<ApprovalRow>, AppError> {
+    ctx.require(Permission::InboxWork)?;
+    key_ok("subject_kind", &input.subject_kind)?;
+    text("subject_id", &input.subject_id, 1, 120)?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    repos
+        .sales()
+        .approvals_for(&input.subject_kind, &input.subject_id)
+        .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_template_is_a_valid_list() {
+        for t in templates() {
+            check_stages(&t.stages).unwrap_or_else(|e| panic!("{}: {e:?}", t.key));
+        }
+    }
+
+    #[test]
+    fn an_inbox_stage_or_a_repeated_key_is_refused() {
+        let won = vec![stage("won", "Kazanıldı", false, false, false)];
+        assert!(check_stages(&won).is_err());
+        let twice = vec![
+            stage("ship", "Kargo", false, false, false),
+            stage("ship", "Kargo 2", false, false, false),
+        ];
+        assert!(check_stages(&twice).is_err());
+        assert!(check_stages(&[]).is_err());
+    }
+}

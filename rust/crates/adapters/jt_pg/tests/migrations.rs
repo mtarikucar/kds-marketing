@@ -51,8 +51,9 @@ const TABLES_AFTER_CONNECTORS: i64 = 23;
 /// `0068_password_resets`; and the module graph's records and receipts of `0069_flow_records`;
 /// and the email verifications of `0070_email_verifications`; and the device bridge pairings of
 /// `0073_device_pairings`; and the agents' upload links of `0075_studio_upload_links`; and the
-/// registered MCP clients of `0076_mcp_oauth_clients`.
-const TABLES_AFTER_ALL: i64 = 136;
+/// registered MCP clients of `0076_mcp_oauth_clients`; and the journeys' touches of
+/// `0077_journey_touches`; and the sales module's stage list, orders and approvals of `0078_sales`.
+const TABLES_AFTER_ALL: i64 = 140;
 
 /// The tables before `0028_mail_files` adds `mail_files`.
 const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
@@ -60,8 +61,8 @@ const TABLES_BEFORE_MAIL_FILES: i64 = TABLES_AFTER_ALL - 3;
 /// The tables before `0026_outreach` adds its four (and `0028_mail_files` its one).
 const TABLES_BEFORE_OUTREACH: i64 = TABLES_BEFORE_MAIL_FILES - 4;
 
-/// Migrations `0001_foundation` through `0076_mcp_oauth_clients`.
-const MIGRATIONS: i64 = 76;
+/// Migrations `0001_foundation` through `0078_sales`.
+const MIGRATIONS: i64 = 78;
 
 /// The migration versions.
 fn versions() -> Vec<i64> {
@@ -279,6 +280,8 @@ async fn up_and_down_scripts_are_idempotent_on_their_own() {
     // Newest first, each `down` twice: the second run is a no-op. 0005 drops its tables, trigger
     // functions and the column it added; 0004 its index; 0003 its tables and trigger function.
     for name in [
+        "0078_sales",
+        "0077_journey_touches",
         "0076_mcp_oauth_clients",
         "0075_studio_upload_links",
         "0074_device_command_private",
@@ -1440,6 +1443,8 @@ async fn studio_migration_up_down_up() {
         include_str!("../../../../migrations/0074_device_command_private.up.sql"),
         include_str!("../../../../migrations/0075_studio_upload_links.up.sql"),
         include_str!("../../../../migrations/0076_mcp_oauth_clients.up.sql"),
+        include_str!("../../../../migrations/0077_journey_touches.up.sql"),
+        include_str!("../../../../migrations/0078_sales.up.sql"),
     ] {
         sqlx::raw_sql(sql).execute(&db.pool).await.unwrap();
     }
@@ -1477,6 +1482,8 @@ async fn project_tables_down(pool: &PgPool) {
     // approval record on `studio_control`, then the account snapshots (they reference
     // `capabilities`) and the pause columns on the posting policy.
     for down in [
+        include_str!("../../../../migrations/0078_sales.down.sql"),
+        include_str!("../../../../migrations/0077_journey_touches.down.sql"),
         include_str!("../../../../migrations/0076_mcp_oauth_clients.down.sql"),
         include_str!("../../../../migrations/0075_studio_upload_links.down.sql"),
         include_str!("../../../../migrations/0074_device_command_private.down.sql"),
@@ -2960,6 +2967,14 @@ async fn going_back_past_0060_as_documented_leaves_what_the_release_before_reads
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "sales and orders 0078", "0078_sales").await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "journey touches 0077",
+        "0077_journey_touches",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -4994,6 +5009,14 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "sales and orders 0078", "0078_sales").await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "journey touches 0077",
+        "0077_journey_touches",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5082,7 +5105,7 @@ async fn chat_files_every_channel_goes_back_to_what_0055_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 15);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 17);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<(Uuid, String)> = sqlx::query_as(
         "select id, kind from message_media where workspace_id = $1 order by position",
@@ -5185,6 +5208,14 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "sales and orders 0078", "0078_sales").await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "journey touches 0077",
+        "0077_journey_touches",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5266,7 +5297,7 @@ async fn chat_content_every_kind_goes_back_to_what_0061_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 14);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 16);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: Vec<Uuid> = sqlx::query_scalar(
         "select id from message_media where workspace_id = $1 order by position",
@@ -5349,6 +5380,14 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "sales and orders 0078", "0078_sales").await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "journey touches 0077",
+        "0077_journey_touches",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5423,7 +5462,7 @@ async fn email_files_by_their_bytes_goes_back_to_what_0062_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 13);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 15);
     let mut tx = PlatformTx::begin(&db.pool).await.unwrap();
     let left: i64 = sqlx::query_scalar("select count(*) from mail_files where workspace_id = $1")
         .bind(f.ws.as_uuid())
@@ -5514,6 +5553,14 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "sales and orders 0078", "0078_sales").await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "journey touches 0077",
+        "0077_journey_touches",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5582,10 +5629,10 @@ async fn mcp_oauth_goes_back_to_what_0063_reads() {
     .await;
     going_back_as_documented(&db.pool, &docs, "MCP OAuth 0064", "0064_mcp_oauth").await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 13);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 15);
     // The registered clients' table, the upload links' table, the MCP endpoint's four tables
     // and, before them, the design module's four.
-    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 15);
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 19);
     let mut t = uow.tenant(ws).await.unwrap();
     let keys = t.api_keys().list().await.unwrap();
     drop(t);
@@ -5646,6 +5693,14 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "sales and orders 0078", "0078_sales").await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "journey touches 0077",
+        "0077_journey_touches",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -5713,7 +5768,7 @@ async fn inbox_latest_first_goes_back_to_what_0064_reads() {
     )
     .await;
     sqlx::raw_sql(&down).execute(&db.pool).await.unwrap();
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 12);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 14);
     for index in INDEXES {
         assert!(!index_exists(&db.pool, index).await, "{index}");
     }
@@ -6197,6 +6252,14 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs/operations/deployment.md"),
     )
     .unwrap();
+    going_back_as_documented(&db.pool, &docs, "sales and orders 0078", "0078_sales").await;
+    going_back_as_documented(
+        &db.pool,
+        &docs,
+        "journey touches 0077",
+        "0077_journey_touches",
+    )
+    .await;
     going_back_as_documented(
         &db.pool,
         &docs,
@@ -6249,8 +6312,8 @@ async fn designs_migration_is_repeatable_and_grants_only_the_system_owner_and_ma
     )
     .await;
     going_back_as_documented(&db.pool, &docs, "design module 0067", "0067_designs").await;
-    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 10);
-    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 11);
+    assert_eq!(applied_count(&db.pool).await, MIGRATIONS - 12);
+    assert_eq!(table_count(&db.pool).await, TABLES_AFTER_ALL - 15);
     let newest: i64 = sqlx::query_scalar("select max(version) from _sqlx_migrations")
         .fetch_one(&db.pool)
         .await

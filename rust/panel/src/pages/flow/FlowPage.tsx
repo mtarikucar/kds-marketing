@@ -4,7 +4,7 @@ import {
   Activity, AlertTriangle, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround,
   AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, ArrowRight, BarChart3, BookOpen, BookText, Bot, Boxes, BoxSelect, Clock,
   CalendarDays, ChevronsDownUp, ChevronsUpDown, Clapperboard, Eye, EyeOff, Group, Hand, Image, Inbox, Info, Ungroup,
-  Lightbulb, Link2, Maximize2, Megaphone, MessagesSquare, Minus, MousePointer2, PenTool, Phone, Plug, Plus, Redo2, RotateCcw, Route, Scissors, Send, Server,
+  Lightbulb, Link2, Maximize2, Megaphone, MessagesSquare, Minus, MousePointer2, PenTool, Phone, Plug, Plus, Redo2, RotateCcw, Route, Scissors, Send, Server, ShoppingBag,
   Armchair, Settings2, Sparkles, Spline, Undo2, Unplug, UserSearch, Workflow, X, type LucideIcon,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -48,7 +48,7 @@ const GRID_STEP = 10;
 const ICONS: Record<string, LucideIcon> = {
   strategy: BookOpen, inbox: Inbox, replies: MessagesSquare, calls: Phone, prospects: UserSearch, outreach: Send,
   ideas: Lightbulb, materials: Image, content: Clapperboard, social: CalendarDays, ads: Megaphone, results: BarChart3,
-  daily: BookText, design: PenTool,
+  daily: BookText, design: PenTool, sales: ShoppingBag,
 };
 
 /** One line per pair of boxes, with every kind that flows between them. */

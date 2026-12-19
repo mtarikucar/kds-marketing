@@ -18,7 +18,8 @@ use jt_app::catalog::{CATALOG, GateMode, StatusExemption};
 /// not planned work, M1b) and the design module (a part is built and checked against the
 /// workshop whatever the marketing strategy says: the gate keeps marketing work behind an
 /// approved strategy, and this is none; what its use cases wait for is the module's
-/// installation, `jt_app::gate::gating_module`).
+/// installation, `jt_app::gate::gating_module`), and so is the sales and order module with its
+/// approvals (a sale is recorded and delivered whatever the marketing strategy says).
 const EXEMPT_PREFIXES: &[&str] = &[
     "auth.",
     "workspace.",
@@ -34,6 +35,8 @@ const EXEMPT_PREFIXES: &[&str] = &[
     "connector.",
     "events.",
     "design.",
+    "sales.",
+    "approvals.",
     "flow.",
 ];
 

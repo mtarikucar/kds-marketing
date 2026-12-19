@@ -220,6 +220,23 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
                 "what brought the customer: channel, kind, ad_id, post_id, headline",
             ),
         ],
+        kind::ORDER => vec![
+            f("order_id", Text, r, "the order"),
+            f("stage", Text, r, "its stage's key"),
+            f("event", Text, r, "opened, stage:<key>, paid:…, cancelled"),
+            f(
+                "amount_minor",
+                Number,
+                o,
+                "how much, in the currency's smallest unit",
+            ),
+            f("currency", Text, o, "e.g. TRY"),
+            f("paid_minor", Number, o, "paid so far"),
+            f("product", Text, o, "what"),
+            f("journey_id", Text, o, "the conversation's journey"),
+            f("closed", Boolean, o, "at its last stage or cancelled"),
+            f("cancelled", Boolean, o, "cancelled"),
+        ],
         kind::DESIGN_KIND => vec![
             f("key", Text, r, "the design"),
             f("version", Any, o, "its version"),

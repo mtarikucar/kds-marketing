@@ -37,6 +37,7 @@ pub mod platform_payments;
 pub mod prospects;
 pub mod research;
 pub mod roles;
+pub mod sales;
 pub mod social;
 pub mod strategy;
 pub mod studio;
@@ -415,6 +416,17 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/designs/{key}/files"),
     ("GET", "/api/design-files/{file_id}"),
     ("POST", "/api/designs/{key}/send"),
+    ("GET", "/api/sales/stages"),
+    ("PUT", "/api/sales/stages"),
+    ("GET", "/api/sales/orders"),
+    ("GET", "/api/sales/orders/{order_id}"),
+    ("POST", "/api/sales/orders"),
+    ("POST", "/api/sales/orders/{order_id}/move"),
+    ("POST", "/api/sales/orders/{order_id}/payments"),
+    ("POST", "/api/sales/orders/{order_id}/cancel"),
+    ("POST", "/api/approvals"),
+    ("POST", "/api/approvals/{approval_id}/answer"),
+    ("GET", "/api/approvals"),
     ("GET", "/api/flow"),
     ("GET", "/api/flow/modules/{module_id}/records"),
     ("POST", "/api/flow/records"),
@@ -2242,6 +2254,62 @@ pub fn api_routes() -> Vec<ApiRoute> {
             design::file,
         ),
         api_route("POST", "/designs/{key}/send", "design.send", design::send),
+        api_route(
+            "GET",
+            "/sales/stages",
+            "sales.stages_get",
+            sales::stages_get,
+        ),
+        api_route(
+            "PUT",
+            "/sales/stages",
+            "sales.stages_set",
+            sales::stages_set,
+        ),
+        api_route(
+            "GET",
+            "/sales/orders",
+            "sales.orders_list",
+            sales::orders_list,
+        ),
+        api_route(
+            "GET",
+            "/sales/orders/{order_id}",
+            "sales.order_get",
+            sales::order_get,
+        ),
+        api_route(
+            "POST",
+            "/sales/orders",
+            "sales.order_open",
+            sales::order_open,
+        ),
+        api_route(
+            "POST",
+            "/sales/orders/{order_id}/move",
+            "sales.order_move",
+            sales::order_move,
+        ),
+        api_route(
+            "POST",
+            "/sales/orders/{order_id}/payments",
+            "sales.order_pay",
+            sales::order_pay,
+        ),
+        api_route(
+            "POST",
+            "/sales/orders/{order_id}/cancel",
+            "sales.order_cancel",
+            sales::order_cancel,
+        ),
+        api_route("POST", "/approvals", "approvals.ask", sales::approval_ask),
+        api_route(
+            "POST",
+            "/approvals/{approval_id}/answer",
+            "approvals.answer",
+            sales::approval_answer,
+        ),
+        api_route("GET", "/approvals", "approvals.list", sales::approvals_list),
         api_route("GET", "/flow", "flow.graph", flow::graph),
         api_route(
             "GET",

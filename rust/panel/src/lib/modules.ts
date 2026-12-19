@@ -11,7 +11,7 @@ export function useModules() {
 const BUILTIN_PATHS: Record<string, string> = {
   inbox: '/inbox', strategy: '/knowledge', content: '/content', social: '/social', ads: '/ads', materials: '/materials', people: '/inbox',
   replies: '/replies', ideas: '/ideas', results: '/results',
-  prospects: '/prospects', outreach: '/outreach', calls: '/calls', design: '/designs',
+  prospects: '/prospects', outreach: '/outreach', calls: '/calls', design: '/designs', sales: '/sales',
 };
 /**
  * The studio, the calendar and the library open their own screens on the posts page's data
@@ -74,7 +74,7 @@ export function moduleVisibleTo(module: WorkspaceModule | Blueprint, me: import(
   if (POSTS_PAGE_MODULES.includes(blueprint.id)) return POSTS_PAGE_PERMISSIONS.some((p) => !!membership?.permissions.includes(p));
   const permissions: Record<string, Permission> = {
     prospects: 'prospects.work', outreach: 'outreach.work',
-    content: 'content.work', social: 'social.work', ads: 'ads.work', materials: 'materials.work', design: 'design.work',
+    content: 'content.work', social: 'social.work', ads: 'ads.work', materials: 'materials.work', design: 'design.work', sales: 'inbox.work',
   };
   const permission = permissions[blueprint.id];
   return !permission || !!membership?.permissions.includes(permission);

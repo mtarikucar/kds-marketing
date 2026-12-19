@@ -63,6 +63,8 @@ pub mod kind {
     pub const DESIGN_KIND: &str = "design";
     pub const LEARNING: &str = "learning";
     pub const BRIEF: &str = "brief";
+    /// An order of the sales module, at one of its steps.
+    pub const ORDER: &str = "order";
 }
 
 /// A named kind of record that flows between modules. Kinds are few and each means one thing:
@@ -137,6 +139,12 @@ pub static KINDS: &[RecordKind] = &[
     RecordKind {
         key: kind::DESIGN_KIND,
         description: "A designed part or product, measured and checked. data: {key, version}.",
+    },
+    RecordKind {
+        key: kind::ORDER,
+        description: "An order after a sale, at one of its steps (opened, a stage, a payment, \
+                      cancelled). data: {order_id, journey_id, product, amount_minor, currency, \
+                      paid_minor, stage, event, closed}.",
     },
     RecordKind {
         key: kind::LEARNING,
@@ -319,6 +327,8 @@ pub const CUT_STOPS: &[(&str, &str)] = &[
     (modules::MATERIALS, modules::CONTENT),
     // A form lead opens a journey and a follow-up task in the inbox (the lead itself is kept).
     (modules::ADS, "inbox"),
+    // A won sale opens an order in the sales module.
+    ("inbox", modules::SALES),
     // The answerer drafts replies to the comments the calendar's posts drew (the comments
     // themselves are kept).
     (modules::SOCIAL, modules::REPLIES),
@@ -430,6 +440,7 @@ pub const RECORDED: &[(&str, &str)] = &[
     ("outreach", kind::ENGAGEMENT),
     ("calls", kind::ENGAGEMENT),
     ("design", kind::DESIGN_KIND),
+    ("sales", kind::ORDER),
 ];
 
 /// A loose end of an installed module: an input nothing installed feeds, or an output nothing

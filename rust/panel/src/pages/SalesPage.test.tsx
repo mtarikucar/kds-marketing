@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { OrderOut, StagesOut } from '@/api/sales';
+import { me } from '@/test/fixtures';
+import { LOADED } from '@/test/leads';
+import { legacyModules } from '@/test/modules';
+import { mockFetch, renderAt, type FetchCall } from '@/test/render';
+
+// The sales board as a person reads it: the stages after the sale as columns, each order with
+// what it has paid and what keeps it from its next stage; the next stage is one tap once nothing
+// does.
+
+const modules = {
+  ...legacyModules,
+  modules: [
+    ...legacyModules.modules,
+    { blueprint: { id: 'sales', name: 'Satış ve sipariş', description: '', version: '1', requirements: [], workflow: [], builtin: true }, required: false, installed: true, config: { brief: '', agent_ids: [], capability_ids: [] }, revision: 1 },
+  ],
+};
+const stage = (key: string, label: string, rules: Partial<StagesOut['stages'][number]> = {}) => ({
+  key, label, inbox: false, needs_approval: false, needs_payment: false, needs_full_payment: false, ...rules,
+});
+const template = {
+  key: 'custom_product', label: 'Kişiye özel ürün',
+  stages: [stage('deposit', 'Kapora', { needs_payment: true }), stage('proof', 'Önizleme onayı', { needs_approval: true })],
+};
+const unset: StagesOut = { set: false, stages: [], templates: [template] };
+const set: StagesOut = {
+  set: true,
+  stages: [{ ...stage('won', 'Kazanıldı'), inbox: true }, stage('deposit', 'Kapora', { needs_payment: true }), stage('proof', 'Önizleme onayı', { needs_approval: true }), stage('production', 'Üretim')],
+  templates: [template],
+};
+const order = (id: string, at: string, paid: number, blocked: OrderOut['blocked_by'], next: string): OrderOut => ({
+  order: {
+    id, journey_id: 'j', request_key: id, product: `Figür ${id}`, amount_minor: 300_000, currency: 'TRY', paid_minor: paid,
+    stage: at, history: [{ what: 'opened', to: 'deposit', at: '2026-12-19T20:00:00Z' }],
+    created_at: '2026-12-19T20:00:00Z', updated_at: '2026-12-19T20:00:00Z', closed_at: null, cancelled: false,
+  },
+  stage_label: at, next, blocked_by: blocked, approvals: [],
+});
+
+function answers(stages: StagesOut, items: OrderOut[] = []): Record<string, unknown> {
+  return {
+    'GET /api/auth/me': me,
+    'GET /api/workspace/modules': modules,
+    'GET /api/sales/orders': { items, stages },
+    'PUT /api/sales/stages': set,
+    'POST /api/sales/orders/b/move': order('b', 'production', 100_000, null, 'shipping'),
+  };
+}
+
+describe('SalesPage', () => {
+  it('offers_the_ready_made_stage_lists_until_one_is_chosen', async () => {
+    const calls: FetchCall[] = mockFetch(answers(unset));
+    renderAt('/sales');
+    const list = await screen.findByRole('region', { name: 'Satıştan sonraki aşamaları seç' }, LOADED);
+    await userEvent.click(within(list).getByRole('button', { name: /Kişiye özel ürün/ }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.path === '/api/sales/stages')).toBe(true));
+  });
+
+  it('shows_each_order_under_its_stage_with_what_keeps_it', async () => {
+    const calls: FetchCall[] = mockFetch(answers(set, [order('a', 'deposit', 0, 'needs_payment', 'proof'), order('b', 'proof', 100_000, null, 'production')]));
+    renderAt('/sales');
+    const deposit = await screen.findByRole('region', { name: 'Kapora' }, LOADED);
+    expect(within(deposit).getByText('Figür a')).toBeInTheDocument();
+    expect(within(deposit).getByText('Kapora bekliyor')).toBeInTheDocument();
+    expect(within(deposit).getByRole('button', { name: 'Önizleme onayı aşamasına geçir' })).toBeDisabled();
+    const proof = screen.getByRole('region', { name: 'Önizleme onayı' });
+    await userEvent.click(within(proof).getByRole('button', { name: 'Üretim aşamasına geçir' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/sales/orders/b/move')).toBe(true));
+  });
+});

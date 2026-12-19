@@ -181,6 +181,7 @@ pub fn gating_module(id: &str) -> Option<&'static str> {
         "prospects" | "research" => Some("prospects"),
         "calls" => Some("calls"),
         "design" => Some(DESIGN),
+        "sales" => Some(crate::usecases::modules::SALES),
         _ => None,
     }
 }

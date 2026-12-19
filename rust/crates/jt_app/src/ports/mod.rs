@@ -48,6 +48,7 @@ pub mod production_projects;
 pub mod prospects;
 pub mod public;
 pub mod reply_model;
+pub mod sales;
 pub mod shop;
 pub mod studio;
 pub mod studio_edits;
@@ -1946,6 +1947,7 @@ pub trait TenantRepos: Send + Sync {
     /// The design module's parts, versions, files and work orders (`ports::designs`,
     /// `0067_designs`).
     fn designs(&mut self) -> &mut dyn crate::ports::designs::DesignRepo;
+    fn sales(&mut self) -> &mut dyn crate::ports::sales::SalesRepo;
     /// The module graph's shared records and their consumers' marks (`ports::flow`,
     /// `0069_flow_records`).
     fn flow(&mut self) -> &mut dyn crate::ports::flow::FlowRepo;

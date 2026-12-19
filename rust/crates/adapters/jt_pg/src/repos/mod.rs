@@ -51,6 +51,7 @@ mod probe_runs;
 mod prospects;
 mod research;
 pub(crate) mod roles;
+mod sales;
 mod sessions;
 mod strategy;
 pub(crate) mod upload_links;

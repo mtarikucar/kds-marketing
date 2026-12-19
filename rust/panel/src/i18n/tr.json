@@ -6088,5 +6088,58 @@
       "pending": "Bekliyor",
       "retired": "Kaldırıldı"
     }
+  },
+  "sales": {
+    "title": "Satış ve sipariş",
+    "closed": "Kapananlar",
+    "open": "Açık",
+    "empty": "Sipariş yok",
+    "chooseStages": "Satıştan sonraki aşamaları seç",
+    "stageRules": {
+      "approval": "Onay",
+      "payment": "Kapora",
+      "full": "Tam ödeme"
+    },
+    "blocked": {
+      "needs_approval": "Onay bekliyor",
+      "needs_payment": "Kapora bekliyor",
+      "needs_full_payment": "Ödeme bekliyor"
+    },
+    "moveTo": "{{stage}} aşamasına geçir",
+    "paid": "{{paid}} / {{amount}}",
+    "pay": "Ödeme yaz",
+    "amount": "Tutar",
+    "note": "Not",
+    "cancel": "İptal et",
+    "cancelReason": "İptal nedeni",
+    "cancelled": "İptal",
+    "done": "Tamamlandı",
+    "history": "Geçmiş",
+    "approvals": "Onaylar",
+    "approve": "Onayla",
+    "changes": "Değişiklik iste",
+    "reject": "Reddet",
+    "answer": {
+      "approved": "Onaylandı",
+      "changes": "Değişiklik istendi",
+      "rejected": "Reddedildi",
+      "waiting": "Cevap bekleniyor"
+    },
+    "step": {
+      "opened": "Açıldı",
+      "moved": "Geçti",
+      "paid": "Ödeme",
+      "cancelled": "İptal"
+    },
+    "refused": {
+      "skipped_stage": "Aşama atlanamaz",
+      "needs_approval": "Önce onay gerekli",
+      "needs_payment": "Önce kapora gerekli",
+      "needs_full_payment": "Önce tutarın tamamı ödenmeli",
+      "overpaid": "Tutardan fazla ödenemez",
+      "closed": "Sipariş kapandı",
+      "stage_in_use": "Açık siparişler bu aşamalarda duruyor",
+      "already_answered": "Bu onay cevaplandı"
+    }
   }
 }

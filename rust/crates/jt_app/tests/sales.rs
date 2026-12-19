@@ -1,0 +1,295 @@
+//! The sales and order module (`jt_app::usecases::sales`): one stage list after the inbox's,
+//! an order opened on a won journey, and the rules the tools hold themselves.
+mod support;
+use jt_app::{
+    error::ErrorCode,
+    ports::UnitOfWork,
+    usecases::{flow, inbox::people, sales},
+};
+use jt_inbox::{JourneyId, JourneyStatus};
+use serde_json::{Value, json};
+use support::*;
+
+fn input<T: serde::de::DeserializeOwned>(v: Value) -> T {
+    serde_json::from_value(v).unwrap()
+}
+
+async fn setup() -> (World, JourneyId) {
+    let w = world().await;
+    let p = people::create(
+        &w.deps,
+        &w.owner_ctx,
+        input(json!({"display_name":"Ada","identities":[{"channel":"phone","value":"05321234567"}],"source":"form"})),
+    )
+    .await
+    .unwrap();
+    let id = w
+        .uow
+        .tenant(w.ws)
+        .await
+        .unwrap()
+        .journeys()
+        .open_for(p.person.id)
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    (w, id)
+}
+
+async fn custom_product(w: &World) {
+    sales::stages_set(
+        &w.deps,
+        &w.owner_ctx,
+        input(json!({"template":"custom_product"})),
+    )
+    .await
+    .unwrap();
+}
+
+fn open(journey: JourneyId, key: &str, amount: i64) -> sales::OrderOpenInput {
+    input(
+        json!({"journey_id": journey, "product": "Kişiye özel figür", "amount_minor": amount,
+                 "request_key": key}),
+    )
+}
+
+fn reason(e: &jt_app::error::AppError) -> &str {
+    e.details["reason"].as_str().unwrap_or_default()
+}
+
+#[tokio::test]
+async fn the_list_is_the_inbox_stages_then_the_workspaces_own() {
+    let (w, _) = setup().await;
+    let out = sales::stages_get(&w.deps, &w.owner_ctx).await.unwrap();
+    assert!(!out.set);
+    assert_eq!(out.stages.len(), 9);
+    assert_eq!(out.stages[7].key, "won");
+    assert_eq!(out.stages[7].label, "Kazanıldı");
+    custom_product(&w).await;
+    let out = sales::stages_get(&w.deps, &w.owner_ctx).await.unwrap();
+    assert!(out.set);
+    let keys: Vec<&str> = out.stages.iter().map(|s| s.key.as_str()).collect();
+    assert_eq!(
+        &keys[9..],
+        ["deposit", "proof", "production", "shipping", "delivered"]
+    );
+    assert!(out.stages[..9].iter().all(|s| s.inbox));
+    // An inbox stage's key is refused in the workspace's own list.
+    let e = sales::stages_set(
+        &w.deps,
+        &w.owner_ctx,
+        input(json!({"stages":[{"key":"won","label":"Kazanıldı"}]})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+}
+
+#[tokio::test]
+async fn an_order_needs_the_stages_first_and_wins_the_journey_once() {
+    let (w, journey) = setup().await;
+    let e = sales::order_open(&w.deps, &w.owner_ctx, open(journey, "o-1", 300_000))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "no_stages");
+    custom_product(&w).await;
+    let out = sales::order_open(&w.deps, &w.owner_ctx, open(journey, "o-1", 300_000))
+        .await
+        .unwrap();
+    assert_eq!(out.order.stage, "deposit");
+    assert_eq!(out.next.as_deref(), Some("proof"));
+    assert_eq!(out.blocked_by.as_deref(), Some("needs_payment"));
+    let snap = w.uow.snapshot();
+    assert_eq!(snap.inbox.journeys[0].status, JourneyStatus::Won);
+    // The same request key answers the same order: no second order, no second sale.
+    let again = sales::order_open(&w.deps, &w.owner_ctx, open(journey, "o-1", 300_000))
+        .await
+        .unwrap();
+    assert_eq!(again.order.id, out.order.id);
+    let all = sales::orders_list(&w.deps, &w.owner_ctx, input(json!({"all": true})))
+        .await
+        .unwrap();
+    assert_eq!(all.items.len(), 1);
+    // The sale (inbox) and the order (sales) went out on the map.
+    let mut r = w.uow.tenant(w.ws).await.unwrap();
+    let records = r.flow().produced("sales", 50).await.unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].kind, flow::kind::ORDER);
+    assert_eq!(records[0].data["event"], "opened");
+    let sales_records = r.flow().produced("inbox", 50).await.unwrap();
+    assert_eq!(
+        sales_records
+            .iter()
+            .filter(|x| x.kind == flow::kind::SALE)
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn the_stages_rules_refuse_what_breaks_them() {
+    let (w, journey) = setup().await;
+    custom_product(&w).await;
+    let o = sales::order_open(&w.deps, &w.owner_ctx, open(journey, "o-1", 300_000))
+        .await
+        .unwrap()
+        .order;
+    let mv = |to: &str| input::<sales::OrderMoveInput>(json!({"to": to}));
+    // One stage at a time.
+    let e = sales::order_move(&w.deps, &w.owner_ctx, o.id, mv("production"))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "skipped_stage");
+    // The deposit stage needs a payment.
+    let e = sales::order_move(&w.deps, &w.owner_ctx, o.id, mv("proof"))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "needs_payment");
+    let pay = |n: i64| input::<sales::OrderPayInput>(json!({"amount_minor": n}));
+    sales::order_pay(&w.deps, &w.owner_ctx, o.id, pay(100_000))
+        .await
+        .unwrap();
+    let e = sales::order_pay(&w.deps, &w.owner_ctx, o.id, pay(250_000))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "overpaid");
+    sales::order_move(&w.deps, &w.owner_ctx, o.id, mv("proof"))
+        .await
+        .unwrap();
+    // The proof stage needs its latest approval approved.
+    let e = sales::order_move(&w.deps, &w.owner_ctx, o.id, mv("production"))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "needs_approval");
+    let ask = |v: &str| {
+        input::<sales::ApprovalAskInput>(
+            json!({"subject_kind":"order","subject_id": o.id.to_string(),"version": v}),
+        )
+    };
+    let first = sales::approval_ask(&w.deps, &w.owner_ctx, ask("v1"))
+        .await
+        .unwrap();
+    sales::approval_answer(
+        &w.deps,
+        &w.owner_ctx,
+        first.id,
+        input(json!({"answer":"changes","by":"customer","note":"Saç rengi koyu olsun"})),
+    )
+    .await
+    .unwrap();
+    let e = sales::order_move(&w.deps, &w.owner_ctx, o.id, mv("production"))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "needs_approval");
+    let second = sales::approval_ask(&w.deps, &w.owner_ctx, ask("v2"))
+        .await
+        .unwrap();
+    sales::approval_answer(
+        &w.deps,
+        &w.owner_ctx,
+        second.id,
+        input(json!({"answer":"approved","by":"customer"})),
+    )
+    .await
+    .unwrap();
+    // An answer is given once.
+    let e = sales::approval_answer(
+        &w.deps,
+        &w.owner_ctx,
+        second.id,
+        input(json!({"answer":"rejected","by":"customer"})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(reason(&e), "already_answered");
+    sales::order_move(&w.deps, &w.owner_ctx, o.id, mv("production"))
+        .await
+        .unwrap();
+    sales::order_move(&w.deps, &w.owner_ctx, o.id, mv("shipping"))
+        .await
+        .unwrap();
+    // Shipping needs the whole amount.
+    let e = sales::order_move(&w.deps, &w.owner_ctx, o.id, mv("delivered"))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "needs_full_payment");
+    sales::order_pay(&w.deps, &w.owner_ctx, o.id, pay(200_000))
+        .await
+        .unwrap();
+    let done = sales::order_move(&w.deps, &w.owner_ctx, o.id, mv("delivered"))
+        .await
+        .unwrap();
+    assert!(done.order.closed_at.is_some());
+    assert_eq!(done.next, None);
+    let e = sales::order_pay(&w.deps, &w.owner_ctx, o.id, pay(1))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "closed");
+    // A stage an open order stands at stays in the list; a closed one frees it.
+    let list = sales::orders_list(&w.deps, &w.owner_ctx, input(json!({})))
+        .await
+        .unwrap();
+    assert!(list.items.is_empty());
+}
+
+#[tokio::test]
+async fn an_open_orders_stage_stays_in_the_list() {
+    let (w, journey) = setup().await;
+    custom_product(&w).await;
+    sales::order_open(&w.deps, &w.owner_ctx, open(journey, "o-1", 300_000))
+        .await
+        .unwrap();
+    let e = sales::stages_set(&w.deps, &w.owner_ctx, input(json!({"template":"shop"})))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "stage_in_use");
+    assert_eq!(e.details["stages"], json!(["deposit"]));
+}
+
+#[tokio::test]
+async fn the_price_range_of_the_knowledge_base_bounds_an_order() {
+    let (w, journey) = setup().await;
+    custom_product(&w).await;
+    {
+        let mut r = w.uow.tenant(w.ws).await.unwrap();
+        let mut s = r
+            .knowledge()
+            .lock_settings()
+            .await
+            .unwrap()
+            .unwrap_or_else(|| {
+                jt_knowledge::KnowledgeSettings::new(
+                    w.ws,
+                    jt_knowledge::SeedSource::Empty,
+                    w.owner_ctx.now,
+                )
+            });
+        if !r.knowledge().insert_settings(&s).await.unwrap() {
+            s = r.knowledge().lock_settings().await.unwrap().unwrap();
+        }
+        s.auto_reply = Some(input(json!({
+            "price": {"min_minor": 275_000, "max_minor": 1_500_000, "currency": "TRY"},
+            "discount_preferred_pct": 5, "discount_max_pct": 10,
+        })));
+        r.knowledge().save_settings(&s).await.unwrap();
+        r.commit().await.unwrap();
+    }
+    let e = sales::order_open(&w.deps, &w.owner_ctx, open(journey, "o-1", 2_000_000))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "out_of_range");
+    assert_eq!(e.details["min_minor"], 247_500);
+    let e = sales::order_open(&w.deps, &w.owner_ctx, open(journey, "o-2", 200_000))
+        .await
+        .unwrap_err();
+    assert_eq!(reason(&e), "out_of_range");
+    // Refused before anything changed: the journey is not won.
+    assert_eq!(
+        w.uow.snapshot().inbox.journeys[0].status,
+        JourneyStatus::New
+    );
+    sales::order_open(&w.deps, &w.owner_ctx, open(journey, "o-3", 250_000))
+        .await
+        .unwrap();
+}

@@ -20,6 +20,7 @@ import {
   PanelLeftOpen,
   Plug,
   Users,
+  ShoppingBag,
   Wallet,
   Workflow,
   type LucideIcon,
@@ -64,7 +65,7 @@ function readSidebarCollapsed(): boolean {
 }
 
 /** The marks of the built-in modules, so the narrowed menu tells them apart; others get Layers. */
-const MODULE_ICONS: Record<string, LucideIcon> = { inbox: Inbox, ads: Target, prospects: UserSearch, outreach: Send, calls: Phone, design: DraftingCompass };
+const MODULE_ICONS: Record<string, LucideIcon> = { inbox: Inbox, ads: Target, prospects: UserSearch, outreach: Send, calls: Phone, design: DraftingCompass, sales: ShoppingBag };
 
 type NavItem = { to: string; label: string; Icon: LucideIcon; locked?: boolean; ids?: string[] };
 

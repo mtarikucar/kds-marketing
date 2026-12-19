@@ -1,0 +1,293 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import { ArrowRight, BadgeCheck, CheckCircle2, ShieldCheck, Wallet, XCircle } from 'lucide-react';
+import {
+  answerApproval, cancelOrder, listOrders, moveOrder, payOrder, setStages,
+  type ApprovalAnswer, type Blocker, type ListedStage, type OrderOut, type StageRow, type StagesOut,
+} from '@/api/sales';
+import { isApiError } from '@/api/client';
+import { QueryState } from '@/components/QueryState';
+import {
+  Badge, Button, EmptyState, Input, PageHeader, Progress, Sheet, SheetContent, SheetHeader, SheetTitle, cn, toast,
+} from '@/components/ui';
+import { errorMessage } from '@/lib/errors';
+import { formatDateTime, formatMoney, minorDigits, parseMinor } from '@/lib/format';
+
+/** How often the board reads again: an order an agent moves shows up without a reload. */
+const REFRESH_MS = 5000;
+const ordersKey = (all: boolean) => ['sales-orders', all] as const;
+
+const BLOCKER_ICON: Record<Blocker, typeof Wallet> = {
+  needs_approval: ShieldCheck, needs_payment: Wallet, needs_full_payment: BadgeCheck,
+};
+
+const REFUSALS = [
+  'skipped_stage', 'needs_approval', 'needs_payment', 'needs_full_payment', 'overpaid', 'closed', 'stage_in_use', 'already_answered',
+] as const;
+
+/** The rules a stage holds, as small marks. */
+function StageRules({ stage }: { stage: StageRow }) {
+  const { t } = useTranslation();
+  const marks: [boolean, typeof Wallet, string][] = [
+    [stage.needs_approval, ShieldCheck, t('sales.stageRules.approval')],
+    [stage.needs_payment, Wallet, t('sales.stageRules.payment')],
+    [stage.needs_full_payment, BadgeCheck, t('sales.stageRules.full')],
+  ];
+  return (
+    <span className="inline-flex gap-1">
+      {marks.filter(([on]) => on).map(([, Icon, label]) => (
+        <Icon key={label} aria-label={label} className="h-3.5 w-3.5 text-muted-foreground" />
+      ))}
+    </span>
+  );
+}
+
+/** A refusal in the language of the page: the server names its rule in `details.reason`. */
+function useRefusal() {
+  const { t } = useTranslation();
+  return (e: unknown) => {
+    const reason = isApiError(e) ? (e.details as { reason?: string })?.reason : undefined;
+    const known = REFUSALS.find((r) => r === reason);
+    toast.error(known ? t(`sales.refused.${known}`) : errorMessage(t, e));
+  };
+}
+
+function Templates({ stages }: { stages: StagesOut }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const refused = useRefusal();
+  const choose = useMutation({
+    mutationFn: (template: string) => setStages({ template }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['sales-orders'] }),
+    onError: refused,
+  });
+  return (
+    <section aria-label={t('sales.chooseStages')} className="grid gap-3 sm:grid-cols-2">
+      {stages.templates.map((tpl) => (
+        <button
+          key={tpl.key} type="button" disabled={choose.isPending} onClick={() => choose.mutate(tpl.key)}
+          className="rounded-lg border border-border bg-surface p-4 text-left hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <p className="font-semibold">{tpl.label}</p>
+          <ol className="mt-2 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+            {tpl.stages.map((s, i) => (
+              <li key={s.key} className="inline-flex items-center gap-1">
+                {i > 0 && <ArrowRight aria-hidden="true" className="h-3 w-3" />}
+                <span className="rounded bg-surface-muted px-1.5 py-0.5">{s.label}</span>
+                <StageRules stage={s} />
+              </li>
+            ))}
+          </ol>
+        </button>
+      ))}
+    </section>
+  );
+}
+
+function OrderCard({ item, stages, onOpen }: { item: OrderOut; stages: ListedStage[]; onOpen: () => void }) {
+  const { t, i18n } = useTranslation();
+  const client = useQueryClient();
+  const refused = useRefusal();
+  const { order } = item;
+  const next = stages.find((s) => s.key === item.next);
+  const move = useMutation({
+    mutationFn: () => moveOrder(order.id, item.next as string),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['sales-orders'] }),
+    onError: refused,
+  });
+  const share = order.amount_minor > 0 ? Math.round((order.paid_minor / order.amount_minor) * 100) : 0;
+  const Blocked = item.blocked_by ? BLOCKER_ICON[item.blocked_by] : null;
+  return (
+    <li className="rounded-md border border-border bg-surface p-3 text-sm shadow-sm">
+      <button type="button" onClick={onOpen} className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <p className="font-medium">{order.product}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {t('sales.paid', {
+            paid: formatMoney(order.paid_minor, order.currency, i18n.language),
+            amount: formatMoney(order.amount_minor, order.currency, i18n.language),
+          })}
+        </p>
+        <Progress value={share} tone={share >= 100 ? 'success' : 'primary'} className="mt-1 h-1.5" />
+      </button>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        {Blocked && item.blocked_by
+          ? <Badge tone="warning" size="sm"><Blocked aria-hidden="true" className="me-1 h-3 w-3" />{t(`sales.blocked.${item.blocked_by}`)}</Badge>
+          : <span />}
+        {next && (
+          <Button
+            size="sm" variant="secondary" disabled={!!item.blocked_by || move.isPending}
+            aria-label={t('sales.moveTo', { stage: next.label })} onClick={() => move.mutate()}
+          >
+            {next.label}<ArrowRight aria-hidden="true" className="ms-1 h-3.5 w-3.5" />
+          </Button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: ListedStage[]; onClose: () => void }) {
+  const { t, i18n } = useTranslation();
+  const client = useQueryClient();
+  const refused = useRefusal();
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+  const done = () => client.invalidateQueries({ queryKey: ['sales-orders'] });
+  const pay = useMutation({
+    mutationFn: ({ id, minor }: { id: string; minor: number }) => payOrder(id, minor),
+    onSuccess: () => { setAmount(''); return done(); },
+    onError: refused,
+  });
+  const cancel = useMutation({
+    mutationFn: ({ id, note }: { id: string; note: string }) => cancelOrder(id, note),
+    onSuccess: () => { setReason(''); onClose(); return done(); },
+    onError: refused,
+  });
+  const answer = useMutation({
+    mutationFn: ({ id, a }: { id: string; a: ApprovalAnswer }) => answerApproval(id, a),
+    onSuccess: done,
+    onError: refused,
+  });
+  const label = (key?: string) => stages.find((s) => s.key === key)?.label ?? key ?? '';
+  const order = item?.order;
+  const minor = order ? parseMinor(amount, minorDigits(order.currency), i18n.language) : null;
+  return (
+    <Sheet open={!!item} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <SheetContent side="right" className="w-full sm:max-w-md">
+        {item && order && (
+          <>
+            <SheetHeader>
+              <SheetTitle>{order.product}</SheetTitle>
+              <p className="text-sm text-muted-foreground">
+                {item.stage_label} · {formatMoney(order.amount_minor, order.currency, i18n.language)}
+              </p>
+            </SheetHeader>
+            {!order.closed_at && (
+              <form
+                className="flex items-end gap-2"
+                onSubmit={(e) => { e.preventDefault(); if (minor && minor > 0) pay.mutate({ id: order.id, minor }); }}
+              >
+                <Input aria-label={t('sales.amount')} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                <Button type="submit" disabled={!minor || pay.isPending}><Wallet aria-hidden="true" className="me-1 h-4 w-4" />{t('sales.pay')}</Button>
+              </form>
+            )}
+            {item.approvals.length > 0 && (
+              <section aria-label={t('sales.approvals')} className="space-y-2">
+                <h3 className="text-sm font-semibold">{t('sales.approvals')}</h3>
+                <ul className="space-y-2">
+                  {item.approvals.map((a) => (
+                    <li key={a.id} className="rounded-md border border-border p-2 text-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium">{a.version}</span>
+                        <Badge size="sm" tone={a.answer === 'approved' ? 'success' : a.answer ? 'danger' : 'warning'}>
+                          {t(`sales.answer.${a.answer ?? 'waiting'}`)}
+                        </Badge>
+                      </div>
+                      {(a.note || a.question) && <p className="mt-1 text-muted-foreground">{a.note || a.question}</p>}
+                      {!a.answer && !order.closed_at && (
+                        <div className="mt-2 flex gap-2">
+                          <Button size="sm" onClick={() => answer.mutate({ id: a.id, a: 'approved' })}>
+                            <CheckCircle2 aria-hidden="true" className="me-1 h-3.5 w-3.5" />{t('sales.approve')}
+                          </Button>
+                          <Button size="sm" variant="secondary" onClick={() => answer.mutate({ id: a.id, a: 'changes' })}>{t('sales.changes')}</Button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            <section aria-label={t('sales.history')}>
+              <h3 className="text-sm font-semibold">{t('sales.history')}</h3>
+              <ol className="mt-2 space-y-1 border-s border-border ps-3 text-sm">
+                {[...order.history].reverse().map((s, i) => (
+                  <li key={i}>
+                    <span className="font-medium">{t(`sales.step.${s.what}`, { defaultValue: s.what })}</span>
+                    {s.to && <> · {label(s.to)}</>}
+                    {s.amount_minor ? <> · {formatMoney(s.amount_minor, order.currency, i18n.language)}</> : null}
+                    <span className="block text-xs text-muted-foreground">{formatDateTime(s.at, i18n.language)}{s.note ? ` · ${s.note}` : ''}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+            {!order.closed_at && (
+              <form
+                className="mt-auto flex items-end gap-2"
+                onSubmit={(e) => { e.preventDefault(); if (reason.trim()) cancel.mutate({ id: order.id, note: reason.trim() }); }}
+              >
+                <Input aria-label={t('sales.cancelReason')} placeholder={t('sales.cancelReason')} value={reason} onChange={(e) => setReason(e.target.value)} />
+                <Button type="submit" variant="destructive" disabled={!reason.trim() || cancel.isPending}>
+                  <XCircle aria-hidden="true" className="me-1 h-4 w-4" />{t('sales.cancel')}
+                </Button>
+              </form>
+            )}
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+export function SalesPage() {
+  const { t } = useTranslation();
+  const [all, setAll] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const query = useQuery({ queryKey: ordersKey(all), queryFn: () => listOrders(all), refetchInterval: REFRESH_MS });
+  const data = query.data;
+  const after = data?.stages.stages.filter((s) => !s.inbox) ?? [];
+  const opened = data?.items.find((i) => i.order.id === openId) ?? null;
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title={t('sales.title')}
+        actions={data?.stages.set && (
+          <div className="flex gap-1" role="group">
+            <Button size="sm" variant={all ? 'ghost' : 'secondary'} aria-pressed={!all} onClick={() => setAll(false)}>{t('sales.open')}</Button>
+            <Button size="sm" variant={all ? 'secondary' : 'ghost'} aria-pressed={all} onClick={() => setAll(true)}>{t('sales.closed')}</Button>
+          </div>
+        )}
+      />
+      <QueryState query={query}>
+        {data && !data.stages.set && <Templates stages={data.stages} />}
+        {data?.stages.set && (
+          data.items.length === 0
+            ? <EmptyState title={t('sales.empty')} />
+            : (
+              <div className="flex gap-3 overflow-x-auto pb-2" data-testid="sales-board">
+                {after.map((stage) => {
+                  const here = data.items.filter((i) => i.order.stage === stage.key && !i.order.cancelled);
+                  return (
+                    <section key={stage.key} aria-label={stage.label} className="w-64 shrink-0 rounded-lg bg-surface-muted/50 p-2">
+                      <header className="mb-2 flex items-center justify-between px-1 text-sm font-semibold">
+                        <span className="inline-flex items-center gap-1.5">{stage.label}<StageRules stage={stage} /></span>
+                        <span className="text-xs text-muted-foreground">{here.length}</span>
+                      </header>
+                      <ul className="space-y-2">
+                        {here.map((item) => (
+                          <OrderCard key={item.order.id} item={item} stages={data.stages.stages} onOpen={() => setOpenId(item.order.id)} />
+                        ))}
+                      </ul>
+                    </section>
+                  );
+                })}
+                {all && data.items.some((i) => i.order.cancelled) && (
+                  <section aria-label={t('sales.cancelled')} className={cn('w-64 shrink-0 rounded-lg bg-surface-muted/50 p-2 opacity-70')}>
+                    <header className="mb-2 px-1 text-sm font-semibold">{t('sales.cancelled')}</header>
+                    <ul className="space-y-2">
+                      {data.items.filter((i) => i.order.cancelled).map((item) => (
+                        <OrderCard key={item.order.id} item={item} stages={data.stages.stages} onOpen={() => setOpenId(item.order.id)} />
+                      ))}
+                    </ul>
+                  </section>
+                )}
+              </div>
+            )
+        )}
+      </QueryState>
+      <OrderSheet item={opened} stages={data?.stages.stages ?? []} onClose={() => setOpenId(null)} />
+    </div>
+  );
+}
+
+export default SalesPage;
