@@ -419,6 +419,7 @@
       "media_type": "dosya türü biçime uymuyor",
       "version_already_scheduled": "bu paylaşıma zaten zaman verilmiş",
       "area_redo_open": "içerikte bir değişiklik istendi",
+      "too_many_hashtags": "bu hesap en çok 5 etiket alıyor",
       "version_made_for_another_account": "paylaşım başka bir hesap için hazırlandı",
       "account_paused": "hesabın paylaşımı durdurulmuş"
     },
@@ -3209,6 +3210,7 @@
       "material_not_found": "Dosya bulunamadı.",
       "media_count": "Bu biçim bu sayıda görsel ya da video almıyor.",
       "media_type": "Bu biçim ve hesap bu dosya türünü almıyor.",
+      "too_many_hashtags": "Instagram bir paylaşımda en çok 5 etiket (#) alıyor; metindekiler de sayılıyor.",
       "account_refused": "Seçilen hesap paylaşıma hazır değil ya da bu biçimi almıyor.",
       "hypothesis_not_in_approved_strategy": "Paylaşım ajanların konularından birine bağlı değil.",
       "unknown": "Bir kontrol bu paylaşımı tutuyor ({{code}})."

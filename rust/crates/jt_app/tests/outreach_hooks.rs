@@ -318,7 +318,7 @@ async fn qualified_prospect(w: &World, name: &str, email: &str) -> jt_prospects:
             district: None,
             language: Some("tr".into()),
             segment_key: None,
-            country: None,
+            country: Some("TR".into()),
             labels: vec![],
             phone: None,
             email: evidence(email),

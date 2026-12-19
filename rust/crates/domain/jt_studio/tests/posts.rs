@@ -681,3 +681,25 @@ fn a_story_takes_one_jpeg_up_to_8_mb_or_one_video_of_3_to_60_seconds() {
         assert_eq!(r.code(), code);
     }
 }
+
+#[test]
+fn instagram_takes_five_hashtags_counted_from_tags_and_text() {
+    use jt_studio::{hashtag_count, hashtags_ok, max_hashtags};
+    let tags = |t: &[&str]| t.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(max_hashtags("instagram"), Some(5));
+    assert_eq!(max_hashtags("x"), None);
+    // A tag written again in the text counts once; an anchor (`&#39;`) and a word's middle do not.
+    assert_eq!(
+        hashtag_count("Yeni #figür, #Hediye bu#değil &#39;", &tags(&["figür"])),
+        2
+    );
+    let six = "#a #b #c #d #e #f";
+    assert!(!hashtags_ok("instagram", six, &[]));
+    assert!(hashtags_ok("tiktok", six, &[]));
+    assert!(hashtags_ok("instagram", "#a #b", &tags(&["c", "d", "#e"])));
+    assert!(!hashtags_ok(
+        "instagram",
+        "#a #b",
+        &tags(&["c", "d", "e", "f"])
+    ));
+}

@@ -56,6 +56,7 @@ fn png(len: usize) -> MediaUpload {
 
 fn post(text: &str, media: Vec<MediaUpload>) -> PublishRequest {
     PublishRequest {
+        ai_generated: false,
         text: text.into(),
         media,
         ..PublishRequest::default()
@@ -712,6 +713,7 @@ async fn publish_refuses_more_than_four_images_or_oversize_or_long_text_before_c
         ["image/jpeg", "image/png", "image/gif", "image/webp"]
     );
     let with_urls = PublishRequest {
+        ai_generated: false,
         text: "Merhaba".into(),
         media_urls: vec![Url::parse("https://cdn.test/a.png").unwrap()],
         ..PublishRequest::default()
@@ -754,6 +756,7 @@ async fn publish_refuses_more_than_four_images_or_oversize_or_long_text_before_c
         (
             "more bytes than URLs",
             PublishRequest {
+                ai_generated: false,
                 media: vec![png(8), png(8)],
                 ..with_urls.clone()
             },
@@ -836,6 +839,7 @@ async fn publish_refuses_more_than_four_images_or_oversize_or_long_text_before_c
     // As many bytes as URLs: the bytes are what is uploaded (the URLs are where they came from).
     r.mock.clear();
     let both = PublishRequest {
+        ai_generated: false,
         text: "Merhaba".into(),
         media_urls: vec![Url::parse("https://cdn.test/a.png").unwrap()],
         media: vec![png(32)],

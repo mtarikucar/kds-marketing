@@ -2,7 +2,8 @@
 //! as JSON and read key by key, so a missing key reads as its default. The defaults: the
 //! business-recipient basis on every messaging channel (owner, 2026-12-15: the "until the lawyer
 //! answers" lock removed entirely), approval off (owner rule 3), İYS lookup on, click tracking
-//! off (D20).
+//! off (D20). The basis reaches a business only when its country is known and has a rule
+//! ([`crate::country`], owner 2026-12-19: unknown country, closed).
 
 use jt_inbox::Channel;
 use jt_tenancy::UserId;

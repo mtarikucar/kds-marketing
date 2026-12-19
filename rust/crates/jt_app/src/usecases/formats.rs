@@ -224,7 +224,21 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
         kind::LEARNING => vec![
             f("channel", Text, r, "where it was learned"),
             f("metrics", Object, r, "the numbers it was learned from"),
-            f("format", Any, o, "the content type"),
+            f("format", Any, o, "the post's format"),
+            f("content_type", Any, o, "the content type"),
+            f(
+                "format_mean_before",
+                Any,
+                o,
+                "the format's mean result before",
+            ),
+            f("format_mean_after", Any, o, "and after"),
+            f(
+                "format_posts",
+                Any,
+                o,
+                "how many measured posts of the format",
+            ),
             f("lane", Any, o, "organic or paid"),
             f("hypothesis_id", Text, o, "the idea tested"),
             f("weight_before", Number, o, "how much it was trusted before"),

@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jt_capability::CapabilityId;
 use jt_inbox::{
     Channel, CommercialBasis, IdentityChannel, Journey, JourneyId, JourneyStatus, PersonId,
-    commercial_basis, fold, source_kind,
+    RecipientKind, commercial_basis, fold, source_kind,
 };
 use jt_outreach::{
     Audience, CampaignId, MAX_ENROLLMENTS, OwnerFilter, PeopleFilter, ProspectFilter, SkipReason,
@@ -350,12 +350,19 @@ pub(crate) async fn person_verdict(
         c.verdict = Verdict::Skip(SkipReason::DoNotContact);
         return Ok(c);
     }
+    // The business basis holds only where the recipient's country is known and its rule allows
+    // it (`outreach::country`).
+    let b2b = if p.recipient_kind == RecipientKind::Business {
+        super::country::business_channels(r, &p, &basis.b2b_channels).await?
+    } else {
+        Vec::new()
+    };
     let Ok(b) = commercial_basis(
         &consents,
         &suppressions,
         Channel::Email,
         p.recipient_kind,
-        &basis.b2b_channels,
+        &b2b,
     ) else {
         c.verdict = Verdict::Skip(SkipReason::NoBasis);
         return Ok(c);

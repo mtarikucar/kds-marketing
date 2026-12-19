@@ -568,6 +568,11 @@ pub(crate) async fn enqueue_in(
         (Actor::Agent { .. }, None) => Author::Agent,
         (Actor::System { .. }, None) => Author::System,
     };
+    // An agent's own message to a customer keeps the automatic replies' rules on money and links
+    // (a person's does not: they answer for what they write).
+    if matches!(author, Author::Agent) && matches!(purpose, Purpose::Reply) {
+        super::autoreply::agent_text_rules(r, &c, &text, ctx.now).await?;
+    }
     let generation = auto.map_or(c.executor_generation, |a| a.expected_generation);
     let cap = capability(r, &c).await?;
     // TikTok takes at most 6,000 characters in one message: a longer text is refused here, never
@@ -1363,12 +1368,15 @@ async fn fence(
         && outreach_enabled
         && person.recipient_kind == RecipientKind::Business
     {
-        r.workspace_policy()
+        let workspace = r
+            .workspace_policy()
             .read()
             .await?
             .leads
             .outreach
-            .b2b_channels()
+            .b2b_channels();
+        // Only where the recipient's country is known and its rule allows it.
+        crate::usecases::outreach::country::business_channels(r, &person, &workspace).await?
     } else {
         Vec::new()
     };

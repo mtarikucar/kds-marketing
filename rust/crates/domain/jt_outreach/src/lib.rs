@@ -16,6 +16,7 @@
 //! Errors name a field and a stable reason key, never a value.
 
 mod campaign;
+mod country;
 mod enrollment;
 mod fence;
 mod footer;
@@ -32,6 +33,9 @@ pub use campaign::{
     PauseReason, PeopleFilter, ProspectFilter, Schedule, Step, StepSnapshot, Throttle,
     campaign_next, requires_approval, validate_audience, validate_campaign_name,
     validate_definition,
+};
+pub use country::{
+    COUNTRY_RULES, CountryRule, business_channels, country_of_email, country_of_phone, country_rule,
 };
 pub use enrollment::{
     EnrollmentStatus, MAX_PERSONALIZATION_KEYS, MAX_PERSONALIZATION_VALUE_CHARS, SendOutcome,

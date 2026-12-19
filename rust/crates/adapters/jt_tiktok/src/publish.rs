@@ -452,17 +452,26 @@ pub(crate) async fn publish(
                 plan,
             },
         ) => {
-            let flags = choice.flags(&creator);
+            let flags = TiktokPostFlags {
+                is_aigc: request.ai_generated,
+                ..choice.flags(&creator)
+            };
             let privacy = choice.privacy_level.as_str();
             post_video(connector, token, &flags, privacy, media, &mime, title, plan).await?
         }
         (TiktokPostMode::DirectPost, Post::PulledVideo { url, title }) => {
-            let flags = choice.flags(&creator);
+            let flags = TiktokPostFlags {
+                is_aigc: request.ai_generated,
+                ..choice.flags(&creator)
+            };
             let privacy = choice.privacy_level.as_str();
             post_pulled_video(connector, token, &flags, privacy, url, title).await?
         }
         (TiktokPostMode::DirectPost, Post::Photos { urls, description }) => {
-            let flags = choice.flags(&creator);
+            let flags = TiktokPostFlags {
+                is_aigc: request.ai_generated,
+                ..choice.flags(&creator)
+            };
             let privacy = choice.privacy_level.as_str();
             post_photos(connector, token, &flags, privacy, urls, description).await?
         }
@@ -486,6 +495,9 @@ fn post_info(flags: &TiktokPostFlags, privacy: &str) -> Map<String, Value> {
         "brand_organic_toggle".to_owned(),
         json!(flags.brand_organic_toggle),
     );
+    if flags.is_aigc {
+        info.insert("is_aigc".to_owned(), json!(true));
+    }
     info
 }
 
@@ -850,6 +862,7 @@ mod tests {
 
     fn request(text: &str, link: Option<&str>) -> PublishRequest {
         PublishRequest {
+            ai_generated: false,
             text: text.into(),
             link: link.map(|l| Url::parse(l).unwrap()),
             ..PublishRequest::default()
@@ -903,6 +916,7 @@ mod tests {
     #[test]
     fn privacy_is_chosen_never_defaulted_and_named_as_tiktok_does() {
         let with = |p: Option<&str>| PublishRequest {
+            ai_generated: false,
             // The request's own privacy does not count: the screen's choice does.
             privacy: Some("PUBLIC_TO_EVERYONE".into()),
             tiktok: p.map(|privacy| TiktokPost {

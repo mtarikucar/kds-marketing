@@ -420,6 +420,7 @@ mod tests {
 
     fn request(text: &str, link: Option<&str>) -> PublishRequest {
         PublishRequest {
+            ai_generated: false,
             text: text.into(),
             link: link.map(|l| Url::parse(l).unwrap()),
             ..PublishRequest::default()

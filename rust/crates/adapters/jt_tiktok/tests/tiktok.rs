@@ -62,6 +62,7 @@ fn clip(len: usize) -> MediaUpload {
 /// A video post as the Studio hands it over: chosen on the posting screen to be public.
 fn video_post(text: &str, len: usize) -> PublishRequest {
     PublishRequest {
+        ai_generated: false,
         text: text.into(),
         media: vec![clip(len)],
         tiktok: Some(choice("PUBLIC_TO_EVERYONE")),
@@ -77,6 +78,7 @@ const VIDEO_URL: &str =
 /// type, no bytes.
 fn pulled_video_post(text: &str) -> PublishRequest {
     PublishRequest {
+        ai_generated: false,
         text: text.into(),
         media_urls: vec![Url::parse(VIDEO_URL).unwrap()],
         media_mimes: vec!["video/mp4".into()],
@@ -93,6 +95,7 @@ fn photo_urls(n: usize) -> Vec<Url> {
 
 fn photo_post(text: &str, n: usize) -> PublishRequest {
     PublishRequest {
+        ai_generated: false,
         text: text.into(),
         media_urls: photo_urls(n),
         tiktok: Some(TiktokPost {
@@ -1341,6 +1344,19 @@ async fn a_small_video_goes_in_one_chunk() {
 }
 
 #[tokio::test]
+async fn an_ai_made_post_carries_the_ai_generated_label() {
+    let r = rig().await;
+    r.mock
+        .on("POST", CREATOR_INFO, answer("creator_info_public"));
+    r.mock.on("POST", CONTENT_INIT, answer("photo_init"));
+    let mut request = photo_post("Yapay zekâ ile", 1);
+    request.ai_generated = true;
+    r.tt.publish(&cred(), &public(), &request).await.unwrap();
+    let call = r.mock.request("POST", CONTENT_INIT).json();
+    assert_eq!(call["post_info"]["is_aigc"], json!(true));
+}
+
+#[tokio::test]
 async fn photo_uses_pull_from_url() {
     let r = rig().await;
     r.mock
@@ -1602,6 +1618,7 @@ async fn post_shape_is_checked_before_anything_is_sent() {
         (
             "text alone",
             PublishRequest {
+                ai_generated: false,
                 text: "Merhaba".into(),
                 ..PublishRequest::default()
             },
@@ -1610,6 +1627,7 @@ async fn post_shape_is_checked_before_anything_is_sent() {
         (
             "a link alone",
             PublishRequest {
+                ai_generated: false,
                 link: Some(Url::parse("https://jeeta.test/").unwrap()),
                 ..PublishRequest::default()
             },

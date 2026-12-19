@@ -4,6 +4,7 @@ use serde_json::json;
 use support::*;
 fn post(text: String) -> PublishRequest {
     PublishRequest {
+        ai_generated: false,
         text,
         ..Default::default()
     }

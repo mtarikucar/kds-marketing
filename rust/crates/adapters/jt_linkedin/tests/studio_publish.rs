@@ -13,6 +13,7 @@ use support::*;
 
 fn post(text: &str) -> PublishRequest {
     PublishRequest {
+        ai_generated: false,
         text: text.into(),
         ..PublishRequest::default()
     }

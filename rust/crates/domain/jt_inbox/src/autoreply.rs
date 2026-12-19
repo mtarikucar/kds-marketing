@@ -164,6 +164,33 @@ pub fn check_reply_known(
     known: &[i64],
 ) -> Result<(), Refusal> {
     check_text(text, cards)?;
+    check_money_known(text, year, reading, known)
+}
+
+/// The reply rules a message an agent writes itself is held to, whatever its length: only the
+/// cards' links ([`links_allowed`]) and no money but `known` ([`check_reply_known`]'s rule).
+/// The same rules the automatic replies keep, so that whoever answers a customer, Jeeta's own
+/// model or a connected agent, states no price, discount or link the business did not give.
+pub fn check_written(
+    text: &str,
+    cards: &str,
+    year: i32,
+    reading: Reading,
+    known: &[i64],
+) -> Result<(), Refusal> {
+    if !links_allowed(text, cards) {
+        return Err(Refusal::LinkInReply);
+    }
+    check_money_known(text, year, reading, known)
+}
+
+/// No amount, currency, money word or number in no allowed form, but `known`.
+fn check_money_known(
+    text: &str,
+    year: i32,
+    reading: Reading,
+    known: &[i64],
+) -> Result<(), Refusal> {
     let words = words_of(text);
     let s = scan_in(text, year, reading);
     let at = known_at(&s, known);
@@ -1582,6 +1609,29 @@ mod tests {
         ] {
             assert!(!states_money(text, YEAR), "{text}");
         }
+    }
+
+    #[test]
+    fn an_agents_own_text_keeps_the_price_and_link_rules_at_any_length() {
+        let cards = "Sipariş: https://figurunica.com/siparis";
+        let known = [350_000];
+        let check = |text: &str| check_written(text, cards, YEAR, Reading::Reply, &known);
+        let long = "Merhaba! ".repeat(80);
+        assert_eq!(check(&long), Ok(()), "no length rule for an agent");
+        assert_eq!(check("Fiyatımız 3.500 TL."), Ok(()));
+        assert_eq!(
+            check("Size 3.000 TL yapabiliriz."),
+            Err(Refusal::PriceWithoutQuote)
+        );
+        assert_eq!(
+            check("%15 indirim yapalım."),
+            Err(Refusal::PriceWithoutQuote)
+        );
+        assert_eq!(check("Buradan: https://figurunica.com/siparis"), Ok(()));
+        assert_eq!(
+            check("Buradan: https://baska-site.com/odeme"),
+            Err(Refusal::LinkInReply)
+        );
     }
 
     #[test]

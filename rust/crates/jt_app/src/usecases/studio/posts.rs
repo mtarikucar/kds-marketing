@@ -390,8 +390,18 @@ pub(crate) async fn outcomes(
     olays: &[Olay],
 ) -> Result<Vec<PostOutcome>, AppError> {
     let measurements = r.studio().list_measurements().await?;
-    let rewards = observations(&measurements).unwrap_or_default();
     let publications = r.studio().list_publications().await?;
+    Ok(outcomes_of(&measurements, &publications, posts, olays))
+}
+
+/// [`outcomes`] read from `measurements`, `publications` and `posts` already loaded.
+pub(crate) fn outcomes_of(
+    measurements: &[jt_studio::Measurement],
+    publications: &[jt_studio::Publication],
+    posts: &[PlannedPost],
+    olays: &[Olay],
+) -> Vec<PostOutcome> {
+    let rewards = observations(measurements).unwrap_or_default();
     let mut out = Vec::new();
     for reward in rewards {
         let Some(publication) = reward
@@ -420,7 +430,7 @@ pub(crate) async fn outcomes(
             reward: reward.value,
         });
     }
-    Ok(out)
+    out
 }
 
 /// What is wrong with material `m` as a story's one medium (Instagram's `STORIES`): its file's

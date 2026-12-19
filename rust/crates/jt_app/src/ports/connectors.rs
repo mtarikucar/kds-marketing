@@ -787,6 +787,10 @@ pub struct PublishRequest {
     /// The type of each of `media_urls`, in order (see above).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub media_mimes: Vec<String>,
+    /// Whether a material of the post was made by AI (`Origin::AiGenerated`): an adapter whose
+    /// provider takes an AI-generated label sets it (TikTok's `is_aigc`); the others ignore it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ai_generated: bool,
 }
 
 // Shared pure transport records; existing Publisher and FileStore signatures are unchanged.
@@ -3331,6 +3335,7 @@ mod tests {
     #[test]
     fn publish_request_media_bytes_are_never_serialised() {
         let request = PublishRequest {
+            ai_generated: false,
             text: "Merhaba".into(),
             media_urls: vec![Url::parse("https://cdn.test/a.png").unwrap()],
             link: None,

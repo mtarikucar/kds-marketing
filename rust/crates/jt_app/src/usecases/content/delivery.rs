@@ -234,13 +234,24 @@ async fn held_versions(
         }
         // The media type is judged on what is shown; a missing material is its own finding, and
         // so is one no post shows.
-        if let Some(kind) =
-            channel.filter(|_| shown.len() == v.material_ids.len() && unpostable.is_empty())
+        if let Some(kind) = channel
+            .clone()
+            .filter(|_| shown.len() == v.material_ids.len() && unpostable.is_empty())
         {
             let mimes: Vec<_> = shown.iter().map(|m| m.mime.as_str()).collect();
             if !jt_studio::media_types_ok(v.format, &kind, &mimes) {
                 findings.push(json!({"code":"media_type"}));
             }
+        }
+        // A platform's hashtag cap, on the account the version is made for (a story's text never
+        // goes out).
+        if let Some(kind) = channel.as_deref()
+            && v.format != PostFormat::Story
+            && !jt_studio::hashtags_ok(kind, &v.text, &v.tags)
+        {
+            findings.push(json!({"code":"too_many_hashtags",
+                "max":jt_studio::max_hashtags(kind),
+                "count":jt_studio::hashtag_count(&v.text, &v.tags)}));
         }
         let subject = subject_of(&shown);
         // What is checked is what goes out. A story's text never does (Instagram takes no

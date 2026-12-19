@@ -18,6 +18,7 @@ async fn accepted_missing_or_unreadable_receipt_is_unknown() {
                 &cred,
                 &json!({"kind_key":"facebook_page","external_id":"123"}),
                 &PublishRequest {
+                    ai_generated: false,
                     text: "hello".into(),
                     ..Default::default()
                 },
@@ -47,6 +48,7 @@ fn page() -> (Credential, serde_json::Value) {
 
 fn photo(mime: &str) -> PublishRequest {
     PublishRequest {
+        ai_generated: false,
         text: "hello".into(),
         media_urls: vec!["https://files.example/a".parse().unwrap()],
         media_mimes: vec![mime.into()],
@@ -66,6 +68,7 @@ async fn facebooks_scheduler_takes_a_text_link_or_single_photo_page_post_only() 
     let r = rig().await;
     let (_, public) = page();
     let text = PublishRequest {
+        ai_generated: false,
         text: "hello".into(),
         ..Default::default()
     };
@@ -79,6 +82,7 @@ async fn facebooks_scheduler_takes_a_text_link_or_single_photo_page_post_only() 
         r.meta.schedule_window(
             &public,
             &PublishRequest {
+                ai_generated: false,
                 format: Some(PostFormat::FeedPost),
                 link: Some("https://example.com/a".parse().unwrap()),
                 ..text.clone()
@@ -96,14 +100,17 @@ async fn facebooks_scheduler_takes_a_text_link_or_single_photo_page_post_only() 
         photo("video/mp4"),
         two,
         PublishRequest {
+            ai_generated: false,
             format: Some(PostFormat::Story),
             ..text.clone()
         },
         PublishRequest {
+            ai_generated: false,
             format: Some(PostFormat::Reel),
             ..text.clone()
         },
         PublishRequest {
+            ai_generated: false,
             privacy: Some("SELF".into()),
             ..text.clone()
         },
@@ -138,6 +145,7 @@ async fn a_text_and_link_post_is_left_unpublished_with_its_time() {
             &cred,
             &public,
             &PublishRequest {
+                ai_generated: false,
                 text: "hello".into(),
                 link: Some("https://example.com/a".parse().unwrap()),
                 ..Default::default()
@@ -289,6 +297,7 @@ async fn a_scheduling_answer_that_neither_took_nor_refused_is_unknown_and_a_refu
     let (cred, public) = page();
     let at = datetime!(2026-10-24 10:00 UTC);
     let text = PublishRequest {
+        ai_generated: false,
         text: "hello".into(),
         ..Default::default()
     };

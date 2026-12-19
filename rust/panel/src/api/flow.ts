@@ -94,7 +94,7 @@ export interface FlowRecord {
   created_at: string;
   receipt?: Receipt;
 }
-export type RecordsView = 'inbox' | 'produced' | 'received';
+export type RecordsView = 'inbox' | 'produced' | 'received' | 'arrived';
 export interface RecordsOut { module_id: string; view: RecordsView; records: FlowRecord[] }
 export interface EmitInput {
   module_id: string;

@@ -171,6 +171,36 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
         } else {
             "organik"
         };
+        // The post's own format, when the measurement is a post's: what the planner ranks
+        // formats by (`format_scores`), its mean reward before and after this measurement.
+        let format = match m.publication_id {
+            Some(_) => {
+                let posts = r.studio_posts().list_posts().await?;
+                let publications = r.studio().list_publications().await?;
+                let measured = r.studio().list_measurements().await?;
+                let earlier: Vec<_> = measured.iter().filter(|x| x.id != m.id).cloned().collect();
+                let post_format = m
+                    .publication_id
+                    .and_then(|id| publications.iter().find(|p| p.id == id))
+                    .and_then(|p| posts.iter().find(|x| x.slot_id == p.slot_id))
+                    .map(|x| x.format)
+                    .filter(|f| *f != jt_studio::PostFormat::Story);
+                post_format.map(|f| {
+                    let mean = |rows: &[jt_studio::Measurement]| {
+                        let of: Vec<f64> =
+                            super::posts::outcomes_of(rows, &publications, &posts, &[])
+                                .into_iter()
+                                .filter(|o| o.format == f)
+                                .map(|o| o.reward)
+                                .collect();
+                        let n = of.len();
+                        ((n > 0).then(|| of.iter().sum::<f64>() / n as f64), n)
+                    };
+                    (f, mean(&earlier), mean(&measured))
+                })
+            }
+            None => None,
+        };
         let way = if after > before + 0.005 {
             "öne çıktı"
         } else if after + 0.005 < before {
@@ -184,23 +214,48 @@ pub async fn record(d: &Deps, m: Measurement) -> Result<bool, AppError> {
             crate::usecases::modules::RESULTS,
             crate::usecases::flow::kind::LEARNING,
             &format!("learning:{}", m.id.0),
-            &format!("{} · {} ({lane}) {way}", key.channel, key.content_type),
-            &format!(
-                "Planlayıcının bu biçime verdiği şans %{:.0} → %{:.0}.",
-                before * 100.0,
-                after * 100.0
-            ),
+            &match &format {
+                Some((f, _, _)) => format!("{} · {} ({lane}) {way}", key.channel, f.key()),
+                None => format!("{} · {} ({lane}) {way}", key.channel, key.content_type),
+            },
+            &match &format {
+                Some((f, (old, _), (new, n))) => format!(
+                    "{} ortalaması {} → %{:.0} ({n} paylaşım). Planlayıcının bu konuya verdiği \
+                     şans %{:.0} → %{:.0}.",
+                    f.key(),
+                    old.map_or("yok".to_owned(), |v| format!("%{:.0}", v * 100.0)),
+                    new.unwrap_or(0.0) * 100.0,
+                    before * 100.0,
+                    after * 100.0
+                ),
+                None => format!(
+                    "Planlayıcının bu konuya verdiği şans %{:.0} → %{:.0}.",
+                    before * 100.0,
+                    after * 100.0
+                ),
+            },
             Some("/results".to_owned()),
-            json!({
+            {
+                let mut v = json!({
                 "channel": key.channel,
-                "format": key.content_type,
+                "format": format.as_ref().map(|(f, _, _)| f.key()),
+                "content_type": key.content_type,
+                "format_mean_before": format.as_ref().and_then(|(_, (v, _), _)| *v),
+                "format_mean_after": format.as_ref().and_then(|(_, _, (v, _))| *v),
+                "format_posts": format.as_ref().map(|(_, _, (_, n))| *n),
                 "lane": key.lane,
                 "hypothesis_id": key.hypothesis_id,
                 "weight_before": before,
                 "weight_after": after,
                 "metrics": m.raw_metrics,
                 "measurement_id": m.id,
-            }),
+                });
+                // A post's format, or a paid result's content type only: no empty fields.
+                if let Some(o) = v.as_object_mut() {
+                    o.retain(|k, x| !x.is_null() || k == "hypothesis_id");
+                }
+                v
+            },
         )
         .await?;
     }
@@ -358,8 +413,10 @@ async fn measure_publication(
             // TikTok counts a video's views.
             .or_else(|| raw.get("view_count"))
             // Meta retired Instagram media `impressions` (2025-04) and Facebook post
-            // `post_impressions` (2025-11): the accounts reached stand for them.
+            // `post_impressions` (2025-11): the accounts reached stand for them, then a Facebook
+            // post's unique viewers (`post_impressions_unique` until 2026-06).
             .or_else(|| raw.get("reach"))
+            .or_else(|| raw.get("post_total_media_view_unique"))
             .or_else(|| raw.get("post_impressions_unique"))
             .copied()
     {
