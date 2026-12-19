@@ -393,3 +393,64 @@ async fn an_observed_story_is_confirmed_by_reading_it_back_not_by_its_counters()
         .unwrap();
     assert_eq!(attempt.state(), PublishState::Succeeded);
 }
+
+/// What a measured post taught is named by the post's own format (a feed post here), not by the
+/// strategy's content type, so past results can say which format works (review 2026-12-19).
+#[tokio::test]
+async fn a_measured_post_teaches_about_its_own_format() {
+    let mut w = instagram_world().await;
+    let o = workshop(&w).await;
+    let fine = material(&w, &o, "image/jpeg", jpeg(1000)).await;
+    let q = request(&w).await;
+    let at = MORNING + Duration::days(3);
+    let mut item = story(at, &fine, &o, &w);
+    item["format"] = json!("feed_post");
+    let out = propose(&w, q, "feed", vec![item]).await.unwrap();
+    let slot = out.posts[0].slot.id;
+    let done = piece_submit(
+        &w.d,
+        &ctx_at(&w, at - Duration::hours(3)),
+        PieceInput {
+            slot_id: slot,
+            expected_revision: 0,
+            request_key: "feed".into(),
+            text: "Atölyeden yeni figürler.".into(),
+            media: vec![MediaAsset::File { id: fine.file_id }],
+            adaptations: Default::default(),
+            subject: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(done.slot.state, SlotState::Ready);
+    w.d.clock = Arc::new(FixedClock(at));
+    w.ads.push_publish(Ok(PublishReceipt {
+        external_id: "feed-1".into(),
+        url: None,
+    }));
+    assert_eq!(publish::publish_due(&w.d, w.f.ws).await.unwrap(), 1);
+    w.d.clock = Arc::new(FixedClock(at + Duration::days(1)));
+    w.ads
+        .push_post_metrics(Ok(jt_app::ports::connectors::PostMetrics {
+            metrics: [("impressions".into(), 100), ("engagements".into(), 20)].into(),
+        }));
+    measure::measure_due(&w.d, w.f.ws).await.unwrap();
+    let s = w.uow.snapshot();
+    let learned: Vec<_> = s
+        .flow
+        .records
+        .iter()
+        .map(|(_, r)| r)
+        .filter(|r| r.producer == "results" && r.kind == "learning")
+        .collect();
+    assert_eq!(learned.len(), 1, "{:?}", s.studio.measurements);
+    let l = learned[0];
+    assert!(l.title.starts_with("instagram · feed_post"), "{}", l.title);
+    assert_eq!(l.data["format"], "feed_post");
+    assert_eq!(l.data["format_posts"], 1);
+    assert!(l.data["format_mean_after"].is_number());
+    assert!(
+        l.data.get("format_mean_before").is_none(),
+        "nothing measured before"
+    );
+}
