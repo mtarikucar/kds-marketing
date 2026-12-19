@@ -948,7 +948,7 @@ pub enum RecordsView {
     Produced,
     /// What it marked, with its mark, the latest first.
     Received,
-    /// What came in to it along its connections lately ([`arrived`], the rule a builtin module
+    /// What came in to it along its connections lately (`arrived`, the rule a builtin module
     /// reads its inputs by), the newest first of each kind: what its screen shows it is fed by,
     /// marked or not. Nothing once the line is cut.
     Arrived,
