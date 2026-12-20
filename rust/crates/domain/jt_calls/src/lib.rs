@@ -43,15 +43,19 @@ pub use plan::{
     CallPlan, MAX_CALL_DURATION_S, MAX_FALLBACK_LINES, MAX_HOLDING_LINES, MAX_HOTWORD_CHARS,
     MAX_HOTWORDS, MAX_LINE_CHARS, MAX_PLAN_HOTWORDS, PlanError, call_hotwords, is_language_code,
 };
-pub use policy::{CallPolicy, MAX_LANGUAGES, MAX_SUMMARY_CHARS, PolicyError};
+pub use policy::{
+    CallPolicy, MAX_LANGUAGES, MAX_SUMMARY_CHARS, MachineRule, MachineThen, PolicyError,
+};
 pub use queue::{
     CALL_HOLD_MINUTES, ItemState, MAX_ADD, MAX_QUEUES, MAX_SKILLS, Queue, QueueItem, QueueItemId,
     REFUSED_RETRY_MINUTES, TAKE_MINUTES, Worker, WorkerKind, WorkerState, check_skills, item_note,
 };
 pub use session::{
     BridgeEvent, CallDirection, CallError, CallMetrics, CallMode, CallOutcome, CallPurpose,
-    CallSession, CallState, Command, DialScript, EndCause, PlayKind, RecordingState, RefusalReason,
-    Speaker, Step, Turn, TurnClock, TurnKind, TurnMeta, close, end, reduce, say, transfer,
+    CallSession, CallState, Command, Consult, ConsultLine, ConsultState, Csat, CsatBy, DialScript,
+    EndCause, InCall, MAX_CSAT_COMMENT_CHARS, MAX_TRANSCRIPT_LINES, PlayKind, RecordingState,
+    RefusalReason, Speaker, SpokenLine, Step, Turn, TurnClock, TurnKind, TurnMeta, Who, ask_csat,
+    close, consult, consult_end, end, hold, join, rate, record, reduce, say, transcribe, transfer,
 };
 pub use timers::{CLOSING_GRACE_S, MAX_RING_S, TimerAction, apply_timer, next_timer};
 pub use trace::{

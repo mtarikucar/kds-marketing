@@ -81,6 +81,9 @@ pub fn register_input(config: &Config) -> RegisterInput {
         },
         // The languages these two engines speak and hear: the core refuses a call in any other.
         languages: vec!["tr".into()],
+        // What this line can do when the core asks: hold with the bridge's music, record, pause
+        // and resume the call in Asterisk, and bring a rep onto the call.
+        features: vec!["hold".into(), "record".into(), "consult".into()],
         version: env!("CARGO_PKG_VERSION").into(),
     }
 }
@@ -627,10 +630,12 @@ async fn forward_ari(
                         | AriEvent::Gone { ref channel, .. } => channel.clone(),
                         AriEvent::Other => continue,
                     };
+                    // A rep brought onto a call (`<call>-r`) is that call's.
+                    let owner = channel.strip_suffix("-r").unwrap_or(&channel);
                     let tx = calls
                         .lock()
                         .ok()
-                        .and_then(|m| m.get(&channel).map(|e| e.tx.clone()));
+                        .and_then(|m| m.get(owner).map(|e| e.tx.clone()));
                     if let Some(tx) = tx {
                         let _ = tx.send(ToCall::Ari(event)).await;
                     }

@@ -46,6 +46,11 @@ pub struct RegisterInput {
     /// bridge that reports none is taken to speak Turkish, as every bridge did before it could.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub languages: Vec<String>,
+    /// What the bridge's line can do besides speaking and hearing (`hold`, `record`; at most 20
+    /// names of 1 to 32 lowercase letters, digits and underscores). The core asks a line only for
+    /// what it said it can do.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
 }
 
 /// What a registration answers: the bridge's capability, its status now, and how often to

@@ -23,6 +23,7 @@
 
 pub mod bridge;
 pub mod inbound;
+pub mod incall;
 pub mod listen;
 pub mod queue;
 pub mod say;
@@ -1210,6 +1211,7 @@ pub async fn place(deps: &Deps, ctx: &Ctx, mut input: PlaceInput) -> Result<Call
         topic: None,
         fields: Default::default(),
         queue_item: input.queue_item,
+        incall: jt_calls::InCall::default(),
     };
     r.calls().insert(session, ctx.now).await?;
     if let Some(item) = input.queue_item {
@@ -1459,6 +1461,7 @@ async fn place_agent(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOu
         topic: None,
         fields: Default::default(),
         queue_item: input.queue_item,
+        incall: jt_calls::InCall::default(),
     };
     if let Some(item) = input.queue_item {
         queue::called(r.as_mut(), ctx, item, id).await?;

@@ -27,7 +27,7 @@ import { POLICY_KEY } from './calls/CallsDesk';
 import { selectClass } from './InboxShared';
 
 /** Who a turn is: the counterpart, the agent, the script, or the line itself. */
-function speaker(turn: CallTurn): 'counterpart' | 'agent' | 'script' | 'line' {
+function speaker(turn: CallTurn): 'counterpart' | 'agent' | 'script' | 'rep' | 'line' {
   switch (turn.kind.kind) {
     case 'utterance':
     case 'dtmf':
@@ -288,6 +288,18 @@ export function CallDetail() {
                       </Fragment>
                     );
                   })}
+                  {c.incall?.csat && (
+                    <>
+                      <dt className="text-muted-foreground">{t('calls.detail.csat')}</dt>
+                      <dd className="break-words">
+                        <span aria-label={`${c.incall.csat.score}/5`} className="tracking-wider text-amber-500">
+                          {'★'.repeat(c.incall.csat.score)}
+                          <span className="text-muted-foreground/40">{'★'.repeat(5 - c.incall.csat.score)}</span>
+                        </span>
+                        {c.incall.csat.comment && ` · ${c.incall.csat.comment}`}
+                      </dd>
+                    </>
+                  )}
                   {c.end_cause && (
                     <>
                       <dt className="text-muted-foreground">{t('calls.detail.endCause')}</dt>

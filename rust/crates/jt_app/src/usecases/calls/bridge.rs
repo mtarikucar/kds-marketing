@@ -205,6 +205,20 @@ fn bridge_facts(input: &RegisterInput) -> Result<Value, AppError> {
     if !input.languages.is_empty() {
         facts["languages"] = json!(input.languages);
     }
+    let named = |f: &String| {
+        (1..=32).contains(&f.len())
+            && f.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    };
+    if input.features.len() > 20 || !input.features.iter().all(named) {
+        return Err(invalid(
+            "features",
+            "at most 20 names of 1 to 32 lowercase letters, digits and underscores",
+        ));
+    }
+    if !input.features.is_empty() {
+        facts["features"] = json!(input.features);
+    }
     Ok(facts)
 }
 
@@ -380,6 +394,7 @@ fn kind_of(event: &BridgeEvent) -> &'static str {
         BridgeEvent::Recording { .. } => "recording",
         BridgeEvent::Hangup { .. } => "hangup",
         BridgeEvent::Error { .. } => "error",
+        BridgeEvent::Consult { .. } => "consult",
         BridgeEvent::Phrase { .. } => "phrase",
         BridgeEvent::Trace { .. } => "trace",
         BridgeEvent::CommandDone { .. } => "command_done",

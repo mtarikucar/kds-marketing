@@ -14,7 +14,7 @@ use time::OffsetDateTime;
 
 use crate::phrases::{BridgePhrases, PhraseSet};
 use crate::plan::{CallPlan, MAX_LINE_CHARS};
-use crate::policy::CallPolicy;
+use crate::policy::{CallPolicy, MachineThen};
 use crate::trace::{AgentReply, MAX_TRACES, TurnTrace};
 use crate::{CallCommandId, CallId};
 
@@ -210,6 +210,8 @@ pub enum EndCause {
     CallerSilent,
     /// A call that came in when nobody could take it: it heard the step's sentence and was closed.
     Announced,
+    /// An answering machine picked up a dialled call: closed by the policy's machine rule.
+    Machine,
 }
 
 impl EndCause {
@@ -228,6 +230,7 @@ impl EndCause {
             EndCause::Refused(_) => "refused",
             EndCause::CallerSilent => "caller_silent",
             EndCause::Announced => "announced",
+            EndCause::Machine => "machine",
         }
     }
 
@@ -255,6 +258,7 @@ impl EndCause {
             "refused" => EndCause::Refused(RefusalReason::from_key(detail?)?),
             "caller_silent" => EndCause::CallerSilent,
             "announced" => EndCause::Announced,
+            "machine" => EndCause::Machine,
             _ => return None,
         })
     }
@@ -274,6 +278,7 @@ impl EndCause {
             EndCause::Refused(RefusalReason::ConsentMissing),
             EndCause::CallerSilent,
             EndCause::Announced,
+            EndCause::Machine,
         ]
     }
 }
@@ -457,7 +462,85 @@ pub struct CallSession {
     /// The queue item the call was placed for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_item: Option<crate::queue::QueueItemId>,
+    /// What happened on the call besides its turns: hold, a paused recording, the rating, a machine.
+    #[serde(default, skip_serializing_if = "InCall::is_empty")]
+    pub incall: InCall,
 }
+
+/// What happened on a call besides its turns.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InCall {
+    /// The caller waits on hold: nothing is said to them or heard from them until it is lifted.
+    pub held: bool,
+    /// The recording is paused (a card number, a password is being said).
+    pub recording_paused: bool,
+    /// The caller was asked to rate the call by key: the next key from 1 to 5 is the score.
+    pub csat_asked: bool,
+    /// What the caller thought of the call.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub csat: Option<Csat>,
+    /// An answering machine picked up.
+    pub machine: bool,
+    /// The agent consults a rep while the caller waits, or the three of them talk.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub consult: Option<Consult>,
+}
+
+/// A rep the agent brought onto its call: whom, and how far it got.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Consult {
+    pub to_extension: String,
+    pub state: ConsultState,
+}
+
+/// `dialing`: the rep's phone rings and the caller waits with music; `talking`: the agent and the
+/// rep talk, the caller still waits; `joined`: the caller is back, the three of them talk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConsultState {
+    Dialing,
+    Talking,
+    Joined,
+}
+
+/// What the bridge reports of a consultation's line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConsultLine {
+    /// The rep answered.
+    Answered,
+    /// The rep did not answer or hung up: the caller is back with the agent.
+    Ended,
+}
+
+impl InCall {
+    pub fn is_empty(&self) -> bool {
+        *self == InCall::default()
+    }
+}
+
+/// The caller's rating of a call: 1 (worst) to 5 (best), how it was given, and a remark.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Csat {
+    pub score: u8,
+    pub by: CsatBy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+}
+
+/// How a rating was given: a key pressed on the call, said in words, or a form or message after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CsatBy {
+    Key,
+    Said,
+    Form,
+}
+
+pub const MAX_CSAT_COMMENT_CHARS: usize = 500;
 
 /// Who said a sentence that was played: the agent, or the script (plan or policy).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -465,6 +548,8 @@ pub struct CallSession {
 pub enum Speaker {
     Agent,
     Script,
+    /// The workspace's own person on a rep's call (a transcript written after the call).
+    Rep,
 }
 
 /// What a turn of the log is.
@@ -572,6 +657,10 @@ pub enum BridgeEvent {
     Error {
         failure_line: String,
     },
+    /// The line of a consultation changed (`Command::Consult`).
+    Consult {
+        state: ConsultLine,
+    },
     /// The bridge played phrase `index` of `set` of the policy on its own.
     Phrase {
         set: PhraseSet,
@@ -643,6 +732,19 @@ pub enum Command {
     Transfer {
         to: String,
     },
+    /// Puts the caller on hold (music, nothing heard) or takes them off it.
+    Hold {
+        on: bool,
+    },
+    /// Sets the caller aside with music and rings the rep's extension `to` onto the call; `None`
+    /// ends the consultation (the rep's line is hung up, the caller is back).
+    Consult {
+        to: Option<String>,
+    },
+    /// Brings the caller back while the rep stays: the three of them talk.
+    Join,
+    /// The agent leaves a call a rep was brought onto: the caller and the rep go on without it.
+    Leave,
     Hangup,
 }
 
@@ -677,6 +779,28 @@ pub enum CallError {
     TextTooLong,
     #[error("only an agent-driven call takes sentences")]
     NotAgentCall,
+    #[error("the caller is on hold")]
+    OnHold,
+    #[error("the call is not recorded")]
+    NotRecorded,
+    #[error("the call policy has no csat_question")]
+    NoQuestion,
+    #[error("a score is 1 to 5")]
+    BadScore,
+    #[error("the remark is longer than 500 characters")]
+    CommentTooLong,
+    #[error("an agent's call keeps its own log")]
+    AgentCall,
+    #[error("the call has not ended")]
+    NotEnded,
+    #[error("a transcript is 1 to 500 lines of 1 to 2000 characters")]
+    BadTranscript,
+    #[error("a rep is already on the call")]
+    Consulting,
+    #[error("no rep is on the call")]
+    NoConsult,
+    #[error("the rep has not answered")]
+    RepNotAnswered,
 }
 
 impl CallSession {
@@ -842,7 +966,34 @@ pub fn reduce(
             confidence,
             stt_ms,
         } => {
-            if !is_final || text.trim().is_empty() {
+            if !is_final || text.trim().is_empty() || session.incall.held {
+                return step;
+            }
+            if is_machine(session, text, now, policy) {
+                session.incall.machine = true;
+                step.turns.push(session.turn(
+                    now,
+                    TurnKind::Utterance,
+                    text.clone(),
+                    TurnMeta::default(),
+                ));
+                step.turns.push(session.turn(
+                    now,
+                    TurnKind::Event {
+                        name: "machine".into(),
+                    },
+                    "",
+                    TurnMeta::default(),
+                ));
+                session.outcome.get_or_insert(CallOutcome::Voicemail);
+                // Hung up without a word, or the rule's message is left in place of the closing.
+                let message = match policy.machine.then {
+                    MachineThen::LeaveMessage => policy.machine.message.clone(),
+                    MachineThen::HangUp => String::new(),
+                };
+                let closing = end_saying(session, EndCause::Machine, now, Some(message));
+                step.turns.extend(closing.turns);
+                step.commands.extend(closing.commands);
                 return step;
             }
             if let Some(stt) = stt_ms {
@@ -871,6 +1022,25 @@ pub fn reduce(
         BridgeEvent::Dtmf { digit } => {
             step.turns
                 .push(session.turn(now, TurnKind::Dtmf, digit.clone(), TurnMeta::default()));
+            if session.incall.csat_asked
+                && session.incall.csat.is_none()
+                && let Some(score) = score_of(digit)
+            {
+                session.incall.csat = Some(Csat {
+                    score,
+                    by: CsatBy::Key,
+                    comment: None,
+                    at: now,
+                });
+                step.turns.push(session.turn(
+                    now,
+                    TurnKind::Event {
+                        name: "csat".into(),
+                    },
+                    digit.clone(),
+                    TurnMeta::default(),
+                ));
+            }
             session.clock.owed_since = Some(now);
             session.clock.holding_in_turn = 0;
             session.clock.awaiting_caller_since = None;
@@ -960,6 +1130,27 @@ pub fn reduce(
                 session.metrics.holding_played = session.metrics.holding_played.saturating_add(1);
             }
         }
+        BridgeEvent::Consult { state } => {
+            let Some(consult) = session.incall.consult.as_mut() else {
+                return step;
+            };
+            let name = match state {
+                ConsultLine::Answered => {
+                    if consult.state == ConsultState::Dialing {
+                        consult.state = ConsultState::Talking;
+                    }
+                    "consult_answered"
+                }
+                ConsultLine::Ended => {
+                    session.incall.consult = None;
+                    // The caller is back with the agent, who owes them the next sentence.
+                    session.clock.owed_since = Some(now);
+                    session.clock.holding_in_turn = 0;
+                    "consult_ended"
+                }
+            };
+            step.turns.push(event_turn(session, name, now));
+        }
         // Kept above, whatever the session's state.
         BridgeEvent::Trace { .. } => {}
         BridgeEvent::CommandDone { .. } => {}
@@ -983,6 +1174,9 @@ pub fn say(
     }
     if !matches!(session.state, CallState::Live | CallState::Holding) {
         return Err(CallError::NotLive);
+    }
+    if session.incall.held {
+        return Err(CallError::OnHold);
     }
     if text.trim().is_empty() {
         return Err(CallError::EmptyText);
@@ -1049,12 +1243,305 @@ pub fn transfer(
         "",
         TurnMeta::default(),
     );
+    // A rep the agent already brought onto the call keeps it: the agent only leaves.
+    let command = match session.incall.consult.take() {
+        Some(c) if c.state == ConsultState::Dialing => {
+            session.incall.consult = Some(c);
+            return Err(CallError::RepNotAnswered);
+        }
+        Some(_) => Command::Leave,
+        None => Command::Transfer { to: to.to_owned() },
+    };
+    session.incall.held = false;
     session.finish(EndCause::Transferred, now);
     Ok(Step {
-        commands: vec![Command::Transfer { to: to.to_owned() }],
+        commands: vec![command],
         turns: vec![turn],
         interrupted: None,
     })
+}
+
+/// The score a pressed key gives: `1` to `5`.
+fn score_of(digit: &str) -> Option<u8> {
+    digit
+        .trim()
+        .parse::<u8>()
+        .ok()
+        .filter(|d| (1..=5).contains(d))
+}
+
+/// Whether the first thing the line said after the answer is an answering machine's greeting, by
+/// the policy's machine rule: an agent's dialled call, nothing heard before, within 15 s of the
+/// answer, and `words` words or more.
+fn is_machine(session: &CallSession, text: &str, now: OffsetDateTime, policy: &CallPolicy) -> bool {
+    policy.machine.detect
+        && session.is_agent()
+        && session.direction == CallDirection::Outbound
+        && !session.incall.machine
+        && session.metrics.turns == 0
+        && session
+            .answered_at
+            .is_some_and(|a| now - a <= time::Duration::seconds(15))
+        && text.split_whitespace().count() >= usize::from(policy.machine.words)
+}
+
+fn live_agent(session: &CallSession) -> Result<(), CallError> {
+    if !session.is_agent() {
+        return Err(CallError::NotAgentCall);
+    }
+    if !matches!(session.state, CallState::Live | CallState::Holding) {
+        return Err(CallError::NotLive);
+    }
+    Ok(())
+}
+
+fn event_turn(session: &mut CallSession, name: &str, now: OffsetDateTime) -> Turn {
+    session.turn(
+        now,
+        TurnKind::Event { name: name.into() },
+        "",
+        TurnMeta::default(),
+    )
+}
+
+/// Puts the caller of a live agent's call on hold (`on`) or takes them off it: on hold nothing is
+/// said to them (`say` is refused) or heard from them, and the agent's and the caller's silence
+/// timers rest; off it, the agent owes its next sentence from `now`. Asking for the state the call
+/// is already in changes nothing.
+pub fn hold(session: &mut CallSession, on: bool, now: OffsetDateTime) -> Result<Step, CallError> {
+    live_agent(session)?;
+    if session.incall.consult.is_some() {
+        return Err(CallError::Consulting);
+    }
+    if session.incall.held == on {
+        return Ok(Step::default());
+    }
+    session.incall.held = on;
+    session.clock.holding_in_turn = 0;
+    session.clock.awaiting_caller_since = None;
+    session.clock.agent_continues_after = None;
+    session.clock.owed_since = (!on).then_some(now);
+    session.state = CallState::Live;
+    let turn = event_turn(session, if on { "hold" } else { "resumed" }, now);
+    Ok(Step {
+        commands: vec![Command::Hold { on }],
+        turns: vec![turn],
+        interrupted: None,
+    })
+}
+
+/// Sets the caller of a live agent's call aside (music) and rings the rep's extension `to` onto
+/// it: once the rep answers the agent talks with them alone, then brings the caller back
+/// ([`join`]), leaves the two together ([`transfer`]) or sends the rep away ([`consult_end`]).
+/// Refused while a rep is already on the call or the caller is on hold.
+pub fn consult(
+    session: &mut CallSession,
+    to: &str,
+    now: OffsetDateTime,
+) -> Result<Step, CallError> {
+    live_agent(session)?;
+    if session.incall.consult.is_some() {
+        return Err(CallError::Consulting);
+    }
+    if session.incall.held {
+        return Err(CallError::OnHold);
+    }
+    session.incall.consult = Some(Consult {
+        to_extension: to.to_owned(),
+        state: ConsultState::Dialing,
+    });
+    session.clock.owed_since = None;
+    session.clock.holding_in_turn = 0;
+    session.clock.awaiting_caller_since = None;
+    session.clock.agent_continues_after = None;
+    session.state = CallState::Live;
+    let turn = event_turn(session, "consult", now);
+    Ok(Step {
+        commands: vec![Command::Consult {
+            to: Some(to.to_owned()),
+        }],
+        turns: vec![turn],
+        interrupted: None,
+    })
+}
+
+/// Sends the rep away: their line is hung up and the caller is back with the agent (the bridge
+/// reports the consultation ended).
+pub fn consult_end(session: &mut CallSession, _now: OffsetDateTime) -> Result<Step, CallError> {
+    live_agent(session)?;
+    if session.incall.consult.is_none() {
+        return Err(CallError::NoConsult);
+    }
+    Ok(Step {
+        commands: vec![Command::Consult { to: None }],
+        ..Step::default()
+    })
+}
+
+/// Brings the caller back while the rep stays: the three of them talk. Refused before the rep
+/// answered.
+pub fn join(session: &mut CallSession, now: OffsetDateTime) -> Result<Step, CallError> {
+    live_agent(session)?;
+    let Some(consult) = session.incall.consult.as_mut() else {
+        return Err(CallError::NoConsult);
+    };
+    match consult.state {
+        ConsultState::Dialing => return Err(CallError::RepNotAnswered),
+        ConsultState::Joined => return Ok(Step::default()),
+        ConsultState::Talking => consult.state = ConsultState::Joined,
+    }
+    session.clock.owed_since = Some(now);
+    let turn = event_turn(session, "joined", now);
+    Ok(Step {
+        commands: vec![Command::Join],
+        turns: vec![turn],
+        interrupted: None,
+    })
+}
+
+/// Pauses (`on = false`) or resumes the recording of a live agent's call that is recorded: what
+/// is said in between is not kept. Refused on a call that is not recorded.
+pub fn record(session: &mut CallSession, on: bool, now: OffsetDateTime) -> Result<Step, CallError> {
+    live_agent(session)?;
+    if !matches!(session.recording, RecordingState::Recording { .. }) {
+        return Err(CallError::NotRecorded);
+    }
+    if session.incall.recording_paused != on {
+        return Ok(Step::default());
+    }
+    session.incall.recording_paused = !on;
+    let name = if on {
+        "recording_resumed"
+    } else {
+        "recording_paused"
+    };
+    let turn = event_turn(session, name, now);
+    Ok(Step {
+        commands: vec![Command::Record { start: on }],
+        turns: vec![turn],
+        interrupted: None,
+    })
+}
+
+/// Asks the caller of a live agent's call to rate it by key: `question` (the policy's
+/// `csat_question`) is played, and the next key from 1 to 5 is the score.
+pub fn ask_csat(
+    session: &mut CallSession,
+    question: &str,
+    now: OffsetDateTime,
+) -> Result<Step, CallError> {
+    live_agent(session)?;
+    if session.incall.held {
+        return Err(CallError::OnHold);
+    }
+    if question.trim().is_empty() {
+        return Err(CallError::NoQuestion);
+    }
+    session.incall.csat_asked = true;
+    let turn = session.turn(
+        now,
+        TurnKind::Say {
+            by: Speaker::Script,
+        },
+        question,
+        TurnMeta::default(),
+    );
+    session.clock.owed_since = None;
+    session.clock.holding_in_turn = 0;
+    session.clock.agent_continues_after = None;
+    Ok(Step {
+        commands: vec![Command::Play {
+            seq: turn.seq,
+            clip: PlayKind::Announcement,
+            index: 0,
+            text: question.to_owned(),
+        }],
+        turns: vec![turn],
+        interrupted: None,
+    })
+}
+
+/// Records the caller's rating of the call, whatever its state: `score` 1 to 5, a remark of at
+/// most 500 characters. A later rating replaces an earlier one.
+pub fn rate(
+    session: &mut CallSession,
+    score: u8,
+    by: CsatBy,
+    comment: Option<String>,
+    now: OffsetDateTime,
+) -> Result<(), CallError> {
+    if !(1..=5).contains(&score) {
+        return Err(CallError::BadScore);
+    }
+    let comment = comment
+        .map(|c| c.trim().to_owned())
+        .filter(|c| !c.is_empty());
+    if comment
+        .as_ref()
+        .is_some_and(|c| c.chars().count() > MAX_CSAT_COMMENT_CHARS)
+    {
+        return Err(CallError::CommentTooLong);
+    }
+    session.incall.csat = Some(Csat {
+        score,
+        by,
+        comment,
+        at: now,
+    });
+    Ok(())
+}
+
+/// Who spoke a line of a transcript written after a call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Who {
+    Rep,
+    Caller,
+}
+
+/// One line of a transcript written after a call: who said it, the words, and how many seconds
+/// into the call.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpokenLine {
+    pub who: Who,
+    pub text: String,
+    #[serde(default)]
+    pub at_s: Option<u32>,
+}
+
+pub const MAX_TRANSCRIPT_LINES: usize = 500;
+pub const MAX_TRANSCRIPT_LINE_CHARS: usize = 2000;
+
+/// The turns of a transcript written after a rep's call (whoever transcribed its recording): each
+/// line a turn, the rep's a sentence said, the caller's an utterance, timed from the answer (else
+/// the start). Refused for an agent's call (its log is written as it is spoken) and before the
+/// call ended.
+pub fn transcribe(session: &mut CallSession, lines: &[SpokenLine]) -> Result<Vec<Turn>, CallError> {
+    if session.is_agent() {
+        return Err(CallError::AgentCall);
+    }
+    if session.state != CallState::Ended {
+        return Err(CallError::NotEnded);
+    }
+    let fits = |l: &SpokenLine| {
+        let n = l.text.trim().chars().count();
+        (1..=MAX_TRANSCRIPT_LINE_CHARS).contains(&n)
+    };
+    if lines.is_empty() || lines.len() > MAX_TRANSCRIPT_LINES || !lines.iter().all(fits) {
+        return Err(CallError::BadTranscript);
+    }
+    let from = session.answered_at.unwrap_or(session.started_at);
+    let mut turns = Vec::with_capacity(lines.len());
+    for l in lines {
+        let at = from + time::Duration::seconds(i64::from(l.at_s.unwrap_or(0)));
+        let kind = match l.who {
+            Who::Rep => TurnKind::Say { by: Speaker::Rep },
+            Who::Caller => TurnKind::Utterance,
+        };
+        turns.push(session.turn(at, kind, l.text.trim(), TurnMeta::default()));
+    }
+    Ok(turns)
 }
 
 /// Ends the session at `now` without waiting for the line: the bridge stopped reporting, or never
@@ -1072,6 +1559,17 @@ pub fn close(session: &mut CallSession, cause: EndCause, now: OffsetDateTime) {
 /// up at once and ended; a planned one is ended without a command. An ended session is left as
 /// it is.
 pub fn end(session: &mut CallSession, cause: EndCause, now: OffsetDateTime) -> Step {
+    end_saying(session, cause, now, None)
+}
+
+/// [`end`], with `instead` played in place of the plan's closing (`None`: the closing; an empty
+/// sentence: nothing is played).
+fn end_saying(
+    session: &mut CallSession,
+    cause: EndCause,
+    now: OffsetDateTime,
+    instead: Option<String>,
+) -> Step {
     let mut step = Step::default();
     match session.state {
         CallState::Ended | CallState::Ending => return step,
@@ -1085,7 +1583,8 @@ pub fn end(session: &mut CallSession, cause: EndCause, now: OffsetDateTime) -> S
         .plan
         .as_ref()
         .filter(|_| session.is_agent() && session.answered_at.is_some())
-        .map(|p| p.closing.clone());
+        .map(|p| instead.unwrap_or_else(|| p.closing.clone()))
+        .filter(|text| !text.trim().is_empty());
     match closing {
         Some(text) => {
             let turn = session.turn(

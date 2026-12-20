@@ -81,6 +81,7 @@ fn session(ws: WorkspaceId, capability: CapabilityId, crm: &str) -> CallSession 
         topic: None,
         fields: Default::default(),
         queue_item: None,
+        incall: Default::default(),
     }
 }
 

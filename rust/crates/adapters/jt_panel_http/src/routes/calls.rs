@@ -13,6 +13,7 @@ use jt_app::ports::calls::{
 use jt_app::usecases::calls::inbound::{
     self as inbound_calls, ListInput, ListOut, RouteInput, RouteOut,
 };
+use jt_app::usecases::calls::incall;
 use jt_app::usecases::calls::listen::{self as listening, ListenOut, ListenQuery};
 use jt_app::usecases::calls::queue::{
     self as queues, AddInput, AddOut, ItemsOut, ItemsQuery, NextInput, NextOut, ReleaseInput,
@@ -205,6 +206,67 @@ pub async fn transfer(
     ApiJson(body): ApiJson<TransferInput>,
 ) -> Result<Json<CallOut>, ApiError> {
     Ok(Json(saying::transfer(&state.deps, &ctx, id, body).await?))
+}
+
+/// `200` with the call. The body is `{to_extension?, end?}`.
+pub async fn consult(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<CallId>,
+    ApiJson(body): ApiJson<incall::ConsultInput>,
+) -> Result<Json<CallOut>, ApiError> {
+    Ok(Json(incall::consult(&state.deps, &ctx, id, body).await?))
+}
+
+/// `200` with the call.
+pub async fn join(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<CallId>,
+) -> Result<Json<CallOut>, ApiError> {
+    Ok(Json(incall::join(&state.deps, &ctx, id).await?))
+}
+
+/// `200` with the call. The body is `{on}`.
+pub async fn hold(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<CallId>,
+    ApiJson(body): ApiJson<incall::SwitchInput>,
+) -> Result<Json<CallOut>, ApiError> {
+    Ok(Json(incall::hold(&state.deps, &ctx, id, body).await?))
+}
+
+/// `200` with the call. The body is `{on}`.
+pub async fn record(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<CallId>,
+    ApiJson(body): ApiJson<incall::SwitchInput>,
+) -> Result<Json<CallOut>, ApiError> {
+    Ok(Json(incall::record(&state.deps, &ctx, id, body).await?))
+}
+
+/// `200` with the call. The body is `{ask}` or `{score, by?, comment?}`.
+pub async fn csat(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<CallId>,
+    ApiJson(body): ApiJson<incall::CsatInput>,
+) -> Result<Json<CallOut>, ApiError> {
+    Ok(Json(incall::csat(&state.deps, &ctx, id, body).await?))
+}
+
+/// `200` with the call and its transcript. The body is `{lines}`.
+pub async fn transcript_set(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<CallId>,
+    ApiJson(body): ApiJson<incall::TranscriptInput>,
+) -> Result<Json<CallOut>, ApiError> {
+    Ok(Json(
+        incall::transcript_set(&state.deps, &ctx, id, body).await?,
+    ))
 }
 
 /// `200` with the stored inbound rules.

@@ -61,6 +61,7 @@ export interface CallView {
   person_id: string | null;
   journey_id: string | null;
   mode: { kind: 'agent' } | { kind: 'human'; rep_extension: string };
+  incall?: InCall;
   state: CallState;
   /** Masked, e.g. `+90 5** *** ** 67`. */
   counterpart: string;
@@ -309,7 +310,7 @@ export interface LatencySummary {
 /** `jt_calls::TurnKind`. */
 export type TurnKind =
   | { kind: 'utterance' }
-  | { kind: 'say'; by: 'agent' | 'script' }
+  | { kind: 'say'; by: 'agent' | 'script' | 'rep' }
   | { kind: 'holding' }
   | { kind: 'fallback' }
   | { kind: 'dtmf' }
@@ -379,6 +380,25 @@ export interface CallPolicy {
   business_lines: boolean;
   /** The workspace's outcomes, topics and scenarios; changed by their own calls, not with the policy. */
   desk: Desk;
+  /** Asks the caller to rate the call with a key from 1 to 5; empty: nobody is asked by key. */
+  csat_question?: string;
+  /** What a dialled agent call does when an answering machine picks up. */
+  machine?: MachineRule;
+}
+
+export interface MachineRule {
+  detect: boolean;
+  words: number;
+  then: 'hang_up' | 'leave_message';
+  message: string;
+}
+
+/** What happened on a call besides its turns. */
+export interface InCall {
+  held?: boolean;
+  recording_paused?: boolean;
+  machine?: boolean;
+  csat?: { score: number; by: 'key' | 'said' | 'form'; comment?: string; at: string } | null;
 }
 
 export interface PlaceInput {

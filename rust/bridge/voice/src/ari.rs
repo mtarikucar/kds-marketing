@@ -287,6 +287,55 @@ impl Ari {
         )
     }
 
+    /// Takes `channel` out of bridge `bridge_id`; one already out or gone is fine.
+    pub async fn remove_channel(&self, bridge_id: &str, channel: &str) -> Result<(), AriError> {
+        Self::gone_is_fine(
+            self.call(
+                Method::POST,
+                &format!("/bridges/{bridge_id}/removeChannel"),
+                &[("channel", channel)],
+            )
+            .await,
+        )
+    }
+
+    /// Starts (`on`) or stops music on `channel` alone (a caller set aside); one gone is fine.
+    pub async fn channel_music(&self, channel: &str, on: bool) -> Result<(), AriError> {
+        let method = if on { Method::POST } else { Method::DELETE };
+        Self::gone_is_fine(
+            self.call(method, &format!("/channels/{channel}/moh"), &[])
+                .await,
+        )
+    }
+
+    /// Starts (`on`) or stops the music on hold of bridge `bridge_id`: everyone in it hears it.
+    pub async fn hold_music(&self, bridge_id: &str, on: bool) -> Result<(), AriError> {
+        let method = if on { Method::POST } else { Method::DELETE };
+        self.call(method, &format!("/bridges/{bridge_id}/moh"), &[])
+            .await
+            .map(drop)
+    }
+
+    /// Records bridge `bridge_id` (everyone in it) as live recording `name`, a WAV file in
+    /// Asterisk's recording folder.
+    pub async fn record_bridge(&self, bridge_id: &str, name: &str) -> Result<(), AriError> {
+        self.call(
+            Method::POST,
+            &format!("/bridges/{bridge_id}/record"),
+            &[("name", name), ("format", "wav"), ("ifExists", "overwrite")],
+        )
+        .await
+        .map(drop)
+    }
+
+    /// Pauses (`paused`) or resumes live recording `name`.
+    pub async fn pause_recording(&self, name: &str, paused: bool) -> Result<(), AriError> {
+        let method = if paused { Method::POST } else { Method::DELETE };
+        self.call(method, &format!("/recordings/live/{name}/pause"), &[])
+            .await
+            .map(drop)
+    }
+
     /// Sends `channel` to `endpoint` (a transfer).
     pub async fn redirect(&self, channel: &str, endpoint: &str) -> Result<(), AriError> {
         self.call(

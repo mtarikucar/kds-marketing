@@ -864,6 +864,178 @@ async fn a_call_that_comes_in_is_taken_when_the_core_says_so_and_runs_by_its_pla
 }
 
 #[tokio::test]
+async fn a_live_call_is_held_with_music_and_its_recording_started_paused_and_resumed() {
+    let mut r = rig(
+        "held",
+        Options {
+            ringing: true,
+            ..Options::default()
+        },
+    )
+    .await;
+    let _ = next(&mut r.reports).await;
+    let plan = serde_json::from_value(json!({
+        "opening": "Acme, hoş geldiniz.", "goal": "", "holding": ["Bir saniye."],
+        "closing": "İyi günler.", "max_duration_s": 120,
+    }))
+    .unwrap();
+    r.send(ToCall::Command(Command::Answer {
+        plan,
+        script: DialScript::default(),
+    }))
+    .await;
+    assert_eq!(next(&mut r.reports).await.event, BridgeEvent::Answered);
+    let _listener = r.listener().await;
+    // The recording starts in Asterisk, on the call's bridge, and the core is told its name.
+    r.send(ToCall::Command(Command::Record { start: true }))
+        .await;
+    assert_eq!(
+        next(&mut r.reports).await.event,
+        BridgeEvent::Recording {
+            file_ref: "jeeta-c-1".into()
+        }
+    );
+    assert!(r.ari().contains("POST record"), "{}", r.ari());
+    assert!(r.ari().contains("jeeta-c-1"), "{}", r.ari());
+    // Paused and resumed, the same recording.
+    r.send(ToCall::Command(Command::Record { start: false }))
+        .await;
+    r.send(ToCall::Command(Command::Hold { on: true })).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(r.ari().contains("POST pause jeeta-c-1"), "{}", r.ari());
+    assert!(r.ari().contains("POST moh"), "{}", r.ari());
+    r.send(ToCall::Command(Command::Record { start: true }))
+        .await;
+    r.send(ToCall::Command(Command::Hold { on: false })).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(r.ari().contains("DELETE pause jeeta-c-1"), "{}", r.ari());
+    assert!(r.ari().contains("DELETE moh"), "{}", r.ari());
+    r.send(ToCall::Command(Command::Hangup)).await;
+    r.send(ToCall::Ari(AriEvent::Gone {
+        channel: "c-1".into(),
+        cause: Some(16),
+    }))
+    .await;
+    r.ended().await;
+}
+
+/// A call that came in and was taken, live.
+async fn taken(name: &str) -> Rig {
+    let mut r = rig(
+        name,
+        Options {
+            ringing: true,
+            ..Options::default()
+        },
+    )
+    .await;
+    let _ = next(&mut r.reports).await;
+    let plan = serde_json::from_value(json!({
+        "opening": "Acme, hoş geldiniz.", "goal": "", "holding": ["Bir saniye."],
+        "closing": "İyi günler.", "max_duration_s": 120,
+    }))
+    .unwrap();
+    r.send(ToCall::Command(Command::Answer {
+        plan,
+        script: DialScript::default(),
+    }))
+    .await;
+    assert_eq!(next(&mut r.reports).await.event, BridgeEvent::Answered);
+    r
+}
+
+#[tokio::test]
+async fn a_rep_is_brought_onto_the_call_joined_with_the_caller_and_left_with_them() {
+    use jt_calls::ConsultLine;
+    let mut r = taken("consult").await;
+    let _listener = r.listener().await;
+    // The caller is set aside with music, and the rep's extension rings as the call's own leg.
+    r.send(ToCall::Command(Command::Consult {
+        to: Some("102".into()),
+    }))
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let log = r.ari();
+    assert!(log.contains("removeChannel"), "{log}");
+    assert!(log.contains("POST channel moh c-1"), "{log}");
+    assert!(log.contains("PJSIP/102@netgsm"), "{log}");
+    assert!(log.contains("c-1-r"), "{log}");
+    // The rep answers: they are with the agent, the caller still aside.
+    r.send(ToCall::Ari(AriEvent::Answered {
+        channel: "c-1-r".into(),
+    }))
+    .await;
+    assert_eq!(
+        next(&mut r.reports).await.event,
+        BridgeEvent::Consult {
+            state: ConsultLine::Answered
+        }
+    );
+    assert!(!r.ari().contains("DELETE channel moh c-1"), "{}", r.ari());
+    // The three of them talk.
+    r.send(ToCall::Command(Command::Join)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(r.ari().contains("DELETE channel moh c-1"), "{}", r.ari());
+    // The agent leaves: its own media goes, the caller and the rep are not hung up.
+    r.send(ToCall::Command(Command::Leave)).await;
+    r.ended().await;
+    assert_eq!(r.hangups(), 0, "{}", r.ari());
+    assert!(!r.ari().contains("DELETE channel c-1-r"), "{}", r.ari());
+    assert!(!r.ari().contains("DELETE bridge"), "{}", r.ari());
+    assert!(r.ari().contains("DELETE channel c-1-m"), "{}", r.ari());
+}
+
+#[tokio::test]
+async fn a_rep_who_does_not_answer_gives_the_caller_back_to_the_agent() {
+    use jt_calls::ConsultLine;
+    let mut r = taken("no-rep").await;
+    let _listener = r.listener().await;
+    r.send(ToCall::Command(Command::Consult {
+        to: Some("102".into()),
+    }))
+    .await;
+    r.send(ToCall::Ari(AriEvent::Gone {
+        channel: "c-1-r".into(),
+        cause: Some(19),
+    }))
+    .await;
+    assert_eq!(
+        next(&mut r.reports).await.event,
+        BridgeEvent::Consult {
+            state: ConsultLine::Ended
+        }
+    );
+    assert!(r.ari().contains("DELETE channel moh c-1"), "{}", r.ari());
+    // The call goes on as before, and ends as any other, the rep's leg hung up with it.
+    r.send(ToCall::Command(Command::Hangup)).await;
+    r.send(ToCall::Ari(AriEvent::Gone {
+        channel: "c-1".into(),
+        cause: Some(16),
+    }))
+    .await;
+    r.ended().await;
+    assert!(r.hangups() >= 1);
+}
+
+#[tokio::test]
+async fn a_call_the_agent_left_is_cleaned_up_once_either_line_is_gone() {
+    // Neither line is in Asterisk any more: both are hung up and the bridge destroyed.
+    let (base, log) = fake_ari().await;
+    let ari = Arc::new(Ari::new(&base, "u", "p").unwrap());
+    jeeta_voice_bridge::call::watch_left(
+        ari,
+        "c-9".into(),
+        Duration::from_millis(20),
+        Duration::from_secs(5),
+    )
+    .await;
+    let log = log.lock().unwrap().join("\n");
+    assert!(log.contains("DELETE channel c-9"), "{log}");
+    assert!(log.contains("DELETE channel c-9-r"), "{log}");
+    assert!(log.contains("DELETE bridge c-9-b"), "{log}");
+}
+
+#[tokio::test]
 async fn a_call_that_comes_in_and_nobody_takes_is_let_go() {
     let mut r = rig(
         "let-go",

@@ -450,6 +450,7 @@ pub(crate) async fn rang(
         topic: None,
         fields: Default::default(),
         queue_item: None,
+        incall: jt_calls::InCall::default(),
     };
     r.calls().insert(session.clone(), ctx.now).await?;
     r.calls()

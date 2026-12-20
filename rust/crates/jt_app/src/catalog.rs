@@ -629,6 +629,12 @@ pub static CATALOG: &[UseCase] = &[
     twin("calls.listen", GateMode::Gated, "jeeta_calls_listen", ("GET", "/api/calls/{call_id}/events"), Read),
     twin("calls.say", GateMode::Gated, "jeeta_calls_say", ("POST", "/api/calls/{call_id}/say"), Write),
     twin("calls.transfer", Exempt, "jeeta_calls_transfer", ("POST", "/api/calls/{call_id}/transfer"), Write),
+    twin("calls.consult", GateMode::Gated, "jeeta_calls_consult", ("POST", "/api/calls/{call_id}/consult"), Write),
+    twin("calls.join", GateMode::Gated, "jeeta_calls_join", ("POST", "/api/calls/{call_id}/join"), Write),
+    twin("calls.hold", GateMode::Gated, "jeeta_calls_hold", ("POST", "/api/calls/{call_id}/hold"), Write),
+    twin("calls.record", GateMode::Gated, "jeeta_calls_record", ("POST", "/api/calls/{call_id}/recording"), Write),
+    twin("calls.csat", GateMode::Gated, "jeeta_calls_csat", ("POST", "/api/calls/{call_id}/csat"), Write),
+    twin("calls.transcript_set", GateMode::Gated, "jeeta_calls_transcript_set", ("PUT", "/api/calls/{call_id}/transcript"), Write),
     // A person's answer to an agent's call that waits for approval: no agent gives it.
     panel_only("calls.approve", GateMode::Gated, ("POST", "/api/calls/{call_id}/approval"), Spend),
     // The voice bridge's own surface (voice V1): served under /api/voice/bridge/* to the bridge's

@@ -118,6 +118,36 @@ fn calls_tools_have_their_permissions_risks_and_strict_schemas() {
             &[Permission::CallsWork][..],
             Risk::Write,
         ),
+        (
+            "jeeta_calls_consult",
+            &[Permission::CallsWork][..],
+            Risk::Write,
+        ),
+        (
+            "jeeta_calls_join",
+            &[Permission::CallsWork][..],
+            Risk::Write,
+        ),
+        (
+            "jeeta_calls_hold",
+            &[Permission::CallsWork][..],
+            Risk::Write,
+        ),
+        (
+            "jeeta_calls_record",
+            &[Permission::CallsWork][..],
+            Risk::Write,
+        ),
+        (
+            "jeeta_calls_csat",
+            &[Permission::CallsWork][..],
+            Risk::Write,
+        ),
+        (
+            "jeeta_calls_transcript_set",
+            &[Permission::CallsWork][..],
+            Risk::Write,
+        ),
     ];
     assert_eq!(tools.len(), expected.len());
     for (name, permission, risk) in expected {

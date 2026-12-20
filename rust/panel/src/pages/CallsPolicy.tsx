@@ -56,7 +56,7 @@ function PolicyForm({ stored }: { stored: CallPolicy }) {
   const [direction, setDirection] = useState<TextKey>('greeting_inbound');
   const [waitingPhrase, setWaitingPhrase] = useState<PhraseKey>('holding_default');
   const [silencePhrase, setSilencePhrase] = useState<PhraseKey>('not_heard');
-  const [ending, setEnding] = useState<'closing' | 'voicemail_text' | 'fault'>('closing');
+  const [ending, setEnding] = useState<'closing' | 'voicemail_text' | 'fault' | 'csat_question' | 'machine'>('closing');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [needsReload, setNeedsReload] = useState(false);
   const [reloading, setReloading] = useState(false);
@@ -126,6 +126,7 @@ function PolicyForm({ stored }: { stored: CallPolicy }) {
     }
     if (dirty && !save.isPending && !conflict && !needsReload) save.mutate();
   };
+  const machine = policy.machine ?? { detect: false, words: 7, then: 'hang_up' as const, message: '' };
   const textField = (key: TextKey, hint?: string) => (
     <Field label={t(`calls.policy.fields.${key}`)} hint={hint}>
       {(ids) => (
@@ -282,7 +283,15 @@ function PolicyForm({ stored }: { stored: CallPolicy }) {
     if (section === 'ending')
       return (
         <>
-          {quote(ending === 'fault' ? policy.phrases.fault.find((s) => s.trim()) : policy[ending])}
+          {quote(
+            ending === 'fault'
+              ? policy.phrases.fault.find((s) => s.trim())
+              : ending === 'machine'
+                ? machine.detect && machine.then === 'leave_message'
+                  ? machine.message
+                  : undefined
+                : policy[ending],
+          )}
           <p className="text-caption text-muted-foreground">
             {ending === 'closing' ? t('calls.policy.closingHint') : copy('variantPreview')}
           </p>
@@ -454,7 +463,7 @@ function PolicyForm({ stored }: { stored: CallPolicy }) {
                       value={ending}
                       onChange={(e) => setEnding(e.target.value as typeof ending)}
                     >
-                      {(['closing', 'voicemail_text', 'fault'] as const).map((k) => (
+                      {(['closing', 'voicemail_text', 'fault', 'csat_question', 'machine'] as const).map((k) => (
                         <option key={k} value={k}>
                           {copy(`endings.${k}`)}
                         </option>
@@ -462,9 +471,65 @@ function PolicyForm({ stored }: { stored: CallPolicy }) {
                     </select>
                   )}
                 </Field>
-                {ending === 'fault'
-                  ? phraseEditor('fault')
-                  : textField(ending, ending === 'closing' ? t('calls.policy.closingHint') : undefined)}
+                {ending === 'fault' && phraseEditor('fault')}
+                {(ending === 'closing' || ending === 'voicemail_text') &&
+                  textField(ending, ending === 'closing' ? t('calls.policy.closingHint') : undefined)}
+                {ending === 'csat_question' && (
+                  <Field label={t('calls.policy.fields.csat_question')}>
+                    {(ids) => (
+                      <Textarea
+                        id={ids.id}
+                        value={policy.csat_question ?? ''}
+                        maxLength={600}
+                        rows={3}
+                        onChange={(e) => setPolicy({ ...policy, csat_question: e.target.value })}
+                      />
+                    )}
+                  </Field>
+                )}
+                {ending === 'machine' && (
+                  <>
+                    <div className="flex items-center gap-3">
+                      <Switch
+                        id="call-policy-machine"
+                        checked={machine.detect}
+                        onCheckedChange={(on) => setPolicy({ ...policy, machine: { ...machine, detect: on } })}
+                      />
+                      <Label htmlFor="call-policy-machine" className="font-normal">
+                        {t('calls.policy.fields.machine_detect')}
+                      </Label>
+                    </div>
+                    <Field label={t('calls.policy.fields.machine_then')}>
+                      {(ids) => (
+                        <select
+                          id={ids.id}
+                          className={selectClass}
+                          value={machine.then}
+                          disabled={!machine.detect}
+                          onChange={(e) =>
+                            setPolicy({ ...policy, machine: { ...machine, then: e.target.value as typeof machine.then } })
+                          }
+                        >
+                          <option value="hang_up">{t('calls.policy.machine.hang_up')}</option>
+                          <option value="leave_message">{t('calls.policy.machine.leave_message')}</option>
+                        </select>
+                      )}
+                    </Field>
+                    {machine.detect && machine.then === 'leave_message' && (
+                      <Field label={t('calls.policy.fields.machine_message')}>
+                        {(ids) => (
+                          <Textarea
+                            id={ids.id}
+                            value={machine.message}
+                            maxLength={600}
+                            rows={3}
+                            onChange={(e) => setPolicy({ ...policy, machine: { ...machine, message: e.target.value } })}
+                          />
+                        )}
+                      </Field>
+                    )}
+                  </>
+                )}
               </>
             )}
             {section === 'limits' && (
