@@ -16,7 +16,8 @@ use jt_app::ports::connectors::{
     Publisher, Scheduled, SendReceipt, SubjectFacts,
 };
 use jt_app::ports::connectors::{
-    AdBreakdown, AdBreakdownRow, AppliedPlacements, AudienceSpec, PlacementControls, SavedAudience,
+    AdBreakdown, AdBreakdownRow, AppliedPlacements, AudienceFill, AudienceSpec, HashedContact,
+    PlacementControls, SavedAudience,
 };
 use jt_app::ports::connectors::{OwnPostsPage, OwnPostsQuery, PostImage, SourceVideo};
 use jt_connector::{ConnectorError, Credential, ProbeResult, Provider};
@@ -619,6 +620,19 @@ impl AdCampaignWriter for MetaConnector {
         spec: &AudienceSpec,
     ) -> Result<Option<String>, ConnectorError> {
         crate::ad_reach::create_audience(self, cred, public, name, spec)
+            .await
+            .map(Some)
+    }
+    async fn fill_audience(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        audience_id: &str,
+        session: u64,
+        members: &[HashedContact],
+        replace: bool,
+    ) -> Result<Option<AudienceFill>, ConnectorError> {
+        crate::ad_reach::fill_audience(self, cred, public, audience_id, session, members, replace)
             .await
             .map(Some)
     }

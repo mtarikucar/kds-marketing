@@ -4,15 +4,17 @@
 //! - the account's saved audiences ([`audiences`]: `GET /act_{id}/customaudiences`) and making
 //!   one ([`create_audience`]: `POST /act_{id}/customaudiences`): the viewers of videos
 //!   (`subtype=ENGAGEMENT`, a rule a video) or the people most like another audience
-//!   (`subtype=LOOKALIKE`). Both are made of what Meta knows of its own users;
+//!   (`subtype=LOOKALIKE`), both made of what Meta knows of its own users; or a customer list
+//!   (`subtype=CUSTOM`), made empty and sent its members as SHA-256 hashes ([`fill_audience`]:
+//!   `POST /{audience}/users`, or `/usersreplace` to send the whole list in place of the old);
 //! - where the account never shows its ads ([`placement_controls`], [`set_placement_controls`]:
 //!   `/act_{id}/account_controls`), which stands whatever an ad set asks;
 //! - where Meta says an ad set is shown ([`applied_placements`]: `GET /{adset}?fields=targeting`),
 //!   so a plan's named placements can be compared with what Meta kept of them.
 
 use jt_app::ports::connectors::{
-    AdBreakdown, AdBreakdownRow, AdObjective, AppliedPlacements, AudienceSpec, PlacementControls,
-    SavedAudience, VideoWatched,
+    AdBreakdown, AdBreakdownRow, AdObjective, AppliedPlacements, AudienceFill, AudienceSpec,
+    HashedContact, PlacementControls, SavedAudience, VideoWatched,
 };
 use jt_connector::{ConnectorError, Credential};
 use serde_json::{Value, json};
@@ -219,7 +221,95 @@ pub(crate) fn audience_body(name: &str, spec: &AudienceSpec) -> Result<Value, Co
                 "lookalike_spec": {"ratio": f64::from(*percent) / 100.0, "country": country},
             }))
         }
+        AudienceSpec::CustomerList => Ok(json!({
+            "name": name,
+            "subtype": "CUSTOM",
+            "customer_file_source": "USER_PROVIDED_ONLY",
+        })),
     }
+}
+
+/// The most members Meta takes in one request.
+const FILL_BATCH: usize = 10_000;
+
+fn sha256(value: &Option<String>) -> Result<&str, ConnectorError> {
+    match value.as_deref() {
+        None => Ok(""),
+        Some(hash)
+            if hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
+        {
+            Ok(hash)
+        }
+        Some(_) => Err(ConnectorError::permanent(
+            "an audience member is not a SHA-256 hash",
+        )),
+    }
+}
+
+/// The body of batch `seq` (from 1) of `batches` of one sending: Meta's multi-key rows, an empty
+/// string for the key a member lacks.
+pub(crate) fn fill_body(
+    session: u64,
+    seq: usize,
+    batches: usize,
+    total: usize,
+    members: &[HashedContact],
+) -> Result<Value, ConnectorError> {
+    let data: Vec<Value> = members
+        .iter()
+        .map(|m| Ok(json!([sha256(&m.email_sha256)?, sha256(&m.phone_sha256)?])))
+        .collect::<Result<_, ConnectorError>>()?;
+    Ok(json!({
+        "session": {
+            "session_id": session,
+            "batch_seq": seq,
+            "last_batch_flag": seq == batches,
+            "estimated_num_total": total,
+        },
+        "payload": {"schema": ["EMAIL", "PHONE"], "data": data},
+    }))
+}
+
+pub(crate) async fn fill_audience(
+    c: &MetaConnector,
+    cred: &Credential,
+    public: &Value,
+    audience_id: &str,
+    session: u64,
+    members: &[HashedContact],
+    replace: bool,
+) -> Result<AudienceFill, ConnectorError> {
+    let app = c.ads_app()?;
+    act(public)?;
+    let audience = node(audience_id)?;
+    if members.is_empty() {
+        return Err(ConnectorError::permanent("an audience needs a member"));
+    }
+    let edge = if replace { "usersreplace" } else { "users" };
+    let batches = members.len().div_ceil(FILL_BATCH);
+    let mut fill = AudienceFill::default();
+    for (i, batch) in members.chunks(FILL_BATCH).enumerate() {
+        let answer = c
+            .graph_post(
+                &app,
+                ads_token(cred)?,
+                &[audience, edge],
+                &[],
+                fill_body(session, i + 1, batches, members.len(), batch)?,
+            )
+            .await?;
+        // Meta answers each batch with the session's running totals.
+        fill.received = integer(&answer["num_received"])
+            .and_then(|n| u64::try_from(n).ok())
+            .unwrap_or(fill.received);
+        fill.invalid = integer(&answer["num_invalid_entries"])
+            .and_then(|n| u64::try_from(n).ok())
+            .unwrap_or(fill.invalid);
+    }
+    Ok(fill)
 }
 
 pub(crate) async fn create_audience(
@@ -382,6 +472,42 @@ pub(crate) async fn applied_placements(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_customer_list_is_made_empty_and_filled_with_hashes_only() {
+        assert_eq!(
+            audience_body("Müşteriler", &AudienceSpec::CustomerList).unwrap(),
+            json!({"name":"Müşteriler","subtype":"CUSTOM","customer_file_source":"USER_PROVIDED_ONLY"})
+        );
+        let hash = "a".repeat(64);
+        let members = [
+            HashedContact {
+                email_sha256: Some(hash.clone()),
+                phone_sha256: None,
+            },
+            HashedContact {
+                email_sha256: None,
+                phone_sha256: Some(hash.clone()),
+            },
+        ];
+        assert_eq!(
+            fill_body(7, 2, 2, 12_000, &members).unwrap(),
+            json!({"session":{"session_id":7,"batch_seq":2,"last_batch_flag":true,"estimated_num_total":12_000},
+                   "payload":{"schema":["EMAIL","PHONE"],"data":[[hash,""],["",hash]]}})
+        );
+        assert_eq!(
+            fill_body(7, 1, 2, 12_000, &members[..1]).unwrap()["session"]["last_batch_flag"],
+            false
+        );
+        // What is not a hash never goes: a value itself, or capitals.
+        for bad in ["ada@example.com".to_owned(), "A".repeat(64)] {
+            let member = HashedContact {
+                email_sha256: Some(bad),
+                phone_sha256: None,
+            };
+            assert!(fill_body(1, 1, 1, 1, &[member]).is_err());
+        }
+    }
 
     #[test]
     fn keys_join_their_fields_and_an_hour_is_its_number() {

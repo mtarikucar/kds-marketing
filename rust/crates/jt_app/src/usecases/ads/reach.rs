@@ -35,8 +35,8 @@ use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::ads::{AdCampaign, PlanPlacements};
 use crate::ports::connectors::{
-    AdBreakdown, AdBreakdownRow, AdCampaignWriter, AdObjective, AppliedPlacements, AudienceSpec,
-    PlacementControls, SavedAudience, VideoWatched,
+    AdBreakdown, AdBreakdownRow, AdCampaignWriter, AdObjective, AppliedPlacements, AudienceFill,
+    AudienceSpec, PlacementControls, SavedAudience, VideoWatched,
 };
 use crate::usecases::Deps;
 use crate::usecases::connector::{adapter_public, open_credential, provider_error};
@@ -328,15 +328,19 @@ pub async fn placement_check(
 // ---------------------------------------------------------------------------------------------
 
 /// An ad account of the workspace, usable now.
-struct AdAccount {
-    id: CapabilityId,
-    provider: Provider,
-    writer: std::sync::Arc<dyn AdCampaignWriter>,
-    credential: jt_connector::Credential,
-    public: serde_json::Value,
+pub(super) struct AdAccount {
+    pub(super) id: CapabilityId,
+    pub(super) provider: Provider,
+    pub(super) writer: std::sync::Arc<dyn AdCampaignWriter>,
+    pub(super) credential: jt_connector::Credential,
+    pub(super) public: serde_json::Value,
 }
 
-async fn ad_account(d: &Deps, ctx: &Ctx, id: CapabilityId) -> Result<AdAccount, AppError> {
+pub(super) async fn ad_account(
+    d: &Deps,
+    ctx: &Ctx,
+    id: CapabilityId,
+) -> Result<AdAccount, AppError> {
     let mut r = open_tx(d, ctx, Permission::AdsWork).await?;
     let capability = r
         .capabilities()
@@ -460,7 +464,7 @@ pub struct AudiencesOut {
     pub audiences: Vec<SavedAudience>,
 }
 
-fn no_audiences() -> AppError {
+pub(super) fn no_audiences() -> AppError {
     refuse(
         "no_audiences_on_this_platform",
         "this ad platform's saved audiences are not reached here",
@@ -506,6 +510,11 @@ pub enum AudienceOf {
         /// 1 (the most alike) to 10.
         percent: u8,
     },
+    /// The workspace's own people who said they may be shared with ad platforms
+    /// (`jeeta_inbox_ad_share_record`), and no one else: each goes as a hash of an email or a
+    /// phone. Asked again under the same name, the list is sent anew and whoever withdrew
+    /// leaves it.
+    CustomerList {},
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -522,6 +531,12 @@ pub struct AudienceCreated {
     /// The audience's id at the provider: what a plan's `audience.custom_audiences` takes.
     pub audience_id: String,
     pub name: String,
+    /// A customer list only: the people sent (each said they may be shared), and what the
+    /// platform said of them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub people_sent: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub platform: Option<AudienceFill>,
 }
 
 fn provider_id(value: &str) -> bool {
@@ -573,6 +588,9 @@ pub async fn audience_create(
                 percent,
             }
         }
+        AudienceOf::CustomerList {} => {
+            return super::customer_list::make(d, ctx, i.capability_id, name).await;
+        }
     };
     let a = ad_account(d, ctx, i.capability_id).await?;
     let standing = a
@@ -586,6 +604,8 @@ pub async fn audience_create(
             capability_id: a.id,
             audience_id: same.id,
             name,
+            people_sent: None,
+            platform: None,
         });
     }
     let audience_id = a
@@ -598,6 +618,8 @@ pub async fn audience_create(
         capability_id: a.id,
         audience_id,
         name,
+        people_sent: None,
+        platform: None,
     })
 }
 

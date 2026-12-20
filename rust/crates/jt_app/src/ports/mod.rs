@@ -1984,6 +1984,7 @@ pub trait TenantRepos: Send + Sync {
     fn flow(&mut self) -> &mut dyn crate::ports::flow::FlowRepo;
 
     fn consents(&mut self) -> &mut dyn ConsentRepo;
+    fn ad_shares(&mut self) -> &mut dyn AdShareRepo;
     fn suppressions(&mut self) -> &mut dyn SuppressionRepo;
     fn quotes(&mut self) -> &mut dyn QuoteRepo;
     fn appointments(&mut self) -> &mut dyn AppointmentRepo;

@@ -40,6 +40,25 @@ pub async fn compliance_history_rates_and_financial_rows(uow: Arc<dyn UnitOfWork
         t.consents().pending_sync(10).await.unwrap(),
         vec![withdrawal]
     );
+    // Ad sharing is a history of its own, read by person, and names who has any decision.
+    assert!(t.ad_shares().people(10).await.unwrap().is_empty());
+    let share = AdShare {
+        id: ConsentId::new_v7(),
+        person_id: p.id,
+        granted: true,
+        source: ConsentSource::Customer,
+        at: FIXED_NOW,
+    };
+    t.ad_shares().insert(share.clone()).await.unwrap();
+    let mut taken_back = share.clone();
+    taken_back.id = ConsentId::new_v7();
+    taken_back.granted = false;
+    t.ad_shares().insert(taken_back.clone()).await.unwrap();
+    let shares = t.ad_shares().list(p.id).await.unwrap();
+    assert_eq!(shares.len(), 2);
+    assert!(!shares_with_ads(&shares));
+    assert_eq!(t.ad_shares().people(10).await.unwrap(), vec![p.id]);
+    assert_eq!(t.consents().list(p.id).await.unwrap().len(), 2);
     let suppression = Suppression {
         person_id: p.id,
         channel: Channel::Sms,
@@ -111,6 +130,12 @@ pub async fn compliance_history_rates_and_financial_rows(uow: Arc<dyn UnitOfWork
     t.commit().await.unwrap();
     let mut other = uow.tenant(f.other).await.unwrap();
     assert!(other.consents().list(p.id).await.unwrap().is_empty());
+    assert!(other.ad_shares().list(p.id).await.unwrap().is_empty());
+    assert!(other.ad_shares().people(10).await.unwrap().is_empty());
+    assert_eq!(
+        other.ad_shares().insert(share).await.unwrap_err().code,
+        ErrorCode::NotFound
+    );
     assert!(other.quotes().get(q.id).await.unwrap().is_none());
     assert!(other.appointments().get(a.id).await.unwrap().is_none());
     assert_eq!(

@@ -423,6 +423,9 @@ impl TenantRepos for FailingTenant {
     fn consents(&mut self) -> &mut dyn jt_app::ports::inbox::ConsentRepo {
         self.0.consents()
     }
+    fn ad_shares(&mut self) -> &mut dyn jt_app::ports::compliance::AdShareRepo {
+        self.0.ad_shares()
+    }
     fn suppressions(&mut self) -> &mut dyn jt_app::ports::inbox::SuppressionRepo {
         self.0.suppressions()
     }

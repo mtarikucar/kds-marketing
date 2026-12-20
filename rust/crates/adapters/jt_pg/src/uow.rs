@@ -219,6 +219,9 @@ impl TenantRepos for PgTenantRepos {
     fn consents(&mut self) -> &mut dyn jt_app::ports::inbox::ConsentRepo {
         self
     }
+    fn ad_shares(&mut self) -> &mut dyn jt_app::ports::compliance::AdShareRepo {
+        self
+    }
     fn suppressions(&mut self) -> &mut dyn jt_app::ports::inbox::SuppressionRepo {
         self
     }

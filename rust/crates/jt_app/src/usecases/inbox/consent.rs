@@ -21,6 +21,19 @@ pub struct RecordInput {
 pub struct ListOut {
     pub consents: Vec<Consent>,
     pub suppressions: Vec<Suppression>,
+    /// The person's decisions on being shared with ad platforms, oldest first.
+    pub ad_shares: Vec<AdShare>,
+    /// Whether those decisions leave the person in a customer-list ad audience.
+    pub shared_with_ads: bool,
+}
+/// `inbox.ad_share.record`: a person's decision on being shared with ad platforms.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdShareInput {
+    pub granted: bool,
+    pub source: ConsentSource,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -78,6 +91,47 @@ pub async fn record_consent(
         "person",
         person,
         json!({"person_id":person,"consent_id":row.id,"channel":row.channel,"kind":row.kind}),
+    )
+    .await?;
+    r.commit().await?;
+    Ok(row)
+}
+/// Records whether a person lets the workspace share their contact with an ad platform as an
+/// audience member (`jeeta_ads_audience_create`, `customer_list`). A purpose of its own: a
+/// contact-channel consent neither gives nor takes it. A withdrawal takes the person out of an
+/// audience the next time that audience is made again.
+pub async fn record_ad_share(
+    deps: &Deps,
+    ctx: &Ctx,
+    person: PersonId,
+    input: AdShareInput,
+) -> Result<AdShare, AppError> {
+    ctx.require(Permission::InboxWork)?;
+    if input.at > ctx.now {
+        return Err(AppError::validation(
+            "a decision cannot be future dated",
+            json!({"field":"at"}),
+        ));
+    }
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    r.people().lock_workspace().await?;
+    r.people().set_write_time(ctx.now).await?;
+    active_person(r.as_mut(), person).await?;
+    let row = AdShare {
+        id: ConsentId::from(deps.ids.uuid()),
+        person_id: person,
+        granted: input.granted,
+        source: input.source,
+        at: input.at,
+    };
+    r.ad_shares().insert(row.clone()).await?;
+    record(
+        r.as_mut(),
+        ctx,
+        "inbox.ad_share.recorded",
+        "person",
+        person,
+        json!({"person_id":person,"ad_share_id":row.id,"granted":row.granted}),
     )
     .await?;
     r.commit().await?;
@@ -172,6 +226,8 @@ pub(crate) async fn history(
     let mut out = ListOut {
         consents: vec![],
         suppressions: vec![],
+        ad_shares: vec![],
+        shared_with_ads: false,
     };
     while let Some(id) = pending.pop() {
         if !seen.insert(id) {
@@ -179,6 +235,7 @@ pub(crate) async fn history(
         }
         out.consents.extend(r.consents().list(id).await?);
         out.suppressions.extend(r.suppressions().list(id).await?);
+        out.ad_shares.extend(r.ad_shares().list(id).await?);
         for m in r.merges().list(id).await? {
             if m.status == "applied"
                 && m.target_id == id
@@ -192,5 +249,7 @@ pub(crate) async fn history(
         }
     }
     out.consents.sort_by_key(|c| (c.at, c.id));
+    out.ad_shares.sort_by_key(|c| (c.at, c.id));
+    out.shared_with_ads = shares_with_ads(&out.ad_shares);
     Ok(out)
 }

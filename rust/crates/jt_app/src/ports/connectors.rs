@@ -3068,8 +3068,9 @@ pub enum VideoWatched {
     Percent95,
 }
 
-/// An audience to make at the provider ([`AdCampaignWriter::create_audience`]). Each is made of
-/// what the platform itself knows of its own users; nothing of a person leaves Jeeta.
+/// An audience to make at the provider ([`AdCampaignWriter::create_audience`]). The first two
+/// are made of what the platform itself knows of its own users; a customer list is made empty
+/// and filled ([`AdCampaignWriter::fill_audience`]) with hashes of the people who said so.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AudienceSpec {
     /// The people who watched at least `watched` of any of `videos` (the platform's video ids).
@@ -3083,6 +3084,25 @@ pub enum AudienceSpec {
         country: String,
         percent: u8,
     },
+    /// A list of the workspace's own people, made empty: its members are sent apart.
+    CustomerList,
+}
+
+/// One member of a customer-list audience: SHA-256 (lowercase hex) of the lowercased email and
+/// of the phone's digits with its country code. Never the values themselves.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HashedContact {
+    pub email_sha256: Option<String>,
+    pub phone_sha256: Option<String>,
+}
+
+/// What the provider said of a list it was sent ([`AdCampaignWriter::fill_audience`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudienceFill {
+    /// The members the provider took.
+    pub received: u64,
+    /// The members it could not read.
+    pub invalid: u64,
 }
 
 /// Where an ad account never shows its ads, whatever a campaign asks
@@ -3244,6 +3264,22 @@ pub trait AdCampaignWriter: Send + Sync {
         spec: &AudienceSpec,
     ) -> Result<Option<String>, ConnectorError> {
         let _ = (cred, public, name, spec);
+        Ok(None)
+    }
+    /// Sends customer-list audience `audience_id` its members: added to those it holds, or, with
+    /// `replace`, in their place (who is no longer among `members` leaves it). `session` names
+    /// one sending, the same over its batches. `Ok(None)`, the default, for a platform that
+    /// takes no such list.
+    async fn fill_audience(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        audience_id: &str,
+        session: u64,
+        members: &[HashedContact],
+        replace: bool,
+    ) -> Result<Option<AudienceFill>, ConnectorError> {
+        let _ = (cred, public, audience_id, session, members, replace);
         Ok(None)
     }
     /// Where the ad account never shows its ads. `Ok(None)`, the default, for a platform

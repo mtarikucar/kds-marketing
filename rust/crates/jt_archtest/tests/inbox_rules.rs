@@ -404,7 +404,7 @@ fn inbox_catalog_schemas_match_both_surfaces() {
         .iter()
         .filter(|r| r.id.starts_with("inbox."))
         .collect();
-    assert_eq!(rows.len(), 56);
+    assert_eq!(rows.len(), 57);
     // A story is read for a person in the panel only, and the platforms are the panel's: no
     // tool, no schema of one.
     for row in rows.into_iter().filter(|r| !r.panel_only) {

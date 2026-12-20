@@ -18,6 +18,7 @@
 //! opening, planning, building, watching, stopping and the money are the same everywhere.
 pub mod build;
 pub mod conversions;
+mod customer_list;
 pub mod plan;
 pub mod platform;
 pub mod reach;
@@ -1135,7 +1136,10 @@ pub fn schema(name: &str) -> Value {
                             "source_audience_id":text(128),
                             "country":{"type":"string","pattern":"^[A-Z]{2}$"},
                             "percent":{"type":"integer","minimum":1,"maximum":10}},
-                        "required":["kind","source_audience_id","country","percent"]}]}}),
+                        "required":["kind","source_audience_id","country","percent"]},
+                       {"type":"object","additionalProperties":false,
+                        "properties":{"kind":{"const":"customer_list"}},
+                        "required":["kind"]}]}}),
             vec!["capability_id", "name", "of"],
         ),
         "test_set" => (

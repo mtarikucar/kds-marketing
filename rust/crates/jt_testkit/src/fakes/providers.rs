@@ -531,6 +531,8 @@ pub struct ScriptedConnector {
     breakdown_calls: Mutex<Vec<(String, AdBreakdown, Date, Date)>>,
     saved_audiences: Script<Result<Option<Vec<SavedAudience>>, ConnectorError>>,
     created_audiences: Mutex<Vec<(String, AudienceSpec)>>,
+    #[allow(clippy::type_complexity)]
+    filled_audiences: Mutex<Vec<(String, Vec<jt_app::ports::connectors::HashedContact>, bool)>>,
     placement_controls: Mutex<Option<PlacementControls>>,
     applied_placements: Script<Result<Option<AppliedPlacements>, ConnectorError>>,
     preview: Script<Result<String, ConnectorError>>,
@@ -740,6 +742,7 @@ impl ScriptedConnector {
             breakdown_calls: Mutex::default(),
             saved_audiences: Script::default(),
             created_audiences: Mutex::default(),
+            filled_audiences: Mutex::default(),
             placement_controls: Mutex::default(),
             applied_placements: Script::default(),
             preview: Script::default(),
@@ -1013,6 +1016,13 @@ impl ScriptedConnector {
     /// The `(name, spec)` of every audience [`AdCampaignWriter::create_audience`] made.
     pub fn created_audiences(&self) -> Vec<(String, AudienceSpec)> {
         lock(&self.created_audiences).clone()
+    }
+
+    /// The `(audience id, members, replace)` of every [`AdCampaignWriter::fill_audience`].
+    pub fn filled_audiences(
+        &self,
+    ) -> Vec<(String, Vec<jt_app::ports::connectors::HashedContact>, bool)> {
+        lock(&self.filled_audiences).clone()
     }
 
     /// Gives the ad account placement controls (it has none until then).
@@ -3086,6 +3096,21 @@ impl AdCampaignWriter for ScriptedConnector {
         let mut made = lock(&self.created_audiences);
         made.push((name.to_owned(), spec.clone()));
         Ok(Some(format!("audience-{}", made.len())))
+    }
+    async fn fill_audience(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+        audience_id: &str,
+        _session: u64,
+        members: &[jt_app::ports::connectors::HashedContact],
+        replace: bool,
+    ) -> Result<Option<jt_app::ports::connectors::AudienceFill>, ConnectorError> {
+        lock(&self.filled_audiences).push((audience_id.to_owned(), members.to_vec(), replace));
+        Ok(Some(jt_app::ports::connectors::AudienceFill {
+            received: members.len() as u64,
+            invalid: 0,
+        }))
     }
     async fn placement_controls(
         &self,

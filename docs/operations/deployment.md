@@ -483,6 +483,27 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: ad sharing 0081 (going back to the release before it)
+
+`0081_ad_sharing` adds one table, `ad_shares`: a person's decisions on being shared with ad
+platforms as a member of a customer-list audience (a yes or a withdrawal, the latest stands). It
+moves no row. The release before refuses a database holding 0081 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0080's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0081_ad_sharing.down.sql
+delete from _sqlx_migrations where version = 81;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 80 applied.
+
+What is lost: the ad-sharing decisions. An audience already made at an ad platform stays there
+with the people sent to it; remove it at the platform if those decisions must no longer hold.
+
 ### Release note: past results 0080 (going back to the release before it)
 
 `0080_results` adds one table, `results_settings`: what a workspace measures its sources by (its

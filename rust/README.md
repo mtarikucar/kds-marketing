@@ -1454,7 +1454,7 @@ kendisi kurar: önce duraklatılmış, bütçe sağlayıcının kendi toplam bü
 | `ads.breakdown` (yalnızca MCP, `jeeta_ads_breakdown`) | `ads.work` | `{campaign_id, by, since?, until?}`: kurulmuş kampanyanın sayıları tek kırılımla (saat, yerleşim, yaş, cinsiyet, yaş+cinsiyet, ülke, cihaz): harcama, gösterim, tıklama, sonuç, sonuç başı maliyet, harcama payı. Sağlayıcıdan o an okunur, saklanmaz |
 | `ads.placement_check` (yalnızca MCP, `jeeta_ads_placement_check`) | `ads.work` | `{campaign_id}`: planın istediği yerleşimler ile sağlayıcının reklam setinde uyguladığı yerleşimler; `kept`, `dropped`, `added` |
 | `ads.placement_controls_get` / `ads.placement_controls_set` (yalnızca MCP) | `ads.work` | `{capability_id}` / `{capability_id, excluded}`: reklam hesabının hiçbir kampanyada göstermediği yerler (hesap düzeyi yerleşim kontrolü); yalnızca daraltır |
-| `ads.audiences_list` / `ads.audience_create` (yalnızca MCP) | `ads.work` | Reklam hesabının kayıtlı kitleleri; video izleyenlerden ya da başka bir kitleye benzeyenlerden yeni kitle. Platformun kendi kullanıcı bilgisiyle kurulur, Jeeta'dan kişi verisi çıkmaz |
+| `ads.audiences_list` / `ads.audience_create` (yalnızca MCP) | `ads.work` | Reklam hesabının kayıtlı kitleleri; video izleyenlerden ya da başka bir kitleye benzeyenlerden yeni kitle. Bu ikisi platformun kendi kullanıcı bilgisiyle kurulur. Üçüncü tür `customer_list`: yalnızca "reklam platformuyla paylaşım" izni geçerli olan kişiler (`jeeta_inbox_ad_share_record`), e-posta ve telefonun SHA-256 özetiyle gider; aynı adla yeniden istenince liste baştan gönderilir, izni geri çeken kitleden çıkar |
 | `ads.test_set` / `ads.test_read` / `ads.test_close` (yalnızca MCP) | `ads.work` | Bir kampanyanın kendi reklamları arasındaki test: soru, değişen tek şey, ölçü (`results`, `cost_per_result`, `click_rate`) ve her reklamın ulaşması gereken örneklem. Kazanan ancak her reklam örnekleme ulaşınca ve ölçünün öne koyduğu reklam için yazılır (`small_sample`, `tie`, `not_the_leader`); kazanansız bitirmek her zaman olur. Sağlayıcıda hiçbir şey değişmez |
 
 **Durum**, ilk tutan kural: bitti → `ended`; reddedildi → `declined`; onaylanmamış öneri: yedi günü
@@ -2891,6 +2891,7 @@ every reply fence holds. MCP only, no panel form yet.
 | `inbox.comment_rules.list` | `jeeta_inbox_comment_rules_list` | READ / `inbox.work`: the rules, each with its funnel over the last 7 days (matched, private_sent, waiting) |
 | `inbox.comment_rules.set` | `jeeta_inbox_comment_rules_set` | WRITE / `inbox.manage`: replaces the whole list (50 at most) |
 | `inbox.comment_rules.due` | `jeeta_inbox_comment_rules_due` | READ / `inbox.work`: comments owed a rule's private reply, window still open |
+| `inbox.ad_share.record` | `jeeta_inbox_ad_share_record` | WRITE / `inbox.work`: a person's yes or withdrawal on being shared with ad platforms; only a standing yes puts them in a customer-list audience (`jeeta_ads_audience_create`, `customer_list`) |
 
 ## M2b panel and architecture completion
 
