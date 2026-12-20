@@ -103,6 +103,10 @@ const EXEMPT_INBOX: &[&str] = &[
     "inbox.public.mark_handled",
     "inbox.public.approve",
     "inbox.public.discard",
+    // Comment rules answer a comment its author wrote: a reply, never outreach.
+    "inbox.comment_rules.list",
+    "inbox.comment_rules.set",
+    "inbox.comment_rules.due",
 ];
 
 /// Single use cases that may be exempt outside those prefixes. Of the ledger, only reading it is.
@@ -444,7 +448,7 @@ fn the_inbox_answers_customers_without_a_strategy_but_outreach_stays_gated() {
         .iter()
         .filter(|uc| uc.id.starts_with("inbox."))
         .collect();
-    assert_eq!(rows.len(), 53);
+    assert_eq!(rows.len(), 56);
     for row in rows {
         // Exempt exactly when listed; a row nobody listed is gated.
         assert_eq!(

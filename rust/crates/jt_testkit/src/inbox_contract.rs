@@ -2801,6 +2801,32 @@ pub async fn public_items_contract(uow: Arc<dyn UnitOfWork>) {
             .unwrap(),
         vec![due_soon.clone()]
     );
+    // The items made since a time, newest first.
+    let recent = t
+        .public_items()
+        .since(FIXED_NOW - Duration::days(30), 10)
+        .await
+        .unwrap();
+    assert!(recent.len() >= 3);
+    assert!(
+        recent
+            .windows(2)
+            .all(|w| w[0].created_at >= w[1].created_at)
+    );
+    assert_eq!(
+        t.public_items()
+            .since(FIXED_NOW - Duration::days(30), 1)
+            .await
+            .unwrap(),
+        recent[..1].to_vec()
+    );
+    assert!(
+        t.public_items()
+            .since(FIXED_NOW + Duration::days(30), 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     drop(t);
     // An answer in the platform's review can never expire: it is not due (bug class "recovery
     // sweep window blindness": a take-N sweep must not fill up with what it cannot change).

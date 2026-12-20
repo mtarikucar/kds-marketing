@@ -68,6 +68,13 @@ pub trait PublicItemRepo: Send + Sync {
         before: OffsetDateTime,
         limit: u32,
     ) -> Result<Vec<PublicItem>, AppError>;
+    /// The workspace's items made at or after `after`, newest first (then id), at most `limit`
+    /// (clamped to `1..=MAX_INBOX_PAGE`).
+    async fn since(
+        &mut self,
+        after: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<PublicItem>, AppError>;
     /// A capability's items whose answer is awaiting, rejected or pending, the least recently
     /// reconciled first (`checked_at` nulls first, then id), at most `limit` (clamped to
     /// `1..=MAX_INBOX_PAGE`). After [`PublicItemRepo::mark_checked`] the next call starts with

@@ -204,6 +204,23 @@ impl PublicItemRepo for PgTenantRepos {
             PublicItem
         )
     }
+    async fn since(
+        &mut self,
+        after: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<PublicItem>, AppError> {
+        many!(
+            sqlx::query_scalar(
+                "select to_jsonb(i) from public_items i where workspace_id=$1 \
+                 and created_at>=$2 order by created_at desc,id limit $3"
+            )
+            .bind(self.workspace_id().as_uuid())
+            .bind(after)
+            .bind(page(limit)),
+            self,
+            PublicItem
+        )
+    }
     async fn to_reconcile(
         &mut self,
         capability: CapabilityId,
