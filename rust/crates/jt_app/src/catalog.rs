@@ -334,6 +334,12 @@ pub static CATALOG: &[UseCase] = &[
     panel_only("ads.campaign_resume", GateMode::Gated, ("POST", "/api/ads/campaigns/{campaign_id}/resume"), Spend),
     panel_only("ads.campaign_end", Exempt, ("POST", "/api/ads/campaigns/{campaign_id}/end"), Write),
     twin("ads.ad_preview", Exempt, "jeeta_ads_ad_preview", ("GET", "/api/ads/campaigns/{campaign_id}/ads/{index}/preview"), Read),
+    mcp_only("ads.breakdown", Exempt, "jeeta_ads_breakdown", Read),
+    mcp_only("ads.placement_check", Exempt, "jeeta_ads_placement_check", Read),
+    mcp_only("ads.placement_controls_get", Exempt, "jeeta_ads_placement_controls_get", Read),
+    mcp_only("ads.placement_controls_set", Exempt, "jeeta_ads_placement_controls_set", Write),
+    mcp_only("ads.audiences_list", Exempt, "jeeta_ads_audiences_list", Read),
+    mcp_only("ads.audience_create", Exempt, "jeeta_ads_audience_create", Write),
     twin("studio.project_list", Exempt, "jeeta_studio_project_list", ("GET", "/api/studio/projects"), Read),
     twin("studio.project_create", Exempt, "jeeta_studio_project_create", ("POST", "/api/studio/projects"), Write),
     twin("studio.project_get", Exempt, "jeeta_studio_project_get", ("GET", "/api/studio/projects/{project_id}"), Read),
@@ -691,6 +697,11 @@ pub static CATALOG: &[UseCase] = &[
     twin("ideas.propose", Exempt, "jeeta_ideas_propose", ("POST", "/api/ideas"), Write),
     twin("ideas.decide", Exempt, "jeeta_ideas_decide", ("POST", "/api/ideas/{idea_id}/decide"), Write),
     twin("ideas.start", Exempt, "jeeta_ideas_start", ("POST", "/api/ideas/{idea_id}/start"), Write),
+    // An idea's hook: scored before anything is made, read back with what came of it, and the
+    // workspace's lowest score before production. An agent's work; the panel has no form yet.
+    mcp_only("ideas.hook_score", Exempt, "jeeta_ideas_hook_score", Write),
+    mcp_only("ideas.hooks", Exempt, "jeeta_ideas_hooks", Read),
+    mcp_only("ideas.hook_rule_set", Exempt, "jeeta_ideas_hook_rule_set", Write),
     // The past-results module (`usecases::results`): sources side by side by what they brought,
     // measured by the workspace's goal, and what was learned. No approved strategy is needed.
     twin("results.goal_get", Exempt, "jeeta_results_goal_get", ("GET", "/api/results/goal"), Read),

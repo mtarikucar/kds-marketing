@@ -282,6 +282,7 @@ fn update<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
                                 url: l.url,
                             })
                             .collect(),
+                        rules: Default::default(),
                     },
                     revision: a.revision,
                 },

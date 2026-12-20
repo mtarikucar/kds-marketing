@@ -80,6 +80,42 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             ad_preview,
             "How the provider shows one ad of a built campaign in a placement (facebook_feed, instagram_feed, instagram_story, instagram_reels, facebook_story, facebook_reels, instagram_explore, facebook_marketplace, messenger_inbox, audience_network): the provider's own short-lived preview frame as html. Meta only: a campaign on another platform has none (no_preview_on_this_platform). [risk: READ]"
         ),
+        tool!(
+            "ads.breakdown",
+            "breakdown",
+            breakdown,
+            "A built ad campaign's numbers cut one way, read from the provider now: by hour (the hour of the day on the ad account's clock, 0 to 23), placement (platform:position), age, gender, age_gender, country or device, over since..until (the campaign's start to today when left out; at most 90 days). Each row: key, spend_minor, impressions, clicks, results (what the campaign is for, counted as in the daily numbers), cost_per_result_minor and spend_share_bp (this share of the whole spend, hundredths of a percent); a number the provider does not give is null, never zero. Use it before the next plan: name the hours (hours), the placements and the people that brought results at the lowest cost, and say in the plan which rows you relied on; a row with few results proves nothing. A campaign not at the provider yet is CONFLICT not_built; a platform without this cut CONFLICT no_breakdown_on_this_platform. Nothing is stored. [risk: READ]"
+        ),
+        tool!(
+            "ads.placement_check",
+            "placement_check",
+            placement_check,
+            "Where a built campaign's plan asked its ads to be shown (asked) against where the provider says the ad set is shown now (applied), each {automatic, platforms, positions as platform:position}. kept is false when the provider dropped something the plan named (dropped) or shows the ads somewhere the plan did not name (added): a platform may widen named placements by itself for some campaign goals. When kept is false, tell the owner, and keep unwanted places out for the whole account with jeeta_ads_placement_controls_set where the platform offers them. CONFLICT not_built, no_placements_on_this_platform. [risk: READ]"
+        ),
+        tool!(
+            "ads.placement_controls_get",
+            "placement_controls_get",
+            placement_controls_get,
+            "The places an ad account never shows its ads, whatever a campaign asks: excluded, of options (every place the platform lets an account rule out). capability_id is the ad account. A platform without such a control is CONFLICT no_placement_controls_on_this_platform. [risk: READ]"
+        ),
+        tool!(
+            "ads.placement_controls_set",
+            "placement_controls_set",
+            placement_controls_set,
+            "Set the places an ad account never shows its ads: excluded is the whole list (it replaces the one that stands; empty rules nothing out), each one of the options jeeta_ads_placement_controls_get names. It holds for every campaign of the account, running ones included, and only ever narrows where the budget can go. Returns what stands at the provider after. Say why to the owner when you change it. [risk: WRITE]"
+        ),
+        tool!(
+            "ads.audiences_list",
+            "audiences_list",
+            audiences_list,
+            "An ad account's saved audiences at the provider: id, name, kind (custom, lookalike, engagement, website, app), people_min and people_max (about how many people, as the provider states it), usable (whether an ad set can use it now: a new or small one cannot yet) and state (the provider's own words). A plan aims at one, or keeps one out, by its id (audience.custom_audiences, audience.excluded_custom_audiences). CONFLICT no_audiences_on_this_platform. [risk: READ]"
+        ),
+        tool!(
+            "ads.audience_create",
+            "audience_create",
+            audience_create,
+            "Make a saved audience on an ad account, of what the platform itself knows of its users (no person's data leaves Jeeta). of.kind video_viewers: the people who watched at least watched (seconds3, seconds10, seconds15, percent25, percent50, percent75, percent95) of any of videos (the platform's video ids, 1 to 50; the provider says which of the account's videos it takes). of.kind lookalike: the percent (1 the most alike, to 10) of country's people (two capital letters) most like those of source_audience_id (an id of jeeta_ads_audiences_list; the provider needs at least 100 people in it). Returns audience_id; an audience of the same name that already stands is answered with, not made twice. It costs nothing and is not usable at once: read usable with jeeta_ads_audiences_list before a plan names it. Never make an audience from a list of people gathered elsewhere. [risk: WRITE]"
+        ),
     ]
 }
 fn campaigns_list<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
@@ -108,4 +144,22 @@ fn campaign_pause<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 }
 fn ad_preview<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&ads::ad_preview(d, c, args(v)?).await?) })
+}
+fn breakdown<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&ads::breakdown(d, c, args(v)?).await?) })
+}
+fn placement_check<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&ads::placement_check(d, c, args(v)?).await?) })
+}
+fn placement_controls_get<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&ads::placement_controls_get(d, c, args(v)?).await?) })
+}
+fn placement_controls_set<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&ads::placement_controls_set(d, c, args(v)?).await?) })
+}
+fn audiences_list<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&ads::audiences_list(d, c, args(v)?).await?) })
+}
+fn audience_create<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&ads::audience_create(d, c, args(v)?).await?) })
 }

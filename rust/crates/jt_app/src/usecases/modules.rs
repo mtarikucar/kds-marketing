@@ -102,6 +102,10 @@ pub struct ModuleConfig {
     /// book. Links only; whoever works the module opens them itself.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<DocLink>,
+    /// The module's own numbered rules, by key (the ideas module's `min_hook_score`, …): each is
+    /// written by its module's own tool; a module update keeps them as they are.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rules: BTreeMap<String, i64>,
 }
 /// A module's goal: what it must achieve, the measure it is judged by and the value aimed at.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1076,6 +1080,7 @@ pub async fn update_keeping(
     }
     validate_config(repos.as_mut(), &judged).await?;
     config.seat = m.config.seat.clone();
+    config.rules = m.config.rules.clone();
     if m.config == config {
         return Ok(out(r, &caps));
     }
