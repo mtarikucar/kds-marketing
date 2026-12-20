@@ -122,7 +122,11 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "flow.module_context",
             description: "Read everything attached to module module_id on the map, before \
                           working it: {module {id, name, description (its job), brief (the \
-                          person's words for whoever works it)}, sources [{capability_id, \
+                          person's words for whoever works it), goal {text, measure, target} \
+                          (what it must achieve here and the number it is judged by), owner \
+                          {user_id, name} (the member who answers for its work, yours \
+                          included), links [{title, url}] (documents that say how the job is \
+                          done here); the last three only when the person set them}, sources [{capability_id, \
                           name, kind_key, key_detail, reach (connector: Jeeta reaches it; \
                           agent: you hold it yourself), status, description (what the person \
                           wrote: what it is for and how to use it), attached_by (person: \

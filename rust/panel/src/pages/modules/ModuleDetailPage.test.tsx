@@ -146,3 +146,43 @@ describe('portable blueprint boundary', () => {
     expect(parseBlueprint({ ...portable, id: '../inbox' })).toBeNull();
   });
 });
+
+describe('what a module is for, who answers for it and its documents', () => {
+  const team = [{ membership_id: 'm1', user_id: 'u-ayse', email: 'ayse@example.test', display_name: 'Ayşe Kaya', role_key: 'owner', role_name: 'Sahip', status: 'active', created_at: '2026-01-01T00:00:00Z' }];
+  const seat = { module: { id: 'field-research', name: 'Saha araştırması', description: '', brief: '' }, sources: [], inputs: [], outputs: [], holders: [], tools: [], work: [] };
+  const filled: WorkspaceModule = { ...module, config: { ...module.config, goal: { text: 'Müşteriye hızlı dön', measure: 'İlk yanıt süresi', target: '15 dk' }, owner: 'u-ayse', links: [{ title: 'Yanıt kılavuzu', url: 'https://example.test/kilavuz' }] } };
+
+  it('shows the goal, the responsible person and the documents on the module screen', async () => {
+    mockFetch(answers({ 'GET /api/workspace/modules': registry([filled]), 'GET /api/team': team, 'GET /api/flow/modules/field-research/seat': seat }));
+    renderAt('/modules/field-research');
+    const identity = await screen.findByRole('region', { name: 'Hedef, sorumlu ve belgeler' });
+    expect(within(identity).getByText('Müşteriye hızlı dön')).toBeInTheDocument();
+    expect(within(identity).getByText('İlk yanıt süresi')).toBeInTheDocument();
+    expect(within(identity).getByText('15 dk')).toBeInTheDocument();
+    expect(await within(identity).findByText('Ayşe Kaya')).toBeInTheDocument();
+    expect(within(identity).getByRole('link', { name: 'Yanıt kılavuzu' })).toHaveAttribute('href', 'https://example.test/kilavuz');
+  });
+
+  it('saves a goal, a responsible person and a document from the settings', async () => {
+    const calls = mockFetch(answers({ 'GET /api/team': team, 'GET /api/flow/modules/field-research/seat': seat, 'PATCH /api/workspace/modules/field-research': registry([filled]) }));
+    renderAt('/modules/field-research');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Ajanlar ve yetenekler' }));
+    await user.type(screen.getByLabelText('Bu modül neyi başarmalı?'), 'Müşteriye hızlı dön');
+    await user.type(screen.getByLabelText('Ölçü'), 'İlk yanıt süresi');
+    await user.type(screen.getByLabelText('Hedef değer'), '15 dk');
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Ayşe Kaya' })).toBeInTheDocument());
+    await user.selectOptions(screen.getByLabelText('Sorumlu'), 'u-ayse');
+    await user.click(screen.getByRole('button', { name: 'Belge ekle' }));
+    await user.type(screen.getByLabelText('Belge adı'), 'Yanıt kılavuzu');
+    // A document without a web address is not sent.
+    expect(screen.getByRole('alert')).toHaveTextContent('http');
+    expect(screen.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    await user.type(screen.getByLabelText('Bağlantı'), 'https://example.test/kilavuz');
+    await user.click(screen.getByRole('button', { name: 'Kaydet' }));
+    await waitFor(() => expect(calls.some(c => c.method === 'PATCH')).toBe(true));
+    const sent = calls.find(c => c.method === 'PATCH')!.body as { config: WorkspaceModule['config']; revision: number };
+    expect(sent.revision).toBe(4);
+    expect(sent.config).toMatchObject({ brief: 'Saha verilerini incele.', goal: { text: 'Müşteriye hızlı dön', measure: 'İlk yanıt süresi', target: '15 dk' }, owner: 'u-ayse', links: [{ title: 'Yanıt kılavuzu', url: 'https://example.test/kilavuz' }] });
+  });
+});

@@ -6,7 +6,7 @@ use jt_app::{
     usecases::{Deps, modules},
 };
 use jt_capability::CapabilityId;
-use jt_tenancy::{AgentConnectionId, Permission};
+use jt_tenancy::{AgentConnectionId, Permission, UserId};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -15,7 +15,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
     vec![
         ToolDef {
             use_case: "modules.list",
-            description: "List workspace blueprints, briefs, assigned agents and capability bindings. Assignments do not grant permissions. [risk: READ]",
+            description: "List workspace blueprints, briefs, assigned agents and capability bindings, and each module's goal (text, measure, target: the person's words), owner (the user_id of the member who answers for its work; names in jeeta_team_list) and links (documents that say how the job is done here). Assignments do not grant permissions. [risk: READ]",
             permissions: &[Permission::WorkspaceRead],
             schema: schema_for::<NoArgs>,
             run: list,
@@ -29,7 +29,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "modules.update",
-            description: "Update a module brief and existing agent/capability bindings at its revision. Does not grant permissions. [risk: WRITE]",
+            description: "Update a module brief and existing agent/capability bindings at its revision. Optionally also its goal ({text, measure, target}: what it must achieve here, the number it is judged by, the value aimed at; all empty clears it), owner_user_id (an active member who answers for the module's work, from jeeta_team_list; an empty string clears it) and links (at most 20 documents {title, url}, the whole list; an empty list clears it). Leave any of the three out to keep it as it is. Does not grant permissions. [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<UpdateArgs>,
             run: update,
@@ -165,6 +165,39 @@ struct ConfigArgs {
     brief: String,
     agent_ids: Vec<Uuid>,
     capability_ids: Vec<Uuid>,
+    /// What the module must achieve here and the number it is judged by. Left out: kept.
+    #[serde(default)]
+    goal: Option<GoalArgs>,
+    /// The member who answers for the module's work (a user_id of jeeta_team_list); an empty
+    /// string names nobody. Left out: kept.
+    #[serde(default)]
+    owner_user_id: Option<String>,
+    /// The documents that say how the job is done here, the whole list. Left out: kept.
+    #[serde(default)]
+    links: Option<Vec<LinkArgs>>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+struct GoalArgs {
+    /// What the module must achieve, one sentence, at most 300 characters.
+    #[serde(default)]
+    text: String,
+    /// The number it is judged by, at most 120 characters.
+    #[serde(default)]
+    measure: String,
+    /// The value aimed at, at most 60 characters.
+    #[serde(default)]
+    target: String,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+struct LinkArgs {
+    /// At most 120 characters.
+    title: String,
+    /// An http or https address.
+    url: String,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -198,8 +231,22 @@ fn install<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 fn update<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let a: UpdateArgs = args(v)?;
+        let keep = modules::Keep {
+            goal: a.config.goal.is_none(),
+            owner: a.config.owner_user_id.is_none(),
+            links: a.config.links.is_none(),
+        };
+        let owner = match a.config.owner_user_id.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(id) => Some(UserId(Uuid::parse_str(id).map_err(|_| {
+                jt_app::error::AppError::validation(
+                    "owner_user_id is a member's user_id",
+                    serde_json::json!({"field":"owner_user_id"}),
+                )
+            })?)),
+        };
         to_json(
-            &modules::update(
+            &modules::update_keeping(
                 d,
                 c,
                 &a.module_id,
@@ -219,10 +266,27 @@ fn update<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
                             .map(CapabilityId)
                             .collect(),
                         seat: Vec::new(),
+                        goal: a.config.goal.map(|g| modules::Goal {
+                            text: g.text,
+                            measure: g.measure,
+                            target: g.target,
+                        }),
+                        owner,
+                        links: a
+                            .config
+                            .links
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|l| modules::DocLink {
+                                title: l.title,
+                                url: l.url,
+                            })
+                            .collect(),
                         rules: Default::default(),
                     },
                     revision: a.revision,
                 },
+                keep,
             )
             .await?,
         )
