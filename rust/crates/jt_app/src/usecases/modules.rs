@@ -7,7 +7,7 @@ use crate::{
     ports::{ApiKeyStatus, TenantRepos},
 };
 use jt_capability::{CapabilityId, StoredStatus, missing_requirements};
-use jt_tenancy::{AgentConnectionId, MembershipStatus, Permission};
+use jt_tenancy::{AgentConnectionId, MembershipStatus, Permission, UserId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -89,10 +89,62 @@ pub struct ModuleConfig {
     /// update keeps it as it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seat: Vec<String>,
+    /// What the module is there to achieve in this workspace and the number it is judged by
+    /// (owner 2026-12-20). The person's own words: Jeeta shows them and hands them to whoever
+    /// works the module; it does not compute the number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<Goal>,
+    /// The member who answers for the module's work, the agents' included (owner 2026-12-20).
+    /// Naming one grants nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<UserId>,
+    /// The documents that say how this job is done here: a guide, a contract template, a brand
+    /// book. Links only; whoever works the module opens them itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<DocLink>,
     /// The module's own numbered rules, by key (the ideas module's `min_hook_score`, …): each is
     /// written by its module's own tool; a module update keeps them as they are.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub rules: BTreeMap<String, i64>,
+}
+/// A module's goal: what it must achieve, the measure it is judged by and the value aimed at.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Goal {
+    /// What the module must achieve, in a sentence.
+    #[serde(default)]
+    pub text: String,
+    /// The number it is judged by ("ilk yanıt süresi").
+    #[serde(default)]
+    pub measure: String,
+    /// The value aimed at ("15 dk").
+    #[serde(default)]
+    pub target: String,
+}
+impl Goal {
+    fn is_empty(&self) -> bool {
+        [&self.text, &self.measure, &self.target]
+            .iter()
+            .all(|v| v.trim().is_empty())
+    }
+}
+/// A document linked to a module.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DocLink {
+    pub title: String,
+    pub url: String,
+}
+/// At most this many documents on one module.
+pub const MAX_LINKS: usize = 20;
+/// Which of the newer parts of a configuration an update leaves as they are: a caller that
+/// writes only the brief and the bindings (an agent with an older picture of the tool) must not
+/// wipe the goal, the owner or the documents a person set.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Keep {
+    pub goal: bool,
+    pub owner: bool,
+    pub links: bool,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -195,7 +247,15 @@ pub fn catalog() -> Vec<Blueprint> {
             "Yorum yanıtlayıcı",
             "Paylaşımlara gelen yorumları ve mesajları yanıtlar; satışa dönen görüşmeyi gelen kutusunda sürdürür.",
             vec![],
-            vec!["Yorumu ya da mesajı oku", "Yanıtla", "Satışa dönen görüşmeyi gelen kutusuna taşı"],
+            // The worker's guide: which tool does each step (owner 2026-12-20, every module's
+            // steps name their tools).
+            vec![
+                "Bekleyeni al: jeeta_agent_seat bu modülün işini verir: yanıt bekleyen yorumlar ve mesajlar, onay bekleyen yanıtlar.",
+                "Yorumu ya da mesajı oku: jeeta_inbox_context ile konuşmayı, kişiyi ve bilgi bankasını oku.",
+                "Yanıtla: jeeta_inbox_reply ile yanıtla; tutulan yanıtı kişi onaylar, vazgeçtiğin taslağı jeeta_inbox_public_discard ile kaldır.",
+                "Yanıt gerekmeyeni kapat: jeeta_inbox_public_mark_handled ile işaretle (yanıt gerekmez, spam, yinelenen, başka yerde yanıtlandı); uygunsuz yorumu jeeta_inbox_public_hide ile gizle. Silmek kişinindir.",
+                "Satışa dönen görüşme gelen kutusunda sürer: orada Gelen kutusu modülünün adımları geçerlidir.",
+            ],
         ),
         (
             // The knowledge base (design 2026-11-19 §4.12); the id stays `strategy`.
@@ -204,9 +264,10 @@ pub fn catalog() -> Vec<Blueprint> {
             "Ajanların işletmen hakkında bildiği her şey.",
             vec![],
             vec![
-                "Bilgiyi yaz",
-                "Ajanlar okur ve uygular",
-                "Önerileri değerlendir",
+                "Bilgiyi oku: kişi kartları, kuralları ve hedefleri Bilgi bankası ekranında yazar; her çalışmanın başında jeeta_strategy_knowledge_get ile oku ve uygula.",
+                "Notu işle: kişinin ajanlara yazdığı notu jeeta_strategy_note_claim ile al, istediğini jeeta_strategy_note_file ile karta, kurala ya da hedefe yaz; yapamıyorsan jeeta_strategy_note_release ile bırak.",
+                "Çerçeveyi güncelle: kartlar değişince kitleyi, konuları ve aday ölçütünü yeniden çıkar, jeeta_strategy_frame_apply ile uygula.",
+                "Öğrendiğini öner: kişinin söylemediği ama işte öğrendiğini jeeta_strategy_proposal_create ile öner; kişi eklemeden hiçbir şey değişmez.",
             ],
         ),
         (
@@ -324,7 +385,13 @@ pub fn catalog() -> Vec<Blueprint> {
             "Aramalar",
             "Görüşme senaryoları ve arama takibi.",
             vec!["telephony"],
-            vec!["Senaryoyu hazırla", "Görüşmeyi yürüt", "Sonucu kaydet"],
+            vec![
+                "Kuralı oku: jeeta_calls_policy_get işletmenin arama kuralını verir (karşılama, sesli mesaj metni, asistanın kendini tanıtan cümlesi, süre sınırları).",
+                "Senaryoyu hazırla: bilgi bankasını jeeta_strategy_knowledge_get ile oku, aramanın amacını seç (ticari, hizmet ya da geri arama) ve ne söyleyeceğini yaz.",
+                "Ara: jeeta_calls_place ile ara; izin ya da ilişki yoksa reddedilir, zorlama, nedeni söyle.",
+                "Görüşmeyi yürüt: jeeta_calls_listen ile dinle, jeeta_calls_say ile konuş, gerekirse jeeta_calls_transfer ile temsilciye aktar.",
+                "Sonucu kaydet: jeeta_calls_end ile sonucu, özeti ve takip görevini yaz; geçmişi jeeta_calls_list ve jeeta_calls_get ile oku.",
+            ],
         ),
         (
             // The agent's working guide (`usecases::design`): it builds and measures with a CAD
@@ -409,8 +476,9 @@ fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
         SOCIAL => (&[CONTENT_PACKAGE], &[POST, RESULT, ENGAGEMENT]),
         // Advertising: the posts, what they drew and what they did (the campaign claim carries
         // the recent ones, the most engaging first) into campaigns whose results and form leads
-        // come back. A campaign spends only once a person approves it.
-        ADS => (&[POST, ENGAGEMENT, RESULT], &[RESULT, LEAD]),
+        // come back. A campaign spends only once a person approves it. The inbox's won sales
+        // come in too: one whose customer wrote from an ad is reported back to the platform.
+        ADS => (&[POST, ENGAGEMENT, RESULT, SALE], &[RESULT, LEAD]),
         // The library: files filed under their olays, and the captures the ideas ask for.
         MATERIALS => (&[IDEA], &[MATERIAL, OLAY]),
         "prospects" => (&[KNOWLEDGE], &[LEAD]),
@@ -841,6 +909,18 @@ async fn resume_or_pause(deps: &Deps, ctx: &Ctx, id: &str) {
         let _ = super::ads::watch::watch_all(deps, ctx.workspace_id, ctx.now).await;
     }
 }
+/// An address a browser opens: http or https, a host, no spaces or control characters.
+fn link_ok(url: &str) -> bool {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"));
+    url.chars().count() <= 2000
+        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+        && rest.is_some_and(|r| {
+            let host = r.split(['/', '?', '#']).next().unwrap_or("");
+            !host.is_empty() && !host.contains('@')
+        })
+}
 async fn validate_config(repos: &mut dyn TenantRepos, c: &ModuleConfig) -> Result<(), AppError> {
     if !valid_text(&c.brief, 8000, false) || c.agent_ids.len() > 50 || c.capability_ids.len() > 100
     {
@@ -858,6 +938,51 @@ async fn validate_config(repos: &mut dyn TenantRepos, c: &ModuleConfig) -> Resul
             != c.capability_ids.len()
     {
         return Err(invalid("config", "duplicate bindings"));
+    }
+    if let Some(g) = &c.goal
+        && (!valid_text(&g.text, 300, false)
+            || !valid_text(&g.measure, 120, false)
+            || !valid_text(&g.target, 60, false)
+            || [&g.text, &g.measure, &g.target]
+                .iter()
+                .any(|v| v.contains('\n')))
+    {
+        return Err(invalid("goal", "goal text exceeds its bounds"));
+    }
+    if c.links.len() > MAX_LINKS {
+        return Err(invalid("links", "too many documents"));
+    }
+    for l in &c.links {
+        if !valid_text(&l.title, 120, true) || l.title.contains('\n') {
+            return Err(invalid(
+                "links",
+                "a document needs a title of at most 120 characters",
+            ));
+        }
+        if !link_ok(&l.url) {
+            return Err(invalid("links", "a document link is an http(s) address"));
+        }
+    }
+    if c.links
+        .iter()
+        .map(|l| &l.url)
+        .collect::<BTreeSet<_>>()
+        .len()
+        != c.links.len()
+    {
+        return Err(invalid("links", "a document is linked twice"));
+    }
+    if let Some(user) = c.owner
+        && repos
+            .memberships()
+            .find_by_user(user)
+            .await?
+            .is_none_or(|m| m.status != MembershipStatus::Active)
+    {
+        return Err(invalid(
+            "owner",
+            "the responsible person is an active member",
+        ));
     }
     let keys = repos.api_keys().list().await?;
     for id in &c.agent_ids {
@@ -902,6 +1027,16 @@ pub async fn update(
     id: &str,
     input: UpdateInput,
 ) -> Result<ModulesOut, AppError> {
+    update_keeping(deps, ctx, id, input, Keep::default()).await
+}
+/// [`update`], leaving the parts `keep` names as the module has them.
+pub async fn update_keeping(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: &str,
+    mut input: UpdateInput,
+    keep: Keep,
+) -> Result<ModulesOut, AppError> {
     ctx.require(Permission::CapabilitiesManage)?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     repos.workspace().lock().await?;
@@ -915,8 +1050,36 @@ pub async fn update(
     if m.revision != input.revision {
         return Err(AppError::conflict("module changed; reload before saving"));
     }
-    validate_config(repos.as_mut(), &input.config).await?;
+    if keep.goal {
+        input.config.goal = m.config.goal.clone();
+    }
+    if keep.owner {
+        input.config.owner = m.config.owner;
+    }
+    if keep.links {
+        input.config.links = m.config.links.clone();
+    }
+    // An unchanged owner is not judged again: a member who left stays named until a person
+    // names another, so that saving the brief never fails on it.
+    let owner_same = input.config.owner == m.config.owner;
     let mut config = input.config;
+    if config.goal.as_ref().is_some_and(Goal::is_empty) {
+        config.goal = None;
+    }
+    if let Some(g) = config.goal.as_mut() {
+        for v in [&mut g.text, &mut g.measure, &mut g.target] {
+            *v = v.trim().to_owned();
+        }
+    }
+    for l in config.links.iter_mut() {
+        l.title = l.title.trim().to_owned();
+        l.url = l.url.trim().to_owned();
+    }
+    let mut judged = config.clone();
+    if owner_same {
+        judged.owner = None;
+    }
+    validate_config(repos.as_mut(), &judged).await?;
     config.seat = m.config.seat.clone();
     config.rules = m.config.rules.clone();
     if m.config == config {

@@ -61,6 +61,26 @@ pub struct ModuleOut {
     pub description: String,
     /// What the person wrote for whoever works it; empty when nothing.
     pub brief: String,
+    /// What the module must achieve here and the number it is judged by, in the person's words;
+    /// absent when the person set none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub goal: Option<modules::Goal>,
+    /// The member who answers for this module's work, yours included: who to leave a question
+    /// or a problem to. Absent when the person named none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<OwnerOut>,
+    /// The documents that say how this job is done here; open the ones your work needs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<modules::DocLink>,
+}
+
+/// The member who answers for a module.
+#[derive(Clone, Debug, Serialize)]
+pub struct OwnerOut {
+    pub user_id: jt_tenancy::UserId,
+    /// Their name; absent when they have none or are no longer a member.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// One source attached to the module.
@@ -199,8 +219,21 @@ pub async fn module_context(
             }),
         }
     }
-    let (formats, arrived) = {
+    let (formats, arrived, owner) = {
         let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+        let owner = match m.config.owner {
+            Some(user_id) => Some(OwnerOut {
+                user_id,
+                name: repos
+                    .memberships()
+                    .list()
+                    .await?
+                    .into_iter()
+                    .find(|x| x.user_id == Some(user_id))
+                    .and_then(|x| x.display_name),
+            }),
+            None => None,
+        };
         let r = modules::resolve(repos.workspace().module_registry().await?)?;
         let mut kinds: Vec<&str> = m
             .blueprint
@@ -229,7 +262,7 @@ pub async fn module_context(
             ARRIVED_PER_KIND,
         )
         .await?;
-        (formats, arrived)
+        (formats, arrived, owner)
     };
     let list_tools = input.tools.unwrap_or(true);
     let client = deps.connectors.tools();
@@ -280,6 +313,9 @@ pub async fn module_context(
             name: node.name.clone(),
             description: node.description.clone(),
             brief: m.config.brief.clone(),
+            goal: m.config.goal.clone(),
+            owner,
+            links: m.config.links.clone(),
         },
         sources,
         inputs: node.inputs.clone(),

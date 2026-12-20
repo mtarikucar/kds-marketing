@@ -16,10 +16,19 @@ export interface Blueprint {
   /** The formats of the kinds it brings that are not Jeeta's: what a record of each carries. */
   formats?: { kind: string; fields: import('./flow').FormatField[] }[];
 }
+/** What a module must achieve here and the number it is judged by, in the person's words. */
+export interface ModuleGoal { text: string; measure: string; target: string }
+/** A document that says how the module's job is done here. */
+export interface ModuleLink { title: string; url: string }
 export interface ModuleConfig {
   brief: string;
   agent_ids: string[];
   capability_ids: string[];
+  /** Left out when the person set none. */
+  goal?: ModuleGoal;
+  /** The `user_id` of the member who answers for the module's work, the agents' included. */
+  owner?: string;
+  links?: ModuleLink[];
 }
 export interface WorkspaceModule {
   blueprint: Blueprint;

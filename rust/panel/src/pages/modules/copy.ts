@@ -43,6 +43,9 @@ const tr = {
   chooseTab: 'Modül görünümü', moduleLibrary: 'Kataloğu aç', assignedTo: 'Atanan modüller', noOptional: 'Henüz isteğe bağlı modül eklenmedi.',
   stageName: 'Adım', requirementName: 'Yetenek ihtiyacı', details: 'Tanım', settings: 'Ayarlar',
   builtInOpen: 'İş alanını aç', storedInstructions: 'Kaydedilen çalışma talimatı',
+  identity: 'Hedef, sorumlu ve belgeler', goal: 'Hedef', goalText: 'Bu modül neyi başarmalı?', goalMeasure: 'Ölçü', goalMeasureExample: 'İlk yanıt süresi', goalTarget: 'Hedef değer', goalTargetExample: '15 dk',
+  owner: 'Sorumlu', ownerNone: 'Sorumlu yok', ownerGone: 'Ekipten ayrıldı',
+  links: 'Belgeler', linkTitle: 'Belge adı', linkUrl: 'Bağlantı', linkAdd: 'Belge ekle', linkRemove: 'Belgeyi kaldır', linkBad: 'Her belgenin bir adı ve http ile başlayan bir bağlantısı olmalı.',
 } as const;
 const en: Record<keyof typeof tr, string> = {
   more: 'Show more', less: 'Show less', allConnections: 'All connections',
@@ -87,6 +90,9 @@ const en: Record<keyof typeof tr, string> = {
   chooseTab: 'Module view', moduleLibrary: 'Open catalog', assignedTo: 'Assigned modules', noOptional: 'No optional modules installed yet.',
   stageName: 'Step', requirementName: 'Capability need', details: 'Definition', settings: 'Settings',
   builtInOpen: 'Open work area', storedInstructions: 'Saved working instructions',
+  identity: 'Goal, owner and documents', goal: 'Goal', goalText: 'What must this module achieve?', goalMeasure: 'Measure', goalMeasureExample: 'First reply time', goalTarget: 'Target', goalTargetExample: '15 min',
+  owner: 'Responsible', ownerNone: 'Nobody', ownerGone: 'Left the team',
+  links: 'Documents', linkTitle: 'Document name', linkUrl: 'Link', linkAdd: 'Add a document', linkRemove: 'Remove the document', linkBad: 'Every document needs a name and a link that starts with http.',
 };
 export type ModuleCopyKey = keyof typeof tr;
 export function useModuleCopy() {

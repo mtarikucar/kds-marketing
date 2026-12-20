@@ -23,7 +23,9 @@ use jt_app::ports::connectors::{
     CampaignProviderState, CampaignSpec, CreativeSpec, LeadFormSpec,
 };
 
-use jt_app::ports::connectors::{AccountAudience, OwnPostRead, PostImage};
+use jt_app::ports::connectors::{
+    AccountAudience, ConversionReporter, OwnPostRead, PostImage, SaleReport,
+};
 use jt_app::ports::connectors::{
     AccountMetrics, AdAccountContext, AdBudgetWriter, AdInsights, AdSet, AdSetInsights, AdStatus,
     AppSync, Asset, Connector, ConnectorRegistry, ConsentRow, ConsentSync, DeliveryReports,
@@ -466,6 +468,11 @@ pub enum ConnectorCall {
         credential: Credential,
         leadgen_id: String,
     },
+    ReportSale {
+        credential: Credential,
+        public: Value,
+        sale: SaleReport,
+    },
     ClickToCall {
         credential: Credential,
         public: Value,
@@ -654,6 +661,7 @@ pub struct ScriptedConnector {
     list_adsets: Script<Result<Vec<AdSet>, ConnectorError>>,
     insights: Script<Result<Vec<AdInsights>, ConnectorError>>,
     leadgen: Script<Result<LeadGenRecord, ConnectorError>>,
+    report_sale: Script<Result<(), ConnectorError>>,
     click_to_call: Script<Result<SendReceipt, ConnectorError>>,
     hangup: Script<Result<(), ConnectorError>>,
     call_records: Script<Result<Vec<InboundEventDraft>, ConnectorError>>,
@@ -802,6 +810,7 @@ impl ScriptedConnector {
             list_adsets: Script::default(),
             insights: Script::default(),
             leadgen: Script::default(),
+            report_sale: Script::default(),
             click_to_call: Script::default(),
             hangup: Script::default(),
             call_records: Script::default(),
@@ -1080,6 +1089,11 @@ impl ScriptedConnector {
 
     pub fn push_leadgen(&self, result: Result<LeadGenRecord, ConnectorError>) {
         self.leadgen.push(result);
+    }
+
+    /// Queues the answer to the next sale reported back ([`ConversionReporter::report_sale`]).
+    pub fn push_report_sale(&self, result: Result<(), ConnectorError>) {
+        self.report_sale.push(result);
     }
 
     pub fn push_sender_name(&self, result: Result<Option<String>, ConnectorError>) {
@@ -1827,6 +1841,23 @@ impl LeadGenFetcher for ScriptedConnector {
             leadgen_id: leadgen_id.to_owned(),
         });
         self.next(&self.leadgen, "lead-gen result")
+    }
+}
+
+#[async_trait]
+impl ConversionReporter for ScriptedConnector {
+    async fn report_sale(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        sale: &SaleReport,
+    ) -> Result<(), ConnectorError> {
+        self.record(ConnectorCall::ReportSale {
+            credential: cred.clone(),
+            public: public.clone(),
+            sale: sale.clone(),
+        });
+        self.next(&self.report_sale, "report_sale result")
     }
 }
 
@@ -2602,6 +2633,11 @@ impl ConnectorRegistry for ScriptedRegistry {
     fn leadgen(&self, provider: Provider) -> Option<Arc<dyn LeadGenFetcher>> {
         self.offered(provider, META_ONLY)
             .map(|c| c as Arc<dyn LeadGenFetcher>)
+    }
+
+    fn conversions(&self, provider: Provider) -> Option<Arc<dyn ConversionReporter>> {
+        self.offered(provider, META_ONLY)
+            .map(|c| c as Arc<dyn ConversionReporter>)
     }
 
     fn telephony(&self, provider: Provider) -> Option<Arc<dyn Telephony>> {

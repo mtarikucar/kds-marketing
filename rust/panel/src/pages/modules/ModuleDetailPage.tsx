@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Bot, Check, Download, Lock, Plug, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { ArrowRight, Bot, Check, Download, FileText, Lock, Plug, Plus, SlidersHorizontal, Target, Trash2, UserRound, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { listAgents } from '@/api/agents';
 import { wireFlow } from '@/api/flow';
-import { installModule, removeModule, updateModule, type ModuleConfig, type WorkspaceModule } from '@/api/modules';
+import { installModule, removeModule, updateModule, type ModuleConfig, type ModuleLink, type WorkspaceModule } from '@/api/modules';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
@@ -16,6 +16,7 @@ import { can, currentMembership } from '@/lib/roles';
 import { FormField } from './FormField';
 import { ActivationNotice } from './ActivationNotice';
 import { useModuleCopy } from './copy';
+import { ModuleIdentity, useTeam } from './ModuleIdentity';
 import { TourHere } from '@/tour/TourProvider';
 import { ModulePlace, ModuleRecords } from '@/pages/flow/ModuleRecords';
 import { ModuleSeat } from '@/pages/flow/ModuleSeat';
@@ -68,21 +69,62 @@ function ModuleSettings({ module }: { module: WorkspaceModule }) {
   const agents = useQuery({ queryKey: ['agents', workspaceId], queryFn: listAgents, enabled: !!workspaceId && workspaceActive });
   // Connections are linked on the map (and in the list below, through the same link); the form
   // keeps only the instructions and the agents, and saves them over the module's current links.
-  const [config, setConfig] = useState<Pick<ModuleConfig, 'brief' | 'agent_ids'>>(() => ({ brief: module.config.brief, agent_ids: [...module.config.agent_ids] }));
+  type Form = Pick<ModuleConfig, 'brief' | 'agent_ids'> & { goal: { text: string; measure: string; target: string }; owner: string; links: ModuleLink[] };
+  const formOf = (c: ModuleConfig): Form => ({ brief: c.brief, agent_ids: [...c.agent_ids], goal: { text: c.goal?.text ?? '', measure: c.goal?.measure ?? '', target: c.goal?.target ?? '' }, owner: c.owner ?? '', links: (c.links ?? []).map(l => ({ ...l })) });
+  const [config, setConfig] = useState<Form>(() => formOf(module.config));
+  const team = useTeam(workspaceActive);
+  const members = (team.data ?? []).filter(m => m.user_id && m.status === 'active');
+  const linksOk = config.links.every(l => l.title.trim() && /^https?:\/\/\S+$/.test(l.url.trim()));
+  const setGoal = (key: 'text' | 'measure' | 'target', value: string) => setConfig(old => ({ ...old, goal: { ...old.goal, [key]: value } }));
+  const setLink = (index: number, key: keyof ModuleLink, value: string) => setConfig(old => ({ ...old, links: old.links.map((l, i) => i === index ? { ...l, [key]: value } : l) }));
   const [agentSearch, setAgentSearch] = useState('');
   const client = useQueryClient();
   const save = useMutation({
     mutationFn: ({ value, revision }: { value: ModuleConfig; revision: number; workspaceId: typeof workspaceId }) => updateModule(module.blueprint.id, value, revision),
-    onSuccess: async (result, variables) => { const saved = result.modules.find(item => item.blueprint.id === module.blueprint.id); if (saved) setConfig({ brief: saved.config.brief, agent_ids: [...saved.config.agent_ids] }); await client.invalidateQueries({ queryKey: modulesKey(variables.workspaceId) }); toast.success(copy('saved')); },
+    onSuccess: async (result, variables) => { const saved = result.modules.find(item => item.blueprint.id === module.blueprint.id); if (saved) setConfig(formOf(saved.config)); await client.invalidateQueries({ queryKey: modulesKey(variables.workspaceId) }); toast.success(copy('saved')); },
   });
   const toggle = (key: 'agent_ids', id: string) => setConfig(old => ({ ...old, [key]: old[key].includes(id) ? old[key].filter(value => value !== id) : [...old[key], id] }));
-  const submit = (event: FormEvent) => { event.preventDefault(); if (canManage) save.mutate({ value: { ...module.config, ...config }, revision: module.revision, workspaceId }); };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!canManage || !linksOk) return;
+    // The whole configuration goes back: a goal, owner or list left out is cleared.
+    const goal = Object.values(config.goal).some(v => v.trim()) ? config.goal : undefined;
+    const { goal: _g, owner: _o, links: _l, ...kept } = module.config;
+    save.mutate({ value: { ...kept, brief: config.brief, agent_ids: config.agent_ids, ...(goal ? { goal } : {}), ...(config.owner ? { owner: config.owner } : {}), ...(config.links.length ? { links: config.links.map(l => ({ title: l.title.trim(), url: l.url.trim() })) } : {}) }, revision: module.revision, workspaceId });
+  };
   const shownAgents = agents.data?.filter(agent => `${agent.client_name} ${agent.api_key_name}`.toLocaleLowerCase().includes(agentSearch.trim().toLocaleLowerCase()));
   // Keep missing/revoked selections visible so people can explicitly remove them, never silently drop.
   const missingAgents = agents.data ? config.agent_ids.filter(id => !agents.data.some(agent => agent.id === id)) : [];
   if (!workspaceActive) return null;
   return <form onSubmit={submit} className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
     {!canManage && <Callout tone="info">{copy('readOnly')}</Callout>}
+    <fieldset className="flex min-w-0 flex-col gap-3" disabled={!canManage || save.isPending}>
+      <legend className="mb-3 flex items-center gap-2 text-base font-medium"><Target className="h-4 w-4 text-primary" aria-hidden="true" />{copy('goal')}</legend>
+      <Input aria-label={copy('goalText')} placeholder={copy('goalText')} value={config.goal.text} maxLength={300} onChange={event => setGoal('text', event.target.value)} />
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <Input aria-label={copy('goalMeasure')} placeholder={`${copy('goalMeasure')}: ${copy('goalMeasureExample')}`} value={config.goal.measure} maxLength={120} onChange={event => setGoal('measure', event.target.value)} />
+        <Input aria-label={copy('goalTarget')} placeholder={`${copy('goalTarget')}: ${copy('goalTargetExample')}`} value={config.goal.target} maxLength={60} onChange={event => setGoal('target', event.target.value)} />
+      </div>
+    </fieldset>
+    <div className="flex min-w-0 flex-col gap-2">
+      <label htmlFor="module-owner" className="flex items-center gap-2 text-base font-medium"><UserRound className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{copy('owner')}</label>
+      <select id="module-owner" value={config.owner} disabled={!canManage || save.isPending || team.isLoading} onChange={event => setConfig(old => ({ ...old, owner: event.target.value }))}
+        className="h-10 min-w-0 max-w-md rounded-md border border-border bg-surface px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <option value="">{copy('ownerNone')}</option>
+        {members.map(m => <option key={m.user_id!} value={m.user_id!}>{m.display_name ?? m.email}</option>)}
+        {config.owner && !members.some(m => m.user_id === config.owner) && <option value={config.owner}>{copy('ownerGone')}</option>}
+      </select>
+    </div>
+    <fieldset className="flex min-w-0 flex-col gap-3" disabled={!canManage || save.isPending}>
+      <legend className="mb-3 flex items-center gap-2 text-base font-medium"><FileText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{copy('links')}</legend>
+      {config.links.map((l, index) => <div key={index} className="grid min-w-0 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
+        <Input aria-label={copy('linkTitle')} placeholder={copy('linkTitle')} value={l.title} maxLength={120} onChange={event => setLink(index, 'title', event.target.value)} />
+        <Input aria-label={copy('linkUrl')} placeholder="https://" type="url" inputMode="url" value={l.url} maxLength={2000} onChange={event => setLink(index, 'url', event.target.value)} />
+        <button type="button" aria-label={copy('linkRemove')} title={copy('linkRemove')} onClick={() => setConfig(old => ({ ...old, links: old.links.filter((_, i) => i !== index) }))} className="justify-self-start rounded-full p-2 text-muted-foreground hover:bg-surface-muted hover:text-danger"><X className="h-4 w-4" aria-hidden="true" /></button>
+      </div>)}
+      {!linksOk && <p role="alert" className="text-xs text-danger">{copy('linkBad')}</p>}
+      {canManage && config.links.length < 20 && <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setConfig(old => ({ ...old, links: [...old.links, { title: '', url: '' }] }))}><Plus className="h-4 w-4" aria-hidden="true" />{copy('linkAdd')}</Button>}
+    </fieldset>
     <FormField label={copy('brief')} htmlFor="module-brief" hint={copy('briefHint')}><Textarea id="module-brief" value={config.brief} onChange={event => setConfig(old => ({ ...old, brief: event.target.value }))} maxLength={8000} rows={4} disabled={!canManage || save.isPending} /></FormField>
     <section aria-labelledby="module-agents"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 id="module-agents" className="text-base font-medium">{copy('assignedAgents')}</h2><Button asChild variant="ghost" size="sm"><Link to="/agents">{copy('agentsManage')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button></div><p className="mb-4 text-sm text-muted-foreground">{copy('assignedAgentsHint')}</p>
       <QueryState query={agents}>{agents.data && agents.data.length > 8 && <Input className="mb-3" aria-label={copy('searchAgents')} placeholder={copy('searchAgents')} value={agentSearch} onChange={event => setAgentSearch(event.target.value)} />}<div className="grid max-h-80 gap-2 overflow-y-auto p-1 sm:grid-cols-2">
@@ -93,7 +135,7 @@ function ModuleSettings({ module }: { module: WorkspaceModule }) {
     </section>
     <ModuleSources module={module} canManage={canManage} />
     <p className="max-w-3xl text-xs leading-5 text-muted-foreground">{copy('selectionNote')}</p><ErrorCallout error={save.error} />
-    {canManage && <div className="flex justify-end border-t border-border pt-4"><Button type="submit" loading={save.isPending} disabled={agents.isLoading || agents.isError}>{copy('save')}</Button></div>}
+    {canManage && <div className="flex justify-end border-t border-border pt-4"><Button type="submit" loading={save.isPending} disabled={agents.isLoading || agents.isError || !linksOk}>{copy('save')}</Button></div>}
   </form>;
 }
 
@@ -130,6 +172,7 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
     <div role="group" aria-label={copy('chooseTab')} className="flex gap-5 border-b border-border">{(['summary', 'flow', 'setup'] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)} className={cn('min-h-12 border-b-2 px-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', tab === value ? 'border-primary font-medium' : 'border-transparent text-muted-foreground')}>{value === 'flow' ? flowCopy('tab') : copy(value)}</button>)}</div>
     {tab === 'summary' ? <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
       <div className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
+        <ModuleIdentity config={module.config} />
         {module.config.brief && <section><h2 className="mb-3 text-base font-medium">{copy('storedInstructions')}</h2><p className="whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{module.config.brief}</p></section>}
         <section data-tour="module-steps"><h2 className="mb-4 text-base font-medium">{copy('steps')}</h2>{module.blueprint.workflow.length ? <ol className="divide-y divide-border">{module.blueprint.workflow.map((step, index) => <li key={index} className="flex gap-4 py-4"><span className="w-6 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{String(index + 1).padStart(2, '0')}</span><p className="min-w-0 break-words text-sm leading-6 [overflow-wrap:anywhere]">{step}</p></li>)}</ol> : <p className="text-sm text-muted-foreground">{copy('emptyWorkflow')}</p>}</section>
         <Button variant="outline" size="sm" className="self-start" onClick={() => setTab('setup')}><SlidersHorizontal className="h-4 w-4" aria-hidden="true" />{copy('configure')}</Button>

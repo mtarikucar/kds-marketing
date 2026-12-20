@@ -160,11 +160,12 @@ pub enum Job {
     InboxMedia,
     TiktokDmPoll,
     FlowRun,
+    SaleReport,
 }
 
 impl Job {
     /// Every job.
-    pub const ALL: [Job; 42] = [
+    pub const ALL: [Job; 43] = [
         Job::RefreshTokens,
         Job::RefreshTenantHosts,
         Job::ProbeAll,
@@ -207,6 +208,7 @@ impl Job {
         Job::InboxMedia,
         Job::TiktokDmPoll,
         Job::FlowRun,
+        Job::SaleReport,
     ];
 
     /// The module whose work the job does, if it does one's (owner 2026-12-18, one rule for
@@ -223,6 +225,8 @@ impl Job {
             Job::ResearchPlan => Some("prospects"),
             Job::OutreachDispatch => Some("outreach"),
             Job::LeadDistribution | Job::ResponseSla | Job::SnoozeWake => Some("inbox"),
+            // Reporting a sale back to the ad platform is advertising's work.
+            Job::SaleReport => Some(super::modules::ADS),
             Job::RefreshTokens
             | Job::RefreshTenantHosts
             | Job::ProbeAll
@@ -309,6 +313,7 @@ impl Job {
             Job::InboxMedia => "inbox_media",
             Job::TiktokDmPoll => "tiktok_dm_poll",
             Job::FlowRun => "flow_run",
+            Job::SaleReport => "sale_report",
         }
     }
 
@@ -362,6 +367,7 @@ impl Job {
             Job::InboxMedia => run_inbox_media(deps, now).await,
             Job::TiktokDmPoll => run_tiktok_dm_poll(deps, now).await,
             Job::FlowRun => run_flow_run(deps, now).await,
+            Job::SaleReport => run_sale_report(deps, now).await,
         }
     }
 }
@@ -1052,6 +1058,33 @@ pub async fn run_flow_run(deps: &Deps, _now: OffsetDateTime) -> JobReport {
                 report.changed += r.used;
                 report.skipped += r.skipped;
                 report.failed += r.stopped;
+            }
+            Err(e) => {
+                report.failed += 1;
+                step_failed(job, ws, None, &Failure::App(e));
+            }
+        }
+    }
+    finish(job, report)
+}
+
+/// Won sales reported back to the ad platform that brought their customer
+/// (`usecases::ads::conversions`): in every `active` workspace with advertising installed, each
+/// sale waiting for advertising is reported once or settled with its reason; one waiting for the
+/// connection's permission is tried again on the next run. The platform is never called with a
+/// transaction open.
+///
+/// `touched` counts the sales sent, `changed` those the platform took, `skipped` those settled
+/// without reporting, `failed` the workspaces that failed.
+pub async fn run_sale_report(deps: &Deps, now: OffsetDateTime) -> JobReport {
+    let job = Job::SaleReport;
+    let mut report = JobReport::default();
+    for ws in workspaces(deps, job, ACTIVE, &mut report).await {
+        match super::ads::conversions::run_workspace(deps, ws, now).await {
+            Ok(r) => {
+                report.touched += r.sent;
+                report.changed += r.reported;
+                report.skipped += r.skipped;
             }
             Err(e) => {
                 report.failed += 1;

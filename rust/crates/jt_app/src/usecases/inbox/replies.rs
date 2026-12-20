@@ -1972,7 +1972,7 @@ async fn prepare(
     let credential = open_credential(deps, c.workspace_id, &sealed)?;
     Ok((credential, recipient, provider))
 }
-async fn recipient(
+pub(crate) async fn recipient(
     r: &mut dyn TenantRepos,
     c: &Conversation,
     cap: &Capability,

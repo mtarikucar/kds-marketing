@@ -77,6 +77,7 @@ mod ads;
 mod assets;
 mod campaigns;
 mod comments;
+mod conversions;
 mod credential;
 mod graph;
 mod insights;
