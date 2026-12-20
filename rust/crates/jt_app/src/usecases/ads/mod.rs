@@ -17,6 +17,7 @@
 //! differs between platforms is what a plan carries ([`platform`]) and what the adapter sends;
 //! opening, planning, building, watching, stopping and the money are the same everywhere.
 pub mod build;
+pub mod conversions;
 pub mod plan;
 pub mod platform;
 pub mod watch;

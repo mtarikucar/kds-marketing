@@ -93,6 +93,8 @@ pub struct Intervals {
     /// Calls the module graph's runners: a connected MCP tool with the records waiting for its
     /// module.
     pub flow_run: Duration,
+    /// Reports won sales whose customer came from an ad back to the ad platform.
+    pub sale_report: Duration,
     pub knowledge_settle: Duration,
     /// The longest random delay before each job's first run.
     pub first_run_jitter: Duration,
@@ -154,6 +156,7 @@ impl Default for Intervals {
             inbox_media: Duration::from_secs(15),
             tiktok_dm_poll: 10 * MINUTE,
             flow_run: 5 * MINUTE,
+            sale_report: 30 * MINUTE,
             first_run_jitter: Duration::from_secs(30),
         }
     }
@@ -205,6 +208,7 @@ impl Intervals {
             Job::InboxMedia => self.inbox_media,
             Job::TiktokDmPoll => self.tiktok_dm_poll,
             Job::FlowRun => self.flow_run,
+            Job::SaleReport => self.sale_report,
         }
     }
 }
@@ -547,6 +551,7 @@ mod tests {
             inbox_media: every,
             tiktok_dm_poll: every,
             flow_run: every,
+            sale_report: every,
             first_run_jitter: Duration::ZERO,
         }
     }

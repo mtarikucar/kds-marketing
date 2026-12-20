@@ -2336,6 +2336,40 @@ pub trait LeadGenFetcher: Send + Sync {
     ) -> Result<LeadGenRecord, ConnectorError>;
 }
 
+/// A won sale as it is reported back to the ad platform that brought its customer (Meta's
+/// Conversions API for business messaging): once, never resent, so the platform learns which
+/// ads bring buyers. Only the platform's own ids travel, never the customer's words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaleReport {
+    /// Jeeta's id of the sale (its shared record), so the platform may tell repeats apart.
+    pub event_id: String,
+    pub event_time: OffsetDateTime,
+    /// The capability kind the customer wrote on: `whatsapp_cloud`, `messenger` or
+    /// `instagram_dm`.
+    pub channel: String,
+    /// The customer as the channel's account knows them (a page- or Instagram-scoped id); none
+    /// for WhatsApp, where the ad's click id names the conversation.
+    pub recipient: Option<String>,
+    /// The click id the ad's first message carried (WhatsApp's `ctwa_clid`).
+    pub click_id: Option<String>,
+    /// The sale's value, in the smallest unit of `currency`.
+    pub value_minor: i64,
+    pub currency: String,
+}
+
+/// Reports a won sale back to the ad platform ([`SaleReport`]). `Permission` while the
+/// connection's grant lacks the reporting permission (the sale waits and is tried again once the
+/// owner reconnects); `Unknown` when the platform may have taken it (never sent again).
+#[async_trait]
+pub trait ConversionReporter: Send + Sync {
+    async fn report_sale(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        sale: &SaleReport,
+    ) -> Result<(), ConnectorError>;
+}
+
 /// Reads what a provider tells only when asked (polled, never pushed): the delivery reports of
 /// messages sent earlier, and the inbox backup that finds messages a webhook missed.
 #[async_trait]
@@ -3099,6 +3133,12 @@ pub trait ConnectorRegistry: Send + Sync {
         None
     }
     fn leadgen(&self, provider: Provider) -> Option<Arc<dyn LeadGenFetcher>>;
+    /// Reporting won sales back to the ad platform; `None`, the default, for a provider
+    /// without it.
+    fn conversions(&self, provider: Provider) -> Option<Arc<dyn ConversionReporter>> {
+        let _ = provider;
+        None
+    }
     fn telephony(&self, provider: Provider) -> Option<Arc<dyn Telephony>>;
     fn consent(&self, provider: Provider) -> Option<Arc<dyn ConsentSync>>;
     fn delivery_reports(&self, provider: Provider) -> Option<Arc<dyn DeliveryReports>>;

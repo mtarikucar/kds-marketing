@@ -405,8 +405,9 @@ fn builtin_flow(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
         SOCIAL => (&[CONTENT_PACKAGE], &[POST, RESULT, ENGAGEMENT]),
         // Advertising: the posts, what they drew and what they did (the campaign claim carries
         // the recent ones, the most engaging first) into campaigns whose results and form leads
-        // come back. A campaign spends only once a person approves it.
-        ADS => (&[POST, ENGAGEMENT, RESULT], &[RESULT, LEAD]),
+        // come back. A campaign spends only once a person approves it. The inbox's won sales
+        // come in too: one whose customer wrote from an ad is reported back to the platform.
+        ADS => (&[POST, ENGAGEMENT, RESULT, SALE], &[RESULT, LEAD]),
         // The library: files filed under their olays, and the captures the ideas ask for.
         MATERIALS => (&[IDEA], &[MATERIAL, OLAY]),
         "prospects" => (&[KNOWLEDGE], &[LEAD]),

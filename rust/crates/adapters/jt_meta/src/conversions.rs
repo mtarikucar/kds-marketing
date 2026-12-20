@@ -1,0 +1,144 @@
+//! A won sale reported back to Meta (Conversions API for business messaging): the account's
+//! dataset (`POST /{WABA | PAGE | IG_USER}/dataset`, which answers the existing one when there is
+//! one), then one `Purchase` event on it (`POST /{dataset}/events`, `action_source`
+//! `business_messaging`). The customer is named only by the ids Meta gave the conversation: the
+//! ad's click id on WhatsApp, the page-scoped id on Messenger, the Instagram-scoped id on
+//! Instagram.
+//!
+//! The events call is a write Meta takes once ([`MetaConnector::graph_post_once`]): Meta does not
+//! tell repeats apart, so an answer that neither took nor refused it is `Unknown` and the caller
+//! never sends it again. A grant without the channel's events permission (`whatsapp_business_
+//! manage_events`, `page_events`, `instagram_manage_events`) is `Permission`.
+
+use jt_app::ports::connectors::SaleReport;
+use jt_connector::{ConnectorError, Credential};
+use serde_json::{Value, json};
+
+use crate::MetaConnector;
+use crate::credential::{MetaCred, account_of, kind_of};
+use crate::graph::{missing, node, text};
+
+/// Who Meta is told sent the events.
+const PARTNER_AGENT: &str = "jeeta";
+
+/// The event's `messaging_channel`, the account node its dataset hangs on and the user data
+/// naming the customer.
+fn target<'a>(
+    kind: &str,
+    cred: MetaCred<'a>,
+    public: &'a Value,
+    sale: &SaleReport,
+) -> Result<(&'static str, String, Value), ConnectorError> {
+    match (kind, cred) {
+        ("whatsapp_cloud", MetaCred::WhatsApp { waba_id, .. }) => {
+            let waba = waba_id
+                .map(str::trim)
+                .filter(|w| !w.is_empty())
+                .ok_or_else(|| {
+                    ConnectorError::permanent(
+                        "the WhatsApp business account is not known: reconnect the number",
+                    )
+                })?;
+            let click = sale
+                .click_id
+                .as_deref()
+                .filter(|c| !c.trim().is_empty())
+                .ok_or_else(|| ConnectorError::permanent("no click id from an ad"))?;
+            Ok((
+                "whatsapp",
+                node(waba)?.to_owned(),
+                json!({ "whatsapp_business_account_id": waba, "ctwa_clid": click }),
+            ))
+        }
+        ("messenger", MetaCred::Page { .. } | MetaCred::User { .. }) => {
+            let page = match cred {
+                MetaCred::Page { page_id, .. } => Some(page_id),
+                _ => None,
+            }
+            .or_else(|| account_of(public))
+            .ok_or_else(|| ConnectorError::permanent("the page is not known"))?;
+            let user = recipient(sale)?;
+            Ok((
+                "messenger",
+                node(page)?.to_owned(),
+                json!({ "page_id": page, "page_scoped_user_id": user }),
+            ))
+        }
+        ("instagram_dm", MetaCred::Page { .. } | MetaCred::User { .. }) => {
+            let account = account_of(public)
+                .ok_or_else(|| ConnectorError::permanent("the Instagram account is not known"))?;
+            let user = recipient(sale)?;
+            Ok((
+                "instagram",
+                node(account)?.to_owned(),
+                json!({ "instagram_business_account_id": account, "ig_sid": user }),
+            ))
+        }
+        ("instagram_dm", MetaCred::Instagram { .. }) => Err(ConnectorError::permanent(
+            "an account connected by Instagram Login cannot report sales: connect it through its Facebook Page",
+        )),
+        _ => Err(ConnectorError::permanent(
+            "this capability does not report sales",
+        )),
+    }
+}
+
+fn recipient(sale: &SaleReport) -> Result<&str, ConnectorError> {
+    sale.recipient
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .ok_or_else(|| ConnectorError::permanent("the customer is not known on this channel"))
+}
+
+/// The event Meta is sent for `sale`.
+pub(crate) fn event(channel: &str, user_data: Value, sale: &SaleReport) -> Value {
+    let value = sale.value_minor as f64 / 100.0;
+    json!({
+        "data": [{
+            "event_name": "Purchase",
+            "event_time": sale.event_time.unix_timestamp(),
+            "event_id": sale.event_id,
+            "action_source": "business_messaging",
+            "messaging_channel": channel,
+            "user_data": user_data,
+            "custom_data": { "currency": sale.currency.to_uppercase(), "value": value },
+        }],
+        "partner_agent": PARTNER_AGENT,
+    })
+}
+
+pub(crate) async fn report_sale(
+    connector: &MetaConnector,
+    cred: &Credential,
+    public: &Value,
+    sale: &SaleReport,
+) -> Result<(), ConnectorError> {
+    let kind = kind_of(public)?;
+    if sale.value_minor <= 0 || sale.currency.trim().len() != 3 {
+        return Err(ConnectorError::permanent(
+            "a sale needs a value and its currency",
+        ));
+    }
+    let cred = MetaCred::of(cred, "report sales")?;
+    let (channel, account, user_data) = target(kind, cred, public, sale)?;
+    let app = connector.graph_app()?;
+    let token = cred.token();
+    let dataset = connector
+        .graph_post(&app, token, &[&account, "dataset"], &[], json!({}))
+        .await?;
+    let dataset = text(&dataset["id"]).ok_or_else(|| missing("dataset id"))?;
+    let answer = connector
+        .graph_post_once(
+            &app,
+            token,
+            &[node(&dataset)?, "events"],
+            &[],
+            event(channel, user_data, sale),
+        )
+        .await?;
+    match answer["events_received"].as_i64() {
+        Some(n) if n >= 1 => Ok(()),
+        _ => Err(ConnectorError::unknown("Meta did not say it took the sale")),
+    }
+}
