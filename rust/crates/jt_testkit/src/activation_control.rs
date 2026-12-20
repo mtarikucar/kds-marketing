@@ -165,6 +165,9 @@ impl TenantRepos for Tenant {
     fn consents(&mut self) -> &mut dyn ConsentRepo {
         self.inner.consents()
     }
+    fn ad_shares(&mut self) -> &mut dyn jt_app::ports::compliance::AdShareRepo {
+        self.inner.ad_shares()
+    }
     fn suppressions(&mut self) -> &mut dyn SuppressionRepo {
         self.inner.suppressions()
     }

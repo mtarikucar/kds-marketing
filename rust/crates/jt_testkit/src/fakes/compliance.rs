@@ -96,6 +96,56 @@ impl ConsentRepo for MemTenant {
     }
 }
 
+#[async_trait]
+impl AdShareRepo for MemTenant {
+    async fn insert(&mut self, row: AdShare) -> Result<(), AppError> {
+        self.call(|t| {
+            let ws = t.ws;
+            person(t.state(), ws, row.person_id)?;
+            unique(
+                !t.state()
+                    .inbox
+                    .ad_shares
+                    .iter()
+                    .any(|(_, r)| r.id == row.id),
+                "ad share id is taken",
+            )?;
+            let at = t.inbox_write_at();
+            t.tx.write(move |s| {
+                s.inbox.ad_shares.push((ws, row.clone()));
+                touch_person(s, ws, row.person_id, at);
+            });
+            Ok(())
+        })
+    }
+    async fn list(&mut self, person: PersonId) -> Result<Vec<AdShare>, AppError> {
+        let mut rows: Vec<_> = self
+            .state()
+            .inbox
+            .ad_shares
+            .iter()
+            .filter(|(ws, r)| *ws == self.ws && r.person_id == person)
+            .map(|(_, r)| r.clone())
+            .collect();
+        rows.sort_by_key(|r| (r.at, r.id));
+        Ok(rows)
+    }
+    async fn people(&mut self, limit: u32) -> Result<Vec<PersonId>, AppError> {
+        let mut ids: Vec<_> = self
+            .state()
+            .inbox
+            .ad_shares
+            .iter()
+            .filter(|(ws, _)| *ws == self.ws)
+            .map(|(_, r)| r.person_id)
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids.truncate(limit.clamp(1, 50_000) as usize);
+        Ok(ids)
+    }
+}
+
 fn channel_key(channel: Channel) -> &'static str {
     match channel {
         Channel::WhatsApp => "whats_app",

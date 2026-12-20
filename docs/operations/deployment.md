@@ -483,6 +483,27 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: ad sharing 0082 (going back to the release before it)
+
+`0082_ad_sharing` adds one table, `ad_shares`: a person's decisions on being shared with ad
+platforms as a member of a customer-list audience (a yes or a withdrawal, the latest stands). It
+moves no row. The release before refuses a database holding 0082 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0081's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0082_ad_sharing.down.sql
+delete from _sqlx_migrations where version = 82;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 81 applied.
+
+What is lost: the ad-sharing decisions. An audience already made at an ad platform stays there
+with the people sent to it; remove it at the platform if those decisions must no longer hold.
+
 ### Release note: Telegram 0081 (going back to the release before it)
 
 `0081_telegram` replaces one function and writes, moves or removes no row: `inbox_event_person`

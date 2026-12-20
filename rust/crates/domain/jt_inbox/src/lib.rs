@@ -12,6 +12,7 @@
 //! reply rules, fence and lifecycle; [`relay`] recognises Amazon's buyer messages relayed through
 //! a mailbox.
 
+mod ad_share;
 mod appointment;
 pub mod autoreply;
 mod consent;
@@ -35,6 +36,7 @@ mod suppression;
 mod task;
 mod text;
 
+pub use ad_share::{AdShare, effective_ad_share, shares_with_ads};
 pub use appointment::{Appointment, AppointmentError, AppointmentState, ics};
 pub use consent::{
     CommercialBasis, Consent, ConsentKind, ConsentSource, IzinYok, SyncState, commercial_allowed,

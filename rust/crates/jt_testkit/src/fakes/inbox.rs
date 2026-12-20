@@ -46,6 +46,7 @@ pub struct StoredRequestKey {
 #[derive(Clone, Debug, Default)]
 pub struct MemInbox {
     pub consents: Vec<(WorkspaceId, Consent)>,
+    pub ad_shares: Vec<(WorkspaceId, AdShare)>,
     pub suppressions: Vec<(WorkspaceId, Suppression)>,
     pub quotes: Vec<QuoteRow>,
     pub appointments: Vec<AppointmentRow>,

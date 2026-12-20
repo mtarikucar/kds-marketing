@@ -45,6 +45,10 @@ pub fn input(action: &str) -> Value {
             json!({"channel":{"enum":["sms","email","phone","whats_app","messenger","instagram_dm","tiktok_dm","telegram","webchat"]},"kind":{"enum":["explicit","implied_by_contract","withdrawn"]},"source":{"enum":["form","agent","import","iys_sync","customer"]},"at":{"type":"string","format":"date-time"}}),
             &["channel", "kind", "source", "at"],
         ),
+        "ad_share.record" => object(
+            json!({"granted":{"type":"boolean","description":"true: the person said their contact may be shared with ad platforms as an audience member; false: they withdrew it."},"source":{"enum":["form","agent","import","customer"]},"at":{"type":"string","format":"date-time"}}),
+            &["granted", "source", "at"],
+        ),
         "suppressions.add" => object(
             json!({"channel":{"enum":["sms","email","phone","whats_app","messenger","instagram_dm","tiktok_dm","telegram","webchat"]},"reason":{"enum":["manual"]}}),
             &["channel", "reason"],
@@ -175,6 +179,7 @@ pub fn tool(action: &str) -> Value {
         | "people.erase"
         | "people.set_kind"
         | "consent.record"
+        | "ad_share.record"
         | "consent.list"
         | "suppressions.add"
         | "suppressions.remove"

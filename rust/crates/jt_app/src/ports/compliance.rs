@@ -91,6 +91,16 @@ pub trait ConsentRepo: Send + Sync {
         attempts: u32,
     ) -> Result<(), AppError>;
 }
+/// A person's decisions on being shared with ad platforms ([`AdShare`]).
+#[async_trait]
+pub trait AdShareRepo: Send + Sync {
+    /// Idempotent by id.
+    async fn insert(&mut self, row: AdShare) -> Result<(), AppError>;
+    /// Ascending (effective time,id).
+    async fn list(&mut self, person: PersonId) -> Result<Vec<AdShare>, AppError>;
+    /// The people with any decision, ascending by id, at most `limit` (clamped to 1..=50000).
+    async fn people(&mut self, limit: u32) -> Result<Vec<PersonId>, AppError>;
+}
 #[async_trait]
 pub trait SuppressionRepo: Send + Sync {
     /// Idempotent by (person,channel,reason).

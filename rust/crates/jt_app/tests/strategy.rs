@@ -222,6 +222,9 @@ impl TenantRepos for SpyTenant {
     fn consents(&mut self) -> &mut dyn jt_app::ports::inbox::ConsentRepo {
         self.inner.consents()
     }
+    fn ad_shares(&mut self) -> &mut dyn jt_app::ports::compliance::AdShareRepo {
+        self.inner.ad_shares()
+    }
     fn suppressions(&mut self) -> &mut dyn jt_app::ports::inbox::SuppressionRepo {
         self.inner.suppressions()
     }

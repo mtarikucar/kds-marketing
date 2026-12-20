@@ -476,6 +476,7 @@ pub static CATALOG: &[UseCase] = &[
     mcp_only("inbox.comment_rules.list", Exempt, "jeeta_inbox_comment_rules_list", Read),
     mcp_only("inbox.comment_rules.set", Exempt, "jeeta_inbox_comment_rules_set", Write),
     mcp_only("inbox.comment_rules.due", Exempt, "jeeta_inbox_comment_rules_due", Read),
+    mcp_only("inbox.ad_share.record", Exempt, "jeeta_inbox_ad_share_record", Write),
 
     panel_only("auth.register", Exempt, ("POST", "/api/auth/register"), Write),
     panel_only("auth.login", Exempt, ("POST", "/api/auth/login"), Write),

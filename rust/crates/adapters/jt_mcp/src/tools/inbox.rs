@@ -348,6 +348,13 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: comment_rules_due,
         },
         ToolDef {
+            use_case: "inbox.ad_share.record",
+            description: "Record a person's decision on being shared with ad platforms as an audience member: granted true when the person said so (where and how is source: form, customer, import, agent), false when they withdrew it; at is when they decided, never in the future. A purpose of its own: a consent to be contacted on a channel (jeeta_inbox_consent_record) neither gives nor takes it. Only people whose latest decision is a yes go into a customer-list audience (jeeta_ads_audience_create, of.kind customer_list); after a withdrawal make that audience again under its name so the person leaves it. Never record a yes the person did not give. jeeta_inbox_consent_list shows the decisions (ad_shares, shared_with_ads). [risk: WRITE]",
+            permissions: &[Permission::InboxWork],
+            schema: || Schema::try_from(schema::tool("ad_share.record")).expect("inbox schema"),
+            run: ad_share_record,
+        },
+        ToolDef {
             use_case: "inbox.lost_reasons.list",
             description: "Read the workspace lost-reason dictionary. [risk: READ]",
             permissions: &[Permission::InboxWork],
@@ -663,6 +670,12 @@ fn consent_record<'a>(deps: &'a Deps, ctx: &'a Ctx, mut raw: Value) -> ToolFutur
     Box::pin(async move {
         let id: PersonId = take_id(&mut raw, "person_id")?;
         to_json(&consent::record_consent(deps, ctx, id, args(raw)?).await?)
+    })
+}
+fn ad_share_record<'a>(deps: &'a Deps, ctx: &'a Ctx, mut raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let id: PersonId = take_id(&mut raw, "person_id")?;
+        to_json(&consent::record_ad_share(deps, ctx, id, args(raw)?).await?)
     })
 }
 fn consent_list<'a>(deps: &'a Deps, ctx: &'a Ctx, mut raw: Value) -> ToolFuture<'a> {

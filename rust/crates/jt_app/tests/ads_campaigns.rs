@@ -1017,6 +1017,108 @@ async fn reach_of_a_built_campaign(t: &Ads, a: &Ctx, campaign: Uuid) {
         assert_eq!(e.details["reason"], reason);
     }
     assert_eq!(t.w.ads.created_audiences().len(), 2);
+
+    // A customer list: only the people whose standing ad-sharing decision is a yes, as hashes.
+    use jt_app::usecases::inbox::{consent, people};
+    let list = json!({"capability_id":t.account,"name":"Müşteriler","of":{"kind":"customer_list"}});
+    let e = ads::audience_create(d, a, input(list.clone()))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "no_one_shares_with_ads");
+    let now = a.now.format(&Rfc3339).unwrap();
+    let mut ids = Vec::new();
+    for (name, channel, value) in [
+        ("Evet", "email", "Evet@Example.com"),
+        ("Geri aldı", "email", "geri@example.com"),
+        ("Sormadık", "phone", "05321234567"),
+        ("Yalnızca iletişim izni", "phone", "05321234568"),
+    ] {
+        let person = people::create(
+            d,
+            a,
+            input(json!({"display_name":name,"identities":[{"channel":channel,"value":value}],"source":"form"})),
+        )
+        .await
+        .unwrap()
+        .person;
+        ids.push(person.id);
+    }
+    let share =
+        |granted: bool, at: &str| input(json!({"granted":granted,"source":"customer","at":at}));
+    consent::record_ad_share(d, a, ids[0], share(true, &now))
+        .await
+        .unwrap();
+    consent::record_ad_share(d, a, ids[1], share(true, &now))
+        .await
+        .unwrap();
+    consent::record_ad_share(d, a, ids[1], share(false, &now))
+        .await
+        .unwrap();
+    // A permission to be contacted is another purpose: it sends no one.
+    consent::record_consent(
+        d,
+        a,
+        ids[3],
+        input(json!({"channel":"sms","kind":"explicit","source":"form","at":now})),
+    )
+    .await
+    .unwrap();
+    let shown = consent::list(d, a, ids[1]).await.unwrap();
+    assert_eq!((shown.ad_shares.len(), shown.shared_with_ads), (2, false));
+    t.w.ads.push_saved_audiences(Ok(Some(vec![])));
+    let made = ads::audience_create(d, a, input(list.clone()))
+        .await
+        .unwrap();
+    assert_eq!(
+        (made.audience_id.as_str(), made.people_sent),
+        ("audience-3", Some(1))
+    );
+    let filled = t.w.ads.filled_audiences();
+    assert_eq!(filled.len(), 1);
+    let (to, members, replace) = &filled[0];
+    assert_eq!(
+        (to.as_str(), *replace, members.len()),
+        ("audience-3", false, 1)
+    );
+    let hash = members[0].email_sha256.as_deref().unwrap();
+    assert_eq!(hash.len(), 64);
+    assert!(!hash.contains("example") && members[0].phone_sha256.is_none());
+    // The second person says yes again; asked under the same name the list is sent anew, whole.
+    let later = (a.now + Duration::seconds(1)).format(&Rfc3339).unwrap();
+    let mut after = a.clone();
+    after.now = a.now + Duration::seconds(2);
+    consent::record_ad_share(d, &after, ids[1], share(true, &later))
+        .await
+        .unwrap();
+    let customers = |kind: &str| SavedAudience {
+        id: "audience-3".into(),
+        name: "Müşteriler".into(),
+        kind: kind.into(),
+        people_min: None,
+        people_max: None,
+        usable: Some(false),
+        state: None,
+    };
+    t.w.ads
+        .push_saved_audiences(Ok(Some(vec![customers("custom")])));
+    let again = ads::audience_create(d, &after, input(list.clone()))
+        .await
+        .unwrap();
+    assert_eq!(
+        (again.audience_id.as_str(), again.people_sent),
+        ("audience-3", Some(2))
+    );
+    assert_eq!(t.w.ads.created_audiences().len(), 3);
+    let filled = t.w.ads.filled_audiences();
+    assert_eq!((filled[1].1.len(), filled[1].2), (2, true));
+    // A name another kind of audience holds is never written over.
+    t.w.ads
+        .push_saved_audiences(Ok(Some(vec![customers("lookalike")])));
+    let e = ads::audience_create(d, &after, input(list))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "name_taken_by_another_audience");
+    assert_eq!(t.w.ads.filled_audiences().len(), 2);
 }
 
 /// Review Focus 1: the answer to "create campaign" is lost; the next run finds the campaign by
