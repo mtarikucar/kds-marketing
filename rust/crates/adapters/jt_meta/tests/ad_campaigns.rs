@@ -1156,3 +1156,264 @@ async fn json_escaped_ad_copy_is_not_exposed_in_validation_errors() {
     assert!(!shown.contains("Synthetic first line"), "{shown}");
     assert!(!shown.contains("Second"), "{shown}");
 }
+
+#[tokio::test]
+async fn a_campaigns_numbers_are_cut_by_hour_and_by_placement() {
+    let r = rig().await;
+    r.mock.set(
+        "GET",
+        "/fb/v27.0/campaign1",
+        ok(json!({"account_id":"123"})),
+    );
+    r.mock.set(
+        "GET",
+        "/fb/v27.0/act_123",
+        ok(json!({"account_id":"123","currency":"TRY","timezone_name":"Europe/Istanbul"})),
+    );
+    r.mock.on("GET", "/fb/v27.0/campaign1/insights", ok(json!({"data":[
+        {"hourly_stats_aggregated_by_advertiser_time_zone":"21:00:00 - 21:59:59","spend":"60.00",
+         "impressions":"900","clicks":"30","actions":[{"action_type":"link_click","value":"12"}]},
+        {"hourly_stats_aggregated_by_advertiser_time_zone":"03:00:00 - 03:59:59","spend":"20.50"}
+    ]})));
+    let rows = r
+        .meta
+        .breakdown(
+            &cred(),
+            &public(),
+            "campaign1",
+            AdObjective::Traffic,
+            AdBreakdown::Hour,
+            date!(2026 - 11 - 11),
+            date!(2026 - 11 - 20),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        rows[0],
+        AdBreakdownRow {
+            key: "21".into(),
+            spend_minor: Some(6000),
+            impressions: Some(900),
+            clicks: Some(30),
+            results: Some(12)
+        }
+    );
+    assert_eq!(
+        (rows[1].key.as_str(), rows[1].spend_minor, rows[1].results),
+        ("3", Some(2050), None)
+    );
+    let req = r.mock.request("GET", "/fb/v27.0/campaign1/insights");
+    assert_auth(&req, TOKEN);
+    assert_eq!(req.param("level"), Some("campaign"));
+    assert_eq!(
+        req.param("breakdowns"),
+        Some("hourly_stats_aggregated_by_advertiser_time_zone")
+    );
+    assert_eq!(req.param("time_increment"), None);
+
+    r.mock.set(
+        "GET",
+        "/fb/v27.0/campaign1/insights",
+        ok(json!({"data":[
+            {"publisher_platform":"instagram","platform_position":"instagram_reels","spend":"1.00"}
+        ]})),
+    );
+    let rows = r
+        .meta
+        .breakdown(
+            &cred(),
+            &public(),
+            "campaign1",
+            AdObjective::Traffic,
+            AdBreakdown::Placement,
+            date!(2026 - 11 - 11),
+            date!(2026 - 11 - 20),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rows[0].key, "instagram:instagram_reels");
+    let req = r.mock.recorded().pop().unwrap();
+    assert_eq!(
+        req.param("breakdowns"),
+        Some("publisher_platform,platform_position")
+    );
+
+    // A campaign of another account is never read.
+    r.mock.set(
+        "GET",
+        "/fb/v27.0/campaign1",
+        ok(json!({"account_id":"999"})),
+    );
+    let e = r
+        .meta
+        .breakdown(
+            &cred(),
+            &public(),
+            "campaign1",
+            AdObjective::Traffic,
+            AdBreakdown::Age,
+            date!(2026 - 11 - 11),
+            date!(2026 - 11 - 20),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.reason(), Some("campaign belongs to another account"));
+}
+
+#[tokio::test]
+async fn audiences_are_listed_and_made_of_viewers_or_of_people_alike() {
+    let r = rig().await;
+    let edge = "/fb/v27.0/act_123/customaudiences";
+    r.mock.on("GET", edge, ok(json!({"data":[
+        {"id":"600","name":"Site","subtype":"WEBSITE","approximate_count_lower_bound":1000,
+         "approximate_count_upper_bound":1500,"delivery_status":{"code":200,"description":"This audience is ready for use."}},
+        {"id":"601","name":"Yeni","subtype":"ENGAGEMENT","approximate_count_lower_bound":-1,
+         "delivery_status":{"code":300,"description":"Audience too small"}}
+    ]})));
+    let listed = r.meta.audiences(&cred(), &public()).await.unwrap().unwrap();
+    assert_eq!(
+        listed[0],
+        SavedAudience {
+            id: "600".into(),
+            name: "Site".into(),
+            kind: "website".into(),
+            people_min: Some(1000),
+            people_max: Some(1500),
+            usable: Some(true),
+            state: Some("This audience is ready for use.".into())
+        }
+    );
+    assert_eq!(
+        (
+            listed[1].kind.as_str(),
+            listed[1].people_min,
+            listed[1].usable
+        ),
+        ("engagement", None, Some(false))
+    );
+    assert_auth(&r.mock.request("GET", edge), TOKEN);
+
+    r.mock.on("POST", edge, ok(json!({"id":"700"})));
+    let id = r
+        .meta
+        .create_audience(
+            &cred(),
+            &public(),
+            "Reel izleyenler",
+            &AudienceSpec::VideoViewers {
+                videos: vec!["18000000000000007".into()],
+                watched: VideoWatched::Percent95,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(id.as_deref(), Some("700"));
+    let req = r.mock.request("POST", edge);
+    assert_auth(&req, TOKEN);
+    assert_eq!(
+        req.json(),
+        json!({"name":"Reel izleyenler","subtype":"ENGAGEMENT","prefill":true,
+            "rule":[{"object_id":"18000000000000007","event_name":"video_completed"}]})
+    );
+    r.mock.clear();
+    r.mock.on("POST", edge, ok(json!({"id":"701"})));
+    r.meta
+        .create_audience(
+            &cred(),
+            &public(),
+            "Benzerler",
+            &AudienceSpec::Lookalike {
+                source_id: "700".into(),
+                country: "TR".into(),
+                percent: 2,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        r.mock.request("POST", edge).json(),
+        json!({"name":"Benzerler","subtype":"LOOKALIKE","origin_audience_id":"700",
+            "lookalike_spec":{"ratio":0.02,"country":"TR"}})
+    );
+}
+
+#[tokio::test]
+async fn account_placement_controls_are_read_and_set_and_an_ad_sets_placements_read_back() {
+    let r = rig().await;
+    let edge = "/fb/v27.0/act_123/account_controls";
+    r.mock.set(
+        "GET",
+        edge,
+        ok(json!({"data":[{"id":"c1",
+        "audience_controls":{"age_min":18},
+        "placement_controls":{"placement_exclusions":["FACEBOOK_MARKETPLACE"]}}]})),
+    );
+    let got = r
+        .meta
+        .placement_controls(&cred(), &public())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(got.excluded, ["facebook_marketplace"]);
+    assert_eq!(got.options.len(), 5);
+    assert_eq!(
+        r.mock.request("GET", edge).param("fields"),
+        Some("audience_controls,placement_controls")
+    );
+
+    // Setting sends the audience controls Meta holds back as they are.
+    r.mock
+        .on("POST", edge, ok(json!({"id":"c1","success":true})));
+    let wanted = vec![
+        "audience_network_classic".to_owned(),
+        "facebook_marketplace".to_owned(),
+    ];
+    r.meta
+        .set_placement_controls(&cred(), &public(), &wanted)
+        .await
+        .unwrap();
+    let req = r.mock.request("POST", edge);
+    assert_auth(&req, TOKEN);
+    assert_eq!(
+        req.json(),
+        json!({"audience_controls":{"age_min":18},
+            "placement_controls":{"placement_exclusions":["audience_network_classic","facebook_marketplace"]}})
+    );
+    // A place an account cannot rule out is refused before Meta is asked; Meta's own refusal
+    // is passed on.
+    let e = r
+        .meta
+        .set_placement_controls(&cred(), &public(), &["instagram_reels".to_owned()])
+        .await
+        .unwrap_err();
+    assert_eq!(e.kind(), "permanent");
+    r.mock.set(
+        "POST",
+        edge,
+        ok(json!({"success":false,"error_message":"not allowed"})),
+    );
+    let e = r
+        .meta
+        .set_placement_controls(&cred(), &public(), &wanted)
+        .await
+        .unwrap_err();
+    assert!(e.reason().unwrap().contains("not allowed"));
+
+    r.mock.on(
+        "GET",
+        "/fb/v27.0/adset1",
+        ok(json!({"account_id":"123","targeting":{
+        "publisher_platforms":["instagram"],"instagram_positions":["reels","story"]}})),
+    );
+    let applied = r
+        .meta
+        .applied_placements(&cred(), &public(), "adset1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(applied.platforms, ["instagram"]);
+    assert_eq!(applied.positions, ["instagram:reels", "instagram:story"]);
+    assert!(!applied.automatic);
+}

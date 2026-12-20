@@ -4,6 +4,8 @@
 //! a special day), and a production opened by hand writes its own. What happened to it after
 //! (made, posted, measured) is read from the production it started, never stored twice.
 
+use std::collections::BTreeMap;
+
 use jt_strategy::HypothesisId;
 use jt_tenancy::{AgentConnectionId, UserId, WorkspaceId};
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,12 @@ pub const MAX_IDEA_ANGLE: usize = 1_000;
 pub const MAX_IDEA_SHORT: usize = 300;
 /// The most records an idea names as its sources.
 pub const MAX_IDEA_SOURCES: usize = 20;
+/// The most characters of a hook's pattern name.
+pub const MAX_HOOK_PATTERN: usize = 60;
+/// The most criteria a hook's score is split into.
+pub const MAX_HOOK_CRITERIA: usize = 10;
+/// The highest score a hook, or one of its criteria, gets.
+pub const MAX_HOOK_SCORE: u8 = 100;
 /// How long an idea with the same title on the same topic counts as the same idea.
 pub const IDEA_REPEAT_DAYS: i64 = 30;
 
@@ -81,6 +89,34 @@ pub enum IdeaAuthor {
     },
 }
 
+/// How good a hook was judged before anything was made: a total out of 100, split by the
+/// scorer's own criteria (clarity, curiosity, fit to the audience, …).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HookScore {
+    pub total: u8,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub criteria: BTreeMap<String, u8>,
+    /// Why, in the scorer's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub by: IdeaAuthor,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+}
+
+/// The opening of a piece of content: the first words or seconds that make someone stay.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IdeaHook {
+    pub text: String,
+    /// The kind of opening it is (question, bold claim, before/after, …), in the workspace's own
+    /// words: what the hook library groups by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+    /// Its score; a hook whose text changed has none until it is scored again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<HookScore>,
+}
+
 /// An idea.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Idea {
@@ -108,6 +144,9 @@ pub struct Idea {
     /// The records it came from (a trend, a learning, a customer's question, …).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<Uuid>,
+    /// Its hook, when it was written apart from the angle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook: Option<IdeaHook>,
     pub status: IdeaStatus,
     /// Why it was parked or rejected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -136,6 +175,10 @@ pub enum IdeaRefusal {
     ReasonRequired,
     #[error("status_change_not_allowed")]
     NotAllowed,
+    #[error("hook_required")]
+    HookRequired,
+    #[error("hook_score_out_of_range")]
+    ScoreOutOfRange,
 }
 
 impl IdeaRefusal {
@@ -146,6 +189,8 @@ impl IdeaRefusal {
             Self::TooManySources => "too_many_sources",
             Self::ReasonRequired => "reason_required",
             Self::NotAllowed => "status_change_not_allowed",
+            Self::HookRequired => "hook_required",
+            Self::ScoreOutOfRange => "hook_score_out_of_range",
         }
     }
 }
@@ -177,6 +222,29 @@ impl Idea {
         }
         if self.sources.len() > MAX_IDEA_SOURCES {
             return Err(IdeaRefusal::TooManySources);
+        }
+        if let Some(h) = &self.hook {
+            if h.text.trim().is_empty() {
+                return Err(IdeaRefusal::HookRequired);
+            }
+            if chars(&h.text) > MAX_IDEA_SHORT
+                || h.pattern
+                    .as_deref()
+                    .is_some_and(|p| chars(p) > MAX_HOOK_PATTERN)
+            {
+                return Err(IdeaRefusal::TooLong);
+            }
+            if let Some(s) = &h.score {
+                if s.total > MAX_HOOK_SCORE || s.criteria.values().any(|v| *v > MAX_HOOK_SCORE) {
+                    return Err(IdeaRefusal::ScoreOutOfRange);
+                }
+                if s.criteria.len() > MAX_HOOK_CRITERIA
+                    || s.criteria.keys().any(|k| chars(k) > MAX_HOOK_PATTERN)
+                    || s.note.as_deref().is_some_and(|n| chars(n) > MAX_IDEA_SHORT)
+                {
+                    return Err(IdeaRefusal::TooLong);
+                }
+            }
         }
         if matches!(self.status, IdeaStatus::Parked | IdeaStatus::Rejected)
             && self.reason.as_deref().is_none_or(|r| r.trim().is_empty())
@@ -233,6 +301,47 @@ impl Idea {
         next.validate()?;
         *self = next;
         Ok(())
+    }
+
+    /// Writes its hook (`text`, `pattern`) and, when `score` is given, how it was judged. A hook
+    /// whose words changed loses the score it had: that score judged other words. Not once it is
+    /// rejected.
+    pub fn set_hook(
+        &mut self,
+        text: Option<String>,
+        pattern: Option<String>,
+        score: Option<HookScore>,
+        now: OffsetDateTime,
+    ) -> Result<(), IdeaRefusal> {
+        if self.status == IdeaStatus::Rejected {
+            return Err(IdeaRefusal::NotAllowed);
+        }
+        let mut next = self.clone();
+        let old = next.hook.take();
+        let text = match (text, &old) {
+            (Some(t), _) => t.trim().to_owned(),
+            (None, Some(o)) => o.text.clone(),
+            (None, None) => return Err(IdeaRefusal::HookRequired),
+        };
+        let kept = old.filter(|o| o.text == text);
+        next.hook = Some(IdeaHook {
+            pattern: pattern
+                .map(|p| fold(&p))
+                .filter(|p| !p.is_empty())
+                .or_else(|| kept.as_ref().and_then(|o| o.pattern.clone())),
+            score: score.or_else(|| kept.and_then(|o| o.score)),
+            text,
+        });
+        next.updated_at = now;
+        next.revision += 1;
+        next.validate()?;
+        *self = next;
+        Ok(())
+    }
+
+    /// The hook's score, when it has one.
+    pub fn hook_score(&self) -> Option<u8> {
+        self.hook.as_ref()?.score.as_ref().map(|s| s.total)
     }
 
     /// A production was opened from it (`area_id`): a new or accepted idea only, once.

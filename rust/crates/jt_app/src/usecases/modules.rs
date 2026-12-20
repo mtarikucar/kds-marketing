@@ -89,6 +89,10 @@ pub struct ModuleConfig {
     /// update keeps it as it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seat: Vec<String>,
+    /// The module's own numbered rules, by key (the ideas module's `min_hook_score`, …): each is
+    /// written by its module's own tool; a module update keeps them as they are.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rules: BTreeMap<String, i64>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -914,6 +918,7 @@ pub async fn update(
     validate_config(repos.as_mut(), &input.config).await?;
     let mut config = input.config;
     config.seat = m.config.seat.clone();
+    config.rules = m.config.rules.clone();
     if m.config == config {
         return Ok(out(r, &caps));
     }
