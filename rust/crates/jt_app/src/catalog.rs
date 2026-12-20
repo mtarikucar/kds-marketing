@@ -604,6 +604,9 @@ pub static CATALOG: &[UseCase] = &[
     // transfer).
     twin("calls.policy_get", Exempt, "jeeta_calls_policy_get", ("GET", "/api/calls/policy"), Read),
     twin("calls.policy_set", GateMode::Gated, "jeeta_calls_policy_set", ("PUT", "/api/calls/policy"), Write),
+    // The desk: the workspace's own outcomes and topics, and its scenarios (read with the policy).
+    twin("calls.outcomes_set", GateMode::Gated, "jeeta_calls_outcomes_set", ("PUT", "/api/calls/outcomes"), Write),
+    twin("calls.scenario_set", GateMode::Gated, "jeeta_calls_scenario_set", ("PUT", "/api/calls/scenarios"), Write),
     twin("calls.place", GateMode::Gated, "jeeta_calls_place", ("POST", "/api/calls"), Spend),
     twin("calls.get", GateMode::Gated, "jeeta_calls_get", ("GET", "/api/calls/{call_id}"), Read),
     twin("calls.list", GateMode::Gated, "jeeta_calls_list", ("GET", "/api/calls"), Read),

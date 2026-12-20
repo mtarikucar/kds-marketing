@@ -387,10 +387,10 @@ pub fn catalog() -> Vec<Blueprint> {
             vec!["telephony"],
             vec![
                 "Kuralı oku: jeeta_calls_policy_get işletmenin arama kuralını verir (karşılama, sesli mesaj metni, asistanın kendini tanıtan cümlesi, süre sınırları).",
-                "Senaryoyu hazırla: bilgi bankasını jeeta_strategy_knowledge_get ile oku, aramanın amacını seç (ticari, hizmet ya da geri arama) ve ne söyleyeceğini yaz.",
+                "Senaryoyu hazırla: kuralın desk bölümündeki senaryolardan uygun olanı seç (yoksa jeeta_calls_scenario_set ile yaz; sonuç listesi ve konular jeeta_calls_outcomes_set ile), bilgi bankasını jeeta_strategy_knowledge_get ile oku, aramanın amacını seç (ticari, hizmet ya da geri arama).",
                 "Ara: jeeta_calls_place ile ara; izin, ilişki, arama saati ya da deneme hakkı yoksa reddedilir, zorlama, nedeni söyle. Hat onay istiyorsa arama planned döner, kişi onaylayınca aranır.",
                 "Görüşmeyi yürüt: jeeta_calls_listen ile dinle, jeeta_calls_say ile konuş, gerekirse jeeta_calls_transfer ile temsilciye aktar.",
-                "Sonucu kaydet: jeeta_calls_end ile sonucu, özeti ve takip görevini yaz; kişi aranmak istemediğini söylediyse sonuç refused_by_customer olur ve bir daha aranmaz; geçmişi jeeta_calls_list ve jeeta_calls_get ile oku.",
+                "Sonucu kaydet: jeeta_calls_end ile sonucu (işletmenin sonuç listesi varsa result olarak oradan), konuyu, senaryonun istediği alanları, özeti ve takip görevini yaz; eksik zorunlu alan reddedilir; kişi aranmak istemediğini söylediyse sonuç refused_by_customer olur ve bir daha aranmaz; geçmişi jeeta_calls_list ve jeeta_calls_get ile oku.",
             ],
         ),
         (

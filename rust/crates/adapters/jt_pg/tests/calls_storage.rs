@@ -76,6 +76,10 @@ fn session(ws: WorkspaceId, capability: CapabilityId, crm: &str) -> CallSession 
         metrics: CallMetrics::default(),
         clock: TurnClock::default(),
         phrases: Default::default(),
+        scenario: None,
+        result: None,
+        topic: None,
+        fields: Default::default(),
     }
 }
 

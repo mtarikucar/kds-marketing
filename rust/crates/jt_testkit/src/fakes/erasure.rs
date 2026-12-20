@@ -270,6 +270,7 @@ pub(super) fn scrub(s: &mut MemState, ws: WorkspaceId, person: PersonId) {
             c.counterpart_e164.clear();
             c.plan = None;
             c.summary = None;
+            c.fields.clear();
             c.recording = jt_calls::RecordingState::Off;
         }
     }

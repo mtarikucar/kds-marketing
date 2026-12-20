@@ -7,11 +7,11 @@
 
 use axum::Json;
 use axum::extract::State;
-use jt_app::ports::calls::{CallId, CallPolicy};
+use jt_app::ports::calls::{CallId, CallPolicy, Desk, Scenario};
 use jt_app::usecases::calls::listen::{self as listening, ListenOut, ListenQuery};
 use jt_app::usecases::calls::say::{self as saying, SayInput, SayOut, TransferInput};
 use jt_app::usecases::calls::{
-    self, ApproveInput, CallOut, EndInput, ListQuery, PlaceInput, PolicyInput,
+    self, ApproveInput, CallOut, EndInput, ListQuery, OutcomesInput, PlaceInput, PolicyInput,
 };
 use serde_json::Value;
 
@@ -34,6 +34,24 @@ pub async fn policy_set(
     ApiJson(body): ApiJson<PolicyInput>,
 ) -> Result<Json<CallPolicy>, ApiError> {
     Ok(Json(calls::policy_set(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the desk: the outcome list and the topics, each replaced when named.
+pub async fn outcomes_set(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<OutcomesInput>,
+) -> Result<Json<Desk>, ApiError> {
+    Ok(Json(calls::outcomes_set(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the stored scenario (its version kept by the core).
+pub async fn scenario_set(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<Scenario>,
+) -> Result<Json<Scenario>, ApiError> {
+    Ok(Json(calls::scenario_set(&state.deps, &ctx, body).await?))
 }
 
 /// `200` with the placed call; a refusal is `409` with `details.reason`.

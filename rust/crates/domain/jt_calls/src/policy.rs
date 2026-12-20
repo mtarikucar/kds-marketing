@@ -75,6 +75,9 @@ pub struct CallPolicy {
     /// consent, where the country of the number has a rule that allows it (only a person turns
     /// it on).
     pub business_lines: bool,
+    /// The workspace's outcomes, topics and scenarios. Not the policy's to replace: `calls.policy_set`
+    /// keeps the stored desk, and `calls.outcomes_set` and `calls.scenario_set` change it.
+    pub desk: crate::desk::Desk,
 }
 
 impl Default for CallPolicy {
@@ -105,6 +108,7 @@ impl Default for CallPolicy {
             callee_to: 21,
             languages: vec!["tr".to_owned()],
             business_lines: false,
+            desk: crate::desk::Desk::default(),
         }
     }
 }
@@ -206,6 +210,7 @@ impl CallPolicy {
 
     /// The policy when its sentences can be played and its timers are in order.
     pub fn validate(&self) -> Result<(), PolicyError> {
+        self.desk.validate().map_err(|e| refuse("desk", e.reason))?;
         optional_line(&self.greeting_inbound, "greeting_inbound")?;
         optional_line(&self.voicemail_text, "voicemail_text")?;
         optional_line(&self.recording_announcement, "recording_announcement")?;
