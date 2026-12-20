@@ -264,6 +264,16 @@ impl PublicItemRepo for MemTenant {
         rows.truncate(page(limit));
         Ok(rows)
     }
+    async fn since(
+        &mut self,
+        after: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<PublicItem>, AppError> {
+        let mut rows = self.public_items_of(|r| r.created_at >= after);
+        rows.sort_by_key(|r| (std::cmp::Reverse(r.created_at), r.id));
+        rows.truncate(page(limit));
+        Ok(rows)
+    }
     async fn to_reconcile(
         &mut self,
         capability: CapabilityId,

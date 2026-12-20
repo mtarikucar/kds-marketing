@@ -1280,6 +1280,31 @@ pub struct InboxPolicy {
     pub max_response_s: BTreeMap<String, u32>,
     pub unreachable_threshold: u8,
     pub status_labels: BTreeMap<String, String>,
+    /// What a comment that carries a keyword is answered with, privately
+    /// (`usecases::inbox::comment_rules`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub comment_rules: Vec<CommentRule>,
+}
+
+/// A workspace's rule for comments: a comment that carries one of `keywords` (on `subject`'s
+/// post, or any post; on `capability_id`'s account, or any) is owed `private_text` as a private
+/// reply, and `public_text` under the comment when the rule has one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommentRule {
+    /// The rule's own name, unique in the workspace.
+    pub key: String,
+    /// The words or phrases, folded (case, Turkish letters and punctuation ignored).
+    pub keywords: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capability_id: Option<jt_capability::CapabilityId>,
+    /// The post's id at its platform, when the rule is for one post.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject_external_id: Option<String>,
+    pub private_text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_text: Option<String>,
+    pub active: bool,
 }
 impl Default for InboxPolicy {
     fn default() -> Self {
@@ -1298,6 +1323,7 @@ impl Default for InboxPolicy {
             .collect(),
             unreachable_threshold: 3,
             status_labels: BTreeMap::new(),
+            comment_rules: Vec::new(),
         }
     }
 }

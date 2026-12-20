@@ -143,6 +143,19 @@ pub fn input(action: &str) -> Value {
             json!({"labels":{"type":"object","propertyNames":{"enum":["new","contacted","unreachable","appointment","met","quoted","pending","won","lost"]},"additionalProperties":{"type":"string","minLength":1}}}),
             &["labels"],
         ),
+        "comment_rules.set" => object(
+            json!({"rules":{"type":"array","maxItems":50,"items":object(
+                json!({"key":{"type":"string","minLength":1,"maxLength":60},
+                       "keywords":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"string","minLength":1,"maxLength":60}},
+                       "capability_id":{"type":["string","null"],"format":"uuid"},
+                       "subject_external_id":{"type":["string","null"],"maxLength":128},
+                       "private_text":{"type":"string","minLength":1,"maxLength":1000},
+                       "public_text":{"type":["string","null"],"maxLength":300},
+                       "active":{"type":"boolean"}}),
+                &["key", "keywords", "private_text", "active"],
+            )}}),
+            &["rules"],
+        ),
         "email_settings_set" => object(
             json!({"sender_company":{"type":"string","maxLength":200},"sender_address":{"type":"string","maxLength":300},"privacy_notice_url":{"type":"string","maxLength":2048},"b2b_basis":{"type":"array","items":{"enum":["email","sms","whats_app","instagram_dm","messenger"]}},"require_iys_lookup":{"type":"boolean"},"legal_ack":object(json!({"counsel_confirmed":{"type":"boolean"},"note":{"type":"string","minLength":1,"maxLength":500}}),&["counsel_confirmed","note"])}),
             &[],

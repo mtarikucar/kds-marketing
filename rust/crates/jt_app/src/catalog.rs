@@ -471,6 +471,11 @@ pub static CATALOG: &[UseCase] = &[
     twin("inbox.public.mark_handled", Exempt, "jeeta_inbox_public_mark_handled", ("POST", "/api/inbox/items/handled"), Write),
     twin("inbox.public.approve", Exempt, "jeeta_inbox_public_approve", ("POST", "/api/inbox/replies/{outbox_id}/approve"), Write),
     twin("inbox.public.discard", Exempt, "jeeta_inbox_public_discard", ("POST", "/api/inbox/replies/{outbox_id}/discard"), Write),
+    // Comment rules: a comment that carries a keyword is owed a private reply. An agent's work;
+    // the panel has no form yet.
+    mcp_only("inbox.comment_rules.list", Exempt, "jeeta_inbox_comment_rules_list", Read),
+    mcp_only("inbox.comment_rules.set", Exempt, "jeeta_inbox_comment_rules_set", Write),
+    mcp_only("inbox.comment_rules.due", Exempt, "jeeta_inbox_comment_rules_due", Read),
 
     panel_only("auth.register", Exempt, ("POST", "/api/auth/register"), Write),
     panel_only("auth.login", Exempt, ("POST", "/api/auth/login"), Write),

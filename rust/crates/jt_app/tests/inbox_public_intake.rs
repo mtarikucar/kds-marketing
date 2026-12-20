@@ -1582,3 +1582,83 @@ async fn items_keep_no_personal_text() {
         assert!(!text.contains(personal), "{personal} in {text}");
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Comment rules
+// ---------------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_comment_that_carries_a_rules_keyword_is_owed_its_private_reply() {
+    use jt_app::usecases::inbox::comment_rules;
+    let r = rig().await;
+    let ig = capability(&r.w, "instagram", IG, IG_COMMENTS).await;
+    let ctx = r.w.owner_ctx.clone();
+    let rules = |subject: &str| -> comment_rules::SetInput {
+        serde_json::from_value(json!({"rules":[
+            {"key":"katalog","keywords":["KATALOG"],"private_text":"Katalog: ...","active":true},
+            {"key":"fiyat","keywords":["Fiyatı","ücret"],"subject_external_id":subject,
+             "capability_id":ig.id,"private_text":"Fiyat listemiz: ...",
+             "public_text":"Mesaj kutunuza gönderdik","active":true},
+        ]}))
+        .unwrap()
+    };
+    // A rule for another post answers nothing here.
+    comment_rules::set(&r.w.deps, &ctx, rules("another-post"))
+        .await
+        .unwrap();
+    deliver(&r, &ig, "comment:1", comment("1", Some(FAN))).await;
+    assert!(
+        comment_rules::due(&r.w.deps, &ctx)
+            .await
+            .unwrap()
+            .due
+            .is_empty()
+    );
+    // The rule for this post: the comment is owed the private text, and the funnel counts it.
+    let out = comment_rules::set(&r.w.deps, &ctx, rules(POST))
+        .await
+        .unwrap();
+    assert_eq!(out.rules[1].rule.keywords, vec!["fiyati", "ucret"]);
+    let funnel = serde_json::to_value(&out.rules[1].funnel).unwrap();
+    assert_eq!(funnel, json!({"matched":1,"private_sent":0,"waiting":1}));
+    assert_eq!(out.rules[0].funnel.matched, 0);
+    let due = comment_rules::due(&r.w.deps, &ctx).await.unwrap().due;
+    assert_eq!(due.len(), 1);
+    let s = r.w.uow.snapshot();
+    let it = item(&s, "1");
+    assert_eq!(
+        (due[0].item_id, due[0].conversation_id),
+        (it.id, it.conversation_id)
+    );
+    assert_eq!(due[0].rule, "fiyat");
+    assert_eq!(due[0].comment, "Fiyatı nedir?");
+    assert_eq!(due[0].private_text, "Fiyat listemiz: ...");
+    assert_eq!(
+        due[0].public_text.as_deref(),
+        Some("Mesaj kutunuza gönderdik")
+    );
+    // Once its window closed it is owed nothing more.
+    let later = jt_app::ctx::Ctx {
+        now: FIXED_NOW + Duration::days(6) + Duration::hours(23) + Duration::minutes(55),
+        ..ctx.clone()
+    };
+    assert!(
+        comment_rules::due(&r.w.deps, &later)
+            .await
+            .unwrap()
+            .due
+            .is_empty()
+    );
+    // A list that names a key twice, or an account that is not the workspace's, is refused.
+    let e = comment_rules::set(
+        &r.w.deps,
+        &ctx,
+        serde_json::from_value(json!({"rules":[
+            {"key":"a","keywords":["x"],"private_text":"t","active":true,
+             "capability_id":uuid::Uuid::now_v7()}]}))
+        .unwrap(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, jt_app::error::ErrorCode::NotFound);
+}

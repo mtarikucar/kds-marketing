@@ -2878,6 +2878,20 @@ Moderation calls the provider with no transaction open: the item is checked, the
 the result written on the item as it then is; a moderation another one beat is `skipped`, an
 item already so is `unchanged`. Marking handled (1 to 100 items, all or none) tells no provider.
 
+### Comment rules (2026-12-20)
+
+"Yoruma KELİME yaz, link mesajına gelsin": a rule is a record of the inbox (in the workspace's
+inbox policy; no table): keywords, the account and the post it is for (or any), the private text,
+an optional public line. Jeeta matches (folded, whole words; the first active rule wins);
+whoever sits in the inbox sends with `jeeta_inbox_reply` (`item_id`, `visibility: private`), so
+every reply fence holds. MCP only, no panel form yet.
+
+| Row | MCP tool | Risk / permission |
+|---|---|---|
+| `inbox.comment_rules.list` | `jeeta_inbox_comment_rules_list` | READ / `inbox.work`: the rules, each with its funnel over the last 7 days (matched, private_sent, waiting) |
+| `inbox.comment_rules.set` | `jeeta_inbox_comment_rules_set` | WRITE / `inbox.manage`: replaces the whole list (50 at most) |
+| `inbox.comment_rules.due` | `jeeta_inbox_comment_rules_due` | READ / `inbox.work`: comments owed a rule's private reply, window still open |
+
 ## M2b panel and architecture completion
 
 The inbox has **46 tools**, of which **16** are new in M2b: consent/suppression/commercial send
