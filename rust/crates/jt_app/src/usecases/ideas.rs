@@ -14,11 +14,19 @@
 //!
 //! Reading and proposing need content or social work; deciding needs content work or managing;
 //! starting a production needs content managing, as opening one by hand does.
+//!
+//! An idea's hook (its opening words) is a field of its own, scored before anything is made
+//! ([`hook_score`]) and read back with what came of it ([`hooks`], the hook library). A workspace
+//! may set the lowest score a hook needs ([`hook_rule_set`]): then a production is not opened
+//! from an idea whose hook has no score or a lower one (`hook_score_missing`,
+//! `hook_score_below_minimum`). No rule is set until someone sets one.
 
 use std::collections::BTreeMap;
 
 use jt_ledger::Actor;
-use jt_studio::{Idea, IdeaAuthor, IdeaId, IdeaRefusal, IdeaStatus, PostFormat};
+use jt_studio::{
+    HookScore, Idea, IdeaAuthor, IdeaHook, IdeaId, IdeaRefusal, IdeaStatus, PostFormat,
+};
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -245,6 +253,15 @@ async fn put_record(r: &mut dyn TenantRepos, ctx: &Ctx, idea: &Idea) -> Result<(
     if let Some(a) = idea.area_id {
         d.insert("area_id".into(), json!(a));
     }
+    if let Some(h) = &idea.hook {
+        d.insert("hook".into(), json!(h.text));
+        if let Some(p) = &h.pattern {
+            d.insert("hook_pattern".into(), json!(p));
+        }
+        if let Some(s) = &h.score {
+            d.insert("hook_score".into(), json!(s.total));
+        }
+    }
     crate::usecases::flow::put_builtin(
         r,
         ctx,
@@ -305,6 +322,12 @@ pub struct ProposeInput {
     /// The records it came from (a trend, a learning, a customer's question, …).
     #[serde(default)]
     pub sources: Vec<Uuid>,
+    /// Its hook: the opening words or seconds (up to 300 characters).
+    #[serde(default)]
+    pub hook: Option<String>,
+    /// The kind of opening the hook is, in your own words (question, bold claim, …).
+    #[serde(default)]
+    pub hook_pattern: Option<String>,
 }
 
 fn clean(s: Option<String>) -> Option<String> {
@@ -325,6 +348,11 @@ pub async fn propose(d: &Deps, ctx: &Ctx, i: ProposeInput) -> Result<IdeaOut, Ap
         channel: clean(i.channel),
         goal_metric: clean(i.goal_metric),
         sources: i.sources,
+        hook: clean(i.hook).map(|text| IdeaHook {
+            text,
+            pattern: clean(i.hook_pattern.map(|p| jt_studio::fold(&p))),
+            score: None,
+        }),
         status: IdeaStatus::New,
         reason: None,
         area_id: None,
@@ -582,6 +610,9 @@ pub(crate) async fn for_new_area(
                 .get_idea(named)
                 .await?
                 .ok_or_else(|| AppError::not_found("no such idea"))?;
+            if !matches!(ctx.actor, Actor::System { .. }) {
+                hook_gate(r, &idea).await?;
+            }
             idea.started(area.id, ctx.now).map_err(refused)?;
             r.ideas().update_idea(&idea).await?;
             idea
@@ -598,6 +629,7 @@ pub(crate) async fn for_new_area(
                 channel: None,
                 goal_metric: None,
                 sources: Vec::new(),
+                hook: None,
                 status: IdeaStatus::New,
                 reason: None,
                 area_id: None,
@@ -626,4 +658,299 @@ pub(crate) async fn for_new_area(
         )?)
         .await?;
     Ok(idea.id)
+}
+
+/// The key of the ideas module's rule: the lowest score a hook needs before a production is
+/// opened from its idea.
+pub const MIN_HOOK_SCORE: &str = "min_hook_score";
+
+/// The workspace's lowest hook score, when it set one.
+async fn min_hook_score(r: &mut dyn TenantRepos) -> Result<Option<u8>, AppError> {
+    Ok(crate::usecases::modules::load(r)
+        .await?
+        .modules
+        .iter()
+        .find(|m| m.blueprint.id == crate::usecases::modules::IDEAS)
+        .and_then(|m| m.config.rules.get(MIN_HOOK_SCORE))
+        .and_then(|v| u8::try_from(*v).ok()))
+}
+
+/// The workspace's hook rule applied to `idea`: nothing when no rule is set.
+async fn hook_gate(r: &mut dyn TenantRepos, idea: &Idea) -> Result<(), AppError> {
+    let Some(min) = min_hook_score(r).await? else {
+        return Ok(());
+    };
+    match idea.hook_score() {
+        Some(score) if score >= min => Ok(()),
+        Some(score) => Err(AppError::conflict_with(
+            "the idea's hook scores below the workspace's minimum: rewrite and score it again",
+            json!({"reason": "hook_score_below_minimum", "min_score": min, "score": score}),
+        )),
+        None => Err(AppError::conflict_with(
+            "the idea's hook is not scored: score it before production",
+            json!({"reason": "hook_score_missing", "min_score": min}),
+        )),
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HookScoreInput {
+    pub idea_id: IdeaId,
+    /// The hook's words; left out, the idea's hook stays as it is.
+    #[serde(default)]
+    pub hook: Option<String>,
+    /// The kind of opening it is, in your own words.
+    #[serde(default)]
+    pub pattern: Option<String>,
+    /// The score out of 100; left out, only the words and the pattern are written.
+    #[serde(default)]
+    pub total: Option<u8>,
+    /// The score split by your own criteria, each out of 100 (up to 10).
+    #[serde(default)]
+    pub criteria: BTreeMap<String, u8>,
+    /// Why (up to 300 characters).
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// Writes an idea's hook and its score. New words drop the score the old ones had.
+pub async fn hook_score(d: &Deps, ctx: &Ctx, i: HookScoreInput) -> Result<IdeaOut, AppError> {
+    ctx.require_any(READ)?;
+    if i.total.is_none() && (!i.criteria.is_empty() || i.note.is_some()) {
+        return Err(invalid("total", "criteria and note come with a total"));
+    }
+    let mut r = d.uow.tenant(ctx.workspace_id).await?;
+    let mut idea = r
+        .ideas()
+        .get_idea(i.idea_id)
+        .await?
+        .ok_or_else(|| AppError::not_found("no such idea"))?;
+    let score = i.total.map(|total| HookScore {
+        total,
+        criteria: i
+            .criteria
+            .into_iter()
+            .map(|(k, v)| (jt_studio::fold(&k), v))
+            .filter(|(k, _)| !k.is_empty())
+            .collect(),
+        note: clean(i.note),
+        by: author(ctx),
+        at: ctx.now,
+    });
+    idea.set_hook(clean(i.hook), i.pattern, score, ctx.now)
+        .map_err(refused)?;
+    r.ideas().update_idea(&idea).await?;
+    r.ledger()
+        .append(ledger_entry(
+            ctx,
+            "ideas.hook_scored",
+            "idea",
+            idea.id,
+            json!({
+                "score": idea.hook_score(),
+                "pattern": idea.hook.as_ref().and_then(|h| h.pattern.clone()),
+            }),
+        )?)
+        .await?;
+    let out = out_of(d, r.as_mut(), ctx, idea).await?;
+    r.commit().await?;
+    Ok(out)
+}
+
+/// One hook of the library.
+#[derive(Clone, Debug, Serialize)]
+pub struct HookOut {
+    pub idea_id: IdeaId,
+    pub title: String,
+    #[serde(flatten)]
+    pub hook: IdeaHook,
+    pub status: IdeaStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<PostFormat>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    /// The furthest point its idea reached (idea, production, posted, measured).
+    pub stage: &'static str,
+    /// The latest measured numbers of its posts, summed; empty until one is measured.
+    pub measured: BTreeMap<String, i64>,
+}
+
+/// What the hooks of one pattern came to.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct PatternOut {
+    pub hooks: usize,
+    pub scored: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub average_score: Option<u8>,
+    /// How many of them have measured posts.
+    pub measured: usize,
+    /// The average of each measured number over those.
+    pub average_measured: BTreeMap<String, i64>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct HooksOut {
+    /// The lowest score a hook needs before production, when the workspace set one.
+    pub min_score: Option<u8>,
+    pub hooks: Vec<HookOut>,
+    /// Per pattern (`-` for hooks without one).
+    pub patterns: BTreeMap<String, PatternOut>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HooksInput {
+    /// Only hooks of this pattern.
+    #[serde(default)]
+    pub pattern: Option<String>,
+    /// The most hooks, newest first: 1 to 200, 100 when left out.
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+/// The latest measurement of each post of a trace, summed per number.
+fn measured_of(t: &Trace) -> BTreeMap<String, i64> {
+    let mut latest: BTreeMap<&str, &ResultTrace> = BTreeMap::new();
+    for res in &t.results {
+        match latest.get(res.row_id.as_str()) {
+            Some(old) if old.measured_at >= res.measured_at => {}
+            _ => {
+                latest.insert(&res.row_id, res);
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    for res in latest.values() {
+        for (k, v) in &res.metrics {
+            if let Some(v) = v {
+                *out.entry(k.clone()).or_insert(0) += *v;
+            }
+        }
+    }
+    out
+}
+
+/// The hook library: every idea's hook, its pattern and score, and what its posts measured;
+/// then the same per pattern, so the next hook is written from what worked here.
+pub async fn hooks(d: &Deps, ctx: &Ctx, i: HooksInput) -> Result<HooksOut, AppError> {
+    ctx.require_any(READ)?;
+    let limit = i.limit.unwrap_or(100);
+    if !(1..=MAX_IDEAS_PAGE).contains(&limit) {
+        return Err(invalid("limit", "limit is 1 to 200"));
+    }
+    let pattern = clean(i.pattern.map(|p| jt_studio::fold(&p)));
+    let mut r = d.uow.tenant(ctx.workspace_id).await?;
+    let min_score = min_hook_score(r.as_mut()).await?;
+    let ideas: Vec<Idea> = r
+        .ideas()
+        .list_ideas()
+        .await?
+        .into_iter()
+        .filter(|idea| {
+            idea.hook
+                .as_ref()
+                .is_some_and(|h| pattern.is_none() || h.pattern == pattern)
+        })
+        .take(limit)
+        .collect();
+    let traces = traces(d, r.as_mut(), ctx, &ideas).await?;
+    let mut hooks = Vec::with_capacity(ideas.len());
+    let mut patterns: BTreeMap<String, PatternOut> = BTreeMap::new();
+    let mut score_sums: BTreeMap<String, u32> = BTreeMap::new();
+    for (idea, trace) in ideas.into_iter().zip(traces) {
+        let Some(hook) = idea.hook.clone() else {
+            continue;
+        };
+        let measured = measured_of(&trace);
+        let key = hook.pattern.clone().unwrap_or_else(|| "-".into());
+        let p = patterns.entry(key.clone()).or_default();
+        p.hooks += 1;
+        if let Some(s) = &hook.score {
+            p.scored += 1;
+            *score_sums.entry(key).or_default() += u32::from(s.total);
+        }
+        if !measured.is_empty() {
+            p.measured += 1;
+            for (k, v) in &measured {
+                *p.average_measured.entry(k.clone()).or_insert(0) += *v;
+            }
+        }
+        hooks.push(HookOut {
+            idea_id: idea.id,
+            title: idea.title,
+            hook,
+            status: idea.status,
+            format: idea.format,
+            channel: idea.channel,
+            stage: trace.stage,
+            measured,
+        });
+    }
+    for (key, p) in &mut patterns {
+        if p.scored > 0 {
+            let avg = score_sums.get(key).copied().unwrap_or(0) / p.scored as u32;
+            p.average_score = u8::try_from(avg).ok();
+        }
+        if p.measured > 0 {
+            for v in p.average_measured.values_mut() {
+                *v /= p.measured as i64;
+            }
+        }
+    }
+    Ok(HooksOut {
+        min_score,
+        hooks,
+        patterns,
+    })
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HookRuleInput {
+    /// The lowest score (0 to 100) a hook needs before a production is opened from its idea;
+    /// null takes the rule off.
+    pub min_score: Option<u8>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct HookRuleOut {
+    pub min_score: Option<u8>,
+}
+
+/// Sets or takes off the workspace's lowest hook score.
+pub async fn hook_rule_set(d: &Deps, ctx: &Ctx, i: HookRuleInput) -> Result<HookRuleOut, AppError> {
+    ctx.require(Permission::ContentManage)?;
+    if i.min_score.is_some_and(|s| s > jt_studio::MAX_HOOK_SCORE) {
+        return Err(invalid("min_score", "min_score is 0 to 100"));
+    }
+    let mut r = d.uow.tenant(ctx.workspace_id).await?;
+    r.workspace().lock().await?;
+    let mut reg = crate::usecases::modules::load(r.as_mut()).await?;
+    let m = reg
+        .modules
+        .iter_mut()
+        .find(|m| m.blueprint.id == crate::usecases::modules::IDEAS && m.installed)
+        .ok_or_else(|| AppError::not_found("module is not installed"))?;
+    let old = m.config.rules.get(MIN_HOOK_SCORE).copied();
+    let new = i.min_score.map(i64::from);
+    if old != new {
+        match new {
+            Some(v) => m.config.rules.insert(MIN_HOOK_SCORE.into(), v),
+            None => m.config.rules.remove(MIN_HOOK_SCORE),
+        };
+        m.revision += 1;
+        crate::usecases::modules::save(
+            r.as_mut(),
+            ctx,
+            &reg,
+            "modules.configured",
+            crate::usecases::modules::IDEAS,
+        )
+        .await?;
+        r.commit().await?;
+    }
+    Ok(HookRuleOut {
+        min_score: i.min_score,
+    })
 }

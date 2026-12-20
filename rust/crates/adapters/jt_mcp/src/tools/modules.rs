@@ -219,6 +219,7 @@ fn update<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
                             .map(CapabilityId)
                             .collect(),
                         seat: Vec::new(),
+                        rules: Default::default(),
                     },
                     revision: a.revision,
                 },

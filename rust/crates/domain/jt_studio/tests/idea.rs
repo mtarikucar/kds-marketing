@@ -15,6 +15,7 @@ fn idea(title: &str) -> Idea {
         channel: None,
         goal_metric: None,
         sources: vec![],
+        hook: None,
         status: IdeaStatus::New,
         reason: None,
         area_id: None,
@@ -66,4 +67,48 @@ fn an_idea_moves_only_along_its_life_and_says_why_it_stops() {
     i.decide(IdeaStatus::New, None, now).unwrap();
     assert_eq!(i.reason, None);
     assert_eq!(idea("").validate(), Err(IdeaRefusal::TitleRequired));
+}
+
+#[test]
+fn a_hook_keeps_its_score_until_its_words_change() {
+    let now = datetime!(2026-12-20 10:00 UTC);
+    let mut i = idea("Kurumsal hediye");
+    assert_eq!(
+        i.set_hook(None, None, None, now),
+        Err(IdeaRefusal::HookRequired)
+    );
+    let score = HookScore {
+        total: 72,
+        criteria: [("merak".to_owned(), 80)].into(),
+        note: None,
+        by: i.created_by.clone(),
+        at: now,
+    };
+    i.set_hook(
+        Some(" Patronunuza ne alacaksınız? ".into()),
+        Some("Soru".into()),
+        Some(score.clone()),
+        now,
+    )
+    .unwrap();
+    let h = i.hook.clone().unwrap();
+    assert_eq!(h.text, "Patronunuza ne alacaksınız?");
+    assert_eq!(h.pattern.as_deref(), Some("soru"));
+    assert_eq!(i.hook_score(), Some(72));
+    // The same words: pattern and score stay.
+    i.set_hook(None, None, None, now).unwrap();
+    assert_eq!(i.hook_score(), Some(72));
+    // Other words: the score judged the old ones.
+    i.set_hook(Some("Bu hediyeyi kimse unutmaz".into()), None, None, now)
+        .unwrap();
+    assert_eq!(i.hook_score(), None);
+    assert_eq!(i.hook.as_ref().unwrap().pattern, None);
+    let over = HookScore {
+        total: 101,
+        ..score
+    };
+    assert_eq!(
+        i.set_hook(None, None, Some(over), now),
+        Err(IdeaRefusal::ScoreOutOfRange)
+    );
 }

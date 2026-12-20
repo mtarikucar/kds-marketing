@@ -47,7 +47,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           (what it says and how, the hook, why it may work), hypothesis_id (the \
                           knowledge base topic it tests), audience, format (story, feed_post, \
                           carousel, reel, tiktok_video), channel (instagram, tiktok, ...), \
-                          goal_metric (what would show it worked), sources (ids of the records \
+                          goal_metric (what would show it worked), hook (the opening words or \
+                          seconds, apart from the angle; score it with jeeta_ideas_hook_score), \
+                          hook_pattern (the kind of opening, in your own words), sources (ids of the records \
                           it came from: a trend, a learning, a customer's question). It starts \
                           as new. Refused with idea_repeats (naming idea_id) when the same idea \
                           (same topic, same title's words) was written in the last 30 days and \
@@ -77,6 +79,46 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::ContentManage],
             schema: start_schema,
             run: start,
+        },
+        ToolDef {
+            use_case: "ideas.hook_score",
+            description: "Write an idea's hook and score it before anything is made (idea_id): \
+                          hook (the opening words or seconds, up to 300; left out, the idea's \
+                          hook stays), pattern (the kind of opening in your own words: question, \
+                          bold claim, before/after, ...), total (0 to 100), criteria (your own \
+                          split, each 0 to 100, up to 10), note (why). New words drop the score \
+                          the old ones had. Read jeeta_ideas_hooks first, so the score leans on \
+                          what worked here. When the workspace set a lowest score, \
+                          jeeta_ideas_start and a production opened from the idea are refused \
+                          with hook_score_missing or hook_score_below_minimum (min_score, score) \
+                          until the hook is scored that high. [risk: WRITE]",
+            permissions: READ,
+            schema: hook_score_schema,
+            run: hook_score,
+        },
+        ToolDef {
+            use_case: "ideas.hooks",
+            description: "The hook library: every idea's hook, newest first (limit 1 to 200, \
+                          100 when left out; pattern to keep one kind), with its pattern, score, \
+                          idea status, stage (idea, production, posted, measured) and measured \
+                          (the latest numbers of its posts, summed). patterns gives per pattern \
+                          how many hooks, how many scored, average_score, how many measured and \
+                          average_measured, so you see which openings worked for this account. \
+                          min_score is the workspace's lowest score before production, null when \
+                          none is set. [risk: READ]",
+            permissions: READ,
+            schema: hooks_schema,
+            run: hooks,
+        },
+        ToolDef {
+            use_case: "ideas.hook_rule_set",
+            description: "Set the lowest hook score (min_score 0 to 100) an idea needs before a \
+                          production is opened from it, or null to take the rule off. No rule is \
+                          set until someone sets one. Productions the system opens for its own \
+                          triggers are not held. [risk: WRITE]",
+            permissions: &[Permission::ContentManage],
+            schema: hook_rule_schema,
+            run: hook_rule_set,
         },
     ]
 }
@@ -121,6 +163,8 @@ fn propose_schema() -> Schema {
             "channel": { "type": "string", "maxLength": 300 },
             "goal_metric": { "type": "string", "maxLength": 300 },
             "sources": { "type": "array", "items": uuid("A record it came from."), "maxItems": 20 },
+            "hook": { "type": "string", "maxLength": 300 },
+            "hook_pattern": { "type": "string", "maxLength": 60 },
         },
         "required": ["title"],
         "additionalProperties": false,
@@ -152,6 +196,60 @@ fn start_schema() -> Schema {
         "required": ["idea_id"],
         "additionalProperties": false,
     })
+}
+
+fn hook_score_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "idea_id": uuid("The idea."),
+            "hook": { "type": "string", "minLength": 1, "maxLength": 300 },
+            "pattern": { "type": "string", "maxLength": 60 },
+            "total": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "criteria": {
+                "type": "object",
+                "maxProperties": 10,
+                "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 100 },
+            },
+            "note": { "type": "string", "maxLength": 300 },
+        },
+        "required": ["idea_id"],
+        "additionalProperties": false,
+    })
+}
+
+fn hooks_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "pattern": { "type": "string", "maxLength": 60 },
+            "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+        },
+        "additionalProperties": false,
+    })
+}
+
+fn hook_rule_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "min_score": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+        },
+        "required": ["min_score"],
+        "additionalProperties": false,
+    })
+}
+
+fn hook_score<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&ideas::hook_score(d, c, args(v)?).await?) })
+}
+
+fn hooks<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&ideas::hooks(d, c, args(v)?).await?) })
+}
+
+fn hook_rule_set<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&ideas::hook_rule_set(d, c, args(v)?).await?) })
 }
 
 fn list<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {

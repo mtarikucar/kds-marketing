@@ -697,6 +697,11 @@ pub static CATALOG: &[UseCase] = &[
     twin("ideas.propose", Exempt, "jeeta_ideas_propose", ("POST", "/api/ideas"), Write),
     twin("ideas.decide", Exempt, "jeeta_ideas_decide", ("POST", "/api/ideas/{idea_id}/decide"), Write),
     twin("ideas.start", Exempt, "jeeta_ideas_start", ("POST", "/api/ideas/{idea_id}/start"), Write),
+    // An idea's hook: scored before anything is made, read back with what came of it, and the
+    // workspace's lowest score before production. An agent's work; the panel has no form yet.
+    mcp_only("ideas.hook_score", Exempt, "jeeta_ideas_hook_score", Write),
+    mcp_only("ideas.hooks", Exempt, "jeeta_ideas_hooks", Read),
+    mcp_only("ideas.hook_rule_set", Exempt, "jeeta_ideas_hook_rule_set", Write),
     // The past-results module (`usecases::results`): sources side by side by what they brought,
     // measured by the workspace's goal, and what was learned. No approved strategy is needed.
     twin("results.goal_get", Exempt, "jeeta_results_goal_get", ("GET", "/api/results/goal"), Read),
