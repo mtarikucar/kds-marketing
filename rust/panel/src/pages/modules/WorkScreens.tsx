@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Lightbulb, Minus, BookText, Settings, Trophy, Workflow } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Clock, Lightbulb, Minus, BookText, Send, Settings, Trophy, Workflow } from 'lucide-react';
 import { getCompare, getGoal, setGoal, type Goal, type SourceRow } from '@/api/results';
 import { getFlowRecords, type FlowRecord } from '@/api/flow';
 import { decideIdea, IDEA_STATUSES, listIdeas, proposeIdea, startIdea, type Idea, type IdeaStatus, type TraceStage } from '@/api/ideas';
@@ -42,7 +42,7 @@ const TR = {
     goesTo: 'Fikir ve kampanyaya gidiyor: bir sonraki haftanın fikirleri buna göre seçilir.',
     sources: 'Kaynaklar', days: 'gün', spent: 'Harcama', resultsCol: 'Sonuç', salesCol: 'Satış', revenue: 'Ciro', sample: 'Örnek',
     noSources: 'Bu dönemde ölçülen kaynak yok.', untraced: 'kaynağı bilinmeyen satış', leader: 'Önde',
-    smallSample: 'Örnek az', goals: { revenue: 'Ciro', sales: 'Satış', leads: 'Form', conversations: 'Konuşma' },
+    smallSample: 'Örnek az', reported: 'Meta\'ya bildirildi', reportWaiting: 'Meta\'ya bildirilmeyi bekliyor', goals: { revenue: 'Ciro', sales: 'Satış', leads: 'Form', conversations: 'Konuşma' },
     kinds: { ad: 'Reklam', post: 'Paylaşım', channel: 'Kanal', unknown: 'Bilinmiyor' },
   },
 };
@@ -66,7 +66,7 @@ const EN: typeof TR = {
     goesTo: 'Goes to Ideas and campaigns: next week\'s ideas are picked by it.',
     sources: 'Sources', days: 'days', spent: 'Spend', resultsCol: 'Results', salesCol: 'Sales', revenue: 'Revenue', sample: 'Sample',
     noSources: 'No source measured in this period.', untraced: 'sales of unknown source', leader: 'Ahead',
-    smallSample: 'Small sample', goals: { revenue: 'Revenue', sales: 'Sales', leads: 'Leads', conversations: 'Conversations' },
+    smallSample: 'Small sample', reported: 'Reported to Meta', reportWaiting: 'Waiting to be reported to Meta', goals: { revenue: 'Revenue', sales: 'Sales', leads: 'Leads', conversations: 'Conversations' },
     kinds: { ad: 'Ad', post: 'Post', channel: 'Channel', unknown: 'Unknown' },
   },
 };
@@ -399,7 +399,13 @@ function SourcesCompare() {
         </td>
         <td className="py-2 pr-3 text-right tabular-nums">{money(r.spent_minor, r.currency, i18n.language)}</td>
         <td className="py-2 pr-3 text-right tabular-nums">{r.results ?? '—'}</td>
-        <td className="py-2 pr-3 text-right tabular-nums">{r.sales}</td>
+        <td className="py-2 pr-3 text-right tabular-nums">
+          <span className="inline-flex items-center justify-end gap-1.5">
+            {!!r.sales_reported && <span title={copy.results.reported} aria-label={`${copy.results.reported}: ${r.sales_reported}`} className="inline-flex items-center gap-0.5 text-[11px] text-success"><Send className="h-3 w-3" />{r.sales_reported}</span>}
+            {!!r.sales_report_waiting && <span title={copy.results.reportWaiting} aria-label={`${copy.results.reportWaiting}: ${r.sales_report_waiting}`} className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground"><Clock className="h-3 w-3" />{r.sales_report_waiting}</span>}
+            {r.sales}
+          </span>
+        </td>
         <td className="py-2 pr-3 text-right tabular-nums">{money(r.revenue_minor, r.currency, i18n.language)}</td>
         <td className="py-2 text-right tabular-nums">
           <span className={cn('rounded-full px-2 py-0.5 text-xs', r.enough ? 'bg-success-subtle text-success' : 'bg-surface-muted text-muted-foreground')} title={r.enough ? undefined : copy.results.smallSample}>

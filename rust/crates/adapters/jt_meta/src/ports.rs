@@ -7,7 +7,7 @@ use jt_app::ports::connectors::{
     CampaignProviderState, CampaignSpec, CreativeSpec, LeadFormSpec,
 };
 
-use jt_app::ports::connectors::{AccountAudience, OwnPostRead};
+use jt_app::ports::connectors::{AccountAudience, ConversionReporter, OwnPostRead, SaleReport};
 use jt_app::ports::connectors::{
     AccountMetrics, AdBudgetWriter, AdInsights, AdSet, AppSync, Asset, Connector,
     InboundEventDraft, InsightsReader, LeadGenFetcher, LeadGenRecord, Media, MessagingSender,
@@ -26,8 +26,8 @@ use time::{Date, OffsetDateTime};
 use url::Url;
 
 use crate::{
-    META_HOSTS, MetaConnector, ads, assets, comments, insights, leadgen, messaging, oauth,
-    own_posts, post_depth, probe, publish, schedule,
+    META_HOSTS, MetaConnector, ads, assets, comments, conversions, insights, leadgen, messaging,
+    oauth, own_posts, post_depth, probe, publish, schedule,
 };
 
 #[async_trait]
@@ -404,6 +404,18 @@ impl PublicPoller for MetaConnector {
         targets: &[PublicTarget],
     ) -> Result<Vec<InboundEventDraft>, ConnectorError> {
         comments::reconcile(self, cred, public, targets).await
+    }
+}
+
+#[async_trait]
+impl ConversionReporter for MetaConnector {
+    async fn report_sale(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        sale: &SaleReport,
+    ) -> Result<(), ConnectorError> {
+        conversions::report_sale(self, cred, public, sale).await
     }
 }
 

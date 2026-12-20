@@ -30,8 +30,9 @@ use std::sync::Arc;
 
 use jt_app::ports::connectors::{
     AdBudgetWriter, AdCampaignWriter, ChatReader, Connector, ConnectorRegistry, ConsentSync,
-    DeliveryReports, InsightsReader, LeadGenFetcher, MailSender, MailboxPoller, MessagingSender,
-    OAuthProvider, PlatformAppConfig, PublicPoller, PublicSurface, Publisher, SmsSender, Telephony,
+    ConversionReporter, DeliveryReports, InsightsReader, LeadGenFetcher, MailSender, MailboxPoller,
+    MessagingSender, OAuthProvider, PlatformAppConfig, PublicPoller, PublicSurface, Publisher,
+    SmsSender, Telephony,
 };
 use jt_app::ports::draft_model::DraftModel;
 use jt_app::ports::reply_model::ReplyModel;
@@ -220,6 +221,10 @@ impl ConnectorRegistry for ProviderRegistry {
 
     fn leadgen(&self, provider: Provider) -> Option<Arc<dyn LeadGenFetcher>> {
         (provider == Provider::Meta).then(|| self.meta.clone() as Arc<dyn LeadGenFetcher>)
+    }
+
+    fn conversions(&self, provider: Provider) -> Option<Arc<dyn ConversionReporter>> {
+        (provider == Provider::Meta).then(|| self.meta.clone() as Arc<dyn ConversionReporter>)
     }
 
     fn telephony(&self, provider: Provider) -> Option<Arc<dyn Telephony>> {

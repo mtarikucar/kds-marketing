@@ -1042,6 +1042,8 @@ fn studio_has_no_ai_media_or_trend_provider() {
             "PublicPoller",
             // The read-back of TikTok's direct message conversations (`inbox::tiktok`).
             "ChatReader",
+            // Won sales reported back to the ad platform (`ads::conversions`).
+            "ConversionReporter",
             "ConnectorRegistry"
         ]
         .into_iter()

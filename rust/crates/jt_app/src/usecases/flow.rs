@@ -331,6 +331,8 @@ pub const CUT_STOPS: &[(&str, &str)] = &[
     ("inbox", modules::SALES),
     // Past results put a won sale beside the ad or post that brought its customer.
     ("inbox", modules::RESULTS),
+    // Advertising reports a won sale back to the ad platform that brought its customer.
+    ("inbox", modules::ADS),
     // The answerer drafts replies to the comments the calendar's posts drew (the comments
     // themselves are kept).
     (modules::SOCIAL, modules::REPLIES),

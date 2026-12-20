@@ -23,6 +23,8 @@ export interface SourceRow {
   results?: number;
   sales: number;
   revenue_minor: number;
+  sales_reported?: number;
+  sales_report_waiting?: number;
   currency?: string;
   sample: number;
   enough: boolean;

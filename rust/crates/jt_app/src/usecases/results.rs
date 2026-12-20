@@ -177,6 +177,12 @@ pub struct SourceRow {
     pub sales: i64,
     /// What those sales brought, in the currency's smallest unit.
     pub revenue_minor: i64,
+    /// Of its sales, those reported back to the ad platform (advertising's `used` mark).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub sales_reported: i64,
+    /// Of its sales, those still waiting to be reported (no mark of advertising yet).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub sales_report_waiting: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
     /// The goal's count for it: sales for revenue and sales, platform results for leads and
@@ -227,6 +233,10 @@ pub struct CompareInput {
     /// Days compared: 7 to 180; the workspace's window when left out.
     #[serde(default)]
     pub window_days: Option<u32>,
+}
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
 }
 
 fn num(v: &Value, key: &str) -> Option<i64> {
@@ -412,7 +422,8 @@ async fn compare_in(
         MAX_FLOW_PAGE as usize,
     )
     .await?;
-    let (sources, totals) = tally(&records, &g);
+    let (mut sources, totals) = tally(&records, &g);
+    reported(repos, &records, &mut sources).await?;
     let (leader, no_leader) = leader(&sources);
     Ok(CompareOut {
         goal: g.goal,
@@ -425,6 +436,36 @@ async fn compare_in(
         no_leader,
         records: records.len(),
     })
+}
+
+/// Marks on each ad's sales whether advertising reported them back to the platform
+/// (`usecases::ads::conversions`): reported, or still waiting.
+async fn reported(
+    repos: &mut dyn TenantRepos,
+    records: &[RecordOut],
+    rows: &mut [SourceRow],
+) -> Result<(), AppError> {
+    for r in records.iter().filter(|r| r.kind == kind::SALE) {
+        let (source, kind, _) = sale_source(r);
+        if kind != "ad" {
+            continue;
+        }
+        let Some(row) = rows.iter_mut().find(|x| x.source == source) else {
+            continue;
+        };
+        let marks = repos.flow().receipts(r.id).await?;
+        match marks
+            .iter()
+            .find(|m| m.consumer == crate::usecases::modules::ADS)
+        {
+            Some(m) if m.outcome == crate::ports::flow::ReceiptOutcome::Used => {
+                row.sales_reported += 1;
+            }
+            Some(_) => {}
+            None => row.sales_report_waiting += 1,
+        }
+    }
+    Ok(())
 }
 
 /// The sources side by side over the window, measured by the workspace's goal.
