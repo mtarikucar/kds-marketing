@@ -2,7 +2,7 @@
 //! channel's. The bot's webhook delivers each private message (`jt_telegram::update`, stored by
 //! `webhook::receive_telegram`); this module reads the stored event the adapter shaped:
 //! its text ([`body`], under the inbox's markers like the other channels) and its file
-//! ([`files`], fetched by the media job by Telegram's file id, `MessagingSender::fetch_media`).
+//! (`files`, fetched by the media job by Telegram's file id, `MessagingSender::fetch_media`).
 //!
 //! A person is matched by their Telegram id within the bot (`IdentityChannel::Telegram`, scoped
 //! to the bot's id), which is also their private chat's id: a reply goes to it. Telegram keeps no
