@@ -1727,7 +1727,7 @@ impl Live {
                 let (ari, id) = (self.deps.ari.clone(), self.id.clone());
                 tokio::spawn(async move {
                     if ari.hold_music(&format!("{id}-b"), on).await.is_err() {
-                        warn!(call = %id, on, "Asterisk refused the hold music");
+                        warn!(call = %id, "Asterisk refused the hold music");
                     }
                 });
             }
@@ -1753,7 +1753,7 @@ impl Live {
                             reporter.send(BridgeEvent::Recording { file_ref: name });
                         }
                         Ok(()) => {}
-                        Err(_) => warn!(call = %id, start, "Asterisk refused the recording"),
+                        Err(_) => warn!(call = %id, "Asterisk refused the recording"),
                     }
                 });
             }
