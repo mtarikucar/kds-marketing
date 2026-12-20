@@ -13,11 +13,12 @@ use jt_app::ctx::Ctx;
 use jt_app::error::ErrorCode;
 use jt_app::ports::UnitOfWork;
 use jt_app::ports::connectors::{
-    Media, OwnPost, OwnPostKind, OwnPostsPage, OwnPostsQuery, OwnershipCheck, PostImage,
-    Unavailable, Url,
+    AccountAudience, AudienceCut, AudienceRow, Media, OwnPost, OwnPostDeep, OwnPostKind,
+    OwnPostRead, OwnPostsPage, OwnPostsQuery, OwnershipCheck, PostImage, Unavailable, Url,
 };
 use jt_app::usecases::social::own_posts::{
-    MAX_OWN_POST_IMAGE_BYTES, OwnPostImageInput, OwnPostsInput, own_post_image, own_posts,
+    AudienceInput, MAX_OWN_POST_IMAGE_BYTES, OwnPostImageInput, OwnPostInput, OwnPostsInput,
+    audience, own_post, own_post_image, own_posts,
 };
 use jt_capability::{Capability, CapabilityId, NewCapability, StoredStatus};
 use jt_connector::{ConnectorError, Credential};
@@ -477,4 +478,223 @@ async fn a_post_of_another_account_is_refused_by_its_own_code() {
     );
     assert!(e.details.get("provider").is_none());
     assert!(!e.message.contains("provider"));
+}
+
+/// The first bytes of an MP4 whose `moov` says it lasts `ms` milliseconds.
+fn mp4_head(ms: u32) -> Vec<u8> {
+    let mut mvhd = vec![0u8; 100];
+    mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
+    mvhd[16..20].copy_from_slice(&ms.to_be_bytes());
+    let boxed = |name: &[u8; 4], payload: &[u8]| {
+        let mut b = ((payload.len() + 8) as u32).to_be_bytes().to_vec();
+        b.extend_from_slice(name);
+        b.extend_from_slice(payload);
+        b
+    };
+    let mut file = boxed(b"ftyp", b"isom\0\0\0\0isom");
+    file.extend(boxed(b"moov", &boxed(b"mvhd", &mvhd)));
+    file
+}
+
+fn reel(metrics: &[(&str, i64)], head: Vec<u8>) -> OwnPostDeep {
+    OwnPostDeep {
+        post: OwnPost {
+            id: "18000000000000007".into(),
+            permalink: Some(Url::parse("https://www.instagram.com/reel/RRR7/").unwrap()),
+            kind: OwnPostKind::Reel,
+            caption: Some("Nasıl yapıyoruz?".into()),
+            published_at: Some(FIXED_NOW),
+            items: None,
+            metrics: metrics.iter().map(|(n, v)| ((*n).to_owned(), *v)).collect(),
+        },
+        unavailable: BTreeMap::from([("follows".into(), Unavailable::NotGiven)]),
+        duration_ms: None,
+        video_url: Some(Url::parse("https://scontent.cdninstagram.com/v/reel.mp4?sig=1").unwrap()),
+        video_head: head,
+    }
+}
+
+#[tokio::test]
+async fn one_post_is_read_in_depth_with_its_length_and_what_follows_from_its_numbers() {
+    let w = support::world().await;
+    let id = instagram(
+        &w,
+        &["instagram_basic", "instagram_manage_insights"],
+        json!({}),
+    )
+    .await;
+    let social = agent(&w, &[Permission::SocialWork]);
+    let deep = reel(
+        &[
+            ("likes", 40),
+            ("reach", 2_000),
+            ("saves", 50),
+            ("shares", 10),
+            ("views", 3_100),
+            ("interactions", 104),
+            ("avg_watch_ms", 6_000),
+            ("total_watch_ms", 18_600_000),
+            ("skip_rate_bp", 3_725),
+            ("something_else", 1),
+        ],
+        mp4_head(15_000),
+    );
+    w.ads
+        .push_own_post(Ok(Some(OwnPostRead::Post(Box::new(deep)))));
+    let input = |post_id: &str| OwnPostInput {
+        capability_id: id,
+        post_id: post_id.into(),
+    };
+    let out = own_post(&w.d, &social, input("18000000000000007"))
+        .await
+        .unwrap();
+    assert_eq!(
+        w.ads.own_post_calls(),
+        [("18000000000000007".to_owned(), true)]
+    );
+    let wire = serde_json::to_value(&out).unwrap();
+    assert_eq!(wire["post"]["kind"], "reel");
+    assert_eq!(wire["numbers"]["avg_watch_ms"], 6_000);
+    assert_eq!(wire["numbers"]["skip_rate_bp"], 3_725);
+    // A name the port does not list never goes out.
+    assert!(wire["numbers"].get("something_else").is_none());
+    // 50 of 2,000 reached saved it; the average watch is 6 s of 15 s.
+    assert_eq!(wire["rates"]["saves_per_reach_bp"], 250);
+    assert_eq!(wire["rates"]["shares_per_reach_bp"], 50);
+    assert_eq!(wire["rates"]["interactions_per_reach_bp"], 520);
+    assert!(wire["rates"].get("follows_per_reach_bp").is_none());
+    assert_eq!(wire["video"]["duration_ms"], 15_000);
+    assert_eq!(wire["video"]["retention_bp"], 4_000);
+    assert_eq!(
+        wire["video"]["url"],
+        "https://scontent.cdninstagram.com/v/reel.mp4?sig=1"
+    );
+    assert_eq!(wire["unavailable"]["follows"], "not_given");
+    // The file's bytes never go out.
+    assert!(wire.get("video_head").is_none() && wire["video"].get("head").is_none());
+
+    // A head no length can be read from: the video still answers, without one.
+    w.ads.push_own_post(Ok(Some(OwnPostRead::Post(Box::new(reel(
+        &[("avg_watch_ms", 6_000)],
+        b"not an mp4".to_vec(),
+    ))))));
+    let out = own_post(&w.d, &social, input("18000000000000007"))
+        .await
+        .unwrap();
+    let video = out.video.unwrap();
+    assert_eq!((video.duration_ms, video.retention_bp), (None, None));
+    assert!(out.rates.is_empty());
+
+    // A post of another account, a post id that is not one, a platform that reads none, and an
+    // agent without the permission.
+    w.ads
+        .push_own_post(Ok(Some(OwnPostRead::NotTheAccounts(OwnershipCheck {
+            owner_id_present: true,
+            username_present: false,
+            account_ids: 1,
+            account_username_present: false,
+            identity_read: true,
+        }))));
+    let e = own_post(&w.d, &social, input("18000000000000007"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "post_not_the_accounts");
+    let e = own_post(&w.d, &social, input("../me")).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    let e = own_post(&w.d, &social, input("18000000000000007"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "own_post_not_supported");
+    let e = own_post(
+        &w.d,
+        &agent(&w, &[Permission::InboxWork]),
+        input("18000000000000007"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+
+    // A grant without the insights scope still reads the post, and says so to the adapter.
+    let basic = instagram(&w, &["instagram_basic"], json!({})).await;
+    w.ads.push_own_post(Ok(Some(OwnPostRead::Post(Box::new(reel(
+        &[("likes", 4)],
+        Vec::new(),
+    ))))));
+    own_post(
+        &w.d,
+        &social,
+        OwnPostInput {
+            capability_id: basic,
+            post_id: "18000000000000007".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(!w.ads.own_post_calls().last().unwrap().1);
+}
+
+#[tokio::test]
+async fn the_audience_is_read_with_what_the_platform_did_not_give_named() {
+    let w = support::world().await;
+    let id = instagram(
+        &w,
+        &["instagram_basic", "instagram_manage_insights"],
+        json!({}),
+    )
+    .await;
+    let social = agent(&w, &[Permission::SocialWork]);
+    let row = |key: &str, people| AudienceRow {
+        key: key.into(),
+        people,
+    };
+    w.ads.push_audience(Ok(Some(AccountAudience {
+        followers: vec![AudienceCut {
+            by: "age".into(),
+            rows: vec![row("25-34", 410), row("18-24", 220)],
+        }],
+        engaged: Vec::new(),
+        online_hours: vec![row("20", 300), row("21", 340)],
+        follows: Some(31),
+        unfollows: Some(9),
+        unavailable: BTreeMap::from([("engaged".into(), Unavailable::NotGiven)]),
+    })));
+    let out = audience(&w.d, &social, AudienceInput { capability_id: id })
+        .await
+        .unwrap();
+    let wire = serde_json::to_value(&out).unwrap();
+    assert_eq!(wire["kind"], "instagram");
+    assert_eq!(wire["followers"][0]["by"], "age");
+    assert_eq!(
+        wire["followers"][0]["rows"][0],
+        json!({"key": "25-34", "people": 410})
+    );
+    assert_eq!(wire["online_hours"][1]["key"], "21");
+    assert_eq!((out.follows_30d, out.unfollows_30d), (Some(31), Some(9)));
+    assert_eq!(wire["unavailable"]["engaged"], "not_given");
+
+    // A platform that tells none.
+    let e = audience(&w.d, &social, AudienceInput { capability_id: id })
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "audience_not_supported");
+
+    // A grant without the insights scope: nothing is asked of the platform, every part named.
+    let basic = instagram(&w, &["instagram_basic"], json!({})).await;
+    w.ads
+        .push_audience(Err(ConnectorError::permanent("never asked")));
+    let out = audience(
+        &w.d,
+        &social,
+        AudienceInput {
+            capability_id: basic,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(out.unavailable.len(), 4);
+    assert!(
+        out.unavailable
+            .values()
+            .all(|why| *why == Unavailable::PermissionNotGranted)
+    );
 }

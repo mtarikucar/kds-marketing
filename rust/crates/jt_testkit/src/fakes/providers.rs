@@ -23,7 +23,7 @@ use jt_app::ports::connectors::{
     CampaignProviderState, CampaignSpec, CreativeSpec, LeadFormSpec,
 };
 
-use jt_app::ports::connectors::PostImage;
+use jt_app::ports::connectors::{AccountAudience, OwnPostRead, PostImage};
 use jt_app::ports::connectors::{
     AccountMetrics, AdAccountContext, AdBudgetWriter, AdInsights, AdSet, AdSetInsights, AdStatus,
     AppSync, Asset, Connector, ConnectorRegistry, ConsentRow, ConsentSync, DeliveryReports,
@@ -583,6 +583,11 @@ pub struct ScriptedConnector {
     /// [`ScriptedConnector::calls`] (see [`ScriptedConnector::own_post_image_calls`]).
     own_post_image: Script<Result<Option<PostImage>, ConnectorError>>,
     own_post_image_calls: Mutex<Vec<(String, u32, usize)>>,
+    /// One own post in depth and an account's audience answer from here, `Ok(None)` when
+    /// nothing is queued.
+    own_post: Script<Result<Option<OwnPostRead>, ConnectorError>>,
+    own_post_calls: Mutex<Vec<(String, bool)>>,
+    audience: Script<Result<Option<AccountAudience>, ConnectorError>>,
     send_text: Script<Result<SendReceipt, ConnectorError>>,
     /// Whether a text send with no result queued is accepted (with a receipt of its own) instead
     /// of panicking ([`ScriptedConnector::accept_unscripted_texts`]).
@@ -748,6 +753,9 @@ impl ScriptedConnector {
             own_posts_calls: Mutex::default(),
             own_post_image: Script::default(),
             own_post_image_calls: Mutex::default(),
+            own_post: Script::default(),
+            own_post_calls: Mutex::default(),
+            audience: Script::default(),
             send_text: Script::default(),
             accept_unscripted_texts: std::sync::atomic::AtomicBool::new(false),
             sender_name: Script::default(),
@@ -959,6 +967,21 @@ impl ScriptedConnector {
     /// The `(post_id, index, max_bytes)` [`InsightsReader::own_post_image`] was asked, in order.
     pub fn own_post_image_calls(&self) -> Vec<(String, u32, usize)> {
         lock(&self.own_post_image_calls).clone()
+    }
+
+    /// Queues what the next [`InsightsReader::own_post`] answers.
+    pub fn push_own_post(&self, result: Result<Option<OwnPostRead>, ConnectorError>) {
+        self.own_post.push(result);
+    }
+
+    /// The `(post_id, insights)` [`InsightsReader::own_post`] was asked, in order.
+    pub fn own_post_calls(&self) -> Vec<(String, bool)> {
+        lock(&self.own_post_calls).clone()
+    }
+
+    /// Queues what the next [`InsightsReader::audience`] answers.
+    pub fn push_audience(&self, result: Result<Option<AccountAudience>, ConnectorError>) {
+        self.audience.push(result);
     }
 
     /// Run after recording a provider write, before its result. Supports races and crashes.
@@ -1410,6 +1433,26 @@ impl InsightsReader for ScriptedConnector {
     ) -> Result<Option<PostImage>, ConnectorError> {
         lock(&self.own_post_image_calls).push((post_id.to_owned(), index, max_bytes));
         self.own_post_image.try_next().unwrap_or(Ok(None))
+    }
+
+    async fn own_post(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+        post_id: &str,
+        insights: bool,
+    ) -> Result<Option<OwnPostRead>, ConnectorError> {
+        lock(&self.own_post_calls).push((post_id.to_owned(), insights));
+        self.own_post.try_next().unwrap_or(Ok(None))
+    }
+
+    async fn audience(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+        _now: OffsetDateTime,
+    ) -> Result<Option<AccountAudience>, ConnectorError> {
+        self.audience.try_next().unwrap_or(Ok(None))
     }
 }
 

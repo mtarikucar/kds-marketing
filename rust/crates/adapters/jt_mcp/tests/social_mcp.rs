@@ -12,6 +12,8 @@ fn social_tools_are_exact_strict_and_agent_work_scoped() {
         vec![
             "jeeta_social_account_get",
             "jeeta_social_accounts_list",
+            "jeeta_social_audience",
+            "jeeta_social_own_post",
             "jeeta_social_own_post_image",
             "jeeta_social_own_posts",
             "jeeta_social_version_schedule",

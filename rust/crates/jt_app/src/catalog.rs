@@ -315,6 +315,8 @@ pub static CATALOG: &[UseCase] = &[
     // brand scan (docs/operations/brand-scan.md); nothing is stored. Agent reads: no panel route.
     mcp_only("social.own_posts", Exempt, "jeeta_social_own_posts", Read),
     mcp_only("social.own_post_image", Exempt, "jeeta_social_own_post_image", Read),
+    mcp_only("social.own_post", Exempt, "jeeta_social_own_post", Read),
+    mcp_only("social.audience", Exempt, "jeeta_social_audience", Read),
     // Reklam yönetimi (design 2026-11-10 §8). A person's decisions are panel-only; an agent
     // proposes through its tool alone.
     twin("ads.campaigns_list", Exempt, "jeeta_ads_campaigns_list", ("GET", "/api/ads/campaigns"), Read),

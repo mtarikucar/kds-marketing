@@ -6,7 +6,7 @@
 mod support;
 
 use jt_app::ports::connectors::{InsightsReader, OwnPostKind, OwnPostsQuery, Unavailable};
-use jt_app::ports::connectors::{Media, OwnershipCheck, PostImage};
+use jt_app::ports::connectors::{Media, OwnPostRead, OwnershipCheck, PostImage};
 use jt_connector::{ConnectorError, Credential};
 use jt_meta::INSTAGRAM_SCOPES;
 use serde_json::{Value, json};
@@ -772,4 +772,343 @@ async fn a_reels_video_is_read_for_an_ad_and_only_the_accounts_own() {
     r.mock.set("GET", NODE, video(OTHER, "VIDEO"));
     r.mock.set("GET", "/fb/v19.0/me", ok(json!({"id": IG})));
     assert!(read().await.unwrap().is_none());
+}
+
+const INSIGHTS_OF_IG: &str = "/fb/v19.0/17841400000000001/insights";
+
+fn metric(name: &str, value: Value) -> Value {
+    json!({"name": name, "period": "lifetime", "values": [{"value": value}]})
+}
+
+#[tokio::test]
+async fn a_reel_is_read_in_depth_with_its_watch_times_and_the_head_of_its_file() {
+    let r = rig().await;
+    let node = "/fb/v19.0/18000000000000007";
+    let file = format!("{}/reel.mp4", r.mock.base("/cdn"));
+    r.mock.on(
+        "GET",
+        node,
+        ok(json!({
+            "id": "18000000000000007", "caption": "Nasıl yapıyoruz?", "media_type": "VIDEO",
+            "media_product_type": "REELS", "permalink": "https://www.instagram.com/reel/RRR7/",
+            "timestamp": "2026-11-20T10:00:00+0000", "like_count": 40, "comments_count": 6,
+            "media_url": file, "owner": {"id": IG}
+        })),
+    );
+    r.mock.on(
+        "GET",
+        &format!("{node}/insights"),
+        ok(json!({"data": [
+            metric("reach", json!(2000)), metric("saved", json!(50)),
+            metric("shares", json!(10)), metric("views", json!(3100)),
+            metric("total_interactions", json!(104)), metric("reposts", json!(2)),
+            metric("ig_reels_avg_watch_time", json!(6000)),
+            metric("ig_reels_video_view_total_time", json!(18600000)),
+            metric("reels_skip_rate", json!(37.25)),
+        ]})),
+    );
+    r.mock
+        .on("GET", "/cdn/reel.mp4", raw(206, "the-first-bytes"));
+    let OwnPostRead::Post(deep) = r
+        .meta
+        .own_post(
+            &page_cred(),
+            &public("instagram"),
+            "18000000000000007",
+            true,
+        )
+        .await
+        .unwrap()
+        .expect("an Instagram post is read")
+    else {
+        panic!("the account's own post was refused");
+    };
+    let found = r.mock.request("GET", node);
+    assert_graph_auth(&found, PAGE_TOKEN);
+    assert!(
+        found
+            .param("fields")
+            .unwrap()
+            .ends_with("media_url,owner{id},username")
+    );
+    let asked = r.mock.request("GET", &format!("{node}/insights"));
+    assert_eq!(
+        asked.param("metric"),
+        Some(
+            "reach,saved,shares,views,total_interactions,reposts,ig_reels_avg_watch_time,\
+             ig_reels_video_view_total_time,reels_skip_rate"
+        )
+    );
+    let m = &deep.post.metrics;
+    assert_eq!(deep.post.kind, OwnPostKind::Reel);
+    assert_eq!(
+        (m["likes"], m["comments"], m["reach"], m["saves"]),
+        (40, 6, 2000, 50)
+    );
+    assert_eq!((m["interactions"], m["reposts"]), (104, 2));
+    assert_eq!((m["avg_watch_ms"], m["total_watch_ms"]), (6000, 18_600_000));
+    assert_eq!(m["skip_rate_bp"], 3725);
+    // What Meta gives no reel is named, never zeroed.
+    let missing: Vec<&str> = deep.unavailable.keys().map(String::as_str).collect();
+    assert_eq!(missing, ["follows", "profile_visits"]);
+    assert!(
+        deep.unavailable
+            .values()
+            .all(|w| *w == Unavailable::NotGiven)
+    );
+    // The file's head: a range, no token.
+    let head = r.mock.request("GET", "/cdn/reel.mp4");
+    assert_eq!(head.header("range"), Some("bytes=0-524287"));
+    assert_eq!(head.bearer(), None);
+    assert_eq!(deep.video_head, b"the-first-bytes");
+    // Only an https address is handed on (the mock's is not).
+    assert!(deep.video_url.is_none());
+}
+
+#[tokio::test]
+async fn a_metric_meta_refuses_is_read_around_and_named() {
+    let r = rig().await;
+    let node = "/fb/v19.0/18000000000000002";
+    let insights = format!("{node}/insights");
+    r.mock.on(
+        "GET",
+        node,
+        ok(
+            json!({"id": "18000000000000002", "media_type": "IMAGE", "media_product_type": "FEED",
+            "like_count": 5, "comments_count": 1, "owner": {"id": IG}}),
+        ),
+    );
+    // The whole list is refused for one metric; then each on its own: reach, saved, shares,
+    // views, total_interactions answer, reposts is refused, follows and profile_visits answer.
+    let refused = || {
+        graph_error(
+            100,
+            "(#100) The Media Insights API does not support the reposts metric for this media product type.",
+        )
+    };
+    r.mock.on("GET", &insights, refused());
+    for (name, value) in [
+        ("reach", 100),
+        ("saved", 4),
+        ("shares", 1),
+        ("views", 150),
+        ("total_interactions", 11),
+    ] {
+        r.mock.on(
+            "GET",
+            &insights,
+            ok(json!({"data": [metric(name, json!(value))]})),
+        );
+    }
+    r.mock.on("GET", &insights, refused());
+    r.mock.on(
+        "GET",
+        &insights,
+        ok(json!({"data": [metric("follows", json!(3))]})),
+    );
+    r.mock.on(
+        "GET",
+        &insights,
+        ok(json!({"data": [metric("profile_visits", json!(7))]})),
+    );
+    let OwnPostRead::Post(deep) = r
+        .meta
+        .own_post(
+            &page_cred(),
+            &public("instagram"),
+            "18000000000000002",
+            true,
+        )
+        .await
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("refused");
+    };
+    let calls = r.mock.requests("GET", &insights);
+    assert_eq!(calls.len(), 9);
+    assert_eq!(calls[6].param("metric"), Some("reposts"));
+    let m = &deep.post.metrics;
+    assert_eq!((m["reach"], m["follows"], m["profile_visits"]), (100, 3, 7));
+    assert_eq!(
+        deep.unavailable.get("reposts"),
+        Some(&Unavailable::NotGiven)
+    );
+    // An image has no watch times, and no file is read.
+    assert_eq!(
+        deep.unavailable.get("avg_watch_ms"),
+        Some(&Unavailable::NotGiven)
+    );
+    assert!(deep.video_url.is_none() && deep.video_head.is_empty());
+
+    // Without the insights permission nothing is asked of the insights, and each says why.
+    r.mock.clear();
+    r.mock.on(
+        "GET",
+        node,
+        ok(
+            json!({"id": "18000000000000002", "media_type": "IMAGE", "like_count": 5,
+            "comments_count": 1, "owner": {"id": IG}}),
+        ),
+    );
+    let OwnPostRead::Post(deep) = r
+        .meta
+        .own_post(
+            &page_cred(),
+            &public("instagram"),
+            "18000000000000002",
+            false,
+        )
+        .await
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("refused");
+    };
+    assert!(r.mock.requests("GET", &insights).is_empty());
+    assert_eq!(
+        deep.unavailable.get("reach"),
+        Some(&Unavailable::PermissionNotGranted)
+    );
+
+    // Another account's post: refused before any counter is read.
+    r.mock.clear();
+    r.mock.set(
+        "GET",
+        node,
+        ok(json!({"id": "18000000000000002", "media_type": "IMAGE", "owner": {"id": "17841499999999999"}})),
+    );
+    r.mock.set(
+        "GET",
+        &format!("/fb/v19.0/{IG}"),
+        ok(json!({"id": IG, "username": "test_atolye"})),
+    );
+    let read = r
+        .meta
+        .own_post(
+            &page_cred(),
+            &public("instagram"),
+            "18000000000000002",
+            true,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(read, OwnPostRead::NotTheAccounts(_)));
+    assert!(r.mock.requests("GET", &insights).is_empty());
+
+    // A Facebook Page reads none.
+    let none = r
+        .meta
+        .own_post(
+            &page_cred(),
+            &public("facebook_page"),
+            "18000000000000002",
+            true,
+        )
+        .await
+        .unwrap();
+    assert!(none.is_none());
+}
+
+fn cut(rows: &[(&str, i64)]) -> Reply {
+    let results: Vec<Value> = rows
+        .iter()
+        .map(|(key, value)| json!({"dimension_values": [key], "value": value}))
+        .collect();
+    ok(json!({"data": [{"name": "x", "total_value": {"breakdowns": [{"results": results}]}}]}))
+}
+
+#[tokio::test]
+async fn the_audience_is_read_a_cut_at_a_time_and_what_meta_refuses_is_named() {
+    let r = rig().await;
+    // Followers by age, gender, city, country.
+    r.mock.on(
+        "GET",
+        INSIGHTS_OF_IG,
+        cut(&[("18-24", 220), ("25-34", 410)]),
+    );
+    r.mock
+        .on("GET", INSIGHTS_OF_IG, cut(&[("F", 500), ("M", 130)]));
+    r.mock.on(
+        "GET",
+        INSIGHTS_OF_IG,
+        cut(&[("Istanbul, Istanbul Province", 300)]),
+    );
+    r.mock
+        .on("GET", INSIGHTS_OF_IG, cut(&[("TR", 600), ("DE", 30)]));
+    // The engaged audience: too few people, refused over each timeframe.
+    for _ in 0..2 {
+        r.mock.on(
+            "GET",
+            INSIGHTS_OF_IG,
+            graph_error(100, "(#100) Not enough users to show demographics"),
+        );
+    }
+    r.mock.on(
+        "GET",
+        INSIGHTS_OF_IG,
+        ok(json!({"data": [{"name": "online_followers", "values": [
+            {"value": {"21": 340, "20": 300, "3": 12}}, {"value": {}}]}]})),
+    );
+    r.mock.on(
+        "GET",
+        INSIGHTS_OF_IG,
+        cut(&[("FOLLOWER", 31), ("NON_FOLLOWER", 9)]),
+    );
+    let now = OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap();
+    let got = r
+        .meta
+        .audience(&page_cred(), &public("instagram"), now)
+        .await
+        .unwrap()
+        .expect("an Instagram account has an audience");
+    let calls = r.mock.requests("GET", INSIGHTS_OF_IG);
+    assert_eq!(calls.len(), 8);
+    assert_graph_auth(&calls[0], PAGE_TOKEN);
+    assert_eq!(calls[0].param("metric"), Some("follower_demographics"));
+    assert_eq!(calls[0].param("breakdown"), Some("age"));
+    assert_eq!(calls[0].param("timeframe"), None);
+    assert_eq!(calls[3].param("breakdown"), Some("country"));
+    assert_eq!(
+        calls[4].param("metric"),
+        Some("engaged_audience_demographics")
+    );
+    assert_eq!(calls[4].param("timeframe"), Some("this_month"));
+    assert_eq!(calls[5].param("timeframe"), Some("last_30_days"));
+    assert_eq!(calls[6].param("metric"), Some("online_followers"));
+    assert_eq!(calls[7].param("breakdown"), Some("follow_type"));
+    assert_eq!(calls[7].param("until"), Some("1800000000"));
+    assert_eq!(calls[7].param("since"), Some("1797408000"));
+
+    assert_eq!(got.followers.len(), 4);
+    assert_eq!(got.followers[0].by, "age");
+    assert_eq!(got.followers[0].rows[0].key, "25-34");
+    assert_eq!(got.followers[3].rows[0].people, 600);
+    assert!(got.engaged.is_empty());
+    assert_eq!(got.unavailable.get("engaged"), Some(&Unavailable::NotGiven));
+    let hours: Vec<&str> = got.online_hours.iter().map(|h| h.key.as_str()).collect();
+    assert_eq!(hours, ["3", "20", "21"]);
+    assert_eq!((got.follows, got.unfollows), (Some(31), Some(9)));
+
+    // A dead login is the caller's to know, not a missing part.
+    r.mock.clear();
+    r.mock.set(
+        "GET",
+        INSIGHTS_OF_IG,
+        status(401, json!({"error": {"message": "Error validating access token", "type": "OAuthException", "code": 190}})),
+    );
+    let e = r
+        .meta
+        .audience(&page_cred(), &public("instagram"), now)
+        .await
+        .unwrap_err();
+    assert!(matches!(e, ConnectorError::Auth { .. }), "{e:?}");
+    assert!(
+        r.meta
+            .audience(&page_cred(), &public("facebook_page"), now)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }

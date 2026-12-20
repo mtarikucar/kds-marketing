@@ -7,7 +7,7 @@ pub mod own_posts;
 pub mod ready;
 pub mod schedule;
 pub use accounts::{account_get, account_pause, accounts_list};
-pub use own_posts::{own_post_image, own_posts};
+pub use own_posts::{audience, own_post, own_post_image, own_posts};
 pub use schedule::{version_schedule, versions_waiting};
 
 use serde_json::{Value, json};
@@ -58,6 +58,13 @@ pub fn schema(name: &str) -> Value {
                        "description":"A carousel's item, from 0; 0 when left out."}}),
             vec!["capability_id", "post_id"],
         ),
+        "own_post" => (
+            json!({"capability_id":uuid,
+                   "post_id":{"type":"string","minLength":1,"maxLength":128,
+                       "description":"A post_id of jeeta_social_own_posts."}}),
+            vec!["capability_id", "post_id"],
+        ),
+        "audience" => (json!({"capability_id":uuid}), vec!["capability_id"]),
         _ => panic!("unknown social schema"),
     };
     json!({"type":"object","additionalProperties":false,"properties":properties,"required":required})

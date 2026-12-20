@@ -112,6 +112,8 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
             "jeeta_inbox_hand_to_agent",
             "jeeta_social_own_posts",
             "jeeta_social_own_post_image",
+            "jeeta_social_own_post",
+            "jeeta_social_audience",
         ],
     ),
     (
@@ -201,6 +203,8 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
             "jeeta_studio_adsets_list",
             "jeeta_studio_budget_move",
             "jeeta_social_own_posts",
+            "jeeta_social_own_post",
+            "jeeta_social_audience",
         ],
     ),
     (
@@ -213,6 +217,8 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
             "jeeta_studio_ledger",
             "jeeta_studio_ledger_export",
             "jeeta_social_own_posts",
+            "jeeta_social_own_post",
+            "jeeta_social_audience",
         ],
     ),
     ("prospects", &["jeeta_prospects_*", "jeeta_research_*"]),

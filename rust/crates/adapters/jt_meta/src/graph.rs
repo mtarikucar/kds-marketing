@@ -413,6 +413,55 @@ impl MetaConnector {
         Ok(StoryImage::Image(Media { mime: kind, data }))
     }
 
+    /// The first bytes of the file at `url` (a post's video on Meta's media CDN, whose
+    /// addresses are signed: no token), at most `max_bytes`: a range is asked for and the body
+    /// is left once that many bytes were read. A redirect is not followed. No error quotes the
+    /// bytes.
+    pub(crate) async fn download_head(
+        &self,
+        url: Url,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, ConnectorError> {
+        let mut response = self
+            .egress
+            .prepare(Method::GET, without_params(&url, &["access_token"]))
+            .header(
+                header::RANGE,
+                format!("bytes=0-{}", max_bytes.saturating_sub(1)),
+            )
+            .send(SCOPE)
+            .await
+            .map_err(|e| egress_error(e, true))?;
+        let status = response.status();
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            return Err(ConnectorError::throttle(retry_after(response.headers())));
+        }
+        if !status.is_success() {
+            let reason = format!("HTTP {} for the media file", status.as_u16());
+            return Err(if status.is_server_error() {
+                ConnectorError::transient(reason)
+            } else {
+                ConnectorError::permanent(reason)
+            });
+        }
+        let mut data = Vec::new();
+        while data.len() < max_bytes {
+            match response.chunk().await {
+                Ok(Some(chunk)) => {
+                    let take = chunk.len().min(max_bytes - data.len());
+                    data.extend_from_slice(&chunk[..take]);
+                }
+                Ok(None) => break,
+                Err(_) => {
+                    return Err(ConnectorError::transient(
+                        "the media file broke off in transit",
+                    ));
+                }
+            }
+        }
+        Ok(data)
+    }
+
     /// GET the media file at `url` (the address Graph names for a media id, on
     /// `lookaside.fbsbx.com`, or a post's image on Meta's media CDN: the egress allowlist keeps
     /// it to Meta's hosts) with `token` as the bearer (none for the CDN, whose addresses are
