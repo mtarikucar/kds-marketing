@@ -19,6 +19,7 @@ import { Badge, Button, Input, cn } from '@/components/ui';
 import { kindLabel } from '@/lib/capabilities';
 import { PROVIDER_KINDS, isConnectable } from '@/lib/connectors';
 import { flowKey, formatLine, useFlowGraph, useKindWords } from '@/lib/flow';
+import { ModuleIdentity } from '@/pages/modules/ModuleIdentity';
 import { modulePath, moduleSettingsPath, moduleVisibleTo, modulesKey, useModules } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
 import { ConnectionDetail } from '@/pages/connections/ConnectionDetail';
@@ -791,6 +792,7 @@ export function FlowPage() {
         ? node.seat.map(h => nameOfAny(h.startsWith('agent:') ? `wk:${h}` : h)).join(', ')
         : node.agents || copy('anyAgent')}</dd></div>
     </dl>}
+    {node.installed && (() => { const m = registry.data?.modules.find(x => x.blueprint.id === node.id); return m && <ModuleIdentity config={m.config} />; })()}
     {manage && seatedTool(node) && (() => { const m = registry.data?.modules.find(x => x.blueprint.id === node.id); return m && <ModuleRunner key={node.id} module={m} />; })()}
   </> : edge ? <>
     <div className="flex items-start gap-2">

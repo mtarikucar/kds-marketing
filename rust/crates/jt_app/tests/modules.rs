@@ -613,3 +613,182 @@ fn stored_registries_resolve_by_catalog_legacy_flag_and_dependency() {
         [LaneKind::Paid].into()
     );
 }
+
+/// A module says what it is for here, who answers for it and where its documents are (owner
+/// 2026-12-20); whoever works it reads all three in its context.
+#[tokio::test]
+async fn a_module_carries_its_goal_its_owner_and_its_documents() {
+    use jt_app::usecases::{
+        flow_context::{self, ContextInput},
+        modules::{DocLink, Goal, Keep},
+        team,
+    };
+    let (_, d, a, b) = world().await;
+    let me = team::list(&d, &a).await.unwrap()[0].user_id.unwrap();
+    let stranger = team::list(&d, &b).await.unwrap()[0].user_id.unwrap();
+    let config = ModuleConfig {
+        brief: "Kibar ol".into(),
+        goal: Some(Goal {
+            text: " Müşteriye hızlı dön ".into(),
+            measure: "İlk yanıt süresi".into(),
+            target: "15 dk".into(),
+        }),
+        owner: Some(me),
+        links: vec![DocLink {
+            title: "Yanıt kılavuzu".into(),
+            url: "https://example.test/kilavuz".into(),
+        }],
+        ..Default::default()
+    };
+    let o = modules::update(
+        &d,
+        &a,
+        "strategy",
+        UpdateInput {
+            config: config.clone(),
+            revision: 1,
+        },
+    )
+    .await
+    .unwrap();
+    let saved = &o
+        .modules
+        .iter()
+        .find(|m| m.blueprint.id == "strategy")
+        .unwrap()
+        .config;
+    assert_eq!(saved.goal.as_ref().unwrap().text, "Müşteriye hızlı dön");
+    assert_eq!(saved.owner, Some(me));
+    assert_eq!(saved.links, config.links);
+
+    // The agent that works the module reads the same three.
+    let ctx = flow_context::module_context(
+        &d,
+        &a,
+        ContextInput {
+            module_id: "strategy".into(),
+            tools: Some(false),
+        },
+    )
+    .await
+    .unwrap();
+    let v = serde_json::to_value(&ctx.module).unwrap();
+    assert_eq!(v["goal"]["measure"], "İlk yanıt süresi");
+    assert_eq!(v["owner"]["name"], "Owner");
+    assert_eq!(v["links"][0]["url"], "https://example.test/kilavuz");
+
+    // A caller that writes only the brief leaves them as they are.
+    let o = modules::update_keeping(
+        &d,
+        &a,
+        "strategy",
+        UpdateInput {
+            config: ModuleConfig {
+                brief: "Kısa yaz".into(),
+                ..Default::default()
+            },
+            revision: 2,
+        },
+        Keep {
+            goal: true,
+            owner: true,
+            links: true,
+        },
+    )
+    .await
+    .unwrap();
+    let kept = &o
+        .modules
+        .iter()
+        .find(|m| m.blueprint.id == "strategy")
+        .unwrap()
+        .config;
+    assert_eq!(kept.brief, "Kısa yaz");
+    assert_eq!(kept.owner, Some(me));
+    assert_eq!(kept.links.len(), 1);
+    assert!(kept.goal.is_some());
+
+    // Only a member of this workspace answers for its module; a document is a web address.
+    for bad in [
+        ModuleConfig {
+            owner: Some(stranger),
+            ..Default::default()
+        },
+        ModuleConfig {
+            links: vec![DocLink {
+                title: "x".into(),
+                url: "javascript:alert(1)".into(),
+            }],
+            ..Default::default()
+        },
+        ModuleConfig {
+            goal: Some(Goal {
+                text: "x".repeat(301),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    ] {
+        assert_eq!(
+            modules::update(
+                &d,
+                &a,
+                "strategy",
+                UpdateInput {
+                    config: bad,
+                    revision: 3
+                }
+            )
+            .await
+            .unwrap_err()
+            .code,
+            ErrorCode::Validation
+        );
+    }
+
+    // An empty goal, no owner and no documents clear them; the stored registry then reads as
+    // it did before any were set.
+    let o = modules::update(
+        &d,
+        &a,
+        "strategy",
+        UpdateInput {
+            config: ModuleConfig {
+                brief: "Kısa yaz".into(),
+                goal: Some(Goal::default()),
+                ..Default::default()
+            },
+            revision: 3,
+        },
+    )
+    .await
+    .unwrap();
+    let cleared = &o
+        .modules
+        .iter()
+        .find(|m| m.blueprint.id == "strategy")
+        .unwrap()
+        .config;
+    assert_eq!(
+        (&cleared.goal, cleared.owner, cleared.links.len()),
+        (&None, None, 0)
+    );
+    let stored = serde_json::to_value(cleared).unwrap();
+    assert!(
+        stored.get("goal").is_none()
+            && stored.get("owner").is_none()
+            && stored.get("links").is_none()
+    );
+}
+
+/// Every builtin module's steps say which tool does the work (owner 2026-12-20).
+#[test]
+fn every_builtin_modules_steps_name_a_tool() {
+    for b in modules::catalog() {
+        assert!(
+            b.workflow.iter().any(|s| s.contains("jeeta_")),
+            "{} has steps that name no tool",
+            b.id
+        );
+    }
+}

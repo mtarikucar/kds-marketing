@@ -524,7 +524,9 @@ pub struct SeatsOut {
 }
 
 const HOW_SEATED: &str = "You are seated on the modules in seats: each is your job. For each, \
-    read its description, steps and brief (the person's words) and do that work, using its \
+    read its description, steps, brief and goal (the person's words; the goal names the number \
+    the work is judged by) and do that work, opening the documents in links that it needs and \
+    leaving what you cannot decide to its owner (the member who answers for it), using its \
     tools, its attached sources (and no other source for this module), the records in its \
     inputs (jeeta_flow_records, view inbox), and sending what you make to its outputs. Its work \
     lists what waits now; take items most urgent first. Work you cannot do (a source is out of \
