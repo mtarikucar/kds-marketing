@@ -3,23 +3,28 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
-import { approveCall,
+import {
+  approveCall,
   CALL_OUTCOMES,
   endCall,
   getCall,
+  getCallPolicy,
   type CallOutcome,
   type CallTurn,
+  type CallView,
   type LatencySummary,
   type Percentiles,
 } from '@/api/calls';
 import { useSession } from '@/auth/useSession';
 import { QueryState } from '@/components/QueryState';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Field, PageHeader, Textarea, toast } from '@/components/ui';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Field, Input, PageHeader, Textarea, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { can } from '@/lib/roles';
 import { CALLS_KEY, duration } from './CallsPage';
+import { POLICY_KEY } from './calls/CallsDesk';
+import { selectClass } from './InboxShared';
 
 /** Who a turn is: the counterpart, the agent, the script, or the line itself. */
 function speaker(turn: CallTurn): 'counterpart' | 'agent' | 'script' | 'line' {
@@ -98,17 +103,32 @@ function Latency({ latency }: { latency: LatencySummary }) {
   );
 }
 
-/** Records how the call went: outcome and summary (`POST /api/calls/{id}/end`). */
-function EndForm({ id }: { id: string }) {
+/** Records how the call went (`POST /api/calls/{id}/end`): the workspace's own outcome when it has a list, the topic, and the fields the call's scenario asks for. */
+function EndForm({ call }: { call: CallView }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const policy = useQuery({ queryKey: POLICY_KEY, queryFn: getCallPolicy });
+  const desk = policy.data?.desk;
+  const allowed = call.scenario?.outcomes ?? [];
+  const own = (desk?.outcomes ?? []).filter((o) => allowed.length === 0 || allowed.includes(o.key));
+  const defs = call.scenario?.fields ?? [];
   const [outcome, setOutcome] = useState<CallOutcome>('connected');
+  const [result, setResult] = useState('');
+  const [topic, setTopic] = useState('');
+  const [fields, setFields] = useState<Record<string, string | number | boolean>>({});
   const [summary, setSummary] = useState('');
+  const picked = own.find((o) => o.key === result);
   const end = useMutation({
-    mutationFn: () => endCall(id, { outcome, summary }),
+    mutationFn: () =>
+      endCall(call.id, {
+        ...(own.length > 0 ? { result } : { outcome }),
+        ...(topic ? { topic } : {}),
+        fields,
+        summary,
+      }),
     onSuccess: async (out) => {
       toast.success(t('calls.detail.ended'));
-      queryClient.setQueryData([...CALLS_KEY, id], out);
+      queryClient.setQueryData([...CALLS_KEY, call.id], out);
       await queryClient.invalidateQueries({ queryKey: CALLS_KEY });
     },
     onError: (err) => toast.error(errorMessage(t, err)),
@@ -117,23 +137,73 @@ function EndForm({ id }: { id: string }) {
     e.preventDefault();
     if (!end.isPending) end.mutate();
   };
+  const setField = (key: string, value: string | number | boolean | undefined) => {
+    const next = { ...fields };
+    if (value === undefined || value === '') delete next[key];
+    else next[key] = value;
+    setFields(next);
+  };
+  const chip = (on: boolean) => `flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${on ? 'border-brand-accent bg-surface-muted' : 'border-border'}`;
   return (
     <form className="flex flex-col gap-3" onSubmit={submit} aria-label={t('calls.detail.endTitle')}>
       <fieldset className="flex flex-wrap gap-3">
         <legend className="mb-1 text-sm font-medium">{t('calls.detail.outcome')}</legend>
-        {CALL_OUTCOMES.map((o) => (
-          <label key={o} className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${outcome === o ? 'border-brand-accent bg-surface-muted' : 'border-border'}`}>
-            <input className="accent-primary" type="radio" name="outcome" value={o} checked={outcome === o} onChange={() => setOutcome(o)} />
-            {t(`calls.outcomes.${o}`)}
-          </label>
-        ))}
+        {own.length > 0
+          ? own.map((o) => (
+              <label key={o.key} className={chip(result === o.key)}>
+                <input className="accent-primary" type="radio" name="outcome" value={o.key} checked={result === o.key} onChange={() => setResult(o.key)} />
+                {o.label}
+              </label>
+            ))
+          : CALL_OUTCOMES.map((o) => (
+              <label key={o} className={chip(outcome === o)}>
+                <input className="accent-primary" type="radio" name="outcome" value={o} checked={outcome === o} onChange={() => setOutcome(o)} />
+                {t(`calls.outcomes.${o}`)}
+              </label>
+            ))}
       </fieldset>
-      <Field label={t('calls.detail.summary')}>
-        {(ids) => <Textarea id={ids.id} value={summary} maxLength={2000} onChange={(e) => setSummary(e.target.value)} />}
+      {(desk?.topics.length ?? 0) > 0 && (
+        <Field label={t('calls.desk.topic')}>
+          {(ids) => (
+            <select id={ids.id} className={selectClass} value={topic} onChange={(e) => setTopic(e.target.value)}>
+              <option value="">—</option>
+              {desk?.topics.map((value) => (
+                <option key={value} value={value}>{value}</option>
+              ))}
+            </select>
+          )}
+        </Field>
+      )}
+      {defs.map((f) => (
+        <Field key={f.key} label={f.label} required={f.required}>
+          {(ids) =>
+            f.kind === 'yes_no' ? (
+              <select id={ids.id} className={selectClass} value={fields[f.key] === undefined ? '' : String(fields[f.key])} onChange={(e) => setField(f.key, e.target.value === '' ? undefined : e.target.value === 'true')}>
+                <option value="">—</option>
+                <option value="true">{t('calls.desk.yes')}</option>
+                <option value="false">{t('calls.desk.no')}</option>
+              </select>
+            ) : f.kind === 'choice' ? (
+              <select id={ids.id} className={selectClass} value={String(fields[f.key] ?? '')} onChange={(e) => setField(f.key, e.target.value)}>
+                <option value="">—</option>
+                {(f.options ?? []).map((o) => (
+                  <option key={o} value={o}>{o}</option>
+                ))}
+              </select>
+            ) : f.kind === 'number' ? (
+              <Input id={ids.id} type="number" value={String(fields[f.key] ?? '')} onChange={(e) => setField(f.key, e.target.value === '' ? undefined : Number(e.target.value))} />
+            ) : (
+              <Input id={ids.id} type={f.kind === 'date' ? 'date' : 'text'} maxLength={500} value={String(fields[f.key] ?? '')} onChange={(e) => setField(f.key, e.target.value)} />
+            )
+          }
+        </Field>
+      ))}
+      <Field label={t('calls.detail.summary')} required={picked?.note_required}>
+        {(ids) => <Textarea id={ids.id} value={summary} maxLength={2000} required={picked?.note_required} onChange={(e) => setSummary(e.target.value)} />}
       </Field>
       <ErrorCallout error={end.error} />
       <div className="flex justify-end">
-        <Button type="submit" loading={end.isPending}>
+        <Button type="submit" loading={end.isPending} disabled={own.length > 0 && !result}>
           {t('calls.detail.end')}
         </Button>
       </div>
@@ -173,6 +243,9 @@ export function CallDetail() {
   const canManage = can(session.data, 'calls.manage');
   const call = useQuery({ queryKey: [...CALLS_KEY, callId], queryFn: () => getCall(callId) });
   const c = call.data?.call;
+  const policy = useQuery({ queryKey: POLICY_KEY, queryFn: getCallPolicy, enabled: !!(c?.result || c?.scenario) });
+  const resultLabel = c?.result ? policy.data?.desk.outcomes.find((o) => o.key === c.result)?.label ?? c.result : undefined;
+  const scenarioName = policy.data?.desk.scenarios.find((s) => s.key === c?.scenario?.key)?.name;
   return (
     <>
       <PageHeader title={t('calls.detail.title')} actions={<Button asChild variant="outline"><Link to="/calls"><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('calls.title')}</Link></Button>} />
@@ -193,7 +266,28 @@ export function CallDetail() {
                   <dt className="text-muted-foreground">{t('calls.columns.duration')}</dt>
                   <dd>{duration(c.duration_s)}</dd>
                   <dt className="text-muted-foreground">{t('calls.columns.outcome')}</dt>
-                  <dd>{c.outcome ? t(`calls.outcomes.${c.outcome}`) : '—'}</dd>
+                  <dd>{c.outcome ? resultLabel ?? t(`calls.outcomes.${c.outcome}`) : '—'}</dd>
+                  {c.scenario && (
+                    <>
+                      <dt className="text-muted-foreground">{t('calls.desk.scenario')}</dt>
+                      <dd className="break-words">{scenarioName ?? c.scenario.key} · v{c.scenario.version}</dd>
+                    </>
+                  )}
+                  {c.topic && (
+                    <>
+                      <dt className="text-muted-foreground">{t('calls.desk.topic')}</dt>
+                      <dd className="break-words">{c.topic}</dd>
+                    </>
+                  )}
+                  {(c.scenario?.fields ?? []).filter((f) => c.fields?.[f.key] !== undefined).map((f) => {
+                    const value = c.fields?.[f.key];
+                    return (
+                      <Fragment key={f.key}>
+                        <dt className="text-muted-foreground">{f.label}</dt>
+                        <dd className="break-words">{typeof value === 'boolean' ? t(value ? 'calls.desk.yes' : 'calls.desk.no') : String(value)}</dd>
+                      </Fragment>
+                    );
+                  })}
                   {c.end_cause && (
                     <>
                       <dt className="text-muted-foreground">{t('calls.detail.endCause')}</dt>
@@ -237,7 +331,7 @@ export function CallDetail() {
                   <CardTitle>{t('calls.detail.endTitle')}</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <EndForm id={c.id} />
+                  <EndForm call={c} />
                 </CardContent>
               </Card>
             )}

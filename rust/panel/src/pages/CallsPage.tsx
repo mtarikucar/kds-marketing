@@ -7,6 +7,7 @@ import { isApiError } from '@/api/client';
 import {
   CALL_PURPOSES,
   REFUSAL_REASONS,
+  getCallPolicy,
   listCalls,
   placeCall,
   type CallPurpose,
@@ -45,6 +46,8 @@ import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { can } from '@/lib/roles';
 import { CallsPolicy } from './CallsPolicy';
+import { CallsDesk, POLICY_KEY } from './calls/CallsDesk';
+import { selectClass } from './InboxShared';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
 export const CALLS_KEY = ['calls'] as const;
@@ -82,6 +85,10 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
   const [target, setTarget] = useState('');
   const [extension, setExtension] = useState('');
   const [purpose, setPurpose] = useState<CallPurpose>('service');
+  const [scenario, setScenario] = useState('');
+  const policy = useQuery({ queryKey: POLICY_KEY, queryFn: getCallPolicy, enabled: open });
+  const scenarios = (policy.data?.desk.scenarios ?? []).filter((s) => s.active && (!s.purpose || s.purpose === purpose));
+  const chosen = scenarios.some((s) => s.key === scenario) ? scenario : '';
   const place = useMutation({
     mutationFn: () => {
       const value = target.trim();
@@ -91,6 +98,7 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
         purpose,
         mode: 'human',
         rep_extension: extension.trim(),
+        ...(chosen ? { scenario: chosen } : {}),
       });
     },
     onSuccess: async () => {
@@ -157,6 +165,18 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
               </label>
             ))}
           </fieldset>
+          {scenarios.length > 0 && (
+            <Field label={t('calls.desk.scenario')}>
+              {(ids) => (
+                <select id={ids.id} className={selectClass} value={chosen} onChange={(e) => setScenario(e.target.value)}>
+                  <option value="">{t('calls.desk.noScenario')}</option>
+                  {scenarios.map((s) => (
+                    <option key={s.key} value={s.key}>{s.name}</option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          )}
           {place.error && (
             <Callout tone="warning">
               {refusal
@@ -276,6 +296,7 @@ export function CallsPage() {
       <Tabs value={selectedView} onValueChange={(value) => { setView(value); if (value === 'settings') setSettingsOpened(true); }}>
         <TabsList data-tour="calls-tabs" aria-label={t('calls.workbench.views', { defaultValue: 'Arama görünümleri' })}>
           <TabsTrigger value="calls">{t('calls.workbench.conversationsTab', { defaultValue: 'Görüşmeler' })}</TabsTrigger>
+          {canManage && <TabsTrigger value="desk">{t('calls.desk.tab')}</TabsTrigger>}
           {canManage && <TabsTrigger value="settings">{t('calls.workbench.settingsTab', { defaultValue: 'Arama ayarları' })}</TabsTrigger>}
         </TabsList>
         <TabsContent value="calls" className="mt-0">
@@ -358,6 +379,7 @@ export function CallsPage() {
         </QueryState>
       )}
         </TabsContent>
+        {canManage && <TabsContent value="desk" className="mt-0">{selectedView === 'desk' && <CallsDesk />}</TabsContent>}
         {canManage && <TabsContent value="settings" forceMount hidden={selectedView !== 'settings'} className="mt-0 [&>div]:mt-0 [&>div]:border-t-0">{settingsOpened && <CallsPolicy />}</TabsContent>}
       </Tabs>
       {canCall && <PlaceCallDialog open={placing} onOpenChange={setPlacing} />}

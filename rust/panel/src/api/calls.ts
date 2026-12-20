@@ -77,6 +77,68 @@ export interface CallView {
   recording: { state: 'off' | 'pending' | 'recording'; file_ref?: string | null };
   /** The call's turn timings, summed up; absent from a server before it measured them. */
   latency?: LatencySummary;
+  /** The scenario the call was placed with, as it was then. */
+  scenario?: ScenarioRef;
+  /** The workspace's own outcome the call ended with (`outcome` is its class). */
+  result?: string;
+  topic?: string;
+  /** What the call brought back, by the scenario's fields. */
+  fields?: Record<string, string | number | boolean>;
+}
+
+/** `jt_calls::OutcomeDef`: one of the workspace's own outcomes. */
+export interface OutcomeDef {
+  key: string;
+  label: string;
+  base: CallOutcome;
+  note_required: boolean;
+  follow_up_required: boolean;
+}
+
+/** `jt_calls::FieldKind`. */
+export type FieldKind = 'text' | 'number' | 'yes_no' | 'choice' | 'date';
+export const FIELD_KINDS: readonly FieldKind[] = ['text', 'number', 'yes_no', 'choice', 'date'];
+
+/** `jt_calls::FieldDef`: a field a call made by a scenario comes back with. */
+export interface FieldDef {
+  key: string;
+  label: string;
+  kind: FieldKind;
+  options?: string[];
+  required: boolean;
+}
+
+/** `jt_calls::Scenario`: a script and what a call made by it brings back. */
+export interface Scenario {
+  key: string;
+  name: string;
+  /** Kept by the server: one more with every change of the content. */
+  version: number;
+  purpose: CallPurpose | null;
+  language: string;
+  opening: string;
+  goal: string;
+  guide: string[];
+  closing: string;
+  fields: FieldDef[];
+  /** The outcome keys a call made by it may end with; every outcome when empty. */
+  outcomes: string[];
+  active: boolean;
+}
+
+/** `jt_calls::ScenarioRef`. */
+export interface ScenarioRef {
+  key: string;
+  version: number;
+  fields?: FieldDef[];
+  outcomes?: string[];
+}
+
+/** `jt_calls::Desk`. */
+export interface Desk {
+  outcomes: OutcomeDef[];
+  topics: string[];
+  scenarios: Scenario[];
 }
 
 /** `jt_calls::Percentiles`. */
@@ -172,6 +234,8 @@ export interface CallPolicy {
   languages: string[];
   /** A business's own line may be called commercially without prior consent where its country allows. */
   business_lines: boolean;
+  /** The workspace's outcomes, topics and scenarios; changed by their own calls, not with the policy. */
+  desk: Desk;
 }
 
 export interface PlaceInput {
@@ -180,10 +244,15 @@ export interface PlaceInput {
   purpose: CallPurpose;
   mode: 'human';
   rep_extension: string;
+  scenario?: string;
 }
 
 export interface EndInput {
-  outcome: CallOutcome;
+  /** A built-in outcome, or `result`: the key of one of the workspace's own. */
+  outcome?: CallOutcome;
+  result?: string;
+  topic?: string;
+  fields?: Record<string, string | number | boolean>;
   summary?: string;
 }
 
@@ -206,12 +275,15 @@ export function placeCall(input: PlaceInput): Promise<CallOut> {
   };
   if (input.person_id) body.person_id = input.person_id;
   if (input.phone) body.phone = input.phone;
+  if (input.scenario) body.scenario = input.scenario;
   return request('POST', '/api/calls', { body });
 }
 
 /** `POST /api/calls/{call_id}/end`. */
 export function endCall(id: string, input: EndInput): Promise<CallOut> {
-  const body: Record<string, unknown> = { outcome: input.outcome };
+  const body: Record<string, unknown> = input.result ? { result: input.result } : { outcome: input.outcome };
+  if (input.topic) body.topic = input.topic;
+  if (input.fields && Object.keys(input.fields).length > 0) body.fields = input.fields;
   if (input.summary?.trim()) body.summary = input.summary.trim();
   return request('POST', `/api/calls/${seg(id)}/end`, { body });
 }
@@ -229,4 +301,14 @@ export function getCallPolicy(): Promise<CallPolicy> {
 /** `PUT /api/calls/policy`: the whole policy. */
 export function setCallPolicy(policy: CallPolicy): Promise<CallPolicy> {
   return request('PUT', '/api/calls/policy', { body: policy });
+}
+
+/** `PUT /api/calls/outcomes`: the outcome list, the topics, or both; answers the desk. */
+export function setCallOutcomes(input: { outcomes?: OutcomeDef[]; topics?: string[] }): Promise<Desk> {
+  return request('PUT', '/api/calls/outcomes', { body: input });
+}
+
+/** `PUT /api/calls/scenarios`: one scenario by its key; answers it with its version. */
+export function setCallScenario(scenario: Omit<Scenario, 'version'>): Promise<Scenario> {
+  return request('PUT', '/api/calls/scenarios', { body: scenario });
 }

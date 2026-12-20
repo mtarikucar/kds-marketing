@@ -6,10 +6,11 @@
 
 use jt_app::ctx::Ctx;
 use jt_app::ports::calls::CallId;
+use jt_app::ports::calls::Scenario;
 use jt_app::usecases::Deps;
 use jt_app::usecases::calls::listen::{self, ListenQuery};
 use jt_app::usecases::calls::say::{self, SayInput, TransferInput};
-use jt_app::usecases::calls::{self, EndInput, ListQuery, PlaceInput, PolicyInput};
+use jt_app::usecases::calls::{self, EndInput, ListQuery, OutcomesInput, PlaceInput, PolicyInput};
 use jt_tenancy::Permission;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::Deserialize;
@@ -41,7 +42,12 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           transcript_notice, closing, phrases (the six lists of sentences the \
                           voice bridge plays on its own), disclosure_sentence and \
                           greeting_inbound, shown with the workspace's name filled into the \
-                          approved templates the owner left unwritten. [risk: READ]",
+                          approved templates the owner left unwritten. desk is the call desk: \
+                          outcomes (the workspace's own outcome list: key, label, base, \
+                          note_required, follow_up_required), topics, and scenarios (key, \
+                          name, version, purpose, language, opening, goal, guide, closing, \
+                          fields, outcomes, active): the scripts a call may follow and what it \
+                          must bring back. [risk: READ]",
             permissions: &[Permission::CallsWork],
             schema: schema_for::<NoArgs>,
             run: policy_get,
@@ -58,10 +64,45 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           or business_lines on (FORBIDDEN for you). attempt_cap 0 to 50, \
                           attempt_days 1 to 90, attempt_gap_minutes 0 to 10080, callee_from \
                           below callee_to (at most 24), languages 1 to 20 codes such as tr, en \
-                          or pt-BR. Returns the stored policy. [risk: WRITE]",
+                          or pt-BR. desk is not changed here (jeeta_calls_outcomes_set, \
+                          jeeta_calls_scenario_set). Returns the stored policy. [risk: WRITE]",
             permissions: &[Permission::CallsManage],
             schema: policy_schema,
             run: policy_set,
+        },
+        ToolDef {
+            use_case: "calls.outcomes_set",
+            description: "Replace the workspace's own list of call outcomes, its call topics, \
+                          or both (the one left out stays). An outcome is {key (lower-case \
+                          letters, digits, _), label, base (the built-in class it counts as: \
+                          connected, no_answer, voicemail, refused_by_customer, appointment, \
+                          callback_requested, other), note_required, follow_up_required}; at \
+                          most 30 outcomes and 50 topics. Once the list has an outcome, every \
+                          jeeta_calls_end must name one as result. An outcome a live scenario \
+                          names cannot be dropped (VALIDATION, details.reason \
+                          unknown_outcome). Returns the desk {outcomes, topics, scenarios}. \
+                          [risk: WRITE]",
+            permissions: &[Permission::CallsManage],
+            schema: outcomes_schema,
+            run: outcomes_set,
+        },
+        ToolDef {
+            use_case: "calls.scenario_set",
+            description: "Write one call scenario by its key: the script a call follows and \
+                          the fields it must bring back. name, language, goal; optional \
+                          purpose (the only purpose it may be used for), opening (played after \
+                          the workspace's own opening on an agent's call), guide (at most 12 \
+                          points to cover), closing, fields (at most 20: key, label, kind \
+                          text, number, yes_no, choice with options, or date as YYYY-MM-DD, \
+                          required), outcomes (the outcome keys a call by it may end with; \
+                          all when empty) and active (false retires it: no new call is placed \
+                          by it). The version is kept by Jeeta: 1 for a new key, one more each \
+                          time the content changes, and every call keeps the version it was \
+                          placed with. VALIDATION names details.field and details.reason. \
+                          Returns the stored scenario. [risk: WRITE]",
+            permissions: &[Permission::CallsManage],
+            schema: scenario_schema,
+            run: scenario_set,
         },
         ToolDef {
             use_case: "calls.place",
@@ -103,7 +144,12 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           these three), language_not_enabled. On a line that asks for a \
                           person's approval your call is returned with state planned and is \
                           not dialled until a person approves it in Jeeta: read it again with \
-                          jeeta_calls_get, and listen once it is dialing. Returns {call, \
+                          jeeta_calls_get, and listen once it is dialing. scenario names one \
+                          of the workspace's scenarios (jeeta_calls_policy_get, desk): the \
+                          call keeps its key, version and fields, and in mode agent you may \
+                          then leave plan out (the scenario's opening, goal, closing and \
+                          language make it); VALIDATION details.reason unknown_scenario, \
+                          scenario_retired or scenario_purpose. Returns {call, \
                           turns}; the number is masked. After the call, record its outcome \
                           with jeeta_calls_end. [risk: SPEND]",
             permissions: &[Permission::CallsWork],
@@ -186,7 +232,16 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Record how a call went: outcome connected, no_answer, voicemail, \
                           refused_by_customer (the person asked not to be called: their phone \
                           is suppressed at once and no later call to them is placed), \
-                          appointment, callback_requested or other; an \
+                          appointment, callback_requested or other; or result, the key of one \
+                          of the workspace's own outcomes (owed once the workspace has a list; \
+                          outcome is then its base and may be left out). topic is one of the \
+                          workspace's topics. fields are the values the call's scenario asks \
+                          for, by field key: a call that reached the person owes the required \
+                          ones. A refusal is VALIDATION with details.field and details.reason \
+                          (result_required, unknown_result, result_not_in_scenario, \
+                          outcome_mismatch, outcome_required, note_required, \
+                          follow_up_required, unknown_topic, unknown_field, wrong_kind, \
+                          required) and leaves the call as it was. An \
                           optional summary (at most 2000 characters, kept as a journey note) \
                           and follow_up_task {title, due_at}. A call still on the line is \
                           ended (your call hears its plan's closing first). The person's \
@@ -289,6 +344,7 @@ fn policy_schema() -> Schema {
             "callee_to": { "type": "integer", "minimum": 1, "maximum": 24 },
             "languages": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 20 },
             "business_lines": { "type": "boolean" },
+            "desk": { "type": "object", "description": "As read; not changed by this tool." },
         },
         "additionalProperties": false,
     })
@@ -305,6 +361,7 @@ fn place_schema() -> Schema {
             "mode": { "type": "string", "enum": ["human", "agent"] },
             "rep_extension": { "type": "string", "pattern": "^[0-9]{1,16}$" },
             "capability_id": { "type": "string", "format": "uuid", "description": "The netgsm_pbx (mode human) or voice_bridge (mode agent) capability; the only live one when left out." },
+            "scenario": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$", "description": "The key of the workspace's scenario the call follows." },
             "plan": {
                 "type": "object",
                 "description": "Mode agent only: the call's script, every sentence played as written.",
@@ -379,6 +436,9 @@ fn end_schema() -> Schema {
         "properties": {
             "call_id": { "type": "string", "format": "uuid" },
             "outcome": { "type": "string", "enum": ["connected", "no_answer", "voicemail", "refused_by_customer", "appointment", "callback_requested", "other"] },
+            "result": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$", "description": "The key of one of the workspace's own outcomes." },
+            "topic": { "type": "string", "description": "One of the workspace's call topics." },
+            "fields": { "type": "object", "description": "The values the call's scenario asks for, by field key.", "additionalProperties": { "type": ["string", "number", "boolean", "null"] } },
             "summary": { "type": "string", "maxLength": 2000 },
             "follow_up_task": {
                 "type": "object",
@@ -390,7 +450,74 @@ fn end_schema() -> Schema {
                 "additionalProperties": false,
             },
         },
-        "required": ["call_id", "outcome"],
+        "required": ["call_id"],
+        "additionalProperties": false,
+    })
+}
+
+fn key_schema() -> Value {
+    json!({ "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$" })
+}
+
+fn outcomes_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "outcomes": {
+                "type": "array",
+                "maxItems": 30,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "key": key_schema(),
+                        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+                        "base": { "type": "string", "enum": ["connected", "no_answer", "voicemail", "refused_by_customer", "appointment", "callback_requested", "other"] },
+                        "note_required": { "type": "boolean" },
+                        "follow_up_required": { "type": "boolean" },
+                    },
+                    "required": ["key", "label", "base"],
+                    "additionalProperties": false,
+                },
+            },
+            "topics": { "type": "array", "maxItems": 50, "items": { "type": "string", "minLength": 1, "maxLength": 60 } },
+        },
+        "additionalProperties": false,
+    })
+}
+
+fn scenario_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "key": key_schema(),
+            "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+            "purpose": { "type": ["string", "null"], "enum": ["service", "commercial", "callback", null] },
+            "language": { "type": "string", "pattern": "^[a-z]{2,3}(-[A-Z]{2})?$" },
+            "opening": { "type": "string", "maxLength": 300 },
+            "goal": { "type": "string", "minLength": 1, "maxLength": 300 },
+            "guide": { "type": "array", "maxItems": 12, "items": { "type": "string", "minLength": 1, "maxLength": 300 } },
+            "closing": { "type": "string", "maxLength": 300 },
+            "fields": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "key": key_schema(),
+                        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+                        "kind": { "type": "string", "enum": ["text", "number", "yes_no", "choice", "date"] },
+                        "options": { "type": "array", "maxItems": 12, "items": { "type": "string", "minLength": 1, "maxLength": 60 } },
+                        "required": { "type": "boolean" },
+                    },
+                    "required": ["key", "label", "kind"],
+                    "additionalProperties": false,
+                },
+            },
+            "outcomes": { "type": "array", "items": key_schema() },
+            "active": { "type": "boolean" },
+            "version": { "type": "integer", "description": "Ignored: Jeeta keeps the version." },
+        },
+        "required": ["key", "name", "language", "goal"],
         "additionalProperties": false,
     })
 }
@@ -416,6 +543,20 @@ fn policy_set<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let input: PolicyInput = args(raw)?;
         to_json(&calls::policy_set(deps, ctx, input).await?)
+    })
+}
+
+fn outcomes_set<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let input: OutcomesInput = args(raw)?;
+        to_json(&calls::outcomes_set(deps, ctx, input).await?)
+    })
+}
+
+fn scenario_set<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let input: Scenario = args(raw)?;
+        to_json(&calls::scenario_set(deps, ctx, input).await?)
     })
 }
 

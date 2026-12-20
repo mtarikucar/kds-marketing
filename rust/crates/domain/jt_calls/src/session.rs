@@ -437,6 +437,18 @@ pub struct CallSession {
     /// The approved set in a session stored without one.
     #[serde(default)]
     pub phrases: BridgePhrases,
+    /// The scenario the call was placed with, as it was then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scenario: Option<crate::desk::ScenarioRef>,
+    /// The workspace's own outcome the call ended with (`outcome` is its class).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+    /// What the call was about, one of the workspace's topics.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
+    /// What the call brought back, by the scenario's fields. Erased with the person.
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub fields: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Who said a sentence that was played: the agent, or the script (plan or policy).

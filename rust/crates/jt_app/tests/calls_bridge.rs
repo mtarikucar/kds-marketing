@@ -128,6 +128,10 @@ async fn dialing(w: &World, bridge: CapabilityId, bridge_call_id: &str) -> CallI
         metrics: CallMetrics::default(),
         clock: TurnClock::default(),
         phrases: Default::default(),
+        scenario: None,
+        result: None,
+        topic: None,
+        fields: Default::default(),
     };
     let id = session.id;
     let mut r = w.uow.tenant(w.ws).await.unwrap();

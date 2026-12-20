@@ -35,7 +35,7 @@ const stored: CallPolicy = {
   callee_from: 9,
   callee_to: 21,
   languages: ['tr'],
-  business_lines: false,
+  business_lines: false, desk: { outcomes: [], topics: [], scenarios: [] },
   opening_outbound: "Merhaba, ben Acme'nin dijital asistanıyım.",
   transcript_notice: 'Görüşmemiz hizmet kalitesi için yazıya dökülmektedir.',
   closing: 'Görüşmek üzere, iyi günler.',

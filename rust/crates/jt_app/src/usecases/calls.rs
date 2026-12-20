@@ -30,8 +30,9 @@ use std::collections::BTreeSet;
 
 use jt_calls::{
     CallCommandId, CallDirection, CallId, CallMode, CallOutcome, CallPlan, CallPolicy, CallPurpose,
-    CallSession, CallState, Command, DialScript, EndCause, FenceInput, MAX_SUMMARY_CHARS,
-    RecordingState, RefusalReason, RelationshipEvidence, Turn, TurnClock, fence_call, mask_e164,
+    CallSession, CallState, Command, Desk, DeskError, DialScript, EndCause, FenceInput,
+    MAX_SUMMARY_CHARS, OutcomeDef, RecordingState, RefusalReason, RelationshipEvidence, Scenario,
+    Turn, TurnClock, fence_call, mask_e164,
 };
 use jt_capability::{
     Capability, CapabilityId, EffectiveStatus, StoredStatus, Unit, effective_status,
@@ -119,6 +120,10 @@ pub struct PlaceInput {
     /// for an agent's; the workspace's only live one of the kind when left out.
     #[serde(default)]
     pub capability_id: Option<CapabilityId>,
+    /// The key of the workspace's scenario the call follows. An agent's call that names one may
+    /// leave its plan out: the scenario's opening, goal, closing and language make it.
+    #[serde(default)]
+    pub scenario: Option<String>,
 }
 
 /// The plan as `calls.place` takes it: a field the plan does not have is refused (``unknown field
@@ -153,11 +158,33 @@ pub struct FollowUp {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EndInput {
-    pub outcome: CallOutcome,
+    /// One of the built-in outcomes. Left out when `result` names one of the workspace's own.
+    #[serde(default)]
+    pub outcome: Option<CallOutcome>,
+    /// The key of one of the workspace's outcomes; owed once the workspace has a list.
+    #[serde(default)]
+    pub result: Option<String>,
+    /// What the call was about: one of the workspace's topics.
+    #[serde(default)]
+    pub topic: Option<String>,
+    /// What the call brought back, by its scenario's fields.
+    #[serde(default)]
+    pub fields: Option<serde_json::Map<String, Value>>,
     #[serde(default)]
     pub summary: Option<String>,
     #[serde(default)]
     pub follow_up_task: Option<FollowUp>,
+}
+
+/// `calls.outcomes_set`: the workspace's outcome list and its topics, each replaced as a whole
+/// when named.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutcomesInput {
+    #[serde(default)]
+    pub outcomes: Option<Vec<OutcomeDef>>,
+    #[serde(default)]
+    pub topics: Option<Vec<String>>,
 }
 
 /// `calls.list`: newest first, filtered.
@@ -446,6 +473,8 @@ pub async fn policy_set(
     let shown = before.clone().with_workspace(&name);
     let person = matches!(ctx.actor, Actor::Human { .. });
     keep_person_only(&mut policy, &before, &shown, given.as_ref(), person)?;
+    // The desk has its own doors (`calls.outcomes_set`, `calls.scenario_set`).
+    policy.desk = before.desk.clone();
     policy
         .validate()
         .map_err(|e| invalid(e.field, &format!("{} {}", e.field, e.message)))?;
@@ -485,6 +514,133 @@ pub async fn policy_set(
     .await?;
     r.commit().await?;
     Ok(policy)
+}
+
+// ---------------------------------------------------------------------------------------------
+// The desk: outcomes, topics, scenarios
+// ---------------------------------------------------------------------------------------------
+
+/// A desk rule's refusal: `VALIDATION` with `details.field` (the dotted path) and
+/// `details.reason` (a stable key).
+fn desk_invalid(field: &str, reason: &str) -> AppError {
+    AppError {
+        code: ErrorCode::Validation,
+        message: format!("{field}: {reason}"),
+        details: json!({ "field": field, "reason": reason }),
+    }
+}
+
+fn desk_refused(e: DeskError) -> AppError {
+    desk_invalid(&e.field, e.reason)
+}
+
+/// Replaces the workspace's outcome list, its topics, or both (the one left out stays). An
+/// outcome a live scenario names cannot be dropped (`VALIDATION`, `unknown_outcome`). Writes
+/// `calls.outcomes_set` (the counts). Returns the desk. Needs `calls.manage`.
+pub async fn outcomes_set(deps: &Deps, ctx: &Ctx, input: OutcomesInput) -> Result<Desk, AppError> {
+    ctx.require(Permission::CallsManage)?;
+    if input.outcomes.is_none() && input.topics.is_none() {
+        return Err(invalid(
+            "outcomes",
+            "name the outcomes, the topics, or both",
+        ));
+    }
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut policy = r.calls().policy().await?;
+    if let Some(outcomes) = input.outcomes {
+        policy.desk.outcomes = outcomes;
+    }
+    if let Some(topics) = input.topics {
+        policy.desk.topics = topics;
+    }
+    policy.desk.validate().map_err(desk_refused)?;
+    r.calls().set_policy(policy.clone(), ctx.now).await?;
+    ledger(
+        r.as_mut(),
+        ctx,
+        "calls.outcomes_set",
+        ctx.workspace_id,
+        json!({ "outcomes": policy.desk.outcomes.len(), "topics": policy.desk.topics.len() }),
+    )
+    .await?;
+    r.commit().await?;
+    Ok(policy.desk)
+}
+
+/// Writes one scenario by its key: a new key enters at version 1, a changed content gets the next
+/// version, the same content keeps its version (`active: false` retires it: no new call is placed
+/// by it, calls made by it keep it). The version sent is ignored. Writes `calls.scenario_set`
+/// (key, version, active). Returns the stored scenario. Needs `calls.manage`.
+pub async fn scenario_set(deps: &Deps, ctx: &Ctx, input: Scenario) -> Result<Scenario, AppError> {
+    ctx.require(Permission::CallsManage)?;
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut policy = r.calls().policy().await?;
+    let stored = policy.desk.put_scenario(input).map_err(|e| {
+        // The path a caller sees is the scenario's own, not its place in the list.
+        let field = e
+            .field
+            .strip_prefix("scenarios.")
+            .and_then(|rest| rest.split_once('.'))
+            .map_or(e.field.clone(), |(_, tail)| tail.to_owned());
+        desk_invalid(&field, e.reason)
+    })?;
+    r.calls().set_policy(policy, ctx.now).await?;
+    ledger(
+        r.as_mut(),
+        ctx,
+        "calls.scenario_set",
+        ctx.workspace_id,
+        json!({ "key": stored.key, "version": stored.version, "active": stored.active }),
+    )
+    .await?;
+    r.commit().await?;
+    Ok(stored)
+}
+
+/// The scenario `calls.place` named, when it may place this call: known (`unknown_scenario`), not
+/// retired (`scenario_retired`), and for this purpose (`scenario_purpose`).
+fn scenario_of<'a>(
+    policy: &'a CallPolicy,
+    input: &PlaceInput,
+) -> Result<Option<&'a Scenario>, AppError> {
+    let Some(key) = input.scenario.as_deref() else {
+        return Ok(None);
+    };
+    let scenario = policy
+        .desk
+        .scenario(key)
+        .ok_or_else(|| desk_invalid("scenario", "unknown_scenario"))?;
+    if !scenario.active {
+        return Err(desk_invalid("scenario", "scenario_retired"));
+    }
+    if scenario.purpose.is_some_and(|p| p != input.purpose) {
+        return Err(desk_invalid("scenario", "scenario_purpose"));
+    }
+    Ok(Some(scenario))
+}
+
+/// The plan a scenario makes for an agent's call that brought none: its opening, goal (with the
+/// points to cover), closing and language, and the policy's holding phrases and longest call.
+fn plan_from(scenario: &Scenario, policy: &CallPolicy) -> CallPlan {
+    let mut goal = scenario.goal.clone();
+    for point in &scenario.guide {
+        if goal.chars().count() + point.chars().count() + 2 > jt_calls::MAX_LINE_CHARS {
+            break;
+        }
+        goal.push_str("; ");
+        goal.push_str(point);
+    }
+    CallPlan {
+        opening: scenario.opening.clone(),
+        goal,
+        holding: policy.holding_default.clone(),
+        fallback: vec![],
+        closing: scenario.closing.clone(),
+        max_duration_s: policy.max_duration_s,
+        language: scenario.language.clone(),
+        disclose_assistant: true,
+        hotwords: vec![],
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -976,6 +1132,10 @@ pub async fn place(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOut,
     // 1. The first fence, and the session.
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
     super::spending::refuse_if_stopped(r.as_mut(), "calls").await?;
+    let scenario = {
+        let policy = r.calls().policy().await?;
+        scenario_of(&policy, &input)?.map(Scenario::reference)
+    };
     let gathered = facts(
         r.as_mut(),
         ctx,
@@ -1028,6 +1188,10 @@ pub async fn place(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOut,
         metrics: Default::default(),
         clock: TurnClock::default(),
         phrases: Default::default(),
+        scenario,
+        result: None,
+        topic: None,
+        fields: Default::default(),
     };
     r.calls().insert(session, ctx.now).await?;
     if let Some(journey) = facts.journey_id {
@@ -1142,10 +1306,22 @@ async fn place_agent(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOu
             "an agent's call has no rep extension",
         ));
     }
-    let mut plan = input
-        .plan
-        .clone()
-        .ok_or_else(|| invalid("plan", "an agent's call brings its plan"))?;
+    // The scenario, read before anything is written: it may be what makes the plan.
+    let (scenario, from_scenario) = {
+        let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+        let policy = r.calls().policy().await?;
+        let scenario = scenario_of(&policy, &input)?;
+        (
+            scenario.map(Scenario::reference),
+            scenario.map(|s| plan_from(s, &policy)),
+        )
+    };
+    let mut plan = input.plan.clone().or(from_scenario).ok_or_else(|| {
+        invalid(
+            "plan",
+            "an agent's call brings its plan, or names a scenario",
+        )
+    })?;
     plan.validate()
         .map_err(|e| invalid(e.field(), &e.to_string()))?;
     let refused = |reason: RefusalReason, call: Option<CallId>| {
@@ -1247,6 +1423,10 @@ async fn place_agent(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOu
         metrics: Default::default(),
         clock: TurnClock::default(),
         phrases: script.phrases.clone(),
+        scenario,
+        result: None,
+        topic: None,
+        fields: Default::default(),
     };
     if waits {
         ledger(
@@ -1577,6 +1757,10 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
     if matches!(session.end_cause, Some(EndCause::Refused(_))) {
         return Err(AppError::conflict("a refused call was never placed"));
     }
+    // The desk's rules, before anything is written: a refused wrap-up leaves the call as it was.
+    let desk = r.calls().policy().await?.desk;
+    let wrap = wrap_up(&desk, &session, &input, summary.is_some())?;
+    let outcome = wrap.outcome;
     // An agent's call that ended on its own (the line, the timers, a transfer) was settled then.
     let settled = session.mode == CallMode::Agent && session.state == CallState::Ended;
     let mut pending = session::Pending::default();
@@ -1586,13 +1770,24 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
         jt_calls::close(&mut session, EndCause::AgentEnded, ctx.now);
     }
     let queued = pending.store(deps, r.as_mut(), id, ctx.now).await?;
-    session.outcome = Some(input.outcome);
+    session.outcome = Some(outcome);
+    session.result = wrap.result;
+    session.topic = wrap.topic;
+    session.fields = wrap.fields;
     session.summary = summary.clone();
-    let source = event_source(ctx);
     if session.person_id.is_some() {
-        journey_effects(deps, ctx, r.as_mut(), &mut session, source, summary, &input).await?;
+        journey_effects(
+            deps,
+            ctx,
+            r.as_mut(),
+            &mut session,
+            summary,
+            &input,
+            outcome,
+        )
+        .await?;
     }
-    if input.outcome == CallOutcome::RefusedByCustomer
+    if outcome == CallOutcome::RefusedByCustomer
         && let Some(person) = session.person_id
     {
         opt_out(deps, ctx, r.as_mut(), id, person).await?;
@@ -1601,7 +1796,7 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
     r.calls().update(session.clone(), ctx.now).await?;
     // The module graph: a call with its outcome is an engagement for the workspace's own modules
     // that take engagements (written only when one does).
-    let outcome_key = serde_json::to_value(input.outcome)
+    let outcome_key = serde_json::to_value(outcome)
         .ok()
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default();
@@ -1617,7 +1812,10 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
         json!({
             "type": "call",
             "call_id": id,
-            "outcome": input.outcome,
+            "outcome": outcome,
+            "result": session.result,
+            "topic": session.topic,
+            "scenario": session.scenario.as_ref().map(|s| &s.key),
             "person_id": session.person_id,
             "duration_s": session.duration_s,
         }),
@@ -1629,7 +1827,7 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
             ctx,
             "calls.outcome_recorded",
             id,
-            json!({ "call_id": id, "outcome": input.outcome }),
+            with_result(json!({ "call_id": id, "outcome": outcome }), &session),
         )
         .await?;
     } else {
@@ -1638,13 +1836,16 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
             ctx,
             "calls.ended",
             id,
-            json!({
-                "call_id": id,
-                "cause": session.end_cause.as_ref().map(EndCause::key),
-                "outcome": input.outcome,
-                "duration_s": session.duration_s,
-                "turns": session.metrics.turns,
-            }),
+            with_result(
+                json!({
+                    "call_id": id,
+                    "cause": session.end_cause.as_ref().map(EndCause::key),
+                    "outcome": outcome,
+                    "duration_s": session.duration_s,
+                    "turns": session.metrics.turns,
+                }),
+                &session,
+            ),
         )
         .await?;
     }
@@ -1659,6 +1860,91 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
     Ok(CallOut {
         call: view(&session, reveals(ctx)),
         turns,
+    })
+}
+
+/// `payload` with the call's own outcome key (`result`) when it ended with one.
+fn with_result(mut payload: Value, session: &CallSession) -> Value {
+    if let Some(result) = &session.result {
+        payload["result"] = json!(result);
+    }
+    payload
+}
+
+/// What a call's wrap-up settles (see [`wrap_up`]).
+struct WrapUp {
+    outcome: CallOutcome,
+    result: Option<String>,
+    topic: Option<String>,
+    fields: serde_json::Map<String, Value>,
+}
+
+/// The desk's rules on `calls.end`, each a `VALIDATION` with `details.field` and
+/// `details.reason`:
+/// - a workspace with its own outcome list is owed one of them (`result_required`,
+///   `unknown_result`); one the call's scenario does not allow is `result_not_in_scenario`; the
+///   built-in outcome, when also sent, must be the result's class (`outcome_mismatch`); a
+///   workspace without a list takes the built-in outcome (`outcome_required`);
+/// - an outcome that asks for a summary or a follow-up task is refused without it
+///   (`note_required`, `follow_up_required`);
+/// - the topic is one of the workspace's (`unknown_topic`);
+/// - the fields are the scenario's (`unknown_field`, `wrong_kind`), and a call that reached the
+///   person owes the required ones (`required`).
+fn wrap_up(
+    desk: &Desk,
+    session: &CallSession,
+    input: &EndInput,
+    has_summary: bool,
+) -> Result<WrapUp, AppError> {
+    let (outcome, result) = match (&input.result, input.outcome) {
+        (Some(key), sent) => {
+            let def = desk
+                .outcome(key)
+                .ok_or_else(|| desk_invalid("result", "unknown_result"))?;
+            if sent.is_some_and(|o| o != def.base) {
+                return Err(desk_invalid("outcome", "outcome_mismatch"));
+            }
+            if let Some(scenario) = &session.scenario
+                && !scenario.outcomes.is_empty()
+                && !scenario.outcomes.contains(key)
+            {
+                return Err(desk_invalid("result", "result_not_in_scenario"));
+            }
+            if def.note_required && !has_summary {
+                return Err(desk_invalid("summary", "note_required"));
+            }
+            if def.follow_up_required && input.follow_up_task.is_none() {
+                return Err(desk_invalid("follow_up_task", "follow_up_required"));
+            }
+            (def.base, Some(key.clone()))
+        }
+        (None, _) if !desk.outcomes.is_empty() => {
+            return Err(desk_invalid("result", "result_required"));
+        }
+        (None, Some(outcome)) => (outcome, None),
+        (None, None) => return Err(desk_invalid("outcome", "outcome_required")),
+    };
+    if let Some(topic) = &input.topic
+        && !desk.topics.contains(topic)
+    {
+        return Err(desk_invalid("topic", "unknown_topic"));
+    }
+    let defs = session
+        .scenario
+        .as_ref()
+        .map_or(&[][..], |s| s.fields.as_slice());
+    let reached = outcome.reached().unwrap_or(session.answered_at.is_some());
+    let fields = jt_calls::check_fields(
+        defs,
+        input.fields.as_ref().unwrap_or(&serde_json::Map::new()),
+        reached,
+    )
+    .map_err(desk_refused)?;
+    Ok(WrapUp {
+        outcome,
+        result,
+        topic: input.topic.clone(),
+        fields,
     })
 }
 
@@ -1729,17 +2015,15 @@ async fn journey_effects(
     ctx: &Ctx,
     r: &mut dyn TenantRepos,
     session: &mut CallSession,
-    source: EventSource,
     summary: Option<String>,
     input: &EndInput,
+    outcome: CallOutcome,
 ) -> Result<(), AppError> {
+    let source = event_source(ctx);
     let Some(journey) = call_journey(deps, ctx, r, session).await? else {
         return Ok(());
     };
-    let connected = input
-        .outcome
-        .reached()
-        .unwrap_or(session.answered_at.is_some());
+    let connected = outcome.reached().unwrap_or(session.answered_at.is_some());
     call_made(deps, ctx, r, session, &journey, connected, source).await?;
     if let Some(text) = summary {
         r.notes()

@@ -657,3 +657,189 @@ async fn a_business_line_is_called_without_consent_only_once_a_person_allows_it(
         .await
         .unwrap();
 }
+
+fn end_input(body: Value) -> EndInput {
+    serde_json::from_value(body).unwrap()
+}
+
+/// The `details.reason` of a desk rule's refusal.
+fn desk_reason<T: std::fmt::Debug>(result: Result<T, jt_app::error::AppError>) -> String {
+    let e = result.expect_err("a refusal");
+    assert_eq!(e.code, ErrorCode::Validation, "{e:?}");
+    e.details["reason"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_call_follows_its_scenario_and_ends_by_the_workspaces_own_outcomes() {
+    let r = rig().await;
+    no_attempt_rules(&r).await;
+    let (deps, ctx) = (&r.w.deps, &r.w.owner_ctx);
+
+    // The desk: two outcomes of the workspace's own, a topic, and a scenario asking for fields.
+    let desk = calls::outcomes_set(
+        deps,
+        ctx,
+        serde_json::from_value(json!({
+            "outcomes": [
+                { "key": "sold", "label": "Sold", "base": "connected", "note_required": true },
+                { "key": "busy", "label": "Busy", "base": "no_answer" },
+                { "key": "later", "label": "Later", "base": "callback_requested", "follow_up_required": true },
+            ],
+            "topics": ["Price"],
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(desk.outcomes.len(), 3);
+    let scenario = |goal: &str| {
+        serde_json::from_value::<jt_calls::Scenario>(json!({
+            "key": "renewal", "name": "Renewal", "language": "en", "goal": goal,
+            "purpose": "commercial",
+            "fields": [
+                { "key": "renews", "label": "Renews", "kind": "yes_no", "required": true },
+                { "key": "plan", "label": "Plan", "kind": "choice", "options": ["Small", "Large"] },
+            ],
+            "outcomes": ["sold", "busy"],
+        }))
+        .unwrap()
+    };
+    assert_eq!(
+        calls::scenario_set(deps, ctx, scenario("Ask whether they renew"))
+            .await
+            .unwrap()
+            .version,
+        1
+    );
+    assert_eq!(
+        calls::scenario_set(deps, ctx, scenario("Ask whether they renew this month"))
+            .await
+            .unwrap()
+            .version,
+        2
+    );
+    // The policy shows the desk, and a policy written back keeps it.
+    let shown = calls::policy_get(deps, ctx).await.unwrap();
+    assert_eq!(shown.desk.scenarios[0].version, 2);
+    let mut plain = shown.clone();
+    plain.desk = Default::default();
+    assert_eq!(
+        calls::policy_set(deps, ctx, plain.into())
+            .await
+            .unwrap()
+            .desk,
+        shown.desk
+    );
+    // An outcome a live scenario names stays.
+    assert_eq!(
+        desk_reason(
+            calls::outcomes_set(
+                deps,
+                ctx,
+                serde_json::from_value(json!({ "outcomes": [] })).unwrap()
+            )
+            .await
+        ),
+        "unknown_outcome"
+    );
+
+    // Placing: an unknown scenario, and one for another purpose, are refused.
+    let place = |scenario: &str, purpose: &str| -> PlaceInput {
+        serde_json::from_value(json!({
+            "person_id": r.person, "purpose": purpose, "mode": "human",
+            "rep_extension": "101", "scenario": scenario,
+        }))
+        .unwrap()
+    };
+    assert_eq!(
+        desk_reason(calls::place(deps, ctx, place("nope", "commercial")).await),
+        "unknown_scenario"
+    );
+    assert_eq!(
+        desk_reason(calls::place(deps, ctx, place("renewal", "service")).await),
+        "scenario_purpose"
+    );
+    accepted(&r, "crm-desk");
+    let out = calls::place(deps, ctx, place("renewal", "commercial"))
+        .await
+        .unwrap();
+    assert_eq!(out.call["scenario"]["key"], "renewal");
+    assert_eq!(out.call["scenario"]["version"], 2);
+    let id: jt_calls::CallId = serde_json::from_value(out.call["id"].clone()).unwrap();
+
+    // Ending: each rule refuses and leaves the call open.
+    for (body, reason) in [
+        (json!({ "outcome": "connected" }), "result_required"),
+        (json!({ "result": "gone" }), "unknown_result"),
+        (json!({ "result": "later" }), "result_not_in_scenario"),
+        (
+            json!({ "result": "sold", "outcome": "no_answer" }),
+            "outcome_mismatch",
+        ),
+        (json!({ "result": "sold" }), "note_required"),
+        (
+            json!({ "result": "sold", "summary": "ok", "topic": "Weather" }),
+            "unknown_topic",
+        ),
+        (json!({ "result": "sold", "summary": "ok" }), "required"),
+        (
+            json!({ "result": "sold", "summary": "ok", "fields": { "renews": "yes" } }),
+            "wrong_kind",
+        ),
+        (
+            json!({ "result": "sold", "summary": "ok", "fields": { "renews": true, "x": 1 } }),
+            "unknown_field",
+        ),
+    ] {
+        assert_eq!(
+            desk_reason(calls::end(deps, ctx, id, end_input(body.clone())).await),
+            reason,
+            "{body}"
+        );
+    }
+    assert!(calls::get(deps, ctx, id).await.unwrap().call["outcome"].is_null());
+    let ended = calls::end(
+        deps,
+        ctx,
+        id,
+        end_input(json!({
+            "result": "sold", "summary": "Renews, large plan", "topic": "Price",
+            "fields": { "renews": true, "plan": "Large" },
+        })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ended.call["outcome"], "connected");
+    assert_eq!(ended.call["result"], "sold");
+    assert_eq!(ended.call["topic"], "Price");
+    assert_eq!(
+        ended.call["fields"],
+        json!({ "renews": true, "plan": "Large" })
+    );
+
+    // A call that reached nobody owes no field.
+    accepted(&r, "crm-desk-2");
+    let out = calls::place(deps, ctx, place("renewal", "commercial"))
+        .await
+        .unwrap();
+    let id: jt_calls::CallId = serde_json::from_value(out.call["id"].clone()).unwrap();
+    let ended = calls::end(deps, ctx, id, end_input(json!({ "result": "busy" })))
+        .await
+        .unwrap();
+    assert_eq!(ended.call["outcome"], "no_answer");
+
+    // A retired scenario places no new call.
+    let mut retired = scenario("Ask whether they renew this month");
+    retired.active = false;
+    assert_eq!(
+        calls::scenario_set(deps, ctx, retired)
+            .await
+            .unwrap()
+            .version,
+        2
+    );
+    assert_eq!(
+        desk_reason(calls::place(deps, ctx, place("renewal", "commercial")).await),
+        "scenario_retired"
+    );
+}

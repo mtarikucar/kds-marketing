@@ -8,6 +8,7 @@
 //! policy's, or one the agent passed to [`say`].
 
 pub mod callee;
+mod desk;
 mod fence;
 mod ids;
 mod mask;
@@ -20,6 +21,10 @@ mod timers;
 mod trace;
 pub mod wire;
 
+pub use desk::{
+    Desk, DeskError, FieldDef, FieldKind, MAX_FIELDS, MAX_OUTCOMES, MAX_SCENARIOS, MAX_TOPICS,
+    OutcomeDef, Scenario, ScenarioRef, check_fields,
+};
 pub use fence::{FenceInput, RelationshipEvidence, fence_call};
 pub use ids::{CallCommandId, CallId};
 pub use mask::mask_e164;

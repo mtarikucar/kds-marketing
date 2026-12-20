@@ -24,7 +24,7 @@ const policy: CallPolicy = {
   greeting_inbound: '', voicemail_text: '', recording_announcement: '', disclose_assistant: true, disclosure_sentence: '', holding_default: [],
   max_duration_s: 360, slow_agent_s: 4, holding_again_s: 10, fallback_after_s: 20, caller_silence_s: 6, caller_silence_close_s: 15,
   handoff_extension: null, estimated_minor_per_minute: 0, opening_outbound: null, transcript_notice: null, closing: null,
-  attempt_cap: 3, attempt_days: 7, attempt_gap_minutes: 240, callee_from: 9, callee_to: 21, languages: ['tr'], business_lines: false,
+  attempt_cap: 3, attempt_days: 7, attempt_gap_minutes: 240, callee_from: 9, callee_to: 21, languages: ['tr'], business_lines: false, desk: { outcomes: [], topics: [], scenarios: [] },
   phrases: { acknowledgements: [], fillers: [], long_wait: [], not_heard: [], still_there: [], fault: [] },
 };
 

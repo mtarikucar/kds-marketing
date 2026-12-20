@@ -3097,6 +3097,8 @@ removes their calls' commands and the bridge's event notes, and empties their ca
 |---|---|---|---|---|
 | `calls.policy_get` | `GET /api/calls/policy` | `jeeta_calls_policy_get` | READ | `calls.work` |
 | `calls.policy_set` | `PUT /api/calls/policy` | `jeeta_calls_policy_set` | WRITE | `calls.manage` (only a person turns the disclosure off) |
+| `calls.outcomes_set` | `PUT /api/calls/outcomes` | `jeeta_calls_outcomes_set` | WRITE | `calls.manage`; the workspace's own outcome list and topics |
+| `calls.scenario_set` | `PUT /api/calls/scenarios` | `jeeta_calls_scenario_set` | WRITE | `calls.manage`; one scenario by key, its version kept by the core |
 | `calls.place` | `POST /api/calls` | `jeeta_calls_place` | SPEND | `calls.work`; refusals are `409` with `details.reason` and one `calls.refused` |
 | `calls.get` | `GET /api/calls/{call_id}` | `jeeta_calls_get` | READ | `calls.work` |
 | `calls.list` | `GET /api/calls` | `jeeta_calls_list` | READ | `calls.work` |

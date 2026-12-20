@@ -40,6 +40,16 @@ fn calls_tools_have_their_permissions_risks_and_strict_schemas() {
             Risk::Write,
         ),
         (
+            "jeeta_calls_outcomes_set",
+            &[Permission::CallsManage][..],
+            Risk::Write,
+        ),
+        (
+            "jeeta_calls_scenario_set",
+            &[Permission::CallsManage][..],
+            Risk::Write,
+        ),
+        (
             "jeeta_calls_place",
             &[Permission::CallsWork][..],
             Risk::Spend,
