@@ -92,6 +92,8 @@ export function grouped(edges: FlowEdge[]): DrawnEdge[] {
 }
 
 function clip(text: string, max: number) { return text.length > max ? `${text.slice(0, max - 1)}…` : text; }
+/** A line whose records wait untaken while its producer put none down in the window: they have waited longer than it. Only this is drawn as trouble; a quiet line is not. */
+function stuck(e: { moved?: number | null; waiting?: number | null; feedback?: boolean; maybe?: boolean }) { return !e.maybe && !e.feedback && e.moved === 0 && (e.waiting ?? 0) > 0; }
 function waitingAt(n: FlowNode) { return n.inputs.reduce((sum, i) => sum + i.waiting, 0); }
 const srcId = (s: FlowSource) => `src:${s.capability_id}`;
 const wantId = (w: FlowWant) => `want:${w.module}:${w.requirement}`;
@@ -715,9 +717,9 @@ export function FlowPage() {
       default: return undefined;
     }
   };
-  const stalled = g?.edges.filter(e => e.moved === 0 && !e.feedback) ?? [];
+  const stalled = g?.edges.filter(e => stuck(e)) ?? [];
   const cuts = g?.cuts ?? [];
-  const problems = stalled.length + (g?.loose.filter(l => l.side === 'input').length ?? 0) + (drawn?.wants.length ?? 0);
+  const problems = stalled.length + (drawn?.wants.length ?? 0);
   const closeButton = <button type="button" aria-label={copy('close')} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => { setPick(null); setPanel(null); }}><X className="h-4 w-4" aria-hidden="true" /></button>;
 
   const side = !g ? null : node && node.installed && !details ? null : group ? <>
@@ -760,7 +762,7 @@ export function FlowPage() {
         const from = input?.from ?? [];
         return <li key={k} className="text-sm">
           <div className="flex flex-wrap items-center gap-2"><span className="font-medium">{words.name(k)}</span>{!!input?.waiting && <Badge tone="warning" size="sm">{copy('waitingN', input.waiting)}</Badge>}</div>
-          <p className={cn('text-xs', node.installed && from.length === 0 ? 'text-danger' : 'text-muted-foreground')}>{from.length ? copy('fedBy', from.map(nameOf).join(', ')) : node.installed ? copy('nobodyMakes') : words.hint(k)}</p>
+          <p className={cn('text-xs', 'text-muted-foreground')}>{from.length ? copy('fedBy', from.map(nameOf).join(', ')) : node.installed ? copy('nobodyMakes') : words.hint(k)}</p>
         </li>;
       })}</ul>}
     </section>
@@ -908,10 +910,6 @@ export function FlowPage() {
     {stalled.length > 0 && <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{copy('stalledTitle')}</h3>
       <ul className="space-y-1 text-sm">{stalled.map(e => <li key={`${e.from}-${e.to}-${e.kind}`} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => setPick({ node: e.from })}>{copy('stalledLine', nameOf(e.from), nameOf(e.to), words.name(e.kind))}</button></li>)}</ul>
-    </div>}
-    {g.loose.some(l => l.side === 'input') && <div className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">{copy('brokenTitle')}</h3>
-      <ul className="space-y-1 text-sm">{g.loose.filter(l => l.side === 'input').map(l => <li key={`${l.module}-${l.kind}`} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" /><button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => setPick({ node: l.module })}>{copy('unfedLine', nameOf(l.module), words.name(l.kind))}</button></li>)}</ul>
     </div>}
     {problems === 0 && cuts.length === 0 && <p className="text-sm text-muted-foreground">{copy('allGood')}</p>}
     <p className="text-xs text-muted-foreground">{copy('legendHow')}</p>
@@ -1077,9 +1075,9 @@ export function FlowPage() {
                   ...ins.map((k, i) => {
                     const y = p.y - 18 - i * 16, x0 = p.x - Math.sqrt(Math.max(0, r * r - (y - p.y) ** 2));
                     return <g key={`${k}>${n.id}`} aria-label={copy('looseIn', words.name(k))}>
-                      <path d={`M${p.x - r - 46},${y} L${x0 - 4},${y}`} strokeWidth={1.5} strokeDasharray="3 3" className="stroke-danger" fill="none" markerEnd="url(#flow-arrow)" />
-                      <circle cx={p.x - r - 50} cy={y} r={4} strokeWidth={1.5} className="fill-background stroke-danger" />
-                      <text x={p.x - r - 58} y={y + 4} textAnchor="end" className="fill-danger text-[11px]">{words.name(k)}</text>
+                      <path d={`M${p.x - r - 46},${y} L${x0 - 4},${y}`} strokeWidth={1.5} strokeDasharray="3 3" className="stroke-muted-foreground" fill="none" markerEnd="url(#flow-arrow)" />
+                      <circle cx={p.x - r - 50} cy={y} r={4} strokeWidth={1.5} className="fill-background stroke-muted-foreground" />
+                      <text x={p.x - r - 58} y={y + 4} textAnchor="end" className="fill-muted-foreground text-[11px]">{words.name(k)}</text>
                     </g>;
                   }),
                 ];
@@ -1103,13 +1101,14 @@ export function FlowPage() {
             const key = edgeKey(e);
             const on = !!pick && (('edge' in pick && pick.edge === key) || ('node' in pick && (pick.node === e.from || pick.node === e.to)));
             const dim = !!pick && !on;
-            const stalledLine = !e.maybe && e.moved === 0;
+            const stalledLine = stuck(e);
+            const quiet = !e.maybe && e.moved === 0 && !stalledLine;
             // What every module reads off the rail is no step of the work: drawn light, without counts.
             const railLine = !!plan && plan.rails.includes(e.from);
             const label = e.moved === null || railLine ? '' : String(e.moved);
             const fromLink = linking && linking.from === e.from;
             return <g key={`${key}${e.maybe ? '?' : ''}`} opacity={dim ? 0.25 : railLine && !on ? 0.45 : 1}>
-              <path d={l.d} fill="none" strokeLinejoin="round" strokeWidth={on || fromLink ? 2.5 : railLine ? 1.25 : 1.6} strokeDasharray={e.maybe ? '5 5' : e.approval ? '6 4' : stalledLine ? '2 4' : undefined}
+              <path d={l.d} fill="none" strokeLinejoin="round" strokeWidth={on || fromLink ? 2.5 : railLine || quiet ? 1.25 : 1.6} strokeDasharray={e.maybe ? '5 5' : stalledLine || quiet ? '2 4' : e.approval ? '6 4' : undefined}
                 className={on ? 'stroke-primary' : stalledLine ? 'stroke-danger' : railLine ? 'stroke-primary' : 'stroke-muted-foreground'} markerEnd={`url(#${on ? 'flow-arrow-hot' : 'flow-arrow'})`} />
               {!e.maybe && <path d={l.d} fill="none" stroke="transparent" strokeWidth={18} className={viaGroup ? 'cursor-move' : 'cursor-pointer'} role="button" tabIndex={-1}
                 aria-label={copy('linkTitle', nameOfAny(e.from), nameOfAny(e.to))}
@@ -1169,7 +1168,7 @@ export function FlowPage() {
             const r = radius(n.id);
             const from = !!linking && linking.from === n.id;
             const target = !!linking && !!linking.from && linking.from !== n.id && n.installed;
-            const waiting = waitingAt(n), missing = unfed(n.id).length;
+            const waiting = waitingAt(n), missing = g.edges.filter(e => e.to === n.id && stuck(e)).length;
             const sub = !n.installed ? copy('notInstalled') : waiting ? copy('waitingN', waiting) : n.work ? copy('workN', n.work) : !n.ready ? copy('needsConnection') : '';
             const Icon = ICONS[n.id] ?? Boxes;
             const count = waiting || n.work;
@@ -1214,7 +1213,7 @@ export function FlowPage() {
             const inside = membersOn(grp);
             const mods = inside.map(m => g.nodes.find(n => n.id === m)).filter((n): n is FlowNode => !!n);
             const count = mods.reduce((sum, n) => sum + countOf(n), 0);
-            const trouble = mods.some(n => n.installed && unfed(n.id).length > 0) || inside.some(m => m.startsWith('want:'));
+            const trouble = mods.some(n => n.installed && g.edges.some(e => e.to === n.id && stuck(e))) || inside.some(m => m.startsWith('want:'));
             return <g key={id} role="button" tabIndex={0} aria-pressed={on} aria-label={grp.name} className="cursor-pointer focus:outline-none"
               onPointerDown={e => onDown(e, { box: id })} onContextMenu={e => onMenu(e, { node: id })} onDoubleClick={() => updateGroup(grp.id, { collapsed: false })} onKeyDown={keyAct(() => selectOnly(id))}>
               <rect x={p.x - R_GROUP} y={p.y - R_GROUP} width={R_GROUP * 2} height={R_GROUP * 2} rx={20} fill={grp.color} fillOpacity={0.16} stroke={grp.color} strokeWidth={on ? 3.5 : 2} />
