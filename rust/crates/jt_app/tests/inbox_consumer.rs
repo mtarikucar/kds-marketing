@@ -1000,6 +1000,41 @@ async fn batched_unanswered_call_correlates_siblings_after_hangup_id() {
 }
 
 #[tokio::test]
+async fn an_unanswered_call_that_came_in_leaves_the_caller_on_the_missed_call_queue() {
+    use jt_app::usecases::calls::{inbound, queue};
+    let w = world().await;
+    let c = cap(&w, "netgsm_pbx").await;
+    queue::queue_set(
+        &w.deps,
+        &w.owner_ctx,
+        serde_json::from_value(
+            json!({ "key": "missed", "name": "Missed calls", "purpose": "callback" }),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    inbound::inbound_set(
+        &w.deps,
+        &w.owner_ctx,
+        serde_json::from_value(json!({ "active": true, "missed_queue": "missed" })).unwrap(),
+    )
+    .await
+    .unwrap();
+    let drafts = netgsm("events", NetgsmPurpose::Events);
+    for index in [2, 0] {
+        put(&w, Some(c), Provider::Netgsm, drafts[index].clone(), 0).await;
+    }
+    assert_eq!(run(&w).await.failed, 0);
+    let s = w.uow.snapshot();
+    assert_eq!(s.calls.queue_items.len(), 1);
+    let item = &s.calls.queue_items[0];
+    assert_eq!(item.queue, "missed");
+    assert_eq!(item.person_id, s.inbox.people[0].id);
+    assert_eq!(item.note.as_deref(), Some("inbound:unanswered"));
+}
+
+#[tokio::test]
 async fn delayed_occurrence_preserves_reply_window_and_latest_sender() {
     use jt_app::usecases::inbox::people;
     let (w, c) = first().await;

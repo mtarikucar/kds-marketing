@@ -894,3 +894,87 @@ async fn queue_items_are_handed_out_by_priority_then_time_and_leave_with_their_p
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].person_id, persons[1]);
 }
+
+#[tokio::test]
+async fn calls_that_came_in_are_kept_once_per_line_call_and_leave_with_their_person() {
+    use jt_app::ports::calls::{InboundCall, Reason, Target};
+    use jt_app::usecases::inbox::{erasure, people};
+    use time::Duration;
+    let db = TestDb::new().await;
+    let uow = std::sync::Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    let f = jt_testkit::inbox_contract::Fixture::new(uow.clone()).await;
+    let (other, _) = db.seed_workspace("inbound-other").await;
+    let deps = jt_testkit::fakes::deps(uow.clone());
+    let ctx = jt_app::ctx::Ctx {
+        workspace_id: f.ws,
+        actor: Actor::Human { user_id: f.user },
+        permissions: jt_tenancy::SystemRole::Owner.permissions(),
+        role_key: Some("owner".into()),
+        now: T0,
+        agent_connection_id: None,
+    };
+    let body = serde_json::json!({
+        "display_name": "Ada",
+        "identities": [{ "channel": "phone", "value": "05321234567" }],
+        "source": "form",
+    });
+    let ada = people::create(&deps, &ctx, serde_json::from_value(body).unwrap())
+        .await
+        .unwrap()
+        .person
+        .id;
+    let call = |call_ref: Option<&str>, person, at| InboundCall {
+        id: Uuid::now_v7(),
+        workspace_id: f.ws,
+        at,
+        call_ref: call_ref.map(str::to_owned),
+        person_id: person,
+        from: "+90532•••4567".into(),
+        key: Some("1".into()),
+        reason: Reason::Menu,
+        to: Target::Voicemail,
+        worker: None,
+        queue_item: None,
+        answered: None,
+    };
+    let known = call(Some("pbx-1"), Some(ada), T0);
+    let unknown = call(None, None, T0 + Duration::minutes(5));
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    t.calls().inbound_put(known.clone()).await.unwrap();
+    t.calls().inbound_put(unknown.clone()).await.unwrap();
+    assert_eq!(
+        t.calls().inbound_by_ref("pbx-1").await.unwrap(),
+        Some(known.clone())
+    );
+    assert_eq!(t.calls().inbound_by_ref("pbx-2").await.unwrap(), None);
+    // The same record written again replaces itself.
+    let mut answered = known.clone();
+    answered.answered = Some(true);
+    answered.reason = Reason::Overflow;
+    t.calls().inbound_put(answered.clone()).await.unwrap();
+    // Newest first.
+    assert_eq!(
+        t.calls().inbound_list(50).await.unwrap(),
+        vec![unknown.clone(), answered]
+    );
+    assert_eq!(t.calls().inbound_list(1).await.unwrap().len(), 1);
+    // A second record for the same line call is refused.
+    let twice = t.calls().inbound_put(call(Some("pbx-1"), None, T0)).await;
+    assert!(twice.is_err());
+    drop(t);
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    t.calls().inbound_put(known).await.unwrap();
+    t.calls().inbound_put(unknown.clone()).await.unwrap();
+    t.commit().await.unwrap();
+
+    let mut t = uow.tenant(other).await.unwrap();
+    assert!(t.calls().inbound_list(50).await.unwrap().is_empty());
+    assert_eq!(t.calls().inbound_by_ref("pbx-1").await.unwrap(), None);
+    drop(t);
+
+    erasure::erase(&deps, &ctx, ada, erasure::EraseInput { confirm: true })
+        .await
+        .unwrap();
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    assert_eq!(t.calls().inbound_list(50).await.unwrap(), vec![unknown]);
+}

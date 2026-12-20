@@ -1219,13 +1219,20 @@ async fn hooks_urls_use_public_base_and_per_purpose_tokens() {
             }),
         }
     );
-    assert_eq!(out.netgsm.len(), 5);
+    assert_eq!(out.netgsm.len(), 6);
     assert_eq!(
         out.netgsm
             .iter()
             .map(|h| h.purpose.as_str())
             .collect::<Vec<_>>(),
-        ["mo", "events", "iys", "voice-report", "autocall-report"]
+        [
+            "mo",
+            "events",
+            "iys",
+            "voice-report",
+            "autocall-report",
+            "ivr"
+        ]
     );
     assert_eq!(META_HOOK_PATH, "/hooks/meta");
     assert_eq!(NETGSM_HOOK_PATH, "/hooks/netgsm");

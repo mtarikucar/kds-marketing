@@ -6,8 +6,9 @@
 
 use jt_app::ctx::Ctx;
 use jt_app::ports::calls::CallId;
-use jt_app::ports::calls::{Queue, QueueItemId, Scenario};
+use jt_app::ports::calls::{Inbound, Queue, QueueItemId, Scenario};
 use jt_app::usecases::Deps;
+use jt_app::usecases::calls::inbound::{self as inbound_calls, ListInput, RouteInput};
 use jt_app::usecases::calls::listen::{self, ListenQuery};
 use jt_app::usecases::calls::queue::{
     self as queues, AddInput, ItemsQuery, NextInput, ReleaseInput, WorkerInput,
@@ -192,6 +193,57 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::CallsWork],
             schema: schema_for::<NoArgs>,
             run: workers_list,
+        },
+        ToolDef {
+            use_case: "calls.inbound_set",
+            description: "Replace the workspace's rules for the calls that come in. active \
+                          (false: a line that asks is told nothing); tz (IANA zone the hours \
+                          are read in); hours (lists of days 1 Monday to 7 Sunday with from \
+                          and to as HH:MM; always open when empty); holidays (date YYYY-MM-DD, \
+                          name); blocked (numbers in E.164, or a beginning ending with *); \
+                          menu (key 0-9, * or #, label, step); and the steps closed, otherwise \
+                          (no key or one the menu lacks), known (a caller Jeeta already has, \
+                          without the menu; optional) and overflow (no worker available). A \
+                          step is {say, to}; to.kind is line (code: the line's own name for a \
+                          route), number (to: E.164), worker (optional skill: the available \
+                          worker waiting longest, by extension), voicemail, callback or \
+                          hang_up. missed_queue: the key of the call queue a caller who \
+                          reached nobody is put on. Jeeta answers no call: the line asks \
+                          jeeta_calls_inbound_route and carries the answer out. VALIDATION \
+                          names details.field and details.reason. Returns the rules. \
+                          [risk: WRITE]",
+            permissions: &[Permission::CallsManage],
+            schema: inbound_schema,
+            run: inbound_set,
+        },
+        ToolDef {
+            use_case: "calls.inbound_route",
+            description: "Ask where a call that came in goes by the workspace's inbound rules: \
+                          from (the caller's number), optional key (the key pressed) and \
+                          call_ref (the line's id for the call; asking again with it replaces \
+                          the earlier answer). A blocked number is hung up on; outside the \
+                          hours or on a closed day the closed step answers; a known caller \
+                          takes the known step; else the key's step or otherwise; a step for a \
+                          worker with none available takes overflow. Returns {active, reason, \
+                          say, to, worker, extension, code (the one word to act on), caller, \
+                          queue_item}. The answer is recorded with the number masked, and a \
+                          caller who reaches nobody is put on the missed-call queue. dry_run \
+                          only asks (optional at: RFC 3339) and records nothing. [risk: WRITE]",
+            permissions: &[Permission::CallsWork],
+            schema: schema_for::<RouteArgs>,
+            run: inbound_route,
+        },
+        ToolDef {
+            use_case: "calls.inbound_list",
+            description: "Read the calls that came in: the inbound rules, whether the \
+                          workspace is open right now, and the calls the rules answered, the \
+                          newest first (limit 1 to 200, 50): when, the caller (masked number, \
+                          person), the key, why and where it was sent, whether somebody \
+                          answered, and the missed-call queue item it left. Returns {rules, \
+                          open_now, calls}. [risk: READ]",
+            permissions: &[Permission::CallsWork],
+            schema: schema_for::<InboundListArgs>,
+            run: inbound_list,
         },
         ToolDef {
             use_case: "calls.place",
@@ -583,6 +635,110 @@ fn place_schema() -> Schema {
     })
 }
 
+/// The arguments of `jeeta_calls_inbound_route`.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct RouteArgs {
+    /// The caller's number as the line has it.
+    from: String,
+    /// The key the caller pressed: 0-9, * or #.
+    key: Option<String>,
+    /// The line's own id for the call.
+    call_ref: Option<String>,
+    /// Only ask: nothing is recorded and nobody is queued.
+    dry_run: Option<bool>,
+    /// RFC 3339; the moment to ask about (a dry run only).
+    at: Option<String>,
+}
+
+/// The arguments of `jeeta_calls_inbound_list`.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct InboundListArgs {
+    /// 1 to 200; 50 when left out.
+    limit: Option<u32>,
+}
+
+fn inbound_schema() -> Schema {
+    let target = json!({
+        "type": "object",
+        "properties": {
+            "kind": { "type": "string", "enum": ["line", "number", "worker", "voicemail", "callback", "hang_up"] },
+            "code": { "type": "string", "minLength": 1, "maxLength": 40, "description": "kind line: the line's own name for the route." },
+            "to": { "type": "string", "pattern": "^\\+[1-9][0-9]{6,14}$", "description": "kind number: E.164." },
+            "skill": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$", "description": "kind worker: only a worker holding it." },
+        },
+        "required": ["kind"],
+        "additionalProperties": false,
+    });
+    let step = json!({
+        "type": "object",
+        "properties": {
+            "say": { "type": "string", "maxLength": 300, "description": "Read to the caller first." },
+            "to": target,
+        },
+        "required": ["to"],
+        "additionalProperties": false,
+    });
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "active": { "type": "boolean" },
+            "tz": { "type": "string", "description": "IANA time zone, e.g. Europe/Berlin." },
+            "hours": {
+                "type": "array",
+                "maxItems": 14,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "days": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 1, "maximum": 7 } },
+                        "from": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
+                        "to": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
+                    },
+                    "required": ["days", "from", "to"],
+                    "additionalProperties": false,
+                },
+            },
+            "holidays": {
+                "type": "array",
+                "maxItems": 60,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "date": { "type": "string", "format": "date" },
+                        "name": { "type": "string", "maxLength": 60 },
+                    },
+                    "required": ["date"],
+                    "additionalProperties": false,
+                },
+            },
+            "blocked": { "type": "array", "maxItems": 500, "items": { "type": "string" } },
+            "closed": step,
+            "menu": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "key": { "type": "string", "pattern": "^[0-9*#]$" },
+                        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+                        "step": step,
+                    },
+                    "required": ["key", "label", "step"],
+                    "additionalProperties": false,
+                },
+            },
+            "otherwise": step,
+            "known": step,
+            "overflow": step,
+            "missed_queue": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$" },
+        },
+        "additionalProperties": false,
+    })
+}
+
 fn listen_schema() -> Schema {
     json_schema!({
         "type": "object",
@@ -804,6 +960,27 @@ fn workers_list<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> 
     Box::pin(async move {
         let NoArgs {} = args(raw)?;
         listed("workers", &queues::workers_list(deps, ctx).await?)
+    })
+}
+
+fn inbound_set<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let input: Inbound = args(raw)?;
+        to_json(&inbound_calls::inbound_set(deps, ctx, input).await?)
+    })
+}
+
+fn inbound_route<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let input: RouteInput = args(raw)?;
+        to_json(&inbound_calls::inbound_route(deps, ctx, input).await?)
+    })
+}
+
+fn inbound_list<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let input: ListInput = args(raw)?;
+        to_json(&inbound_calls::inbound_list(deps, ctx, input).await?)
     })
 }
 

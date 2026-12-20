@@ -359,7 +359,7 @@ async fn an_agent_reads_the_hook_addresses_to_hand_to_the_owner() {
         .await;
     assert_eq!(hooks["meta"], Value::Null);
     let netgsm = hooks["netgsm"].as_array().unwrap();
-    assert_eq!(netgsm.len(), 5);
+    assert_eq!(netgsm.len(), 6);
     assert_eq!(netgsm[0]["purpose"], "mo");
     assert!(
         netgsm[0]["url"]

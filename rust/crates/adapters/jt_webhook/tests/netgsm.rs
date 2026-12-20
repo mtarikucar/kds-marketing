@@ -267,3 +267,80 @@ async fn an_event_names_the_purpose_capability_only_when_there_is_exactly_one() 
     assert_eq!(status, StatusCode::ACCEPTED);
     assert_eq!(w.events_of(w.ws)[0].capability_id, None);
 }
+
+/// A Netsantral menu function's question is answered in the body by the workspace's inbound
+/// rules: `off` while none are in force, then the route's code, a number to redirect to, and a
+/// bare status for a wrong token or a body that is no question.
+#[tokio::test]
+async fn a_menus_question_is_answered_by_the_inbound_rules() {
+    let w = World::new().await;
+    let ws = w.ws.to_string();
+    let token = w.token(w.ws, NetgsmPurpose::Ivr);
+    let ask = |body: &str| netgsm_post(&ws, &token, "ivr", body.as_bytes());
+    let json = |text: String| serde_json::from_str::<serde_json::Value>(&text).unwrap();
+
+    let (status, text) = answer(&w.app(), ask(r#"{"arayan_no":"05321234567"}"#)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json(text)["result"], "off");
+
+    let mut r = w.deps.uow.tenant(w.ws).await.unwrap();
+    let mut policy = r.calls().policy().await.unwrap();
+    policy.desk.inbound = serde_json::from_value(serde_json::json!({
+        "active": true,
+        "blocked": ["+905320000000"],
+        "menu": [
+            { "key": "1", "label": "Support", "step": { "say": "One moment.", "to": { "kind": "line", "code": "7" } } },
+            { "key": "2", "label": "Office", "step": { "to": { "kind": "number", "to": "+902123456789" } } },
+        ],
+        "otherwise": { "to": { "kind": "voicemail" } },
+    }))
+    .unwrap();
+    r.calls()
+        .set_policy(policy, w.deps.clock.now())
+        .await
+        .unwrap();
+    r.commit().await.unwrap();
+
+    // JSON and a form are read alike; the key picks the route.
+    let (_, text) = answer(
+        &w.app(),
+        ask(r#"{"arayan_no":"05321234567","tus_bilgisi":1,"arama_id":"a-1"}"#),
+    )
+    .await;
+    assert_eq!(
+        json(text),
+        serde_json::json!({ "status": "success", "result": "7", "data": "One moment." })
+    );
+    let (_, text) = answer(
+        &w.app(),
+        ask("arayan_no=05321234567&tus_bilgisi=2&arama_id=a-2"),
+    )
+    .await;
+    assert_eq!(
+        json(text),
+        serde_json::json!({
+            "status": "success", "result": "dynamic", "data": "", "redirect": "02123456789",
+        })
+    );
+    // No key (`-1`) takes the otherwise step; a blocked number is hung up on.
+    let (_, text) = answer(
+        &w.app(),
+        ask(r#"{"arayan_no":"05321234567","tus_bilgisi":-1}"#),
+    )
+    .await;
+    assert_eq!(json(text)["result"], "voicemail");
+    let (_, text) = answer(&w.app(), ask(r#"{"arayan_no":"05320000000"}"#)).await;
+    assert_eq!(json(text)["result"], "hang_up");
+    // Each answer is on record, the number masked; nothing is stored as an event.
+    let calls = w.uow.snapshot().calls.inbound;
+    assert_eq!(calls.len(), 4);
+    assert!(calls.iter().all(|c| !c.from.contains("5321234567")));
+    assert!(w.stored().is_empty());
+
+    // Another purpose's token does not open it, and a body that is no question is a status.
+    let other = w.token(w.ws, NetgsmPurpose::Events);
+    let (status, _) = answer(&w.app(), netgsm_post(&ws, &other, "ivr", b"{}")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = answer(&w.app(), ask("[1, 2]")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

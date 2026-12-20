@@ -1087,7 +1087,7 @@ export interface ProbeOut {
 }
 
 /** The purposes of NetGSM's callback URLs (`jt_connector::NetgsmPurpose`), in the server's order. */
-export const NETGSM_PURPOSES = ['mo', 'events', 'iys', 'voice-report', 'autocall-report'] as const;
+export const NETGSM_PURPOSES = ['mo', 'events', 'iys', 'voice-report', 'autocall-report', 'ivr'] as const;
 export type NetgsmPurpose = (typeof NETGSM_PURPOSES)[number];
 
 /** `jt_app::usecases::connector::MetaHook`: the verify token itself is never sent. */

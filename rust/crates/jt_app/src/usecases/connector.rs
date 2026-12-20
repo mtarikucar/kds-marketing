@@ -512,7 +512,7 @@ pub struct MetaHook {
 /// One of the workspace's NetGSM callback URLs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct NetgsmHook {
-    /// The purpose's key: `mo`, `events`, `iys`, `voice-report` or `autocall-report`.
+    /// The purpose's key: `mo`, `events`, `iys`, `voice-report`, `autocall-report` or `ivr`.
     pub purpose: String,
     pub url: String,
 }

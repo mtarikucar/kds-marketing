@@ -563,7 +563,7 @@ export const hooks: HooksOut = {
     url: 'https://panel.example.invalid/hooks/meta',
     verify_token_hint: 'set in the Meta app dashboard',
   },
-  netgsm: (['mo', 'events', 'iys', 'voice-report', 'autocall-report'] as const).map((purpose) => ({
+  netgsm: (['mo', 'events', 'iys', 'voice-report', 'autocall-report', 'ivr'] as const).map((purpose) => ({
     purpose,
     url: `https://panel.example.invalid/hooks/netgsm/${WS_ID}/${HOOK_TOKEN}/${purpose}`,
   })),

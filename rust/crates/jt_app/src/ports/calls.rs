@@ -201,4 +201,13 @@ pub trait CallRepo: Send + Sync {
     async fn worker_put(&mut self, worker: Worker, at: OffsetDateTime) -> Result<(), AppError>;
     /// The workspace's workers, by key, at most [`MAX_CALL_PAGE`].
     async fn workers(&mut self) -> Result<Vec<Worker>, AppError>;
+
+    /// Stores a call that came in by its id (a new one is added, a known one replaced). An
+    /// `call.workspace_id` other than the bundle's is `INTERNAL`.
+    async fn inbound_put(&mut self, call: InboundCall) -> Result<(), AppError>;
+    /// The call that came in the line calls `call_ref`, locked until the bundle ends.
+    async fn inbound_by_ref(&mut self, call_ref: &str) -> Result<Option<InboundCall>, AppError>;
+    /// The calls that came in, the newest first (then by id), at most `limit` (clamped to
+    /// `1..=MAX_CALL_PAGE`).
+    async fn inbound_list(&mut self, limit: u32) -> Result<Vec<InboundCall>, AppError>;
 }
