@@ -482,7 +482,7 @@ impl OAuthCallback {
             Provider::Tiktok => Some(OAuthCallback::Tiktok),
             Provider::Linkedin => Some(OAuthCallback::Linkedin),
             Provider::Google => Some(OAuthCallback::Google),
-            Provider::Netgsm | Provider::Mail | Provider::Mcp => None,
+            Provider::Netgsm | Provider::Mail | Provider::Mcp | Provider::Telegram => None,
         }
     }
 }

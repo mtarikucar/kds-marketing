@@ -13,6 +13,7 @@
 //! | TikTok | ✓ | ✓ | — | ✓ | messaging (a business account's direct messages, and their read-back, `chat_reader`) | ✓ |
 //! | LinkedIn | ✓ | ✓ | — | ✓ | — | — |
 //! | Google | ✓ | ✓ | — | — | — | ✓ |
+//! | Telegram | ✓ | — (a bot's token by hand) | — | — | messaging (a workspace's own bot) | — |
 //!
 //! Mail additionally offers `MailSender` and `MailboxPoller`, each scoped by the call's workspace.
 //! A workspace's own shop over MCP (`jt_mcp_client`, `Provider::Mcp`) is a connector (its probe)
@@ -46,6 +47,7 @@ use jt_mcp_client::McpClient;
 use jt_meta::{MetaBases, MetaConnector};
 use jt_netgsm::{NetgsmBases, NetgsmConnector};
 use jt_outbound::Egress;
+use jt_telegram::{TelegramBases, TelegramConnector};
 use jt_tiktok::{TiktokBases, TiktokConnector};
 use jt_wake::{EgressWaker, WakeBases};
 use jt_x::{XBases, XConnector};
@@ -99,6 +101,11 @@ pub fn registry(
             LinkedinBases::production(),
             Arc::clone(&apps),
         )),
+        telegram: Arc::new(TelegramConnector::new(
+            Arc::clone(&egress),
+            TelegramBases::production(),
+            Arc::clone(&apps),
+        )),
         google: Arc::new(GoogleConnector::new(
             Arc::clone(&egress),
             GoogleBases::production(),
@@ -120,6 +127,7 @@ struct ProviderRegistry {
     tiktok: Arc<TiktokConnector>,
     linkedin: Arc<LinkedinConnector>,
     google: Arc<GoogleConnector>,
+    telegram: Arc<TelegramConnector>,
     waker: Arc<EgressWaker>,
     reply_model: Option<Arc<ClaudeModel>>,
 }
@@ -135,6 +143,7 @@ impl ConnectorRegistry for ProviderRegistry {
             Provider::Linkedin => self.linkedin.clone(),
             Provider::Google => self.google.clone(),
             Provider::Mcp => self.mcp.clone(),
+            Provider::Telegram => self.telegram.clone(),
         })
     }
 
@@ -147,7 +156,7 @@ impl ConnectorRegistry for ProviderRegistry {
             Provider::Google => Some(self.google.clone()),
             // A mailbox signs in with Google or Microsoft through its flow; by hand otherwise.
             Provider::Mail => Some(self.mail.clone()),
-            Provider::Netgsm | Provider::Mcp => None,
+            Provider::Netgsm | Provider::Mcp | Provider::Telegram => None,
         }
     }
 
@@ -169,7 +178,11 @@ impl ConnectorRegistry for ProviderRegistry {
             Provider::X => Some(self.x.clone()),
             Provider::Tiktok => Some(self.tiktok.clone()),
             Provider::Linkedin => Some(self.linkedin.clone()),
-            Provider::Netgsm | Provider::Mail | Provider::Google | Provider::Mcp => None,
+            Provider::Netgsm
+            | Provider::Mail
+            | Provider::Google
+            | Provider::Mcp
+            | Provider::Telegram => None,
         }
     }
 
@@ -179,7 +192,11 @@ impl ConnectorRegistry for ProviderRegistry {
             Provider::X => Some(self.x.clone()),
             Provider::Tiktok => Some(self.tiktok.clone()),
             Provider::Linkedin => Some(self.linkedin.clone()),
-            Provider::Netgsm | Provider::Mail | Provider::Google | Provider::Mcp => None,
+            Provider::Netgsm
+            | Provider::Mail
+            | Provider::Google
+            | Provider::Mcp
+            | Provider::Telegram => None,
         }
     }
 
@@ -188,6 +205,8 @@ impl ConnectorRegistry for ProviderRegistry {
             Provider::Meta => Some(self.meta.clone()),
             // A TikTok business account's direct messages (`tiktok_dm`).
             Provider::Tiktok => Some(self.tiktok.clone()),
+            // A workspace's own Telegram bot (`telegram`).
+            Provider::Telegram => Some(self.telegram.clone()),
             _ => None,
         }
     }
@@ -423,6 +442,7 @@ mod tests {
                 vec!["connector", "oauth", "ads", "ad_campaigns"],
             ),
             (Provider::Mcp, vec!["connector"]),
+            (Provider::Telegram, vec!["connector", "messaging"]),
         ];
         assert_eq!(expected.len(), Provider::all().len());
         assert_eq!(

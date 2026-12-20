@@ -27,6 +27,8 @@ pub enum Provider {
     /// A workspace's own shop over MCP (streamable HTTP with a bearer token, a host the workspace
     /// names): the order drafts of the inbox's automatic replies.
     Mcp,
+    /// A workspace's own Telegram bot (the Bot API, `api.telegram.org`), connected by its token.
+    Telegram,
 }
 
 const ALL: &[Provider] = &[
@@ -38,6 +40,7 @@ const ALL: &[Provider] = &[
     Provider::Linkedin,
     Provider::Google,
     Provider::Mcp,
+    Provider::Telegram,
 ];
 
 /// The capability kinds Meta serves.
@@ -93,6 +96,7 @@ impl Provider {
             Provider::Linkedin => "linkedin",
             Provider::Google => "google",
             Provider::Mcp => "mcp",
+            Provider::Telegram => "telegram",
         }
     }
 
@@ -117,6 +121,7 @@ impl Provider {
             Provider::Linkedin => LINKEDIN_KINDS,
             Provider::Google => &["google_ads"],
             Provider::Mcp => &["shop_mcp", "tool_mcp"],
+            Provider::Telegram => &["telegram"],
         }
     }
 }

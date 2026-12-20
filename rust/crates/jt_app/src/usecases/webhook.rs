@@ -96,6 +96,11 @@ pub const TIKTOK_HOOK_PATH: &str = "/hooks/tiktok";
 /// that app by TikTok's webhook API, one for every workspace: the system routes each delivery by
 /// its account), under the public base URL. Apart from [`TIKTOK_HOOK_PATH`], the posting app's.
 pub const TIKTOK_DM_HOOK_PATH: &str = "/hooks/tiktok_dm";
+/// Where a workspace's Telegram bot delivers its updates, under the public base URL; followed by
+/// `/{workspace_id}/{bot_id}` (the webhook the bot's connection registers, `jt_telegram`). Every
+/// delivery carries the bot's secret (`jt_connector::telegram_hook_secret`, from its sealed token)
+/// in `X-Telegram-Bot-Api-Secret-Token` ([`telegram_hook_open`]).
+pub const TELEGRAM_HOOK_PATH: &str = "/hooks/telegram";
 /// The purpose of the workspace MAC key NetGSM hook tokens are computed under
 /// (`SecretBox::hmac_key`).
 pub const NETGSM_HOOK_PURPOSE: &str = "netgsm-hook";
@@ -753,6 +758,84 @@ pub async fn receive_netgsm(
         }
     }
     Ok(out)
+}
+
+/// The `telegram` capability of workspace `ws` whose bot is `bot_id`, when the delivery's
+/// `secret` is that bot's ([`jt_connector::telegram_hook_secret`] from its sealed token, compared
+/// in constant time) and the workspace takes routed events ([`takes_routed_events`]); `None`
+/// otherwise (no such workspace or bot, a retired one, no credential, a wrong or missing secret),
+/// which the gate answers as a bare `404`, revealing nothing.
+pub async fn telegram_hook_open(
+    deps: &Deps,
+    ws: WorkspaceId,
+    bot_id: &str,
+    secret: &str,
+) -> Result<Option<CapabilityId>, AppError> {
+    {
+        let mut platform = deps.uow.platform().await?;
+        let workspace = platform.workspace_get(ws).await?;
+        if !workspace.is_some_and(|w| takes_routed_events(w.status)) {
+            return Ok(None);
+        }
+    }
+    let mut repos = deps.uow.tenant(ws).await?;
+    let capability = repos
+        .capabilities()
+        .list(CapabilityFilter {
+            kind: Some("telegram"),
+            ..CapabilityFilter::default()
+        })
+        .await?
+        .into_iter()
+        .find(|c| c.status != StoredStatus::Retired && c.external_id.as_deref() == Some(bot_id));
+    let Some(capability) = capability else {
+        return Ok(None);
+    };
+    let Some(sealed) = repos.capabilities().read_sealed(capability.id).await? else {
+        return Ok(None);
+    };
+    let jt_connector::Credential::Bearer { token } =
+        super::connector::open_credential(deps, ws, &sealed)?
+    else {
+        return Ok(None);
+    };
+    let expected = jt_connector::telegram_hook_secret(&token, ws, bot_id);
+    Ok(jt_connector::telegram_secret_ok(&expected, secret).then_some(capability.id))
+}
+
+/// Stores a Telegram bot's `draft` (its webhook opened, see [`telegram_hook_open`]) in workspace
+/// `ws`, attached to `capability`, with the update `raw` (it names this workspace alone), and
+/// answers what became of it: stored once per `<bot>:<chat>:<message>`, a redelivery a
+/// [`Delivery::Duplicate`].
+pub async fn receive_telegram(
+    deps: &Deps,
+    ws: WorkspaceId,
+    capability: CapabilityId,
+    draft: InboundEventDraft,
+    raw: &[u8],
+) -> Result<Delivery, AppError> {
+    let received_at = deps.clock.now();
+    let mut repos = deps.uow.tenant(ws).await?;
+    let mut out = vec![Delivery::Duplicate];
+    let at = Stamp {
+        ws,
+        provider: Provider::Telegram,
+        received_at,
+    };
+    let whole = || Some(raw.to_vec());
+    store_all(
+        deps,
+        repos.as_mut(),
+        at,
+        vec![(0, Some(capability), draft)],
+        Some(&whole),
+        &mut out,
+    )
+    .await?;
+    repos.commit().await?;
+    deps.ops_signals
+        .webhook(crate::ports::ops::WebhookOutcome::Accepted);
+    Ok(out[0])
 }
 
 /// Stores the `drafts` a poll of `provider` found (NetGSM's inbox backup), attached to

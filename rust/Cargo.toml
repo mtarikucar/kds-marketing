@@ -26,6 +26,7 @@ members = [
     "crates/adapters/jt_mail",
     "crates/adapters/jt_x",
     "crates/adapters/jt_tiktok",
+    "crates/adapters/jt_telegram",
     "crates/adapters/jt_linkedin",
     "crates/adapters/jt_google",
     "crates/adapters/jt_wake",
@@ -73,6 +74,7 @@ jt_netgsm = { path = "crates/adapters/jt_netgsm" }
 jt_mail = { path = "crates/adapters/jt_mail" }
 jt_x = { path = "crates/adapters/jt_x" }
 jt_tiktok = { path = "crates/adapters/jt_tiktok" }
+jt_telegram = { path = "crates/adapters/jt_telegram" }
 jt_linkedin = { path = "crates/adapters/jt_linkedin" }
 jt_google = { path = "crates/adapters/jt_google" }
 jt_wake = { path = "crates/adapters/jt_wake" }

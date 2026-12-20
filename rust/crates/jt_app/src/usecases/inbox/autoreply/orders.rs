@@ -119,17 +119,26 @@ const TIKTOK_PHONE: &str = "phone number (TikTok shows none)";
 static ORDER_FIXED_TIKTOK: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| ORDER_FIXED.replace(WHATSAPP_PHONE, TIKTOK_PHONE));
 
+/// How the order asks for the phone on Telegram, where the conversation shows no number: one the
+/// customer writes is required.
+const TELEGRAM_PHONE: &str = "phone number (Telegram shows none)";
+
+/// [`ORDER_FIXED`] on Telegram ([`order_fixed`]).
+static ORDER_FIXED_TELEGRAM: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| ORDER_FIXED.replace(WHATSAPP_PHONE, TELEGRAM_PHONE));
+
 /// [`ORDER_FIXED`] on WhatsApp for a customer without a number of their own ([`order_fixed`]).
 static ORDER_FIXED_WHATSAPP_NO_PHONE: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| ORDER_FIXED.replace(WHATSAPP_PHONE, WHATSAPP_NO_PHONE));
 
 /// What follows the fixed instructions when the order is offered on conversation channel
 /// `channel`, the conversation having its own phone number (`own_phone`) or not: [`ORDER_FIXED`],
-/// asking for the phone number itself on Instagram, on TikTok and wherever there is none.
+/// asking for the phone number itself on Instagram, TikTok, Telegram and wherever there is none.
 pub fn order_fixed(channel: Channel, own_phone: bool) -> &'static str {
     match channel {
         Channel::InstagramDm => ORDER_FIXED_INSTAGRAM.as_str(),
         Channel::TiktokDm => ORDER_FIXED_TIKTOK.as_str(),
+        Channel::Telegram => ORDER_FIXED_TELEGRAM.as_str(),
         _ if !own_phone => ORDER_FIXED_WHATSAPP_NO_PHONE.as_str(),
         _ => ORDER_FIXED,
     }

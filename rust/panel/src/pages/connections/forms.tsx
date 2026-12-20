@@ -673,6 +673,34 @@ function McpForm({ kind, capability, onDone }: { kind: string; capability: Capab
   </CardContent></Card>;
 }
 
+/**
+ * A Telegram bot: the token BotFather gave. Jeeta sets the bot's webhook itself; editing, the
+ * token may stay blank (the sealed one is kept).
+ */
+function TelegramForm({ capability, onDone }: { capability: Capability | null; onDone: (out: CapabilityOut) => void }) {
+  const { t } = useTranslation();
+  const editing = isEditing(capability);
+  const empty = { name: '', token: '' };
+  const [form, setForm] = useState(empty);
+  const save = useCredentialsMutation((out) => { setForm(empty); onDone(out); });
+  const set = (key: keyof typeof form) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
+  const complete = (capability !== null || form.name.trim() !== '') && form.token.trim() !== '';
+  const submit = () => {
+    if (complete) save.mutate({ ...target('telegram', capability, form.name), credential: { kind: 'telegram_bot', bot_token: form.token.trim() } });
+  };
+  return <Card><CardContent className="pt-4 sm:pt-6">
+    <CredentialForm label={t('connect.telegram.title')} className="flex flex-col gap-4" onSubmit={submit}>
+      <SaveError error={save.error} />
+      {capability === null && <TextField label={t('connect.credentials.name')} value={form.name} onChange={set('name')} />}
+      <TextField label={t('connect.telegram.token')} secret value={form.token} onChange={set('token')} placeholder={editing ? t('connect.edit.keep') : '123456789:AA…'} />
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" loading={save.isPending} disabled={!complete} onClick={submit}>{t(editing ? 'connect.edit.submit' : 'connect.credentials.submit')}</Button>
+        <a className="text-sm text-primary underline-offset-4 hover:underline" href="https://t.me/BotFather" target="_blank" rel="noreferrer">{t('connect.telegram.botfather')}</a>
+      </div>
+    </CredentialForm>
+  </CardContent></Card>;
+}
+
 /** A Meta access token pasted by hand: an advanced way in, kept out of sight until asked for. */
 function TokenForm({
   kind,
@@ -735,7 +763,7 @@ function TokenForm({
   );
 }
 
-/** How `kind` connects: by signing in (Meta, X, TikTok, LinkedIn; Meta also by a pasted token), or by credentials (NetGSM). */
+/** How `kind` connects: by signing in (Meta, X, TikTok, LinkedIn; Meta also by a pasted token), or by credentials (NetGSM, a mailbox, MCP, a Telegram bot). */
 export function ConnectKind({
   kind,
   capability,
@@ -752,6 +780,7 @@ export function ConnectKind({
     return <MailboxForm capability={capability} onDone={onDone} />;
   }
   if (isMcpKind(kind)) return <McpForm kind={kind} capability={capability} onDone={onDone} />;
+  if (kind === 'telegram') return <TelegramForm capability={capability} onDone={onDone} />;
   if (netgsmCredentialKind(kind)) return <NetgsmForm kind={kind} capability={capability} onDone={onDone} />;
   if (!connectsByOAuth(kind)) return <Callout tone="info">{t('connect.unsupported')}</Callout>;
   return (

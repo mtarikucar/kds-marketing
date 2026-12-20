@@ -12,6 +12,7 @@ export const PROVIDER_KINDS: Record<Provider, readonly KindKey[]> = {
   tiktok: ['tiktok', 'tiktok_dm', 'tiktok_ads'],
   linkedin: ['linkedin_member', 'linkedin_page', 'linkedin_ads'],
   google: ['google_ads'],
+  telegram: ['telegram'],
 };
 
 /**
@@ -40,6 +41,7 @@ export const PROVIDER_NAMES: Record<Provider, string> = {
   tiktok: 'TikTok',
   linkedin: 'LinkedIn',
   google: 'Google',
+  telegram: 'Telegram',
 };
 
 /** The provider that serves `kind`, or `null` for a kind none serves yet. */

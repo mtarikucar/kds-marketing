@@ -461,6 +461,7 @@ pub(crate) async fn enqueue_in(
                 Channel::Messenger => "messenger",
                 Channel::InstagramDm => "instagram_dm",
                 Channel::TiktokDm => super::tiktok::KIND,
+                Channel::Telegram => super::telegram::KIND,
                 _ => {
                     return Err(AppError::validation(
                         "unsupported send channel",
@@ -578,6 +579,16 @@ pub(crate) async fn enqueue_in(
     // TikTok takes at most 6,000 characters in one message: a longer text is refused here, never
     // cut.
     if cap.kind_key == super::tiktok::KIND && text.chars().count() > super::tiktok::MAX_TEXT_CHARS {
+        return Err(AppError::validation(
+            "the text is too long for the channel",
+            json!({"field": "text", "reason": "text_too_long_for_channel"}),
+        ));
+    }
+    // Telegram takes at most 4,096 characters in one message: a longer text is refused here,
+    // never cut.
+    if cap.kind_key == super::telegram::KIND
+        && text.chars().count() > super::telegram::MAX_TEXT_CHARS
+    {
         return Err(AppError::validation(
             "the text is too long for the channel",
             json!({"field": "text", "reason": "text_too_long_for_channel"}),
@@ -1971,6 +1982,7 @@ async fn recipient(
         "mailbox" => IdentityChannel::Email,
         "instagram_dm" => IdentityChannel::InstagramDm,
         "messenger" => IdentityChannel::Messenger,
+        super::telegram::KIND => IdentityChannel::Telegram,
         // A TikTok message goes to its conversation, which TikTok names, not to the person.
         super::tiktok::KIND => return super::tiktok::recipient(r, c).await,
         _ => return Err(refused("unsupported_reply_channel")),

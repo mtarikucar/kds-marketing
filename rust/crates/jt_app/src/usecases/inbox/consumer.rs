@@ -440,6 +440,7 @@ async fn route(
                 ) | (Provider::Netgsm, Channel::Sms)
                     | (Provider::Mail, Channel::Email)
                     | (Provider::Tiktok, Channel::TiktokDm)
+                    | (Provider::Telegram, Channel::Telegram)
             ) =>
         {
             message(deps, ctx, r, event, &cap, channel, sender_name, scheduled).await
@@ -745,7 +746,7 @@ fn number_as_given(v: &Value) -> Option<String> {
 
 /// A WhatsApp `location` object as stored (see [`LOCATION_MARKER`]): the coordinates only when
 /// both read as numbers within their ranges; no address is built from them here.
-fn location_body(l: &Value) -> String {
+pub(crate) fn location_body(l: &Value) -> String {
     let mut lines = vec![titled(LOCATION_MARKER, text(l, "name"))];
     if let Some(address) = text(l, "address").map(|a| one_line(a, MAX_SENDER_NAME)) {
         lines.push(address);
@@ -787,7 +788,7 @@ fn contact_name(c: &Value) -> Option<String> {
 /// WhatsApp `contacts` cards as stored (see [`CONTACT_MARKER`]): each card's line names it, then
 /// its numbers (`phone`, else `wa_id`) and its emails, at most [`MAX_CONTACT_FIELDS`] of each; past
 /// [`MAX_CONTACTS`] cards, how many more there are.
-fn contacts_body(cards: &[Value]) -> String {
+pub(crate) fn contacts_body(cards: &[Value]) -> String {
     let mut lines = vec![titled(
         CONTACT_MARKER,
         cards.first().and_then(contact_name).as_deref(),
@@ -921,7 +922,7 @@ pub(crate) fn reaction_removed(m: &Value) -> bool {
 }
 
 /// `marker`, then `text` (trimmed) on the next line when there is any.
-fn with_text(marker: &str, text: Option<&str>) -> String {
+pub(crate) fn with_text(marker: &str, text: Option<&str>) -> String {
     match text.map(str::trim).filter(|t| !t.is_empty()) {
         Some(text) => format!("{marker}\n{text}"),
         None => marker.to_owned(),
@@ -1100,14 +1101,17 @@ pub(crate) fn masked_by_erasure(payload: &Value) -> bool {
 
 /// The text a chat message's stored event `payload` reads as, whatever its channel: an
 /// Instagram or Messenger item's ([`direct_body`]), a WhatsApp message's or the business app's
-/// echo's ([`whatsapp_body`]), a TikTok direct message's (`super::tiktok::body`). `None` once its sender was erased ([`masked_by_erasure`]), or for an
-/// event with no text: never an empty text.
+/// echo's ([`whatsapp_body`]), a TikTok direct message's (`super::tiktok::body`), a Telegram
+/// message's (`super::telegram::body`). `None` once its sender was erased ([`masked_by_erasure`]),
+/// or for an event with no text: never an empty text.
 pub(crate) fn event_body(payload: &Value) -> Option<String> {
     if masked_by_erasure(payload) {
         return None;
     }
     let body = if super::tiktok::is_dm(payload) {
         super::tiktok::body(payload)
+    } else if super::telegram::is_message(payload) {
+        super::telegram::body(payload)
     } else if payload.get("messaging").is_some() {
         direct_body(&payload["messaging"])
     } else if payload.get("echo").is_some() {
@@ -1246,6 +1250,17 @@ fn decode(event: &InboundEvent, channel: Channel, echo: bool) -> Result<Content,
                 text(&p[if echo { "recipient" } else { "sender" }], "id"),
                 direct.as_deref(),
                 text(p, "message_id"),
+                text(p, "name"),
+            )
+        }
+        // A Telegram message to the workspace's bot (`super::telegram`): its writer by Telegram's
+        // id, their name.
+        (Provider::Telegram, Channel::Telegram) => {
+            direct = super::telegram::body(p);
+            (
+                text(&p["sender"], "id"),
+                direct.as_deref(),
+                Some(event.external_id.as_str()),
                 text(p, "name"),
             )
         }
@@ -1674,6 +1689,20 @@ async fn message(
     // download call.
     if event.provider == Provider::Tiktok && channel == Channel::TiktokDm {
         let files = super::tiktok::files(&event.payload);
+        super::media::record(
+            deps,
+            r,
+            cap.id,
+            message_id,
+            MediaDirection::Inbound,
+            files,
+            ctx.now,
+        )
+        .await?;
+    }
+    // A Telegram file: found by its event, fetched by the media job by Telegram's file id.
+    if event.provider == Provider::Telegram && channel == Channel::Telegram {
+        let files = super::telegram::files(&event.payload);
         super::media::record(
             deps,
             r,

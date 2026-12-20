@@ -19,6 +19,9 @@ pub enum Channel {
     /// TikTok direct messages to a business account (TikTok's Business Messaging API), matched
     /// within the provider account.
     TiktokDm,
+    /// Telegram messages to the workspace's own bot (Telegram's Bot API), matched within the
+    /// bot.
+    Telegram,
     /// SMS messages, matched by phone number.
     Sms,
     /// Email messages, matched by email address.
@@ -42,6 +45,7 @@ impl Channel {
             Self::InstagramDm => IdentityChannel::InstagramDm,
             Self::Messenger => IdentityChannel::Messenger,
             Self::TiktokDm => IdentityChannel::TiktokDm,
+            Self::Telegram => IdentityChannel::Telegram,
             Self::Webchat => IdentityChannel::Webchat,
             Self::InstagramComment => IdentityChannel::InstagramCommenter,
             Self::FacebookComment => IdentityChannel::FacebookCommenter,
@@ -56,11 +60,12 @@ impl Channel {
 
     /// Every channel, in declaration order. A new variant is added here too (a test holds the
     /// two together), so lists built from it, such as the inbox's platforms, take it at once.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::WhatsApp,
         Self::InstagramDm,
         Self::Messenger,
         Self::TiktokDm,
+        Self::Telegram,
         Self::Sms,
         Self::Email,
         Self::Webchat,
@@ -78,6 +83,7 @@ pub const fn kinds_for_channel(channel: Channel) -> &'static [&'static str] {
         Channel::InstagramDm => &["instagram_dm"],
         Channel::Messenger => &["messenger"],
         Channel::TiktokDm => &["tiktok_dm"],
+        Channel::Telegram => &["telegram"],
         Channel::Sms => &["sms_line"],
         Channel::Email => &["mailbox"],
         Channel::Webchat => &["webchat"],
@@ -102,6 +108,9 @@ pub enum IdentityChannel {
     /// A TikTok user's id as TikTok's Business Messaging API names the sender of a direct message
     /// (`from_user.id` of a `PERSONAL_ACCOUNT`), scoped to the business account it wrote to.
     TiktokDm,
+    /// A Telegram user's id as the Bot API names the sender of a private message (`from.id`),
+    /// scoped to the bot it wrote to.
+    Telegram,
     /// An account-scoped web chat id.
     Webchat,
     /// An account-scoped Instagram commenter id; not assumed to equal their direct-message id.
@@ -133,6 +142,7 @@ pub fn channel_for_kind(kind_key: &str) -> Option<Channel> {
         "instagram_dm" => Some(Channel::InstagramDm),
         "messenger" => Some(Channel::Messenger),
         "tiktok_dm" => Some(Channel::TiktokDm),
+        "telegram" => Some(Channel::Telegram),
         "sms_line" => Some(Channel::Sms),
         "mailbox" => Some(Channel::Email),
         "webchat" => Some(Channel::Webchat),
@@ -208,6 +218,7 @@ pub fn normalise(channel: IdentityChannel, raw: &str) -> Result<String, Identity
         IdentityChannel::InstagramDm
         | IdentityChannel::Messenger
         | IdentityChannel::TiktokDm
+        | IdentityChannel::Telegram
         | IdentityChannel::Webchat
         | IdentityChannel::InstagramCommenter
         | IdentityChannel::FacebookCommenter => {

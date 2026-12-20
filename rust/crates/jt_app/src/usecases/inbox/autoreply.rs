@@ -6,7 +6,8 @@
 //! **Channels** ([`AUTO_REPLY_KINDS`]). A WhatsApp number (`whatsapp_cloud`), an Instagram
 //! account's direct messages (`instagram_dm`) and a TikTok business account's (`tiktok_dm`, which
 //! reads as Instagram does: no number of the conversation, the business's own messages from the
-//! TikTok app a person's) are served alike, with two differences: the model is
+//! TikTok app a person's) and a Telegram bot's private chats (`telegram`: no number either, and
+//! Telegram sends a bot no echo of its own messages) are served alike, with two differences: the model is
 //! told which channel it writes on ([`system_fixed`], and the order's phone: on Instagram there is
 //! no number of the conversation to fall back on), and an Instagram text must fit Instagram's one
 //! message (`rules::fits_channel`, in bytes), which the server checks on every automatic text
@@ -199,12 +200,18 @@ const INSTAGRAM_LENGTH: &str = " Instagram takes only short messages: keep every
 pub static SYSTEM_FIXED_TIKTOK: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| fixed_for("TikTok", ""));
 
+/// [`SYSTEM_FIXED`] on Telegram: the channel named. Telegram takes 4,096 characters in one
+/// message, more than any automatic text holds, so no line on length.
+pub static SYSTEM_FIXED_TELEGRAM: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| fixed_for("Telegram", ""));
+
 /// The fixed instructions for conversation channel `channel` ([`SYSTEM_FIXED`],
-/// [`SYSTEM_FIXED_INSTAGRAM`], [`SYSTEM_FIXED_TIKTOK`]).
+/// [`SYSTEM_FIXED_INSTAGRAM`], [`SYSTEM_FIXED_TIKTOK`], [`SYSTEM_FIXED_TELEGRAM`]).
 pub fn system_fixed(channel: Channel) -> &'static str {
     match channel {
         Channel::InstagramDm => SYSTEM_FIXED_INSTAGRAM.as_str(),
         Channel::TiktokDm => SYSTEM_FIXED_TIKTOK.as_str(),
+        Channel::Telegram => SYSTEM_FIXED_TELEGRAM.as_str(),
         _ => SYSTEM_FIXED.as_str(),
     }
 }

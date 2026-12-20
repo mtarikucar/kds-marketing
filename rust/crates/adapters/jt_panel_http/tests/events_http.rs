@@ -150,7 +150,7 @@ async fn events_routes_take_only_their_parameters() {
     refused("/api/events/pending?before_at=2026-10-22T09:00:00Z").await;
     refused("/api/events/pending?after_at=2026-10-22T09:00:00Z").await;
     refused("/api/events?after_at=2026-10-22T09:00:00Z").await;
-    refused("/api/events?provider=telegram").await;
+    refused("/api/events?provider=viber").await;
     refused("/api/events?include_processed=maybe").await;
     let body =
         refused("/api/events?before_at=yesterday&before_id=018f0000-0000-7000-8000-000000000000")

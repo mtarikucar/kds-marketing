@@ -633,6 +633,9 @@ pub(crate) fn event_files(payload: &Value) -> Vec<InboundFile> {
     if super::tiktok::is_dm(payload) {
         return super::tiktok::files(payload);
     }
+    if super::telegram::is_message(payload) {
+        return super::telegram::files(payload);
+    }
     if payload.get("messaging").is_some() {
         return direct_files(payload);
     }
@@ -1149,7 +1152,7 @@ fn unavailable(a: &AttachmentView) -> AppError {
 
 /// The chat channels a file is sent on (`MessagingSender::send_file`); email carries files as
 /// attachments ([`MAIL_FILES_KIND`]). Every other channel (SMS, a public conversation) takes none.
-pub const FILE_CHANNELS: [&str; 3] = ["whatsapp_cloud", "instagram_dm", "messenger"];
+pub const FILE_CHANNELS: [&str; 4] = ["whatsapp_cloud", "instagram_dm", "messenger", "telegram"];
 /// The chat channels a file is sent on by handing the provider its bytes
 /// (`MessagingSender::send_upload`, read from the file store at the moment of the send): TikTok,
 /// whose image is uploaded first and then sent by the media id the upload answers. No address is
@@ -1163,7 +1166,7 @@ pub const MAIL_FILES_KIND: &str = "mailbox";
 /// (WhatsApp, and since files, Instagram and Messenger too); an email carries it as an attachment
 /// as well ([`MAIL_FILES_KIND`]). Before files it went on WhatsApp alone and was refused
 /// elsewhere (`images_not_supported_on_channel`, still the answer on SMS and comments).
-pub const IMAGE_CHANNELS: [&str; 3] = FILE_CHANNELS;
+pub const IMAGE_CHANNELS: [&str; 4] = FILE_CHANNELS;
 /// The longest caption a file is sent with, in characters (WhatsApp's own limit for an image's,
 /// a video's and a document's).
 pub const MAX_CAPTION_CHARS: usize = 1024;
@@ -1194,6 +1197,10 @@ pub const MAX_SENT_OFFICE_BYTES: u64 = crate::usecases::files::SEND_DOCUMENT_LIM
 /// The most bytes of a Messenger image: the most studio's upload keeps of an image
 /// (`studio::files::IMAGE_LIMIT`, under Messenger's 25 MB, unverified).
 pub const MAX_MESSENGER_IMAGE_BYTES: u64 = crate::usecases::studio::files::IMAGE_LIMIT;
+/// The most bytes of a photo Telegram fetches by its address (Telegram's limit, 5 MB).
+pub const MAX_TELEGRAM_PHOTO_BYTES: u64 = 5 * 1024 * 1024;
+/// The most bytes of any other file Telegram fetches by its address (Telegram's limit, 20 MB).
+pub const MAX_TELEGRAM_FILE_BYTES: u64 = 20 * 1024 * 1024;
 /// The side, in pixels, of a WhatsApp sticker (512 × 512, WhatsApp's rule).
 pub const STICKER_SIDE: u32 = 512;
 /// The most bytes of a WhatsApp video or audio (WhatsApp's limit, 16 MB).
@@ -1441,6 +1448,9 @@ pub struct SendAs {
 /// | | video MP4, MOV, WebM; audio AAC, M4A, WAV | 25 MiB | no |
 /// | | file PDF | [`MAX_SENT_PDF_BYTES`] | no |
 /// | TikTok | image JPEG, PNG, where TikTok takes images in the conversation | [`MAX_TIKTOK_IMAGE_BYTES`] | no |
+/// | Telegram | image JPEG, PNG | [`MAX_TELEGRAM_PHOTO_BYTES`] | yes |
+/// | | video MP4; audio MP3, M4A, Ogg/Opus (a voice message) | [`MAX_TELEGRAM_FILE_BYTES`] | yes |
+/// | | document PDF; Office, TXT | the least of [`MAX_TELEGRAM_FILE_BYTES`] and its type's | yes |
 /// | Messenger (unverified) | image JPEG, PNG, GIF | [`MAX_MESSENGER_IMAGE_BYTES`] | no |
 /// | | video MP4; audio MP3, AAC, M4A, WAV | 25 MiB | no |
 /// | | file PDF; Office, TXT | [`MAX_SENT_PDF_BYTES`]; [`MAX_SENT_OFFICE_BYTES`] | no |
@@ -1526,6 +1536,27 @@ pub fn channel_takes(kind_key: &str, s: &Sniffed, size: u64) -> Result<SendAs, &
             }
             _ => not_taken,
         },
+        "telegram" => match (s.kind, mime) {
+            (MediaKind::Image, "image/jpeg" | "image/png") => {
+                goes(K::Image, true, MAX_TELEGRAM_PHOTO_BYTES)
+            }
+            (MediaKind::Video, "video/mp4") => goes(K::Video, true, MAX_TELEGRAM_FILE_BYTES),
+            (MediaKind::Audio, "audio/ogg") if s.opus_channels.is_some() => {
+                goes(K::Audio, true, MAX_TELEGRAM_FILE_BYTES).map(|a| SendAs { voice: true, ..a })
+            }
+            (MediaKind::Audio, "audio/mpeg" | "audio/mp4") => {
+                goes(K::Audio, true, MAX_TELEGRAM_FILE_BYTES)
+            }
+            (MediaKind::Document, m)
+                if m == "application/pdf"
+                    || m == "text/plain"
+                    || OFFICE_TYPES.contains(&m)
+                    || LEGACY_OFFICE_TYPES.contains(&m) =>
+            {
+                goes(K::Document, true, document_max.min(MAX_TELEGRAM_FILE_BYTES))
+            }
+            _ => not_taken,
+        },
         "messenger" => match (s.kind, mime) {
             (MediaKind::Image, "image/jpeg" | "image/png" | "image/gif") => {
                 goes(K::Image, false, MAX_MESSENGER_IMAGE_BYTES)
@@ -1576,7 +1607,7 @@ pub(crate) fn sent_marker(
         OutboundFileKind::Video => VIDEO_MARKER.to_owned(),
         OutboundFileKind::Audio => AUDIO_MARKER.to_owned(),
         OutboundFileKind::Sticker => STICKER_MARKER.to_owned(),
-        OutboundFileKind::Document if kind_key == "whatsapp_cloud" => {
+        OutboundFileKind::Document if matches!(kind_key, "whatsapp_cloud" | "telegram") => {
             titled(DOCUMENT_MARKER, Some(filename))
         }
         OutboundFileKind::Document => titled(DOCUMENT_MARKER, None),
