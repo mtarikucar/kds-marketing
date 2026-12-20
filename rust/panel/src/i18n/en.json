@@ -2910,7 +2910,8 @@
       "transferred": "Transferred",
       "bridge_offline": "The line is not connected",
       "refused": "Refused",
-      "caller_silent": "The other side stayed silent"
+      "caller_silent": "The other side stayed silent",
+      "announced": "Announcement played, nobody could take it"
     },
     "modes": {
       "human": "Rep (extension {{ext}})",
@@ -3279,6 +3280,8 @@
       "overflow": "Nobody available",
       "known": "Known caller",
       "missedQueue": "Missed-call queue",
+      "agentScenario": "Agent's answering scenario",
+      "noScenario": "None",
       "noQueue": "Do not queue",
       "blocked": "Blocked numbers",
       "blockNumber": "Number to block",

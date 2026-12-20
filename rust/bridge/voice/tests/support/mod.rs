@@ -94,6 +94,13 @@ async fn fake_ari_full(
             }),
         )
         .route(
+            "/ari/channels/{id}/answer",
+            post(|State(f): State<Fake>, Path(id): Path<String>| async move {
+                f.record(format!("POST answer {id}"));
+                StatusCode::NO_CONTENT
+            }),
+        )
+        .route(
             "/ari/channels/{id}/variable",
             get(|| async { axum::Json(json!({ "value": "conn-1" })) }),
         )

@@ -203,6 +203,23 @@ impl CallPolicy {
         .collect()
     }
 
+    /// What an agent's call that came in plays when it is taken, as one text: the workspace's
+    /// inbound greeting, the transcript notice, and the scenario's opening when given; empty
+    /// texts left out.
+    pub fn inbound_opening(&self, scenario_opening: Option<&str>) -> String {
+        [
+            Some(self.greeting_inbound.as_str()),
+            self.transcript_notice.as_deref(),
+            scenario_opening,
+        ]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+    }
+
     /// [`CallPolicy::opening_lines`] with the plan's opening, as one text.
     pub fn spoken_opening(&self, plan_opening: &str) -> String {
         self.opening_lines(Some(plan_opening)).join(" ")

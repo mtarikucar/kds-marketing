@@ -19,8 +19,8 @@ fn plan() -> CallPlan {
 fn every_command_kind_round_trips_through_the_wire() {
     let commands = vec![
         Command::Answer {
-            greeting_text: "Merhaba.".into(),
-            then_record: false,
+            plan: plan(),
+            script: Default::default(),
         },
         Command::Dial {
             to_e164: "+905321234567".into(),

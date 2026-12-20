@@ -14,7 +14,7 @@ use futures_util::stream::SplitSink;
 use futures_util::{SinkExt, StreamExt};
 use jeeta_voice_bridge::ari::{Ari, AriEvent};
 use jeeta_voice_bridge::call::{
-    CallDeps, CallSetup, LineWaits, Report, ToCall, run_call, run_call_capped,
+    CallDeps, CallSetup, LineWaits, Report, Ringing, ToCall, run_call, run_call_capped, run_ringing,
 };
 use jeeta_voice_bridge::speech::Endpoint;
 use jeeta_voice_bridge::talker::Timing;
@@ -54,6 +54,8 @@ struct Options {
     media_never_in_stasis: bool,
     /// The call's task is cut this long after it starts (`run_call_capped`).
     cap: Option<Duration>,
+    /// The call is one that came in and rings (`run_ringing`), not a dial.
+    ringing: bool,
 }
 
 /// A call on its way: its fakes, its channels and its task.
@@ -109,6 +111,7 @@ async fn rig(name: &str, options: Options) -> Rig {
         waits: options.waits.unwrap_or(LineWaits {
             ring: Duration::from_secs(5),
             gone: Duration::from_secs(2),
+            take: Duration::from_secs(1),
         }),
     });
     let (to_call, rx) = mpsc::channel(16);
@@ -116,12 +119,22 @@ async fn rig(name: &str, options: Options) -> Rig {
     let setup = CallSetup {
         bridge_call_id: "c-1".into(),
         dial: "05321234567".into(),
+        inbound: false,
         script: DialScript::default(),
         plan_lines: vec!["Ada Hanım ile mi görüşüyorum?".into()],
         closing: "Görüşmek üzere, iyi günler.".into(),
         max_duration: options.max_duration.unwrap_or(Duration::from_secs(60)),
     };
     let task = match options.cap {
+        _ if options.ringing => {
+            let ringing = Ringing {
+                channel: "c-1".into(),
+                from: "05321234567".into(),
+                to: "8501234567".into(),
+                extension: "102".into(),
+            };
+            tokio::spawn(run_ringing(deps, ringing, rx, reports_tx))
+        }
         Some(cap) => tokio::spawn(run_call_capped(deps, setup, rx, reports_tx, cap)),
         None => tokio::spawn(run_call(deps, setup, rx, reports_tx)),
     };
@@ -175,7 +188,6 @@ impl Rig {
         self.to_call
             .send(ToCall::Ari(AriEvent::Answered {
                 channel: "c-1".into(),
-                inbound: false,
             }))
             .await
             .unwrap();
@@ -518,6 +530,7 @@ async fn a_line_that_rings_past_its_deadline_is_hung_up_as_unanswered() {
             waits: Some(LineWaits {
                 ring: Duration::from_millis(500),
                 gone: Duration::from_secs(2),
+                take: Duration::from_secs(1),
             }),
             ..Options::default()
         },
@@ -548,6 +561,7 @@ async fn a_hangup_ari_refuses_is_asked_again() {
             waits: Some(LineWaits {
                 ring: Duration::from_secs(5),
                 gone: Duration::from_secs(4),
+                take: Duration::from_secs(1),
             }),
             ..Options::default()
         },
@@ -577,6 +591,7 @@ async fn a_hangup_never_confirmed_ends_the_call_all_the_same() {
             waits: Some(LineWaits {
                 ring: Duration::from_secs(5),
                 gone: Duration::from_millis(300),
+                take: Duration::from_secs(1),
             }),
             ..Options::default()
         },
@@ -757,6 +772,7 @@ async fn a_call_whose_task_outlives_its_cap_is_cut_and_reported() {
             waits: Some(LineWaits {
                 ring: Duration::from_secs(3_600),
                 gone: Duration::from_secs(2),
+                take: Duration::from_secs(1),
             }),
             cap: Some(Duration::from_millis(800)),
             ..Options::default()
@@ -782,4 +798,97 @@ async fn a_call_whose_task_outlives_its_cap_is_cut_and_reported() {
             "{line}: {ari}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_call_that_comes_in_is_taken_when_the_core_says_so_and_runs_by_its_plan() {
+    let mut r = rig(
+        "came-in",
+        Options {
+            ringing: true,
+            ..Options::default()
+        },
+    )
+    .await;
+    // The core is told who rings, on which line.
+    assert_eq!(
+        next(&mut r.reports).await.event,
+        BridgeEvent::Inbound {
+            from_e164: "05321234567".into(),
+            to_e164: "8501234567".into(),
+            extension: Some("102".into()),
+        }
+    );
+    // Nothing is answered before the core's word.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!r.ari().contains("POST answer"), "{}", r.ari());
+    let plan = serde_json::from_value(json!({
+        "opening": "Acme, hoş geldiniz.", "goal": "", "holding": ["Bir saniye."],
+        "closing": "İyi günler.", "max_duration_s": 120,
+    }))
+    .unwrap();
+    r.send(ToCall::Command(Command::Answer {
+        plan,
+        script: DialScript::default(),
+    }))
+    .await;
+    assert_eq!(next(&mut r.reports).await.event, BridgeEvent::Answered);
+    // Answered where it rings: nobody is dialled.
+    assert!(r.ari().contains("POST answer c-1"), "{}", r.ari());
+    assert!(!r.ari().contains("PJSIP"), "{}", r.ari());
+    let _listener = r.listener().await;
+    // From here it is a call like any other: the core's opening plays to its mark.
+    r.send(ToCall::Command(Command::Play {
+        seq: 1,
+        clip: PlayKind::Opening,
+        index: 0,
+        text: "Acme, hoş geldiniz.".into(),
+    }))
+    .await;
+    assert_eq!(
+        next(&mut r.reports).await.event,
+        BridgeEvent::Said {
+            seq: 1,
+            interrupted_at_char: None,
+            tts_ms: None
+        }
+    );
+    r.send(ToCall::Command(Command::Hangup)).await;
+    r.send(ToCall::Ari(AriEvent::Gone {
+        channel: "c-1".into(),
+        cause: Some(16),
+    }))
+    .await;
+    r.ended().await;
+    assert!(r.hangups() >= 1);
+}
+
+#[tokio::test]
+async fn a_call_that_comes_in_and_nobody_takes_is_let_go() {
+    let mut r = rig(
+        "let-go",
+        Options {
+            ringing: true,
+            waits: Some(LineWaits {
+                ring: Duration::from_secs(5),
+                gone: Duration::from_secs(2),
+                take: Duration::from_millis(300),
+            }),
+            ..Options::default()
+        },
+    )
+    .await;
+    assert!(matches!(
+        next(&mut r.reports).await.event,
+        BridgeEvent::Inbound { .. }
+    ));
+    assert_eq!(
+        next(&mut r.reports).await.event,
+        BridgeEvent::Hangup {
+            cause: "no_answer".into()
+        }
+    );
+    r.ended().await;
+    assert!(!r.ari().contains("POST answer"), "{}", r.ari());
+    assert_eq!(r.hangups(), 1);
 }

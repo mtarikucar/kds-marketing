@@ -209,6 +209,7 @@ pub async fn main(args: &[String]) -> ExitCode {
     let setup = CallSetup {
         bridge_call_id: id,
         dial,
+        inbound: false,
         script: DialScript {
             lines: vec![args.opening.clone()],
             phrases: BridgePhrases::default(),

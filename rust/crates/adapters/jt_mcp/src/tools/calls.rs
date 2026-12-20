@@ -155,9 +155,15 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           and queue_item (the item's id; the call takes the item's person and \
                           its queue's scenario), then record how it went with jeeta_calls_end, \
                           which settles the item by the queue's retry rule; or give it back \
-                          with jeeta_calls_item_release. Nothing is dialled here. CONFLICT \
-                          with details.reason worker_not_available (you are on a break or \
-                          offline), queue_paused or skill_missing. [risk: WRITE]",
+                          with jeeta_calls_item_release. Nothing is dialled here. Asking \
+                          puts an agent on duty for the calls that come in on the voice \
+                          bridge: when one is yours the answer carries call (as \
+                          jeeta_calls_get shows it) before any item; speak on it with \
+                          jeeta_calls_listen and jeeta_calls_say and record it with \
+                          jeeta_calls_end. wait_s (at most 25) waits that long for a call or \
+                          an item. CONFLICT with details.reason worker_not_available (you \
+                          are on a break or offline), queue_paused or skill_missing. \
+                          [risk: WRITE]",
             permissions: &[Permission::CallsWork],
             schema: schema_for::<NextArgs>,
             run: next,
@@ -208,7 +214,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           route), number (to: E.164), worker (optional skill: the available \
                           worker waiting longest, by extension), voicemail, callback or \
                           hang_up. missed_queue: the key of the call queue a caller who \
-                          reached nobody is put on. Jeeta answers no call: the line asks \
+                          reached nobody is put on. scenario: the key of the scenario an \
+                          agent on duty answers with on the voice bridge (there every call \
+                          in open hours is for an available agent, else the overflow step's \
+                          sentence is said). Jeeta answers no call: the line asks \
                           jeeta_calls_inbound_route and carries the answer out. VALIDATION \
                           names details.field and details.reason. Returns the rules. \
                           [risk: WRITE]",
@@ -465,6 +474,10 @@ fn item_state_schema(_: &mut SchemaGenerator) -> Schema {
 struct NextArgs {
     /// Only this queue; every queue your skills fit when left out.
     queue: Option<String>,
+    /// How long to wait for a call or an item, in seconds (at most 25; answers at once when
+    /// left out).
+    #[schemars(range(min = 0, max = 25))]
+    wait_s: Option<u32>,
 }
 
 /// The schema of `jeeta_calls_item_release`; the rest is read as [`ReleaseInput`].
@@ -734,6 +747,7 @@ fn inbound_schema() -> Schema {
             "known": step,
             "overflow": step,
             "missed_queue": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$" },
+            "scenario": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$", "description": "The scenario an agent on duty answers with." },
         },
         "additionalProperties": false,
     })

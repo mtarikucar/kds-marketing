@@ -2910,7 +2910,8 @@
       "transferred": "Aktarıldı",
       "bridge_offline": "Hat bağlı değil",
       "refused": "Reddedildi",
-      "caller_silent": "Karşı taraf sessiz kaldı"
+      "caller_silent": "Karşı taraf sessiz kaldı",
+      "announced": "Duyuru yapıldı, kimse açamadı"
     },
     "modes": {
       "human": "Temsilci (dahili {{ext}})",
@@ -3279,6 +3280,8 @@
       "overflow": "Uygun kimse yoksa",
       "known": "Tanınan arayan",
       "missedQueue": "Cevapsızlar sırası",
+      "agentScenario": "Ajanın karşılama senaryosu",
+      "noScenario": "Yok",
       "noQueue": "Sıraya alma",
       "blocked": "Engelli numaralar",
       "blockNumber": "Engellenecek numara",

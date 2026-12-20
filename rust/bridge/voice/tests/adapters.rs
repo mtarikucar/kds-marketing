@@ -484,15 +484,17 @@ fn ari_events_are_read() {
     assert_eq!(
         parse_event(r#"{"type":"StasisStart","args":["out"],"channel":{"id":"c-1","state":"Up"}}"#),
         AriEvent::Answered {
-            channel: "c-1".into(),
-            inbound: false
+            channel: "c-1".into()
         }
     );
     assert_eq!(
-        parse_event(r#"{"type":"StasisStart","args":["in"],"channel":{"id":"x"}}"#),
-        AriEvent::Answered {
+        parse_event(
+            r#"{"type":"StasisStart","args":["in"],"channel":{"id":"x","caller":{"number":"05321234567"},"dialplan":{"exten":"8501234567"}}}"#
+        ),
+        AriEvent::Arrived {
             channel: "x".into(),
-            inbound: true
+            from: "05321234567".into(),
+            to: "8501234567".into()
         }
     );
     assert_eq!(

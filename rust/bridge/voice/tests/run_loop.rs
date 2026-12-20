@@ -11,6 +11,7 @@ use std::time::Duration;
 use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use futures_util::SinkExt;
 use jeeta_voice_bridge::config::Config;
 use jeeta_voice_bridge::run_loop::run;
 use jt_calls::wire::BridgeCommand;
@@ -21,6 +22,7 @@ use time::OffsetDateTime;
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message;
 use uuid::Uuid;
 
 type Seen = Arc<Mutex<Vec<String>>>;
@@ -346,5 +348,42 @@ async fn a_dial_handed_out_again_after_a_restart_rings_nobody() {
     );
     let log = std::fs::read_to_string(dir.join("dials.log")).unwrap();
     assert_eq!(log.lines().collect::<Vec<_>>(), [again.id.0.to_string()]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_call_that_comes_in_is_reported_to_the_core_and_a_second_one_is_refused_as_busy() {
+    // Asterisk's events say two calls ring: the first is the line's (the core is asked whether to
+    // take it), the second finds the line busy and is refused at once.
+    let (ari_base, ari_log) = fake_ari().await;
+    let (events_addr, mut events_conns) = ws_server().await;
+    tokio::spawn(async move {
+        let mut kept = Vec::new();
+        while let Some(mut ws) = events_conns.recv().await {
+            for id in ["in-1", "in-2"] {
+                let start = json!({
+                    "type": "StasisStart", "args": ["in"],
+                    "channel": { "id": id, "caller": { "number": "05321234567" },
+                                 "dialplan": { "exten": "8501234567" } },
+                });
+                let _ = ws.send(Message::Text(start.to_string().into())).await;
+            }
+            kept.push(ws);
+        }
+    });
+    let (jeeta_base, seen) = fake_jeeta(vec![]).await;
+    let (listen, speak, _listen_conns) = speech().await;
+    let (mut config, dir) = config("came-in", &jeeta_base, &ari_base, &listen, &speak);
+    config.ari_ws_url = Some(format!("ws://{events_addr}"));
+    run_for(config, Duration::from_millis(1_200)).await;
+    let seen = seen.lock().unwrap().clone();
+    assert!(seen.contains(&"in-1 inbound".to_owned()), "{seen:?}");
+    assert!(!seen.contains(&"in-2 inbound".to_owned()), "{seen:?}");
+    let ari = ari_log.lock().unwrap().join("\n");
+    assert!(ari.contains("DELETE channel in-2"), "{ari}");
+    // Nothing was answered: the core never said to take it; the stop lets it go.
+    assert!(!ari.contains("POST answer"), "{ari}");
+    assert!(ari.contains("DELETE channel in-1"), "{ari}");
+    assert!(seen.contains(&"in-1 hangup".to_owned()), "{seen:?}");
     let _ = std::fs::remove_dir_all(dir);
 }

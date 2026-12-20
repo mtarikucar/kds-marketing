@@ -431,9 +431,49 @@ async fn apply_call(
 ) -> Result<(), AppError> {
     let count = u32::try_from(events.len()).unwrap_or(u32::MAX);
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
-    let Some(mut session) = r.calls().lock_by_bridge_id(bridge_call_id).await? else {
-        out.unmatched += count;
-        return Ok(());
+    let known = r.calls().lock_by_bridge_id(bridge_call_id).await?;
+    let mut session = match (known, events.first().map(|e| &e.event)) {
+        (Some(session), _) => session,
+        // A call rings on the bridge's line: the inbound rules say whether it is taken.
+        (
+            None,
+            Some(BridgeEvent::Inbound {
+                from_e164,
+                extension,
+                ..
+            }),
+        ) => {
+            let rang = match bridge_of(r.as_mut(), extension.as_deref()).await {
+                Ok(id) => match r.capabilities().find(id).await? {
+                    Some(bridge) => {
+                        super::inbound::rang(
+                            deps,
+                            ctx,
+                            r.as_mut(),
+                            &bridge,
+                            bridge_call_id,
+                            from_e164,
+                        )
+                        .await?
+                    }
+                    None => None,
+                },
+                Err(_) => None,
+            };
+            match rang {
+                Some(session) => session,
+                None => {
+                    // What the rules recorded of a call nobody takes is kept.
+                    r.commit().await?;
+                    out.unmatched += count;
+                    return Ok(());
+                }
+            }
+        }
+        (None, _) => {
+            out.unmatched += count;
+            return Ok(());
+        }
     };
     let bridge = r
         .capabilities()

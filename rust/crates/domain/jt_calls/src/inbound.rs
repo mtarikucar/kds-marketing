@@ -231,6 +231,10 @@ pub struct Inbound {
     pub overflow: Step,
     /// The queue (one of the desk's) a caller who reached nobody is put on to be called back.
     pub missed_queue: Option<String>,
+    /// The scenario (one of the desk's) an agent answers with on its own line; without one no
+    /// agent answers a call that comes in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scenario: Option<String>,
 }
 
 impl Default for Inbound {
@@ -247,6 +251,7 @@ impl Default for Inbound {
             known: None,
             overflow: Step::default(),
             missed_queue: None,
+            scenario: None,
         }
     }
 }
@@ -342,6 +347,9 @@ impl Inbound {
         if self.missed_queue.as_deref().is_some_and(|q| !is_key(q)) {
             return Err(refuse(format!("{at}.missed_queue"), "bad_key"));
         }
+        if self.scenario.as_deref().is_some_and(|s| !is_key(s)) {
+            return Err(refuse(format!("{at}.scenario"), "bad_key"));
+        }
         Ok(())
     }
 
@@ -401,6 +409,9 @@ pub struct Arrival<'a> {
     /// Whether the caller is a person Jeeta already has.
     pub known: bool,
     pub local: LocalMoment,
+    /// Whether the call rings on an agent's own line (the voice bridge): an agent answers it
+    /// there, and no extension is needed.
+    pub agent_line: bool,
 }
 
 /// Why a call is sent where it is.
@@ -514,12 +525,23 @@ pub struct InboundCall {
     pub answered: Option<bool>,
 }
 
-/// The available worker a call for `skill` goes to: one with an extension, holding the skill
-/// when one is asked, the one available longest.
-pub fn pick_worker<'a>(workers: &'a [Worker], skill: Option<&str>) -> Option<&'a Worker> {
+/// The available worker a call for `skill` goes to, holding the skill when one is asked, the one
+/// available longest: one with an extension, or on an agent's own line an agent.
+pub fn pick_worker<'a>(
+    workers: &'a [Worker],
+    skill: Option<&str>,
+    agent_line: bool,
+) -> Option<&'a Worker> {
     workers
         .iter()
-        .filter(|w| w.state == WorkerState::Available && w.extension.is_some())
+        .filter(|w| w.state == WorkerState::Available)
+        .filter(|w| {
+            if agent_line {
+                w.kind == crate::queue::WorkerKind::Agent
+            } else {
+                w.extension.is_some()
+            }
+        })
         .filter(|w| skill.is_none_or(|s| w.skills.iter().any(|have| have == s)))
         .min_by_key(|w| (w.since, w.key.clone()))
 }
@@ -527,7 +549,8 @@ pub fn pick_worker<'a>(workers: &'a [Worker], skill: Option<&str>) -> Option<&'a
 /// Where one call goes by the rules: a blocked number is hung up on; a closed day or hour sends
 /// it to the closed step; a known caller goes to the known step when there is one; otherwise the
 /// pressed key's step, or the `otherwise` step. A step that asks for a worker gets the one
-/// available longest, and the overflow step when there is none.
+/// available longest, and the overflow step when there is none. On an agent's own line every
+/// call taken in open hours is for an agent, whatever line or number its step names.
 pub fn decide(rules: &Inbound, arrival: &Arrival<'_>, workers: &[Worker]) -> Decision {
     if arrival.from.is_some_and(|n| rules.blocks(n)) {
         return Decision {
@@ -554,13 +577,20 @@ pub fn decide(rules: &Inbound, arrival: &Arrival<'_>, workers: &[Worker]) -> Dec
             }
         }
     };
-    let Target::Worker { skill } = &first.to else {
-        return first;
+    let open = matches!(
+        first.reason,
+        Reason::Menu | Reason::Known | Reason::Otherwise
+    );
+    let skill = match &first.to {
+        Target::Worker { skill } => skill.clone(),
+        _ if arrival.agent_line && open => None,
+        _ => return first,
     };
-    match pick_worker(workers, skill.as_deref()) {
+    match pick_worker(workers, skill.as_deref(), arrival.agent_line) {
         Some(worker) => Decision {
             worker: Some(worker.key.clone()),
             extension: worker.extension.clone(),
+            to: Target::Worker { skill },
             ..first
         },
         None => Decision::of(Reason::Overflow, &rules.overflow),
@@ -634,6 +664,7 @@ mod tests {
                 to: Target::Callback,
             },
             missed_queue: Some("missed".into()),
+            scenario: None,
         }
     }
 
@@ -659,6 +690,7 @@ mod tests {
             key,
             known,
             local: monday(),
+            agent_line: false,
         }
     }
 
@@ -726,6 +758,7 @@ mod tests {
             key: Some("2"),
             known: true,
             local: local_moment(now, offset),
+            agent_line: false,
         };
         // Monday 18:00 local is already closed; 17:59 is open.
         let late = decide(&r, &at(datetime!(2026-12-21 17:00 UTC), 3600), &[]);
@@ -807,5 +840,31 @@ mod tests {
             decide(&r, &arrival("+4915111111111", Some("1"), false), &[silent]).reason,
             Reason::Overflow
         );
+    }
+
+    #[test]
+    fn on_an_agents_own_line_an_agent_takes_the_call_in_open_hours() {
+        let mut agent = worker("agent:a", WorkerState::Available, &[], 5);
+        agent.kind = WorkerKind::Agent;
+        agent.extension = None;
+        let rep = worker("user:r", WorkerState::Available, &[], 1);
+        let workers = [rep, agent];
+        let mut on_bridge = arrival("+4915111111111", None, false);
+        on_bridge.agent_line = true;
+        // The step names a line of the PBX; on the agent's line the agent answers, not the rep.
+        let d = decide(&rules(), &on_bridge, &workers);
+        assert_eq!(d.reason, Reason::Otherwise);
+        assert_eq!(d.to, Target::Worker { skill: None });
+        assert_eq!(d.worker.as_deref(), Some("agent:a"));
+        // The same call asked by the PBX keeps its line.
+        let d = decide(&rules(), &arrival("+4915111111111", None, false), &workers);
+        assert_eq!(d.to, Target::Line { code: "0".into() });
+        // No agent free: the overflow step.
+        let d = decide(&rules(), &on_bridge, &workers[..1]);
+        assert_eq!(d.reason, Reason::Overflow);
+        // A blocked number is not taken on any line.
+        let mut blocked = arrival("+4915100000000", None, false);
+        blocked.agent_line = true;
+        assert_eq!(decide(&rules(), &blocked, &workers).reason, Reason::Blocked);
     }
 }
