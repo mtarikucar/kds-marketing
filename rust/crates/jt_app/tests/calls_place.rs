@@ -843,3 +843,196 @@ async fn a_call_follows_its_scenario_and_ends_by_the_workspaces_own_outcomes() {
         "scenario_retired"
     );
 }
+
+#[tokio::test]
+async fn a_queue_hands_its_items_to_fitting_workers_and_a_calls_outcome_settles_them() {
+    use jt_app::usecases::calls::queue;
+    use jt_calls::{ItemState, WorkerState};
+
+    let r = rig().await;
+    let (deps, ctx) = (&r.w.deps, &r.w.owner_ctx);
+    let now = ctx.now;
+    let input = |body: Value| body;
+
+    // A queue follows a scenario the desk has.
+    let renewals = |scenario: Option<&str>| -> jt_calls::Queue {
+        serde_json::from_value(json!({
+            "key": "renewals", "name": "Renewals", "purpose": "commercial",
+            "scenario": scenario, "skill": "sales", "priority": 5,
+            "max_attempts": 2, "retry_minutes": 30,
+        }))
+        .unwrap()
+    };
+    assert_eq!(
+        desk_reason(queue::queue_set(deps, ctx, renewals(Some("nope"))).await),
+        "unknown_scenario"
+    );
+    queue::queue_set(deps, ctx, renewals(None)).await.unwrap();
+
+    // People go on it once; who is unknown is skipped and named.
+    let stranger = jt_inbox::PersonId::new_v7();
+    let add = || {
+        serde_json::from_value::<queue::AddInput>(input(json!({
+            "queue": "renewals", "person_ids": [r.person, stranger], "note": "Renews in May",
+        })))
+        .unwrap()
+    };
+    let out = queue::queue_add(deps, ctx, add()).await.unwrap();
+    assert_eq!(out.added.len(), 1);
+    assert_eq!(out.skipped[0].reason, "no_such_person");
+    let item = out.added[0].id;
+    let again = queue::queue_add(deps, ctx, add()).await.unwrap();
+    assert!(again.added.is_empty());
+    assert_eq!(again.skipped[0].reason, "already_queued");
+
+    // A worker without the queue's skill is handed nothing of it.
+    let next = |queue: Option<&str>| {
+        serde_json::from_value::<queue::NextInput>(json!({ "queue": queue })).unwrap()
+    };
+    assert_eq!(
+        reason(queue::next(deps, ctx, next(Some("renewals"))).await),
+        "skill_missing"
+    );
+    assert!(
+        queue::next(deps, ctx, next(None))
+            .await
+            .unwrap()
+            .item
+            .is_none()
+    );
+    let worker = |body: Value| serde_json::from_value::<queue::WorkerInput>(body).unwrap();
+    queue::worker_set(
+        deps,
+        ctx,
+        worker(json!({ "skills": ["sales"], "state": "break" })),
+    )
+    .await
+    .unwrap();
+    // Nor is a worker on a break.
+    assert_eq!(
+        reason(queue::next(deps, ctx, next(None)).await),
+        "worker_not_available"
+    );
+    assert_eq!(
+        desk_reason(queue::worker_set(deps, ctx, worker(json!({ "state": "on_call" }))).await),
+        "set_by_calls"
+    );
+    queue::worker_set(deps, ctx, worker(json!({ "state": "available" })))
+        .await
+        .unwrap();
+
+    // The next item comes with what its call needs; the number is masked.
+    let handed = queue::next(deps, ctx, next(None)).await.unwrap();
+    let got = handed.item.unwrap();
+    assert_eq!((got.id, got.state), (item, ItemState::Taken));
+    assert_eq!(got.note.as_deref(), Some("Renews in May"));
+    assert_eq!(handed.queue.unwrap().key, "renewals");
+    let person = handed.person.unwrap();
+    assert_eq!(person["name"], "Ada");
+    assert!(!person["phone"].as_str().unwrap().contains("1234567"));
+    // Taken, it is nobody else's.
+    assert!(
+        queue::next(deps, ctx, next(None))
+            .await
+            .unwrap()
+            .item
+            .is_none()
+    );
+    let listed = queue::queue_items(deps, ctx, Default::default())
+        .await
+        .unwrap();
+    assert_eq!((listed.counts[0].taken, listed.counts[0].due), (1, 0));
+
+    // Its call is the queue's: the purpose is the queue's, the person the item's.
+    let place = |purpose: &str| -> PlaceInput {
+        serde_json::from_value(json!({
+            "queue_item": item, "purpose": purpose, "mode": "human", "rep_extension": "101",
+        }))
+        .unwrap()
+    };
+    assert_eq!(
+        desk_reason(calls::place(deps, ctx, place("service")).await),
+        "queue_purpose"
+    );
+    accepted(&r, "crm-queue");
+    let out = calls::place(deps, ctx, place("commercial")).await.unwrap();
+    assert_eq!(out.call["person_id"], json!(r.person));
+    assert_eq!(out.call["queue_item"], json!(item));
+    let id: jt_calls::CallId = serde_json::from_value(out.call["id"].clone()).unwrap();
+    let workers = queue::workers_list(deps, ctx).await.unwrap();
+    assert_eq!(workers[0].worker.state, WorkerState::OnCall);
+    assert!(workers[0].own);
+
+    // Nobody answered: the item waits the queue's retry time, and the worker is free again.
+    calls::end(deps, ctx, id, end_input(json!({ "outcome": "no_answer" })))
+        .await
+        .unwrap();
+    let listed = queue::queue_items(deps, ctx, Default::default())
+        .await
+        .unwrap();
+    let it = &listed.items[0].item;
+    assert_eq!(
+        (it.state, it.attempts, it.due_at),
+        (ItemState::Waiting, 1, now + time::Duration::minutes(30))
+    );
+    assert_eq!(listed.counts[0].later, 1);
+    assert_eq!(
+        queue::workers_list(deps, ctx).await.unwrap()[0]
+            .worker
+            .state,
+        WorkerState::Available
+    );
+    assert!(
+        queue::next(deps, ctx, next(None))
+            .await
+            .unwrap()
+            .item
+            .is_none()
+    );
+
+    // Due again, it is handed out; the fence still decides the call (the policy's gap between
+    // attempts is longer than the queue's retry), and a refusal that passes with time puts the
+    // item back for an hour.
+    let later = at(ctx, now + time::Duration::minutes(31));
+    assert_eq!(
+        queue::next(deps, &later, next(None))
+            .await
+            .unwrap()
+            .item
+            .unwrap()
+            .id,
+        item
+    );
+    assert_eq!(
+        reason(calls::place(deps, &later, place("commercial")).await),
+        "attempt_gap"
+    );
+    let listed = queue::queue_items(deps, &later, Default::default())
+        .await
+        .unwrap();
+    let it = &listed.items[0].item;
+    assert_eq!(
+        (it.state, it.attempts, it.due_at),
+        (
+            ItemState::Waiting,
+            1,
+            later.now + time::Duration::minutes(60)
+        )
+    );
+
+    // An item is closed without a call, once.
+    let release = |action: &str| {
+        serde_json::from_value::<queue::ReleaseInput>(json!({ "action": action })).unwrap()
+    };
+    let closed = queue::item_release(deps, &later, item, release("drop"))
+        .await
+        .unwrap();
+    assert_eq!(
+        (closed.state, closed.closed_reason.as_deref()),
+        (ItemState::Dropped, Some("released"))
+    );
+    assert_eq!(
+        reason(queue::item_release(deps, &later, item, release("requeue")).await),
+        "item_closed"
+    );
+}

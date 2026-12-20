@@ -23,6 +23,7 @@
 
 pub mod bridge;
 pub mod listen;
+pub mod queue;
 pub mod say;
 pub mod session;
 
@@ -31,8 +32,8 @@ use std::collections::BTreeSet;
 use jt_calls::{
     CallCommandId, CallDirection, CallId, CallMode, CallOutcome, CallPlan, CallPolicy, CallPurpose,
     CallSession, CallState, Command, Desk, DeskError, DialScript, EndCause, FenceInput,
-    MAX_SUMMARY_CHARS, OutcomeDef, RecordingState, RefusalReason, RelationshipEvidence, Scenario,
-    Turn, TurnClock, fence_call, mask_e164,
+    MAX_SUMMARY_CHARS, OutcomeDef, QueueItemId, RecordingState, RefusalReason,
+    RelationshipEvidence, Scenario, Turn, TurnClock, WorkerState, fence_call, mask_e164,
 };
 use jt_capability::{
     Capability, CapabilityId, EffectiveStatus, StoredStatus, Unit, effective_status,
@@ -124,6 +125,10 @@ pub struct PlaceInput {
     /// leave its plan out: the scenario's opening, goal, closing and language make it.
     #[serde(default)]
     pub scenario: Option<String>,
+    /// The queue item this call is for (one the caller took with `calls.next`): the call takes
+    /// the item's person and its queue's scenario, and its outcome settles the item.
+    #[serde(default)]
+    pub queue_item: Option<QueueItemId>,
 }
 
 /// The plan as `calls.place` takes it: a field the plan does not have is refused (``unknown field
@@ -1065,6 +1070,7 @@ async fn first_fence(
     mut r: Box<dyn TenantRepos>,
     ctx: &Ctx,
     gathered: Result<Facts, RefusalReason>,
+    item: Option<QueueItemId>,
     refused: impl Fn(RefusalReason) -> Value,
 ) -> Result<(Box<dyn TenantRepos>, Facts), AppError> {
     let reason = match gathered {
@@ -1074,6 +1080,9 @@ async fn first_fence(
         },
         Err(reason) => reason,
     };
+    if let Some(item) = item {
+        queue::refused(r.as_mut(), ctx, item, reason).await?;
+    }
     ledger(
         r.as_mut(),
         ctx,
@@ -1112,8 +1121,12 @@ async fn first_fence(
 /// `calls.refused` once (payload: reason, purpose, mode, and the call when a session existed).
 /// A dialed call writes `calls.placed` (call, purpose, mode, capability). Needs `calls.work`; the
 /// catalog marks it SPEND.
-pub async fn place(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOut, AppError> {
+pub async fn place(deps: &Deps, ctx: &Ctx, mut input: PlaceInput) -> Result<CallOut, AppError> {
     ctx.require(Permission::CallsWork)?;
+    if input.queue_item.is_some() {
+        let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+        queue::claim(r.as_mut(), ctx, &mut input).await?;
+    }
     if input.person_id.is_some() {
         let mut r = deps.uow.tenant(ctx.workspace_id).await?;
         super::flow::refuse_if_cut(r.as_mut(), "inbox", "calls").await?;
@@ -1148,7 +1161,10 @@ pub async fn place(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOut,
         None,
     )
     .await?;
-    let (mut r, facts) = first_fence(r, ctx, gathered, |reason| refused(reason, None)).await?;
+    let (mut r, facts) = first_fence(r, ctx, gathered, input.queue_item, |reason| {
+        refused(reason, None)
+    })
+    .await?;
     let id = CallId(deps.ids.uuid());
     let pbx_policy = pbx_policy_of(&facts.capability);
     let session = CallSession {
@@ -1192,8 +1208,12 @@ pub async fn place(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOut,
         result: None,
         topic: None,
         fields: Default::default(),
+        queue_item: input.queue_item,
     };
     r.calls().insert(session, ctx.now).await?;
+    if let Some(item) = input.queue_item {
+        queue::called(r.as_mut(), ctx, item, id).await?;
+    }
     if let Some(journey) = facts.journey_id {
         super::distribution::touch(r.as_mut(), ctx, journey).await?;
     }
@@ -1209,6 +1229,9 @@ pub async fn place(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOut,
     let again = facts_for(r.as_mut(), ctx, &session).await?;
     if let Err(reason) = again {
         jt_calls::end(&mut session, EndCause::Refused(reason), ctx.now);
+        if let Some(item) = session.queue_item {
+            queue::refused(r.as_mut(), ctx, item, reason).await?;
+        }
         r.calls().update(session, ctx.now).await?;
         ledger(
             r.as_mut(),
@@ -1263,6 +1286,7 @@ pub async fn place(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOut,
         Ok(receipt) => {
             session.crm_id = Some(receipt.provider_id);
             r.calls().update(session.clone(), ctx.now).await?;
+            queue::worker_state(r.as_mut(), ctx, WorkerState::OnCall).await?;
             ledger(
                 r.as_mut(),
                 ctx,
@@ -1281,6 +1305,9 @@ pub async fn place(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOut,
             let line = failure_reason(Some(Provider::Netgsm), &e);
             jt_calls::end(&mut session, EndCause::Failed(line), ctx.now);
             r.calls().update(session.clone(), ctx.now).await?;
+            if let Some(item) = session.queue_item {
+                queue::undialled(r.as_mut(), ctx, item).await?;
+            }
             ledger(
                 r.as_mut(),
                 ctx,
@@ -1347,7 +1374,10 @@ async fn place_agent(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOu
         None,
     )
     .await?;
-    let (mut r, facts) = first_fence(r, ctx, gathered, |reason| refused(reason, None)).await?;
+    let (mut r, facts) = first_fence(r, ctx, gathered, input.queue_item, |reason| {
+        refused(reason, None)
+    })
+    .await?;
     let policy = policy_of(r.as_mut()).await?;
     plan.disclose_assistant |= policy.disclose_assistant;
     // The longest the call may last is the shorter of the plan's ask and the policy's: the core's
@@ -1427,7 +1457,11 @@ async fn place_agent(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOu
         result: None,
         topic: None,
         fields: Default::default(),
+        queue_item: input.queue_item,
     };
+    if let Some(item) = input.queue_item {
+        queue::called(r.as_mut(), ctx, item, id).await?;
+    }
     if waits {
         ledger(
             r.as_mut(),
@@ -1574,6 +1608,9 @@ async fn dial_agent(
         .ok_or_else(|| AppError::internal("the call session vanished"))?;
     if let Err(reason) = facts_for(r.as_mut(), ctx, &session).await? {
         jt_calls::end(&mut session, EndCause::Refused(reason), ctx.now);
+        if let Some(item) = session.queue_item {
+            queue::refused(r.as_mut(), ctx, item, reason).await?;
+        }
         r.calls().update(session, ctx.now).await?;
         ledger(
             r.as_mut(),
@@ -1598,6 +1635,9 @@ async fn dial_agent(
     r.calls()
         .enqueue_commands(id, vec![(CallCommandId(deps.ids.uuid()), dial)], ctx.now)
         .await?;
+    if session.placed_by == ctx.actor {
+        queue::worker_state(r.as_mut(), ctx, WorkerState::OnCall).await?;
+    }
     ledger(
         r.as_mut(),
         ctx,
@@ -1794,6 +1834,15 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
     }
     charge(deps, ctx, r.as_mut(), &mut session).await?;
     r.calls().update(session.clone(), ctx.now).await?;
+    queue::settled(
+        r.as_mut(),
+        ctx,
+        &session,
+        outcome,
+        input.follow_up_task.as_ref().map(|t| t.due_at),
+    )
+    .await?;
+    queue::worker_state(r.as_mut(), ctx, WorkerState::Available).await?;
     // The module graph: a call with its outcome is an engagement for the workspace's own modules
     // that take engagements (written only when one does).
     let outcome_key = serde_json::to_value(outcome)

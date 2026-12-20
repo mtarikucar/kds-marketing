@@ -163,6 +163,8 @@ impl PgTenantRepos {
             "delete from call_commands where workspace_id=$1 and call_id in (select id from call_sessions where workspace_id=$1 and person_id=$2)",
             "delete from call_bridge_events where workspace_id=$1 and bridge_call_id in (select bridge_call_id from call_sessions where workspace_id=$1 and person_id=$2 and bridge_call_id is not null)",
             "update call_sessions set counterpart_e164='',data=jsonb_set(jsonb_set(jsonb_set(jsonb_set(data,'{counterpart_e164}','\"\"'),'{summary}','null'),'{plan}','null'),'{recording}','{\"state\":\"off\"}') - 'fields' where workspace_id=$1 and person_id=$2",
+            // The person leaves every call queue: an item only says that they are owed a call.
+            "delete from call_queue_items where workspace_id=$1 and person_id=$2",
             "update people set display_name='silinmiş kişi',company='' where workspace_id=$1 and id=$2",
         ] {
             sqlx::query(statement)

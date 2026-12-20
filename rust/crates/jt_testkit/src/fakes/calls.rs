@@ -7,7 +7,8 @@ use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::calls::{
     CallCommandId, CallDirection, CallFilter, CallId, CallMode, CallPolicy, CallRepo, CallSession,
-    CallState, Command, EndCause, MAX_CALL_PAGE, QueuedCommand, Turn,
+    CallState, Command, EndCause, ItemState, MAX_CALL_PAGE, QueueCount, QueueItem, QueueItemId,
+    QueuedCommand, Turn, Worker,
 };
 use jt_capability::CapabilityId;
 use jt_inbox::PersonId;
@@ -30,6 +31,8 @@ pub struct MemCalls {
     pub commands: Vec<MemCommand>,
     /// `(workspace, bridge_call_id, bridge_seq)` of each event a bridge reported.
     pub bridge_events: Vec<(WorkspaceId, String, u32)>,
+    pub queue_items: Vec<QueueItem>,
+    pub workers: Vec<(WorkspaceId, Worker)>,
 }
 
 /// A command queued for the voice bridge, as the fake stores it.
@@ -526,5 +529,142 @@ impl CallRepo for MemTenant {
             s.calls.policies.push((ws, policy.clone()));
         });
         Ok(())
+    }
+
+    async fn queue_put(&mut self, item: QueueItem, _at: OffsetDateTime) -> Result<(), AppError> {
+        same_workspace(self.ws, item.workspace_id)?;
+        self.tx.write(move |s| {
+            s.calls.queue_items.retain(|i| i.id != item.id);
+            s.calls.queue_items.push(item.clone());
+        });
+        Ok(())
+    }
+
+    async fn queue_lock(&mut self, id: QueueItemId) -> Result<Option<QueueItem>, AppError> {
+        let ws = self.ws;
+        Ok(self
+            .state()
+            .calls
+            .queue_items
+            .iter()
+            .find(|i| i.workspace_id == ws && i.id == id)
+            .cloned())
+    }
+
+    async fn queue_has_open(&mut self, queue: &str, person: PersonId) -> Result<bool, AppError> {
+        let ws = self.ws;
+        Ok(self.state().calls.queue_items.iter().any(|i| {
+            i.workspace_id == ws && i.queue == queue && i.person_id == person && i.state.is_open()
+        }))
+    }
+
+    async fn queue_list(
+        &mut self,
+        queue: Option<&str>,
+        state: Option<ItemState>,
+        limit: u32,
+    ) -> Result<Vec<QueueItem>, AppError> {
+        let ws = self.ws;
+        let mut items: Vec<QueueItem> = self
+            .state()
+            .calls
+            .queue_items
+            .iter()
+            .filter(|i| i.workspace_id == ws)
+            .filter(|i| queue.is_none_or(|q| i.queue == q))
+            .filter(|i| state.is_none_or(|s| i.state == s))
+            .cloned()
+            .collect();
+        items.sort_by_key(|i| (i.due_at, i.id));
+        items.truncate(limit.clamp(1, MAX_CALL_PAGE) as usize);
+        Ok(items)
+    }
+
+    async fn queue_counts(&mut self, now: OffsetDateTime) -> Result<Vec<QueueCount>, AppError> {
+        let ws = self.ws;
+        let mut counts: Vec<QueueCount> = Vec::new();
+        for item in self
+            .state()
+            .calls
+            .queue_items
+            .iter()
+            .filter(|i| i.workspace_id == ws)
+        {
+            let at = match counts.iter().position(|c| c.queue == item.queue) {
+                Some(at) => at,
+                None => {
+                    counts.push(QueueCount {
+                        queue: item.queue.clone(),
+                        ..QueueCount::default()
+                    });
+                    counts.len() - 1
+                }
+            };
+            let count = &mut counts[at];
+            match item.state {
+                _ if item.is_due(now) => count.due += 1,
+                ItemState::Waiting => count.later += 1,
+                ItemState::Taken => count.taken += 1,
+                ItemState::Done => count.done += 1,
+                ItemState::Dropped => count.dropped += 1,
+            }
+        }
+        counts.sort_by(|a, b| a.queue.cmp(&b.queue));
+        Ok(counts)
+    }
+
+    async fn queue_next(
+        &mut self,
+        queues: &[String],
+        now: OffsetDateTime,
+    ) -> Result<Option<QueueItem>, AppError> {
+        let ws = self.ws;
+        let mut due: Vec<QueueItem> = self
+            .state()
+            .calls
+            .queue_items
+            .iter()
+            .filter(|i| i.workspace_id == ws && queues.contains(&i.queue) && i.is_due(now))
+            .cloned()
+            .collect();
+        due.sort_by_key(|i| (std::cmp::Reverse(i.priority), i.due_at, i.id));
+        Ok(due.into_iter().next())
+    }
+
+    async fn worker(&mut self, key: &str) -> Result<Option<Worker>, AppError> {
+        let ws = self.ws;
+        Ok(self
+            .state()
+            .calls
+            .workers
+            .iter()
+            .find(|(w, worker)| *w == ws && worker.key == key)
+            .map(|(_, worker)| worker.clone()))
+    }
+
+    async fn worker_put(&mut self, worker: Worker, _at: OffsetDateTime) -> Result<(), AppError> {
+        let ws = self.ws;
+        self.tx.write(move |s| {
+            s.calls
+                .workers
+                .retain(|(w, x)| !(*w == ws && x.key == worker.key));
+            s.calls.workers.push((ws, worker.clone()));
+        });
+        Ok(())
+    }
+
+    async fn workers(&mut self) -> Result<Vec<Worker>, AppError> {
+        let ws = self.ws;
+        let mut workers: Vec<Worker> = self
+            .state()
+            .calls
+            .workers
+            .iter()
+            .filter(|(w, _)| *w == ws)
+            .map(|(_, worker)| worker.clone())
+            .collect();
+        workers.sort_by(|a, b| a.key.cmp(&b.key));
+        workers.truncate(MAX_CALL_PAGE as usize);
+        Ok(workers)
     }
 }

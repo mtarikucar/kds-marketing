@@ -80,6 +80,7 @@ fn session(ws: WorkspaceId, capability: CapabilityId, crm: &str) -> CallSession 
         result: None,
         topic: None,
         fields: Default::default(),
+        queue_item: None,
     }
 }
 
@@ -752,4 +753,144 @@ async fn erasure_scrubs_a_calls_plan_commands_and_bridge_notes() {
     let session = t.calls().get(ids[0]).await.unwrap().unwrap();
     assert_eq!(session.plan, None);
     assert!(session.counterpart_e164.is_empty());
+}
+
+#[tokio::test]
+async fn queue_items_are_handed_out_by_priority_then_time_and_leave_with_their_person() {
+    use jt_app::ports::calls::{
+        ItemState, QueueItem, QueueItemId, Worker, WorkerKind, WorkerState,
+    };
+    use jt_app::usecases::inbox::{erasure, people};
+    use time::Duration;
+    let db = TestDb::new().await;
+    let uow = std::sync::Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    let f = jt_testkit::inbox_contract::Fixture::new(uow.clone()).await;
+    let (other, _) = db.seed_workspace("queues-other").await;
+    let deps = jt_testkit::fakes::deps(uow.clone());
+    let ctx = jt_app::ctx::Ctx {
+        workspace_id: f.ws,
+        actor: Actor::Human { user_id: f.user },
+        permissions: jt_tenancy::SystemRole::Owner.permissions(),
+        role_key: Some("owner".into()),
+        now: T0,
+        agent_connection_id: None,
+    };
+    let mut persons = Vec::new();
+    for (name, phone) in [("Ada", "05321234567"), ("Bora", "05329876543")] {
+        let body = serde_json::json!({
+            "display_name": name,
+            "identities": [{ "channel": "phone", "value": phone }],
+            "source": "form",
+        });
+        persons.push(
+            people::create(&deps, &ctx, serde_json::from_value(body).unwrap())
+                .await
+                .unwrap()
+                .person
+                .id,
+        );
+    }
+    let item = |queue: &str, person, priority, due_at| QueueItem {
+        id: QueueItemId(Uuid::now_v7()),
+        workspace_id: f.ws,
+        queue: queue.into(),
+        person_id: person,
+        state: ItemState::Waiting,
+        due_at,
+        priority,
+        attempts: 0,
+        note: Some("Renews in May".into()),
+        taken_by: None,
+        taken_until: None,
+        last_call: None,
+        closed_reason: None,
+        created_at: T0,
+    };
+    let low = item("renewals", persons[0], 1, T0 - Duration::hours(2));
+    let high = item("vip", persons[1], 9, T0 - Duration::hours(1));
+    let later = item("vip", persons[0], 9, T0 + Duration::hours(1));
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    for i in [&low, &high, &later] {
+        t.calls().queue_put((*i).clone(), T0).await.unwrap();
+    }
+    t.commit().await.unwrap();
+
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    assert!(t.calls().queue_has_open("vip", persons[1]).await.unwrap());
+    assert!(
+        !t.calls()
+            .queue_has_open("renewals", persons[1])
+            .await
+            .unwrap()
+    );
+    let both = ["renewals".to_owned(), "vip".to_owned()];
+    // The higher queue first, though the other's item waited longer; only what is due.
+    let first = t.calls().queue_next(&both, T0).await.unwrap().unwrap();
+    assert_eq!(first, high);
+    let mut taken = first;
+    taken.take("user:a", T0);
+    t.calls().queue_put(taken.clone(), T0).await.unwrap();
+    assert_eq!(
+        t.calls().queue_next(&both, T0).await.unwrap(),
+        Some(low.clone())
+    );
+    assert_eq!(
+        t.calls().queue_next(&["vip".to_owned()], T0).await.unwrap(),
+        None
+    );
+    // A taken item left past its hold is handed out again.
+    assert_eq!(
+        t.calls()
+            .queue_next(&["vip".to_owned()], T0 + Duration::minutes(16))
+            .await
+            .unwrap(),
+        Some(taken.clone())
+    );
+    let counts = t.calls().queue_counts(T0).await.unwrap();
+    let vip = counts.iter().find(|c| c.queue == "vip").unwrap();
+    assert_eq!((vip.due, vip.later, vip.taken), (0, 1, 1));
+    assert_eq!(t.calls().queue_lock(taken.id).await.unwrap(), Some(taken));
+    assert_eq!(
+        t.calls()
+            .queue_list(Some("vip"), Some(ItemState::Waiting), 50)
+            .await
+            .unwrap(),
+        vec![later.clone()]
+    );
+    let worker = Worker {
+        key: "user:a".into(),
+        kind: WorkerKind::Human,
+        state: WorkerState::Break,
+        skills: vec!["sales".into()],
+        extension: Some("101".into()),
+        since: T0,
+    };
+    t.calls().worker_put(worker.clone(), T0).await.unwrap();
+    assert_eq!(
+        t.calls().worker("user:a").await.unwrap(),
+        Some(worker.clone())
+    );
+    assert_eq!(t.calls().workers().await.unwrap(), vec![worker]);
+    t.commit().await.unwrap();
+
+    // Another workspace sees none of it.
+    let mut t = uow.tenant(other).await.unwrap();
+    assert_eq!(t.calls().queue_next(&both, T0).await.unwrap(), None);
+    assert!(t.calls().queue_counts(T0).await.unwrap().is_empty());
+    assert!(t.calls().workers().await.unwrap().is_empty());
+    drop(t);
+
+    // An erased person leaves every queue; the other's item stays.
+    erasure::erase(
+        &deps,
+        &ctx,
+        persons[0],
+        erasure::EraseInput { confirm: true },
+    )
+    .await
+    .unwrap();
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    let left = t.calls().queue_list(None, None, 50).await.unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].person_id, persons[1]);
 }

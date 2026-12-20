@@ -47,6 +47,7 @@ import { formatDateTime } from '@/lib/format';
 import { can } from '@/lib/roles';
 import { CallsPolicy } from './CallsPolicy';
 import { CallsDesk, POLICY_KEY } from './calls/CallsDesk';
+import { CallsQueues } from './calls/CallsQueues';
 import { selectClass } from './InboxShared';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
@@ -248,7 +249,7 @@ export function CallsPage() {
   const [page, setPage] = useState(0);
   const [view, setView] = useState('calls');
   const [settingsOpened, setSettingsOpened] = useState(false);
-  const selectedView = canManage ? view : 'calls';
+  const selectedView = canManage || (canCall && view === 'queues') ? view : 'calls';
   const calls = useQuery({ queryKey: CALLS_KEY, queryFn: () => listCalls(), enabled: canCall });
   const query = search.trim().toLocaleLowerCase(i18n.language);
   const matchingCalls = (calls.data ?? []).filter((call) => {
@@ -296,6 +297,7 @@ export function CallsPage() {
       <Tabs value={selectedView} onValueChange={(value) => { setView(value); if (value === 'settings') setSettingsOpened(true); }}>
         <TabsList data-tour="calls-tabs" aria-label={t('calls.workbench.views', { defaultValue: 'Arama görünümleri' })}>
           <TabsTrigger value="calls">{t('calls.workbench.conversationsTab', { defaultValue: 'Görüşmeler' })}</TabsTrigger>
+          {canCall && <TabsTrigger value="queues">{t('calls.queues.tab')}</TabsTrigger>}
           {canManage && <TabsTrigger value="desk">{t('calls.desk.tab')}</TabsTrigger>}
           {canManage && <TabsTrigger value="settings">{t('calls.workbench.settingsTab', { defaultValue: 'Arama ayarları' })}</TabsTrigger>}
         </TabsList>
@@ -379,6 +381,7 @@ export function CallsPage() {
         </QueryState>
       )}
         </TabsContent>
+        {canCall && <TabsContent value="queues" className="mt-0">{selectedView === 'queues' && <CallsQueues canManage={canManage} />}</TabsContent>}
         {canManage && <TabsContent value="desk" className="mt-0">{selectedView === 'desk' && <CallsDesk />}</TabsContent>}
         {canManage && <TabsContent value="settings" forceMount hidden={selectedView !== 'settings'} className="mt-0 [&>div]:mt-0 [&>div]:border-t-0">{settingsOpened && <CallsPolicy />}</TabsContent>}
       </Tabs>

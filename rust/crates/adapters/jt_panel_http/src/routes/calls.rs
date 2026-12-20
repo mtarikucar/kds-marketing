@@ -7,8 +7,14 @@
 
 use axum::Json;
 use axum::extract::State;
-use jt_app::ports::calls::{CallId, CallPolicy, Desk, Scenario};
+use jt_app::ports::calls::{
+    CallId, CallPolicy, Desk, Queue, QueueItem, QueueItemId, Scenario, Worker,
+};
 use jt_app::usecases::calls::listen::{self as listening, ListenOut, ListenQuery};
+use jt_app::usecases::calls::queue::{
+    self as queues, AddInput, AddOut, ItemsOut, ItemsQuery, NextInput, NextOut, ReleaseInput,
+    WorkerInput, WorkerRow,
+};
 use jt_app::usecases::calls::say::{self as saying, SayInput, SayOut, TransferInput};
 use jt_app::usecases::calls::{
     self, ApproveInput, CallOut, EndInput, ListQuery, OutcomesInput, PlaceInput, PolicyInput,
@@ -52,6 +58,71 @@ pub async fn scenario_set(
     ApiJson(body): ApiJson<Scenario>,
 ) -> Result<Json<Scenario>, ApiError> {
     Ok(Json(calls::scenario_set(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the stored queue.
+pub async fn queue_set(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<Queue>,
+) -> Result<Json<Queue>, ApiError> {
+    Ok(Json(queues::queue_set(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the items added and the people skipped, each with the reason.
+pub async fn queue_add(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<AddInput>,
+) -> Result<Json<AddOut>, ApiError> {
+    Ok(Json(queues::queue_add(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the queues' counts and their items: `?queue=&state=&limit=`.
+pub async fn queue_items(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiQuery(query): ApiQuery<ItemsQuery>,
+) -> Result<Json<ItemsOut>, ApiError> {
+    Ok(Json(queues::queue_items(&state.deps, &ctx, query).await?))
+}
+
+/// `200` with the next item and what its call needs (`item: null` when nothing is due).
+pub async fn next(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<NextInput>,
+) -> Result<Json<NextOut>, ApiError> {
+    Ok(Json(queues::next(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the item put back or closed.
+pub async fn item_release(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<QueueItemId>,
+    ApiJson(body): ApiJson<ReleaseInput>,
+) -> Result<Json<QueueItem>, ApiError> {
+    Ok(Json(
+        queues::item_release(&state.deps, &ctx, id, body).await?,
+    ))
+}
+
+/// `200` with the worker.
+pub async fn worker_set(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<WorkerInput>,
+) -> Result<Json<Worker>, ApiError> {
+    Ok(Json(queues::worker_set(&state.deps, &ctx, body).await?))
+}
+
+/// `200` with the workspace's call workers.
+pub async fn workers_list(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<Vec<WorkerRow>>, ApiError> {
+    Ok(Json(queues::workers_list(&state.deps, &ctx).await?))
 }
 
 /// `200` with the placed call; a refusal is `409` with `details.reason`.

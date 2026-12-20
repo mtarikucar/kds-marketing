@@ -1651,6 +1651,7 @@ async fn placed_call(
         result: None,
         topic: None,
         fields: Default::default(),
+        queue_item: None,
     };
     let id = session.id;
     let mut r = w.uow.tenant(w.ws).await.unwrap();

@@ -28,6 +28,19 @@ pub struct CallFilter {
     pub limit: u32,
 }
 
+/// How many items a queue holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct QueueCount {
+    pub queue: String,
+    /// Waiting and due now (a taken item left past its hold counts here).
+    pub due: u32,
+    /// Waiting for a later time.
+    pub later: u32,
+    pub taken: u32,
+    pub done: u32,
+    pub dropped: u32,
+}
+
 /// A command queued for the voice bridge, as a poll hands it out: the call it is for, the bridge's
 /// own id of that call when it has one, and what to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -156,4 +169,36 @@ pub trait CallRepo: Send + Sync {
     async fn policy(&mut self) -> Result<CallPolicy, AppError>;
     /// Stores the call policy, leaving the workspace's other policies as they are.
     async fn set_policy(&mut self, policy: CallPolicy, at: OffsetDateTime) -> Result<(), AppError>;
+    /// Stores queue item `item` by its id (a new one is added, a known one replaced). An
+    /// `item.workspace_id` other than the bundle's is `INTERNAL`; callers pass a person of the
+    /// workspace.
+    async fn queue_put(&mut self, item: QueueItem, at: OffsetDateTime) -> Result<(), AppError>;
+    /// Queue item `id`, locked until the bundle ends.
+    async fn queue_lock(&mut self, id: QueueItemId) -> Result<Option<QueueItem>, AppError>;
+    /// Whether `person` has an open item (waiting or taken) on `queue`.
+    async fn queue_has_open(&mut self, queue: &str, person: PersonId) -> Result<bool, AppError>;
+    /// The items of `queue` (every queue when `None`) in `state` (every state when `None`), the
+    /// soonest due first (then by id), at most `limit` (clamped to `1..=MAX_CALL_PAGE`).
+    async fn queue_list(
+        &mut self,
+        queue: Option<&str>,
+        state: Option<ItemState>,
+        limit: u32,
+    ) -> Result<Vec<QueueItem>, AppError>;
+    /// How many items each queue holds, per state; waiting ones split at `now` into due and later.
+    async fn queue_counts(&mut self, now: OffsetDateTime) -> Result<Vec<QueueCount>, AppError>;
+    /// The next item of `queues` a worker may be handed at `now` ([`QueueItem::is_due`]), locked
+    /// until the bundle ends: the highest priority first, then the soonest due, then by id. An
+    /// item another bundle holds at that moment is passed over.
+    async fn queue_next(
+        &mut self,
+        queues: &[String],
+        now: OffsetDateTime,
+    ) -> Result<Option<QueueItem>, AppError>;
+    /// Worker `key`, locked until the bundle ends.
+    async fn worker(&mut self, key: &str) -> Result<Option<Worker>, AppError>;
+    /// Stores the worker by its key.
+    async fn worker_put(&mut self, worker: Worker, at: OffsetDateTime) -> Result<(), AppError>;
+    /// The workspace's workers, by key, at most [`MAX_CALL_PAGE`].
+    async fn workers(&mut self) -> Result<Vec<Worker>, AppError>;
 }
