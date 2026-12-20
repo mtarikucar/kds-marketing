@@ -634,6 +634,7 @@ export const KINDS = [
   { group: 'messaging', key: 'instagram_dm' },
   { group: 'messaging', key: 'messenger' },
   { group: 'messaging', key: 'tiktok_dm' },
+  { group: 'messaging', key: 'telegram' },
   { group: 'messaging', key: 'sms_line' },
   { group: 'messaging', key: 'mailbox' },
   { group: 'messaging', key: 'webchat' },
@@ -1023,8 +1024,8 @@ export const MAX_CHECKIN_INTERVAL_MINUTES = 10_080;
 // ---------------------------------------------------------------------------------------------
 
 /** `jt_connector::Provider`. */
-export type Provider = 'meta' | 'netgsm' | 'x' | 'mail' | 'tiktok' | 'linkedin' | 'google';
-export const PROVIDERS: readonly Provider[] = ['meta', 'netgsm', 'x', 'mail', 'tiktok', 'linkedin', 'google'];
+export type Provider = 'meta' | 'netgsm' | 'x' | 'mail' | 'tiktok' | 'linkedin' | 'google' | 'telegram';
+export const PROVIDERS: readonly Provider[] = ['meta', 'netgsm', 'x', 'mail', 'tiktok', 'linkedin', 'google', 'telegram'];
 
 /** `jt_app::usecases::connector::StartOut`: where to send the browser, until when. */
 export interface StartOut {
@@ -1055,7 +1056,8 @@ export type CredentialInput =
   | { kind: 'netgsm_sms'; usercode: string; password: string; msgheader: string }
   | { kind: 'netgsm_pbx'; username: string; password: string; trunk?: string; pbxnum?: string }
   | { kind: 'meta_token'; access_token: string }
-  | { kind: 'mcp_bearer'; endpoint: string; token: string };
+  | { kind: 'mcp_bearer'; endpoint: string; token: string }
+  | { kind: 'telegram_bot'; bot_token: string };
 export type CredentialKind = CredentialInput['kind'];
 
 /**
@@ -1569,7 +1571,7 @@ export interface InboxReportOut {
 }
 
 // Mirrors usecases/inbox/schema.rs; both transports validate these same request fields.
-export type ContactChannel = 'sms' | 'email' | 'phone' | 'whats_app' | 'messenger' | 'instagram_dm' | 'tiktok_dm' | 'webchat';
+export type ContactChannel = 'sms' | 'email' | 'phone' | 'whats_app' | 'messenger' | 'instagram_dm' | 'tiktok_dm' | 'telegram' | 'webchat';
 export type SendChannel = Exclude<ContactChannel, 'phone' | 'webchat'>;
 export type SendIntent = 'reply' | 'commercial';
 export interface ConsentInput {

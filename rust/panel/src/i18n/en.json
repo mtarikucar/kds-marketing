@@ -1202,6 +1202,7 @@
       "instagram_dm": "Instagram messages",
       "messenger": "Messenger",
       "tiktok_dm": "TikTok messages",
+      "telegram": "Telegram bot",
       "sms_line": "SMS line",
       "mailbox": "Mailbox",
       "webchat": "Web chat",
@@ -1752,6 +1753,7 @@
       "whatsapp_cloud": "WhatsApp in the inbox",
       "tiktok": "Video posts",
       "tiktok_dm": "TikTok DMs in the inbox",
+      "telegram": "Telegram chats in the inbox",
       "x": "Posts",
       "linkedin_page": "Company page posts",
       "linkedin_member": "Posts on your profile",
@@ -1790,6 +1792,11 @@
       "title": "MCP connection",
       "endpoint": "Address (MCP)",
       "token": "Access key"
+    },
+    "telegram": {
+      "title": "Telegram bot",
+      "token": "Bot token",
+      "botfather": "Open BotFather"
     },
     "own": {
       "title": "Your own source",
@@ -1940,6 +1947,7 @@
       "instagram_dm": "Instagram",
       "messenger": "Messenger",
       "tiktok_dm": "TikTok",
+      "telegram": "Telegram",
       "email": "Email",
       "sms": "SMS",
       "phone": "Phone",
@@ -2162,7 +2170,7 @@
         "tiktok_media_unavailable": "TikTok takes no image in this conversation",
         "tiktok_no_customer_message": "TikTok lets you write only to someone who wrote to you first",
         "tiktok_message_limit": "TikTok's message limit is reached; it opens when the customer writes again",
-        "text_too_long_for_channel": "the text is too long for TikTok (at most 6,000 characters)"
+        "text_too_long_for_channel": "text too long for this channel (TikTok 6000, Telegram 4096 characters)"
       }
     },
     "status": {
@@ -2214,7 +2222,7 @@
       "connector_unavailable": "The channel connector is currently unavailable.",
       "tiktok_no_customer_message": "TikTok lets a business write only to someone who wrote to it first; this person has not written to you on TikTok yet.",
       "tiktok_message_limit": "TikTok's message limit is reached: at most 10 messages in the 48 hours after the customer's last message, then at most 3 until the customer writes again.",
-      "text_too_long_for_channel": "The text is too long for this channel (TikTok takes at most 6,000 characters); shorten it and send again."
+      "text_too_long_for_channel": "The text is too long for this channel (TikTok takes at most 6000, Telegram 4096 characters); shorten it and send again."
     },
     "merges": {
       "title": "Merges",
@@ -2251,6 +2259,7 @@
         "messenger": "Messenger",
         "instagram_dm": "Instagram DM",
         "tiktok_dm": "TikTok DM",
+        "telegram": "Telegram",
         "webchat": "Webchat"
       },
       "kinds": {
@@ -2805,6 +2814,7 @@
       "instagram_dm": "Instagram",
       "messenger": "Messenger",
       "tiktok_dm": "TikTok",
+      "telegram": "Telegram",
       "sms": "SMS",
       "email": "Email",
       "webchat": "Web chat",

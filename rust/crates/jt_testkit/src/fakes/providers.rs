@@ -2467,9 +2467,9 @@ const PUBLISHING: &[Provider] = &[
 /// The providers whose adapters send direct messages and fetch lead-gen submissions (Meta).
 const META_ONLY: &[Provider] = &[Provider::Meta];
 
-/// The providers whose chat channels send messages ([`MessagingSender`]): Meta, and TikTok for
-/// a business account's direct messages.
-const MESSAGING: &[Provider] = &[Provider::Meta, Provider::Tiktok];
+/// The providers whose chat channels send messages ([`MessagingSender`]): Meta, TikTok for a
+/// business account's direct messages, and Telegram for a workspace's own bot.
+const MESSAGING: &[Provider] = &[Provider::Meta, Provider::Tiktok, Provider::Telegram];
 
 /// The providers whose conversations are read back ([`ChatReader`]): TikTok.
 const CHAT_READERS: &[Provider] = &[Provider::Tiktok];

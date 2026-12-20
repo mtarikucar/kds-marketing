@@ -24,11 +24,12 @@ pub const MESSAGES: &str = "messages";
 
 /// The private channels that lead the list, in the inbox's order; the comments follow them, then
 /// every other private channel in [`Channel::ALL`] order.
-const LEADING: [Channel; 7] = [
+const LEADING: [Channel; 8] = [
     Channel::WhatsApp,
     Channel::InstagramDm,
     Channel::Messenger,
     Channel::TiktokDm,
+    Channel::Telegram,
     Channel::Email,
     Channel::Sms,
     Channel::Phone,
@@ -215,6 +216,7 @@ mod tests {
                 "instagram_dm",
                 "messenger",
                 "tiktok_dm",
+                "telegram",
                 "email",
                 "sms",
                 "phone",

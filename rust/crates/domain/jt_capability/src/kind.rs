@@ -211,6 +211,9 @@ pub const KINDS: &[CapabilityKind] = &[
     // A TikTok business account's direct messages, through TikTok's Business Messaging API (its
     // own app and sign-in, apart from the `tiktok` account that posts).
     k(KindGroup::Messaging, "tiktok_dm"),
+    // The workspace's own Telegram bot (Telegram's Bot API): connected by the token BotFather
+    // gives, its messages delivered by a webhook the connection registers.
+    k(KindGroup::Messaging, "telegram"),
     k(KindGroup::Messaging, "sms_line"),
     k(KindGroup::Messaging, "mailbox"),
     k(KindGroup::Messaging, "webchat"),

@@ -22,12 +22,12 @@ fn object(properties: Value, required: &[&str]) -> Value {
 /// (`usecases::inbox::media`).
 pub fn input(action: &str) -> Value {
     let identity = object(
-        json!({"channel":{"type":"string","enum":["phone","email","instagram_dm","messenger","tiktok_dm","webchat"]},"value":{"type":"string","minLength":1},"capability_id":{"type":["string","null"],"format":"uuid"}}),
+        json!({"channel":{"type":"string","enum":["phone","email","instagram_dm","messenger","tiktok_dm","telegram","webchat"]},"value":{"type":"string","minLength":1},"capability_id":{"type":["string","null"],"format":"uuid"}}),
         &["channel", "value"],
     );
     match action {
         "quotes.send" => object(
-            json!({"amount_minor":{"type":"integer","minimum":0},"currency":{"type":"string","pattern":"^[A-Z]{3}$"},"valid_until":{"type":"string","format":"date-time"},"file_ref":{"type":["string","null"]},"channel":{"enum":["sms","email","whats_app","messenger","instagram_dm","tiktok_dm"]},"text":{"type":"string","minLength":1},"intent":{"enum":["reply","commercial"]},"request_key":{"type":["string","null"]}}),
+            json!({"amount_minor":{"type":"integer","minimum":0},"currency":{"type":"string","pattern":"^[A-Z]{3}$"},"valid_until":{"type":"string","format":"date-time"},"file_ref":{"type":["string","null"]},"channel":{"enum":["sms","email","whats_app","messenger","instagram_dm","tiktok_dm","telegram"]},"text":{"type":"string","minLength":1},"intent":{"enum":["reply","commercial"]},"request_key":{"type":["string","null"]}}),
             &[
                 "amount_minor",
                 "currency",
@@ -42,19 +42,19 @@ pub fn input(action: &str) -> Value {
             &["starts_at", "ends_at", "location", "intent"],
         ),
         "consent.record" => object(
-            json!({"channel":{"enum":["sms","email","phone","whats_app","messenger","instagram_dm","tiktok_dm","webchat"]},"kind":{"enum":["explicit","implied_by_contract","withdrawn"]},"source":{"enum":["form","agent","import","iys_sync","customer"]},"at":{"type":"string","format":"date-time"}}),
+            json!({"channel":{"enum":["sms","email","phone","whats_app","messenger","instagram_dm","tiktok_dm","telegram","webchat"]},"kind":{"enum":["explicit","implied_by_contract","withdrawn"]},"source":{"enum":["form","agent","import","iys_sync","customer"]},"at":{"type":"string","format":"date-time"}}),
             &["channel", "kind", "source", "at"],
         ),
         "suppressions.add" => object(
-            json!({"channel":{"enum":["sms","email","phone","whats_app","messenger","instagram_dm","tiktok_dm","webchat"]},"reason":{"enum":["manual"]}}),
+            json!({"channel":{"enum":["sms","email","phone","whats_app","messenger","instagram_dm","tiktok_dm","telegram","webchat"]},"reason":{"enum":["manual"]}}),
             &["channel", "reason"],
         ),
         "suppressions.remove" => object(
-            json!({"channel":{"enum":["sms","email","phone","whats_app","messenger","instagram_dm","tiktok_dm","webchat"]},"reason":{"enum":["manual","unsubscribe","bounce","complaint"]}}),
+            json!({"channel":{"enum":["sms","email","phone","whats_app","messenger","instagram_dm","tiktok_dm","telegram","webchat"]},"reason":{"enum":["manual","unsubscribe","bounce","complaint"]}}),
             &["channel", "reason"],
         ),
         "send" => object(
-            json!({"channel":{"enum":["sms","email","whats_app","messenger","instagram_dm","tiktok_dm"]},"text":{"type":"string"},"intent":{"enum":["commercial"]},"request_key":{"type":["string","null"]},"subject":{"type":["string","null"],"maxLength":998},"image":{"type":["object","null"],"additionalProperties":false,"description":"One image, as before files: since files it goes on WhatsApp, Instagram, Messenger, TikTok (JPEG or PNG up to 3 MB, where TikTok takes images in the conversation, else tiktok_media_unavailable) and email (refused images_not_supported_on_channel on SMS and comments), and without a public base URL it is refused before queueing (public_base_url_not_configured). Not with files.","properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}},"files":{"type":"array","maxItems":5,"description":"Files to send: each a file_id (any upload of this workspace) or a material_id (a library material that may be shared); one on WhatsApp, Instagram, Messenger or TikTok (a JPEG or PNG image only), up to 5 in an email. Not with image.","items":{"type":"object","additionalProperties":false,"properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}}}}),
+            json!({"channel":{"enum":["sms","email","whats_app","messenger","instagram_dm","tiktok_dm","telegram"]},"text":{"type":"string"},"intent":{"enum":["commercial"]},"request_key":{"type":["string","null"]},"subject":{"type":["string","null"],"maxLength":998},"image":{"type":["object","null"],"additionalProperties":false,"description":"One image, as before files: since files it goes on WhatsApp, Instagram, Messenger, TikTok (JPEG or PNG up to 3 MB, where TikTok takes images in the conversation, else tiktok_media_unavailable) and email (refused images_not_supported_on_channel on SMS and comments), and without a public base URL it is refused before queueing (public_base_url_not_configured). Not with files.","properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}},"files":{"type":"array","maxItems":5,"description":"Files to send: each a file_id (any upload of this workspace) or a material_id (a library material that may be shared); one on WhatsApp, Instagram, Messenger or TikTok (a JPEG or PNG image only), up to 5 in an email. Not with image.","items":{"type":"object","additionalProperties":false,"properties":{"file_id":{"type":["string","null"],"format":"uuid"},"material_id":{"type":["string","null"],"format":"uuid"}}}}}),
             &["channel", "text", "intent"],
         ),
         "conversations.list" => object(
@@ -95,7 +95,7 @@ pub fn input(action: &str) -> Value {
             &[],
         ),
         "people.create" => object(
-            json!({"display_name":{"type":"string","minLength":1},"identities":{"type":"array","minItems":1,"items":identity},"source":{"oneOf":[{"type":"string","enum":["meta_ads","import","form","repeat"]},object(json!({"channel":{"type":"string","enum":["whats_app","instagram_dm","messenger","tiktok_dm","sms","email","webchat","phone"]}}), &["channel"])]}}),
+            json!({"display_name":{"type":"string","minLength":1},"identities":{"type":"array","minItems":1,"items":identity},"source":{"oneOf":[{"type":"string","enum":["meta_ads","import","form","repeat"]},object(json!({"channel":{"type":"string","enum":["whats_app","instagram_dm","messenger","tiktok_dm","telegram","sms","email","webchat","phone"]}}), &["channel"])]}}),
             &["display_name", "identities", "source"],
         ),
         "people.set_kind" => object(

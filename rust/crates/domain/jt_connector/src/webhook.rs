@@ -214,3 +214,41 @@ pub fn netgsm_hook_token(seal_key: &[u8; 32], workspace: WorkspaceId, purpose: &
 pub fn netgsm_token_ok(expected: &str, given: &str) -> bool {
     !expected.is_empty() && ct_eq(expected.as_bytes(), given.as_bytes())
 }
+
+/// The header Telegram sends a webhook's secret token in (`setWebhook`'s `secret_token`).
+pub const TELEGRAM_SECRET_HEADER: &str = "X-Telegram-Bot-Api-Secret-Token";
+
+/// The secret token a workspace's Telegram bot's webhook is registered with, and that every
+/// delivery must carry in [`TELEGRAM_SECRET_HEADER`]: the 64 lowercase hex digits of HMAC-SHA256
+/// under the bot's own token over `"telegram-hook:<workspace uuid>:<bot id>"` (Telegram takes
+/// 1 to 256 of `A-Z a-z 0-9 _ -`). Deterministic, so it is computed again from the sealed token
+/// to check a delivery, never stored; a new token gives a new secret.
+pub fn telegram_hook_secret(bot_token: &str, workspace: WorkspaceId, bot_id: &str) -> String {
+    let message = format!("telegram-hook:{workspace}:{bot_id}");
+    to_hex(&hmac_sha256(bot_token.as_bytes(), message.as_bytes()))
+}
+
+/// Whether the secret `given` with a Telegram delivery equals `expected`, in constant time. An
+/// empty `expected` matches nothing.
+pub fn telegram_secret_ok(expected: &str, given: &str) -> bool {
+    !expected.is_empty() && ct_eq(expected.as_bytes(), given.as_bytes())
+}
+
+#[cfg(test)]
+mod telegram_tests {
+    use super::*;
+
+    #[test]
+    fn the_telegram_secret_is_the_tokens_and_the_bots() {
+        let ws = WorkspaceId(uuid::Uuid::nil());
+        let a = telegram_hook_secret("1:aaa", ws, "1");
+        assert_eq!(a.len(), 64);
+        assert!(a.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(a, telegram_hook_secret("1:aaa", ws, "1"));
+        assert_ne!(a, telegram_hook_secret("1:bbb", ws, "1"));
+        assert_ne!(a, telegram_hook_secret("1:aaa", ws, "2"));
+        assert!(telegram_secret_ok(&a, &a));
+        assert!(!telegram_secret_ok(&a, ""));
+        assert!(!telegram_secret_ok("", ""));
+    }
+}

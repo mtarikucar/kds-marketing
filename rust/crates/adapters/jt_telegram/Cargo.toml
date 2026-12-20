@@ -1,0 +1,31 @@
+[package]
+name = "jt_telegram"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The Telegram adapter: a workspace's own bot over the Bot API (`api.telegram.org`), connected by
+# the token BotFather gives (`Credential::Bearer`): its probe (`getMe`), its webhook (`setWebhook`
+# on connection, `deleteWebhook` on retirement), its messages and files sent and the files a
+# person sent read back (`getFile`), and the pure parser of the webhook's updates. It holds no
+# HTTP client: every call goes through `jt_outbound::Egress` under the `telegram` connector scope.
+[dependencies]
+jt_app.workspace = true
+jt_connector.workspace = true
+jt_outbound.workspace = true
+jt_tenancy.workspace = true
+serde_json.workspace = true
+time.workspace = true
+url.workspace = true
+tracing.workspace = true
+async-trait.workspace = true
+
+[dev-dependencies]
+# Plain http to the in-process mock on 127.0.0.1, for the tests only (see jt_outbound's docs).
+jt_outbound = { workspace = true, features = ["test-loopback"] }
+axum.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "time"] }
+
+[lints]
+workspace = true

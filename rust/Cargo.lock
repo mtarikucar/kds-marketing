@@ -1525,6 +1525,7 @@ dependencies = [
  "jt_render",
  "jt_seal",
  "jt_strategy",
+ "jt_telegram",
  "jt_tenancy",
  "jt_testkit",
  "jt_tiktok",
@@ -2154,6 +2155,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "jt_telegram"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "jt_app",
+ "jt_connector",
+ "jt_outbound",
+ "jt_tenancy",
+ "serde_json",
+ "time",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "jt_tenancy"
 version = "0.1.0"
 dependencies = [
@@ -2253,6 +2271,7 @@ dependencies = [
  "jt_outreach",
  "jt_pg",
  "jt_strategy",
+ "jt_telegram",
  "jt_tenancy",
  "jt_testkit",
  "jt_tiktok",
