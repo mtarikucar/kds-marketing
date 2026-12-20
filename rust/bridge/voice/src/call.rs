@@ -973,6 +973,10 @@ struct Live {
     /// When the line was answered, and whether the first audio after it was logged.
     answered: Instant,
     opening_logged: bool,
+    /// The caller is on hold: the bridge's music plays, and nothing that comes in is heard.
+    held: bool,
+    /// The call's recording was started (it is paused and resumed from then on).
+    recorded: bool,
 }
 
 impl Live {
@@ -1087,6 +1091,8 @@ impl Live {
             pending_hangup: false,
             answered,
             opening_logged: false,
+            held: false,
+            recorded: false,
         })
     }
 
@@ -1605,7 +1611,11 @@ impl Live {
     }
 
     async fn inbound_audio(&mut self, bytes: &[u8]) {
-        let pcm = self.codec.decode(bytes);
+        let mut pcm = self.codec.decode(bytes);
+        if self.held {
+            // On hold the line carries the music: the listener hears silence in its place.
+            pcm.iter_mut().for_each(|s| *s = 0);
+        }
         self.clock
             .push(pcm.len() as u64 * 1_000 / SAMPLE_RATE, Instant::now());
         let out: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
@@ -1710,7 +1720,44 @@ impl Live {
                     }
                 });
             }
-            Command::Record { .. } | Command::Answer { .. } | Command::Dial { .. } => {}
+            Command::Hold { on } => {
+                // The music plays to the whole bridge, this side's ear included: while the caller
+                // is held, what comes in is the music, and none of it is heard (`inbound_audio`).
+                self.held = on;
+                let (ari, id) = (self.deps.ari.clone(), self.id.clone());
+                tokio::spawn(async move {
+                    if ari.hold_music(&format!("{id}-b"), on).await.is_err() {
+                        warn!(call = %id, on, "Asterisk refused the hold music");
+                    }
+                });
+            }
+            Command::Record { start } => {
+                let (ari, id, reporter) = (
+                    self.deps.ari.clone(),
+                    self.id.clone(),
+                    self.reporter.clone(),
+                );
+                let name = format!("jeeta-{id}");
+                let first = !std::mem::replace(&mut self.recorded, true);
+                tokio::spawn(async move {
+                    let done = if first && start {
+                        ari.record_bridge(&format!("{id}-b"), &name).await
+                    } else if first {
+                        // A pause before anything was recorded: there is nothing to pause.
+                        Ok(())
+                    } else {
+                        ari.pause_recording(&name, !start).await
+                    };
+                    match done {
+                        Ok(()) if first && start => {
+                            reporter.send(BridgeEvent::Recording { file_ref: name });
+                        }
+                        Ok(()) => {}
+                        Err(_) => warn!(call = %id, start, "Asterisk refused the recording"),
+                    }
+                });
+            }
+            Command::Answer { .. } | Command::Dial { .. } => {}
         }
     }
 

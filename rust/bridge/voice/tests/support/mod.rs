@@ -138,6 +138,41 @@ async fn fake_ari_full(
             ),
         )
         .route(
+            "/ari/bridges/{id}/moh",
+            post(|State(f): State<Fake>| async move {
+                f.record("POST moh".into());
+                StatusCode::NO_CONTENT
+            })
+            .delete(|State(f): State<Fake>| async move {
+                f.record("DELETE moh".into());
+                StatusCode::NO_CONTENT
+            }),
+        )
+        .route(
+            "/ari/bridges/{id}/record",
+            post(
+                |State(f): State<Fake>, Query(q): Query<Vec<(String, String)>>| async move {
+                    f.record(format!("POST record {q:?}"));
+                    axum::Json(json!({}))
+                },
+            ),
+        )
+        .route(
+            "/ari/recordings/live/{name}/pause",
+            post(
+                |State(f): State<Fake>, Path(name): Path<String>| async move {
+                    f.record(format!("POST pause {name}"));
+                    StatusCode::NO_CONTENT
+                },
+            )
+            .delete(
+                |State(f): State<Fake>, Path(name): Path<String>| async move {
+                    f.record(format!("DELETE pause {name}"));
+                    StatusCode::NO_CONTENT
+                },
+            ),
+        )
+        .route(
             "/ari/bridges/{id}",
             delete(|State(f): State<Fake>, Path(id): Path<String>| async move {
                 f.record(format!("DELETE bridge {id}"));

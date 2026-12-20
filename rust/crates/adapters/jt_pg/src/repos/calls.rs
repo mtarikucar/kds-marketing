@@ -47,6 +47,9 @@ fn speaker(kind: &TurnKind) -> &'static str {
     match kind {
         TurnKind::Utterance | TurnKind::Dtmf => "counterpart",
         TurnKind::Say { by: Speaker::Agent } => "agent",
+        // The column's check knows no rep (a transcript written after a rep's call): the turn's
+        // data says who spoke.
+        TurnKind::Say { by: Speaker::Rep } => "",
         TurnKind::Say {
             by: Speaker::Script,
         }

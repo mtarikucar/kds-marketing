@@ -864,6 +864,62 @@ async fn a_call_that_comes_in_is_taken_when_the_core_says_so_and_runs_by_its_pla
 }
 
 #[tokio::test]
+async fn a_live_call_is_held_with_music_and_its_recording_started_paused_and_resumed() {
+    let mut r = rig(
+        "held",
+        Options {
+            ringing: true,
+            ..Options::default()
+        },
+    )
+    .await;
+    let _ = next(&mut r.reports).await;
+    let plan = serde_json::from_value(json!({
+        "opening": "Acme, hoş geldiniz.", "goal": "", "holding": ["Bir saniye."],
+        "closing": "İyi günler.", "max_duration_s": 120,
+    }))
+    .unwrap();
+    r.send(ToCall::Command(Command::Answer {
+        plan,
+        script: DialScript::default(),
+    }))
+    .await;
+    assert_eq!(next(&mut r.reports).await.event, BridgeEvent::Answered);
+    let _listener = r.listener().await;
+    // The recording starts in Asterisk, on the call's bridge, and the core is told its name.
+    r.send(ToCall::Command(Command::Record { start: true }))
+        .await;
+    assert_eq!(
+        next(&mut r.reports).await.event,
+        BridgeEvent::Recording {
+            file_ref: "jeeta-c-1".into()
+        }
+    );
+    assert!(r.ari().contains("POST record"), "{}", r.ari());
+    assert!(r.ari().contains("jeeta-c-1"), "{}", r.ari());
+    // Paused and resumed, the same recording.
+    r.send(ToCall::Command(Command::Record { start: false }))
+        .await;
+    r.send(ToCall::Command(Command::Hold { on: true })).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(r.ari().contains("POST pause jeeta-c-1"), "{}", r.ari());
+    assert!(r.ari().contains("POST moh"), "{}", r.ari());
+    r.send(ToCall::Command(Command::Record { start: true }))
+        .await;
+    r.send(ToCall::Command(Command::Hold { on: false })).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(r.ari().contains("DELETE pause jeeta-c-1"), "{}", r.ari());
+    assert!(r.ari().contains("DELETE moh"), "{}", r.ari());
+    r.send(ToCall::Command(Command::Hangup)).await;
+    r.send(ToCall::Ari(AriEvent::Gone {
+        channel: "c-1".into(),
+        cause: Some(16),
+    }))
+    .await;
+    r.ended().await;
+}
+
+#[tokio::test]
 async fn a_call_that_comes_in_and_nobody_takes_is_let_go() {
     let mut r = rig(
         "let-go",

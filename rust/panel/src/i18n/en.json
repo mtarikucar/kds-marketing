@@ -2911,7 +2911,8 @@
       "bridge_offline": "The line is not connected",
       "refused": "Refused",
       "caller_silent": "The other side stayed silent",
-      "announced": "Announcement played, nobody could take it"
+      "announced": "Announcement played, nobody could take it",
+      "machine": "Answering machine"
     },
     "modes": {
       "human": "Rep (extension {{ext}})",
@@ -2965,7 +2966,8 @@
         "counterpart": "Other side",
         "agent": "Agent",
         "script": "Script",
-        "line": "Line"
+        "line": "Line",
+        "rep": "Rep"
       },
       "endCause": "End cause",
       "summary": "Summary",
@@ -2983,7 +2985,8 @@
         "perceived_p95_over_1s": "First sound p95 above 1 second",
         "content_p95_over_3s": "Reply p95 above 3 seconds",
         "barge_in_p95_over_300ms": "Stopping on barge-in p95 above 300 ms"
-      }
+      },
+      "csat": "Satisfaction"
     },
     "policy": {
       "title": "Call policy",
@@ -3024,7 +3027,11 @@
         "handoff_extension": "Transfer extension",
         "opening_outbound": "Business opening on outbound calls",
         "transcript_notice": "Transcription notice",
-        "closing": "Closing when the plan brings none"
+        "closing": "Closing when the plan brings none",
+        "csat_question": "Satisfaction question (keys 1–5)",
+        "machine_detect": "Tell answering machines apart",
+        "machine_then": "When a machine answers",
+        "machine_message": "Message to leave"
       },
       "scriptsTitle": "Greetings and notices",
       "phrasesTitle": "Holding and fallback phrases",
@@ -3118,8 +3125,14 @@
         "endings": {
           "closing": "Normal closing",
           "voicemail_text": "Voicemail",
-          "fault": "Technical problem"
+          "fault": "Technical problem",
+          "csat_question": "Satisfaction question",
+          "machine": "Answering machine"
         }
+      },
+      "machine": {
+        "hang_up": "Hang up",
+        "leave_message": "Leave a message"
       }
     },
     "filterEmpty": "No calls in this direction",

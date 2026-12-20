@@ -1687,6 +1687,7 @@ async fn placed_call(
         topic: None,
         fields: Default::default(),
         queue_item: None,
+        incall: jt_calls::InCall::default(),
     };
     let id = session.id;
     let mut r = w.uow.tenant(w.ws).await.unwrap();

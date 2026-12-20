@@ -84,6 +84,7 @@ pub fn session(mode: CallMode, plan: Option<CallPlan>) -> CallSession {
         topic: None,
         fields: Default::default(),
         queue_item: None,
+        incall: jt_calls::InCall::default(),
     }
 }
 

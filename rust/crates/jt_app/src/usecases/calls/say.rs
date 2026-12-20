@@ -87,6 +87,16 @@ fn refused(e: CallError, state: CallState) -> AppError {
             message: e.to_string(),
             details: json!({ "reason": "not_agent_call" }),
         },
+        CallError::OnHold => AppError {
+            code: ErrorCode::Conflict,
+            message: e.to_string(),
+            details: json!({ "reason": "on_hold" }),
+        },
+        _ => AppError {
+            code: ErrorCode::Conflict,
+            message: e.to_string(),
+            details: json!({ "reason": "refused" }),
+        },
     }
 }
 

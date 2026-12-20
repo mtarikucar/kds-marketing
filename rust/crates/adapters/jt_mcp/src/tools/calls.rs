@@ -9,6 +9,7 @@ use jt_app::ports::calls::CallId;
 use jt_app::ports::calls::{Inbound, Queue, QueueItemId, Scenario};
 use jt_app::usecases::Deps;
 use jt_app::usecases::calls::inbound::{self as inbound_calls, ListInput, RouteInput};
+use jt_app::usecases::calls::incall;
 use jt_app::usecases::calls::listen::{self, ListenQuery};
 use jt_app::usecases::calls::queue::{
     self as queues, AddInput, ItemsQuery, NextInput, ReleaseInput, WorkerInput,
@@ -359,6 +360,54 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: transfer,
         },
         ToolDef {
+            use_case: "calls.hold",
+            description: "Put the person on your live call on hold (on: true) or take them off \
+                          it (on: false). On hold they hear the line's music, nothing they say \
+                          is heard, and calls.say is refused (CONFLICT on_hold). CONFLICT \
+                          line_cannot when the call's line cannot hold. Returns {call, turns}. \
+                          [risk: WRITE]",
+            permissions: &[Permission::CallsWork],
+            schema: switch_schema,
+            run: hold,
+        },
+        ToolDef {
+            use_case: "calls.record",
+            description: "Pause (on: false) or resume (on: true) the recording of your live \
+                          call: pause it before the person says a card number or a password, \
+                          what is said meanwhile is not kept. CONFLICT not_recorded on a call \
+                          that is not recorded, line_cannot when the line cannot. Returns \
+                          {call, turns}. [risk: WRITE]",
+            permissions: &[Permission::CallsWork],
+            schema: switch_schema,
+            run: record,
+        },
+        ToolDef {
+            use_case: "calls.csat",
+            description: "The person's rating of a call, 1 (worst) to 5 (best). ask: true plays \
+                          the call policy's csat_question on your live call and the next key \
+                          from 1 to 5 they press is the score (CONFLICT no_csat_question \
+                          without one). Or score records a rating given another way on any \
+                          call, a rep's and an ended one included: by said (in words, the \
+                          default) or form (a message or a form after the call), with an \
+                          optional comment. Give ask or score, not both. Returns {call, \
+                          turns}; the rating is call.incall.csat. [risk: WRITE]",
+            permissions: &[Permission::CallsWork],
+            schema: csat_schema,
+            run: csat,
+        },
+        ToolDef {
+            use_case: "calls.transcript_set",
+            description: "Write the transcript of a rep's ended call, by whoever transcribed \
+                          its recording: lines in the order said, each {who: rep or caller, \
+                          text, at_s?: seconds into the call}, 1 to 500 lines of at most 2000 \
+                          characters. CONFLICT agent_call for an agent's call (its log is \
+                          written as it is spoken), not_ended, already_transcribed. Returns \
+                          {call, turns}. [risk: WRITE]",
+            permissions: &[Permission::CallsWork],
+            schema: transcript_schema,
+            run: transcript_set,
+        },
+        ToolDef {
             use_case: "calls.get",
             description: "Read one call: its session (state, purpose, mode, times, end cause, \
                           outcome, duration, cost, recording) and its turns. The number is \
@@ -602,6 +651,18 @@ fn policy_schema() -> Schema {
             "languages": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 20 },
             "business_lines": { "type": "boolean" },
             "desk": { "type": "object", "description": "As read; not changed by this tool." },
+            "csat_question": text("Played by jeeta_calls_csat ask: asks the person to rate the call with a key from 1 to 5 (empty: nobody is asked by key)."),
+            "machine": {
+                "type": "object",
+                "description": "What a dialled agent call does when an answering machine picks up: told when the first thing heard after the answer has `words` words or more.",
+                "properties": {
+                    "detect": { "type": "boolean" },
+                    "words": { "type": "integer", "minimum": 3, "maximum": 30 },
+                    "then": { "type": "string", "enum": ["hang_up", "leave_message"] },
+                    "message": text("Left on the machine when then is leave_message."),
+                },
+                "additionalProperties": false,
+            },
         },
         "additionalProperties": false,
     })
@@ -789,6 +850,59 @@ fn transfer_schema() -> Schema {
             "to_extension": { "type": "string", "pattern": "^[0-9]{1,16}$" },
         },
         "required": ["call_id"],
+        "additionalProperties": false,
+    })
+}
+
+fn switch_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "call_id": { "type": "string", "format": "uuid" },
+            "on": { "type": "boolean" },
+        },
+        "required": ["call_id", "on"],
+        "additionalProperties": false,
+    })
+}
+
+fn csat_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "call_id": { "type": "string", "format": "uuid" },
+            "ask": { "type": "boolean" },
+            "score": { "type": "integer", "minimum": 1, "maximum": 5 },
+            "by": { "type": "string", "enum": ["key", "said", "form"] },
+            "comment": { "type": "string", "maxLength": 500 },
+        },
+        "required": ["call_id"],
+        "additionalProperties": false,
+    })
+}
+
+fn transcript_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "call_id": { "type": "string", "format": "uuid" },
+            "lines": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 500,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "who": { "type": "string", "enum": ["rep", "caller"] },
+                        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+                        "at_s": { "type": "integer", "minimum": 0 },
+                    },
+                    "required": ["who", "text"],
+                    "additionalProperties": false,
+                },
+            },
+        },
+        "required": ["call_id", "lines"],
         "additionalProperties": false,
     })
 }
@@ -1040,6 +1154,38 @@ fn transfer<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
         let (id, rest) = split_call(raw)?;
         let input: TransferInput = args(rest)?;
         to_json(&say::transfer(deps, ctx, id, input).await?)
+    })
+}
+
+fn hold<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let input: incall::SwitchInput = args(rest)?;
+        to_json(&incall::hold(deps, ctx, id, input).await?)
+    })
+}
+
+fn record<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let input: incall::SwitchInput = args(rest)?;
+        to_json(&incall::record(deps, ctx, id, input).await?)
+    })
+}
+
+fn csat<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let input: incall::CsatInput = args(rest)?;
+        to_json(&incall::csat(deps, ctx, id, input).await?)
+    })
+}
+
+fn transcript_set<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let input: incall::TranscriptInput = args(rest)?;
+        to_json(&incall::transcript_set(deps, ctx, id, input).await?)
     })
 }
 

@@ -592,3 +592,215 @@ fn a_call_taken_only_to_say_a_sentence_hears_it_and_is_closed() {
     assert_eq!(s.state, CallState::Ended);
     assert_eq!(s.end_cause, Some(EndCause::Announced));
 }
+
+fn live() -> CallSession {
+    let p = policy();
+    let mut s = agent_session();
+    s.recording = RecordingState::Off;
+    reduce(&mut s, &BridgeEvent::Answered, at(1), &p);
+    s
+}
+
+#[test]
+fn a_caller_on_hold_hears_nothing_said_and_is_not_heard_until_taken_off() {
+    let p = policy();
+    let mut s = live();
+    let step = jt_calls::hold(&mut s, true, at(5)).unwrap();
+    assert_eq!(step.commands, vec![Command::Hold { on: true }]);
+    assert!(s.incall.held);
+    // Nothing is owed and nobody is waited for while the caller is held.
+    assert!(s.clock.owed_since.is_none() && s.clock.awaiting_caller_since.is_none());
+    assert_eq!(
+        say(&mut s, "Merhaba", true, true, at(6)),
+        Err(CallError::OnHold)
+    );
+    // The music is not the caller's words.
+    let heard = reduce(&mut s, &utterance("la la la"), at(7), &p);
+    assert!(heard.turns.is_empty());
+    // Asked again, nothing changes.
+    assert_eq!(jt_calls::hold(&mut s, true, at(8)), Ok(Step::default()));
+    let step = jt_calls::hold(&mut s, false, at(9)).unwrap();
+    assert_eq!(step.commands, vec![Command::Hold { on: false }]);
+    assert_eq!(s.clock.owed_since, Some(at(9)));
+    assert!(say(&mut s, "Beklettiğim için teşekkürler.", true, true, at(10)).is_ok());
+    // Not on a rep's call, not on an ended one.
+    assert_eq!(
+        jt_calls::hold(&mut human_session(), true, at(1)),
+        Err(CallError::NotAgentCall)
+    );
+    end(&mut s, EndCause::AgentEnded, at(11));
+    reduce(
+        &mut s,
+        &BridgeEvent::Hangup {
+            cause: "normal".into(),
+        },
+        at(12),
+        &p,
+    );
+    assert_eq!(
+        jt_calls::hold(&mut s, true, at(13)),
+        Err(CallError::NotLive)
+    );
+}
+
+#[test]
+fn a_recorded_call_is_paused_and_resumed_and_an_unrecorded_one_refuses() {
+    let mut s = live();
+    assert_eq!(
+        jt_calls::record(&mut s, false, at(2)),
+        Err(CallError::NotRecorded)
+    );
+    s.recording = RecordingState::Recording { file_ref: None };
+    let step = jt_calls::record(&mut s, false, at(3)).unwrap();
+    assert_eq!(step.commands, vec![Command::Record { start: false }]);
+    assert!(s.incall.recording_paused);
+    assert!(matches!(&step.turns[0].kind, TurnKind::Event { name } if name == "recording_paused"));
+    assert_eq!(jt_calls::record(&mut s, false, at(4)), Ok(Step::default()));
+    let step = jt_calls::record(&mut s, true, at(5)).unwrap();
+    assert_eq!(step.commands, vec![Command::Record { start: true }]);
+    assert!(!s.incall.recording_paused);
+}
+
+#[test]
+fn a_rating_is_asked_by_key_or_recorded_as_given() {
+    let p = policy();
+    let mut s = live();
+    assert_eq!(
+        jt_calls::ask_csat(&mut s, " ", at(2)),
+        Err(CallError::NoQuestion)
+    );
+    // A key before anybody asked is only a key.
+    reduce(&mut s, &BridgeEvent::Dtmf { digit: "4".into() }, at(3), &p);
+    assert!(s.incall.csat.is_none());
+    let step = jt_calls::ask_csat(&mut s, "1 ile 5 arasında puanlayın.", at(4)).unwrap();
+    assert!(matches!(
+        &step.commands[..],
+        [Command::Play { clip: PlayKind::Announcement, text, .. }] if text.starts_with("1 ile 5")
+    ));
+    // A key that is no score is passed over; the first score is kept.
+    reduce(&mut s, &BridgeEvent::Dtmf { digit: "9".into() }, at(5), &p);
+    assert!(s.incall.csat.is_none());
+    let step = reduce(&mut s, &BridgeEvent::Dtmf { digit: "5".into() }, at(6), &p);
+    assert!(
+        step.turns
+            .iter()
+            .any(|t| matches!(&t.kind, TurnKind::Event { name } if name == "csat"))
+    );
+    reduce(&mut s, &BridgeEvent::Dtmf { digit: "1".into() }, at(7), &p);
+    let csat = s.incall.csat.clone().unwrap();
+    assert_eq!((csat.score, csat.by), (5, jt_calls::CsatBy::Key));
+    // Given another way, on any call, the later one stands.
+    let mut rep = human_session();
+    assert_eq!(
+        jt_calls::rate(&mut rep, 0, jt_calls::CsatBy::Form, None, at(1)),
+        Err(CallError::BadScore)
+    );
+    assert_eq!(
+        jt_calls::rate(
+            &mut rep,
+            3,
+            jt_calls::CsatBy::Form,
+            Some("x".repeat(501)),
+            at(1)
+        ),
+        Err(CallError::CommentTooLong)
+    );
+    jt_calls::rate(
+        &mut rep,
+        3,
+        jt_calls::CsatBy::Form,
+        Some(" geç açıldı ".into()),
+        at(1),
+    )
+    .unwrap();
+    let csat = rep.incall.csat.clone().unwrap();
+    assert_eq!(csat.comment.as_deref(), Some("geç açıldı"));
+    round_trip(&rep);
+}
+
+#[test]
+fn an_answering_machine_is_hung_up_on_or_left_a_message_by_the_rule() {
+    let greeting =
+        "Aradığınız kişiye şu anda ulaşılamıyor lütfen sinyal sesinden sonra mesaj bırakın";
+    // Off by default: a long first sentence is a talkative person.
+    let p = policy();
+    let mut s = live();
+    reduce(&mut s, &utterance(greeting), at(3), &p);
+    assert!(!s.incall.machine && s.state != CallState::Ended);
+
+    let mut p = policy();
+    p.machine.detect = true;
+    let mut s = live();
+    let step = reduce(&mut s, &utterance(greeting), at(3), &p);
+    assert!(s.incall.machine);
+    assert_eq!(step.commands, vec![Command::Hangup]);
+    assert_eq!(s.state, CallState::Ended);
+    assert_eq!(s.end_cause, Some(EndCause::Machine));
+    assert_eq!(s.outcome, Some(CallOutcome::Voicemail));
+
+    // A person answers shorter; and whoever speaks second is not a greeting.
+    let mut s = live();
+    reduce(&mut s, &utterance("Alo buyurun"), at(3), &p);
+    reduce(&mut s, &utterance(greeting), at(5), &p);
+    assert!(!s.incall.machine);
+    // A call that came in is never a machine's.
+    let mut s = agent_session();
+    s.direction = jt_calls::CallDirection::Inbound;
+    s.recording = RecordingState::Off;
+    reduce(&mut s, &BridgeEvent::Answered, at(1), &p);
+    reduce(&mut s, &utterance(greeting), at(3), &p);
+    assert!(!s.incall.machine);
+
+    p.machine.then = jt_calls::MachineThen::LeaveMessage;
+    p.machine.message = "Acme'den aradık, sizi tekrar arayacağız.".into();
+    assert!(p.validate().is_ok());
+    let mut s = live();
+    let step = reduce(&mut s, &utterance(greeting), at(3), &p);
+    assert!(matches!(
+        &step.commands[..],
+        [Command::Play { clip: PlayKind::Closing, text, .. }, Command::Hangup]
+            if text.starts_with("Acme'den")
+    ));
+    assert_eq!(s.state, CallState::Ending);
+    assert_eq!(s.end_cause, Some(EndCause::Machine));
+    p.machine.message = String::new();
+    assert_eq!(p.validate().unwrap_err().field, "machine.message");
+}
+
+#[test]
+fn a_reps_ended_call_takes_a_transcript_and_an_agents_does_not() {
+    use jt_calls::{SpokenLine, Who};
+    let lines = vec![
+        SpokenLine {
+            who: Who::Rep,
+            text: " Acme, buyurun. ".into(),
+            at_s: Some(0),
+        },
+        SpokenLine {
+            who: Who::Caller,
+            text: "Siparişimi soracaktım.".into(),
+            at_s: Some(4),
+        },
+    ];
+    let mut rep = human_session();
+    assert_eq!(
+        jt_calls::transcribe(&mut rep, &lines),
+        Err(CallError::NotEnded)
+    );
+    close(&mut rep, EndCause::CallerHangup, at(60));
+    assert_eq!(
+        jt_calls::transcribe(&mut rep, &[]),
+        Err(CallError::BadTranscript)
+    );
+    let turns = jt_calls::transcribe(&mut rep, &lines).unwrap();
+    assert_eq!(turns[0].kind, TurnKind::Say { by: Speaker::Rep });
+    assert_eq!(turns[0].text, "Acme, buyurun.");
+    assert_eq!(turns[1].kind, TurnKind::Utterance);
+    assert_eq!(turns[1].at - turns[0].at, Duration::seconds(4));
+    let mut agent = live();
+    close(&mut agent, EndCause::CallerHangup, at(60));
+    assert_eq!(
+        jt_calls::transcribe(&mut agent, &lines),
+        Err(CallError::AgentCall)
+    );
+}

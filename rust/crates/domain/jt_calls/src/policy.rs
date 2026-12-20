@@ -78,6 +78,44 @@ pub struct CallPolicy {
     /// The workspace's outcomes, topics and scenarios. Not the policy's to replace: `calls.policy_set`
     /// keeps the stored desk, and `calls.outcomes_set` and `calls.scenario_set` change it.
     pub desk: crate::desk::Desk,
+    /// The sentence that asks the caller to rate the call with a key from 1 to 5 (`calls.csat`
+    /// plays it). Empty: nobody is asked by key.
+    pub csat_question: String,
+    /// What a dialled call does when an answering machine picks up.
+    pub machine: MachineRule,
+}
+
+/// What an agent's dialled call does with an answering machine: told by the first thing the line
+/// says after the answer, when it runs to `words` words or more (a person answers shorter).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MachineRule {
+    pub detect: bool,
+    /// How many words the first utterance has at least to count as a machine's greeting (3 to 30).
+    pub words: u8,
+    pub then: MachineThen,
+    /// The message left when `then` is `leave_message`.
+    pub message: String,
+}
+
+impl Default for MachineRule {
+    fn default() -> Self {
+        MachineRule {
+            detect: false,
+            words: 7,
+            then: MachineThen::HangUp,
+            message: String::new(),
+        }
+    }
+}
+
+/// What is done once a machine is told.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MachineThen {
+    #[default]
+    HangUp,
+    LeaveMessage,
 }
 
 impl Default for CallPolicy {
@@ -109,6 +147,8 @@ impl Default for CallPolicy {
             languages: vec!["tr".to_owned()],
             business_lines: false,
             desk: crate::desk::Desk::default(),
+            csat_question: String::new(),
+            machine: MachineRule::default(),
         }
     }
 }
@@ -228,6 +268,15 @@ impl CallPolicy {
     /// The policy when its sentences can be played and its timers are in order.
     pub fn validate(&self) -> Result<(), PolicyError> {
         self.desk.validate().map_err(|e| refuse("desk", e.reason))?;
+        optional_line(&self.csat_question, "csat_question")?;
+        optional_line(&self.machine.message, "machine.message")?;
+        if !(3..=30).contains(&self.machine.words) {
+            return Err(refuse("machine.words", "is 3 to 30"));
+        }
+        if self.machine.then == MachineThen::LeaveMessage && self.machine.message.trim().is_empty()
+        {
+            return Err(refuse("machine.message", "is empty"));
+        }
         optional_line(&self.greeting_inbound, "greeting_inbound")?;
         optional_line(&self.voicemail_text, "voicemail_text")?;
         optional_line(&self.recording_announcement, "recording_announcement")?;

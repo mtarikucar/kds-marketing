@@ -2911,7 +2911,8 @@
       "bridge_offline": "Hat bağlı değil",
       "refused": "Reddedildi",
       "caller_silent": "Karşı taraf sessiz kaldı",
-      "announced": "Duyuru yapıldı, kimse açamadı"
+      "announced": "Duyuru yapıldı, kimse açamadı",
+      "machine": "Telesekreter açtı"
     },
     "modes": {
       "human": "Temsilci (dahili {{ext}})",
@@ -2965,7 +2966,8 @@
         "counterpart": "Karşı taraf",
         "agent": "Ajan",
         "script": "Senaryo",
-        "line": "Hat"
+        "line": "Hat",
+        "rep": "Temsilci"
       },
       "endCause": "Bitiş nedeni",
       "summary": "Özet",
@@ -2983,7 +2985,8 @@
         "perceived_p95_over_1s": "İlk ses p95 1 saniyenin üstünde",
         "content_p95_over_3s": "Cevap p95 3 saniyenin üstünde",
         "barge_in_p95_over_300ms": "Söz kesmede susma p95 300 ms'nin üstünde"
-      }
+      },
+      "csat": "Memnuniyet"
     },
     "policy": {
       "title": "Arama politikası",
@@ -3024,7 +3027,11 @@
         "handoff_extension": "Aktarma dahilisi",
         "opening_outbound": "Giden aramada işletmenin açılış cümlesi",
         "transcript_notice": "Yazıya dökme bildirimi",
-        "closing": "Planda kapanış yoksa kapanış cümlesi"
+        "closing": "Planda kapanış yoksa kapanış cümlesi",
+        "csat_question": "Memnuniyet sorusu (1–5 tuşu)",
+        "machine_detect": "Telesekreteri ayırt et",
+        "machine_then": "Telesekreter açarsa",
+        "machine_message": "Bırakılacak mesaj"
       },
       "scriptsTitle": "Karşılama ve bildirimler",
       "phrasesTitle": "Bekletme ve yedek ifadeler",
@@ -3118,8 +3125,14 @@
         "endings": {
           "closing": "Normal kapanış",
           "voicemail_text": "Sesli mesaj",
-          "fault": "Teknik sorun"
+          "fault": "Teknik sorun",
+          "csat_question": "Memnuniyet sorusu",
+          "machine": "Telesekreter"
         }
+      },
+      "machine": {
+        "hang_up": "Kapat",
+        "leave_message": "Mesaj bırak"
       }
     },
     "filterEmpty": "Bu yönde arama yok",
