@@ -713,6 +713,8 @@ async fn a_plan_is_checked_whole_and_the_campaign_is_built_once_paused_then_acti
     .await
     .unwrap();
     assert_eq!(preview.html, "<iframe></iframe>");
+    reach_of_a_built_campaign(&t, &a, c.id).await;
+    test_between_the_ads(&t, &a, c.id).await;
     // What is built keeps its budget and its end: those are not changed afterwards.
     let now = t.get(c.id).await;
     let e = ads::campaign_update(
@@ -723,6 +725,298 @@ async fn a_plan_is_checked_whole_and_the_campaign_is_built_once_paused_then_acti
     .await
     .unwrap_err();
     assert_eq!(e.details["reason"], "already_built");
+}
+
+/// The test between a campaign's own ads (`ads::test`): written down, read with each ad's own
+/// numbers, and no winner named on a small sample.
+async fn test_between_the_ads(t: &Ads, a: &Ctx, campaign: Uuid) {
+    let d = &t.w.d;
+    let e = ads::test_read(d, a, input(json!({"campaign_id":campaign})))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "no_test");
+    let e = ads::test_set(
+        d,
+        a,
+        input(
+            json!({"campaign_id":campaign,"question":"Hangi görsel?","variable":"görsel",
+                     "metric":"results","arms":[0,5]}),
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation, "{e:?}");
+    let set = ads::test_set(
+        d,
+        a,
+        input(
+            json!({"campaign_id":campaign,"question":"Hangi görsel daha çok sonuç getirir?",
+                     "variable":"görsel","metric":"results","min_sample":2}),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(set.test.arms, vec![0, 1]);
+    let wire = serde_json::to_value(&set).unwrap();
+    assert_eq!(
+        wire["arms"],
+        json!([
+            {"ad":0,"name":"Bir","spent_minor":1_200,"impressions":12_000,"clicks":0,"results":3,
+             "spend_share_bp":6_000,"value":3,"sample":3,"enough":true},
+            {"ad":1,"name":"İki","spent_minor":800,"impressions":8_000,"clicks":0,"results":0,
+             "spend_share_bp":4_000,"value":0,"sample":0,"enough":false},
+        ])
+    );
+    assert_eq!((set.ready, set.leader, set.tie), (false, None, false));
+    // One ad is short of the sample: no winner yet.
+    let e = ads::test_close(d, a, input(json!({"campaign_id":campaign,"winner":0})))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "small_sample");
+    assert_eq!(e.details["min_sample"], 2);
+    // Ending it without a winner says why, and is the end.
+    let e = ads::test_close(d, a, input(json!({"campaign_id":campaign,"winner":null})))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    let closed = ads::test_close(
+        d,
+        a,
+        input(json!({"campaign_id":campaign,"winner":null,"note":"Bütçe bitti"})),
+    )
+    .await
+    .unwrap();
+    let outcome = closed.test.outcome.as_ref().unwrap();
+    assert_eq!(outcome.winner, None);
+    assert_eq!(outcome.arms.len(), 2);
+    for call in ["set", "close"] {
+        let e = match call {
+            "set" => ads::test_set(
+                d,
+                a,
+                input(json!({"campaign_id":campaign,"question":"x","variable":"y",
+                             "metric":"click_rate"})),
+            )
+            .await
+            .unwrap_err(),
+            _ => ads::test_close(d, a, input(json!({"campaign_id":campaign,"winner":0})))
+                .await
+                .unwrap_err(),
+        };
+        assert_eq!(e.details["reason"], "test_closed");
+    }
+    let read = ads::test_read(d, a, input(json!({"campaign_id":campaign})))
+        .await
+        .unwrap();
+    assert_eq!(read, closed);
+}
+
+/// What an ad agent reads and sets beyond a campaign's plan (`ads::reach`): the numbers cut one
+/// way, the placements asked against applied, the account's placement controls and audiences.
+async fn reach_of_a_built_campaign(t: &Ads, a: &Ctx, campaign: Uuid) {
+    use jt_app::ports::connectors::{
+        AdBreakdown, AdBreakdownRow, AppliedPlacements, AudienceSpec, PlacementControls,
+        SavedAudience, VideoWatched,
+    };
+    let d = &t.w.d;
+    let row = |key: &str, spend, results| AdBreakdownRow {
+        key: key.into(),
+        spend_minor: Some(spend),
+        impressions: Some(1_000),
+        clicks: None,
+        results,
+    };
+    // By the hour: in the hour's order, each with what a result cost and its share of spend.
+    t.w.ads.push_breakdown(Ok(Some(vec![
+        row("21", 6_000, Some(12)),
+        row("9", 2_000, Some(1)),
+        row("3", 2_000, None),
+    ])));
+    let out = ads::breakdown(d, a, input(json!({"campaign_id":campaign,"by":"hour"})))
+        .await
+        .unwrap();
+    let wire = serde_json::to_value(&out).unwrap();
+    assert_eq!(wire["by"], "hour");
+    let keys: Vec<&str> = out.rows.iter().map(|r| r.key.as_str()).collect();
+    assert_eq!(keys, ["3", "9", "21"]);
+    assert_eq!(wire["rows"][2]["cost_per_result_minor"], 500);
+    assert_eq!(wire["rows"][2]["spend_share_bp"], 6_000);
+    assert_eq!(wire["rows"][0]["cost_per_result_minor"], Value::Null);
+    assert_eq!(wire["rows"][0]["clicks"], Value::Null);
+    let (asked_campaign, by, since, until) = t.w.ads.breakdown_calls().pop().unwrap();
+    assert!(!asked_campaign.is_empty());
+    assert_eq!(by, AdBreakdown::Hour);
+    assert!(since <= until);
+    // A reversed or too long period, and a platform that cuts nothing this way.
+    for (since, until, reason) in [
+        ("2026-06-10", "2026-06-01", "since_after_until"),
+        ("2026-01-01", "2026-06-01", "at_most_90_days"),
+    ] {
+        let e = ads::breakdown(
+            d,
+            a,
+            input(json!({"campaign_id":campaign,"by":"age","since":since,"until":until})),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(e.details["reason"], reason);
+    }
+    let e = ads::breakdown(d, a, input(json!({"campaign_id":campaign,"by":"age"})))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "no_breakdown_on_this_platform");
+
+    // The plan left the placements to the platform: nothing to keep, whatever is applied.
+    t.w.ads.push_applied_placements(Ok(Some(AppliedPlacements {
+        automatic: false,
+        platforms: vec!["facebook".into(), "instagram".into()],
+        positions: vec![],
+    })));
+    let check = ads::placement_check(d, a, input(json!({"campaign_id":campaign})))
+        .await
+        .unwrap();
+    assert!(check.kept && check.asked.automatic);
+    assert_eq!(check.applied.platforms, ["facebook", "instagram"]);
+    let e = ads::placement_check(d, a, input(json!({"campaign_id":campaign})))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "no_placements_on_this_platform");
+
+    // The account's placement controls: none on a platform without them, then read and set.
+    let account = json!({"capability_id":t.account});
+    let e = ads::placement_controls_get(d, a, input(account.clone()))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        e.details["reason"],
+        "no_placement_controls_on_this_platform"
+    );
+    t.w.ads.set_placement_controls(PlacementControls {
+        excluded: vec![],
+        options: vec![
+            "audience_network_classic".into(),
+            "facebook_marketplace".into(),
+        ],
+    });
+    let got = ads::placement_controls_get(d, a, input(account.clone()))
+        .await
+        .unwrap();
+    assert!(got.excluded.is_empty() && got.options.len() == 2);
+    let set = ads::placement_controls_set(
+        d,
+        a,
+        input(json!({"capability_id":t.account,
+            "excluded":["facebook_marketplace","audience_network_classic","facebook_marketplace"]})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        set.excluded,
+        ["audience_network_classic", "facebook_marketplace"]
+    );
+    let e = ads::placement_controls_set(
+        d,
+        a,
+        input(json!({"capability_id":t.account,"excluded":["instagram_reels"]})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.details["reason"], "a_listed_option");
+    // Something that is no ad account.
+    let e = ads::placement_controls_get(d, a, input(json!({"capability_id":t.page})))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotFound);
+
+    // The account's audiences: listed, and one made of a reel's viewers, once.
+    let standing = SavedAudience {
+        id: "600".into(),
+        name: "Site ziyaretçileri".into(),
+        kind: "website".into(),
+        people_min: Some(1_000),
+        people_max: Some(1_500),
+        usable: Some(true),
+        state: None,
+    };
+    t.w.ads
+        .push_saved_audiences(Ok(Some(vec![standing.clone()])));
+    let listed = ads::audiences_list(d, a, input(account.clone()))
+        .await
+        .unwrap();
+    assert_eq!(listed.audiences, std::slice::from_ref(&standing));
+    let viewers = json!({"capability_id":t.account,"name":" Reel izleyenler ",
+        "of":{"kind":"video_viewers","videos":["18000000000000007"],"watched":"percent50"}});
+    t.w.ads
+        .push_saved_audiences(Ok(Some(vec![standing.clone()])));
+    let made = ads::audience_create(d, a, input(viewers.clone()))
+        .await
+        .unwrap();
+    assert_eq!(
+        (made.audience_id.as_str(), made.name.as_str()),
+        ("audience-1", "Reel izleyenler")
+    );
+    assert_eq!(
+        t.w.ads.created_audiences(),
+        [(
+            "Reel izleyenler".to_owned(),
+            AudienceSpec::VideoViewers {
+                videos: vec!["18000000000000007".into()],
+                watched: VideoWatched::Percent50
+            }
+        )]
+    );
+    // Asked again with the audience standing: answered with it, nothing made twice.
+    t.w.ads.push_saved_audiences(Ok(Some(vec![SavedAudience {
+        id: "audience-1".into(),
+        name: "Reel izleyenler".into(),
+        kind: "engagement".into(),
+        people_min: None,
+        people_max: None,
+        usable: Some(false),
+        state: None,
+    }])));
+    let again = ads::audience_create(d, a, input(viewers)).await.unwrap();
+    assert_eq!(again.audience_id, "audience-1");
+    assert_eq!(t.w.ads.created_audiences().len(), 1);
+    // A lookalike of it, and what is refused before the provider is asked.
+    t.w.ads.push_saved_audiences(Ok(Some(vec![])));
+    let alike = ads::audience_create(
+        d,
+        a,
+        input(json!({"capability_id":t.account,"name":"Benzerler %2",
+            "of":{"kind":"lookalike","source_audience_id":"audience-1","country":"TR","percent":2}})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(alike.audience_id, "audience-2");
+    for (of, reason) in [
+        (
+            json!({"kind":"lookalike","source_audience_id":"audience-1","country":"tr","percent":2}),
+            "two_capital_letters",
+        ),
+        (
+            json!({"kind":"lookalike","source_audience_id":"audience-1","country":"TR","percent":11}),
+            "1_to_10",
+        ),
+        (
+            json!({"kind":"video_viewers","videos":[],"watched":"seconds3"}),
+            "1_to_50_videos",
+        ),
+        (
+            json!({"kind":"video_viewers","videos":["../x"],"watched":"seconds3"}),
+            "not_a_video_id",
+        ),
+    ] {
+        let e = ads::audience_create(
+            d,
+            a,
+            input(json!({"capability_id":t.account,"name":"x","of":of})),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(e.details["reason"], reason);
+    }
+    assert_eq!(t.w.ads.created_audiences().len(), 2);
 }
 
 /// Review Focus 1: the answer to "create campaign" is lost; the next run finds the campaign by

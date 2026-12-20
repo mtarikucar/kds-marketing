@@ -156,6 +156,15 @@ const EXEMPT_IDS: &[&str] = &[
     "ads.campaign_pause",
     "ads.campaign_end",
     "ads.ad_preview",
+    "ads.breakdown",
+    "ads.placement_check",
+    "ads.placement_controls_get",
+    "ads.placement_controls_set",
+    "ads.audiences_list",
+    "ads.audience_create",
+    "ads.test_set",
+    "ads.test_read",
+    "ads.test_close",
     // Modules describe the work area and its assignments; configuration precedes strategy.
     // Explicit identities keep any future executable module action gated by default.
     "modules.list",

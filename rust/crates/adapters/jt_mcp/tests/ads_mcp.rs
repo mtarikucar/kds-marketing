@@ -11,6 +11,9 @@ fn ads_tools_are_exact_strict_and_agent_work_scoped() {
         names,
         vec![
             "jeeta_ads_ad_preview",
+            "jeeta_ads_audience_create",
+            "jeeta_ads_audiences_list",
+            "jeeta_ads_breakdown",
             "jeeta_ads_campaign_claim",
             "jeeta_ads_campaign_get",
             "jeeta_ads_campaign_move",
@@ -18,7 +21,13 @@ fn ads_tools_are_exact_strict_and_agent_work_scoped() {
             "jeeta_ads_campaign_propose",
             "jeeta_ads_campaign_release",
             "jeeta_ads_campaigns_list",
+            "jeeta_ads_placement_check",
+            "jeeta_ads_placement_controls_get",
+            "jeeta_ads_placement_controls_set",
             "jeeta_ads_plan_submit",
+            "jeeta_ads_test_close",
+            "jeeta_ads_test_read",
+            "jeeta_ads_test_set",
         ]
     );
     for t in &tools {

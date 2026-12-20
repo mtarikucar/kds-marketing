@@ -393,7 +393,7 @@ pub(crate) async fn create_adset(
     create(c, cred, public, "adsets", body).await
 }
 
-fn platform_name(p: AdPlatform) -> &'static str {
+pub(crate) fn platform_name(p: AdPlatform) -> &'static str {
     match p {
         AdPlatform::Facebook => "facebook",
         AdPlatform::Instagram => "instagram",
@@ -939,7 +939,7 @@ fn feedback(value: &Value, reasons: &mut Vec<String>) {
     }
 }
 
-fn check_campaign_account(row: &Value, account: &str) -> Result<(), ConnectorError> {
+pub(crate) fn check_campaign_account(row: &Value, account: &str) -> Result<(), ConnectorError> {
     let account_id = text(&row["account_id"]).ok_or_else(|| missing("campaign account id"))?;
     if format!("act_{account_id}") != account {
         return Err(ConnectorError::permanent(
@@ -994,6 +994,47 @@ pub(crate) async fn campaign_state(
     Ok(CampaignProviderState { campaign, ads })
 }
 
+/// The fields an insights row is read with, whatever it is cut by.
+pub(crate) const INSIGHT_FIELDS: &str =
+    "spend,impressions,clicks,reach,actions,video_thruplay_watched_actions";
+
+/// What an insights row counts as the campaign's result: what the campaign is for, and nothing
+/// else (a traffic campaign's page may also record leads, which are not this campaign's result).
+pub(crate) fn results_of(
+    row: &Value,
+    objective: AdObjective,
+) -> Result<Option<i64>, ConnectorError> {
+    let result_kind = match objective {
+        AdObjective::Leads => "lead",
+        AdObjective::Traffic => "link_click",
+        // Reach is a field of its own, not an action.
+        AdObjective::Reach => return optional_counter(&row["reach"]),
+        AdObjective::VideoViews => {
+            return match row["video_thruplay_watched_actions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|a| a["action_type"] == "video_view")
+            {
+                Some(action) => optional_counter(&action["value"]),
+                None => Ok(None),
+            };
+        }
+        AdObjective::PostEngagement => "post_engagement",
+        AdObjective::Messages => "onsite_conversion.messaging_conversation_started_7d",
+        AdObjective::Sales(event) => pixel_event(event).1,
+    };
+    match row["actions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|a| a["action_type"] == result_kind)
+    {
+        Some(action) => optional_counter(&action["value"]),
+        None => Ok(None),
+    }
+}
+
 pub(crate) async fn ad_days(
     c: &MetaConnector,
     cred: &Credential,
@@ -1006,16 +1047,6 @@ pub(crate) async fn ad_days(
     node(campaign_id)?;
     // What the campaign is for, and nothing else: a traffic campaign's page may also record
     // leads, which are not this campaign's result.
-    let result_kind = match objective {
-        AdObjective::Leads => "lead",
-        AdObjective::Traffic => "link_click",
-        // Reach is a field of its own, not an action.
-        AdObjective::Reach => "",
-        AdObjective::VideoViews => "video_thruplay_watched",
-        AdObjective::PostEngagement => "post_engagement",
-        AdObjective::Messages => "onsite_conversion.messaging_conversation_started_7d",
-        AdObjective::Sales(event) => pixel_event(event).1,
-    };
     if since > until {
         return Err(ConnectorError::permanent("insight date range is reversed"));
     }
@@ -1040,10 +1071,7 @@ pub(crate) async fn ad_days(
                 ("level", "ad"),
                 ("time_increment", "1"),
                 ("time_range", &range),
-                (
-                    "fields",
-                    "ad_id,date_start,spend,impressions,clicks,reach,actions,video_thruplay_watched_actions",
-                ),
+                ("fields", &format!("ad_id,date_start,{INSIGHT_FIELDS}")),
             ],
         )
         .await?;
@@ -1058,27 +1086,7 @@ pub(crate) async fn ad_days(
                     "insight date outside requested range",
                 ));
             }
-            let results = match objective {
-                AdObjective::Reach => optional_counter(&row["reach"])?,
-                AdObjective::VideoViews => match row["video_thruplay_watched_actions"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|a| a["action_type"] == "video_view")
-                {
-                    Some(action) => optional_counter(&action["value"])?,
-                    None => None,
-                },
-                _ => match row["actions"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|a| a["action_type"] == result_kind)
-                {
-                    Some(action) => optional_counter(&action["value"])?,
-                    None => None,
-                },
-            };
+            let results = results_of(row, objective)?;
             Ok(AdDay {
                 ad_id: text(&row["ad_id"]).ok_or_else(|| missing("ad id"))?,
                 day,

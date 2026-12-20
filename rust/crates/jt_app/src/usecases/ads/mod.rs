@@ -20,6 +20,8 @@ pub mod build;
 pub mod conversions;
 pub mod plan;
 pub mod platform;
+pub mod reach;
+pub mod test;
 pub mod watch;
 
 use crate::{
@@ -40,6 +42,11 @@ use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
 pub use plan::{PlanInput, plan_submit};
+pub use reach::{
+    audience_create, audiences_list, breakdown, placement_check, placement_controls_get,
+    placement_controls_set,
+};
+pub use test::{test_close, test_read, test_set};
 pub use watch::{MoveInput, PreviewInput, PreviewOut, ad_preview, campaign_move};
 
 /// A refusal with its reason (`CONFLICT`).
@@ -488,6 +495,7 @@ async fn new_campaign(
         stop: None,
         ended: None,
         results: Vec::new(),
+        test: None,
         recorded_spend_minor: 0,
         created_at: ctx.now,
         updated_at: ctx.now,
@@ -1094,6 +1102,61 @@ pub fn schema(name: &str) -> Value {
             json!({"campaign_id":uuid,"index":{"type":"integer","minimum":0},
                    "placement":{"type":"string","enum":["facebook_feed","instagram_feed","instagram_story","instagram_reels","facebook_story","facebook_reels","instagram_explore","facebook_marketplace","messenger_inbox","audience_network"]}}),
             vec!["campaign_id", "index", "placement"],
+        ),
+        "breakdown" => (
+            json!({"campaign_id":uuid,
+                   "by":{"type":"string","enum":["hour","placement","age","gender","age_gender","country","device"]},
+                   "since":{"type":["string","null"],"format":"date",
+                       "description":"The first day (YYYY-MM-DD); the campaign's start when left out."},
+                   "until":{"type":["string","null"],"format":"date",
+                       "description":"The last day; today when left out. At most 90 days."}}),
+            vec!["campaign_id", "by"],
+        ),
+        "placement_check" => (json!({"campaign_id":uuid}), vec!["campaign_id"]),
+        "placement_controls_get" | "audiences_list" => {
+            (json!({"capability_id":uuid}), vec!["capability_id"])
+        }
+        "placement_controls_set" => (
+            json!({"capability_id":uuid,
+                   "excluded":{"type":"array","maxItems":20,"items":text(80),
+                       "description":"The whole list of places the account never shows its ads, of the options jeeta_ads_placement_controls_get names; it replaces the list that stands."}}),
+            vec!["capability_id", "excluded"],
+        ),
+        "audience_create" => (
+            json!({"capability_id":uuid,"name":text(120),
+                   "of":{"oneOf":[
+                       {"type":"object","additionalProperties":false,
+                        "properties":{"kind":{"const":"video_viewers"},
+                            "videos":{"type":"array","minItems":1,"maxItems":50,"items":text(128)},
+                            "watched":{"type":"string","enum":["seconds3","seconds10","seconds15","percent25","percent50","percent75","percent95"]}},
+                        "required":["kind","videos","watched"]},
+                       {"type":"object","additionalProperties":false,
+                        "properties":{"kind":{"const":"lookalike"},
+                            "source_audience_id":text(128),
+                            "country":{"type":"string","pattern":"^[A-Z]{2}$"},
+                            "percent":{"type":"integer","minimum":1,"maximum":10}},
+                        "required":["kind","source_audience_id","country","percent"]}]}}),
+            vec!["capability_id", "name", "of"],
+        ),
+        "test_set" => (
+            json!({"campaign_id":uuid,"question":text(300),
+                   "variable":{"type":"string","minLength":1,"maxLength":120,
+                       "description":"The one thing that differs between the ads."},
+                   "metric":{"type":"string","enum":["results","cost_per_result","click_rate"]},
+                   "min_sample":{"type":["integer","null"],"minimum":1,"maximum":100000,
+                       "description":"What each ad needs of what the metric counts (results; clicks for click_rate) before a winner is named; 20 when left out."},
+                   "arms":{"type":["array","null"],"minItems":2,"maxItems":6,
+                       "items":{"type":"integer","minimum":0},
+                       "description":"The ads compared, by their place in the plan; all of them when left out."}}),
+            vec!["campaign_id", "question", "variable", "metric"],
+        ),
+        "test_read" => (json!({"campaign_id":uuid}), vec!["campaign_id"]),
+        "test_close" => (
+            json!({"campaign_id":uuid,
+                   "winner":{"type":["integer","null"],"minimum":0,
+                       "description":"The winning ad's place in the plan; null ends the test without a winner."},
+                   "note":{"type":["string","null"],"maxLength":300}}),
+            vec!["campaign_id", "winner"],
         ),
         other => panic!("no schema for ads.{other}"),
     };

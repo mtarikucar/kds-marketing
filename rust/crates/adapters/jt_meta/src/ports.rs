@@ -15,6 +15,9 @@ use jt_app::ports::connectors::{
     PrivateReceipt, PublicPoller, PublicSurface, PublicTarget, PublishReceipt, PublishRequest,
     Publisher, Scheduled, SendReceipt, SubjectFacts,
 };
+use jt_app::ports::connectors::{
+    AdBreakdown, AdBreakdownRow, AppliedPlacements, AudienceSpec, PlacementControls, SavedAudience,
+};
 use jt_app::ports::connectors::{OwnPostsPage, OwnPostsQuery, PostImage, SourceVideo};
 use jt_connector::{ConnectorError, Credential, ProbeResult, Provider};
 use jt_tenancy::WorkspaceId;
@@ -584,6 +587,69 @@ impl AdCampaignWriter for MetaConnector {
         until: Date,
     ) -> Result<Vec<AdDay>, ConnectorError> {
         crate::campaigns::ad_days(self, cred, public, campaign_id, objective, since, until).await
+    }
+    async fn breakdown(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        campaign_id: &str,
+        objective: AdObjective,
+        by: AdBreakdown,
+        since: Date,
+        until: Date,
+    ) -> Result<Option<Vec<AdBreakdownRow>>, ConnectorError> {
+        crate::ad_reach::breakdown(self, cred, public, campaign_id, objective, by, since, until)
+            .await
+            .map(Some)
+    }
+    async fn audiences(
+        &self,
+        cred: &Credential,
+        public: &Value,
+    ) -> Result<Option<Vec<SavedAudience>>, ConnectorError> {
+        crate::ad_reach::audiences(self, cred, public)
+            .await
+            .map(Some)
+    }
+    async fn create_audience(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        name: &str,
+        spec: &AudienceSpec,
+    ) -> Result<Option<String>, ConnectorError> {
+        crate::ad_reach::create_audience(self, cred, public, name, spec)
+            .await
+            .map(Some)
+    }
+    async fn placement_controls(
+        &self,
+        cred: &Credential,
+        public: &Value,
+    ) -> Result<Option<PlacementControls>, ConnectorError> {
+        crate::ad_reach::placement_controls(self, cred, public)
+            .await
+            .map(Some)
+    }
+    async fn set_placement_controls(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        excluded: &[String],
+    ) -> Result<Option<PlacementControls>, ConnectorError> {
+        crate::ad_reach::set_placement_controls(self, cred, public, excluded)
+            .await
+            .map(Some)
+    }
+    async fn applied_placements(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        adset_id: &str,
+    ) -> Result<Option<AppliedPlacements>, ConnectorError> {
+        crate::ad_reach::applied_placements(self, cred, public, adset_id)
+            .await
+            .map(Some)
     }
     async fn preview(
         &self,

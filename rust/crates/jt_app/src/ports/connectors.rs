@@ -3010,6 +3010,100 @@ pub enum AdPlacement {
     AudienceNetwork,
 }
 
+/// One way a campaign's numbers are cut ([`AdCampaignWriter::breakdown`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdBreakdown {
+    /// The hour of the day, on the ad account's clock (`key` 0 to 23).
+    Hour,
+    /// Where the ad was shown (`key` `<platform>:<position>`).
+    Placement,
+    Age,
+    Gender,
+    /// `key` `<age>:<gender>`.
+    AgeGender,
+    Country,
+    /// The device the ad was seen on.
+    Device,
+}
+
+/// One share of a campaign's numbers ([`AdCampaignWriter::breakdown`]); a number the provider
+/// did not give is `None`, never zero.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdBreakdownRow {
+    pub key: String,
+    pub spend_minor: Option<i64>,
+    pub impressions: Option<i64>,
+    pub clicks: Option<i64>,
+    pub results: Option<i64>,
+}
+
+/// A saved audience of an ad account ([`AdCampaignWriter::audiences`]): people the account may
+/// aim an ad set at (or keep out of one) by its `id`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedAudience {
+    pub id: String,
+    pub name: String,
+    /// `custom`, `lookalike`, `engagement`, `website`, `app` or the provider's own word.
+    pub kind: String,
+    /// About how many people it holds, as the provider states it (a range).
+    pub people_min: Option<i64>,
+    pub people_max: Option<i64>,
+    /// Whether an ad set can use it now (a new or small audience cannot yet).
+    pub usable: Option<bool>,
+    /// What the provider says of it, in its own words.
+    pub state: Option<String>,
+}
+
+/// How much of a video a viewer watched ([`AudienceSpec::VideoViewers`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VideoWatched {
+    Seconds3,
+    Seconds10,
+    Seconds15,
+    Percent25,
+    Percent50,
+    Percent75,
+    Percent95,
+}
+
+/// An audience to make at the provider ([`AdCampaignWriter::create_audience`]). Each is made of
+/// what the platform itself knows of its own users; nothing of a person leaves Jeeta.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AudienceSpec {
+    /// The people who watched at least `watched` of any of `videos` (the platform's video ids).
+    VideoViewers {
+        videos: Vec<String>,
+        watched: VideoWatched,
+    },
+    /// The `percent` (1 to 10) of `country`'s people most like those of audience `source_id`.
+    Lookalike {
+        source_id: String,
+        country: String,
+        percent: u8,
+    },
+}
+
+/// Where an ad account never shows its ads, whatever a campaign asks
+/// ([`AdCampaignWriter::placement_controls`]): `excluded` of the `options` the platform lets an
+/// account rule out, by the platform's own names.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlacementControls {
+    pub excluded: Vec<String>,
+    pub options: Vec<String>,
+}
+
+/// Where the provider says an ad set is shown ([`AdCampaignWriter::applied_placements`]):
+/// left to the platform (`automatic`), or on `platforms` and, narrower, `positions`
+/// (`<platform>:<position>`, the provider's names).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppliedPlacements {
+    pub automatic: bool,
+    pub platforms: Vec<String>,
+    pub positions: Vec<String>,
+}
+
 /// Campaign creation and reads. Creation stays paused; activation uses `AdBudgetWriter`.
 #[async_trait]
 pub trait AdCampaignWriter: Send + Sync {
@@ -3114,6 +3208,75 @@ pub trait AdCampaignWriter: Send + Sync {
         creative: &CreativeSpec,
         placement: AdPlacement,
     ) -> Result<String, ConnectorError>;
+    /// A campaign's numbers over `since..=until` cut one way, `results` counted as
+    /// [`AdCampaignWriter::ad_days`] counts them. `Ok(None)`, the default, for a platform that
+    /// gives no such cut.
+    #[allow(clippy::too_many_arguments)]
+    async fn breakdown(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        campaign_id: &str,
+        objective: AdObjective,
+        by: AdBreakdown,
+        since: Date,
+        until: Date,
+    ) -> Result<Option<Vec<AdBreakdownRow>>, ConnectorError> {
+        let _ = (cred, public, campaign_id, objective, by, since, until);
+        Ok(None)
+    }
+    /// The ad account's saved audiences. `Ok(None)`, the default, for a platform that lists none.
+    async fn audiences(
+        &self,
+        cred: &Credential,
+        public: &Value,
+    ) -> Result<Option<Vec<SavedAudience>>, ConnectorError> {
+        let _ = (cred, public);
+        Ok(None)
+    }
+    /// Makes audience `name` on the ad account: its id there. `Ok(None)`, the default, for a
+    /// platform that makes none of this kind.
+    async fn create_audience(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        name: &str,
+        spec: &AudienceSpec,
+    ) -> Result<Option<String>, ConnectorError> {
+        let _ = (cred, public, name, spec);
+        Ok(None)
+    }
+    /// Where the ad account never shows its ads. `Ok(None)`, the default, for a platform
+    /// without such a control.
+    async fn placement_controls(
+        &self,
+        cred: &Credential,
+        public: &Value,
+    ) -> Result<Option<PlacementControls>, ConnectorError> {
+        let _ = (cred, public);
+        Ok(None)
+    }
+    /// Makes `excluded` the places the ad account never shows its ads; what stands after.
+    async fn set_placement_controls(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        excluded: &[String],
+    ) -> Result<Option<PlacementControls>, ConnectorError> {
+        let _ = (cred, public, excluded);
+        Ok(None)
+    }
+    /// Where the provider says ad set `adset_id` is shown now. `Ok(None)`, the default, for a
+    /// platform that does not tell.
+    async fn applied_placements(
+        &self,
+        cred: &Credential,
+        public: &Value,
+        adset_id: &str,
+    ) -> Result<Option<AppliedPlacements>, ConnectorError> {
+        let _ = (cred, public, adset_id);
+        Ok(None)
+    }
 }
 
 /// The provider adapters this process has. Every getter answers `None` for a provider without

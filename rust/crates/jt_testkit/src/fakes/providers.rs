@@ -39,6 +39,9 @@ use jt_app::ports::connectors::{
     TiktokDmApp, Url, XApp,
 };
 use jt_app::ports::connectors::{
+    AdBreakdown, AdBreakdownRow, AppliedPlacements, AudienceSpec, PlacementControls, SavedAudience,
+};
+use jt_app::ports::connectors::{
     ChatConversation, ChatRead, ChatReader, ConversationMedia, OutboundUpload,
 };
 use jt_connector::{ConnectorError, Credential, ProbeResult, Provider};
@@ -522,6 +525,14 @@ pub struct ScriptedConnector {
     create_ad: Script<Result<String, ConnectorError>>,
     campaign_state: Script<Result<CampaignProviderState, ConnectorError>>,
     ad_days: Script<Result<Vec<AdDay>, ConnectorError>>,
+    /// What an ad agent reads and sets beyond a campaign answers from here; each is `Ok(None)`
+    /// when nothing is queued.
+    breakdown: Script<Result<Option<Vec<AdBreakdownRow>>, ConnectorError>>,
+    breakdown_calls: Mutex<Vec<(String, AdBreakdown, Date, Date)>>,
+    saved_audiences: Script<Result<Option<Vec<SavedAudience>>, ConnectorError>>,
+    created_audiences: Mutex<Vec<(String, AudienceSpec)>>,
+    placement_controls: Mutex<Option<PlacementControls>>,
+    applied_placements: Script<Result<Option<AppliedPlacements>, ConnectorError>>,
     preview: Script<Result<String, ConnectorError>>,
 
     provider: Provider,
@@ -725,6 +736,12 @@ impl ScriptedConnector {
             create_ad: Script::default(),
             campaign_state: Script::default(),
             ad_days: Script::default(),
+            breakdown: Script::default(),
+            breakdown_calls: Mutex::default(),
+            saved_audiences: Script::default(),
+            created_audiences: Mutex::default(),
+            placement_controls: Mutex::default(),
+            applied_placements: Script::default(),
             preview: Script::default(),
             provider,
             hosts: &[],
@@ -976,6 +993,39 @@ impl ScriptedConnector {
     /// The `(post_id, index, max_bytes)` [`InsightsReader::own_post_image`] was asked, in order.
     pub fn own_post_image_calls(&self) -> Vec<(String, u32, usize)> {
         lock(&self.own_post_image_calls).clone()
+    }
+
+    /// Queues what the next [`AdCampaignWriter::breakdown`] answers.
+    pub fn push_breakdown(&self, result: Result<Option<Vec<AdBreakdownRow>>, ConnectorError>) {
+        self.breakdown.push(result);
+    }
+
+    /// The `(campaign_id, by, since, until)` [`AdCampaignWriter::breakdown`] was asked.
+    pub fn breakdown_calls(&self) -> Vec<(String, AdBreakdown, Date, Date)> {
+        lock(&self.breakdown_calls).clone()
+    }
+
+    /// Queues what the next [`AdCampaignWriter::audiences`] answers.
+    pub fn push_saved_audiences(&self, result: Result<Option<Vec<SavedAudience>>, ConnectorError>) {
+        self.saved_audiences.push(result);
+    }
+
+    /// The `(name, spec)` of every audience [`AdCampaignWriter::create_audience`] made.
+    pub fn created_audiences(&self) -> Vec<(String, AudienceSpec)> {
+        lock(&self.created_audiences).clone()
+    }
+
+    /// Gives the ad account placement controls (it has none until then).
+    pub fn set_placement_controls(&self, controls: PlacementControls) {
+        *lock(&self.placement_controls) = Some(controls);
+    }
+
+    /// Queues what the next [`AdCampaignWriter::applied_placements`] answers.
+    pub fn push_applied_placements(
+        &self,
+        result: Result<Option<AppliedPlacements>, ConnectorError>,
+    ) {
+        self.applied_placements.push(result);
     }
 
     /// Queues what the next [`InsightsReader::own_post`] answers.
@@ -3005,6 +3055,64 @@ impl AdCampaignWriter for ScriptedConnector {
         });
         self.campaign_state
             .next("connector", self.provider, "campaign_state")
+    }
+    async fn breakdown(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+        campaign_id: &str,
+        _objective: jt_app::ports::connectors::AdObjective,
+        by: AdBreakdown,
+        since: Date,
+        until: Date,
+    ) -> Result<Option<Vec<AdBreakdownRow>>, ConnectorError> {
+        lock(&self.breakdown_calls).push((campaign_id.to_owned(), by, since, until));
+        self.breakdown.try_next().unwrap_or(Ok(None))
+    }
+    async fn audiences(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+    ) -> Result<Option<Vec<SavedAudience>>, ConnectorError> {
+        self.saved_audiences.try_next().unwrap_or(Ok(None))
+    }
+    async fn create_audience(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+        name: &str,
+        spec: &AudienceSpec,
+    ) -> Result<Option<String>, ConnectorError> {
+        let mut made = lock(&self.created_audiences);
+        made.push((name.to_owned(), spec.clone()));
+        Ok(Some(format!("audience-{}", made.len())))
+    }
+    async fn placement_controls(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+    ) -> Result<Option<PlacementControls>, ConnectorError> {
+        Ok(lock(&self.placement_controls).clone())
+    }
+    async fn set_placement_controls(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+        excluded: &[String],
+    ) -> Result<Option<PlacementControls>, ConnectorError> {
+        let mut controls = lock(&self.placement_controls);
+        if let Some(c) = controls.as_mut() {
+            c.excluded = excluded.to_vec();
+        }
+        Ok(controls.clone())
+    }
+    async fn applied_placements(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+        _adset_id: &str,
+    ) -> Result<Option<AppliedPlacements>, ConnectorError> {
+        self.applied_placements.try_next().unwrap_or(Ok(None))
     }
     async fn ad_days(
         &self,

@@ -133,3 +133,97 @@ async fn a_production_opened_by_hand_writes_its_own_idea() {
     let all = ideas::list(&w.d, &w.ctx, input(json!({}))).await.unwrap();
     assert_eq!(all.ideas.len(), 1);
 }
+
+#[tokio::test]
+async fn a_hook_is_scored_kept_in_the_library_and_held_by_the_workspaces_rule() {
+    let (w, _) = publishing_world().await;
+    let a = propose(
+        &w,
+        json!({"title":"Kurumsal hediye","format":"reel",
+               "hook":"Patronunuza ne alacaksınız?","hook_pattern":"Soru"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        a.idea.hook.as_ref().unwrap().pattern.as_deref(),
+        Some("soru")
+    );
+    let b = propose(&w, json!({"title":"Atölyeden bir gün"}))
+        .await
+        .unwrap();
+    // No rule yet: the library reads the hooks, and nothing is held.
+    let lib = ideas::hooks(&w.d, &w.ctx, input(json!({}))).await.unwrap();
+    assert_eq!(lib.min_score, None);
+    assert_eq!(lib.hooks.len(), 1);
+    assert_eq!(lib.patterns["soru"].hooks, 1);
+    assert_eq!(lib.patterns["soru"].scored, 0);
+    // The rule: 70 before production.
+    let e = ideas::hook_rule_set(&w.d, &w.ctx, input(json!({"min_score":101})))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    ideas::hook_rule_set(&w.d, &w.ctx, input(json!({"min_score":70})))
+        .await
+        .unwrap();
+    for id in [a.idea.id, b.idea.id] {
+        let e = ideas::start(&w.d, &w.ctx, input(json!({"idea_id":id})))
+            .await
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Conflict);
+        assert_eq!(e.details["reason"], "hook_score_missing");
+        assert_eq!(e.details["min_score"], 70);
+    }
+    // A low score holds it too; nothing was opened meanwhile.
+    let scored = ideas::hook_score(
+        &w.d,
+        &w.ctx,
+        input(json!({"idea_id":a.idea.id,"total":55,"criteria":{"Merak":60,"Netlik":50}})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(scored.idea.hook_score(), Some(55));
+    let e = ideas::start(&w.d, &w.ctx, input(json!({"idea_id":a.idea.id})))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "hook_score_below_minimum");
+    assert_eq!(e.details["score"], 55);
+    assert_eq!(
+        ideas::get(&w.d, &w.ctx, a.idea.id.0)
+            .await
+            .unwrap()
+            .idea
+            .status,
+        IdeaStatus::New
+    );
+    // Rewritten and scored again, it starts.
+    let e = ideas::hook_score(
+        &w.d,
+        &w.ctx,
+        input(json!({"idea_id":a.idea.id,"note":"neden"})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    ideas::hook_score(
+        &w.d,
+        &w.ctx,
+        input(json!({"idea_id":a.idea.id,"hook":"Bu hediyeyi kimse unutmaz","total":82})),
+    )
+    .await
+    .unwrap();
+    let lib = ideas::hooks(&w.d, &w.ctx, input(json!({}))).await.unwrap();
+    assert_eq!(lib.min_score, Some(70));
+    assert_eq!(lib.patterns["-"].average_score, Some(82));
+    let started = ideas::start(&w.d, &w.ctx, input(json!({"idea_id":a.idea.id})))
+        .await
+        .unwrap();
+    assert_eq!(started.idea.status, IdeaStatus::InProduction);
+    // The rule taken off, the other idea starts with no hook at all; a production opened by
+    // hand, which writes its own idea, was never held.
+    ideas::hook_rule_set(&w.d, &w.ctx, input(json!({"min_score":null})))
+        .await
+        .unwrap();
+    ideas::start(&w.d, &w.ctx, input(json!({"idea_id":b.idea.id})))
+        .await
+        .unwrap();
+}

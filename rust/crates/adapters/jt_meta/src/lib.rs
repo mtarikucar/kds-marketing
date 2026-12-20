@@ -72,6 +72,7 @@
 //! [`ConnectorError`]: jt_connector::ConnectorError
 //! [`Credential::OAuth`]: jt_connector::Credential::OAuth
 
+mod ad_reach;
 mod ads;
 mod assets;
 mod campaigns;
