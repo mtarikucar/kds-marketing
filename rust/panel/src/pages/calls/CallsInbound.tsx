@@ -123,7 +123,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 /** The rules' editor: hours, closed days, menu, fallbacks, blocked numbers. One save for all. */
-function Rules({ rules, queues, canManage }: { rules: Inbound; queues: CallQueue[]; canManage: boolean }) {
+function Rules({ rules, queues, scenarios, canManage }: { rules: Inbound; queues: CallQueue[]; scenarios: { key: string; name: string }[]; canManage: boolean }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const fresh = !rules.active && rules.tz === 'UTC' && rules.hours.length === 0 && rules.menu.length === 0;
@@ -144,6 +144,7 @@ function Rules({ rules, queues, canManage }: { rules: Inbound; queues: CallQueue
         overflow: { ...d.overflow, say: d.overflow.say.trim() },
         known: d.known ? { ...d.known, say: d.known.say.trim() } : null,
         missed_queue: queues.some((q) => q.key === d.missed_queue) ? d.missed_queue : null,
+        scenario: scenarios.some((x) => x.key === d.scenario) ? d.scenario : undefined,
       }),
     onSuccess: async () => {
       toast.success(t('calls.desk.saved'));
@@ -288,6 +289,14 @@ function Rules({ rules, queues, canManage }: { rules: Inbound; queues: CallQueue
               ))}
             </select></span>
           </Row>
+          <Row label={t('calls.inbound.agentScenario')}>
+            <span className="w-56 shrink-0"><select className={selectClass} aria-label={t('calls.inbound.agentScenario')} disabled={off} value={scenarios.some((x) => x.key === d.scenario) ? (d.scenario ?? '') : ''} onChange={(e) => set({ scenario: e.target.value || undefined })}>
+              <option value="">{t('calls.inbound.noScenario')}</option>
+              {scenarios.map((x) => (
+                <option key={x.key} value={x.key}>{x.name}</option>
+              ))}
+            </select></span>
+          </Row>
         </div>
       </section>
 
@@ -425,7 +434,7 @@ export function CallsInbound({ canManage }: { canManage: boolean }) {
             )}
             <span className="text-sm text-muted-foreground">{data.rules.tz}</span>
           </section>
-          <Rules key={JSON.stringify(data.rules)} rules={data.rules} queues={policy.data?.desk.queues ?? []} canManage={canManage} />
+          <Rules key={JSON.stringify(data.rules)} rules={data.rules} queues={policy.data?.desk.queues ?? []} scenarios={(policy.data?.desk.scenarios ?? []).filter((x) => x.active)} canManage={canManage} />
           {data.rules.active && <Trial />}
           {data.calls.length > 0 && (
             <section className="border-b border-border bg-surface px-5 py-5" aria-label={t('calls.inbound.calls')}>

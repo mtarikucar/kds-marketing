@@ -48,7 +48,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
-use jt_calls::{BridgeEvent, Command, DialScript, PhraseSet, PlayKind};
+use jt_calls::{BridgeEvent, CallPlan, Command, DialScript, PhraseSet, PlayKind};
 use serde::Serialize;
 use serde_json::Value;
 use time::OffsetDateTime;
@@ -102,6 +102,8 @@ pub struct LineWaits {
     /// From the bridge's hangup to Asterisk's word that the line is gone: then the call ends all
     /// the same.
     pub gone: Duration,
+    /// From a call that came in ringing to the core's word to take it: then it is let go.
+    pub take: Duration,
 }
 
 impl Default for LineWaits {
@@ -110,6 +112,7 @@ impl Default for LineWaits {
         LineWaits {
             ring: Duration::from_secs(u64::from(RING_TIMEOUT_S) + 10),
             gone: Duration::from_secs(5),
+            take: Duration::from_secs(8),
         }
     }
 }
@@ -128,6 +131,9 @@ pub struct CallSetup {
     pub bridge_call_id: String,
     /// The number as the PBX dials it (`netgsm::dial_string`).
     pub dial: String,
+    /// A call that came in: its channel (`bridge_call_id`) already rings in the application and
+    /// is answered, not dialled.
+    pub inbound: bool,
     pub script: DialScript,
     /// The plan's sentences (opening first), synthesised ahead into this call's memory.
     pub plan_lines: Vec<String>,
@@ -136,6 +142,50 @@ pub struct CallSetup {
     /// The call's longest duration from the answer: the slice's `VOICE_MAX_CALL_S`; in `run`, a
     /// minute past the plan's own, after which the core has closed a call it still holds (D2).
     pub max_duration: Duration,
+}
+
+impl CallSetup {
+    /// The setup of call `bridge_call_id` run by `plan` and `script`: dialled to `dial`, or
+    /// (`inbound`) answered where it rings.
+    pub fn of(
+        bridge_call_id: &str,
+        dial: String,
+        inbound: bool,
+        plan: &CallPlan,
+        script: DialScript,
+    ) -> CallSetup {
+        CallSetup {
+            bridge_call_id: bridge_call_id.to_owned(),
+            dial,
+            inbound,
+            // The core closes a call at its plan's longest duration; the bridge closes it a minute
+            // after that only if the core did not (lost, or the session stuck; B6 review).
+            max_duration: Duration::from_secs(
+                u64::from(plan.max_duration_s) + u64::from(jt_calls::CLOSING_GRACE_S),
+            ),
+            // A plan from before C1 may bring no closing: the approved default then.
+            closing: Some(plan.closing.clone())
+                .filter(|c| !c.trim().is_empty())
+                .unwrap_or_else(|| jt_calls::CLOSING.to_owned()),
+            script,
+            // A call taken only to say its closing has no opening.
+            plan_lines: plan
+                .playable()
+                .filter(|l| !l.trim().is_empty())
+                .map(str::to_owned)
+                .collect(),
+        }
+    }
+}
+
+/// A call that came in and rings on the line.
+pub struct Ringing {
+    /// Its Asterisk channel, which is also the bridge's id of the call.
+    pub channel: String,
+    pub from: String,
+    pub to: String,
+    /// The bridge's own extension.
+    pub extension: String,
 }
 
 #[expect(
@@ -502,6 +552,57 @@ pub async fn run_call_capped(
     }
 }
 
+/// A call that came in: the core is told it rings, and it is taken when the core says so within
+/// the line's wait (`Command::Answer`, with the plan the call then runs by, as a dialled call once
+/// answered). The core's hangup, its silence, the line stopping or the caller giving up let it go
+/// unanswered, which is reported.
+pub async fn run_ringing(
+    deps: Arc<CallDeps>,
+    ringing: Ringing,
+    mut rx: mpsc::Receiver<ToCall>,
+    reports: mpsc::UnboundedSender<Report>,
+) {
+    let id = ringing.channel.clone();
+    let reporter = Reporter {
+        id: id.clone(),
+        tx: reports.clone(),
+    };
+    reporter.send(BridgeEvent::Inbound {
+        from_e164: ringing.from,
+        to_e164: ringing.to,
+        extension: Some(ringing.extension),
+    });
+    info!(call = %id, "a call rings");
+    let until = tokio::time::Instant::now() + deps.waits.take;
+    let (plan, script) = loop {
+        tokio::select! {
+            m = rx.recv() => match m {
+                Some(ToCall::Command(Command::Answer { plan, script })) => break (plan, script),
+                Some(ToCall::Ari(AriEvent::Gone { channel, .. })) if channel == id => {
+                    info!(call = %id, "the caller gave up before the call was taken");
+                    reporter.hung_up("no_answer");
+                    return;
+                }
+                Some(ToCall::Command(Command::Hangup) | ToCall::Stop | ToCall::CoreLost) | None => {
+                    let _ = deps.ari.refuse(&id).await;
+                    reporter.hung_up("no_answer");
+                    return;
+                }
+                Some(_) => {}
+            },
+            () = tokio::time::sleep_until(until) => {
+                info!(call = %id, "nobody takes the call; it is let go");
+                let _ = deps.ari.refuse(&id).await;
+                reporter.hung_up("no_answer");
+                return;
+            }
+        }
+    };
+    let setup = CallSetup::of(&id, String::new(), true, &plan, script);
+    let cap = task_cap(deps.waits, setup.max_duration);
+    run_call_capped(deps, setup, rx, reports, cap).await;
+}
+
 /// Ends a call that has not been answered for `reason`: the line is hung up (nobody is on it yet,
 /// so the call may wait for ARI) and the call reported failed.
 async fn fail_before_answer(deps: &CallDeps, id: &str, reporter: &Reporter, reason: &'static str) {
@@ -588,91 +689,101 @@ pub async fn run_call(
             }
         }
     }
-    let endpoint = format!("PJSIP/{}@netgsm", setup.dial);
-    if deps
-        .ari
-        .originate(&id, &endpoint, RING_TIMEOUT_S)
-        .await
-        .is_err()
-    {
-        // A request that timed out may still ring: the id is hung up all the same (404 when no
-        // channel was made; B5 review).
-        hang_up(&deps.ari, &id).await;
-        warn!(call = %id, "Asterisk refused the dial");
-        reporter.fail("the line refused the dial");
-        return;
-    }
-    info!(call = %id, "dialling");
-    let ring_until = tokio::time::Instant::now() + deps.waits.ring;
-    // While the line rings, the speech services are watched too: the listener's `hello` is the only
-    // message either sends before the call's audio, and a service that closes fails the call.
-    loop {
-        tokio::select! {
-            c = rx.recv() => match c {
-                None | Some(ToCall::Stop) => {
-                    return fail_before_answer(&deps, &id, &reporter, STOPPED).await;
-                }
-                Some(ToCall::Ari(AriEvent::Ringing { channel })) if channel == id => {
-                    reporter.send(BridgeEvent::Ringing);
-                }
-                Some(ToCall::Ari(AriEvent::Answered { channel, .. })) if channel == id => break,
-                Some(ToCall::Ari(AriEvent::Gone { channel, cause })) if channel == id => {
-                    info!(call = %id, cause = ?cause, "the line closed before an answer");
-                    // A Gone the slice made up when Asterisk's events ended: the line may still
-                    // ring (404 when it is gone; B6 review).
-                    let _ = deps.ari.hangup(&id).await;
-                    // A number that cannot be called at all fails for good (B4 review M5).
-                    let event = match netgsm::permanent_failure(cause, false) {
-                        Some(line) => BridgeEvent::Error {
-                            failure_line: line.into(),
-                        },
-                        None => BridgeEvent::Hangup {
-                            cause: netgsm::hangup_cause(cause, false).into(),
-                        },
-                    };
-                    reporter.send(event);
-                    return;
-                }
-                Some(ToCall::Command(Command::Hangup)) => {
+    if setup.inbound {
+        // The call already rings in the application: it is answered where it is.
+        if deps.ari.answer(&id).await.is_err() {
+            info!(call = %id, "the call was gone before it could be taken");
+            hang_up(&deps.ari, &id).await;
+            reporter.hung_up("no_answer");
+            return;
+        }
+    } else {
+        let endpoint = format!("PJSIP/{}@netgsm", setup.dial);
+        if deps
+            .ari
+            .originate(&id, &endpoint, RING_TIMEOUT_S)
+            .await
+            .is_err()
+        {
+            // A request that timed out may still ring: the id is hung up all the same (404 when no
+            // channel was made; B5 review).
+            hang_up(&deps.ari, &id).await;
+            warn!(call = %id, "Asterisk refused the dial");
+            reporter.fail("the line refused the dial");
+            return;
+        }
+        info!(call = %id, "dialling");
+        let ring_until = tokio::time::Instant::now() + deps.waits.ring;
+        // While the line rings, the speech services are watched too: the listener's `hello` is the only
+        // message either sends before the call's audio, and a service that closes fails the call.
+        loop {
+            tokio::select! {
+                c = rx.recv() => match c {
+                    None | Some(ToCall::Stop) => {
+                        return fail_before_answer(&deps, &id, &reporter, STOPPED).await;
+                    }
+                    Some(ToCall::Ari(AriEvent::Ringing { channel })) if channel == id => {
+                        reporter.send(BridgeEvent::Ringing);
+                    }
+                    Some(ToCall::Ari(AriEvent::Answered { channel, .. })) if channel == id => break,
+                    Some(ToCall::Ari(AriEvent::Gone { channel, cause })) if channel == id => {
+                        info!(call = %id, cause = ?cause, "the line closed before an answer");
+                        // A Gone the slice made up when Asterisk's events ended: the line may still
+                        // ring (404 when it is gone; B6 review).
+                        let _ = deps.ari.hangup(&id).await;
+                        // A number that cannot be called at all fails for good (B4 review M5).
+                        let event = match netgsm::permanent_failure(cause, false) {
+                            Some(line) => BridgeEvent::Error {
+                                failure_line: line.into(),
+                            },
+                            None => BridgeEvent::Hangup {
+                                cause: netgsm::hangup_cause(cause, false).into(),
+                            },
+                        };
+                        reporter.send(event);
+                        return;
+                    }
+                    Some(ToCall::Command(Command::Hangup)) => {
+                        hang_up(&deps.ari, &id).await;
+                    }
+                    Some(ToCall::Command(c)) => early_commands.push(c),
+                    // Lost while the line rings: nobody would hear the fault sentence yet, so the
+                    // ringing line is hung up (the talker, which would play it, starts at the answer).
+                    Some(ToCall::CoreLost) => {
+                        let reason = "the core was unreachable during the call";
+                        return fail_before_answer(&deps, &id, &reporter, reason).await;
+                    }
+                    Some(ToCall::Ari(_)) => {}
+                },
+                m = services.listen_rx.next() => match early(m) {
+                    Early::Fine => {}
+                    Early::Refused => {
+                        let reason = "the listener refused the call";
+                        return fail_before_answer(&deps, &id, &reporter, reason).await;
+                    }
+                    Early::Closed => {
+                        let reason = "the listener closed before the answer";
+                        return fail_before_answer(&deps, &id, &reporter, reason).await;
+                    }
+                },
+                m = services.speak_rx.next() => match early(m) {
+                    Early::Fine => {}
+                    Early::Refused => {
+                        let reason = "the speaker refused the call";
+                        return fail_before_answer(&deps, &id, &reporter, reason).await;
+                    }
+                    Early::Closed => {
+                        let reason = "the speaker closed before the answer";
+                        return fail_before_answer(&deps, &id, &reporter, reason).await;
+                    }
+                },
+                () = tokio::time::sleep_until(ring_until) => {
+                    info!(call = %id, "the line rang past its deadline");
                     hang_up(&deps.ari, &id).await;
-                }
-                Some(ToCall::Command(c)) => early_commands.push(c),
-                // Lost while the line rings: nobody would hear the fault sentence yet, so the
-                // ringing line is hung up (the talker, which would play it, starts at the answer).
-                Some(ToCall::CoreLost) => {
-                    let reason = "the core was unreachable during the call";
-                    return fail_before_answer(&deps, &id, &reporter, reason).await;
-                }
-                Some(ToCall::Ari(_)) => {}
-            },
-            m = services.listen_rx.next() => match early(m) {
-                Early::Fine => {}
-                Early::Refused => {
-                    let reason = "the listener refused the call";
-                    return fail_before_answer(&deps, &id, &reporter, reason).await;
-                }
-                Early::Closed => {
-                    let reason = "the listener closed before the answer";
-                    return fail_before_answer(&deps, &id, &reporter, reason).await;
-                }
-            },
-            m = services.speak_rx.next() => match early(m) {
-                Early::Fine => {}
-                Early::Refused => {
-                    let reason = "the speaker refused the call";
-                    return fail_before_answer(&deps, &id, &reporter, reason).await;
-                }
-                Early::Closed => {
-                    let reason = "the speaker closed before the answer";
-                    return fail_before_answer(&deps, &id, &reporter, reason).await;
-                }
-            },
-            () = tokio::time::sleep_until(ring_until) => {
-                info!(call = %id, "the line rang past its deadline");
-                hang_up(&deps.ari, &id).await;
-                reporter.hung_up("no_answer");
-                return;
-            },
+                    reporter.hung_up("no_answer");
+                    return;
+                },
+            }
         }
     }
     reporter.send(BridgeEvent::Answered);

@@ -208,6 +208,8 @@ pub enum EndCause {
     Refused(RefusalReason),
     /// The caller stayed silent after the agent spoke: closed by script.
     CallerSilent,
+    /// A call that came in when nobody could take it: it heard the step's sentence and was closed.
+    Announced,
 }
 
 impl EndCause {
@@ -225,6 +227,7 @@ impl EndCause {
             EndCause::BridgeOffline => "bridge_offline",
             EndCause::Refused(_) => "refused",
             EndCause::CallerSilent => "caller_silent",
+            EndCause::Announced => "announced",
         }
     }
 
@@ -251,6 +254,7 @@ impl EndCause {
             "bridge_offline" => EndCause::BridgeOffline,
             "refused" => EndCause::Refused(RefusalReason::from_key(detail?)?),
             "caller_silent" => EndCause::CallerSilent,
+            "announced" => EndCause::Announced,
             _ => return None,
         })
     }
@@ -269,6 +273,7 @@ impl EndCause {
             EndCause::BridgeOffline,
             EndCause::Refused(RefusalReason::ConsentMissing),
             EndCause::CallerSilent,
+            EndCause::Announced,
         ]
     }
 }
@@ -525,9 +530,13 @@ pub struct Turn {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum BridgeEvent {
+    /// A call rings on the bridge's line: who calls (as the line tells it), the number called,
+    /// and the bridge's extension.
     Inbound {
         from_e164: String,
         to_e164: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        extension: Option<String>,
     },
     Ringing,
     Answered,
@@ -603,14 +612,13 @@ pub struct DialScript {
 /// What the voice bridge is asked to do.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "commands are few and short-lived"
-)]
 pub enum Command {
+    /// Take the call that rings (`BridgeEvent::Inbound`) and run it by `plan`, as a dialled call
+    /// once it is answered.
     Answer {
-        greeting_text: String,
-        then_record: bool,
+        plan: CallPlan,
+        #[serde(default)]
+        script: DialScript,
     },
     Dial {
         to_e164: String,
@@ -642,7 +650,7 @@ impl Command {
     /// The sentence the command has played, if it plays one.
     pub fn text(&self) -> Option<&str> {
         match self {
-            Command::Answer { greeting_text, .. } => Some(greeting_text),
+            Command::Answer { plan, .. } => Some(&plan.opening),
             Command::Say { text, .. } | Command::Play { text, .. } => Some(text),
             _ => None,
         }
@@ -776,6 +784,18 @@ pub fn reduce(
                 TurnMeta::default(),
             ));
             if !session.is_agent() {
+                return step;
+            }
+            // A call taken only to say why nobody takes it: its plan has no opening, the closing
+            // is the sentence, and the line closes after it.
+            if session
+                .plan
+                .as_ref()
+                .is_some_and(|p| p.opening.trim().is_empty())
+            {
+                let closing = end(session, EndCause::Announced, now);
+                step.turns.extend(closing.turns);
+                step.commands.extend(closing.commands);
                 return step;
             }
             if session.recording == RecordingState::Pending && policy.may_record() {

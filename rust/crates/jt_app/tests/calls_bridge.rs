@@ -784,3 +784,199 @@ async fn a_scripted_bridge_registers_polls_and_reports_a_call() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_call_that_rings_on_the_bridge_is_taken_by_the_agent_on_duty_or_told_why_not() {
+    use jt_app::usecases::calls::{inbound, queue};
+    let (w, key, _bridge) = rig().await;
+    let owner = &w.owner_ctx;
+    let ring = |id: &str, seq: u32, s: i64| {
+        batch(json!([
+            { "bridge_call_id": id, "bridge_seq": seq, "at": at(s), "kind": "inbound",
+              "from_e164": "05321234567", "to_e164": "908501234567", "extension": "101" },
+        ]))
+    };
+    let report = |id: &str, seq: u32, s: i64, kind: &str| {
+        let mut e = json!({ "bridge_call_id": id, "bridge_seq": seq, "at": at(s), "kind": kind });
+        if kind == "hangup" {
+            e["cause"] = json!("normal");
+        }
+        batch(json!([e]))
+    };
+
+    // Without inbound rules in force the bridge is told nothing: it lets the call go.
+    let out = bridge::events(&w.deps, &bridge_at(&key, later(1)), ring("in-0", 1, 1))
+        .await
+        .unwrap();
+    assert_eq!((out.accepted, out.unmatched), (0, 1));
+    assert!(poll(&w, &key, later(1)).await.commands.is_empty());
+
+    queue::queue_set(
+        &w.deps,
+        owner,
+        serde_json::from_value(
+            json!({ "key": "missed", "name": "Missed calls", "purpose": "callback" }),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    inbound::inbound_set(
+        &w.deps,
+        owner,
+        serde_json::from_value(json!({
+            "active": true,
+            "tz": "Europe/Istanbul",
+            "blocked": ["+905550000000"],
+            "otherwise": { "to": { "kind": "line", "code": "0" } },
+            "overflow": { "say": "Nobody is free now. We will call you back.", "to": { "kind": "callback" } },
+            "missed_queue": "missed",
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+
+    // No agent on duty: the caller hears the overflow sentence, the line closes, and the caller
+    // waits on the missed-call queue.
+    let out = bridge::events(&w.deps, &bridge_at(&key, later(2)), ring("in-1", 1, 2))
+        .await
+        .unwrap();
+    assert_eq!((out.accepted, out.unmatched), (1, 0));
+    let answer = poll(&w, &key, later(2)).await;
+    assert_eq!(kinds(&answer), ["answer"]);
+    assert_eq!(answer.commands[0].bridge_call_id.as_deref(), Some("in-1"));
+    assert_eq!(answer.commands[0].payload["plan"]["opening"], "");
+    bridge::events(
+        &w.deps,
+        &bridge_at(&key, later(3)),
+        report("in-1", 2, 3, "answered"),
+    )
+    .await
+    .unwrap();
+    let said = poll(&w, &key, later(3)).await;
+    assert_eq!(kinds(&said), ["play", "hangup"]);
+    assert_eq!(
+        said.commands[0].payload["text"],
+        "Nobody is free now. We will call you back."
+    );
+    bridge::events(
+        &w.deps,
+        &bridge_at(&key, later(8)),
+        report("in-1", 3, 8, "hangup"),
+    )
+    .await
+    .unwrap();
+    let listed = inbound::inbound_list(&w.deps, owner, inbound::ListInput::default())
+        .await
+        .unwrap();
+    assert_eq!(listed.calls.len(), 1);
+    assert_eq!(listed.calls[0].call.answered, Some(false));
+    assert!(listed.calls[0].call.queue_item.is_some());
+    let waiting = queue::queue_items(
+        &w.deps,
+        owner,
+        serde_json::from_value(json!({ "queue": "missed" })).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(waiting.items.len(), 1);
+
+    // An agent asks for work: it is on duty from then on, and the next call is its own.
+    let agent = w.agent(&["calls.work"]).await;
+    let idle = queue::next(&w.deps, &agent, serde_json::from_value(json!({})).unwrap())
+        .await
+        .unwrap();
+    assert!(idle.call.is_none());
+    let out = bridge::events(&w.deps, &bridge_at(&key, later(20)), ring("in-2", 1, 20))
+        .await
+        .unwrap();
+    assert_eq!((out.accepted, out.unmatched), (1, 0));
+    // (The first call's commands were never acknowledged: they are handed out again.)
+    let mut answer = poll(&w, &key, later(20)).await;
+    answer
+        .commands
+        .retain(|c| c.bridge_call_id.as_deref() == Some("in-2"));
+    assert_eq!(kinds(&answer), ["answer"]);
+    let opening = answer.commands[0].payload["plan"]["opening"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(!opening.is_empty());
+    let mine = queue::next(
+        &w.deps,
+        &agent,
+        serde_json::from_value(json!({ "wait_s": 0 })).unwrap(),
+    )
+    .await
+    .unwrap();
+    let call = mine.call.expect("the call that came in is the agent's");
+    assert_eq!(call["direction"], "inbound");
+    assert_eq!(call["state"], "ringing");
+    let id: CallId = serde_json::from_value(call["id"].clone()).unwrap();
+    bridge::events(
+        &w.deps,
+        &bridge_at(&key, later(21)),
+        report("in-2", 2, 21, "answered"),
+    )
+    .await
+    .unwrap();
+    let played = poll(&w, &key, later(21)).await;
+    let play = played.commands.iter().find(|c| c.kind == "play").unwrap();
+    assert_eq!(play.bridge_call_id.as_deref(), Some("in-2"));
+    assert_eq!(play.payload["clip"], "opening");
+    assert_eq!(play.payload["text"], opening.as_str());
+    // The agent speaks on it as on a call it placed.
+    let mut on_call = agent.clone();
+    on_call.now = later(23);
+    calls::say::say(
+        &w.deps,
+        &on_call,
+        id,
+        serde_json::from_value(json!({ "text": "Size nasıl yardımcı olabilirim?" })).unwrap(),
+    )
+    .await
+    .unwrap();
+    let workers = queue::workers_list(&w.deps, owner).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&workers).unwrap()[0]["state"],
+        "on_call"
+    );
+    bridge::events(
+        &w.deps,
+        &bridge_at(&key, later(40)),
+        report("in-2", 3, 40, "hangup"),
+    )
+    .await
+    .unwrap();
+    // The caller hung up: the agent is free again and the call counts as answered.
+    let workers = queue::workers_list(&w.deps, owner).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&workers).unwrap()[0]["state"],
+        "available"
+    );
+    let listed = inbound::inbound_list(&w.deps, owner, inbound::ListInput::default())
+        .await
+        .unwrap();
+    let last = listed
+        .calls
+        .iter()
+        .find(|c| c.call.call_ref.as_deref() == Some("in-2"))
+        .unwrap();
+    assert_eq!(last.call.answered, Some(true));
+    assert!(last.call.worker.as_deref().unwrap().starts_with("agent:"));
+    let gone = queue::next(&w.deps, &agent, serde_json::from_value(json!({})).unwrap())
+        .await
+        .unwrap();
+    assert!(gone.call.is_none());
+
+    // A number not taken is let go without a word.
+    let blocked = batch(json!([
+        { "bridge_call_id": "in-3", "bridge_seq": 1, "at": at(50), "kind": "inbound",
+          "from_e164": "+905550000000", "to_e164": "908501234567" },
+    ]));
+    let out = bridge::events(&w.deps, &bridge_at(&key, later(50)), blocked)
+        .await
+        .unwrap();
+    assert_eq!((out.accepted, out.unmatched), (0, 1));
+}

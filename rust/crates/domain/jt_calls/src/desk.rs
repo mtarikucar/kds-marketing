@@ -332,6 +332,11 @@ impl Desk {
         {
             return Err(refuse("inbound.missed_queue", "unknown_queue"));
         }
+        if let Some(key) = &self.inbound.scenario
+            && self.scenario(key).is_none()
+        {
+            return Err(refuse("inbound.scenario", "unknown_scenario"));
+        }
         Ok(())
     }
 

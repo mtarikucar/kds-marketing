@@ -5,16 +5,19 @@
 //! workspace's missed-call queue, to be called back like any other item of a queue.
 
 use jt_calls::{
-    Arrival, Decision, Inbound, InboundCall, ItemState, QueueItem, QueueItemId, decide_inbound,
+    Arrival, CallCommandId, CallDirection, CallId, CallMode, CallPlan, CallPurpose, CallSession,
+    CallState, Command, Decision, EndCause, Inbound, InboundCall, ItemState, QueueItem,
+    QueueItemId, Reason, RecordingState, Scenario, TurnClock, WorkerState, decide_inbound,
     local_moment, mask_e164,
 };
+use jt_capability::Capability;
 use jt_inbox::{Channel, IdentityChannel, PersonId, Source, normalise};
-use jt_tenancy::Permission;
+use jt_tenancy::{AgentConnectionId, Permission};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use time::OffsetDateTime;
 
-use super::{desk_invalid, desk_refused, ledger};
+use super::{desk_invalid, desk_refused, ledger, pbx_policy_of};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::TenantRepos;
@@ -150,6 +153,26 @@ pub(crate) async fn route(
     r: &mut dyn TenantRepos,
     input: RouteInput,
 ) -> Result<RouteOut, AppError> {
+    Ok(route_as(deps, ctx, r, input, false).await?.out)
+}
+
+/// What [`route_as`] found besides its answer: the caller's number as Jeeta keeps numbers, and
+/// the person it belongs to (or became).
+struct Routed {
+    out: RouteOut,
+    from: Option<String>,
+    person: Option<PersonId>,
+}
+
+/// [`route`], for a call a PBX asks about or (`agent_line`) one that rings on an agent's own
+/// line, where a step that reaches no agent reaches nobody.
+async fn route_as(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    input: RouteInput,
+    agent_line: bool,
+) -> Result<Routed, AppError> {
     let key = short(input.key, 1, "key")?;
     let call_ref = short(input.call_ref, 120, "call_ref")?;
     if input.at.is_some() && !input.dry_run {
@@ -158,12 +181,16 @@ pub(crate) async fn route(
     let policy = r.calls().policy().await?;
     let rules = &policy.desk.inbound;
     if !rules.active {
-        return Ok(RouteOut {
-            active: false,
-            decision: None,
-            code: None,
-            caller: None,
-            queue_item: None,
+        return Ok(Routed {
+            out: RouteOut {
+                active: false,
+                decision: None,
+                code: None,
+                caller: None,
+                queue_item: None,
+            },
+            from: None,
+            person: None,
         });
     }
     // A number that does not read as one (withheld, a short code) is still a call to route.
@@ -185,6 +212,7 @@ pub(crate) async fn route(
             key: key.as_deref(),
             known: person.is_some(),
             local: moment,
+            agent_line,
         },
         &workers,
     );
@@ -199,7 +227,11 @@ pub(crate) async fn route(
         queue_item: None,
     };
     if input.dry_run {
-        return Ok(out);
+        return Ok(Routed {
+            out,
+            from,
+            person: person.map(|p| p.id),
+        });
     }
     let earlier = match &call_ref {
         Some(reference) => r.calls().inbound_by_ref(reference).await?,
@@ -207,7 +239,9 @@ pub(crate) async fn route(
     };
     let mut person_id = person.as_ref().map(|p| p.id);
     let mut queue_item = earlier.as_ref().and_then(|e| e.queue_item);
-    if decision.missed()
+    let missed = decision.missed()
+        || (agent_line && decision.reason != Reason::Blocked && decision.worker.is_none());
+    if missed
         && queue_item.is_none()
         && let Some(queue) = rules
             .missed_queue
@@ -269,7 +303,229 @@ pub(crate) async fn route(
     .await?;
     r.calls().inbound_put(record).await?;
     out.queue_item = queue_item;
-    Ok(out)
+    Ok(Routed {
+        out,
+        from,
+        person: person_id,
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// A call that rings on an agent's own line
+// ---------------------------------------------------------------------------------------------
+
+/// The worker key of an agent, as its connection.
+fn connection_of(worker: &str) -> Option<AgentConnectionId> {
+    worker
+        .strip_prefix("agent:")
+        .and_then(|id| id.parse().ok())
+        .map(AgentConnectionId)
+}
+
+/// A call rings on voice bridge `bridge`, which knows it as `bridge_call_id`: the rules decide
+/// ([`route_as`], recorded like any call that comes in). An available agent takes it: the bridge
+/// is told to answer with the workspace's inbound greeting, its transcript notice and the inbound
+/// scenario's opening, and the agent finds the call with `calls.next`. With no agent, the caller
+/// hears the step's sentence and the line closes. `None` (the bridge then lets the call go
+/// unanswered) while the rules are off, for a number not taken, and when there is neither an
+/// agent nor a sentence.
+pub(crate) async fn rang(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    bridge: &Capability,
+    bridge_call_id: &str,
+    from: &str,
+) -> Result<Option<CallSession>, AppError> {
+    let input = RouteInput {
+        from: from.to_owned(),
+        key: None,
+        call_ref: Some(bridge_call_id.to_owned()),
+        dry_run: false,
+        at: None,
+    };
+    let routed = route_as(deps, ctx, r, input, true).await?;
+    let Some(decision) = routed.out.decision else {
+        return Ok(None);
+    };
+    if decision.reason == Reason::Blocked {
+        return Ok(None);
+    }
+    let policy = super::policy_of(r).await?;
+    let scenario = policy
+        .desk
+        .inbound
+        .scenario
+        .as_deref()
+        .and_then(|key| policy.desk.scenario(key))
+        .filter(|s| s.active);
+    let closing = policy
+        .closing
+        .clone()
+        .filter(|c| !c.trim().is_empty())
+        .unwrap_or_else(|| jt_calls::CLOSING.to_owned());
+    let language = scenario
+        .map(|s| s.language.clone())
+        .or_else(|| policy.languages.first().cloned())
+        .unwrap_or_else(|| "tr".to_owned());
+    let agent = decision.worker.as_deref().and_then(connection_of);
+    let opening = policy.inbound_opening(scenario.map(|s| s.opening.as_str()));
+    let plan = match agent {
+        Some(_) if !opening.is_empty() => {
+            let mut plan = match scenario {
+                Some(s) => super::plan_from(s, &policy),
+                None => CallPlan {
+                    opening: String::new(),
+                    goal: String::new(),
+                    holding: policy.holding_default.clone(),
+                    fallback: vec![],
+                    closing: String::new(),
+                    max_duration_s: policy.max_duration_s,
+                    language,
+                    disclose_assistant: true,
+                    hotwords: vec![],
+                },
+            };
+            plan.opening = opening;
+            if plan.closing.trim().is_empty() {
+                plan.closing = closing;
+            }
+            plan.max_duration_s = policy.max_duration(Some(plan.max_duration_s));
+            plan
+        }
+        _ if decision.say.trim().is_empty() => return Ok(None),
+        // Nobody takes it: the step's sentence is all the caller hears.
+        _ => CallPlan {
+            opening: String::new(),
+            goal: String::new(),
+            holding: policy.holding_default.clone(),
+            fallback: vec![],
+            closing: decision.say.trim().to_owned(),
+            max_duration_s: policy.max_duration(None),
+            language,
+            disclose_assistant: false,
+            hotwords: vec![],
+        },
+    };
+    let taken = !plan.opening.is_empty();
+    let business = r.workspace().get().await?.name;
+    let script = super::dial_script(&policy, &plan.hotwords, &business);
+    let recording = if taken && pbx_policy_of(bridge).recording_allowed && policy.may_record() {
+        RecordingState::Pending
+    } else {
+        RecordingState::Off
+    };
+    let id = CallId(deps.ids.uuid());
+    let session = CallSession {
+        id,
+        workspace_id: ctx.workspace_id,
+        capability_id: bridge.id,
+        direction: CallDirection::Inbound,
+        purpose: CallPurpose::Service,
+        person_id: routed.person,
+        journey_id: None,
+        mode: CallMode::Agent,
+        state: CallState::Ringing,
+        plan: Some(plan.clone()),
+        counterpart_e164: routed.from.unwrap_or_default(),
+        bridge_call_id: Some(bridge_call_id.to_owned()),
+        pbx_unique_id: None,
+        crm_id: None,
+        agent_connection_id: agent.filter(|_| taken),
+        placed_by: ctx.actor.clone(),
+        started_at: ctx.now,
+        answered_at: None,
+        ended_at: None,
+        end_cause: None,
+        outcome: None,
+        summary: None,
+        duration_s: None,
+        cost_minor: None,
+        recording,
+        metrics: Default::default(),
+        clock: TurnClock::default(),
+        phrases: script.phrases.clone(),
+        scenario: scenario.filter(|_| taken).map(Scenario::reference),
+        result: None,
+        topic: None,
+        fields: Default::default(),
+        queue_item: None,
+    };
+    r.calls().insert(session.clone(), ctx.now).await?;
+    r.calls()
+        .enqueue_commands(
+            id,
+            vec![(
+                CallCommandId(deps.ids.uuid()),
+                Command::Answer { plan, script },
+            )],
+            ctx.now,
+        )
+        .await?;
+    if taken
+        && let Some(key) = decision.worker.as_deref()
+        && let Some(mut worker) = r.calls().worker(key).await?
+    {
+        worker.set_state(WorkerState::OnCall, ctx.now);
+        r.calls().worker_put(worker, ctx.now).await?;
+    }
+    ledger(
+        r,
+        ctx,
+        "calls.inbound_taken",
+        id,
+        json!({
+            "call_id": id,
+            "by": if taken { "agent" } else { "announcement" },
+            "capability_id": bridge.id,
+        }),
+    )
+    .await?;
+    Ok(Some(session))
+}
+
+/// An agent's call that came in has ended: its agent is free again, its record keeps whether the
+/// agent held it, and a caller the agent never served is put on the missed-call queue.
+pub(crate) async fn agent_call_ended(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    session: &CallSession,
+) -> Result<(), AppError> {
+    if let Some(connection) = session.agent_connection_id {
+        let key = format!("agent:{}", connection.0);
+        if let Some(mut worker) = r.calls().worker(&key).await?
+            && worker.state == WorkerState::OnCall
+        {
+            worker.set_state(WorkerState::Available, ctx.now);
+            r.calls().worker_put(worker, ctx.now).await?;
+        }
+    }
+    let Some(call_ref) = session.bridge_call_id.as_deref() else {
+        return Ok(());
+    };
+    let served = session.agent_connection_id.is_some()
+        && session.answered_at.is_some()
+        && !matches!(
+            session.end_cause,
+            Some(
+                EndCause::AgentTimeout
+                    | EndCause::BridgeOffline
+                    | EndCause::Failed(_)
+                    | EndCause::NoAnswer
+                    | EndCause::Announced
+            )
+        );
+    match session.person_id {
+        Some(person) => ended(deps, ctx, r, person, call_ref, served).await,
+        None => {
+            if let Some(mut call) = r.calls().inbound_by_ref(call_ref).await? {
+                call.answered = Some(served);
+                r.calls().inbound_put(call).await?;
+            }
+            Ok(())
+        }
+    }
 }
 
 /// The person a caller Jeeta did not know becomes, so they can be called back. `None` when the

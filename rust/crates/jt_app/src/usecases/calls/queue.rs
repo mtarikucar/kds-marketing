@@ -5,9 +5,9 @@
 //! (`calls.end`), which settles the item by the queue's retry rule.
 
 use jt_calls::{
-    CallId, CallOutcome, CallSession, ItemState, MAX_ADD, Queue, QueueItem, QueueItemId,
-    REFUSED_RETRY_MINUTES, RefusalReason, Scenario, Worker, WorkerKind, WorkerState, check_skills,
-    item_note, mask_e164,
+    CallDirection, CallId, CallOutcome, CallSession, ItemState, MAX_ADD, Queue, QueueItem,
+    QueueItemId, REFUSED_RETRY_MINUTES, RefusalReason, Scenario, Worker, WorkerKind, WorkerState,
+    check_skills, item_note, mask_e164,
 };
 use jt_inbox::{IdentityChannel, PersonId};
 use jt_ledger::Actor;
@@ -21,6 +21,7 @@ use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::TenantRepos;
 use crate::ports::calls::{CallFilter, MAX_CALL_PAGE, QueueCount};
+use crate::usecases::bridges::kernel::FALLBACK_TICK;
 use crate::usecases::{Deps, invalid};
 
 /// A queue rule's refusal: `CONFLICT` with `details.reason`.
@@ -263,12 +264,20 @@ pub async fn queue_items(deps: &Deps, ctx: &Ctx, query: ItemsQuery) -> Result<It
 pub struct NextInput {
     #[serde(default)]
     pub queue: Option<String>,
+    /// How long to wait for a call or an item when there is none, in seconds (at most 25; 0 or
+    /// left out answers at once).
+    #[serde(default)]
+    pub wait_s: Option<u32>,
 }
 
 /// The next item with what its call needs: the queue, its scenario, who the person is and how the
 /// last calls to them went. `item` is `null` when nothing is due.
 #[derive(Clone, Debug, Serialize)]
 pub struct NextOut {
+    /// A call that came in and is the caller's to hold right now (an agent on duty): it is
+    /// handed before any item, until it ends.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub call: Option<Value>,
     pub item: Option<QueueItem>,
     pub queue: Option<Queue>,
     pub scenario: Option<Scenario>,
@@ -283,14 +292,67 @@ pub struct NextOut {
 /// (`taken_until`); placing its call (`calls.place` with `queue_item`) keeps it until the call's
 /// outcome settles it, and an item left untouched returns to the queue. A worker on a break or
 /// offline is handed nothing (`CONFLICT`, `worker_not_available`); a queue the worker's skills do
-/// not fit is `CONFLICT` `skill_missing`. Nothing is dialled here. Needs `calls.work`.
+/// not fit is `CONFLICT` `skill_missing`. Nothing is dialled here. An agent on duty is first
+/// handed the live call that came in for it (`call`; it then listens and speaks on it as on a
+/// call it placed), and with `wait_s` the answer waits that long for a call or an item. Needs
+/// `calls.work`.
 pub async fn next(deps: &Deps, ctx: &Ctx, input: NextInput) -> Result<NextOut, AppError> {
     ctx.require(Permission::CallsWork)?;
+    let wait =
+        std::time::Duration::from_secs(u64::from(input.wait_s.unwrap_or(0).min(super::MAX_WAIT_S)));
+    let started = tokio::time::Instant::now();
+    loop {
+        // Watching before reading: a call that rings after the read still wakes the wait.
+        let watch = deps
+            .bridge_signals
+            .watch(super::signal_key(ctx.workspace_id));
+        let out = next_now(deps, ctx, &input).await?;
+        let waited = started.elapsed();
+        if out.call.is_some() || out.item.is_some() || waited >= wait {
+            return Ok(out);
+        }
+        let _ = tokio::time::timeout(FALLBACK_TICK.min(wait - waited), watch).await;
+    }
+}
+
+/// The live call that came in for the caller's agent connection, as `calls.get` shows a call.
+async fn ringing_for(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Option<Value>, AppError> {
+    let Some(connection) = ctx.agent_connection_id else {
+        return Ok(None);
+    };
+    Ok(r.calls()
+        .live()
+        .await?
+        .into_iter()
+        .filter(|s| {
+            s.direction == CallDirection::Inbound && s.agent_connection_id == Some(connection)
+        })
+        .min_by_key(|s| s.started_at)
+        .map(|s| super::view(&s, super::reveals(ctx))))
+}
+
+/// [`next`], answered at once.
+async fn next_now(deps: &Deps, ctx: &Ctx, input: &NextInput) -> Result<NextOut, AppError> {
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    if let Some(call) = ringing_for(r.as_mut(), ctx).await? {
+        return Ok(NextOut {
+            call: Some(call),
+            item: None,
+            queue: None,
+            scenario: None,
+            person: None,
+            history: vec![],
+        });
+    }
     let desk = r.calls().policy().await?.desk;
     let worker = own_worker(r.as_mut(), ctx).await?;
     if matches!(worker.state, WorkerState::Break | WorkerState::Offline) {
         return Err(conflict("worker_not_available"));
+    }
+    // Asking for work is being on duty: the worker is kept from its first ask, so a call that
+    // comes in finds it.
+    if r.calls().worker(&worker.key).await?.is_none() {
+        r.calls().worker_put(worker.clone(), ctx.now).await?;
     }
     let queues: Vec<&Queue> = match &input.queue {
         Some(key) => {
@@ -313,6 +375,7 @@ pub async fn next(deps: &Deps, ctx: &Ctx, input: NextInput) -> Result<NextOut, A
     };
     let keys: Vec<String> = queues.iter().map(|q| q.key.clone()).collect();
     let nothing = NextOut {
+        call: None,
         item: None,
         queue: None,
         scenario: None,
@@ -320,6 +383,7 @@ pub async fn next(deps: &Deps, ctx: &Ctx, input: NextInput) -> Result<NextOut, A
         history: vec![],
     };
     if keys.is_empty() {
+        r.commit().await?;
         return Ok(nothing);
     }
     // A person gone since they were queued closes the item and the next one is looked at.
@@ -371,6 +435,7 @@ pub async fn next(deps: &Deps, ctx: &Ctx, input: NextInput) -> Result<NextOut, A
             .cloned();
         r.commit().await?;
         return Ok(NextOut {
+            call: None,
             item: Some(item),
             queue,
             scenario,

@@ -9,6 +9,7 @@
 //! | `VOICE_EXTENSION` | `102` |
 //! | `ARI_URL`, `ARI_USER` | `http://127.0.0.1:8188`, `jeeta-voice` |
 //! | `ARI_PASSWORD` | none: always required |
+//! | `ARI_WS_URL` | `ARI_URL` as `ws://`: where ARI's WebSockets (events, media) are, when apart |
 //! | `LISTEN_SOCKET` | `unix:/run/jeeta-voice/listen/listen.sock` |
 //! | `SPEAK_SOCKET` | `unix:/run/jeeta-voice/speak/speak.sock` |
 //! | `VOICE_CACHE_DIR` | `/var/lib/jeeta-voice/cache` |
@@ -50,6 +51,8 @@ pub struct Config {
     pub bridge_key: String,
     pub extension: String,
     pub ari_url: String,
+    /// Where ARI's WebSockets are, when not at `ari_url`.
+    pub ari_ws_url: Option<String>,
     pub ari_user: String,
     pub ari_password: String,
     pub listen: Endpoint,
@@ -180,6 +183,7 @@ impl Config {
             bridge_key,
             extension: get("VOICE_EXTENSION").unwrap_or_else(|| "102".into()),
             ari_url: get("ARI_URL").unwrap_or_else(|| "http://127.0.0.1:8188".into()),
+            ari_ws_url: get("ARI_WS_URL"),
             ari_user: get("ARI_USER").unwrap_or_else(|| "jeeta-voice".into()),
             ari_password: required("ARI_PASSWORD")?,
             listen: endpoint("LISTEN_SOCKET", "unix:/run/jeeta-voice/listen/listen.sock")?,

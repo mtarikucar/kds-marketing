@@ -2200,6 +2200,9 @@ pub(crate) async fn settle(
         .await?;
     }
     charge(deps, ctx, r, session).await?;
+    if session.direction == CallDirection::Inbound {
+        inbound::agent_call_ended(deps, ctx, r, session).await?;
+    }
     ledger(
         r,
         ctx,

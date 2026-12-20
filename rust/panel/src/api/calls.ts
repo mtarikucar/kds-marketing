@@ -247,6 +247,8 @@ export interface Inbound {
   known: InboundStep | null;
   overflow: InboundStep;
   missed_queue: string | null;
+  /** The scenario an agent on duty answers with on its own line. */
+  scenario?: string | null;
 }
 
 export const INBOUND_REASONS = ['blocked', 'holiday', 'closed', 'known', 'menu', 'otherwise', 'overflow'] as const;

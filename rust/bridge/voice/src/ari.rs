@@ -37,10 +37,16 @@ pub enum AriEvent {
     Ringing {
         channel: String,
     },
-    /// The channel entered the application: an outbound call was answered, or an inbound one rang.
+    /// The channel of a dialled call entered the application: the call was answered.
     Answered {
         channel: String,
-        inbound: bool,
+    },
+    /// A call that came in rings in the application: who calls and the number called, as the PBX
+    /// tells them (`from` is never logged).
+    Arrived {
+        channel: String,
+        from: String,
+        to: String,
     },
     /// A key the caller pressed (`digit` is never logged).
     Dtmf {
@@ -63,13 +69,17 @@ pub fn parse_event(text: &str) -> AriEvent {
     let channel = v["channel"]["id"].as_str().unwrap_or_default().to_owned();
     match v["type"].as_str() {
         Some("StasisStart") => match v["args"].get(0).and_then(Value::as_str) {
-            Some("out") => AriEvent::Answered {
+            Some("out") => AriEvent::Answered { channel },
+            Some("in") => AriEvent::Arrived {
                 channel,
-                inbound: false,
-            },
-            Some("in") => AriEvent::Answered {
-                channel,
-                inbound: true,
+                from: v["channel"]["caller"]["number"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                to: v["channel"]["dialplan"]["exten"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
             },
             _ => AriEvent::Other,
         },
@@ -248,6 +258,13 @@ impl Ari {
             )
             .await,
         )
+    }
+
+    /// Answers a channel that rings in the application.
+    pub async fn answer(&self, channel: &str) -> Result<(), AriError> {
+        self.call(Method::POST, &format!("/channels/{channel}/answer"), &[])
+            .await
+            .map(drop)
     }
 
     /// Refuses a ringing channel as busy.

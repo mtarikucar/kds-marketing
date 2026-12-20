@@ -34,7 +34,8 @@ use tracing::{info, warn};
 
 use crate::ari::{self, Ari, AriEvent};
 use crate::call::{
-    CLOSE_GRACE, CallDeps, CallSetup, LineWaits, Report, ToCall, run_call_capped, task_cap,
+    CLOSE_GRACE, CallDeps, CallSetup, LineWaits, Report, Ringing, ToCall, run_call_capped,
+    run_ringing, task_cap,
 };
 use crate::config::Config;
 use crate::jeeta::JeetaClient;
@@ -185,7 +186,10 @@ pub async fn run(config: Config, mut stop: watch::Receiver<bool>) -> Result<(), 
         }
     };
     let ari = match Ari::new(&config.ari_url, &config.ari_user, &config.ari_password) {
-        Ok(a) => Arc::new(a),
+        Ok(a) => Arc::new(match &config.ari_ws_url {
+            Some(ws) => a.with_ws_base(ws),
+            None => a,
+        }),
         Err(e) => {
             warn!(error = %e, "the ARI client could not be built");
             return Err(RunError::Ari);
@@ -209,29 +213,45 @@ pub async fn run(config: Config, mut stop: watch::Receiver<bool>) -> Result<(), 
         waits: LineWaits::default(),
     });
     let beat = tokio::spawn(heartbeat(jeeta.clone(), register_input(&config)));
-    let events = tokio::spawn(forward_ari(ari.clone(), calls.clone()));
+    let (arrivals_tx, mut arrivals) = mpsc::unbounded_channel::<Ringing>();
+    let events = tokio::spawn(forward_ari(
+        ari.clone(),
+        calls.clone(),
+        arrivals_tx,
+        config.extension.clone(),
+    ));
     let mut seen = Seen::open(config.dial_log.clone());
     let mut tasks = JoinSet::new();
     info!("the line is up");
+    let query = CommandsQuery {
+        wait_s: Some(POLL_WAIT_S),
+        extension: Some(config.extension.clone()),
+    };
+    // One poll at a time, kept across a call that comes in: a poll dropped half-way would leave
+    // the commands it was handed unacknowledged for ten seconds.
+    let poll = jeeta.commands(&query);
+    tokio::pin!(poll);
     loop {
         // The calls' tasks that ended are reaped as the line goes.
         while tasks.try_join_next().is_some() {}
-        let query = CommandsQuery {
-            wait_s: Some(POLL_WAIT_S),
-            extension: Some(config.extension.clone()),
-        };
         tokio::select! {
             _ = stop.changed() => break,
-            out = jeeta.commands(&query) => match out {
-                Ok(out) => {
-                    for c in out.commands {
-                        dispatch(c, &deps, &calls, &reports_tx, &mut seen, &mut tasks);
+            Some(ringing) = arrivals.recv() => {
+                take_call(ringing, &deps, &calls, &reports_tx, &mut tasks);
+            }
+            out = &mut poll => {
+                match out {
+                    Ok(out) => {
+                        for c in out.commands {
+                            dispatch(c, &deps, &calls, &reports_tx, &mut seen, &mut tasks);
+                        }
+                    }
+                    Err(e) => {
+                        warn!(error = %e, "the command poll failed");
+                        tokio::time::sleep(Duration::from_secs(1)).await;
                     }
                 }
-                Err(e) => {
-                    warn!(error = %e, "the command poll failed");
-                    tokio::time::sleep(Duration::from_secs(1)).await;
-                }
+                poll.set(jeeta.commands(&query));
             },
         }
     }
@@ -420,21 +440,7 @@ fn start_call(
     if let Ok(mut m) = calls.lock() {
         m.insert(call.to_owned(), CallEntry { tx, closing: false });
     }
-    let setup = CallSetup {
-        bridge_call_id: call.to_owned(),
-        dial,
-        // The core closes a call at its plan's longest duration; the bridge closes it a minute
-        // after that only if the core did not (lost, or the session stuck; B6 review).
-        max_duration: Duration::from_secs(
-            u64::from(plan.max_duration_s) + u64::from(jt_calls::CLOSING_GRACE_S),
-        ),
-        // A plan from before C1 may bring no closing: the approved default then.
-        closing: Some(plan.closing.clone())
-            .filter(|c| !c.trim().is_empty())
-            .unwrap_or_else(|| jt_calls::CLOSING.to_owned()),
-        script,
-        plan_lines: plan.playable().map(str::to_owned).collect(),
-    };
+    let setup = CallSetup::of(call, dial, false, &plan, script);
     let (deps, calls, reports, call) = (
         deps.clone(),
         calls.clone(),
@@ -444,6 +450,41 @@ fn start_call(
     let cap = task_cap(deps.waits, setup.max_duration);
     tasks.spawn(async move {
         run_call_capped(deps, setup, rx, reports, cap).await;
+        if let Ok(mut m) = calls.lock() {
+            m.remove(&call);
+        }
+    });
+}
+
+/// Starts the task of a call that came in (in `tasks`), or refuses it as busy: one call at a
+/// time, as a dial.
+fn take_call(
+    ringing: Ringing,
+    deps: &Arc<CallDeps>,
+    calls: &Registry,
+    reports: &mpsc::UnboundedSender<Report>,
+    tasks: &mut JoinSet<()>,
+) {
+    let call = ringing.channel.clone();
+    if calls
+        .lock()
+        .map(|m| m.values().any(|e| !e.closing))
+        .unwrap_or(true)
+    {
+        info!(call, "a call came in while the line is busy; refused");
+        let ari = deps.ari.clone();
+        tasks.spawn(async move {
+            let _ = ari.refuse(&call).await;
+        });
+        return;
+    }
+    let (tx, rx) = mpsc::channel(64);
+    if let Ok(mut m) = calls.lock() {
+        m.insert(call.clone(), CallEntry { tx, closing: false });
+    }
+    let (deps, calls, reports) = (deps.clone(), calls.clone(), reports.clone());
+    tasks.spawn(async move {
+        run_ringing(deps, ringing, rx, reports).await;
         if let Ok(mut m) = calls.lock() {
             m.remove(&call);
         }
@@ -552,9 +593,14 @@ async fn post_reports(
     }
 }
 
-/// Forwards Asterisk's events to the calls they concern, reconnecting every 2 s; an inbound call
-/// is refused (duty mode is V2).
-async fn forward_ari(ari: Arc<Ari>, calls: Registry) {
+/// Forwards Asterisk's events to the calls they concern, reconnecting every 2 s; a call that
+/// comes in is handed to the line (`arrivals`), which takes it or refuses it.
+async fn forward_ari(
+    ari: Arc<Ari>,
+    calls: Registry,
+    arrivals: mpsc::UnboundedSender<Ringing>,
+    extension: String,
+) {
     loop {
         match ari.events().await {
             Ok(mut events) => {
@@ -562,18 +608,25 @@ async fn forward_ari(ari: Arc<Ari>, calls: Registry) {
                 while let Some(Ok(message)) = events.next().await {
                     let Message::Text(t) = message else { continue };
                     let event = ari::parse_event(&t);
-                    let channel = match &event {
-                        AriEvent::Ringing { channel }
-                        | AriEvent::Answered { channel, .. }
-                        | AriEvent::Dtmf { channel, .. }
-                        | AriEvent::Gone { channel, .. } => channel.clone(),
+                    let channel = match event {
+                        AriEvent::Arrived { channel, from, to } => {
+                            let ringing = Ringing {
+                                channel: channel.clone(),
+                                from,
+                                to,
+                                extension: extension.clone(),
+                            };
+                            if arrivals.send(ringing).is_err() {
+                                let _ = ari.refuse(&channel).await;
+                            }
+                            continue;
+                        }
+                        AriEvent::Ringing { ref channel }
+                        | AriEvent::Answered { ref channel }
+                        | AriEvent::Dtmf { ref channel, .. }
+                        | AriEvent::Gone { ref channel, .. } => channel.clone(),
                         AriEvent::Other => continue,
                     };
-                    if let AriEvent::Answered { inbound: true, .. } = event {
-                        info!("an inbound call reached the bridge; refused until duty mode exists");
-                        let _ = ari.refuse(&channel).await;
-                        continue;
-                    }
                     let tx = calls
                         .lock()
                         .ok()

@@ -561,3 +561,34 @@ fn close_keeps_a_scripted_cause() {
 fn _session(s: CallSession) -> CallSession {
     s
 }
+
+#[test]
+fn a_call_taken_only_to_say_a_sentence_hears_it_and_is_closed() {
+    let p = policy();
+    let mut s = agent_session();
+    s.direction = jt_calls::CallDirection::Inbound;
+    s.state = CallState::Ringing;
+    s.recording = RecordingState::Off;
+    let mut only = plan();
+    only.opening = String::new();
+    only.closing = "We are closed. We will call you back.".into();
+    s.plan = Some(only);
+    let step = reduce(&mut s, &BridgeEvent::Answered, at(1), &p);
+    assert_eq!(s.state, CallState::Ending);
+    assert_eq!(s.end_cause, Some(EndCause::Announced));
+    assert!(matches!(
+        &step.commands[..],
+        [Command::Play { clip: PlayKind::Closing, text, .. }, Command::Hangup]
+            if text == "We are closed. We will call you back."
+    ));
+    reduce(
+        &mut s,
+        &BridgeEvent::Hangup {
+            cause: "normal".into(),
+        },
+        at(6),
+        &p,
+    );
+    assert_eq!(s.state, CallState::Ended);
+    assert_eq!(s.end_cause, Some(EndCause::Announced));
+}
