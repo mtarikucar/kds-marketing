@@ -6,9 +6,12 @@
 
 use jt_app::ctx::Ctx;
 use jt_app::ports::calls::CallId;
-use jt_app::ports::calls::Scenario;
+use jt_app::ports::calls::{Queue, QueueItemId, Scenario};
 use jt_app::usecases::Deps;
 use jt_app::usecases::calls::listen::{self, ListenQuery};
+use jt_app::usecases::calls::queue::{
+    self as queues, AddInput, ItemsQuery, NextInput, ReleaseInput, WorkerInput,
+};
 use jt_app::usecases::calls::say::{self, SayInput, TransferInput};
 use jt_app::usecases::calls::{self, EndInput, ListQuery, OutcomesInput, PlaceInput, PolicyInput};
 use jt_tenancy::Permission;
@@ -103,6 +106,92 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::CallsManage],
             schema: scenario_schema,
             run: scenario_set,
+        },
+        ToolDef {
+            use_case: "calls.queue_set",
+            description: "Write one call queue by its key: a list of people to call for one \
+                          purpose (service, commercial or callback). name; optional scenario \
+                          (the key of the scenario its calls follow), skill (only a worker \
+                          holding it is handed its items), priority (0 to 9, the higher queue \
+                          is served first), max_attempts (1 to 20, 3: unanswered calls before \
+                          an item closes), retry_minutes (240: when an unanswered item is due \
+                          again) and active (false pauses it). Jeeta keeps the list and its \
+                          rules and never dials. VALIDATION names details.field and \
+                          details.reason. Returns the queue. [risk: WRITE]",
+            permissions: &[Permission::CallsManage],
+            schema: queue_schema,
+            run: queue_set,
+        },
+        ToolDef {
+            use_case: "calls.queue_add",
+            description: "Put people on a call queue: queue (its key), person_ids (1 to 200), \
+                          optional due_at (RFC 3339: a callback's time; now when left out) and \
+                          note (shown to whoever takes the item). A person who is unknown, \
+                          erased, merged or already open on the queue is skipped and named \
+                          with the reason. Whether a person may be called at all is decided \
+                          when the call is placed. Returns {added, skipped}. [risk: WRITE]",
+            permissions: &[Permission::CallsWork],
+            schema: schema_for::<AddArgs>,
+            run: queue_add,
+        },
+        ToolDef {
+            use_case: "calls.queue_items",
+            description: "Read the call queues: per queue how many items are due now, waiting \
+                          for later, taken, done and dropped, and the items themselves (of one \
+                          queue or state when named; limit 1 to 200, 50), the soonest due \
+                          first. Returns {counts, items}. [risk: READ]",
+            permissions: &[Permission::CallsWork],
+            schema: schema_for::<ItemsArgs>,
+            run: queue_items,
+        },
+        ToolDef {
+            use_case: "calls.next",
+            description: "Take the next due item of the live queues your skills fit (of queue \
+                          alone when named): the highest priority first, then the soonest due. \
+                          Returns {item, queue, scenario, person (the number masked), history \
+                          (the person's last calls)}; item is null when nothing is due. The \
+                          item is yours for 15 minutes: place its call with jeeta_calls_place \
+                          and queue_item (the item's id; the call takes the item's person and \
+                          its queue's scenario), then record how it went with jeeta_calls_end, \
+                          which settles the item by the queue's retry rule; or give it back \
+                          with jeeta_calls_item_release. Nothing is dialled here. CONFLICT \
+                          with details.reason worker_not_available (you are on a break or \
+                          offline), queue_paused or skill_missing. [risk: WRITE]",
+            permissions: &[Permission::CallsWork],
+            schema: schema_for::<NextArgs>,
+            run: next,
+        },
+        ToolDef {
+            use_case: "calls.item_release",
+            description: "Put a queue item back or close it without a call: item_id, action \
+                          requeue (due at due_at, now when left out), drop (no call is owed) \
+                          or done (dealt with), and an optional reason. For the worker holding \
+                          the item; an item another worker holds needs calls.manage. A closed \
+                          item is CONFLICT item_closed. Returns the item. [risk: WRITE]",
+            permissions: &[Permission::CallsWork],
+            schema: schema_for::<ReleaseArgs>,
+            run: item_release,
+        },
+        ToolDef {
+            use_case: "calls.worker_set",
+            description: "Set a call worker's state (available, break or offline; on_call is \
+                          set by the calls), PBX extension or skills. Your own record when \
+                          worker is left out; skills and another worker's record (worker: its \
+                          key, user:<id> or agent:<connection id>) need calls.manage, since \
+                          skills decide which queues a worker is handed. A worker on a break \
+                          or offline is handed no item. Returns the worker. [risk: WRITE]",
+            permissions: &[Permission::CallsWork],
+            schema: schema_for::<WorkerArgs>,
+            run: worker_set,
+        },
+        ToolDef {
+            use_case: "calls.workers_list",
+            description: "List the workspace's call workers, people and agents: key, kind, \
+                          state and since when, skills and extension. Returns {workers}. \
+                          [risk: READ]",
+            permissions: &[Permission::CallsWork],
+            schema: schema_for::<NoArgs>,
+            run: workers_list,
         },
         ToolDef {
             use_case: "calls.place",
@@ -263,6 +352,109 @@ struct CallArgs {
     call_id: Uuid,
 }
 
+fn queue_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "key": key_schema(),
+            "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+            "purpose": { "type": "string", "enum": ["service", "commercial", "callback"] },
+            "scenario": { "type": ["string", "null"], "pattern": "^[a-z][a-z0-9_]{0,39}$" },
+            "skill": { "type": ["string", "null"], "minLength": 1, "maxLength": 40 },
+            "priority": { "type": "integer", "minimum": 0, "maximum": 9 },
+            "max_attempts": { "type": "integer", "minimum": 1, "maximum": 20 },
+            "retry_minutes": { "type": "integer", "minimum": 1, "maximum": 43200 },
+            "active": { "type": "boolean" },
+        },
+        "required": ["key", "name", "purpose"],
+        "additionalProperties": false,
+    })
+}
+
+/// The schema of `jeeta_calls_queue_add`; read as [`AddInput`].
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct AddArgs {
+    /// The queue's key.
+    queue: String,
+    /// The people to put on it.
+    #[schemars(length(min = 1, max = 200))]
+    person_ids: Vec<Uuid>,
+    /// RFC 3339: when the items are due; now when left out.
+    due_at: Option<String>,
+    /// A note for whoever takes the item (at most 300 characters).
+    note: Option<String>,
+}
+
+/// The schema of `jeeta_calls_queue_items`; read as [`ItemsQuery`].
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct ItemsArgs {
+    /// Only this queue's items.
+    queue: Option<String>,
+    /// waiting, taken, done or dropped.
+    #[schemars(schema_with = "item_state_schema")]
+    state: Option<String>,
+    /// 1 to 200.
+    #[schemars(range(min = 1, max = 200))]
+    limit: Option<u32>,
+}
+
+fn item_state_schema(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({ "type": "string", "enum": ["waiting", "taken", "done", "dropped"] })
+}
+
+/// The schema of `jeeta_calls_next`; read as [`NextInput`].
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct NextArgs {
+    /// Only this queue; every queue your skills fit when left out.
+    queue: Option<String>,
+}
+
+/// The schema of `jeeta_calls_item_release`; the rest is read as [`ReleaseInput`].
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct ReleaseArgs {
+    /// The item's id, from jeeta_calls_next or jeeta_calls_queue_items.
+    item_id: Uuid,
+    #[schemars(schema_with = "release_action_schema")]
+    action: String,
+    /// RFC 3339: when a requeued item is due; now when left out.
+    due_at: Option<String>,
+    /// Why (at most 300 characters).
+    reason: Option<String>,
+}
+
+fn release_action_schema(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({ "type": "string", "enum": ["requeue", "drop", "done"] })
+}
+
+/// The schema of `jeeta_calls_worker_set`; read as [`WorkerInput`].
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct WorkerArgs {
+    /// The worker's key; your own record when left out.
+    worker: Option<String>,
+    #[schemars(schema_with = "worker_state_schema")]
+    state: Option<String>,
+    /// At most 20 skills of 1 to 40 characters.
+    #[schemars(length(max = 20))]
+    skills: Option<Vec<String>>,
+    /// The PBX extension: 1 to 16 digits.
+    #[schemars(pattern(r"^[0-9]{1,16}$"))]
+    extension: Option<String>,
+}
+
+fn worker_state_schema(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({ "type": "string", "enum": ["available", "break", "offline"] })
+}
+
 /// The schema of `jeeta_calls_list`; read as [`ListQuery`].
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -362,6 +554,7 @@ fn place_schema() -> Schema {
             "rep_extension": { "type": "string", "pattern": "^[0-9]{1,16}$" },
             "capability_id": { "type": "string", "format": "uuid", "description": "The netgsm_pbx (mode human) or voice_bridge (mode agent) capability; the only live one when left out." },
             "scenario": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$", "description": "The key of the workspace's scenario the call follows." },
+            "queue_item": { "type": "string", "format": "uuid", "description": "The queue item this call is for, from jeeta_calls_next: the call takes the item's person (leave person_id and phone out) and its queue's scenario." },
             "plan": {
                 "type": "object",
                 "description": "Mode agent only: the call's script, every sentence played as written.",
@@ -557,6 +750,60 @@ fn scenario_set<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> 
     Box::pin(async move {
         let input: Scenario = args(raw)?;
         to_json(&calls::scenario_set(deps, ctx, input).await?)
+    })
+}
+
+fn queue_set<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let input: Queue = args(raw)?;
+        to_json(&queues::queue_set(deps, ctx, input).await?)
+    })
+}
+
+fn queue_add<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let input: AddInput = args(raw)?;
+        to_json(&queues::queue_add(deps, ctx, input).await?)
+    })
+}
+
+fn queue_items<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let query: ItemsQuery = args(raw)?;
+        to_json(&queues::queue_items(deps, ctx, query).await?)
+    })
+}
+
+fn next<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let input: NextInput = args(raw)?;
+        to_json(&queues::next(deps, ctx, input).await?)
+    })
+}
+
+fn item_release<'a>(deps: &'a Deps, ctx: &'a Ctx, mut raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let id = raw
+            .as_object_mut()
+            .and_then(|o| o.remove("item_id"))
+            .unwrap_or(Value::Null);
+        let id: Uuid = args(id)?;
+        let input: ReleaseInput = args(raw)?;
+        to_json(&queues::item_release(deps, ctx, QueueItemId(id), input).await?)
+    })
+}
+
+fn worker_set<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let input: WorkerInput = args(raw)?;
+        to_json(&queues::worker_set(deps, ctx, input).await?)
+    })
+}
+
+fn workers_list<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let NoArgs {} = args(raw)?;
+        listed("workers", &queues::workers_list(deps, ctx).await?)
     })
 }
 

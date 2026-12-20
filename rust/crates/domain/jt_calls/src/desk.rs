@@ -146,6 +146,8 @@ pub struct Desk {
     pub outcomes: Vec<OutcomeDef>,
     pub topics: Vec<String>,
     pub scenarios: Vec<Scenario>,
+    /// The lists of people to call (their items are rows of their own).
+    pub queues: Vec<crate::queue::Queue>,
 }
 
 /// Why a desk, or a call's fields, are refused: `field` is the dotted path, `reason` a stable key.
@@ -302,7 +304,40 @@ impl Desk {
                 return Err(refuse(format!("{at}.outcomes"), "unknown_outcome"));
             }
         }
+        if self.queues.len() > crate::queue::MAX_QUEUES {
+            return Err(refuse("queues", "too_many"));
+        }
+        if !unique(self.queues.iter().map(|q| q.key.as_str())) {
+            return Err(refuse("queues", "duplicate_key"));
+        }
+        for (i, q) in self.queues.iter().enumerate() {
+            let at = format!("queues.{i}");
+            q.validate(&at)?;
+            // A live queue follows a scenario the desk has, one that may be used for its purpose.
+            if let (true, Some(key)) = (q.active, &q.scenario) {
+                let scenario = self
+                    .scenario(key)
+                    .ok_or_else(|| refuse(format!("{at}.scenario"), "unknown_scenario"))?;
+                if scenario.purpose.is_some_and(|p| p != q.purpose) {
+                    return Err(refuse(format!("{at}.scenario"), "scenario_purpose"));
+                }
+            }
+        }
         Ok(())
+    }
+
+    pub fn queue(&self, key: &str) -> Option<&crate::queue::Queue> {
+        self.queues.iter().find(|q| q.key == key)
+    }
+
+    /// Puts `queue` in by its key (a new key is added, a known one replaced); the desk is
+    /// validated as a whole.
+    pub fn put_queue(&mut self, queue: crate::queue::Queue) -> Result<(), DeskError> {
+        match self.queues.iter_mut().find(|q| q.key == queue.key) {
+            Some(stored) => *stored = queue,
+            None => self.queues.push(queue),
+        }
+        self.validate()
     }
 
     /// Puts `scenario` in: a new key enters at version 1; a known key whose content changed gets

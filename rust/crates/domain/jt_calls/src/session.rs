@@ -449,6 +449,9 @@ pub struct CallSession {
     /// What the call brought back, by the scenario's fields. Erased with the person.
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub fields: serde_json::Map<String, serde_json::Value>,
+    /// The queue item the call was placed for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue_item: Option<crate::queue::QueueItemId>,
 }
 
 /// Who said a sentence that was played: the agent, or the script (plan or policy).

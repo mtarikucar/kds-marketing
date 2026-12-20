@@ -16,6 +16,7 @@ mod opening;
 mod phrases;
 mod plan;
 mod policy;
+mod queue;
 mod session;
 mod timers;
 mod trace;
@@ -37,6 +38,10 @@ pub use plan::{
     MAX_HOTWORDS, MAX_LINE_CHARS, MAX_PLAN_HOTWORDS, PlanError, call_hotwords, is_language_code,
 };
 pub use policy::{CallPolicy, MAX_LANGUAGES, MAX_SUMMARY_CHARS, PolicyError};
+pub use queue::{
+    CALL_HOLD_MINUTES, ItemState, MAX_ADD, MAX_QUEUES, MAX_SKILLS, Queue, QueueItem, QueueItemId,
+    REFUSED_RETRY_MINUTES, TAKE_MINUTES, Worker, WorkerKind, WorkerState, check_skills, item_note,
+};
 pub use session::{
     BridgeEvent, CallDirection, CallError, CallMetrics, CallMode, CallOutcome, CallPurpose,
     CallSession, CallState, Command, DialScript, EndCause, PlayKind, RecordingState, RefusalReason,

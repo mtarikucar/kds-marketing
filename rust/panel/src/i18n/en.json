@@ -3185,6 +3185,62 @@
       "saved": "Saved",
       "yes": "Yes",
       "no": "No"
+    },
+    "queues": {
+      "tab": "Queues",
+      "mine": "My state",
+      "myState": "My state",
+      "next": "Take next",
+      "nothingDue": "Nothing is due",
+      "taken": "Next person",
+      "call": "Call",
+      "later": "Later",
+      "drop": "Remove from queue",
+      "dropOf": "Remove {{name}} from queue",
+      "history": "Earlier calls",
+      "attempt": "Attempt {{n}} of {{max}}",
+      "attempts": "{{n}} attempts",
+      "queues": "Queues",
+      "newQueue": "New queue",
+      "paused": "Paused",
+      "active": "Open",
+      "skill": "Skill needed",
+      "skills": "Skills",
+      "skillsOf": "Skills of {{name}}",
+      "priority": "Priority (0-9)",
+      "maxAttempts": "Most attempts",
+      "retryMinutes": "Call again after (min)",
+      "due": "{{n}} due",
+      "laterCount": "{{n}} later",
+      "takenCount": "{{n}} taken",
+      "doneCount": "{{n}} done",
+      "takenBadge": "Taken",
+      "waiting": "Waiting",
+      "workers": "Callers",
+      "addPeopleTo": "Add people to {{queue}}",
+      "searchPeople": "Search people",
+      "people": "People",
+      "dueAt": "When to call",
+      "note": "Note",
+      "addCount": "Add {{count}}",
+      "added": "{{added}} added, {{skipped}} skipped",
+      "states": {
+        "available": "Available",
+        "on_call": "On a call",
+        "break": "On a break",
+        "offline": "Offline"
+      },
+      "kinds": {
+        "human": "Person",
+        "agent": "Agent"
+      },
+      "reasons": {
+        "worker_not_available": "No item is handed out while you are on a break or offline",
+        "queue_paused": "This queue is paused",
+        "skill_missing": "You do not have the skill this queue needs",
+        "item_not_taken": "This person is no longer yours",
+        "item_closed": "This item is closed"
+      }
     }
   },
   "materials": {

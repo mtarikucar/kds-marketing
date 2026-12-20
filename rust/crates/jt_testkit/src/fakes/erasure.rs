@@ -251,6 +251,9 @@ pub(super) fn scrub(s: &mut MemState, ws: WorkspaceId, person: PersonId) {
     // Calls keep their times, states and turn numbers; the number, the plan, the summary, the
     // recording reference and every turn's words go, and so do the voice bridge's commands of
     // those calls and the notes of the events it reported on them (as `jt_pg` scrubs them).
+    s.calls
+        .queue_items
+        .retain(|i| !(i.workspace_id == ws && i.person_id == person));
     let calls: Vec<_> = s
         .calls
         .sessions

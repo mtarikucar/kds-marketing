@@ -83,6 +83,7 @@ pub fn session(mode: CallMode, plan: Option<CallPlan>) -> CallSession {
         result: None,
         topic: None,
         fields: Default::default(),
+        queue_item: None,
     }
 }
 

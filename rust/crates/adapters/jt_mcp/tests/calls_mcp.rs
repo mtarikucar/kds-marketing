@@ -50,6 +50,41 @@ fn calls_tools_have_their_permissions_risks_and_strict_schemas() {
             Risk::Write,
         ),
         (
+            "jeeta_calls_queue_set",
+            &[Permission::CallsManage][..],
+            Risk::Write,
+        ),
+        (
+            "jeeta_calls_queue_add",
+            &[Permission::CallsWork][..],
+            Risk::Write,
+        ),
+        (
+            "jeeta_calls_queue_items",
+            &[Permission::CallsWork][..],
+            Risk::Read,
+        ),
+        (
+            "jeeta_calls_next",
+            &[Permission::CallsWork][..],
+            Risk::Write,
+        ),
+        (
+            "jeeta_calls_item_release",
+            &[Permission::CallsWork][..],
+            Risk::Write,
+        ),
+        (
+            "jeeta_calls_worker_set",
+            &[Permission::CallsWork][..],
+            Risk::Write,
+        ),
+        (
+            "jeeta_calls_workers_list",
+            &[Permission::CallsWork][..],
+            Risk::Read,
+        ),
+        (
             "jeeta_calls_place",
             &[Permission::CallsWork][..],
             Risk::Spend,

@@ -3185,6 +3185,62 @@
       "saved": "Kaydedildi",
       "yes": "Evet",
       "no": "Hayır"
+    },
+    "queues": {
+      "tab": "Sıralar",
+      "mine": "Benim durumum",
+      "myState": "Durumum",
+      "next": "Sıradakini al",
+      "nothingDue": "Sırada bekleyen yok",
+      "taken": "Sıradaki kişi",
+      "call": "Ara",
+      "later": "Sonra",
+      "drop": "Sıradan çıkar",
+      "dropOf": "{{name}} sıradan çıkar",
+      "history": "Önceki aramalar",
+      "attempt": "{{n}}. deneme / {{max}}",
+      "attempts": "{{n}} deneme",
+      "queues": "Sıralar",
+      "newQueue": "Yeni sıra",
+      "paused": "Duraklatıldı",
+      "active": "Açık",
+      "skill": "Gereken beceri",
+      "skills": "Beceriler",
+      "skillsOf": "{{name}} becerileri",
+      "priority": "Öncelik (0-9)",
+      "maxAttempts": "En çok deneme",
+      "retryMinutes": "Yeniden arama (dk)",
+      "due": "{{n}} sırada",
+      "laterCount": "{{n}} ileride",
+      "takenCount": "{{n}} alındı",
+      "doneCount": "{{n}} bitti",
+      "takenBadge": "Alındı",
+      "waiting": "Bekleyenler",
+      "workers": "Arayanlar",
+      "addPeopleTo": "{{queue}} sırasına kişi ekle",
+      "searchPeople": "Kişi ara",
+      "people": "Kişiler",
+      "dueAt": "Aranacağı zaman",
+      "note": "Not",
+      "addCount": "{{count}} kişi ekle",
+      "added": "{{added}} eklendi, {{skipped}} atlandı",
+      "states": {
+        "available": "Uygun",
+        "on_call": "Görüşmede",
+        "break": "Molada",
+        "offline": "Kapalı"
+      },
+      "kinds": {
+        "human": "İnsan",
+        "agent": "Ajan"
+      },
+      "reasons": {
+        "worker_not_available": "Moladayken ya da kapalıyken sıradan kişi alınmaz",
+        "queue_paused": "Bu sıra duraklatılmış",
+        "skill_missing": "Bu sıra için gereken beceri sizde yok",
+        "item_not_taken": "Bu kişi artık sizde değil",
+        "item_closed": "Bu kayıt kapanmış"
+      }
     }
   },
   "materials": {

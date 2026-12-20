@@ -134,11 +134,82 @@ export interface ScenarioRef {
   outcomes?: string[];
 }
 
+/** `jt_calls::Queue`: a list of people to call for one purpose. */
+export interface CallQueue {
+  key: string;
+  name: string;
+  purpose: CallPurpose;
+  scenario: string | null;
+  /** Only a worker holding this skill is handed its items. */
+  skill: string | null;
+  /** 0 to 9; a higher queue is served first. */
+  priority: number;
+  max_attempts: number;
+  retry_minutes: number;
+  active: boolean;
+}
+
+/** `jt_calls::ItemState`. */
+export type QueueItemState = 'waiting' | 'taken' | 'done' | 'dropped';
+
+/** `jt_calls::QueueItem`, with its person's name where a list shows it. */
+export interface QueueItem {
+  id: string;
+  queue: string;
+  person_id: string;
+  state: QueueItemState;
+  due_at: string;
+  priority: number;
+  attempts: number;
+  note?: string;
+  taken_by?: string;
+  taken_until?: string;
+  last_call?: string;
+  closed_reason?: string;
+  created_at: string;
+  person_name?: string | null;
+}
+
+/** `jt_app::ports::calls::QueueCount`. */
+export interface QueueCount {
+  queue: string;
+  due: number;
+  later: number;
+  taken: number;
+  done: number;
+  dropped: number;
+}
+
+/** `jt_calls::WorkerState`; `on_call` is set by the calls. */
+export type WorkerState = 'available' | 'on_call' | 'break' | 'offline';
+
+/** `jt_app::usecases::calls::queue::WorkerRow`. */
+export interface CallWorker {
+  key: string;
+  kind: 'human' | 'agent';
+  state: WorkerState;
+  skills: string[];
+  extension?: string;
+  since: string;
+  name?: string | null;
+  own?: boolean;
+}
+
+/** `jt_app::usecases::calls::queue::NextOut`: the next item with what its call needs. */
+export interface NextItem {
+  item: QueueItem | null;
+  queue: CallQueue | null;
+  scenario: Scenario | null;
+  person: { id: string; name: string; company: string; phone: string | null } | null;
+  history: { id: string; started_at: string | null; outcome: CallOutcome | null; result?: string | null; topic?: string | null; summary: string | null }[];
+}
+
 /** `jt_calls::Desk`. */
 export interface Desk {
   outcomes: OutcomeDef[];
   topics: string[];
   scenarios: Scenario[];
+  queues?: CallQueue[];
 }
 
 /** `jt_calls::Percentiles`. */
@@ -241,6 +312,8 @@ export interface CallPolicy {
 export interface PlaceInput {
   person_id?: string;
   phone?: string;
+  /** The queue item the call is for: the call takes its person and its queue's scenario. */
+  queue_item?: string;
   purpose: CallPurpose;
   mode: 'human';
   rep_extension: string;
@@ -276,6 +349,7 @@ export function placeCall(input: PlaceInput): Promise<CallOut> {
   if (input.person_id) body.person_id = input.person_id;
   if (input.phone) body.phone = input.phone;
   if (input.scenario) body.scenario = input.scenario;
+  if (input.queue_item) body.queue_item = input.queue_item;
   return request('POST', '/api/calls', { body });
 }
 
@@ -311,4 +385,39 @@ export function setCallOutcomes(input: { outcomes?: OutcomeDef[]; topics?: strin
 /** `PUT /api/calls/scenarios`: one scenario by its key; answers it with its version. */
 export function setCallScenario(scenario: Omit<Scenario, 'version'>): Promise<Scenario> {
   return request('PUT', '/api/calls/scenarios', { body: scenario });
+}
+
+/** `PUT /api/calls/queues`: one queue by its key. */
+export function setCallQueue(queue: CallQueue): Promise<CallQueue> {
+  return request('PUT', '/api/calls/queues', { body: queue });
+}
+
+/** `POST /api/calls/queue-items`: people onto a queue; who could not be added is named with the reason. */
+export function addToCallQueue(input: { queue: string; person_ids: string[]; due_at?: string; note?: string }): Promise<{ added: QueueItem[]; skipped: { person_id: string; reason: string }[] }> {
+  return request('POST', '/api/calls/queue-items', { body: input });
+}
+
+/** `GET /api/calls/queue-items`: the queues' counts and their items, the soonest due first. */
+export function listCallQueueItems(query: { queue?: string; state?: QueueItemState; limit?: number } = {}): Promise<{ counts: QueueCount[]; items: QueueItem[] }> {
+  return request('GET', '/api/calls/queue-items', { query: { ...query } });
+}
+
+/** `POST /api/calls/next`: takes the next due item; `409` with `details.reason` when the worker may not. */
+export function nextCallItem(queue?: string): Promise<NextItem> {
+  return request('POST', '/api/calls/next', { body: queue ? { queue } : {} });
+}
+
+/** `POST /api/calls/queue-items/{item_id}/release`. */
+export function releaseCallItem(id: string, input: { action: 'requeue' | 'drop' | 'done'; due_at?: string }): Promise<QueueItem> {
+  return request('POST', `/api/calls/queue-items/${seg(id)}/release`, { body: input });
+}
+
+/** `PUT /api/calls/worker`: the caller's own record when `worker` is left out. */
+export function setCallWorker(input: { worker?: string; state?: 'available' | 'break' | 'offline'; skills?: string[]; extension?: string }): Promise<CallWorker> {
+  return request('PUT', '/api/calls/worker', { body: input });
+}
+
+/** `GET /api/calls/workers`. */
+export function listCallWorkers(): Promise<CallWorker[]> {
+  return request('GET', '/api/calls/workers');
 }

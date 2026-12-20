@@ -3099,6 +3099,13 @@ removes their calls' commands and the bridge's event notes, and empties their ca
 | `calls.policy_set` | `PUT /api/calls/policy` | `jeeta_calls_policy_set` | WRITE | `calls.manage` (only a person turns the disclosure off) |
 | `calls.outcomes_set` | `PUT /api/calls/outcomes` | `jeeta_calls_outcomes_set` | WRITE | `calls.manage`; the workspace's own outcome list and topics |
 | `calls.scenario_set` | `PUT /api/calls/scenarios` | `jeeta_calls_scenario_set` | WRITE | `calls.manage`; one scenario by key, its version kept by the core |
+| `calls.queue_set` | `PUT /api/calls/queues` | `jeeta_calls_queue_set` | WRITE | `calls.manage`; one queue by key (purpose, scenario, skill, priority, attempts, retry time) |
+| `calls.queue_add` | `POST /api/calls/queue-items` | `jeeta_calls_queue_add` | WRITE | `calls.work`; people onto a queue, a callback's time, a note |
+| `calls.queue_items` | `GET /api/calls/queue-items` | `jeeta_calls_queue_items` | READ | `calls.work`; the queues' counts and their items |
+| `calls.next` | `POST /api/calls/next` | `jeeta_calls_next` | WRITE | `calls.work`; the next due item with its scenario, person and last calls; never dials |
+| `calls.item_release` | `POST /api/calls/queue-items/{item_id}/release` | `jeeta_calls_item_release` | WRITE | `calls.work`; an item put back or closed without a call |
+| `calls.worker_set` | `PUT /api/calls/worker` | `jeeta_calls_worker_set` | WRITE | `calls.work`; a worker's state and extension (skills: `calls.manage`) |
+| `calls.workers_list` | `GET /api/calls/workers` | `jeeta_calls_workers_list` | READ | `calls.work`; the call workers, people and agents |
 | `calls.place` | `POST /api/calls` | `jeeta_calls_place` | SPEND | `calls.work`; refusals are `409` with `details.reason` and one `calls.refused` |
 | `calls.get` | `GET /api/calls/{call_id}` | `jeeta_calls_get` | READ | `calls.work` |
 | `calls.list` | `GET /api/calls` | `jeeta_calls_list` | READ | `calls.work` |

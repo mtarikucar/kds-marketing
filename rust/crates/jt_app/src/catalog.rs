@@ -607,6 +607,15 @@ pub static CATALOG: &[UseCase] = &[
     // The desk: the workspace's own outcomes and topics, and its scenarios (read with the policy).
     twin("calls.outcomes_set", GateMode::Gated, "jeeta_calls_outcomes_set", ("PUT", "/api/calls/outcomes"), Write),
     twin("calls.scenario_set", GateMode::Gated, "jeeta_calls_scenario_set", ("PUT", "/api/calls/scenarios"), Write),
+    // The queues (`usecases::calls::queue`): the lists of people to call, the workers who take
+    // them, and the next item with what its call needs. Nothing here dials.
+    twin("calls.queue_set", GateMode::Gated, "jeeta_calls_queue_set", ("PUT", "/api/calls/queues"), Write),
+    twin("calls.queue_add", GateMode::Gated, "jeeta_calls_queue_add", ("POST", "/api/calls/queue-items"), Write),
+    twin("calls.queue_items", GateMode::Gated, "jeeta_calls_queue_items", ("GET", "/api/calls/queue-items"), Read),
+    twin("calls.next", GateMode::Gated, "jeeta_calls_next", ("POST", "/api/calls/next"), Write),
+    twin("calls.item_release", GateMode::Gated, "jeeta_calls_item_release", ("POST", "/api/calls/queue-items/{item_id}/release"), Write),
+    twin("calls.worker_set", GateMode::Gated, "jeeta_calls_worker_set", ("PUT", "/api/calls/worker"), Write),
+    twin("calls.workers_list", GateMode::Gated, "jeeta_calls_workers_list", ("GET", "/api/calls/workers"), Read),
     twin("calls.place", GateMode::Gated, "jeeta_calls_place", ("POST", "/api/calls"), Spend),
     twin("calls.get", GateMode::Gated, "jeeta_calls_get", ("GET", "/api/calls/{call_id}"), Read),
     twin("calls.list", GateMode::Gated, "jeeta_calls_list", ("GET", "/api/calls"), Read),

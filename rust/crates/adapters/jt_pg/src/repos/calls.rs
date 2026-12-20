@@ -9,8 +9,9 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::calls::{
-    CallCommandId, CallFilter, CallId, CallPolicy, CallRepo, CallSession, Command, MAX_CALL_PAGE,
-    QueuedCommand, Speaker, Turn, TurnKind,
+    CallCommandId, CallFilter, CallId, CallPolicy, CallRepo, CallSession, Command, ItemState,
+    MAX_CALL_PAGE, QueueCount, QueueItem, QueueItemId, QueuedCommand, Speaker, Turn, TurnKind,
+    Worker,
 };
 use jt_capability::CapabilityId;
 use jt_inbox::PersonId;
@@ -562,6 +563,170 @@ impl CallRepo for PgTenantRepos {
         .await
         .map_err(|e| map_sqlx(e, "store call policy"))?;
         Ok(())
+    }
+
+    async fn queue_put(&mut self, item: QueueItem, at: OffsetDateTime) -> Result<(), AppError> {
+        let ws = self.workspace_id();
+        same_workspace(ws, item.workspace_id)?;
+        sqlx::query(
+            "insert into call_queue_items (workspace_id, id, queue, person_id, state, due_at, \
+             priority, taken_until, data, created_at, updated_at) \
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
+             on conflict (workspace_id, id) do update set queue = excluded.queue, \
+             state = excluded.state, due_at = excluded.due_at, priority = excluded.priority, \
+             taken_until = excluded.taken_until, data = excluded.data, \
+             updated_at = excluded.updated_at",
+        )
+        .bind(ws.as_uuid())
+        .bind(item.id.0)
+        .bind(&item.queue)
+        .bind(item.person_id.as_uuid())
+        .bind(item.state.key())
+        .bind(item.due_at)
+        .bind(i16::from(item.priority))
+        .bind(item.taken_until)
+        .bind(encode(&item)?)
+        .bind(item.created_at)
+        .bind(at)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "store call queue item"))?;
+        Ok(())
+    }
+
+    async fn queue_lock(&mut self, id: QueueItemId) -> Result<Option<QueueItem>, AppError> {
+        let row: Option<Value> = sqlx::query_scalar(
+            "select data from call_queue_items where workspace_id = $1 and id = $2 for update",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(id.0)
+        .fetch_optional(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "lock call queue item"))?;
+        row.map(decode).transpose()
+    }
+
+    async fn queue_has_open(&mut self, queue: &str, person: PersonId) -> Result<bool, AppError> {
+        sqlx::query_scalar(
+            "select exists (select 1 from call_queue_items where workspace_id = $1 and queue = $2 \
+             and person_id = $3 and state in ('waiting', 'taken'))",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(queue)
+        .bind(person.as_uuid())
+        .fetch_one(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read call queue items"))
+    }
+
+    async fn queue_list(
+        &mut self,
+        queue: Option<&str>,
+        state: Option<ItemState>,
+        limit: u32,
+    ) -> Result<Vec<QueueItem>, AppError> {
+        let rows: Vec<Value> = sqlx::query_scalar(
+            "select data from call_queue_items where workspace_id = $1 \
+             and ($2::text is null or queue = $2) and ($3::text is null or state = $3) \
+             order by due_at, id limit $4",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(queue)
+        .bind(state.map(ItemState::key))
+        .bind(i64::from(limit.clamp(1, MAX_CALL_PAGE)))
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "list call queue items"))?;
+        rows.into_iter().map(decode).collect()
+    }
+
+    async fn queue_counts(&mut self, now: OffsetDateTime) -> Result<Vec<QueueCount>, AppError> {
+        let rows: Vec<(String, i64, i64, i64, i64, i64)> = sqlx::query_as(
+            "select queue, \
+             count(*) filter (where (state = 'waiting' and due_at <= $2) \
+                              or (state = 'taken' and taken_until <= $2)), \
+             count(*) filter (where state = 'waiting' and due_at > $2), \
+             count(*) filter (where state = 'taken' and (taken_until is null or taken_until > $2)), \
+             count(*) filter (where state = 'done'), \
+             count(*) filter (where state = 'dropped') \
+             from call_queue_items where workspace_id = $1 group by queue order by queue",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(now)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "count call queue items"))?;
+        let n = |v: i64| u32::try_from(v).unwrap_or(u32::MAX);
+        Ok(rows
+            .into_iter()
+            .map(|(queue, due, later, taken, done, dropped)| QueueCount {
+                queue,
+                due: n(due),
+                later: n(later),
+                taken: n(taken),
+                done: n(done),
+                dropped: n(dropped),
+            })
+            .collect())
+    }
+
+    async fn queue_next(
+        &mut self,
+        queues: &[String],
+        now: OffsetDateTime,
+    ) -> Result<Option<QueueItem>, AppError> {
+        let row: Option<Value> = sqlx::query_scalar(
+            "select data from call_queue_items where workspace_id = $1 and queue = any($2) \
+             and ((state = 'waiting' and due_at <= $3) or (state = 'taken' and taken_until <= $3)) \
+             order by priority desc, due_at, id limit 1 for update skip locked",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(queues)
+        .bind(now)
+        .fetch_optional(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "take call queue item"))?;
+        row.map(decode).transpose()
+    }
+
+    async fn worker(&mut self, key: &str) -> Result<Option<Worker>, AppError> {
+        let row: Option<Value> = sqlx::query_scalar(
+            "select data from call_workers where workspace_id = $1 and key = $2 for update",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(key)
+        .fetch_optional(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read call worker"))?;
+        row.map(decode).transpose()
+    }
+
+    async fn worker_put(&mut self, worker: Worker, at: OffsetDateTime) -> Result<(), AppError> {
+        sqlx::query(
+            "insert into call_workers (workspace_id, key, data, updated_at) values ($1, $2, $3, $4) \
+             on conflict (workspace_id, key) do update set data = excluded.data, \
+             updated_at = excluded.updated_at",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(&worker.key)
+        .bind(encode(&worker)?)
+        .bind(at)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "store call worker"))?;
+        Ok(())
+    }
+
+    async fn workers(&mut self) -> Result<Vec<Worker>, AppError> {
+        let rows: Vec<Value> = sqlx::query_scalar(
+            "select data from call_workers where workspace_id = $1 order by key limit $2",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(i64::from(MAX_CALL_PAGE))
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "list call workers"))?;
+        rows.into_iter().map(decode).collect()
     }
 }
 
