@@ -62,6 +62,12 @@ fn mcp_only_use_cases_have_no_panel_route() {
             "social.own_post",
             "social.audience",
             "ads.campaign_propose",
+            "ads.breakdown",
+            "ads.placement_check",
+            "ads.placement_controls_get",
+            "ads.placement_controls_set",
+            "ads.audiences_list",
+            "ads.audience_create",
             "studio.material_production_claim",
             "studio.material_production_complete",
             "studio.material_production_fail",
@@ -271,6 +277,12 @@ fn catalog_is_the_release_table() {
         ("ads.campaign_resume", None, Some(("POST", "/api/ads/campaigns/{campaign_id}/resume")), true, Risk::Spend),
         ("ads.campaign_end", None, Some(("POST", "/api/ads/campaigns/{campaign_id}/end")), true, Risk::Write),
         ("ads.ad_preview", Some("jeeta_ads_ad_preview"), Some(("GET", "/api/ads/campaigns/{campaign_id}/ads/{index}/preview")), false, Risk::Read),
+        ("ads.breakdown", Some("jeeta_ads_breakdown"), None, false, Risk::Read),
+        ("ads.placement_check", Some("jeeta_ads_placement_check"), None, false, Risk::Read),
+        ("ads.placement_controls_get", Some("jeeta_ads_placement_controls_get"), None, false, Risk::Read),
+        ("ads.placement_controls_set", Some("jeeta_ads_placement_controls_set"), None, false, Risk::Write),
+        ("ads.audiences_list", Some("jeeta_ads_audiences_list"), None, false, Risk::Read),
+        ("ads.audience_create", Some("jeeta_ads_audience_create"), None, false, Risk::Write),
         ("studio.project_list", Some("jeeta_studio_project_list"), Some(("GET", "/api/studio/projects")), false, Risk::Read),
         ("studio.project_create", Some("jeeta_studio_project_create"), Some(("POST", "/api/studio/projects")), false, Risk::Write),
         ("studio.project_get", Some("jeeta_studio_project_get"), Some(("GET", "/api/studio/projects/{project_id}")), false, Risk::Read),
@@ -595,7 +607,7 @@ fn catalog_is_the_release_table() {
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 399);
+    assert_eq!(CATALOG.len(), 405);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "social.version_schedule" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }

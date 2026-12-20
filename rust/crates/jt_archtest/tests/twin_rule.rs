@@ -146,7 +146,8 @@ fn mcp_registry_matches_catalog() {
 /// eight (`sales` +8) and the one approval record's three (`approvals` +3) give 289; the
 /// ideas module's five (`ideas` +5) and the past-results module's five (`results` +5) give 299.
 /// One own post in depth and the account's audience (`jeeta_social_own_post`, `audience`,
-/// `social` +2) give 301.
+/// `social` +2) give 301. What an ad agent reads and sets beyond a campaign (a breakdown, the
+/// placement check, the account's placement controls and its audiences, `ads` +6) gives 307.
 /// Written out, so a tool added or dropped without updating the
 /// documentation (the README lists them) fails here.
 const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
@@ -181,15 +182,15 @@ const MCP_TOOLS_BY_DOMAIN: &[(&str, usize)] = &[
     ("studio", 59),
     ("content", 12),
     ("social", 8),
-    ("ads", 9),
+    ("ads", 15),
 ];
 
 #[test]
 fn the_registry_holds_exactly_the_documented_tools() {
     let specs = jt_mcp::registry();
-    assert_eq!(specs.len(), 301);
+    assert_eq!(specs.len(), 307);
     let total: usize = MCP_TOOLS_BY_DOMAIN.iter().map(|(_, n)| n).sum();
-    assert_eq!(total, 301);
+    assert_eq!(total, 307);
     for (domain, expected) in MCP_TOOLS_BY_DOMAIN {
         let prefix = format!("jeeta_{domain}_");
         let found = specs.iter().filter(|s| s.name.starts_with(&prefix)).count();
@@ -198,7 +199,7 @@ fn the_registry_holds_exactly_the_documented_tools() {
     // Every catalog tool is defined.
     assert!(jt_mcp::NOT_YET_DEFINED.is_empty());
     let catalog = CATALOG.iter().filter(|uc| uc.mcp_tool.is_some()).count();
-    assert_eq!(catalog, 301);
+    assert_eq!(catalog, 307);
 }
 
 /// These MCP-only use cases are agent workflows without a panel route.
@@ -239,6 +240,12 @@ fn agent_workflows_are_mcp_only() {
             "social.own_post_image",
             "social.own_post",
             "social.audience",
+            "ads.breakdown",
+            "ads.placement_check",
+            "ads.placement_controls_get",
+            "ads.placement_controls_set",
+            "ads.audiences_list",
+            "ads.audience_create",
             // Composed posts: an agent renders; the brand tokens have no panel form yet.
             "studio.post_templates",
             "studio.post_render",
@@ -364,7 +371,7 @@ fn operational_health_is_operator_only_and_process_probes_have_no_catalog_rows()
     let row = jt_app::catalog::find("ops.health").unwrap();
     assert!(row.panel_only && row.mcp_tool.is_none());
     assert_eq!(row.panel_route, Some(("GET", "/api/platform/health")));
-    assert_eq!(CATALOG.len(), 399);
+    assert_eq!(CATALOG.len(), 405);
     for path in ["/readyz", "/metrics"] {
         assert!(
             CATALOG

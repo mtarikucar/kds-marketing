@@ -1451,6 +1451,10 @@ kendisi kurar: önce duraklatılmış, bütçe sağlayıcının kendi toplam bü
 | `ads.campaign_pause` | `ads.work` | Kampanyayı nedeniyle durdurur; sağlayıcıda hemen duraklatılır. Ajan çalışanı durdurabilir |
 | `ads.campaign_resume`, `ads.campaign_end`, `ads.campaign_update` | insan, `ads.manage`; yalnızca panel | Sürdürür (para denetimiyle; bütçenin durdurduğu kampanya `stopped_by_budget`), bitirir, bütçeyi ya da bitiş tarihini değiştirir (yalnızca kurulmadan önce: `already_built`) |
 | `ads.ad_preview` | `ads.work` | Kurulmuş bir reklamın sağlayıcıdaki önizleme çerçevesi (`{html}`); yalnızca Meta'da, başka platformda `409 no_preview_on_this_platform` |
+| `ads.breakdown` (yalnızca MCP, `jeeta_ads_breakdown`) | `ads.work` | `{campaign_id, by, since?, until?}`: kurulmuş kampanyanın sayıları tek kırılımla (saat, yerleşim, yaş, cinsiyet, yaş+cinsiyet, ülke, cihaz): harcama, gösterim, tıklama, sonuç, sonuç başı maliyet, harcama payı. Sağlayıcıdan o an okunur, saklanmaz |
+| `ads.placement_check` (yalnızca MCP, `jeeta_ads_placement_check`) | `ads.work` | `{campaign_id}`: planın istediği yerleşimler ile sağlayıcının reklam setinde uyguladığı yerleşimler; `kept`, `dropped`, `added` |
+| `ads.placement_controls_get` / `ads.placement_controls_set` (yalnızca MCP) | `ads.work` | `{capability_id}` / `{capability_id, excluded}`: reklam hesabının hiçbir kampanyada göstermediği yerler (hesap düzeyi yerleşim kontrolü); yalnızca daraltır |
+| `ads.audiences_list` / `ads.audience_create` (yalnızca MCP) | `ads.work` | Reklam hesabının kayıtlı kitleleri; video izleyenlerden ya da başka bir kitleye benzeyenlerden yeni kitle. Platformun kendi kullanıcı bilgisiyle kurulur, Jeeta'dan kişi verisi çıkmaz |
 
 **Durum**, ilk tutan kural: bitti → `ended`; reddedildi → `declined`; onaylanmamış öneri: yedi günü
 geçti → `expired`, değilse `proposed`; üç plan reddi ya da sağlayıcının kesin reddettiği kurulum →

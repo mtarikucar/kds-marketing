@@ -19,6 +19,7 @@
 pub mod build;
 pub mod plan;
 pub mod platform;
+pub mod reach;
 pub mod watch;
 
 use crate::{
@@ -39,6 +40,10 @@ use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
 pub use plan::{PlanInput, plan_submit};
+pub use reach::{
+    audience_create, audiences_list, breakdown, placement_check, placement_controls_get,
+    placement_controls_set,
+};
 pub use watch::{MoveInput, PreviewInput, PreviewOut, ad_preview, campaign_move};
 
 /// A refusal with its reason (`CONFLICT`).
@@ -1093,6 +1098,41 @@ pub fn schema(name: &str) -> Value {
             json!({"campaign_id":uuid,"index":{"type":"integer","minimum":0},
                    "placement":{"type":"string","enum":["facebook_feed","instagram_feed","instagram_story","instagram_reels","facebook_story","facebook_reels","instagram_explore","facebook_marketplace","messenger_inbox","audience_network"]}}),
             vec!["campaign_id", "index", "placement"],
+        ),
+        "breakdown" => (
+            json!({"campaign_id":uuid,
+                   "by":{"type":"string","enum":["hour","placement","age","gender","age_gender","country","device"]},
+                   "since":{"type":["string","null"],"format":"date",
+                       "description":"The first day (YYYY-MM-DD); the campaign's start when left out."},
+                   "until":{"type":["string","null"],"format":"date",
+                       "description":"The last day; today when left out. At most 90 days."}}),
+            vec!["campaign_id", "by"],
+        ),
+        "placement_check" => (json!({"campaign_id":uuid}), vec!["campaign_id"]),
+        "placement_controls_get" | "audiences_list" => {
+            (json!({"capability_id":uuid}), vec!["capability_id"])
+        }
+        "placement_controls_set" => (
+            json!({"capability_id":uuid,
+                   "excluded":{"type":"array","maxItems":20,"items":text(80),
+                       "description":"The whole list of places the account never shows its ads, of the options jeeta_ads_placement_controls_get names; it replaces the list that stands."}}),
+            vec!["capability_id", "excluded"],
+        ),
+        "audience_create" => (
+            json!({"capability_id":uuid,"name":text(120),
+                   "of":{"oneOf":[
+                       {"type":"object","additionalProperties":false,
+                        "properties":{"kind":{"const":"video_viewers"},
+                            "videos":{"type":"array","minItems":1,"maxItems":50,"items":text(128)},
+                            "watched":{"type":"string","enum":["seconds3","seconds10","seconds15","percent25","percent50","percent75","percent95"]}},
+                        "required":["kind","videos","watched"]},
+                       {"type":"object","additionalProperties":false,
+                        "properties":{"kind":{"const":"lookalike"},
+                            "source_audience_id":text(128),
+                            "country":{"type":"string","pattern":"^[A-Z]{2}$"},
+                            "percent":{"type":"integer","minimum":1,"maximum":10}},
+                        "required":["kind","source_audience_id","country","percent"]}]}}),
+            vec!["capability_id", "name", "of"],
         ),
         other => panic!("no schema for ads.{other}"),
     };
