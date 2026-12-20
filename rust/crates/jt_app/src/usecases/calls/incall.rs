@@ -1,8 +1,10 @@
 //! What is done on a call while it runs and right after it: `calls.hold` puts the caller on hold
 //! and takes them off it, `calls.record` pauses and resumes the recording, `calls.csat` asks for
 //! or records the caller's rating, and `calls.transcript_set` writes the transcript of a rep's
-//! call. The line says what it can do: a voice bridge that did not register a feature (`hold`,
-//! `record`) is not asked for it, and the tool is refused (`line_cannot`).
+//! call; `calls.consult` brings a rep onto the call while the caller waits and `calls.join` makes
+//! it a three-way call. The line says what it can do: a voice bridge that did not register a
+//! feature (`hold`, `record`, `consult`) is not asked for it, and the tool is refused
+//! (`line_cannot`).
 
 use jt_calls::{CallError, CallId, CallSession, CsatBy, SpokenLine, Step};
 use jt_tenancy::Permission;
@@ -69,6 +71,9 @@ fn refused(e: CallError) -> AppError {
         CallError::BadScore => return invalid("score", &e.to_string()),
         CallError::CommentTooLong => return invalid("comment", &e.to_string()),
         CallError::BadTranscript => return invalid("lines", &e.to_string()),
+        CallError::Consulting => "consulting",
+        CallError::NoConsult => "no_consult",
+        CallError::RepNotAnswered => "rep_not_answered",
         CallError::EmptyText | CallError::TextTooLong => return invalid("text", &e.to_string()),
     };
     conflict(reason, e.to_string())
@@ -149,6 +154,70 @@ pub async fn hold(
         let payload = json!({ "call_id": id, "on": input.on });
         ledger(r.as_mut(), ctx, "calls.hold", id, payload).await?;
     }
+    stored(deps, ctx, r, session, step).await
+}
+
+/// `calls.consult`: the rep's PBX extension (the policy's `handoff_extension` when left out), or
+/// `end` to send the rep away.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConsultInput {
+    #[serde(default)]
+    pub to_extension: Option<String>,
+    #[serde(default)]
+    pub end: bool,
+}
+
+/// Brings a rep onto live agent call `id` (`jt_calls::consult`): the caller waits with music while
+/// the rep's extension rings, and once the rep answers (the log's `consult_answered`) the agent
+/// talks with them alone. From there `calls.join` brings the caller back (the three talk),
+/// `calls.transfer` leaves the caller with the rep, and `end` here sends the rep away; a rep who
+/// does not answer or hangs up ends it too (`consult_ended`), and the caller is back with the
+/// agent. Refused while a rep is already on the call (`consulting`), the caller is on hold
+/// (`on_hold`), on a line that cannot (`line_cannot`). Writes `calls.consult`. Needs `calls.work`.
+pub async fn consult(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: CallId,
+    input: ConsultInput,
+) -> Result<CallOut, AppError> {
+    ctx.require(Permission::CallsWork)?;
+    if let Some(ext) = &input.to_extension
+        && !super::extension_is_valid(ext)
+    {
+        return Err(invalid("to_extension", "an extension is 1 to 16 digits"));
+    }
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut session = locked(r.as_mut(), id).await?;
+    line_can(r.as_mut(), &session, "consult").await?;
+    let step = if input.end {
+        jt_calls::consult_end(&mut session, ctx.now).map_err(refused)?
+    } else {
+        let to = match input.to_extension {
+            Some(ext) => ext,
+            None => r.calls().policy().await?.handoff_extension.ok_or_else(|| {
+                invalid(
+                    "to_extension",
+                    "name to_extension: the call policy has no handoff_extension",
+                )
+            })?,
+        };
+        let step = jt_calls::consult(&mut session, &to, ctx.now).map_err(refused)?;
+        let payload = json!({ "call_id": id, "to_extension": to });
+        ledger(r.as_mut(), ctx, "calls.consult", id, payload).await?;
+        step
+    };
+    stored(deps, ctx, r, session, step).await
+}
+
+/// Brings the caller of live agent call `id` back while the rep stays (`jt_calls::join`): the
+/// three of them talk. Refused without a rep on the call (`no_consult`) and before the rep
+/// answered (`rep_not_answered`). Needs `calls.work`.
+pub async fn join(deps: &Deps, ctx: &Ctx, id: CallId) -> Result<CallOut, AppError> {
+    ctx.require(Permission::CallsWork)?;
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut session = locked(r.as_mut(), id).await?;
+    let step = jt_calls::join(&mut session, ctx.now).map_err(refused)?;
     stored(deps, ctx, r, session, step).await
 }
 

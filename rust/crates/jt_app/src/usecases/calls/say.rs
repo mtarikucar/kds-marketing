@@ -87,6 +87,11 @@ fn refused(e: CallError, state: CallState) -> AppError {
             message: e.to_string(),
             details: json!({ "reason": "not_agent_call" }),
         },
+        CallError::RepNotAnswered => AppError {
+            code: ErrorCode::Conflict,
+            message: e.to_string(),
+            details: json!({ "reason": "rep_not_answered" }),
+        },
         CallError::OnHold => AppError {
             code: ErrorCode::Conflict,
             message: e.to_string(),
@@ -182,6 +187,13 @@ pub async fn transfer(
         .ok_or_else(|| AppError::not_found("no such call"))?;
     let to = match input.to_extension {
         Some(ext) => ext,
+        // A rep the agent brought onto the call (`calls.consult`) keeps it.
+        None if session.incall.consult.is_some() => session
+            .incall
+            .consult
+            .as_ref()
+            .map(|c| c.to_extension.clone())
+            .unwrap_or_default(),
         None => r.calls().policy().await?.handoff_extension.ok_or_else(|| {
             invalid(
                 "to_extension",

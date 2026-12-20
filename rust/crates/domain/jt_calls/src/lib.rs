@@ -52,10 +52,10 @@ pub use queue::{
 };
 pub use session::{
     BridgeEvent, CallDirection, CallError, CallMetrics, CallMode, CallOutcome, CallPurpose,
-    CallSession, CallState, Command, Csat, CsatBy, DialScript, EndCause, InCall,
-    MAX_CSAT_COMMENT_CHARS, MAX_TRANSCRIPT_LINES, PlayKind, RecordingState, RefusalReason, Speaker,
-    SpokenLine, Step, Turn, TurnClock, TurnKind, TurnMeta, Who, ask_csat, close, end, hold, rate,
-    record, reduce, say, transcribe, transfer,
+    CallSession, CallState, Command, Consult, ConsultLine, ConsultState, Csat, CsatBy, DialScript,
+    EndCause, InCall, MAX_CSAT_COMMENT_CHARS, MAX_TRANSCRIPT_LINES, PlayKind, RecordingState,
+    RefusalReason, Speaker, SpokenLine, Step, Turn, TurnClock, TurnKind, TurnMeta, Who, ask_csat,
+    close, consult, consult_end, end, hold, join, rate, record, reduce, say, transcribe, transfer,
 };
 pub use timers::{CLOSING_GRACE_S, MAX_RING_S, TimerAction, apply_timer, next_timer};
 pub use trace::{

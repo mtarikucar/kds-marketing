@@ -482,6 +482,36 @@ pub struct InCall {
     pub csat: Option<Csat>,
     /// An answering machine picked up.
     pub machine: bool,
+    /// The agent consults a rep while the caller waits, or the three of them talk.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub consult: Option<Consult>,
+}
+
+/// A rep the agent brought onto its call: whom, and how far it got.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Consult {
+    pub to_extension: String,
+    pub state: ConsultState,
+}
+
+/// `dialing`: the rep's phone rings and the caller waits with music; `talking`: the agent and the
+/// rep talk, the caller still waits; `joined`: the caller is back, the three of them talk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConsultState {
+    Dialing,
+    Talking,
+    Joined,
+}
+
+/// What the bridge reports of a consultation's line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConsultLine {
+    /// The rep answered.
+    Answered,
+    /// The rep did not answer or hung up: the caller is back with the agent.
+    Ended,
 }
 
 impl InCall {
@@ -627,6 +657,10 @@ pub enum BridgeEvent {
     Error {
         failure_line: String,
     },
+    /// The line of a consultation changed (`Command::Consult`).
+    Consult {
+        state: ConsultLine,
+    },
     /// The bridge played phrase `index` of `set` of the policy on its own.
     Phrase {
         set: PhraseSet,
@@ -702,6 +736,15 @@ pub enum Command {
     Hold {
         on: bool,
     },
+    /// Sets the caller aside with music and rings the rep's extension `to` onto the call; `None`
+    /// ends the consultation (the rep's line is hung up, the caller is back).
+    Consult {
+        to: Option<String>,
+    },
+    /// Brings the caller back while the rep stays: the three of them talk.
+    Join,
+    /// The agent leaves a call a rep was brought onto: the caller and the rep go on without it.
+    Leave,
     Hangup,
 }
 
@@ -752,6 +795,12 @@ pub enum CallError {
     NotEnded,
     #[error("a transcript is 1 to 500 lines of 1 to 2000 characters")]
     BadTranscript,
+    #[error("a rep is already on the call")]
+    Consulting,
+    #[error("no rep is on the call")]
+    NoConsult,
+    #[error("the rep has not answered")]
+    RepNotAnswered,
 }
 
 impl CallSession {
@@ -1081,6 +1130,27 @@ pub fn reduce(
                 session.metrics.holding_played = session.metrics.holding_played.saturating_add(1);
             }
         }
+        BridgeEvent::Consult { state } => {
+            let Some(consult) = session.incall.consult.as_mut() else {
+                return step;
+            };
+            let name = match state {
+                ConsultLine::Answered => {
+                    if consult.state == ConsultState::Dialing {
+                        consult.state = ConsultState::Talking;
+                    }
+                    "consult_answered"
+                }
+                ConsultLine::Ended => {
+                    session.incall.consult = None;
+                    // The caller is back with the agent, who owes them the next sentence.
+                    session.clock.owed_since = Some(now);
+                    session.clock.holding_in_turn = 0;
+                    "consult_ended"
+                }
+            };
+            step.turns.push(event_turn(session, name, now));
+        }
         // Kept above, whatever the session's state.
         BridgeEvent::Trace { .. } => {}
         BridgeEvent::CommandDone { .. } => {}
@@ -1173,9 +1243,19 @@ pub fn transfer(
         "",
         TurnMeta::default(),
     );
+    // A rep the agent already brought onto the call keeps it: the agent only leaves.
+    let command = match session.incall.consult.take() {
+        Some(c) if c.state == ConsultState::Dialing => {
+            session.incall.consult = Some(c);
+            return Err(CallError::RepNotAnswered);
+        }
+        Some(_) => Command::Leave,
+        None => Command::Transfer { to: to.to_owned() },
+    };
+    session.incall.held = false;
     session.finish(EndCause::Transferred, now);
     Ok(Step {
-        commands: vec![Command::Transfer { to: to.to_owned() }],
+        commands: vec![command],
         turns: vec![turn],
         interrupted: None,
     })
@@ -1215,7 +1295,7 @@ fn live_agent(session: &CallSession) -> Result<(), CallError> {
     Ok(())
 }
 
-fn event(session: &mut CallSession, name: &str, now: OffsetDateTime) -> Turn {
+fn event_turn(session: &mut CallSession, name: &str, now: OffsetDateTime) -> Turn {
     session.turn(
         now,
         TurnKind::Event { name: name.into() },
@@ -1230,6 +1310,9 @@ fn event(session: &mut CallSession, name: &str, now: OffsetDateTime) -> Turn {
 /// is already in changes nothing.
 pub fn hold(session: &mut CallSession, on: bool, now: OffsetDateTime) -> Result<Step, CallError> {
     live_agent(session)?;
+    if session.incall.consult.is_some() {
+        return Err(CallError::Consulting);
+    }
     if session.incall.held == on {
         return Ok(Step::default());
     }
@@ -1239,9 +1322,78 @@ pub fn hold(session: &mut CallSession, on: bool, now: OffsetDateTime) -> Result<
     session.clock.agent_continues_after = None;
     session.clock.owed_since = (!on).then_some(now);
     session.state = CallState::Live;
-    let turn = event(session, if on { "hold" } else { "resumed" }, now);
+    let turn = event_turn(session, if on { "hold" } else { "resumed" }, now);
     Ok(Step {
         commands: vec![Command::Hold { on }],
+        turns: vec![turn],
+        interrupted: None,
+    })
+}
+
+/// Sets the caller of a live agent's call aside (music) and rings the rep's extension `to` onto
+/// it: once the rep answers the agent talks with them alone, then brings the caller back
+/// ([`join`]), leaves the two together ([`transfer`]) or sends the rep away ([`consult_end`]).
+/// Refused while a rep is already on the call or the caller is on hold.
+pub fn consult(
+    session: &mut CallSession,
+    to: &str,
+    now: OffsetDateTime,
+) -> Result<Step, CallError> {
+    live_agent(session)?;
+    if session.incall.consult.is_some() {
+        return Err(CallError::Consulting);
+    }
+    if session.incall.held {
+        return Err(CallError::OnHold);
+    }
+    session.incall.consult = Some(Consult {
+        to_extension: to.to_owned(),
+        state: ConsultState::Dialing,
+    });
+    session.clock.owed_since = None;
+    session.clock.holding_in_turn = 0;
+    session.clock.awaiting_caller_since = None;
+    session.clock.agent_continues_after = None;
+    session.state = CallState::Live;
+    let turn = event_turn(session, "consult", now);
+    Ok(Step {
+        commands: vec![Command::Consult {
+            to: Some(to.to_owned()),
+        }],
+        turns: vec![turn],
+        interrupted: None,
+    })
+}
+
+/// Sends the rep away: their line is hung up and the caller is back with the agent (the bridge
+/// reports the consultation ended).
+pub fn consult_end(session: &mut CallSession, _now: OffsetDateTime) -> Result<Step, CallError> {
+    live_agent(session)?;
+    if session.incall.consult.is_none() {
+        return Err(CallError::NoConsult);
+    }
+    Ok(Step {
+        commands: vec![Command::Consult { to: None }],
+        ..Step::default()
+    })
+}
+
+/// Brings the caller back while the rep stays: the three of them talk. Refused before the rep
+/// answered.
+pub fn join(session: &mut CallSession, now: OffsetDateTime) -> Result<Step, CallError> {
+    live_agent(session)?;
+    let Some(consult) = session.incall.consult.as_mut() else {
+        return Err(CallError::NoConsult);
+    };
+    match consult.state {
+        ConsultState::Dialing => return Err(CallError::RepNotAnswered),
+        ConsultState::Joined => return Ok(Step::default()),
+        ConsultState::Talking => consult.state = ConsultState::Joined,
+    }
+    session.clock.owed_since = Some(now);
+    let turn = event_turn(session, "joined", now);
+    Ok(Step {
+        commands: vec![Command::Join],
         turns: vec![turn],
         interrupted: None,
     })
@@ -1263,7 +1415,7 @@ pub fn record(session: &mut CallSession, on: bool, now: OffsetDateTime) -> Resul
     } else {
         "recording_paused"
     };
-    let turn = event(session, name, now);
+    let turn = event_turn(session, name, now);
     Ok(Step {
         commands: vec![Command::Record { start: on }],
         turns: vec![turn],

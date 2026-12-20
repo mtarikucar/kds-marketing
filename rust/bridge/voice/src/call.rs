@@ -48,7 +48,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
-use jt_calls::{BridgeEvent, CallPlan, Command, DialScript, PhraseSet, PlayKind};
+use jt_calls::{BridgeEvent, CallPlan, Command, ConsultLine, DialScript, PhraseSet, PlayKind};
 use serde::Serialize;
 use serde_json::Value;
 use time::OffsetDateTime;
@@ -788,8 +788,9 @@ pub async fn run_call(
     }
     reporter.send(BridgeEvent::Answered);
     info!(call = %id, "answered");
+    let mut left = false;
     match Live::connect(&deps, &setup, services, cache, reporter.clone()).await {
-        Ok(live) => live.run(rx, early_commands).await,
+        Ok(live) => left = live.run(rx, early_commands).await,
         Err(e) => {
             match &e.ari {
                 Some(err) => {
@@ -802,9 +803,43 @@ pub async fn run_call(
     }
     // The caller's own channel too: the media or the speaker may have closed while the caller was
     // still on the line (404 when the caller already hung up; B5 review).
+    if left {
+        // The agent left the caller with the rep: only its own ear and mouth go, and the two are
+        // looked after until either hangs up.
+        let _ = deps.ari.hangup(&format!("{id}-m")).await;
+        tokio::spawn(watch_left(deps.ari.clone(), id, LEFT_CHECK, LEFT_CAP));
+        return;
+    }
     hang_up(&deps.ari, &id).await;
+    let _ = deps.ari.hangup(&format!("{id}-r")).await;
     let _ = deps.ari.destroy_bridge(&format!("{id}-b")).await;
     let _ = deps.ari.hangup(&format!("{id}-m")).await;
+}
+
+/// How often a call the agent left is looked at, and for how long at most.
+const LEFT_CHECK: Duration = Duration::from_secs(3);
+const LEFT_CAP: Duration = Duration::from_secs(2 * 60 * 60);
+
+/// Looks after a call the agent left to the caller and the rep: once either line is gone (or
+/// `cap` passed), the other is hung up and the call's bridge destroyed.
+pub async fn watch_left(ari: Arc<Ari>, id: String, every: Duration, cap: Duration) {
+    let rep = format!("{id}-r");
+    let until = tokio::time::Instant::now() + cap;
+    loop {
+        tokio::time::sleep(every).await;
+        let both = match ari.channel_ids().await {
+            Ok(ids) => ids.contains(&id) && ids.contains(&rep),
+            // Asterisk does not answer: asked again, to the cap.
+            Err(_) => true,
+        };
+        if !both || tokio::time::Instant::now() >= until {
+            break;
+        }
+    }
+    info!(call = %id, "the call the agent left ended");
+    let _ = ari.hangup(&id).await;
+    let _ = ari.hangup(&rep).await;
+    let _ = ari.destroy_bridge(&format!("{id}-b")).await;
 }
 
 struct InFlight {
@@ -936,6 +971,14 @@ async fn pace_media(
     }
 }
 
+/// Where a consultation stands: the caller set aside with music (the rep's phone rings, or the
+/// agent and the rep talk), or back on the call with the rep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Rep {
+    Aside,
+    Joined,
+}
+
 struct Live {
     deps: Arc<CallDeps>,
     id: String,
@@ -977,6 +1020,10 @@ struct Live {
     held: bool,
     /// The call's recording was started (it is paused and resumed from then on).
     recorded: bool,
+    /// The rep of a consultation, from the moment their phone rings.
+    rep: Option<Rep>,
+    /// The agent left the call to the caller and the rep.
+    left: bool,
 }
 
 impl Live {
@@ -1093,10 +1140,14 @@ impl Live {
             opening_logged: false,
             held: false,
             recorded: false,
+            rep: None,
+            left: false,
         })
     }
 
-    async fn run(mut self, mut rx: mpsc::Receiver<ToCall>, early: Vec<Command>) {
+    /// Runs the call to its end. `true` when the agent left a call a rep was brought onto: the
+    /// caller and the rep go on without it.
+    async fn run(mut self, mut rx: mpsc::Receiver<ToCall>, early: Vec<Command>) -> bool {
         let mut media_rx = self.media_rx.take().expect("connected");
         let mut listen_rx = self.listen_rx.take().expect("connected");
         let mut speak_rx = self.speak_rx.take().expect("connected");
@@ -1190,6 +1241,12 @@ impl Live {
                         self.reporter.hung_up("normal");
                         break;
                     }
+                    Some(ToCall::Ari(AriEvent::Answered { channel })) if channel == self.rep_channel() => {
+                        self.rep_answered().await;
+                    }
+                    Some(ToCall::Ari(AriEvent::Gone { channel, .. })) if channel == self.rep_channel() => {
+                        self.rep_gone().await;
+                    }
                     Some(ToCall::Ari(_)) => {}
                     Some(ToCall::CoreLost) => {
                         // Reported first, so the core ends the session as failed when it is back.
@@ -1255,9 +1312,90 @@ impl Live {
             if std::mem::take(&mut self.pending_hangup) {
                 hangup_at = Some(tokio::time::Instant::now() + HANGUP_TAIL);
             }
+            if self.left {
+                break;
+            }
         }
         self.finish_turn();
         info!(call = %self.id, "ended");
+        self.left
+    }
+
+    /// The rep's channel of this call's consultation.
+    fn rep_channel(&self) -> String {
+        format!("{}-r", self.id)
+    }
+
+    /// Sets the caller aside with music and rings `to` onto the call. A rep that cannot be rung
+    /// ends the consultation at once, the caller back.
+    async fn consult(&mut self, to: &str) {
+        if self.rep.is_some() {
+            return;
+        }
+        let ari = self.deps.ari.clone();
+        let bridge = format!("{}-b", self.id);
+        let _ = ari.remove_channel(&bridge, &self.id).await;
+        let _ = ari.channel_music(&self.id, true).await;
+        self.rep = Some(Rep::Aside);
+        let endpoint = format!("PJSIP/{to}@netgsm");
+        if ari
+            .originate(&self.rep_channel(), &endpoint, RING_TIMEOUT_S)
+            .await
+            .is_err()
+        {
+            warn!(call = %self.id, "Asterisk refused the rep's call");
+            self.rep_gone().await;
+        }
+    }
+
+    /// The rep answered: they join the agent, the caller still aside.
+    async fn rep_answered(&mut self) {
+        if self.rep != Some(Rep::Aside) {
+            return;
+        }
+        let bridge = format!("{}-b", self.id);
+        if self
+            .deps
+            .ari
+            .add_channels(&bridge, &[&self.rep_channel()])
+            .await
+            .is_err()
+        {
+            warn!(call = %self.id, "the rep could not be brought onto the call");
+            let _ = self.deps.ari.hangup(&self.rep_channel()).await;
+            self.rep_gone().await;
+            return;
+        }
+        self.reporter.send(BridgeEvent::Consult {
+            state: ConsultLine::Answered,
+        });
+    }
+
+    /// Brings the caller back from the music; the rep, if any, stays.
+    async fn caller_back(&mut self) {
+        let bridge = format!("{}-b", self.id);
+        let _ = self.deps.ari.channel_music(&self.id, false).await;
+        if self
+            .deps
+            .ari
+            .add_channels(&bridge, &[&self.id])
+            .await
+            .is_err()
+        {
+            warn!(call = %self.id, "the caller could not be brought back onto the call");
+        }
+    }
+
+    /// The rep's line is gone (no answer, hung up, sent away): the caller is back with the agent.
+    async fn rep_gone(&mut self) {
+        match self.rep.take() {
+            None => return,
+            Some(Rep::Aside) => self.caller_back().await,
+            Some(Rep::Joined) => {}
+        }
+        self.reporter.send(BridgeEvent::Consult {
+            state: ConsultLine::Ended,
+        });
     }
 
     fn now_ms(&self) -> u64 {
@@ -1719,6 +1857,32 @@ impl Live {
                         reporter.fail("the transfer was refused");
                     }
                 });
+            }
+            Command::Consult { to: Some(to) } => self.consult(&to).await,
+            Command::Consult { to: None } => {
+                // Sent away: the line's end is what brings the caller back (`rep_gone`).
+                if self.rep.is_some() {
+                    let _ = self.deps.ari.hangup(&self.rep_channel()).await;
+                    self.rep_gone().await;
+                }
+            }
+            Command::Join => {
+                if self.rep == Some(Rep::Aside) {
+                    self.caller_back().await;
+                    self.rep = Some(Rep::Joined);
+                }
+            }
+            Command::Leave => {
+                // Only with a rep on the call is there anyone to leave the caller with.
+                if self.rep == Some(Rep::Aside) {
+                    self.caller_back().await;
+                    self.rep = Some(Rep::Joined);
+                }
+                if self.rep == Some(Rep::Joined) {
+                    self.left = true;
+                } else {
+                    self.input(Input::HangupWhenDone).await;
+                }
             }
             Command::Hold { on } => {
                 // The music plays to the whole bridge, this side's ear included: while the caller

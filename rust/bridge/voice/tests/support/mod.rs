@@ -138,6 +138,26 @@ async fn fake_ari_full(
             ),
         )
         .route(
+            "/ari/bridges/{id}/removeChannel",
+            post(
+                |State(f): State<Fake>, Query(q): Query<Vec<(String, String)>>| async move {
+                    f.record(format!("removeChannel {q:?}"));
+                    StatusCode::NO_CONTENT
+                },
+            ),
+        )
+        .route(
+            "/ari/channels/{id}/moh",
+            post(|State(f): State<Fake>, Path(id): Path<String>| async move {
+                f.record(format!("POST channel moh {id}"));
+                StatusCode::NO_CONTENT
+            })
+            .delete(|State(f): State<Fake>, Path(id): Path<String>| async move {
+                f.record(format!("DELETE channel moh {id}"));
+                StatusCode::NO_CONTENT
+            }),
+        )
+        .route(
             "/ari/bridges/{id}/moh",
             post(|State(f): State<Fake>| async move {
                 f.record("POST moh".into());

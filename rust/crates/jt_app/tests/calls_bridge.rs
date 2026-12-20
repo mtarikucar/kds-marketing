@@ -1008,7 +1008,7 @@ async fn a_live_call_is_held_rated_and_its_line_asked_only_for_what_it_can_do() 
     assert_eq!(err.details["reason"], "line_cannot");
     assert_eq!(err.details["feature"], "hold");
     let mut told = facts_json("101");
-    told["features"] = json!(["hold", "record"]);
+    told["features"] = json!(["hold", "record", "consult"]);
     bridge::register(
         &w.deps,
         &bridge_at(&key, later(2)),
@@ -1090,4 +1090,43 @@ async fn a_live_call_is_held_rated_and_its_line_asked_only_for_what_it_can_do() 
     .await
     .unwrap_err();
     assert_eq!(err.details["reason"], "agent_call");
+
+    // A rep is brought onto the call, joined with the caller, and the agent leaves them together.
+    let err = incall::join(&w.deps, &agent, id).await.unwrap_err();
+    assert_eq!(err.details["reason"], "no_consult");
+    let consulting = incall::consult(
+        &w.deps,
+        &agent,
+        id,
+        serde_json::from_value(json!({ "to_extension": "102" })).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(consulting.call["incall"]["consult"]["state"], "dialing");
+    let commands = poll(&w, &key, later(20)).await;
+    let consult = commands
+        .commands
+        .iter()
+        .find(|c| c.kind == "consult")
+        .unwrap();
+    assert_eq!(consult.payload["to"], "102");
+    bridge::events(
+        &w.deps,
+        &bridge_at(&key, later(22)),
+        batch(json!([
+            { "bridge_call_id": "out-1", "bridge_seq": 3, "at": at(22), "kind": "consult", "state": "answered" },
+        ])),
+    )
+    .await
+    .unwrap();
+    let joined = incall::join(&w.deps, &agent, id).await.unwrap();
+    assert_eq!(joined.call["incall"]["consult"]["state"], "joined");
+    let handed = calls::say::transfer(&w.deps, &agent, id, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(handed.call["state"], "ended");
+    assert_eq!(handed.call["end_cause"]["cause"], "transferred");
+    let commands = poll(&w, &key, later(30)).await;
+    assert!(commands.commands.iter().any(|c| c.kind == "leave"));
+    assert!(!commands.commands.iter().any(|c| c.kind == "transfer"));
 }

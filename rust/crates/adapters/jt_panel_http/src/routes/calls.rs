@@ -208,6 +208,25 @@ pub async fn transfer(
     Ok(Json(saying::transfer(&state.deps, &ctx, id, body).await?))
 }
 
+/// `200` with the call. The body is `{to_extension?, end?}`.
+pub async fn consult(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<CallId>,
+    ApiJson(body): ApiJson<incall::ConsultInput>,
+) -> Result<Json<CallOut>, ApiError> {
+    Ok(Json(incall::consult(&state.deps, &ctx, id, body).await?))
+}
+
+/// `200` with the call.
+pub async fn join(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<CallId>,
+) -> Result<Json<CallOut>, ApiError> {
+    Ok(Json(incall::join(&state.deps, &ctx, id).await?))
+}
+
 /// `200` with the call. The body is `{on}`.
 pub async fn hold(
     State(state): State<AppState>,

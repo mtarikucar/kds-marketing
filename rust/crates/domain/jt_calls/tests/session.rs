@@ -804,3 +804,78 @@ fn a_reps_ended_call_takes_a_transcript_and_an_agents_does_not() {
         Err(CallError::AgentCall)
     );
 }
+
+#[test]
+fn a_rep_is_consulted_joined_and_left_with_the_caller() {
+    use jt_calls::{ConsultLine, ConsultState};
+    let p = policy();
+    let mut s = live();
+    assert_eq!(jt_calls::join(&mut s, at(2)), Err(CallError::NoConsult));
+    let step = jt_calls::consult(&mut s, "102", at(3)).unwrap();
+    assert_eq!(
+        step.commands,
+        vec![Command::Consult {
+            to: Some("102".into())
+        }]
+    );
+    // One rep at a time; no hold on top; no leaving before the rep answered.
+    assert_eq!(
+        jt_calls::consult(&mut s, "103", at(4)),
+        Err(CallError::Consulting)
+    );
+    assert_eq!(
+        jt_calls::hold(&mut s, true, at(4)),
+        Err(CallError::Consulting)
+    );
+    assert_eq!(
+        jt_calls::join(&mut s, at(4)),
+        Err(CallError::RepNotAnswered)
+    );
+    assert_eq!(
+        transfer(&mut s, "102", at(4)),
+        Err(CallError::RepNotAnswered)
+    );
+    assert_eq!(s.state, CallState::Live);
+    reduce(
+        &mut s,
+        &BridgeEvent::Consult {
+            state: ConsultLine::Answered,
+        },
+        at(6),
+        &p,
+    );
+    assert_eq!(
+        s.incall.consult.as_ref().map(|c| c.state),
+        Some(ConsultState::Talking)
+    );
+    // The agent briefs the rep, then the three talk.
+    assert!(say(&mut s, "Müşteri iade soruyor.", true, true, at(7)).is_ok());
+    let step = jt_calls::join(&mut s, at(9)).unwrap();
+    assert_eq!(step.commands, vec![Command::Join]);
+    // Leaving a call with a rep on it hands the caller over without dialling anybody.
+    let step = transfer(&mut s, "102", at(12)).unwrap();
+    assert_eq!(step.commands, vec![Command::Leave]);
+    assert_eq!(s.end_cause, Some(EndCause::Transferred));
+    round_trip(&s);
+
+    // A rep who does not answer, or is sent away, gives the caller back.
+    let mut s = live();
+    jt_calls::consult(&mut s, "102", at(3)).unwrap();
+    let step = jt_calls::consult_end(&mut s, at(4)).unwrap();
+    assert_eq!(step.commands, vec![Command::Consult { to: None }]);
+    let step = reduce(
+        &mut s,
+        &BridgeEvent::Consult {
+            state: ConsultLine::Ended,
+        },
+        at(5),
+        &p,
+    );
+    assert!(s.incall.consult.is_none());
+    assert_eq!(s.clock.owed_since, Some(at(5)));
+    assert!(matches!(&step.turns[0].kind, TurnKind::Event { name } if name == "consult_ended"));
+    assert_eq!(
+        jt_calls::consult_end(&mut s, at(6)),
+        Err(CallError::NoConsult)
+    );
+}

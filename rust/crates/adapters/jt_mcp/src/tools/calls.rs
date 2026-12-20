@@ -360,6 +360,32 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: transfer,
         },
         ToolDef {
+            use_case: "calls.consult",
+            description: "Bring a rep onto your live call: to_extension (the rep's PBX \
+                          extension; the policy's handoff_extension when left out). The person \
+                          waits with music while the rep's phone rings; once the log shows \
+                          consult_answered you talk with the rep alone (calls.say reaches the \
+                          rep, calls.listen hears them). Then jeeta_calls_join brings the \
+                          person back (the three of you talk), jeeta_calls_transfer leaves the \
+                          person with the rep, or end: true here sends the rep away. A rep who \
+                          does not answer or hangs up ends it (consult_ended) and the person \
+                          is back with you. CONFLICT consulting, on_hold, line_cannot. Returns \
+                          {call, turns}. [risk: WRITE]",
+            permissions: &[Permission::CallsWork],
+            schema: consult_schema,
+            run: consult,
+        },
+        ToolDef {
+            use_case: "calls.join",
+            description: "Bring the person back onto your live call while the rep you \
+                          consulted stays: the three of you talk. CONFLICT no_consult without \
+                          a rep on the call, rep_not_answered before the rep answered. Returns \
+                          {call, turns}. [risk: WRITE]",
+            permissions: &[Permission::CallsWork],
+            schema: call_only_schema,
+            run: join,
+        },
+        ToolDef {
             use_case: "calls.hold",
             description: "Put the person on your live call on hold (on: true) or take them off \
                           it (on: false). On hold they hear the line's music, nothing they say \
@@ -854,6 +880,30 @@ fn transfer_schema() -> Schema {
     })
 }
 
+fn consult_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "call_id": { "type": "string", "format": "uuid" },
+            "to_extension": { "type": "string", "pattern": "^[0-9]{1,16}$" },
+            "end": { "type": "boolean" },
+        },
+        "required": ["call_id"],
+        "additionalProperties": false,
+    })
+}
+
+fn call_only_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "call_id": { "type": "string", "format": "uuid" },
+        },
+        "required": ["call_id"],
+        "additionalProperties": false,
+    })
+}
+
 fn switch_schema() -> Schema {
     json_schema!({
         "type": "object",
@@ -1154,6 +1204,22 @@ fn transfer<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
         let (id, rest) = split_call(raw)?;
         let input: TransferInput = args(rest)?;
         to_json(&say::transfer(deps, ctx, id, input).await?)
+    })
+}
+
+fn consult<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let input: incall::ConsultInput = args(rest)?;
+        to_json(&incall::consult(deps, ctx, id, input).await?)
+    })
+}
+
+fn join<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let _: NoArgs = args(rest)?;
+        to_json(&incall::join(deps, ctx, id).await?)
     })
 }
 
