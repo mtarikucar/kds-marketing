@@ -867,14 +867,40 @@ pub(crate) async fn store_polled(
     Ok(out)
 }
 
+/// A Netsantral menu function asks where the call it holds goes (the `ivr` hook, which must have
+/// opened, see [`netgsm_hook_open`]): the workspace's inbound rules answer
+/// ([`crate::usecases::calls::inbound::inbound_route`]), the answer is recorded, and a caller who reaches
+/// nobody is put on the missed-call queue.
+pub async fn netgsm_ivr(
+    deps: &Deps,
+    ws: WorkspaceId,
+    ask: crate::usecases::calls::inbound::RouteInput,
+) -> Result<crate::usecases::calls::inbound::RouteOut, AppError> {
+    let ctx = crate::ctx::Ctx {
+        workspace_id: ws,
+        actor: jt_ledger::Actor::System {
+            component: "hook:netgsm_ivr".into(),
+        },
+        permissions: Default::default(),
+        role_key: None,
+        now: deps.clock.now(),
+        agent_connection_id: None,
+    };
+    let mut repos = deps.uow.tenant(ws).await?;
+    let out = crate::usecases::calls::inbound::route(deps, &ctx, repos.as_mut(), ask).await?;
+    repos.commit().await?;
+    Ok(out)
+}
+
 /// The capability kind a NetGSM callback purpose belongs to: incoming SMS and İYS consent to the
-/// SMS line (`sms_line`), call events and voice and auto-call reports to the PBX (`netgsm_pbx`).
+/// SMS line (`sms_line`), call events, voice and auto-call reports and the menu's question to the PBX (`netgsm_pbx`).
 pub fn netgsm_purpose_kind(purpose: NetgsmPurpose) -> &'static str {
     match purpose {
         NetgsmPurpose::Mo | NetgsmPurpose::Iys => "sms_line",
-        NetgsmPurpose::Events | NetgsmPurpose::VoiceReport | NetgsmPurpose::AutocallReport => {
-            "netgsm_pbx"
-        }
+        NetgsmPurpose::Events
+        | NetgsmPurpose::VoiceReport
+        | NetgsmPurpose::AutocallReport
+        | NetgsmPurpose::Ivr => "netgsm_pbx",
     }
 }
 

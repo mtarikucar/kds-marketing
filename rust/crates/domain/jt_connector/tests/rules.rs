@@ -677,7 +677,14 @@ fn netgsm_token_matches_reference_vector() {
     let keys: Vec<&str> = NetgsmPurpose::all().iter().map(|p| p.key()).collect();
     assert_eq!(
         keys,
-        ["mo", "events", "iys", "voice-report", "autocall-report"]
+        [
+            "mo",
+            "events",
+            "iys",
+            "voice-report",
+            "autocall-report",
+            "ivr"
+        ]
     );
     for p in NetgsmPurpose::all() {
         assert_eq!(NetgsmPurpose::parse(p.key()), Some(*p));

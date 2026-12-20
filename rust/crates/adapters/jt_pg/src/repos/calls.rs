@@ -9,9 +9,9 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::calls::{
-    CallCommandId, CallFilter, CallId, CallPolicy, CallRepo, CallSession, Command, ItemState,
-    MAX_CALL_PAGE, QueueCount, QueueItem, QueueItemId, QueuedCommand, Speaker, Turn, TurnKind,
-    Worker,
+    CallCommandId, CallFilter, CallId, CallPolicy, CallRepo, CallSession, Command, InboundCall,
+    ItemState, MAX_CALL_PAGE, QueueCount, QueueItem, QueueItemId, QueuedCommand, Speaker, Turn,
+    TurnKind, Worker,
 };
 use jt_capability::CapabilityId;
 use jt_inbox::PersonId;
@@ -726,6 +726,54 @@ impl CallRepo for PgTenantRepos {
         .fetch_all(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "list call workers"))?;
+        rows.into_iter().map(decode).collect()
+    }
+
+    async fn inbound_put(&mut self, call: InboundCall) -> Result<(), AppError> {
+        let ws = self.workspace_id();
+        same_workspace(ws, call.workspace_id)?;
+        sqlx::query(
+            "insert into call_inbound (workspace_id, id, at, call_ref, person_id, reason, target, \
+             data) values ($1, $2, $3, $4, $5, $6, $7, $8) \
+             on conflict (workspace_id, id) do update set at = excluded.at, \
+             person_id = excluded.person_id, reason = excluded.reason, target = excluded.target, \
+             data = excluded.data",
+        )
+        .bind(ws.as_uuid())
+        .bind(call.id)
+        .bind(call.at)
+        .bind(&call.call_ref)
+        .bind(call.person_id.map(|p| p.as_uuid()))
+        .bind(call.reason.key())
+        .bind(call.to.kind())
+        .bind(encode(&call)?)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "store inbound call"))?;
+        Ok(())
+    }
+
+    async fn inbound_by_ref(&mut self, call_ref: &str) -> Result<Option<InboundCall>, AppError> {
+        let row: Option<Value> = sqlx::query_scalar(
+            "select data from call_inbound where workspace_id = $1 and call_ref = $2 for update",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(call_ref)
+        .fetch_optional(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read inbound call"))?;
+        row.map(decode).transpose()
+    }
+
+    async fn inbound_list(&mut self, limit: u32) -> Result<Vec<InboundCall>, AppError> {
+        let rows: Vec<Value> = sqlx::query_scalar(
+            "select data from call_inbound where workspace_id = $1 order by at desc, id limit $2",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(i64::from(limit.clamp(1, MAX_CALL_PAGE)))
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "list inbound calls"))?;
         rows.into_iter().map(decode).collect()
     }
 }

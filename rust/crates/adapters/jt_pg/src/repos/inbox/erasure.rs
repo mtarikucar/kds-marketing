@@ -165,6 +165,8 @@ impl PgTenantRepos {
             "update call_sessions set counterpart_e164='',data=jsonb_set(jsonb_set(jsonb_set(jsonb_set(data,'{counterpart_e164}','\"\"'),'{summary}','null'),'{plan}','null'),'{recording}','{\"state\":\"off\"}') - 'fields' where workspace_id=$1 and person_id=$2",
             // The person leaves every call queue: an item only says that they are owed a call.
             "delete from call_queue_items where workspace_id=$1 and person_id=$2",
+            // And the record of the calls they made in: it says who called and when.
+            "delete from call_inbound where workspace_id=$1 and person_id=$2",
             "update people set display_name='silinmiş kişi',company='' where workspace_id=$1 and id=$2",
         ] {
             sqlx::query(statement)

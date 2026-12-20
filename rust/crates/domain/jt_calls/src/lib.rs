@@ -11,6 +11,7 @@ pub mod callee;
 mod desk;
 mod fence;
 mod ids;
+mod inbound;
 mod mask;
 mod opening;
 mod phrases;
@@ -28,6 +29,11 @@ pub use desk::{
 };
 pub use fence::{FenceInput, RelationshipEvidence, fence_call};
 pub use ids::{CallCommandId, CallId};
+pub use inbound::{
+    Arrival, Decision, Holiday, Inbound, InboundCall, LocalMoment, MenuKey, OpenHours, Openness,
+    Reason, Step as InboundStep, Target, decide as decide_inbound, is_e164, local_moment,
+    pick_worker,
+};
 pub use mask::mask_e164;
 pub use opening::{
     CLOSING, TRANSCRIPT_NOTICE, disclosure, genitive, inbound_greeting, outbound_opening,

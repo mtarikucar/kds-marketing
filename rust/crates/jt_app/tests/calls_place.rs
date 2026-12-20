@@ -1036,3 +1036,224 @@ async fn a_queue_hands_its_items_to_fitting_workers_and_a_calls_outcome_settles_
         "item_closed"
     );
 }
+
+#[tokio::test]
+async fn a_call_that_comes_in_goes_where_the_rules_send_it_and_a_missed_caller_is_queued() {
+    use jt_app::usecases::calls::{inbound, queue};
+    use jt_calls::{Inbound, ItemState, Reason, Target};
+
+    let r = rig().await;
+    let (deps, ctx) = (&r.w.deps, &r.w.owner_ctx);
+    let ask = |body: Value| serde_json::from_value::<inbound::RouteInput>(body).unwrap();
+    let list = || inbound::inbound_list(deps, ctx, inbound::ListInput::default());
+
+    // Without rules in force a line is told nothing, and nothing is kept.
+    let off = inbound::inbound_route(deps, ctx, ask(json!({ "from": "05321234567" })))
+        .await
+        .unwrap();
+    assert!(!off.active && off.decision.is_none());
+    assert_eq!(
+        serde_json::to_value(&off).unwrap(),
+        json!({ "active": false })
+    );
+    assert!(list().await.unwrap().calls.is_empty());
+
+    let rules = |missed: Option<&str>, tz: &str| -> Inbound {
+        serde_json::from_value(json!({
+            "active": true,
+            "tz": tz,
+            "hours": [{ "days": [1, 2, 3, 4, 5], "from": "09:00", "to": "18:00" }],
+            "holidays": [{ "date": "2027-01-01", "name": "New year" }],
+            "blocked": ["+4915100000000"],
+            "closed": { "say": "We are closed.", "to": { "kind": "voicemail" } },
+            "menu": [
+                { "key": "1", "label": "Sales", "step": { "to": { "kind": "worker", "skill": "sales" } } },
+                { "key": "2", "label": "Support", "step": { "say": "One moment.", "to": { "kind": "line", "code": "7" } } },
+                { "key": "3", "label": "Office", "step": { "to": { "kind": "number", "to": "+493012345678" } } },
+            ],
+            "otherwise": { "to": { "kind": "line", "code": "0" } },
+            "overflow": { "say": "We will call you back.", "to": { "kind": "callback" } },
+            "missed_queue": missed,
+        }))
+        .unwrap()
+    };
+    // The zone must be one the clock knows, and the missed-call queue one of the desk's.
+    assert_eq!(
+        desk_reason(inbound::inbound_set(deps, ctx, rules(None, "Mars/Olympus")).await),
+        "unknown_tz"
+    );
+    assert_eq!(
+        desk_reason(inbound::inbound_set(deps, ctx, rules(Some("missed"), "Europe/Berlin")).await),
+        "unknown_queue"
+    );
+    queue::queue_set(
+        deps,
+        ctx,
+        serde_json::from_value(
+            json!({ "key": "missed", "name": "Missed calls", "purpose": "callback" }),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    inbound::inbound_set(deps, ctx, rules(Some("missed"), "Europe/Berlin"))
+        .await
+        .unwrap();
+
+    // A dry run asks about any moment and keeps nothing. Monday 2026-12-21, 10:00 in Berlin.
+    let open = "2026-12-21T09:00:00Z";
+    let dry = |body: Value| async move {
+        let mut body = body;
+        body["dry_run"] = json!(true);
+        inbound::inbound_route(deps, ctx, ask(body)).await.unwrap()
+    };
+    let support = dry(json!({ "from": "05321234567", "key": "2", "at": open })).await;
+    let d = support.decision.clone().unwrap();
+    assert_eq!((d.reason, d.say.as_str()), (Reason::Menu, "One moment."));
+    assert_eq!(support.code.as_deref(), Some("7"));
+    // The caller is the person Jeeta has for the number.
+    assert_eq!(support.caller.as_ref().unwrap().id, r.person);
+    assert_eq!(support.caller.as_ref().unwrap().name, "Ada");
+    // 18:00 local is closed; so is the holiday, by the local date.
+    let late =
+        dry(json!({ "from": "05321234567", "key": "2", "at": "2026-12-21T17:00:00Z" })).await;
+    assert_eq!(late.decision.unwrap().reason, Reason::Closed);
+    let holiday = dry(json!({ "from": "05321234567", "at": "2026-12-31T23:30:00Z" })).await;
+    let h = holiday.decision.unwrap();
+    assert_eq!((h.reason, h.to), (Reason::Holiday, Target::Voicemail));
+    let blocked = dry(json!({ "from": "+4915100000000", "key": "2", "at": open })).await;
+    assert_eq!(blocked.code.as_deref(), Some("hang_up"));
+    let office = dry(json!({ "from": "+4915111111111", "key": "3", "at": open })).await;
+    assert_eq!(office.code.as_deref(), Some("+493012345678"));
+    assert!(office.caller.is_none());
+    // Nobody with the skill is available: the overflow step answers.
+    let sales = dry(json!({ "from": "05321234567", "key": "1", "at": open })).await;
+    assert_eq!(sales.decision.unwrap().reason, Reason::Overflow);
+    assert!(list().await.unwrap().calls.is_empty());
+    assert!(
+        reason_of(inbound::inbound_route(deps, ctx, ask(json!({ "from": "1", "at": open }))).await)
+            .contains("dry run")
+    );
+
+    // An available worker with the skill and an extension is rung, by the one waiting longest.
+    let worker = |body: Value| serde_json::from_value::<queue::WorkerInput>(body).unwrap();
+    queue::worker_set(
+        deps,
+        ctx,
+        worker(json!({ "skills": ["sales"], "state": "available", "extension": "101" })),
+    )
+    .await
+    .unwrap();
+    let rung = dry(json!({ "from": "05321234567", "key": "1", "at": open })).await;
+    let d = rung.decision.unwrap();
+    assert_eq!(
+        (d.reason, d.extension.as_deref()),
+        (Reason::Menu, Some("101"))
+    );
+    assert_eq!(rung.code.as_deref(), Some("101"));
+    queue::worker_set(deps, ctx, worker(json!({ "state": "break" })))
+        .await
+        .unwrap();
+
+    // For real, with the hours taken away so the test's own clock is inside them: the caller
+    // who reaches nobody is recorded, masked, and put on the missed-call queue once.
+    let mut always = rules(Some("missed"), "Europe/Berlin");
+    always.hours.clear();
+    inbound::inbound_set(deps, ctx, always).await.unwrap();
+    let missed = inbound::inbound_route(
+        deps,
+        ctx,
+        ask(json!({ "from": "05321234567", "key": "1", "call_ref": "pbx-1" })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(missed.decision.as_ref().unwrap().reason, Reason::Overflow);
+    let item = missed.queue_item.expect("queued");
+    let out = list().await.unwrap();
+    assert!(out.open_now);
+    assert_eq!(out.calls.len(), 1);
+    let call = &out.calls[0];
+    assert_eq!(call.person_name.as_deref(), Some("Ada"));
+    assert_eq!(call.call.person_id, Some(r.person));
+    assert_eq!(call.call.queue_item, Some(item));
+    assert!(!call.call.from.contains("1234567"), "{}", call.call.from);
+    // The same call asking again (another key) replaces its record and queues nobody twice.
+    let again = inbound::inbound_route(
+        deps,
+        ctx,
+        ask(json!({ "from": "05321234567", "key": "2", "call_ref": "pbx-1" })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(again.code.as_deref(), Some("7"));
+    let out = list().await.unwrap();
+    assert_eq!(out.calls.len(), 1);
+    assert_eq!(out.calls[0].call.to, Target::Line { code: "7".into() });
+    assert_eq!(out.calls[0].call.queue_item, Some(item));
+    let waiting = queue::queue_items(
+        deps,
+        ctx,
+        serde_json::from_value(json!({ "queue": "missed" })).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(waiting.items.len(), 1);
+    assert_eq!(waiting.items[0].item.state, ItemState::Waiting);
+    assert_eq!(
+        waiting.items[0].item.note.as_deref(),
+        Some("inbound:overflow")
+    );
+
+    // A stranger who reaches nobody becomes a person, so they can be called back; a blocked
+    // number is recorded and owed nothing.
+    let stranger = inbound::inbound_route(
+        deps,
+        ctx,
+        ask(json!({ "from": "+4915111111111", "key": "1" })),
+    )
+    .await
+    .unwrap();
+    assert!(stranger.queue_item.is_some());
+    let blocked = inbound::inbound_route(deps, ctx, ask(json!({ "from": "+4915100000000" })))
+        .await
+        .unwrap();
+    assert!(blocked.queue_item.is_none());
+    let out = list().await.unwrap();
+    assert_eq!(out.calls.len(), 3);
+    assert!(
+        out.calls
+            .iter()
+            .all(|c| !c.call.from.contains("15111111111"))
+    );
+    assert_eq!(
+        out.calls
+            .iter()
+            .filter(|c| c.call.person_id.is_some())
+            .count(),
+        2
+    );
+    // The ledger names no number.
+    let routed = r.w.ledger("calls.inbound_routed");
+    assert_eq!(routed.len(), 4);
+    assert!(
+        routed
+            .iter()
+            .all(|e| !serde_json::to_string(&e.payload).unwrap().contains("+49"))
+    );
+
+    // A member who may not manage calls cannot change the rules.
+    let mut member = ctx.clone();
+    member
+        .permissions
+        .remove(&jt_tenancy::Permission::CallsManage);
+    let e = inbound::inbound_set(deps, &member, Inbound::default())
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+}
+
+fn reason_of<T: std::fmt::Debug>(result: Result<T, jt_app::error::AppError>) -> String {
+    let e = result.expect_err("a refusal");
+    assert_eq!(e.code, ErrorCode::Validation, "{e:?}");
+    e.message
+}

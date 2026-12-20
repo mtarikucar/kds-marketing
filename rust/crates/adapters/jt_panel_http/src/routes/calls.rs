@@ -8,7 +8,10 @@
 use axum::Json;
 use axum::extract::State;
 use jt_app::ports::calls::{
-    CallId, CallPolicy, Desk, Queue, QueueItem, QueueItemId, Scenario, Worker,
+    CallId, CallPolicy, Desk, Inbound, Queue, QueueItem, QueueItemId, Scenario, Worker,
+};
+use jt_app::usecases::calls::inbound::{
+    self as inbound_calls, ListInput, ListOut, RouteInput, RouteOut,
 };
 use jt_app::usecases::calls::listen::{self as listening, ListenOut, ListenQuery};
 use jt_app::usecases::calls::queue::{
@@ -202,4 +205,38 @@ pub async fn transfer(
     ApiJson(body): ApiJson<TransferInput>,
 ) -> Result<Json<CallOut>, ApiError> {
     Ok(Json(saying::transfer(&state.deps, &ctx, id, body).await?))
+}
+
+/// `200` with the stored inbound rules.
+pub async fn inbound_set(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<Inbound>,
+) -> Result<Json<Inbound>, ApiError> {
+    Ok(Json(
+        inbound_calls::inbound_set(&state.deps, &ctx, body).await?,
+    ))
+}
+
+/// `200` with where the call goes by the rules.
+pub async fn inbound_route(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<RouteInput>,
+) -> Result<Json<RouteOut>, ApiError> {
+    Ok(Json(
+        inbound_calls::inbound_route(&state.deps, &ctx, body).await?,
+    ))
+}
+
+/// `200` with the rules, whether the workspace is open now, and the calls that came in:
+/// `?limit=`.
+pub async fn inbound_list(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiQuery(query): ApiQuery<ListInput>,
+) -> Result<Json<ListOut>, ApiError> {
+    Ok(Json(
+        inbound_calls::inbound_list(&state.deps, &ctx, query).await?,
+    ))
 }

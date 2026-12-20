@@ -483,6 +483,28 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: call inbound 0084 (going back to the release before it)
+
+`0084_call_inbound` adds one table: `call_inbound` (the calls that came in, as the workspace's
+inbound rules sent them; the caller's number masked). It moves no row. The release before refuses
+a database holding 0084 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0083's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0084_call_inbound.down.sql
+delete from _sqlx_migrations where version = 84;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 83 applied.
+
+What is lost: the record of the calls that came in. The inbound rules stay in the call policy,
+where the release before keeps them unread; the missed-call queue items already made stay on
+their queue.
+
 ### Release note: call queues 0083 (going back to the release before it)
 
 `0083_call_queues` adds two tables: `call_queue_items` (the people a call queue holds) and

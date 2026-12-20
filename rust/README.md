@@ -3106,6 +3106,9 @@ removes their calls' commands and the bridge's event notes, and empties their ca
 | `calls.item_release` | `POST /api/calls/queue-items/{item_id}/release` | `jeeta_calls_item_release` | WRITE | `calls.work`; an item put back or closed without a call |
 | `calls.worker_set` | `PUT /api/calls/worker` | `jeeta_calls_worker_set` | WRITE | `calls.work`; a worker's state and extension (skills: `calls.manage`) |
 | `calls.workers_list` | `GET /api/calls/workers` | `jeeta_calls_workers_list` | READ | `calls.work`; the call workers, people and agents |
+| `calls.inbound_set` | `PUT /api/calls/inbound` | `jeeta_calls_inbound_set` | WRITE | `calls.manage`; the rules for calls that come in (hours, closed days, blocked numbers, menu, overflow, missed-call queue) |
+| `calls.inbound_route` | `POST /api/calls/inbound/route` | `jeeta_calls_inbound_route` | WRITE | `calls.work`; where one incoming call goes by the rules; recorded unless `dry_run` |
+| `calls.inbound_list` | `GET /api/calls/inbound` | `jeeta_calls_inbound_list` | READ | `calls.work`; the rules, whether open now, and the calls that came in |
 | `calls.place` | `POST /api/calls` | `jeeta_calls_place` | SPEND | `calls.work`; refusals are `409` with `details.reason` and one `calls.refused` |
 | `calls.get` | `GET /api/calls/{call_id}` | `jeeta_calls_get` | READ | `calls.work` |
 | `calls.list` | `GET /api/calls` | `jeeta_calls_list` | READ | `calls.work` |

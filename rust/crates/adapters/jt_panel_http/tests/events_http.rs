@@ -240,7 +240,7 @@ async fn the_owner_reads_the_workspace_webhook_addresses() {
     // No Meta app is configured in this panel.
     assert_eq!(hooks["meta"], Value::Null);
     let netgsm = hooks["netgsm"].as_array().unwrap();
-    assert_eq!(netgsm.len(), 5);
+    assert_eq!(netgsm.len(), 6);
     for (hook, purpose) in netgsm.iter().zip(NetgsmPurpose::all()) {
         assert_eq!(hook["purpose"], purpose.key());
         let url = hook["url"].as_str().unwrap();

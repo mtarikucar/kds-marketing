@@ -164,6 +164,9 @@ pub enum NetgsmPurpose {
     VoiceReport,
     /// Auto-call reports.
     AutocallReport,
+    /// A Netsantral menu function asking where a call that came in goes; answered in the
+    /// response, nothing is stored as an event.
+    Ivr,
 }
 
 const ALL_PURPOSES: &[NetgsmPurpose] = &[
@@ -172,11 +175,12 @@ const ALL_PURPOSES: &[NetgsmPurpose] = &[
     NetgsmPurpose::Iys,
     NetgsmPurpose::VoiceReport,
     NetgsmPurpose::AutocallReport,
+    NetgsmPurpose::Ivr,
 ];
 
 impl NetgsmPurpose {
     /// The stable key, e.g. `"voice-report"`: the last segment of the callback URL
-    /// (`mo`, `events`, `iys`, `voice-report`, `autocall-report`) and the `<purpose>` of the
+    /// (`mo`, `events`, `iys`, `voice-report`, `autocall-report`, `ivr`) and the `<purpose>` of the
     /// token's HMAC input ([`netgsm_hook_token`]).
     pub fn key(&self) -> &'static str {
         match self {
@@ -185,6 +189,7 @@ impl NetgsmPurpose {
             NetgsmPurpose::Iys => "iys",
             NetgsmPurpose::VoiceReport => "voice-report",
             NetgsmPurpose::AutocallReport => "autocall-report",
+            NetgsmPurpose::Ivr => "ivr",
         }
     }
 

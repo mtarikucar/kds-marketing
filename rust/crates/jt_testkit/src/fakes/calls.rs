@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::calls::{
     CallCommandId, CallDirection, CallFilter, CallId, CallMode, CallPolicy, CallRepo, CallSession,
-    CallState, Command, EndCause, ItemState, MAX_CALL_PAGE, QueueCount, QueueItem, QueueItemId,
-    QueuedCommand, Turn, Worker,
+    CallState, Command, EndCause, InboundCall, ItemState, MAX_CALL_PAGE, QueueCount, QueueItem,
+    QueueItemId, QueuedCommand, Turn, Worker,
 };
 use jt_capability::CapabilityId;
 use jt_inbox::PersonId;
@@ -33,6 +33,7 @@ pub struct MemCalls {
     pub bridge_events: Vec<(WorkspaceId, String, u32)>,
     pub queue_items: Vec<QueueItem>,
     pub workers: Vec<(WorkspaceId, Worker)>,
+    pub inbound: Vec<InboundCall>,
 }
 
 /// A command queued for the voice bridge, as the fake stores it.
@@ -666,5 +667,42 @@ impl CallRepo for MemTenant {
         workers.sort_by(|a, b| a.key.cmp(&b.key));
         workers.truncate(MAX_CALL_PAGE as usize);
         Ok(workers)
+    }
+
+    async fn inbound_put(&mut self, call: InboundCall) -> Result<(), AppError> {
+        if call.workspace_id != self.ws {
+            return Err(AppError::internal("inbound call of another workspace"));
+        }
+        self.tx.write(move |s| {
+            s.calls.inbound.retain(|c| c.id != call.id);
+            s.calls.inbound.push(call.clone());
+        });
+        Ok(())
+    }
+
+    async fn inbound_by_ref(&mut self, call_ref: &str) -> Result<Option<InboundCall>, AppError> {
+        let ws = self.ws;
+        Ok(self
+            .state()
+            .calls
+            .inbound
+            .iter()
+            .find(|c| c.workspace_id == ws && c.call_ref.as_deref() == Some(call_ref))
+            .cloned())
+    }
+
+    async fn inbound_list(&mut self, limit: u32) -> Result<Vec<InboundCall>, AppError> {
+        let ws = self.ws;
+        let mut calls: Vec<InboundCall> = self
+            .state()
+            .calls
+            .inbound
+            .iter()
+            .filter(|c| c.workspace_id == ws)
+            .cloned()
+            .collect();
+        calls.sort_by(|a, b| b.at.cmp(&a.at).then(a.id.cmp(&b.id)));
+        calls.truncate(limit.clamp(1, MAX_CALL_PAGE) as usize);
+        Ok(calls)
     }
 }

@@ -254,6 +254,9 @@ pub(super) fn scrub(s: &mut MemState, ws: WorkspaceId, person: PersonId) {
     s.calls
         .queue_items
         .retain(|i| !(i.workspace_id == ws && i.person_id == person));
+    s.calls
+        .inbound
+        .retain(|c| !(c.workspace_id == ws && c.person_id == Some(person)));
     let calls: Vec<_> = s
         .calls
         .sessions

@@ -22,6 +22,7 @@
 //! voice bridge ([`bridge`]) is handed the number it dials.
 
 pub mod bridge;
+pub mod inbound;
 pub mod listen;
 pub mod queue;
 pub mod say;

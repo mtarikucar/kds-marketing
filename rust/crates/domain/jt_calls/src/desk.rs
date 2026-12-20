@@ -148,6 +148,8 @@ pub struct Desk {
     pub scenarios: Vec<Scenario>,
     /// The lists of people to call (their items are rows of their own).
     pub queues: Vec<crate::queue::Queue>,
+    /// What happens to a call that comes in.
+    pub inbound: crate::inbound::Inbound,
 }
 
 /// Why a desk, or a call's fields, are refused: `field` is the dotted path, `reason` a stable key.
@@ -322,6 +324,13 @@ impl Desk {
                     return Err(refuse(format!("{at}.scenario"), "scenario_purpose"));
                 }
             }
+        }
+        self.inbound.validate("inbound")?;
+        // A caller who reached nobody is put on a queue the desk has.
+        if let Some(key) = &self.inbound.missed_queue
+            && self.queue(key).is_none()
+        {
+            return Err(refuse("inbound.missed_queue", "unknown_queue"));
         }
         Ok(())
     }

@@ -210,6 +210,76 @@ export interface Desk {
   topics: string[];
   scenarios: Scenario[];
   queues?: CallQueue[];
+  inbound?: Inbound;
+}
+
+/** `jt_calls::Target`: where a call that came in is sent. */
+export type InboundTarget =
+  | { kind: 'line'; code: string }
+  | { kind: 'number'; to: string }
+  | { kind: 'worker'; skill?: string }
+  | { kind: 'voicemail' }
+  | { kind: 'callback' }
+  | { kind: 'hang_up' };
+
+export const INBOUND_TARGETS = ['line', 'number', 'worker', 'voicemail', 'callback', 'hang_up'] as const;
+export type InboundTargetKind = (typeof INBOUND_TARGETS)[number];
+
+/** `jt_calls::InboundStep`: what the caller hears and where the call goes. */
+export interface InboundStep {
+  say: string;
+  to: InboundTarget;
+}
+
+/** `jt_calls::Inbound`: the workspace's rules for the calls that come in. */
+export interface Inbound {
+  active: boolean;
+  /** IANA time zone the hours and holidays are read in. */
+  tz: string;
+  /** Empty: always open. Days are 1 (Monday) to 7; times `HH:MM`. */
+  hours: { days: number[]; from: string; to: string }[];
+  holidays: { date: string; name: string }[];
+  /** E.164 numbers, or a beginning ending with `*`. */
+  blocked: string[];
+  closed: InboundStep;
+  menu: { key: string; label: string; step: InboundStep }[];
+  otherwise: InboundStep;
+  known: InboundStep | null;
+  overflow: InboundStep;
+  missed_queue: string | null;
+}
+
+export const INBOUND_REASONS = ['blocked', 'holiday', 'closed', 'known', 'menu', 'otherwise', 'overflow'] as const;
+export type InboundReason = (typeof INBOUND_REASONS)[number];
+
+/** `jt_calls::InboundCall`, with its person's name. */
+export interface InboundCall {
+  id: string;
+  at: string;
+  call_ref?: string;
+  person_id?: string;
+  /** The caller's number, masked. */
+  from: string;
+  key?: string;
+  reason: InboundReason;
+  to: InboundTarget;
+  worker?: string;
+  queue_item?: string;
+  answered?: boolean;
+  person_name?: string | null;
+}
+
+/** `jt_app::usecases::calls::inbound::RouteOut`. */
+export interface InboundRoute {
+  active: boolean;
+  reason?: InboundReason;
+  say?: string;
+  to?: InboundTarget;
+  worker?: string;
+  extension?: string;
+  code?: string;
+  caller?: { id: string; name: string };
+  queue_item?: string;
 }
 
 /** `jt_calls::Percentiles`. */
@@ -420,4 +490,22 @@ export function setCallWorker(input: { worker?: string; state?: 'available' | 'b
 /** `GET /api/calls/workers`. */
 export function listCallWorkers(): Promise<CallWorker[]> {
   return request('GET', '/api/calls/workers');
+}
+
+/** `PUT /api/calls/inbound`: the whole rules. */
+export function setCallInbound(rules: Inbound): Promise<Inbound> {
+  return request('PUT', '/api/calls/inbound', { body: rules });
+}
+
+/** `GET /api/calls/inbound`: the rules, whether open now, and the calls that came in, newest first. */
+export function listInboundCalls(limit = 50): Promise<{ rules: Inbound; open_now: boolean; calls: InboundCall[] }> {
+  return request('GET', '/api/calls/inbound', { query: { limit } });
+}
+
+/** `POST /api/calls/inbound/route` as a dry run: where a call would go, nothing recorded. */
+export function tryInboundRoute(input: { from: string; key?: string; at?: string }): Promise<InboundRoute> {
+  const body: Record<string, unknown> = { from: input.from, dry_run: true };
+  if (input.key) body.key = input.key;
+  if (input.at) body.at = input.at;
+  return request('POST', '/api/calls/inbound/route', { body });
 }

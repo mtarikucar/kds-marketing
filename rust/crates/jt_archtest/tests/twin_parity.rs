@@ -1390,7 +1390,7 @@ async fn connector_hooks_answer_the_same_over_the_panel_and_mcp() {
         human["meta"]["verify_token_hint"],
         "set in the Meta app dashboard"
     );
-    assert_eq!(human["netgsm"].as_array().unwrap().len(), 5);
+    assert_eq!(human["netgsm"].as_array().unwrap().len(), 6);
     assert!(
         human["netgsm"][0]["url"]
             .as_str()

@@ -13,6 +13,7 @@
 //! | `events` (Netsantral) | an object or an array; scenario `Inbound_call`, `Answer`, `Hangup`, `cdr` (or `end`) | `CallEvent` | `netgsm-call:<unique_id>:<scenario>` | `{scenario, unique_id, crm_id, customer_num, internal_num, direction, status, duration_sec, recording, raw}` |
 //! | `iys` | an array (or a lone object); status exactly `ONAY`/`RET`, type exactly `MESAJ`/`ARAMA`/`EPOSTA` | `Consent` | `netgsm-iys:<transactionid or submitid>`, else `netgsm-iys:digest-<sha256>` | `{recipient, channel, status, granted, source, transaction_id, raw}` |
 //! | `voice-report` | an object or an array, with a `relationid` | `Status` | `netgsm-voice:<relationid>:<state>` | `{relation_id, state, duration_sec, push_button, record_link, raw}` |
+//! | `ivr` | one object or form: a menu function's question (`arayan_no`, `tus_bilgisi`, `arama_id`) | none: answered in the response ([`ivr_ask`], [`ivr_answer`]) | | |
 //! | `autocall-report` | an object or an array, with a `JobID` | `Status` | `netgsm-autocall:<JobID>:<unique_id>` | `{job_id, called, unique_id, status, raw}` |
 //!
 //! Field names vary by account and firmware, so each field is read from its known spellings. An
@@ -91,6 +92,8 @@ pub fn parse(purpose: NetgsmPurpose, raw: &[u8]) -> Result<Vec<InboundEventDraft
             .take(MAX_ITEMS)
             .filter_map(autocall_report)
             .collect(),
+        // A menu's question is answered, not stored ([`ivr_ask`]).
+        NetgsmPurpose::Ivr => Vec::new(),
     };
     Ok(drafts)
 }
@@ -385,6 +388,64 @@ fn autocall_report(mut item: Value) -> Option<InboundEventDraft> {
             "raw": item,
         }),
     })
+}
+
+/// What a Netsantral menu function ("Özel API") sends about the call it holds, as the inbound
+/// rules are asked: the caller's number (`arayan_no`), the pressed key (`tus_bilgisi`; `-1` and a
+/// longer entry are no menu key) and the PBX's id for the call (`arama_id`).
+pub fn ivr_ask(raw: &[u8]) -> Result<jt_app::usecases::calls::inbound::RouteInput, ParseError> {
+    let body = decode(raw)?;
+    if !body.is_object() {
+        return Err(ParseError::NotRows);
+    }
+    let key = pick(&body, &["tus_bilgisi", "key", "dtmf"])
+        .map(|k| k.trim().to_owned())
+        .filter(|k| k.chars().count() == 1 && k != "-");
+    Ok(jt_app::usecases::calls::inbound::RouteInput {
+        from: pick(&body, &["arayan_no", "caller", "from"]).unwrap_or_default(),
+        key,
+        call_ref: pick(&body, &["arama_id", "unique_id", "call_id"])
+            .map(|id| id.chars().take(120).collect()),
+        dry_run: false,
+        at: None,
+    })
+}
+
+/// A number as Netsantral dials it: a Turkish one nationally (`05…`), any other with `00`.
+fn dialable(e164: &str) -> String {
+    match e164.strip_prefix("+90") {
+        Some(national) if national.len() == 10 => format!("0{national}"),
+        _ => format!("00{}", e164.trim_start_matches('+')),
+    }
+}
+
+/// The answer a Netsantral menu function expects for the inbound rules' decision: `status`,
+/// `result` (one of the result codes the function was given: the line's own route code, or
+/// `voicemail`, `callback`, `hang_up`; `off` while the workspace keeps no rules in force), `data`
+/// (read to the caller) and, for another number or a worker's extension, `result: "dynamic"` with
+/// `redirect`.
+pub fn ivr_answer(out: &jt_app::usecases::calls::inbound::RouteOut) -> Value {
+    let Some(decision) = &out.decision else {
+        return json!({ "status": "success", "result": "off", "data": "" });
+    };
+    let redirect = match (&decision.to, &decision.extension) {
+        (jt_app::ports::calls::Target::Number { to }, _) => Some(dialable(to)),
+        (_, Some(extension)) => Some(extension.clone()),
+        _ => None,
+    };
+    match redirect {
+        Some(redirect) => json!({
+            "status": "success",
+            "result": "dynamic",
+            "data": decision.say,
+            "redirect": redirect,
+        }),
+        None => json!({
+            "status": "success",
+            "result": decision.code(),
+            "data": decision.say,
+        }),
+    }
 }
 
 #[cfg(test)]
