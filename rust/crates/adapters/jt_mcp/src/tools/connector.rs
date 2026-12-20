@@ -60,7 +60,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           is approved for organizations) or google_ads (the Google Ads accounts \
                           the signed-in user reaches directly) (review_facebook cannot be connected \
                           yet: no sign-in finds Facebook comments); NetGSM kinds (sms_line, \
-                          netgsm_pbx) take credentials instead (jeeta_connector_set_credentials). \
+                          netgsm_pbx) and a Telegram bot (telegram) take credentials instead \
+                          (jeeta_connector_set_credentials). \
                           instagram_dm signs in through Instagram Login (no Facebook Page needed) \
                           when the workspace's Instagram account was connected that way and the \
                           platform enabled Instagram messages, else through Facebook Login. \
@@ -109,7 +110,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           password, msgheader}), the NetGSM PBX (netgsm_pbx, {kind: netgsm_pbx, \
                           username, password, trunk?, pbxnum?}) or a pasted Meta token ({kind: \
                           meta_token, access_token}; a Page or WhatsApp token needs external_id). \
-                          IYS attaches to an existing SMS line only (capability_id required), using credential {kind: netgsm_iys, usercode, password, brand_code}; its usercode must match the SMS line and it never replaces SMS credentials. A mailbox takes kind mailbox, smtp_host, smtp_port, imap_host, imap_port, username, password, from_address, tls (implicit or start_tls). The workspace's shop (kind_key shop_mcp) takes {kind: mcp_bearer, endpoint (its https MCP URL), token}; its external id is the endpoint. X, TikTok and LinkedIn connect through OAuth only. The credentials are sealed and probed \
+                          IYS attaches to an existing SMS line only (capability_id required), using credential {kind: netgsm_iys, usercode, password, brand_code}; its usercode must match the SMS line and it never replaces SMS credentials. A mailbox takes kind mailbox, smtp_host, smtp_port, imap_host, imap_port, username, password, from_address, tls (implicit or start_tls). The workspace's shop (kind_key shop_mcp) takes {kind: mcp_bearer, endpoint (its https MCP URL), token}; its external id is the endpoint. A Telegram bot (kind_key telegram) takes {kind: telegram_bot, bot_token} (the token BotFather gave); its external id is the bot's id, and Jeeta sets the bot's webhook itself so customers' private chats arrive in the inbox. X, TikTok and LinkedIn connect through OAuth only. The credentials are sealed and probed \
                           at once; they are never shown again, and the ledger notes that you \
                           entered them. To edit a connection, send capability_id with the \
                           full credential: a secret left empty (\"\") keeps the sealed one; on \
@@ -290,7 +291,7 @@ struct ConfirmArgs {
 struct SetCredentialsArgs {
     /// An existing connector capability; or give kind_key and name for a new one.
     capability_id: Option<Uuid>,
-    /// The kind of a new capability: sms_line, netgsm_pbx, mailbox or a Meta kind.
+    /// The kind of a new capability: sms_line, netgsm_pbx, mailbox, telegram, shop_mcp or a Meta kind.
     kind_key: Option<String>,
     /// The name of a new capability.
     name: Option<String>,
@@ -403,6 +404,15 @@ fn credential_schema(_: &mut SchemaGenerator) -> Schema {
                     "access_token": field("A Meta access token the owner pasted."),
                 },
                 "required": ["kind", "access_token"],
+                "additionalProperties": false,
+            },
+            {
+                "type": "object",
+                "properties": {
+                    "kind": { "const": "telegram_bot" },
+                    "bot_token": field("The bot's token from BotFather (<bot id>:<secret>)."),
+                },
+                "required": ["kind", "bot_token"],
                 "additionalProperties": false,
             },
             {

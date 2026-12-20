@@ -303,6 +303,11 @@ pub enum CredentialInput {
         endpoint: String,
         token: String,
     },
+    /// A Telegram bot's token, as BotFather gives it (`<bot id>:<secret>`), for a `telegram`
+    /// capability.
+    TelegramBot {
+        bot_token: String,
+    },
 }
 
 impl CredentialInput {
@@ -315,6 +320,7 @@ impl CredentialInput {
             CredentialInput::NetgsmPbx { .. } => "netgsm_pbx",
             CredentialInput::MetaToken { .. } => "meta_token",
             CredentialInput::McpBearer { .. } => "mcp_bearer",
+            CredentialInput::TelegramBot { .. } => "telegram_bot",
         }
     }
 
@@ -363,6 +369,10 @@ impl fmt::Debug for CredentialInput {
             CredentialInput::MetaToken { .. } => f
                 .debug_struct("MetaToken")
                 .field("access_token", &Masked)
+                .finish(),
+            CredentialInput::TelegramBot { .. } => f
+                .debug_struct("TelegramBot")
+                .field("bot_token", &Masked)
                 .finish(),
             CredentialInput::McpBearer { endpoint, .. } => f
                 .debug_struct("McpBearer")
@@ -1634,7 +1644,7 @@ async fn begin_oauth(
 fn oauth_kind(kind_key: &str) -> Result<Provider, AppError> {
     let kind = connector_kind(kind_key)?;
     match provider_for_kind(kind.key) {
-        Some(Provider::Netgsm | Provider::Mail) => Err(AppError::validation(
+        Some(Provider::Netgsm | Provider::Mail | Provider::Telegram) => Err(AppError::validation(
             "this kind connects with credentials entered by hand (connector.set_credentials)",
             json!({ "field": "kind_key", "reason": "use_set_credentials" }),
         )),
@@ -1896,7 +1906,7 @@ fn reconnectable(capability: &Capability) -> Result<(), AppError> {
     let signed_in_mailbox = flow_of(capability).and_then(OAuthFlow::callback).is_some();
     match provider_for_kind(&capability.kind_key) {
         Some(Provider::Mail) if signed_in_mailbox => {}
-        Some(Provider::Netgsm | Provider::Mail | Provider::Mcp) => {
+        Some(Provider::Netgsm | Provider::Mail | Provider::Mcp | Provider::Telegram) => {
             return Err(AppError::validation(
                 "this capability takes new credentials by hand (connector.set_credentials)",
                 json!({ "reason": "use_set_credentials" }),
@@ -2599,6 +2609,11 @@ fn kept_secrets(input: CredentialInput, held: &Credential) -> CredentialInput {
                 token: keep(token, old),
             }
         }
+        (CredentialInput::TelegramBot { bot_token }, Credential::Bearer { token: old }) => {
+            CredentialInput::TelegramBot {
+                bot_token: keep(bot_token, old),
+            }
+        }
         (input, _) => input,
     }
 }
@@ -2712,6 +2727,32 @@ fn normalised(input: CredentialInput) -> Result<CredentialInput, AppError> {
             endpoint: shop_endpoint(&endpoint)?,
             token: checked_field("token", &token, MAX_SECRET_CHARS, true)?,
         },
+        // A pasted token is trimmed, and must read as BotFather's (`<bot id>:<secret>`).
+        CredentialInput::TelegramBot { bot_token } => {
+            let bot_token = checked_field("bot_token", &bot_token, MAX_SECRET_CHARS, true)?;
+            if !telegram_token_shape(&bot_token) {
+                return Err(invalid(
+                    "credential.bot_token",
+                    "a Telegram bot token reads <bot id>:<secret>, as BotFather gives it",
+                ));
+            }
+            CredentialInput::TelegramBot { bot_token }
+        }
+    })
+}
+
+/// Whether `token` reads as a Telegram bot token: the bot's id (digits), `:`, then letters,
+/// digits, `_` and `-` (`jt_telegram::token_ok` holds the same rule where the token is used).
+fn telegram_token_shape(token: &str) -> bool {
+    token.split_once(':').is_some_and(|(id, secret)| {
+        !id.is_empty()
+            && id.len() <= 20
+            && id.bytes().all(|b| b.is_ascii_digit())
+            && !secret.is_empty()
+            && secret.len() <= 200
+            && secret
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
     })
 }
 
@@ -2881,12 +2922,16 @@ fn built_credential(
         (Provider::Mcp, "shop_mcp" | "tool_mcp", CredentialInput::McpBearer { token, .. }) => {
             Ok(Credential::Bearer { token })
         }
+        (Provider::Telegram, "telegram", CredentialInput::TelegramBot { bot_token }) => {
+            Ok(Credential::Bearer { token: bot_token })
+        }
         _ => {
             let expected = match (provider, kind_key) {
                 (Provider::Netgsm, "sms_line") => "netgsm_sms",
                 (Provider::Netgsm, _) => "netgsm_pbx",
                 (Provider::Mail, _) => "mailbox",
                 (Provider::Mcp, _) => "mcp_bearer",
+                (Provider::Telegram, _) => "telegram_bot",
                 _ => "meta_token",
             };
             Err(AppError::validation(
@@ -2911,7 +2956,7 @@ fn credential_strict<'de, D: Deserializer<'de>>(d: D) -> Result<CredentialInput,
             format!("invalid credential: {message}")
         } else if message.starts_with("unknown variant") {
             "invalid credential: `kind` must be mailbox, netgsm_sms, netgsm_iys, netgsm_pbx, \
-             meta_token or mcp_bearer"
+             meta_token, mcp_bearer or telegram_bot"
                 .to_owned()
         } else {
             "invalid credential: it must be an object with a `kind` and string fields".to_owned()

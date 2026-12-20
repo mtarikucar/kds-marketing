@@ -254,7 +254,7 @@ async fn studio_exact_catalog_and_gate_set() {
     // 0076_mcp_oauth_clients, and the journeys' touches (where a customer came from) of
     // 0077_journey_touches, and the sales module's stage list, orders and approvals of 0078_sales, and the ideas
     // module's ideas of 0079_ideas, and the past-results module's goal of 0080_results,
-    // and the ad-sharing decisions of 0081_ad_sharing.
+    // and the ad-sharing decisions of 0082_ad_sharing.
     assert_eq!(all_tables.len(), 146);
 
     // All 34 Studio tables are tenant-scoped, including intelligence, productions, the brand

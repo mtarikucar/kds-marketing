@@ -483,26 +483,69 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
-### Release note: ad sharing 0081 (going back to the release before it)
+### Release note: ad sharing 0082 (going back to the release before it)
 
-`0081_ad_sharing` adds one table, `ad_shares`: a person's decisions on being shared with ad
+`0082_ad_sharing` adds one table, `ad_shares`: a person's decisions on being shared with ad
 platforms as a member of a customer-list audience (a yes or a withdrawal, the latest stands). It
-moves no row. The release before refuses a database holding 0081 (`VersionMissing`).
+moves no row. The release before refuses a database holding 0082 (`VersionMissing`).
 
 To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
-release, in one transaction (before 0080's, when going back further):
+release, in one transaction (before 0081's, when going back further):
 
 ```sql
 begin;
-\i rust/migrations/0081_ad_sharing.down.sql
+\i rust/migrations/0082_ad_sharing.down.sql
+delete from _sqlx_migrations where version = 82;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 81 applied.
+
+What is lost: the ad-sharing decisions. An audience already made at an ad platform stays there
+with the people sent to it; remove it at the platform if those decisions must no longer hold.
+
+### Release note: Telegram 0081 (going back to the release before it)
+
+`0081_telegram` replaces one function and writes, moves or removes no row: `inbox_event_person`
+finds a person in a `telegram` capability's events. The release also stores, once a bot is
+connected, a new capability kind (`telegram`), conversations of that kind and a new identity kind
+(`telegram`): every Telegram customer who writes to the bot adds one. The release before does not
+know the identity kind and cannot read such a row. Its migrator also refuses a database holding
+0081 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, and only with the owner's review, run this
+with `psql` as the schema owner from a checkout of this release, in one transaction (before
+0080's, when going back further). The 0081 down refuses to run while a `telegram` identity is
+stored, so the order matters: first every reference to those rows, then the rows, then the down,
+then the version. Delete each bot's webhook first (Bağlantılar, remove the Telegram connection),
+or Telegram keeps calling an address the release before answers with 404.
+
+```sql
+begin;
+select set_config('app.platform', 'on', true);
+lock table identities in share row exclusive mode;
+create temporary table gone on commit drop as
+    select id, workspace_id from identities where channel = 'telegram';
+update messages m set sender_identity_id = null from gone g
+    where m.workspace_id = g.workspace_id and m.sender_identity_id = g.id;
+update conversations c set last_inbound_identity_id = null from gone g
+    where c.workspace_id = g.workspace_id and c.last_inbound_identity_id = g.id;
+update merges m set moved_snapshot = jsonb_set(m.moved_snapshot, '{identities}', coalesce(
+        (select jsonb_agg(e) from jsonb_array_elements(m.moved_snapshot->'identities') e
+         where not exists (select 1 from gone g
+                           where g.workspace_id = m.workspace_id and g.id::text = e->>'id')),
+        '[]'::jsonb))
+    where jsonb_typeof(m.moved_snapshot->'identities') = 'array'
+      and exists (select 1 from jsonb_array_elements(m.moved_snapshot->'identities') e
+                  join gone g on g.workspace_id = m.workspace_id and g.id::text = e->>'id');
+delete from identities i using gone g where i.workspace_id = g.workspace_id and i.id = g.id;
+\i rust/migrations/0081_telegram.down.sql
 delete from _sqlx_migrations where version = 81;
 commit;
 ```
 
-Then switch `current` to the release before and start it once; its migrator sees 80 applied.
-
-What is lost: the ad-sharing decisions. An audience already made at an ad platform stays there
-with the people sent to it; remove it at the platform if those decisions must no longer hold.
+A refusal or any error rolls all of it back. Then switch `current` to the release before and start
+it once; its migrator sees 80 applied.
 
 ### Release note: past results 0080 (going back to the release before it)
 

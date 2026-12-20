@@ -37,6 +37,11 @@ export const TiktokMark: LucideIcon = createLucideIcon('TiktokMark', [
   ],
 ]);
 
+/** Telegram's paper plane, drawn as Tabler's brand-telegram (MIT) in Lucide's language. */
+export const TelegramMark: LucideIcon = createLucideIcon('TelegramMark', [
+  ['path', { d: 'M15 10l-4 4l6 6l4 -16l-18 7l4 2l2 6l3 -4', key: 'telegram-plane' }],
+]);
+
 /** The view of every platform at once: the default. */
 export const ALL_PLATFORMS = 'all';
 
@@ -46,6 +51,7 @@ const ICONS: Record<string, LucideIcon> = {
   instagram_dm: Instagram,
   messenger: Facebook,
   tiktok_dm: TiktokMark,
+  telegram: TelegramMark,
   email: Mail,
   sms: MessageSquareText,
   phone: Phone,

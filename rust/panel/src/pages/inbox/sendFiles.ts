@@ -82,6 +82,20 @@ const TABLE: Record<string, { accepts: Accepted[]; count: number; total?: number
       { mime: 'image/png', kind: 'image', max: 3 * MiB, caption: false, label: 'PNG' },
     ],
   },
+  // Telegram's Bot API: a photo up to 5 MB by its address (else 20 MB for any other file), each
+  // with its caption (`usecases::inbox::media::channel_takes`, "telegram").
+  telegram: {
+    count: 1,
+    accepts: [
+      { mime: 'image/jpeg', kind: 'image', max: 5 * MiB, caption: true, label: 'JPEG' },
+      { mime: 'image/png', kind: 'image', max: 5 * MiB, caption: true, label: 'PNG' },
+      { mime: 'video/mp4', kind: 'video', max: 20 * MiB, caption: true, label: 'MP4' },
+      { mime: 'audio/ogg', kind: 'audio', max: 20 * MiB, caption: true, label: 'OGG (Opus)' },
+      { mime: 'audio/mpeg', kind: 'audio', max: 20 * MiB, caption: true, label: 'MP3' },
+      { mime: 'audio/mp4', kind: 'audio', max: 20 * MiB, caption: true, label: 'M4A' },
+      ...documents(20 * MiB, true),
+    ],
+  },
   messenger: {
     count: 1,
     accepts: [

@@ -1,6 +1,6 @@
 import { Mail, MessageSquareText, Phone, createLucideIcon, type LucideIcon } from 'lucide-react';
 import { cn } from '@/components/ui';
-import { TiktokMark } from '../inbox/platforms';
+import { TelegramMark, TiktokMark } from '../inbox/platforms';
 
 /*
  * The marks of the platforms the connect page offers, so each is known at a glance (owner request
@@ -71,6 +71,7 @@ const BRANDS: Record<string, Brand> = {
   tiktok: { icon: TiktokMark, tone: 'bg-[#111111]' },
   tiktok_dm: { icon: TiktokMark, tone: 'bg-[#111111]' },
   tiktok_ads: { icon: TiktokMark, tone: 'bg-[#111111]' },
+  telegram: { icon: TelegramMark, tone: 'bg-[#26A5E4]' },
   x: { icon: XMark, tone: 'bg-[#111111]' },
   x_ads: { icon: XMark, tone: 'bg-[#111111]' },
   linkedin_member: { icon: LinkedinMark, tone: 'bg-[#0A66C2]' },

@@ -1202,6 +1202,7 @@
       "instagram_dm": "Instagram mesajları",
       "messenger": "Messenger",
       "tiktok_dm": "TikTok mesajları",
+      "telegram": "Telegram botu",
       "sms_line": "SMS hattı",
       "mailbox": "E-posta kutusu",
       "webchat": "Web sohbeti",
@@ -1752,6 +1753,7 @@
       "whatsapp_cloud": "Gelen kutusunda WhatsApp",
       "tiktok": "Video paylaşımları",
       "tiktok_dm": "Gelen kutusunda TikTok DM'leri",
+      "telegram": "Gelen kutusunda Telegram sohbetleri",
       "x": "Gönderiler",
       "linkedin_page": "Şirket sayfası paylaşımları",
       "linkedin_member": "Kendi profilinde paylaşımlar",
@@ -1790,6 +1792,11 @@
       "title": "MCP bağlantısı",
       "endpoint": "Adresi (MCP)",
       "token": "Erişim anahtarı"
+    },
+    "telegram": {
+      "title": "Telegram botu",
+      "token": "Bot anahtarı (token)",
+      "botfather": "BotFather'ı aç"
     },
     "own": {
       "title": "Kendi kaynağın",
@@ -1940,6 +1947,7 @@
       "instagram_dm": "Instagram",
       "messenger": "Messenger",
       "tiktok_dm": "TikTok",
+      "telegram": "Telegram",
       "email": "E-posta",
       "sms": "SMS",
       "phone": "Telefon",
@@ -2162,7 +2170,7 @@
         "tiktok_media_unavailable": "TikTok bu konuşmada görsel kabul etmiyor",
         "tiktok_no_customer_message": "TikTok yalnızca önce sana yazan kişiye yazmana izin veriyor",
         "tiktok_message_limit": "TikTok'un mesaj sınırı doldu; müşteri yeniden yazınca açılır",
-        "text_too_long_for_channel": "metin TikTok için çok uzun (en çok 6000 karakter)"
+        "text_too_long_for_channel": "metin bu kanal için çok uzun (TikTok 6000, Telegram 4096 karakter)"
       }
     },
     "status": {
@@ -2214,7 +2222,7 @@
       "connector_unavailable": "Kanal bağlantısı şu anda kullanılamıyor.",
       "tiktok_no_customer_message": "TikTok, işletmenin yalnızca önce kendisine yazan kişiye yazmasına izin veriyor; bu kişi sana TikTok'tan henüz yazmadı.",
       "tiktok_message_limit": "TikTok'un mesaj sınırı doldu: müşterinin son mesajından sonraki 48 saatte en çok 10, sonrasında müşteri yeniden yazana dek en çok 3 mesaj gönderebilirsin.",
-      "text_too_long_for_channel": "Metin bu kanal için çok uzun (TikTok en çok 6000 karakter alır); kısaltıp yeniden gönder."
+      "text_too_long_for_channel": "Metin bu kanal için çok uzun (TikTok en çok 6000, Telegram en çok 4096 karakter alır); kısaltıp yeniden gönder."
     },
     "merges": {
       "title": "Birleştirmeler",
@@ -2251,6 +2259,7 @@
         "messenger": "Messenger",
         "instagram_dm": "Instagram DM",
         "tiktok_dm": "TikTok DM",
+        "telegram": "Telegram",
         "webchat": "Webchat"
       },
       "kinds": {
@@ -2805,6 +2814,7 @@
       "instagram_dm": "Instagram",
       "messenger": "Messenger",
       "tiktok_dm": "TikTok",
+      "telegram": "Telegram",
       "sms": "SMS",
       "email": "E-posta",
       "webchat": "Web sohbeti",

@@ -1124,6 +1124,7 @@ Genel adres yapılandırılmamışsa liste `409 CONFLICT`'tır (`details.reason 
 | `POST /hooks/meta` | imza başlığı yoksa ya da Meta uygulaması yoksa gövde okunmadan `401`; 3 MB üstü `413`; imza tutmazsa `401`; olaylar yazılınca (ya da kurala göre atılınca) `200 EVENT_RECEIVED`; veritabanı hatası `500` (Meta yeniden gönderir) |
 | `POST /hooks/netgsm/{workspace_id}/{anahtar}/{amaç}` | bozuk ya da bilinmeyen parça, yanlış anahtar, var olmayan ya da askıya alınmış (`suspended`) alan: gövde okunmadan çıplak `404`; 256 KB üstü `413`; okunamayan gövde `202` (hiçbir şey yazılmaz); olaylar yazılınca `202`; veritabanı hatası `503` (NetGSM yeniden gönderir) |
 | `POST /hooks/tiktok_dm` | TikTok mesajlaşma uygulaması yapılandırılmamışsa gövde okunmadan `401`; 64 KB üstü `413`; bir `Tiktok-Signature` başlığı varsa uygulamanın sırrıyla doğrulanır, tutmazsa ya da bayatsa `401`; başlıksız teslim yalnız bir ipucudur (sayılır). Hiçbir şey saklanmaz: adlanan konuşma TikTok'tan hesabın jetonuyla geri okunur (`inbox::tiktok::spawn_read_back`); okunamayan, başka uygulamanın, konuşma adlamayan (okundu bilgisi, AB mesajı) ve bağlı hesabı olmayan teslim `200` alır ve atılır; yönlendirmede veritabanı hatası `500` |
+| `POST /hooks/telegram/{workspace_id}/{bot kimliği}` | `X-Telegram-Bot-Api-Secret-Token` başlığı botun jetonundan türeyen sırla (HMAC-SHA256, saklanmaz) tutmazsa, alan ya da bot bilinmiyorsa, kabiliyet emekliyse gövde okunmadan çıplak `404`; 256 KB üstü `413`; yalnız özel sohbetlerin `message` güncellemeleri saklanır (`<bot>:<sohbet>:<mesaj>`, ham gövdeyle); gruplar, botlar, düzenlemeler `200` alır ve atılır; veritabanı hatası `503` (Telegram yeniden dener) |
 | `GET /u/{workspace_id}/{belirteç}/{mac}` | ticari bir e-postanın abonelikten çıkma sayfası (e-postanın alt bilgisinin dilinde, tek düğme aynı adrese `POST` eder); abonelikten **çıkarmaz** |
 | `POST /u/{workspace_id}/{belirteç}/{mac}` | RFC 8058 tek tıkla çıkış (`List-Unsubscribe=One-Click`) ya da sayfanın formu: çerez, oturum, CSRF belirteci istenmez; alanın durumu ne olursa olsun abonelikten çıkarır (tekrarı hiçbir şey yazmaz), `200` küçük bir sayfa; 1 KB üstü gövde `413` |
 | `GET`, `HEAD /c/{workspace_id}/{belirteç}/{bağlantı}/{mac}` | tıklama izleyen bir kampanyanın e-postasındaki bağlantıya `302`; `HEAD`, `User-Agent`'sız istek ve gönderimden sonraki 60 saniye içindeki tıklama otomatik sayılır; askıdaki alan yönlendirir ama sayılmaz |
@@ -1871,6 +1872,18 @@ kullanır (konu türü ve kimliğiyle).
 | `approvals.ask` | `POST /api/approvals`, `jeeta_approvals_ask` | Gösterilen sürümü onaya sunar |
 | `approvals.answer` | `POST /api/approvals/{approval_id}/answer`, `jeeta_approvals_answer` | Cevabı bir kez yazar: `approved`, `changes`, `rejected`; `member` yalnızca kişidir |
 | `approvals.list` | `GET /api/approvals`, `jeeta_approvals_list` | Bir konunun onayları |
+
+## Telegram kanalı (2026-12-20)
+
+`jt_telegram` (Bot API), `usecases::inbox::telegram`, migrasyon `0081_telegram`. İşletme BotFather'dan
+aldığı bot jetonunu Bağlantılar'da girer (`telegram_bot` kimlik bilgisi, `telegram` kabiliyeti; dış
+kimlik botun kimliği). Jeeta botun webhook'unu kendisi kurar (`setWebhook`, yalnız `message`), bağlantı
+kaldırılınca siler (`deleteWebhook`). Bota özel sohbetten yazan müşteri gelen kutusuna düşer: kimliği
+`telegram` ad alanında `<bot>:<kullanıcı>`; metin, fotoğraf, video, ses, sesli mesaj, belge, konum,
+kişi kartı, çıkartma. Dosyalar `getFile` ile indirilir. Yanıt kuralları değişmeden geçerlidir (müşteri
+önce yazmalı, ticari mesaj izin ister); metin en çok 4096, dosya altı yazı 1024 karakter; bir mesajda
+bir dosya (fotoğraf 5 MB, diğerleri 20 MB). Otomatik yanıt da Telegram'da açılabilir. Grup sohbetleri
+alınmaz. Silme hakkı Telegram olaylarını da bulur ve maskeler (`inbox_event_person`).
 
 ## Geçmiş sonuçlar modülü (2026-12-19)
 

@@ -61,6 +61,7 @@ const EXPECTED_PROVIDERS: &[(&str, Provider)] = &[
     ("google_ads", Provider::Google),
     ("shop_mcp", Provider::Mcp),
     ("tool_mcp", Provider::Mcp),
+    ("telegram", Provider::Telegram),
 ];
 
 #[test]
@@ -84,7 +85,7 @@ fn provider_for_every_connector_kind() {
         "INSTAGRAM",
         " instagram",
         "instagram ",
-        "telegram",
+        "Telegram",
         "meta",
         "netgsm",
         "twitter",
@@ -107,7 +108,7 @@ fn provider_for_every_connector_kind() {
     assert_eq!(
         keys,
         [
-            "meta", "netgsm", "x", "mail", "tiktok", "linkedin", "google", "mcp"
+            "meta", "netgsm", "x", "mail", "tiktok", "linkedin", "google", "mcp", "telegram"
         ]
     );
     for p in Provider::all() {

@@ -17,7 +17,7 @@ import { OwnSourceForm } from './OwnSourceForm';
 
 /** The sections of the connect page, by what a connection is for; a kind none names goes under Diğer. */
 const GROUPS: { key: 'messages' | 'ads' | 'phone'; kinds: readonly string[] }[] = [
-  { key: 'messages', kinds: ['instagram', 'instagram_dm', 'facebook_page', 'messenger', 'whatsapp_cloud', 'tiktok', 'tiktok_dm', 'x', 'linkedin_page', 'linkedin_member'] },
+  { key: 'messages', kinds: ['instagram', 'instagram_dm', 'facebook_page', 'messenger', 'whatsapp_cloud', 'tiktok', 'tiktok_dm', 'telegram', 'x', 'linkedin_page', 'linkedin_member'] },
   { key: 'ads', kinds: ['meta_ads', 'google_ads', 'tiktok_ads', 'linkedin_ads', 'x_ads'] },
   { key: 'phone', kinds: ['sms_line', 'netgsm_pbx', 'mailbox'] },
 ];

@@ -44,6 +44,8 @@ const fn host(connector: &'static str, host: &'static str) -> AllowedHost {
 /// - `mail`: the token endpoints a mailbox signed in with Google or Microsoft renews its access
 ///   token at (`oauth2.googleapis.com`, `login.microsoftonline.com`); its IMAP and SMTP hosts are
 ///   the workspace's own, from its credential;
+/// - `telegram`: the Bot API and the download of a file a person sent to a bot
+///   (`api.telegram.org`, both under it);
 /// - `anthropic`: a Claude Code routine's API trigger, which wakes an agent (`api.anthropic.com`,
 ///   `jt_wake`).
 pub const FIXED_HOSTS: &[AllowedHost] = &[
@@ -72,6 +74,7 @@ pub const FIXED_HOSTS: &[AllowedHost] = &[
     host("google", "oauth2.googleapis.com"),
     host("mail", "oauth2.googleapis.com"),
     host("mail", "login.microsoftonline.com"),
+    host("telegram", "api.telegram.org"),
     host("anthropic", "api.anthropic.com"),
     // The server's own error reports (`JEETA_SENTRY_DSN`), to Sentry's ingest hosts.
     host("sentry", "*.ingest.sentry.io"),
@@ -138,6 +141,7 @@ mod tests {
                 ("google", "oauth2.googleapis.com"),
                 ("mail", "oauth2.googleapis.com"),
                 ("mail", "login.microsoftonline.com"),
+                ("telegram", "api.telegram.org"),
                 ("anthropic", "api.anthropic.com"),
                 ("sentry", "*.ingest.sentry.io"),
                 ("sentry", "*.ingest.de.sentry.io"),

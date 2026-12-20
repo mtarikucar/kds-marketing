@@ -47,12 +47,13 @@ const REVIEWED: PublicRules = PublicRules {
     delete: false,
 };
 
-/// The eight private channels and the kind each is the contact channel of.
-const PRIVATE: [(Channel, &str); 8] = [
+/// The nine private channels and the kind each is the contact channel of.
+const PRIVATE: [(Channel, &str); 9] = [
     (Channel::WhatsApp, "whatsapp_cloud"),
     (Channel::InstagramDm, "instagram_dm"),
     (Channel::Messenger, "messenger"),
     (Channel::TiktokDm, "tiktok_dm"),
+    (Channel::Telegram, "telegram"),
     (Channel::Sms, "sms_line"),
     (Channel::Email, "mailbox"),
     (Channel::Webchat, "webchat"),
@@ -86,7 +87,7 @@ fn public_channels_map_to_their_kinds_and_namespaces() {
         .chain(PRIVATE.iter().map(|(c, _)| *c))
         .map(|c| serde_json::to_string(&c).unwrap())
         .collect();
-    assert_eq!(channels.len(), 10);
+    assert_eq!(channels.len(), 11);
     for off_list in [
         "",
         "Instagram",
@@ -112,12 +113,13 @@ fn every_channel_is_listed_and_its_kinds_map_back_to_it() {
         Channel::InstagramDm => 1,
         Channel::Messenger => 2,
         Channel::TiktokDm => 3,
-        Channel::Sms => 4,
-        Channel::Email => 5,
-        Channel::Webchat => 6,
-        Channel::Phone => 7,
-        Channel::InstagramComment => 8,
-        Channel::FacebookComment => 9,
+        Channel::Telegram => 4,
+        Channel::Sms => 5,
+        Channel::Email => 6,
+        Channel::Webchat => 7,
+        Channel::Phone => 8,
+        Channel::InstagramComment => 9,
+        Channel::FacebookComment => 10,
     };
     for (at, channel) in Channel::ALL.into_iter().enumerate() {
         assert_eq!(index(channel), at, "{channel:?}");
@@ -162,6 +164,7 @@ fn erasure_namespaces_are_stable() {
         IdentityChannel::InstagramDm,
         IdentityChannel::Messenger,
         IdentityChannel::TiktokDm,
+        IdentityChannel::Telegram,
         IdentityChannel::Webchat,
         IdentityChannel::InstagramCommenter,
         IdentityChannel::FacebookCommenter,
@@ -173,6 +176,7 @@ fn erasure_namespaces_are_stable() {
         (IdentityChannel::InstagramCommenter, "instagram_commenter"),
         (IdentityChannel::FacebookCommenter, "facebook_commenter"),
         (IdentityChannel::TiktokDm, "tiktok_dm"),
+        (IdentityChannel::Telegram, "telegram"),
     ] {
         assert_eq!(identity_hash(namespace, value), sha256_hex(name, value));
         // The hash's namespace is the name the identity is stored under.

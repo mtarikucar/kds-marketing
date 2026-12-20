@@ -24,6 +24,7 @@ pub mod quotes;
 pub mod replies;
 pub mod story;
 pub mod tasks;
+pub mod telegram;
 pub mod tiktok;
 pub mod touches;
 
