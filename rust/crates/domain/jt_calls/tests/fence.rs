@@ -32,6 +32,13 @@ fn passing<'a>(
         budget_remaining_minor: Some(1_000),
         per_minute_minor: 150,
         disclosure_present: true,
+        recipient: jt_inbox::RecipientKind::Unknown,
+        business_basis: false,
+        attempts: 0,
+        attempt_cap: Some(3),
+        gap_ok: true,
+        callee_hours_ok: true,
+        language_ok: true,
     }
 }
 
@@ -45,7 +52,7 @@ fn every_refusal_reason_is_reached_once_and_in_order() {
     assert_eq!(fence_call(&base), Ok(()));
 
     type Edit = fn(&mut FenceInput<'_>);
-    let cases: [(RefusalReason, Edit); 15] = [
+    let cases: [(RefusalReason, Edit); 19] = [
         (RefusalReason::WorkspaceInactive, |i| {
             i.workspace_active = false
         }),
@@ -69,6 +76,11 @@ fn every_refusal_reason_is_reached_once_and_in_order() {
             i.purpose = CallPurpose::Callback
         }),
         (RefusalReason::OutsideWorkHours, |i| i.hours_ok = false),
+        (RefusalReason::OutsideCalleeHours, |i| {
+            i.callee_hours_ok = false
+        }),
+        (RefusalReason::AttemptLimit, |i| i.attempts = 3),
+        (RefusalReason::AttemptGap, |i| i.gap_ok = false),
         (RefusalReason::DailyOpsCap, |i| i.calls_today = 20),
         (RefusalReason::BudgetExhausted, |i| {
             i.budget_remaining_minor = Some(149)
@@ -77,6 +89,7 @@ fn every_refusal_reason_is_reached_once_and_in_order() {
         (RefusalReason::DisclosureMissing, |i| {
             i.disclosure_present = false
         }),
+        (RefusalReason::LanguageNotEnabled, |i| i.language_ok = false),
     ];
     let mut reached = BTreeSet::new();
     for (reason, edit) in cases {
@@ -85,7 +98,7 @@ fn every_refusal_reason_is_reached_once_and_in_order() {
         assert_eq!(fence_call(&input), Err(reason), "{reason:?}");
         reached.insert(reason.key());
     }
-    // Suppression on the phone channel, the sixteenth.
+    // Suppression on the phone channel, the twentieth.
     let suppressed = FenceInput {
         suppressions: &phone_off,
         ..base.clone()
@@ -225,4 +238,42 @@ fn budget_and_cap_edges() {
         ..base
     };
     assert_eq!(fence_call(&under), Ok(()));
+}
+
+#[test]
+fn a_callback_is_held_by_neither_the_attempt_rules_nor_the_callee_hours() {
+    let none: [jt_inbox::Suppression; 0] = [];
+    let mut input = passing(&[], &none);
+    input.purpose = CallPurpose::Callback;
+    input.relationship.inbound_call_within_7d = true;
+    input.attempts = 9;
+    input.gap_ok = false;
+    input.callee_hours_ok = false;
+    assert_eq!(fence_call(&input), Ok(()));
+    // No cap: any number of earlier calls passes.
+    let person = PersonId::new_v7();
+    let arama = [consent(person, Channel::Phone, ConsentKind::Explicit)];
+    let mut uncapped = passing(&arama, &none);
+    uncapped.attempts = 40;
+    uncapped.attempt_cap = None;
+    assert_eq!(fence_call(&uncapped), Ok(()));
+}
+
+#[test]
+fn a_business_line_rests_on_the_business_basis_only_where_it_holds() {
+    let person = PersonId::new_v7();
+    let none: [jt_inbox::Suppression; 0] = [];
+    let mut input = passing(&[], &none);
+    assert_eq!(fence_call(&input), Err(RefusalReason::ConsentMissing));
+    // The basis alone is not enough: the person must be a business.
+    input.business_basis = true;
+    assert_eq!(fence_call(&input), Err(RefusalReason::ConsentMissing));
+    input.recipient = jt_inbox::RecipientKind::Business;
+    assert_eq!(fence_call(&input), Ok(()));
+    // A withdrawal on the phone channel always refuses.
+    let ret = [consent(person, Channel::Phone, ConsentKind::Withdrawn)];
+    let mut refused = passing(&ret, &none);
+    refused.business_basis = true;
+    refused.recipient = jt_inbox::RecipientKind::Business;
+    assert_eq!(fence_call(&refused), Err(RefusalReason::ConsentMissing));
 }

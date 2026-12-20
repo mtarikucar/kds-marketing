@@ -29,7 +29,14 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           holding_default, the timers (slow_agent_s, holding_again_s, \
                           fallback_after_s, caller_silence_s, caller_silence_close_s), \
                           max_duration_s, handoff_extension and estimated_minor_per_minute (the \
-                          tariff per started minute, 0 when unknown), and the texts only a \
+                          tariff per started minute, 0 when unknown), the rules of who is \
+                          called when: attempt_cap (the most calls to one person inside \
+                          attempt_days, 0 none), attempt_gap_minutes (the least time between \
+                          two calls to one person), callee_from and callee_to (the calling \
+                          hours where the person called is, by their number), languages (the \
+                          languages an agent's call may be held in) and business_lines \
+                          (whether a business's own line may be called commercially without \
+                          prior consent where its country allows), and the texts only a \
                           person changes (you may read them): opening_outbound, \
                           transcript_notice, closing, phrases (the six lists of sentences the \
                           voice bridge plays on its own), disclosure_sentence and \
@@ -48,7 +55,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           person changes: left out or sent as read, they keep their stored \
                           values; a different value is FORBIDDEN, details.reason person_only \
                           naming the field). Only a person may turn disclose_assistant off \
-                          (FORBIDDEN for you). Returns the stored policy. [risk: WRITE]",
+                          or business_lines on (FORBIDDEN for you). attempt_cap 0 to 50, \
+                          attempt_days 1 to 90, attempt_gap_minutes 0 to 10080, callee_from \
+                          below callee_to (at most 24), languages 1 to 20 codes such as tr, en \
+                          or pt-BR. Returns the stored policy. [risk: WRITE]",
             permissions: &[Permission::CallsManage],
             schema: policy_schema,
             run: policy_set,
@@ -56,8 +66,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "calls.place",
             description: "Place a phone call to a person (person_id, or phone: a number one of \
-                          the workspace's people holds) for a purpose: commercial (needs IYS \
-                          consent on the phone channel), service (needs an existing \
+                          the workspace's people holds) for a purpose: commercial (needs consent \
+                          on the phone channel; a business's own line may rest on the call \
+                          policy's business_lines where its country allows, a refusal always \
+                          refusing), service (needs an existing \
                           relationship: a won journey, or an appointment or quote in the last \
                           180 days, or an open appointment) or callback (needs an inbound call \
                           in the last 7 days). mode human rings the rep's PBX extension \
@@ -74,7 +86,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           stay silent), closing (optional; played before the call is hung up; \
                           left out, the call policy's closing plays, the one \
                           jeeta_calls_policy_get shows), max_duration_s (1 to 900), language \
-                          tr, hotwords (at most 19 names or product words the speech \
+                          (one of the call policy's languages, tr when left out), hotwords (at most 19 names or product words the speech \
                           recognition should expect; the workspace's name is added); every \
                           sentence at most 600 characters. One live agent call per \
                           connection. Then loop jeeta_calls_listen and jeeta_calls_say. Every \
@@ -84,7 +96,14 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           bridge_offline, bridge_busy, person_erased, person_merged, \
                           no_phone_identity, suppressed, journey_lost, consent_missing, \
                           no_relationship, no_recent_inbound, outside_work_hours, \
-                          daily_ops_cap, budget_exhausted, disclosure_missing. Returns {call, \
+                          daily_ops_cap, budget_exhausted, disclosure_missing, \
+                          outside_callee_hours (outside the policy's calling hours where the \
+                          person is), attempt_limit and attempt_gap (the person was called as \
+                          often, or as recently, as the policy allows; a callback is exempt from \
+                          these three), language_not_enabled. On a line that asks for a \
+                          person's approval your call is returned with state planned and is \
+                          not dialled until a person approves it in Jeeta: read it again with \
+                          jeeta_calls_get, and listen once it is dialing. Returns {call, \
                           turns}; the number is masked. After the call, record its outcome \
                           with jeeta_calls_end. [risk: SPEND]",
             permissions: &[Permission::CallsWork],
@@ -165,7 +184,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "calls.end",
             description: "Record how a call went: outcome connected, no_answer, voicemail, \
-                          refused_by_customer, appointment, callback_requested or other; an \
+                          refused_by_customer (the person asked not to be called: their phone \
+                          is suppressed at once and no later call to them is placed), \
+                          appointment, callback_requested or other; an \
                           optional summary (at most 2000 characters, kept as a journey note) \
                           and follow_up_task {title, due_at}. A call still on the line is \
                           ended (your call hears its plan's closing first). The person's \
@@ -261,6 +282,13 @@ fn policy_schema() -> Schema {
             "caller_silence_close_s": seconds("Caller silence before the scripted closing."),
             "handoff_extension": { "type": ["string", "null"], "pattern": "^[0-9]{1,16}$" },
             "estimated_minor_per_minute": { "type": "integer", "minimum": 0 },
+            "attempt_cap": { "type": "integer", "minimum": 0, "maximum": 50 },
+            "attempt_days": { "type": "integer", "minimum": 1, "maximum": 90 },
+            "attempt_gap_minutes": { "type": "integer", "minimum": 0, "maximum": 10080 },
+            "callee_from": { "type": "integer", "minimum": 0, "maximum": 23 },
+            "callee_to": { "type": "integer", "minimum": 1, "maximum": 24 },
+            "languages": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 20 },
+            "business_lines": { "type": "boolean" },
         },
         "additionalProperties": false,
     })
@@ -287,7 +315,7 @@ fn place_schema() -> Schema {
                     "fallback": { "type": "array", "maxItems": 3, "items": { "type": "string", "maxLength": 600 } },
                     "closing": text("Optional. Played before the call is hung up; left out, the call policy's closing plays."),
                     "max_duration_s": { "type": "integer", "minimum": 1, "maximum": 900 },
-                    "language": { "type": "string", "enum": ["tr"] },
+                    "language": { "type": "string", "pattern": "^[a-z]{2,3}(-[A-Z]{2})?$" },
                     "disclose_assistant": { "type": "boolean" },
                     "hotwords": {
                         "type": "array",

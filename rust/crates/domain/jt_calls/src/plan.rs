@@ -84,7 +84,7 @@ pub enum PlanError {
     FallbackCount,
     #[error("max_duration_s is 1 to 900")]
     Duration,
-    #[error("only Turkish (tr) calls are supported")]
+    #[error("language is a language code such as tr, en or pt-BR")]
     Language,
     #[error("a plan has at most 19 hotwords of 1 to 40 characters")]
     Hotwords,
@@ -152,7 +152,7 @@ impl CallPlan {
         if self.max_duration_s == 0 || self.max_duration_s > MAX_CALL_DURATION_S {
             return Err(PlanError::Duration);
         }
-        if self.language != "tr" {
+        if !is_language_code(&self.language) {
             return Err(PlanError::Language);
         }
         let bad_hotword = |h: &String| {
@@ -193,4 +193,16 @@ pub fn call_hotwords(plan: &[String], business: &str) -> Vec<String> {
         words.push(name.to_owned());
     }
     words
+}
+
+/// Whether `code` is a language code as plans and the policy name them: two or three lowercase
+/// letters, optionally a `-` and a region of two uppercase letters (`tr`, `en`, `pt-BR`).
+pub fn is_language_code(code: &str) -> bool {
+    let (lang, region) = match code.split_once('-') {
+        Some((l, r)) => (l, Some(r)),
+        None => (code, None),
+    };
+    (2..=3).contains(&lang.len())
+        && lang.bytes().all(|b| b.is_ascii_lowercase())
+        && region.is_none_or(|r| r.len() == 2 && r.bytes().all(|b| b.is_ascii_uppercase()))
 }

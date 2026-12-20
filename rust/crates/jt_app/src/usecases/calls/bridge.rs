@@ -183,14 +183,29 @@ fn bridge_facts(input: &RegisterInput) -> Result<Value, AppError> {
             ));
         }
     }
-    Ok(json!({
+    if input.languages.len() > jt_calls::MAX_LANGUAGES
+        || !input
+            .languages
+            .iter()
+            .all(|l| jt_calls::is_language_code(l))
+    {
+        return Err(invalid(
+            "languages",
+            "at most 20 language codes such as tr, en or pt-BR",
+        ));
+    }
+    let mut facts = json!({
         "extension": input.extension,
         "codecs": input.codecs,
         "max_calls": input.max_calls,
         "stt": input.stt,
         "tts": input.tts,
         "version": input.version,
-    }))
+    });
+    if !input.languages.is_empty() {
+        facts["languages"] = json!(input.languages);
+    }
+    Ok(facts)
 }
 
 /// The bridge's heartbeat (see the module docs): verifies the workspace's live `voice_bridge`

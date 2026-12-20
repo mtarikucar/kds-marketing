@@ -70,6 +70,9 @@ fn policy() -> CallPolicy {
         recording_announcement: "Bu görüşme kalite amacıyla kaydedilmektedir.".into(),
         opening_outbound: Some(String::new()),
         transcript_notice: Some(String::new()),
+        // These tests place call after call to one person: the attempt rules have their own.
+        attempt_cap: 0,
+        attempt_gap_minutes: 0,
         ..CallPolicy::default()
     }
 }
@@ -1824,4 +1827,136 @@ async fn a_plan_longer_than_the_policy_allows_is_dialled_with_the_policys_longes
     let dial = r.poll(1).await;
     assert_eq!(dial[0].payload["plan"]["max_duration_s"], 120);
     assert_eq!(r.shown(call).await.call["plan"]["max_duration_s"], 120);
+}
+
+#[tokio::test]
+async fn a_line_that_asks_for_approval_keeps_an_agents_call_planned_until_a_person_approves() {
+    let r = rig().await;
+    let bridge = r.bridge;
+    r.w.uow.edit(|s| {
+        for c in s
+            .capabilities
+            .iter_mut()
+            .filter(|c| c.capability.id == bridge)
+        {
+            c.capability.policy.requires_human_approval = true;
+        }
+    });
+    let out = calls::place(&r.w.deps, &r.agent_at(0), place_input(&r, plan()))
+        .await
+        .unwrap();
+    assert_eq!(out.call["state"], "planned");
+    let call = id_of(&out);
+    assert_eq!(r.w.entries("calls.awaiting_approval").len(), 1);
+    assert!(r.w.entries("calls.placed").is_empty());
+    // No agent approves, its own call included.
+    let manager = r.w.agent(&["calls.work", "calls.manage"]).await;
+    let e = calls::approve(
+        &r.w.deps,
+        &manager,
+        call,
+        serde_json::from_value(json!({ "approve": true })).unwrap(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert_eq!(e.details["reason"], "person_only");
+    // A person approves: the call is dialled.
+    let approved = calls::approve(
+        &r.w.deps,
+        &at(&r.w.owner_ctx, later(60)),
+        call,
+        serde_json::from_value(json!({ "approve": true })).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(approved.call["state"], "dialing");
+    assert_eq!(r.w.entries("calls.placed").len(), 1);
+    // Answered twice: the second answer finds nothing waiting.
+    let again = calls::approve(
+        &r.w.deps,
+        &r.w.owner_ctx,
+        call,
+        serde_json::from_value(json!({ "approve": false })).unwrap(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(again.code, ErrorCode::Conflict);
+}
+
+#[tokio::test]
+async fn a_declined_or_stale_planned_call_is_never_dialled() {
+    let r = rig().await;
+    let bridge = r.bridge;
+    r.w.uow.edit(|s| {
+        for c in s
+            .capabilities
+            .iter_mut()
+            .filter(|c| c.capability.id == bridge)
+        {
+            c.capability.policy.requires_human_approval = true;
+        }
+    });
+    let answer = |approve: bool| serde_json::from_value(json!({ "approve": approve })).unwrap();
+    let first = id_of(
+        &calls::place(&r.w.deps, &r.agent_at(0), place_input(&r, plan()))
+            .await
+            .unwrap(),
+    );
+    let declined = calls::approve(&r.w.deps, &r.w.owner_ctx, first, answer(false))
+        .await
+        .unwrap();
+    assert_eq!(declined.call["state"], "ended");
+    let second = id_of(
+        &calls::place(&r.w.deps, &r.agent_at(1), place_input(&r, plan()))
+            .await
+            .unwrap(),
+    );
+    // Two days on, the plan is stale: approving it ends it.
+    let stale = calls::approve(
+        &r.w.deps,
+        &at(&r.w.owner_ctx, later(2 * 86_400)),
+        second,
+        answer(true),
+    )
+    .await
+    .unwrap();
+    assert_eq!(stale.call["state"], "ended");
+    assert_eq!(stale.call["end_cause"]["detail"], "approval: expired");
+    assert!(r.w.entries("calls.placed").is_empty());
+}
+
+#[tokio::test]
+async fn an_agents_call_is_held_only_in_a_language_the_policy_and_the_bridge_speak() {
+    let r = rig().await;
+    let english = CallPlan {
+        language: "en".into(),
+        ..plan()
+    };
+    assert_eq!(
+        reason(calls::place(&r.w.deps, &r.agent_at(0), place_input(&r, english.clone())).await),
+        "language_not_enabled"
+    );
+    // The policy enables English, but the bridge reported no languages (it speaks Turkish).
+    let both = CallPolicy {
+        languages: vec!["tr".into(), "en".into()],
+        ..policy()
+    };
+    calls::policy_set(&r.w.deps, &r.w.owner_ctx, PolicyInput::from(both))
+        .await
+        .unwrap();
+    assert_eq!(
+        reason(calls::place(&r.w.deps, &r.agent_at(1), place_input(&r, english.clone())).await),
+        "language_not_enabled"
+    );
+    // The bridge reports English too: the call is placed.
+    let mut speaks = facts(1);
+    speaks.languages = vec!["tr".into(), "en".into()];
+    bridge::register(&r.w.deps, &r.bridge_at(2), speaks)
+        .await
+        .unwrap();
+    let out = calls::place(&r.w.deps, &r.agent_at(3), place_input(&r, english))
+        .await
+        .unwrap();
+    assert_eq!(out.call["state"], "dialing");
 }

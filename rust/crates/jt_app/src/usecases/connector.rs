@@ -1298,6 +1298,9 @@ pub const PBX_CALL_MODE: &str = "call_mode";
 /// The `connector_public` key of whether PBX calls may be recorded (the NetGSM adapter reads it,
 /// and passes the recording flags only when it is the boolean `true`).
 pub const PBX_RECORDING_ALLOWED: &str = "recording_allowed";
+/// The `connector_public` key of whether the PBX itself plays a recording announcement before a
+/// recorded call: a rep's call is recorded only while it is the boolean `true`.
+pub const PBX_RECORDING_ANNOUNCED: &str = "recording_announced";
 
 /// How the PBX places a click-to-call: `originate` rings the rep's extension, then the customer;
 /// `linkup` rings the rep's own phone number, then the customer.
@@ -1318,6 +1321,8 @@ pub struct PbxPolicyInput {
     pub call_mode: Option<PbxCallMode>,
     #[serde(default)]
     pub recording_allowed: Option<bool>,
+    #[serde(default)]
+    pub recording_announced: Option<bool>,
 }
 
 /// A `netgsm_pbx` capability's call policy as its adapter reads it: an absent or unreadable
@@ -1327,6 +1332,7 @@ pub struct PbxPolicyOut {
     pub capability_id: CapabilityId,
     pub call_mode: PbxCallMode,
     pub recording_allowed: bool,
+    pub recording_announced: bool,
 }
 
 /// The call policy `capability` carries (see [`PbxPolicyOut`]).
@@ -1336,11 +1342,12 @@ pub fn pbx_policy_of(capability: &Capability) -> PbxPolicyOut {
         capability_id: capability.id,
         call_mode: serde_json::from_value(public[PBX_CALL_MODE].clone()).unwrap_or_default(),
         recording_allowed: public[PBX_RECORDING_ALLOWED] == Value::Bool(true),
+        recording_announced: public[PBX_RECORDING_ANNOUNCED] == Value::Bool(true),
     }
 }
 
 /// Sets the call policy of the `netgsm_pbx` capability `id`: merged into its `connector_public`
-/// (`call_mode`, `recording_allowed`) under the capability's lock, the other public fields kept.
+/// (`call_mode`, `recording_allowed`, `recording_announced`, the last a person's only) under the capability's lock, the other public fields kept.
 /// These two keys are reserved: no declaration and no connection step writes them, so whether
 /// calls are recorded is decided here alone, and logged (`connector.pbx_policy_set`, payload the
 /// policy after the change). Another kind is `CONFLICT`; a retired capability is `CONFLICT`; an
@@ -1352,8 +1359,25 @@ pub async fn set_pbx_policy(
     input: PbxPolicyInput,
 ) -> Result<PbxPolicyOut, AppError> {
     ctx.require(Permission::CapabilitiesManage)?;
-    if input.call_mode.is_none() && input.recording_allowed.is_none() {
-        return Err(nothing_to_change(&[PBX_CALL_MODE, PBX_RECORDING_ALLOWED]));
+    if input.call_mode.is_none()
+        && input.recording_allowed.is_none()
+        && input.recording_announced.is_none()
+    {
+        return Err(nothing_to_change(&[
+            PBX_CALL_MODE,
+            PBX_RECORDING_ALLOWED,
+            PBX_RECORDING_ANNOUNCED,
+        ]));
+    }
+    // That the PBX announces a recording is a person's word: an agent cannot vouch for it.
+    if input.recording_announced == Some(true)
+        && !matches!(ctx.actor, jt_ledger::Actor::Human { .. })
+    {
+        return Err(AppError {
+            code: ErrorCode::Forbidden,
+            message: "only a person confirms that the PBX announces recordings".into(),
+            details: json!({ "reason": "person_only", "field": PBX_RECORDING_ANNOUNCED }),
+        });
     }
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     let mut capability = locked(repos.as_mut(), id).await?;
@@ -1370,6 +1394,9 @@ pub async fn set_pbx_policy(
     if let Some(allowed) = input.recording_allowed {
         public.insert(PBX_RECORDING_ALLOWED.to_owned(), json!(allowed));
     }
+    if let Some(announced) = input.recording_announced {
+        public.insert(PBX_RECORDING_ANNOUNCED.to_owned(), json!(announced));
+    }
     capability.connector_public = Value::Object(public);
     capability.updated_at = ctx.now;
     let out = pbx_policy_of(&capability);
@@ -1382,7 +1409,11 @@ pub async fn set_pbx_policy(
         "capability",
         id,
         in_force,
-        json!({ "call_mode": out.call_mode, "recording_allowed": out.recording_allowed }),
+        json!({
+            "call_mode": out.call_mode,
+            "recording_allowed": out.recording_allowed,
+            "recording_announced": out.recording_announced,
+        }),
     )
     .await?;
     repos.commit().await?;

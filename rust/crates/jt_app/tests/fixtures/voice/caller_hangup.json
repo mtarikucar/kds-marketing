@@ -37,7 +37,7 @@
     "end_cause": "caller_hangup",
     "duration_s": 10,
     "turns": ["event:answered", "say:script", "utterance", "say:agent", "utterance", "event:hangup"],
-    "ledger": ["calls.placed", "calls.answered", "calls.ended", "calls.outcome_recorded"],
+    "ledger": ["calls.placed", "calls.answered", "calls.ended", "calls.opt_out", "calls.outcome_recorded"],
     "call_made": [true]
   }
 }

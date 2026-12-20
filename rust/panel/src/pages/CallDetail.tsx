@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
-import {
+import { approveCall,
   CALL_OUTCOMES,
   endCall,
   getCall,
@@ -141,6 +141,30 @@ function EndForm({ id }: { id: string }) {
   );
 }
 
+/** A person's answer to an agent's planned call (`POST /api/calls/{id}/approval`). */
+function Approval({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const answer = useMutation({
+    mutationFn: (approve: boolean) => approveCall(id, approve),
+    onSuccess: async (out) => {
+      queryClient.setQueryData([...CALLS_KEY, id], out);
+      await queryClient.invalidateQueries({ queryKey: CALLS_KEY });
+    },
+    onError: (err) => toast.error(errorMessage(t, err)),
+  });
+  return (
+    <div className="flex flex-wrap justify-end gap-3">
+      <Button variant="outline" disabled={answer.isPending} onClick={() => answer.mutate(false)}>
+        {t('calls.detail.decline')}
+      </Button>
+      <Button loading={answer.isPending} onClick={() => answer.mutate(true)}>
+        {t('calls.detail.approve')}
+      </Button>
+    </div>
+  );
+}
+
 /** `/calls/:callId`: one call, its turns, and recording its outcome (calls.manage). */
 export function CallDetail() {
   const { t, i18n } = useTranslation();
@@ -197,7 +221,17 @@ export function CallDetail() {
                 <Timeline turns={call.data.turns} />
               </CardContent>
             </Card>
-            {canManage && !c.outcome && (
+            {c.state === 'planned' && (
+              <Card className="rounded-none border-0 border-t bg-transparent">
+                <CardHeader>
+                  <CardTitle>{t('calls.detail.awaiting')}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Approval id={c.id} />
+                </CardContent>
+              </Card>
+            )}
+            {canManage && !c.outcome && c.state !== 'planned' && (
               <Card className="rounded-none border-0 border-t bg-transparent">
                 <CardHeader>
                   <CardTitle>{t('calls.detail.endTitle')}</CardTitle>

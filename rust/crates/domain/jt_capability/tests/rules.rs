@@ -1480,6 +1480,7 @@ fn reserved_public_keys_are_the_ones_connectors_write() {
             "provider",
             "reconnect_required",
             "recording_allowed",
+            "recording_announced",
             "runner"
         ]
     );

@@ -20,6 +20,7 @@ import { errorMessage } from '@/lib/errors';
 import {
   SECTIONS,
   NUMBERS,
+  ZERO_OK,
   FIELD_SECTION,
   numberTexts,
   phraseList,
@@ -146,7 +147,7 @@ function PolicyForm({ stored }: { stored: CallPolicy }) {
           id={ids.id}
           type="number"
           step={1}
-          min={key === 'estimated_minor_per_minute' ? 0 : 1}
+          min={ZERO_OK.includes(key) ? 0 : 1}
           max={max}
           value={numbers[key]}
           onChange={(e) => setNumbers({ ...numbers, [key]: e.target.value })}
@@ -482,6 +483,40 @@ function PolicyForm({ stored }: { stored: CallPolicy }) {
                   )}
                 </Field>
                 {numberField('estimated_minor_per_minute')}
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {numberField('attempt_cap', 50)}
+                  {numberField('attempt_days', 90)}
+                  {numberField('attempt_gap_minutes', 10080)}
+                  {numberField('callee_from', 23)}
+                  {numberField('callee_to', 24)}
+                </div>
+                <Field label={t('calls.policy.fields.languages')}>
+                  {(ids) => (
+                    <Input
+                      id={ids.id}
+                      value={policy.languages.join(', ')}
+                      onChange={(e) =>
+                        setPolicy({
+                          ...policy,
+                          languages: e.target.value
+                            .split(',')
+                            .map((l) => l.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                    />
+                  )}
+                </Field>
+                <div className="flex items-center gap-3">
+                  <Switch
+                    id="call-policy-business-lines"
+                    checked={policy.business_lines}
+                    onCheckedChange={(on) => setPolicy({ ...policy, business_lines: on })}
+                  />
+                  <Label htmlFor="call-policy-business-lines" className="font-normal">
+                    {t('calls.policy.fields.business_lines')}
+                  </Label>
+                </div>
               </>
             )}
           </fieldset>

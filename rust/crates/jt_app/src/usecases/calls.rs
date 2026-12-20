@@ -38,8 +38,9 @@ use jt_capability::{
 };
 use jt_connector::Provider;
 use jt_inbox::{
-    AppointmentState, EventSource, IdentityChannel, Journey, JourneyEventKind, JourneyId,
-    JourneyStatus, Note, NoteId, PersonId, Task, TaskId, TaskStatus,
+    AppointmentState, Channel, Consent, ConsentId, ConsentKind, ConsentSource, EventSource,
+    IdentityChannel, Journey, JourneyEventKind, JourneyId, JourneyStatus, Note, NoteId, PersonId,
+    Suppression, SuppressionReason, SyncState, Task, TaskId, TaskStatus, effective_consent,
 };
 use jt_ledger::Actor;
 use jt_tenancy::{AgentConnectionId, Permission, WorkspaceId, WorkspaceStatus};
@@ -458,6 +459,13 @@ pub async fn policy_set(
             details: json!({ "reason": "disclosure_human_only" }),
         });
     }
+    if policy.business_lines && !before.business_lines && !person {
+        return Err(AppError {
+            code: ErrorCode::Forbidden,
+            message: "only a person lets business lines be called without consent".into(),
+            details: json!({ "reason": "person_only", "field": "business_lines" }),
+        });
+    }
     let (old, new) = (
         serde_json::to_value(&before).unwrap_or_default(),
         serde_json::to_value(&policy).unwrap_or_default(),
@@ -517,8 +525,14 @@ struct Facts {
 /// (`spoken: true`), read as it is.
 #[derive(Clone, Copy)]
 enum Line<'a> {
-    Rep { extension: &'a str },
-    Agent { opening: &'a str, spoken: bool },
+    Rep {
+        extension: &'a str,
+    },
+    Agent {
+        opening: &'a str,
+        spoken: bool,
+        language: &'a str,
+    },
 }
 
 /// The workspace's capability of `kind` for the call: the one named (it must be of `kind`), or
@@ -711,7 +725,9 @@ async fn facts(
     let (remaining, per_minute) = budget_left(r, &capability, &policy, now).await?;
     let (busy, disclosure_present) = match line {
         Line::Rep { extension } => (r.calls().extension_busy(extension, own).await?, true),
-        Line::Agent { opening, spoken } => (
+        Line::Agent {
+            opening, spoken, ..
+        } => (
             agent_line_busy(r, &capability, ctx.agent_connection_id, own).await?,
             if spoken {
                 policy.discloses(opening)
@@ -720,6 +736,34 @@ async fn facts(
             },
         ),
     };
+    let language_ok = match line {
+        Line::Rep { .. } => true,
+        Line::Agent { language, .. } => {
+            policy.speaks(language) && bridge_speaks(&capability, language)
+        }
+    };
+    // The calls already placed to the person inside the policy's window (a refused one was never
+    // placed, one waiting for approval not yet), newest first.
+    let window = now - Duration::days(i64::from(policy.attempt_days.max(1)));
+    let earlier: Vec<CallSession> = r
+        .calls()
+        .list(CallFilter {
+            person_id: Some(person.id),
+            state: None,
+            direction: Some(CallDirection::Outbound),
+            since: Some(window),
+            before: None,
+            limit: MAX_CALL_PAGE,
+        })
+        .await?
+        .into_iter()
+        .filter(|s| Some(s.id) != own && s.state != CallState::Planned)
+        .filter(|s| !matches!(s.end_cause, Some(EndCause::Refused(_))))
+        .collect();
+    let gap = Duration::minutes(i64::from(policy.attempt_gap_minutes));
+    let gap_ok = earlier.iter().all(|s| s.started_at + gap <= now);
+    let callee_hours_ok = callee_hours(&policy, &capability, &e164, now);
+    let business_basis = policy.business_lines && jt_calls::callee::business_line_allowed(&e164);
     let verdict = fence_call(&FenceInput {
         purpose,
         workspace_active: r.workspace().get().await?.status == WorkspaceStatus::Active,
@@ -739,6 +783,13 @@ async fn facts(
         budget_remaining_minor: remaining,
         per_minute_minor: per_minute,
         disclosure_present,
+        recipient: person.recipient_kind,
+        business_basis,
+        attempts: u32::try_from(earlier.len()).unwrap_or(u32::MAX),
+        attempt_cap: (policy.attempt_cap > 0).then_some(u32::from(policy.attempt_cap)),
+        gap_ok,
+        callee_hours_ok,
+        language_ok,
     });
     Ok(Ok(Facts {
         capability,
@@ -747,6 +798,43 @@ async fn facts(
         e164,
         verdict,
     }))
+}
+
+/// Whether the voice bridge `bridge` speaks `language`: one that reported its languages
+/// (`bridge.languages` of its registration) speaks those; one that did not speaks Turkish, as
+/// every bridge built before it reported them does.
+fn bridge_speaks(bridge: &Capability, language: &str) -> bool {
+    match bridge.connector_public["bridge"]["languages"].as_array() {
+        Some(list) => list.iter().any(|l| l.as_str() == Some(language)),
+        None => language == "tr",
+    }
+}
+
+/// Whether `now` is inside the policy's calling hours where the number `e164` is: in every time
+/// zone of its calling code (`jt_calls::callee::zones_of`), or, when the code tells none, in the
+/// capability's working-hours zone (else the default zone).
+fn callee_hours(
+    policy: &CallPolicy,
+    capability: &Capability,
+    e164: &str,
+    now: OffsetDateTime,
+) -> bool {
+    use chrono::Timelike;
+    let Some(utc) = chrono::DateTime::from_timestamp(now.unix_timestamp(), 0) else {
+        return false;
+    };
+    let own = [capability
+        .policy
+        .active_hours
+        .as_ref()
+        .map_or(DEFAULT_TZ, |h| h.tz.as_str())];
+    let known = jt_calls::callee::zones_of(e164);
+    let zones: &[&str] = if known.is_empty() { &own } else { known };
+    zones.iter().all(|name| {
+        let zone: chrono_tz::Tz = name.parse().unwrap_or(chrono_tz::Europe::Istanbul);
+        let hour = utc.with_timezone(&zone).hour();
+        hour >= u32::from(policy.callee_from) && hour < u32::from(policy.callee_to)
+    })
 }
 
 /// What the capability's first live budget item has left this period and what one minute takes
@@ -930,7 +1018,9 @@ pub async fn place(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOut,
         summary: None,
         duration_s: None,
         cost_minor: None,
-        recording: if pbx_policy.recording_allowed {
+        // A rep's call is recorded only when the PBX is known to announce it first: the core
+        // plays nothing on a rep's line.
+        recording: if pbx_policy.recording_allowed && pbx_policy.recording_announced {
             RecordingState::Recording { file_ref: None }
         } else {
             RecordingState::Off
@@ -977,7 +1067,14 @@ pub async fn place(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOut,
         .read_sealed(capability.id)
         .await?
         .ok_or_else(|| AppError::conflict("the PBX has no credentials"))?;
-    let public = adapter_public(&capability);
+    let mut public = adapter_public(&capability);
+    // The PBX is asked to record only what the session records (see above): its adapter reads
+    // this flag.
+    if session.recording == RecordingState::Off
+        && let Some(o) = public.as_object_mut()
+    {
+        o.insert("recording_allowed".to_owned(), json!(false));
+    }
     r.commit().await?;
 
     // 3. The PBX, outside any transaction.
@@ -1069,6 +1166,7 @@ async fn place_agent(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOu
         Line::Agent {
             opening: &plan.opening,
             spoken: false,
+            language: &plan.language,
         },
         None,
     )
@@ -1087,15 +1185,7 @@ async fn place_agent(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOu
     // `session.phrases`, not with whatever the policy says by then); its hotwords are the plan's
     // and the workspace's name.
     let business = r.workspace().get().await?.name;
-    let script = DialScript {
-        lines: policy
-            .opening_lines(None)
-            .into_iter()
-            .map(str::to_owned)
-            .collect(),
-        phrases: policy.phrases.clone(),
-        hotwords: jt_calls::call_hotwords(&plan.hotwords, &business),
-    };
+    let script = dial_script(&policy, &plan.hotwords, &business);
     // The answer plays the workspace's opening and the transcript notice before the plan's own
     // opening, as one text: the bridge splits it into sentences, plays the cached ones at once, and
     // plays it to its end (the caller's speech does not cut it: the disclosure and the notice are
@@ -1115,6 +1205,10 @@ async fn place_agent(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOu
             })?;
     }
     let id = CallId(deps.ids.uuid());
+    // A line that asks for a person's approval keeps an agent's call planned until a person
+    // approves it (`approve`); a person's own call needs none.
+    let waits = facts.capability.policy.requires_human_approval
+        && !matches!(ctx.actor, Actor::Human { .. });
     let recording = if pbx_policy_of(&facts.capability).recording_allowed && policy.may_record() {
         RecordingState::Pending
     } else {
@@ -1129,7 +1223,11 @@ async fn place_agent(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOu
         person_id: Some(facts.person_id),
         journey_id: facts.journey_id,
         mode: CallMode::Agent,
-        state: CallState::Dialing,
+        state: if waits {
+            CallState::Planned
+        } else {
+            CallState::Dialing
+        },
         plan: Some(plan),
         counterpart_e164: facts.e164.clone(),
         bridge_call_id: Some(id.to_string()),
@@ -1150,9 +1248,143 @@ async fn place_agent(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOu
         clock: TurnClock::default(),
         phrases: script.phrases.clone(),
     };
+    if waits {
+        ledger(
+            r.as_mut(),
+            ctx,
+            "calls.awaiting_approval",
+            id,
+            json!({
+                "call_id": id,
+                "purpose": session.purpose,
+                "capability_id": session.capability_id,
+            }),
+        )
+        .await?;
+        let out = view(&session, reveals(ctx));
+        r.calls().insert(session, ctx.now).await?;
+        r.commit().await?;
+        return Ok(CallOut {
+            call: out,
+            turns: vec![],
+        });
+    }
     r.calls().insert(session, ctx.now).await?;
     r.commit().await?;
+    dial_agent(deps, ctx, id, script, refused).await
+}
 
+/// What the bridge is told of a dialled call besides its plan (see [`place_agent`]).
+fn dial_script(policy: &CallPolicy, plan_hotwords: &[String], business: &str) -> DialScript {
+    DialScript {
+        lines: policy
+            .opening_lines(None)
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        phrases: policy.phrases.clone(),
+        hotwords: jt_calls::call_hotwords(plan_hotwords, business),
+    }
+}
+
+/// How long a planned call waits for a person's approval.
+const APPROVAL_HOURS: i64 = 24;
+
+/// A person's answer to an agent's call that waits for approval (`state: planned`).
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApproveInput {
+    pub approve: bool,
+}
+
+/// A person approves or declines the planned call `id` (an agent's call on a line that asks for
+/// a person's approval). Approved, it is dialled now: the fence runs again with every fact read
+/// afresh, as before every dial (`CONFLICT` with the reason when it refuses). Declined, or
+/// approved more than a day after it was planned, it ends without being placed (`failed`,
+/// `approval: declined` or `approval: expired`). Only a person answers (an agent's answer is
+/// `FORBIDDEN`, `details.reason = "person_only"`); a call that is not planned is `CONFLICT`.
+/// Writes `calls.approval` (the call and the answer). Needs `calls.work`.
+pub async fn approve(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: CallId,
+    input: ApproveInput,
+) -> Result<CallOut, AppError> {
+    ctx.require(Permission::CallsWork)?;
+    if !matches!(ctx.actor, Actor::Human { .. }) {
+        return Err(AppError {
+            code: ErrorCode::Forbidden,
+            message: "only a person approves a planned call".into(),
+            details: json!({ "reason": "person_only" }),
+        });
+    }
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    super::spending::refuse_if_stopped(r.as_mut(), "calls").await?;
+    let mut session = r
+        .calls()
+        .lock(id)
+        .await?
+        .ok_or_else(|| AppError::not_found("no such call"))?;
+    if session.state != CallState::Planned {
+        return Err(AppError::conflict("the call is not waiting for approval"));
+    }
+    let expired = session.started_at + Duration::hours(APPROVAL_HOURS) < ctx.now;
+    let answer = match (input.approve, expired) {
+        (false, _) => "declined",
+        (true, true) => "expired",
+        (true, false) => "approved",
+    };
+    ledger(
+        r.as_mut(),
+        ctx,
+        "calls.approval",
+        id,
+        json!({ "call_id": id, "answer": answer }),
+    )
+    .await?;
+    if answer != "approved" {
+        jt_calls::end(
+            &mut session,
+            EndCause::Failed(format!("approval: {answer}")),
+            ctx.now,
+        );
+        r.calls().update(session.clone(), ctx.now).await?;
+        r.commit().await?;
+        return Ok(CallOut {
+            call: view(&session, reveals(ctx)),
+            turns: vec![],
+        });
+    }
+    let policy = policy_of(r.as_mut()).await?;
+    let business = r.workspace().get().await?.name;
+    let hotwords = session
+        .plan
+        .as_ref()
+        .map(|p| p.hotwords.clone())
+        .unwrap_or_default();
+    let mut script = dial_script(&policy, &hotwords, &business);
+    // The phrases the call was planned with are the phrases its log shows.
+    script.phrases = session.phrases.clone();
+    session.state = CallState::Dialing;
+    session.started_at = ctx.now;
+    let purpose = session.purpose;
+    r.calls().update(session, ctx.now).await?;
+    r.commit().await?;
+    dial_agent(deps, ctx, id, script, move |reason, call| {
+        refused_payload(reason, purpose, "agent", call)
+    })
+    .await
+}
+
+/// The second fence and the dial of the agent's call `id` (see [`place`]): every fact read
+/// afresh, in the transaction that queues the bridge's `dial`.
+async fn dial_agent(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: CallId,
+    script: DialScript,
+    refused: impl Fn(RefusalReason, Option<CallId>) -> Value,
+) -> Result<CallOut, AppError> {
     // 2. The fence again, every fact read afresh, in the transaction that dials.
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
     let mut session = r
@@ -1222,6 +1454,7 @@ async fn facts_for(
         (CallMode::Agent, Some(plan)) => Line::Agent {
             opening: &plan.opening,
             spoken: true,
+            language: &plan.language,
         },
         (CallMode::Agent, None) => return Err(AppError::internal("an agent's call has no plan")),
     };
@@ -1358,6 +1591,11 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
     let source = event_source(ctx);
     if session.person_id.is_some() {
         journey_effects(deps, ctx, r.as_mut(), &mut session, source, summary, &input).await?;
+    }
+    if input.outcome == CallOutcome::RefusedByCustomer
+        && let Some(person) = session.person_id
+    {
+        opt_out(deps, ctx, r.as_mut(), id, person).await?;
     }
     charge(deps, ctx, r.as_mut(), &mut session).await?;
     r.calls().update(session.clone(), ctx.now).await?;
@@ -1532,6 +1770,69 @@ async fn journey_effects(
             .await?;
     }
     Ok(())
+}
+
+/// The person said on call `call` not to be called again (`refused_by_customer`): the phone
+/// channel is suppressed, so the fence refuses every later call (`suppressed`), and a withdrawal
+/// of the phone consent is recorded from the customer, which the consent sync reports to the
+/// registry. Each is written once; an erased or merged person gets neither. Writes
+/// `calls.opt_out` (the call and the person).
+async fn opt_out(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    call: CallId,
+    person: PersonId,
+) -> Result<(), AppError> {
+    let Some(p) = r.people().get(person).await? else {
+        return Ok(());
+    };
+    if p.erased_at.is_some() || p.merged_into.is_some() {
+        return Ok(());
+    }
+    r.people().set_write_time(ctx.now).await?;
+    let suppressed = r
+        .suppressions()
+        .list(person)
+        .await?
+        .iter()
+        .any(|s| s.channel == Channel::Phone && s.reason == SuppressionReason::Unsubscribe);
+    if !suppressed {
+        r.suppressions()
+            .insert(Suppression {
+                person_id: person,
+                channel: Channel::Phone,
+                reason: SuppressionReason::Unsubscribe,
+            })
+            .await?;
+        super::outreach::hooks::on_suppressed(r, ctx, person, Channel::Phone).await?;
+    }
+    let consents = r.consents().list(person).await?;
+    let withdrawn = effective_consent(&consents, person, Channel::Phone)
+        .is_some_and(|c| c.kind == ConsentKind::Withdrawn);
+    if !withdrawn {
+        r.consents()
+            .insert(Consent {
+                id: ConsentId::from(deps.ids.uuid()),
+                person_id: person,
+                channel: Channel::Phone,
+                kind: ConsentKind::Withdrawn,
+                source: ConsentSource::Customer,
+                at: ctx.now,
+                sync_state: SyncState::Pending,
+                attempts: 0,
+            })
+            .await?;
+        super::outreach::hooks::on_withdrawn(r, ctx, person, Channel::Phone).await?;
+    }
+    ledger(
+        r,
+        ctx,
+        "calls.opt_out",
+        call,
+        json!({ "call_id": call, "person_id": person }),
+    )
+    .await
 }
 
 /// What an agent's call that has just ended leaves behind, whichever way it ended (the bridge's

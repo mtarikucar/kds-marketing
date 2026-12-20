@@ -1376,6 +1376,7 @@
       "saved": "PBX policy saved.",
       "recording": "Record calls at the PBX",
       "recordingHint": "Turn on only with the KVKK recording announcement in place: recording must start after the caller has heard it.",
+      "announced": "The PBX plays the recording announcement",
       "mode": "How calls are placed",
       "modes": {
         "originate": "From the extension",
@@ -2930,7 +2931,11 @@
       "outside_work_hours": "outside the PBX's working hours",
       "daily_ops_cap": "the daily call limit is reached",
       "budget_exhausted": "the budget has no minute left",
-      "disclosure_missing": "the opening lacks the assistant disclosure"
+      "disclosure_missing": "the opening lacks the assistant disclosure",
+      "attempt_limit": "this person was called as often as allowed",
+      "attempt_gap": "this person was called a short while ago",
+      "outside_callee_hours": "outside calling hours where the person is",
+      "language_not_enabled": "this language is not enabled in the call policy or on the line"
     },
     "place": {
       "open": "Place a call",
@@ -2949,6 +2954,9 @@
       "title": "Call",
       "turns": "Call flow",
       "noTurns": "Nothing was recorded on this call's flow.",
+      "approve": "Approve and call",
+      "decline": "Decline",
+      "awaiting": "Waiting for approval",
       "event": "Line: {{name}}",
       "latency": "{{s}} s",
       "speakers": {
@@ -3004,6 +3012,13 @@
         "caller_silence_s": "Other side's silence reported after (s)",
         "caller_silence_close_s": "Other side's silence closes after (s)",
         "estimated_minor_per_minute": "Estimated tariff per minute (minor units)",
+        "attempt_cap": "Most calls per person",
+        "attempt_days": "Within days",
+        "attempt_gap_minutes": "Least minutes between two calls",
+        "callee_from": "Start hour where the person is",
+        "callee_to": "End hour where the person is",
+        "languages": "Languages the agent may speak",
+        "business_lines": "Business lines may be called without consent",
         "handoff_extension": "Transfer extension",
         "opening_outbound": "Business opening on outbound calls",
         "transcript_notice": "Transcription notice",
@@ -3064,6 +3079,8 @@
         "savedReadFailed": "Settings were saved, but could not be read again. Load the latest settings before continuing.",
         "fixBeforeSave": "Fix these fields before saving:",
         "wholeNumber": "Use whole numbers, not blanks. Durations must be at least 1; cost must be at least 0.",
+        "rulesRange": "The attempt and hour values are out of range.",
+        "languagesFormat": "Languages look like tr, en, pt-BR.",
         "durationRange": "Maximum duration must be 1–900 seconds.",
         "waitingOrder": "First wait < second wait < fallback; all durations must be 1–60 seconds.",
         "silenceOrder": "Silence notification must precede closing; durations must be 1–120 seconds.",

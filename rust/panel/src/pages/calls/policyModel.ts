@@ -10,7 +10,19 @@ export const NUMBERS = [
   'caller_silence_s',
   'caller_silence_close_s',
   'estimated_minor_per_minute',
+  'attempt_cap',
+  'attempt_days',
+  'attempt_gap_minutes',
+  'callee_from',
+  'callee_to',
 ] as const;
+/** The numbers that may be zero. */
+export const ZERO_OK: readonly string[] = [
+  'estimated_minor_per_minute',
+  'attempt_cap',
+  'attempt_gap_minutes',
+  'callee_from',
+];
 export type NumberKey = (typeof NUMBERS)[number];
 export type TextKey =
   | 'greeting_inbound'
@@ -40,7 +52,7 @@ export const TEXTS: TextKey[] = [
   'voicemail_text',
 ];
 export const FIELD_SECTION: Record<
-  NumberKey | TextKey | PhraseKey | 'handoff_extension' | 'disclose_assistant',
+  NumberKey | TextKey | PhraseKey | 'handoff_extension' | 'disclose_assistant' | 'languages' | 'business_lines',
   Section
 > = {
   greeting_inbound: 'opening',
@@ -66,6 +78,13 @@ export const FIELD_SECTION: Record<
   max_duration_s: 'limits',
   estimated_minor_per_minute: 'limits',
   handoff_extension: 'limits',
+  attempt_cap: 'limits',
+  attempt_days: 'limits',
+  attempt_gap_minutes: 'limits',
+  callee_from: 'limits',
+  callee_to: 'limits',
+  languages: 'limits',
+  business_lines: 'limits',
 };
 export const numberTexts = (p: CallPolicy) =>
   Object.fromEntries(NUMBERS.map((k) => [k, String(p[k])])) as Record<NumberKey, string>;
@@ -89,7 +108,7 @@ export function validate(p: CallPolicy, n: Record<NumberKey, string>): PolicyIss
   const issues: PolicyIssue[] = [];
   for (const k of NUMBERS) {
     const v = Number(n[k]);
-    if (!n[k].trim() || !Number.isSafeInteger(v) || v < (k === 'estimated_minor_per_minute' ? 0 : 1))
+    if (!n[k].trim() || !Number.isSafeInteger(v) || v < (ZERO_OK.includes(k) ? 0 : 1))
       issues.push({ section: FIELD_SECTION[k], key: 'wholeNumber' });
   }
   if (Number(n.max_duration_s) > 900) issues.push({ section: 'limits', key: 'durationRange' });
@@ -107,6 +126,15 @@ export function validate(p: CallPolicy, n: Record<NumberKey, string>): PolicyIss
     )
   )
     issues.push({ section: 'silence', key: 'silenceOrder' });
+  if (
+    Number(n.attempt_cap) > 50 ||
+    Number(n.attempt_days) > 90 ||
+    Number(n.attempt_gap_minutes) > 10080 ||
+    !(Number(n.callee_from) < Number(n.callee_to) && Number(n.callee_to) <= 24)
+  )
+    issues.push({ section: 'limits', key: 'rulesRange' });
+  if (!p.languages.length || p.languages.length > 20 || !p.languages.every((l) => /^[a-z]{2,3}(-[A-Z]{2})?$/.test(l)))
+    issues.push({ section: 'limits', key: 'languagesFormat' });
   if (p.handoff_extension?.trim() && !/^\d{1,16}$/.test(p.handoff_extension.trim()))
     issues.push({ section: 'limits', key: 'extensionFormat' });
   for (const k of TEXTS) {

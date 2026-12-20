@@ -78,6 +78,8 @@ pub fn register_input(config: &Config) -> RegisterInput {
             engine: "ema".into(),
             voice: "ema-lightning-1.1.2".into(),
         },
+        // The languages these two engines speak and hear: the core refuses a call in any other.
+        languages: vec!["tr".into()],
         version: env!("CARGO_PKG_VERSION").into(),
     }
 }

@@ -45,6 +45,10 @@ export const REFUSAL_REASONS = [
   'daily_ops_cap',
   'budget_exhausted',
   'disclosure_missing',
+  'attempt_limit',
+  'attempt_gap',
+  'outside_callee_hours',
+  'language_not_enabled',
 ] as const;
 export type RefusalReason = (typeof REFUSAL_REASONS)[number];
 
@@ -156,6 +160,18 @@ export interface CallPolicy {
   /** Played before an agent's call ends when its plan brings none; empty: every plan brings its own. */
   closing: string | null;
   phrases: CallPhrases;
+  /** The most calls to one person inside `attempt_days`; 0: no cap. */
+  attempt_cap: number;
+  attempt_days: number;
+  /** The least minutes between two calls to one person; 0: none. */
+  attempt_gap_minutes: number;
+  /** The calling hours where the person called is (local hours). */
+  callee_from: number;
+  callee_to: number;
+  /** The languages an agent's call may be held in. */
+  languages: string[];
+  /** A business's own line may be called commercially without prior consent where its country allows. */
+  business_lines: boolean;
 }
 
 export interface PlaceInput {
@@ -198,6 +214,11 @@ export function endCall(id: string, input: EndInput): Promise<CallOut> {
   const body: Record<string, unknown> = { outcome: input.outcome };
   if (input.summary?.trim()) body.summary = input.summary.trim();
   return request('POST', `/api/calls/${seg(id)}/end`, { body });
+}
+
+/** `POST /api/calls/{call_id}/approval`: a person's answer to an agent's planned call. */
+export function approveCall(id: string, approve: boolean): Promise<CallOut> {
+  return request('POST', `/api/calls/${seg(id)}/approval`, { body: { approve } });
 }
 
 /** `GET /api/calls/policy`. */

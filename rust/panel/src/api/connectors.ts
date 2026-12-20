@@ -27,6 +27,7 @@ export function setPbxPolicy(capabilityId: string, input: PbxPolicyInput): Promi
   const body: Record<string, unknown> = {};
   if (input.call_mode !== undefined) body.call_mode = input.call_mode;
   if (input.recording_allowed !== undefined) body.recording_allowed = input.recording_allowed;
+  if (input.recording_announced !== undefined) body.recording_announced = input.recording_announced;
   return request('PUT', `/api/connectors/${seg(capabilityId)}/pbx-policy`, { body });
 }
 

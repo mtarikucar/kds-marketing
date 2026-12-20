@@ -353,7 +353,9 @@ const POST_M4_REMOVED: [(&str, &str); 12] = [
     ("strategy.archive", "jeeta_strategy_archive"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 79] = [
+const POST_M4_PANEL_ONLY: [&str; 80] = [
+    // Saying yes or no to a call that waits for a person: the approval is a human's, never an agent's.
+    "calls.approve",
     // The map's own layout, kept per workspace (owner 2026-12-11).
     "flow.canvas_set",
     // A module's seat on its own screen: an agent reads the same from jeeta_agent_seat.

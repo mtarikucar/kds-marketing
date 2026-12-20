@@ -289,6 +289,7 @@ pub const RESERVED_PUBLIC_KEYS: &[&str] = &[
     "provider",
     "reconnect_required",
     "recording_allowed",
+    "recording_announced",
     "runner",
 ];
 

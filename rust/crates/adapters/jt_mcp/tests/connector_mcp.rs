@@ -555,7 +555,7 @@ async fn set_pbx_policy_tool() {
         .await;
     assert_eq!(
         out,
-        json!({"capability_id": id, "call_mode": "originate", "recording_allowed": true})
+        json!({"capability_id": id, "call_mode": "originate", "recording_allowed": true, "recording_announced": false})
     );
     let out = w
         .ok(

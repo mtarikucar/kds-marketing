@@ -612,6 +612,8 @@ pub static CATALOG: &[UseCase] = &[
     twin("calls.listen", GateMode::Gated, "jeeta_calls_listen", ("GET", "/api/calls/{call_id}/events"), Read),
     twin("calls.say", GateMode::Gated, "jeeta_calls_say", ("POST", "/api/calls/{call_id}/say"), Write),
     twin("calls.transfer", Exempt, "jeeta_calls_transfer", ("POST", "/api/calls/{call_id}/transfer"), Write),
+    // A person's answer to an agent's call that waits for approval: no agent gives it.
+    panel_only("calls.approve", GateMode::Gated, ("POST", "/api/calls/{call_id}/approval"), Spend),
     // The voice bridge's own surface (voice V1): served under /api/voice/bridge/* to the bridge's
     // API key alone (`calls.bridge`, nothing else), never to a panel session and never as an MCP
     // tool; exempt from the strategy gate, since the line is set up before any strategy.

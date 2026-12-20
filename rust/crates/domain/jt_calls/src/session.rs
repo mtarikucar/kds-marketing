@@ -125,10 +125,18 @@ pub enum RefusalReason {
     DailyOpsCap,
     BudgetExhausted,
     DisclosureMissing,
+    /// The person was already called as often as the policy allows in its window.
+    AttemptLimit,
+    /// The last call to the person is closer than the policy's gap.
+    AttemptGap,
+    /// It is outside the calling hours where the person called is.
+    OutsideCalleeHours,
+    /// The plan's language is not one the policy enabled (or the line speaks).
+    LanguageNotEnabled,
 }
 
 impl RefusalReason {
-    pub const ALL: [RefusalReason; 16] = [
+    pub const ALL: [RefusalReason; 20] = [
         RefusalReason::WorkspaceInactive,
         RefusalReason::StrategyRequired,
         RefusalReason::BridgeOffline,
@@ -145,6 +153,10 @@ impl RefusalReason {
         RefusalReason::DailyOpsCap,
         RefusalReason::BudgetExhausted,
         RefusalReason::DisclosureMissing,
+        RefusalReason::AttemptLimit,
+        RefusalReason::AttemptGap,
+        RefusalReason::OutsideCalleeHours,
+        RefusalReason::LanguageNotEnabled,
     ];
 
     /// The stable key, e.g. `"consent_missing"` (what `details.reason` carries).
@@ -166,6 +178,10 @@ impl RefusalReason {
             RefusalReason::DailyOpsCap => "daily_ops_cap",
             RefusalReason::BudgetExhausted => "budget_exhausted",
             RefusalReason::DisclosureMissing => "disclosure_missing",
+            RefusalReason::AttemptLimit => "attempt_limit",
+            RefusalReason::AttemptGap => "attempt_gap",
+            RefusalReason::OutsideCalleeHours => "outside_callee_hours",
+            RefusalReason::LanguageNotEnabled => "language_not_enabled",
         }
     }
 

@@ -180,9 +180,13 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           call_mode originate (ring the rep's extension, then the customer) or \
                           linkup (ring the rep's own phone number first), and recording_allowed \
                           (whether calls are recorded at the PBX; enable it only when the owner \
-                          has the KVKK recording announcement in place). A field left out keeps \
-                          its value; give at least one. Another kind is CONFLICT. Returns \
-                          {capability_id, call_mode, recording_allowed}. [risk: WRITE]",
+                          has a recording announcement in place), and recording_announced (the \
+                          PBX itself plays that announcement before a recorded call: a rep's \
+                          call is recorded only while both are true; only a person sets it true, \
+                          an agent's true is FORBIDDEN person_only). A field left out keeps its \
+                          value; give at least one. Another kind is CONFLICT. Returns \
+                          {capability_id, call_mode, recording_allowed, recording_announced}. \
+                          [risk: WRITE]",
             permissions: &[Permission::CapabilitiesManage],
             schema: schema_for::<PbxPolicyArgs>,
             run: set_pbx_policy,
@@ -245,6 +249,9 @@ struct PbxPolicyArgs {
     /// Whether calls are recorded at the PBX.
     #[serde(default)]
     recording_allowed: Option<bool>,
+    /// Whether the PBX itself announces a recording before a recorded call (a person's word).
+    #[serde(default)]
+    recording_announced: Option<bool>,
 }
 
 fn call_mode_schema(_: &mut SchemaGenerator) -> Schema {
@@ -505,10 +512,12 @@ fn set_pbx_policy<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a
             capability_id,
             call_mode,
             recording_allowed,
+            recording_announced,
         } = args(raw)?;
         let input = PbxPolicyInput {
             call_mode,
             recording_allowed,
+            recording_announced,
         };
         to_json(&connector::set_pbx_policy(deps, ctx, CapabilityId(capability_id), input).await?)
     })
