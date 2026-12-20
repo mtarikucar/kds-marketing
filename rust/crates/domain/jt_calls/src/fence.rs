@@ -2,7 +2,7 @@
 //! case gathers the facts inside the tenant transaction (and again right before dialing); this
 //! decides.
 
-use jt_inbox::{Channel, Consent, JourneyStatus, Suppression, commercial_allowed};
+use jt_inbox::{Channel, Consent, JourneyStatus, RecipientKind, Suppression, commercial_basis};
 
 use crate::session::{CallPurpose, RefusalReason};
 
@@ -53,6 +53,21 @@ pub struct FenceInput<'a> {
     pub per_minute_minor: i64,
     /// The opening carries the disclosure the policy asks for (always true for a rep's call).
     pub disclosure_present: bool,
+    /// What the person called is (a business's own line may rest on the business basis).
+    pub recipient: RecipientKind,
+    /// Whether the business-recipient basis covers the phone for this person: the policy turned
+    /// it on and the country of the number called has a rule that allows it.
+    pub business_basis: bool,
+    /// Calls already placed to the person inside the policy's attempt window (this one excluded).
+    pub attempts: u32,
+    /// The most calls to one person inside the window; `None`: no cap.
+    pub attempt_cap: Option<u32>,
+    /// The policy's gap since the last call to the person has passed.
+    pub gap_ok: bool,
+    /// It is inside the calling hours where the person called is.
+    pub callee_hours_ok: bool,
+    /// The call's language is enabled (always true for a rep's call).
+    pub language_ok: bool,
 }
 
 /// `Ok` when the call may be placed, else the first refusal (see the module docs):
@@ -61,13 +76,16 @@ pub struct FenceInput<'a> {
 /// 2. the telephony capability is online;
 /// 3. the person is neither erased nor merged away and has a phone identity;
 /// 4. the phone channel is not suppressed; a commercial or service call is refused on a lost
-///    journey; a commercial call needs effective İYS consent on the phone channel (explicit or
-///    implied by contract, `Channel::Phone`, never SMS), a service call an existing relationship,
-///    a callback a recent inbound call;
-/// 5. the working hours allow it and the daily cap is not reached;
+///    journey; a commercial call needs effective consent on the phone channel (explicit or
+///    implied by contract, `Channel::Phone`, never SMS) or, for a business's line, the
+///    business-recipient basis where the policy and the callee's country allow it (a withdrawal
+///    always refuses); a service call an existing relationship, a callback a recent inbound call;
+/// 5. the working hours allow it; unless the call is a callback, it is inside the calling hours
+///    where the person is, the person was not called as often as the attempt cap allows, and the
+///    gap since the last call has passed; the daily cap is not reached;
 /// 6. with a known tariff, the budget has at least one minute left (and a budget is linked);
 /// 7. the line is free;
-/// 8. the opening discloses the assistant when the policy asks.
+/// 8. the opening discloses the assistant when the policy asks, and the call's language is enabled.
 pub fn fence_call(input: &FenceInput<'_>) -> Result<(), RefusalReason> {
     use RefusalReason as R;
     let refuse = |cond: bool, reason: RefusalReason| if cond { Err(reason) } else { Ok(()) };
@@ -88,8 +106,19 @@ pub fn fence_call(input: &FenceInput<'_>) -> Result<(), RefusalReason> {
     match input.purpose {
         CallPurpose::Commercial => {
             refuse(lost, R::JourneyLost)?;
-            commercial_allowed(input.consents, input.suppressions, Channel::Phone)
-                .map_err(|_| R::ConsentMissing)?;
+            let b2b: &[Channel] = if input.business_basis {
+                &[Channel::Phone]
+            } else {
+                &[]
+            };
+            commercial_basis(
+                input.consents,
+                input.suppressions,
+                Channel::Phone,
+                input.recipient,
+                b2b,
+            )
+            .map_err(|_| R::ConsentMissing)?;
         }
         CallPurpose::Service => {
             refuse(lost, R::JourneyLost)?;
@@ -107,6 +136,16 @@ pub fn fence_call(input: &FenceInput<'_>) -> Result<(), RefusalReason> {
         }
     }
     refuse(!input.hours_ok, R::OutsideWorkHours)?;
+    // A callback answers the person's own call: neither the attempt rules nor the callee's
+    // hours hold it back.
+    if input.purpose != CallPurpose::Callback {
+        refuse(!input.callee_hours_ok, R::OutsideCalleeHours)?;
+        refuse(
+            input.attempt_cap.is_some_and(|cap| input.attempts >= cap),
+            R::AttemptLimit,
+        )?;
+        refuse(!input.gap_ok, R::AttemptGap)?;
+    }
     refuse(
         input.daily_cap.is_some_and(|cap| input.calls_today >= cap),
         R::DailyOpsCap,
@@ -121,5 +160,6 @@ pub fn fence_call(input: &FenceInput<'_>) -> Result<(), RefusalReason> {
     )?;
     refuse(input.bridge_busy, R::BridgeBusy)?;
     refuse(!input.disclosure_present, R::DisclosureMissing)?;
+    refuse(!input.language_ok, R::LanguageNotEnabled)?;
     Ok(())
 }

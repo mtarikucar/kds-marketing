@@ -60,7 +60,11 @@ async fn rig_with(policy: Policy, consent: Option<ConsentKind>) -> Rig {
             kind_key: "netgsm_pbx".into(),
             name: "Santral".into(),
             external_id: Some("santral".into()),
-            connector_public: json!({ "provider": "netgsm", "recording_allowed": true }),
+            connector_public: json!({
+                "provider": "netgsm",
+                "recording_allowed": true,
+                "recording_announced": true,
+            }),
             policy,
             ..Default::default()
         },
@@ -126,6 +130,34 @@ fn accepted(r: &Rig, crm: &str) {
         provider_id: crm.into(),
         cost_minor: None,
     }));
+}
+
+/// A call policy with neither an attempt cap nor a gap between calls.
+async fn no_attempt_rules(r: &Rig) {
+    let policy = CallPolicy {
+        attempt_cap: 0,
+        attempt_gap_minutes: 0,
+        ..CallPolicy::default()
+    };
+    calls::policy_set(&r.w.deps, &r.w.owner_ctx, calls::PolicyInput::from(policy))
+        .await
+        .unwrap();
+}
+
+/// Places a rep's commercial call at `now` and ends it `outcome`.
+async fn placed_and_ended(r: &Rig, now: time::OffsetDateTime, outcome: &str) {
+    accepted(r, &format!("crm-{}", now.unix_timestamp()));
+    let ctx = at(&r.w.owner_ctx, now);
+    let out = calls::place(&r.w.deps, &ctx, commercial(r)).await.unwrap();
+    let id = serde_json::from_value(out.call["id"].clone()).unwrap();
+    calls::end(
+        &r.w.deps,
+        &ctx,
+        id,
+        serde_json::from_value::<EndInput>(json!({ "outcome": outcome })).unwrap(),
+    )
+    .await
+    .unwrap();
 }
 
 /// The refusal reason of a call that must be refused.
@@ -302,6 +334,8 @@ async fn daily_cap_refused() {
         Some(ConsentKind::Explicit),
     )
     .await;
+    // No gap between two calls to one person, so the day's cap is what refuses the second.
+    no_attempt_rules(&r).await;
     accepted(&r, "crm-1");
     let first = calls::place(&r.w.deps, &r.w.owner_ctx, commercial(&r))
         .await
@@ -476,4 +510,150 @@ async fn agent_mode_needs_a_voice_bridge_and_reps_need_calls_work() {
     let rep = r.w.member("rep").await;
     accepted(&r, "crm-rep");
     calls::place(&r.w.deps, &rep, commercial(&r)).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_person_is_called_no_sooner_and_no_more_often_than_the_policy_allows() {
+    let r = rig().await;
+    let t0 = r.w.owner_ctx.now;
+    placed_and_ended(&r, t0, "no_answer").await;
+    // Inside the gap (4 hours by default): refused.
+    let soon = at(&r.w.owner_ctx, t0 + time::Duration::minutes(30));
+    assert_eq!(
+        reason(calls::place(&r.w.deps, &soon, commercial(&r)).await),
+        "attempt_gap"
+    );
+    // With no gap, the cap of three calls in seven days refuses the fourth.
+    let policy = CallPolicy {
+        attempt_gap_minutes: 0,
+        ..CallPolicy::default()
+    };
+    calls::policy_set(&r.w.deps, &r.w.owner_ctx, calls::PolicyInput::from(policy))
+        .await
+        .unwrap();
+    placed_and_ended(&r, t0 + time::Duration::minutes(1), "no_answer").await;
+    placed_and_ended(&r, t0 + time::Duration::minutes(2), "no_answer").await;
+    let fourth = at(&r.w.owner_ctx, t0 + time::Duration::minutes(3));
+    assert_eq!(
+        reason(calls::place(&r.w.deps, &fourth, commercial(&r)).await),
+        "attempt_limit"
+    );
+    // The window moves on: eight days later the person may be called again.
+    let later = t0 + time::Duration::days(8);
+    placed_and_ended(&r, later, "no_answer").await;
+}
+
+#[tokio::test]
+async fn a_call_outside_the_hours_where_the_person_is_is_refused() {
+    let r = rig().await;
+    // 03:00 in Istanbul, where the number called (+90) is.
+    let night = time::macros::datetime!(2026-11-03 00:00 UTC);
+    assert_eq!(
+        reason(calls::place(&r.w.deps, &at(&r.w.owner_ctx, night), commercial(&r)).await),
+        "outside_callee_hours"
+    );
+    // The owner widens the hours: the same call is placed.
+    let policy = CallPolicy {
+        callee_from: 0,
+        callee_to: 24,
+        ..CallPolicy::default()
+    };
+    calls::policy_set(&r.w.deps, &r.w.owner_ctx, calls::PolicyInput::from(policy))
+        .await
+        .unwrap();
+    accepted(&r, "crm-night");
+    calls::place(&r.w.deps, &at(&r.w.owner_ctx, night), commercial(&r))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_person_who_asks_not_to_be_called_is_never_called_again() {
+    let r = rig().await;
+    let t0 = r.w.owner_ctx.now;
+    placed_and_ended(&r, t0, "refused_by_customer").await;
+    assert_eq!(r.w.entries("calls.opt_out").len(), 1);
+    let mut repos = r.w.uow.tenant(r.w.ws).await.unwrap();
+    let suppressions = repos.suppressions().list(r.person).await.unwrap();
+    assert!(
+        suppressions
+            .iter()
+            .any(|s| s.channel == Channel::Phone && s.reason == SuppressionReason::Unsubscribe)
+    );
+    let consents = repos.consents().list(r.person).await.unwrap();
+    let last = jt_inbox::effective_consent(&consents, r.person, Channel::Phone).unwrap();
+    assert_eq!(last.kind, ConsentKind::Withdrawn);
+    assert_eq!(last.source, ConsentSource::Customer);
+    assert_eq!(last.sync_state, SyncState::Pending);
+    drop(repos);
+    // Days later, any purpose: refused.
+    let later = at(&r.w.owner_ctx, t0 + time::Duration::days(30));
+    assert_eq!(
+        reason(calls::place(&r.w.deps, &later, commercial(&r)).await),
+        "suppressed"
+    );
+}
+
+#[tokio::test]
+async fn a_reps_call_is_recorded_only_when_the_pbx_announces_it() {
+    let r = rig().await;
+    let pbx = r.pbx;
+    r.w.uow.edit(|s| {
+        for c in s.capabilities.iter_mut().filter(|c| c.capability.id == pbx) {
+            c.capability.connector_public["recording_announced"] = json!(false);
+        }
+    });
+    accepted(&r, "crm-1");
+    let out = calls::place(&r.w.deps, &r.w.owner_ctx, commercial(&r))
+        .await
+        .unwrap();
+    assert_eq!(out.call["recording"]["state"], "off", "{}", out.call);
+    match &clicks(&r)[..] {
+        [ConnectorCall::ClickToCall { public, .. }] => {
+            assert_eq!(public["recording_allowed"], false);
+        }
+        other => panic!("one click-to-call: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_business_line_is_called_without_consent_only_once_a_person_allows_it() {
+    let r = rig_with(Policy::default(), None).await;
+    let person = r.person;
+    r.w.uow.edit(|s| {
+        for p in s.inbox.people.iter_mut().filter(|p| p.id == person) {
+            p.recipient_kind = jt_inbox::RecipientKind::Business;
+        }
+    });
+    assert_eq!(
+        reason(calls::place(&r.w.deps, &r.w.owner_ctx, commercial(&r)).await),
+        "consent_missing"
+    );
+    let allowing = CallPolicy {
+        business_lines: true,
+        ..CallPolicy::default()
+    };
+    // An agent cannot turn it on.
+    let agent = r.w.agent(&["calls.work", "calls.manage"]).await;
+    let e = calls::policy_set(
+        &r.w.deps,
+        &agent,
+        calls::PolicyInput::from(allowing.clone()),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert_eq!(e.details["field"], "business_lines");
+    calls::policy_set(
+        &r.w.deps,
+        &r.w.owner_ctx,
+        calls::PolicyInput::from(allowing),
+    )
+    .await
+    .unwrap();
+    // The number is Turkish, where a business's line may be called: placed.
+    accepted(&r, "crm-b2b");
+    calls::place(&r.w.deps, &r.w.owner_ctx, commercial(&r))
+        .await
+        .unwrap();
 }

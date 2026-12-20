@@ -1128,6 +1128,7 @@ export type PbxCallMode = 'originate' | 'linkup';
 export interface PbxPolicyInput {
   call_mode?: PbxCallMode;
   recording_allowed?: boolean;
+  recording_announced?: boolean;
 }
 
 /** `jt_app::usecases::connector::PbxPolicyOut`. */
@@ -1135,6 +1136,7 @@ export interface PbxPolicyOut {
   capability_id: Uuid;
   call_mode: PbxCallMode;
   recording_allowed: boolean;
+  recording_announced: boolean;
 }
 
 /** `jt_app::usecases::connector::ConnectorHealth`. */

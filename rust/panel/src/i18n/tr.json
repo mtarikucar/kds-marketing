@@ -1376,6 +1376,7 @@
       "saved": "Santral politikası kaydedildi.",
       "recording": "Görüşmeleri santralde kaydet",
       "recordingHint": "Yalnızca KVKK kayıt duyurusu yerindeyse açın: kayıt, arayan duyuruyu duyduktan sonra başlamalıdır.",
+      "announced": "Santral kayıt anonsunu çalıyor",
       "mode": "Arama yöntemi",
       "modes": {
         "originate": "Dahiliden ara",
@@ -2930,7 +2931,11 @@
       "outside_work_hours": "santralin çalışma saatleri dışında",
       "daily_ops_cap": "günlük arama sınırına ulaşıldı",
       "budget_exhausted": "bütçede bir dakikalık pay kalmadı",
-      "disclosure_missing": "açılış cümlesi asistan bildirimini içermiyor"
+      "disclosure_missing": "açılış cümlesi asistan bildirimini içermiyor",
+      "attempt_limit": "bu kişi izin verilen sayıda arandı",
+      "attempt_gap": "bu kişi kısa süre önce arandı",
+      "outside_callee_hours": "aranan kişinin bulunduğu yerde arama saatleri dışında",
+      "language_not_enabled": "bu dil arama politikasında ya da hatta açık değil"
     },
     "place": {
       "open": "Arama yap",
@@ -2949,6 +2954,9 @@
       "title": "Görüşme",
       "turns": "Görüşme akışı",
       "noTurns": "Bu görüşmede kayıtlı bir akış yok.",
+      "approve": "Onayla ve ara",
+      "decline": "Reddet",
+      "awaiting": "Onay bekliyor",
       "event": "Hat: {{name}}",
       "latency": "{{s}} sn",
       "speakers": {
@@ -3004,6 +3012,13 @@
         "caller_silence_s": "Karşı taraf sessizliği bildirimi (sn)",
         "caller_silence_close_s": "Karşı taraf sessizliğinde kapanış (sn)",
         "estimated_minor_per_minute": "Dakika başı tahmini ücret (kuruş)",
+        "attempt_cap": "Kişi başı en çok arama",
+        "attempt_days": "Kaç gün içinde",
+        "attempt_gap_minutes": "İki arama arası en az (dk)",
+        "callee_from": "Aranan yerde başlangıç saati",
+        "callee_to": "Aranan yerde bitiş saati",
+        "languages": "Ajanın konuşabileceği diller",
+        "business_lines": "İşletme hatları izinsiz aranabilir",
         "handoff_extension": "Aktarma dahilisi",
         "opening_outbound": "Giden aramada işletmenin açılış cümlesi",
         "transcript_notice": "Yazıya dökme bildirimi",
@@ -3064,6 +3079,8 @@
         "savedReadFailed": "Ayarlar kaydedildi, ancak güncel değerler okunamadı. Devam etmeden önce güncel ayarları yükleyin.",
         "fixBeforeSave": "Kaydetmeden önce şu alanları düzeltin:",
         "wholeNumber": "Boş değer veya kesir kullanmayın. Süreler en az 1, ücret en az 0 olmalı.",
+        "rulesRange": "Deneme ve saat değerleri sınır dışında.",
+        "languagesFormat": "Diller tr, en, pt-BR biçiminde olmalı.",
         "durationRange": "Azami süre 1–900 saniye olmalı.",
         "waitingOrder": "İlk bekleme < ikinci bekleme < yedek yanıt olmalı; tüm süreler 1–60 saniye arasında olmalı.",
         "silenceOrder": "Sessizlik bildirimi kapanıştan önce olmalı; süreler 1–120 saniye arasında olmalı.",

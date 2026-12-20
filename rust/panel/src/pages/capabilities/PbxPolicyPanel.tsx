@@ -8,11 +8,16 @@ import { errorMessage } from '@/lib/errors';
 import { invalidateCapabilities } from './queries';
 
 /** The call policy a `netgsm_pbx` capability carries, read as its adapter reads it. */
-export function pbxPolicyOf(capability: Capability): { call_mode: PbxCallMode; recording_allowed: boolean } {
+export function pbxPolicyOf(capability: Capability): {
+  call_mode: PbxCallMode;
+  recording_allowed: boolean;
+  recording_announced: boolean;
+} {
   const pub = capability.connector_public as Record<string, unknown>;
   return {
     call_mode: pub.call_mode === 'linkup' ? 'linkup' : 'originate',
     recording_allowed: pub.recording_allowed === true,
+    recording_announced: pub.recording_announced === true,
   };
 }
 
@@ -55,6 +60,17 @@ export function PbxPolicyPanel({ capability }: { capability: Capability }) {
             {t('capabilities.pbx.recordingHint')}
           </p>
         </div>
+      </div>
+      <div className="flex items-center gap-3">
+        <Switch
+          id={`${id}-announced`}
+          checked={policy.recording_announced}
+          disabled={save.isPending || !policy.recording_allowed}
+          onCheckedChange={(on) => save.mutate({ recording_announced: on })}
+        />
+        <Label htmlFor={`${id}-announced`} className="font-normal">
+          {t('capabilities.pbx.announced')}
+        </Label>
       </div>
       <fieldset className="flex flex-col gap-2">
         <legend className="text-sm">{t('capabilities.pbx.mode')}</legend>

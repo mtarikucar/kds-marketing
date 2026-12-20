@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::opening::{CLOSING, TRANSCRIPT_NOTICE, disclosure, inbound_greeting, outbound_opening};
 use crate::phrases::{BridgePhrases, PhraseSet};
-use crate::plan::{MAX_CALL_DURATION_S, MAX_HOLDING_LINES, PlanError, line};
+use crate::plan::{MAX_CALL_DURATION_S, MAX_HOLDING_LINES, PlanError, is_language_code, line};
 
 /// The longest summary a finished call keeps.
 pub const MAX_SUMMARY_CHARS: usize = 2000;
@@ -59,6 +59,22 @@ pub struct CallPolicy {
     pub estimated_minor_per_minute: i64,
     /// The phrases the voice bridge plays on its own (the owner-approved set by default).
     pub phrases: BridgePhrases,
+    /// The most calls placed to one person inside `attempt_days` (callbacks apart); 0: no cap.
+    pub attempt_cap: u8,
+    /// The window `attempt_cap` counts in, in days (1 to 90).
+    pub attempt_days: u8,
+    /// The least time between two calls to one person, in minutes (callbacks apart); 0: none.
+    pub attempt_gap_minutes: u16,
+    /// The calling hours where the person called is: from this local hour (0 to 23) ...
+    pub callee_from: u8,
+    /// ... to this one (1 to 24, after `callee_from`).
+    pub callee_to: u8,
+    /// The languages an agent's call may be held in (language codes; at least one).
+    pub languages: Vec<String>,
+    /// Whether a business's own line may be called for a commercial purpose without prior
+    /// consent, where the country of the number has a rule that allows it (only a person turns
+    /// it on).
+    pub business_lines: bool,
 }
 
 impl Default for CallPolicy {
@@ -82,9 +98,19 @@ impl Default for CallPolicy {
             handoff_extension: None,
             estimated_minor_per_minute: 0,
             phrases: BridgePhrases::default(),
+            attempt_cap: 3,
+            attempt_days: 7,
+            attempt_gap_minutes: 240,
+            callee_from: 9,
+            callee_to: 21,
+            languages: vec!["tr".to_owned()],
+            business_lines: false,
         }
     }
 }
+
+/// The most languages a policy enables.
+pub const MAX_LANGUAGES: usize = 20;
 
 /// Why a policy is refused; `field` names the offending field.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -241,6 +267,27 @@ impl CallPolicy {
         if self.estimated_minor_per_minute < 0 {
             return Err(refuse("estimated_minor_per_minute", "is negative"));
         }
+        if self.attempt_cap > 50 {
+            return Err(refuse("attempt_cap", "is 0 to 50"));
+        }
+        if self.attempt_days == 0 || self.attempt_days > 90 {
+            return Err(refuse("attempt_days", "is 1 to 90"));
+        }
+        if self.attempt_gap_minutes > 10_080 {
+            return Err(refuse("attempt_gap_minutes", "is 0 to 10080"));
+        }
+        if !(self.callee_from < self.callee_to && self.callee_to <= 24) {
+            return Err(refuse("callee_to", "needs callee_from < callee_to <= 24"));
+        }
+        if self.languages.is_empty()
+            || self.languages.len() > MAX_LANGUAGES
+            || !self.languages.iter().all(|l| is_language_code(l))
+        {
+            return Err(refuse(
+                "languages",
+                "is 1 to 20 language codes such as tr, en or pt-BR",
+            ));
+        }
         Ok(())
     }
 
@@ -255,6 +302,11 @@ impl CallPolicy {
     /// Whether calls may be recorded: an announcement exists to be played first.
     pub fn may_record(&self) -> bool {
         !self.recording_announcement.trim().is_empty()
+    }
+
+    /// Whether an agent's call may be held in `language`.
+    pub fn speaks(&self, language: &str) -> bool {
+        self.languages.iter().any(|l| l == language)
     }
 
     /// The longest a call with `plan_max_s` may last, in seconds.

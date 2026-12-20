@@ -10,7 +10,9 @@ use axum::extract::State;
 use jt_app::ports::calls::{CallId, CallPolicy};
 use jt_app::usecases::calls::listen::{self as listening, ListenOut, ListenQuery};
 use jt_app::usecases::calls::say::{self as saying, SayInput, SayOut, TransferInput};
-use jt_app::usecases::calls::{self, CallOut, EndInput, ListQuery, PlaceInput, PolicyInput};
+use jt_app::usecases::calls::{
+    self, ApproveInput, CallOut, EndInput, ListQuery, PlaceInput, PolicyInput,
+};
 use serde_json::Value;
 
 use crate::error::{ApiError, ApiJson, ApiPath, ApiQuery};
@@ -91,6 +93,16 @@ pub async fn say(
     ApiJson(body): ApiJson<SayInput>,
 ) -> Result<Json<SayOut>, ApiError> {
     Ok(Json(saying::say(&state.deps, &ctx, id, body).await?))
+}
+
+/// `200` with the call after a person's answer to its approval. The body is `{approve}`.
+pub async fn approve(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<CallId>,
+    ApiJson(body): ApiJson<ApproveInput>,
+) -> Result<Json<CallOut>, ApiError> {
+    Ok(Json(calls::approve(&state.deps, &ctx, id, body).await?))
 }
 
 /// `200` with the transferred call. The body is `{to_extension?}`.

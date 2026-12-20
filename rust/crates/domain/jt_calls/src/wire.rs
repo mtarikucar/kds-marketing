@@ -42,6 +42,10 @@ pub struct RegisterInput {
     pub stt: SpeechToText,
     pub tts: TextToSpeech,
     pub version: String,
+    /// The languages the bridge's engines speak and understand (language codes, at most 20). A
+    /// bridge that reports none is taken to speak Turkish, as every bridge did before it could.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub languages: Vec<String>,
 }
 
 /// What a registration answers: the bridge's capability, its status now, and how often to

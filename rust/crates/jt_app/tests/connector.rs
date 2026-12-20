@@ -2820,6 +2820,7 @@ async fn pbx_policy_is_written_into_connector_public_and_read_by_adapter() {
             capability_id: pbx.id,
             call_mode: PbxCallMode::Originate,
             recording_allowed: true,
+            recording_announced: false,
         }
     );
     let public = r.capability(pbx.id).connector_public;
@@ -2829,7 +2830,7 @@ async fn pbx_policy_is_written_into_connector_public_and_read_by_adapter() {
     }
     assert_eq!(
         r.w.entries("connector.pbx_policy_set")[0].payload,
-        json!({ "call_mode": "originate", "recording_allowed": true })
+        json!({ "call_mode": "originate", "recording_allowed": true, "recording_announced": false })
     );
 
     // Linkup next: the recording flag stays. The adapter is handed both (here, on a probe).
@@ -2869,6 +2870,7 @@ async fn pbx_policy_is_written_into_connector_public_and_read_by_adapter() {
             capability_id: pbx.id,
             call_mode: PbxCallMode::Linkup,
             recording_allowed: true,
+            recording_announced: false,
         }
     );
 

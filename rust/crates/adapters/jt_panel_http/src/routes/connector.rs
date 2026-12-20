@@ -78,7 +78,7 @@ pub async fn set_credentials(
 }
 
 /// `200` with the PBX capability's call policy after the change. The body is
-/// [`PbxPolicyInput`]: `{call_mode?: "originate" | "linkup", recording_allowed?: bool}`, at least
+/// [`PbxPolicyInput`]: `{call_mode?: "originate" | "linkup", recording_allowed?: bool, recording_announced?: bool}`, at least
 /// one; another kind of capability is `409`.
 pub async fn set_pbx_policy(
     State(state): State<AppState>,

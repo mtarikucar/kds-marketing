@@ -89,6 +89,7 @@ fn register_input() -> RegisterInput {
             engine: "ema".into(),
             voice: "ema-lightning-1.1.2".into(),
         },
+        languages: vec!["tr".into()],
         version: "0.1.0".into(),
     }
 }
