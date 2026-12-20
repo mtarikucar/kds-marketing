@@ -38,6 +38,7 @@ fn campaign(ws: WorkspaceId, start_minutes: i64) -> AdCampaign {
         stop: None,
         ended: None,
         results: Vec::new(),
+        test: None,
         recorded_spend_minor: 0,
         created_at: FIXED_NOW,
         updated_at: FIXED_NOW,

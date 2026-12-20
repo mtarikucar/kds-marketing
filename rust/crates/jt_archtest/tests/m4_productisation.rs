@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 197] = [
+const POST_M4_ADDED: [(&str, &str); 200] = [
     ("modules.list", "jeeta_modules_list"),
     ("modules.install", "jeeta_modules_install"),
     ("modules.update", "jeeta_modules_update"),
@@ -294,6 +294,9 @@ const POST_M4_ADDED: [(&str, &str); 197] = [
     ),
     ("ads.audiences_list", "jeeta_ads_audiences_list"),
     ("ads.audience_create", "jeeta_ads_audience_create"),
+    ("ads.test_set", "jeeta_ads_test_set"),
+    ("ads.test_read", "jeeta_ads_test_read"),
+    ("ads.test_close", "jeeta_ads_test_close"),
     // The knowledge base's read (design 2026-11-19 §4.11.1).
     ("strategy.knowledge_get", "jeeta_strategy_knowledge_get"),
     // The agents' side of the knowledge base (design 2026-11-19 §5.1).

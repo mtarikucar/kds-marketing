@@ -20,6 +20,7 @@ pub mod build;
 pub mod plan;
 pub mod platform;
 pub mod reach;
+pub mod test;
 pub mod watch;
 
 use crate::{
@@ -44,6 +45,7 @@ pub use reach::{
     audience_create, audiences_list, breakdown, placement_check, placement_controls_get,
     placement_controls_set,
 };
+pub use test::{test_close, test_read, test_set};
 pub use watch::{MoveInput, PreviewInput, PreviewOut, ad_preview, campaign_move};
 
 /// A refusal with its reason (`CONFLICT`).
@@ -492,6 +494,7 @@ async fn new_campaign(
         stop: None,
         ended: None,
         results: Vec::new(),
+        test: None,
         recorded_spend_minor: 0,
         created_at: ctx.now,
         updated_at: ctx.now,
@@ -1133,6 +1136,26 @@ pub fn schema(name: &str) -> Value {
                             "percent":{"type":"integer","minimum":1,"maximum":10}},
                         "required":["kind","source_audience_id","country","percent"]}]}}),
             vec!["capability_id", "name", "of"],
+        ),
+        "test_set" => (
+            json!({"campaign_id":uuid,"question":text(300),
+                   "variable":{"type":"string","minLength":1,"maxLength":120,
+                       "description":"The one thing that differs between the ads."},
+                   "metric":{"type":"string","enum":["results","cost_per_result","click_rate"]},
+                   "min_sample":{"type":["integer","null"],"minimum":1,"maximum":100000,
+                       "description":"What each ad needs of what the metric counts (results; clicks for click_rate) before a winner is named; 20 when left out."},
+                   "arms":{"type":["array","null"],"minItems":2,"maxItems":6,
+                       "items":{"type":"integer","minimum":0},
+                       "description":"The ads compared, by their place in the plan; all of them when left out."}}),
+            vec!["campaign_id", "question", "variable", "metric"],
+        ),
+        "test_read" => (json!({"campaign_id":uuid}), vec!["campaign_id"]),
+        "test_close" => (
+            json!({"campaign_id":uuid,
+                   "winner":{"type":["integer","null"],"minimum":0,
+                       "description":"The winning ad's place in the plan; null ends the test without a winner."},
+                   "note":{"type":["string","null"],"maxLength":300}}),
+            vec!["campaign_id", "winner"],
         ),
         other => panic!("no schema for ads.{other}"),
     };

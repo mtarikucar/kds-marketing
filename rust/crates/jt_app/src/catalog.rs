@@ -340,6 +340,10 @@ pub static CATALOG: &[UseCase] = &[
     mcp_only("ads.placement_controls_set", Exempt, "jeeta_ads_placement_controls_set", Write),
     mcp_only("ads.audiences_list", Exempt, "jeeta_ads_audiences_list", Read),
     mcp_only("ads.audience_create", Exempt, "jeeta_ads_audience_create", Write),
+    // A test between a campaign's own ads: the record, where it stands, and its end.
+    mcp_only("ads.test_set", Exempt, "jeeta_ads_test_set", Write),
+    mcp_only("ads.test_read", Exempt, "jeeta_ads_test_read", Read),
+    mcp_only("ads.test_close", Exempt, "jeeta_ads_test_close", Write),
     twin("studio.project_list", Exempt, "jeeta_studio_project_list", ("GET", "/api/studio/projects"), Read),
     twin("studio.project_create", Exempt, "jeeta_studio_project_create", ("POST", "/api/studio/projects"), Write),
     twin("studio.project_get", Exempt, "jeeta_studio_project_get", ("GET", "/api/studio/projects/{project_id}"), Read),

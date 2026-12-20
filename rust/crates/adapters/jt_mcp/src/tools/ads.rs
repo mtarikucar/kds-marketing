@@ -116,6 +116,24 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             audience_create,
             "Make a saved audience on an ad account, of what the platform itself knows of its users (no person's data leaves Jeeta). of.kind video_viewers: the people who watched at least watched (seconds3, seconds10, seconds15, percent25, percent50, percent75, percent95) of any of videos (the platform's video ids, 1 to 50; the provider says which of the account's videos it takes). of.kind lookalike: the percent (1 the most alike, to 10) of country's people (two capital letters) most like those of source_audience_id (an id of jeeta_ads_audiences_list; the provider needs at least 100 people in it). Returns audience_id; an audience of the same name that already stands is answered with, not made twice. It costs nothing and is not usable at once: read usable with jeeta_ads_audiences_list before a plan names it. Never make an audience from a list of people gathered elsewhere. [risk: WRITE]"
         ),
+        tool!(
+            "ads.test_set",
+            "test_set",
+            test_set,
+            "Write the test between a planned campaign's own ads (two or more), or change one still open: question (what is asked), variable (the one thing that differs between the ads: the image, the hook, the text; keep the rest the same), metric (results: the most results; cost_per_result: the lowest spend per result; click_rate: the most clicks per impression), min_sample (what each ad needs of what the metric counts before a winner is named: results, or clicks for click_rate; 20 when left out) and arms (the ads compared, by their place in the plan; all when left out). Refused with needs_two_ads or test_closed. Nothing changes at the provider. To compare sources that are not ads of one campaign use jeeta_results_compare. [risk: WRITE]"
+        ),
+        tool!(
+            "ads.test_read",
+            "test_read",
+            test_read,
+            "A campaign's test and where it stands, from the campaign's own daily numbers: arms, each {ad, name, spent_minor, impressions, clicks, results, spend_share_bp (its share of the test's spend: a platform does not split spend evenly between the ads of one ad set, so say so when it is uneven), value (the metric: results, spend per result in minor units, or clicks per 10,000 impressions), sample, enough}; ready (every ad reached the sample), leader (the ad the metric puts first, once ready) and tie. A closed test carries its outcome and the numbers it was decided on. CONFLICT no_test when none is set. [risk: READ]"
+        ),
+        tool!(
+            "ads.test_close",
+            "test_close",
+            test_close,
+            "End a campaign's test: winner (the winning ad's place in the plan) or null to end it without a winner (note required: why). A winner is refused with small_sample until every ad reached the sample (min_sample, samples), with tie when the first two are level, and with not_the_leader (leader) when the metric puts another ad first. Nothing changes at the provider: pausing the ads that lost is jeeta_ads_campaign_move, and what was learned is written with jeeta_results_insight_write. [risk: WRITE]"
+        ),
     ]
 }
 fn campaigns_list<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
@@ -159,6 +177,15 @@ fn placement_controls_set<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'
 }
 fn audiences_list<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&ads::audiences_list(d, c, args(v)?).await?) })
+}
+fn test_set<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&ads::test_set(d, c, args(v)?).await?) })
+}
+fn test_read<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&ads::test_read(d, c, args(v)?).await?) })
+}
+fn test_close<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&ads::test_close(d, c, args(v)?).await?) })
 }
 fn audience_create<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&ads::audience_create(d, c, args(v)?).await?) })

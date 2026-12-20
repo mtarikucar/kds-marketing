@@ -207,6 +207,9 @@ const TOOLS: &[&str] = &[
     "jeeta_ads_placement_controls_set",
     "jeeta_ads_audiences_list",
     "jeeta_ads_audience_create",
+    "jeeta_ads_test_set",
+    "jeeta_ads_test_read",
+    "jeeta_ads_test_close",
     "jeeta_work_pending",
     "jeeta_work_checkin",
     "jeeta_work_set_checkin_interval",
@@ -326,7 +329,7 @@ fn every_catalog_mcp_tool_is_registered_and_nothing_else() {
     // Every catalog tool is defined (M1b Task 8 defined the connection tools, Task 9 the hook
     // addresses and the inbound events).
     assert!(NOT_YET_DEFINED.is_empty());
-    assert_eq!(TOOLS.len(), 310);
+    assert_eq!(TOOLS.len(), 313);
     let catalog: BTreeSet<&str> = CATALOG
         .iter()
         .filter_map(|uc| uc.mcp_tool)

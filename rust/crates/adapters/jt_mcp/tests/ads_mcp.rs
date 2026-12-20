@@ -25,6 +25,9 @@ fn ads_tools_are_exact_strict_and_agent_work_scoped() {
             "jeeta_ads_placement_controls_get",
             "jeeta_ads_placement_controls_set",
             "jeeta_ads_plan_submit",
+            "jeeta_ads_test_close",
+            "jeeta_ads_test_read",
+            "jeeta_ads_test_set",
         ]
     );
     for t in &tools {

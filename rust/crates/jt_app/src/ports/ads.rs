@@ -665,6 +665,71 @@ pub struct AdDayRow {
     pub results: Option<i64>,
 }
 
+/// What a test's ads are measured by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TestMetric {
+    /// The most results (the campaign's own result).
+    Results,
+    /// The lowest spend per result.
+    CostPerResult,
+    /// The most clicks per impression.
+    ClickRate,
+}
+
+/// One ad of a test with its numbers: summed over the campaign's days.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TestArm {
+    /// Its place in the plan's ads.
+    pub ad: usize,
+    pub name: String,
+    pub spent_minor: i64,
+    pub impressions: i64,
+    pub clicks: i64,
+    pub results: i64,
+    /// Its share of the test's spend, in basis points: the platform does not split spend
+    /// evenly between the ads of one ad set.
+    pub spend_share_bp: i64,
+    /// The metric's value: results, spend per result in minor units, or clicks per 10,000
+    /// impressions. Absent when it cannot be worked out yet.
+    pub value: Option<i64>,
+    /// How much of what the metric counts it has (results, or clicks for the click rate).
+    pub sample: i64,
+    /// Whether that reached the test's sample.
+    pub enough: bool,
+}
+
+/// How a test ended.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TestOutcome {
+    /// The ad that won; none when the test ended without a winner.
+    pub winner: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(with = "jt_studio::time_compat")]
+    pub at: OffsetDateTime,
+    /// The numbers it was decided on.
+    pub arms: Vec<TestArm>,
+}
+
+/// A test between a campaign's own ads: what is asked, the one thing that differs between the
+/// ads, and what decides. A winner is named only on enough results.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdTest {
+    pub question: String,
+    /// The one thing that differs between the ads (the image, the hook, the text, …).
+    pub variable: String,
+    pub metric: TestMetric,
+    /// How much of what the metric counts each ad needs before a winner is named.
+    pub min_sample: u32,
+    /// The ads compared, by their place in the plan.
+    pub arms: Vec<usize>,
+    #[serde(with = "jt_studio::time_compat")]
+    pub set_at: OffsetDateTime,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<TestOutcome>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CampaignState {
@@ -744,6 +809,9 @@ pub struct AdCampaign {
     /// Daily numbers per ad; one row per ad and day, the latest reading.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub results: Vec<AdDayRow>,
+    /// The test between its ads, when one is set (`usecases::ads::test`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test: Option<AdTest>,
     /// What of the provider's reported spend is already in the budget's spend entries.
     #[serde(default)]
     pub recorded_spend_minor: i64,

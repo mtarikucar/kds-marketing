@@ -714,6 +714,7 @@ async fn a_plan_is_checked_whole_and_the_campaign_is_built_once_paused_then_acti
     .unwrap();
     assert_eq!(preview.html, "<iframe></iframe>");
     reach_of_a_built_campaign(&t, &a, c.id).await;
+    test_between_the_ads(&t, &a, c.id).await;
     // What is built keeps its budget and its end: those are not changed afterwards.
     let now = t.get(c.id).await;
     let e = ads::campaign_update(
@@ -724,6 +725,90 @@ async fn a_plan_is_checked_whole_and_the_campaign_is_built_once_paused_then_acti
     .await
     .unwrap_err();
     assert_eq!(e.details["reason"], "already_built");
+}
+
+/// The test between a campaign's own ads (`ads::test`): written down, read with each ad's own
+/// numbers, and no winner named on a small sample.
+async fn test_between_the_ads(t: &Ads, a: &Ctx, campaign: Uuid) {
+    let d = &t.w.d;
+    let e = ads::test_read(d, a, input(json!({"campaign_id":campaign})))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "no_test");
+    let e = ads::test_set(
+        d,
+        a,
+        input(
+            json!({"campaign_id":campaign,"question":"Hangi görsel?","variable":"görsel",
+                     "metric":"results","arms":[0,5]}),
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation, "{e:?}");
+    let set = ads::test_set(
+        d,
+        a,
+        input(
+            json!({"campaign_id":campaign,"question":"Hangi görsel daha çok sonuç getirir?",
+                     "variable":"görsel","metric":"results","min_sample":2}),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(set.test.arms, vec![0, 1]);
+    let wire = serde_json::to_value(&set).unwrap();
+    assert_eq!(
+        wire["arms"],
+        json!([
+            {"ad":0,"name":"Bir","spent_minor":1_200,"impressions":12_000,"clicks":0,"results":3,
+             "spend_share_bp":6_000,"value":3,"sample":3,"enough":true},
+            {"ad":1,"name":"İki","spent_minor":800,"impressions":8_000,"clicks":0,"results":0,
+             "spend_share_bp":4_000,"value":0,"sample":0,"enough":false},
+        ])
+    );
+    assert_eq!((set.ready, set.leader, set.tie), (false, None, false));
+    // One ad is short of the sample: no winner yet.
+    let e = ads::test_close(d, a, input(json!({"campaign_id":campaign,"winner":0})))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "small_sample");
+    assert_eq!(e.details["min_sample"], 2);
+    // Ending it without a winner says why, and is the end.
+    let e = ads::test_close(d, a, input(json!({"campaign_id":campaign,"winner":null})))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    let closed = ads::test_close(
+        d,
+        a,
+        input(json!({"campaign_id":campaign,"winner":null,"note":"Bütçe bitti"})),
+    )
+    .await
+    .unwrap();
+    let outcome = closed.test.outcome.as_ref().unwrap();
+    assert_eq!(outcome.winner, None);
+    assert_eq!(outcome.arms.len(), 2);
+    for call in ["set", "close"] {
+        let e = match call {
+            "set" => ads::test_set(
+                d,
+                a,
+                input(json!({"campaign_id":campaign,"question":"x","variable":"y",
+                             "metric":"click_rate"})),
+            )
+            .await
+            .unwrap_err(),
+            _ => ads::test_close(d, a, input(json!({"campaign_id":campaign,"winner":0})))
+                .await
+                .unwrap_err(),
+        };
+        assert_eq!(e.details["reason"], "test_closed");
+    }
+    let read = ads::test_read(d, a, input(json!({"campaign_id":campaign})))
+        .await
+        .unwrap();
+    assert_eq!(read, closed);
 }
 
 /// What an ad agent reads and sets beyond a campaign's plan (`ads::reach`): the numbers cut one

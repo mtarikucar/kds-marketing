@@ -1455,6 +1455,7 @@ kendisi kurar: önce duraklatılmış, bütçe sağlayıcının kendi toplam bü
 | `ads.placement_check` (yalnızca MCP, `jeeta_ads_placement_check`) | `ads.work` | `{campaign_id}`: planın istediği yerleşimler ile sağlayıcının reklam setinde uyguladığı yerleşimler; `kept`, `dropped`, `added` |
 | `ads.placement_controls_get` / `ads.placement_controls_set` (yalnızca MCP) | `ads.work` | `{capability_id}` / `{capability_id, excluded}`: reklam hesabının hiçbir kampanyada göstermediği yerler (hesap düzeyi yerleşim kontrolü); yalnızca daraltır |
 | `ads.audiences_list` / `ads.audience_create` (yalnızca MCP) | `ads.work` | Reklam hesabının kayıtlı kitleleri; video izleyenlerden ya da başka bir kitleye benzeyenlerden yeni kitle. Platformun kendi kullanıcı bilgisiyle kurulur, Jeeta'dan kişi verisi çıkmaz |
+| `ads.test_set` / `ads.test_read` / `ads.test_close` (yalnızca MCP) | `ads.work` | Bir kampanyanın kendi reklamları arasındaki test: soru, değişen tek şey, ölçü (`results`, `cost_per_result`, `click_rate`) ve her reklamın ulaşması gereken örneklem. Kazanan ancak her reklam örnekleme ulaşınca ve ölçünün öne koyduğu reklam için yazılır (`small_sample`, `tie`, `not_the_leader`); kazanansız bitirmek her zaman olur. Sağlayıcıda hiçbir şey değişmez |
 
 **Durum**, ilk tutan kural: bitti → `ended`; reddedildi → `declined`; onaylanmamış öneri: yedi günü
 geçti → `expired`, değilse `proposed`; üç plan reddi ya da sağlayıcının kesin reddettiği kurulum →
