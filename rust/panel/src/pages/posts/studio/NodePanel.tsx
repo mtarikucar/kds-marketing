@@ -197,7 +197,7 @@ function WhyAction({ projectId, node, place, go, brake, onResume }: Pick<NodePan
     case 'files_permission':
     case 'files_quality':
       return f.material_ids?.[0] && files
-        ? <Button size="sm" variant="outline" onClick={() => go({ ...closedPlace(place), file: f.material_ids![0] })}>{t('postsStudio.panel.openFile')}</Button>
+        ? <Button size="sm" variant="outline" onClick={() => go({ ...closedPlace(place), files: true, file: f.material_ids![0] })}>{t('postsStudio.panel.openFile')}</Button>
         : null;
     case 'no_account':
     case 'no_account_for_aspect':

@@ -86,5 +86,10 @@ export const payOrder = (id: string, amount_minor: number, note = ''): Promise<O
   request('POST', `/api/sales/orders/${seg(id)}/payments`, { body: { amount_minor, note } });
 export const cancelOrder = (id: string, note: string): Promise<OrderOut> =>
   request('POST', `/api/sales/orders/${seg(id)}/cancel`, { body: { note } });
-export const answerApproval = (id: string, answer: ApprovalAnswer, note = ''): Promise<Approval> =>
-  request('POST', `/api/approvals/${seg(id)}/answer`, { body: { answer, by: 'member', note } });
+export const answerApproval = (id: string, answer: ApprovalAnswer, note = '', by: 'member' | 'customer' = 'member'): Promise<Approval> =>
+  request('POST', `/api/approvals/${seg(id)}/answer`, { body: { answer, by, note } });
+/** The customer's answer to something shown outside Jeeta, written by a person: asked and answered. */
+export const recordCustomerAnswer = async (orderId: string, version: string, answer: ApprovalAnswer): Promise<Approval> => {
+  const asked: Approval = await request('POST', '/api/approvals', { body: { subject_kind: 'order', subject_id: orderId, version } });
+  return answerApproval(asked.id, answer, '', 'customer');
+};

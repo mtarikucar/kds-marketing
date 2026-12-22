@@ -13,8 +13,9 @@ import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Button, cn, Input, PageHeader, Skeleton, Textarea } from '@/components/ui';
-import { flowKey, useKindWords } from '@/lib/flow';
+import { fieldLabel, flowKey, useKindWords } from '@/lib/flow';
 import { moduleSettingsPath, useInstalled, useModules } from '@/lib/modules';
+import { AddResult } from './AddResult';
 import { SpecialDays } from '@/pages/posts/SpecialDays';
 import { usePosts } from '@/pages/posts/queries';
 import { placeSearch, usePostsPlace } from '@/pages/posts/location';
@@ -37,7 +38,7 @@ const TR = {
   },
   results: {
     title: 'Geçmiş sonuçlar', subtitle: 'Hangi reklam, paylaşım ve kanalın gerçekten ne getirdiği ve her birinden öğrenilen.',
-    learned: 'Öğrenilenler', empty: 'Henüz ölçülen bir sonuç yok. Paylaşımlar yayınlandıkça burada birikir.',
+    learned: 'Öğrenilenler', empty: 'Henüz öğrenilen bir şey yok.',
     up: 'öne çıktı', down: 'geriledi', same: 'yerinde kaldı', chance: 'Seçilme şansı', measured: 'Son ölçümler', noMeasured: 'Henüz ölçüm gelmedi.',
     goesTo: 'Fikir ve kampanyaya gidiyor: bir sonraki haftanın fikirleri buna göre seçilir.',
     sources: 'Kaynaklar', days: 'gün', spent: 'Harcama', resultsCol: 'Sonuç', salesCol: 'Satış', revenue: 'Ciro', sample: 'Örnek',
@@ -61,7 +62,7 @@ const EN: typeof TR = {
   },
   results: {
     title: 'Past results', subtitle: 'Measured results of posts and ads, and what each taught.',
-    learned: 'Learned', empty: 'Nothing measured yet. Results gather here as posts go out.',
+    learned: 'Learned', empty: 'Nothing learned yet.',
     up: 'rose', down: 'fell', same: 'held', chance: 'Chance of being picked', measured: 'Latest measurements', noMeasured: 'No measurement yet.',
     goesTo: 'Goes to Ideas and campaigns: next week\'s ideas are picked by it.',
     sources: 'Sources', days: 'days', spent: 'Spend', resultsCol: 'Results', salesCol: 'Sales', revenue: 'Revenue', sample: 'Sample',
@@ -330,13 +331,14 @@ function num(v: unknown): number | null { return typeof v === 'number' && Number
 
 function LearningCard({ record }: { record: FlowRecord }) {
   const copy = useCopy();
+  const { tr } = useKindWords();
   const { i18n } = useTranslation();
   const before = num(record.data.weight_before);
   const after = num(record.data.weight_after);
   const move = before == null || after == null ? 0 : after - before;
   const dir = Math.abs(move) < 0.005 ? 'same' : move > 0 ? 'up' : 'down';
   const Icon = dir === 'up' ? ArrowUpRight : dir === 'down' ? ArrowDownRight : Minus;
-  const metrics = record.data.metrics && typeof record.data.metrics === 'object' ? Object.entries(record.data.metrics as Record<string, unknown>).filter(([, v]) => typeof v === 'number').slice(0, 4) : [];
+  const metrics = record.data.metrics && typeof record.data.metrics === 'object' ? Object.entries(record.data.metrics as Record<string, unknown>).filter(([k, v]) => typeof v === 'number' && k !== 'window_days').slice(0, 4) : [];
   const pct = (v: number | null) => (v == null ? '—' : `%${Math.round(v * 100)}`);
   return (
     <li className="flex gap-3 rounded-xl border border-border bg-surface p-4">
@@ -349,7 +351,7 @@ function LearningCard({ record }: { record: FlowRecord }) {
         {(before != null || after != null) && <p className="mt-2 text-sm">{copy.results.chance}: {pct(before)} → <strong>{pct(after)}</strong> ({copy.results[dir]})</p>}
         {metrics.length > 0 && (
           <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            {metrics.map(([k, v]) => <div key={k} className="flex gap-1"><dt>{k}</dt><dd className="font-semibold text-foreground">{String(v)}</dd></div>)}
+            {metrics.map(([k, v]) => <div key={k} className="flex gap-1"><dt>{fieldLabel(k, tr)}</dt><dd className="font-semibold text-foreground">{String(v)}</dd></div>)}
           </dl>
         )}
       </div>
@@ -394,7 +396,7 @@ function SourcesCompare() {
           <div className="flex items-center gap-2">
             {leader && <Trophy aria-label={copy.results.leader} className="h-4 w-4 shrink-0 text-success" />}
             <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium">{copy.results.kinds[r.kind] ?? r.kind}</span>
-            <span className="min-w-0 [overflow-wrap:anywhere]">{r.label || r.source}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{r.kind === 'channel' ? platformName(r.label) : r.label || r.source}</span>
           </div>
           <div className="mt-1 h-1.5 w-full rounded-full bg-surface-muted"><div className={cn('h-1.5 rounded-full', r.enough ? 'bg-primary' : 'bg-muted-foreground/40')} style={{ width: `${Math.round((r.value / top) * 100)}%` }} /></div>
         </td>
@@ -437,6 +439,7 @@ function SourcesCompare() {
             </button>
           ))}
         </div>
+        {canWork && <AddResult sources={c?.sources ?? []} />}
       </div>
       <ErrorCallout error={change.error} />
       <QueryState query={compare}>
@@ -469,6 +472,7 @@ export function ResultsScreen() {
   const copy = useCopy();
   const { i18n } = useTranslation();
   const learned = useRecords('results', 'produced');
+  const ideas = useInstalled('ideas');
   const measured = useRecords('results', 'arrived', 20);
   const records = learned.data?.records ?? [];
   const tally = records.reduce((acc, r) => {
@@ -495,7 +499,7 @@ export function ResultsScreen() {
               <ul className="flex flex-col gap-3">{records.map((r) => <LearningCard key={r.id} record={r} />)}</ul>
             )}
           </QueryState>
-          <p className="mt-4 text-xs text-muted-foreground">{copy.results.goesTo}</p>
+          {ideas && <p className="mt-4 text-xs text-muted-foreground">{copy.results.goesTo}</p>}
           {/* What each topic drew: the results' own reading (owner 2026-12-11), no longer on Bilgi bankası. */}
           <div className="mt-5"><Learned /></div>
         </section>

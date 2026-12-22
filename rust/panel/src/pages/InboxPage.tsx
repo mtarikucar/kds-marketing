@@ -11,6 +11,7 @@ import { kindLabel } from '@/lib/capabilities';
 import { personName } from '@/lib/people';
 import { can } from '@/lib/roles';
 import { moduleVisibleTo, useModules } from '@/lib/modules';
+import { connectForModule } from '@/lib/requirements';
 import { QueryState } from '@/components/QueryState';
 import { Badge, Button, Callout, cn, Dialog, DialogContent, DialogTitle, Disclosure, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Input } from '@/components/ui';
 import { InboxCompliance } from './InboxCompliance';
@@ -538,7 +539,7 @@ export function InboxPage() {
                     <>
                       <p>{t('inbox.empty')}</p>
                       <p className="leading-6">{t('inbox.ux.emptyAllHint')}</p>
-                      {connect && !known.length && <Button asChild size="sm" variant="outline"><Link to="/capabilities">{t('inbox.connectPlatform')}</Link></Button>}
+                      {connect && !known.length && <Button asChild size="sm" variant="outline"><Link to={connectForModule('inbox')}>{t('inbox.connectPlatform')}</Link></Button>}
                     </>
                   ) : !platforms.isSuccess ? (
                     // Whether it is connected is not known yet (or could not be read): say only that it is empty.

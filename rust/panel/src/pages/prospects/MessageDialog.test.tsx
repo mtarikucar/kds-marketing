@@ -141,7 +141,7 @@ describe('MessageDialog', () => {
     expect(row('E-posta').getByRole('button', { name: 'İzni aç' })).toBeInTheDocument();
     expect(dialog.getByRole('radio', { name: 'SMS' })).toBeDisabled();
     expect(row('SMS').getByText(/Bağlı ve doğrulanmış SMS hattı yok/)).toBeInTheDocument();
-    expect(row('SMS').getByRole('link', { name: 'Kanal bağla' })).toHaveAttribute('href', '/connect');
+    expect(row('SMS').getByRole('link', { name: 'Kanal bağla' })).toHaveAttribute('href', '/capabilities?new=1&for=inbox');
     expect(dialog.getByRole('radio', { name: 'Instagram' })).toBeDisabled();
     expect(row('Instagram').getByText('Instagram hesabı yok')).toBeInTheDocument();
     // WhatsApp needs only the number: it is what is left, and it is chosen.

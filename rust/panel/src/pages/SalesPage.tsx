@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, BadgeCheck, CheckCircle2, Plus, ShieldCheck, Wallet, XCircle } from 'lucide-react';
 import {
-  answerApproval, cancelOrder, listOrders, moveOrder, openOrder, payOrder, setStages,
+  answerApproval, cancelOrder, listOrders, moveOrder, openOrder, payOrder, recordCustomerAnswer, setStages,
   type ApprovalAnswer, type Blocker, type ListedStage, type OrderOut, type StageRow, type StagesOut,
 } from '@/api/sales';
 import { isApiError } from '@/api/client';
@@ -112,7 +112,10 @@ function OrderCard({ item, stages, onOpen }: { item: OrderOut; stages: ListedSta
       </button>
       <div className="mt-2 flex items-center justify-between gap-2">
         {Blocked && item.blocked_by
-          ? <Badge tone="warning" size="sm"><Blocked aria-hidden="true" className="me-1 h-3 w-3" />{t(`sales.blocked.${item.blocked_by}`)}</Badge>
+          // What unblocks it is one tap away: the order opens on its payment and its approval.
+          ? <button type="button" onClick={onOpen} className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Badge tone="warning" size="sm"><Blocked aria-hidden="true" className="me-1 h-3 w-3" />{t(`sales.blocked.${item.blocked_by}`)}</Badge>
+          </button>
           : <span />}
         {next && (
           <Button
@@ -149,6 +152,14 @@ function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: 
     onSuccess: done,
     onError: refused,
   });
+  // Nothing waits for an answer in Jeeta, yet the stage needs one: the customer saw it elsewhere.
+  const byHand = !!item && item.blocked_by === 'needs_approval' && !item.approvals.some((a) => !a.answer);
+  const said = useMutation({
+    mutationFn: (a: ApprovalAnswer) => recordCustomerAnswer(item!.order.id, `v${item!.approvals.length + 1}`, a),
+    // Asked but not answered still changed the order's approvals.
+    onSettled: done,
+    onError: refused,
+  });
   const label = (key?: string) => stages.find((s) => s.key === key)?.label ?? key ?? '';
   const order = item?.order;
   const minor = order ? parseMinor(amount, minorDigits(order.currency), i18n.language) : null;
@@ -171,6 +182,17 @@ function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: 
                 <Input aria-label={t('sales.amount')} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
                 <Button type="submit" disabled={!minor || pay.isPending}><Wallet aria-hidden="true" className="me-1 h-4 w-4" />{t('sales.pay')}</Button>
               </form>
+            )}
+            {byHand && (
+              <section aria-label={t('sales.blocked.needs_approval')} className="rounded-md border border-warning/40 bg-warning-subtle p-3">
+                <p className="flex items-center gap-1.5 text-sm font-medium"><ShieldCheck aria-hidden="true" className="h-4 w-4 text-warning" />{item.stage_label}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button size="sm" loading={said.isPending} onClick={() => said.mutate('approved')}>
+                    <CheckCircle2 aria-hidden="true" className="me-1 h-3.5 w-3.5" />{t('sales.customerApproved')}
+                  </Button>
+                  <Button size="sm" variant="secondary" disabled={said.isPending} onClick={() => said.mutate('changes')}>{t('sales.customerChanges')}</Button>
+                </div>
+              </section>
             )}
             {item.approvals.length > 0 && (
               <section aria-label={t('sales.approvals')} className="space-y-2">

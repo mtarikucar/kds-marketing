@@ -1,18 +1,28 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Layers, Lock } from 'lucide-react';
 import { QueryState } from '@/components/QueryState';
 import { Button, EmptyState } from '@/components/ui';
-import { moduleMissing, useModules } from '@/lib/modules';
-import { requirementLabel } from '@/lib/requirements';
+import { moduleMissing, modulePath, useModules } from '@/lib/modules';
+import { connectForModule, requirementLabel } from '@/lib/requirements';
 
 /**
  * Navigation availability: the module must be installed and its capability requirements met
  * (spec 2026-11-10 module gating). The server refuses the module's use cases on its own too.
  */
-export function ModuleGate({ moduleId, children }: { moduleId: string | string[]; children: ReactNode }) {
+export function ModuleGate({ moduleId, instead, children }: {
+  moduleId: string | string[];
+  /**
+   * Other modules whose screen shows the same places: an address naming one (a file, an account)
+   * opens there when this module is not installed, so no module's link leads nowhere (owner
+   * 2026-12-22: every module works without another).
+   */
+  instead?: string[];
+  children: ReactNode;
+}) {
   const query = useModules();
+  const { search, hash } = useLocation();
   const { t, i18n } = useTranslation();
   const tr = i18n.language.startsWith('tr');
   if (!query.data) return <QueryState query={query} />;
@@ -24,11 +34,15 @@ export function ModuleGate({ moduleId, children }: { moduleId: string | string[]
   const ready = installed.find(m => moduleMissing(query.data, m.blueprint.id).length === 0);
   const module = ready ?? installed[0] ?? query.data.modules.find(m => m.blueprint.id === ids[0]);
   const gateId = module?.blueprint.id ?? ids[0];
+  const other = !module?.installed && (search || hash)
+    ? instead?.map(id => query.data.modules.find(m => m.blueprint.id === id)).find(m => m?.installed)
+    : undefined;
+  if (other) return <Navigate replace to={`${modulePath(other)}${search}${hash}`} />;
   if (!module?.installed) return <EmptyState
     headingLevel="h1"
     icon={<Layers className="h-8 w-8" />}
     title={tr ? 'Bu modül çalışma alanına eklenmemiş' : 'This module is not installed'}
-    description={tr ? 'Blueprint kataloğundan ekleyerek bu bölümü açabilirsiniz. Daha önce oluşturulan kayıtlar korunur.' : 'Install it from the blueprint catalog to open this section. Existing records are retained.'}
+    description={tr ? 'Soldaki listeden eklediğinde açılır; eski kayıtların duruyor.' : 'It opens once you add it from the list on the left; your earlier records are kept.'}
     action={<Button asChild><Link to={`/modules/${encodeURIComponent(gateId)}`}>{tr ? 'Modülü incele' : 'View module'}</Link></Button>}
   />;
   const missing = moduleMissing(query.data, gateId);
@@ -37,16 +51,15 @@ export function ModuleGate({ moduleId, children }: { moduleId: string | string[]
     return <EmptyState
       headingLevel="h1"
       icon={<Lock className="h-8 w-8" />}
-      title={tr ? `${module.blueprint.name} için bir yetenek bağlanmalı` : `${module.blueprint.name} needs a connected capability`}
+      title={tr ? `${module.blueprint.name} için bir hesap bağla` : `Connect an account for ${module.blueprint.name}`}
       description={<span className="flex flex-col gap-2">
-        <span>{tr ? 'Bu modül, gerekli yetenek bağlanıp doğrulanınca açılır. Mevcut kayıtlar korunur.' : 'This module opens once the capability it needs is connected and verified. Existing records are kept.'}</span>
         <span className="flex flex-col gap-1" data-testid="module-missing">
           {missing.map(line => <span key={line} className="font-medium text-foreground">{requirementLabel(t, line, or)}</span>)}
         </span>
       </span>}
       action={<div className="flex flex-wrap justify-center gap-2">
-        <Button asChild><Link to="/connect">{tr ? 'Yetenek bağla' : 'Connect a capability'}</Link></Button>
-        <Button asChild variant="outline"><Link to="/capabilities">{tr ? 'Yetenekler' : 'Capabilities'}</Link></Button>
+        <Button asChild><Link to={connectForModule(gateId)}>{tr ? 'Hesap bağla' : 'Connect an account'}</Link></Button>
+        <Button asChild variant="outline"><Link to="/capabilities">{tr ? 'Bağlantılar' : 'Connections'}</Link></Button>
       </div>}
     />;
   }
