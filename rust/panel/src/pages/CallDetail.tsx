@@ -25,6 +25,7 @@ import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { can } from '@/lib/roles';
 import { CALLS_KEY, duration } from './CallsPage';
+import { failureText } from './calls/callFailure';
 import { CallReview } from './calls/CallReview';
 import { POLICY_KEY } from './calls/CallsDesk';
 import { selectClass } from './InboxShared';
@@ -358,7 +359,7 @@ export function CallDetail() {
                       <dt className="text-muted-foreground">{t('calls.detail.endCause')}</dt>
                       <dd className="break-words">
                         {t(`calls.causes.${c.end_cause.cause}`, { defaultValue: c.end_cause.cause })}
-                        {c.end_cause.detail && ` · ${c.end_cause.detail}`}
+                        {c.end_cause.detail && ` · ${c.end_cause.cause === 'failed' ? failureText(t, c.end_cause.detail) : c.end_cause.detail}`}
                       </dd>
                     </>
                   )}

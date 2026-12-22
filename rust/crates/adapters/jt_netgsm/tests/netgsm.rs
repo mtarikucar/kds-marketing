@@ -1108,6 +1108,52 @@ async fn telephony_passes_recording_flags_only_when_allowed() {
 }
 
 #[tokio::test]
+async fn a_call_goes_out_from_the_pbx_number_when_no_trunk_is_set() {
+    let r = rig().await;
+    r.mock.on("GET", &pbx("originate"), rest("originate"));
+    let cred = |trunk: Option<&str>, pbxnum: &str| Credential::NetgsmPbx {
+        username: PBX_USER.into(),
+        password: PBX_PASSWORD.into(),
+        trunk: trunk.map(Into::into),
+        pbxnum: Some(pbxnum.into()),
+    };
+    for (trunk, sent) in [
+        (None, "8500000009"),
+        (Some(" "), "8500000009"),
+        (Some(TRUNK), TRUNK),
+    ] {
+        r.mock.clear();
+        r.netgsm
+            .click_to_call(
+                &cred(trunk, "8500000009"),
+                &public("netgsm_pbx"),
+                "101",
+                "905000000021",
+            )
+            .await
+            .unwrap();
+        let call = r.mock.request("GET", &pbx("originate"));
+        assert_eq!(call.param("trunk"), Some(sent), "{trunk:?}");
+    }
+    // A PBX name is not a number to call from.
+    r.mock.clear();
+    assert_eq!(
+        kind_of(
+            r.netgsm
+                .click_to_call(
+                    &cred(None, "ofis"),
+                    &public("netgsm_pbx"),
+                    "101",
+                    "905000000021"
+                )
+                .await
+        ),
+        "permanent"
+    );
+    assert!(r.mock.recorded().is_empty());
+}
+
+#[tokio::test]
 async fn linkup_rings_the_reps_phone_when_the_mode_says() {
     let r = rig().await;
     r.mock.on("GET", &pbx("linkup"), rest("linkup"));

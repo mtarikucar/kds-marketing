@@ -6,6 +6,7 @@ import i18n from '@/i18n/config';
 import type { CallView } from '@/api/calls';
 import type { MeOut } from '@/api/types';
 import { me } from '@/test/fixtures';
+import { failureText } from './calls/callFailure';
 import { mockFetch, renderAt, withStatus } from '@/test/render';
 
 /** The owner, holding the call permissions. */
@@ -98,6 +99,36 @@ describe('CallsPage', () => {
         { purpose: 'commercial', mode: 'human', rep_extension: '101', phone: '05321234567' },
       ]),
     );
+  });
+
+  it('says why a call never left instead of saying that it rings', async () => {
+    const user = userEvent.setup();
+    const failed = (detail: string) => ({
+      call: { ...call, end_cause: { cause: 'failed', detail }, outcome: null, answered_at: null, duration_s: null },
+      turns: [],
+    });
+    mockFetch({
+      'GET /api/auth/me': caller,
+      'GET /api/calls': [],
+      'POST /api/calls': failed('permanent: netgsm: the PBX trunk is not set'),
+    });
+    renderAt('/calls');
+    await user.click(await screen.findByRole('button', { name: tr.calls.place.open }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(tr.calls.place.target), '05321234567');
+    await user.type(within(dialog).getByLabelText(tr.calls.place.extension), '101');
+    await user.click(within(dialog).getByRole('button', { name: tr.calls.place.submit }));
+    expect(
+      await within(dialog).findByText(i18n.t('calls.place.failed', { reason: tr.calls.failures.noNumber })),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(tr.calls.place.placed)).toBeNull();
+  });
+
+  it('reads the failure line of a call', () => {
+    expect(failureText(i18n.t, 'auth: netgsm: refused')).toBe(tr.calls.failures.auth);
+    expect(failureText(i18n.t, 'throttle: netgsm')).toBe(tr.calls.failures.throttle);
+    expect(failureText(i18n.t, 'permanent: netgsm: odd: thing')).toBe('odd: thing');
+    expect(failureText(i18n.t, undefined)).toBe(tr.calls.causes.failed);
   });
 
   it('asks for the calls permission instead of listing', async () => {

@@ -48,6 +48,7 @@ import {
 } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
+import { callFailure } from './callFailure';
 import { selectClass } from '../InboxShared';
 import { POLICY_KEY, keyFrom } from './CallsDesk';
 import { WeekHours, hoursOf, weekOf, type Week } from './CallsInbound';
@@ -266,6 +267,13 @@ function TakenItem({ taken, extension, onDone }: { taken: NextItem; extension: s
     mutationFn: () => placeCall({ queue_item: item?.id, purpose: taken.queue?.purpose ?? 'service', mode: 'human', rep_extension: ext.trim() }),
     onSuccess: async (out) => {
       await refresh();
+      const failure = callFailure(t, out.call);
+      if (failure) {
+        // The call never left and the item went back to its queue.
+        toast.error(t('calls.place.failed', { reason: failure }));
+        onDone();
+        return;
+      }
       navigate(`/calls/${encodeURIComponent(out.call.id)}`);
     },
     onError: async (err) => {
