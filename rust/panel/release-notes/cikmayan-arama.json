@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Aramalar: çıkmayan arama sayılmaz",
+    "body": "Santralin geri çevirdiği arama artık kişiyi aramış sayılmaz, hemen yeniden deneyebilirsin."
+  },
+  "en": {
+    "title": "Calls: a call that never left does not count",
+    "body": "A call your PBX turned down no longer counts as having called the person, so you can try again at once."
+  }
+}
