@@ -661,6 +661,7 @@ struct ItemsArgs {
     /// Only this queue's items.
     queue: Option<String>,
     /// waiting, taken, done or dropped.
+    #[serde(default)]
     #[schemars(schema_with = "item_state_schema")]
     state: Option<String>,
     /// 1 to 200.
@@ -669,7 +670,7 @@ struct ItemsArgs {
 }
 
 fn item_state_schema(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": "string", "enum": ["waiting", "taken", "done", "dropped"] })
+    json_schema!({ "type": ["string", "null"], "enum": ["waiting", "taken", "done", "dropped", null] })
 }
 
 /// The schema of `jeeta_calls_next`; read as [`NextInput`].
@@ -723,6 +724,7 @@ struct MeasuresArgs {
 struct WorkerArgs {
     /// The worker's key; your own record when left out.
     worker: Option<String>,
+    #[serde(default)]
     #[schemars(schema_with = "worker_state_schema")]
     state: Option<String>,
     /// At most 20 skills of 1 to 40 characters.
@@ -732,12 +734,13 @@ struct WorkerArgs {
     #[schemars(pattern(r"^[0-9]{1,16}$"))]
     extension: Option<String>,
     /// The shift in the desk's time zone; an empty list is always on duty.
+    #[serde(default)]
     #[schemars(schema_with = "shift_schema")]
     hours: Option<Value>,
 }
 
 fn worker_state_schema(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": "string", "enum": ["available", "break", "offline"] })
+    json_schema!({ "type": ["string", "null"], "enum": ["available", "break", "offline", null] })
 }
 
 /// The schema of `jeeta_calls_list`; read as [`ListQuery`].
@@ -748,9 +751,11 @@ struct ListArgs {
     /// Only this person's calls.
     person_id: Option<Uuid>,
     /// planned, dialing, ringing, live, holding, ending or ended.
+    #[serde(default)]
     #[schemars(schema_with = "state_schema")]
     state: Option<String>,
     /// inbound or outbound.
+    #[serde(default)]
     #[schemars(schema_with = "direction_schema")]
     direction: Option<String>,
     /// RFC 3339: only calls started at or after it.
@@ -761,11 +766,11 @@ struct ListArgs {
 }
 
 fn state_schema(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": "string", "enum": ["planned", "dialing", "ringing", "live", "holding", "ending", "ended"] })
+    json_schema!({ "type": ["string", "null"], "enum": ["planned", "dialing", "ringing", "live", "holding", "ending", "ended", null] })
 }
 
 fn direction_schema(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": "string", "enum": ["inbound", "outbound"] })
+    json_schema!({ "type": ["string", "null"], "enum": ["inbound", "outbound", null] })
 }
 
 fn text(description: &str) -> Value {
@@ -1061,7 +1066,9 @@ fn hours_schema() -> Schema {
 }
 
 fn shift_schema(_: &mut SchemaGenerator) -> Schema {
-    hours_schema()
+    let mut schema = hours_schema();
+    schema.insert("type".into(), json!(["array", "null"]));
+    schema
 }
 
 fn keys_schema() -> Schema {
