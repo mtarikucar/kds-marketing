@@ -74,8 +74,10 @@ fn target<'a>(
                 json!({ "instagram_business_account_id": account, "ig_sid": user }),
             ))
         }
-        ("instagram_dm", MetaCred::Instagram { .. }) => Err(ConnectorError::permanent(
-            "an account connected by Instagram Login cannot report sales: connect it through its Facebook Page",
+        // Its own login never holds the permission: the sale waits for a Page that does
+        // ([`page_speaks_for`]).
+        ("instagram_dm", MetaCred::Instagram { .. }) => Err(ConnectorError::permission(
+            "an account connected by Instagram Login reports sales through its Facebook Page",
         )),
         _ => Err(ConnectorError::permanent(
             "this capability does not report sales",
@@ -106,6 +108,31 @@ pub(crate) fn event(channel: &str, user_data: Value, sale: &SaleReport) -> Value
         }],
         "partner_agent": PARTNER_AGENT,
     })
+}
+
+/// Whether the Instagram account in `public` is the one linked to the page of `cred`
+/// (`GET /{page}?fields=instagram_business_account`).
+pub(crate) async fn page_speaks_for(
+    connector: &MetaConnector,
+    cred: &Credential,
+    public: &Value,
+) -> Result<bool, ConnectorError> {
+    let MetaCred::Page { page_id, token } = MetaCred::of(cred, "report sales")? else {
+        return Ok(false);
+    };
+    let Some(account) = account_of(public).filter(|_| kind_of(public) == Ok("instagram_dm")) else {
+        return Ok(false);
+    };
+    let app = connector.graph_app()?;
+    let page = connector
+        .graph_get(
+            &app,
+            token,
+            &[node(page_id)?],
+            &[("fields", "instagram_business_account")],
+        )
+        .await?;
+    Ok(text(&page["instagram_business_account"]["id"]).as_deref() == Some(account))
 }
 
 pub(crate) async fn report_sale(

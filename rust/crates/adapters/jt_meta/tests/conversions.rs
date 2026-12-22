@@ -211,3 +211,61 @@ async fn what_cannot_be_reported_is_refused_without_a_call() {
     );
     assert!(r.mock.recorded().is_empty());
 }
+
+#[tokio::test]
+async fn an_instagram_login_account_waits_for_the_page_it_is_linked_to() {
+    let r = rig().await;
+    let m = &r.mock;
+    let own = Credential::OAuth {
+        access_token: "IGAA-own-token".into(),
+        refresh_token: None,
+        expires_at: None,
+        scopes: vec!["instagram_business_basic".into()],
+    };
+    let got = r
+        .meta
+        .report_sale(
+            &own,
+            &public("instagram_dm", IG),
+            &sale("instagram_dm", Some("IGSID-1"), None),
+        )
+        .await;
+    assert_eq!(kind_of(got), "permission");
+    assert!(
+        !r.meta
+            .page_speaks_for(&own, &public("instagram_dm", IG))
+            .await
+            .unwrap()
+    );
+    assert!(m.recorded().is_empty());
+
+    m.on(
+        "GET",
+        &format!("/fb/v19.0/{PAGE}"),
+        ok(json!({ "id": PAGE, "instagram_business_account": { "id": IG } })),
+    );
+    assert!(
+        r.meta
+            .page_speaks_for(&page(), &public("instagram_dm", IG))
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn a_page_speaks_for_no_account_but_its_linked_one() {
+    let r = rig().await;
+    let m = &r.mock;
+    for linked in [
+        json!({ "id": PAGE, "instagram_business_account": { "id": "17841400000000099" } }),
+        json!({ "id": PAGE }),
+    ] {
+        m.on("GET", &format!("/fb/v19.0/{PAGE}"), ok(linked));
+        assert!(
+            !r.meta
+                .page_speaks_for(&page(), &public("instagram_dm", IG))
+                .await
+                .unwrap()
+        );
+    }
+}
