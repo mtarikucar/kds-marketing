@@ -61,6 +61,26 @@ Geliştirmede `pnpm dev`, `/api` ve `/healthz` isteklerini çalışan bir `jeeta
 (varsayılan `http://127.0.0.1:8080`, değiştirmek için `JEETA_PANEL_API`); oturum çerezi böylece aynı
 kökende kalır.
 
+## Sürüm ve yenilikler (`release.ts`, `release-notes/`)
+
+Menünün altındaki "Sürüm N" elle yazılmaz: yayın dalının adım sayısıdır
+(`git rev-list --count --first-parent`), derleme sırasında Git'ten okunur. Birleştirilen her PR sürümü
+bir artırır. Paketleyici aynı sayıyı `manifest.json`'a (`release_number`) yazar ve panelin başka bir
+sayıyla derlenmesini reddeder; geçmişi eksik (shallow) kopyadan paket çıkmaz, orada panel sayıyı göstermez.
+
+Müşterinin göreceği bir değişiklik getiren PR `release-notes/<kısa-ad>.json` ekler:
+
+```json
+{
+  "tr": { "title": "…", "body": "…" },
+  "en": { "title": "…", "body": "…" }
+}
+```
+
+Not, dosyayı ekleyen PR'ın sürümüne aittir; numara yazılmaz (`"version"` yalnızca geçmişe dönük notlar
+içindir). Açık sekmeler yeni derlemeyi kendisi yükler (`src/lib/freshBuild.ts`); notu olan yeni sürüm bir
+kez bildirimle duyurulur, notu olmayan yalnızca sürüm satırındaki noktayla.
+
 ## API istemcisi (`src/api/`)
 
 - `client.ts`: tek `fetch` noktası. `credentials: "same-origin"`, JSON; her `POST`/`PATCH`/`PUT`/`DELETE`

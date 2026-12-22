@@ -1,0 +1,11 @@
+{
+  "version": 1437,
+  "tr": {
+    "title": "Yeni modül: Satış ve sipariş",
+    "body": "Siparişler, ödemeler ve müşterinin hangi reklamdan ya da gönderiden geldiği bir arada."
+  },
+  "en": {
+    "title": "New module: Sales and orders",
+    "body": "Orders, payments and the ad or post each customer came from, together."
+  }
+}

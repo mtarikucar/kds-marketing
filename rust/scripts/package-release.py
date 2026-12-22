@@ -106,7 +106,14 @@ def clean_build_inputs(root):
             raise SystemExit("untracked or ignored Cargo configuration")
 
 
-def build_candidate(root):
+def release_number():
+    """The version customers see: steps on the release branch, one per merged pull request."""
+    if run("git", "rev-parse", "--is-shallow-repository") != "false":
+        raise SystemExit("the release number needs the full Git history (fetch-depth: 0)")
+    return int(run("git", "rev-list", "--count", "--first-parent", "HEAD"))
+
+
+def build_candidate(root, release):
     # Cargo emits compiler-artifact metadata even for fresh cached artifacts. Inspect the
     # linked production dependency's actual features, never workspace-test feature metadata.
     build_env = os.environ.copy()
@@ -141,7 +148,8 @@ def build_candidate(root):
     except (ValueError, KeyError, TypeError):
         raise SystemExit("production Cargo artifact evidence missing or test-loopback enabled") from None
     subprocess.run(["pnpm", "--dir", "panel", "install", "--frozen-lockfile"], check=True, env=build_env)
-    panel_env = dict(build_env, NODE_ENV="production")
+    # panel/release.ts reads the same number from Git and fails the build on any other.
+    panel_env = dict(build_env, NODE_ENV="production", JEETA_RELEASE_NUMBER=str(release))
     subprocess.run(["pnpm", "--dir", "panel", "build"], check=True, env=panel_env)
 
 
@@ -164,7 +172,8 @@ def main():
     revision = run("git", "rev-parse", "HEAD")
     clean_revision(revision)
     clean_build_inputs(root)
-    build_candidate(root)
+    release = release_number()
+    build_candidate(root, release)
     clean_revision(revision)
     clean_build_inputs(root)
     for source in inputs:
@@ -213,7 +222,7 @@ def main():
     if len(list((output / "migrations").glob("*.down.sql"))) != len(migrations):
         raise SystemExit("unpaired rollback migration")
     manifest = {
-        "format": 1, "source_revision": revision, "source_clean": True,
+        "format": 1, "release_number": release, "source_revision": revision, "source_clean": True,
         "binary_checksum": {"algorithm": "sha256", "value": digest(output / "jeeta")},
         "panel_checksum": {"algorithm": "sha256", "manifest": "panel.sha256", "value": digest(panel_manifest)},
         "migration_versions": [m["version"] for m in migrations], "migrations": migrations,
@@ -223,7 +232,7 @@ def main():
     }
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     clean_revision(revision)
-    print(f"assembled release {revision}")
+    print(f"assembled release {release} ({revision})")
 
 
 if __name__ == "__main__":

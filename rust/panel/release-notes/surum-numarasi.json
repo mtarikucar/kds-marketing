@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Jeeta'nın sürüm numarası",
+    "body": "Menünün altında hangi sürümü kullandığın yazar. Yeni bir sürüm geldiğinde burada haber verilir, yenilikler listelenir."
+  },
+  "en": {
+    "title": "Jeeta has a version number",
+    "body": "The foot of the menu shows the version you are using. When a new one arrives you are told here, with what is new."
+  }
+}

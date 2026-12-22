@@ -1,0 +1,11 @@
+{
+  "version": 1455,
+  "tr": {
+    "title": "Aramalar: kaydı dinle",
+    "body": "Biten bir aramanın kaydı dinlenebilir ve silinebilir. Kayıt, arama kurallarında yazan gün kadar saklanır."
+  },
+  "en": {
+    "title": "Calls: listen to the recording",
+    "body": "A finished call's recording can be played or deleted. It is kept for the days set in the call policy."
+  }
+}

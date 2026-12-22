@@ -54,6 +54,7 @@ import { errorMessage } from '@/lib/errors';
 import { currentMembership } from '@/lib/roles';
 import { TourButton, TourProvider } from '@/tour/TourProvider';
 import { Brand } from './Brand';
+import { ReleaseLine, ReleaseNews, useReleaseNews } from './ReleaseLine';
 import { POSTS_PAGE_MODULES, useModules, modulePath, moduleReady, moduleVisibleTo } from '@/lib/modules';
 import { useFlowGraph } from '@/lib/flow';
 import { installModule } from '@/api/modules';
@@ -258,6 +259,7 @@ function isFullBleed(pathname: string): boolean {
 export function Shell() {
   const { t } = useTranslation();
   const session = useSession();
+  const news = useReleaseNews(!!session.data);
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   // On a wide screen the side menu can be narrowed to its icons; the choice is kept on this browser.
@@ -302,6 +304,7 @@ export function Shell() {
               <p className="truncate text-xs text-muted-foreground" title={me.email}>{me.email}</p>
             </div>
           </div>
+          <ReleaseLine news={news} collapsed={collapsed} />
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
@@ -313,6 +316,7 @@ export function Shell() {
               <SheetContent side="left" className="max-w-[288px] bg-background" aria-describedby={undefined}>
                 <SheetTitle><Brand /></SheetTitle>
                 <nav aria-label={t('nav.label')} className="flex flex-col gap-4"><NavItems onNavigate={() => setMenuOpen(false)} /></nav>
+                <div className="-mx-4 mt-auto sm:-mx-6"><ReleaseLine news={news} onOpen={() => setMenuOpen(false)} /></div>
               </SheetContent>
             </Sheet>
             <Button variant="ghost" size="sm" className="hidden h-9 w-9 px-0 md:inline-flex" aria-pressed={collapsed} aria-label={t(collapsed ? 'nav.expand' : 'nav.collapse')} title={t(collapsed ? 'nav.expand' : 'nav.collapse')} onClick={toggleSidebar}>
@@ -361,6 +365,7 @@ export function Shell() {
           </main>
         </div>
       </div>
+      <ReleaseNews news={news} />
     </TourProvider>
   );
 }

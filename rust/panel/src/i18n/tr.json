@@ -612,6 +612,14 @@
     "knowledge": "Bilgi bankası",
     "flow": "Akış"
   },
+  "release": {
+    "version": "Sürüm {{version}}",
+    "versionNew": "Sürüm {{version}}, yeni",
+    "arrived": "Jeeta yenilendi: sürüm {{version}}",
+    "news": "Yenilikler",
+    "new": "Yeni",
+    "small": "Küçük iyileştirmeler ve düzeltmeler"
+  },
   "shell": {
     "workspace": "Çalışma alanı",
     "switchWorkspace": "Çalışma alanını değiştir",
