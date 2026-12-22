@@ -2,7 +2,7 @@
 //! attachments' bytes, which go beside the event draft ([`PolledMail`]), never into it. Protocol
 //! errors and attachment contents are never copied into an error, event debug record or status
 //! payload.
-use jt_app::ports::connectors::{InboundAttachment, InboundEventDraft, PolledMail};
+use jt_app::ports::connectors::{InboundAttachment, InboundEventDraft, MailOriginal, PolledMail};
 use jt_connector::{ConnectorError, EventKind};
 use mailparse::{MailHeaderMap, ParsedMail};
 use serde_json::{Value, json};
@@ -79,11 +79,15 @@ fn attachment(mail: &ParsedMail<'_>) -> bool {
         || mail.ctype.params.contains_key("name")
 }
 /// Whether `mail` is a part with no name and no `attachment` disposition that is still a file of
-/// the message: anything but text, a multipart container or an enclosed message (an image an
-/// HTML body shows inline through `cid:`, among them). Its body is never rendered: the message's
-/// text stays its plain text.
-fn unnamed_file(mail: &ParsedMail<'_>) -> bool {
+/// the message: anything but text or a multipart container (an image an HTML body shows inline
+/// through `cid:`, a calendar invitation and an enclosed email among them; a report's own
+/// machine-read parts are not files, `in_report`). Its body is never rendered: the message's text
+/// stays its plain text.
+fn unnamed_file(mail: &ParsedMail<'_>, in_report: bool) -> bool {
     let mime = mail.ctype.mimetype.as_str();
+    if matches!(mime, "text/calendar" | "message/rfc822") {
+        return !in_report;
+    }
     !(mime.starts_with("text/") || mime.starts_with("multipart/") || mime.starts_with("message/"))
 }
 
@@ -99,6 +103,8 @@ fn unnamed_name(mime: &str, n: usize) -> String {
         "audio/mpeg" => ".mp3",
         "audio/ogg" => ".ogg",
         "video/mp4" => ".mp4",
+        "text/calendar" => ".ics",
+        "message/rfc822" => ".eml",
         _ => "",
     };
     format!("inline-{n}{ext}")
@@ -114,13 +120,15 @@ struct Parts {
     attachments: Vec<Value>,
     files: Vec<InboundAttachment>,
     keep_files: bool,
+    /// The message is a delivery or complaint report.
+    report: bool,
 }
 
 fn parts(mail: &ParsedMail<'_>, out: &mut Parts, depth: usize) -> Result<(), ConnectorError> {
     if depth > 30 {
         return Err(invalid());
     }
-    if attachment(mail) || unnamed_file(mail) {
+    if attachment(mail) || unnamed_file(mail, out.report) {
         if !out.keep_files {
             return Ok(());
         }
@@ -277,6 +285,47 @@ pub(crate) fn polled(
     read(account, mailbox, validity, uid, &mail, is_sent, true)
 }
 
+/// The email `raw` as its mailbox holds it, opened up: every header, both bodies, its files'
+/// names. What cannot be parsed is left out; the bytes are there whatever happens.
+pub(crate) fn original(raw: Vec<u8>, size: u64, truncated: bool) -> MailOriginal {
+    let mut out = MailOriginal {
+        raw: Vec::new(),
+        size,
+        truncated,
+        headers: Vec::new(),
+        text: String::new(),
+        html: String::new(),
+        files: Vec::new(),
+    };
+    if let Ok(mail) = bounded_parse(&raw) {
+        out.headers = mail
+            .headers
+            .iter()
+            .map(|h| (h.get_key(), h.get_value()))
+            .collect();
+        let mut found = Parts {
+            text: Vec::new(),
+            html: Vec::new(),
+            attachments: Vec::new(),
+            files: Vec::new(),
+            keep_files: true,
+            report: false,
+        };
+        // A part that cannot be decoded (the last one of a cut message) ends the walk; what was
+        // read before it stands.
+        let _ = parts(&mail, &mut found, 0);
+        out.text = found.text.join("\n");
+        out.html = found.html.join("\n");
+        out.files = found
+            .files
+            .into_iter()
+            .map(|f| (f.filename, f.declared_mime, f.bytes.len() as u64))
+            .collect();
+    }
+    out.raw = raw;
+    out
+}
+
 /// The most bytes of an email over the size limit (`MAX_MESSAGE_BYTES`) the poller reads: its
 /// start, which holds its headers and, in most mail, its text before its files.
 pub(crate) const TOO_LARGE_PREFIX: usize = 256 * 1024;
@@ -360,6 +409,7 @@ fn read(
         attachments: Vec::new(),
         files: Vec::new(),
         keep_files,
+        report: mail.ctype.mimetype == "multipart/report",
     };
     parts(mail, &mut found, 0)?;
     let Parts {
@@ -395,6 +445,13 @@ fn read(
     let mut payload = json!({"from":from, "name":name, "to":header(mail,"To"), "subject":subject,
         "text":text, "message_id":header(mail,"Message-ID"), "in_reply_to":header(mail,"In-Reply-To"),
         "date":date, "attachments":attachments, "mailbox":mailbox, "account_id":account});
+    // The rest of who it went to and what it answers, under a key erasure masks whole.
+    let every = |name: &str| {
+        let all = mail.headers.get_all_values(name);
+        (!all.is_empty()).then(|| all.join(", "))
+    };
+    payload["raw"] = json!({"cc":every("Cc"), "bcc":every("Bcc"), "reply_to":header(mail,"Reply-To"),
+        "references":header(mail,"References")});
     // What tells a machine's message and the owner's own notices apart (`inbox::notices`): kept
     // only when present, so other mail's payload is unchanged.
     if let Some(v) = header(mail, "Auto-Submitted") {
@@ -522,14 +579,49 @@ mod tests {
         let raw = b"From: ada@example.com\r\nTo: support@example.com\r\nMessage-ID: <a@example.com>\r\nSubject: Photo\r\nContent-Type: multipart/related; boundary=r\r\n\r\n--r\r\nContent-Type: multipart/alternative; boundary=a\r\n\r\n--a\r\nContent-Type: text/plain\r\n\r\nSee the photo\r\n--a\r\nContent-Type: text/html\r\n\r\n<p>See <img src=\"cid:p1\"></p>\r\n--a--\r\n--r\r\nContent-Type: image/png\r\nContent-ID: <p1>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--r\r\nContent-Type: text/calendar\r\n\r\nBEGIN:VCALENDAR\r\n--r--\r\n";
         let polled = super::polled("support@example.com", "INBOX", 7, 1, raw, false).unwrap();
         assert_eq!(polled.draft.payload["text"], "See the photo");
-        assert_eq!(polled.attachments.len(), 1);
+        // The calendar invitation beside it is a file too.
+        assert_eq!(polled.attachments.len(), 2);
+        assert_eq!(polled.attachments[1].filename, "inline-2.ics");
         assert_eq!(polled.attachments[0].filename, "inline-1.png");
         assert_eq!(polled.attachments[0].declared_mime, "image/png");
         assert_eq!(polled.attachments[0].bytes, b"\x89PNG\r\n\x1a\n");
         assert_eq!(
             polled.draft.payload["attachments"],
-            serde_json::json!([{"filename": "inline-1.png", "declared_mime": "image/png", "size": 8}])
+            serde_json::json!([{"filename": "inline-1.png", "declared_mime": "image/png", "size": 8},
+                {"filename": "inline-2.ics", "declared_mime": "text/calendar", "size": 15}])
         );
+    }
+
+    #[test]
+    fn who_else_an_email_went_to_and_what_it_answers_are_kept() {
+        let raw = "From: ada@example.com\r\nTo: support@example.com\r\nCc: =?UTF-8?B?QXnFn2U=?= <ayse@example.com>, b@example.com\r\nReply-To: desk@example.com\r\nReferences: <1@example.com> <2@example.com>\r\nMessage-ID: <a@example.com>\r\nX-Mailer: M\r\nSubject: Help\r\n\r\nHello";
+        let kept = super::event("support@example.com", "INBOX", 7, 1, raw.as_bytes(), false)
+            .unwrap()
+            .payload["raw"]
+            .clone();
+        assert_eq!(kept["cc"], "Ayşe <ayse@example.com>, b@example.com");
+        assert_eq!(kept["reply_to"], "desk@example.com");
+        assert_eq!(kept["references"], "<1@example.com> <2@example.com>");
+        assert!(kept["bcc"].is_null());
+    }
+
+    #[test]
+    fn an_original_email_opens_with_every_header_and_both_bodies() {
+        let raw = b"Received: by a\r\nReceived: by b\r\nFrom: ada@example.com\r\nX-Mailer: M\r\nContent-Type: multipart/mixed; boundary=m\r\n\r\n--m\r\nContent-Type: multipart/alternative; boundary=a\r\n\r\n--a\r\nContent-Type: text/plain\r\n\r\nPlain\r\n--a\r\nContent-Type: text/html\r\n\r\n<p>Rich</p>\r\n--a--\r\n--m\r\nContent-Type: message/rfc822\r\n\r\nSubject: Inner\r\n\r\nInner body\r\n--m--\r\n";
+        let mail = super::original(raw.to_vec(), raw.len() as u64, false);
+        let names: Vec<&str> = mail.headers.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            ["Received", "Received", "From", "X-Mailer", "Content-Type"]
+        );
+        assert_eq!(mail.text.trim(), "Plain");
+        assert_eq!(mail.html.trim(), "<p>Rich</p>");
+        assert_eq!(mail.files.len(), 1);
+        assert_eq!(mail.files[0].0, "inline-1.eml");
+        assert_eq!(mail.raw, raw);
+        // What cannot be parsed is still handed over.
+        let broken = super::original(vec![0xff; 4], 4, false);
+        assert_eq!(broken.raw.len(), 4);
     }
 
     /// The first bytes of an email over the size limit, cut inside its file: filed with its

@@ -31,6 +31,7 @@ pub mod connectors;
 pub mod designs;
 pub mod devices;
 pub mod distribution;
+pub mod documents;
 pub mod draft_model;
 pub mod files;
 pub mod flow;
@@ -1564,6 +1565,15 @@ pub trait InboundEventRepo: Send + Sync {
         capability: CapabilityId,
         message_id: &str,
     ) -> Result<Option<String>, AppError>;
+
+    /// The emails `capability` received that are filed as messages of the provider ids
+    /// `external_ids`: each by its Message-ID, or, for an email without one, by its event's own
+    /// id. Of several with one Message-ID, all, newest first.
+    async fn mail_events(
+        &mut self,
+        capability: CapabilityId,
+        external_ids: &[String],
+    ) -> Result<Vec<InboundEvent>, AppError>;
 
     /// The number (`contact.wa_id`) the newest WhatsApp message `capability` received carried
     /// beside the business-scoped user id `user_id` (`contact.user_id`); `None` when no stored

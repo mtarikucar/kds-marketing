@@ -70,7 +70,11 @@ pub fn input(action: &str) -> Value {
             &[],
         ),
         "message_media" => object(
-            json!({"index":{"type":["integer","null"],"minimum":0,"maximum":19,"default":0,"description":"Which of the message's attachments (attachments[].index in messages_list or context; an email lists up to 20). An image (an email's photo too) comes back as image content within 5 MiB; an audio, a video, a document or an email's other file as its facts and a url that lives 10 minutes."}}),
+            json!({"index":{"type":["integer","null"],"minimum":0,"maximum":19,"default":0,"description":"Which of the message's attachments (attachments[].index in messages_list or context; an email lists up to 20)."},"as":{"type":["string","null"],"enum":["content","file",null],"default":"content","description":"content: to be read (an image as an image, a document as its text, a scan as its page). file: the file's own bytes, of any kind, as an embedded resource."},"page":{"type":["integer","null"],"minimum":1,"description":"A PDF's page, from 1, as an image. Not with as: file."},"offset":{"type":["integer","null"],"minimum":0,"default":0,"description":"Where to start: characters of a document's text; bytes with as: file. Pass the next_offset of the answer before."},"length":{"type":["integer","null"],"minimum":1,"description":"The most to hand over: characters of text (default 30000, at most 100000); bytes with as: file (default and at most 4194304)."}}),
+            &[],
+        ),
+        "message_original" => object(
+            json!({"as":{"type":["string","null"],"enum":["content","file",null],"default":"content","description":"content: to be read. file: an email's own bytes (.eml, its files inside), as an embedded resource; emails only."},"offset":{"type":["integer","null"],"minimum":0,"default":0,"description":"Where to start: characters of an email's text and HTML; bytes with as: file. Pass the next_offset of the answer before."},"length":{"type":["integer","null"],"minimum":1,"description":"The most to hand over: characters of the text and of the HTML each (default 30000, at most 100000); bytes with as: file (default and at most 4194304)."}}),
             &[],
         ),
         "snooze" => object(
@@ -198,7 +202,7 @@ pub fn tool(action: &str) -> Value {
         "appointments.cancel" | "appointments.held" => Some("appointment_id"),
         "public.hide" | "public.delete" => Some("item_id"),
         "public.approve" | "public.discard" => Some("outbox_id"),
-        "message_media" => Some("message_id"),
+        "message_media" | "message_original" => Some("message_id"),
         _ => None,
     };
     if let Some(id) = id {

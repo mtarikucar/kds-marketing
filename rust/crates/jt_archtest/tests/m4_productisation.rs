@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 222] = [
+const POST_M4_ADDED: [(&str, &str); 223] = [
     ("modules.list", "jeeta_modules_list"),
     ("modules.install", "jeeta_modules_install"),
     ("modules.update", "jeeta_modules_update"),
@@ -334,6 +334,7 @@ const POST_M4_ADDED: [(&str, &str); 222] = [
     ("social.audience", "jeeta_social_audience"),
     // A message's file, opened under the conversation's permission (inbox chat media).
     ("inbox.message_media", "jeeta_inbox_message_media"),
+    ("inbox.message_original", "jeeta_inbox_message_original"),
 ];
 
 /// Panel-only rows added after the M4 amendment: the TikTok posting screen, which only a human

@@ -8,7 +8,12 @@ mod support;
 use std::sync::Arc;
 
 use jt_app::ports::UnitOfWork;
-use jt_app::ports::connectors::{InboundAttachment, InboundEventDraft, MailboxCursor, PolledMail};
+use jt_app::ports::connectors::{
+    InboundAttachment, InboundEventDraft, MailOriginal, MailboxCursor, PolledMail,
+};
+use jt_app::ports::documents::{
+    DocumentError, DocumentFormat, DocumentPage, DocumentReader, DocumentText,
+};
 use jt_app::ports::files::FileMaintenance;
 use jt_app::ports::mail_files::{MailFileDirection, MailFileRow, MailFileState, SkipReason};
 use jt_app::usecases::inbox::attachments::{
@@ -577,7 +582,10 @@ async fn an_emails_photo_is_kept_listed_and_opened_as_an_image() {
         &w.deps,
         &w.owner_ctx,
         message,
-        MediaInput { index: Some(0) },
+        MediaInput {
+            index: Some(0),
+            ..Default::default()
+        },
         Hand::Content,
     )
     .await
@@ -591,7 +599,10 @@ async fn an_emails_photo_is_kept_listed_and_opened_as_an_image() {
         &w.deps,
         &w.owner_ctx,
         message,
-        MediaInput { index: Some(0) },
+        MediaInput {
+            index: Some(0),
+            ..Default::default()
+        },
         Hand::Address,
     )
     .await
@@ -602,7 +613,10 @@ async fn an_emails_photo_is_kept_listed_and_opened_as_an_image() {
         &w.deps,
         &w.owner_ctx,
         message,
-        MediaInput { index: Some(2) },
+        MediaInput {
+            index: Some(2),
+            ..Default::default()
+        },
         Hand::Address,
     )
     .await
@@ -667,7 +681,7 @@ async fn an_emails_file_opens_as_a_download_and_is_recorded() {
     .await;
     let row = mail_rows(&w).remove(0);
     let message = row.message_id.expect("linked to its message");
-    // Whatever it holds, an email's file is a download: to an agent too, never image content.
+    // Where no reader can read it, an agent still gets its address, and is told why.
     let opened = media::open(
         &w.deps,
         &w.owner_ctx,
@@ -678,6 +692,7 @@ async fn an_emails_file_opens_as_a_download_and_is_recorded() {
     .await
     .unwrap();
     assert!(opened.image.is_none());
+    assert_eq!(opened.unreadable, Some("unsupported"));
     assert_eq!(
         opened.url.as_deref(),
         Some(
@@ -783,4 +798,257 @@ async fn the_context_lists_each_recent_messages_files() {
     assert_eq!(recent["attachments"][0]["kind"], "image");
     assert_eq!(recent["attachments"][1]["index"], 1);
     assert_eq!(recent["attachments"][1]["kind"], "file");
+}
+
+/// Reads as text what follows a PDF's first line, one page to every 10 characters; a document
+/// that says SCAN has none, and its pages are images.
+struct FakeReader;
+
+#[async_trait::async_trait]
+impl DocumentReader for FakeReader {
+    async fn text(&self, bytes: Vec<u8>) -> Result<DocumentText, DocumentError> {
+        let text = String::from_utf8(bytes).map_err(|_| DocumentError::Unsupported)?;
+        let scanned = text.contains("SCAN");
+        Ok(DocumentText {
+            format: DocumentFormat::Pdf,
+            text: if scanned { String::new() } else { text },
+            pages: Some(3),
+            scanned,
+            cut: false,
+        })
+    }
+    async fn page(&self, _: Vec<u8>, page: u32, _: usize) -> Result<DocumentPage, DocumentError> {
+        if page > 3 {
+            return Err(DocumentError::NoSuchPage { pages: 3 });
+        }
+        Ok(DocumentPage {
+            png: format!("PNG{page}").into_bytes(),
+            width: 10,
+            height: 20,
+            pages: 3,
+        })
+    }
+}
+
+/// An agent reads an email's files through the answer itself, whatever they are: a document's
+/// text in slices, a scan and any page as images, and any file's own bytes in slices.
+#[tokio::test]
+async fn an_agent_reads_any_file_without_an_address() {
+    use base64::Engine as _;
+    use jt_app::usecases::inbox::media::{self, Form, Hand, MediaInput};
+    let (mut w, _, mail, _) = setup().await;
+    w.deps.documents = Arc::new(FakeReader);
+    let zip = [b"PK\x03\x04".as_slice(), &[0xff; 20]].concat();
+    poll(
+        &w,
+        &mail,
+        vec![email(
+            1,
+            vec![
+                attachment("a.pdf", "application/pdf", "%PDF şöyle uzun".as_bytes()),
+                attachment("b.pdf", "application/pdf", b"%PDF SCAN"),
+                attachment("c.zip", "application/zip", &zip),
+            ],
+        )],
+    )
+    .await;
+    let message = mail_rows(&w)[0].message_id.unwrap();
+    let open =
+        |input: MediaInput| media::open(&w.deps, &w.owner_ctx, message, input, Hand::Content);
+    let first = open(MediaInput {
+        length: Some(8),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let part = first.document.unwrap();
+    assert_eq!(
+        (part.text.as_str(), part.next_offset),
+        ("%PDF şöy", Some(8))
+    );
+    let rest = open(MediaInput {
+        offset: Some(8),
+        ..Default::default()
+    })
+    .await
+    .unwrap()
+    .document
+    .unwrap();
+    assert_eq!((rest.text.as_str(), rest.next_offset), ("le uzun", None));
+    // A scan: its first page at once, the others when asked for.
+    let scan = open(MediaInput {
+        index: Some(1),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    assert!(scan.document.unwrap().scanned);
+    assert_eq!(scan.page.unwrap().pages, 3);
+    let decode = |data: &str| {
+        base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .unwrap()
+    };
+    assert_eq!(decode(&scan.image.unwrap().0), b"PNG1");
+    let third = open(MediaInput {
+        index: Some(1),
+        page: Some(3),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    assert_eq!(decode(&third.image.unwrap().0), b"PNG3");
+    let none = open(MediaInput {
+        index: Some(1),
+        page: Some(4),
+        ..Default::default()
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(none.details["why"], "no_such_page");
+    assert_eq!(none.details["pages"], 3);
+    // A file no reader reads says so, and its bytes are there in slices.
+    let facts = open(MediaInput {
+        index: Some(2),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    assert_eq!(facts.unreadable, Some("unsupported"));
+    let mut whole = Vec::new();
+    let mut next = Some(0);
+    while let Some(offset) = next {
+        let mut slice = open(MediaInput {
+            index: Some(2),
+            form: Some(Form::File),
+            offset: Some(offset),
+            length: Some(10),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        whole.extend(decode(&slice.blob.take().unwrap().0));
+        next = slice.file.unwrap().next_offset;
+    }
+    assert_eq!(whole, zip);
+    assert_eq!(
+        open(MediaInput {
+            index: Some(2),
+            form: Some(Form::File),
+            offset: Some(24),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err()
+        .code,
+        jt_app::error::ErrorCode::Validation
+    );
+    let entries = w.entries("inbox.media.opened");
+    assert!(entries.iter().any(|e| e.payload["as"] == "file"));
+}
+
+fn original() -> MailOriginal {
+    MailOriginal {
+        raw: b"Cc: b@example.com\r\n\r\nMerhaba".to_vec(),
+        size: 28,
+        truncated: false,
+        headers: vec![
+            ("Cc".into(), "b@example.com".into()),
+            ("X-Mailer".into(), "M".into()),
+        ],
+        text: "Merhaba".into(),
+        html: "<p>Merhaba</p>".into(),
+        files: vec![("a.pdf".into(), "application/pdf".into(), 9)],
+    }
+}
+
+/// An email is listed with its own fields; its original is read from the mailbox, whole or as a
+/// file, and what was stored stands in when the mailbox no longer has it.
+#[tokio::test]
+async fn an_emails_fields_are_listed_and_its_original_is_read_from_the_mailbox() {
+    use jt_app::usecases::inbox::media::Form;
+    use jt_app::usecases::inbox::original::{self, OriginalInput, OriginalSource};
+    let (w, c, mail, _) = setup().await;
+    let mut copied = email(2, vec![]);
+    copied.draft.payload["to"] = json!("support@example.com");
+    copied.draft.payload["raw"] = json!({"cc": "c@example.com", "bcc": null});
+    poll(&w, &mail, vec![email(1, vec![]), copied]).await;
+    let listed = conversations::messages(&w.deps, &w.owner_ctx, c, MessagesInput::default())
+        .await
+        .unwrap();
+    let find = |id: &str| {
+        listed
+            .items
+            .iter()
+            .find(|m| m.message.external_id.as_deref() == Some(id))
+            .unwrap()
+    };
+    let old = find("<m1@example.invalid>");
+    let fields = old.mail.as_ref().unwrap();
+    assert_eq!(fields.subject.as_deref(), Some("Teklif"));
+    assert_eq!(fields.from.as_deref(), Some("ada@example.com"));
+    assert!(!fields.complete);
+    let new = find("<m2@example.invalid>").mail.as_ref().unwrap();
+    assert!(new.complete);
+    assert_eq!(new.cc.as_deref(), Some("c@example.com"));
+    assert_eq!(new.to.as_deref(), Some("support@example.com"));
+
+    let id = old.message.id;
+    mail.push_mail_original(Ok(Some(original())));
+    let read = original::open(&w.deps, &w.owner_ctx, id, OriginalInput::default())
+        .await
+        .unwrap();
+    assert_eq!(read.source, OriginalSource::Mailbox);
+    assert_eq!(
+        mail.mail_original_calls(),
+        ["imap:support@example.com:INBOX:7:1"]
+    );
+    let fields = read.mail.unwrap();
+    assert!(fields.complete);
+    assert_eq!(fields.cc.as_deref(), Some("b@example.com"));
+    let body = read.original.unwrap();
+    assert_eq!(body.headers.len(), 2);
+    assert_eq!(body.html, "<p>Merhaba</p>");
+    assert_eq!(body.files[0].filename, "a.pdf");
+    let file = || OriginalInput {
+        form: Some(Form::File),
+        ..Default::default()
+    };
+    mail.push_mail_original(Ok(Some(original())));
+    let whole = original::open(&w.deps, &w.owner_ctx, id, file())
+        .await
+        .unwrap();
+    assert_eq!(whole.bytes.unwrap(), original().raw);
+
+    // Deleted from the mailbox: what was stored, saying so; there is no file to hand over.
+    mail.push_mail_original(Ok(None));
+    let stored = original::open(&w.deps, &w.owner_ctx, id, OriginalInput::default())
+        .await
+        .unwrap();
+    assert_eq!(stored.source, OriginalSource::Stored);
+    assert_eq!(stored.mailbox, Some("gone"));
+    assert_eq!(stored.payload.unwrap()["subject"], "Teklif");
+    mail.push_mail_original(Err(jt_connector::ConnectorError::transient("x")));
+    let refused = original::open(&w.deps, &w.owner_ctx, id, file())
+        .await
+        .unwrap_err();
+    assert_eq!(refused.details["why"], "unavailable");
+    let entries = w.entries("inbox.original.opened");
+    assert_eq!(entries.len(), 4);
+    assert!(!entries[0].payload.to_string().contains("Teklif"));
+
+    // An erased person's email has no original.
+    let person = w.uow.snapshot().inbox.conversations[0].person_id;
+    erasure::erase(
+        &w.deps,
+        &w.owner_ctx,
+        person,
+        erasure::EraseInput { confirm: true },
+    )
+    .await
+    .unwrap();
+    let erased = original::open(&w.deps, &w.owner_ctx, id, OriginalInput::default())
+        .await
+        .unwrap_err();
+    assert_eq!(erased.details["why"], "erased");
 }

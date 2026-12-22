@@ -132,10 +132,28 @@ pub(crate) fn with_image(mut facts: Value, data: String, mime_type: &str) -> Val
     facts
 }
 
+/// The key of a tool output under which a file's bytes travel to the handler, as [`IMAGE_KEY`]
+/// does an image.
+pub(crate) const FILE_KEY: &str = "$file";
+
+/// `facts` with a file's bytes (`data`, base64, of type `mime_type`, named `uri`) for the handler
+/// to hand over as an MCP embedded resource beside them.
+pub(crate) fn with_file(mut facts: Value, uri: &str, data: String, mime_type: &str) -> Value {
+    if let Some(map) = facts.as_object_mut() {
+        map.insert(
+            FILE_KEY.to_owned(),
+            json!({ "uri": uri, "data": data, "mime_type": mime_type }),
+        );
+    }
+    facts
+}
+
 /// The answer of a tool that succeeded with `output`: its structured content and its text, and
-/// the image [`with_image`] put in it, as image content (out of the structured answer).
+/// the image [`with_image`] and the file [`with_file`] put in it, as image content and an
+/// embedded resource (out of the structured answer).
 pub(crate) fn success(mut output: Value) -> rmcp::model::CallToolResult {
     let image = output.as_object_mut().and_then(|map| map.remove(IMAGE_KEY));
+    let file = output.as_object_mut().and_then(|map| map.remove(FILE_KEY));
     let mut result = rmcp::model::CallToolResult::structured(output);
     if let Some(image) = image
         && let (Some(data), Some(mime)) = (image["data"].as_str(), image["mime_type"].as_str())
@@ -143,6 +161,17 @@ pub(crate) fn success(mut output: Value) -> rmcp::model::CallToolResult {
         result
             .content
             .push(rmcp::model::ContentBlock::image(data, mime));
+    }
+    if let Some(file) = file
+        && let (Some(uri), Some(data), Some(mime)) = (
+            file["uri"].as_str(),
+            file["data"].as_str(),
+            file["mime_type"].as_str(),
+        )
+    {
+        result.content.push(rmcp::model::ContentBlock::resource(
+            rmcp::model::ResourceContents::blob(data, uri).with_mime_type(mime),
+        ));
     }
     result
 }
@@ -187,6 +216,23 @@ mod tests {
         // Without an image, the answer is the structured output alone.
         let plain = success(json!({"ok": true}));
         assert_eq!(plain.content.len(), 1);
+    }
+
+    #[test]
+    fn a_file_goes_out_as_an_embedded_resource() {
+        let out = success(with_file(
+            json!({"index": 0}),
+            "jeeta://messages/1/files/0",
+            "aGk=".into(),
+            "application/pdf",
+        ));
+        assert_eq!(out.structured_content, Some(json!({"index": 0})));
+        let wire = serde_json::to_value(&out.content).unwrap();
+        assert_eq!(wire[1]["type"], "resource");
+        assert_eq!(wire[1]["resource"]["blob"], "aGk=");
+        assert_eq!(wire[1]["resource"]["uri"], "jeeta://messages/1/files/0");
+        assert_eq!(wire[1]["resource"]["mimeType"], "application/pdf");
+        assert!(!wire[0]["text"].as_str().unwrap().contains("aGk="));
     }
 
     #[test]

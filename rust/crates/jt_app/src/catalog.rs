@@ -419,6 +419,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("inbox.conversations.get", Exempt, "jeeta_inbox_conversations_get", ("GET", "/api/inbox/conversations/{conversation_id}"), Read),
     twin("inbox.messages.list", Exempt, "jeeta_inbox_messages_list", ("GET", "/api/inbox/conversations/{conversation_id}/messages"), Read),
     twin("inbox.message_media", Exempt, "jeeta_inbox_message_media", ("GET", "/api/inbox/messages/{message_id}/media"), Read),
+    twin("inbox.message_original", Exempt, "jeeta_inbox_message_original", ("GET", "/api/inbox/messages/{message_id}/original"), Read),
     // The story a message is about, read in memory for the person looking (never kept, never an
     // agent's): `usecases::inbox::story`.
     panel_only("inbox.message_story", Exempt, ("GET", "/api/inbox/messages/{message_id}/story"), Read),
