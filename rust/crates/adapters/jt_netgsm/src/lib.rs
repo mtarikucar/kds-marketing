@@ -16,9 +16,10 @@
 //! exception the egress client allows (NetGSM serves it no other way). Tests point both at an
 //! in-process mock.
 //!
-//! **Credentials.** The SMS API, İYS and the balance take HTTP basic authentication
+//! **Credentials.** The SMS API and İYS take HTTP basic authentication
 //! (`usercode:password`); İYS also carries `{username, password, brandCode}` in its body, and
-//! the call records (`/netsantral/report`) take `usercode` and `password` in theirs. Netsantral
+//! the balance and the call records (`/netsantral/report`) take `usercode` and `password` in
+//! theirs. Netsantral
 //! takes `username` and `password` in the query string, so no URL, request or response is ever
 //! logged or quoted: every failure is a [`ConnectorError`] built through its redacting
 //! constructors, worded here, and any text quoted from the provider has the credential's password

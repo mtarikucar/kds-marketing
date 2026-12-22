@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "NetGSM SMS hattı sorunsuz bağlanıyor",
+    "body": "NetGSM SMS hattını bağlarken bakiyen artık doğru okunuyor, bağlantı bu yüzden geri çevrilmiyor."
+  },
+  "en": {
+    "title": "NetGSM SMS lines connect without trouble",
+    "body": "Your balance is now read correctly when you connect a NetGSM SMS line, so the connection is no longer turned down because of it."
+  }
+}

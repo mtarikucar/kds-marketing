@@ -6,7 +6,7 @@
 //! | send | `POST /sms/rest/v2/send {msgheader, messages: [{msg, no, referansID?}], encoding?: "TR", iysfilter: "0" | "11" | "12"}` | `jobid` (a string, or a number kept digit for digit), optional integer `cost_minor` |
 //! | report | `POST /sms/rest/v2/report {jobids}`, at most 50 per call | `jobs[] {jobid, telno, status, deliveredDate, errorCode}` |
 //! | inbox | `GET /sms/rest/v2/inbox?startdate&stopdate`, always both (`ddMMyyyyHHmm`, Turkish time) | `messages[] {msg, no, date, id}` |
-//! | balance | `POST /balance {stip: 3}` | rows `{balance_name, amount}`, bare or under `balance` |
+//! | balance | `POST /balance {usercode, password, stip: 3}` | rows `{balance_name, amount}`, bare or under `balance` |
 //! | sender names | `GET /sms/rest/v2/msgheader` | `msgheaders[]` |
 //!
 //! All with HTTP basic authentication (`usercode:password`). `encoding: "TR"` is sent only when
@@ -119,7 +119,7 @@ pub(crate) fn take(
 }
 
 impl NetgsmConnector {
-    /// The balance of the SMS account behind `cred` (`POST /balance {stip: 3}`); `None` when the
+    /// The balance of the SMS account behind `cred` (`POST /balance`); `None` when the
     /// credentials are valid but the account has no package (code `60`).
     pub async fn balance(&self, cred: &Credential) -> Result<Option<Balance>, ConnectorError> {
         let sms = SmsCred::of(cred, "read the balance")?;
@@ -135,11 +135,8 @@ impl NetgsmConnector {
             .call(
                 Method::POST,
                 self.api_url(&["balance"], &[]),
-                Auth::Basic {
-                    user: usercode,
-                    password,
-                },
-                &Body::Json(json!({ "stip": 3 })),
+                Auth::InRequest,
+                &Body::Json(json!({ "usercode": usercode, "password": password, "stip": 3 })),
                 Retry::Reads,
             )
             .await?;
