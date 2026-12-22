@@ -616,8 +616,11 @@ fn call_record(mut record: Value) -> Option<InboundEventDraft> {
     let never_started = destination
         .as_deref()
         .is_some_and(|d| d.trim().eq_ignore_ascii_case("failed"));
+    // Such a record has an id of its own: one stored as a plain record, before this was told, is
+    // read again and ends its call.
+    let reading = if never_started { "not_started" } else { "cdr" };
     Some(InboundEventDraft {
-        external_id: format!("netgsm-call:{id_part}:cdr"),
+        external_id: format!("netgsm-call:{id_part}:{reading}"),
         kind: EventKind::CallEvent,
         payload: json!({
             "scenario": "cdr",

@@ -1472,6 +1472,10 @@ async fn call_records_come_with_their_legs_under_values() {
     assert_eq!(missed["direction"], "outbound");
     assert_eq!(missed["status"], "no_answer");
     assert_eq!(drafts[2].payload["status"], "not_started");
+    assert_eq!(
+        drafts[2].external_id,
+        "netgsm-call:1700000000.9:not_started"
+    );
 }
 
 #[tokio::test]
