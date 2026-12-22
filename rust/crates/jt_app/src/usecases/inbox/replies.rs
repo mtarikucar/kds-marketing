@@ -43,6 +43,12 @@ pub struct ReplyInput {
     pub in_reply_to: Option<String>,
     #[serde(default)]
     pub references: Vec<String>,
+    /// Who else gets an email reply: `cc` named to everyone on it, `bcc` to nobody
+    /// (`super::copies`); refused on every other channel and on a commercial message.
+    #[serde(default)]
+    pub cc: Vec<String>,
+    #[serde(default)]
+    pub bcc: Vec<String>,
     /// The comment replied to: required on a public conversation, refused on a
     /// private one (`item_requires_public_conversation`).
     #[serde(default)]
@@ -238,6 +244,8 @@ pub async fn send(
         subject: input.subject,
         in_reply_to: None,
         references: vec![],
+        cc: vec![],
+        bcc: vec![],
         item_id: None,
         visibility: None,
     };
@@ -758,6 +766,11 @@ pub(crate) async fn enqueue_in(
     }
 
     if cap.kind_key == "mailbox" {
+        let copies = super::copies::Copies::of(&input.cc, &input.bcc, &recipient, &cap)?;
+        if !copies.is_empty() && (input.intent != SendIntent::Reply || public) {
+            return Err(super::copies::refused_on("copies_only_on_replies"));
+        }
+        super::copies::allowed(r, copies.all()).await?;
         let base = deps
             .apps
             .public_base_url()
@@ -895,6 +908,8 @@ pub(crate) async fn enqueue_in(
         }
         intent["mail"] = serde_json::to_value(MailMessage {
             to: recipient,
+            cc: copies.cc,
+            bcc: copies.bcc,
             subject,
             text: text.clone(),
             message_id: format!("<{outbox_id}@{host}>"),
@@ -909,6 +924,8 @@ pub(crate) async fn enqueue_in(
             auto_submitted: false,
             notice_marker: None,
         })?;
+    } else if !input.cc.is_empty() || !input.bcc.is_empty() {
+        return Err(super::copies::refused_on("copies_only_on_email"));
     } else if input.subject.is_some() || input.in_reply_to.is_some() || !input.references.is_empty()
     {
         return Err(AppError::validation(
@@ -1785,6 +1802,15 @@ async fn claim(deps: &Deps, ctx: &Ctx, id: Uuid) -> Result<Claim, AppError> {
             .await?
             .map(|()| basis)
             .map_err(refused),
+        Err(e) => Err(e),
+    };
+    // A copy's recipient erased or suppressed while the send waited refuses it too.
+    let fenced = match fenced {
+        Ok(basis) => {
+            super::copies::allowed(r.as_mut(), super::copies::of_intent(&row.intent).iter())
+                .await
+                .map(|()| basis)
+        }
         Err(e) => Err(e),
     };
     let basis = match fenced.and_then(|basis| footer_ready(&row, &cap).map(|()| basis)) {

@@ -7,6 +7,7 @@ pub mod consent;
 pub mod consumer;
 pub mod context;
 pub mod conversations;
+mod copies;
 pub mod dictionaries;
 pub mod email_settings;
 pub mod erasure;

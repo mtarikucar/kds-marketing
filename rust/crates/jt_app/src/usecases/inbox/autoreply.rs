@@ -5905,6 +5905,8 @@ async fn enqueue(
         subject: None,
         in_reply_to: None,
         references: vec![],
+        cc: vec![],
+        bcc: vec![],
         item_id: None,
         visibility: None,
     };

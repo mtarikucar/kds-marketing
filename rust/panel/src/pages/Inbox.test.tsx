@@ -186,6 +186,36 @@ describe('Inbox', () => {
     );
   });
 
+  it('answers everyone on an email and names a blind copy, and shows who was copied', async () => {
+    const listed = inboxAnswers['GET /api/inbox/conversations/conv-1/messages'] as { items: Record<string, unknown>[] };
+    const base = listed.items[0]!;
+    const calls = await openConversation({
+      ...inboxAnswers,
+      'GET /api/inbox/conversations/conv-1': { ...conversation, kind_key: 'mailbox' },
+      'GET /api/inbox/conversations/conv-1/messages': {
+        items: [
+          { ...base, id: 'mail-2', direction: 'outbound', author: 'business_app', status: 'sent', body: 'Outlooktan', at: '2026-01-02T00:00:00Z' },
+          { ...base, id: 'mail-1', direction: 'inbound', author: 'customer', body: 'Merhaba', at: '2026-01-01T00:00:00Z', mail: { to: 'biz@example.com', cc: '"Doe, Ada" <ada@example.com>, can@example.com', bcc: null } },
+        ],
+        next_cursor: null,
+      },
+    });
+    const user = userEvent.setup();
+    expect(await screen.findByText(/CC: "Doe, Ada"/)).toBeInTheDocument();
+    expect(screen.getByText('İşletme · E-posta programı')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Herkesi yanıtla' }));
+    await user.click(screen.getByRole('button', { name: 'BCC' }));
+    await user.type(screen.getByRole('textbox', { name: 'BCC' }), 'Gizli <gizli@example.com>');
+    await user.type(screen.getByRole('textbox', { name: 'Yanıtınız' }), 'Ekte.');
+    await user.click(screen.getByRole('button', { name: 'Yanıt gönder' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path.endsWith('/reply'))?.body).toMatchObject({
+        cc: ['ada@example.com', 'can@example.com'],
+        bcc: ['gizli@example.com'],
+      }),
+    );
+  });
+
   it('event_forms_match_tool_schema', async () => {
     const calls = await openConversation(inboxAnswers, { drawer: true });
     const user = userEvent.setup();

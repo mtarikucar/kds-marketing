@@ -641,6 +641,8 @@ pub async fn request_password_reset(
         .to_owned();
     let message = MailMessage {
         to: user.email.as_str().to_owned(),
+        cc: Vec::new(),
+        bcc: Vec::new(),
         subject: reset_subject(english).to_owned(),
         text: reset_text(english, &user.display_name, link.as_str()),
         message_id: format!("<reset.{id}@{domain}>"),
@@ -803,6 +805,8 @@ fn mail_verification_link(
         .to_owned();
     let message = MailMessage {
         to: user.email.as_str().to_owned(),
+        cc: Vec::new(),
+        bcc: Vec::new(),
         subject: verify_subject(english).to_owned(),
         text: verify_text(english, &user.display_name, link.as_str()),
         message_id: format!("<verify.{}@{domain}>", deps.ids.uuid()),

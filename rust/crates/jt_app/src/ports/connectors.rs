@@ -664,6 +664,12 @@ impl fmt::Debug for Attachment {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MailMessage {
     pub to: String,
+    /// Who else gets it, each a bare address: `cc` named to every recipient, `bcc` to nobody
+    /// (never in a header).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cc: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bcc: Vec<String>,
     pub subject: String,
     pub text: String,
     pub message_id: String,

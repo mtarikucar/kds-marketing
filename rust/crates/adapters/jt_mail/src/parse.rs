@@ -258,6 +258,34 @@ fn original_id(mail: &ParsedMail<'_>) -> Option<String> {
     }
     None
 }
+/// The addresses a delivery report (RFC 3464) says failed: of each recipient's block with
+/// `Action: failed`, the address the email was sent to (`Original-Recipient`), else the last one
+/// it was tried at (`Final-Recipient`).
+fn failed_recipients(status: &str) -> Vec<String> {
+    let status = status.replace("\r\n", "\n");
+    let mut out = Vec::new();
+    for block in status.split("\n\n") {
+        let of = |name: &str| {
+            block.lines().find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                key.trim()
+                    .eq_ignore_ascii_case(name)
+                    .then(|| value.trim().to_owned())
+            })
+        };
+        if !of("Action").is_some_and(|a| a.eq_ignore_ascii_case("failed")) {
+            continue;
+        }
+        if let Some(address) = of("Original-Recipient")
+            .or_else(|| of("Final-Recipient"))
+            .and_then(|r| r.split_once(';').map(|(_, a)| a.trim().to_owned()))
+            .filter(|a| a.contains('@'))
+        {
+            out.push(address);
+        }
+    }
+    out
+}
 /// Decode one mailbox message into a provider event without performing network I/O.
 pub fn event(
     account: &str,
@@ -270,9 +298,8 @@ pub fn event(
     polled(account, mailbox, validity, uid, raw, is_sent).map(|m| m.draft)
 }
 
-/// [`event`], with the attachments' bytes of an inbox email (a message of the inbox, not of the
-/// sent folder, not a report or a withdrawal) beside the draft, in the order its payload lists
-/// them.
+/// [`event`], with the attachments' bytes of an email of the inbox or the sent folder (not a
+/// report or a withdrawal) beside the draft, in the order its payload lists them.
 pub(crate) fn polled(
     account: &str,
     mailbox: &str,
@@ -326,7 +353,7 @@ pub(crate) fn original(raw: Vec<u8>, size: u64, truncated: bool) -> MailOriginal
     out
 }
 
-/// The most bytes of an email over the size limit (`MAX_MESSAGE_BYTES`) the poller reads: its
+/// The most bytes of an email over the size limit (`MAX_INBOUND_BYTES`) the poller reads: its
 /// start, which holds its headers and, in most mail, its text before its files.
 pub(crate) const TOO_LARGE_PREFIX: usize = 256 * 1024;
 
@@ -382,7 +409,7 @@ pub(crate) fn too_large(
         return None;
     }
     polled.attachments.clear();
-    if polled.draft.kind == EventKind::Message {
+    if is_sent || polled.draft.kind == EventKind::Message {
         let text = polled.draft.payload["text"].as_str().unwrap_or_default();
         let kept: String = text.chars().take(TOO_LARGE_TEXT_CHARS).collect();
         polled.draft.payload["text"] = json!(kept.trim_end());
@@ -500,6 +527,11 @@ fn read(
             kind = EventKind::Status;
             payload = json!({"status":"failed", "message_id":original, "mailbox":mailbox,
                 "account_id":account, "from":header(mail,"From"), "to":header(mail,"To"), "date":date});
+            // Who did not get it: one of the people copied, perhaps, and not whom it was for.
+            let failed = failed_recipients(&status);
+            if !failed.is_empty() {
+                payload["recipient"] = json!(failed.join(", "));
+            }
         }
     } else if ["unsubscribe", "withdraw consent", "withdrawal"]
         .iter()
@@ -513,7 +545,7 @@ fn read(
         payload["withdrawn"] = json!(true);
         payload["channel"] = json!("email");
     }
-    let files = if !is_sent && kind == EventKind::Message {
+    let files = if is_sent || kind == EventKind::Message {
         files
     } else {
         Vec::new()
@@ -531,6 +563,19 @@ fn read(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_delivery_report_names_whom_it_failed_for() {
+        let report = "Reporting-MTA: dns; mx.example.com\r\n\r\n\
+            Original-Recipient: rfc822; ada@example.com\r\n\
+            Final-Recipient: rfc822; box@relay.example\r\nAction: failed\r\n\r\n\
+            Final-Recipient: rfc822; can@example.com\r\nAction: Failed\r\n\r\n\
+            Final-Recipient: rfc822; late@example.com\r\nAction: delayed\r\n";
+        assert_eq!(
+            super::failed_recipients(report),
+            ["ada@example.com", "can@example.com"]
+        );
+        assert!(super::failed_recipients("Action: failed").is_empty());
+    }
     #[test]
     fn a_machines_headers_and_the_notice_marker_reach_the_payload_only_when_present() {
         let draft = super::event("support@example.com", "INBOX", 7, 1,

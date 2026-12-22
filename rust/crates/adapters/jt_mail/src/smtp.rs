@@ -220,8 +220,10 @@ fn valid_unsubscribe(u: &ListUnsubscribe) -> bool {
 
 fn wire(cred: &MailCred<'_>, mail: &MailMessage) -> Result<Vec<u8>, ConnectorError> {
     let invalid = || ConnectorError::permanent("invalid mail message");
-    let headers = [&mail.to, &mail.subject, &mail.message_id];
-    if headers.iter().any(|s| s.contains(['\r', '\n']))
+    if [&mail.to, &mail.subject, &mail.message_id]
+        .into_iter()
+        .chain(&mail.cc)
+        .any(|s| s.contains(['\r', '\n']))
         || !valid_id(&mail.message_id)
         || mail.in_reply_to.as_ref().is_some_and(|v| !valid_id(v))
         || mail.references.iter().any(|v| !valid_id(v))
@@ -255,6 +257,9 @@ fn wire(cred: &MailCred<'_>, mail: &MailMessage) -> Result<Vec<u8>, ConnectorErr
         .to(mail.to.parse().map_err(|_| invalid())?)
         .subject(mail.subject.clone())
         .message_id(Some(mail.message_id.clone()));
+    for copy in &mail.cc {
+        builder = builder.cc(copy.parse().map_err(|_| invalid())?);
+    }
     if let Some(parent) = &mail.in_reply_to {
         builder = builder.in_reply_to(parent.clone());
     }
@@ -326,11 +331,17 @@ pub(crate) async fn send(
     message: MailMessage,
 ) -> Result<SendReceipt, ConnectorError> {
     let bytes = wire(cred, &message)?;
-    let recipient = message
-        .to
-        .parse::<lettre::message::Mailbox>()
-        .map_err(|_| ConnectorError::permanent("invalid mail recipient"))?
-        .email;
+    // Everyone it goes to; who gets a blind copy is named to the server only.
+    let recipients = std::iter::once(&message.to)
+        .chain(&message.cc)
+        .chain(&message.bcc)
+        .map(|address| {
+            address
+                .parse::<Mailbox>()
+                .map(|mailbox| mailbox.email)
+                .map_err(|_| ConnectorError::permanent("invalid mail recipient"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let mut post_data = false;
     let result = tokio::time::timeout(IO_TIMEOUT, async {
         let mut smtp = authenticated(connector, ws, cred).await?;
@@ -340,12 +351,15 @@ pub(crate) async fn send(
             .unwrap_or(bytes.len());
         // RFC 2047 encoded words are ASCII on the wire and do not need SMTPUTF8.
         let needs_utf8 = !cred.from_address.is_ascii()
-            || !recipient.to_string().is_ascii()
+            || recipients.iter().any(|to| !to.to_string().is_ascii())
             || !bytes[..header_end].is_ascii();
         sender_with_utf8(&mut smtp, cred, needs_utf8).await?;
-        smtp.command(Rcpt::new(recipient, vec![]))
-            .await
-            .map_err(error)?;
+        // All of them or none: a refused recipient ends the send before its content goes.
+        for recipient in recipients {
+            smtp.command(Rcpt::new(recipient, vec![]))
+                .await
+                .map_err(error)?;
+        }
         smtp.command(Data).await.map_err(error)?;
         post_data = true;
         let response = smtp.message(&bytes).await.map_err(|e| {
@@ -403,6 +417,8 @@ mod wire_bound {
         ] {
             let mail = MailMessage {
                 to: "ada@example.com".into(),
+                cc: Vec::new(),
+                bcc: Vec::new(),
                 subject: "Teklif".into(),
                 text: text.clone(),
                 message_id: "<m1@example.com>".into(),

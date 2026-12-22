@@ -263,12 +263,12 @@ pub async fn consume_event(
         Err(e) if e.details["reason"] == "erased_identity" => "erased_identity_drop",
         result => result?,
     };
-    // An email dropped because its sender was erased keeps no file (spec
-    // 2026-10-30-leads-pool-outreach-design.md §3.15): the rows lose their names in this
-    // transaction; the bytes go with the store's daily sweep of files no record keeps.
+    // An email dropped because its sender (or whom the business wrote to) was erased keeps no
+    // file (spec 2026-10-30-leads-pool-outreach-design.md §3.15): the rows lose their names in
+    // this transaction; the bytes go with the store's daily sweep of files no record keeps.
     if outcome == "erased_identity_drop"
         && event.provider == Provider::Mail
-        && event.kind == EventKind::Message
+        && matches!(event.kind, EventKind::Message | EventKind::Status)
         && let Some(capability) = event.capability_id
     {
         r.mail_files()
@@ -2330,21 +2330,32 @@ async fn mail_evidence(
     event: &InboundEvent,
     cap: &Capability,
 ) -> Result<&'static str, AppError> {
-    let Some(mid) = text(&event.payload, "message_id") else {
-        return Ok("deferred");
+    let sent = text(&event.payload, "status") == Some("sent");
+    let Some(row) = own_send(r, &event.payload).await? else {
+        // The sent folder's copy of an email Jeeta did not send: the business wrote it elsewhere.
+        return if sent {
+            sent_elsewhere(deps, ctx, r, event, cap).await
+        } else {
+            Ok("deferred")
+        };
     };
-    let Some(id) = mid
-        .strip_prefix('<')
-        .and_then(|s| s.split_once('@'))
-        .and_then(|(id, _)| uuid::Uuid::parse_str(id).ok())
-    else {
+    if row.capability_id != cap.id {
         return Ok("deferred");
-    };
-    let Some(row) = r.outbox().get(id).await? else {
-        return Ok("deferred");
-    };
-    if row.capability_id != cap.id || row.intent["mail"]["message_id"].as_str() != Some(mid) {
-        return Ok("deferred");
+    }
+    let id = row.id;
+    let mid = text(&event.payload, "message_id").unwrap_or_default();
+    // Only somebody copied on the email did not get it: the email itself went where it was sent.
+    if !sent
+        && let Some(failed) = text(&event.payload, "recipient")
+        && let failed = super::copies::people(failed)
+        && !failed.is_empty()
+        && failed
+            .iter()
+            .all(|(_, a)| row.intent["mail"]["to"].as_str() != Some(a))
+        && let copied = super::copies::of_intent(&row.intent)
+        && failed.iter().all(|(_, a)| copied.contains(a))
+    {
+        return Ok("copy_bounced");
     }
     let result = match text(&event.payload, "status") {
         Some("sent") => Ok(crate::ports::connectors::SendReceipt {
@@ -2400,6 +2411,179 @@ async fn mail_evidence(
         r.messages()
             .set_status(m.id, MsgStatus::Failed, m.external_id, m.cost_minor)
             .await?;
+    }
+    Ok("consumed")
+}
+
+/// The outbox entry whose email polled mail `payload` is about, by its exact `Message-ID`; `None`
+/// when Jeeta sent no such email.
+pub(crate) async fn own_send(
+    r: &mut dyn TenantRepos,
+    payload: &Value,
+) -> Result<Option<crate::ports::inbox::OutboxRow>, AppError> {
+    let Some(mid) = text(payload, "message_id") else {
+        return Ok(None);
+    };
+    let Some(id) = mid
+        .strip_prefix('<')
+        .and_then(|s| s.split_once('@'))
+        .and_then(|(id, _)| uuid::Uuid::parse_str(id).ok())
+    else {
+        return Ok(None);
+    };
+    Ok(r.outbox()
+        .get(id)
+        .await?
+        .filter(|row| row.intent["mail"]["message_id"].as_str() == Some(mid)))
+}
+
+/// How far a send of Jeeta's and the sent folder's copy of it may be apart when the server gave
+/// the copy another `Message-ID`.
+const OWN_COPY_WINDOW: Duration = Duration::minutes(15);
+
+/// An email the business sent from another mail program (its copy in the mailbox's sent folder):
+/// an outbound message authored `business_app` in the conversation of the person it answers, when
+/// they are among its recipients, else of its first recipient who is not one of the business's
+/// own mailboxes (one with nothing owed is started when there is none), with the files it
+/// carried. When it is newer than the conversation's last inbound message and a reply was owed,
+/// the business answered: the conversation turns `theirs` and what it answered leaves
+/// `events.pending`, as an answer from the phone does ([`app_echo`]).
+///
+/// Never filed: a machine's own message (`auto-generated`: what a system sends through the
+/// mailbox, a sign-in link among them), and a copy whose `Message-ID` the server rewrote of an
+/// email Jeeta sent (the same words to the same person, [`OWN_COPY_WINDOW`] apart at most). An
+/// automatic answer (`auto-replied`, an out-of-office) is filed as the system's and answers
+/// nobody.
+async fn sent_elsewhere(
+    deps: &Deps,
+    ctx: &Ctx,
+    r: &mut dyn TenantRepos,
+    event: &InboundEvent,
+    cap: &Capability,
+) -> Result<&'static str, AppError> {
+    if event.payload["erased_identity"] == true {
+        return Ok("erased_identity_drop");
+    }
+    let auto = text(&event.payload, "auto_submitted")
+        .map(|v| v.trim().to_ascii_lowercase())
+        .filter(|v| v.starts_with("auto-"));
+    if auto
+        .as_deref()
+        .is_some_and(|v| v.starts_with("auto-generated"))
+    {
+        return Ok("machine_mail");
+    }
+    let content = decode(event, Channel::Email, true)?;
+    if r.messages()
+        .find_by_external_id(cap.id, &content.external_id)
+        .await?
+        .is_some()
+    {
+        return Ok("duplicate");
+    }
+    let own: Vec<String> = r
+        .capabilities()
+        .list(CapabilityFilter {
+            kind: Some("mailbox"),
+            ..Default::default()
+        })
+        .await?
+        .into_iter()
+        .filter_map(|c| c.external_id)
+        .map(|a| a.trim().to_lowercase())
+        .chain([content.sender.trim().to_lowercase()])
+        .collect();
+    let to: Vec<(String, String)> = [
+        text(&event.payload, "to"),
+        text(&event.payload["raw"], "cc"),
+        text(&event.payload["raw"], "bcc"),
+    ]
+    .into_iter()
+    .flatten()
+    .flat_map(super::copies::people)
+    .filter(|(_, address)| !own.contains(address))
+    .collect();
+    let Some(first) = to.first() else {
+        return Ok("no_recipient");
+    };
+    // Whom it answers, when it still goes to them: a forward carries the same reference to
+    // somebody else.
+    let mut chosen = first;
+    if let Some(parent) = text(&event.payload, "in_reply_to")
+        && let Some(parent) = r
+            .messages()
+            .find_by_external_id(cap.id, parent.trim())
+            .await?
+        && let Some(conv) = r.conversations().get(parent.conversation_id).await?
+    {
+        let theirs = r.identities().list(conv.person_id).await?;
+        if let Some(found) = to.iter().find(|(_, address)| {
+            theirs.iter().any(|i| {
+                i.active && i.channel == IdentityChannel::Email && i.value_normalized == *address
+            })
+        }) {
+            chosen = found;
+        }
+    }
+    let (name, address) = chosen;
+    let person = app_person_by(
+        deps,
+        ctx,
+        r,
+        cap,
+        &[(IdentityChannel::Email, address)],
+        name,
+        Source::Channel(Channel::Email),
+    )
+    .await?;
+    let conv = quiet_conversation(deps, ctx, r, cap, person.id).await?;
+    let at = activity_at(event);
+    let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let body = words(&content.body);
+    let recent = r.messages().recent(conv.id, ANSWERED_SCAN).await?;
+    if !body.is_empty()
+        && recent.iter().any(|m| {
+            m.direction == Direction::Outbound
+                && m.author != Author::BusinessApp
+                && (m.at - at).abs() <= OWN_COPY_WINDOW
+                && words(&m.body) == body
+        })
+    {
+        return Ok("own_copy");
+    }
+    let inserted = r
+        .messages()
+        .insert_if_new(Message {
+            id: MessageId::from(deps.ids.uuid()),
+            workspace_id: ctx.workspace_id,
+            conversation_id: conv.id,
+            direction: Direction::Outbound,
+            author: if auto.is_some() {
+                Author::System
+            } else {
+                Author::BusinessApp
+            },
+            body: content.body,
+            external_id: Some(content.external_id),
+            status: MsgStatus::Sent,
+            cost_minor: None,
+            at,
+        })
+        .await?;
+    let Some(message_id) = inserted else {
+        return Ok("duplicate");
+    };
+    r.mail_files()
+        .link_event_to_message(cap.id, &event.external_id, message_id, person.id)
+        .await?;
+    let answered = auto.is_none()
+        && conv.state == ConvState::Ours
+        && conv.last_inbound_at.is_some_and(|inbound| at >= inbound);
+    if answered {
+        r.conversations()
+            .update_state(conv.id, ConvState::Theirs, Some(at))
+            .await?;
+        settle_answered(ctx, r, cap, conv.id, at).await?;
     }
     Ok("consumed")
 }
@@ -2991,6 +3175,20 @@ async fn settle_answered(
             continue;
         };
         if m.direction != Direction::Inbound || m.at > answered_at {
+            continue;
+        }
+        // An email's event is keyed by its place in the mailbox, found by its `Message-ID`.
+        if cap.kind_key == "mailbox" {
+            let events = r
+                .inbound_events()
+                .mail_events(cap.id, &[wamid.to_owned()])
+                .await?;
+            for e in events
+                .iter()
+                .filter(|e| e.kind == EventKind::Message && e.processed_at.is_none())
+            {
+                r.inbound_events().mark_processed(e.id, ctx.now).await?;
+            }
             continue;
         }
         let provider = if cap.kind_key == super::tiktok::KIND {

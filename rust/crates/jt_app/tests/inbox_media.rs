@@ -795,6 +795,8 @@ async fn material(
 
 fn with_image(text: &str, image: ImageInput, key: Option<&str>) -> ReplyInput {
     ReplyInput {
+        cc: vec![],
+        bcc: vec![],
         text: text.into(),
         intent: SendIntent::Reply,
         request_key: key.map(str::to_owned),

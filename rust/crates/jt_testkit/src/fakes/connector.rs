@@ -116,7 +116,8 @@ impl InboundEventRepo for MemTenant {
                 e.workspace_id == self.ws
                     && e.capability_id == Some(capability)
                     && e.provider == Provider::Mail
-                    && e.kind == EventKind::Message
+                    && (e.kind == EventKind::Message
+                        || (e.kind == EventKind::Status && e.payload["status"] == "sent"))
                     && external_ids.iter().any(|id| {
                         *id == e.external_id || e.payload["message_id"].as_str() == Some(id)
                     })

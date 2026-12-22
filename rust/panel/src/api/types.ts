@@ -1257,6 +1257,8 @@ export interface InboxMessage {
   at: Rfc3339;
   /** For a failed or uncertain outbound message, the recorded `kind: provider reason`. */
   failure_reason?: string | null;
+  /** An email's own fields (the ones the panel shows), as its headers say them. */
+  mail?: { to: string | null; cc: string | null; bcc: string | null } | null;
   /** On a public conversation: the comment the message is, or our reply answers. */
   item?: { item_id: Uuid; kind: PublicKind; answer_state: PublicAnswerKey; visibility: Visibility | null };
   /** An outbound message the automatic replies wrote, whoever approved it. */

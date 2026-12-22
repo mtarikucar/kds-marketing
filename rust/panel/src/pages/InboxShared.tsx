@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Bot, MessageCircle, Settings, Smartphone, User } from 'lucide-react';
+import { Bot, Mail, MessageCircle, Settings, Smartphone, User } from 'lucide-react';
 import { useSession } from '@/auth/useSession';
 import { listTeam } from '@/api/team';
 import type { InboxAuthor } from '@/api/types';
@@ -133,10 +133,12 @@ export function useMemberName() {
     return member?.display_name || member?.email || t('inbox.teamMember');
   };
 }
-export function InboxActorLabel({ actor }: { actor: InboxAuthor }) {
+/** Who wrote a message; `channel` tells the business's phone app from its other mail program. */
+export function InboxActorLabel({ actor, channel }: { actor: InboxAuthor; channel?: string }) {
   const { t } = useTranslation();
   const memberName = useMemberName();
   const kind = typeof actor === 'object' ? 'human' : actor;
+  const mailProgram = kind === 'business_app' && channel === 'mailbox';
   const Icon =
     kind === 'human'
       ? User
@@ -145,12 +147,14 @@ export function InboxActorLabel({ actor }: { actor: InboxAuthor }) {
         : kind === 'customer'
           ? MessageCircle
           : kind === 'business_app'
-            ? Smartphone
+            ? mailProgram
+              ? Mail
+              : Smartphone
             : Settings;
   return (
     <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      {t(`inbox.actor.${kind}`)}
+      {t(mailProgram ? 'inbox.actor.mail_program' : `inbox.actor.${kind}`)}
       {typeof actor === 'object' ? ` · ${memberName(actor.human)}` : ''}
     </span>
   );

@@ -878,6 +878,8 @@ async fn one(
             request_key: Some(format!("outreach:{}:{step}", e.id)),
             subject: Some(rendered.subject),
             in_reply_to,
+            cc: Vec::new(),
+            bcc: Vec::new(),
             references,
             item_id: None,
             visibility: None,

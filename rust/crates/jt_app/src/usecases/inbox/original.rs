@@ -10,7 +10,7 @@
 //!   and by nobody else (`super::story`).
 //! - Nothing is kept by reading. An erased person's message, and one its sender deleted, has no
 //!   original here. Each reading writes `inbox.original.opened`.
-use jt_connector::{Provider, provider_for_kind};
+use jt_connector::{EventKind, Provider, provider_for_kind};
 use jt_inbox::{Direction, Message, MessageId};
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
@@ -76,16 +76,23 @@ fn received(p: &Value) -> MailFields {
 /// The fields of an email this workspace sent, from its outbox intent.
 fn sent(row: &OutboxRow) -> Option<MailFields> {
     let mail = row.intent.get("mail").filter(|m| m.is_object())?;
+    let joined = |key: &str, by: &str| {
+        let all: Vec<&str> = mail[key]
+            .as_array()?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        field(&json!(all.join(by)))
+    };
     Some(MailFields {
         subject: field(&mail["subject"]),
         from: field(&row.intent["mail_account"]),
         from_name: field(&mail["from_name"]),
         to: field(&mail["to"]),
         in_reply_to: field(&mail["in_reply_to"]),
-        references: mail["references"].as_array().and_then(|all| {
-            let all: Vec<&str> = all.iter().filter_map(Value::as_str).collect();
-            field(&json!(all.join(" ")))
-        }),
+        references: joined("references", " "),
+        cc: joined("cc", ", "),
+        bcc: joined("bcc", ", "),
         complete: true,
         ..MailFields::default()
     })
@@ -104,7 +111,6 @@ pub(crate) async fn mail_fields(
     }
     let ids: Vec<String> = messages
         .iter()
-        .filter(|m| m.direction == Direction::Inbound)
         .filter_map(|m| m.external_id.clone())
         .collect();
     let events = if ids.is_empty() {
@@ -118,22 +124,39 @@ pub(crate) async fn mail_fields(
         .iter()
         .filter_map(|m| {
             let fields = match m.direction {
-                Direction::Inbound => {
+                Direction::Outbound
+                    if let Some(fields) = outbox
+                        .iter()
+                        .find(|row| row.message_id == m.id)
+                        .and_then(sent) =>
+                {
+                    fields
+                }
+                // Received, or sent from another mail program.
+                Direction::Inbound | Direction::Outbound => {
                     let id = m.external_id.as_deref()?;
                     // The first delivery is the one filed: the oldest of the newest-first list.
-                    let event = events.iter().rev().find(|e| {
-                        e.payload["message_id"].as_str() == Some(id) || e.external_id == id
-                    })?;
+                    let event = events.iter().rev().find(|e| is_of(e, m.direction, id))?;
                     if super::consumer::masked_by_erasure(&event.payload) {
                         return None;
                     }
                     received(&event.payload)
                 }
-                Direction::Outbound => sent(outbox.iter().find(|row| row.message_id == m.id)?)?,
             };
             Some((m.id, fields))
         })
         .collect())
+}
+
+/// Whether polled mail `event` is the one message `id`, going in `direction`, was filed from: the
+/// inbox's email, or the sent folder's copy.
+fn is_of(event: &jt_connector::InboundEvent, direction: Direction, id: &str) -> bool {
+    let kind = match direction {
+        Direction::Inbound => EventKind::Message,
+        Direction::Outbound => EventKind::Status,
+    };
+    event.kind == kind
+        && (event.payload["message_id"].as_str() == Some(id) || event.external_id == id)
 }
 
 /// `inbox.message_original`'s input, besides the message's id.
@@ -283,11 +306,13 @@ pub async fn open(
         (None, Direction::Outbound) => OriginalSource::Sent,
         (None, Direction::Inbound) => return Err(unavailable("not_kept")),
     };
-    let mail = match &event {
-        Some(event) if is_mail => Some(received(&event.payload)),
-        None => outbox.iter().find_map(sent),
-        _ => None,
-    };
+    // An email this workspace sent says its own fields: the sent folder's copy names no blind copy.
+    let mail = outbox.iter().find_map(sent).or_else(|| {
+        event
+            .as_ref()
+            .filter(|_| is_mail)
+            .map(|event| received(&event.payload))
+    });
     // The mailbox the email arrived in, to read it again once this transaction is over.
     let mailbox = match &event {
         Some(event) if is_mail => {
@@ -375,14 +400,12 @@ async fn stored_event(
     };
     let kind = conversation.kind_key.as_str();
     if kind == MAILBOX {
-        if m.direction == Direction::Outbound {
-            return Ok(None);
-        }
         return Ok(r
             .inbound_events()
-            .mail_events(conversation.capability_id, &[external])
+            .mail_events(conversation.capability_id, std::slice::from_ref(&external))
             .await?
-            .pop());
+            .into_iter()
+            .rfind(|e| is_of(e, m.direction, &external)));
     }
     // A comment's conversation is of a surface no provider serves by that kind: Meta's.
     let provider = provider_for_kind(kind).unwrap_or(Provider::Meta);
@@ -451,7 +474,7 @@ fn complete(mail: &mut MailFields, original: &MailOriginal) {
         return;
     }
     mail.cc = all("Cc");
-    mail.bcc = all("Bcc");
+    mail.bcc = all("Bcc").or(mail.bcc.take());
     mail.reply_to = all("Reply-To");
     mail.references = all("References");
     mail.complete = true;

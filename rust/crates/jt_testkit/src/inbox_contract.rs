@@ -1560,8 +1560,29 @@ pub async fn mail_subject_is_the_newest_received_mail_of_the_capability(uow: Arc
             .as_deref(),
         Some("Elsewhere")
     );
+    // The sent folder's copy of an email, and a report that one failed.
+    for (external_id, status) in [("sent", "sent"), ("bounce", "failed")] {
+        let event = InboundEvent {
+            id: InboundEventId::new_v7(),
+            workspace_id: f.ws,
+            capability_id: Some(mailbox),
+            provider: Provider::Mail,
+            kind: EventKind::Status,
+            external_id: external_id.into(),
+            payload: json!({"message_id": "<s@example.com>", "status": status}),
+            received_at: FIXED_NOW,
+            processed_at: None,
+        };
+        events.insert_if_new(event, None).await.unwrap();
+    }
+    let sent = events
+        .mail_events(mailbox, &["<s@example.com>".to_owned()])
+        .await
+        .unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].external_id, "sent");
     // The emails themselves: by Message-ID or by the event's own id, newest first, only this
-    // capability's received mail.
+    // capability's mail.
     let asked: Vec<String> = [
         "<a@example.com>",
         "<b@example.com>",

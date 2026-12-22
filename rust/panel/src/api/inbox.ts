@@ -67,10 +67,27 @@ export const approveReply = (id: string, text?: string) =>
 export const discardReply = (id: string) => request<InboxReplyOut>('POST', `${held(id)}/discard`);
 /** A file a reply carries: a file stored by `studio.file_upload`, or a library material. */
 export type ReplyFileRef = { file_id: string } | { material_id: string };
+/** Who else an email reply goes to: `cc` named to everyone on it, `bcc` to nobody. */
+export type MailCopies = { cc: string[]; bcc: string[] };
 /** Sends `text` with `files` (none: a text alone; the text may then be empty). */
-export const reply = (id: string, text: string, request_key?: string, subject?: string, files: ReplyFileRef[] = []) =>
+export const reply = (
+  id: string,
+  text: string,
+  request_key?: string,
+  subject?: string,
+  files: ReplyFileRef[] = [],
+  copies: MailCopies = { cc: [], bcc: [] },
+) =>
   request<InboxReplyOut>('POST', `${conv(id)}/reply`, {
-    body: { text, intent: 'reply', request_key, ...(subject === undefined ? {} : { subject }), ...(files.length ? { files } : {}) },
+    body: {
+      text,
+      intent: 'reply',
+      request_key,
+      ...(subject === undefined ? {} : { subject }),
+      ...(copies.cc.length ? { cc: copies.cc } : {}),
+      ...(copies.bcc.length ? { bcc: copies.bcc } : {}),
+      ...(files.length ? { files } : {}),
+    },
   });
 /** People by name/company; an empty query pages through everyone (`limit`/`offset`, oldest first). */
 export const searchPeople = (q: string, limit?: number, offset?: number) =>

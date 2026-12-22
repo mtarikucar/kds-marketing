@@ -477,6 +477,8 @@ async fn send_one(
     for (n, address) in to.iter().enumerate() {
         let mail = MailMessage {
             to: address.clone(),
+            cc: Vec::new(),
+            bcc: Vec::new(),
             subject: subject.to_owned(),
             text: text.clone(),
             message_id: format!("<{ID_PREFIX}{}.{n}@{domain}>", row.id),
