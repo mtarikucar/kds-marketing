@@ -5525,19 +5525,20 @@ async fn a_shop_is_connected_by_its_endpoint_and_takes_an_order_template() {
         "arguments": {"ref": "{{ref}}", "total": "{{amount_minor}}", "email": "{{email}}"},
         "result": {"url": "/payUrl", "amount_minor": "/amountMinor"}
     });
-    // Only a person sets it: an agent with the same permission is refused, and nothing changes.
-    let agent = w.agent(&["capabilities.manage"]).await;
-    let refused = connector::set_shop_order(&w.deps, &agent, out.id, template.clone())
+    // An agent without the permission is refused, and nothing changes; one with it sets it like a
+    // person (below).
+    let reader = w.agent(&["workspace.read"]).await;
+    let refused = connector::set_shop_order(&w.deps, &reader, out.id, template.clone())
         .await
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::Forbidden);
-    assert_eq!(refused.details["reason"], "person_only");
     assert!(w.entries("connector.shop_order_set").is_empty());
     let set = connector::set_shop_order(&w.deps, o, out.id, template.clone())
         .await
         .unwrap();
     assert_eq!(set.tool, "create_order");
     assert!(set.enabled);
+    assert_eq!(set.asks, ["email"]);
     let stored = w
         .uow
         .snapshot()
@@ -5553,8 +5554,18 @@ async fn a_shop_is_connected_by_its_endpoint_and_takes_an_order_template() {
     );
     assert_eq!(
         w.entries("connector.shop_order_set")[0].payload,
-        json!({ "tool": "create_order", "enabled": true })
+        json!({ "tool": "create_order", "enabled": true, "asks": ["email"] })
     );
+    let agent = w.agent(&["capabilities.manage"]).await;
+    let mut bare = template.clone();
+    bare["arguments"].as_object_mut().unwrap().remove("email");
+    let set = connector::set_shop_order(&w.deps, &agent, out.id, bare)
+        .await
+        .unwrap();
+    assert!(set.asks.is_empty());
+    let entry = &w.entries("connector.shop_order_set")[1];
+    assert_eq!(entry.payload["asks"], json!([]));
+    assert_eq!(entry.actor, agent.actor);
     for (bad, reason) in [
         (json!({"enabled": true}), "shape"),
         (

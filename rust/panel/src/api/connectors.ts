@@ -10,6 +10,8 @@ import type {
   PendingAssetsOut,
   ProbeOut,
   SetCredentialsInput,
+  ShopOrderOut,
+  ShopOrderTemplate,
   StartOut,
 } from './types';
 
@@ -29,6 +31,11 @@ export function setPbxPolicy(capabilityId: string, input: PbxPolicyInput): Promi
   if (input.recording_allowed !== undefined) body.recording_allowed = input.recording_allowed;
   if (input.recording_announced !== undefined) body.recording_announced = input.recording_announced;
   return request('PUT', `/api/connectors/${seg(capabilityId)}/pbx-policy`, { body });
+}
+
+/** `PUT /api/connectors/{capability_id}/shop-order`: a shop's order template, replaced whole. */
+export function setShopOrder(capabilityId: string, template: ShopOrderTemplate): Promise<ShopOrderOut> {
+  return request('PUT', `/api/connectors/${seg(capabilityId)}/shop-order`, { body: template });
 }
 
 /**

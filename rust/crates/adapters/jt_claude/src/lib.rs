@@ -41,9 +41,9 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use jt_app::ports::reply_model::{
-    CheckCategory, Document, HAND_OVER_REASONS, JudgeAnswer, JudgeRequest, ModelAnswer, ModelError,
-    ModelRequest, ModelStop, ModelTool, OrderFields, PAYMENT_METHODS, Part, ReplyModel, Speaker,
-    Usage,
+    CheckCategory, DETAILS, Document, Field, HAND_OVER_REASONS, JudgeAnswer, JudgeRequest,
+    ModelAnswer, ModelError, ModelRequest, ModelStop, ModelTool, Needs, OrderFields,
+    PAYMENT_METHODS, Part, ReplyModel, Speaker, Usage,
 };
 use jt_outbound::{Egress, EgressError, EgressScope, Method, Url, header};
 use serde::Deserialize;
@@ -236,10 +236,11 @@ pub fn tools() -> Value {
 /// The order tool, offered only after a quote with a shop to order from ([`tools_for`]): every
 /// detail the order needs (empty for one the customer did not give) and a short line. It has no
 /// amount (the server orders the quote's) and no acceptance (the server asks the customer to
-/// confirm a summary and judges the answer itself).
-pub fn create_order_tool() -> Value {
+/// confirm a summary and judges the answer itself). A detail the shop does not take (`needs`) is
+/// no field of it.
+pub fn create_order_tool(needs: &Needs) -> Value {
     let field = |description: &str| json!({ "type": "string", "description": description });
-    json!({
+    let mut tool = json!({
         "name": "create_order",
         "description": "Create the order for the quoted price once the customer accepted it and gave every detail the order needs. The first call makes the server show the customer a summary to confirm; after the customer confirms, call it again with exactly the same details. The server orders the quoted amount and sends the payment link itself.",
         "strict": true,
@@ -261,7 +262,22 @@ pub fn create_order_tool() -> Value {
                 "text": field("A short thanks or confirmation sent before the payment link, with no time words (no day, hour, \"today\" or \"soon\"): no amount, no link, none of their details; empty for none.")
             }
         }
-    })
+    });
+    let schema = &mut tool["input_schema"];
+    for unasked in DETAILS.iter().filter(|f| !needs.asks(**f)) {
+        if let Some(properties) = schema["properties"].as_object_mut() {
+            properties.remove(unasked.key());
+        }
+        if let Some(required) = schema["required"].as_array_mut() {
+            required.retain(|name| name != unasked.key());
+        }
+    }
+    if needs.asks(Field::PaymentMethod) && !needs.requires(Field::PaymentMethod) {
+        let mut methods = PAYMENT_METHODS.to_vec();
+        methods.push("");
+        schema["properties"]["payment_method"]["enum"] = json!(methods);
+    }
+    tool
 }
 
 /// The `discount` tool, for a workspace that allows a bargaining discount: it takes only a short
@@ -300,8 +316,8 @@ pub fn tools_for(request: &ModelRequest) -> Value {
         if request.offer_discount {
             list.push(discount_tool());
         }
-        if request.order.is_some() {
-            list.push(create_order_tool());
+        if let Some(order) = &request.order {
+            list.push(create_order_tool(&order.needs));
         }
     }
     all

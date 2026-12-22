@@ -1379,6 +1379,23 @@
       "memberAdded": "Member added.",
       "memberRemoved": "Member removed."
     },
+    "shopOrder": {
+      "title": "Orders",
+      "enabled": "Open an order in the shop when a quote is accepted",
+      "asks": "Asked of the customer",
+      "asksNothing": "Nothing",
+      "details": {
+        "name": "Full name",
+        "email": "Email",
+        "phone": "Phone",
+        "address": "Address",
+        "payment_method": "Payment method"
+      },
+      "remove": "Stop asking for {{name}}",
+      "template": "Order template",
+      "setUp": "Set up orders",
+      "saved": "Order settings saved."
+    },
     "pbx": {
       "title": "PBX call policy",
       "saved": "PBX policy saved.",

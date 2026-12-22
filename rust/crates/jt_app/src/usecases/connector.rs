@@ -1432,16 +1432,20 @@ pub struct ShopOrderOut {
     pub enabled: bool,
     pub tool: String,
     pub currency: String,
+    /// The customer's details the automatic replies now ask for (`name`, `email`, …), those the
+    /// template's arguments name.
+    pub asks: Vec<&'static str>,
 }
 
 /// Sets the order template of the `shop_mcp` capability `id` (see [`ShopOrderInput`]): checked
 /// whole (`VALIDATION` naming `order` and the rule it breaks), then written as
 /// `connector_public.order` under the capability's lock, the other public fields kept. The key is
 /// reserved: no declaration and no connection step writes it, so what the automatic replies send
-/// to the shop is decided here alone, and logged (`connector.shop_order_set`, payload the tool and
-/// whether it is on: never the template's text). Another kind or a retired capability is
-/// `CONFLICT`. `{"enabled": false, ...}` turns the orders off. Needs `capabilities.manage`, and a
-/// person: an agent's call (an API key or an MCP connection) is `FORBIDDEN` (`person_only`).
+/// to the shop is decided here alone, and logged (`connector.shop_order_set`, payload the tool,
+/// whether it is on and the customer's details it asks for: never the template's text). Another kind or a retired capability is
+/// `CONFLICT`. `{"enabled": false, ...}` turns the orders off. Needs `capabilities.manage`, of a
+/// person or an agent alike: what is sent goes to the connected shop alone, and the ledger names
+/// who set it.
 pub async fn set_shop_order(
     deps: &Deps,
     ctx: &Ctx,
@@ -1449,15 +1453,6 @@ pub async fn set_shop_order(
     input: ShopOrderInput,
 ) -> Result<ShopOrderOut, AppError> {
     ctx.require(Permission::CapabilitiesManage)?;
-    // Where customers' details are sent is a person's decision: an agent (an API key, an MCP
-    // connection) may not set it.
-    if !matches!(ctx.actor, jt_ledger::Actor::Human { .. }) {
-        return Err(AppError {
-            code: ErrorCode::Forbidden,
-            message: "only a person sets the shop's order template".into(),
-            details: json!({ "reason": "person_only" }),
-        });
-    }
     let template = jt_inbox::order::OrderTemplate::parse(&input).map_err(|e| {
         AppError::validation(
             format!("invalid order template: {e}"),
@@ -1485,6 +1480,7 @@ pub async fn set_shop_order(
         enabled: template.enabled,
         tool: template.tool.clone(),
         currency: template.currency.clone(),
+        asks: template.needs().asked().iter().map(|f| f.key()).collect(),
     };
     repos.capabilities().update(capability).await?;
     let in_force = version_in_force(repos.as_mut()).await?;
@@ -1495,7 +1491,7 @@ pub async fn set_shop_order(
         "capability",
         id,
         in_force,
-        json!({ "tool": out.tool, "enabled": out.enabled }),
+        json!({ "tool": out.tool, "enabled": out.enabled, "asks": out.asks }),
     )
     .await?;
     repos.commit().await?;

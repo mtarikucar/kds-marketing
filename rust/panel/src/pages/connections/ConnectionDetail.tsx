@@ -23,6 +23,7 @@ import { can } from '@/lib/roles';
 import { LinkBudgetDialog, PolicyDialog, UnreachableDialog, VerifyDialog } from '@/pages/capabilities/dialogs';
 import { PbxPolicyPanel } from '@/pages/capabilities/PbxPolicyPanel';
 import { PhoneCard } from '@/pages/capabilities/PhoneCard';
+import { ShopOrderPanel } from '@/pages/capabilities/ShopOrderPanel';
 import { BUDGET_ITEMS_KEY, CAPABILITIES_KEY, CONNECTOR_HEALTH_KEY, GROUPS_KEY, PHONE_REFRESH_MS, invalidateCapabilities } from '@/pages/capabilities/queries';
 
 /** The kinds verified only by their bridge's registrations (`jt_capability`'s heartbeat kinds). */
@@ -186,6 +187,9 @@ export function ConnectionDetail({ capabilityId, onRetired, extra }: {
         }} />
       </Section>}
       {mutable && c.kind_key === 'netgsm_pbx' && c.has_sealed_config && <PbxPolicyPanel capability={c} />}
+      {mutable && c.kind_key === 'shop_mcp' && c.has_sealed_config && <Section title={t('capabilities.shopOrder.title')}>
+        <ShopOrderPanel key={`${c.id}-${JSON.stringify(c.connector_public.order ?? null)}`} capability={c} />
+      </Section>}
       {c.kind_key === 'voice_bridge' && !retired && <VoiceBridgePanel capability={c} />}
       {c.kind_key === 'phone' && !retired && <PhoneCard item={out} canWork={can(session.data, 'devices.work')} live readAt={query.dataUpdatedAt} />}
       {can(session.data, 'calls.work') && c.kind_key === 'netgsm_pbx' && c.status === 'verified' && <div><Button asChild size="sm" variant="outline"><Link to="/calls">{t('calls.place.open')}</Link></Button></div>}

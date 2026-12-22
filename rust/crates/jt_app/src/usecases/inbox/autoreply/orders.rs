@@ -13,7 +13,8 @@
 //!   (`order_unavailable`, `order_needs_approval`); an order the journey holds (created: its link
 //!   is sent again, no call; calling, failed or unknown: `order_exists`); the quote (`no_auto_quote`,
 //!   `quote_ambiguous`, `quote_expired`, `order_currency`), whose amount is always the one ordered;
-//!   the details, every one the customer's own words (missing, malformed or unclear ones are asked
+//!   the details the shop's template names and no other (`jt_inbox::order::Needs`), every one the
+//!   customer's own words (missing, malformed or unclear ones are asked
 //!   for once with a fixed message, `order_incomplete`, then `order_details`); the shop's day
 //!   ([`ORDERS_DAILY`] unless its daily cap says otherwise, `order_limit`).
 //! - **Confirmed** by the customer, judged by the server: the first call sends a fixed summary of
@@ -23,6 +24,8 @@
 //!   customer message after that send is an explicit yes (`jt_inbox::order::explicit_yes`, a closed
 //!   list of whole messages), no person on the team wrote after the summary
 //!   (`order_person_wrote`), and the model calls again with the same details (the same hash).
+//!   For a shop that takes none of the customer's details, such a yes to the quote itself is
+//!   enough ([`accepted_quote`]): the link follows with no summary.
 //!   Anything else shows the summary again, at most [`MAX_SUMMARIES`] in all, then
 //!   `order_details`.
 //! - **Called** in three steps: the order row (`calling`) commits with the run; the shop is asked
@@ -42,7 +45,7 @@
 
 use hmac::{Hmac, KeyInit, Mac};
 use jt_capability::StoredStatus;
-use jt_inbox::order::{self, OrderTemplate, ResultError, Values};
+use jt_inbox::order::{self, DETAILS, Field, Needs, OrderTemplate, ResultError, Values};
 use serde_json::Value;
 use sha2::Sha256;
 use url::Url;
@@ -97,51 +100,107 @@ option, a detail, whose name goes on the order) is yours: carry on.
 - If the order exists and the customer asks for the link again, call `create_order` again with \
 the same details.";
 
-/// How [`ORDER_FIXED`] asks for the phone on WhatsApp: the conversation's own number stands in
-/// for one the customer does not give (`own_phone`).
-const WHATSAPP_PHONE: &str = "phone (only if different from this WhatsApp number)";
-/// How the order asks for the phone on Instagram, where the conversation has no number: one the
-/// customer writes is required.
-const INSTAGRAM_PHONE: &str = "phone number (Instagram shows none)";
-/// How the order asks for the phone on WhatsApp when the customer has no number of their own
-/// there (known by their user id): one the customer writes is required, as on Instagram.
-const WHATSAPP_NO_PHONE: &str = "phone number (WhatsApp shows none for this customer)";
+/// What [`ORDER_FIXED`] says of the details, replaced by the shop's own list ([`order_fixed`]).
+const ALL_DETAILS: &str = "full name, email, phone (only if different from this WhatsApp number), \
+street address, neighbourhood if they know it, district, province, postcode if they know it, and \
+card or bank transfer.";
 
-/// [`ORDER_FIXED`] on Instagram ([`order_fixed`]).
-static ORDER_FIXED_INSTAGRAM: std::sync::LazyLock<String> =
-    std::sync::LazyLock::new(|| ORDER_FIXED.replace(WHATSAPP_PHONE, INSTAGRAM_PHONE));
+/// The part of [`ORDER_FIXED`] on collecting details, replaced whole when the shop takes none.
+const COLLECTING: (&str, &str) = (
+    "- After you sent a quote and the customer clearly accepts that price, collect",
+    "- Never write the summary",
+);
 
-/// How the order asks for the phone on TikTok, where the conversation has no number: one the
-/// customer writes is required.
-const TIKTOK_PHONE: &str = "phone number (TikTok shows none)";
+/// How the order is taken when the shop takes none of the customer's details.
+const NO_DETAILS: &str =
+    "- This order needs no details from the customer: never ask for a name, an \
+email, a phone, an address or a payment method. The shop's own page asks for whatever it needs.
+- After you sent a quote and the customer clearly accepts that price, call `create_order` at once. \
+The server then sends the payment link, or first asks the customer to confirm the item and the \
+amount. When the customer confirms them, call `create_order` again with exactly the same `item`.
+";
 
-/// [`ORDER_FIXED`] on TikTok ([`order_fixed`]).
-static ORDER_FIXED_TIKTOK: std::sync::LazyLock<String> =
-    std::sync::LazyLock::new(|| ORDER_FIXED.replace(WHATSAPP_PHONE, TIKTOK_PHONE));
+/// How the order asks for the phone on conversation channel `channel`: on WhatsApp the
+/// conversation's own number (`own_phone`) stands in for one the customer does not give; on
+/// Instagram, TikTok and Telegram, and for a WhatsApp customer known by their user id, there is
+/// none and one the customer writes is required.
+fn phone_words(channel: Channel, own_phone: bool) -> &'static str {
+    match channel {
+        Channel::InstagramDm => "phone number (Instagram shows none)",
+        Channel::TiktokDm => "phone number (TikTok shows none)",
+        Channel::Telegram => "phone number (Telegram shows none)",
+        _ if !own_phone => "phone number (WhatsApp shows none for this customer)",
+        _ => "phone (only if different from this WhatsApp number)",
+    }
+}
 
-/// How the order asks for the phone on Telegram, where the conversation shows no number: one the
-/// customer writes is required.
-const TELEGRAM_PHONE: &str = "phone number (Telegram shows none)";
+/// `field` as the instructions name it, the phone aside ([`phone_words`]).
+fn detail_words(field: Field) -> &'static str {
+    match field {
+        Field::Name => "full name",
+        Field::Email => "email",
+        Field::Phone => "phone",
+        Field::Street => "street address",
+        Field::Neighbourhood => "neighbourhood",
+        Field::District => "district",
+        Field::Province => "province",
+        Field::Postcode => "postcode",
+        Field::PaymentMethod => "card or bank transfer",
+        Field::Item => "item",
+    }
+}
 
-/// [`ORDER_FIXED`] on Telegram ([`order_fixed`]).
-static ORDER_FIXED_TELEGRAM: std::sync::LazyLock<String> =
-    std::sync::LazyLock::new(|| ORDER_FIXED.replace(WHATSAPP_PHONE, TELEGRAM_PHONE));
-
-/// [`ORDER_FIXED`] on WhatsApp for a customer without a number of their own ([`order_fixed`]).
-static ORDER_FIXED_WHATSAPP_NO_PHONE: std::sync::LazyLock<String> =
-    std::sync::LazyLock::new(|| ORDER_FIXED.replace(WHATSAPP_PHONE, WHATSAPP_NO_PHONE));
+/// `words` as a list in a sentence, the last joined by `last`.
+fn listed(words: &[String], last: &str) -> String {
+    match words {
+        [] => String::new(),
+        [one] => one.clone(),
+        [a, b] => format!("{a} {last} {b}"),
+        [rest @ .., end] => format!("{}, {last} {end}", rest.join(", ")),
+    }
+}
 
 /// What follows the fixed instructions when the order is offered on conversation channel
 /// `channel`, the conversation having its own phone number (`own_phone`) or not: [`ORDER_FIXED`],
-/// asking for the phone number itself on Instagram, TikTok, Telegram and wherever there is none.
-pub fn order_fixed(channel: Channel, own_phone: bool) -> &'static str {
-    match channel {
-        Channel::InstagramDm => ORDER_FIXED_INSTAGRAM.as_str(),
-        Channel::TiktokDm => ORDER_FIXED_TIKTOK.as_str(),
-        Channel::Telegram => ORDER_FIXED_TELEGRAM.as_str(),
-        _ if !own_phone => ORDER_FIXED_WHATSAPP_NO_PHONE.as_str(),
-        _ => ORDER_FIXED,
+/// asking for exactly the details the shop takes (`needs`).
+pub fn order_fixed(channel: Channel, own_phone: bool, needs: &Needs) -> String {
+    if needs.is_empty() {
+        let (from, to) = COLLECTING;
+        return match (ORDER_FIXED.find(from), ORDER_FIXED.find(to)) {
+            (Some(from), Some(to)) => {
+                format!("{}{NO_DETAILS}{}", &ORDER_FIXED[..from], &ORDER_FIXED[to..])
+            }
+            _ => ORDER_FIXED.to_owned(),
+        };
     }
+    let asked: Vec<String> = needs
+        .asked()
+        .into_iter()
+        .map(|field| {
+            let words = match field {
+                Field::Phone => phone_words(channel, own_phone),
+                _ => detail_words(field),
+            };
+            match field {
+                _ if needs.requires(field) => words.to_owned(),
+                Field::Neighbourhood | Field::Postcode => format!("{words} if they know it"),
+                _ => format!("{words} if they want to give it"),
+            }
+        })
+        .collect();
+    let mut details = format!("{}.", listed(&asked, "and"));
+    let unasked: Vec<String> = DETAILS
+        .iter()
+        .filter(|f| !needs.asks(**f))
+        .map(|f| detail_words(*f).to_owned())
+        .collect();
+    if !unasked.is_empty() {
+        details.push_str(&format!(
+            " The order does not need anything else: never ask for the {}.",
+            listed(&unasked, "or")
+        ));
+    }
+    ORDER_FIXED.replace(ALL_DETAILS, &details)
 }
 
 /// The fixed message the payment link goes in; the link follows it.
@@ -242,6 +301,7 @@ pub(super) async fn offer(
     else {
         return Ok(None);
     };
+    let needs = shop.template.needs();
     let existing = r.auto_reply().order_by_journey(journey.id).await?;
     if let Some(o) = existing.as_ref().filter(|o| o.state == OrderState::Created) {
         return Ok(Some(OrderOffer {
@@ -249,6 +309,7 @@ pub(super) async fn offer(
             currency: o.currency.clone(),
             valid_until: now,
             done: Some(o.reference.clone().unwrap_or_default()),
+            needs,
         }));
     }
     let Ok(quote) = order_quote(r, journey.id, &shop.template.currency, now).await? else {
@@ -259,6 +320,7 @@ pub(super) async fn offer(
         currency: quote.quote.currency,
         valid_until: quote.quote.valid_until,
         done: None,
+        needs,
     }))
 }
 
@@ -624,6 +686,59 @@ async fn answer_to(
     )
 }
 
+/// The outbox row `quote` went out in, when the customer's every message since is an explicit yes
+/// (at least one) and no person on the team wrote after it ([`answer_to`]).
+async fn accepted_quote(
+    r: &mut dyn TenantRepos,
+    messages: &[Message],
+    quote: &QuoteRow,
+    kind_key: &str,
+) -> Result<Option<Uuid>, AppError> {
+    let shown = r
+        .auto_reply()
+        .run_by_quote(quote.id)
+        .await?
+        .and_then(|run| run.outbox_id);
+    let answer = answer_to(r, messages, shown, kind_key).await?;
+    Ok(shown.filter(|_| answer == Answer::Confirmed))
+}
+
+/// A new order of `quote` in conversation `c`, to be confirmed: `shown` is the outbox row the
+/// customer confirms, `hash` what the shop would receive.
+#[allow(clippy::too_many_arguments)]
+fn new_order(
+    deps: &Deps,
+    ctx: &Ctx,
+    shop: &Shop,
+    quote: &QuoteRow,
+    c: &Conversation,
+    run_id: Uuid,
+    hash: String,
+    shown: Uuid,
+) -> OrderRow {
+    OrderRow {
+        id: deps.ids.uuid(),
+        journey_id: quote.quote.journey_id,
+        conversation_id: c.id,
+        quote_id: quote.id,
+        shop_capability_id: shop.capability.id,
+        run_id,
+        state: OrderState::Confirming,
+        reason: None,
+        amount_minor: quote.quote.amount_minor,
+        currency: quote.quote.currency.clone(),
+        reference: None,
+        pay_url: None,
+        created_at: ctx.now,
+        finished_at: None,
+        confirm_hash: Some(hash),
+        summary_outbox_id: Some(shown),
+        summaries: 0,
+        called_at: None,
+        generation: None,
+    }
+}
+
 /// `create_order` (see the module docs), in step 3's transaction.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn decide(
@@ -712,7 +827,8 @@ pub(super) async fn decide(
         .map(|m| super::super::consumer::written_text(&m.body))
         .collect();
     let phone = own_phone(r, c).await?;
-    let checked = match order::check(&fields, &customer, phone.as_deref(), year) {
+    let needs = shop.template.needs();
+    let checked = match order::check(&fields, &needs, &customer, phone.as_deref(), year) {
         Ok(checked) => checked,
         Err(missing) => {
             // Asked for once; a second time a person takes it.
@@ -746,7 +862,14 @@ pub(super) async fn decide(
         // A person on the team is in the conversation: nothing is ordered, it is theirs.
         return server_refused(deps, ctx, r, s, c, run_id, "order_person_wrote").await;
     }
-    if !(same && answer == Answer::Confirmed) {
+    // A shop that takes none of the customer's details has nothing to check with them: an explicit
+    // yes to the quote itself, judged by the same rules as one to the summary, orders it.
+    let at_once = if needs.is_empty() && existing.is_none() {
+        accepted_quote(r, &messages, &quote, &c.kind_key).await?
+    } else {
+        None
+    };
+    if at_once.is_none() && !(same && answer == Answer::Confirmed) {
         // The summary (again, or anew): nothing is ordered until the customer confirms it.
         if existing
             .as_ref()
@@ -784,25 +907,8 @@ pub(super) async fn decide(
             }
             None => {
                 let row = OrderRow {
-                    id: deps.ids.uuid(),
-                    journey_id: journey.id,
-                    conversation_id: c.id,
-                    quote_id: quote.id,
-                    shop_capability_id: shop.capability.id,
-                    run_id,
-                    state: OrderState::Confirming,
-                    reason: None,
-                    amount_minor: quote.quote.amount_minor,
-                    currency: quote.quote.currency.clone(),
-                    reference: None,
-                    pay_url: None,
-                    created_at: ctx.now,
-                    finished_at: None,
-                    confirm_hash: Some(hash),
-                    summary_outbox_id: Some(outbox),
                     summaries: 1,
-                    called_at: None,
-                    generation: None,
+                    ..new_order(deps, ctx, &shop, &quote, c, run_id, hash, outbox)
                 };
                 if !r.auto_reply().order_insert(&row).await? {
                     return Err(AppError::conflict("an order of this journey exists"));
@@ -814,8 +920,13 @@ pub(super) async fn decide(
     drop(arguments);
     // Confirmed: the shop's day first (only orders the shop was asked for count), then the shop
     // is asked once the run commits.
-    let Some(mut row) = existing else {
-        return Err(AppError::internal("a confirmation without its order"));
+    let (mut row, new) = match (existing, at_once) {
+        (Some(row), _) => (row, false),
+        (None, Some(shown)) => (
+            new_order(deps, ctx, &shop, &quote, c, run_id, hash, shown),
+            true,
+        ),
+        (None, None) => return Err(AppError::internal("a confirmation without its order")),
     };
     let (day_start, _) = crate::usecases::calls::local_day(&shop.capability, ctx.now);
     let cap = shop.capability.policy.daily_ops_cap.unwrap_or(ORDERS_DAILY);
@@ -838,7 +949,11 @@ pub(super) async fn decide(
     row.called_at = Some(ctx.now);
     row.generation = Some(s.generation);
     row.shop_capability_id = shop.capability.id;
-    r.auto_reply().order_save(&row).await?;
+    if !new {
+        r.auto_reply().order_save(&row).await?;
+    } else if !r.auto_reply().order_insert(&row).await? {
+        return Err(AppError::conflict("an order of this journey exists"));
+    }
     Ok(Decided {
         outcome: RunOutcome::Ordered,
         reason: Some("pending".into()),
