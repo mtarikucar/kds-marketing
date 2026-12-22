@@ -110,6 +110,10 @@ fast_swap() {
   [ "$want" = "$got" ] || { rm -rf "$stage"; die "binary checksum mismatch in package" 65; }
   [ "$(tr -d '[:space:]' < "$cand/REVISION")" = "$sha" ] || { rm -rf "$stage"; die "package REVISION is not $sha" 65; }
 
+  # The checksum says nothing of whether it runs here: a program linked against a newer glibc than
+  # this host's never starts. Find out before the live one is stopped.
+  "$cand/jeeta" --help >/dev/null || { rm -rf "$stage"; die "the program does not start on this host; $before stays live" 65; }
+
   log "fast swap: installing as release directory"
   new_dir="$releases/$sha"
   [ ! -e "$new_dir" ] || new_dir="$releases/$sha.ci-$(date -u +%Y%m%d%H%M%S)"
