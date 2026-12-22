@@ -245,6 +245,8 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
             "jeeta_social_own_posts",
             "jeeta_social_own_post",
             "jeeta_social_audience",
+            // Who filled in an ad's form: the lead's record names the person, not how to reach them.
+            "jeeta_inbox_people_get",
         ],
     ),
     (

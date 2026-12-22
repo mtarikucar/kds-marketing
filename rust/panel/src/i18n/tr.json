@@ -1,5 +1,6 @@
 {
   "adCampaigns": {
+    "formLeads": "Form dolduranlar",
     "queue": "Reklam kampanyaları",
     "legacy": "Dışarıda kurulmuş reklam setleri",
     "open": "Reklam kampanyası aç",
@@ -119,7 +120,6 @@
       "currency_mismatch": "Reklam hesabının para birimi ({{account}}) genel reklam bütçesininkinden ({{budget}}) farklı.",
       "below_the_accounts_minimum": "Bütçe, reklam hesabının bu süre için kabul ettiği en düşük tutarın altında. En az: {{amount}}.",
       "eu_targeting_needs_payer": "Avrupa Birliği ülkelerine reklam bu sürümde desteklenmiyor.",
-      "lead_form_needs_the_inbox": "Reklam formu için Gelen kutusu modülü kurulu olmalı.",
       "special_category_not_supported": "Özel reklam kategorileri bu sürümde desteklenmiyor.",
       "duration_not_supported": "Reklam hesabının platformu bu sürede reklam kampanyası çalıştırmıyor: en az {{hours}} saat, en çok {{days}} gün. Bitiş tarihini değiştirin ya da başka bir reklam hesabı seçin.",
       "other": "Ajanın düzelteceği alan: {{field}}"

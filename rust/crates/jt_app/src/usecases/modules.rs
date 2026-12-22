@@ -340,7 +340,7 @@ pub fn catalog() -> Vec<Blueprint> {
             vec![
                 "Hedefi ve bütçeyi al: açık kampanyayı jeeta_ads_campaign_claim ile al; girdileri (en çok etkileşim alan paylaşımlar, sonuçlar) oradan oku.",
                 "Kampanyayı planla: biçimi, kitleyi ve yerleşimi seç, jeeta_ads_plan_submit ile gönder; harcama kişinin onayladığı tutarı aşamaz.",
-                "Kur ve izle: kampanyanın durumunu jeeta_ads_campaign_get ile izle, tutulan reklamı düzelt.",
+                "Kur ve izle: kampanyanın durumunu jeeta_ads_campaign_get ile izle, tutulan reklamı düzelt; form dolduranları jeeta_flow_records ile gör, telefon ve e-postalarını jeeta_inbox_people_get ile oku.",
                 "İyileştir: kötü giden reklamı jeeta_ads_campaign_pause ile durdur, yeni kampanyayı jeeta_ads_campaign_propose ile öner; para harcayan her adım kişinin onayını bekler.",
             ],
         ),

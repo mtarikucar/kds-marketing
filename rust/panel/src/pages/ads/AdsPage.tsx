@@ -1,6 +1,7 @@
 import { useSearchParams } from 'react-router-dom';
 import { CampaignQueue } from './CampaignQueue';
 import { CampaignPage } from './CampaignPage';
+import { FormLeads } from './FormLeads';
 import { Button } from '@/components/ui';
 import { ModuleStatusLine } from '@/components/ModuleStatusLine';
 import { useQuery } from '@tanstack/react-query';
@@ -35,7 +36,7 @@ export function AdsPage() {
         <Button variant={legacy ? 'ghost' : 'secondary'} aria-pressed={!legacy} onClick={() => setParams({})}>{t('adCampaigns.queue')}</Button>
         <Button variant={legacy ? 'secondary' : 'ghost'} aria-pressed={legacy} className="h-auto min-h-9 whitespace-normal py-2 text-start" onClick={() => setParams({ tab: 'external' })}>{t('adCampaigns.legacy')}</Button>
       </nav>
-      {!legacy ? <CampaignQueue manage={manage} /> : <>
+      {!legacy ? <><CampaignQueue manage={manage} /><FormLeads /></> : <>
       <StudioReadStatus query={overview} />
       {data && <>
         {data.lane_support.paid.visible ? <>
