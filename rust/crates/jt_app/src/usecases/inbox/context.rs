@@ -66,6 +66,9 @@ pub struct RecentMessage {
     #[serde(flatten)]
     pub message: Message,
     pub attachments: Vec<super::attachments::AttachmentView>,
+    /// As `inbox.messages.list` lists them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mail: Option<super::original::MailFields>,
 }
 
 impl std::ops::Deref for RecentMessage {
@@ -488,6 +491,13 @@ pub async fn context(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Conte
         .collect();
     let files = r.mail_files().for_messages(&ids).await?;
     let media = r.message_media().for_messages(&ids).await?;
+    let outbox = r.outbox().for_messages(&ids).await?;
+    let mut mail = std::collections::HashMap::new();
+    for (conversation, messages) in &latest {
+        mail.extend(
+            super::original::mail_fields(r.as_mut(), conversation, messages, &outbox).await?,
+        );
+    }
     let recent_conversations = latest
         .into_iter()
         .map(|(conversation, messages)| RecentConversation {
@@ -496,6 +506,7 @@ pub async fn context(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Conte
                 .into_iter()
                 .map(|message| RecentMessage {
                     attachments: super::media::views(message.id, &files, &media),
+                    mail: mail.remove(&message.id),
                     message,
                 })
                 .collect(),

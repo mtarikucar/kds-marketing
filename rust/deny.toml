@@ -55,6 +55,10 @@ skip = [
   # Procedural macros: sqlx-macros, tracing-attributes and zerocopy-derive are on syn 2, the
   # rest on syn 3. Build time only.
   { crate = "syn@2.0.119", reason = "proc macros of sqlx, tracing and zerocopy; the rest use syn 3" },
+  # The document reader's PDF stack (hayro 0.10) is a release ahead of what others pin.
+  { crate = "phf@0.12.1", reason = "chrono-tz 0.10; hayro uses phf 0.13" },
+  { crate = "phf_shared@0.12.1", reason = "the hashing of phf 0.12 (chrono-tz 0.10)" },
+  { crate = "pxfm@0.1.30", reason = "moxcms 0.8 (hayro's colour profiles); pic-scale uses pxfm 0.2" },
   # Platform crates for targets we do not ship (Redox, Windows), pinned by their dependents.
   { crate = "redox_syscall@0.5.18", reason = "parking_lot_core on Redox; libredox uses 0.9" },
 ]

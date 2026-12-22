@@ -235,6 +235,33 @@ pub async fn message_media(
         .await?,
     )
 }
+/// The original behind a message (`inbox.message_original`); an email asked for as a file comes
+/// as a download of its bytes.
+pub async fn message_original(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<jt_app::usecases::inbox::MessageId>,
+    ApiQuery(input): ApiQuery<jt_app::usecases::inbox::original::OriginalInput>,
+) -> Result<axum::response::Response, ApiError> {
+    use axum::http::header;
+    use axum::response::IntoResponse;
+    let mut found = jt_app::usecases::inbox::original::open(&state.deps, &ctx, id, input).await?;
+    if let Some(bytes) = found.bytes.take() {
+        return Ok((
+            [
+                (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
+                (header::CACHE_CONTROL, "no-store, private".to_owned()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{id}.eml\""),
+                ),
+            ],
+            bytes,
+        )
+            .into_response());
+    }
+    Ok(to_json(&found)?.into_response())
+}
 /// The story a message is about (`inbox.message_story`), read now for the person asking: its
 /// bytes inline, of the type they are (an image or a video), from the panel's own origin, never
 /// cached; the address it was read from is never in the answer. A story no longer there to see

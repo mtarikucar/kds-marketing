@@ -594,6 +594,17 @@ impl InboundEventRepo for FailingTenant {
             .await
     }
 
+    async fn mail_events(
+        &mut self,
+        capability: CapabilityId,
+        external_ids: &[String],
+    ) -> Result<Vec<InboundEvent>, AppError> {
+        self.0
+            .inbound_events()
+            .mail_events(capability, external_ids)
+            .await
+    }
+
     async fn whatsapp_number(
         &mut self,
         capability: CapabilityId,

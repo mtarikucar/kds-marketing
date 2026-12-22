@@ -2345,6 +2345,7 @@ birleştirme işlemleri `inbox.manage` gerektirir.
 | `conversations.get` | `GET /api/inbox/conversations/{conversation_id}` | `jeeta_inbox_conversations_get` | READ / `inbox.work` |
 | `messages.list` | `GET /api/inbox/conversations/{conversation_id}/messages` | `jeeta_inbox_messages_list` | READ / `inbox.work` |
 | `message_media` | `GET /api/inbox/messages/{message_id}/media` | `jeeta_inbox_message_media` | READ / `inbox.work` |
+| `message_original` | `GET /api/inbox/messages/{message_id}/original` | `jeeta_inbox_message_original` | READ / `inbox.work` |
 | `take_over` | `POST /api/inbox/conversations/{conversation_id}/take-over` | `jeeta_inbox_take_over` | WRITE / `inbox.work` |
 | `hand_to_agent` | `POST /api/inbox/conversations/{conversation_id}/hand-to-agent` | `jeeta_inbox_hand_to_agent` | WRITE / `inbox.work` |
 | `snooze` | `POST /api/inbox/conversations/{conversation_id}/snooze` | `jeeta_inbox_snooze` | WRITE / `inbox.work` |

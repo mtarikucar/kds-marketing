@@ -2178,3 +2178,43 @@ async fn poll_returns_attachment_bytes_for_inbox_mail_only() {
     assert!(polled.iter().all(|m| m.attachments.is_empty()));
     task.await.unwrap();
 }
+
+/// A polled email is read again from its mailbox by its event's id: the whole message, opened
+/// up. One of another UIDVALIDITY is no longer there.
+#[tokio::test]
+async fn a_polled_email_is_read_again_whole() {
+    let body = b"From: Person <person@example.com>\r\nCc: other@example.com\r\nX-Mailer: M\r\nMessage-ID: <again@example.com>\r\nContent-Type: text/html\r\n\r\n<p>Merhaba</p>\r\n";
+    let (port, task) = imap(false, 42, body.to_vec(), 3).await;
+    let cred = credential(465, port, MailTls::Implicit);
+    let public = json!({"external_id":"account"});
+    let (polled, _) = MailboxPoller::poll(
+        &connector(),
+        workspace(),
+        &cred,
+        &public,
+        &MailboxCursor::reading_history(),
+    )
+    .await
+    .unwrap();
+    let id = polled[0].draft.external_id.clone();
+    let found = MailboxPoller::original(&connector(), workspace(), &cred, &public, &id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.raw, body);
+    assert!(!found.truncated);
+    assert_eq!(found.html.trim(), "<p>Merhaba</p>");
+    assert_eq!(
+        found.headers[1],
+        ("Cc".to_owned(), "other@example.com".to_owned())
+    );
+    let moved = id.replace(":42:", ":41:");
+    assert_ne!(moved, id);
+    assert!(
+        MailboxPoller::original(&connector(), workspace(), &cred, &public, &moved)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    task.await.unwrap();
+}

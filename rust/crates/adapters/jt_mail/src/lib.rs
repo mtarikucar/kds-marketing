@@ -13,8 +13,8 @@ mod socket;
 
 use async_trait::async_trait;
 use jt_app::ports::connectors::{
-    Asset, Connector, MailMessage, MailSender, MailboxCursor, MailboxPoller, OAuthApp, OAuthFlow,
-    OAuthProvider, PlatformAppConfig, PolledMail, SendReceipt,
+    Asset, Connector, MailMessage, MailOriginal, MailSender, MailboxCursor, MailboxPoller,
+    OAuthApp, OAuthFlow, OAuthProvider, PlatformAppConfig, PolledMail, SendReceipt,
 };
 use jt_connector::{ConnectorError, Credential, MailOAuth, MailTls, ProbeResult, Provider};
 use jt_outbound::Egress;
@@ -253,6 +253,17 @@ impl MailboxPoller for MailConnector {
     ) -> Result<(Vec<PolledMail>, MailboxCursor), ConnectorError> {
         let cred = MailCred::of(cred)?;
         imap::poll(self, ws, &cred, public, cursor).await
+    }
+
+    async fn original(
+        &self,
+        ws: WorkspaceId,
+        cred: &Credential,
+        public: &Value,
+        external_id: &str,
+    ) -> Result<Option<MailOriginal>, ConnectorError> {
+        let cred = MailCred::of(cred)?;
+        imap::original(self, ws, &cred, public, external_id).await
     }
 }
 

@@ -111,6 +111,8 @@ pub struct Deps {
     pub job_lock: Arc<dyn JobLock>,
     /// Draws the slides and story frames `studio.post_render` composes (`jt_render`).
     pub compositor: Arc<dyn crate::ports::compose::Compositor>,
+    /// Reads the documents people send (`inbox.message_media`; `jt_documents`).
+    pub documents: Arc<dyn crate::ports::documents::DocumentReader>,
 }
 
 impl Deps {

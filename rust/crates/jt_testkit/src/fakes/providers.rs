@@ -30,13 +30,13 @@ use jt_app::ports::connectors::{
     AccountMetrics, AdAccountContext, AdBudgetWriter, AdInsights, AdSet, AdSetInsights, AdStatus,
     AppSync, Asset, Connector, ConnectorRegistry, ConsentRow, ConsentSync, DeliveryReports,
     DeliveryStatus, GoogleApp, InboundEventDraft, InsightsReader, InstagramApp, IysAnswer,
-    LeadGenFetcher, LeadGenRecord, LinkedinApp, MailMessage, MailSender, MailboxCursor,
-    MailboxPoller, Media, MessagingSender, MetaApp, ModerationAction, OAuthApp, OAuthFlow,
-    OAuthProvider, OwnPostsPage, OwnPostsQuery, PlatformAppConfig, PlatformScheduled, PolledMail,
-    PostMetrics, PrivateReceipt, PublicPoller, PublicSurface, PublicTarget, PublishReceipt,
-    PublishRequest, PublishResolution, Publisher, RecentPost, Scheduled, SendReceipt,
-    SmsConsentFilter, SmsSender, SubjectFacts, Telephony, TiktokAdsApp, TiktokApp, TiktokCreator,
-    TiktokDmApp, Url, XApp,
+    LeadGenFetcher, LeadGenRecord, LinkedinApp, MailMessage, MailOriginal, MailSender,
+    MailboxCursor, MailboxPoller, Media, MessagingSender, MetaApp, ModerationAction, OAuthApp,
+    OAuthFlow, OAuthProvider, OwnPostsPage, OwnPostsQuery, PlatformAppConfig, PlatformScheduled,
+    PolledMail, PostMetrics, PrivateReceipt, PublicPoller, PublicSurface, PublicTarget,
+    PublishReceipt, PublishRequest, PublishResolution, Publisher, RecentPost, Scheduled,
+    SendReceipt, SmsConsentFilter, SmsSender, SubjectFacts, Telephony, TiktokAdsApp, TiktokApp,
+    TiktokCreator, TiktokDmApp, Url, XApp,
 };
 use jt_app::ports::connectors::{
     AdBreakdown, AdBreakdownRow, AppliedPlacements, AudienceSpec, PlacementControls, SavedAudience,
@@ -556,6 +556,8 @@ pub struct ScriptedConnector {
     sms: Script<Result<SendReceipt, ConnectorError>>,
     mail: Script<Result<SendReceipt, ConnectorError>>,
     mailbox_poll: Script<Result<(Vec<PolledMail>, MailboxCursor), ConnectorError>>,
+    mail_original: Script<Result<Option<MailOriginal>, ConnectorError>>,
+    mail_original_calls: Mutex<Vec<String>>,
     send_hooks: Script<SendHook>,
     ad_read_hooks: Script<SendHook>,
     publish: Script<Result<PublishReceipt, ConnectorError>>,
@@ -764,6 +766,8 @@ impl ScriptedConnector {
             sms: Script::default(),
             mail: Script::default(),
             mailbox_poll: Script::default(),
+            mail_original: Script::default(),
+            mail_original_calls: Mutex::default(),
             send_hooks: Script::default(),
             ad_read_hooks: Script::default(),
             publish: Script::default(),
@@ -902,6 +906,16 @@ impl ScriptedConnector {
         result: Result<(Vec<PolledMail>, MailboxCursor), ConnectorError>,
     ) {
         self.mailbox_poll.push(result);
+    }
+
+    /// Queues the answer to the next original email read ([`MailboxPoller::original`]).
+    pub fn push_mail_original(&self, result: Result<Option<MailOriginal>, ConnectorError>) {
+        self.mail_original.push(result);
+    }
+
+    /// The event ids whose original emails were asked for, in order.
+    pub fn mail_original_calls(&self) -> Vec<String> {
+        lock(&self.mail_original_calls).clone()
     }
 
     pub fn push_publish(&self, result: Result<PublishReceipt, ConnectorError>) {
@@ -1349,6 +1363,17 @@ impl MailboxPoller for ScriptedConnector {
             cursor: cursor.clone(),
         });
         self.next(&self.mailbox_poll, "mailbox poll result")
+    }
+
+    async fn original(
+        &self,
+        _ws: WorkspaceId,
+        _cred: &Credential,
+        _public: &Value,
+        external_id: &str,
+    ) -> Result<Option<MailOriginal>, ConnectorError> {
+        lock(&self.mail_original_calls).push(external_id.to_owned());
+        self.next(&self.mail_original, "original email")
     }
 }
 

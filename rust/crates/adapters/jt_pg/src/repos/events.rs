@@ -90,6 +90,29 @@ impl InboundEventRepo for PgTenantRepos {
         Ok(subject.flatten())
     }
 
+    async fn mail_events(
+        &mut self,
+        capability: CapabilityId,
+        external_ids: &[String],
+    ) -> Result<Vec<InboundEvent>, AppError> {
+        if external_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let records: Vec<EventRecord> = sqlx::query_as(&format!(
+            "select {COLUMNS} from inbound_events where workspace_id=$1 and capability_id=$2 \
+             and provider='mail' and kind='message' \
+             and (payload->>'message_id' = any($3) or external_id = any($3)) \
+             order by received_at desc, id desc"
+        ))
+        .bind(self.workspace_id().as_uuid())
+        .bind(capability.as_uuid())
+        .bind(external_ids)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read mail events"))?;
+        records.into_iter().map(EventRecord::into_event).collect()
+    }
+
     async fn whatsapp_number(
         &mut self,
         capability: CapabilityId,

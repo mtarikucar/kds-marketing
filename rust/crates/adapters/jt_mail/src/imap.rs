@@ -2,7 +2,7 @@ use crate::search_read::SearchRead;
 use crate::{IO_TIMEOUT, MAX_MESSAGE_BYTES, MailConnector, MailCred, parse, socket};
 use async_imap::{Client, Session};
 use futures_util::TryStreamExt;
-use jt_app::ports::connectors::{MailboxCursor, MailboxPosition, PolledMail};
+use jt_app::ports::connectors::{MailOriginal, MailboxCursor, MailboxPosition, PolledMail};
 use jt_connector::{ConnectorError, MailTls};
 use jt_outbound::TcpStream;
 use jt_tenancy::WorkspaceId;
@@ -86,6 +86,117 @@ pub(crate) async fn login(
     })
 }
 
+/// The server a mailbox's events are bound to, as their ids carry it.
+fn binding(cred: &MailCred<'_>) -> String {
+    Sha256::digest(format!(
+        "{}:{}",
+        cred.imap_host.trim().to_ascii_lowercase(),
+        cred.imap_port
+    ))[..6]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Where a polled event's email is: its mailbox, UIDVALIDITY and UID, read back from the event id
+/// [`poll`] gave it; `None` for an id of another account or server.
+fn place<'a>(external_id: &'a str, account: &str, binding: &str) -> Option<(&'a str, u32, u32)> {
+    let rest = external_id
+        .strip_prefix("imap:")?
+        .strip_prefix(account)?
+        .strip_prefix(':')?
+        .strip_prefix(binding)?
+        .strip_prefix(':')?;
+    let (rest, uid) = rest.rsplit_once(':')?;
+    let (mailbox, validity) = rest.rsplit_once(':')?;
+    Some((mailbox, validity.parse().ok()?, uid.parse().ok()?))
+}
+
+/// The email a poll filed as `external_id`, read again (`BODY.PEEK` on a mailbox opened read-only:
+/// nothing of it changes); its first [`parse::TOO_LARGE_PREFIX`] bytes when it is over
+/// [`POLL_BYTES`]. `None` when it is no longer there.
+pub(crate) async fn original(
+    connector: &MailConnector,
+    ws: WorkspaceId,
+    cred: &MailCred<'_>,
+    public: &Value,
+    external_id: &str,
+) -> Result<Option<MailOriginal>, ConnectorError> {
+    let account = public["external_id"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ConnectorError::permanent("mailbox external account id required"))?;
+    let Some((mailbox, validity, uid)) = place(external_id, account, &binding(cred)) else {
+        return Ok(None);
+    };
+    let mut session = bounded(login(connector, ws, cred)).await?;
+    let found = read_original(&mut session, mailbox, validity, uid).await;
+    use tokio::io::AsyncWriteExt;
+    let _ = tokio::time::timeout(
+        std::time::Duration::from_millis(50),
+        session.get_mut().shutdown(),
+    )
+    .await;
+    found
+}
+
+async fn read_original(
+    session: &mut MailSession,
+    mailbox: &str,
+    validity: u32,
+    uid: u32,
+) -> Result<Option<MailOriginal>, ConnectorError> {
+    let info = bounded(async {
+        match session.examine(mailbox).await {
+            Ok(info) => Ok(Some(info)),
+            Err(async_imap::error::Error::No(_)) => Ok(None),
+            Err(e) => Err(error(e)),
+        }
+    })
+    .await?;
+    if info.and_then(|i| i.uid_validity) != Some(validity) {
+        return Ok(None);
+    }
+    let size = bounded(async {
+        let mut stream = session
+            .uid_fetch(uid.to_string(), "(UID RFC822.SIZE)")
+            .await
+            .map_err(error)?;
+        let mut size = None;
+        while let Some(fetch) = stream.try_next().await.map_err(error)? {
+            if fetch.uid == Some(uid) {
+                size = fetch.size;
+            }
+        }
+        Ok(size)
+    })
+    .await?;
+    let Some(size) = size.map(|s| s as usize) else {
+        return Ok(None);
+    };
+    let truncated = size > POLL_BYTES;
+    let take = if truncated {
+        parse::TOO_LARGE_PREFIX
+    } else {
+        size.saturating_add(1)
+    };
+    let raw = bounded(async {
+        let mut stream = session
+            .uid_fetch(uid.to_string(), format!("(UID BODY.PEEK[]<0.{take}>)"))
+            .await
+            .map_err(error)?;
+        let mut raw = None;
+        while let Some(fetch) = stream.try_next().await.map_err(error)? {
+            if fetch.uid == Some(uid) && raw.is_none() {
+                raw = fetch.body().map(<[u8]>::to_vec);
+            }
+        }
+        Ok(raw)
+    })
+    .await?;
+    Ok(raw.map(|raw| parse::original(raw, size as u64, truncated)))
+}
+
 pub(crate) async fn poll(
     connector: &MailConnector,
     ws: WorkspaceId,
@@ -97,14 +208,7 @@ pub(crate) async fn poll(
         .as_str()
         .filter(|s| !s.is_empty())
         .ok_or_else(|| ConnectorError::permanent("mailbox external account id required"))?;
-    let binding: String = Sha256::digest(format!(
-        "{}:{}",
-        cred.imap_host.trim().to_ascii_lowercase(),
-        cred.imap_port
-    ))[..6]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let binding = binding(cred);
     let mut session = bounded(login(connector, ws, cred)).await?;
     let esearch = bounded(async {
         session
@@ -479,4 +583,30 @@ async fn sent_mailbox(session: &mut MailSession) -> Result<Option<String>, Conne
         Ok(special.or(fallback))
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::place;
+
+    #[test]
+    fn an_event_id_says_where_its_email_is() {
+        let id = "imap:a@example.com:00ff00ff00ff:INBOX:7:42";
+        assert_eq!(
+            place(id, "a@example.com", "00ff00ff00ff"),
+            Some(("INBOX", 7, 42))
+        );
+        // A mailbox's name may hold a colon; another account's or server's email is not ours.
+        assert_eq!(
+            place(
+                "imap:a@example.com:00ff00ff00ff:Work: old:7:42",
+                "a@example.com",
+                "00ff00ff00ff"
+            ),
+            Some(("Work: old", 7, 42))
+        );
+        assert_eq!(place(id, "b@example.com", "00ff00ff00ff"), None);
+        assert_eq!(place(id, "a@example.com", "000000000000"), None);
+        assert_eq!(place("wamid.x", "a@example.com", "00ff00ff00ff"), None);
+    }
 }

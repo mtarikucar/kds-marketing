@@ -16,6 +16,7 @@ pub mod media;
 pub mod merge;
 mod moderation;
 pub mod notices;
+pub mod original;
 pub mod people;
 pub mod platforms;
 mod presence;

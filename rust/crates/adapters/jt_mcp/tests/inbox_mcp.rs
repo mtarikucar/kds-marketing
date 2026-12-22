@@ -5,7 +5,7 @@ fn inbox_tools_publish_strict_schemas_and_permissions() {
         .into_iter()
         .filter(|s| s.name.starts_with("jeeta_inbox_"))
         .collect();
-    assert_eq!(tools.len(), 55);
+    assert_eq!(tools.len(), 56);
     for tool in tools {
         assert_eq!(tool.input_schema.as_value()["additionalProperties"], false);
         let manage = matches!(
