@@ -208,6 +208,8 @@ fn every_tool_belongs_to_a_module_or_is_shared_or_the_workspaces_own() {
         &["materials".into()],
         "jeeta_ads_campaign_propose"
     ));
+    // Who filled in an ad's form is reached from advertising itself, with no inbox installed.
+    assert!(seats::modules_of_tool("jeeta_inbox_people_get").contains(&"ads"));
 }
 
 #[tokio::test]

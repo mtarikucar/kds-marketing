@@ -285,7 +285,6 @@ const PERSON_FINDINGS = [
   'currency_mismatch',
   'below_the_accounts_minimum',
   'eu_targeting_needs_payer',
-  'lead_form_needs_the_inbox',
   'special_category_not_supported',
   'duration_not_supported',
 ] as const;

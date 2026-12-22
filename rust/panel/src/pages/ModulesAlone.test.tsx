@@ -153,6 +153,27 @@ describe('Gelen kutusu alone', () => {
   });
 });
 
+describe('Reklam alone', () => {
+  it('shows who filled in an ad form and how to reach them', async () => {
+    mockFetch({
+      'GET /api/auth/me': { ...me, memberships: [{ ...me.memberships[0], workspace_status: 'active' as const, permissions: [...me.memberships[0].permissions, 'ads.work', 'inbox.work'] }] },
+      'GET /api/workspace/modules': only('ads'),
+      'GET /api/ads/campaigns': { campaigns: [], next_before: null },
+      'GET /api/flow/modules/ads/records': { module_id: 'ads', view: 'produced', records: [{ id: 'r1', kind: 'lead', producer: 'ads', title: 'Reklam formu başvurusu', summary: '', link: null, data: { person_id: person.id }, inputs: [], created_by: null, created_at: '2026-12-22T09:00:00Z' }] },
+      [`GET /api/inbox/people/${person.id}`]: {
+        person, conversations: [], open_journey: null,
+        identities: [{ id: 'i1', workspace_id: person.workspace_id, person_id: person.id, channel: 'phone', value_normalized: '+905550000077', value_display: '+905550000077', active: true, first_seen_at: '2026-12-22T09:00:00Z' }],
+      },
+    });
+    renderAt('/ads');
+    const leads = await screen.findByRole('region', { name: tr.adCampaigns.formLeads }, LOADED);
+    expect(await within(leads).findByText(person.display_name)).toBeInTheDocument();
+    expect(within(leads).getByRole('link', { name: '+905550000077' })).toHaveAttribute('href', 'tel:+905550000077');
+    // No inbox to open them in.
+    expect(within(leads).queryByRole('link', { name: person.display_name })).not.toBeInTheDocument();
+  });
+});
+
 describe('a record given by hand', () => {
   const field = (type: 'text' | 'number' | 'boolean' | 'date' | 'list' | 'object') => ({ name: 'x', type });
 

@@ -225,6 +225,21 @@ fn calls_tools_have_their_permissions_risks_and_strict_schemas() {
     }
 }
 
+/// What an agent may leave out is not asked of it: a filter it does not mean, or a shift it would
+/// write over only to say it is on a break.
+#[test]
+fn a_filter_or_a_field_left_out_is_not_required() {
+    let tools = tools();
+    for name in [
+        "jeeta_calls_list",
+        "jeeta_calls_queue_items",
+        "jeeta_calls_worker_set",
+    ] {
+        let schema = tools[name].input_schema.as_value();
+        assert_eq!(schema.get("required"), None, "{name}");
+    }
+}
+
 #[test]
 fn the_policy_schema_names_every_policy_field_and_marks_the_approved_texts_person_only() {
     let tools = tools();

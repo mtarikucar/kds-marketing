@@ -95,8 +95,9 @@ export function PublishCalendar({ rows, loading, onSelect, selectedId, more }: {
   );
 
   return (
-    <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start">
-      <div className="min-w-0 flex-1">
+    // The week keeps the width its days need: with a post open beside it, what waits goes under it.
+    <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-start">
+      <div className="min-w-0 lg:flex-[999_1_40rem]">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" aria-label={copy.prev} onClick={() => shift(-1)}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></Button>
           <Button size="sm" variant="outline" onClick={() => setStart(mondayOf(new Date()))}>{copy.today}</Button>
@@ -122,7 +123,7 @@ export function PublishCalendar({ rows, loading, onSelect, selectedId, more }: {
         </ol>
         {more && <div className="mt-3">{more}</div>}
       </div>
-      <div className="order-first flex w-full flex-col gap-3 lg:order-none lg:w-64 lg:shrink-0">
+      <div className="order-first flex w-full flex-col gap-3 lg:order-none lg:w-auto lg:flex-[1_1_16rem]">
         {side(copy.approvals, approvals, copy.approvalsHint, copy.noApprovals)}
         {failed.length > 0 && side(copy.problems, failed, undefined, undefined, 'text-danger')}
         {undated.length > 0 && side(copy.undated, undated)}

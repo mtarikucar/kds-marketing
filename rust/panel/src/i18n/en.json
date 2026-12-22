@@ -1,5 +1,6 @@
 {
   "adCampaigns": {
+    "formLeads": "Who filled in a form",
     "queue": "Ad campaigns",
     "legacy": "Ad sets created elsewhere",
     "open": "Open an ad campaign",
@@ -119,7 +120,6 @@
       "currency_mismatch": "The ad account’s currency ({{account}}) differs from the general ad budget’s ({{budget}}).",
       "below_the_accounts_minimum": "The budget is below the least the ad account takes for this run. At least: {{amount}}.",
       "eu_targeting_needs_payer": "Ads to European Union countries are not supported in this version.",
-      "lead_form_needs_the_inbox": "An ad form needs the Inbox module installed.",
       "special_category_not_supported": "Special ad categories are not supported in this version.",
       "duration_not_supported": "The ad account’s platform does not run an ad campaign of this length: at least {{hours}} hours, at most {{days}} days. Change the end date or choose another ad account.",
       "other": "For the agent to fix: {{field}}"
