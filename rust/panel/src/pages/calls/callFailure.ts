@@ -5,6 +5,7 @@ import type { CallView } from '@/api/calls';
 const SAID = [
   { pattern: /trunk is not set/i, key: 'noNumber' },
   { pattern: /no registration/i, key: 'notRegistered' },
+  { pattern: /was not started/i, key: 'notStarted' },
 ] as const;
 const KINDS = ['auth', 'permission', 'throttle', 'transient', 'unknown'] as const;
 

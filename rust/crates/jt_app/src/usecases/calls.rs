@@ -981,6 +981,7 @@ fn never_left(session: &CallSession) -> bool {
         Some(EndCause::Refused(_)) => true,
         Some(EndCause::Failed(line)) => {
             line.starts_with("approval: ")
+                || line == jt_calls::NOT_STARTED
                 || (matches!(session.mode, CallMode::Human { .. })
                     && session.crm_id.is_none()
                     && matches!(

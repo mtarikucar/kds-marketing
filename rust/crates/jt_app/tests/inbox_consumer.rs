@@ -4343,3 +4343,56 @@ async fn an_inbound_message_reaches_an_own_module_that_takes_engagements() {
     next(&w, c).await;
     assert_eq!(w.uow.snapshot().flow.records.len(), before + 1);
 }
+
+/// The record of a call the PBX could not start, as it writes one: no number, no length.
+fn not_started_record(w: &World, unique_id: &str, begun: i64) -> InboundEventDraft {
+    polled_record(
+        w,
+        unique_id,
+        begun,
+        json!({ "source": "8500000003", "destination": "failed", "direction": "outbound",
+                "duration_sec": 0, "status": "not_started" }),
+    )
+}
+
+#[tokio::test]
+async fn a_call_the_pbx_could_not_start_ends_as_failed() {
+    let w = world().await;
+    let c = cap(&w, "netgsm_pbx").await;
+    let call = placed_call(&w, c, "crm-305", false).await;
+    // One a minute away is another call's.
+    let other = not_started_record(&w, "9.6", 60);
+    put(&w, Some(c), Provider::Netgsm, other, 70).await;
+    let later = w.owner_ctx.now + Duration::minutes(2);
+    assert_eq!(run_at(&w, later).await.failed, 0);
+    assert!(session_of(&w, call).state.is_live());
+
+    let record = not_started_record(&w, "9.7", 1);
+    put(&w, Some(c), Provider::Netgsm, record, 80).await;
+    assert_eq!(run_at(&w, later).await.failed, 0);
+    let session = session_of(&w, call);
+    assert_eq!(session.pbx_unique_id.as_deref(), Some("9.7"));
+    assert_eq!(
+        session.end_cause,
+        Some(jt_app::ports::calls::EndCause::Failed(
+            jt_calls::NOT_STARTED.into()
+        ))
+    );
+    assert_eq!(session.answered_at, None);
+}
+
+#[tokio::test]
+async fn a_record_without_a_number_ends_neither_of_two_calls() {
+    let w = world().await;
+    let c = cap(&w, "netgsm_pbx").await;
+    let calls = [
+        placed_call(&w, c, "crm-306", false).await,
+        placed_call(&w, c, "crm-307", false).await,
+    ];
+    let record = not_started_record(&w, "9.8", 1);
+    put(&w, Some(c), Provider::Netgsm, record, 60).await;
+    run_at(&w, w.owner_ctx.now + Duration::minutes(2)).await;
+    for call in calls {
+        assert!(session_of(&w, call).state.is_live());
+    }
+}

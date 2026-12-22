@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Başlamayan arama hemen belli oluyor",
+    "body": "Santralin başlatamadığı bir arama artık \"aranıyor\" diye beklemiyor. Nedeniyle birlikte başarısız görünüyor ve müşteriyi aramış sayılmıyorsun."
+  },
+  "en": {
+    "title": "A call that never started shows at once",
+    "body": "A call your phone system could not start no longer stays as \"calling\". It shows as failed with the reason, and it does not count as having called the customer."
+  }
+}

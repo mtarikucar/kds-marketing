@@ -61,7 +61,7 @@ pub use review::{Criterion, MAX_CRITERIA, Mark, Marked, Review, review};
 pub use session::{
     BridgeEvent, CallDirection, CallError, CallMetrics, CallMode, CallOutcome, CallPurpose,
     CallSession, CallState, Command, Consult, ConsultLine, ConsultState, Csat, CsatBy, DialScript,
-    EndCause, InCall, MAX_CSAT_COMMENT_CHARS, MAX_TRANSCRIPT_LINES, Monitor, PlayKind,
+    EndCause, InCall, MAX_CSAT_COMMENT_CHARS, MAX_TRANSCRIPT_LINES, Monitor, NOT_STARTED, PlayKind,
     RecordingState, RefusalReason, Speaker, SpokenLine, Step, Turn, TurnClock, TurnKind, TurnMeta,
     Who, ask_csat, close, consult, consult_end, end, hold, join, keys, monitor, rate, record,
     reduce, say, transcribe, transfer, whisper,

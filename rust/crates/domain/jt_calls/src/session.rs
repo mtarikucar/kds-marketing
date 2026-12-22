@@ -888,6 +888,9 @@ fn ms(d: time::Duration) -> u32 {
     u32::try_from(d.whole_milliseconds().max(0)).unwrap_or(u32::MAX)
 }
 
+/// The failure line of a call the PBX took and then could not start: nobody's phone rang.
+pub const NOT_STARTED: &str = "permanent: pbx: the call was not started";
+
 /// The end cause of a hangup the counterpart's side reported with `cause`, before or after the
 /// call was answered.
 fn hangup_cause(cause: &str, answered: bool) -> EndCause {
@@ -897,6 +900,7 @@ fn hangup_cause(cause: &str, answered: bool) -> EndCause {
     }
     match cause.as_str() {
         "busy" | "user_busy" => EndCause::Busy,
+        "not_started" => EndCause::Failed(NOT_STARTED.into()),
         "failed" | "error" | "congestion" | "unavailable" => {
             EndCause::Failed(format!("transient: bridge: {cause}"))
         }
