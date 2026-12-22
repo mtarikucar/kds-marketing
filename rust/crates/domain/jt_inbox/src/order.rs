@@ -8,6 +8,8 @@
 //!   that is exactly `"{{var}}"` becomes the typed value ([`render`]); `"{{var?}}"` drops its key
 //!   (or array item) when the value is empty. There is no interpolation inside a longer string.
 //!   The variables are a closed list ([`VARIABLES`]); `ref` and an amount must appear.
+//! - **What is asked** of the customer is what the template names and nothing else ([`Needs`]): a
+//!   template without `{{email}}` never asks for an email.
 //! - **The details** the model collected ([`OrderFields`]) are checked here ([`check`]): each
 //!   within its length; every word of the name and the address one the customer wrote in this
 //!   journey; the email a whole address the customer wrote, a given phone a whole number the
@@ -251,6 +253,27 @@ impl OrderTemplate {
         Ok(t)
     }
 
+    /// The customer's details the order needs (see [`Needs`]).
+    pub fn needs(&self) -> Needs {
+        fn named(value: &Value, var: &str) -> Option<bool> {
+            // Required anywhere is required.
+            let all = |mut found: Vec<bool>| {
+                found.sort_unstable();
+                found.first().copied()
+            };
+            match value {
+                Value::String(s) => match placeholder(s) {
+                    Ok(Some((v, optional))) if v == var => Some(optional),
+                    _ => None,
+                },
+                Value::Array(items) => all(items.iter().filter_map(|i| named(i, var)).collect()),
+                Value::Object(map) => all(map.values().filter_map(|i| named(i, var)).collect()),
+                _ => None,
+            }
+        }
+        Needs::of(|field| named(&self.arguments, field.key()))
+    }
+
     /// The stored template of `public` (a capability's `connector_public`), when it holds a valid
     /// one.
     pub fn of_public(public: &Value) -> Option<OrderTemplate> {
@@ -338,6 +361,74 @@ impl Field {
             Field::PaymentMethod => "ödeme şekli (kart ya da havale)",
             Field::Item => "siparişin kısa açıklaması",
         }
+    }
+}
+
+/// The details a customer may be asked for, in the order they are asked. The item is not one: the
+/// model names it from the conversation.
+pub const DETAILS: &[Field] = &[
+    Field::Name,
+    Field::Email,
+    Field::Phone,
+    Field::Street,
+    Field::Neighbourhood,
+    Field::District,
+    Field::Province,
+    Field::Postcode,
+    Field::PaymentMethod,
+];
+
+/// Which of the customer's details an order needs: exactly those its template's arguments name
+/// ([`OrderTemplate::needs`]). A detail named only as `"{{var?}}"` is optional; so are the
+/// neighbourhood and the postcode however they are named, since many customers do not know them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Needs {
+    required: Vec<Field>,
+    optional: Vec<Field>,
+}
+
+impl Needs {
+    /// Every detail.
+    pub fn all() -> Needs {
+        Needs::of(|_| Some(false))
+    }
+
+    /// `named`: whether the template names a detail, and if so only as optional.
+    fn of(named: impl Fn(Field) -> Option<bool>) -> Needs {
+        let mut needs = Needs::default();
+        for &field in DETAILS {
+            match named(field) {
+                None => {}
+                Some(optional)
+                    if optional || matches!(field, Field::Neighbourhood | Field::Postcode) =>
+                {
+                    needs.optional.push(field);
+                }
+                Some(_) => needs.required.push(field),
+            }
+        }
+        needs
+    }
+
+    /// Whether the order takes `field` at all.
+    pub fn asks(&self, field: Field) -> bool {
+        self.requires(field) || self.optional.contains(&field)
+    }
+
+    /// Whether there is no order without `field`.
+    pub fn requires(&self, field: Field) -> bool {
+        self.required.contains(&field)
+    }
+
+    /// The details the order takes, in the order of [`DETAILS`].
+    pub fn asked(&self) -> Vec<Field> {
+        let asked = |f: &Field| self.asks(*f);
+        DETAILS.iter().copied().filter(asked).collect()
+    }
+
+    /// The order takes no detail of the customer's.
+    pub fn is_empty(&self) -> bool {
+        self.required.is_empty() && self.optional.is_empty()
     }
 }
 
@@ -443,44 +534,60 @@ fn phones_in(text: &str) -> Vec<String> {
 
 /// `fields` checked against what the customer wrote in this journey (`customer`, their messages'
 /// texts) and the conversation's own number (`own_phone`, used when no other phone is given);
-/// `Err` with every detail missing, malformed or not the customer's own, in a stable order. Every
-/// word of the name, the street, the neighbourhood, the district, the province and the postcode
-/// must be a whole word the customer wrote; the email must be a whole address the customer wrote
-/// (case aside); a given phone a whole number the customer wrote (country and trunk prefixes
-/// aside). `year` is the calendar year the item's money rules read in.
+/// `Err` with every detail missing, malformed or not the customer's own, in a stable order. Only
+/// the details `needs` names are looked at: any other is dropped, whatever the model wrote, and an
+/// optional one may be empty. Every word of the name, the street, the neighbourhood, the district,
+/// the province and the postcode must be a whole word the customer wrote; the email must be a whole
+/// address the customer wrote (case aside); a given phone a whole number the customer wrote
+/// (country and trunk prefixes aside). `year` is the calendar year the item's money rules read in.
 pub fn check(
     fields: &OrderFields,
+    needs: &Needs,
     customer: &[&str],
     own_phone: Option<&str>,
     year: i32,
 ) -> Result<CheckedOrder, Vec<Field>> {
     // Trimmed, whitespace collapsed, nothing else changed: the exact text the summary shows and
-    // the shop receives.
-    let t = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    // the shop receives. A detail the shop does not take is empty.
+    let t = |field: Field, s: &str| {
+        if field == Field::Item || needs.asks(field) {
+            s.split_whitespace().collect::<Vec<_>>().join(" ")
+        } else {
+            String::new()
+        }
+    };
+    // An empty value passes unless the order needs it.
+    let absent = |field: Field, s: &str| s.is_empty() && !needs.requires(field);
     let mut bad = Vec::new();
     let said: std::collections::HashSet<String> = customer.iter().flat_map(|m| tokens(m)).collect();
     let emails: Vec<String> = customer.iter().flat_map(|m| emails_in(m)).collect();
     let phones: Vec<String> = customer.iter().flat_map(|m| phones_in(m)).collect();
-    let own =
-        |text: &str, min: usize, max: usize| within(text, min, max) && words_said(text, &said);
+    let own = |text: &str, max: usize| within(text, 1, max) && words_said(text, &said);
 
-    let name = t(&fields.name);
-    if !own(&name, 1, 120) || !letters(&name, 2) {
+    let name = t(Field::Name, &fields.name);
+    if !absent(Field::Name, &name) && (!own(&name, 120) || !letters(&name, 2)) {
         bad.push(Field::Name);
     }
-    let email = match normalise_identity(IdentityChannel::Email, &fields.email) {
-        Ok(e) if e.len() <= 254 && emails.contains(&e) => e,
-        _ => {
-            bad.push(Field::Email);
-            String::new()
+    let written = t(Field::Email, &fields.email);
+    let email = if absent(Field::Email, &written) {
+        String::new()
+    } else {
+        match normalise_identity(IdentityChannel::Email, &written) {
+            Ok(e) if e.len() <= 254 && emails.contains(&e) => e,
+            _ => {
+                bad.push(Field::Email);
+                String::new()
+            }
         }
     };
-    let given = t(&fields.phone);
+    let given = t(Field::Phone, &fields.phone);
     let phone = if given.is_empty() {
-        match own_phone {
+        match own_phone.filter(|_| needs.asks(Field::Phone)) {
             Some(own) => own.to_owned(),
             None => {
-                bad.push(Field::Phone);
+                if needs.requires(Field::Phone) {
+                    bad.push(Field::Phone);
+                }
                 String::new()
             }
         }
@@ -496,31 +603,25 @@ pub fn check(
             }
         }
     };
-    let street = t(&fields.street);
-    if !own(&street, 1, 300) {
-        bad.push(Field::Street);
-    }
-    let neighbourhood = t(&fields.neighbourhood);
-    if !own(&neighbourhood, 0, 120) {
-        bad.push(Field::Neighbourhood);
-    }
-    let district = t(&fields.district);
-    if !own(&district, 1, 120) {
-        bad.push(Field::District);
-    }
-    let province = t(&fields.province);
-    if !own(&province, 1, 120) {
-        bad.push(Field::Province);
-    }
-    let postcode = t(&fields.postcode);
-    if !own(&postcode, 0, 20) {
-        bad.push(Field::Postcode);
-    }
-    let payment_method = t(&fields.payment_method);
-    if !PAYMENT_METHODS.contains(&payment_method.as_str()) {
+    let mut place = |field: Field, value: &str, max: usize| {
+        let value = t(field, value);
+        if !absent(field, &value) && !own(&value, max) {
+            bad.push(field);
+        }
+        value
+    };
+    let street = place(Field::Street, &fields.street, 300);
+    let neighbourhood = place(Field::Neighbourhood, &fields.neighbourhood, 120);
+    let district = place(Field::District, &fields.district, 120);
+    let province = place(Field::Province, &fields.province, 120);
+    let postcode = place(Field::Postcode, &fields.postcode, 20);
+    let payment_method = t(Field::PaymentMethod, &fields.payment_method);
+    if !absent(Field::PaymentMethod, &payment_method)
+        && !PAYMENT_METHODS.contains(&payment_method.as_str())
+    {
         bad.push(Field::PaymentMethod);
     }
-    let item = t(&fields.item);
+    let item = t(Field::Item, &fields.item);
     let s = scan(&item, year);
     if !within(&item, 1, 120)
         || !s.amounts.is_empty()
@@ -669,36 +770,60 @@ fn money(minor: i64) -> String {
 /// The line that asks the customer to confirm the summary.
 pub const CONFIRM_LINE: &str = "Bilgiler doğruysa siparişi onaylamak için “Evet” yazın.";
 
-/// The fixed summary the customer confirms before the order is created: their details, the item
-/// and its quantity, the payment method in words and the amount, then [`CONFIRM_LINE`]. Built
-/// from the same strings the shop receives.
+/// The summary's last line when it shows no detail of the customer's.
+pub const CONFIRM_ORDER_LINE: &str = "Siparişi onaylamak için “Evet” yazın.";
+
+/// The fixed summary the customer confirms before the order is created: the details the order
+/// carries (one the shop does not take, or an optional one not given, has no line), the item and
+/// its quantity, the payment method in words and the amount, then [`CONFIRM_LINE`]
+/// ([`CONFIRM_ORDER_LINE`] without a detail). Built from the same strings the shop receives.
 pub fn summary(order: &CheckedOrder, quantity: i64, amount_minor: i64, currency: &str) -> String {
-    let mut address: Vec<&str> = vec![order.street.as_str()];
-    if !order.neighbourhood.is_empty() {
-        address.push(&order.neighbourhood);
-    }
-    let place = format!("{} / {}", order.district, order.province);
-    address.push(&place);
-    if !order.postcode.is_empty() {
-        address.push(&order.postcode);
-    }
+    let place = [order.district.as_str(), order.province.as_str()]
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" / ");
+    let address = [
+        order.street.as_str(),
+        &order.neighbourhood,
+        &place,
+        &order.postcode,
+    ]
+    .into_iter()
+    .filter(|p| !p.is_empty())
+    .collect::<Vec<_>>()
+    .join(", ");
     let payment = match order.payment_method.as_str() {
+        "" => "",
         "bank_transfer" => "Havale / EFT",
         _ => "Kart",
     };
-    [
-        "Siparişinizi oluşturmadan önce bilgilerinizi kontrol eder misiniz?".to_owned(),
-        format!("Ad soyad: {}", order.name),
-        format!("E-posta: {}", order.email),
-        format!("Telefon: {}", order.phone),
-        format!("Adres: {}", address.join(", ")),
-        format!("Ürün: {} x{quantity}", order.item),
-        format!("Ödeme: {payment}"),
-        format!("Tutar: {} {currency}", money(amount_minor)),
-        String::new(),
-        CONFIRM_LINE.to_owned(),
+    let line = |label: &str, value: &str| (!value.is_empty()).then(|| format!("{label}: {value}"));
+    let details: Vec<String> = [
+        line("Ad soyad", &order.name),
+        line("E-posta", &order.email),
+        line("Telefon", &order.phone),
+        line("Adres", &address),
     ]
-    .join("\n")
+    .into_iter()
+    .flatten()
+    .collect();
+    let (opening, confirm) = if details.is_empty() && payment.is_empty() {
+        ("Siparişinizi onaylıyor musunuz?", CONFIRM_ORDER_LINE)
+    } else {
+        (
+            "Siparişinizi oluşturmadan önce bilgilerinizi kontrol eder misiniz?",
+            CONFIRM_LINE,
+        )
+    };
+    let mut lines = vec![opening.to_owned()];
+    lines.extend(details);
+    lines.push(format!("Ürün: {} x{quantity}", order.item));
+    lines.extend(line("Ödeme", payment));
+    lines.push(format!("Tutar: {} {currency}", money(amount_minor)));
+    lines.push(String::new());
+    lines.push(confirm.to_owned());
+    lines.join("\n")
 }
 
 /// The quantity the rendered arguments `arguments` order: the first integer under a key named
@@ -995,7 +1120,7 @@ mod tests {
 
     #[test]
     fn rendering_fills_typed_values_and_drops_empty_optional_ones() {
-        let order = check(&fields(), SAID, Some("+905550000000"), 2026).unwrap();
+        let order = check(&fields(), &Needs::all(), SAID, Some("+905550000000"), 2026).unwrap();
         let t = OrderTemplate::parse(&template()).unwrap();
         let out = render(
             &t.arguments,
@@ -1019,26 +1144,26 @@ mod tests {
 
     #[test]
     fn details_are_checked_against_what_the_customer_wrote() {
-        assert!(check(&fields(), SAID, Some("+905550000000"), 2026).is_ok());
+        assert!(check(&fields(), &Needs::all(), SAID, Some("+905550000000"), 2026).is_ok());
         // Missing or malformed details are named, in order.
         let mut f = fields();
         f.email = "baska@example.com".into();
         f.district = " ".into();
         assert_eq!(
-            check(&f, SAID, Some("+905550000000"), 2026),
+            check(&f, &Needs::all(), SAID, Some("+905550000000"), 2026),
             Err(vec![Field::Email, Field::District])
         );
         // A phone given must be the customer's own words; none falls back to the number.
         let mut f = fields();
         f.phone = "0555 123 45 67".into();
         assert_eq!(
-            check(&f, SAID, None, 2026),
+            check(&f, &Needs::all(), SAID, None, 2026),
             Err(vec![Field::Phone]),
             "not in the messages"
         );
-        assert!(check(&f, &["tel 05551234567", SAID[1]], None, 2026).is_ok());
+        assert!(check(&f, &Needs::all(), &["tel 05551234567", SAID[1]], None, 2026).is_ok());
         assert_eq!(
-            check(&fields(), SAID, None, 2026),
+            check(&fields(), &Needs::all(), SAID, None, 2026),
             Err(vec![Field::Phone]),
             "no phone at all"
         );
@@ -1048,13 +1173,13 @@ mod tests {
         f.name = "1".into();
         f.payment_method = "cash".into();
         assert_eq!(
-            check(&f, SAID, Some("+905550000000"), 2026),
+            check(&f, &Needs::all(), SAID, Some("+905550000000"), 2026),
             Err(vec![Field::Name, Field::PaymentMethod, Field::Item])
         );
         let mut f = fields();
         f.item = "figur ornek.example.com".into();
         assert_eq!(
-            check(&f, SAID, Some("+905550000000"), 2026),
+            check(&f, &Needs::all(), SAID, Some("+905550000000"), 2026),
             Err(vec![Field::Item])
         );
         assert_eq!(
@@ -1065,8 +1190,68 @@ mod tests {
     }
 
     #[test]
+    fn only_the_details_the_template_names_are_asked_for() {
+        let parse = |v: Value| OrderTemplate::parse(&v).unwrap();
+        // The whole template: everything, the neighbourhood and the postcode optional.
+        let all = parse(template()).needs();
+        assert_eq!(all, Needs::all());
+        assert!(!all.requires(Field::Postcode) && all.asks(Field::Postcode));
+
+        // None of the customer's details: nothing is asked, and what the model wrote is dropped.
+        let mut v = template();
+        let body = v["arguments"]["body"].as_object_mut().unwrap();
+        for key in ["customerName", "email", "address", "paymentMethod"] {
+            body.remove(key);
+        }
+        let bare = parse(v.clone());
+        assert!(bare.needs().is_empty());
+        let mut f = fields();
+        f.email = "uydurma@example.com".into();
+        let order = check(&f, &bare.needs(), &["olur"], None, 2026).unwrap();
+        assert_eq!((order.name.as_str(), order.email.as_str()), ("", ""));
+        assert_eq!(
+            (order.phone.as_str(), order.payment_method.as_str()),
+            ("", "")
+        );
+        assert_eq!(
+            summary(&order, 1, 150_000, "TRY"),
+            "Siparişinizi onaylıyor musunuz?\nÜrün: Kişiye özel figür x1\nTutar: 1.500 TRY\n\n\
+             Siparişi onaylamak için “Evet” yazın."
+        );
+
+        // Some: a required and an optional one; a given optional one is still the customer's own.
+        v["arguments"]["body"]["customerName"] = json!("{{name}}");
+        v["arguments"]["body"]["email"] = json!("{{email?}}");
+        let needs = parse(v.clone()).needs();
+        assert_eq!(needs.asked(), [Field::Name, Field::Email]);
+        let mut f = fields();
+        f.email = String::new();
+        let order = check(&f, &needs, SAID, Some("+905550000000"), 2026).unwrap();
+        assert_eq!(
+            order.phone, "",
+            "the conversation's number is not sent unasked"
+        );
+        assert_eq!(
+            summary(&order, 1, 150_000, "TRY"),
+            "Siparişinizi oluşturmadan önce bilgilerinizi kontrol eder misiniz?\nAd soyad: Deneme \
+             Kişi\nÜrün: Kişiye özel figür x1\nTutar: 1.500 TRY\n\nBilgiler doğruysa siparişi \
+             onaylamak için “Evet” yazın."
+        );
+        f.name = String::new();
+        f.email = "baska@example.com".into();
+        assert_eq!(
+            check(&f, &needs, SAID, None, 2026),
+            Err(vec![Field::Name, Field::Email])
+        );
+        // Named both ways, it is required.
+        v["arguments"]["body"]["receipt"] = json!("{{email}}");
+        assert!(parse(v).needs().requires(Field::Email));
+    }
+
+    #[test]
     fn every_detail_is_the_customers_own() {
-        let check_one = |f: OrderFields| check(&f, SAID, Some("+905550000000"), 2026);
+        let check_one =
+            |f: OrderFields| check(&f, &Needs::all(), SAID, Some("+905550000000"), 2026);
         // A word the customer never wrote (corrected, expanded or completed) is refused.
         let mut f = fields();
         f.name = "Deneme Kişioğlu".into();
@@ -1098,12 +1283,16 @@ mod tests {
         ] {
             let mut f = fields();
             f.phone = given.into();
-            assert_eq!(check(&f, &said, None, 2026).is_ok(), ok, "{given}");
+            assert_eq!(
+                check(&f, &Needs::all(), &said, None, 2026).is_ok(),
+                ok,
+                "{given}"
+            );
         }
         let mut f = fields();
         f.phone = "05551234567".into();
         assert!(
-            check(&f, &["05551234567890", SAID[1]], None, 2026).is_err(),
+            check(&f, &Needs::all(), &["05551234567890", SAID[1]], None, 2026).is_err(),
             "a longer number is another number"
         );
     }
@@ -1207,7 +1396,7 @@ mod tests {
 
     #[test]
     fn the_summary_names_the_details_the_item_and_the_amount() {
-        let order = check(&fields(), SAID, Some("+905550000000"), 2026).unwrap();
+        let order = check(&fields(), &Needs::all(), SAID, Some("+905550000000"), 2026).unwrap();
         assert_eq!(
             summary(&order, 1, 350_000, "TRY"),
             [
@@ -1228,11 +1417,11 @@ mod tests {
         // The details are kept as written, whitespace collapsed only.
         let mut f = fields();
         f.street = "  Örnek   Mah. Deneme Sk.  No 1 ".into();
-        let spaced = check(&f, SAID, Some("+905550000000"), 2026).unwrap();
+        let spaced = check(&f, &Needs::all(), SAID, Some("+905550000000"), 2026).unwrap();
         assert_eq!(spaced.street, "Örnek Mah. Deneme Sk. No 1");
         let mut f = fields();
         f.street = "örnek mah deneme sk no 1".into();
-        let lower = check(&f, SAID, Some("+905550000000"), 2026).unwrap();
+        let lower = check(&f, &Needs::all(), SAID, Some("+905550000000"), 2026).unwrap();
         assert_eq!(lower.street, "örnek mah deneme sk no 1", "not rewritten");
         assert_eq!(
             quantity_of(&json!({"body": {"lineItems": [{"quantity": 2}]}})),

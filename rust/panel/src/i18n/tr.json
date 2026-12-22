@@ -1379,6 +1379,23 @@
       "memberAdded": "Üye eklendi.",
       "memberRemoved": "Üye çıkarıldı."
     },
+    "shopOrder": {
+      "title": "Sipariş",
+      "enabled": "Teklif kabul edilince mağazada sipariş aç",
+      "asks": "Müşteriden istenenler",
+      "asksNothing": "Hiçbiri",
+      "details": {
+        "name": "Ad soyad",
+        "email": "E-posta",
+        "phone": "Telefon",
+        "address": "Adres",
+        "payment_method": "Ödeme yöntemi"
+      },
+      "remove": "{{name}} isteme",
+      "template": "Sipariş şablonu",
+      "setUp": "Siparişi ayarla",
+      "saved": "Sipariş ayarı kaydedildi."
+    },
     "pbx": {
       "title": "Santral çağrı politikası",
       "saved": "Santral politikası kaydedildi.",

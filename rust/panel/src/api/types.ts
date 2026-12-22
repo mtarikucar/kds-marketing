@@ -1139,6 +1139,24 @@ export interface PbxPolicyOut {
   recording_announced: boolean;
 }
 
+/** `jt_inbox::order::OrderTemplate`: how an order is created in a shop (`connector_public.order`). */
+export interface ShopOrderTemplate {
+  enabled: boolean;
+  tool: string;
+  currency: string;
+  arguments: unknown;
+  result: { text_json?: boolean; ok?: string | null; url: string; reference?: string | null; amount_minor?: string | null };
+}
+
+/** `jt_app::usecases::connector::ShopOrderOut`; `asks` are the details customers are asked for. */
+export interface ShopOrderOut {
+  capability_id: Uuid;
+  enabled: boolean;
+  tool: string;
+  currency: string;
+  asks: string[];
+}
+
 /** `jt_app::usecases::connector::ConnectorHealth`. */
 export interface ConnectorHealth {
   capability_id: Uuid;

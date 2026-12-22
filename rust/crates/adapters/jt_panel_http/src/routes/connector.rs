@@ -91,7 +91,8 @@ pub async fn set_pbx_policy(
     ))
 }
 
-/// `200` with the shop's order template as stored (`{capability_id, enabled, tool, currency}`).
+/// `200` with the shop's order template as stored (`{capability_id, enabled, tool, currency,
+/// asks}`, `asks` the customer's details the replies now ask for).
 /// The body is the template (`jt_inbox::order::OrderTemplate`: `{enabled, tool, currency,
 /// arguments, result}`), checked whole (`422` naming the rule it breaks); another kind of
 /// capability is `409`.

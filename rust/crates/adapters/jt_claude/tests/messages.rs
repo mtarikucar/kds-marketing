@@ -212,6 +212,7 @@ async fn the_order_tool_is_sent_and_read_only_when_offered() {
         currency: "TRY".into(),
         valid_until: time::OffsetDateTime::UNIX_EPOCH,
         done: None,
+        needs: jt_app::ports::reply_model::Needs::all(),
     });
     let answer = model.answer(&offered).await.unwrap();
     assert_eq!(answer.stop, ModelStop::ToolUse);
@@ -252,6 +253,16 @@ async fn the_order_tool_is_sent_and_read_only_when_offered() {
     assert_eq!(
         schema["properties"]["payment_method"]["enum"],
         json!(["card", "bank_transfer"])
+    );
+    // A shop that takes no details: the tool has no field for them.
+    let bare = jt_claude::create_order_tool(&Default::default());
+    assert_eq!(bare["input_schema"]["required"], json!(["item", "text"]));
+    assert_eq!(
+        bare["input_schema"]["properties"]
+            .as_object()
+            .unwrap()
+            .len(),
+        2
     );
     assert_eq!(
         body["tool_choice"],
@@ -566,6 +577,7 @@ fn the_discount_and_the_order_tools_compose_independently() {
         currency: "TRY".into(),
         valid_until: time::OffsetDateTime::UNIX_EPOCH,
         done: None,
+        needs: jt_app::ports::reply_model::Needs::all(),
     };
     // Neither: exactly the three tools, as before both existed.
     let plain = request();

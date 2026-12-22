@@ -3088,6 +3088,90 @@ async fn an_accepted_quote_is_summarised_then_ordered_once_after_an_explicit_yes
     }
 }
 
+/// [`shop_template`] without any of the customer's details.
+fn bare_template() -> serde_json::Value {
+    let mut template = shop_template();
+    let body = template["arguments"]["body"].as_object_mut().unwrap();
+    for key in ["customerName", "email", "address", "paymentMethod"] {
+        body.remove(key);
+    }
+    template
+}
+
+/// What the model collects for [`bare_template`]: the item alone.
+fn item_only() -> OrderFields {
+    OrderFields {
+        item: "Kişiye özel figür".into(),
+        ..OrderFields::default()
+    }
+}
+
+/// The quote of 1.500 TL goes out at tick 0; the customer answers it with `answer` at tick 60, and
+/// the model calls `create_order` with the item alone.
+async fn quoted_then_said(t: &T, answer: &str) {
+    inbound(t, 0, 0).await;
+    t.model
+        .answer(quote(1_500, "Teklifimiz 1.500 TL, 7 gün geçerli."));
+    t.meta.push_send_text(accepted());
+    job(t, due(0)).await;
+    answered(t, answer, 60, item_only(), "").await;
+}
+
+#[tokio::test]
+async fn a_shop_that_takes_no_details_gets_the_order_at_the_yes_to_the_quote() {
+    let mut t = setup().await;
+    let shop = with_shop_as(&mut t, bare_template(), StoredStatus::Verified, None).await;
+    created(&shop, "SHOP-0021", 150_000);
+    quoted_then_said(&t, "Kabul ediyorum").await;
+
+    let asked = &t.model.requests()[1];
+    assert!(
+        asked
+            .system_fixed
+            .contains("needs no details from the customer")
+    );
+    assert!(!asked.system_fixed.contains("full name"));
+    let calls = shop.calls();
+    assert_eq!(
+        calls.len(),
+        1,
+        "no detail is asked for, no summary is shown"
+    );
+    let order = &orders(&t)[0];
+    assert_eq!(
+        calls[0].arguments["body"],
+        json!({
+            "lineItems": [{"description": "Kişiye özel figür", "unitPrice": 1500, "quantity": 1}],
+            "attributes": [{"name": "jeeta_ref", "value": order.id.to_string()}]
+        })
+    );
+    assert_eq!(order.state, OrderState::Created);
+    let sent = texts_sent(&t);
+    assert_eq!(sent.len(), 2, "the quote and the link");
+    assert!(sent[1].ends_with(&pay_url("SHOP-0021")));
+    assert_eq!(
+        t.w.uow.snapshot().inbox.quotes[0].quote.state,
+        QuoteState::Accepted
+    );
+}
+
+#[tokio::test]
+async fn a_shop_that_takes_no_details_confirms_a_less_plain_yes_with_a_short_summary() {
+    let mut t = setup().await;
+    let shop = with_shop_as(&mut t, bare_template(), StoredStatus::Verified, None).await;
+    quoted_then_said(&t, "Güzelmiş, alalım o zaman").await;
+    assert!(shop.calls().is_empty(), "the server saw no explicit yes");
+    assert_eq!(
+        texts_sent(&t)[1],
+        "Siparişinizi onaylıyor musunuz?\nÜrün: Kişiye özel figür x1\nTutar: 1.500 TRY\n\n\
+         Siparişi onaylamak için “Evet” yazın."
+    );
+    created(&shop, "SHOP-0022", 150_000);
+    answered(&t, "Evet", 120, item_only(), "").await;
+    assert_eq!(shop.calls().len(), 1);
+    assert_eq!(orders(&t)[0].state, OrderState::Created);
+}
+
 #[tokio::test]
 async fn anything_but_an_explicit_yes_creates_nothing() {
     let mut t = setup().await;

@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Mağaza siparişinde neyin sorulacağını sen seç",
+    "body": "Mağaza bağlantını aç, müşteriden istenmeyecek bilgileri çıkar. Hiçbiri kalmazsa fiyat kabul edilince ödeme bağlantısı gider."
+  },
+  "en": {
+    "title": "Choose what a shop order asks for",
+    "body": "Open your shop's connection and remove the details customers should not be asked for. With none left, the payment link goes out once the price is accepted."
+  }
+}

@@ -478,7 +478,16 @@ rm /root/jar
 ```
 
 The MCP twin of the first call is `jeeta_connector_set_credentials` (never pass the token through
-it); `jeeta_connector_set_shop_order` exists but refuses an agent, like the route under an API key.
+it); the template's is `jeeta_connector_set_shop_order`, for an agent with `capabilities.manage`. In
+the panel the owner edits it on the shop's connection ("Sipariş").
+
+**The customer is asked for exactly what the template names.** A detail that appears nowhere in
+`arguments` is never asked for, checked, shown or sent (the WhatsApp number included); `"{{var?}}"`
+makes it optional; `neighbourhood` and `postcode` always are. A template with none of `name`,
+`email`, `phone`, the address or `payment_method` asks nothing: an explicit yes to the quote itself
+(the closed list below, under the same rules as a yes to the summary) creates the order and sends
+the link, and anything less plain gets a two-line summary (item and amount) to confirm.
+
 Template rules: a JSON string that is exactly `"{{var}}"` becomes the value (`amount` a number of
 whole units, `amount_minor` an integer, the rest strings), `"{{var?}}"` drops its key when empty,
 and nothing is interpolated inside a longer string. The variables are `ref` (the order's id,

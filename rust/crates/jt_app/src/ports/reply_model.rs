@@ -30,7 +30,7 @@ use uuid::Uuid;
 use crate::error::AppError;
 
 /// The order's details and payment methods, as the model's tool names them.
-pub use jt_inbox::order::{OrderFields, PAYMENT_METHODS};
+pub use jt_inbox::order::{DETAILS, Field, Needs, OrderFields, PAYMENT_METHODS};
 /// How long after a customer's last message the business may still answer it (WhatsApp's
 /// customer service window).
 pub const REPLY_WINDOW: Duration = Duration::hours(24);
@@ -263,6 +263,8 @@ pub struct OrderOffer {
     pub currency: String,
     pub valid_until: OffsetDateTime,
     pub done: Option<String>,
+    /// The customer's details the shop takes: the tool has these and no other.
+    pub needs: Needs,
 }
 
 /// The model's one tool call.

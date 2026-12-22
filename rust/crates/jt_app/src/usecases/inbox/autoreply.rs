@@ -1338,7 +1338,7 @@ pub async fn work(
         Taken::Go => {}
     }
     let (mut snapshot, mut request, looking) = match prepare(deps, &ctx, id).await? {
-        Prepared::Ready(snapshot, request, looking) => (snapshot, request, *looking),
+        Prepared::Ready(snapshot, request, looking) => (snapshot, *request, *looking),
         Prepared::Done(worked) => return Ok(worked),
     };
     // The customer's latest images, read now, without a lock, and held for this call only.
@@ -3409,7 +3409,7 @@ async fn called_as(
 
 enum Prepared {
     /// The request without the customer's images, and what to fetch them by.
-    Ready(Box<Snapshot>, ModelRequest, Box<Looking>),
+    Ready(Box<Snapshot>, Box<ModelRequest>, Box<Looking>),
     Done(Worked),
 }
 
@@ -3871,7 +3871,7 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
         let own_phone = orders::own_phone(r.as_mut(), &snapshot.conversation)
             .await?
             .is_some();
-        fixed.push_str(orders::order_fixed(channel, own_phone));
+        fixed.push_str(&orders::order_fixed(channel, own_phone, &offer.needs));
         if let Some(reference) = &offer.done {
             system_workspace.push_str(&orders::done_part(reference));
         }
@@ -3888,7 +3888,7 @@ async fn prepare(deps: &Deps, ctx: &Ctx, id: ConversationId) -> Result<Prepared,
     r.commit().await?;
     Ok(Prepared::Ready(
         Box::new(snapshot),
-        request,
+        Box::new(request),
         Box::new(looking),
     ))
 }
@@ -7235,18 +7235,38 @@ mod tests {
         );
         // The order asks Instagram for the phone itself: there is no number to fall back on; so
         // does WhatsApp for a customer without a number of their own.
+        let all = jt_inbox::order::Needs::all();
         assert_eq!(
-            orders::order_fixed(Channel::WhatsApp, true),
+            orders::order_fixed(Channel::WhatsApp, true, &all),
             orders::ORDER_FIXED
         );
         for own_phone in [true, false] {
-            let order = orders::order_fixed(Channel::InstagramDm, own_phone);
+            let order = orders::order_fixed(Channel::InstagramDm, own_phone, &all);
             assert!(!order.contains("WhatsApp"));
             assert!(order.contains("full name, email, phone number"));
         }
-        let order = orders::order_fixed(Channel::WhatsApp, false);
+        let order = orders::order_fixed(Channel::WhatsApp, false, &all);
         assert!(order.contains("full name, email, phone number (WhatsApp shows none"));
         assert!(!order.contains("only if different"));
+        // A shop that takes no details: none is asked for, the rest of the instructions stay.
+        let none = orders::order_fixed(Channel::WhatsApp, true, &Default::default());
+        assert!(none.contains("never ask for a name, an email, a phone, an address"));
+        assert!(!none.contains("full name") && !none.contains("Ask only for what is still"));
+        assert!(none.contains("- Never write the summary"));
+        assert!(none.contains("- If the order exists"));
+        // Some: those and an explicit no to the rest.
+        let template = jt_inbox::order::OrderTemplate::parse(&json!({
+            "enabled": true, "tool": "t", "currency": "TRY",
+            "arguments": {"ref": "{{ref}}", "a": "{{amount}}", "n": "{{name}}", "e": "{{email?}}"},
+            "result": {"url": "/u", "amount_minor": "/a"}
+        }))
+        .unwrap();
+        let some = orders::order_fixed(Channel::WhatsApp, true, &template.needs());
+        assert!(some.contains(
+            "needs: full name and email if they want to give it. The order does not need anything \
+             else: never ask for the phone, street address, neighbourhood, district, province, \
+             postcode, or card or bank transfer."
+        ));
     }
 
     #[test]
