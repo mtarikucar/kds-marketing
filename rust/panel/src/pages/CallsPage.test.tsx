@@ -128,6 +128,9 @@ describe('CallsPage', () => {
     expect(failureText(i18n.t, 'auth: netgsm: refused')).toBe(tr.calls.failures.auth);
     expect(failureText(i18n.t, 'throttle: netgsm')).toBe(tr.calls.failures.throttle);
     expect(failureText(i18n.t, 'permanent: netgsm: odd: thing')).toBe('odd: thing');
+    expect(failureText(i18n.t, 'permanent: pbx: the call was not started')).toBe(
+      tr.calls.failures.notStarted,
+    );
     expect(failureText(i18n.t, undefined)).toBe(tr.calls.causes.failed);
   });
 

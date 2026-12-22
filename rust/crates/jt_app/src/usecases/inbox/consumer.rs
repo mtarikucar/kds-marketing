@@ -2331,11 +2331,16 @@ async fn follow_session(
 /// How far a PBX event's time may lie from the start of the call it is matched to by number.
 const NUMBER_MATCH_WINDOW: Duration = Duration::minutes(3);
 
+/// How far the record of a call the PBX could not start may lie from the start of that call: it
+/// names no number, so the time is all there is to match by.
+const FAILED_MATCH_WINDOW: Duration = Duration::seconds(30);
+
 /// The rep's call an event with no id Jeeta knows belongs to. NetGSM's own records carry its call
 /// id and never the `crm_id`, so the first thing heard of a call may only name its number: the
 /// call placed to that number through the same PBX nearest that time, within
-/// [`NUMBER_MATCH_WINDOW`], whose PBX id is not known yet. Locked; `None` when there is none, and
-/// for a call that came in.
+/// [`NUMBER_MATCH_WINDOW`], whose PBX id is not known yet. The record of a call the PBX could not
+/// start names no number: it belongs to the one such call placed within [`FAILED_MATCH_WINDOW`],
+/// and to none when there are two. Locked; `None` when there is none, and for a call that came in.
 async fn session_by_number(
     r: &mut dyn TenantRepos,
     event: &InboundEvent,
@@ -2354,8 +2359,9 @@ async fn session_by_number(
         .iter()
         .filter_map(|key| text(&event.payload, key).and_then(last_ten))
         .collect();
+    let never_started = scenario == "cdr" && text(&event.payload, "status") == Some("not_started");
     let at = activity_at(event);
-    let nearest = r
+    let waiting: Vec<jt_calls::CallSession> = r
         .calls()
         .list(crate::ports::calls::CallFilter {
             direction: Some(jt_calls::CallDirection::Outbound),
@@ -2371,9 +2377,21 @@ async fn session_by_number(
                 && s.pbx_unique_id.is_none()
                 && event.capability_id == Some(s.capability_id)
                 && s.started_at <= at + NUMBER_MATCH_WINDOW
-                && last_ten(&s.counterpart_e164).is_some_and(|n| numbers.contains(&n))
         })
-        .min_by_key(|s| (s.started_at - at).abs());
+        .collect();
+    let nearest = waiting
+        .iter()
+        .filter(|s| last_ten(&s.counterpart_e164).is_some_and(|n| numbers.contains(&n)))
+        .min_by_key(|s| (s.started_at - at).abs())
+        .or_else(|| {
+            let mut near = waiting.iter().filter(|s| {
+                never_started
+                    && s.ended_at.is_none()
+                    && s.answered_at.is_none()
+                    && (s.started_at - at).abs() <= FAILED_MATCH_WINDOW
+            });
+            near.next().filter(|_| near.next().is_none())
+        });
     match nearest {
         // Another event may have taught the call its id meanwhile.
         Some(s) => Ok(r

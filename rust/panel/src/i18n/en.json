@@ -2924,6 +2924,7 @@
     "failures": {
       "noNumber": "the PBX has no number to call from",
       "notRegistered": "your extension or line is not connected to the PBX",
+      "notStarted": "the PBX could not start the call, check your provider account's balance and free outside line",
       "auth": "the PBX refused the user name or password",
       "permission": "the PBX does not allow this call",
       "throttle": "the PBX is too busy, try again shortly",

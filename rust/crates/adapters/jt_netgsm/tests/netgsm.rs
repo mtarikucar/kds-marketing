@@ -1440,6 +1440,11 @@ async fn call_records_come_with_their_legs_under_values() {
                 { "date": "23.10.2026 10:05:00", "source": "102", "destination": "05000000022",
                   "duration": "0", "direction": 3 },
             ]},
+            // A call the PBX could not start.
+            { "uniqueid": "sip5-1700000000.9", "values": [
+                { "date": "23.10.2026 10:06:00", "source": "8500000003", "destination": "failed",
+                  "duration": "0", "direction": 3 },
+            ]},
         ])),
     );
     let window = (
@@ -1466,6 +1471,7 @@ async fn call_records_come_with_their_legs_under_values() {
     assert_eq!(missed["duration_sec"], 0);
     assert_eq!(missed["direction"], "outbound");
     assert_eq!(missed["status"], "no_answer");
+    assert_eq!(drafts[2].payload["status"], "not_started");
 }
 
 #[tokio::test]

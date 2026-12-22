@@ -612,6 +612,10 @@ fn call_record(mut record: Value) -> Option<InboundEventDraft> {
     let duration = pick_number(fields, &DURATION_KEYS);
     let direction = pick(fields, &["direction", "yon", "type"]).map(|d| direction_of(&d));
     let date = pick(fields, &["date", "tarih", "datetime", "calldate", "start"]);
+    // A call the PBX could not start has the word `failed` where the number called would be.
+    let never_started = destination
+        .as_deref()
+        .is_some_and(|d| d.trim().eq_ignore_ascii_case("failed"));
     Some(InboundEventDraft {
         external_id: format!("netgsm-call:{id_part}:cdr"),
         kind: EventKind::CallEvent,
@@ -621,9 +625,13 @@ fn call_record(mut record: Value) -> Option<InboundEventDraft> {
             "source": pick(fields, &["source", "caller", "src", "arayan", "from"]),
             "destination": destination,
             "direction": direction.as_ref().map(|(name, _)| name),
-            "status": direction
-                .as_ref()
-                .and_then(|(_, missed)| missed.then_some("no_answer")),
+            "status": if never_started {
+                Some("not_started")
+            } else {
+                direction
+                    .as_ref()
+                    .and_then(|(_, missed)| missed.then_some("no_answer"))
+            },
             "duration_sec": duration,
             "recording": pick(fields, &["recording", "kayit", "record", "recordingurl"]),
             "raw": record,
