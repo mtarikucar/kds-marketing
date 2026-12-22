@@ -3145,7 +3145,8 @@
         "answer_within_s": "Answer within (s)",
         "service_percent": "Service level (%)",
         "abandoned_percent": "Abandoned at most (%)",
-        "csat": "Satisfaction (1-5)"
+        "csat": "Satisfaction (1-5)",
+        "quality": "Quality (0-100)"
       }
     },
     "filterEmpty": "No calls in this direction",
@@ -3376,7 +3377,27 @@
       "answerRate": "Answer rate",
       "before": "Period before",
       "short": "Under 10 s",
-      "falling": "Answer rate falling"
+      "falling": "Answer rate falling",
+      "quality": "Quality",
+      "qualityTarget": "target {{target}} · {{n}} calls"
+    },
+    "review": {
+      "title": "Quality",
+      "card": "Quality card",
+      "point": "Point",
+      "weight": "Weight",
+      "critical": "Critical",
+      "addPoint": "Add a point",
+      "score": "Quality score",
+      "note": "Coaching note",
+      "again": "Review again",
+      "ownCall": "You cannot review your own call",
+      "marks": {
+        "met": "Met",
+        "partly": "Partly",
+        "missed": "Missed",
+        "not_applicable": "Did not come up"
+      }
     }
   },
   "materials": {

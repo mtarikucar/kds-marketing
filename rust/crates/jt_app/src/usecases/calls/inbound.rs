@@ -441,6 +441,7 @@ pub(crate) async fn rang(
         answered_at: None,
         ended_at: None,
         wrapped_at: None,
+        review: None,
         end_cause: None,
         outcome: None,
         summary: None,

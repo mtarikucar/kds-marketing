@@ -318,6 +318,12 @@ function TakenItem({ taken, extension, onDone }: { taken: NextItem; extension: s
           </div>
         </div>
       )}
+      {taken.coaching?.[0] && (
+        <div className="border-l-2 border-primary pl-3 text-sm" role="note" aria-label={t('calls.review.note')}>
+          <span className="mr-2 font-medium tabular-nums">{taken.coaching[0].score}</span>
+          {taken.coaching[0].note}
+        </div>
+      )}
       {taken.history.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm" aria-label={t('calls.queues.history')}>
           {taken.history.map((h) => (

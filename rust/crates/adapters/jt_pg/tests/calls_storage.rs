@@ -68,6 +68,7 @@ fn session(ws: WorkspaceId, capability: CapabilityId, crm: &str) -> CallSession 
         answered_at: None,
         ended_at: None,
         wrapped_at: None,
+        review: None,
         end_cause: None,
         outcome: None,
         summary: None,
@@ -690,6 +691,18 @@ async fn erasure_scrubs_a_calls_plan_commands_and_bridge_notes() {
             counterpart_e164: number.into(),
             ..agent_call(f.ws, bridge, bridge_call_id)
         };
+        // Judged once it was over, with a note that names the person.
+        let call = CallSession {
+            review: Some(jt_app::ports::calls::Review {
+                marks: vec![],
+                score: 60,
+                note: "Ada Hanım'ı dinle".into(),
+                worker: Some("agent:w".into()),
+                by: call.placed_by.clone(),
+                at: T0,
+            }),
+            ..call
+        };
         let mut t = uow.tenant(f.ws).await.unwrap();
         t.calls().insert(call.clone(), T0).await.unwrap();
         t.calls()
@@ -768,6 +781,22 @@ async fn erasure_scrubs_a_calls_plan_commands_and_bridge_notes() {
     let session = t.calls().get(ids[0]).await.unwrap().unwrap();
     assert_eq!(session.plan, None);
     assert!(session.counterpart_e164.is_empty());
+    // The score still counts; what was written about the call is gone with the person.
+    let review = session.review.unwrap();
+    assert_eq!((review.score, review.note.as_str()), (60, ""));
+    let since = T0 - time::Duration::days(1);
+    let mine = t.calls().reviewed("agent:w", since).await.unwrap();
+    assert_eq!(mine.len(), 2);
+    let since = T0 + time::Duration::days(1);
+    assert!(
+        t.calls()
+            .reviewed("agent:w", since)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let nobody = t.calls().reviewed("agent:x", T0 - time::Duration::days(1));
+    assert!(nobody.await.unwrap().is_empty());
 }
 
 #[tokio::test]

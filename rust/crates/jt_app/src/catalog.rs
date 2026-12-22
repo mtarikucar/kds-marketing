@@ -607,6 +607,7 @@ pub static CATALOG: &[UseCase] = &[
     // The desk: the workspace's own outcomes and topics, and its scenarios (read with the policy).
     twin("calls.outcomes_set", GateMode::Gated, "jeeta_calls_outcomes_set", ("PUT", "/api/calls/outcomes"), Write),
     twin("calls.scenario_set", GateMode::Gated, "jeeta_calls_scenario_set", ("PUT", "/api/calls/scenarios"), Write),
+    twin("calls.scorecard_set", GateMode::Gated, "jeeta_calls_scorecard_set", ("PUT", "/api/calls/scorecard"), Write),
     // The queues (`usecases::calls::queue`): the lists of people to call, the workers who take
     // them, and the next item with what its call needs. Nothing here dials.
     twin("calls.queue_set", GateMode::Gated, "jeeta_calls_queue_set", ("PUT", "/api/calls/queues"), Write),
@@ -641,6 +642,7 @@ pub static CATALOG: &[UseCase] = &[
     // A call's stored recording: where to listen (each listen is ledgered), and deleting it early.
     twin("calls.recording", GateMode::Gated, "jeeta_calls_recording", ("GET", "/api/calls/{call_id}/recording"), Read),
     twin("calls.recording_delete", GateMode::Gated, "jeeta_calls_recording_delete", ("DELETE", "/api/calls/{call_id}/recording"), Write),
+    twin("calls.review", GateMode::Gated, "jeeta_calls_review", ("POST", "/api/calls/{call_id}/review"), Write),
     // A person's answer to an agent's call that waits for approval: no agent gives it.
     panel_only("calls.approve", GateMode::Gated, ("POST", "/api/calls/{call_id}/approval"), Spend),
     // The voice bridge's own surface (voice V1): served under /api/voice/bridge/* to the bridge's

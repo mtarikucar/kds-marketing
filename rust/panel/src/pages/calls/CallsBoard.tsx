@@ -212,6 +212,7 @@ function Measured({ m }: { m: CallMeasures }) {
         <Figure label={t('calls.board.handle')} value={time(m.handle_s)} target={m.handle_s === null ? undefined : t('calls.board.handleParts', { talk: time(m.talk_s), wrap: time(m.wrap_s) })} />
         <Figure label={t('calls.board.firstContact')} value={number(m.first_contact_percent, '%')} />
         <Figure label={t('calls.board.csat')} value={m.csat === null ? '—' : `${number(m.csat)} / 5`} missed={missed('csat')} target={t('calls.board.csatTarget', { target: m.targets.csat, n: m.csat_answers })} />
+        <Figure label={t('calls.board.quality')} value={number(m.quality)} missed={missed('quality')} target={t('calls.board.qualityTarget', { target: m.targets.quality, n: m.reviewed })} />
         <Figure label={t('calls.board.offered')} value={number(m.came_in.offered)} />
         <Figure label={t('calls.board.answered')} value={number(m.came_in.answered)} />
         <Figure label={t('calls.board.turnedAway')} value={number(m.came_in.turned_away)} />
@@ -227,9 +228,9 @@ function Measured({ m }: { m: CallMeasures }) {
         </div>
       )}
       {working.length > 0 && (
-        <Rows title={t('calls.queues.workers')} heads={[t('calls.board.calls'), t('calls.board.reached'), t('calls.board.handle'), t('calls.board.csat'), t('calls.board.occupancy')]}>
+        <Rows title={t('calls.queues.workers')} heads={[t('calls.board.calls'), t('calls.board.reached'), t('calls.board.handle'), t('calls.board.csat'), t('calls.board.quality'), t('calls.board.occupancy')]}>
           {working.map((w) => (
-            <Row key={w.worker} name={m.names[w.worker] ?? w.worker} cells={[number(w.calls), number(w.reached), time(w.handle_s), number(w.csat), number(w.occupancy_percent, '%')]} />
+            <Row key={w.worker} name={m.names[w.worker] ?? w.worker} cells={[number(w.calls), number(w.reached), time(w.handle_s), number(w.csat), number(w.quality), number(w.occupancy_percent, '%')]} />
           ))}
         </Rows>
       )}

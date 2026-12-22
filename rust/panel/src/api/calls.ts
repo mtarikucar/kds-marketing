@@ -62,6 +62,8 @@ export interface CallView {
   journey_id: string | null;
   mode: { kind: 'agent' } | { kind: 'human'; rep_extension: string };
   incall?: InCall;
+  /** How it was judged by the workspace's quality card. */
+  review?: CallReview;
   state: CallState;
   /** Masked, e.g. `+90 5** *** ** 67`. */
   counterpart: string;
@@ -205,6 +207,29 @@ export interface NextItem {
   scenario: Scenario | null;
   person: { id: string; name: string; company: string; phone: string | null } | null;
   history: { id: string; started_at: string | null; outcome: CallOutcome | null; result?: string | null; topic?: string | null; summary: string | null }[];
+  /** What the reviews of the worker's own latest calls told them. */
+  coaching?: { call_id: string; score: number; missed: string[]; note: string; at: string }[];
+}
+
+/** `jt_calls::Criterion`: a point of the quality card. */
+export interface Criterion {
+  key: string;
+  label: string;
+  weight: number;
+  /** A call that misses it scores 0. */
+  critical: boolean;
+}
+
+export const CALL_MARKS = ['met', 'partly', 'missed', 'not_applicable'] as const;
+export type CallMark = (typeof CALL_MARKS)[number];
+
+/** `jt_calls::Review`: the marks with the points as they were when the call was judged. */
+export interface CallReview {
+  marks: (Criterion & { mark: CallMark })[];
+  score: number;
+  note: string;
+  worker: string | null;
+  at: string;
 }
 
 /** `jt_calls::Desk`. */
@@ -214,6 +239,8 @@ export interface Desk {
   scenarios: Scenario[];
   queues?: CallQueue[];
   inbound?: Inbound;
+  /** The points a call is judged by. */
+  scorecard?: Criterion[];
 }
 
 /** `jt_calls::Target`: where a call that came in is sent. */
@@ -398,6 +425,7 @@ export interface CallTargets {
   service_percent: number;
   abandoned_percent: number;
   csat: number;
+  quality: number;
 }
 
 export interface MachineRule {
@@ -509,6 +537,16 @@ export function setCallOutcomes(input: { outcomes?: OutcomeDef[]; topics?: strin
   return request('PUT', '/api/calls/outcomes', { body: input });
 }
 
+/** `PUT /api/calls/scorecard`: the whole quality card. */
+export function setCallScorecard(criteria: Criterion[]): Promise<{ criteria: Criterion[] }> {
+  return request('PUT', '/api/calls/scorecard', { body: { criteria } });
+}
+
+/** `POST /api/calls/:id/review`: a mark for every point of the card, and the coaching note. */
+export function reviewCall(id: string, input: { marks: Record<string, CallMark>; note: string }): Promise<CallOut> {
+  return request('POST', `/api/calls/${seg(id)}/review`, { body: input });
+}
+
 /** `PUT /api/calls/scenarios`: one scenario by its key; answers it with its version. */
 export function setCallScenario(scenario: Omit<Scenario, 'version'>): Promise<Scenario> {
   return request('PUT', '/api/calls/scenarios', { body: scenario });
@@ -581,7 +619,7 @@ export interface CallMeasures {
   from: string;
   to: string;
   targets: CallTargets;
-  /** The targets missed: `service`, `abandoned`, `csat`. */
+  /** The targets missed: `service`, `abandoned`, `csat`, `quality`. */
   missed: string[];
   placed: { placed: number; reached: number; reached_percent: number | null };
   came_in: {
@@ -599,11 +637,14 @@ export interface CallMeasures {
   first_contact_percent: number | null;
   csat: number | null;
   csat_answers: number;
+  /** The mean score of the reviewed calls, and how many were. */
+  quality: number | null;
+  reviewed: number;
   cost_minor: number;
   cost_per_reached_minor: number | null;
   outcomes: MeasureSlice[];
   topics: MeasureSlice[];
-  workers: { worker: string; calls: number; reached: number; handle_s: number | null; csat: number | null; occupancy_percent: number | null }[];
+  workers: { worker: string; calls: number; reached: number; handle_s: number | null; csat: number | null; quality: number | null; occupancy_percent: number | null }[];
   lines: { capability_id: string; placed: number; answered_percent: number | null; before_percent: number | null; short_percent: number | null; falling: boolean }[];
   /** By local weekday (Monday first) and hour. */
   heat: number[][];

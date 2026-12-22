@@ -247,6 +247,25 @@ impl CallRepo for PgTenantRepos {
         rows.into_iter().map(decode).collect()
     }
 
+    async fn reviewed(
+        &mut self,
+        worker: &str,
+        since: OffsetDateTime,
+    ) -> Result<Vec<CallFact>, AppError> {
+        let rows: Vec<Value> = sqlx::query_scalar(
+            "select data - '{metrics,plan,clock,phrases,fields,summary}'::text[] \
+             from call_sessions where workspace_id = $1 and started_at >= $2 \
+             and data->'review'->>'worker' = $3 order by started_at desc, id desc limit 20",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(since)
+        .bind(worker)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read reviewed calls"))?;
+        rows.into_iter().map(decode).collect()
+    }
+
     async fn count_started(
         &mut self,
         capability: CapabilityId,

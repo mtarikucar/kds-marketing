@@ -277,6 +277,9 @@ pub(super) fn scrub(s: &mut MemState, ws: WorkspaceId, person: PersonId) {
             c.plan = None;
             c.summary = None;
             c.fields.clear();
+            if let Some(review) = &mut c.review {
+                review.note.clear();
+            }
             c.recording = jt_calls::RecordingState::Off;
         }
     }

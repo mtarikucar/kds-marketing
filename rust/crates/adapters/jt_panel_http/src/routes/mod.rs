@@ -351,6 +351,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("PUT", "/api/calls/policy"),
     ("PUT", "/api/calls/outcomes"),
     ("PUT", "/api/calls/scenarios"),
+    ("PUT", "/api/calls/scorecard"),
     ("PUT", "/api/calls/queues"),
     ("POST", "/api/calls/queue-items"),
     ("GET", "/api/calls/queue-items"),
@@ -375,6 +376,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/calls/{call_id}/hold"),
     ("GET", "/api/calls/{call_id}/recording"),
     ("DELETE", "/api/calls/{call_id}/recording"),
+    ("POST", "/api/calls/{call_id}/review"),
     ("POST", "/api/calls/{call_id}/recording"),
     ("POST", "/api/calls/{call_id}/csat"),
     ("PUT", "/api/calls/{call_id}/transcript"),
@@ -1943,6 +1945,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "calls.scenario_set",
             calls::scenario_set,
         ),
+        api_route(
+            "PUT",
+            "/calls/scorecard",
+            "calls.scorecard_set",
+            calls::scorecard_set,
+        ),
         api_route("PUT", "/calls/queues", "calls.queue_set", calls::queue_set),
         api_route(
             "POST",
@@ -2031,6 +2039,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/calls/{call_id}/recording",
             "calls.recording_delete",
             calls::recording_delete,
+        ),
+        api_route(
+            "POST",
+            "/calls/{call_id}/review",
+            "calls.review",
+            calls::review,
         ),
         api_route(
             "POST",

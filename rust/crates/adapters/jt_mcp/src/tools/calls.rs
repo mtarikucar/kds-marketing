@@ -111,6 +111,20 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: scenario_set,
         },
         ToolDef {
+            use_case: "calls.scorecard_set",
+            description: "Replace the workspace's quality card: the points every reviewed call \
+                          is judged by (jeeta_calls_review). At most 20 points, each {key \
+                          (lower-case letters, digits, _), label, weight (1 to 100, how much \
+                          it counts beside the others), critical (a call that misses it scores \
+                          0)}. Reviews written before keep the points they were judged by. The \
+                          current card is desk.scorecard of jeeta_calls_policy_get. VALIDATION \
+                          names details.field and details.reason. Returns {criteria}. \
+                          [risk: WRITE]",
+            permissions: &[Permission::CallsManage],
+            schema: scorecard_schema,
+            run: scorecard_set,
+        },
+        ToolDef {
             use_case: "calls.queue_set",
             description: "Write one call queue by its key: a list of people to call for one \
                           purpose (service, commercial or callback). name; optional scenario \
@@ -152,7 +166,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Take the next due item of the live queues your skills fit (of queue \
                           alone when named): the highest priority first, then the soonest due. \
                           Returns {item, queue, scenario, person (the number masked), history \
-                          (the person's last calls)}; item is null when nothing is due. The \
+                          (the person's last calls), coaching (what the reviews of \
+                          your own latest calls told you; follow it)}; item is null when nothing is due. The \
                           item is yours for 15 minutes: place its call with jeeta_calls_place \
                           and queue_item (the item's id; the call takes the item's person and \
                           its queue's scenario), then record how it went with jeeta_calls_end, \
@@ -221,13 +236,14 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           out). placed: calls placed and the share that reached the person; \
                           came_in: offered, answered, abandoned, seconds to answer, service \
                           level; talk, wrap-up and handling seconds; first contact (the \
-                          caller did not call again inside 7 days); csat; cost and cost per \
+                          caller did not call again inside 7 days); csat; quality (the \
+                          mean review score) and reviewed; cost and cost per \
                           person reached, in minor units; outcomes, topics; workers with \
                           their occupancy; lines with their answer rate beside the period \
                           before (falling: the number may be marked as spam); heat: calls by \
                           weekday (Monday first) and hour. A measure with nothing to measure \
                           is null. missed names the targets missed (the call policy's \
-                          targets: service, abandoned, csat). names gives the names of the \
+                          targets: service, abandoned, csat, quality). names gives the names of the \
                           workers and lines. [risk: READ]",
             permissions: &[Permission::CallsManage],
             schema: schema_for::<MeasuresArgs>,
@@ -439,6 +455,23 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::CallsManage],
             schema: call_only_schema,
             run: recording_delete,
+        },
+        ToolDef {
+            use_case: "calls.review",
+            description: "Judge a finished call against the workspace's quality card, or judge \
+                          it again. Read its turns first (jeeta_calls_get). marks holds one \
+                          mark for every point of the card by its key: met, partly, missed or \
+                          not_applicable; note is the coaching for whoever held the call and \
+                          is required when a point was missed. The score (0 to 100) is counted \
+                          by Jeeta. The worker gets the note with their next item \
+                          (jeeta_calls_next, coaching). CONFLICT details.reason: \
+                          call_not_ended, not_answered, person_erased, own_call (nobody \
+                          reviews a call they held). VALIDATION details.reason: no_scorecard, \
+                          unmarked, unknown_criterion, nothing_marked, note_required. Returns \
+                          {call, turns}. [risk: WRITE]",
+            permissions: &[Permission::CallsManage],
+            schema: review_schema,
+            run: review,
         },
         ToolDef {
             use_case: "calls.hold",
@@ -711,6 +744,7 @@ fn policy_schema() -> Schema {
             "service_percent": { "type": "integer", "minimum": 1, "maximum": 100, "description": "The least share answered in time." },
             "abandoned_percent": { "type": "integer", "minimum": 0, "maximum": 100, "description": "The most given up before an answer." },
             "csat": { "type": "integer", "minimum": 1, "maximum": 5, "description": "The least mean rating." },
+            "quality": { "type": "integer", "minimum": 0, "maximum": 100, "description": "The least mean score of the reviewed calls." },
         },
         "additionalProperties": false,
     });
@@ -1092,6 +1126,48 @@ fn outcomes_schema() -> Schema {
     })
 }
 
+fn scorecard_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "criteria": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "key": key_schema(),
+                        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+                        "weight": { "type": "integer", "minimum": 1, "maximum": 100 },
+                        "critical": { "type": "boolean" },
+                    },
+                    "required": ["key", "label", "weight"],
+                    "additionalProperties": false,
+                },
+            },
+        },
+        "required": ["criteria"],
+        "additionalProperties": false,
+    })
+}
+
+fn review_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "call_id": { "type": "string", "format": "uuid" },
+            "marks": {
+                "type": "object",
+                "description": "A mark for every point of the card, by its key.",
+                "additionalProperties": { "type": "string", "enum": ["met", "partly", "missed", "not_applicable"] },
+            },
+            "note": { "type": "string", "maxLength": 2000 },
+        },
+        "required": ["call_id", "marks"],
+        "additionalProperties": false,
+    })
+}
+
 fn scenario_schema() -> Schema {
     json_schema!({
         "type": "object",
@@ -1164,6 +1240,13 @@ fn scenario_set<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> 
     Box::pin(async move {
         let input: Scenario = args(raw)?;
         to_json(&calls::scenario_set(deps, ctx, input).await?)
+    })
+}
+
+fn scorecard_set<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let input: jt_app::usecases::calls::review::ScorecardInput = args(raw)?;
+        to_json(&jt_app::usecases::calls::review::scorecard_set(deps, ctx, input).await?)
     })
 }
 
@@ -1346,6 +1429,14 @@ fn record<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
         let (id, rest) = split_call(raw)?;
         let input: incall::SwitchInput = args(rest)?;
         to_json(&incall::record(deps, ctx, id, input).await?)
+    })
+}
+
+fn review<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let input: jt_app::usecases::calls::review::ReviewInput = args(rest)?;
+        to_json(&jt_app::usecases::calls::review::review(deps, ctx, id, input).await?)
     })
 }
 

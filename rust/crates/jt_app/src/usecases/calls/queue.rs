@@ -286,6 +286,9 @@ pub struct NextOut {
     pub person: Option<Value>,
     /// The person's last calls, newest first: `{id, started_at, outcome, result, topic, summary}`.
     pub history: Vec<Value>,
+    /// What the reviews of the caller's own latest calls told them, newest first (at most three).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub coaching: Vec<super::review::Coaching>,
 }
 
 /// Hands the caller the next due item of the live queues their skills fit (of `queue` alone when
@@ -343,6 +346,7 @@ async fn next_now(deps: &Deps, ctx: &Ctx, input: &NextInput) -> Result<NextOut, 
             scenario: None,
             person: None,
             history: vec![],
+            coaching: vec![],
         });
     }
     let desk = r.calls().policy().await?.desk;
@@ -382,6 +386,7 @@ async fn next_now(deps: &Deps, ctx: &Ctx, input: &NextInput) -> Result<NextOut, 
         scenario: None,
         person: None,
         history: vec![],
+        coaching: vec![],
     };
     if keys.is_empty() {
         r.commit().await?;
@@ -434,6 +439,7 @@ async fn next_now(deps: &Deps, ctx: &Ctx, input: &NextInput) -> Result<NextOut, 
             .and_then(|q| q.scenario.as_deref())
             .and_then(|key| desk.scenario(key))
             .cloned();
+        let coaching = super::review::coaching(r.as_mut(), ctx, &worker.key).await?;
         r.commit().await?;
         return Ok(NextOut {
             call: None,
@@ -447,6 +453,7 @@ async fn next_now(deps: &Deps, ctx: &Ctx, input: &NextInput) -> Result<NextOut, 
                 "phone": phone,
             })),
             history,
+            coaching,
         });
     }
     r.commit().await?;

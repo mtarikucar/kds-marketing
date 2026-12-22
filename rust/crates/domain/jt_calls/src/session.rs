@@ -472,6 +472,9 @@ pub struct CallSession {
     /// What happened on the call besides its turns: hold, a paused recording, the rating, a machine.
     #[serde(default, skip_serializing_if = "InCall::is_empty")]
     pub incall: InCall,
+    /// How the call was judged against the workspace's quality card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<crate::review::Review>,
 }
 
 /// What happened on a call besides its turns.

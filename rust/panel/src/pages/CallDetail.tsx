@@ -25,6 +25,7 @@ import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { can } from '@/lib/roles';
 import { CALLS_KEY, duration } from './CallsPage';
+import { CallReview } from './calls/CallReview';
 import { POLICY_KEY } from './calls/CallsDesk';
 import { selectClass } from './InboxShared';
 
@@ -294,7 +295,8 @@ export function CallDetail() {
   const canManage = can(session.data, 'calls.manage');
   const call = useQuery({ queryKey: [...CALLS_KEY, callId], queryFn: () => getCall(callId) });
   const c = call.data?.call;
-  const policy = useQuery({ queryKey: POLICY_KEY, queryFn: getCallPolicy, enabled: !!(c?.result || c?.scenario) });
+  const policy = useQuery({ queryKey: POLICY_KEY, queryFn: getCallPolicy, enabled: !!(c?.result || c?.scenario || (canManage && c?.state === 'ended')) });
+  const card = policy.data?.desk.scorecard ?? [];
   const resultLabel = c?.result ? policy.data?.desk.outcomes.find((o) => o.key === c.result)?.label ?? c.result : undefined;
   const scenarioName = policy.data?.desk.scenarios.find((s) => s.key === c?.scenario?.key)?.name;
   return (
@@ -386,6 +388,16 @@ export function CallDetail() {
                 </CardHeader>
                 <CardContent>
                   <Approval id={c.id} />
+                </CardContent>
+              </Card>
+            )}
+            {(c.review || (canManage && c.state === 'ended' && c.answered_at && card.length > 0)) && (
+              <Card className="rounded-none border-0 border-t bg-transparent">
+                <CardHeader>
+                  <CardTitle>{t('calls.review.title')}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <CallReview callId={c.id} card={card} review={c.review} target={policy.data?.targets?.quality ?? 80} canReview={canManage} />
                 </CardContent>
               </Card>
             )}

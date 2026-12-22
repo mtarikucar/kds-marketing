@@ -25,12 +25,12 @@ export const board: CallBoard = {
   ],
 };
 export const measures: CallMeasures = {
-  from: '2026-12-15T21:00:00Z', to: '2026-12-22T09:00:00Z', targets: { answer_within_s: 20, service_percent: 80, abandoned_percent: 5, csat: 4 }, missed: ['abandoned'],
+  from: '2026-12-15T21:00:00Z', to: '2026-12-22T09:00:00Z', targets: { answer_within_s: 20, service_percent: 80, abandoned_percent: 5, csat: 4, quality: 80 }, missed: ['abandoned', 'quality'],
   placed: { placed: 40, reached: 22, reached_percent: 55 },
   came_in: { offered: 50, answered: 45, abandoned: 5, abandoned_percent: 10, answer_s: 14, service_percent: 86.5, turned_away: 3 },
-  talk_s: 180, wrap_s: 40, handle_s: 220, first_contact_percent: 74.2, csat: null, csat_answers: 0, cost_minor: 0, cost_per_reached_minor: null,
+  talk_s: 180, wrap_s: 40, handle_s: 220, first_contact_percent: 74.2, csat: null, csat_answers: 0, quality: 72.5, reviewed: 6, cost_minor: 0, cost_per_reached_minor: null,
   outcomes: [{ key: 'connected', count: 22 }, { key: 'no_answer', count: 18 }], topics: [],
-  workers: [{ worker: 'agent:1', calls: 40, reached: 22, handle_s: 220, csat: null, occupancy_percent: 61.5 }],
+  workers: [{ worker: 'agent:1', calls: 40, reached: 22, handle_s: 220, csat: null, quality: 72.5, occupancy_percent: 61.5 }],
   lines: [{ capability_id: 'cap', placed: 40, answered_percent: 30, before_percent: 60, short_percent: 12, falling: true }],
   heat: Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0)), complete: true, tz: 'Europe/Istanbul', names: { 'agent:1': 'Codex', cap: 'Santral' },
 };
@@ -60,6 +60,7 @@ describe('the call board', () => {
     expect(within(live).getByLabelText(tr.calls.board.held)).toBeInTheDocument();
     expect(await screen.findByText('%86,5')).not.toHaveClass('text-danger');
     expect(screen.getByText('%10')).toHaveClass('text-danger');
+    expect(screen.getByText('hedef 80 · 6 görüşme')).toHaveClass('text-danger');
     expect(screen.getByText(tr.calls.board.falling)).toBeInTheDocument();
     expect(screen.getByText(tr.calls.outcomes.no_answer)).toBeInTheDocument();
   });

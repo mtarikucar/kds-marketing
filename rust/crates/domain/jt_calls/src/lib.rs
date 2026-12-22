@@ -19,6 +19,7 @@ mod phrases;
 mod plan;
 mod policy;
 mod queue;
+mod review;
 mod session;
 mod timers;
 mod trace;
@@ -56,6 +57,7 @@ pub use queue::{
     QueueItemId, REFUSED_RETRY_MINUTES, TAKE_MINUTES, Worker, WorkerKind, WorkerState,
     check_skills, item_note,
 };
+pub use review::{Criterion, MAX_CRITERIA, Mark, Marked, Review, review};
 pub use session::{
     BridgeEvent, CallDirection, CallError, CallMetrics, CallMode, CallOutcome, CallPurpose,
     CallSession, CallState, Command, Consult, ConsultLine, ConsultState, Csat, CsatBy, DialScript,

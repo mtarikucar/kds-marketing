@@ -65,6 +65,29 @@ pub async fn scenario_set(
     Ok(Json(calls::scenario_set(&state.deps, &ctx, body).await?))
 }
 
+/// `200` with the stored quality card.
+pub async fn scorecard_set(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<jt_app::usecases::calls::review::ScorecardInput>,
+) -> Result<Json<jt_app::usecases::calls::review::ScorecardOut>, ApiError> {
+    Ok(Json(
+        jt_app::usecases::calls::review::scorecard_set(&state.deps, &ctx, body).await?,
+    ))
+}
+
+/// `200` with the call, its review on it. The body is `{marks, note}`.
+pub async fn review(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<CallId>,
+    ApiJson(body): ApiJson<jt_app::usecases::calls::review::ReviewInput>,
+) -> Result<Json<CallOut>, ApiError> {
+    Ok(Json(
+        jt_app::usecases::calls::review::review(&state.deps, &ctx, id, body).await?,
+    ))
+}
+
 /// `200` with the stored queue.
 pub async fn queue_set(
     State(state): State<AppState>,

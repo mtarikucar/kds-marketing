@@ -120,6 +120,7 @@ async fn dialing(w: &World, bridge: CapabilityId, bridge_call_id: &str) -> CallI
         answered_at: None,
         ended_at: None,
         wrapped_at: None,
+        review: None,
         end_cause: None,
         outcome: None,
         summary: None,
