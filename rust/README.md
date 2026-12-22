@@ -548,8 +548,14 @@ Tasarım: `docs/superpowers/specs/2026-11-10-uc-modul-ve-panel-iskeleti-design.m
 - **Modüller.** `growth-studio` yerine dört yerleşik modül: `content` (İçerik oluşturma), `social` (Sosyal
   medya yönetimi), `ads` (Reklam yönetimi) ve üçünün ortak deposu `materials` (Materyal kütüphanesi).
   Zorunlu tek modül `strategy`'dir; gelen kutusu sıradan bir modüldür ve yeni bir çalışma alanı yalnızca
-  stratejiyle başlar. `content`, `social` ya da `ads` kurulunca `materials` da kurulur ve onlardan biri
-  kuruluyken kaldırılamaz.
+  stratejiyle başlar.
+- **Her modül tek başına çalışır (2026-12-22).** Bir modülü kurmak yanında başkasını getirmez, kaldırmak
+  da başkası yüzünden reddedilmez. Bir işlem, onu kendi işinin parçası olarak yapan modüllerden
+  (`gate::gating_modules`: sahibi, araçları arasında sayanlar, ekranı isteyenler ve gelen kutusununkiler
+  için müşteriye yazanlar) biri kuruluysa açıktır. Bağlantılar işi modülden modüle kendiliğinden geçirir;
+  bağlantı yokken girdi elle (`flow.give`), bir ajandan ya da bir kaynaktan gelir. Bilgi bankası boşken de
+  bir çerçeve yürürlüktedir (`knowledge::settle::ready`): modüller varsayılanlarla çalışır, otomatik yanıt
+  ise işletmenin standart cevabı yazılana kadar gitmez.
 - **Her işlemin modülü.** `jt_app::gate::studio_module` her `studio.*` işlemini bir modüle bağlar: kütüphane
   işlemleri ile içerik teslimi ve denetimi (`piece_submit`, `slot_materials`, `material_check_release`)
   `materials`; üretim alanları, türev üretim, özel gün takvimi ve materyal kuralları `content`; paylaşım
@@ -557,8 +563,8 @@ Tasarım: `docs/superpowers/specs/2026-11-10-uc-modul-ve-panel-iskeleti-design.m
   hamlesi `ads`. Hiçbir modüle ait olmayanlar: `overview`, `pending`, `learned`, `ledger`,
   `ledger_export`, `judgment_record`, `trend_record`, `hypothesis_propose`, `brake`, `approve`. Kişi
   kayıtları (`inbox.people.*`) gelen kutusunu beklemez.
-- **Kurulu olmayan modül.** Bu dört modülden biri kurulu değilse işlemleri panelde ve MCP'de
-  `409 MODULE_NOT_INSTALLED` (`details.module`) döner; yasal yükümlülükler ve durdurma işlemleri açık kalır.
+- **Kurulu olmayan modül.** Bir işlemi yapan hiçbir modül kurulu değilse panelde ve MCP'de
+  `409 MODULE_NOT_INSTALLED` (`details.module`: sahibi) döner; yasal yükümlülükler ve durdurma işlemleri açık kalır.
   Kaldırılan modülün işi durur, verisi kalır: `social` kurulu değilken organik şerit, `ads` kurulu değilken
   ücretli şerit frenlenmiş gibi okunur (`StudioControl::removed`; kayda yazılmaz), bağlı reklam setleri
   sağlayıcıda duraklatılır; modül yeniden kurulunca kimse bir freni kaldırmadan iş devam eder. Gelen
@@ -1275,6 +1281,7 @@ denetimi ve yayını bugünkü paylaşım motoru yapar. Modül kendi başına hi
 |---|---|---|
 | `social.versions_waiting` (`GET /api/social/packages`) | `social.work` | Saat bekleyen sürümleri olan bitmiş paketler; her sürümde şu an gidebileceği hesaplar (duraklatılmış hesap listede yoktur) |
 | `social.version_schedule` (`POST /api/social/versions/schedule`) | ajan ya da insan, `social.work`; onaylı strateji ister | `{project_id, version_id, capability_id, publish_at, request_key}`: sürümü o hesapta o saate planlar. Tek işlemde planlı paylaşımı kurar (`posts_propose` ile aynı sınırlar: sessiz saatler, günlük tavan, aralık, ufuk, hazırlık süresi) ve sürümü yuvanın içeriği yapar (materyal kapısı ve doğruluk denetimi yeniden çalışır). Bir sürüm bir kez planlanır: aynı `request_key` aynı yanıtı verir, başka anahtar `409 version_already_scheduled` |
+| `social.post_plan` (`POST /api/social/posts`, `jeeta_social_post_plan`) | ajan ya da insan, `social.work` | `{capability_id, publish_at, format, material_ids, text, tags, link, request_key}`: elde olan dosya ve metinle, stüdyodan bir içerik gelmeden paylaşım planlar. İnsanın paylaşımı istediği saatte gider; ajanınki çalışma alanının hazırlık süresini bekler (`lead_too_short`, `earliest_at`) |
 | `social.accounts_list` (`GET /api/social/accounts`) | `social.work` | Bağlı sosyal hesaplar (emekli olanlar hariç), ada göre: duraklatıldı mı, platformun son söylediği sayılar, sıradaki planlı paylaşım |
 | `social.account_get` (`GET /api/social/accounts/{capability_id}?from=&until=`) | `social.work` | Bir hesabın dönemi (varsayılan son 30 gün, en çok 366): gün gün sayılar, sıradaki paylaşımlar, çıkan paylaşımlar ve her birinin ulaştığı, dönem toplamları |
 | `social.account_pause` (`POST /api/social/accounts/{capability_id}/pause`) | insan, `social.manage`; yalnızca panel | `{paused, expected_revision}`: bir hesabın paylaşımını duraklatır ya da sürdürür |
@@ -1865,7 +1872,7 @@ kullanır (konu türü ve kimliğiyle).
 | `sales.stages_set` | `PUT /api/sales/stages`, `jeeta_sales_stages_set` | Satış sonrası aşamaları bütün olarak yazar (`stages` ya da `template`); açık siparişin durduğu aşama düşerse `stage_in_use` (`inbox.manage`) |
 | `sales.orders_list` | `GET /api/sales/orders`, `jeeta_sales_orders_list` | Siparişler, her biri neyi beklediğiyle (`all`, `journey_id`, `limit`) |
 | `sales.order_get` | `GET /api/sales/orders/{order_id}`, `jeeta_sales_order_get` | Bir sipariş: geçmişi, onayları, sonraki aşama ve onu tutan kural |
-| `sales.order_open` | `POST /api/sales/orders`, `jeeta_sales_order_open` | Yolculuğa sipariş açar; aynı `request_key` aynı siparişi döner |
+| `sales.order_open` | `POST /api/sales/orders`, `jeeta_sales_order_open` | Sipariş açar: `journey_id`, `person_id` ya da `customer {name, phone, email}` alanlarından tam biri alıcıyı söyler, bir konuşma gerekmez; aynı `request_key` aynı siparişi döner |
 | `sales.order_move` | `POST /api/sales/orders/{order_id}/move`, `jeeta_sales_order_move` | Bir sonraki aşamaya geçirir; son aşama siparişi kapatır |
 | `sales.order_pay` | `POST /api/sales/orders/{order_id}/payments`, `jeeta_sales_order_pay` | Alınan ödemeyi yazar |
 | `sales.order_cancel` | `POST /api/sales/orders/{order_id}/cancel`, `jeeta_sales_order_cancel` | Siparişi nedeniyle iptal eder (`inbox.manage`); satış kaydı kalır |
@@ -1935,6 +1942,7 @@ hazır yol `null`, hiçbir şey geçmeyen ok kırık olarak çizilir. Bekleyen k
 | `flow.graph` | `GET /api/flow`, `jeeta_flow_graph` | Düğümler (ne aldığı, ne ürettiği, bekleyen), kenarlar ve kimsenin beslemediği girdiler |
 | `flow.records` | `GET /api/flow/modules/{module_id}/records?view=inbox\|produced\|received`, `jeeta_flow_records` | Bir modülün bekleyen, ürettiği ya da işaretlediği kayıtlar |
 | `flow.emit` | `POST /api/flow/records`, `jeeta_flow_emit` | Modülün ürettiği türden bir kayıt bırakır: `title`, `summary`, `link`, `data` (en çok 32 KiB), `inputs`, `request_key` (aynı anahtar aynı kaydı döner) |
+| `flow.give` | `POST /api/flow/inbox`, `jeeta_flow_give` | Bir modüle, aldığı türden bir kaydı elle verir (alanlar `flow.emit` ile aynı): yanında onu üreten bir modül olmadan da çalışır. Kayıt `given-<modül>` adına bırakılır ve modülün bekleyen işine girer |
 | `flow.ack` | `POST /api/flow/receipts`, `jeeta_flow_ack` | Bekleyen kayıtları `used` ya da `skipped` işaretler |
 | `flow.runner_set` | `POST /api/flow/runners`, `jeeta_flow_runner_set` | Bir `tool_mcp` bağlantısının çalıştırıcısını kurar ya da kapatır (yalnız bir kişi): hangi modülün gelen kutusu, hangi araç, hangi argümanlar, cevabın hangi tür olarak bırakılacağı |
 

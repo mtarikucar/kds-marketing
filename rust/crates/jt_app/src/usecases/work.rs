@@ -9,7 +9,7 @@
 //! {number}}` with one. The items:
 //!
 //! - `KnowledgeEmpty` (priority 1): no live card has text (design 2026-11-19 §4.5.1), for a person
-//!   holding `team.manage`: nothing is planned, delivered or sent until the owner writes one;
+//!   holding `team.manage`: the modules work, on fallbacks, until the owner writes one;
 //! - `KnowledgeDerive` (2): a card the posting part of the frame is derived from changed after
 //!   its last derivation, for an agent holding `content.work`; the prospecting part's, for one
 //!   holding `prospects.work` (§4.10.4). Listed at once, with no quiet delay (§4.10.9);
@@ -138,7 +138,8 @@ pub struct PendingOut {
 /// Where the knowledge base stands, as agents read it first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct KnowledgeState {
-    /// No live card has text (design §4.5.1): nothing is planned, delivered or sent.
+    /// No live card has text (design §4.5.1): every module works on
+    /// fallbacks and no automatic reply is sent.
     pub empty: bool,
     /// The knowledge base's revision (what `jeeta_strategy_frame_apply` names as `kb_revision`).
     pub revision: u64,
@@ -271,6 +272,9 @@ pub enum WorkKind {
     /// A visible conversation needs a reply.
     ReplyDue {
         conversation_id: jt_inbox::ConversationId,
+        /// Whether it is a comment thread on a post rather than a message.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        comment: bool,
     },
     /// A lost journey needs a human reopening decision.
     ReopenQuestion {
@@ -606,7 +610,8 @@ async fn pending_as_seen(
             None => frame.is_none(),
         };
         let mut derive_due = Vec::new();
-        if let (Some(s), Some(_)) = (&settings, &frame) {
+        // Nothing to derive while no card has text: the frame in force is the fallbacks'.
+        if let (Some(s), Some(_), false) = (&settings, &frame, empty) {
             if s.posting_due() {
                 derive_due.push(DerivePart::Posting);
             }
@@ -1014,7 +1019,8 @@ async fn pending_as_seen(
         }
     }
     let mut offered = std::collections::BTreeMap::new();
-    for module in ["content", "social", "ads", "materials"] {
+    let installed = super::seats::installed_ids(repos.as_mut()).await?;
+    for module in ["content", "social", "ads", "materials", "ideas"] {
         offered.insert(
             module,
             module_work_offered(repos.as_mut(), ctx, module).await?,
@@ -1068,6 +1074,7 @@ async fn pending_as_seen(
         items.extend(p.ours.into_iter().map(|c| WorkItem {
             kind: WorkKind::ReplyDue {
                 conversation_id: c.id,
+                comment: jt_inbox::public_channel_for_kind(&c.kind_key).is_some(),
             },
             priority: 2,
             hint: "Read jeeta_inbox_context and respond to the conversation.".into(),
@@ -1361,10 +1368,11 @@ async fn pending_as_seen(
     items.extend(inbound_items(inbound));
     items.extend(flow_items);
     items.retain(|item| {
-        actionable(&item.kind) && work_module(&item.kind).is_none_or(|m| offered[&m])
+        let modules = work_modules(&item.kind, &installed);
+        actionable(&item.kind) && (modules.is_empty() || modules.iter().any(|m| offered[m]))
     });
     if !seats.is_empty() {
-        items.retain(|item| super::seats::keeps(&seats, item));
+        items.retain(|item| super::seats::keeps(&seats, item, &installed));
     }
     items.sort_by_key(|item| item.priority);
     Ok(PendingOut {
@@ -1567,9 +1575,10 @@ async fn knowledge_items(
 }
 
 /// The person's item while the knowledge base is empty.
-const KNOWLEDGE_EMPTY_HINT: &str = "The knowledge base is empty: nothing is planned, delivered \
-    or sent until the owner writes at least one card in Bilgi bankasi (or adds a proposal \
-    waiting there).";
+const KNOWLEDGE_EMPTY_HINT: &str = "The knowledge base is empty: every module works, but \
+    nothing says who the business is, what it sells and how it speaks, so what is planned and \
+    written is generic and no automatic reply is sent until the owner writes at least one card \
+    in Bilgi bankasi (or adds a proposal waiting there).";
 
 /// What the posting agent does when a card the posting part is derived from changed.
 const DERIVE_POSTING_HINT: &str = "The owner changed a card the posting work is derived from. \
@@ -1968,6 +1977,23 @@ async fn module_work_offered(
         .find(|m| m.blueprint.id == module)
         .is_some_and(|m| super::seats::works(m, agent, key)))
 }
+/// The modules whose work `kind` is when it is offered (any one of them installed and offered is
+/// enough); empty when none decides. The files' work falls to whoever holds files when the
+/// library is not `installed`.
+fn work_modules(kind: &WorkKind, installed: &[String]) -> Vec<&'static str> {
+    let Some(module) = work_module(kind) else {
+        return Vec::new();
+    };
+    let library = installed.iter().any(|m| m == super::modules::MATERIALS);
+    match kind {
+        WorkKind::StudioPostRequest { .. } => vec!["social", "ideas"],
+        WorkKind::StudioMaterialProduction { .. } => vec!["content", "materials"],
+        WorkKind::StudioShootRequest { .. } if !library => vec!["content", "ideas"],
+        WorkKind::StudioMaterialAnalysis { .. } if !library => vec!["content", "social", "ads"],
+        _ => vec![module],
+    }
+}
+
 fn work_module(kind: &WorkKind) -> Option<&'static str> {
     use crate::ports::studio::ApprovalTarget;
     Some(match kind {

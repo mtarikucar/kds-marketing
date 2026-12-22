@@ -70,16 +70,17 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "sales.order_open",
-            description: "Open an order when a customer buys: journey_id (the conversation's \
-                          journey), product, amount_minor (in the currency's smallest unit: \
+            description: "Open an order when a customer buys. Say who with exactly one of \
+                          journey_id (the conversation's journey), person_id (a known person) \
+                          or customer {name, phone, email} (whoever they are: matched to a \
+                          known person by phone or email, else kept as a new one). Then product, amount_minor (in the currency's smallest unit: \
                           275000 is 2,750.00), currency (TRY when left out), paid_minor (a \
                           deposit taken with the sale), request_key (your own key: the same key \
                           answers the same order, so a retry never opens two), note. A journey \
                           not won yet is reported won first. The order starts at the first \
                           stage after the sale. Refused: no_stages before the stages are set, \
                           out_of_range for an amount outside the knowledge base's price range \
-                          less its largest discount, journey_lost, line_off when the inbox's \
-                          line to this module is taken off the map. Never force a refusal; say \
+                          less its largest discount, journey_lost. Never force a refusal; say \
                           why. [risk: WRITE]",
             permissions: &[Permission::InboxWork],
             schema: order_open_schema,
@@ -210,6 +211,18 @@ fn order_open_schema() -> Schema {
         "type": "object",
         "properties": {
             "journey_id": uuid("The conversation's journey."),
+            "person_id": uuid("A known person, when there is no conversation."),
+            "customer": {
+                "type": "object",
+                "description": "Whoever buys, when neither is known: a name and a phone or an email.",
+                "properties": {
+                    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                    "phone": { "type": "string", "maxLength": 40 },
+                    "email": { "type": "string", "maxLength": 254 },
+                },
+                "required": ["name"],
+                "additionalProperties": false,
+            },
             "product": { "type": "string", "minLength": 1, "maxLength": 200 },
             "amount_minor": { "type": "integer", "minimum": 1 },
             "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
@@ -217,7 +230,7 @@ fn order_open_schema() -> Schema {
             "request_key": { "type": "string", "minLength": 1, "maxLength": 120 },
             "note": text(500, "A note."),
         },
-        "required": ["journey_id", "product", "amount_minor", "request_key"],
+        "required": ["product", "amount_minor", "request_key"],
         "additionalProperties": false,
     })
 }

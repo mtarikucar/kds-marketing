@@ -324,6 +324,29 @@ pub struct Rubric {
 }
 
 impl Rubric {
+    /// The rubric a workspace scores by until its knowledge base says whom it seeks: whether the
+    /// business fits what was asked for, whether something seen shows a need, and whether it can
+    /// be reached. In the bootstrap frame's language.
+    pub fn basic() -> Rubric {
+        let c = |key: &str, description: &str, weight: u8| Criterion {
+            key: key.into(),
+            description: description.into(),
+            weight,
+        };
+        Rubric {
+            criteria: vec![
+                c("fit", "Aranan işletme tarifine uyuyor", 40),
+                c("need", "İhtiyacı olduğunu gösteren bir işaret var", 35),
+                c(
+                    "reachable",
+                    "Yayımlanmış bir telefonu ya da e-postası var",
+                    25,
+                ),
+            ],
+            qualify_at: 60,
+        }
+    }
+
     /// The serialised field names, for the strict write-time check.
     pub const KEYS: &'static [&'static str] = &["criteria", "qualify_at"];
 }

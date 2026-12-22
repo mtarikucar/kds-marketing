@@ -1641,3 +1641,41 @@ async fn a_content_that_went_out_is_kept_when_its_last_planned_post_is_cancelled
     assert!(now.packages[0].versions[1].cancelled.is_some());
     assert!(now.packages[0].versions[0].cancelled.is_none());
 }
+
+/// The calendar plans a post by itself (owner 2026-12-22): a file, a text, an account and a time,
+/// with no content area behind it. A person's goes out when they say; an agent's keeps the lead
+/// the workspace set, and is told the earliest time.
+#[tokio::test]
+async fn a_post_is_planned_from_a_file_and_a_text_alone() {
+    let (mut w, x) = social_world().await;
+    let m = material(&w, false).await;
+    let soon = FIXED_NOW + time::Duration::minutes(5);
+    let plan = |at: OffsetDateTime, key: &str| -> social::plan::PostPlanInput {
+        input(json!({
+            "capability_id": w.f.slot.capability_id,
+            "publish_at": at.format(&time::format_description::well_known::Rfc3339).unwrap(),
+            "format": "feed_post", "material_ids": [m.id], "text": "Yeni sezon",
+            "tags": ["seramik"], "request_key": key,
+        }))
+    };
+    let e = social::plan::post_plan(&w.d, &agent(&w), plan(soon, "agent-1"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.details["reason"], "package_refused", "{e:?}");
+    let refused = &e.details["items"][0];
+    assert_eq!(refused["reason"], "lead_too_short", "{e:?}");
+    assert!(refused["earliest_at"].is_string(), "{e:?}");
+    let out = social::plan::post_plan(&w.d, &w.ctx, plan(soon, "person-1"))
+        .await
+        .unwrap();
+    assert_eq!(out.slot.state, SlotState::Ready);
+    // The same key is the same post.
+    let again = social::plan::post_plan(&w.d, &w.ctx, plan(soon, "person-1"))
+        .await
+        .unwrap();
+    assert_eq!(again.slot.id, out.slot.id);
+    // At its time the unchanged publisher sends it.
+    w.d.clock = Arc::new(FixedClock(soon));
+    x.push_publish(Ok(sent()));
+    assert_eq!(publish::publish_due(&w.d, w.f.ws).await.unwrap(), 1);
+}

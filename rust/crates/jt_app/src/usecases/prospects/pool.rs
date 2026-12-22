@@ -678,7 +678,7 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: ProspectId) -> Result<GetOut, AppEr
             .strategy()
             .find(version)
             .await?
-            .map(|v| v.sections.prospecting.rubric),
+            .map(|v| super::rubric_in_force(&v)),
         None => None,
     };
     let soft: Vec<Key> = derive_keys(&prospect)

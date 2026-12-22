@@ -31,7 +31,7 @@ use jt_app::error::AppError;
 use jt_app::gate::check_gate;
 use jt_app::usecases::agents::{self, ClientInfo, ToolCall, UNKNOWN};
 use jt_app::usecases::api_keys::{AgentPrincipal, ctx_for_agent};
-use jt_app::usecases::seats;
+use jt_app::usecases::{seats, work};
 use jt_tenancy::{AgentConnectionId, ApiKeyId};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, Implementation,
@@ -47,6 +47,7 @@ use crate::McpState;
 use crate::auth::INVALID_KEY;
 use crate::errors::{public, tool_error};
 use crate::state::Registered;
+use crate::tools::{NoArgs, args, to_json};
 
 /// The most characters of a client-sent tool name echoed in an error or a log line.
 const NAME_ECHO_MAX: usize = agents::CLIENT_FIELD_MAX;
@@ -139,8 +140,8 @@ impl McpHandler {
         Ok(id)
     }
 
-    /// Gate, permission, arguments and use case of `tool` for the agent of `ctx`.
-    async fn run(&self, tool: &Registered, ctx: &Ctx, arguments: Value) -> Result<Value, AppError> {
+    /// Gate and permission of `tool` for the agent of `ctx`.
+    async fn admit(&self, tool: &Registered, ctx: &Ctx) -> Result<(), AppError> {
         let status = {
             let mut repos = self.state.deps.uow.tenant(ctx.workspace_id).await?;
             repos.workspace().get().await?.status
@@ -152,8 +153,45 @@ impl McpHandler {
             ctx.workspace_id,
         )
         .await?;
-        ctx.require_any(tool.spec.permissions)?;
+        ctx.require_any(tool.spec.permissions)
+    }
+
+    /// Gate, permission, arguments and use case of `tool` for the agent of `ctx`.
+    async fn run(&self, tool: &Registered, ctx: &Ctx, arguments: Value) -> Result<Value, AppError> {
+        self.admit(tool, ctx).await?;
         (tool.spec.run)(&self.state.deps, ctx, arguments).await
+    }
+
+    /// [`McpHandler::run`] on `module`'s own address: the seat is that module's and the pending
+    /// work is its own, whoever the map seats where.
+    async fn run_at(
+        &self,
+        tool: &Registered,
+        ctx: &Ctx,
+        module: &str,
+        arguments: Value,
+    ) -> Result<Value, AppError> {
+        let deps = &self.state.deps;
+        let mut out = match tool.spec.name {
+            "jeeta_agent_seat" => {
+                self.admit(tool, ctx).await?;
+                let NoArgs {} = args(arguments)?;
+                return to_json(&seats::seat_at(deps, ctx, module).await?);
+            }
+            "jeeta_work_pending" => {
+                self.admit(tool, ctx).await?;
+                let NoArgs {} = args(arguments)?;
+                work::pending(deps, ctx).await?
+            }
+            "jeeta_work_checkin" => {
+                self.admit(tool, ctx).await?;
+                let NoArgs {} = args(arguments)?;
+                work::checkin(deps, ctx).await?
+            }
+            _ => return self.run(tool, ctx, arguments).await,
+        };
+        seats::only_of(deps, ctx.workspace_id, module, &mut out).await?;
+        to_json(&out)
     }
 
     async fn call(
@@ -203,7 +241,10 @@ impl McpHandler {
             (_, Some(e)) => Err(e),
             (Some(tool), None) => {
                 let arguments = Value::Object(arguments.unwrap_or_default());
-                self.run(tool, &ctx, arguments).await
+                match &module {
+                    Some(module) => self.run_at(tool, &ctx, module, arguments).await,
+                    None => self.run(tool, &ctx, arguments).await,
+                }
             }
             (None, None) => Err(no_such_tool(&name)),
         };

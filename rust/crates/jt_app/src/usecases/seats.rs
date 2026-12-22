@@ -53,6 +53,7 @@ pub const SHARED_TOOLS: &[&str] = &[
     "jeeta_flow_module_context",
     "jeeta_flow_records",
     "jeeta_flow_emit",
+    "jeeta_flow_give",
     "jeeta_flow_ack",
     "jeeta_flow_source_call",
     "jeeta_strategy_get",
@@ -110,6 +111,21 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
             "jeeta_inbox_public_mark_handled",
             "jeeta_inbox_reply",
             "jeeta_inbox_hand_to_agent",
+            "jeeta_inbox_take_over",
+            "jeeta_inbox_close",
+            "jeeta_inbox_conversations_list",
+            "jeeta_inbox_conversations_get",
+            "jeeta_inbox_messages_list",
+            "jeeta_inbox_message_media",
+            // The rules that answer a kind of comment, and the price a customer is told: a
+            // commenter who buys is served here when there is no inbox.
+            "jeeta_inbox_comment_rules_due",
+            "jeeta_inbox_comment_rules_list",
+            "jeeta_inbox_comment_rules_set",
+            "jeeta_inbox_quotes_accept",
+            "jeeta_inbox_quotes_list",
+            "jeeta_inbox_quotes_send",
+            "jeeta_inbox_events_report",
             "jeeta_social_own_posts",
             "jeeta_social_own_post_image",
             "jeeta_social_own_post",
@@ -172,6 +188,11 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
             "jeeta_studio_material_get",
             "jeeta_studio_material_preview",
             "jeeta_studio_material_add",
+            // Files at hand, when no library holds them ready: put in, looked at, told apart.
+            "jeeta_studio_material_tag",
+            "jeeta_studio_material_analysis_claim",
+            "jeeta_studio_material_analysis_complete",
+            "jeeta_studio_material_analysis_fail",
             "jeeta_studio_material_production_claim",
             "jeeta_studio_material_production_complete",
             "jeeta_studio_material_production_fail",
@@ -192,12 +213,31 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
             "jeeta_studio_brake",
             "jeeta_studio_overview",
             "jeeta_studio_posts_list",
+            // A post planned from files at hand (`social.post_plan`) needs them in the library.
+            "jeeta_studio_material_add",
+            "jeeta_studio_material_get",
+            "jeeta_studio_material_preview",
+            "jeeta_studio_materials_list",
+            // Files at hand, when no library holds them ready: put in, looked at, told apart.
+            "jeeta_studio_material_tag",
+            "jeeta_studio_material_analysis_claim",
+            "jeeta_studio_material_analysis_complete",
+            "jeeta_studio_material_analysis_fail",
         ],
     ),
     (
         modules::ADS,
         &[
             "jeeta_ads_*",
+            "jeeta_studio_material_add",
+            "jeeta_studio_material_get",
+            "jeeta_studio_material_preview",
+            "jeeta_studio_materials_list",
+            // Files at hand, when no library holds them ready: put in, looked at, told apart.
+            "jeeta_studio_material_tag",
+            "jeeta_studio_material_analysis_claim",
+            "jeeta_studio_material_analysis_complete",
+            "jeeta_studio_material_analysis_fail",
             "jeeta_budget_*",
             "jeeta_studio_adset_bind",
             "jeeta_studio_adsets_list",
@@ -226,13 +266,51 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
         "outreach",
         &[
             "jeeta_outreach_*",
+            // What a campaign's mail is answered with is read and answered here too.
+            "jeeta_inbox_context",
+            "jeeta_inbox_conversations_list",
+            "jeeta_inbox_conversations_get",
+            "jeeta_inbox_messages_list",
+            "jeeta_inbox_message_media",
+            "jeeta_inbox_reply",
+            "jeeta_inbox_take_over",
+            "jeeta_inbox_hand_to_agent",
+            "jeeta_inbox_close",
+            "jeeta_inbox_events_report",
+            "jeeta_inbox_quotes_accept",
+            "jeeta_inbox_quotes_list",
+            "jeeta_inbox_quotes_send",
             "jeeta_prospects_list",
             "jeeta_prospects_get",
+            "jeeta_inbox_people_search",
+            "jeeta_inbox_people_get",
+            "jeeta_inbox_people_create",
+            "jeeta_inbox_consent_record",
+            "jeeta_inbox_consent_list",
         ],
     ),
-    ("calls", &["jeeta_calls_*"]),
+    // The people a module writes to, calls or sells to are the workspace's, not the inbox's.
+    (
+        "calls",
+        &[
+            "jeeta_calls_*",
+            "jeeta_inbox_people_search",
+            "jeeta_inbox_people_get",
+            "jeeta_inbox_people_create",
+            "jeeta_inbox_consent_record",
+            "jeeta_inbox_consent_list",
+        ],
+    ),
     (modules::DESIGN, &["jeeta_design_*", "jeeta_approvals_*"]),
-    (modules::SALES, &["jeeta_sales_*", "jeeta_approvals_*"]),
+    (
+        modules::SALES,
+        &[
+            "jeeta_sales_*",
+            "jeeta_approvals_*",
+            "jeeta_inbox_people_search",
+            "jeeta_inbox_people_get",
+        ],
+    ),
 ];
 
 /// Whether `tool` matches `pattern`: the same name, or a name under a `prefix*` pattern.
@@ -398,8 +476,10 @@ pub async fn seats_of_key(
 }
 
 /// The modules a work item is work of: an agent seated elsewhere does not see it. Empty for an
-/// item that is no module's (the workspace's own connections, say).
-pub fn item_modules(kind: &WorkKind) -> Vec<&'static str> {
+/// item that is no module's (the workspace's own connections, say). `installed` names the
+/// workspace's modules: the work of one that is not there falls to those that need it done.
+pub fn item_modules(kind: &WorkKind, installed: &[String]) -> Vec<&'static str> {
+    let has = |id: &str| installed.iter().any(|m| m == id);
     use crate::ports::studio::ApprovalTarget;
     use jt_knowledge::frame::DerivePart;
     match kind {
@@ -417,9 +497,20 @@ pub fn item_modules(kind: &WorkKind) -> Vec<&'static str> {
         | WorkKind::StudioApproval {
             target: ApprovalTarget::BudgetMove(_),
         } => vec![modules::ADS],
-        WorkKind::StudioShootRequest { .. } | WorkKind::StudioMaterialAnalysis { .. } => {
+        WorkKind::StudioShootRequest { .. } if has(modules::MATERIALS) => vec![modules::MATERIALS],
+        WorkKind::StudioShootRequest { .. } => {
+            vec![modules::MATERIALS, modules::IDEAS, modules::CONTENT]
+        }
+        WorkKind::StudioMaterialAnalysis { .. } if has(modules::MATERIALS) => {
             vec![modules::MATERIALS]
         }
+        // Without the library, whoever holds the files looks at them.
+        WorkKind::StudioMaterialAnalysis { .. } => vec![
+            modules::MATERIALS,
+            modules::CONTENT,
+            modules::SOCIAL,
+            modules::ADS,
+        ],
         WorkKind::StudioMaterialProduction { .. } => vec![modules::MATERIALS, modules::CONTENT],
         WorkKind::ContentArea { .. }
         | WorkKind::StudioModelsDeclare
@@ -427,13 +518,23 @@ pub fn item_modules(kind: &WorkKind) -> Vec<&'static str> {
         | WorkKind::ContentEditConflict { .. }
         | WorkKind::ContentMaterialRequest { .. }
         | WorkKind::ContentAreaHeld { .. } => vec![modules::CONTENT],
-        WorkKind::ApproveReply { .. } | WorkKind::EnableComments { .. } => {
+        WorkKind::ApproveReply { .. }
+        | WorkKind::EnableComments { .. }
+        | WorkKind::ReplyDue { comment: true, .. }
+        | WorkKind::AnswerDeadline { .. } => vec!["inbox", modules::REPLIES],
+        // Without the inbox a message is answered where the comments are.
+        WorkKind::ReplyDue { .. } | WorkKind::ReopenQuestion { .. }
+            if !has("inbox") && has(modules::REPLIES) =>
+        {
             vec!["inbox", modules::REPLIES]
+        }
+        // Without either, what a customer writes back answers a campaign's mail.
+        WorkKind::ReplyDue { .. } | WorkKind::ReopenQuestion { .. } if !has("inbox") => {
+            vec!["inbox", "outreach"]
         }
         WorkKind::ReplyDue { .. }
         | WorkKind::ReopenQuestion { .. }
         | WorkKind::MergeSuggested { .. }
-        | WorkKind::AnswerDeadline { .. }
         | WorkKind::TaskDue { .. }
         | WorkKind::InboundEvents { .. }
         | WorkKind::UnprocessedMessages { .. }
@@ -471,15 +572,16 @@ fn static_id(id: &str) -> &'static str {
 }
 
 /// Whether an agent sitting in `seats` keeps `item` in its pending work: an item of one of its
-/// modules, a note the owner left for any agent, or a module of its own's records.
-pub fn keeps(seats: &[String], item: &WorkItem) -> bool {
+/// modules (of the workspace's `installed` ones), a note the owner left for any agent, or a module
+/// of its own's records.
+pub fn keeps(seats: &[String], item: &WorkItem, installed: &[String]) -> bool {
     if let WorkKind::FlowInbox { module_id, .. } = &item.kind {
         return seats.contains(module_id);
     }
     if matches!(item.kind, WorkKind::KnowledgeNote { .. }) {
         return true;
     }
-    item_modules(&item.kind)
+    item_modules(&item.kind, installed)
         .iter()
         .any(|m| seats.iter().any(|s| s == m))
 }
@@ -537,6 +639,59 @@ const HOW_UNSEATED: &str = "No person has seated you on a module yet, so you see
     permissions allow and the workspace's whole pending work (jeeta_work_pending). A person \
     seats an agent by linking it to a module's box on the Jeeta map; then this call gives you \
     that module's job, tools, sources, inputs, outputs and work.";
+
+const HOW_ADDRESS: &str = "You are on this module's own address: the module in seats is your \
+    job, and its tools, sources, inputs, outputs and work are all here. It does its job without \
+    any other module: what it works on may come along a connection, from a source, or straight \
+    from you or the person (jeeta_flow_give puts it in the module's inbox). Work you cannot do \
+    (a source is out of credit, a real photo is needed): say so in your answer and leave the \
+    item. Call jeeta_agent_seat again at the start of every run.";
+
+/// What `agent.seat` answers on module `id`'s own address: that module's contract, whether or
+/// not a person seated the agent on the map.
+pub async fn seat_at(deps: &Deps, ctx: &Ctx, id: &str) -> Result<SeatsOut, AppError> {
+    ctx.require(Permission::WorkspaceRead)?;
+    let steps = {
+        let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+        let r = modules::resolve(repos.workspace().module_registry().await?)?;
+        r.modules
+            .into_iter()
+            .find(|m| m.installed && m.blueprint.id == id)
+            .map(|m| m.blueprint.workflow)
+            .ok_or_else(|| AppError::module_not_installed(id))?
+    };
+    let pending = work::pending(deps, ctx).await?;
+    Ok(SeatsOut {
+        seated: true,
+        seats: vec![contract(deps, ctx, id, steps, &pending.items).await?],
+        modules: Vec::new(),
+        shared_tools: SHARED_TOOLS,
+        how: HOW_ADDRESS,
+    })
+}
+
+/// The ids of the workspace's installed modules.
+pub async fn installed_ids(repos: &mut dyn TenantRepos) -> Result<Vec<String>, AppError> {
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    Ok(r.modules
+        .into_iter()
+        .filter(|m| m.installed)
+        .map(|m| m.blueprint.id)
+        .collect())
+}
+
+/// Keeps of `out` what is work of module `id`, on that module's own address.
+pub async fn only_of(
+    deps: &Deps,
+    workspace: jt_tenancy::WorkspaceId,
+    id: &str,
+    out: &mut work::PendingOut,
+) -> Result<(), AppError> {
+    let installed = installed_ids(deps.uow.tenant(workspace).await?.as_mut()).await?;
+    let one = [id.to_owned()];
+    out.items.retain(|i| keeps(&one, i, &installed));
+    Ok(())
+}
 
 /// Where the calling agent sits, and for each seat the module's job, attachments, tools and
 /// pending work (`agent.seat`). Needs `workspace.read`.
@@ -614,13 +769,16 @@ async fn contract(
     )
     .await?;
     let one = [id.to_owned()];
+    let installed = installed_ids(deps.uow.tenant(ctx.workspace_id).await?.as_mut()).await?;
     Ok(SeatOut {
         context,
         steps,
         tools: tools_of_module(id),
         work: pending
             .iter()
-            .filter(|i| keeps(&one, i) && !matches!(i.kind, WorkKind::KnowledgeNote { .. }))
+            .filter(|i| {
+                keeps(&one, i, &installed) && !matches!(i.kind, WorkKind::KnowledgeNote { .. })
+            })
             .cloned()
             .collect(),
     })

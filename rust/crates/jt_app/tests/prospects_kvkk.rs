@@ -206,18 +206,45 @@ async fn score_with_stale_digest_is_rubric_mismatch() {
 }
 
 #[tokio::test]
-async fn score_without_prospecting_is_refused() {
+async fn without_a_rubric_of_its_own_the_pool_scores_by_the_basic_one() {
     let w = world().await;
     w.approve_strategy().await;
     let p = create(&w, &w.owner_ctx, input("Örnek Kafe", PHONE))
         .await
         .unwrap();
+    // Another digest is refused as under any rubric; the basic one's criteria score.
     let e = err(prospects::score(&w.deps, &w.owner_ctx, p.id, scored(30, 10, "x")).await);
-    assert_refused(&e, ErrorCode::Conflict, "prospecting_off");
+    assert_refused(&e, ErrorCode::Conflict, "rubric_mismatch");
+    basic_score(&w, p.id).await;
+    assert_eq!(w.entries("prospects.scored").len(), 1);
+}
+
+/// Scores `id` in full under the basic rubric.
+async fn basic_score(w: &World, id: jt_prospects::ProspectId) {
+    let basic = Rubric::basic();
+    let reasons: Vec<ReasonInput> = basic
+        .criteria
+        .iter()
+        .map(|c| ReasonInput {
+            criterion: c.key.clone(),
+            points: c.weight,
+            evidence: "seen on their site".into(),
+            source: None,
+        })
+        .collect();
+    let input = ScoreInput {
+        score: reasons.iter().map(|r| r.points).sum(),
+        reasons,
+        rubric_digest: rubric_digest(&basic),
+    };
+    let out = prospects::score(&w.deps, &w.owner_ctx, id, input)
+        .await
+        .unwrap();
+    assert!(out.qualified);
 }
 
 #[tokio::test]
-async fn an_empty_icp_switches_scoring_off_whatever_the_rubric() {
+async fn an_empty_icp_scores_by_the_basic_rubric_whatever_the_rubric() {
     let w = world().await;
     approve_with(&w, vec![], rubric()).await;
     let p = create(&w, &w.owner_ctx, input("Örnek Kafe", PHONE))
@@ -225,8 +252,9 @@ async fn an_empty_icp_switches_scoring_off_whatever_the_rubric() {
         .unwrap();
     let digest = rubric_digest(&rubric());
     let e = err(prospects::score(&w.deps, &w.owner_ctx, p.id, scored(30, 10, &digest)).await);
-    assert_refused(&e, ErrorCode::Conflict, "prospecting_off");
+    assert_refused(&e, ErrorCode::Conflict, "rubric_mismatch");
     assert!(w.entries("prospects.scored").is_empty());
+    basic_score(&w, p.id).await;
 }
 
 #[tokio::test]

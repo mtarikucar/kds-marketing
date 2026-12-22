@@ -198,7 +198,7 @@ fn every_tool_belongs_to_a_module_or_is_shared_or_the_workspaces_own() {
     // A client's underscore spelling reads the same.
     assert_eq!(
         seats::modules_of_tool("jeeta_studio_material_analysis_claim"),
-        vec!["materials"]
+        vec!["materials", "content", "social", "ads"]
     );
     assert!(
         seats::tools_of_module("materials").contains(&"jeeta_studio_material_production_complete")

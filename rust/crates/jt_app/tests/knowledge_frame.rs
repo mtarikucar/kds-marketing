@@ -651,27 +651,27 @@ async fn a_new_card_with_text_bootstraps_too() {
 }
 
 #[tokio::test]
-async fn a_draft_only_workspace_has_no_frame_until_the_owner_adds_a_proposal() {
+async fn a_draft_only_workspace_has_a_bare_frame_until_the_owner_adds_a_proposal() {
     let w = world().await;
     let (s, h) = v5();
     version(&w, 1, VersionStatus::Draft, s, h).await;
     let out = settle_now(&w).await;
     assert!(out.seeded);
-    assert!(
-        out.applied.is_none(),
-        "no frame from text never approved (D15)"
-    );
-    assert!(frame_now(&w).await.is_none());
-    assert_eq!(settings(&w).await.seed_source, SeedSource::Draft);
-    // A second tick still writes none, and the gate stays closed.
-    settle_now(&w).await;
-    assert!(frame_now(&w).await.is_none());
+    assert!(out.applied.is_some());
+    // The frame says nothing the draft does: text never approved is in none (D15).
+    let (bare, _) = frame_now(&w).await.expect("the bare frame");
     assert_eq!(
-        gate_open(&w).await.unwrap_err().code,
-        ErrorCode::StrategyRequired
+        bare.sections.identity.product, "Acme",
+        "the workspace's name"
     );
+    assert!(bare.sections.prospecting.icp.is_empty());
+    assert_eq!(settings(&w).await.seed_source, SeedSource::Draft);
+    // The modules work meanwhile (owner 2026-12-22), and a second tick writes no other.
+    gate_open(&w).await.expect("the gate is open");
+    settle_now(&w).await;
+    assert_eq!(frame_now(&w).await.unwrap().0.id, bare.id);
 
-    // Adding the who-we-are proposal bootstraps it.
+    // Adding the who-we-are proposal puts it in what every module reads of the frame, at once.
     let who = card_of(&w, "who_we_are").await;
     let mut t = w.uow.tenant(w.ws).await.unwrap();
     let proposal = t
@@ -686,12 +686,12 @@ async fn a_draft_only_workspace_has_no_frame_until_the_owner_adds_a_proposal() {
     proposal_accept(&w.deps, &w.owner_ctx, proposal.id)
         .await
         .unwrap();
-    let (v, topics) = frame_now(&w).await.expect("the bootstrap frame");
-    assert_eq!(v.approved_by, Some(w.owner));
+    let read = strategy::get(&w.deps, &w.owner_ctx).await.unwrap();
+    let identity = read.approved.expect("the frame").sections.identity;
+    assert_ne!(identity.product, "Acme");
+    assert!(!identity.positioning.is_empty());
+    let (_, topics) = frame_now(&w).await.expect("the frame");
     assert_eq!(topics[0].id, bootstrap_id(w.ws));
-    gate_open(&w)
-        .await
-        .expect("the gate opens with the proposal");
 }
 
 #[tokio::test]

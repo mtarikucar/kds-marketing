@@ -50,7 +50,7 @@ async fn a_module_is_installed_by_the_registry_of_its_own_workspace() {
         assert!(!gate.module_installed(b, module).await.unwrap(), "{module}");
     }
 
-    // A removed module is not installed; the library stays while another module needs it.
+    // A removed module is not installed, the library like any other, whatever else reads it.
     set_registry(
         &db,
         a,
@@ -59,17 +59,17 @@ async fn a_module_is_installed_by_the_registry_of_its_own_workspace() {
     .await;
     assert!(!gate.module_installed(a, "ads").await.unwrap());
     assert!(gate.module_installed(a, "social").await.unwrap());
-    assert!(gate.module_installed(a, "materials").await.unwrap());
+    assert!(!gate.module_installed(a, "materials").await.unwrap());
 
     // Installed one by one in a workspace that started with the strategy only.
     set_registry(
         &db,
         b,
-        json!({"legacy": false, "modules": [entry("content", true)]}),
+        json!({"legacy": false, "modules": [entry("content", true), entry("materials", false)]}),
     )
     .await;
     assert!(gate.module_installed(b, "content").await.unwrap());
-    assert!(gate.module_installed(b, "materials").await.unwrap());
+    assert!(!gate.module_installed(b, "materials").await.unwrap());
     assert!(!gate.module_installed(b, "social").await.unwrap());
     assert!(!gate.module_installed(b, "ads").await.unwrap());
 }

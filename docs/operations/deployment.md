@@ -483,6 +483,29 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: Telegram events 0086 (going back to the release before it)
+
+`0086_telegram_events` widens one check, `inbound_events_provider_check`, by `telegram`: until it,
+every message a customer wrote to a connected bot was refused by the database (the webhook
+answered 503) and never reached the inbox. It moves no row. The release before refuses a database
+holding 0086 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0085's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0086_telegram_events.down.sql
+delete from _sqlx_migrations where version = 86;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 85 applied.
+
+Inbound events are never deleted, so the down refuses to run once a Telegram message was stored,
+before anything changes. Then keep 0086 and go forward: the release before reads the wider check
+as it reads the old one, but its migrator does not start over it.
+
 ### Release note: call recordings 0085 (going back to the release before it)
 
 `0085_call_recordings` adds one table: `call_recordings` (which stored file is a call's

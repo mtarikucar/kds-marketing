@@ -268,12 +268,25 @@ fn result_source(r: &RecordOut) -> Option<(String, &'static str, String)> {
     }
     txt(d, "publication_id")
         .or_else(|| txt(d, "post_id"))
-        .map(|p| (format!("post:{p}"), "post", label))
+        .map(|p| (format!("post:{p}"), "post", label.clone()))
+        // A result given by hand or by another source names its channel, else its own title.
+        .or_else(|| txt(d, "channel").map(|c| (format!("channel:{c}"), "channel", c.to_owned())))
+        .or_else(|| {
+            r.producer
+                .starts_with(flow::GIVEN)
+                .then(|| (format!("given:{label}"), "given", label))
+        })
 }
 
-/// A sale record's source, kind and label (its first touch).
+/// A sale record's source, kind and label: its first touch, or the channel the record itself
+/// names (a sale given by hand).
 fn sale_source(r: &RecordOut) -> (String, &'static str, String) {
-    let Some(t) = r.data.get("first_touch").filter(|t| t.is_object()) else {
+    let Some(t) = r
+        .data
+        .get("first_touch")
+        .filter(|t| t.is_object())
+        .or_else(|| r.data.get("channel").map(|_| &r.data))
+    else {
         return ("unknown".into(), "unknown", String::new());
     };
     let label = txt(t, "headline").unwrap_or_default().to_owned();

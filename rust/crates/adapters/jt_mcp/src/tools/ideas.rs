@@ -74,7 +74,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           is the idea's title and angle, its format the idea's; capability_ids \
                           (the accounts it is for), material_ids (what it starts from) and \
                           start_at are optional. The idea moves to in_production and its trace \
-                          follows the production from then on. Every production starts from an \
+                          follows the production from then on. In a workspace without the content \
+                          module nothing is opened here: the idea moves to in_production and is \
+                          made elsewhere, by whoever takes the module's idea record. Every production starts from an \
                           idea: one opened another way writes its own. [risk: WRITE]",
             permissions: &[Permission::ContentManage],
             schema: start_schema,

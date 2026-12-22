@@ -18,6 +18,11 @@
 //!   A builtin module's inbox holds the records of the workspace's own modules only: what builtin
 //!   modules give each other flows by their own paths.
 //!
+//! A module needs no other module to have an input (owner 2026-12-22): a person, an agent or any
+//! source puts a record straight into its inbox (`flow.give`), under the module's own giver
+//! (`given_to`) instead of a producing module. It waits there and is read, marked and arrives
+//! (`arrived`) like any other, and reaches no other module.
+//!
 //! The records belong to no module: a module removed leaves its records, and its inbox is
 //! waiting again when it is installed again.
 //!
@@ -34,7 +39,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::modules::{self, Registry, WorkspaceModule};
-use super::{Deps, invalid, ledger_entry};
+use super::{Deps, hash_token, invalid, ledger_entry};
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
@@ -303,7 +308,9 @@ pub const READ_BY_CONNECTION: &[(&str, &str)] = &[
 ];
 
 /// Builtin modules' own paths that stop when a person takes their line off the map: the code
-/// that hands the one's output to the other checks the line first.
+/// that hands the one's output to the other checks the line first. What stops is the handing
+/// over, never the module's own work: calling a person, opening an order or enrolling people by
+/// name is done whatever is linked or installed (owner 2026-12-22).
 pub const CUT_STOPS: &[(&str, &str)] = &[
     // The planner opens production areas from the ideas.
     (modules::IDEAS, modules::CONTENT),
@@ -551,42 +558,36 @@ pub struct Want {
     pub kinds: Vec<&'static str>,
 }
 
-/// The producers a module's inbox takes records from, `None` for any: for a builtin module, the
-/// workspace's own modules and the agent-driven builtin ones; for a workspace's own module, any.
-/// A link taken off the map (`Registry::cuts`) keeps its producer out.
-fn producers_for(r: &Registry, m: &WorkspaceModule) -> Option<Vec<String>> {
-    let to = m.blueprint.id.as_str();
-    let cut = |id: &str| r.is_cut(id, to);
-    if m.blueprint.builtin {
-        Some(
-            r.modules
-                .iter()
-                .filter(|p| {
-                    (!p.blueprint.builtin || r.is_linked(&p.blueprint.id, to))
-                        && p.blueprint.id != to
-                        && !cut(&p.blueprint.id)
-                })
-                .map(|p| p.blueprint.id.clone())
-                .collect(),
-        )
-    } else if r.cuts.iter().any(|c| c.to == to) {
-        Some(
-            r.modules
-                .iter()
-                .filter(|p| p.blueprint.id != to && !cut(&p.blueprint.id))
-                .map(|p| p.blueprint.id.clone())
-                .collect(),
-        )
+/// The start of the producer of a record given straight to a module; no module's id has it.
+pub(crate) const GIVEN: &str = "given-";
+
+/// The producer of the records given straight to `module` ([`give`]).
+pub(crate) fn given_to(module: &str) -> String {
+    // A producer has at most 64 characters, as a module's id does.
+    if GIVEN.len() + module.len() <= 64 {
+        format!("{GIVEN}{module}")
     } else {
-        None
+        format!("{GIVEN}{}", &hash_token(module)[..32])
     }
 }
 
-fn from_of(p: &Option<Vec<String>>) -> FromProducers<'_> {
-    match p {
-        Some(v) => FromProducers::Only(v),
-        None => FromProducers::Any,
-    }
+/// The producers a module's inbox takes records from: for a builtin module, the workspace's own
+/// modules, the linked builtin ones and what is given to it; for a workspace's own module, every
+/// module and what is given to it. A link taken off the map (`Registry::cuts`) keeps its producer
+/// out.
+fn producers_for(r: &Registry, m: &WorkspaceModule) -> Vec<String> {
+    let to = m.blueprint.id.as_str();
+    r.modules
+        .iter()
+        .map(|p| (&p.blueprint, p.blueprint.id.as_str()))
+        .filter(|(p, id)| {
+            *id != to
+                && !r.is_cut(id, to)
+                && (!m.blueprint.builtin || !p.builtin || r.is_linked(id, to))
+        })
+        .map(|(_, id)| id.to_owned())
+        .chain([given_to(to)])
+        .collect()
 }
 
 /// What waits for each installed module that consumes something, by producer and kind.
@@ -601,12 +602,13 @@ pub(crate) async fn inbox_counts(
         .filter(|m| m.installed && !m.blueprint.consumes.is_empty())
     {
         let from = producers_for(&r, m);
-        if from.as_ref().is_some_and(Vec::is_empty) {
-            continue;
-        }
         let counts = repos
             .flow()
-            .waiting_counts(&m.blueprint.id, &m.blueprint.consumes, from_of(&from))
+            .waiting_counts(
+                &m.blueprint.id,
+                &m.blueprint.consumes,
+                FromProducers::Only(&from),
+            )
             .await?;
         out.push((m.blueprint.id.clone(), counts));
     }
@@ -1031,7 +1033,7 @@ pub async fn records(deps: &Deps, ctx: &Ctx, input: RecordsInput) -> Result<Reco
                 .inbox(
                     &input.module_id,
                     &m.blueprint.consumes,
-                    from_of(&from),
+                    FromProducers::Only(&from),
                     limit,
                 )
                 .await?
@@ -1152,10 +1154,8 @@ fn consumers_of(r: &Registry, producer: &str, kind: &str) -> Vec<String> {
         .collect()
 }
 
-/// Puts down a record a module produced, for the modules that consume its kind. Needs
-/// `flow.work`; the module must be installed and declare the kind among what it produces.
-pub async fn emit(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, AppError> {
-    ctx.require(Permission::FlowWork)?;
+/// A record's own fields as [`emit`] and [`give`] take them, judged apart from any module.
+fn judged(mut input: EmitInput) -> Result<(EmitInput, Value), AppError> {
     if !kind_ok(&input.kind) {
         return Err(AppError::validation(
             "unknown record kind",
@@ -1174,30 +1174,33 @@ pub async fn emit(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, A
     if input.link.as_deref().is_some_and(|l| !link_ok(l)) {
         return Err(field("link", "a panel path or an https URL"));
     }
-    let data = input.data.unwrap_or_else(|| json!({}));
+    let data = input.data.take().unwrap_or_else(|| json!({}));
     if !data.is_object()
         || serde_json::to_string(&data).map_or(true, |s| s.len() > MAX_FLOW_DATA_BYTES)
     {
         return Err(field("data", "an object of at most 32 KiB"));
     }
-    let mut inputs = input.inputs.clone();
-    inputs.sort();
-    inputs.dedup();
-    if inputs.len() > MAX_FLOW_INPUTS {
+    input.inputs.sort();
+    input.inputs.dedup();
+    if input.inputs.len() > MAX_FLOW_INPUTS {
         return Err(field("inputs", "at most 100 records"));
     }
-    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
-    let r = modules::resolve(repos.workspace().module_registry().await?)?;
-    let key = super::seats::key_of(repos.as_mut(), ctx).await?;
-    let m = installed(&r, &input.module_id)?;
-    assigned(m, ctx, key)?;
-    if !m.blueprint.produces.contains(&input.kind) {
-        return Err(AppError::validation(
-            "the module does not produce this kind",
-            json!({"field":"kind","produces":m.blueprint.produces}),
-        ));
-    }
-    if let Some(fields) = super::formats::of(&r, &input.kind) {
+    Ok((input, data))
+}
+
+/// Puts `input` down under `producer` for `consumers`, once its kind is known to be the module's:
+/// the kind's format holds, the records it was made from exist, and the same request key answers
+/// the first put.
+async fn put_down(
+    mut repos: Box<dyn TenantRepos>,
+    ctx: &Ctx,
+    r: &Registry,
+    producer: String,
+    input: EmitInput,
+    data: Value,
+    consumers: Vec<String>,
+) -> Result<EmitOut, AppError> {
+    if let Some(fields) = super::formats::of(r, &input.kind) {
         let wrong = super::formats::check(&fields, &data);
         if !wrong.is_empty() {
             return Err(AppError::validation(
@@ -1206,7 +1209,7 @@ pub async fn emit(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, A
             ));
         }
     }
-    for id in &inputs {
+    for id in &input.inputs {
         if repos.flow().find_record(*id).await?.is_none() {
             return Err(AppError::validation(
                 "an input record does not exist",
@@ -1218,20 +1221,19 @@ pub async fn emit(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, A
     let row = FlowRecordRow {
         id: super::studio::planner::stable_id(
             ctx.workspace_id,
-            &format!("flow.record:{}:{request_key}", input.module_id),
+            &format!("flow.record:{producer}:{request_key}"),
         ),
-        kind: input.kind.clone(),
-        producer: input.module_id.clone(),
+        kind: input.kind,
+        producer,
         title: input.title.trim().to_owned(),
         summary: input.summary,
         link: input.link,
         data,
-        inputs,
+        inputs: input.inputs,
         request_key: request_key.clone(),
         created_by: ctx.actor.clone(),
         created_at: ctx.now,
     };
-    let consumers = consumers_of(&r, &row.producer, &row.kind);
     if let Some(old) = repos
         .flow()
         .find_by_request(&row.producer, &request_key)
@@ -1269,6 +1271,46 @@ pub async fn emit(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, A
         created: true,
         consumers,
     })
+}
+
+/// Puts down a record a module produced, for the modules that consume its kind. Needs
+/// `flow.work`; the module must be installed and declare the kind among what it produces.
+pub async fn emit(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, AppError> {
+    ctx.require(Permission::FlowWork)?;
+    let (input, data) = judged(input)?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let key = super::seats::key_of(repos.as_mut(), ctx).await?;
+    let m = installed(&r, &input.module_id)?;
+    assigned(m, ctx, key)?;
+    if !m.blueprint.produces.contains(&input.kind) {
+        return Err(AppError::validation(
+            "the module does not produce this kind",
+            json!({"field":"kind","produces":m.blueprint.produces}),
+        ));
+    }
+    let producer = input.module_id.clone();
+    let consumers = consumers_of(&r, &producer, &input.kind);
+    put_down(repos, ctx, &r, producer, input, data, consumers).await
+}
+
+/// Puts a record straight into the inbox of installed module `input.module_id`, with no producing
+/// module: a person, an agent or any source that has what the module takes. Needs `flow.work`;
+/// the kind is one the module consumes. Whoever gives need not sit on the module.
+pub async fn give(deps: &Deps, ctx: &Ctx, input: EmitInput) -> Result<EmitOut, AppError> {
+    ctx.require(Permission::FlowWork)?;
+    let (input, data) = judged(input)?;
+    let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+    let r = modules::resolve(repos.workspace().module_registry().await?)?;
+    let m = installed(&r, &input.module_id)?;
+    if !m.blueprint.consumes.contains(&input.kind) {
+        return Err(AppError::validation(
+            "the module does not take this kind",
+            json!({"field":"kind","consumes":m.blueprint.consumes}),
+        ));
+    }
+    let to = input.module_id.clone();
+    put_down(repos, ctx, &r, given_to(&to), input, data, vec![to]).await
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1315,7 +1357,10 @@ pub async fn ack(deps: &Deps, ctx: &Ctx, input: AckInput) -> Result<AckOut, AppE
             .find_record(*id)
             .await?
             .ok_or_else(|| AppError::not_found("flow record"))?;
-        if rec.producer == input.module_id || !m.blueprint.consumes.contains(&rec.kind) {
+        if rec.producer == input.module_id
+            || !m.blueprint.consumes.contains(&rec.kind)
+            || (rec.producer.starts_with(GIVEN) && rec.producer != given_to(&input.module_id))
+        {
             return Err(AppError::validation(
                 "the module does not consume this record",
                 json!({"field":"record_ids","record_id":id}),
@@ -1387,7 +1432,12 @@ pub(crate) async fn waiting_for(
     let from = producers_for(&r, m);
     Ok(repos
         .flow()
-        .inbox(module_id, &m.blueprint.consumes, from_of(&from), limit)
+        .inbox(
+            module_id,
+            &m.blueprint.consumes,
+            FromProducers::Only(&from),
+            limit,
+        )
         .await?
         .into_iter()
         .map(|r| RecordOut::of(r, None))
@@ -1415,8 +1465,8 @@ pub(crate) async fn recent_from(
 }
 
 /// What came in to installed `module_id` lately: for each of `kinds` it takes, the records its
-/// connected producers ([`connects`], whoever they are) put down at or after `since`, the newest
-/// first, at most `per_kind` of each kind (read among each producer's latest [`MAX_FLOW_PAGE`]).
+/// connected producers ([`connects`], whoever they are) put down and those given straight to it
+/// ([`give`]) at or after `since`, the newest first, at most `per_kind` of each kind (read among each producer's latest [`MAX_FLOW_PAGE`]).
 /// How a builtin module reads an input by connection rather than from a module named in code.
 pub(crate) async fn arrived(
     repos: &mut dyn TenantRepos,
@@ -1436,8 +1486,12 @@ pub(crate) async fn arrived(
     let mut out = Vec::new();
     for kind in kinds {
         let mut got = Vec::new();
-        for from in r.modules.iter().filter(|a| connects(&r, a, to, kind)) {
-            got.extend(recent_from(repos, &from.blueprint.id, &[kind], since, per_kind).await?);
+        let connected = r.modules.iter().filter(|a| connects(&r, a, to, kind));
+        for from in connected
+            .map(|a| a.blueprint.id.clone())
+            .chain([given_to(module_id)])
+        {
+            got.extend(recent_from(repos, &from, &[kind], since, per_kind).await?);
         }
         got.sort_by_key(|o| std::cmp::Reverse(o.created_at));
         got.truncate(per_kind);

@@ -27,8 +27,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           what is forbidden, how to score and when to promote (text, with its \
                           version), and the workspace's section: prospecting_on, the ICP \
                           entries and the rubric of the frame, derived from the card \
-                          who_we_seek (prospecting_off: the knowledge base has no ICP yet: \
-                          derive it, knowledge_derive part prospecting), the rubric_digest to \
+                          who_we_seek (without ICP entries prospecting_on is false: a task's \
+                          brief says whom to look for and a basic rubric scores), the rubric_digest to \
                           send with every \
                           score, today's caps (timezone, daily_prospects, recorded_today, \
                           resets_at), each open research task's remaining count, the retention \
@@ -129,7 +129,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "prospects.score",
             description: "Score a new or qualified prospect (prospect_id) 0-100 with the \
-                          frame's rubric (derived from the card who_we_seek): one reason per \
+                          playbook's rubric (derived from the card who_we_seek, else the basic one): one reason per \
                           criterion {criterion, \
                           points up to its weight, evidence: one sentence of what you saw, \
                           source: where (give it: the owner reads these reasons as why the \
@@ -137,7 +137,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           add up to the score; rubric_digest is the digest the playbook gives. \
                           A score at or above the rubric's qualify_at qualifies a new prospect. \
                           Answers {score, status, qualified}; CONFLICT rubric_mismatch \
-                          (current: read the playbook again), prospecting_off or not_scorable. \
+                          (current: read the playbook again) or not_scorable. \
                           [risk: WRITE]",
             permissions: &[Permission::ProspectsWork],
             schema: score_schema,

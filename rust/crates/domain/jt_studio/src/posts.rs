@@ -81,7 +81,7 @@ fn cap_group(format: PostFormat) -> CapGroup {
 }
 
 /// A number of minutes per format.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FormatMinutes {
     pub story: u32,

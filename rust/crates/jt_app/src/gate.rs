@@ -7,6 +7,7 @@ use jt_tenancy::{WorkspaceId, WorkspaceStatus};
 use crate::catalog::{GateMode, UseCase};
 use crate::error::AppError;
 use crate::usecases::modules::{ADS, CONTENT, DESIGN, MATERIALS, SOCIAL, stops_when_removed};
+use crate::usecases::seats;
 
 /// Answers whether a workspace has an approved strategy, and which capability requirements of a
 /// module it leaves unmet.
@@ -188,6 +189,124 @@ pub fn gating_module(id: &str) -> Option<&'static str> {
     }
 }
 
+/// Page use cases a module's own screen or work needs besides its tools ([`seats::MODULE_TOOLS`]),
+/// when another module owns them. The posts page and the files behind it serve the studio, the
+/// calendar, the ideas and the ads alike; the comment screen reads conversations.
+pub const ALSO: &[(&str, &[&str])] = &[
+    (
+        CONTENT,
+        &[
+            "content.tree",
+            "content.olay_view",
+            "content.analysis_queue",
+            "content.posts",
+            "content.post_get",
+            "content.files_add",
+            "content.special_day_skip",
+            "content.post_dismiss",
+            "studio.olay_create",
+            "studio.olay_update",
+            "studio.olay_confirm",
+            "studio.material_tag",
+            "studio.material_bind",
+            "studio.material_free",
+            "studio.material_permission",
+            "studio.material_delete",
+            "studio.material_intelligence_get",
+            "studio.material_intelligence_list",
+            "studio.material_intelligence_update",
+            "studio.material_analysis_retry",
+            "studio.material_check_release",
+            "social.accounts_list",
+        ],
+    ),
+    (
+        SOCIAL,
+        &[
+            "content.tree",
+            "content.olay_view",
+            "content.analysis_queue",
+            "content.posts",
+            "content.post_get",
+            "content.files_add",
+            "content.special_day_skip",
+            "content.post_dismiss",
+            "studio.calendar_set",
+            "studio.olays_list",
+            "studio.olay_get",
+            "studio.olay_create",
+            "studio.olay_update",
+            "studio.olay_confirm",
+            "studio.material_tag",
+            "studio.material_bind",
+            "studio.material_free",
+            "studio.material_permission",
+            "studio.material_delete",
+            "studio.material_intelligence_get",
+            "studio.material_intelligence_list",
+            "studio.material_intelligence_update",
+            "studio.material_analysis_retry",
+            "studio.material_check_release",
+        ],
+    ),
+    (
+        crate::usecases::modules::IDEAS,
+        &[
+            "content.tree",
+            "content.posts",
+            "content.post_get",
+            "content.special_day_skip",
+            "studio.calendar_set",
+        ],
+    ),
+    (
+        MATERIALS,
+        &["studio.material_production_request", "studio.brand_set"],
+    ),
+    (
+        crate::usecases::modules::ADS,
+        &[
+            "studio.material_permission",
+            "studio.material_free",
+            "content.files_add",
+        ],
+    ),
+];
+
+/// The modules a customer answers besides the inbox: a comment under a post, a campaign's mail.
+/// Each opens the conversation it started, its person and its journey, without the inbox.
+pub const ANSWERING: [&str; 2] = [crate::usecases::modules::REPLIES, "outreach"];
+const INBOX: &str = "inbox";
+
+/// Every module that does use case `id` as part of its own job: the one that owns it
+/// ([`gating_module`]), each whose tools hold it ([`seats::MODULE_TOOLS`]), each whose screen
+/// needs it ([`ALSO`]), and for the inbox's each module a customer answers ([`ANSWERING`]). Any one of them installed is enough (owner 2026-12-22: every module works
+/// without another). Empty for a use case no module gates: the shared tools every agent has
+/// ([`seats::SHARED_TOOLS`]) among them.
+pub fn gating_modules(id: &str) -> Vec<&'static str> {
+    let Some(owner) = gating_module(id) else {
+        return Vec::new();
+    };
+    let tool = crate::catalog::find(id).and_then(|uc| uc.mcp_tool);
+    if tool.is_some_and(|t| seats::SHARED_TOOLS.contains(&t)) {
+        return Vec::new();
+    }
+    let mut modules = vec![owner];
+    if owner == INBOX {
+        // Whoever writes to customers reads and answers what they write back.
+        modules.extend(ANSWERING);
+    }
+    modules.extend(tool.map(seats::modules_of_tool).unwrap_or_default());
+    modules.extend(
+        ALSO.iter()
+            .filter(|(_, needs)| needs.contains(&id))
+            .map(|(module, _)| *module),
+    );
+    let mut seen = std::collections::BTreeSet::new();
+    modules.retain(|m| seen.insert(*m));
+    modules
+}
+
 /// A gate under which no workspace has an approved strategy, for tests over in-memory ports; the
 /// binary serves the gate answered from the database (`jt_pg::PgStrategyGate`).
 #[derive(Clone, Copy, Debug, Default)]
@@ -210,10 +329,11 @@ impl StrategyGate for NoStrategyYet {
 ///    (`details.status`), whatever the strategy.
 /// 2. A `Gated` use case needs an approved strategy, else `STRATEGY_REQUIRED`; `gate` is asked
 ///    only then.
-/// 3. A use case of a module with capability requirements ([`gating_module`]) needs them met,
-///    else `CAPABILITY_REQUIRED` (`details.module`, `details.missing`).
-/// 4. A use case of a module whose removal stops it ([`stops_when_removed`]: every module but the
-///    knowledge base) needs the module installed, else `MODULE_NOT_INSTALLED` (`details.module`).
+/// 3. A use case that is some module's work ([`gating_modules`]) needs one of its modules
+///    installed ([`stops_when_removed`]: every module but the knowledge base always is), else
+///    `MODULE_NOT_INSTALLED` (`details.module`: its owner).
+/// 4. Of those installed, one needs its capability requirements met, else `CAPABILITY_REQUIRED`
+///    (`details.module`, `details.missing`).
 pub async fn check_gate(
     uc: &UseCase,
     ws_status: WorkspaceStatus,
@@ -226,17 +346,26 @@ pub async fn check_gate(
     if uc.gate == GateMode::Gated && !gate.has_approved_strategy(ws).await? {
         return Err(AppError::strategy_required());
     }
-    if let Some(module) = gating_module(uc.id) {
-        let missing = gate.missing_capabilities(ws, module).await?;
-        if !missing.is_empty() {
-            return Err(AppError::capability_required(module, missing));
-        }
+    let modules = gating_modules(uc.id);
+    let Some(owner) = modules.first() else {
+        return Ok(());
+    };
+    let mut unmet = None;
+    for module in &modules {
         if stops_when_removed(module)
             && !SHARED_SETTINGS.contains(&uc.id)
             && !gate.module_installed(ws, module).await?
         {
-            return Err(AppError::module_not_installed(module));
+            continue;
         }
+        let missing = gate.missing_capabilities(ws, module).await?;
+        if missing.is_empty() {
+            return Ok(());
+        }
+        unmet.get_or_insert((*module, missing));
     }
-    Ok(())
+    Err(match unmet {
+        Some((module, missing)) => AppError::capability_required(module, missing),
+        None => AppError::module_not_installed(owner),
+    })
 }

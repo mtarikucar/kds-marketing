@@ -512,40 +512,39 @@ async fn builtin_catalog_has_four_studio_modules_and_only_strategy_is_required()
 }
 
 #[tokio::test]
-async fn the_materials_library_comes_with_its_dependants_and_stays_while_one_is_installed() {
+async fn an_installation_brings_nothing_with_it_and_a_removal_is_never_held_back() {
     let (_, d, a, _) = world().await;
     let installed = |o: &modules::ModulesOut, id: &str| {
         o.modules
             .iter()
             .any(|m| m.installed && m.blueprint.id == id)
     };
-    // The library installs and is removed on its own.
-    let o = modules::install(&d, &a, modules::MATERIALS, InstallInput::default())
-        .await
-        .unwrap();
-    assert!(installed(&o, modules::MATERIALS));
-    let o = modules::remove(&d, &a, modules::MATERIALS).await.unwrap();
-    assert!(!installed(&o, modules::MATERIALS));
-    // Each module that needs it brings it, and keeps it while it is installed.
-    for id in [modules::CONTENT, modules::SOCIAL, modules::ADS] {
+    // Each module alone (owner 2026-12-22): the knowledge base every workspace has, and nothing
+    // else beside it.
+    let ids: Vec<String> = modules::catalog().into_iter().map(|b| b.id).collect();
+    for id in ids.iter().filter(|id| *id != modules::STRATEGY) {
         let o = modules::install(&d, &a, id, InstallInput::default())
             .await
             .unwrap();
-        assert!(installed(&o, id), "{id}");
-        assert!(installed(&o, modules::MATERIALS), "{id}");
-        let err = modules::remove(&d, &a, modules::MATERIALS)
-            .await
-            .unwrap_err();
-        assert_eq!(err.code, ErrorCode::Validation, "{id}");
-        assert_eq!(err.details["field"], "module", "{id}");
-        modules::remove(&d, &a, id).await.unwrap();
-        let o = modules::remove(&d, &a, modules::MATERIALS).await.unwrap();
-        assert!(!installed(&o, modules::MATERIALS), "{id}");
+        let there: Vec<&String> = ids.iter().filter(|m| installed(&o, m)).collect();
+        assert_eq!(there.len(), 2, "{id}: {there:?}");
+        assert!(there.contains(&id));
+        let o = modules::remove(&d, &a, id).await.unwrap();
+        assert!(!installed(&o, id), "{id}");
     }
+    // The library goes while the modules that read it stay.
+    for id in [modules::CONTENT, modules::MATERIALS] {
+        modules::install(&d, &a, id, InstallInput::default())
+            .await
+            .unwrap();
+    }
+    let o = modules::remove(&d, &a, modules::MATERIALS).await.unwrap();
+    assert!(installed(&o, modules::CONTENT));
+    assert!(!installed(&o, modules::MATERIALS));
 }
 
 #[test]
-fn stored_registries_resolve_by_catalog_legacy_flag_and_dependency() {
+fn stored_registries_resolve_by_catalog_and_legacy_flag() {
     use jt_strategy::LaneKind;
     use serde_json::json;
     let installed =
@@ -589,10 +588,13 @@ fn stored_registries_resolve_by_catalog_legacy_flag_and_dependency() {
     let removed = json!({"legacy": true, "modules": [entry(modules::ADS, false)]});
     assert!(!installed(Some(&removed), modules::ADS));
     assert!(installed(Some(&removed), modules::SOCIAL));
-    // The library is installed whenever a module that needs it is, whatever was stored.
-    let broken = json!({"legacy": false, "modules": [
+    // A registry older than the library has it with the modules it was split from; one that
+    // removed it keeps it removed.
+    let older = json!({"legacy": false, "modules": [entry(modules::SOCIAL, true)]});
+    assert!(installed(Some(&older), modules::MATERIALS));
+    let without = json!({"legacy": false, "modules": [
         entry(modules::SOCIAL, true), entry(modules::MATERIALS, false)]});
-    assert!(installed(Some(&broken), modules::MATERIALS));
+    assert!(!installed(Some(&without), modules::MATERIALS));
     // A builtin entry the catalog no longer has is dropped.
     let stale = json!({"legacy": false, "modules": [entry("growth-studio", true)]});
     assert!(!installed(Some(&stale), "growth-studio"));

@@ -683,14 +683,16 @@ async fn eligible(
     {
         return Ok(Err("journey_lost"));
     }
-    if !crate::usecases::modules::installed(r, "inbox").await? {
+    // The inbox answers messages, and without it the replies module does.
+    if crate::usecases::modules::installed(r, "inbox").await? {
+        if !crate::usecases::modules::missing_for(r, "inbox")
+            .await?
+            .is_empty()
+        {
+            return Ok(Err("inbox_unavailable"));
+        }
+    } else if !crate::usecases::modules::installed(r, crate::usecases::modules::REPLIES).await? {
         return Ok(Err("inbox_removed"));
-    }
-    if !crate::usecases::modules::missing_for(r, "inbox")
-        .await?
-        .is_empty()
-    {
-        return Ok(Err("inbox_unavailable"));
     }
     if standard_text(&r.knowledge().cards().await?).is_none() {
         return Ok(Err("standard_missing"));

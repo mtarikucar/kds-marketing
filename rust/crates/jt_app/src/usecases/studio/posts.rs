@@ -805,9 +805,27 @@ pub(crate) async fn posts_propose_locked(
     let existing = existing_posts(r).await?;
     // Each post's hours and day at its own time in the zone (D51).
     let local = |at: OffsetDateTime| offset_at(tz, at);
-    if let Err(list) = validate_package(&inputs, &existing, now, &local, &settings.policy) {
+    let mut policy = settings.policy;
+    // `social.post_plan` and `social.version_schedule`, whose piece is stored with the post.
+    let ready = request.trigger == PackageTrigger::Project
+        && (request.key.starts_with("project:post:") || request.key.contains(":version:"));
+    if ready && matches!(ctx.actor, jt_ledger::Actor::Human { .. }) {
+        // The lead is the time an agent has to prepare a post and the owner to see it coming. A
+        // person who plans one that is ready already needs neither: it may go out at once.
+        policy.lead_minutes = FormatMinutes::default();
+    }
+    if let Err(list) = validate_package(&inputs, &existing, now, &local, &policy) {
         for (n, refusal) in list {
-            refusals.push(ItemRefusal::new(checked[n].0, refusal.code()));
+            let mut item = ItemRefusal::new(checked[n].0, refusal.code());
+            if refusal == PostRefusal::LeadTooShort {
+                let earliest = now + policy.lead(inputs[n].format);
+                item.extra = json!({
+                    "earliest_at": earliest
+                        .format(&time::format_description::well_known::Rfc3339)
+                        .ok(),
+                });
+            }
+            refusals.push(item);
         }
     }
     if !refusals.is_empty() {

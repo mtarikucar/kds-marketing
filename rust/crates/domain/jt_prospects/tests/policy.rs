@@ -235,8 +235,8 @@ fn task_kind_is_tagged_by_type() {
 
 #[test]
 fn the_playbook_is_versioned_english_text() {
-    assert_eq!(playbook::PLAYBOOK_VERSION, 5);
-    assert!(playbook::TEXT.starts_with("JEETA PROSPECTING PLAYBOOK v5\n"));
+    assert_eq!(playbook::PLAYBOOK_VERSION, 6);
+    assert!(playbook::TEXT.starts_with("JEETA PROSPECTING PLAYBOOK v6\n"));
     assert!(playbook::TEXT.contains("jeeta_prospects_check"));
     // The purpose a prospect is recorded for: its task's ICP entry, else the agent's icp_key.
     assert!(playbook::TEXT.contains("icp_key"));
