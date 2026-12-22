@@ -2,13 +2,15 @@ import { Fragment, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Play, Trash2 } from 'lucide-react';
 import {
   approveCall,
   CALL_OUTCOMES,
+  deleteCallRecording,
   endCall,
   getCall,
   getCallPolicy,
+  getCallRecording,
   type CallOutcome,
   type CallTurn,
   type CallView,
@@ -18,7 +20,7 @@ import {
 import { useSession } from '@/auth/useSession';
 import { QueryState } from '@/components/QueryState';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Field, Input, PageHeader, Textarea, toast } from '@/components/ui';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, ConfirmDialog, Field, IconButton, Input, PageHeader, Textarea, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { can } from '@/lib/roles';
@@ -235,6 +237,55 @@ function Approval({ id }: { id: string }) {
   );
 }
 
+/** The call's stored recording: played on demand (each listen is on the ledger), or deleted early. */
+function Recording({ callId }: { callId: string }) {
+  const { t, i18n } = useTranslation();
+  const queryClient = useQueryClient();
+  const [asking, setAsking] = useState(false);
+  const onError = (err: unknown) => toast.error(errorMessage(t, err));
+  const listen = useMutation({ mutationFn: () => getCallRecording(callId), onError });
+  const remove = useMutation({
+    mutationFn: () => deleteCallRecording(callId),
+    onSuccess: () => {
+      setAsking(false);
+      return queryClient.invalidateQueries({ queryKey: [...CALLS_KEY, callId] });
+    },
+    onError,
+  });
+  return (
+    <div className="mt-5 border-t border-border pt-5">
+      <div className="flex min-w-0 items-center gap-2">
+        {listen.data ? (
+          // The transcript beside it is the recording's text.
+          <audio controls autoPlay src={listen.data.url} aria-label={t('calls.detail.recording')} className="h-10 min-w-0 flex-1" onError={() => listen.reset()} />
+        ) : (
+          <Button variant="outline" className="flex-1" loading={listen.isPending} onClick={() => listen.mutate()}>
+            <Play className="h-4 w-4" aria-hidden="true" />
+            {t('calls.detail.listen')}
+          </Button>
+        )}
+        <IconButton aria-label={t('calls.detail.deleteRecording')} onClick={() => setAsking(true)}>
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+        </IconButton>
+      </div>
+      {listen.data && (
+        <p className="mt-2 text-caption text-muted-foreground">
+          {t('calls.detail.keptUntil', { date: formatDateTime(listen.data.kept_until, i18n.language) })}
+        </p>
+      )}
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t('calls.detail.deleteRecordingAsk')}
+        confirmLabel={t('calls.detail.deleteRecording')}
+        tone="danger"
+        loading={remove.isPending}
+        onConfirm={() => remove.mutate()}
+      />
+    </div>
+  );
+}
+
 /** `/calls/:callId`: one call, its turns, and recording its outcome (calls.manage). */
 export function CallDetail() {
   const { t, i18n } = useTranslation();
@@ -316,6 +367,7 @@ export function CallDetail() {
                     </>
                   )}
                 </dl>
+                {canManage && c.recording_stored && <Recording callId={c.id} />}
                 {c.latency && c.latency.turns > 0 && <Latency latency={c.latency} />}
               </CardContent>
             </Card>

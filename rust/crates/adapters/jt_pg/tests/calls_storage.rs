@@ -979,3 +979,141 @@ async fn calls_that_came_in_are_kept_once_per_line_call_and_leave_with_their_per
     let mut t = uow.tenant(f.ws).await.unwrap();
     assert_eq!(t.calls().inbound_list(50).await.unwrap(), vec![unknown]);
 }
+
+#[tokio::test]
+async fn a_calls_recording_is_kept_once_found_when_due_and_leaves_with_its_person() {
+    use jt_app::ports::calls::CallRecording;
+    use jt_app::ports::studio::FileId;
+    use jt_app::usecases::inbox::{erasure, people};
+    use time::Duration;
+    let db = TestDb::new().await;
+    let uow = std::sync::Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    let f = jt_testkit::inbox_contract::Fixture::new(uow.clone()).await;
+    let (other, _) = db.seed_workspace("recordings-other").await;
+    let deps = jt_testkit::fakes::deps(uow.clone());
+    let ctx = jt_app::ctx::Ctx {
+        workspace_id: f.ws,
+        actor: Actor::Human { user_id: f.user },
+        permissions: jt_tenancy::SystemRole::Owner.permissions(),
+        role_key: Some("owner".into()),
+        now: T0,
+        agent_connection_id: None,
+    };
+    let body = serde_json::json!({
+        "display_name": "Ada",
+        "identities": [{ "channel": "phone", "value": "05321234567" }],
+        "source": "form",
+    });
+    let ada = people::create(&deps, &ctx, serde_json::from_value(body).unwrap())
+        .await
+        .unwrap()
+        .person
+        .id;
+    let bridge = voice_bridge(&uow, f.ws, "101").await;
+    let hers = CallSession {
+        person_id: Some(ada),
+        ..agent_call(f.ws, bridge, "b-hers")
+    };
+    let nobodys = agent_call(f.ws, bridge, "b-nobodys");
+    let recording = |call: CallId, days: i64| CallRecording {
+        call,
+        file: FileId(Uuid::now_v7()),
+        mime: "audio/wav".into(),
+        size_bytes: 4096,
+        sha256: "a".repeat(64),
+        created_at: T0,
+        expires_at: T0 + Duration::days(days),
+    };
+    let (first, second) = (recording(hers.id, 30), recording(nobodys.id, 90));
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    t.calls().insert(hers.clone(), T0).await.unwrap();
+    t.calls().insert(nobodys.clone(), T0).await.unwrap();
+    t.calls().recording_put(first.clone()).await.unwrap();
+    t.calls().recording_put(second.clone()).await.unwrap();
+    t.commit().await.unwrap();
+
+    // One recording a call, and a file is one call's.
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    let twice = t.calls().recording_put(recording(hers.id, 30)).await;
+    assert_eq!(twice.unwrap_err().code, ErrorCode::Conflict);
+    drop(t);
+
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    assert_eq!(
+        t.calls().recording(hers.id).await.unwrap(),
+        Some(first.clone())
+    );
+    let mut recorded = t
+        .calls()
+        .recorded(&[hers.id, nobodys.id, CallId::new_v7()])
+        .await
+        .unwrap();
+    recorded.sort();
+    let mut both = vec![hers.id, nobodys.id];
+    both.sort();
+    assert_eq!(recorded, both);
+    let stray = FileId(Uuid::now_v7());
+    assert_eq!(
+        t.calls()
+            .recordings_kept(&[first.file, stray])
+            .await
+            .unwrap(),
+        vec![first.file]
+    );
+    // Due at its last moment, the earliest first.
+    let day = Duration::days(1);
+    assert!(
+        t.calls()
+            .recordings_due(T0 + 29 * day, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        t.calls().recordings_due(T0 + 30 * day, 10).await.unwrap(),
+        vec![first.clone()]
+    );
+    assert_eq!(
+        t.calls().recordings_due(T0 + 90 * day, 10).await.unwrap(),
+        vec![first.clone(), second.clone()]
+    );
+    assert_eq!(
+        t.calls()
+            .recordings_due(T0 + 90 * day, 1)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    drop(t);
+
+    // Another workspace sees none of it.
+    let mut t = uow.tenant(other).await.unwrap();
+    assert_eq!(t.calls().recording(hers.id).await.unwrap(), None);
+    assert!(
+        t.calls()
+            .recordings_kept(&[first.file])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!t.calls().recording_delete(hers.id).await.unwrap());
+    drop(t);
+
+    // An erased person's recording goes with them; the other call's stays until deleted.
+    erasure::erase(&deps, &ctx, ada, erasure::EraseInput { confirm: true })
+        .await
+        .unwrap();
+    let mut t = uow.tenant(f.ws).await.unwrap();
+    assert_eq!(t.calls().recording(hers.id).await.unwrap(), None);
+    assert!(
+        t.calls()
+            .recordings_kept(&[first.file])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(t.calls().recording_delete(nobodys.id).await.unwrap());
+    assert!(!t.calls().recording_delete(nobodys.id).await.unwrap());
+    assert_eq!(t.calls().recording(nobodys.id).await.unwrap(), None);
+}

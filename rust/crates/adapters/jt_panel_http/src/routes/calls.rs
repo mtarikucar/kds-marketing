@@ -227,6 +227,28 @@ pub async fn join(
     Ok(Json(incall::join(&state.deps, &ctx, id).await?))
 }
 
+/// `200` with where to listen to the call's stored recording.
+pub async fn recording(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<CallId>,
+) -> Result<Json<jt_app::usecases::calls::recording::RecordingOut>, ApiError> {
+    Ok(Json(
+        jt_app::usecases::calls::recording::get(&state.deps, &ctx, id).await?,
+    ))
+}
+
+/// `200 {"deleted"}`.
+pub async fn recording_delete(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<CallId>,
+) -> Result<Json<jt_app::usecases::calls::recording::DeletedOut>, ApiError> {
+    Ok(Json(
+        jt_app::usecases::calls::recording::delete(&state.deps, &ctx, id).await?,
+    ))
+}
+
 /// `200` with the call. The body is `{on}`.
 pub async fn hold(
     State(state): State<AppState>,

@@ -252,6 +252,7 @@ const EXEMPT_IDS: &[&str] = &[
     "calls.bridge.register",
     "calls.bridge.commands",
     "calls.bridge.events",
+    "calls.bridge.recording",
     // So are the phones the device bridge drives, and what an agent does with them.
     "devices.bridge.register",
     "devices.bridge.commands",

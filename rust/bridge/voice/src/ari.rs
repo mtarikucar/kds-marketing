@@ -100,6 +100,8 @@ pub fn parse_event(text: &str) -> AriEvent {
 
 /// How long a REST request may take.
 const REQUEST_WAIT: Duration = Duration::from_secs(5);
+/// How long reading a recording's file may take.
+const FILE_WAIT: Duration = Duration::from_secs(60);
 /// How long opening a WebSocket (events, media) may take, its handshake included: an Asterisk
 /// that takes the connection and never answers is unreachable after this (B5 review).
 pub const CONNECT_WAIT: Duration = Duration::from_secs(2);
@@ -334,6 +336,32 @@ impl Ari {
         self.call(method, &format!("/recordings/live/{name}/pause"), &[])
             .await
             .map(drop)
+    }
+
+    /// The bytes of stored recording `name`: a live recording once its bridge is gone.
+    pub async fn stored_recording(&self, name: &str) -> Result<Vec<u8>, AriError> {
+        let response = self
+            .http
+            .get(format!("{}/ari/recordings/stored/{name}/file", self.base))
+            .basic_auth(&self.user, Some(&self.password))
+            .timeout(FILE_WAIT)
+            .send()
+            .await
+            .map_err(|_| AriError::Transport)?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(AriError::Status(status.as_u16()));
+        }
+        let bytes = response.bytes().await.map_err(|_| AriError::Transport)?;
+        Ok(bytes.to_vec())
+    }
+
+    /// Deletes stored recording `name`; one gone is fine.
+    pub async fn delete_recording(&self, name: &str) -> Result<(), AriError> {
+        Self::gone_is_fine(
+            self.call(Method::DELETE, &format!("/recordings/stored/{name}"), &[])
+                .await,
+        )
     }
 
     /// Sends `channel` to `endpoint` (a transfer).

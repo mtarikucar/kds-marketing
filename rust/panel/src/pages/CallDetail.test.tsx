@@ -65,6 +65,36 @@ describe('CallDetail', () => {
     );
   });
 
+  it('a_stored_recording_is_played_on_demand_and_deleted_after_asking', async () => {
+    const user = userEvent.setup();
+    const stored: CallOut = { ...open, call: { ...call, recording_stored: true } };
+    // Who does not manage calls sees no recording.
+    mockFetch({ 'GET /api/auth/me': caller, [`GET /api/calls/${call.id}`]: stored });
+    const first = renderAt(`/calls/${call.id}`);
+    await screen.findByRole('list', { name: tr.calls.detail.turns });
+    expect(screen.queryByRole('button', { name: tr.calls.detail.listen })).toBeNull();
+    first.unmount();
+    const calls = mockFetch({
+      'GET /api/auth/me': manager,
+      [`GET /api/calls/${call.id}`]: stored,
+      [`GET /api/calls/${call.id}/recording`]: {
+        call_id: call.id, url: 'https://files.example.com/a', url_expires_at: '2026-10-22T08:15:00Z',
+        mime: 'audio/wav', size_bytes: 9, recorded_at: '2026-10-22T08:00:00Z', kept_until: '2027-01-20T08:00:00Z',
+      },
+      [`DELETE /api/calls/${call.id}/recording`]: { deleted: true },
+    });
+    renderAt(`/calls/${call.id}`);
+    const listen = await screen.findByRole('button', { name: tr.calls.detail.listen });
+    // Nothing is asked of the server (and nothing ledgered) until someone listens.
+    expect(calls.some((c) => c.path.endsWith('/recording'))).toBe(false);
+    await user.click(listen);
+    expect(await screen.findByLabelText(tr.calls.detail.recording)).toHaveAttribute('src', 'https://files.example.com/a');
+    await user.click(screen.getByRole('button', { name: tr.calls.detail.deleteRecording }));
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: tr.calls.detail.deleteRecording }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
+  });
+
   it('shows_the_calls_latency', async () => {
     const timed: CallOut = {
       call: {

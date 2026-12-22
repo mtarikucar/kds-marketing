@@ -159,6 +159,9 @@ impl PgTenantRepos {
             // sentences name the person), the summary, the recording reference and every turn's
             // words go, and so do the voice bridge's commands of those calls (a dial carries the
             // number, a sentence its words) and the notes of the events it reported on them.
+            // A stored recording is the person's voice: its row goes here and its bytes with the
+            // file clean-up, which keeps only what a row names.
+            "delete from call_recordings where workspace_id=$1 and call_id in (select id from call_sessions where workspace_id=$1 and person_id=$2)",
             "update call_turns set text='' where workspace_id=$1 and call_id in (select id from call_sessions where workspace_id=$1 and person_id=$2)",
             "delete from call_commands where workspace_id=$1 and call_id in (select id from call_sessions where workspace_id=$1 and person_id=$2)",
             "delete from call_bridge_events where workspace_id=$1 and bridge_call_id in (select bridge_call_id from call_sessions where workspace_id=$1 and person_id=$2 and bridge_call_id is not null)",

@@ -125,6 +125,9 @@ pub struct CallDeps {
     pub timing: Timing,
     pub traces: Option<TraceFile>,
     pub waits: LineWaits,
+    /// Told the id of every recorded call once its bridge is gone and the recording's file is
+    /// whole (`run_loop::hand_over` gives it to the core). `None`: recordings stay with Asterisk.
+    pub recordings: Option<mpsc::UnboundedSender<String>>,
 }
 
 pub struct CallSetup {
@@ -788,9 +791,9 @@ pub async fn run_call(
     }
     reporter.send(BridgeEvent::Answered);
     info!(call = %id, "answered");
-    let mut left = false;
+    let (mut left, mut recorded) = (false, false);
     match Live::connect(&deps, &setup, services, cache, reporter.clone()).await {
-        Ok(live) => left = live.run(rx, early_commands).await,
+        Ok(live) => (left, recorded) = live.run(rx, early_commands).await,
         Err(e) => {
             match &e.ari {
                 Some(err) => {
@@ -807,13 +810,24 @@ pub async fn run_call(
         // The agent left the caller with the rep: only its own ear and mouth go, and the two are
         // looked after until either hangs up.
         let _ = deps.ari.hangup(&format!("{id}-m")).await;
-        tokio::spawn(watch_left(deps.ari.clone(), id, LEFT_CHECK, LEFT_CAP));
+        tokio::spawn(async move {
+            watch_left(deps.ari.clone(), id.clone(), LEFT_CHECK, LEFT_CAP).await;
+            recording_done(&deps, id, recorded);
+        });
         return;
     }
     hang_up(&deps.ari, &id).await;
     let _ = deps.ari.hangup(&format!("{id}-r")).await;
     let _ = deps.ari.destroy_bridge(&format!("{id}-b")).await;
     let _ = deps.ari.hangup(&format!("{id}-m")).await;
+    recording_done(&deps, id, recorded);
+}
+
+/// A recorded call's bridge is gone: its recording is whole, and handed on.
+fn recording_done(deps: &CallDeps, id: String, recorded: bool) {
+    if recorded && let Some(recordings) = &deps.recordings {
+        let _ = recordings.send(id);
+    }
 }
 
 /// How often a call the agent left is looked at, and for how long at most.
@@ -1147,7 +1161,7 @@ impl Live {
 
     /// Runs the call to its end. `true` when the agent left a call a rep was brought onto: the
     /// caller and the rep go on without it.
-    async fn run(mut self, mut rx: mpsc::Receiver<ToCall>, early: Vec<Command>) -> bool {
+    async fn run(mut self, mut rx: mpsc::Receiver<ToCall>, early: Vec<Command>) -> (bool, bool) {
         let mut media_rx = self.media_rx.take().expect("connected");
         let mut listen_rx = self.listen_rx.take().expect("connected");
         let mut speak_rx = self.speak_rx.take().expect("connected");
@@ -1318,7 +1332,7 @@ impl Live {
         }
         self.finish_turn();
         info!(call = %self.id, "ended");
-        self.left
+        (self.left, self.recorded)
     }
 
     /// The rep's channel of this call's consultation.
@@ -1902,7 +1916,9 @@ impl Live {
                     self.reporter.clone(),
                 );
                 let name = format!("jeeta-{id}");
-                let first = !std::mem::replace(&mut self.recorded, true);
+                // Recorded from the first start on: a pause before it starts nothing.
+                let first = !self.recorded;
+                self.recorded |= start;
                 tokio::spawn(async move {
                     let done = if first && start {
                         ari.record_bridge(&format!("{id}-b"), &name).await

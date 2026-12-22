@@ -21,6 +21,9 @@ const CALLS_DOWN: &str = include_str!("../../../../migrations/0015_voice_calls.d
 /// people), the assignment log of `0027_distribution` (it names journeys), the outreach tables of
 /// `0026_outreach` (enrollments name prospects), then the pool of `0020_prospects`.
 const PROSPECTS_DOWN: &str = concat!(
+    // The stored call recordings of `0085_call_recordings` name calls: before the call tables.
+    include_str!("../../../../migrations/0085_call_recordings.down.sql"),
+    "\n",
     include_str!("../../../../migrations/0084_call_inbound.down.sql"),
     "\n",
     include_str!("../../../../migrations/0083_call_queues.down.sql"),

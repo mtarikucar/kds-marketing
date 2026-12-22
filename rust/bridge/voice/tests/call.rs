@@ -67,6 +67,8 @@ struct Rig {
     controls: mpsc::Receiver<String>,
     task: JoinHandle<()>,
     cache: PathBuf,
+    /// The calls whose recording was reported whole.
+    recorded: mpsc::UnboundedReceiver<String>,
 }
 
 /// An address on loopback that takes no connection.
@@ -97,6 +99,7 @@ async fn rig(name: &str, options: Options) -> Rig {
         listen_addr
     };
     let cache = std::env::temp_dir().join(format!("voice-call-{name}-{}", std::process::id()));
+    let (recorded_tx, recorded) = mpsc::unbounded_channel();
     let deps = Arc::new(CallDeps {
         ari: Arc::new(
             Ari::new(&ari_base, "u", "p")
@@ -113,6 +116,7 @@ async fn rig(name: &str, options: Options) -> Rig {
             gone: Duration::from_secs(2),
             take: Duration::from_secs(1),
         }),
+        recordings: Some(recorded_tx),
     });
     let (to_call, rx) = mpsc::channel(16);
     let (reports_tx, reports) = mpsc::unbounded_channel();
@@ -146,6 +150,7 @@ async fn rig(name: &str, options: Options) -> Rig {
         controls,
         task,
         cache,
+        recorded,
     }
 }
 
@@ -910,6 +915,7 @@ async fn a_live_call_is_held_with_music_and_its_recording_started_paused_and_res
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(r.ari().contains("DELETE pause jeeta-c-1"), "{}", r.ari());
     assert!(r.ari().contains("DELETE moh"), "{}", r.ari());
+    assert!(r.recorded.try_recv().is_err(), "not before the call ended");
     r.send(ToCall::Command(Command::Hangup)).await;
     r.send(ToCall::Ari(AriEvent::Gone {
         channel: "c-1".into(),
@@ -917,6 +923,8 @@ async fn a_live_call_is_held_with_music_and_its_recording_started_paused_and_res
     }))
     .await;
     r.ended().await;
+    // Its bridge gone, the recording is whole: the call is named for the hand-over.
+    assert_eq!(r.recorded.try_recv().as_deref(), Ok("c-1"));
 }
 
 /// A call that came in and was taken, live.

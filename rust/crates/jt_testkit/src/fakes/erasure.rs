@@ -280,6 +280,9 @@ pub(super) fn scrub(s: &mut MemState, ws: WorkspaceId, person: PersonId) {
             c.recording = jt_calls::RecordingState::Off;
         }
     }
+    s.calls
+        .recordings
+        .retain(|(w, r)| *w != ws || !calls.contains(&r.call));
     for (w, call, turn) in &mut s.calls.turns {
         if *w == ws && calls.contains(call) {
             turn.text.clear();

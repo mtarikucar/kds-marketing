@@ -1130,3 +1130,136 @@ async fn a_live_call_is_held_rated_and_its_line_asked_only_for_what_it_can_do() 
     assert!(commands.commands.iter().any(|c| c.kind == "leave"));
     assert!(!commands.commands.iter().any(|c| c.kind == "transfer"));
 }
+
+/// A request body handed over in one piece.
+struct Whole(Option<Vec<u8>>);
+
+#[async_trait::async_trait]
+impl jt_app::ports::files::ByteSource for Whole {
+    async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, jt_app::error::AppError> {
+        Ok(self.0.take())
+    }
+}
+
+#[tokio::test]
+async fn a_recorded_calls_file_is_kept_listened_to_deleted_and_purged_after_its_days() {
+    use jt_app::usecases::calls::recording;
+    let (mut w, key, bridge_id) = rig().await;
+    w.deps.files = std::sync::Arc::new(jt_testkit::fakes::files::MemoryFiles::default());
+    let owner = &w.owner_ctx;
+    let ws = owner.workspace_id;
+    let id = dialing(&w, bridge_id, "out-1").await;
+    bridge::events(
+        &w.deps,
+        &bridge_at(&key, later(1)),
+        batch(json!([
+            { "bridge_call_id": "out-1", "bridge_seq": 1, "at": at(1), "kind": "answered" },
+        ])),
+    )
+    .await
+    .unwrap();
+    let wav = || {
+        let mut bytes = b"RIFF\x24\x00\x00\x00WAVEfmt ".to_vec();
+        bytes.extend_from_slice(&[0; 64]);
+        bytes
+    };
+    let hand = |at: OffsetDateTime, kind: &'static str, body: Vec<u8>, len: Option<u64>| {
+        let (deps, ctx) = (&w.deps, bridge_at(&key, at));
+        async move {
+            let mut source = Whole(Some(body));
+            recording::store(deps, &ctx, "out-1", Some(kind), len, &mut source).await
+        }
+    };
+
+    // A call that is not recorded takes no file; neither does one nobody knows.
+    let err = hand(later(2), "audio/wav", wav(), None).await.unwrap_err();
+    assert_eq!(err.details["reason"], "not_recorded");
+    {
+        let mut r = w.deps.uow.tenant(ws).await.unwrap();
+        let mut session = r.calls().lock(id).await.unwrap().unwrap();
+        session.recording = RecordingState::Recording {
+            file_ref: Some("jeeta-out-1".into()),
+        };
+        r.calls().update(session, later(2)).await.unwrap();
+        r.commit().await.unwrap();
+    }
+    let mut source = Whole(Some(wav()));
+    let err = recording::store(
+        &w.deps,
+        &bridge_at(&key, later(3)),
+        "nobody",
+        Some("audio/wav"),
+        None,
+        &mut source,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::NotFound);
+
+    // Only a WAV file within the limit, and only from the bridge's key.
+    let err = hand(later(3), "audio/mpeg", wav(), None).await.unwrap_err();
+    assert_eq!(err.details["field"], "content_type");
+    let err = hand(later(3), "audio/wav", b"not a wav".to_vec(), None)
+        .await
+        .unwrap_err();
+    assert_eq!(err.details["field"], "body", "{err:?}");
+    let over = Some(recording::RECORDING_LIMIT + 1);
+    let err = hand(later(3), "audio/wav", wav(), over).await.unwrap_err();
+    assert_eq!(err.details["field"], "body");
+    let mut source = Whole(Some(wav()));
+    let err = recording::store(
+        &w.deps,
+        owner,
+        "out-1",
+        Some("audio/wav"),
+        None,
+        &mut source,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Forbidden);
+
+    let stored = hand(later(4), "audio/wav; rate=8000", wav(), None)
+        .await
+        .unwrap();
+    assert_eq!(stored.call_id, id);
+    assert_eq!(stored.size_bytes, wav().len() as u64);
+    let err = hand(later(5), "audio/wav", wav(), None).await.unwrap_err();
+    assert_eq!(err.details["reason"], "already_stored");
+
+    let shown = calls::get(&w.deps, owner, id).await.unwrap();
+    assert_eq!(shown.call["recording_stored"], true);
+
+    // Who manages calls listens; the address is short-lived and the file kept 90 days.
+    let agent = w.agent(&["calls.work"]).await;
+    let err = recording::get(&w.deps, &agent, id).await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::Forbidden);
+    let heard = recording::get(&w.deps, owner, id).await.unwrap();
+    assert_eq!(heard.mime, "audio/wav");
+    assert_eq!(heard.kept_until, later(4) + Duration::days(90));
+    assert_eq!(heard.url_expires_at, owner.now + recording::LISTEN_FOR);
+    let file = {
+        let mut r = w.deps.uow.tenant(ws).await.unwrap();
+        r.calls().recording(id).await.unwrap().unwrap().file
+    };
+    assert!(w.deps.files.exists(ws, file).await.unwrap());
+
+    // Kept to its last day, then gone: the bytes and the record.
+    let day = 90 * 24 * 60 * 60;
+    jobs::run_purge_call_commands(&w.deps, later(4 + day - 1)).await;
+    assert!(w.deps.files.exists(ws, file).await.unwrap());
+    let report = jobs::run_purge_call_commands(&w.deps, later(4 + day)).await;
+    assert_eq!(report.failed, 0);
+    assert!(!w.deps.files.exists(ws, file).await.unwrap());
+    let err = recording::get(&w.deps, owner, id).await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::NotFound);
+
+    // Deleted by a person before its days are over.
+    hand(later(6), "audio/wav", wav(), None).await.unwrap();
+    let err = recording::delete(&w.deps, &agent, id).await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::Forbidden);
+    assert!(recording::delete(&w.deps, owner, id).await.unwrap().deleted);
+    assert!(!recording::delete(&w.deps, owner, id).await.unwrap().deleted);
+    let err = recording::get(&w.deps, owner, id).await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::NotFound);
+}

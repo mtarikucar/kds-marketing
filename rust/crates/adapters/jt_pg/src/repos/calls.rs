@@ -9,10 +9,11 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::calls::{
-    CallCommandId, CallFilter, CallId, CallPolicy, CallRepo, CallSession, Command, InboundCall,
-    ItemState, MAX_CALL_PAGE, QueueCount, QueueItem, QueueItemId, QueuedCommand, Speaker, Turn,
-    TurnKind, Worker,
+    CallCommandId, CallFilter, CallId, CallPolicy, CallRecording, CallRepo, CallSession, Command,
+    InboundCall, ItemState, MAX_CALL_PAGE, QueueCount, QueueItem, QueueItemId, QueuedCommand,
+    Speaker, Turn, TurnKind, Worker,
 };
+use jt_app::ports::studio::FileId;
 use jt_capability::CapabilityId;
 use jt_inbox::PersonId;
 use jt_tenancy::WorkspaceId;
@@ -778,6 +779,117 @@ impl CallRepo for PgTenantRepos {
         .await
         .map_err(|e| map_sqlx(e, "list inbound calls"))?;
         rows.into_iter().map(decode).collect()
+    }
+
+    async fn recording_put(&mut self, recording: CallRecording) -> Result<(), AppError> {
+        sqlx::query(
+            "insert into call_recordings (workspace_id, call_id, file_id, mime, size_bytes, \
+             sha256, created_at, expires_at) values ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(recording.call.as_uuid())
+        .bind(recording.file.0)
+        .bind(&recording.mime)
+        .bind(i64::try_from(recording.size_bytes).unwrap_or(i64::MAX))
+        .bind(&recording.sha256)
+        .bind(recording.created_at)
+        .bind(recording.expires_at)
+        .execute(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "store call recording"))?;
+        Ok(())
+    }
+
+    async fn recording(&mut self, call: CallId) -> Result<Option<CallRecording>, AppError> {
+        let row: Option<RecordingRow> = sqlx::query_as(&format!(
+            "select {RECORDING_COLUMNS} from call_recordings where workspace_id = $1 and call_id = $2"
+        ))
+        .bind(self.workspace_id().as_uuid())
+        .bind(call.as_uuid())
+        .fetch_optional(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read call recording"))?;
+        Ok(row.map(recording_of))
+    }
+
+    async fn recorded(&mut self, calls: &[CallId]) -> Result<Vec<CallId>, AppError> {
+        let ids: Vec<Uuid> = calls.iter().map(|c| c.as_uuid()).collect();
+        let rows: Vec<Uuid> = sqlx::query_scalar(
+            "select call_id from call_recordings where workspace_id = $1 and call_id = any($2)",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(&ids)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read recorded calls"))?;
+        Ok(rows.into_iter().map(CallId).collect())
+    }
+
+    async fn recordings_kept(&mut self, files: &[FileId]) -> Result<Vec<FileId>, AppError> {
+        let ids: Vec<Uuid> = files.iter().map(|f| f.0).collect();
+        let rows: Vec<Uuid> = sqlx::query_scalar(
+            "select file_id from call_recordings where workspace_id = $1 and file_id = any($2)",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(&ids)
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read kept call recordings"))?;
+        Ok(rows.into_iter().map(FileId).collect())
+    }
+
+    async fn recordings_due(
+        &mut self,
+        now: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<CallRecording>, AppError> {
+        let rows: Vec<RecordingRow> = sqlx::query_as(&format!(
+            "select {RECORDING_COLUMNS} from call_recordings where workspace_id = $1 \
+             and expires_at <= $2 order by expires_at, call_id limit $3"
+        ))
+        .bind(self.workspace_id().as_uuid())
+        .bind(now)
+        .bind(i64::from(limit.clamp(1, MAX_CALL_PAGE)))
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read due call recordings"))?;
+        Ok(rows.into_iter().map(recording_of).collect())
+    }
+
+    async fn recording_delete(&mut self, call: CallId) -> Result<bool, AppError> {
+        let done =
+            sqlx::query("delete from call_recordings where workspace_id = $1 and call_id = $2")
+                .bind(self.workspace_id().as_uuid())
+                .bind(call.as_uuid())
+                .execute(self.tx.conn())
+                .await
+                .map_err(|e| map_sqlx(e, "delete call recording"))?;
+        Ok(done.rows_affected() > 0)
+    }
+}
+
+const RECORDING_COLUMNS: &str =
+    "call_id, file_id, mime, size_bytes, sha256, created_at, expires_at";
+
+type RecordingRow = (
+    Uuid,
+    Uuid,
+    String,
+    i64,
+    String,
+    OffsetDateTime,
+    OffsetDateTime,
+);
+
+fn recording_of(row: RecordingRow) -> CallRecording {
+    CallRecording {
+        call: CallId(row.0),
+        file: FileId(row.1),
+        mime: row.2,
+        size_bytes: u64::try_from(row.3).unwrap_or(0),
+        sha256: row.4,
+        created_at: row.5,
+        expires_at: row.6,
     }
 }
 

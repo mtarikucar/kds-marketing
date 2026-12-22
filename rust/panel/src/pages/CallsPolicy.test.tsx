@@ -31,6 +31,7 @@ const stored: CallPolicy = {
   estimated_minor_per_minute: 0,
   attempt_cap: 3,
   attempt_days: 7,
+  recording_days: 90,
   attempt_gap_minutes: 240,
   callee_from: 9,
   callee_to: 21,

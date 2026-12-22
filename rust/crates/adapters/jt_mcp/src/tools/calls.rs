@@ -386,6 +386,29 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: join,
         },
         ToolDef {
+            use_case: "calls.recording",
+            description: "Where to listen to a call's stored recording: a file address good \
+                          for 15 minutes, with its type, size, when it was recorded and until \
+                          when it is kept (the call policy's recording_days). Every listen is \
+                          written to the ledger. NOT_FOUND when the call has no stored \
+                          recording: its line did not record, did not hand the file over, the \
+                          retention ended or the person was erased. Returns {call_id, url, \
+                          url_expires_at, mime, size_bytes, recorded_at, kept_until}. \
+                          [risk: READ]",
+            permissions: &[Permission::CallsManage],
+            schema: call_only_schema,
+            run: recording,
+        },
+        ToolDef {
+            use_case: "calls.recording_delete",
+            description: "Delete a call's stored recording before its retention ends. It \
+                          cannot be brought back. Returns {deleted} (false when the call had \
+                          none). [risk: WRITE]",
+            permissions: &[Permission::CallsManage],
+            schema: call_only_schema,
+            run: recording_delete,
+        },
+        ToolDef {
             use_case: "calls.hold",
             description: "Put the person on your live call on hold (on: true) or take them off \
                           it (on: false). On hold they hear the line's music, nothing they say \
@@ -637,6 +660,18 @@ fn phrase_list() -> Value {
 }
 
 fn policy_schema() -> Schema {
+    // Built apart: the schema has more fields than one macro call expands.
+    let machine = serde_json::json!({
+        "type": "object",
+        "description": "What a dialled agent call does when an answering machine picks up: told when the first thing heard after the answer has `words` words or more.",
+        "properties": {
+            "detect": { "type": "boolean" },
+            "words": { "type": "integer", "minimum": 3, "maximum": 30 },
+            "then": { "type": "string", "enum": ["hang_up", "leave_message"] },
+            "message": text("Left on the machine when then is leave_message."),
+        },
+        "additionalProperties": false,
+    });
     json_schema!({
         "type": "object",
         "properties": {
@@ -677,18 +712,9 @@ fn policy_schema() -> Schema {
             "languages": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 20 },
             "business_lines": { "type": "boolean" },
             "desk": { "type": "object", "description": "As read; not changed by this tool." },
+            "recording_days": { "type": "integer", "minimum": 1, "maximum": 730, "description": "How many days a call's stored recording is kept before it is deleted." },
             "csat_question": text("Played by jeeta_calls_csat ask: asks the person to rate the call with a key from 1 to 5 (empty: nobody is asked by key)."),
-            "machine": {
-                "type": "object",
-                "description": "What a dialled agent call does when an answering machine picks up: told when the first thing heard after the answer has `words` words or more.",
-                "properties": {
-                    "detect": { "type": "boolean" },
-                    "words": { "type": "integer", "minimum": 3, "maximum": 30 },
-                    "then": { "type": "string", "enum": ["hang_up", "leave_message"] },
-                    "message": text("Left on the machine when then is leave_message."),
-                },
-                "additionalProperties": false,
-            },
+            "machine": machine,
         },
         "additionalProperties": false,
     })
@@ -1220,6 +1246,22 @@ fn join<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
         let (id, rest) = split_call(raw)?;
         let _: NoArgs = args(rest)?;
         to_json(&incall::join(deps, ctx, id).await?)
+    })
+}
+
+fn recording<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let _: NoArgs = args(rest)?;
+        to_json(&jt_app::usecases::calls::recording::get(deps, ctx, id).await?)
+    })
+}
+
+fn recording_delete<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let _: NoArgs = args(rest)?;
+        to_json(&jt_app::usecases::calls::recording::delete(deps, ctx, id).await?)
     })
 }
 

@@ -148,6 +148,16 @@ fn calls_tools_have_their_permissions_risks_and_strict_schemas() {
             &[Permission::CallsWork][..],
             Risk::Write,
         ),
+        (
+            "jeeta_calls_recording",
+            &[Permission::CallsManage][..],
+            Risk::Read,
+        ),
+        (
+            "jeeta_calls_recording_delete",
+            &[Permission::CallsManage][..],
+            Risk::Write,
+        ),
     ];
     assert_eq!(tools.len(), expected.len());
     for (name, permission, risk) in expected {

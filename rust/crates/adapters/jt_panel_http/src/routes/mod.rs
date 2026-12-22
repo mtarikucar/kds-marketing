@@ -371,6 +371,8 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/calls/{call_id}/consult"),
     ("POST", "/api/calls/{call_id}/join"),
     ("POST", "/api/calls/{call_id}/hold"),
+    ("GET", "/api/calls/{call_id}/recording"),
+    ("DELETE", "/api/calls/{call_id}/recording"),
     ("POST", "/api/calls/{call_id}/recording"),
     ("POST", "/api/calls/{call_id}/csat"),
     ("PUT", "/api/calls/{call_id}/transcript"),
@@ -378,6 +380,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/voice/bridge/register"),
     ("GET", "/api/voice/bridge/commands"),
     ("POST", "/api/voice/bridge/events"),
+    ("POST", "/api/voice/bridge/recordings"),
     ("POST", "/api/devices/bridge/register"),
     ("GET", "/api/devices/bridge/commands"),
     ("POST", "/api/devices/bridge/results"),
@@ -2014,6 +2017,18 @@ pub fn api_routes() -> Vec<ApiRoute> {
         api_route("POST", "/calls/{call_id}/join", "calls.join", calls::join),
         api_route("POST", "/calls/{call_id}/hold", "calls.hold", calls::hold),
         api_route(
+            "GET",
+            "/calls/{call_id}/recording",
+            "calls.recording",
+            calls::recording,
+        ),
+        api_route(
+            "DELETE",
+            "/calls/{call_id}/recording",
+            "calls.recording_delete",
+            calls::recording_delete,
+        ),
+        api_route(
             "POST",
             "/calls/{call_id}/recording",
             "calls.record",
@@ -2049,6 +2064,12 @@ pub fn api_routes() -> Vec<ApiRoute> {
             "/voice/bridge/events",
             "calls.bridge.events",
             voice_bridge::events,
+        ),
+        api_route(
+            "POST",
+            "/voice/bridge/recordings",
+            "calls.bridge.recording",
+            voice_bridge::recording,
         ),
         api_route(
             "POST",

@@ -635,6 +635,9 @@ pub static CATALOG: &[UseCase] = &[
     twin("calls.record", GateMode::Gated, "jeeta_calls_record", ("POST", "/api/calls/{call_id}/recording"), Write),
     twin("calls.csat", GateMode::Gated, "jeeta_calls_csat", ("POST", "/api/calls/{call_id}/csat"), Write),
     twin("calls.transcript_set", GateMode::Gated, "jeeta_calls_transcript_set", ("PUT", "/api/calls/{call_id}/transcript"), Write),
+    // A call's stored recording: where to listen (each listen is ledgered), and deleting it early.
+    twin("calls.recording", GateMode::Gated, "jeeta_calls_recording", ("GET", "/api/calls/{call_id}/recording"), Read),
+    twin("calls.recording_delete", GateMode::Gated, "jeeta_calls_recording_delete", ("DELETE", "/api/calls/{call_id}/recording"), Write),
     // A person's answer to an agent's call that waits for approval: no agent gives it.
     panel_only("calls.approve", GateMode::Gated, ("POST", "/api/calls/{call_id}/approval"), Spend),
     // The voice bridge's own surface (voice V1): served under /api/voice/bridge/* to the bridge's
@@ -643,6 +646,8 @@ pub static CATALOG: &[UseCase] = &[
     panel_only("calls.bridge.register", Exempt, ("POST", "/api/voice/bridge/register"), Write),
     panel_only("calls.bridge.commands", Exempt, ("GET", "/api/voice/bridge/commands"), Read),
     panel_only("calls.bridge.events", Exempt, ("POST", "/api/voice/bridge/events"), Write),
+    // A finished call's recording, handed over as the request's body: `?call=<bridge call id>`.
+    panel_only("calls.bridge.recording", Exempt, ("POST", "/api/voice/bridge/recordings"), Write),
     // The device bridge's own surface (spec 2026-10-28-device-bridge-design.md §5.4): served
     // under /api/devices/bridge/* to the bridge's API key alone (`devices.bridge`, nothing else),
     // never to a panel session and never as an MCP tool; exempt from the strategy gate, since
