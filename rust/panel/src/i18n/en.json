@@ -615,7 +615,7 @@
   "release": {
     "version": "Version {{version}}",
     "versionNew": "Version {{version}}, new",
-    "arrived": "Jeeta was updated: version {{version}}",
+    "arrived": "Jeeta was updated: {{version}}",
     "news": "What's new",
     "new": "New",
     "small": "Small improvements and fixes"

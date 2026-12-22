@@ -63,10 +63,17 @@ kökende kalır.
 
 ## Sürüm ve yenilikler (`release.ts`, `release-notes/`)
 
-Menünün altındaki "Sürüm N" elle yazılmaz: yayın dalının adım sayısıdır
-(`git rev-list --count --first-parent`), derleme sırasında Git'ten okunur. Birleştirilen her PR sürümü
-bir artırır. Paketleyici aynı sayıyı `manifest.json`'a (`release_number`) yazar ve panelin başka bir
-sayıyla derlenmesini reddeder; geçmişi eksik (shallow) kopyadan paket çıkmaz, orada panel sayıyı göstermez.
+Menünün altındaki `vX.Y.Z` elle yazılmaz, derleme sırasında Git'ten okunur. Yayın dalının her adımı
+(`--first-parent`, yani birleştirilen her PR) bir sürümdür:
+
+- **X**: ürün kuşağı. `release-base.json` hangi adımda başladığını söyler: `v3.0.0`, Rust sistemine
+  geçiştir (2026-11-12, 1269. adım); eski sistemin son etiketi `v2.352.0`'dır. Yeni kuşak bu dosyayla açılır.
+- **Y**: yenilik notu getiren PR bir artırır, Z sıfırlanır.
+- **Z**: notsuz PR bir artırır.
+
+Paketleyici aynı sürümü hesaplayıp `manifest.json`'a (`release_version`) yazar ve panelin başka bir
+sürümle derlenmesini reddeder; geçmişi eksik (shallow) kopyadan paket çıkmaz, orada panel sürümü göstermez.
+Sürüm için `vX.Y.Z` etiketi itilmez: o etiketler eski sistemin `deploy.yml`'ını çalıştırır.
 
 Müşterinin göreceği bir değişiklik getiren PR `release-notes/<kısa-ad>.json` ekler:
 
@@ -77,8 +84,8 @@ Müşterinin göreceği bir değişiklik getiren PR `release-notes/<kısa-ad>.js
 }
 ```
 
-Not, dosyayı ekleyen PR'ın sürümüne aittir; numara yazılmaz (`"version"` yalnızca geçmişe dönük notlar
-içindir). Açık sekmeler yeni derlemeyi kendisi yükler (`src/lib/freshBuild.ts`); notu olan yeni sürüm bir
+Not, dosyayı ekleyen PR'ın sürümüne aittir; numara yazılmaz (`"version"`, geçmişe dönük notlarda
+adım numarasıdır). Açık sekmeler yeni derlemeyi kendisi yükler (`src/lib/freshBuild.ts`); notu olan yeni sürüm bir
 kez bildirimle duyurulur, notu olmayan yalnızca sürüm satırındaki noktayla.
 
 ## API istemcisi (`src/api/`)
