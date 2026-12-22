@@ -441,6 +441,49 @@ async fn outputs_mask_e164() {
 }
 
 #[tokio::test]
+async fn a_reps_live_call_is_handed_over_by_the_pbx() {
+    use jt_app::usecases::calls::{incall, say};
+    let r = rig().await;
+    let (deps, owner) = (&r.w.deps, &r.w.owner_ctx);
+    accepted(&r, "crm-1");
+    let out = calls::place(deps, owner, commercial(&r)).await.unwrap();
+    let id = serde_json::from_value(out.call["id"].clone()).unwrap();
+    let to = || say::TransferInput {
+        to_extension: Some("102".into()),
+        to_me: false,
+    };
+    // Not before the PBX said it was answered.
+    let e = err(say::transfer(deps, owner, id, to()).await);
+    assert_eq!(e.details["reason"], "not_live");
+    {
+        let mut repos = deps.uow.tenant(owner.workspace_id).await.unwrap();
+        let mut session = repos.calls().lock(id).await.unwrap().unwrap();
+        session.state = jt_calls::CallState::Live;
+        session.answered_at = Some(owner.now);
+        session.pbx_unique_id = Some("1700000000.9".into());
+        repos.calls().update(session, owner.now).await.unwrap();
+        repos.commit().await.unwrap();
+    }
+    r.netgsm
+        .push_transfer(Err(ConnectorError::permanent("no such call")));
+    let e = err(say::transfer(deps, owner, id, to()).await);
+    assert_eq!(e.details["reason"], "line_refused");
+    assert!(r.w.entries("calls.transferred").is_empty());
+    r.netgsm.push_transfer(Ok(()));
+    let out = say::transfer(deps, owner, id, to()).await.unwrap();
+    // The PBX reports its end as before.
+    assert_eq!(out.call["state"], "live");
+    assert_eq!(
+        r.w.entries("calls.transferred")[0].payload,
+        json!({ "call_id": id, "to_extension": "102" })
+    );
+    // Nobody can listen in on a rep's call, nor whisper into it.
+    let note = incall::WhisperInput { text: "Not".into() };
+    let e = err(incall::whisper(deps, owner, id, note).await);
+    assert_eq!(e.details["reason"], "not_agent_call");
+}
+
+#[tokio::test]
 async fn refusal_is_ledgered_once() {
     let r = rig_with(Policy::default(), None).await;
     reason(calls::place(&r.w.deps, &r.w.owner_ctx, commercial(&r)).await);

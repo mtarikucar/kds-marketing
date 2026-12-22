@@ -82,6 +82,15 @@ impl Telephony for NetgsmConnector {
         santral::hangup(self, cred, call_id).await
     }
 
+    async fn transfer(
+        &self,
+        cred: &Credential,
+        call_id: &str,
+        to_ext: &str,
+    ) -> Result<(), ConnectorError> {
+        santral::transfer(self, cred, call_id, to_ext).await
+    }
+
     async fn call_records(
         &self,
         cred: &Credential,

@@ -3379,7 +3379,19 @@
       "short": "Under 10 s",
       "falling": "Answer rate falling",
       "quality": "Quality",
-      "qualityTarget": "target {{target}} · {{n}} calls"
+      "qualityTarget": "target {{target}} · {{n}} calls",
+      "listen": "Listen in",
+      "stopListening": "Stop listening",
+      "whisper": "Whisper",
+      "whisperNote": "A note only the agent sees",
+      "takeOver": "Take over",
+      "send": "Send",
+      "noExtension": "First set your own extension on the Queues tab",
+      "refused": {
+        "already_monitored": "Somebody already listens to this call",
+        "line_cannot": "This line cannot do that",
+        "line_refused": "The switchboard did not transfer the call"
+      }
     },
     "review": {
       "title": "Quality",

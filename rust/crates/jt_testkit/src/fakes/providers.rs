@@ -483,6 +483,11 @@ pub enum ConnectorCall {
         credential: Credential,
         call_id: String,
     },
+    TransferCall {
+        credential: Credential,
+        call_id: String,
+        to_ext: String,
+    },
     CallRecords {
         credential: Credential,
         from: OffsetDateTime,
@@ -666,6 +671,7 @@ pub struct ScriptedConnector {
     report_sale: Script<Result<(), ConnectorError>>,
     click_to_call: Script<Result<SendReceipt, ConnectorError>>,
     hangup: Script<Result<(), ConnectorError>>,
+    transfer: Script<Result<(), ConnectorError>>,
     call_records: Script<Result<Vec<InboundEventDraft>, ConnectorError>>,
     consent_add: Script<Result<SendReceipt, ConnectorError>>,
     consent_search: Script<Result<IysAnswer, ConnectorError>>,
@@ -816,6 +822,7 @@ impl ScriptedConnector {
             report_sale: Script::default(),
             click_to_call: Script::default(),
             hangup: Script::default(),
+            transfer: Script::default(),
             call_records: Script::default(),
             consent_add: Script::default(),
             consent_search: Script::default(),
@@ -1202,6 +1209,10 @@ impl ScriptedConnector {
 
     pub fn push_call_records(&self, result: Result<Vec<InboundEventDraft>, ConnectorError>) {
         self.call_records.push(result);
+    }
+
+    pub fn push_transfer(&self, result: Result<(), ConnectorError>) {
+        self.transfer.push(result);
     }
 
     pub fn push_hangup(&self, result: Result<(), ConnectorError>) {
@@ -1895,6 +1906,20 @@ impl Telephony for ScriptedConnector {
             call_id: call_id.to_owned(),
         });
         self.next(&self.hangup, "hangup result")
+    }
+
+    async fn transfer(
+        &self,
+        cred: &Credential,
+        call_id: &str,
+        to_ext: &str,
+    ) -> Result<(), ConnectorError> {
+        self.record(ConnectorCall::TransferCall {
+            credential: cred.clone(),
+            call_id: call_id.to_owned(),
+            to_ext: to_ext.to_owned(),
+        });
+        self.next(&self.transfer, "transfer result")
     }
 
     async fn call_records(

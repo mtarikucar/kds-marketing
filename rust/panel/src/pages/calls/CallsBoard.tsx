@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowDownLeft, ArrowUpRight, Pause, TrendingDown, Users } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowDownLeft, ArrowUpRight, Ear, MessageSquareText, Pause, PhoneForwarded, TrendingDown, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { getCallBoard, getCallMeasures, getCallPolicy, type CallBoard, type CallMeasures, type MeasureSlice } from '@/api/calls';
+import { getCallBoard, getCallMeasures, getCallPolicy, monitorCall, takeCallOver, whisperCall, type CallBoard, type CallMeasures, type MeasureSlice } from '@/api/calls';
 import { QueryState } from '@/components/QueryState';
-import { Badge, SegmentedControl, Skeleton, cn } from '@/components/ui';
+import { Badge, Button, IconButton, Input, SegmentedControl, Skeleton, cn, toast } from '@/components/ui';
+import { errorMessage } from '@/lib/errors';
 import { formatNumber } from '@/lib/format';
 import { POLICY_KEY } from './CallsDesk';
 import { STATE_TONE } from './CallsQueues';
@@ -36,6 +37,65 @@ function useTick(at: string): (since: string) => number {
   return (since) => (new Date(read.at).getTime() + passed - new Date(since).getTime()) / 1000;
 }
 
+/** What a supervisor does on a live call: hear it on their own phone, whisper to its agent, take it over. */
+function Supervise({ call, extension }: { call: CallBoard['live'][number]; extension: string | null }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState('');
+  const act = useMutation({
+    mutationFn: (run: () => Promise<unknown>) => run(),
+    onSuccess: () => client.invalidateQueries({ queryKey: BOARD_KEY }),
+    onError: (err) => toast.error(errorMessage(t, err)),
+  });
+  const phone = extension ? undefined : t('calls.board.noExtension');
+  return (
+    <>
+      <span className="flex items-center gap-1">
+        {call.agent && (
+          <>
+            <IconButton
+              size="sm"
+              aria-label={call.monitor ? t('calls.board.stopListening') : t('calls.board.listen')}
+              title={call.monitor ? t('calls.board.stopListening') : (phone ?? t('calls.board.listen'))}
+              aria-pressed={!!call.monitor}
+              disabled={act.isPending || (!call.monitor && !extension)}
+              className={cn(call.monitor && (call.monitor.listening ? 'text-success' : 'animate-pulse text-info'))}
+              onClick={() => act.mutate(() => monitorCall(call.id, call.monitor ? { end: true } : {}))}
+            >
+              <Ear className="h-4 w-4" aria-hidden="true" />
+            </IconButton>
+            <IconButton size="sm" aria-label={t('calls.board.whisper')} title={t('calls.board.whisper')} aria-expanded={open} onClick={() => setOpen(!open)}>
+              <MessageSquareText className="h-4 w-4" aria-hidden="true" />
+            </IconButton>
+          </>
+        )}
+        <IconButton
+          size="sm"
+          aria-label={t('calls.board.takeOver')}
+          title={phone ?? t('calls.board.takeOver')}
+          disabled={act.isPending || !extension}
+          onClick={() => act.mutate(() => takeCallOver(call.id))}
+        >
+          <PhoneForwarded className="h-4 w-4" aria-hidden="true" />
+        </IconButton>
+      </span>
+      {open && (
+        <form
+          className="flex w-full gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            act.mutate(() => whisperCall(call.id, note.trim()), { onSuccess: () => { setNote(''); setOpen(false); } });
+          }}
+        >
+          <Input autoFocus value={note} maxLength={600} aria-label={t('calls.board.whisperNote')} onChange={(e) => setNote(e.target.value)} />
+          <Button type="submit" size="sm" disabled={act.isPending || !note.trim()}>{t('calls.board.send')}</Button>
+        </form>
+      )}
+    </>
+  );
+}
+
 /** A share drawn as a ring with its number inside. */
 function Ring({ share, label }: { share: number; label: string }) {
   const r = 20;
@@ -49,9 +109,10 @@ function Ring({ share, label }: { share: number; label: string }) {
   );
 }
 
-function Live({ board }: { board: CallBoard }) {
+function Live({ board, canManage }: { board: CallBoard; canManage: boolean }) {
   const { t } = useTranslation();
   const since = useTick(board.at);
+  const extension = board.workers.find((w) => w.own)?.extension ?? null;
   const nameOf = (key: string | null) => (key ? (board.workers.find((w) => w.key === key)?.name ?? key) : null);
   return (
     <>
@@ -119,6 +180,7 @@ function Live({ board }: { board: CallBoard }) {
                     {!c.answered_at && <span className="mr-1">{t(`calls.states.${c.state}`)}</span>}
                     <span className="tabular-nums">{clock(since(c.answered_at ?? c.started_at))}</span>
                   </Badge>
+                  {canManage && c.answered_at && <Supervise call={c} extension={extension} />}
                 </li>
               ))}
             </ul>
@@ -289,7 +351,7 @@ export function CallsBoardView({ canManage }: { canManage: boolean }) {
   const measures = useQuery({ queryKey: [...MEASURES_KEY, days], queryFn: () => getCallMeasures(days), enabled: canManage, refetchInterval: 60_000 });
   return (
     <>
-      <QueryState query={board}>{board.data && <Live board={board.data} />}</QueryState>
+      <QueryState query={board}>{board.data && <Live board={board.data} canManage={canManage} />}</QueryState>
       {canManage && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface px-5 py-4">

@@ -3,8 +3,10 @@
 //! or records the caller's rating, and `calls.transcript_set` writes the transcript of a rep's
 //! call; `calls.consult` brings a rep onto the call while the caller waits and `calls.join` makes
 //! it a three-way call. The line says what it can do: a voice bridge that did not register a
-//! feature (`hold`, `record`, `consult`) is not asked for it, and the tool is refused
-//! (`line_cannot`).
+//! feature (`hold`, `record`, `consult`, `monitor`) is not asked for it, and the tool is refused
+//! (`line_cannot`). A supervisor works on a live call here too: `calls.monitor` lets them listen
+//! in on their own phone and `calls.whisper` hands the agent a note the caller never hears;
+//! taking the call over is `calls.transfer` to their extension.
 
 use jt_calls::{CallError, CallId, CallSession, CsatBy, SpokenLine, Step};
 use jt_tenancy::Permission;
@@ -74,6 +76,7 @@ fn refused(e: CallError) -> AppError {
         CallError::Consulting => "consulting",
         CallError::NoConsult => "no_consult",
         CallError::RepNotAnswered => "rep_not_answered",
+        CallError::Monitored => "already_monitored",
         CallError::EmptyText | CallError::TextTooLong => return invalid("text", &e.to_string()),
     };
     conflict(reason, e.to_string())
@@ -218,6 +221,76 @@ pub async fn join(deps: &Deps, ctx: &Ctx, id: CallId) -> Result<CallOut, AppErro
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
     let mut session = locked(r.as_mut(), id).await?;
     let step = jt_calls::join(&mut session, ctx.now).map_err(refused)?;
+    stored(deps, ctx, r, session, step).await
+}
+
+/// `calls.monitor`: the supervisor's PBX extension (their own worker record's when left out), or
+/// `end` to stop listening.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MonitorInput {
+    #[serde(default)]
+    pub to_extension: Option<String>,
+    #[serde(default)]
+    pub end: bool,
+}
+
+/// `calls.whisper`: the note, 1 to 600 characters.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WhisperInput {
+    pub text: String,
+}
+
+/// Lets a supervisor hear live agent call `id` on their own phone (`jt_calls::monitor`): the
+/// extension rings, and from the answer on they hear both sides, and nobody hears them
+/// (`incall.monitor`, `listening` once they answered). `end` hangs their phone up; so does the
+/// call's end. One listens at a time (`already_monitored`); a line that cannot is `line_cannot`,
+/// a rep's call `not_agent_call`. Writes `calls.monitored` (the extension). Needs `calls.manage`.
+pub async fn monitor(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: CallId,
+    input: MonitorInput,
+) -> Result<CallOut, AppError> {
+    ctx.require(Permission::CallsManage)?;
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut session = locked(r.as_mut(), id).await?;
+    line_can(r.as_mut(), &session, "monitor").await?;
+    let step = if input.end {
+        jt_calls::monitor(&mut session, None).map_err(refused)?
+    } else {
+        let to = super::queue::extension_or_own(r.as_mut(), ctx, input.to_extension).await?;
+        let step = jt_calls::monitor(&mut session, Some(&to)).map_err(refused)?;
+        let payload = json!({ "call_id": id, "to_extension": to });
+        ledger(r.as_mut(), ctx, "calls.monitored", id, payload).await?;
+        step
+    };
+    stored(deps, ctx, r, session, step).await
+}
+
+/// Hands the agent on live call `id` a note (`jt_calls::whisper`): it is in the call's log as
+/// `whisper` and wakes the agent's `calls.listen`; the caller never hears it. Refused while the
+/// call is not live (`not_live`) and on a rep's call (`not_agent_call`). Writes `calls.whispered`
+/// (never the note). Needs `calls.manage`.
+pub async fn whisper(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: CallId,
+    input: WhisperInput,
+) -> Result<CallOut, AppError> {
+    ctx.require(Permission::CallsManage)?;
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut session = locked(r.as_mut(), id).await?;
+    let step = jt_calls::whisper(&mut session, &input.text, ctx.now).map_err(refused)?;
+    ledger(
+        r.as_mut(),
+        ctx,
+        "calls.whispered",
+        id,
+        json!({ "call_id": id }),
+    )
+    .await?;
     stored(deps, ctx, r, session, step).await
 }
 

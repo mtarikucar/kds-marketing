@@ -3379,7 +3379,19 @@
       "short": "10 sn altı kapanan",
       "falling": "Açılma düşüyor",
       "quality": "Kalite",
-      "qualityTarget": "hedef {{target}} · {{n}} görüşme"
+      "qualityTarget": "hedef {{target}} · {{n}} görüşme",
+      "listen": "Dinle",
+      "stopListening": "Dinlemeyi bırak",
+      "whisper": "Fısılda",
+      "whisperNote": "Yalnız temsilcinin göreceği not",
+      "takeOver": "Devral",
+      "send": "Gönder",
+      "noExtension": "Önce Sıralar sekmesinde kendi dahilini yaz",
+      "refused": {
+        "already_monitored": "Bu görüşmeyi biri zaten dinliyor",
+        "line_cannot": "Bu hat bunu desteklemiyor",
+        "line_refused": "Santral görüşmeyi aktarmadı"
+      }
     },
     "review": {
       "title": "Kalite",

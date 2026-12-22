@@ -1133,6 +1133,114 @@ async fn a_live_call_is_held_rated_and_its_line_asked_only_for_what_it_can_do() 
     assert!(!commands.commands.iter().any(|c| c.kind == "transfer"));
 }
 
+#[tokio::test]
+async fn a_supervisor_listens_in_whispers_and_takes_the_call_over() {
+    let (w, key, bridge_id) = rig().await;
+    let owner = &w.owner_ctx;
+    let id = dialing(&w, bridge_id, "out-1").await;
+    let answered = json!([
+        { "bridge_call_id": "out-1", "bridge_seq": 1, "at": at(1), "kind": "answered" },
+    ]);
+    let whisper = |text: &str| incall::WhisperInput { text: text.into() };
+    let err = incall::whisper(&w.deps, owner, id, whisper("Fiyatı söyle"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.details["reason"], "not_live");
+    bridge::events(&w.deps, &bridge_at(&key, later(1)), batch(answered))
+        .await
+        .unwrap();
+
+    // A line that did not say it can let somebody listen is not asked to.
+    let listen = || incall::MonitorInput {
+        to_extension: Some("103".into()),
+        end: false,
+    };
+    let err = incall::monitor(&w.deps, owner, id, listen())
+        .await
+        .unwrap_err();
+    assert_eq!(err.details["reason"], "line_cannot");
+    let mut told = facts_json("101");
+    told["features"] = json!(["monitor"]);
+    bridge::register(
+        &w.deps,
+        &bridge_at(&key, later(2)),
+        serde_json::from_value(told).unwrap(),
+    )
+    .await
+    .unwrap();
+
+    // Without an extension of their own the supervisor names one.
+    let err = incall::monitor(&w.deps, owner, id, incall::MonitorInput::default())
+        .await
+        .unwrap_err();
+    assert_eq!(err.details["field"], "to_extension");
+    calls::queue::worker_set(
+        &w.deps,
+        owner,
+        serde_json::from_value(json!({ "extension": "103" })).unwrap(),
+    )
+    .await
+    .unwrap();
+    let out = incall::monitor(&w.deps, owner, id, incall::MonitorInput::default())
+        .await
+        .unwrap();
+    let monitor = &out.call["incall"]["monitor"];
+    assert_eq!(
+        monitor,
+        &json!({ "to_extension": "103", "listening": false })
+    );
+    let err = incall::monitor(&w.deps, owner, id, listen())
+        .await
+        .unwrap_err();
+    assert_eq!(err.details["reason"], "already_monitored");
+    bridge::events(
+        &w.deps,
+        &bridge_at(&key, later(5)),
+        batch(json!([
+            { "bridge_call_id": "out-1", "bridge_seq": 2, "at": at(5), "kind": "monitor", "state": "answered" },
+        ])),
+    )
+    .await
+    .unwrap();
+    let live = calls::board::board(&w.deps, owner).await.unwrap().live;
+    assert!(live[0].agent);
+    assert!(live[0].monitor.as_ref().unwrap().listening);
+
+    // The note reaches the agent through the call's log, and the bridge is told nothing of it.
+    let out = incall::whisper(&w.deps, owner, id, whisper(" İndirimi hatırlat "))
+        .await
+        .unwrap();
+    let turn = out.turns.last().unwrap();
+    assert_eq!(turn.text, "İndirimi hatırlat");
+    assert_eq!(
+        turn.kind,
+        jt_calls::TurnKind::Event {
+            name: "whisper".into()
+        }
+    );
+    assert!(
+        !w.entries("calls.whispered")[0]
+            .payload
+            .to_string()
+            .contains("İndirimi")
+    );
+
+    // Taking over: their phone is let go, then the caller goes to it.
+    let out = calls::say::transfer(
+        &w.deps,
+        owner,
+        id,
+        serde_json::from_value(json!({ "to_me": true })).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(out.call["state"], "ended");
+    let commands = poll(&w, &key, later(30)).await.commands;
+    let kinds: Vec<&str> = commands.iter().map(|c| c.kind.as_str()).collect();
+    assert_eq!(kinds[kinds.len() - 3..], ["monitor", "monitor", "transfer"]);
+    assert_eq!(commands.last().unwrap().payload["to"], "103");
+}
+
 /// A request body handed over in one piece.
 struct Whole(Option<Vec<u8>>);
 

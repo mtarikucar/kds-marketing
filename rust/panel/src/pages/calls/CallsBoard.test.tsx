@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import tr from '@/i18n/tr.json';
 import type { CallBoard, CallMeasures } from '@/api/calls';
@@ -20,7 +20,7 @@ export const board: CallBoard = {
   live: [
     {
       id: '018f0000-0000-7000-8000-0000000000c1', direction: 'outbound', purpose: 'service', state: 'live', counterpart: '+90 5** *** ** 67', person_id: null,
-      person_name: 'Ada Yılmaz', worker: 'agent:1', started_at: '2026-12-22T08:59:00Z', answered_at: '2026-12-22T08:59:12Z', held: true, consult: null,
+      person_name: 'Ada Yılmaz', worker: 'agent:1', started_at: '2026-12-22T08:59:00Z', answered_at: '2026-12-22T08:59:12Z', held: true, consult: null, agent: true, monitor: null,
     },
   ],
 };
@@ -73,5 +73,37 @@ describe('the call board', () => {
     expect(await screen.findByRole('region', { name: tr.calls.board.live })).toBeInTheDocument();
     expect(screen.queryByText(tr.calls.board.measures)).toBeNull();
     expect(requests.some((r) => r.path.startsWith('/api/calls/measures'))).toBe(false);
+  });
+
+  it('lets a manager listen in, whisper to the agent and take the call over', async () => {
+    const user = userEvent.setup();
+    const own = { key: 'human:1', kind: 'human' as const, state: 'available' as const, skills: [], since: board.at, name: 'Ben', own: true };
+    const call = `/api/calls/${board.live[0].id}`;
+    const show = (extension?: string) =>
+      mockFetch({
+        'GET /api/auth/me': as('calls.work', 'calls.manage'),
+        'GET /api/calls': [],
+        'GET /api/calls/policy': { desk: { outcomes: [], topics: [], scenarios: [], queues: [] }, languages: ['tr'] },
+        'GET /api/calls/board': { ...board, workers: [...board.workers, { ...own, extension }] },
+        'GET /api/calls/measures': measures,
+        [`POST ${call}/monitor`]: {},
+        [`POST ${call}/whisper`]: {},
+        [`POST ${call}/transfer`]: {},
+      });
+    const requests = show('103');
+    const sent = (what: string) => requests.filter((r) => r.path === `${call}/${what}`).map((r) => r.body);
+    renderAt('/calls');
+    await user.click(await screen.findByRole('tab', { name: tr.calls.board.tab }));
+    const live = await screen.findByRole('region', { name: tr.calls.board.live });
+    const press = (name: string) => user.click(within(live).getByRole('button', { name }));
+    await press(tr.calls.board.listen);
+    await press(tr.calls.board.whisper);
+    await user.type(within(live).getByRole('textbox', { name: tr.calls.board.whisperNote }), 'İndirimi hatırlat');
+    await press(tr.calls.board.send);
+    await waitFor(() => expect(within(live).queryByRole('textbox')).not.toBeInTheDocument());
+    await press(tr.calls.board.takeOver);
+    await waitFor(() => expect(sent('transfer')).toEqual([{ to_me: true }]));
+    expect(sent('monitor')).toEqual([{}]);
+    expect(sent('whisper')).toEqual([{ text: 'İndirimi hatırlat' }]);
   });
 });

@@ -400,9 +400,12 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "calls.transfer",
             description: "Hand the person on your live call over to a rep: to_extension (the \
-                          rep's PBX extension; the policy's handoff_extension when left out). \
-                          Your part of the call ends at once (transferred); the line goes on \
-                          with the rep. Returns {call, turns}. [risk: WRITE]",
+                          rep's PBX extension; the policy's handoff_extension when left out), \
+                          or to_me: true for the extension on your own worker record (a \
+                          supervisor takes the call over). Your part of the call ends at once \
+                          (transferred); the line goes on with the rep. A rep's call is handed \
+                          over by the PBX (somebody else's needs calls.manage; CONFLICT \
+                          line_refused when it will not). Returns {call, turns}. [risk: WRITE]",
             permissions: &[Permission::CallsWork],
             schema: transfer_schema,
             run: transfer,
@@ -432,6 +435,31 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::CallsWork],
             schema: call_only_schema,
             run: join,
+        },
+        ToolDef {
+            use_case: "calls.monitor",
+            description: "Let a supervisor hear an agent's live call on their own phone: \
+                          to_extension (their PBX extension; the one on your own worker record \
+                          when left out) rings, and once answered they hear both sides while \
+                          nobody hears them. end: true stops it, and so does the call's end. \
+                          CONFLICT already_monitored, line_cannot (the line cannot do it), \
+                          not_agent_call (a rep's call), not_live. Returns {call, turns}; \
+                          call.incall.monitor shows whether they listen. [risk: WRITE]",
+            permissions: &[Permission::CallsManage],
+            schema: consult_schema,
+            run: monitor,
+        },
+        ToolDef {
+            use_case: "calls.whisper",
+            description: "Give the agent on a live call a note (1 to 600 characters) that the \
+                          caller never hears: it appears in the call's log as the event \
+                          whisper and wakes the agent's jeeta_calls_listen at once. Whoever \
+                          holds the call follows it without reading it out. CONFLICT \
+                          not_agent_call (a rep's call), not_live. Returns {call, turns}. \
+                          [risk: WRITE]",
+            permissions: &[Permission::CallsManage],
+            schema: whisper_schema,
+            run: whisper,
         },
         ToolDef {
             use_case: "calls.recording",
@@ -988,6 +1016,7 @@ fn transfer_schema() -> Schema {
         "properties": {
             "call_id": { "type": "string", "format": "uuid" },
             "to_extension": { "type": "string", "pattern": "^[0-9]{1,16}$" },
+            "to_me": { "type": "boolean" },
         },
         "required": ["call_id"],
         "additionalProperties": false,
@@ -1003,6 +1032,18 @@ fn consult_schema() -> Schema {
             "end": { "type": "boolean" },
         },
         "required": ["call_id"],
+        "additionalProperties": false,
+    })
+}
+
+fn whisper_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "call_id": { "type": "string", "format": "uuid" },
+            "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        },
+        "required": ["call_id", "text"],
         "additionalProperties": false,
     })
 }
@@ -1389,6 +1430,22 @@ fn consult<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
         let (id, rest) = split_call(raw)?;
         let input: incall::ConsultInput = args(rest)?;
         to_json(&incall::consult(deps, ctx, id, input).await?)
+    })
+}
+
+fn monitor<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let input: incall::MonitorInput = args(rest)?;
+        to_json(&incall::monitor(deps, ctx, id, input).await?)
+    })
+}
+
+fn whisper<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let input: incall::WhisperInput = args(rest)?;
+        to_json(&incall::whisper(deps, ctx, id, input).await?)
     })
 }
 

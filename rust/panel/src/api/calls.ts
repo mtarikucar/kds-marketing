@@ -606,6 +606,10 @@ export interface CallBoard {
     answered_at: string | null;
     held: boolean;
     consult: { to_extension: string; state: string } | null;
+    /** An agent holds it: a supervisor may listen in and whisper. */
+    agent: boolean;
+    /** A supervisor's phone rings (`listening` false) or hears the call. */
+    monitor: { to_extension: string; listening: boolean } | null;
   }[];
 }
 
@@ -656,6 +660,21 @@ export interface CallMeasures {
 /** `GET /api/calls/board`. */
 export function getCallBoard(): Promise<CallBoard> {
   return request('GET', '/api/calls/board');
+}
+
+/** `POST /api/calls/{call_id}/monitor`: rings the caller's own extension to hear the call; `end` stops it. */
+export function monitorCall(id: string, input: { end?: boolean } = {}): Promise<unknown> {
+  return request('POST', `/api/calls/${seg(id)}/monitor`, { body: input });
+}
+
+/** `POST /api/calls/{call_id}/whisper`: a note only the agent on the call reads. */
+export function whisperCall(id: string, text: string): Promise<unknown> {
+  return request('POST', `/api/calls/${seg(id)}/whisper`, { body: { text } });
+}
+
+/** `POST /api/calls/{call_id}/transfer` to the caller's own extension. */
+export function takeCallOver(id: string): Promise<unknown> {
+  return request('POST', `/api/calls/${seg(id)}/transfer`, { body: { to_me: true } });
 }
 
 /** `GET /api/calls/measures?days=`: the last local days (1 is today). Needs `calls.manage`. */

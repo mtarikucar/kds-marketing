@@ -239,7 +239,7 @@ pub async fn approve(
     Ok(Json(calls::approve(&state.deps, &ctx, id, body).await?))
 }
 
-/// `200` with the transferred call. The body is `{to_extension?}`.
+/// `200` with the transferred call. The body is `{to_extension?, to_me?}`.
 pub async fn transfer(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,
@@ -266,6 +266,26 @@ pub async fn join(
     ApiPath(id): ApiPath<CallId>,
 ) -> Result<Json<CallOut>, ApiError> {
     Ok(Json(incall::join(&state.deps, &ctx, id).await?))
+}
+
+/// `200` with the call. The body is `{to_extension?, end?}`.
+pub async fn monitor(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<CallId>,
+    ApiJson(body): ApiJson<incall::MonitorInput>,
+) -> Result<Json<CallOut>, ApiError> {
+    Ok(Json(incall::monitor(&state.deps, &ctx, id, body).await?))
+}
+
+/// `200` with the call. The body is `{text}`.
+pub async fn whisper(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<CallId>,
+    ApiJson(body): ApiJson<incall::WhisperInput>,
+) -> Result<Json<CallOut>, ApiError> {
+    Ok(Json(incall::whisper(&state.deps, &ctx, id, body).await?))
 }
 
 /// `200` with where to listen to the call's stored recording.

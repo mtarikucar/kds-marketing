@@ -211,6 +211,22 @@ impl Ari {
         .map(drop)
     }
 
+    /// A channel `snoop_id` that hears what `channel` says and is told, and says nothing into it.
+    pub async fn snoop(&self, channel: &str, snoop_id: &str) -> Result<(), AriError> {
+        self.call(
+            Method::POST,
+            &format!("/channels/{channel}/snoop"),
+            &[
+                ("spy", "both"),
+                ("whisper", "none"),
+                ("app", APP),
+                ("snoopId", snoop_id),
+            ],
+        )
+        .await
+        .map(drop)
+    }
+
     /// The value of channel variable `name` on `channel`.
     pub async fn variable(&self, channel: &str, name: &str) -> Result<String, AriError> {
         let v = self

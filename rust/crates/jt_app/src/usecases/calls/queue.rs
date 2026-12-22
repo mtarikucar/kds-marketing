@@ -48,6 +48,21 @@ fn own_key(ctx: &Ctx) -> Result<(String, WorkerKind), AppError> {
     worker_key(&ctx.actor).ok_or_else(|| AppError::forbidden("the system is not a call worker"))
 }
 
+/// `given`, else the extension on the caller's own worker record; `VALIDATION` naming
+/// `to_extension` when there is neither or it is none.
+pub(super) async fn extension_or_own(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+    given: Option<String>,
+) -> Result<String, AppError> {
+    let to = match given {
+        Some(to) => Some(to),
+        None => own_worker(r, ctx).await?.extension,
+    };
+    to.filter(|to| super::extension_is_valid(to))
+        .ok_or_else(|| invalid("to_extension", "name your extension, 1 to 16 digits"))
+}
+
 /// The caller's worker record, made (available, without skills) on its first use.
 async fn own_worker(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Worker, AppError> {
     let (key, kind) = own_key(ctx)?;
