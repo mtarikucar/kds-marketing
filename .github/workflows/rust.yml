@@ -267,7 +267,8 @@ jobs:
   rust-release-binary:
     needs: [changes, release-artifact]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.release == 'true') }}
-    runs-on: ubuntu-latest
+    # Where the candidate is built (release-artifact).
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: rust
@@ -477,7 +478,9 @@ jobs:
   release-artifact:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.release == 'true') }}
-    runs-on: ubuntu-latest
+    # Pinned: a program built on a newer Ubuntu may ask for a glibc its machine does not have, and
+    # then it never starts.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: rust
@@ -517,6 +520,13 @@ jobs:
           set -euo pipefail
           python3 scripts/package-release.py "$RUNNER_TEMP/jeeta-release"
           tar -cf "$RUNNER_TEMP/jeeta-release.tar" -C "$RUNNER_TEMP" jeeta-release
+      # Weak symbols are looked up at run time and may be missing; any other must be on the host.
+      - name: The glibc the program needs
+        run: |
+          set -euo pipefail
+          needed=$(objdump -T "$RUNNER_TEMP/jeeta-release/jeeta" | awk '$2 != "w"' | grep -oP 'GLIBC_\K[0-9.]+' | sort -uV | tail -1)
+          echo "needs glibc $needed"
+          [ "$(printf '%s\n' "$needed" 2.39 | sort -V | tail -1)" = 2.39 ] || { echo "::error::the program needs glibc $needed, newer than the host's"; exit 1; }
       # Tar preserves the executable bits that upload-artifact alone does not preserve.
       - uses: actions/upload-artifact@v4
         with:
@@ -549,7 +559,9 @@ jobs:
   device-bridge-linux:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.device_bridge == 'true') }}
-    runs-on: ubuntu-latest
+    # Pinned: a program built on a newer Ubuntu may ask for a glibc its machine does not have, and
+    # then it never starts.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: rust
@@ -589,7 +601,9 @@ jobs:
   voice-bridge-linux:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.voice_bridge == 'true') }}
-    runs-on: ubuntu-latest
+    # Pinned: a program built on a newer Ubuntu may ask for a glibc its machine does not have, and
+    # then it never starts.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: rust
