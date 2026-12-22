@@ -554,7 +554,7 @@ export function CallsQueues({ canManage }: { canManage: boolean }) {
                     {i.note && <span className="max-w-xs truncate text-muted-foreground">{i.note}</span>}
                     {canManage && (
                       <select
-                        className={`${selectClass} h-8 w-40`}
+                        className="h-8 w-28 shrink-0 sm:w-36 truncate rounded-lg border border-border bg-surface px-2 text-sm"
                         aria-label={t('calls.queues.assignOf', { name: i.person_name ?? '' })}
                         disabled={assign.isPending}
                         value={i.assigned_to ?? ''}
