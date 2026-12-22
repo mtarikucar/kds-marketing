@@ -15,11 +15,19 @@
 //! only settles 7 to 9 digits, which may be either.
 //!
 //! both with `trunk` (the number the person sees: the credential's, else the PBX's own number
-//! `pbxnum`; one of them is required), `ring_timeout=30`, `wait_response=0`,
-//! `originate_order=if` and a fresh `crm_id`, which is the receipt's provider id: with
-//! `wait_response=0` NetGSM answers no call id, and its call events carry the `crm_id`. The
-//! `caller_record=1` and `called_record=1` flags are passed only when `public["recording_allowed"]`
-//! is the boolean `true` (the workspace's recording policy); otherwise calls are not recorded.
+//! `pbxnum`; one of them is required), `ring_timeout=30`, `wait_response=1`,
+//! `originate_order=if` and a fresh `crm_id`, which is the receipt's provider id and which the
+//! call events carry. `originate` passes `caller_record=1` and `called_record=1` only when
+//! `public["recording_allowed"]` is the boolean `true` (the workspace's recording policy);
+//! `linkup` never does, since there they name a sound file to play.
+//!
+//! **Numbers** go out as the PBX dials them: a Turkish one with its leading zero (`05…`, never
+//! `905…`), another country's after `00`; the trunk is the bare number (`850…`).
+//!
+//! **Waiting.** With `wait_response=1` NetGSM answers once the rep's side picked up, with the
+//! call's `unique_id`, or says why it did not. With `0` it answers "queued" at once, which says
+//! nothing about whether a phone rang. An answer that does not come within [`PLACE_TIMEOUT`]
+//! leaves the call open: its events or its record tell the rest.
 //!
 //! Placing a call and hanging up are actions: sent once, never retried by the adapter (a second
 //! `originate` would ring the customer twice). `queuestats` and the call records are reads,
@@ -36,7 +44,9 @@
 //! Call records keep no recording link's query string (it carries the provider's token), in the
 //! normalised fields and in the `raw` copy alike (see [`crate::webhook`]).
 
-use jt_app::ports::connectors::{InboundEventDraft, SendReceipt};
+use std::time::Duration;
+
+use jt_app::ports::connectors::{CallReceipt, InboundEventDraft};
 use jt_connector::{ConnectorError, Credential, EventKind};
 use jt_outbound::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -55,6 +65,10 @@ use crate::webhook;
 
 /// How long the first leg rings, in seconds.
 const RING_TIMEOUT: &str = "30";
+
+/// How long the PBX may take to say that the first leg picked up: its ringing, and the time to
+/// set the call up.
+pub(crate) const PLACE_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// The longest extension taken, in digits.
 const MAX_EXTENSION_DIGITS: usize = 16;
@@ -124,16 +138,44 @@ pub(crate) fn bare_unique_id(id: &str) -> &str {
     id
 }
 
+/// `number` as the PBX dials it: a Turkish number with its leading zero, another country's after
+/// `00`, a short one (such as 444 numbers) as it is.
+fn dialled(number: &str, what: &str) -> Result<String, ConnectorError> {
+    let digits = phone_digits(number, what)?;
+    if let Some(national) = turkish(&digits) {
+        return Ok(format!("0{national}"));
+    }
+    let foreign = number.trim().starts_with('+') || digits.len() > 11;
+    Ok(if foreign && !digits.starts_with("00") {
+        format!("00{digits}")
+    } else {
+        digits
+    })
+}
+
+/// The ten national digits of a Turkish number, written with or without `90` or `0`.
+fn turkish(digits: &str) -> Option<&str> {
+    let national = match digits.len() {
+        14 => digits.strip_prefix("0090")?,
+        12 => digits.strip_prefix("90")?,
+        11 => digits.strip_prefix('0')?,
+        10 => digits,
+        _ => return None,
+    };
+    (!national.starts_with('0')).then_some(national)
+}
+
 /// The number a call goes out from: the credential's trunk, else the PBX's own number (NetGSM asks
 /// for "your PBX number" here, and `pbxnum` may also be the PBX's name, which is no number).
 fn outgoing_number(pbx: &PbxCred<'_>) -> Result<String, ConnectorError> {
-    match pbx.trunk {
+    let digits = match pbx.trunk {
         Some(trunk) => phone_digits(trunk, "trunk"),
         None => pbx
             .pbxnum
             .and_then(|p| phone_digits(p, "PBX number").ok())
             .ok_or_else(|| ConnectorError::permanent("the PBX trunk is not set")),
-    }
+    }?;
+    Ok(turkish(&digits).unwrap_or(&digits).to_owned())
 }
 
 /// Places a call (see the module docs); the receipt's provider id is the call's `crm_id`.
@@ -143,11 +185,11 @@ pub(crate) async fn click_to_call(
     public: &Value,
     from: &str,
     to: &str,
-) -> Result<SendReceipt, ConnectorError> {
+) -> Result<CallReceipt, ConnectorError> {
     let pbx = PbxCred::of(cred, "place calls")?;
     let mode = CallMode::from_rep(from, CallMode::of(public)?);
     let trunk = outgoing_number(&pbx)?;
-    let called = phone_digits(to, "number to call")?;
+    let called = dialled(to, "number to call")?;
     let crm_id = Uuid::now_v7().simple().to_string();
     let mut query: Vec<(&str, String)> = vec![
         ("username", pbx.username.to_owned()),
@@ -161,24 +203,59 @@ pub(crate) async fn click_to_call(
             "originate"
         }
         CallMode::Linkup => {
-            query.push(("caller", phone_digits(from, "rep's number")?));
+            query.push(("caller", dialled(from, "rep's number")?));
             query.push(("called", called));
             "linkup"
         }
     };
     query.push(("ring_timeout", RING_TIMEOUT.to_owned()));
     query.push(("crm_id", crm_id.clone()));
-    query.push(("wait_response", "0".to_owned()));
+    query.push(("wait_response", "1".to_owned()));
     query.push(("originate_order", "if".to_owned()));
     query.push(("trunk", trunk));
-    if recording_allowed(public) {
+    if mode == CallMode::Originate && recording_allowed(public) {
         query.push(("caller_record", "1".to_owned()));
         query.push(("called_record", "1".to_owned()));
     }
-    pbx_call(connector, &pbx, verb, &query, Retry::Never).await?;
-    Ok(SendReceipt {
+    let pairs: Vec<(&str, &str)> = query.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let url = connector.pbx_url(&[pbx.username, verb], &pairs);
+    let answer = match connector.place(url, connector.place_timeout).await? {
+        Some(answer) => answer,
+        None => {
+            tracing::warn!(
+                verb,
+                crm_id,
+                "the PBX did not say whether the call was answered"
+            );
+            return Ok(CallReceipt {
+                provider_id: crm_id,
+                call_id: None,
+            });
+        }
+    };
+    let object = match &answer.json {
+        Some(Value::Array(items)) => items.first().unwrap_or(&Value::Null),
+        Some(other) => other,
+        None => &Value::Null,
+    };
+    tracing::info!(
+        verb,
+        crm_id,
+        http = answer.status.as_u16(),
+        code = pick(object, &["code"]).unwrap_or_default(),
+        status = quoted(&pick(object, &["status"]).unwrap_or_default(), pbx.password),
+        message = quoted(
+            &pick(object, &["message"]).unwrap_or_default(),
+            pbx.password
+        ),
+        "the PBX answered a call"
+    );
+    santral_outcome(&answer, verb, pbx.password)?;
+    Ok(CallReceipt {
         provider_id: crm_id,
-        cost_minor: None,
+        call_id: pick(object, &["unique_id", "uniqueid", "callid"])
+            .map(|id| bare_unique_id(&id).to_owned())
+            .filter(|id| !id.is_empty()),
     })
 }
 

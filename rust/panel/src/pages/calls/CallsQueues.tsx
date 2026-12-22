@@ -317,7 +317,7 @@ function TakenItem({ taken, extension, onDone }: { taken: NextItem; extension: s
           <Input className="h-9 w-40" aria-label={t('calls.place.extension')} placeholder={t('calls.place.extension')} inputMode="numeric" value={ext} onChange={(e) => setExt(e.target.value)} />
           <Button type="submit" loading={call.isPending} disabled={busy || !repLine(ext)}>
             <Phone className="h-4 w-4" aria-hidden="true" />
-            {t('calls.queues.call')}
+            {t(call.isPending ? 'calls.place.ringing' : 'calls.queues.call')}
           </Button>
           <Button type="button" variant="outline" disabled={busy} onClick={() => release.mutate('requeue')}>
             <Clock className="h-4 w-4" aria-hidden="true" />

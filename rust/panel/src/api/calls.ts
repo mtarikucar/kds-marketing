@@ -61,6 +61,8 @@ export interface CallView {
   person_id: string | null;
   journey_id: string | null;
   mode: { kind: 'agent' } | { kind: 'human'; rep_extension: string };
+  /** The PBX's own id of the call, once it gave one. */
+  pbx_unique_id?: string | null;
   incall?: InCall;
   /** How it was judged by the workspace's quality card. */
   review?: CallReview;

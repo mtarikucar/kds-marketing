@@ -497,6 +497,22 @@ async fn refusal_is_ledgered_once() {
 }
 
 #[tokio::test]
+async fn a_picked_up_call_keeps_the_pbx_id() {
+    let r = rig().await;
+    r.netgsm
+        .push_call_placed(jt_app::ports::connectors::CallReceipt {
+            provider_id: "crm-1".into(),
+            call_id: Some("1700000000.9".into()),
+        });
+    let out = calls::place(&r.w.deps, &r.w.owner_ctx, commercial(&r))
+        .await
+        .unwrap();
+    assert_eq!(out.call["state"], "dialing");
+    assert_eq!(out.call["crm_id"], "crm-1");
+    assert_eq!(out.call["pbx_unique_id"], "1700000000.9");
+}
+
+#[tokio::test]
 async fn provider_failure_ends_the_call_with_its_line() {
     let r = rig().await;
     r.netgsm.push_click_to_call(Err(ConnectorError::auth(

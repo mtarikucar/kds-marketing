@@ -313,6 +313,21 @@ impl NetgsmConnector {
         join(&self.bases.pbx, segments, query)
     }
 
+    /// Sends a call-placing `GET` once and waits up to `wait` for its answer; `None` when the
+    /// request went out and the time passed: the call may be ringing.
+    pub(crate) async fn place(
+        &self,
+        url: Url,
+        wait: std::time::Duration,
+    ) -> Result<Option<Answer>, ConnectorError> {
+        let request = self.egress.prepare(Method::GET, url).timeout(wait);
+        match request.send(SCOPE).await {
+            Ok(response) => read(response, Retry::Never).await.map(Some),
+            Err(EgressError::Transport(err)) if err.is_timeout() && !err.is_connect() => Ok(None),
+            Err(e) => Err(egress_error(e, Retry::Never)),
+        }
+    }
+
     /// Sends one call and returns the answer that arrived, whatever its status. A read
     /// ([`Retry::Reads`]) is tried again as the retry policy says when no answer arrives (the
     /// connection fails, drops or times out); an action ([`Retry::Never`]) is sent once. Once any
