@@ -6466,6 +6466,8 @@
     "history": "History",
     "approvals": "Approvals",
     "approve": "Approve",
+    "customerApproved": "The customer approved",
+    "customerChanges": "They asked for changes",
     "changes": "Ask for changes",
     "reject": "Reject",
     "answer": {

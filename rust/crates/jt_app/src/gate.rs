@@ -262,11 +262,21 @@ pub const ALSO: &[(&str, &[&str])] = &[
             "content.post_get",
             "content.special_day_skip",
             "studio.calendar_set",
+            // A special day's photo is added, permitted and judged where the day is planned.
+            "content.files_add",
+            "studio.material_permission",
+            "studio.material_tag",
         ],
     ),
     (
         MATERIALS,
-        &["studio.material_production_request", "studio.brand_set"],
+        &[
+            "studio.material_production_request",
+            "studio.brand_set",
+            // Its file-use settings read the calendar's policy and save it.
+            "studio.calendar_list",
+            "studio.material_policy_set",
+        ],
     ),
     (
         crate::usecases::modules::ADS,
@@ -278,9 +288,10 @@ pub const ALSO: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// The modules a customer answers besides the inbox: a comment under a post, a campaign's mail.
-/// Each opens the conversation it started, its person and its journey, without the inbox.
-pub const ANSWERING: [&str; 2] = [crate::usecases::modules::REPLIES, "outreach"];
+/// The modules a customer answers besides the inbox: a comment under a post, a campaign's mail, a
+/// prospect's first message. Each opens the conversation it started, its person and its journey,
+/// without the inbox.
+pub const ANSWERING: [&str; 3] = [crate::usecases::modules::REPLIES, "outreach", "prospects"];
 const INBOX: &str = "inbox";
 
 /// Every module that does use case `id` as part of its own job: the one that owns it

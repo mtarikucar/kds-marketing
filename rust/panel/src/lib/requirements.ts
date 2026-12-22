@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { isKindKey } from './capabilities';
+import { isKindKey, kindsInGroup } from './capabilities';
 
 /** Capability groups a requirement expression may name (`jt_capability::KindGroup`). */
 export const CAPABILITY_GROUPS = [
@@ -24,4 +24,15 @@ export function requirementLabel(t: TFunction, line: string, or: string): string
   if (!terms) return line;
   const labels = terms.map(term => isGroupKey(term) ? t(`capabilities.groups.${term}`) : t(`capabilities.kinds.${term}` as never));
   return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} ${or} ${labels[labels.length - 1]}` : labels[0];
+}
+
+/** The capability kinds any of `lines` accepts: a group's every kind, a kind itself. */
+export function requirementKinds(lines: readonly string[]): string[] {
+  const kinds = lines.flatMap(line => requirementTerms(line) ?? []).flatMap(term => isGroupKey(term) ? kindsInGroup(term).map(k => k.key as string) : [term]);
+  return [...new Set(kinds)];
+}
+
+/** Where a module's missing account is connected: the one picker, narrowed to what it takes. */
+export function connectForModule(moduleId: string): string {
+  return `/capabilities?new=1&for=${encodeURIComponent(moduleId)}`;
 }

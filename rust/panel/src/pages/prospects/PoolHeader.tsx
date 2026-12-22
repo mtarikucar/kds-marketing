@@ -73,6 +73,8 @@ export function PoolHeader({ actions, className, framed = false }: { actions?: R
         <Link to="/prospects/tasks" aria-current={onTasks ? 'page' : undefined} className={tabClass(onTasks)}>
           {copy('navTasks')}
         </Link>
+        {/* What a prospect answered is read here too, with or without the inbox module. */}
+        <Link to="/inbox" className={tabClass(false)}>{copy('navMessages')}</Link>
       </nav>
       <Funnel />
       {actions && <div className="ms-auto flex items-center gap-1">{actions}</div>}

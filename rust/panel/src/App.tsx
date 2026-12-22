@@ -106,8 +106,8 @@ export const routes: RouteObject[] = [
           { path: 'onboarding', element: <OnboardingPage /> },
           // Whoever writes to customers reads and answers what they write back (`gate::ANSWERING`),
           // so the conversations open with any of the three.
-          { path: 'inbox', element: <ModuleGate moduleId={['inbox', 'replies', 'outreach']}><InboxPage /></ModuleGate> },
-          { path: 'inbox/:conversationId', element: <ModuleGate moduleId={['inbox', 'replies', 'outreach']}><InboxPage /></ModuleGate> },
+          { path: 'inbox', element: <ModuleGate moduleId={['inbox', 'replies', 'outreach', 'prospects']}><InboxPage /></ModuleGate> },
+          { path: 'inbox/:conversationId', element: <ModuleGate moduleId={['inbox', 'replies', 'outreach', 'prospects']}><InboxPage /></ModuleGate> },
           { path: 'inbox/merges', element: <InboxMerges /> },
           // The Kişiler page is gone: people are found with the inbox's search. An old link lands there.
           { path: 'people', element: <Navigate to="/inbox" replace /> },
@@ -155,7 +155,7 @@ export const routes: RouteObject[] = [
           { path: 'daily', element: <Navigate to="/ideas" replace /> },
           { path: 'replies/:conversationId?', element: <ModuleGate moduleId="replies"><RepliesPage /></ModuleGate> },
           { path: 'ads', element: <ModuleGate moduleId="ads"><AdsPage /></ModuleGate> },
-          { path: 'materials', element: <ModuleGate moduleId="materials"><ModulePosts id="materials" scope="materials" /></ModuleGate> },
+          { path: 'materials', element: <ModuleGate moduleId="materials" instead={['content', 'social']}><ModulePosts id="materials" scope="materials" /></ModuleGate> },
           { path: 'studio', element: <LegacyRedirect page="studio" /> },
         ],
       },

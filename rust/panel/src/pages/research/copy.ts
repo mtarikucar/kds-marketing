@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 const tr = {
   // The module's two pages.
-  navLabel: 'Aday havuzu bölümleri', navProspects: 'Adaylar', navTasks: 'Araştırma görevleri',
+  navLabel: 'Aday havuzu bölümleri', navProspects: 'Adaylar', navTasks: 'Araştırma görevleri', navMessages: 'Mesajlar',
   newTask: 'Yeni görev',
   // The list and its filter.
   listLabel: 'Araştırma görevleri', filterLabel: 'Görevler', open: 'Açık', closed: 'Kapanan',
@@ -58,7 +58,7 @@ const tr = {
 };
 
 const en: typeof tr = {
-  navLabel: 'Prospect pool sections', navProspects: 'Prospects', navTasks: 'Research tasks',
+  navLabel: 'Prospect pool sections', navProspects: 'Prospects', navTasks: 'Research tasks', navMessages: 'Messages',
   newTask: 'New task',
   listLabel: 'Research tasks', filterLabel: 'Tasks', open: 'Open', closed: 'Closed',
   oneOff: 'One-off', fromKnowledge: 'From the knowledge base', moreItems: '+{n}',

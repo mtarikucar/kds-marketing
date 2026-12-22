@@ -26,9 +26,9 @@ describe('modular agent center', () => {
     const locked = { ...registry(), modules: registry().modules.map(m => m.blueprint.id === 'inbox' ? { ...m, installed: true } : m), availability: { inbox: { ready: false, missing: ['messaging'] }, strategy: { ready: true, missing: [] } } };
     const calls = mockFetch(answers({ 'GET /api/workspace/modules': locked }));
     renderAt('/inbox');
-    expect(await screen.findByRole('heading', { name: 'Gelen kutusu için bir yetenek bağlanmalı', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Gelen kutusu için bir hesap bağla', level: 1 })).toBeInTheDocument();
     expect(screen.getByTestId('module-missing')).toHaveTextContent('Mesajlaşma');
-    expect(screen.getByRole('link', { name: 'Yetenek bağla' })).toHaveAttribute('href', '/connect');
+    expect(screen.getByRole('link', { name: 'Hesap bağla' })).toHaveAttribute('href', '/capabilities?new=1&for=inbox');
     expect(screen.getAllByLabelText('Kilitli: gerekli yetenek bağlı değil').length).toBeGreaterThan(0);
     expect(calls.some(call => call.path.startsWith('/api/inbox/'))).toBe(false);
   });

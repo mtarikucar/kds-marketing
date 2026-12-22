@@ -24,6 +24,7 @@ import {
   Textarea,
   toast,
 } from '@/components/ui';
+import { connectForModule } from '@/lib/requirements';
 import { useDraftKey, useInFlight } from '@/lib/leads';
 import { BasisStep, SenderForm, useEmailSettings, useMayOpenBasis } from '../email/EmailFacts';
 import { useLeadsRefresh } from '../LeadsShared';
@@ -201,7 +202,7 @@ export function ComposeDialog({ target, onClose, onSent }: { target: ComposeTarg
       blocked: !to
         ? { text: copy(none) }
         : capabilities.data && !via
-          ? { text: copy(unconnected), fix: { label: copy('connectChannel'), to: '/connect' } }
+          ? { text: copy(unconnected), fix: { label: copy('connectChannel'), to: connectForModule('inbox') } }
           : basisBlock(way),
     };
   };

@@ -7,7 +7,7 @@ import { me } from '@/test/fixtures';
 import { agentsList, LOADED, leadsMe, mailbox, outreachSettings, team, template } from '@/test/leads';
 import { material } from '@/test/materials';
 import { inboxAnswers, person } from '@/test/inbox';
-import { legacyModules } from '@/test/modules';
+import { legacyModules, resultsRoutes } from '@/test/modules';
 import { postsAnswers, postsOut, setViewport } from '@/test/postsPage';
 import { mockFetch, renderAt, type FetchCall } from '@/test/render';
 import { socialAccount } from '@/test/social';
@@ -93,6 +93,117 @@ describe('Satış alone', () => {
     await waitFor(() => expect(sent(calls, 'POST', '/api/sales/orders')).toMatchObject({
       customer: { name: 'Ada Yılmaz', phone: '05550000000' }, product: 'Figür', amount_minor: 300_000, paid_minor: 50_000, currency: 'TRY',
     }));
+  });
+});
+
+describe('Satış alone, an order that needs the customer', () => {
+  it('writes the approval the customer gave outside Jeeta', async () => {
+    const stage = (key: string, label: string, needs_approval: boolean) => ({ key, label, inbox: false, needs_approval, needs_payment: false, needs_full_payment: false });
+    const item = {
+      order: { id: 'o1', journey_id: 'j', request_key: 'o1', product: 'Figür', amount_minor: 300_000, currency: 'TRY', paid_minor: 300_000, stage: 'proof', history: [], created_at: '2026-12-22T09:00:00Z', updated_at: '2026-12-22T09:00:00Z', closed_at: null, cancelled: false },
+      stage_label: 'Önizleme onayı', next: 'production', blocked_by: 'needs_approval', approvals: [],
+    };
+    const calls = mockFetch({
+      'GET /api/auth/me': me,
+      'GET /api/workspace/modules': only('sales'),
+      'GET /api/sales/orders': { items: [item], stages: { set: true, stages: [stage('proof', 'Önizleme onayı', true), stage('production', 'Üretim', false)], templates: [] } },
+      'POST /api/approvals': { id: 'a1' },
+      'POST /api/approvals/a1/answer': { id: 'a1', answer: 'approved' },
+    });
+    renderAt('/sales');
+    const column = await screen.findByRole('region', { name: 'Önizleme onayı' }, LOADED);
+    await userEvent.click(within(column).getByRole('button', { name: tr.sales.blocked.needs_approval }));
+    await userEvent.click(await screen.findByRole('button', { name: tr.sales.customerApproved }));
+    await waitFor(() => expect(sent(calls, 'POST', '/api/approvals/a1/answer')).toMatchObject({ answer: 'approved', by: 'customer' }));
+    expect(sent(calls, 'POST', '/api/approvals')).toMatchObject({ subject_kind: 'order', subject_id: 'o1', version: 'v1' });
+  });
+});
+
+describe('Geçmiş sonuçlar alone', () => {
+  const answers = {
+    ...resultsRoutes,
+    'GET /api/auth/me': { ...me, memberships: [{ ...me.memberships[0], workspace_status: 'active' as const, permissions: [...me.memberships[0].permissions, 'flow.work'] }] },
+    'GET /api/workspace/modules': only('results'),
+    'GET /api/results/compare': {
+      ...resultsRoutes['GET /api/results/compare'],
+      sources: [{ source: 'channel:instagram', kind: 'channel', label: 'instagram', measured_by: [], sales: 1, revenue_minor: 100, currency: 'TRY', sample: 1, enough: false, value: 1 }],
+    },
+    'POST /api/flow/inbox': { record: {}, created: true, consumers: ['results'] },
+  };
+
+  it('takes a sale written by hand under the source it came from', async () => {
+    const calls = mockFetch(answers);
+    renderAt('/results');
+    await screen.findByRole('cell', { name: /Instagram/ }, LOADED);
+    // Nothing says it feeds a module that is not there.
+    expect(screen.queryByText(/Fikir ve kampanya/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Sonuç ekle' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Sonuç ekle' });
+    await userEvent.type(within(sheet).getByLabelText('Nereden geldi'), 'Instagram');
+    await userEvent.type(within(sheet).getByLabelText('Tutar (TRY)'), '1.250,50');
+    await userEvent.type(within(sheet).getByLabelText('Ürün'), 'Kupa');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Ekle' }));
+    await waitFor(() => expect(sent(calls, 'POST', '/api/flow/inbox')).toMatchObject({
+      module_id: 'results', kind: 'sale', title: 'Kupa', data: { amount_minor: 125_050, currency: 'TRY', channel: 'instagram', product: 'Kupa' },
+    }));
+  });
+
+  it('takes what was spent and what it brought', async () => {
+    const calls = mockFetch(answers);
+    renderAt('/results');
+    await userEvent.click(await screen.findByRole('button', { name: 'Sonuç ekle' }, LOADED));
+    const sheet = await screen.findByRole('dialog', { name: 'Sonuç ekle' });
+    await userEvent.click(within(sheet).getByRole('radio', { name: 'Harcama' }));
+    await userEvent.type(within(sheet).getByLabelText('Nereye harcandı'), 'Fuar');
+    await userEvent.type(within(sheet).getByLabelText('Harcanan (TRY)'), '500');
+    await userEvent.type(within(sheet).getByLabelText(/Kaç kişi/), '12');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Ekle' }));
+    await waitFor(() => expect(sent(calls, 'POST', '/api/flow/inbox')).toMatchObject({
+      module_id: 'results', kind: 'result', data: { channel: 'Fuar', metrics: { spent_minor: 50_000, currency: 'TRY', results: 12 } },
+    }));
+  });
+});
+
+describe('a module whose neighbour is not installed', () => {
+  it('opens a file over the Studio when the library is not there', async () => {
+    setViewport('desk');
+    mockFetch({ ...postsAnswers(postsOut({ rows: [], counts: { all: 0, you: 0, stages: {} } })), 'GET /api/workspace/modules': only('content') });
+    const { router } = renderAt('/materials?file=m1');
+    await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe('/content?files=1&file=m1'), LOADED);
+  });
+
+  it('opens the settings of the Studio on the Studio', async () => {
+    setViewport('desk');
+    mockFetch({ ...postsAnswers(postsOut({ rows: [], counts: { all: 0, you: 0, stages: {} } })), 'GET /api/workspace/modules': only('content') });
+    const { router } = renderAt('/content');
+    await userEvent.click(await screen.findByRole('button', { name: tr.postsPage.header.settings }, LOADED));
+    await waitFor(() => expect(router.state.location.search).toBe('?settings=1&section=models'));
+    expect(router.state.location.pathname).toBe('/content');
+  });
+
+  it('offers only the accounts the module needs', async () => {
+    const locked = only('ads');
+    const mod = locked.modules.find((m) => m.blueprint.id === 'ads')!;
+    mod.blueprint = { ...mod.blueprint, requirements: ['ads'] };
+    mockFetch({
+      'GET /api/auth/me': { ...me, memberships: [{ ...me.memberships[0], workspace_status: 'active' as const, permissions: [...me.memberships[0].permissions, 'capability.manage'] }] },
+      'GET /api/workspace/modules': { ...locked, availability: { ads: { ready: false, missing: ['ads'] } } },
+      'GET /api/capabilities': [], 'GET /api/capability-groups': [], 'GET /api/flow': { kinds: [], nodes: [], edges: [], loose: [], sources: [] },
+    });
+    renderAt('/ads');
+    await userEvent.click(await screen.findByRole('link', { name: 'Hesap bağla' }, LOADED));
+    expect(await screen.findByRole('button', { name: /Meta/ }, LOADED)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /WhatsApp/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('Aday havuzu alone', () => {
+  it('leads to what its prospects answered', async () => {
+    mockFetch({ ...inboxAnswers, 'GET /api/workspace/modules': only('prospects'), 'GET /api/inbox/conversations': { items: [], next_cursor: null } });
+    renderAt('/prospects');
+    expect(await screen.findByRole('link', { name: 'Mesajlar' }, LOADED)).toHaveAttribute('href', '/inbox');
+    renderAt('/inbox');
+    expect(await screen.findByRole('heading', { name: tr.inbox.title }, LOADED)).toBeInTheDocument();
   });
 });
 

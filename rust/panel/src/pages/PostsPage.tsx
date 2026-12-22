@@ -18,7 +18,7 @@ import { AgentLine } from './posts/AgentLine';
 import { DetailLoadError, DetailPanel, GonePanel, isNotFound, PanelSkeleton, type VersionView } from './posts/DetailPanel';
 import { FilesDrawer } from './posts/FilesDrawer';
 import { groupKey, versionIds } from './posts/groups';
-import { closedPlace, isLegacyQuery, legacyTarget, selectedRowId, usePostsPlace, withRow, type PostsPlace } from './posts/location';
+import { closedPlace, isLegacyQuery, legacyTarget, selectedRowId, usePostsPlace, withRow, type PostsPlace, type SettingsSection } from './posts/location';
 import { Chips, PostsTable, TableSkeleton } from './posts/PostsTable';
 import { useInvalidatePosts, useMedia, usePostDetail, usePosts, useRowDetails } from './posts/queries';
 import { SettingsSheet } from './posts/SettingsSheet';
@@ -61,6 +61,9 @@ const SCOPE_STAGES: Record<'content' | 'social', readonly StageKey[]> = {
   content: ['hazirlik', 'fikir', 'metin', 'gorsel', 'paket', 'onay'],
   social: ['onay', 'yayin', 'sonuc'],
 };
+
+/** The settings part each screen's own button opens: without it the address reads as an old one. */
+const OWN_SETTINGS: Record<PostsScope, SettingsSection> = { content: 'models', social: 'rules', materials: 'files' };
 
 export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }: { scope?: PostsScope; title?: string; subtitle?: string } = {}) {
   const { t } = useTranslation();
@@ -162,7 +165,7 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
           <span className="max-sm:sr-only">{t('postsPage.header.accounts')}</span>
         </Button>
       )}
-      <IconButton variant="outline" aria-label={t('postsPage.header.settings')} title={t('postsPage.header.settings')} onClick={() => go({ ...closedPlace(place), settings: true })}>
+      <IconButton variant="outline" aria-label={t('postsPage.header.settings')} title={t('postsPage.header.settings')} onClick={() => go({ ...closedPlace(place), settings: true, section: OWN_SETTINGS[scope ?? 'social'] })}>
         <Settings className="h-4 w-4" />
       </IconButton>
       {scope !== 'content' && <PlanPost />}

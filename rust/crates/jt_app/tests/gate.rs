@@ -811,3 +811,46 @@ fn a_file_is_uploaded_whichever_module_is_installed() {
     }
     assert!(jt_app::gate::gating_modules("studio.file_upload").is_empty());
 }
+
+/// What a module's own screen offers runs with that module alone (found by hand on the live
+/// system, 2026-12-22): the file-use settings of the library, a special day's photo, and what a
+/// prospect wrote back.
+#[test]
+fn a_modules_own_screen_never_stops_at_a_neighbour() {
+    use jt_app::catalog::find;
+    let ws = WorkspaceId::new_v7();
+    for (kept, ids) in [
+        (
+            "materials",
+            &["studio.calendar_list", "studio.material_policy_set"][..],
+        ),
+        (
+            "ideas",
+            &[
+                "content.files_add",
+                "studio.material_permission",
+                "studio.material_tag",
+            ],
+        ),
+        (
+            "prospects",
+            &["inbox.send", "inbox.conversations.list", "inbox.reply"],
+        ),
+    ] {
+        let others: Vec<&'static str> = jt_app::usecases::seats::MODULE_TOOLS
+            .iter()
+            .map(|(m, _)| *m)
+            .filter(|m| *m != kept && *m != "strategy")
+            .collect();
+        for id in ids {
+            let uc = find(id).unwrap_or_else(|| panic!("{id} is a catalog row"));
+            let out = ready(check_gate(
+                uc,
+                WorkspaceStatus::Active,
+                &Removed(others.clone()),
+                ws,
+            ));
+            assert!(out.is_ok(), "{id} with {kept} alone: {out:?}");
+        }
+    }
+}

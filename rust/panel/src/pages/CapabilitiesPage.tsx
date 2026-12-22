@@ -27,6 +27,8 @@ import {
 import { CAPABILITY_GOALS, matchesGoal, needsCapabilityAttention, type CapabilityGoal } from '@/lib/capabilityGoals';
 import { kindLabel } from '@/lib/capabilities';
 import { can } from '@/lib/roles';
+import { isConnectable } from '@/lib/connectors';
+import { requirementKinds } from '@/lib/requirements';
 import { moduleSettingsPath, useModules } from '@/lib/modules';
 import { useAbilityCopy } from './capabilities/abilityCopy';
 import { DeclareDialog } from './capabilities/dialogs';
@@ -46,7 +48,8 @@ const PER_PAGE = 20;
  * Bağlantılar: every connection of the workspace (accounts, tools, devices, sources of its own)
  * as one list. A row opens the connection's own panel, the same one the canvas shows
  * (`ConnectionDetail`); "Yeni bağlantı" opens the same picker the canvas does (`NewConnection`).
- * `?open=<id>` opens a connection, `?new=1` (or `?new=<kind>`) starts one.
+ * `?open=<id>` opens a connection, `?new=1` (or `?new=<kind>`) starts one, `&for=<module>` offers
+ * only what that module needs.
  */
 export function CapabilitiesPage() {
   const { t, i18n } = useTranslation();
@@ -63,6 +66,8 @@ export function CapabilitiesPage() {
   // `?capability=` is an older link to one connection (the canvas's, before 2026-12-15).
   const opened = params.get('open') ?? params.get('capability');
   const starting = params.get('new');
+  const forModule = params.get('for');
+  const needed = forModule === null ? [] : requirementKinds(modules.data?.modules.find((m) => m.blueprint.id === forModule)?.blueprint.requirements ?? []).filter(isConnectable);
   const [section, setSection] = useState('connections');
   const [search, setSearch] = useState('');
   const [moduleFilter, setModuleFilter] = useState('all');
@@ -74,12 +79,14 @@ export function CapabilitiesPage() {
     const next = new URLSearchParams(previous);
     if (value === null) next.delete(key);
     else next.set(key, value);
+    if (key === 'new') next.delete('for');
     return next;
   });
   const chooseGoal = (next: CapabilityGoal) => { setPage(1); setParam('goal', next === 'all' ? null : next); };
   const open = (id: string | null) => setParams((previous) => {
     const next = new URLSearchParams(previous);
     next.delete('new');
+    next.delete('for');
     next.delete('capability');
     if (id === null) next.delete('open');
     else next.set('open', id);
@@ -225,7 +232,8 @@ export function CapabilitiesPage() {
       <Sheet open={starting !== null && canManage} onOpenChange={(next) => !next && setParam('new', null)}>
         <SheetContent className="w-full sm:max-w-lg">
           <SheetHeader><SheetTitle>{t('connections.new')}</SheetTitle><SheetDescription className="sr-only">{t('connections.new')}</SheetDescription></SheetHeader>
-          {starting !== null && <NewConnection key={starting} compact initialKind={starting !== '1' ? starting : null}
+          {starting !== null && <NewConnection key={`${starting}-${needed.length}`} compact initialKind={starting !== '1' ? starting : null}
+            kinds={needed.length ? needed : undefined} module={needed.length ? forModule ?? undefined : undefined}
             modules={installedModules.map((m) => ({ id: m.blueprint.id, name: m.blueprint.name }))}
             onOpen={(id) => open(id)} onDone={(out) => open(out.capability.id)} />}
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-3 text-sm">

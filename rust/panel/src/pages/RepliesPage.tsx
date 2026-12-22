@@ -7,7 +7,8 @@ import { useSession } from '@/auth/useSession';
 import { QueryState } from '@/components/QueryState';
 import { Button, cn, PageHeader } from '@/components/ui';
 import { can } from '@/lib/roles';
-import { moduleSettingsPath, useModules } from '@/lib/modules';
+import { moduleMissing, moduleSettingsPath, useModules } from '@/lib/modules';
+import { connectForModule } from '@/lib/requirements';
 import { InboxConversation } from './InboxConversation';
 import { InboxTime, useInboxKey } from './InboxShared';
 
@@ -15,12 +16,12 @@ const COPY = {
   tr: {
     title: 'Yorum yanıtlayıcı', subtitle: 'Paylaşımlarına gelen yorumlar ve yanıtları.',
     owed: '{{n}} yanıt bekliyor', held: '{{n}} yanıt onayını bekliyor', answered: 'Yanıtlandı', none: 'Henüz yorum yok.', pick: 'Soldan bir yoruma dokun.',
-    forbidden: 'Yorumları görme iznin yok.', back: 'Yorumlar', settings: 'Ayarlar', more: 'Daha fazla', messages: 'Mesajlar',
+    forbidden: 'Yorumları görme iznin yok.', back: 'Yorumlar', settings: 'Ayarlar', more: 'Daha fazla', messages: 'Mesajlar', connect: 'Hesap bağla', noAccount: 'Yorumların geldiği hesap bağlı değil.',
   },
   en: {
     title: 'Comment replies', subtitle: 'Comments on your posts and the replies.',
     owed: '{{n}} need a reply', held: '{{n}} replies wait for your approval', answered: 'Answered', none: 'No comments yet.', pick: 'Tap a comment on the left.',
-    forbidden: 'You may not see comments.', back: 'Comments', settings: 'Settings', more: 'More', messages: 'Messages',
+    forbidden: 'You may not see comments.', back: 'Comments', settings: 'Settings', more: 'More', messages: 'Messages', connect: 'Connect an account', noAccount: 'No account whose comments arrive is connected.',
   },
 };
 
@@ -46,6 +47,8 @@ export function RepliesPage() {
   });
   const blueprint = modules.data?.modules.find((m) => m.blueprint.id === 'replies')?.blueprint;
   const title = blueprint?.name ?? copy.title;
+  // Comments come with a social account; the calendar's own requirement says whether one is there.
+  const unconnected = moduleMissing(modules.data, 'social').length > 0;
   if (!allowed) return <><PageHeader title={title} /><p role="alert">{copy.forbidden}</p></>;
   const rows = (list.data?.pages.flatMap((p) => p.items) ?? [])
     .slice()
@@ -64,7 +67,12 @@ export function RepliesPage() {
       <div className="grid min-w-0 gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <section aria-label={title} className={cn('min-w-0 rounded-2xl border border-border bg-surface', conversationId && 'max-lg:hidden')}>
           <QueryState query={list}>
-            {rows.length === 0 ? <p className="p-4 text-sm text-muted-foreground">{copy.none}</p> : (
+            {rows.length === 0 ? (unconnected ? (
+              <div className="space-y-3 p-4 text-sm">
+                <p className="text-muted-foreground">{copy.noAccount}</p>
+                <Button size="sm" asChild><Link to={connectForModule('social')}>{copy.connect}</Link></Button>
+              </div>
+            ) : <p className="p-4 text-sm text-muted-foreground">{copy.none}</p>) : (
               <ul className="divide-y divide-border">
                 {rows.map((row) => (
                   <li key={row.id}>

@@ -5345,8 +5345,8 @@ async fn a_locked_module_refuses_over_both_transports_and_opens_when_connected()
         )
     };
 
-    // The inbox alone: the campaigns and the comments answer the same conversations.
-    for module in ["replies", "outreach"] {
+    // The inbox alone: the campaigns, the comments and the prospects answer the same conversations.
+    for module in ["replies", "outreach", "prospects"] {
         let gone = panel(
             Method::DELETE,
             &format!("/api/workspace/modules/{module}"),

@@ -263,7 +263,29 @@ pub const MODULE_TOOLS: &[(&str, &[&str])] = &[
             "jeeta_social_audience",
         ],
     ),
-    ("prospects", &["jeeta_prospects_*", "jeeta_research_*"]),
+    (
+        "prospects",
+        &[
+            "jeeta_prospects_*",
+            "jeeta_research_*",
+            // A prospect's first message goes out from here, so its answer is read and answered here.
+            "jeeta_inbox_context",
+            "jeeta_inbox_conversations_list",
+            "jeeta_inbox_conversations_get",
+            "jeeta_inbox_messages_list",
+            "jeeta_inbox_message_media",
+            "jeeta_inbox_send",
+            "jeeta_inbox_reply",
+            "jeeta_inbox_take_over",
+            "jeeta_inbox_hand_to_agent",
+            "jeeta_inbox_close",
+            "jeeta_inbox_events_report",
+            "jeeta_inbox_people_search",
+            "jeeta_inbox_people_get",
+            "jeeta_inbox_consent_record",
+            "jeeta_inbox_consent_list",
+        ],
+    ),
     (
         "outreach",
         &[
@@ -530,9 +552,10 @@ pub fn item_modules(kind: &WorkKind, installed: &[String]) -> Vec<&'static str> 
         {
             vec!["inbox", modules::REPLIES]
         }
-        // Without either, what a customer writes back answers a campaign's mail.
+        // Without either, what a customer writes back answers a campaign's mail or a prospect's
+        // first message.
         WorkKind::ReplyDue { .. } | WorkKind::ReopenQuestion { .. } if !has("inbox") => {
-            vec!["inbox", "outreach"]
+            vec!["inbox", "outreach", "prospects"]
         }
         WorkKind::ReplyDue { .. }
         | WorkKind::ReopenQuestion { .. }
