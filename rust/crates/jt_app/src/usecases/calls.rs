@@ -28,6 +28,7 @@ pub mod incall;
 pub mod listen;
 pub mod queue;
 pub mod recording;
+pub mod review;
 pub mod say;
 pub mod session;
 
@@ -1194,6 +1195,7 @@ pub async fn place(deps: &Deps, ctx: &Ctx, mut input: PlaceInput) -> Result<Call
         answered_at: None,
         ended_at: None,
         wrapped_at: None,
+        review: None,
         end_cause: None,
         outcome: None,
         summary: None,
@@ -1451,6 +1453,7 @@ async fn place_agent(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOu
         answered_at: None,
         ended_at: None,
         wrapped_at: None,
+        review: None,
         end_cause: None,
         outcome: None,
         summary: None,

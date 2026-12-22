@@ -82,8 +82,15 @@ pub fn register_input(config: &Config) -> RegisterInput {
         // The languages these two engines speak and hear: the core refuses a call in any other.
         languages: vec!["tr".into()],
         // What this line can do when the core asks: hold with the bridge's music, record, pause
-        // and resume the call in Asterisk, and bring a rep onto the call.
-        features: vec!["hold".into(), "record".into(), "consult".into()],
+        // and resume the call in Asterisk, bring a rep onto the call, let a supervisor hear it, and
+        // press keys.
+        features: vec![
+            "hold".into(),
+            "record".into(),
+            "consult".into(),
+            "monitor".into(),
+            "keys".into(),
+        ],
         version: env!("CARGO_PKG_VERSION").into(),
     }
 }
@@ -348,7 +355,8 @@ pub async fn hand_over(
 }
 
 /// Hangs up what Asterisk still carries from an earlier run (a crash, a restart): each call's own
-/// channel is reported failed, once (its `-m` media channel is the same call's).
+/// channel is reported failed, once (its media, its rep's line, a supervisor's phone and their ear
+/// are the same call's).
 async fn sweep(ari: &Ari, reports: &mpsc::UnboundedSender<Report>) {
     let Ok(left) = ari.channel_ids().await else {
         return;
@@ -356,7 +364,10 @@ async fn sweep(ari: &Ari, reports: &mpsc::UnboundedSender<Report>) {
     let count = left.len();
     for channel in left {
         let _ = ari.hangup(&channel).await;
-        if !channel.ends_with("-m") {
+        if !["-m", "-r", "-s", "-o"]
+            .iter()
+            .any(|s| channel.ends_with(s))
+        {
             let failure_line = "transient: bridge: the line restarted during the call".to_owned();
             let _ = reports.send(Report::now(&channel, BridgeEvent::Error { failure_line }));
         }
@@ -694,8 +705,12 @@ async fn forward_ari(
                         | AriEvent::Gone { ref channel, .. } => channel.clone(),
                         AriEvent::Other => continue,
                     };
-                    // A rep brought onto a call (`<call>-r`) is that call's.
-                    let owner = channel.strip_suffix("-r").unwrap_or(&channel);
+                    // A rep brought onto a call (`<call>-r`) and a supervisor listening in on it
+                    // (`<call>-s`) are that call's.
+                    let owner = channel
+                        .strip_suffix("-r")
+                        .or_else(|| channel.strip_suffix("-s"))
+                        .unwrap_or(&channel);
                     let tx = calls
                         .lock()
                         .ok()

@@ -1165,6 +1165,29 @@ async fn linkup_rings_the_reps_phone_when_the_mode_says() {
 }
 
 #[tokio::test]
+async fn a_transfer_hands_the_live_call_to_an_extension() {
+    let r = rig().await;
+    r.mock.on("GET", &pbx("xfer"), rest("xfer"));
+    r.netgsm
+        .transfer(&pbx_cred(), "sip3-1700000000.9", "102")
+        .await
+        .unwrap();
+    let call = r.mock.request("GET", &pbx("xfer"));
+    assert_eq!(call.param("unique_id"), Some("1700000000.9"));
+    assert_eq!(call.param("exten"), Some("102"));
+    r.mock.clear();
+    // No call, a receipt's crm_id or no extension: refused before anything is asked.
+    let crm = "0190b0b0b0b07000800000000000000a";
+    for (id, to) in [(" ", "102"), (crm, "102"), ("1700000000.9", "")] {
+        assert_eq!(
+            kind_of(r.netgsm.transfer(&pbx_cred(), id, to).await),
+            "permanent"
+        );
+    }
+    assert!(r.mock.recorded().is_empty());
+}
+
+#[tokio::test]
 async fn hangup_sends_the_calls_unique_id() {
     let r = rig().await;
     r.mock.on("GET", &pbx("hangup"), rest("hangup"));

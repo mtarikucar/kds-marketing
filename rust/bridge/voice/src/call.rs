@@ -830,6 +830,10 @@ fn recording_done(deps: &CallDeps, id: String, recorded: bool) {
     }
 }
 
+/// How often, and how far apart, a supervisor's ear is offered to its bridge.
+const EAR_TRIES: u32 = 10;
+const EAR_PAUSE: Duration = Duration::from_millis(50);
+
 /// How often a call the agent left is looked at, and for how long at most.
 const LEFT_CHECK: Duration = Duration::from_secs(3);
 const LEFT_CAP: Duration = Duration::from_secs(2 * 60 * 60);
@@ -1038,6 +1042,8 @@ struct Live {
     rep: Option<Rep>,
     /// The agent left the call to the caller and the rep.
     left: bool,
+    /// A supervisor's phone rings or listens in.
+    monitored: bool,
 }
 
 impl Live {
@@ -1156,6 +1162,7 @@ impl Live {
             recorded: false,
             rep: None,
             left: false,
+            monitored: false,
         })
     }
 
@@ -1261,6 +1268,12 @@ impl Live {
                     Some(ToCall::Ari(AriEvent::Gone { channel, .. })) if channel == self.rep_channel() => {
                         self.rep_gone().await;
                     }
+                    Some(ToCall::Ari(AriEvent::Answered { channel })) if channel == self.supervisor_channel() => {
+                        self.supervisor_answered();
+                    }
+                    Some(ToCall::Ari(AriEvent::Gone { channel, .. })) if channel == self.supervisor_channel() => {
+                        self.stop_monitor();
+                    }
                     Some(ToCall::Ari(_)) => {}
                     Some(ToCall::CoreLost) => {
                         // Reported first, so the core ends the session as failed when it is back.
@@ -1330,6 +1343,7 @@ impl Live {
                 break;
             }
         }
+        self.stop_monitor();
         self.finish_turn();
         info!(call = %self.id, "ended");
         (self.left, self.recorded)
@@ -1338,6 +1352,86 @@ impl Live {
     /// The rep's channel of this call's consultation.
     fn rep_channel(&self) -> String {
         format!("{}-r", self.id)
+    }
+
+    /// The phone of a supervisor listening in on this call.
+    fn supervisor_channel(&self) -> String {
+        format!("{}-s", self.id)
+    }
+
+    /// Rings the supervisor's extension `to`; the call itself goes on untouched. A phone that cannot
+    /// be rung ends the listening at once.
+    async fn monitor(&mut self, to: &str) {
+        if self.monitored {
+            return;
+        }
+        self.monitored = true;
+        let endpoint = format!("PJSIP/{to}@netgsm");
+        let rung = self
+            .deps
+            .ari
+            .originate(&self.supervisor_channel(), &endpoint, RING_TIMEOUT_S)
+            .await;
+        if rung.is_err() {
+            warn!(call = %self.id, "Asterisk refused the supervisor's call");
+            self.stop_monitor();
+        }
+    }
+
+    /// The supervisor answered: they and an ear on the caller's channel share a bridge of their
+    /// own, so nothing they say reaches the call. An ear that cannot be made hangs them up.
+    fn supervisor_answered(&self) {
+        if !self.monitored {
+            return;
+        }
+        let (ari, id, reporter) = (
+            self.deps.ari.clone(),
+            self.id.clone(),
+            self.reporter.clone(),
+        );
+        let phone = self.supervisor_channel();
+        tokio::spawn(async move {
+            let (ear, bridge) = (format!("{id}-o"), format!("{id}-l"));
+            let made = async {
+                ari.create_bridge(&bridge).await?;
+                ari.snoop(&id, &ear).await?;
+                ari.add_channels(&bridge, &[&phone]).await?;
+                let mut tries = 0;
+                loop {
+                    match ari.add_channels(&bridge, &[&ear]).await {
+                        // The ear enters the application a moment after it is made.
+                        Err(AriError::Status(422)) if tries < EAR_TRIES => tries += 1,
+                        other => return other,
+                    }
+                    tokio::time::sleep(EAR_PAUSE).await;
+                }
+            };
+            if made.await.is_err() {
+                warn!(call = %id, "the supervisor could not be let in to listen");
+                let _ = ari.hangup(&phone).await;
+                return;
+            }
+            reporter.send(BridgeEvent::Monitor {
+                state: ConsultLine::Answered,
+            });
+        });
+    }
+
+    /// Nobody listens in any more (their phone is down, they were sent away, the call ended): the
+    /// phone, the ear and their bridge go.
+    fn stop_monitor(&mut self) {
+        if !std::mem::take(&mut self.monitored) {
+            return;
+        }
+        self.reporter.send(BridgeEvent::Monitor {
+            state: ConsultLine::Ended,
+        });
+        let (ari, id) = (self.deps.ari.clone(), self.id.clone());
+        tokio::spawn(async move {
+            let _ = ari.hangup(&format!("{id}-s")).await;
+            let _ = ari.hangup(&format!("{id}-o")).await;
+            let _ = ari.destroy_bridge(&format!("{id}-l")).await;
+        });
     }
 
     /// Sets the caller aside with music and rings `to` onto the call. A rep that cannot be rung
@@ -1880,6 +1974,16 @@ impl Live {
                     self.rep_gone().await;
                 }
             }
+            Command::Keys { keys } => {
+                let (ari, id) = (self.deps.ari.clone(), self.id.clone());
+                tokio::spawn(async move {
+                    if ari.send_dtmf(&id, &keys).await.is_err() {
+                        warn!(call = %id, "Asterisk refused the keys");
+                    }
+                });
+            }
+            Command::Monitor { to: Some(to) } => self.monitor(&to).await,
+            Command::Monitor { to: None } => self.stop_monitor(),
             Command::Join => {
                 if self.rep == Some(Rep::Aside) {
                     self.caller_back().await;

@@ -2538,6 +2538,17 @@ pub trait Telephony: Send + Sync {
     /// (NetGSM: the `unique_id`). That is not always the receipt's correlation id: a NetGSM
     /// receipt carries the `crm_id`, which the call events carry beside the `unique_id`.
     async fn hangup(&self, cred: &Credential, call_id: &str) -> Result<(), ConnectorError>;
+    /// Hands the live call `call_id` (as [`Telephony::hangup`]) over to `to_ext`, whose phone
+    /// rings; the extension that held it is let go. The default refuses (`Permanent`): only a PBX
+    /// that can do it implements it.
+    async fn transfer(
+        &self,
+        _cred: &Credential,
+        _call_id: &str,
+        _to_ext: &str,
+    ) -> Result<(), ConnectorError> {
+        Err(ConnectorError::permanent("this PBX hands no call over"))
+    }
     /// The PBX's call records between `from` and `to`, as call events whose `external_id` is
     /// the one its webhook gives the same record, so a poll never duplicates a push.
     async fn call_records(

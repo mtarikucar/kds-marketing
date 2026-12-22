@@ -9,6 +9,8 @@ import {
   getCallPolicy,
   setCallOutcomes,
   setCallScenario,
+  setCallScorecard,
+  type Criterion,
   type CallOutcome,
   type CallPurpose,
   type Desk,
@@ -133,6 +135,74 @@ function Outcomes({ desk }: { desk: Desk }) {
         <Input className="h-9 w-48" aria-label={t('calls.desk.addTopic')} placeholder={t('calls.desk.addTopic')} value={topic} maxLength={60} onChange={(e) => setTopic(e.target.value)} onKeyDown={onTopicKey} onBlur={addTopic} />
       </div>
       <div className="flex justify-end">
+        <Button type="button" loading={save.isPending} onClick={() => save.mutate()}>
+          {t('common.save')}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+type CriterionRow = Criterion & { fresh?: boolean };
+
+/** The quality card: the points a call is judged by, how much each counts, and which fail it. */
+function Scorecard({ card }: { card: Criterion[] }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const [rows, setRows] = useState<CriterionRow[]>(card);
+  const save = useMutation({
+    mutationFn: () => {
+      const taken = rows.filter((r) => !r.fresh).map((r) => r.key);
+      return setCallScorecard(
+        rows
+          .filter((r) => r.label.trim())
+          .map(({ fresh, ...r }) => {
+            const key = fresh ? keyFrom(r.label, taken) : r.key;
+            if (fresh) taken.push(key);
+            return { ...r, key, label: r.label.trim() };
+          }),
+      );
+    },
+    onSuccess: async () => {
+      toast.success(t('calls.desk.saved'));
+      await client.invalidateQueries({ queryKey: POLICY_KEY });
+    },
+    onError: (err) => toast.error(errorMessage(t, err)),
+  });
+  const edit = (i: number, patch: Partial<CriterionRow>) => setRows(rows.map((r, at) => (at === i ? { ...r, ...patch } : r)));
+  const total = rows.reduce((sum, r) => sum + r.weight, 0);
+  return (
+    <section className="flex flex-col gap-4 border-b border-border bg-surface px-5 py-5" aria-label={t('calls.review.card')}>
+      <h2 className="text-sm font-medium">{t('calls.review.card')}</h2>
+      <ul className="flex flex-col gap-2">
+        {rows.map((row, i) => (
+          <li key={row.fresh ? `new-${i}` : row.key} className="grid grid-cols-[minmax(0,1fr)_5rem_3rem] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_5rem_3rem_auto_auto]">
+            <Input aria-label={t('calls.review.point')} value={row.label} maxLength={120} onChange={(e) => edit(i, { label: e.target.value })} />
+            <Input
+              type="number"
+              min={1}
+              max={100}
+              aria-label={t('calls.review.weight')}
+              title={t('calls.review.weight')}
+              value={row.weight}
+              onChange={(e) => edit(i, { weight: Math.min(100, Math.max(1, Number.parseInt(e.target.value, 10) || 1)) })}
+            />
+            <span className="text-caption tabular-nums text-muted-foreground">%{Math.round((row.weight * 100) / total)}</span>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={row.critical} onCheckedChange={(on) => edit(i, { critical: on === true })} />
+              {t('calls.review.critical')}
+            </label>
+            <IconButton variant="ghost" aria-label={t('calls.desk.remove')} onClick={() => setRows(rows.filter((_, at) => at !== i))}>
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+            </IconButton>
+          </li>
+        ))}
+      </ul>
+      <div className="flex justify-between gap-3">
+        <Button type="button" variant="outline" size="sm" disabled={rows.length >= 20} onClick={() => setRows([...rows, { key: '', label: '', weight: 1, critical: false, fresh: true }])}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          {t('calls.review.addPoint')}
+        </Button>
         <Button type="button" loading={save.isPending} onClick={() => save.mutate()}>
           {t('common.save')}
         </Button>
@@ -335,6 +405,7 @@ export function CallsDesk() {
             </ul>
           </section>
           <Outcomes key={JSON.stringify([desk.outcomes, desk.topics])} desk={desk} />
+          <Scorecard key={JSON.stringify(desk.scorecard)} card={desk.scorecard ?? []} />
           {editing && (
             <ScenarioDialog desk={desk} languages={policy.data.languages} scenario={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
           )}

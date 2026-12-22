@@ -504,6 +504,7 @@ fn catalog_is_the_release_table() {
         ("calls.policy_set", Some("jeeta_calls_policy_set"), Some(("PUT", "/api/calls/policy")), false, Risk::Write),
         ("calls.outcomes_set", Some("jeeta_calls_outcomes_set"), Some(("PUT", "/api/calls/outcomes")), false, Risk::Write),
         ("calls.scenario_set", Some("jeeta_calls_scenario_set"), Some(("PUT", "/api/calls/scenarios")), false, Risk::Write),
+        ("calls.scorecard_set", Some("jeeta_calls_scorecard_set"), Some(("PUT", "/api/calls/scorecard")), false, Risk::Write),
         ("calls.queue_set", Some("jeeta_calls_queue_set"), Some(("PUT", "/api/calls/queues")), false, Risk::Write),
         ("calls.queue_add", Some("jeeta_calls_queue_add"), Some(("POST", "/api/calls/queue-items")), false, Risk::Write),
         ("calls.queue_items", Some("jeeta_calls_queue_items"), Some(("GET", "/api/calls/queue-items")), false, Risk::Read),
@@ -525,12 +526,16 @@ fn catalog_is_the_release_table() {
         ("calls.transfer", Some("jeeta_calls_transfer"), Some(("POST", "/api/calls/{call_id}/transfer")), false, Risk::Write),
         ("calls.consult", Some("jeeta_calls_consult"), Some(("POST", "/api/calls/{call_id}/consult")), false, Risk::Write),
         ("calls.join", Some("jeeta_calls_join"), Some(("POST", "/api/calls/{call_id}/join")), false, Risk::Write),
+        ("calls.keys", Some("jeeta_calls_keys"), Some(("POST", "/api/calls/{call_id}/keys")), false, Risk::Write),
+        ("calls.monitor", Some("jeeta_calls_monitor"), Some(("POST", "/api/calls/{call_id}/monitor")), false, Risk::Write),
+        ("calls.whisper", Some("jeeta_calls_whisper"), Some(("POST", "/api/calls/{call_id}/whisper")), false, Risk::Write),
         ("calls.hold", Some("jeeta_calls_hold"), Some(("POST", "/api/calls/{call_id}/hold")), false, Risk::Write),
         ("calls.record", Some("jeeta_calls_record"), Some(("POST", "/api/calls/{call_id}/recording")), false, Risk::Write),
         ("calls.csat", Some("jeeta_calls_csat"), Some(("POST", "/api/calls/{call_id}/csat")), false, Risk::Write),
         ("calls.transcript_set", Some("jeeta_calls_transcript_set"), Some(("PUT", "/api/calls/{call_id}/transcript")), false, Risk::Write),
         ("calls.recording", Some("jeeta_calls_recording"), Some(("GET", "/api/calls/{call_id}/recording")), false, Risk::Read),
         ("calls.recording_delete", Some("jeeta_calls_recording_delete"), Some(("DELETE", "/api/calls/{call_id}/recording")), false, Risk::Write),
+        ("calls.review", Some("jeeta_calls_review"), Some(("POST", "/api/calls/{call_id}/review")), false, Risk::Write),
         ("calls.approve", None, Some(("POST", "/api/calls/{call_id}/approval")), true, Risk::Spend),
         ("calls.bridge.register", None, Some(("POST", "/api/voice/bridge/register")), true, Risk::Write),
         ("calls.bridge.commands", None, Some(("GET", "/api/voice/bridge/commands")), true, Risk::Read),
@@ -652,7 +657,7 @@ fn catalog_is_the_release_table() {
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 440);
+    assert_eq!(CATALOG.len(), 445);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "social.version_schedule" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }

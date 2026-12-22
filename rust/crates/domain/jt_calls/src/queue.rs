@@ -5,6 +5,7 @@
 //! A queue is one of the desk's records (`Desk::queues`); its items and the workers are rows of
 //! their own.
 
+use jt_capability::CapabilityId;
 use jt_inbox::PersonId;
 use jt_tenancy::WorkspaceId;
 use std::collections::BTreeMap;
@@ -15,6 +16,7 @@ use uuid::Uuid;
 
 use crate::desk::{DeskError, is_key};
 use crate::ids::CallId;
+use crate::inbound::{LocalMoment, OpenHours, within};
 use crate::session::{CallOutcome, CallPurpose, RefusalReason};
 
 pub const MAX_QUEUES: usize = 30;
@@ -58,6 +60,11 @@ pub struct Queue {
     /// A paused queue hands out no item.
     #[serde(default = "yes")]
     pub active: bool,
+    /// The line its calls go over when the call names none, so a number is used for one purpose;
+    /// a call the line cannot carry (an agent's on a PBX, a rep's on a voice bridge) goes as if
+    /// none were set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<CapabilityId>,
 }
 
 fn three() -> u8 {
@@ -177,6 +184,9 @@ pub struct QueueItem {
     pub last_call: Option<CallId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed_reason: Option<String>,
+    /// The only worker it is handed to, once a manager gave it to somebody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assigned_to: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -208,6 +218,17 @@ impl QueueItem {
         self.state = ItemState::Taken;
         self.taken_by = Some(worker.to_owned());
         self.taken_until = Some(now + Duration::minutes(TAKE_MINUTES));
+    }
+
+    /// Gives the item to `worker` alone, due at `due_at`.
+    pub fn assign(&mut self, worker: &str, due_at: OffsetDateTime) {
+        self.requeue(due_at);
+        self.assigned_to = Some(worker.to_owned());
+    }
+
+    /// Whether `worker` may be handed it: anybody, unless it was given to one.
+    pub fn is_for(&self, worker: &str) -> bool {
+        self.assigned_to.as_deref().is_none_or(|to| to == worker)
     }
 
     fn free(&mut self) {
@@ -325,6 +346,10 @@ pub struct Worker {
     /// `KEPT_DAYS` days. What the occupancy is read from.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub days: BTreeMap<String, DayTime>,
+    /// The worker's shift, in the time zone of the desk's opening hours; always on duty when
+    /// empty. Outside it the worker is handed neither an item nor a call that came in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hours: Vec<OpenHours>,
 }
 
 /// The days of a worker's time that are kept.
@@ -371,6 +396,10 @@ impl Worker {
         days
     }
 
+    pub fn on_shift(&self, local: &LocalMoment) -> bool {
+        self.hours.is_empty() || within(&self.hours, local)
+    }
+
     /// Whether the worker may be handed an item of `queue`.
     pub fn fits(&self, queue: &Queue) -> bool {
         queue
@@ -413,6 +442,7 @@ mod tests {
             max_attempts: 2,
             retry_minutes: 30,
             active: true,
+            line: None,
         }
     }
 
@@ -431,6 +461,7 @@ mod tests {
             taken_until: None,
             last_call: None,
             closed_reason: None,
+            assigned_to: None,
             created_at: now,
         }
     }
@@ -444,6 +475,20 @@ mod tests {
         it.take("user:a", now);
         assert!(!it.is_due(now + Duration::minutes(TAKE_MINUTES - 1)));
         assert!(it.is_due(now + Duration::minutes(TAKE_MINUTES)));
+    }
+
+    #[test]
+    fn an_item_given_to_a_worker_stays_theirs() {
+        let now = datetime!(2026-12-20 10:00 UTC);
+        let mut it = item(now);
+        assert!(it.is_for("user:a") && it.is_for("user:b"));
+        it.take("user:a", now);
+        it.assign("user:b", now);
+        assert!(it.is_due(now) && it.is_for("user:b") && !it.is_for("user:a"));
+        // Also after a call that reached nobody.
+        it.take("user:b", now);
+        it.after_call(&queue(), CallOutcome::NoAnswer, None, now);
+        assert!(!it.is_for("user:a"));
     }
 
     #[test]
@@ -519,6 +564,7 @@ mod tests {
             extension: None,
             since: now,
             days: BTreeMap::new(),
+            hours: vec![],
         };
         assert!(!worker.fits(&queue()));
         worker.skills.push("sales".into());

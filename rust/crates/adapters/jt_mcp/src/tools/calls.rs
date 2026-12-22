@@ -111,6 +111,20 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: scenario_set,
         },
         ToolDef {
+            use_case: "calls.scorecard_set",
+            description: "Replace the workspace's quality card: the points every reviewed call \
+                          is judged by (jeeta_calls_review). At most 20 points, each {key \
+                          (lower-case letters, digits, _), label, weight (1 to 100, how much \
+                          it counts beside the others), critical (a call that misses it scores \
+                          0)}. Reviews written before keep the points they were judged by. The \
+                          current card is desk.scorecard of jeeta_calls_policy_get. VALIDATION \
+                          names details.field and details.reason. Returns {criteria}. \
+                          [risk: WRITE]",
+            permissions: &[Permission::CallsManage],
+            schema: scorecard_schema,
+            run: scorecard_set,
+        },
+        ToolDef {
             use_case: "calls.queue_set",
             description: "Write one call queue by its key: a list of people to call for one \
                           purpose (service, commercial or callback). name; optional scenario \
@@ -118,7 +132,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           holding it is handed its items), priority (0 to 9, the higher queue \
                           is served first), max_attempts (1 to 20, 3: unanswered calls before \
                           an item closes), retry_minutes (240: when an unanswered item is due \
-                          again) and active (false pauses it). Jeeta keeps the list and its \
+                          again), active (false pauses it) and line (the capability id \
+                          of the phone line its calls go over when a call names none). Jeeta keeps the list and its \
                           rules and never dials. VALIDATION names details.field and \
                           details.reason. Returns the queue. [risk: WRITE]",
             permissions: &[Permission::CallsManage],
@@ -152,7 +167,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "Take the next due item of the live queues your skills fit (of queue \
                           alone when named): the highest priority first, then the soonest due. \
                           Returns {item, queue, scenario, person (the number masked), history \
-                          (the person's last calls)}; item is null when nothing is due. The \
+                          (the person's last calls), coaching (what the reviews of \
+                          your own latest calls told you; follow it)}; item is null when nothing is due. The \
                           item is yours for 15 minutes: place its call with jeeta_calls_place \
                           and queue_item (the item's id; the call takes the item's person and \
                           its queue's scenario), then record how it went with jeeta_calls_end, \
@@ -173,8 +189,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "calls.item_release",
             description: "Put a queue item back or close it without a call: item_id, action \
-                          requeue (due at due_at, now when left out), drop (no call is owed) \
-                          or done (dealt with), and an optional reason. For the worker holding \
+                          requeue (due at due_at, now when left out), drop (no call is \
+                          owed), done (dealt with) or assign (only worker is handed it from \
+                          now on; needs calls.manage), and an optional reason. For the worker holding \
                           the item; an item another worker holds needs calls.manage. A closed \
                           item is CONFLICT item_closed. Returns the item. [risk: WRITE]",
             permissions: &[Permission::CallsWork],
@@ -184,8 +201,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "calls.worker_set",
             description: "Set a call worker's state (available, break or offline; on_call is \
-                          set by the calls), PBX extension or skills. Your own record when \
-                          worker is left out; skills and another worker's record (worker: its \
+                          set by the calls), PBX extension, skills or shift (hours: outside them \
+                          the worker is handed nothing, CONFLICT outside_shift). Your own \
+                          record when worker is left out; skills, hours and another worker's record (worker: its \
                           key, user:<id> or agent:<connection id>) need calls.manage, since \
                           skills decide which queues a worker is handed. A worker on a break \
                           or offline is handed no item. Returns the worker. [risk: WRITE]",
@@ -221,13 +239,14 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           out). placed: calls placed and the share that reached the person; \
                           came_in: offered, answered, abandoned, seconds to answer, service \
                           level; talk, wrap-up and handling seconds; first contact (the \
-                          caller did not call again inside 7 days); csat; cost and cost per \
+                          caller did not call again inside 7 days); csat; quality (the \
+                          mean review score) and reviewed; cost and cost per \
                           person reached, in minor units; outcomes, topics; workers with \
                           their occupancy; lines with their answer rate beside the period \
                           before (falling: the number may be marked as spam); heat: calls by \
                           weekday (Monday first) and hour. A measure with nothing to measure \
                           is null. missed names the targets missed (the call policy's \
-                          targets: service, abandoned, csat). names gives the names of the \
+                          targets: service, abandoned, csat, quality). names gives the names of the \
                           workers and lines. [risk: READ]",
             permissions: &[Permission::CallsManage],
             schema: schema_for::<MeasuresArgs>,
@@ -384,9 +403,12 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "calls.transfer",
             description: "Hand the person on your live call over to a rep: to_extension (the \
-                          rep's PBX extension; the policy's handoff_extension when left out). \
-                          Your part of the call ends at once (transferred); the line goes on \
-                          with the rep. Returns {call, turns}. [risk: WRITE]",
+                          rep's PBX extension; the policy's handoff_extension when left out), \
+                          or to_me: true for the extension on your own worker record (a \
+                          supervisor takes the call over). Your part of the call ends at once \
+                          (transferred); the line goes on with the rep. A rep's call is handed \
+                          over by the PBX (somebody else's needs calls.manage; CONFLICT \
+                          line_refused when it will not). Returns {call, turns}. [risk: WRITE]",
             permissions: &[Permission::CallsWork],
             schema: transfer_schema,
             run: transfer,
@@ -418,6 +440,41 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: join,
         },
         ToolDef {
+            use_case: "calls.keys",
+            description: "Press keys on your live call as on a phone's keypad: keys, 1 to 32 of \
+                          0 to 9, * and #. For a menu that answered instead of a person. The \
+                          log says that keys were pressed (keys_pressed), never which. \
+                          CONFLICT not_live, line_cannot. Returns {call, turns}. [risk: WRITE]",
+            permissions: &[Permission::CallsWork],
+            schema: keys_schema,
+            run: keys,
+        },
+        ToolDef {
+            use_case: "calls.monitor",
+            description: "Let a supervisor hear an agent's live call on their own phone: \
+                          to_extension (their PBX extension; the one on your own worker record \
+                          when left out) rings, and once answered they hear both sides while \
+                          nobody hears them. end: true stops it, and so does the call's end. \
+                          CONFLICT already_monitored, line_cannot (the line cannot do it), \
+                          not_agent_call (a rep's call), not_live. Returns {call, turns}; \
+                          call.incall.monitor shows whether they listen. [risk: WRITE]",
+            permissions: &[Permission::CallsManage],
+            schema: consult_schema,
+            run: monitor,
+        },
+        ToolDef {
+            use_case: "calls.whisper",
+            description: "Give the agent on a live call a note (1 to 600 characters) that the \
+                          caller never hears: it appears in the call's log as the event \
+                          whisper and wakes the agent's jeeta_calls_listen at once. Whoever \
+                          holds the call follows it without reading it out. CONFLICT \
+                          not_agent_call (a rep's call), not_live. Returns {call, turns}. \
+                          [risk: WRITE]",
+            permissions: &[Permission::CallsManage],
+            schema: whisper_schema,
+            run: whisper,
+        },
+        ToolDef {
             use_case: "calls.recording",
             description: "Where to listen to a call's stored recording: a file address good \
                           for 15 minutes, with its type, size, when it was recorded and until \
@@ -439,6 +496,23 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::CallsManage],
             schema: call_only_schema,
             run: recording_delete,
+        },
+        ToolDef {
+            use_case: "calls.review",
+            description: "Judge a finished call against the workspace's quality card, or judge \
+                          it again. Read its turns first (jeeta_calls_get). marks holds one \
+                          mark for every point of the card by its key: met, partly, missed or \
+                          not_applicable; note is the coaching for whoever held the call and \
+                          is required when a point was missed. The score (0 to 100) is counted \
+                          by Jeeta. The worker gets the note with their next item \
+                          (jeeta_calls_next, coaching). CONFLICT details.reason: \
+                          call_not_ended, not_answered, person_erased, own_call (nobody \
+                          reviews a call they held). VALIDATION details.reason: no_scorecard, \
+                          unmarked, unknown_criterion, nothing_marked, note_required. Returns \
+                          {call, turns}. [risk: WRITE]",
+            permissions: &[Permission::CallsManage],
+            schema: review_schema,
+            run: review,
         },
         ToolDef {
             use_case: "calls.hold",
@@ -556,6 +630,7 @@ fn queue_schema() -> Schema {
             "max_attempts": { "type": "integer", "minimum": 1, "maximum": 20 },
             "retry_minutes": { "type": "integer", "minimum": 1, "maximum": 43200 },
             "active": { "type": "boolean" },
+            "line": { "type": ["string", "null"], "format": "uuid" },
         },
         "required": ["key", "name", "purpose"],
         "additionalProperties": false,
@@ -619,14 +694,16 @@ struct ReleaseArgs {
     item_id: Uuid,
     #[schemars(schema_with = "release_action_schema")]
     action: String,
-    /// RFC 3339: when a requeued item is due; now when left out.
+    /// With assign: the worker's key, from jeeta_calls_workers_list.
+    worker: Option<String>,
+    /// RFC 3339: when a requeued or assigned item is due; now when left out.
     due_at: Option<String>,
     /// Why (at most 300 characters).
     reason: Option<String>,
 }
 
 fn release_action_schema(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": "string", "enum": ["requeue", "drop", "done"] })
+    json_schema!({ "type": "string", "enum": ["requeue", "drop", "done", "assign"] })
 }
 
 /// The schema of `jeeta_calls_measures`; read as [`MeasuresQuery`].
@@ -654,6 +731,9 @@ struct WorkerArgs {
     /// The PBX extension: 1 to 16 digits.
     #[schemars(pattern(r"^[0-9]{1,16}$"))]
     extension: Option<String>,
+    /// The shift in the desk's time zone; an empty list is always on duty.
+    #[schemars(schema_with = "shift_schema")]
+    hours: Option<Value>,
 }
 
 fn worker_state_schema(_: &mut SchemaGenerator) -> Schema {
@@ -711,6 +791,7 @@ fn policy_schema() -> Schema {
             "service_percent": { "type": "integer", "minimum": 1, "maximum": 100, "description": "The least share answered in time." },
             "abandoned_percent": { "type": "integer", "minimum": 0, "maximum": 100, "description": "The most given up before an answer." },
             "csat": { "type": "integer", "minimum": 1, "maximum": 5, "description": "The least mean rating." },
+            "quality": { "type": "integer", "minimum": 0, "maximum": 100, "description": "The least mean score of the reviewed calls." },
         },
         "additionalProperties": false,
     });
@@ -867,20 +948,7 @@ fn inbound_schema() -> Schema {
         "properties": {
             "active": { "type": "boolean" },
             "tz": { "type": "string", "description": "IANA time zone, e.g. Europe/Berlin." },
-            "hours": {
-                "type": "array",
-                "maxItems": 14,
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "days": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 1, "maximum": 7 } },
-                        "from": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
-                        "to": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
-                    },
-                    "required": ["days", "from", "to"],
-                    "additionalProperties": false,
-                },
-            },
+            "hours": hours_schema(),
             "holidays": {
                 "type": "array",
                 "maxItems": 60,
@@ -954,6 +1022,7 @@ fn transfer_schema() -> Schema {
         "properties": {
             "call_id": { "type": "string", "format": "uuid" },
             "to_extension": { "type": "string", "pattern": "^[0-9]{1,16}$" },
+            "to_me": { "type": "boolean" },
         },
         "required": ["call_id"],
         "additionalProperties": false,
@@ -969,6 +1038,52 @@ fn consult_schema() -> Schema {
             "end": { "type": "boolean" },
         },
         "required": ["call_id"],
+        "additionalProperties": false,
+    })
+}
+
+/// Hours on days of the week (`jt_calls::OpenHours`).
+fn hours_schema() -> Schema {
+    json_schema!({
+        "type": "array",
+        "maxItems": 14,
+        "items": {
+            "type": "object",
+            "properties": {
+                "days": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 1, "maximum": 7 } },
+                "from": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
+                "to": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
+            },
+            "required": ["days", "from", "to"],
+            "additionalProperties": false,
+        },
+    })
+}
+
+fn shift_schema(_: &mut SchemaGenerator) -> Schema {
+    hours_schema()
+}
+
+fn keys_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "call_id": { "type": "string", "format": "uuid" },
+            "keys": { "type": "string", "pattern": "^[0-9*#]{1,32}$" },
+        },
+        "required": ["call_id", "keys"],
+        "additionalProperties": false,
+    })
+}
+
+fn whisper_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "call_id": { "type": "string", "format": "uuid" },
+            "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        },
+        "required": ["call_id", "text"],
         "additionalProperties": false,
     })
 }
@@ -1092,6 +1207,48 @@ fn outcomes_schema() -> Schema {
     })
 }
 
+fn scorecard_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "criteria": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "key": key_schema(),
+                        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+                        "weight": { "type": "integer", "minimum": 1, "maximum": 100 },
+                        "critical": { "type": "boolean" },
+                    },
+                    "required": ["key", "label", "weight"],
+                    "additionalProperties": false,
+                },
+            },
+        },
+        "required": ["criteria"],
+        "additionalProperties": false,
+    })
+}
+
+fn review_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "call_id": { "type": "string", "format": "uuid" },
+            "marks": {
+                "type": "object",
+                "description": "A mark for every point of the card, by its key.",
+                "additionalProperties": { "type": "string", "enum": ["met", "partly", "missed", "not_applicable"] },
+            },
+            "note": { "type": "string", "maxLength": 2000 },
+        },
+        "required": ["call_id", "marks"],
+        "additionalProperties": false,
+    })
+}
+
 fn scenario_schema() -> Schema {
     json_schema!({
         "type": "object",
@@ -1164,6 +1321,13 @@ fn scenario_set<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> 
     Box::pin(async move {
         let input: Scenario = args(raw)?;
         to_json(&calls::scenario_set(deps, ctx, input).await?)
+    })
+}
+
+fn scorecard_set<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let input: jt_app::usecases::calls::review::ScorecardInput = args(raw)?;
+        to_json(&jt_app::usecases::calls::review::scorecard_set(deps, ctx, input).await?)
     })
 }
 
@@ -1309,6 +1473,30 @@ fn consult<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
     })
 }
 
+fn keys<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let input: incall::KeysInput = args(rest)?;
+        to_json(&incall::keys(deps, ctx, id, input).await?)
+    })
+}
+
+fn monitor<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let input: incall::MonitorInput = args(rest)?;
+        to_json(&incall::monitor(deps, ctx, id, input).await?)
+    })
+}
+
+fn whisper<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let input: incall::WhisperInput = args(rest)?;
+        to_json(&incall::whisper(deps, ctx, id, input).await?)
+    })
+}
+
 fn join<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
     Box::pin(async move {
         let (id, rest) = split_call(raw)?;
@@ -1346,6 +1534,14 @@ fn record<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
         let (id, rest) = split_call(raw)?;
         let input: incall::SwitchInput = args(rest)?;
         to_json(&incall::record(deps, ctx, id, input).await?)
+    })
+}
+
+fn review<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let input: jt_app::usecases::calls::review::ReviewInput = args(rest)?;
+        to_json(&jt_app::usecases::calls::review::review(deps, ctx, id, input).await?)
     })
 }
 

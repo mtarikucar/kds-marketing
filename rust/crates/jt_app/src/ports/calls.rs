@@ -95,6 +95,13 @@ pub trait CallRepo: Send + Sync {
     /// Writes the session as it now stands. An unknown id is `NOT_FOUND`.
     async fn update(&mut self, session: CallSession, at: OffsetDateTime) -> Result<(), AppError>;
     async fn list(&mut self, filter: CallFilter) -> Result<Vec<CallSession>, AppError>;
+    /// The calls of `worker` (a worker's key) started since `since` that were reviewed, the newest
+    /// first, at most 20.
+    async fn reviewed(
+        &mut self,
+        worker: &str,
+        since: OffsetDateTime,
+    ) -> Result<Vec<CallFact>, AppError>;
     /// What the measures read of the sessions started in `[from, to)`, the newest first, at most
     /// `limit`.
     async fn facts(
@@ -217,6 +224,7 @@ pub trait CallRepo: Send + Sync {
     async fn queue_next(
         &mut self,
         queues: &[String],
+        worker: &str,
         now: OffsetDateTime,
     ) -> Result<Option<QueueItem>, AppError>;
     /// Worker `key`, locked until the bundle ends.

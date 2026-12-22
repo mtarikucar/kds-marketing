@@ -15,6 +15,7 @@ use crate::ids::CallId;
 use crate::inbound::{InboundCall, LocalMoment, Reason};
 use crate::policy::Targets;
 use crate::queue::{DayTime, Worker};
+use crate::review::Review;
 use crate::session::{CallDirection, CallOutcome, CallSession, EndCause, InCall};
 
 /// A caller who calls again inside this many days was not served the first time.
@@ -61,6 +62,8 @@ pub struct CallFact {
     pub cost_minor: Option<i64>,
     #[serde(default)]
     pub incall: InCall,
+    #[serde(default)]
+    pub review: Option<Review>,
 }
 
 impl From<&CallSession> for CallFact {
@@ -83,6 +86,7 @@ impl From<&CallSession> for CallFact {
             duration_s: s.duration_s,
             cost_minor: s.cost_minor,
             incall: s.incall.clone(),
+            review: s.review.clone(),
         }
     }
 }
@@ -212,6 +216,8 @@ pub struct WorkerMeasure {
     pub reached: u32,
     pub handle_s: Option<u32>,
     pub csat: Option<f64>,
+    /// The mean score of their reviewed calls.
+    pub quality: Option<f64>,
     /// The share of the worker's ready time spent on calls.
     pub occupancy_percent: Option<f64>,
 }
@@ -239,7 +245,7 @@ pub struct Measures {
     #[serde(with = "time::serde::rfc3339")]
     pub to: OffsetDateTime,
     pub targets: Targets,
-    /// The targets missed: `service`, `abandoned`, `csat`.
+    /// The targets missed: `service`, `abandoned`, `csat`, `quality`.
     pub missed: Vec<&'static str>,
     pub placed: Placed,
     pub came_in: CameIn,
@@ -251,6 +257,9 @@ pub struct Measures {
     pub first_contact_percent: Option<f64>,
     pub csat: Option<f64>,
     pub csat_answers: u32,
+    /// The mean score of the reviewed calls, and how many were.
+    pub quality: Option<f64>,
+    pub reviewed: u32,
     pub cost_minor: i64,
     pub cost_per_reached_minor: Option<i64>,
     /// By the workspace's own outcome where the call has one, else by the built-in one.
@@ -412,7 +421,8 @@ pub fn measure(input: &MeasureInput<'_>) -> Measures {
     let reached = out.iter().filter(|c| c.reached()).count() as u32;
     let came = came_in(input.arrivals, input.targets);
 
-    let (mut talk, mut wrap, mut handle, mut csat) = (
+    let (mut talk, mut wrap, mut handle, mut csat, mut quality) = (
+        Mean::default(),
         Mean::default(),
         Mean::default(),
         Mean::default(),
@@ -420,7 +430,9 @@ pub fn measure(input: &MeasureInput<'_>) -> Measures {
     );
     let handled = |c: &CallFact| c.talk_s().map(|t| t + c.wrap_s().unwrap_or(0));
     let score = |c: &CallFact| c.incall.csat.as_ref().map(|r| i64::from(r.score));
+    let judged = |c: &CallFact| c.review.as_ref().map(|r| i64::from(r.score));
     for call in &period {
+        quality.add(judged(call));
         talk.add(call.talk_s());
         wrap.add(call.wrap_s());
         handle.add(handled(call));
@@ -440,16 +452,19 @@ pub fn measure(input: &MeasureInput<'_>) -> Measures {
     let workers = workers
         .into_iter()
         .map(|(key, calls)| {
-            let (mut handle, mut csat) = (Mean::default(), Mean::default());
+            let (mut handle, mut csat, mut quality) =
+                (Mean::default(), Mean::default(), Mean::default());
             for call in &calls {
                 handle.add(handled(call));
                 csat.add(score(call));
+                quality.add(judged(call));
             }
             WorkerMeasure {
                 calls: calls.len() as u32,
                 reached: calls.iter().filter(|c| c.reached()).count() as u32,
                 handle_s: handle.seconds(),
                 csat: csat.one_decimal(),
+                quality: quality.one_decimal(),
                 occupancy_percent: input
                     .workers
                     .iter()
@@ -490,6 +505,10 @@ pub fn measure(input: &MeasureInput<'_>) -> Measures {
     if csat_mean.is_some_and(|c| c < f64::from(input.targets.csat)) {
         missed.push("csat");
     }
+    let quality_mean = quality.one_decimal();
+    if quality_mean.is_some_and(|q| q < f64::from(input.targets.quality)) {
+        missed.push("quality");
+    }
     Measures {
         from: input.from,
         to: input.to,
@@ -507,6 +526,8 @@ pub fn measure(input: &MeasureInput<'_>) -> Measures {
         handle_s: handle.seconds(),
         csat: csat_mean,
         csat_answers: csat.n,
+        quality: quality_mean,
+        reviewed: quality.n,
         cost_minor,
         cost_per_reached_minor: (reached > 0 && cost_minor > 0)
             .then(|| cost_minor / i64::from(reached)),
@@ -547,6 +568,7 @@ mod tests {
             answered_at: talk_s.map(|_| at),
             ended_at: Some(at + Duration::seconds(talk_s.unwrap_or(0))),
             wrapped_at: None,
+            review: None,
             end_cause: None,
             outcome: None,
             result: None,
@@ -709,6 +731,7 @@ mod tests {
             extension: None,
             since: T,
             days: BTreeMap::new(),
+            hours: vec![],
         };
         worker.set_state(WorkerState::OnCall, T + Duration::hours(3));
         worker.set_state(WorkerState::Break, T + Duration::hours(4));

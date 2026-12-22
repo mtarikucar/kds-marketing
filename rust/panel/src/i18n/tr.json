@@ -3153,7 +3153,8 @@
         "answer_within_s": "Cevap süresi (sn)",
         "service_percent": "Hizmet seviyesi (%)",
         "abandoned_percent": "En çok terk (%)",
-        "csat": "Memnuniyet (1-5)"
+        "csat": "Memnuniyet (1-5)",
+        "quality": "Kalite (0-100)"
       }
     },
     "filterEmpty": "Bu yönde arama yok",
@@ -3275,8 +3276,14 @@
         "queue_paused": "Bu sıra duraklatılmış",
         "skill_missing": "Bu sıra için gereken beceri sizde yok",
         "item_not_taken": "Bu kişi artık sizde değil",
-        "item_closed": "Bu kayıt kapanmış"
-      }
+        "item_closed": "Bu kayıt kapanmış",
+        "outside_shift": "Şu an vardiya saatlerinin dışındasın"
+      },
+      "line": "Hat",
+      "anyLine": "Fark etmez",
+      "anyone": "Herkes",
+      "assignOf": "{{name}} kime verilsin",
+      "shiftOf": "{{name}} vardiyası"
     },
     "inbound": {
       "tab": "Gelen arama",
@@ -3384,7 +3391,39 @@
       "answerRate": "Açılma oranı",
       "before": "Önceki dönem",
       "short": "10 sn altı kapanan",
-      "falling": "Açılma düşüyor"
+      "falling": "Açılma düşüyor",
+      "quality": "Kalite",
+      "qualityTarget": "hedef {{target}} · {{n}} görüşme",
+      "listen": "Dinle",
+      "stopListening": "Dinlemeyi bırak",
+      "whisper": "Fısılda",
+      "whisperNote": "Yalnız temsilcinin göreceği not",
+      "takeOver": "Devral",
+      "send": "Gönder",
+      "noExtension": "Önce Sıralar sekmesinde kendi dahilini yaz",
+      "refused": {
+        "already_monitored": "Bu görüşmeyi biri zaten dinliyor",
+        "line_cannot": "Bu hat bunu desteklemiyor",
+        "line_refused": "Santral görüşmeyi aktarmadı"
+      }
+    },
+    "review": {
+      "title": "Kalite",
+      "card": "Kalite kartı",
+      "point": "Ölçüt",
+      "weight": "Ağırlık",
+      "critical": "Kritik",
+      "addPoint": "Ölçüt ekle",
+      "score": "Kalite puanı",
+      "note": "Koçluk notu",
+      "again": "Yeniden değerlendir",
+      "ownCall": "Kendi görüşmeni değerlendiremezsin",
+      "marks": {
+        "met": "Karşıladı",
+        "partly": "Kısmen",
+        "missed": "Karşılamadı",
+        "not_applicable": "Konu olmadı"
+      }
     }
   },
   "materials": {

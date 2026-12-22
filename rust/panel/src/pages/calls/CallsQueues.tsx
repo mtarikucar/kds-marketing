@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { Clock, Phone, PhoneForwarded, Plus, UserPlus, X } from 'lucide-react';
+import { CalendarClock, Clock, Phone, PhoneForwarded, Plus, UserPlus, X } from 'lucide-react';
 import { isApiError } from '@/api/client';
 import {
   CALL_PURPOSES,
@@ -26,6 +26,7 @@ import {
   type QueueItem,
   type WorkerState,
 } from '@/api/calls';
+import { listCapabilities } from '@/api/capabilities';
 import { searchPeople } from '@/api/inbox';
 import { QueryState } from '@/components/QueryState';
 import {
@@ -49,11 +50,12 @@ import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { selectClass } from '../InboxShared';
 import { POLICY_KEY, keyFrom } from './CallsDesk';
+import { WeekHours, hoursOf, weekOf, type Week } from './CallsInbound';
 
 export const QUEUE_ITEMS_KEY = ['calls', 'queue-items'] as const;
 export const WORKERS_KEY = ['calls', 'workers'] as const;
 
-const QUEUE_REASONS = ['worker_not_available', 'queue_paused', 'skill_missing', 'item_not_taken', 'item_closed'] as const;
+const QUEUE_REASONS = ['worker_not_available', 'queue_paused', 'skill_missing', 'item_not_taken', 'item_closed', 'outside_shift'] as const;
 export const STATE_TONE: Record<WorkerState, 'success' | 'primary' | 'warning' | 'neutral'> = {
   available: 'success',
   on_call: 'primary',
@@ -71,6 +73,8 @@ function refusalText(t: TFunction, err: unknown): string {
   return errorMessage(t, err);
 }
 
+/** The capabilities a call goes over: a rep's PBX, an agent's voice bridge. */
+const LINE_KINDS = ['netgsm_pbx', 'voice_bridge'] as const;
 const blankQueue: CallQueue = { key: '', name: '', purpose: 'service', scenario: null, skill: null, priority: 0, max_attempts: 3, retry_minutes: 240, active: true };
 
 /** One queue's editor. */
@@ -79,6 +83,10 @@ function QueueDialog({ desk, queue, onClose }: { desk: Desk; queue: CallQueue | 
   const client = useQueryClient();
   const [d, setD] = useState<CallQueue>(queue ?? blankQueue);
   const set = (patch: Partial<CallQueue>) => setD({ ...d, ...patch });
+  const lines = useQuery({
+    queryKey: ['calls', 'lines'],
+    queryFn: async () => (await Promise.all(LINE_KINDS.map((kind) => listCapabilities({ kind })))).flat().map((c) => c.capability).filter((c) => c.status !== 'retired' || c.id === d.line),
+  });
   const scenarios = desk.scenarios.filter((s) => s.active && (!s.purpose || s.purpose === d.purpose));
   const save = useMutation({
     mutationFn: () =>
@@ -127,6 +135,16 @@ function QueueDialog({ desk, queue, onClose }: { desk: Desk; queue: CallQueue | 
                   <option value="">{t('calls.desk.noScenario')}</option>
                   {scenarios.map((s) => (
                     <option key={s.key} value={s.key}>{s.name}</option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            <Field label={t('calls.queues.line')}>
+              {(ids) => (
+                <select id={ids.id} className={selectClass} value={d.line ?? ''} onChange={(e) => set({ line: e.target.value || null })}>
+                  <option value="">{t('calls.queues.anyLine')}</option>
+                  {(lines.data ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
                 </select>
               )}
@@ -318,6 +336,12 @@ function TakenItem({ taken, extension, onDone }: { taken: NextItem; extension: s
           </div>
         </div>
       )}
+      {taken.coaching?.[0] && (
+        <div className="border-l-2 border-primary pl-3 text-sm" role="note" aria-label={t('calls.review.note')}>
+          <span className="mr-2 font-medium tabular-nums">{taken.coaching[0].score}</span>
+          {taken.coaching[0].note}
+        </div>
+      )}
       {taken.history.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm" aria-label={t('calls.queues.history')}>
           {taken.history.map((h) => (
@@ -346,11 +370,43 @@ function Counts({ count }: { count: QueueCount | undefined }) {
   );
 }
 
+/** A worker's shift: on duty only in these hours, always when there are none. */
+function ShiftDialog({ worker, onClose }: { worker: CallWorker; onClose: () => void }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const [week, setWeek] = useState<Week>(() => weekOf(worker.hours ?? []));
+  const save = useMutation({
+    mutationFn: () => setCallWorker({ worker: worker.key, hours: hoursOf(week) }),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: WORKERS_KEY });
+      onClose();
+    },
+    onError: (err) => toast.error(errorMessage(t, err)),
+  });
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open && !save.isPending) onClose(); }}>
+      <DialogContent dismissible={!save.isPending}>
+        <DialogHeader>
+          <DialogTitle>{t('calls.queues.shiftOf', { name: worker.name ?? worker.key })}</DialogTitle>
+        </DialogHeader>
+        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (!save.isPending) save.mutate(); }}>
+          <WeekHours week={week} onChange={setWeek} />
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={save.isPending}>{t('common.save')}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** A worker's row; a manager writes the skills that decide which queues the worker is handed. */
 function WorkerRow({ worker, canManage }: { worker: CallWorker; canManage: boolean }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [skills, setSkills] = useState(worker.skills.join(', '));
+  const [shift, setShift] = useState(false);
   const save = useMutation({
     mutationFn: (list: string[]) => setCallWorker({ worker: worker.key, skills: list }),
     onSuccess: () => client.invalidateQueries({ queryKey: WORKERS_KEY }),
@@ -366,7 +422,13 @@ function WorkerRow({ worker, canManage }: { worker: CallWorker; canManage: boole
       <span className="min-w-0 flex-1 truncate font-medium">{worker.name ?? worker.key}</span>
       <Badge size="sm" tone="neutral">{t(`calls.queues.kinds.${worker.kind}`)}</Badge>
       {canManage ? (
-        <Input className="h-8 w-56" aria-label={t('calls.queues.skillsOf', { name: worker.name ?? worker.key })} placeholder={t('calls.queues.skills')} value={skills} onChange={(e) => setSkills(e.target.value)} onBlur={commit} />
+        <>
+          <Input className="h-8 w-56" aria-label={t('calls.queues.skillsOf', { name: worker.name ?? worker.key })} placeholder={t('calls.queues.skills')} value={skills} onChange={(e) => setSkills(e.target.value)} onBlur={commit} />
+          <IconButton variant="ghost" aria-label={t('calls.queues.shiftOf', { name: worker.name ?? worker.key })} aria-pressed={!!worker.hours?.length} onClick={() => setShift(true)}>
+            <CalendarClock className={`h-4 w-4 ${worker.hours?.length ? 'text-primary' : 'text-muted-foreground'}`} aria-hidden="true" />
+          </IconButton>
+          {shift && <ShiftDialog worker={worker} onClose={() => setShift(false)} />}
+        </>
       ) : (
         <span className="flex flex-wrap gap-1">
           {worker.skills.map((s) => (
@@ -412,6 +474,11 @@ export function CallsQueues({ canManage }: { canManage: boolean }) {
   });
   const drop = useMutation({
     mutationFn: (id: string) => releaseCallItem(id, { action: 'drop' }),
+    onSuccess: refresh,
+    onError: (err) => toast.error(refusalText(t, err)),
+  });
+  const assign = useMutation({
+    mutationFn: ({ id, worker }: { id: string; worker: string }) => releaseCallItem(id, worker ? { action: 'assign', worker } : { action: 'requeue' }),
     onSuccess: refresh,
     onError: (err) => toast.error(refusalText(t, err)),
   });
@@ -485,6 +552,20 @@ export function CallsQueues({ canManage }: { canManage: boolean }) {
                     {i.attempts > 0 && <Badge size="sm" tone="neutral">{t('calls.queues.attempts', { n: i.attempts })}</Badge>}
                     <span className="tabular-nums text-muted-foreground">{formatDateTime(i.due_at, i18n.language)}</span>
                     {i.note && <span className="max-w-xs truncate text-muted-foreground">{i.note}</span>}
+                    {canManage && (
+                      <select
+                        className="h-8 w-28 shrink-0 sm:w-36 truncate rounded-lg border border-border bg-surface px-2 text-sm"
+                        aria-label={t('calls.queues.assignOf', { name: i.person_name ?? '' })}
+                        disabled={assign.isPending}
+                        value={i.assigned_to ?? ''}
+                        onChange={(e) => assign.mutate({ id: i.id, worker: e.target.value })}
+                      >
+                        <option value="">{t('calls.queues.anyone')}</option>
+                        {(workers.data ?? []).map((w) => (
+                          <option key={w.key} value={w.key}>{w.name ?? w.key}</option>
+                        ))}
+                      </select>
+                    )}
                     {canManage && (
                       <IconButton variant="ghost" aria-label={t('calls.queues.dropOf', { name: i.person_name ?? '' })} disabled={drop.isPending} onClick={() => drop.mutate(i.id)}>
                         <X className="h-4 w-4" aria-hidden="true" />

@@ -395,6 +395,7 @@ fn kind_of(event: &BridgeEvent) -> &'static str {
         BridgeEvent::Hangup { .. } => "hangup",
         BridgeEvent::Error { .. } => "error",
         BridgeEvent::Consult { .. } => "consult",
+        BridgeEvent::Monitor { .. } => "monitor",
         BridgeEvent::Phrase { .. } => "phrase",
         BridgeEvent::Trace { .. } => "trace",
         BridgeEvent::CommandDone { .. } => "command_done",

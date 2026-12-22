@@ -1026,6 +1026,68 @@ async fn a_rep_who_does_not_answer_gives_the_caller_back_to_the_agent() {
 }
 
 #[tokio::test]
+async fn a_supervisor_listens_in_on_their_own_bridge_and_goes_with_the_call() {
+    use jt_calls::ConsultLine;
+    let mut r = taken("monitor").await;
+    let _listener = r.listener().await;
+    let line = |state| BridgeEvent::Monitor { state };
+    r.send(ToCall::Command(Command::Keys { keys: "1#".into() }))
+        .await;
+    r.send(ToCall::Command(Command::Monitor {
+        to: Some("103".into()),
+    }))
+    .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let log = r.ari();
+    assert!(log.contains("PJSIP/103@netgsm"), "{log}");
+    assert!(log.contains(r#"POST dtmf c-1 [("dtmf", "1#")]"#), "{log}");
+    // The caller is not touched while the phone rings, and nobody listens yet.
+    assert!(!log.contains("removeChannel"), "{log}");
+    assert!(!log.contains("POST snoop"), "{log}");
+    r.send(ToCall::Ari(AriEvent::Answered {
+        channel: "c-1-s".into(),
+    }))
+    .await;
+    assert_eq!(
+        next(&mut r.reports).await.event,
+        line(ConsultLine::Answered)
+    );
+    let log = r.ari();
+    assert!(log.contains("POST snoop c-1 "), "{log}");
+    assert!(log.contains(r#"("whisper", "none")"#), "{log}");
+    // Their hanging up ends the listening and not the call.
+    r.send(ToCall::Ari(AriEvent::Gone {
+        channel: "c-1-s".into(),
+        cause: Some(16),
+    }))
+    .await;
+    assert_eq!(next(&mut r.reports).await.event, line(ConsultLine::Ended));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let log = r.ari();
+    assert!(log.contains("DELETE channel c-1-o"), "{log}");
+    assert!(log.contains("DELETE bridge c-1-l"), "{log}");
+    assert!(!log.contains("DELETE bridge c-1-b"), "{log}");
+    // Listening again, and the call ends: their phone goes with it.
+    let before = log.matches("DELETE channel c-1-s").count();
+    r.send(ToCall::Command(Command::Monitor {
+        to: Some("103".into()),
+    }))
+    .await;
+    r.send(ToCall::Ari(AriEvent::Gone {
+        channel: "c-1".into(),
+        cause: Some(16),
+    }))
+    .await;
+    r.ended().await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let log = r.ari();
+    assert!(
+        log.matches("DELETE channel c-1-s").count() > before,
+        "{log}"
+    );
+}
+
+#[tokio::test]
 async fn a_call_the_agent_left_is_cleaned_up_once_either_line_is_gone() {
     // Neither line is in Asterisk any more: both are hung up and the bridge destroyed.
     let (base, log) = fake_ari().await;

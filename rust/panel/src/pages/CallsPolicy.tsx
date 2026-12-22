@@ -126,7 +126,7 @@ function PolicyForm({ stored }: { stored: CallPolicy }) {
     }
     if (dirty && !save.isPending && !conflict && !needsReload) save.mutate();
   };
-  const targets = policy.targets ?? { answer_within_s: 20, service_percent: 80, abandoned_percent: 5, csat: 4 };
+  const targets = policy.targets ?? { answer_within_s: 20, service_percent: 80, abandoned_percent: 5, csat: 4, quality: 80 };
   const machine = policy.machine ?? { detect: false, words: 7, then: 'hang_up' as const, message: '' };
   const textField = (key: TextKey, hint?: string) => (
     <Field label={t(`calls.policy.fields.${key}`)} hint={hint}>
@@ -559,8 +559,8 @@ function PolicyForm({ stored }: { stored: CallPolicy }) {
                 </div>
                 <fieldset>
                   <legend className="mb-2 text-sm font-medium">{t('calls.policy.fields.targets')}</legend>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    {([['answer_within_s', 1, 600], ['service_percent', 1, 100], ['abandoned_percent', 0, 100], ['csat', 1, 5]] as const).map(([k, min, max]) => (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                    {([['answer_within_s', 1, 600], ['service_percent', 1, 100], ['abandoned_percent', 0, 100], ['csat', 1, 5], ['quality', 0, 100]] as const).map(([k, min, max]) => (
                       <Field key={k} label={t(`calls.policy.targets.${k}`)}>
                         {(ids) => (
                           <Input

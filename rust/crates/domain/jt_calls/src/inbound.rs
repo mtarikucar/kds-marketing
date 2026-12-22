@@ -195,6 +195,37 @@ fn minutes(text: &str) -> Option<u16> {
     (m < 60 && h * 60 + m <= DAY_MINUTES).then_some(h * 60 + m)
 }
 
+/// Hours as they are kept: at most 14, each on named days and ending after it begins.
+pub fn check_hours(hours: &[OpenHours], at: &str) -> Result<(), DeskError> {
+    if hours.len() > MAX_HOURS {
+        return Err(refuse(at.to_owned(), "too_many"));
+    }
+    for (i, h) in hours.iter().enumerate() {
+        let days: BTreeSet<u8> = h.days.iter().copied().collect();
+        if days.is_empty()
+            || days.len() != h.days.len()
+            || days.iter().any(|d| !(1..=7).contains(d))
+        {
+            return Err(refuse(format!("{at}.{i}.days"), "bad_days"));
+        }
+        match (minutes(&h.from), minutes(&h.to)) {
+            (Some(from), Some(to)) if from < to => {}
+            _ => return Err(refuse(format!("{at}.{i}"), "bad_hours")),
+        }
+    }
+    Ok(())
+}
+
+/// Whether `local` falls in one of `hours`.
+pub(crate) fn within(hours: &[OpenHours], local: &LocalMoment) -> bool {
+    let weekday = local.date.weekday().number_from_monday();
+    hours.iter().any(|h| {
+        h.days.contains(&weekday)
+            && minutes(&h.from).is_some_and(|from| local.minute >= from)
+            && minutes(&h.to).is_some_and(|to| local.minute < to)
+    })
+}
+
 /// A `YYYY-MM-DD` as a date.
 pub fn day(text: &str) -> Option<Date> {
     let mut parts = text.split('-');
@@ -269,22 +300,7 @@ impl Inbound {
         if !tz_ok {
             return Err(refuse(format!("{at}.tz"), "bad_tz"));
         }
-        if self.hours.len() > MAX_HOURS {
-            return Err(refuse(format!("{at}.hours"), "too_many"));
-        }
-        for (i, h) in self.hours.iter().enumerate() {
-            let days: BTreeSet<u8> = h.days.iter().copied().collect();
-            if days.is_empty()
-                || days.len() != h.days.len()
-                || days.iter().any(|d| !(1..=7).contains(d))
-            {
-                return Err(refuse(format!("{at}.hours.{i}.days"), "bad_days"));
-            }
-            match (minutes(&h.from), minutes(&h.to)) {
-                (Some(from), Some(to)) if from < to => {}
-                _ => return Err(refuse(format!("{at}.hours.{i}"), "bad_hours")),
-            }
-        }
+        check_hours(&self.hours, &format!("{at}.hours"))?;
         if self.holidays.len() > MAX_HOLIDAYS {
             return Err(refuse(format!("{at}.holidays"), "too_many"));
         }
@@ -370,13 +386,7 @@ impl Inbound {
         if self.hours.is_empty() {
             return Openness::Open;
         }
-        let weekday = local.date.weekday().number_from_monday();
-        let open = self.hours.iter().any(|h| {
-            h.days.contains(&weekday)
-                && minutes(&h.from).is_some_and(|from| local.minute >= from)
-                && minutes(&h.to).is_some_and(|to| local.minute < to)
-        });
-        if open {
+        if within(&self.hours, local) {
             Openness::Open
         } else {
             Openness::Closed
@@ -533,15 +543,17 @@ pub struct InboundCall {
 }
 
 /// The available worker a call for `skill` goes to, holding the skill when one is asked, the one
-/// available longest: one with an extension, or on an agent's own line an agent.
+/// available longest and on shift at `local`: one with an extension, or on an agent's own line an
+/// agent.
 pub fn pick_worker<'a>(
     workers: &'a [Worker],
     skill: Option<&str>,
     agent_line: bool,
+    local: &LocalMoment,
 ) -> Option<&'a Worker> {
     workers
         .iter()
-        .filter(|w| w.state == WorkerState::Available)
+        .filter(|w| w.state == WorkerState::Available && w.on_shift(local))
         .filter(|w| {
             if agent_line {
                 w.kind == crate::queue::WorkerKind::Agent
@@ -593,7 +605,12 @@ pub fn decide(rules: &Inbound, arrival: &Arrival<'_>, workers: &[Worker]) -> Dec
         _ if arrival.agent_line && open => None,
         _ => return first,
     };
-    match pick_worker(workers, skill.as_deref(), arrival.agent_line) {
+    match pick_worker(
+        workers,
+        skill.as_deref(),
+        arrival.agent_line,
+        &arrival.local,
+    ) {
         Some(worker) => Decision {
             worker: Some(worker.key.clone()),
             extension: worker.extension.clone(),
@@ -684,6 +701,7 @@ mod tests {
             extension: Some(format!("10{minute}")),
             since: datetime!(2026-12-21 08:00 UTC) + time::Duration::minutes(minute.into()),
             days: Default::default(),
+            hours: vec![],
         }
     }
 

@@ -441,6 +441,49 @@ async fn outputs_mask_e164() {
 }
 
 #[tokio::test]
+async fn a_reps_live_call_is_handed_over_by_the_pbx() {
+    use jt_app::usecases::calls::{incall, say};
+    let r = rig().await;
+    let (deps, owner) = (&r.w.deps, &r.w.owner_ctx);
+    accepted(&r, "crm-1");
+    let out = calls::place(deps, owner, commercial(&r)).await.unwrap();
+    let id = serde_json::from_value(out.call["id"].clone()).unwrap();
+    let to = || say::TransferInput {
+        to_extension: Some("102".into()),
+        to_me: false,
+    };
+    // Not before the PBX said it was answered.
+    let e = err(say::transfer(deps, owner, id, to()).await);
+    assert_eq!(e.details["reason"], "not_live");
+    {
+        let mut repos = deps.uow.tenant(owner.workspace_id).await.unwrap();
+        let mut session = repos.calls().lock(id).await.unwrap().unwrap();
+        session.state = jt_calls::CallState::Live;
+        session.answered_at = Some(owner.now);
+        session.pbx_unique_id = Some("1700000000.9".into());
+        repos.calls().update(session, owner.now).await.unwrap();
+        repos.commit().await.unwrap();
+    }
+    r.netgsm
+        .push_transfer(Err(ConnectorError::permanent("no such call")));
+    let e = err(say::transfer(deps, owner, id, to()).await);
+    assert_eq!(e.details["reason"], "line_refused");
+    assert!(r.w.entries("calls.transferred").is_empty());
+    r.netgsm.push_transfer(Ok(()));
+    let out = say::transfer(deps, owner, id, to()).await.unwrap();
+    // The PBX reports its end as before.
+    assert_eq!(out.call["state"], "live");
+    assert_eq!(
+        r.w.entries("calls.transferred")[0].payload,
+        json!({ "call_id": id, "to_extension": "102" })
+    );
+    // Nobody can listen in on a rep's call, nor whisper into it.
+    let note = incall::WhisperInput { text: "Not".into() };
+    let e = err(incall::whisper(deps, owner, id, note).await);
+    assert_eq!(e.details["reason"], "not_agent_call");
+}
+
+#[tokio::test]
 async fn refusal_is_ledgered_once() {
     let r = rig_with(Policy::default(), None).await;
     reason(calls::place(&r.w.deps, &r.w.owner_ctx, commercial(&r)).await);
@@ -842,6 +885,84 @@ async fn a_call_follows_its_scenario_and_ends_by_the_workspaces_own_outcomes() {
         desk_reason(calls::place(deps, ctx, place("renewal", "commercial")).await),
         "scenario_retired"
     );
+}
+
+#[tokio::test]
+async fn a_manager_gives_an_item_to_a_worker_who_works_a_shift() {
+    use jt_app::usecases::calls::queue;
+    let r = rig().await;
+    let (deps, ctx) = (&r.w.deps, &r.w.owner_ctx);
+    let queue_with = |line: uuid::Uuid| -> jt_calls::Queue {
+        serde_json::from_value(json!({
+            "key": "renewals", "name": "Renewals", "purpose": "commercial", "line": line,
+        }))
+        .unwrap()
+    };
+    // The queue's line is one of the workspace's phone lines.
+    assert_eq!(
+        desk_reason(queue::queue_set(deps, ctx, queue_with(uuid::Uuid::nil())).await),
+        "unknown_line"
+    );
+    queue::queue_set(deps, ctx, queue_with(r.pbx.as_uuid()))
+        .await
+        .unwrap();
+    let add = serde_json::from_value(json!({ "queue": "renewals", "person_ids": [r.person] }));
+    let item = queue::queue_add(deps, ctx, add.unwrap())
+        .await
+        .unwrap()
+        .added[0]
+        .id;
+    let next = || queue::NextInput::default();
+    let release = |body: Value| serde_json::from_value::<queue::ReleaseInput>(body).unwrap();
+    let worker = |body: Value| serde_json::from_value::<queue::WorkerInput>(body).unwrap();
+
+    // An agent asks for work, and so is a worker; the item is given to it alone.
+    let agent = r.w.agent(&["calls.work"]).await;
+    queue::worker_set(deps, &agent, worker(json!({ "state": "break" })))
+        .await
+        .unwrap();
+    let key = queue::workers_list(deps, ctx).await.unwrap()[0]
+        .worker
+        .key
+        .clone();
+    let give = || release(json!({ "action": "assign", "worker": key }));
+    let e = err(queue::item_release(deps, &agent, item, give()).await);
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    let given = queue::item_release(deps, ctx, item, give()).await.unwrap();
+    assert_eq!(given.assigned_to.as_deref(), Some(key.as_str()));
+    assert!(queue::next(deps, ctx, next()).await.unwrap().item.is_none());
+
+    // Outside its shift the agent is handed nothing; the shift is a manager's to write.
+    let shift = |to: &str| json!({ "worker": key, "hours": [{ "days": [1, 2, 3, 4, 5, 6, 7], "from": "00:00", "to": to }] });
+    let mut own = shift("24:00");
+    own.as_object_mut().unwrap().remove("worker");
+    let e = err(queue::worker_set(deps, &agent, worker(own)).await);
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert_eq!(
+        desk_reason(queue::worker_set(deps, ctx, worker(shift("25:00"))).await),
+        "bad_hours"
+    );
+    queue::worker_set(deps, &agent, worker(json!({ "state": "available" })))
+        .await
+        .unwrap();
+    queue::worker_set(deps, ctx, worker(shift("00:01")))
+        .await
+        .unwrap();
+    assert_eq!(
+        reason(queue::next(deps, &agent, next()).await),
+        "outside_shift"
+    );
+    queue::worker_set(deps, ctx, worker(shift("24:00")))
+        .await
+        .unwrap();
+    let handed = queue::next(deps, &agent, next()).await.unwrap();
+    assert_eq!(handed.item.unwrap().id, item);
+
+    // Put back, it is anybody's again.
+    let back = queue::item_release(deps, ctx, item, release(json!({ "action": "requeue" })));
+    assert_eq!(back.await.unwrap().assigned_to, None);
+    let handed = queue::next(deps, ctx, next()).await.unwrap();
+    assert_eq!(handed.item.unwrap().id, item);
 }
 
 #[tokio::test]
@@ -1293,4 +1414,135 @@ fn reason_of<T: std::fmt::Debug>(result: Result<T, jt_app::error::AppError>) -> 
     let e = result.expect_err("a refusal");
     assert_eq!(e.code, ErrorCode::Validation, "{e:?}");
     e.message
+}
+
+#[tokio::test]
+async fn a_call_is_judged_by_the_card_and_its_worker_is_told_with_the_next_item() {
+    use jt_app::usecases::calls::{board, queue, review};
+
+    let r = rig().await;
+    no_attempt_rules(&r).await;
+    let (deps, ctx) = (&r.w.deps, &r.w.owner_ctx);
+    accepted(&r, "crm-review");
+    let out = calls::place(deps, ctx, commercial(&r)).await.unwrap();
+    let id: jt_calls::CallId = serde_json::from_value(out.call["id"].clone()).unwrap();
+    // Somebody else reviews.
+    let mut lead = ctx.clone();
+    lead.actor = jt_ledger::Actor::Human {
+        user_id: jt_tenancy::UserId::new_v7(),
+    };
+    let input = |body: Value| serde_json::from_value::<review::ReviewInput>(body).unwrap();
+    let marks = |need: &str, note: &str| {
+        input(json!({ "marks": { "greeting": "met", "need": need }, "note": note }))
+    };
+    let judge = |who: jt_app::ctx::Ctx, body: review::ReviewInput| async move {
+        review::review(deps, &who, id, body).await
+    };
+
+    assert_eq!(
+        reason(judge(lead.clone(), marks("met", "")).await),
+        "call_not_ended"
+    );
+    calls::end(deps, ctx, id, end_input(json!({ "outcome": "connected" })))
+        .await
+        .unwrap();
+    assert_eq!(
+        reason(judge(lead.clone(), marks("met", "")).await),
+        "not_answered"
+    );
+    let mut t = r.w.uow.tenant(r.w.ws).await.unwrap();
+    let mut session = t.calls().lock(id).await.unwrap().unwrap();
+    session.answered_at = Some(session.started_at);
+    t.calls().update(session, ctx.now).await.unwrap();
+    t.commit().await.unwrap();
+
+    // Without a card nothing is judged.
+    assert_eq!(
+        desk_reason(judge(lead.clone(), marks("met", "")).await),
+        "no_scorecard"
+    );
+    let card = |body: Value| {
+        serde_json::from_value::<review::ScorecardInput>(json!({ "criteria": body })).unwrap()
+    };
+    assert_eq!(
+        desk_reason(
+            review::scorecard_set(
+                deps,
+                ctx,
+                card(json!([{ "key": "need", "label": "Need", "weight": 0 }]))
+            )
+            .await
+        ),
+        "bad_weight"
+    );
+    review::scorecard_set(
+        deps,
+        ctx,
+        card(json!([
+            { "key": "greeting", "label": "Greets by name", "weight": 1 },
+            { "key": "need", "label": "Asks what they need", "weight": 3 },
+        ])),
+    )
+    .await
+    .unwrap();
+    // The policy's own door leaves the card as it is.
+    no_attempt_rules(&r).await;
+
+    assert_eq!(
+        reason(judge(ctx.clone(), marks("met", "")).await),
+        "own_call"
+    );
+    assert_eq!(
+        desk_reason(
+            judge(
+                lead.clone(),
+                input(json!({ "marks": { "greeting": "met" } }))
+            )
+            .await
+        ),
+        "unmarked"
+    );
+    assert_eq!(
+        desk_reason(judge(lead.clone(), marks("missed", "")).await),
+        "note_required"
+    );
+    let out = judge(lead.clone(), marks("missed", "Ask before you offer"))
+        .await
+        .unwrap();
+    assert_eq!(out.call["review"]["score"], 25);
+    assert_eq!(out.call["review"]["note"], "Ask before you offer");
+
+    // It counts in the measures, against the target.
+    let later = at(ctx, ctx.now + time::Duration::minutes(1));
+    let m = board::measures(deps, &later, Default::default())
+        .await
+        .unwrap()
+        .measures;
+    assert_eq!((m.quality, m.reviewed), (Some(25.0), 1));
+    assert_eq!(m.workers[0].quality, Some(25.0));
+    assert!(m.missed.contains(&"quality"));
+
+    // The worker who held the call hears it with the next item; nobody else does.
+    queue::queue_set(
+        deps,
+        ctx,
+        serde_json::from_value(json!({ "key": "q", "name": "Q", "purpose": "commercial" }))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    let add = json!({ "queue": "q", "person_ids": [r.person] });
+    queue::queue_add(deps, ctx, serde_json::from_value(add).unwrap())
+        .await
+        .unwrap();
+    let handed = queue::next(deps, ctx, Default::default()).await.unwrap();
+    assert_eq!(handed.coaching.len(), 1);
+    assert_eq!(handed.coaching[0].missed, ["Asks what they need"]);
+    let item = handed.item.unwrap().id;
+    let back = json!({ "action": "requeue" });
+    queue::item_release(deps, ctx, item, serde_json::from_value(back).unwrap())
+        .await
+        .unwrap();
+    let other = queue::next(deps, &lead, Default::default()).await.unwrap();
+    assert!(other.item.is_some() && other.coaching.is_empty());
 }

@@ -101,6 +101,8 @@ pub struct Targets {
     pub abandoned_percent: u8,
     /// The least mean rating, 1 to 5.
     pub csat: u8,
+    /// The least mean score of the reviewed calls, 0 to 100.
+    pub quality: u8,
 }
 
 impl Default for Targets {
@@ -110,6 +112,7 @@ impl Default for Targets {
             service_percent: 80,
             abandoned_percent: 5,
             csat: 4,
+            quality: 80,
         }
     }
 }
@@ -380,10 +383,11 @@ impl CallPolicy {
             || !(1..=100).contains(&t.service_percent)
             || t.abandoned_percent > 100
             || !(1..=5).contains(&t.csat)
+            || t.quality > 100
         {
             return Err(refuse(
                 "targets",
-                "needs answer_within_s 1 to 600, service_percent 1 to 100, abandoned_percent 0 to 100 and csat 1 to 5",
+                "needs answer_within_s 1 to 600, service_percent 1 to 100, abandoned_percent 0 to 100, csat 1 to 5 and quality 0 to 100",
             ));
         }
         if self.attempt_days == 0 || self.attempt_days > 90 {

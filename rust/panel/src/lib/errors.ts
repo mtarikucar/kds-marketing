@@ -135,6 +135,12 @@ export function errorMessage(t: TFunction, err: unknown): string {
     case 'edited_after_merge':
     case 'two_open_journeys':
       return t(`inbox.fence.${err.details.reason}`);
+    case 'already_monitored':
+    case 'line_cannot':
+    case 'line_refused':
+      return t(`calls.board.refused.${err.details.reason}`);
+    case 'own_call':
+      return t('calls.review.ownCall');
     case 'last_owner':
       return t('errors.lastOwner');
     case 'owner_only':

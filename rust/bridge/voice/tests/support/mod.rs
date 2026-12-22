@@ -147,6 +147,28 @@ async fn fake_ari_full(
             ),
         )
         .route(
+            "/ari/channels/{id}/dtmf",
+            post(
+                |State(f): State<Fake>,
+                 Path(id): Path<String>,
+                 Query(q): Query<Vec<(String, String)>>| async move {
+                    f.record(format!("POST dtmf {id} {q:?}"));
+                    StatusCode::NO_CONTENT
+                },
+            ),
+        )
+        .route(
+            "/ari/channels/{id}/snoop",
+            post(
+                |State(f): State<Fake>,
+                 Path(id): Path<String>,
+                 Query(q): Query<Vec<(String, String)>>| async move {
+                    f.record(format!("POST snoop {id} {q:?}"));
+                    axum::Json(json!({}))
+                },
+            ),
+        )
+        .route(
             "/ari/channels/{id}/moh",
             post(|State(f): State<Fake>, Path(id): Path<String>| async move {
                 f.record(format!("POST channel moh {id}"));

@@ -50,6 +50,11 @@ fn calls_tools_have_their_permissions_risks_and_strict_schemas() {
             Risk::Write,
         ),
         (
+            "jeeta_calls_scorecard_set",
+            &[Permission::CallsManage][..],
+            Risk::Write,
+        ),
+        (
             "jeeta_calls_queue_set",
             &[Permission::CallsManage][..],
             Risk::Write,
@@ -139,8 +144,23 @@ fn calls_tools_have_their_permissions_risks_and_strict_schemas() {
             Risk::Write,
         ),
         (
+            "jeeta_calls_keys",
+            &[Permission::CallsWork][..],
+            Risk::Write,
+        ),
+        (
+            "jeeta_calls_monitor",
+            &[Permission::CallsManage][..],
+            Risk::Write,
+        ),
+        (
             "jeeta_calls_hold",
             &[Permission::CallsWork][..],
+            Risk::Write,
+        ),
+        (
+            "jeeta_calls_whisper",
+            &[Permission::CallsManage][..],
             Risk::Write,
         ),
         (
@@ -165,6 +185,11 @@ fn calls_tools_have_their_permissions_risks_and_strict_schemas() {
         ),
         (
             "jeeta_calls_recording_delete",
+            &[Permission::CallsManage][..],
+            Risk::Write,
+        ),
+        (
+            "jeeta_calls_review",
             &[Permission::CallsManage][..],
             Risk::Write,
         ),

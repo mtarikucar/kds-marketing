@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 227] = [
+const POST_M4_ADDED: [(&str, &str); 232] = [
     ("modules.list", "jeeta_modules_list"),
     ("modules.install", "jeeta_modules_install"),
     ("modules.update", "jeeta_modules_update"),
@@ -51,6 +51,7 @@ const POST_M4_ADDED: [(&str, &str); 227] = [
     ("calls.policy_set", "jeeta_calls_policy_set"),
     ("calls.outcomes_set", "jeeta_calls_outcomes_set"),
     ("calls.scenario_set", "jeeta_calls_scenario_set"),
+    ("calls.scorecard_set", "jeeta_calls_scorecard_set"),
     ("calls.queue_set", "jeeta_calls_queue_set"),
     ("calls.queue_add", "jeeta_calls_queue_add"),
     ("calls.queue_items", "jeeta_calls_queue_items"),
@@ -72,12 +73,16 @@ const POST_M4_ADDED: [(&str, &str); 227] = [
     ("calls.transfer", "jeeta_calls_transfer"),
     ("calls.consult", "jeeta_calls_consult"),
     ("calls.join", "jeeta_calls_join"),
+    ("calls.keys", "jeeta_calls_keys"),
+    ("calls.monitor", "jeeta_calls_monitor"),
+    ("calls.whisper", "jeeta_calls_whisper"),
     ("calls.hold", "jeeta_calls_hold"),
     ("calls.record", "jeeta_calls_record"),
     ("calls.csat", "jeeta_calls_csat"),
     ("calls.transcript_set", "jeeta_calls_transcript_set"),
     ("calls.recording", "jeeta_calls_recording"),
     ("calls.recording_delete", "jeeta_calls_recording_delete"),
+    ("calls.review", "jeeta_calls_review"),
     ("devices.list", "jeeta_devices_list"),
     ("devices.observe", "jeeta_devices_observe"),
     ("devices.act", "jeeta_devices_act"),

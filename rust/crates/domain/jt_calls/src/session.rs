@@ -472,6 +472,9 @@ pub struct CallSession {
     /// What happened on the call besides its turns: hold, a paused recording, the rating, a machine.
     #[serde(default, skip_serializing_if = "InCall::is_empty")]
     pub incall: InCall,
+    /// How the call was judged against the workspace's quality card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<crate::review::Review>,
 }
 
 /// What happened on a call besides its turns.
@@ -492,6 +495,17 @@ pub struct InCall {
     /// The agent consults a rep while the caller waits, or the three of them talk.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub consult: Option<Consult>,
+    /// A supervisor listens in, or their phone rings to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub monitor: Option<Monitor>,
+}
+
+/// A supervisor listening in on a call: at which extension, and whether they answered yet.
+/// Nobody on the call hears them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Monitor {
+    pub to_extension: String,
+    pub listening: bool,
 }
 
 /// A rep the agent brought onto its call: whom, and how far it got.
@@ -668,6 +682,10 @@ pub enum BridgeEvent {
     Consult {
         state: ConsultLine,
     },
+    /// The line of a supervisor listening in changed (`Command::Monitor`).
+    Monitor {
+        state: ConsultLine,
+    },
     /// The bridge played phrase `index` of `set` of the policy on its own.
     Phrase {
         set: PhraseSet,
@@ -748,6 +766,14 @@ pub enum Command {
     Consult {
         to: Option<String>,
     },
+    /// Presses `keys` towards the person called (a menu on their side).
+    Keys {
+        keys: String,
+    },
+    /// Rings the supervisor's extension `to` and lets them hear the call, unheard; `None` ends it.
+    Monitor {
+        to: Option<String>,
+    },
     /// Brings the caller back while the rep stays: the three of them talk.
     Join,
     /// The agent leaves a call a rep was brought onto: the caller and the rep go on without it.
@@ -808,6 +834,10 @@ pub enum CallError {
     NoConsult,
     #[error("the rep has not answered")]
     RepNotAnswered,
+    #[error("1 to 32 keys: 0 to 9, * and #")]
+    BadKeys,
+    #[error("somebody already listens in on the call")]
+    Monitored,
 }
 
 impl CallSession {
@@ -846,6 +876,7 @@ impl CallSession {
         }
         self.clock.owed_since = None;
         self.clock.awaiting_caller_since = None;
+        self.incall.monitor = None;
     }
 
     fn is_agent(&self) -> bool {
@@ -1158,6 +1189,15 @@ pub fn reduce(
             };
             step.turns.push(event_turn(session, name, now));
         }
+        // Not in the call's log: the agent on the call has nothing to do about it.
+        BridgeEvent::Monitor { state } => match state {
+            ConsultLine::Answered => {
+                if let Some(monitor) = session.incall.monitor.as_mut() {
+                    monitor.listening = true;
+                }
+            }
+            ConsultLine::Ended => session.incall.monitor = None,
+        },
         // Kept above, whatever the session's state.
         BridgeEvent::Trace { .. } => {}
         BridgeEvent::CommandDone { .. } => {}
@@ -1251,7 +1291,7 @@ pub fn transfer(
         TurnMeta::default(),
     );
     // A rep the agent already brought onto the call keeps it: the agent only leaves.
-    let command = match session.incall.consult.take() {
+    let last = match session.incall.consult.take() {
         Some(c) if c.state == ConsultState::Dialing => {
             session.incall.consult = Some(c);
             return Err(CallError::RepNotAnswered);
@@ -1259,10 +1299,16 @@ pub fn transfer(
         Some(_) => Command::Leave,
         None => Command::Transfer { to: to.to_owned() },
     };
+    // A supervisor's phone is let go first: the call may be on its way to it.
+    let mut commands = vec![];
+    if session.incall.monitor.is_some() {
+        commands.push(Command::Monitor { to: None });
+    }
+    commands.push(last);
     session.incall.held = false;
     session.finish(EndCause::Transferred, now);
     Ok(Step {
-        commands: vec![command],
+        commands,
         turns: vec![turn],
         interrupted: None,
     })
@@ -1403,6 +1449,72 @@ pub fn join(session: &mut CallSession, now: OffsetDateTime) -> Result<Step, Call
         commands: vec![Command::Join],
         turns: vec![turn],
         interrupted: None,
+    })
+}
+
+/// Presses `keys` (1 to 32 of `0` to `9`, `*` and `#`) towards the person on a live agent's call: a
+/// menu that answered it. The log says that keys were pressed, never which.
+pub fn keys(session: &mut CallSession, keys: &str, now: OffsetDateTime) -> Result<Step, CallError> {
+    live_agent(session)?;
+    let fits = (1..=32).contains(&keys.len())
+        && keys
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'*' | b'#'));
+    if !fits {
+        return Err(CallError::BadKeys);
+    }
+    Ok(Step {
+        commands: vec![Command::Keys {
+            keys: keys.to_owned(),
+        }],
+        turns: vec![event_turn(session, "keys_pressed", now)],
+        ..Step::default()
+    })
+}
+
+/// Rings the supervisor's extension `to` and lets them hear a live agent's call, unheard; `None`
+/// ends it. Refused while somebody already listens in; ending what nobody does changes nothing.
+pub fn monitor(session: &mut CallSession, to: Option<&str>) -> Result<Step, CallError> {
+    live_agent(session)?;
+    match (to, &session.incall.monitor) {
+        (Some(_), Some(_)) => return Err(CallError::Monitored),
+        (None, None) => return Ok(Step::default()),
+        _ => {}
+    }
+    session.incall.monitor = to.map(|to| Monitor {
+        to_extension: to.to_owned(),
+        listening: false,
+    });
+    Ok(Step {
+        commands: vec![Command::Monitor {
+            to: to.map(str::to_owned),
+        }],
+        ..Step::default()
+    })
+}
+
+/// A supervisor's note to the agent on a live call: a turn of the call's log (`whisper`) the agent
+/// reads as it listens, never said to the caller. The agent's and the caller's clocks go on.
+pub fn whisper(
+    session: &mut CallSession,
+    text: &str,
+    now: OffsetDateTime,
+) -> Result<Step, CallError> {
+    live_agent(session)?;
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(CallError::EmptyText);
+    }
+    if text.chars().count() > crate::plan::MAX_LINE_CHARS {
+        return Err(CallError::TextTooLong);
+    }
+    let kind = TurnKind::Event {
+        name: "whisper".into(),
+    };
+    let turn = session.turn(now, kind, text, TurnMeta::default());
+    Ok(Step {
+        turns: vec![turn],
+        ..Step::default()
     })
 }
 

@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 
 use jt_calls::{
-    CallDirection, CallFact, CallId, CallPurpose, CallState, Consult, MeasureInput, Measures,
-    REPEAT_DAYS, measure, worker_of,
+    CallDirection, CallFact, CallId, CallMode, CallPurpose, CallState, Consult, MeasureInput,
+    Measures, Monitor, REPEAT_DAYS, measure, worker_of,
 };
 use jt_inbox::PersonId;
 use jt_tenancy::Permission;
@@ -55,6 +55,9 @@ pub struct LiveCall {
     pub answered_at: Option<OffsetDateTime>,
     pub held: bool,
     pub consult: Option<Consult>,
+    /// An agent holds the call: a supervisor may listen in and send it notes.
+    pub agent: bool,
+    pub monitor: Option<Monitor>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -115,6 +118,8 @@ pub async fn board(deps: &Deps, ctx: &Ctx) -> Result<Board, AppError> {
             answered_at: s.answered_at,
             held: s.incall.held,
             consult: s.incall.consult,
+            agent: s.mode == CallMode::Agent,
+            monitor: s.incall.monitor,
         });
     }
     Ok(Board {

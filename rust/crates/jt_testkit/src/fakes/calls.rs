@@ -222,6 +222,26 @@ impl CallRepo for MemTenant {
         Ok(rows)
     }
 
+    async fn reviewed(
+        &mut self,
+        worker: &str,
+        since: OffsetDateTime,
+    ) -> Result<Vec<CallFact>, AppError> {
+        let ws = self.ws;
+        let mut rows: Vec<CallFact> = self
+            .state()
+            .calls
+            .sessions
+            .iter()
+            .filter(|s| s.workspace_id == ws && s.started_at >= since)
+            .filter(|s| s.review.as_ref().and_then(|r| r.worker.as_deref()) == Some(worker))
+            .map(CallFact::from)
+            .collect();
+        rows.sort_by_key(|s| std::cmp::Reverse((s.started_at, s.id)));
+        rows.truncate(20);
+        Ok(rows)
+    }
+
     async fn count_started(
         &mut self,
         capability: CapabilityId,
@@ -649,6 +669,7 @@ impl CallRepo for MemTenant {
     async fn queue_next(
         &mut self,
         queues: &[String],
+        worker: &str,
         now: OffsetDateTime,
     ) -> Result<Option<QueueItem>, AppError> {
         let ws = self.ws;
@@ -658,6 +679,7 @@ impl CallRepo for MemTenant {
             .queue_items
             .iter()
             .filter(|i| i.workspace_id == ws && queues.contains(&i.queue) && i.is_due(now))
+            .filter(|i| i.is_for(worker))
             .cloned()
             .collect();
         due.sort_by_key(|i| (std::cmp::Reverse(i.priority), i.due_at, i.id));

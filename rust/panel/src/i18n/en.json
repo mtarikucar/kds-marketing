@@ -3153,7 +3153,8 @@
         "answer_within_s": "Answer within (s)",
         "service_percent": "Service level (%)",
         "abandoned_percent": "Abandoned at most (%)",
-        "csat": "Satisfaction (1-5)"
+        "csat": "Satisfaction (1-5)",
+        "quality": "Quality (0-100)"
       }
     },
     "filterEmpty": "No calls in this direction",
@@ -3275,8 +3276,14 @@
         "queue_paused": "This queue is paused",
         "skill_missing": "You do not have the skill this queue needs",
         "item_not_taken": "This person is no longer yours",
-        "item_closed": "This item is closed"
-      }
+        "item_closed": "This item is closed",
+        "outside_shift": "You are outside your shift"
+      },
+      "line": "Line",
+      "anyLine": "Any",
+      "anyone": "Anyone",
+      "assignOf": "Give {{name}} to",
+      "shiftOf": "{{name}}'s shift"
     },
     "inbound": {
       "tab": "Inbound",
@@ -3384,7 +3391,39 @@
       "answerRate": "Answer rate",
       "before": "Period before",
       "short": "Under 10 s",
-      "falling": "Answer rate falling"
+      "falling": "Answer rate falling",
+      "quality": "Quality",
+      "qualityTarget": "target {{target}} · {{n}} calls",
+      "listen": "Listen in",
+      "stopListening": "Stop listening",
+      "whisper": "Whisper",
+      "whisperNote": "A note only the agent sees",
+      "takeOver": "Take over",
+      "send": "Send",
+      "noExtension": "First set your own extension on the Queues tab",
+      "refused": {
+        "already_monitored": "Somebody already listens to this call",
+        "line_cannot": "This line cannot do that",
+        "line_refused": "The switchboard did not transfer the call"
+      }
+    },
+    "review": {
+      "title": "Quality",
+      "card": "Quality card",
+      "point": "Point",
+      "weight": "Weight",
+      "critical": "Critical",
+      "addPoint": "Add a point",
+      "score": "Quality score",
+      "note": "Coaching note",
+      "again": "Review again",
+      "ownCall": "You cannot review your own call",
+      "marks": {
+        "met": "Met",
+        "partly": "Partly",
+        "missed": "Missed",
+        "not_applicable": "Did not come up"
+      }
     }
   },
   "materials": {

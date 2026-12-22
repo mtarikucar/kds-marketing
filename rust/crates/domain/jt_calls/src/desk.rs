@@ -150,6 +150,8 @@ pub struct Desk {
     pub queues: Vec<crate::queue::Queue>,
     /// What happens to a call that comes in.
     pub inbound: crate::inbound::Inbound,
+    /// The points a call is judged by.
+    pub scorecard: Vec<crate::review::Criterion>,
 }
 
 /// Why a desk, or a call's fields, are refused: `field` is the dotted path, `reason` a stable key.
@@ -325,6 +327,7 @@ impl Desk {
                 }
             }
         }
+        crate::review::validate_card(&self.scorecard)?;
         self.inbound.validate("inbound")?;
         // A caller who reached nobody is put on a queue the desk has.
         if let Some(key) = &self.inbound.missed_queue

@@ -1025,6 +1025,7 @@ async fn transfer_ends_agent_part() {
             call,
             TransferInput {
                 to_extension: Some("1o2".into()),
+                to_me: false,
             },
         )
         .await),

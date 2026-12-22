@@ -167,15 +167,7 @@ pub(crate) async fn hangup(
     call_id: &str,
 ) -> Result<(), ConnectorError> {
     let pbx = PbxCred::of(cred, "end calls")?;
-    let unique_id = bare_unique_id(call_id);
-    if unique_id.is_empty() {
-        return Err(ConnectorError::permanent("no call id to hang up"));
-    }
-    if looks_like_crm_id(unique_id) {
-        return Err(ConnectorError::permanent(
-            "hangup takes the PBX's call id from the call events, not the crm_id of the receipt",
-        ));
-    }
+    let unique_id = live_call(call_id, "hangup")?;
     let query = [
         ("username", pbx.username.to_owned()),
         ("password", pbx.password.to_owned()),
@@ -183,6 +175,39 @@ pub(crate) async fn hangup(
     ];
     pbx_call(connector, &pbx, "hangup", &query, Retry::Never).await?;
     Ok(())
+}
+
+/// Hands the live call whose PBX id is `call_id` over to extension `to` at once (`xfer`, the blind
+/// transfer: whoever held it is let go).
+pub(crate) async fn transfer(
+    connector: &NetgsmConnector,
+    cred: &Credential,
+    call_id: &str,
+    to: &str,
+) -> Result<(), ConnectorError> {
+    let pbx = PbxCred::of(cred, "transfer calls")?;
+    let unique_id = live_call(call_id, "xfer")?;
+    let query = [
+        ("username", pbx.username.to_owned()),
+        ("password", pbx.password.to_owned()),
+        ("unique_id", unique_id.to_owned()),
+        ("exten", extension(to)?.to_owned()),
+    ];
+    pbx_call(connector, &pbx, "xfer", &query, Retry::Never).await
+}
+
+/// The PBX's own id of a live call, for `verb`: never empty, never the receipt's `crm_id`.
+fn live_call<'a>(call_id: &'a str, verb: &str) -> Result<&'a str, ConnectorError> {
+    let unique_id = bare_unique_id(call_id);
+    if unique_id.is_empty() {
+        return Err(ConnectorError::permanent(format!("no call id for {verb}")));
+    }
+    if looks_like_crm_id(unique_id) {
+        return Err(ConnectorError::permanent(format!(
+            "{verb} takes the PBX's call id from the call events, not the crm_id of the receipt"
+        )));
+    }
+    Ok(unique_id)
 }
 
 /// Whether `id` has the shape of a `crm_id` this adapter generates: 32 hex digits.

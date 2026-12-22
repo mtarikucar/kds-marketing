@@ -3,7 +3,8 @@
 //! `calls.transfer` hands the caller over to a rep's extension and ends the agent's part. The
 //! sentence is the agent's own, played as it is: the server neither writes nor rewrites it.
 
-use jt_calls::{CallError, CallId, CallState, Turn, TurnKind};
+use jt_calls::{CallError, CallId, CallMode, CallSession, CallState, Turn, TurnKind, worker_of};
+use jt_connector::Provider;
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -12,7 +13,9 @@ use super::session::Pending;
 use super::{CallOut, MAX_WAIT_S, extension_is_valid, ledger, reveals, signal_key, view};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
+use crate::ports::TenantRepos;
 use crate::ports::calls::MAX_CALL_PAGE;
+use crate::usecases::connector::open_credential;
 use crate::usecases::{Deps, invalid};
 
 /// `calls.say`: the sentence (1 to 600 characters), whether the caller is expected to answer it
@@ -52,24 +55,30 @@ pub struct SayOut {
 }
 
 /// Whether `turns` hold the caller's reply: words, a key, or the line reporting the caller's
-/// silence, a hang-up or a transfer (a phrase the bridge played is not a reply).
+/// silence, a hang-up or a transfer, or a supervisor's note to the agent (a phrase the bridge played is not a reply).
 fn holds_reply(turns: &[Turn]) -> bool {
     turns.iter().any(|t| match &t.kind {
         TurnKind::Utterance | TurnKind::Dtmf => true,
         TurnKind::Event { name } => {
-            matches!(name.as_str(), "caller_silence" | "hangup" | "transferred")
+            matches!(
+                name.as_str(),
+                "caller_silence" | "hangup" | "transferred" | "whisper"
+            )
         }
         _ => false,
     })
 }
 
 /// `calls.transfer`: the rep's PBX extension (1 to 16 digits); the policy's `handoff_extension`
-/// when left out.
+/// when left out. `to_me`: the caller's own extension instead, as their worker record names it (a
+/// supervisor takes the call over).
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TransferInput {
     #[serde(default)]
     pub to_extension: Option<String>,
+    #[serde(default)]
+    pub to_me: bool,
 }
 
 /// The error for an action the call refuses: `CONFLICT` with `details.reason` `not_live` (and
@@ -165,8 +174,10 @@ pub async fn say(deps: &Deps, ctx: &Ctx, id: CallId, input: SayInput) -> Result<
 /// Hands the caller on call `id` over to `input.to_extension` (else the policy's
 /// `handoff_extension`; neither is `VALIDATION` naming `to_extension`): the voice bridge is asked
 /// to transfer the line, and the agent's part ends at once (`transferred`) and is settled
-/// (`CallMade`, spend, `calls.ended`). Writes `calls.transferred` (the call and the extension).
-/// Refused like [`say`] while the call is not live, or not an agent's. Needs `calls.work`.
+/// (`CallMade`, spend, `calls.ended`). A rep's call is handed over by the PBX instead, and stays
+/// followed under its own id until the PBX reports its end. Writes `calls.transferred` (the call
+/// and the extension). `CONFLICT` while the call is not live (`not_live`) and when the PBX refuses
+/// (`line_refused`). Needs `calls.work`; somebody else's rep call, `calls.manage`.
 pub async fn transfer(
     deps: &Deps,
     ctx: &Ctx,
@@ -186,6 +197,7 @@ pub async fn transfer(
         .await?
         .ok_or_else(|| AppError::not_found("no such call"))?;
     let to = match input.to_extension {
+        _ if input.to_me => super::queue::extension_or_own(r.as_mut(), ctx, None).await?,
         Some(ext) => ext,
         // A rep the agent brought onto the call (`calls.consult`) keeps it.
         None if session.incall.consult.is_some() => session
@@ -201,6 +213,9 @@ pub async fn transfer(
             )
         })?,
     };
+    if let CallMode::Human { .. } = session.mode {
+        return hand_over(deps, ctx, r, session, &to).await;
+    }
     let state = session.state;
     let step = jt_calls::transfer(&mut session, &to, ctx.now).map_err(|e| refused(e, state))?;
     let mut pending = Pending::default();
@@ -219,6 +234,65 @@ pub async fn transfer(
     let turns = r.calls().turns(id, None, MAX_CALL_PAGE).await?;
     r.commit().await?;
     deps.bridge_signals.notify(signal_key(ctx.workspace_id));
+    Ok(CallOut {
+        call: view(&session, reveals(ctx)),
+        turns,
+    })
+}
+
+/// A rep's live call handed over to `to` by the PBX (see [`transfer`]). The PBX is asked outside
+/// any transaction, as for placing a call.
+async fn hand_over(
+    deps: &Deps,
+    ctx: &Ctx,
+    mut r: Box<dyn TenantRepos>,
+    session: CallSession,
+    to: &str,
+) -> Result<CallOut, AppError> {
+    let conflict = |reason: &str, message: &str| AppError {
+        code: ErrorCode::Conflict,
+        message: message.to_owned(),
+        details: json!({ "reason": reason, "state": session.state }),
+    };
+    let holder = worker_of(
+        session.direction,
+        session.agent_connection_id,
+        &session.placed_by,
+    );
+    if holder != super::queue::worker_key(&ctx.actor).map(|(key, _)| key) {
+        ctx.require(Permission::CallsManage)?;
+    }
+    // The PBX's own id is learned from its first event of the call.
+    let (CallState::Live, Some(line_id)) = (session.state, session.pbx_unique_id.clone()) else {
+        return Err(conflict("not_live", "the call is not live"));
+    };
+    let sealed = r
+        .capabilities()
+        .read_sealed(session.capability_id)
+        .await?
+        .ok_or_else(|| AppError::conflict("the PBX has no credentials"))?;
+    drop(r);
+    let telephony = deps
+        .connectors
+        .telephony(Provider::Netgsm)
+        .ok_or_else(|| AppError::conflict("no telephony adapter is configured"))?;
+    let credential = open_credential(deps, ctx.workspace_id, &sealed)?;
+    let answer = telephony.transfer(&credential, &line_id, to).await;
+    drop(credential);
+    if answer.is_err() {
+        return Err(conflict("line_refused", "the PBX refused the transfer"));
+    }
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    ledger(
+        r.as_mut(),
+        ctx,
+        "calls.transferred",
+        session.id,
+        json!({ "call_id": session.id, "to_extension": to }),
+    )
+    .await?;
+    let turns = r.calls().turns(session.id, None, MAX_CALL_PAGE).await?;
+    r.commit().await?;
     Ok(CallOut {
         call: view(&session, reveals(ctx)),
         turns,
