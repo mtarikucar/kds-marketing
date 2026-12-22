@@ -2411,6 +2411,14 @@ pub trait ConversionReporter: Send + Sync {
         public: &Value,
         sale: &SaleReport,
     ) -> Result<(), ConnectorError>;
+    /// Whether the page credential `cred` stands for the messaging account in `public`: the
+    /// platform itself says that the Instagram account is linked to that page. Only then may a
+    /// sale of the account be reported with it.
+    async fn page_speaks_for(
+        &self,
+        cred: &Credential,
+        public: &Value,
+    ) -> Result<bool, ConnectorError>;
 }
 
 /// Reads what a provider tells only when asked (polled, never pushed): the delivery reports of

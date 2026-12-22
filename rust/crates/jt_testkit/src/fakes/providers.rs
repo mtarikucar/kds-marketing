@@ -671,6 +671,7 @@ pub struct ScriptedConnector {
     insights: Script<Result<Vec<AdInsights>, ConnectorError>>,
     leadgen: Script<Result<LeadGenRecord, ConnectorError>>,
     report_sale: Script<Result<(), ConnectorError>>,
+    page_speaks_for: Script<Result<bool, ConnectorError>>,
     click_to_call: Script<Result<SendReceipt, ConnectorError>>,
     hangup: Script<Result<(), ConnectorError>>,
     transfer: Script<Result<(), ConnectorError>>,
@@ -824,6 +825,7 @@ impl ScriptedConnector {
             insights: Script::default(),
             leadgen: Script::default(),
             report_sale: Script::default(),
+            page_speaks_for: Script::default(),
             click_to_call: Script::default(),
             hangup: Script::default(),
             transfer: Script::default(),
@@ -1125,6 +1127,11 @@ impl ScriptedConnector {
     /// Queues the answer to the next sale reported back ([`ConversionReporter::report_sale`]).
     pub fn push_report_sale(&self, result: Result<(), ConnectorError>) {
         self.report_sale.push(result);
+    }
+
+    /// Queues the answer to the next [`ConversionReporter::page_speaks_for`].
+    pub fn push_page_speaks_for(&self, result: Result<bool, ConnectorError>) {
+        self.page_speaks_for.push(result);
     }
 
     pub fn push_sender_name(&self, result: Result<Option<String>, ConnectorError>) {
@@ -1904,6 +1911,14 @@ impl ConversionReporter for ScriptedConnector {
             sale: sale.clone(),
         });
         self.next(&self.report_sale, "report_sale result")
+    }
+
+    async fn page_speaks_for(
+        &self,
+        _cred: &Credential,
+        _public: &Value,
+    ) -> Result<bool, ConnectorError> {
+        self.next(&self.page_speaks_for, "page_speaks_for result")
     }
 }
 
