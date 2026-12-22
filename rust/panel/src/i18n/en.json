@@ -534,7 +534,7 @@
     "budget": "No ad budget has been set in Budget; campaigns are waiting.",
     "budgetZero": "The general ad budget in Budget is 0; campaigns cannot spend. You can open it up to the limit in the rules.",
     "adScope": "The connected ad account may not create ads (it lacks ads_management); campaigns cannot be built. Reconnect the account and allow that permission on the consent screen.",
-    "knowledge": "The knowledge base is empty: the agents cannot prepare posts."
+    "knowledge": "The knowledge base is empty: agents write in general terms, without knowing your business or your voice."
   },
   "modulePages": {
     "social": "Social media",
@@ -3282,8 +3282,6 @@
       "waiting": "Waiting",
       "workers": "Callers",
       "addPeopleTo": "Add people to {{queue}}",
-      "searchPeople": "Search people",
-      "people": "People",
       "dueAt": "When to call",
       "note": "Note",
       "addCount": "Add {{count}}",
@@ -3889,6 +3887,7 @@
     "outreach": {
       "title": "Campaigns",
       "description": "Plain-text email campaigns and their steps, sent from your own mailbox.",
+      "repliesLink": "Replies",
       "templatesLink": "Templates",
       "newCampaign": "New campaign",
       "statusFilter": "Status",
@@ -4306,8 +4305,8 @@
       "removeStep": "Remove the step",
       "addStep": "Add a step",
       "audience": "Audience",
-      "fromPool": "Qualified prospects of the pool (promoted into the inbox before sending)",
-      "fromInbox": "People in the inbox",
+      "fromPool": "Qualified prospects of the pool",
+      "fromInbox": "People you are in touch with",
       "segments": "Segments (comma separated)",
       "cities": "Cities (comma separated)",
       "sectors": "Sectors (comma separated)",
@@ -5681,8 +5680,7 @@
       "back": "Never mind"
     },
     "empty": {
-      "knowledge": "No posts yet. Fill in the knowledge base first so the agents get to know you.",
-      "plain": "No posts yet. Write below what you want to post; the agent prepares the rest.",
+      "plain": "No posts yet.",
       "you": "Nothing is waiting for you.",
       "showAll": "Show all",
       "stage": "No post at this stage."
@@ -5745,6 +5743,20 @@
       "cancelled": "The upload was stopped.",
       "too_slow": "The connection is too slow for this file; try again on a faster one.",
       "busy": "Too many uploads are going right now; try again in a moment."
+    },
+    "plan": {
+      "open": "Plan a post",
+      "files": "Files",
+      "upload": "Upload",
+      "format": "Format",
+      "text": "Post text",
+      "now": "Now",
+      "later": "Pick a date",
+      "submitNow": "Post",
+      "submitLater": "Schedule",
+      "sentNow": "Going out shortly",
+      "sentLater": "Added to the calendar",
+      "noAccount": "No account to post on is connected yet."
     }
   },
   "postsStudio": {
@@ -6476,7 +6488,30 @@
       "overpaid": "More than the amount can't be paid",
       "closed": "The order is closed",
       "stage_in_use": "Open orders stand at these stages",
-      "already_answered": "This approval was answered"
+      "already_answered": "This approval was answered",
+      "out_of_range": "The amount is outside the knowledge base's price range"
+    },
+    "new": {
+      "open": "New order",
+      "name": "Customer",
+      "phone": "Phone",
+      "email": "Email",
+      "product": "Product",
+      "amount": "Amount (₺)",
+      "paid": "Deposit taken (₺)",
+      "save": "Open order"
+    }
+  },
+  "peoplePicker": {
+    "search": "Search people",
+    "list": "People",
+    "new": {
+      "title": "New person",
+      "name": "Name",
+      "phone": "Phone",
+      "email": "Email",
+      "consent": "Agreed to commercial messages",
+      "save": "Add"
     }
   }
 }

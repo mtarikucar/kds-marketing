@@ -125,6 +125,12 @@ export function getFlowRecords(moduleId: string, view: RecordsView, limit = 50):
 export function emitFlowRecord(input: EmitInput): Promise<EmitOut> {
   return request('POST', '/api/flow/records', { body: input });
 }
+/** Puts a record into a module's inbox by hand, with no module behind it (`flow.give`). */
+export function giveFlowRecord(input: EmitInput): Promise<EmitOut> {
+  return request('POST', '/api/flow/inbox', { body: input });
+}
+/** The producer of a record given by hand is `given-<module>` (`flow::given_to`). */
+export const isGiven = (producer: string) => producer.startsWith('given-');
 export function ackFlowRecords(moduleId: string, recordIds: string[], outcome: 'used' | 'skipped', note = ''): Promise<{ marked: number; already: number }> {
   return request('POST', '/api/flow/receipts', { body: { module_id: moduleId, record_ids: recordIds, outcome, note } });
 }

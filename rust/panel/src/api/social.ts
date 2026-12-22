@@ -70,3 +70,6 @@ export const versionSchedule = (body: { project_id: string; version_id: string; 
   request<unknown>('POST', `${root}/versions/schedule`, { body });
 export const accountPause = (id: string, paused: boolean, expected_revision: number) =>
   request<SocialPostingSettings>('POST', `${root}/accounts/${encodeURIComponent(id)}/pause`, { body: { paused, expected_revision } });
+/** Plans a post from files and a text at hand (`social.post_plan`); replayed by `request_key`. */
+export const postPlan = (body: { capability_id: string; publish_at: string; format: string; material_ids: string[]; text: string; link?: string; request_key: string }) =>
+  request<{ slot: { id: string; state: string } }>('POST', `${root}/posts`, { body });

@@ -6,6 +6,7 @@ import { Lightbulb, PenLine } from 'lucide-react';
 import { getFlowRecords } from '@/api/flow';
 import { stageOf, type PostRow } from '@/api/postsPage';
 import type { StageKey } from '@/api/content';
+import { useInstalled } from '@/lib/modules';
 import { cn, Skeleton } from '@/components/ui';
 import { groupCover, groupRows, type PostGroup } from './groups';
 import { Thumb } from './PostsTable';
@@ -30,12 +31,13 @@ const COPY = {
       adapt: 'Her platforma göre uyarlanıyor',
       ready: 'Bitti, onayla Takvim\'e geçer',
     },
+    readyAlone: { title: 'Hazır', hint: 'Bitti, onayını bekliyor' },
     empty: 'Burada içerik yok.',
     waits: 'Seni bekliyor',
     open: 'Üretimi aç',
     versions: '{{n}} platform',
     incoming: 'Fikir ve kampanyadan gelenler',
-    incomingHint: 'Son fikirler. Planlanan her fikir Fikir sütununa düşer ve ajan üretmeye başlar; kendi fikrini aşağıdaki kutuya yaz.',
+    incomingHint: 'Son fikirler. Planlanan her fikir Fikir sütununa düşer ve ajan üretmeye başlar.',
     noIncoming: 'Henüz fikir yok.',
     allIdeas: 'Tüm fikirler',
   },
@@ -48,12 +50,13 @@ const COPY = {
       adapt: 'Adapted to each platform',
       ready: 'Done; approved, it moves to the calendar',
     },
+    readyAlone: { title: 'Ready', hint: 'Done, waiting for your approval' },
     empty: 'Nothing here.',
     waits: 'Waiting for you',
     open: 'Open production',
     versions: '{{n}} platforms',
     incoming: 'From Ideas and campaigns',
-    incomingHint: 'Latest ideas. Each planned idea lands in the Idea column and the agent starts making it; write your own in the box below.',
+    incomingHint: 'Latest ideas. Each planned idea lands in the Idea column and the agent starts making it.',
     noIncoming: 'No idea yet.',
     allIdeas: 'All ideas',
   },
@@ -131,7 +134,9 @@ function Card({ group, onOpen, selected }: { group: PostGroup; onOpen: (row: Pos
  * Stüdyo's own screen: the contents in the making as a board, one column per step, each card
  * opening that content's production; no channels or dates, which are the calendar's.
  */
-export function ProductionBoard({ rows, loading, onOpen, selectedKey, more }: {
+export function ProductionBoard({ ideas, rows, loading, onOpen, selectedKey, more }: {
+  /** The ideas module is installed: what it sent stands above the board. */
+  ideas: boolean;
   rows: PostRow[];
   loading: boolean;
   onOpen: (row: PostRow) => void;
@@ -139,6 +144,8 @@ export function ProductionBoard({ rows, loading, onOpen, selectedKey, more }: {
   more?: React.ReactNode;
 }) {
   const copy = useBoardCopy();
+  // Without a calendar the last column is where a content ends.
+  const calendar = useInstalled('social') !== false;
   const groups = useMemo(() => groupRows(rows).filter((g) => MAKING.includes(groupStage(g))), [rows]);
   const byColumn = useMemo(() => {
     const map = new Map<string, PostGroup[]>(BOARD_COLUMNS.map((c) => [c.key, []]));
@@ -151,17 +158,19 @@ export function ProductionBoard({ rows, loading, onOpen, selectedKey, more }: {
   }, [groups]);
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <IncomingIdeas />
+      {ideas && <IncomingIdeas />}
       <div data-tour="posts-list" className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2" role="list" aria-label="Üretim panosu">
         {BOARD_COLUMNS.map((column) => {
           const items = byColumn.get(column.key) ?? [];
+          const key = column.key as keyof Copy['columns'];
+          const words = key === 'ready' && !calendar ? copy.readyAlone : { title: copy.columns[key], hint: copy.hints[key] };
           return (
             <section key={column.key} role="listitem" aria-labelledby={`col-${column.key}`} className="flex w-[17rem] shrink-0 snap-start flex-col rounded-2xl border border-border bg-surface-muted/60 p-3 lg:w-auto lg:min-w-[13rem] lg:flex-1">
               <h2 id={`col-${column.key}`} className="flex items-center justify-between text-sm font-semibold">
-                {copy.columns[column.key as keyof Copy['columns']]}
+                {words.title}
                 <span className="rounded-full bg-background px-2 text-xs text-muted-foreground">{loading ? '…' : items.length}</span>
               </h2>
-              <p className="mb-3 text-xs text-muted-foreground">{copy.hints[column.key as keyof Copy['hints']]}</p>
+              <p className="mb-3 text-xs text-muted-foreground">{words.hint}</p>
               {loading ? <Skeleton className="h-20 w-full" /> : items.length === 0 ? (
                 <p className="text-xs text-muted-foreground">{copy.empty}</p>
               ) : (

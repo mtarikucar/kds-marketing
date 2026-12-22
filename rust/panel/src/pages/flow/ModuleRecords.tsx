@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ExternalLink, Send, SkipForward, Workflow } from 'lucide-react';
+import { Check, ExternalLink, SkipForward, Workflow } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { ackFlowRecords, emitFlowRecord, getFlowRecords, setFlowRunner, type FlowRecord, type RecordsView } from '@/api/flow';
+import { ackFlowRecords, getFlowRecords, isGiven, setFlowRunner, type FlowRecord, type RecordsView } from '@/api/flow';
 import { listCapabilities } from '@/api/capabilities';
 import { installModule, type WorkspaceModule } from '@/api/modules';
 import { useSession } from '@/auth/useSession';
@@ -14,6 +14,7 @@ import { modulesKey, useModules } from '@/lib/modules';
 import { can, currentMembership } from '@/lib/roles';
 import { FormField } from '@/pages/modules/FormField';
 import { KindPicker } from './KindPicker';
+import { RecordForm } from './RecordForm';
 import { useFlowCopy } from './copy';
 
 const recordsKey = (workspaceId: string | null | undefined, moduleId: string, view: RecordsView) => ['flow-records', workspaceId, moduleId, view] as const;
@@ -60,40 +61,6 @@ function RecordRow({ record, view, moduleId, canWork, nameOf }: { record: FlowRe
   </li>;
 }
 
-function EmitForm({ module, onSent }: { module: WorkspaceModule; onSent: () => void }) {
-  const copy = useFlowCopy();
-  const words = useKindWords();
-  const workspaceId = useSession().data?.current_workspace;
-  const client = useQueryClient();
-  const kinds = module.blueprint.produces ?? [];
-  const [kind, setKind] = useState(kinds[0] ?? '');
-  const [title, setTitle] = useState('');
-  const [summary, setSummary] = useState('');
-  const [link, setLink] = useState('');
-  const emit = useMutation({
-    mutationFn: () => emitFlowRecord({ module_id: module.blueprint.id, kind, title: title.trim(), summary: summary.trim(), link: link.trim() || null, request_key: crypto.randomUUID() }),
-    onSuccess: async result => {
-      toast.success(copy('sent', result.consumers.length));
-      setTitle(''); setSummary(''); setLink('');
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ['flow-records', workspaceId] }),
-        client.invalidateQueries({ queryKey: flowKey(workspaceId) }),
-      ]);
-      onSent();
-    },
-  });
-  const submit = (event: FormEvent) => { event.preventDefault(); if (kind && title.trim()) emit.mutate(); };
-  return <form onSubmit={submit} className="flex min-w-0 flex-col gap-4 rounded-lg border border-border p-4">
-    <div><h3 className="text-sm font-medium">{copy('emit')}</h3><p className="text-xs text-muted-foreground">{copy('emitBody')}</p></div>
-    <FormField label={copy('kind')} htmlFor="flow-emit-kind"><select id="flow-emit-kind" className={selectClass} value={kind} onChange={event => setKind(event.target.value)}>{kinds.map(k => <option key={k} value={k}>{words.name(k)}</option>)}</select></FormField>
-    <FormField label={copy('recordTitle')} htmlFor="flow-emit-title"><Input id="flow-emit-title" value={title} onChange={event => setTitle(event.target.value)} required maxLength={200} autoComplete="off" /></FormField>
-    <FormField label={copy('summary')} htmlFor="flow-emit-summary"><Textarea id="flow-emit-summary" value={summary} onChange={event => setSummary(event.target.value)} maxLength={4000} rows={3} /></FormField>
-    <FormField label={copy('link')} htmlFor="flow-emit-link" hint={copy('linkHint')}><Input id="flow-emit-link" value={link} onChange={event => setLink(event.target.value)} maxLength={2000} autoComplete="off" placeholder="/content" /></FormField>
-    <ErrorCallout error={emit.error} />
-    <Button type="submit" size="sm" className="self-start" loading={emit.isPending} disabled={!title.trim()}><Send className="h-4 w-4" aria-hidden="true" />{copy('send')}</Button>
-  </form>;
-}
-
 /** A module's records: what waits for it, what it handled, what it produced; its own module may send one. */
 export function ModuleRecords({ module }: { module: WorkspaceModule }) {
   const copy = useFlowCopy();
@@ -105,7 +72,7 @@ export function ModuleRecords({ module }: { module: WorkspaceModule }) {
   const views: RecordsView[] = [...(consumes.length ? ['inbox', 'received'] as const : []), ...(produces.length ? ['produced'] as const : [])];
   const [view, setView] = useState<RecordsView>(views[0] ?? 'inbox');
   const registry = useModules();
-  const nameOf = (id: string) => registry.data?.catalog.find(b => b.id === id)?.name ?? id;
+  const nameOf = (id: string) => isGiven(id) ? copy('byHand') : registry.data?.catalog.find(b => b.id === id)?.name ?? id;
   const id = module.blueprint.id;
   const records = useQuery({ queryKey: recordsKey(workspaceId, id, view), queryFn: () => getFlowRecords(id, view), enabled: !!workspaceId && views.length > 0, refetchInterval: 30_000 });
   const empty = view === 'inbox' ? copy('emptyInbox') : view === 'received' ? copy('emptyReceived') : copy('emptyProduced');
@@ -122,9 +89,10 @@ export function ModuleRecords({ module }: { module: WorkspaceModule }) {
       </>}
     </section>
     <aside className="flex min-w-0 flex-col gap-4">
-      {!produces.length ? <Callout tone="info">{copy('noProduces')}</Callout>
-        : canWork ? <EmitForm module={module} onSent={() => setView('produced')} />
-        : <Callout tone="info">{copy('noPermission')}</Callout>}
+      {!canWork ? <Callout tone="info">{copy('noPermission')}</Callout> : <>
+        {consumes.length > 0 && <RecordForm mode="give" module={module} onSent={() => setView('inbox')} />}
+        {produces.length > 0 && <RecordForm mode="emit" module={module} onSent={() => setView('produced')} />}
+      </>}
       {consumes.length > 0 && <ModuleRunner module={module} />}
     </aside>
   </div>;

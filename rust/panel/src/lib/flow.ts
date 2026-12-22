@@ -53,6 +53,26 @@ export function useKindWords() {
   };
 }
 
+/** The fields of Jeeta's own formats in a person's words: [tr, en]. */
+const FIELDS: Record<string, [string, string]> = {
+  frame: ['Sürüm', 'Version'], topics: ['Konu sayısı', 'Topics'], topic: ['Konu', 'Topic'], channel: ['Kanal', 'Channel'], source_url: ['Kaynak adresi', 'Source address'],
+  strength: ['Güç (0-1)', 'Strength (0-1)'], observed_at: ['Görüldüğü gün', 'Seen on'], scheduled_at: ['Planlanan gün', 'Planned day'], lane: ['Organik / reklam', 'Organic / paid'],
+  angle: ['Ne anlatıyor', 'What it says'], audience: ['Kime', 'For whom'], metric: ['Ölçüt', 'Metric'], status: ['Durum', 'Status'], format: ['Biçim', 'Format'],
+  olay_id: ['Olay', 'Event'], starts_on: ['İlk gün', 'First day'], ends_on: ['Son gün', 'Last day'], place: ['Yer', 'Place'], material_id: ['Dosya', 'File'], mime: ['Dosya türü', 'File type'],
+  tags: ['Etiketler', 'Tags'], project_id: ['İçerik', 'Content'], versions: ['Sürüm sayısı', 'Versions'], external_id: ['Platformdaki kimliği', 'Id on the platform'], url: ['Adres', 'Address'],
+  metrics: ['Sayılar', 'Numbers'], scope: ['Kapsam', 'Scope'], window: ['Dönem', 'Period'], measured_at: ['Ölçüldüğü gün', 'Measured on'], counts: ['Neyi sayıyor', 'What counts'],
+  type: ['Tür', 'Type'], outcome: ['Sonuç', 'Outcome'], duration_s: ['Süre (sn)', 'Length (s)'], text: ['Metin', 'Text'], name: ['Ad', 'Name'], sector: ['Sektör', 'Sector'], city: ['Şehir', 'City'],
+  score: ['Puan (0-100)', 'Score (0-100)'], contact: ['İletişim', 'Contact'], reason: ['Neden', 'Why'], person_id: ['Kişi', 'Person'], amount_minor: ['Tutar (kuruş)', 'Amount (smallest unit)'],
+  currency: ['Para birimi', 'Currency'], product: ['Ürün', 'Product'], first_touch: ['İlk temas', 'First touch'], order_id: ['Sipariş', 'Order'], stage: ['Aşama', 'Stage'], event: ['Ne oldu', 'What happened'],
+  paid_minor: ['Ödenen (kuruş)', 'Paid (smallest unit)'], closed: ['Kapandı', 'Closed'], cancelled: ['İptal', 'Cancelled'], key: ['Anahtar', 'Key'], version: ['Sürüm', 'Version'], number: ['Numara', 'Number'],
+  quantity: ['Adet', 'Quantity'], material: ['Malzeme', 'Material'], content_type: ['İçerik türü', 'Content type'], day: ['Gün', 'Day'], points: ['Maddeler', 'Points'],
+};
+/** A format field's label; one a workspace named reads as itself. */
+export function fieldLabel(name: string, tr: boolean): string {
+  const known = Object.prototype.hasOwnProperty.call(FIELDS, name) ? FIELDS[name] : undefined;
+  return known ? known[tr ? 0 : 1] : name.replace(/_/g, ' ');
+}
+
 /** A format as one line: its fields, a required one marked with *. */
 export function formatLine(fields: { name: string; required?: boolean }[] | undefined): string {
   return (fields ?? []).map(f => `${f.name}${f.required ? '*' : ''}`).join(', ');

@@ -92,6 +92,9 @@ export const reply = (
 /** People by name/company; an empty query pages through everyone (`limit`/`offset`, oldest first). */
 export const searchPeople = (q: string, limit?: number, offset?: number) =>
   request<InboxPerson[]>('GET', `${root}/people`, { query: { q, limit, offset } });
+/** A person written by hand; one known by the same phone or email answers instead (`created: false`). */
+export const createPerson = (body: { display_name: string; identities: { channel: string; value: string }[]; source: 'import' }) =>
+  request<{ person: InboxPerson; created: boolean }>('POST', `${root}/people`, { body });
 export const getPerson = (id: string) => request<InboxPersonOut>('GET', `${root}/people/${seg(id)}`);
 export const getJourney = (id: string) => request<InboxJourneyOut>('GET', journey(id));
 export const reportEvent = (id: string, input: ReportInput) =>

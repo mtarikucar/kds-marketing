@@ -509,8 +509,6 @@ fn a_use_case_stays_while_any_module_that_does_it_is_installed() {
         ("studio.posts_propose", "social"),
         ("studio.project_create", "content"),
         ("studio.material_add", "materials"),
-        ("studio.file_stream", "materials"),
-        ("studio.file_stream_abort", "materials"),
         ("studio.piece_submit", "materials"),
     ] {
         let err = refused(id, module);
@@ -530,6 +528,8 @@ fn a_use_case_stays_while_any_module_that_does_it_is_installed() {
             "studio.learned",
             "studio.brake",
             "studio.approve",
+            "studio.file_stream",
+            "studio.file_stream_abort",
         ] {
             assert!(gate(id, removed).is_ok(), "{id} while {removed} is removed");
         }
@@ -799,4 +799,15 @@ fn every_module_alone_passes_the_gate_for_its_own_tools() {
             assert!(out.is_ok(), "{tool} with {id} alone: {out:?}");
         }
     }
+}
+
+/// A person's file upload is the panel's half of the shared upload tool: whichever one module is
+/// installed, the panel can send a file.
+#[test]
+fn a_file_is_uploaded_whichever_module_is_installed() {
+    for id in jt_app::gate::SHARED_PANEL {
+        assert!(jt_app::catalog::find(id).is_some(), "{id} is a catalog row");
+        assert!(jt_app::gate::gating_modules(id).is_empty(), "{id}");
+    }
+    assert!(jt_app::gate::gating_modules("studio.file_upload").is_empty());
 }

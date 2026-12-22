@@ -75,6 +75,11 @@ export const setStages = (input: { stages?: StageRow[]; template?: string }): Pr
   request('PUT', '/api/sales/stages', { body: input });
 export const listOrders = (all: boolean): Promise<OrdersOut> =>
   request('GET', '/api/sales/orders', { query: { all: all || undefined } });
+/** Who buys, by hand: matched to a known person by phone or email, else kept as a new one. */
+export interface CustomerInput { name: string; phone?: string; email?: string }
+export const openOrder = (body: {
+  customer: CustomerInput; product: string; amount_minor: number; currency: string; paid_minor?: number; request_key: string;
+}): Promise<OrderOut> => request('POST', '/api/sales/orders', { body });
 export const moveOrder = (id: string, to: string): Promise<OrderOut> =>
   request('POST', `/api/sales/orders/${seg(id)}/move`, { body: { to } });
 export const payOrder = (id: string, amount_minor: number, note = ''): Promise<OrderOut> =>

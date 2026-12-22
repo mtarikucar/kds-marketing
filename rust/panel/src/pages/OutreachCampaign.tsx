@@ -44,6 +44,7 @@ import { useDraftKey, useInFlight } from '@/lib/leads';
 import { can } from '@/lib/roles';
 import { selectClass } from './InboxShared';
 import { HoursFields, ListInput, useLeadsKey, useLeadsNames, useLeadsRefresh } from './LeadsShared';
+import { PeoplePicker } from './people/PeoplePicker';
 import { CampaignStatusBadge, LockNotice, launchBlockers, skipText, stopText, useOutreachSettings } from './OutreachShared';
 
 /** The open journey stages a people filter offers. */
@@ -201,6 +202,7 @@ function AudienceEditor({ audience, onChange }: { audience: Audience; onChange: 
   return (
     <fieldset className="flex min-w-0 flex-col gap-3 border-t border-border pt-4">
       <legend className="px-1 text-sm font-semibold">{t('leads.campaign.audience')}</legend>
+      <PeoplePicker ids={audience.explicit ?? []} onChange={(explicit) => onChange({ ...audience, explicit })} asksConsent />
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"

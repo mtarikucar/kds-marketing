@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { ChunkBoundary } from '@/components/ChunkBoundary';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { AtSign, ChevronLeft, Image as ImageIcon, PauseCircle, Settings } from 'lucide-react';
 import { stageOf, type PostRow, type PostsFilter } from '@/api/postsPage';
 import type { StageKey } from '@/api/content';
@@ -10,7 +10,7 @@ import { brake as brakeWrite } from '@/api/studio';
 import { useSession } from '@/auth/useSession';
 import { Button, Callout, cn, IconButton, PageHeader, Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
-import { useModules } from '@/lib/modules';
+import { useInstalled, useModules } from '@/lib/modules';
 import { can, canAny } from '@/lib/roles';
 import { TiktokDialog } from './social/TiktokDialog';
 import { AccountsSheet } from './posts/AccountsSheet';
@@ -22,6 +22,8 @@ import { closedPlace, isLegacyQuery, legacyTarget, selectedRowId, usePostsPlace,
 import { Chips, PostsTable, TableSkeleton } from './posts/PostsTable';
 import { useInvalidatePosts, useMedia, usePostDetail, usePosts, useRowDetails } from './posts/queries';
 import { SettingsSheet } from './posts/SettingsSheet';
+import { Composer } from './posts/Composer';
+import { PlanPost } from './posts/PlanPost';
 import { ProductionBoard } from './posts/ProductionBoard';
 import { PublishCalendar } from './posts/PublishCalendar';
 import { TourHere, pageShown } from '@/tour/TourProvider';
@@ -70,6 +72,7 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
   const filter = place.f;
   const posts = usePosts(filter, allowed);
   const refresh = useInvalidatePosts();
+  const ideas = useInstalled('ideas');
   // Rows cancelled from the panel a moment ago: the panel says they are gone (§2.10).
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
   const pages = posts.data?.pages ?? [];
@@ -162,6 +165,7 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
       <IconButton variant="outline" aria-label={t('postsPage.header.settings')} title={t('postsPage.header.settings')} onClick={() => go({ ...closedPlace(place), settings: true })}>
         <Settings className="h-4 w-4" />
       </IconButton>
+      {scope !== 'content' && <PlanPost />}
     </div>
   );
 
@@ -177,15 +181,11 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
         </div>
       );
     } else if (filter) empty = <p className="px-4 py-5 text-sm text-muted-foreground">{t('postsPage.empty.stage')}</p>;
-    else if (first.knowledge_empty) {
-      empty = (
-        <div className="space-y-2 px-4 py-5 text-sm">
-          <p>{t('postsPage.empty.knowledge')}</p>
-          <Button size="sm" asChild><Link to="/knowledge">{t('postsPage.actions.toKnowledge')}</Link></Button>
-        </div>
-      );
-    } else empty = <p className="px-4 py-5 text-sm text-muted-foreground">{t('postsPage.empty.plain')}</p>;
+    // The studio's columns each say so themselves.
+    else if (scope !== 'content') empty = <p className="px-4 py-5 text-sm text-muted-foreground">{t('postsPage.empty.plain')}</p>;
   }
+  // A new idea is the ideas module's to take; where it is not installed, the studio takes it itself.
+  const composer = scope === 'content' && ideas === false && first?.composer?.allowed ? first.composer : null;
   const more = posts.hasNextPage ? (
     <Button variant="outline" className="w-full" loading={posts.isFetchingNextPage} onClick={() => void posts.fetchNextPage()}>
       {t('postsPage.table.more')}
@@ -297,10 +297,21 @@ export function PostsPage({ scope, title: scopeTitle, subtitle: scopeSubtitle }:
         ) : (
           <div className="flex min-w-0 flex-wrap items-start gap-5">
             <div className="min-w-0 flex-[999_1_32rem]">
+              {composer && (
+                <div className="mb-4">
+                  <Composer
+                    state={composer}
+                    canResume={!!brake?.can_resume}
+                    onResume={() => resume.mutate()}
+                    onAccounts={openAccounts}
+                    onCreated={() => void refresh()}
+                  />
+                </div>
+              )}
               {empty && <div className="mb-4 rounded-2xl border border-border bg-surface">{empty}</div>}
               {scope === 'social'
                 ? <PublishCalendar rows={rows} loading={loading} onSelect={select} selectedId={selected?.id} more={more} />
-                : <ProductionBoard rows={rows} loading={loading} onOpen={openProduction} selectedKey={selected ? groupKey(selected) : undefined} more={more} />}
+                : <ProductionBoard ideas={!!ideas} rows={rows} loading={loading} onOpen={openProduction} selectedKey={selected ? groupKey(selected) : undefined} more={more} />}
             </div>
             {desk && (
               <aside aria-label={t('postsPage.panel.label')} className={cn('min-w-0 max-w-[400px] flex-[1_1_340px] rounded-2xl border border-border bg-surface p-5', !panel && !loading && 'hidden', !named && 'hidden')}>

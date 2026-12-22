@@ -79,6 +79,9 @@ export function OutreachPage() {
         description={t('leads.outreach.description')}
         actions={
           <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline">
+              <Link to="/inbox">{t('leads.outreach.repliesLink')}</Link>
+            </Button>
             <Button data-tour="outreach-templates" asChild variant="outline">
               <Link to="/outreach/templates">{t('leads.outreach.templatesLink')}</Link>
             </Button>

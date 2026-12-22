@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, CornerUpLeft, PanelRight, Search } from 'lucide-react';
+import { ChevronDown, CornerUpLeft, PanelRight, Search, UserPlus } from 'lucide-react';
 import type { InboxPlatform } from '@/api/types';
 import * as api from '@/api/inbox';
 import type { InboxConversationRow, InboxPageOut } from '@/api/types';
@@ -12,13 +12,14 @@ import { personName } from '@/lib/people';
 import { can } from '@/lib/roles';
 import { moduleVisibleTo, useModules } from '@/lib/modules';
 import { QueryState } from '@/components/QueryState';
-import { Badge, Button, Callout, cn, Disclosure, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Input } from '@/components/ui';
+import { Badge, Button, Callout, cn, Dialog, DialogContent, DialogTitle, Disclosure, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Input } from '@/components/ui';
 import { InboxCompliance } from './InboxCompliance';
 import { InboxErasure } from './InboxErasure';
 import { InboxConversation } from './InboxConversation';
 import { InboxJourneyPanel } from './InboxJourneyPanel';
 import { Deadline, InboxDrawer, conversationClass, useInboxKey } from './InboxShared';
 import { PersonMessage } from './inbox/PersonMessage';
+import { NewPerson } from './people/PeoplePicker';
 import { previewLine } from './inbox/MessageFiles';
 import { ALL_PLATFORMS, isCommentPlatform, MESSAGES, platformIcon, platformName, platformOf } from './inbox/platforms';
 import { TourHere, pageShown } from '@/tour/TourProvider';
@@ -259,6 +260,8 @@ export function InboxPage() {
   const [search, setSearch] = useState('');
   const [queueExpanded, setQueueExpanded] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const navigate = useNavigate();
   // The inbox fills the window under the app's header, whose height changes on a phone (it wraps),
   // so only the messages scroll and the composer stays at the bottom like a chat app.
   const frame = useRef<HTMLDivElement>(null);
@@ -421,9 +424,17 @@ export function InboxPage() {
           <Input className="h-9 bg-surface pl-9" type="search" placeholder={t('inbox.search')} value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
         <div className="ms-auto flex items-center gap-1">
+          <Button size="sm" variant="outline" onClick={() => setAdding(true)}><UserPlus aria-hidden="true" className="h-4 w-4" />{t('peoplePicker.new.title')}</Button>
           {manage && <Button asChild size="sm" variant="ghost"><Link to="/inbox/merges">{t('inbox.merges.title')}</Link></Button>}
         </div>
       </header>
+      {/* Someone who has not written yet: added by hand, then open like any other person. */}
+      <Dialog open={adding} onOpenChange={setAdding}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>{t('peoplePicker.new.title')}</DialogTitle>
+          <NewPerson bare asksConsent onAdded={(person) => { setAdding(false); navigate(personLink(person.id)); }} />
+        </DialogContent>
+      </Dialog>
       <div
         data-testid="inbox-columns"
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface lg:grid lg:grid-cols-[20rem_minmax(0,1fr)] lg:grid-rows-1 xl:grid-cols-[22rem_minmax(0,1fr)]"

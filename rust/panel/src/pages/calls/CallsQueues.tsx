@@ -27,7 +27,6 @@ import {
   type WorkerState,
 } from '@/api/calls';
 import { listCapabilities } from '@/api/capabilities';
-import { searchPeople } from '@/api/inbox';
 import { QueryState } from '@/components/QueryState';
 import {
   Badge,
@@ -51,6 +50,7 @@ import { formatDateTime } from '@/lib/format';
 import { callFailure } from './callFailure';
 import { repLine } from './repLine';
 import { selectClass } from '../InboxShared';
+import { PeoplePicker } from '../people/PeoplePicker';
 import { POLICY_KEY, keyFrom } from './CallsDesk';
 import { WeekHours, hoursOf, weekOf, type Week } from './CallsInbound';
 
@@ -182,12 +182,9 @@ function QueueDialog({ desk, queue, onClose }: { desk: Desk; queue: CallQueue | 
 function AddPeopleDialog({ queue, onClose }: { queue: CallQueue; onClose: () => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const [q, setQ] = useState('');
-  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [ids, setIds] = useState<string[]>([]);
   const [dueAt, setDueAt] = useState('');
   const [note, setNote] = useState('');
-  const found = useQuery({ queryKey: ['calls', 'queue-people', q], queryFn: () => searchPeople(q.trim(), 20) });
-  const ids = Object.keys(picked);
   const add = useMutation({
     mutationFn: () =>
       addToCallQueue({
@@ -214,30 +211,7 @@ function AddPeopleDialog({ queue, onClose }: { queue: CallQueue; onClose: () => 
           <DialogTitle>{t('calls.queues.addPeopleTo', { queue: queue.name })}</DialogTitle>
         </DialogHeader>
         <form className="flex flex-col gap-3" onSubmit={submit}>
-          <Input aria-label={t('calls.queues.searchPeople')} placeholder={t('calls.queues.searchPeople')} value={q} onChange={(e) => setQ(e.target.value)} />
-          {ids.length > 0 && (
-            <div className="flex flex-wrap gap-1">
-              {ids.map((id) => (
-                <Tag key={id} size="sm" label={picked[id]} onRemove={() => setPicked(Object.fromEntries(Object.entries(picked).filter(([k]) => k !== id)))} />
-              ))}
-            </div>
-          )}
-          <ul className="max-h-56 overflow-y-auto rounded-md border border-border" aria-label={t('calls.queues.people')}>
-            {(found.data ?? []).filter((p) => !p.erased_at && !p.merged_into).map((p) => (
-              <li key={p.id}>
-                <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-surface-muted">
-                  <Checkbox
-                    checked={p.id in picked}
-                    onCheckedChange={(on) =>
-                      setPicked(on === true ? { ...picked, [p.id]: p.display_name } : Object.fromEntries(Object.entries(picked).filter(([k]) => k !== p.id)))
-                    }
-                  />
-                  <span className="min-w-0 flex-1 truncate">{p.display_name}</span>
-                  <span className="truncate text-muted-foreground">{p.company}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
+          <PeoplePicker ids={ids} onChange={setIds} />
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t('calls.queues.dueAt')}>
               {(f) => <Input id={f.id} type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} />}
