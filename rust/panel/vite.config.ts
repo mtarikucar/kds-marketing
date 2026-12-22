@@ -1,6 +1,7 @@
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { readRelease } from './release';
 
 // The panel is a static bundle the jeeta binary serves from JEETA_PANEL_DIR (normally
 // `panel/dist`). Content-hashed files land under `assets/`, which the server caches for good;
@@ -12,6 +13,10 @@ const api = process.env.JEETA_PANEL_API ?? 'http://127.0.0.1:8080';
 
 export default defineConfig({
   plugins: [react()],
+  define: {
+    // Which release this build is and what it brought (src/lib/release.ts).
+    __JEETA_RELEASE__: JSON.stringify(readRelease(fileURLToPath(new URL('.', import.meta.url)))),
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

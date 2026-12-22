@@ -7,6 +7,13 @@ export function formatDateTime(iso: string | null | undefined, language: string)
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
+/** A date in the panel's language, e.g. `22 Eki 2026`; a bare day (`2026-10-22`) is that day everywhere. */
+export function formatDate(day: string, language: string): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return day;
+  return new Intl.DateTimeFormat(language.startsWith('tr') ? 'tr-TR' : 'en-GB', { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
+}
+
 /** A whole number in the panel's language, e.g. `1.234` in Turkish. */
 export function formatNumber(value: number, language: string): string {
   return new Intl.NumberFormat(language === 'tr' ? 'tr-TR' : 'en-GB').format(value);

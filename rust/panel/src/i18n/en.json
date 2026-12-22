@@ -612,6 +612,14 @@
     "knowledge": "Knowledge base",
     "flow": "Flow"
   },
+  "release": {
+    "version": "Version {{version}}",
+    "versionNew": "Version {{version}}, new",
+    "arrived": "Jeeta was updated: version {{version}}",
+    "news": "What's new",
+    "new": "New",
+    "small": "Small improvements and fixes"
+  },
   "shell": {
     "workspace": "Workspace",
     "switchWorkspace": "Switch workspace",

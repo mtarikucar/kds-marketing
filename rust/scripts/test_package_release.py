@@ -156,11 +156,28 @@ class PackageReleaseTests(unittest.TestCase):
         ])
         manifest = json.loads((self.output / "manifest.json").read_text())
         self.assertEqual(manifest["source_revision"], self.revision)
+        self.assertEqual(manifest["release_number"], 1)
+        self.assertEqual(self.build_envs[-1][1]["JEETA_RELEASE_NUMBER"], "1")
         self.assertEqual((self.output / "REVISION").read_text(), self.revision + "\n")
         self.assertEqual(manifest["binary_checksum"]["value"], hashlib.sha256((self.output / "jeeta").read_bytes()).hexdigest())
         self.assertEqual(manifest["panel_checksum"]["value"], hashlib.sha256((self.output / "panel.sha256").read_bytes()).hexdigest())
         self.assertEqual(manifest["migrations"][0]["up_sha384"], hashlib.sha384((self.output / "migrations/1_fixture.up.sql").read_bytes()).hexdigest())
         self.assertEqual(manifest["migration_versions"], [1])
+
+    def test_release_number_counts_a_merged_branch_once(self):
+        trunk = self.git("branch", "--show-current")
+        self.git("checkout", "-qb", "change")
+        for step in ("one", "two"):
+            self.git("commit", "--allow-empty", "-qm", step)
+        self.git("checkout", "-q", trunk)
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "change")
+        self.package()
+        self.assertEqual(json.loads((self.output / "manifest.json").read_text())["release_number"], 2)
+
+    def test_refuses_a_shallow_history(self):
+        (self.repo / ".git/shallow").write_text(self.revision + "\n")
+        self.assert_refused()
+        self.assertEqual(self.calls, [])
 
     def test_refuses_test_loopback_build(self):
         self.features = ["test-loopback"]

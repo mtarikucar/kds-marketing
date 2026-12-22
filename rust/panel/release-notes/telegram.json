@@ -1,0 +1,11 @@
+{
+  "version": 1446,
+  "tr": {
+    "title": "Telegram gelen kutusunda",
+    "body": "Bağlantılar'dan kendi Telegram botunu bağla; özel mesajlar gelen kutusuna düşer, oradan yanıtlanır."
+  },
+  "en": {
+    "title": "Telegram in the inbox",
+    "body": "Connect your own Telegram bot in Connections; private messages arrive in the inbox and are answered there."
+  }
+}
