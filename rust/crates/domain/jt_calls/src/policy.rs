@@ -85,6 +85,33 @@ pub struct CallPolicy {
     pub machine: MachineRule,
     /// How many days a call's stored recording is kept before it is deleted (1 to 730).
     pub recording_days: u16,
+    /// What the measures are held against (`calls.measures`).
+    pub targets: Targets,
+}
+
+/// The workspace's targets: which measures it calls missed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Targets {
+    /// A call that came in is answered in time inside this many seconds (1 to 600) ...
+    pub answer_within_s: u16,
+    /// ... and at least this share of them is (1 to 100).
+    pub service_percent: u8,
+    /// At most this share of them is given up before anybody answers (0 to 100).
+    pub abandoned_percent: u8,
+    /// The least mean rating, 1 to 5.
+    pub csat: u8,
+}
+
+impl Default for Targets {
+    fn default() -> Self {
+        Targets {
+            answer_within_s: 20,
+            service_percent: 80,
+            abandoned_percent: 5,
+            csat: 4,
+        }
+    }
 }
 
 /// What an agent's dialled call does with an answering machine: told by the first thing the line
@@ -152,6 +179,7 @@ impl Default for CallPolicy {
             csat_question: String::new(),
             machine: MachineRule::default(),
             recording_days: 90,
+            targets: Targets::default(),
         }
     }
 }
@@ -346,6 +374,17 @@ impl CallPolicy {
         }
         if self.recording_days == 0 || self.recording_days > 730 {
             return Err(refuse("recording_days", "is 1 to 730"));
+        }
+        let t = &self.targets;
+        if !(1..=600).contains(&t.answer_within_s)
+            || !(1..=100).contains(&t.service_percent)
+            || t.abandoned_percent > 100
+            || !(1..=5).contains(&t.csat)
+        {
+            return Err(refuse(
+                "targets",
+                "needs answer_within_s 1 to 600, service_percent 1 to 100, abandoned_percent 0 to 100 and csat 1 to 5",
+            ));
         }
         if self.attempt_days == 0 || self.attempt_days > 90 {
             return Err(refuse("attempt_days", "is 1 to 90"));

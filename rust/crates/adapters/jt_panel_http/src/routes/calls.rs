@@ -10,6 +10,7 @@ use axum::extract::State;
 use jt_app::ports::calls::{
     CallId, CallPolicy, Desk, Inbound, Queue, QueueItem, QueueItemId, Scenario, Worker,
 };
+use jt_app::usecases::calls::board::{self as boards, Board, MeasuresOut, MeasuresQuery};
 use jt_app::usecases::calls::inbound::{
     self as inbound_calls, ListInput, ListOut, RouteInput, RouteOut,
 };
@@ -127,6 +128,23 @@ pub async fn workers_list(
     WorkspaceCtx(ctx): WorkspaceCtx,
 ) -> Result<Json<Vec<WorkerRow>>, ApiError> {
     Ok(Json(queues::workers_list(&state.deps, &ctx).await?))
+}
+
+/// `200` with the calls as they stand right now.
+pub async fn board(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+) -> Result<Json<Board>, ApiError> {
+    Ok(Json(boards::board(&state.deps, &ctx).await?))
+}
+
+/// `200` with the measures of the last `?days=`.
+pub async fn measures(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiQuery(query): ApiQuery<MeasuresQuery>,
+) -> Result<Json<MeasuresOut>, ApiError> {
+    Ok(Json(boards::measures(&state.deps, &ctx, query).await?))
 }
 
 /// `200` with the placed call; a refusal is `409` with `details.reason`.

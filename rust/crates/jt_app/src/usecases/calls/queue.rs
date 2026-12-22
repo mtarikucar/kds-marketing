@@ -60,6 +60,7 @@ async fn own_worker(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Worker, AppErr
             skills: vec![],
             extension: None,
             since: ctx.now,
+            days: Default::default(),
         },
     })
 }
@@ -609,7 +610,13 @@ pub async fn worker_set(deps: &Deps, ctx: &Ctx, input: WorkerInput) -> Result<Wo
     )
     .await?;
     r.commit().await?;
-    Ok(worker)
+    Ok(shown(worker))
+}
+
+/// A worker as an output shows it: its time by day is the measures' to read.
+fn shown(mut worker: Worker) -> Worker {
+    worker.days.clear();
+    worker
 }
 
 /// A worker with the name of the member or the agent connection it is.
@@ -626,6 +633,14 @@ pub struct WorkerRow {
 pub async fn workers_list(deps: &Deps, ctx: &Ctx) -> Result<Vec<WorkerRow>, AppError> {
     ctx.require(Permission::CallsWork)?;
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    named_workers(r.as_mut(), ctx).await
+}
+
+/// See [`workers_list`].
+pub(super) async fn named_workers(
+    r: &mut dyn TenantRepos,
+    ctx: &Ctx,
+) -> Result<Vec<WorkerRow>, AppError> {
     let workers = r.calls().workers().await?;
     let members = r.memberships().list().await?;
     let agents = r.agent_connections().list().await?;
@@ -645,7 +660,7 @@ pub async fn workers_list(deps: &Deps, ctx: &Ctx) -> Result<Vec<WorkerRow>, AppE
             };
             WorkerRow {
                 own: own.as_deref() == Some(worker.key.as_str()),
-                worker,
+                worker: shown(worker),
                 name,
             }
         })

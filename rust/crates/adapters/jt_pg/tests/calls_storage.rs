@@ -67,6 +67,7 @@ fn session(ws: WorkspaceId, capability: CapabilityId, crm: &str) -> CallSession 
         started_at: T0,
         answered_at: None,
         ended_at: None,
+        wrapped_at: None,
         end_cause: None,
         outcome: None,
         summary: None,
@@ -96,6 +97,19 @@ async fn sessions_turns_and_policy_round_trip_scoped_by_workspace() {
 
     let mut t = uow.tenant(a).await.unwrap();
     t.calls().insert(call.clone(), T0).await.unwrap();
+    // What the measures read is what the stored session says.
+    let until = call.started_at + time::Duration::seconds(1);
+    assert_eq!(
+        t.calls().facts(call.started_at, until, 10).await.unwrap(),
+        vec![jt_app::ports::calls::CallFact::from(&call)]
+    );
+    assert!(
+        t.calls()
+            .facts(until, until + time::Duration::days(1), 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     // The same crm id twice in a workspace is a conflict; in another workspace it is not.
     let twin = CallSession {
         id: CallId::new_v7(),
@@ -865,6 +879,7 @@ async fn queue_items_are_handed_out_by_priority_then_time_and_leave_with_their_p
         skills: vec!["sales".into()],
         extension: Some("101".into()),
         since: T0,
+        days: Default::default(),
     };
     t.calls().worker_put(worker.clone(), T0).await.unwrap();
     assert_eq!(
@@ -937,6 +952,7 @@ async fn calls_that_came_in_are_kept_once_per_line_call_and_leave_with_their_per
         worker: None,
         queue_item: None,
         answered: None,
+        answered_at: None,
     };
     let known = call(Some("pbx-1"), Some(ada), T0);
     let unknown = call(None, None, T0 + Duration::minutes(5));
@@ -959,6 +975,16 @@ async fn calls_that_came_in_are_kept_once_per_line_call_and_leave_with_their_per
         vec![unknown.clone(), answered]
     );
     assert_eq!(t.calls().inbound_list(1).await.unwrap().len(), 1);
+    // A period takes its first moment and leaves its last out.
+    let five = T0 + Duration::minutes(5);
+    let within = t.calls().inbound_between(T0, five, 50).await.unwrap();
+    assert_eq!(within.len(), 1);
+    let within = t
+        .calls()
+        .inbound_between(T0, five + Duration::seconds(1), 50)
+        .await
+        .unwrap();
+    assert_eq!((within.len(), &within[0]), (2, &unknown));
     // A second record for the same line call is refused.
     let twice = t.calls().inbound_put(call(Some("pbx-1"), None, T0)).await;
     assert!(twice.is_err());

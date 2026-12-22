@@ -511,6 +511,8 @@ fn catalog_is_the_release_table() {
         ("calls.item_release", Some("jeeta_calls_item_release"), Some(("POST", "/api/calls/queue-items/{item_id}/release")), false, Risk::Write),
         ("calls.worker_set", Some("jeeta_calls_worker_set"), Some(("PUT", "/api/calls/worker")), false, Risk::Write),
         ("calls.workers_list", Some("jeeta_calls_workers_list"), Some(("GET", "/api/calls/workers")), false, Risk::Read),
+        ("calls.board", Some("jeeta_calls_board"), Some(("GET", "/api/calls/board")), false, Risk::Read),
+        ("calls.measures", Some("jeeta_calls_measures"), Some(("GET", "/api/calls/measures")), false, Risk::Read),
         ("calls.inbound_set", Some("jeeta_calls_inbound_set"), Some(("PUT", "/api/calls/inbound")), false, Risk::Write),
         ("calls.inbound_route", Some("jeeta_calls_inbound_route"), Some(("POST", "/api/calls/inbound/route")), false, Risk::Write),
         ("calls.inbound_list", Some("jeeta_calls_inbound_list"), Some(("GET", "/api/calls/inbound")), false, Risk::Read),
@@ -650,7 +652,7 @@ fn catalog_is_the_release_table() {
         ("platform.workspaces.resume", None, Some(("POST", "/api/platform/workspaces/{workspace_id}/resume")), true, Risk::Write),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(CATALOG.len(), 438);
+    assert_eq!(CATALOG.len(), 440);
     for uc in CATALOG {
         assert_eq!(uc.gate, if ["ads.campaign_update", "ads.campaign_propose", "ads.campaign_approve", "ads.plan_submit", "ads.campaign_move", "ads.campaign_resume"].contains(&uc.id) || uc.id == "content.area_deliver" || uc.id == "content.delivery_accept" || uc.id == "social.version_schedule" || uc.id == "inbox.send" || (uc.id.starts_with("studio.") && !["studio.brake", "studio.ledger", "studio.ledger_export", "studio.posting_policy_set"].contains(&uc.id) && !STUDIO_LIBRARY.contains(&uc.id)) || (uc.id.starts_with("calls.") && !["calls.policy_get", "calls.end", "calls.transfer"].contains(&uc.id) && !uc.id.starts_with("calls.bridge.")) || (uc.id.starts_with("prospects.") && !jt_app::catalog::OBJECTION_USE_CASES.contains(&uc.id)) || uc.id.starts_with("research.") || uc.id.starts_with("distribution.") || (uc.id.starts_with("outreach.") && !["outreach.campaigns_control", "outreach.enrollments_stop"].contains(&uc.id)) { GateMode::Gated } else { GateMode::Exempt }, "{}", uc.id);
     }

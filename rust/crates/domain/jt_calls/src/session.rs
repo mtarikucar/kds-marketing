@@ -433,6 +433,13 @@ pub struct CallSession {
     pub answered_at: Option<OffsetDateTime>,
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub ended_at: Option<OffsetDateTime>,
+    /// When its outcome was recorded: the wrap-up's end.
+    #[serde(
+        default,
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wrapped_at: Option<OffsetDateTime>,
     pub end_cause: Option<EndCause>,
     pub outcome: Option<CallOutcome>,
     pub summary: Option<String>,
