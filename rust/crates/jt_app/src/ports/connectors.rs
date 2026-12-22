@@ -637,6 +637,26 @@ pub struct SendReceipt {
     pub cost_minor: Option<i64>,
 }
 
+/// What a PBX said of a call it placed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallReceipt {
+    /// The call's correlation id, chosen when it was placed; its events carry it.
+    pub provider_id: String,
+    /// The PBX's own id of the live call ([`Telephony::hangup`] takes it), when it gave one: the
+    /// placing side's phone picked up.
+    #[serde(default)]
+    pub call_id: Option<String>,
+}
+
+impl From<SendReceipt> for CallReceipt {
+    fn from(receipt: SendReceipt) -> CallReceipt {
+        CallReceipt {
+            provider_id: receipt.provider_id,
+            call_id: None,
+        }
+    }
+}
+
 /// A mail attachment. Bytes are transport-only: never log or write them to the ledger.
 /// `Debug` exposes only the filename, MIME type and byte count.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2529,7 +2549,9 @@ pub trait PublicPoller: Send + Sync {
 /// Places and ends calls through a PBX.
 #[async_trait]
 pub trait Telephony: Send + Sync {
-    /// Rings `from_ext` and connects it to `to`; the receipt carries the call's correlation id.
+    /// Rings `from_ext` and connects it to `to`, and answers once the PBX said whether `from_ext`
+    /// picked up (that takes as long as it rings); the receipt carries the call's correlation id.
+    /// An error means that no call is up.
     /// `public` is as [`Connector::probe`] gets it, and carries the workspace's call policy
     /// (whether calls may be recorded, which way the PBX places them; each adapter documents
     /// its keys).
@@ -2539,7 +2561,7 @@ pub trait Telephony: Send + Sync {
         public: &Value,
         from_ext: &str,
         to: &str,
-    ) -> Result<SendReceipt, ConnectorError>;
+    ) -> Result<CallReceipt, ConnectorError>;
     /// Ends the live call whose id at the PBX is `call_id`, as the provider's call events name it
     /// (NetGSM: the `unique_id`). That is not always the receipt's correlation id: a NetGSM
     /// receipt carries the `crm_id`, which the call events carry beside the `unique_id`.

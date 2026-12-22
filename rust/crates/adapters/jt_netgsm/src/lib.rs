@@ -162,6 +162,7 @@ pub struct NetgsmConnector {
     budget: RateBudgeter,
     retry: RetryPolicy,
     attempt_timeout: Duration,
+    place_timeout: Duration,
 }
 
 impl fmt::Debug for NetgsmConnector {
@@ -183,6 +184,7 @@ impl NetgsmConnector {
             budget: RateBudgeter::system(),
             retry: RetryPolicy::default(),
             attempt_timeout: ATTEMPT_TIMEOUT,
+            place_timeout: santral::PLACE_TIMEOUT,
         }
     }
 
@@ -201,9 +203,10 @@ impl NetgsmConnector {
     }
 
     /// The adapter giving each attempt `timeout`, connect to end of answer, instead of
-    /// [`ATTEMPT_TIMEOUT`] (tests time out in milliseconds).
+    /// [`ATTEMPT_TIMEOUT`], and a placed call no longer (tests time out in milliseconds).
     pub fn with_attempt_timeout(mut self, timeout: Duration) -> NetgsmConnector {
         self.attempt_timeout = timeout;
+        self.place_timeout = timeout;
         self
     }
 

@@ -1309,7 +1309,9 @@ pub async fn place(deps: &Deps, ctx: &Ctx, mut input: PlaceInput) -> Result<Call
         .await;
     drop(credential);
 
-    // 4. The receipt or the failure.
+    // 4. The receipt or the failure. The phone rang meanwhile, so the call's events or its record
+    // may already have ended it; what they said stands.
+    let now = deps.clock.now().max(ctx.now);
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
     let mut session = r
         .calls()
@@ -1319,8 +1321,11 @@ pub async fn place(deps: &Deps, ctx: &Ctx, mut input: PlaceInput) -> Result<Call
     match answer {
         Ok(receipt) => {
             session.crm_id = Some(receipt.provider_id);
+            session.pbx_unique_id = session.pbx_unique_id.take().or(receipt.call_id);
             r.calls().update(session.clone(), ctx.now).await?;
-            queue::worker_state(r.as_mut(), ctx, WorkerState::OnCall).await?;
+            if session.state != CallState::Ended {
+                queue::worker_state(r.as_mut(), ctx, WorkerState::OnCall).await?;
+            }
             ledger(
                 r.as_mut(),
                 ctx,
@@ -1337,8 +1342,8 @@ pub async fn place(deps: &Deps, ctx: &Ctx, mut input: PlaceInput) -> Result<Call
         }
         Err(e) => {
             let line = failure_reason(Some(Provider::Netgsm), &e);
-            jt_calls::end(&mut session, EndCause::Failed(line), ctx.now);
-            r.calls().update(session.clone(), ctx.now).await?;
+            jt_calls::end(&mut session, EndCause::Failed(line), now);
+            r.calls().update(session.clone(), now).await?;
             if let Some(item) = session.queue_item {
                 queue::undialled(r.as_mut(), ctx, item).await?;
             }

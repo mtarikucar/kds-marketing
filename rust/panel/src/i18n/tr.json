@@ -2982,6 +2982,8 @@
       "purpose": "Aramanın amacı",
       "submit": "Ara",
       "placed": "Santral aramayı aldı: önce sizin telefonunuz çalacak.",
+      "pickedUp": "Telefonunuzu açtınız, karşı taraf aranıyor.",
+      "ringing": "Telefonunuz çalıyor",
       "failed": "Arama çıkmadı: {{reason}}.",
       "refused": "Arama yapılamadı: {{reason}}."
     },

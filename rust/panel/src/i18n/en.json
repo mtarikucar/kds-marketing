@@ -2982,6 +2982,8 @@
       "purpose": "Purpose of the call",
       "submit": "Call",
       "placed": "The PBX took the call: your phone rings first.",
+      "pickedUp": "You picked up, the other side is being called.",
+      "ringing": "Your phone is ringing",
       "failed": "The call did not go out: {{reason}}.",
       "refused": "The call could not be placed: {{reason}}."
     },

@@ -455,6 +455,16 @@ async fn post_write_transport_failure_is_unknown() {
     r.mock.on("POST", IYS_ADD, stalled("iys_add"));
     let mut linkup = public("netgsm_pbx");
     linkup["call_mode"] = json!("linkup");
+    // A placed call whose answer does not come in time may be ringing: it stays open.
+    for (public, from) in [(public("netgsm_pbx"), "101"), (linkup, "905000000022")] {
+        let receipt = r
+            .netgsm
+            .click_to_call(&pbx_cred(), &public, from, "905000000021")
+            .await
+            .unwrap();
+        assert!(!receipt.provider_id.is_empty());
+        assert_eq!(receipt.call_id, None);
+    }
     let errors = [
         r.netgsm
             .send(
@@ -464,14 +474,6 @@ async fn post_write_transport_failure_is_unknown() {
                 None,
                 SmsConsentFilter::None,
             )
-            .await
-            .map(drop),
-        r.netgsm
-            .click_to_call(&pbx_cred(), &public("netgsm_pbx"), "101", "905000000021")
-            .await
-            .map(drop),
-        r.netgsm
-            .click_to_call(&pbx_cred(), &linkup, "905000000022", "905000000021")
             .await
             .map(drop),
         r.netgsm.hangup(&pbx_cred(), "1700000000.9").await,
@@ -1073,12 +1075,12 @@ async fn telephony_passes_recording_flags_only_when_allowed() {
     let call = r.mock.request("GET", &pbx("originate"));
     assert_eq!(call.param("username"), Some(PBX_USER));
     assert_eq!(call.param("password"), Some(PBX_PASSWORD));
-    assert_eq!(call.param("customer_num"), Some("905000000021"));
+    assert_eq!(call.param("customer_num"), Some("05000000021"));
     assert_eq!(call.param("internal_num"), Some("101"));
     assert_eq!(call.param("trunk"), Some(TRUNK));
     assert_eq!(call.param("pbxnum"), Some(""));
     assert_eq!(call.param("ring_timeout"), Some("30"));
-    assert_eq!(call.param("wait_response"), Some("0"));
+    assert_eq!(call.param("wait_response"), Some("1"));
     assert_eq!(call.param("originate_order"), Some("if"));
     // The call is correlated by the crm_id the adapter chose.
     assert!(!receipt.provider_id.is_empty());
@@ -1154,6 +1156,72 @@ async fn a_call_goes_out_from_the_pbx_number_when_no_trunk_is_set() {
 }
 
 #[tokio::test]
+async fn an_answered_call_brings_its_pbx_id_and_an_unanswered_one_its_reason() {
+    let r = rig().await;
+    let answer = |status: &str, body: &str| {
+        raw(
+            200,
+            &format!(r#"{{"response":"linkup","status":"{status}",{body}}}"#),
+        )
+    };
+    r.mock.on(
+        "GET",
+        &pbx("linkup"),
+        answer(
+            "Success",
+            r#""message":"Successfully ","unique_id":"sip5-1700000000.9""#,
+        ),
+    );
+    r.mock.on(
+        "GET",
+        &pbx("linkup"),
+        answer("Error", r#""message":"No answer""#),
+    );
+    let place = || async {
+        r.netgsm
+            .click_to_call(
+                &pbx_cred(),
+                &public("netgsm_pbx"),
+                "05000000022",
+                "+905000000021",
+            )
+            .await
+    };
+    assert_eq!(
+        place().await.unwrap().call_id.as_deref(),
+        Some("1700000000.9")
+    );
+    let e = place().await.unwrap_err();
+    assert_eq!(e.kind(), "permanent");
+    assert!(e.to_string().contains("No answer"), "{e}");
+}
+
+#[tokio::test]
+async fn numbers_go_out_as_the_pbx_dials_them() {
+    let r = rig().await;
+    r.mock.on("GET", &pbx("linkup"), rest("linkup"));
+    for (to, dialled) in [
+        ("+905000000021", "05000000021"),
+        ("905000000021", "05000000021"),
+        ("0090 500 000 00 21", "05000000021"),
+        ("05000000021", "05000000021"),
+        ("5000000021", "05000000021"),
+        ("+4915100000001", "004915100000001"),
+        ("+15550000001", "0015550000001"),
+        ("4440000", "4440000"),
+    ] {
+        r.mock.clear();
+        r.netgsm
+            .click_to_call(&pbx_cred(), &public("netgsm_pbx"), "+905000000022", to)
+            .await
+            .unwrap();
+        let call = r.mock.request("GET", &pbx("linkup"));
+        assert_eq!(call.param("called"), Some(dialled), "{to}");
+        assert_eq!(call.param("caller"), Some("05000000022"), "{to}");
+    }
+}
+
+#[tokio::test]
 async fn linkup_rings_the_reps_phone_when_the_mode_says() {
     let r = rig().await;
     r.mock.on("GET", &pbx("linkup"), rest("linkup"));
@@ -1167,11 +1235,11 @@ async fn linkup_rings_the_reps_phone_when_the_mode_says() {
         .unwrap();
     let call = r.mock.request("GET", &pbx("linkup"));
     assert_eq!(call.param("caller"), Some("05000000022"));
-    assert_eq!(call.param("called"), Some("905000000021"));
+    assert_eq!(call.param("called"), Some("05000000021"));
     assert_eq!(call.param("trunk"), Some(TRUNK));
     assert_eq!(call.param("crm_id"), Some(receipt.provider_id.as_str()));
-    assert_eq!(call.param("caller_record"), Some("1"));
-    assert_eq!(call.param("called_record"), Some("1"));
+    assert_eq!(call.param("caller_record"), None);
+    assert_eq!(call.param("called_record"), None);
     assert_eq!(call.param("internal_num"), None);
 
     // An unknown mode, a missing trunk or a bad extension calls nothing.

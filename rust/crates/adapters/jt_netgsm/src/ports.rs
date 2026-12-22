@@ -3,8 +3,8 @@
 
 use async_trait::async_trait;
 use jt_app::ports::connectors::{
-    Connector, ConsentRow, ConsentSync, DeliveryReports, DeliveryStatus, InboundEventDraft,
-    IysAnswer, SendReceipt, SmsConsentFilter, SmsSender, Telephony,
+    CallReceipt, Connector, ConsentRow, ConsentSync, DeliveryReports, DeliveryStatus,
+    InboundEventDraft, IysAnswer, SendReceipt, SmsConsentFilter, SmsSender, Telephony,
 };
 use jt_connector::{ConnectorError, Credential, ProbeResult, Provider};
 use serde_json::Value;
@@ -74,7 +74,7 @@ impl Telephony for NetgsmConnector {
         public: &Value,
         from_ext: &str,
         to: &str,
-    ) -> Result<SendReceipt, ConnectorError> {
+    ) -> Result<CallReceipt, ConnectorError> {
         santral::click_to_call(self, cred, public, from_ext, to).await
     }
 

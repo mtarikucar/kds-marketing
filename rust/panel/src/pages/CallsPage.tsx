@@ -113,7 +113,7 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
     onSuccess: async (out) => {
       // A call the line refused comes back already over: the dialog stays, saying why.
       if (!callFailure(t, out.call)) {
-        toast.success(t('calls.place.placed'));
+        toast.success(t(out.call.pbx_unique_id ? 'calls.place.pickedUp' : 'calls.place.placed'));
         onOpenChange(false);
       }
       await queryClient.invalidateQueries({ queryKey: CALLS_KEY });
@@ -203,7 +203,7 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
               {t('common.cancel')}
             </Button>
             <Button type="submit" loading={place.isPending} disabled={!target.trim() || !repLine(extension)}>
-              {t('calls.place.submit')}
+              {t(place.isPending ? 'calls.place.ringing' : 'calls.place.submit')}
             </Button>
           </DialogFooter>
         </form>

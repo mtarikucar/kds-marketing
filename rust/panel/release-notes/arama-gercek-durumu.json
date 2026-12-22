@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Aramanın gerçek durumu ekranda",
+    "body": "Arama yaptığında ekran artık telefonunun açılmasını bekler. Telefonun çalmaz ya da açılmazsa nedenini hemen görürsün."
+  },
+  "en": {
+    "title": "What your call really did, on screen",
+    "body": "When you place a call the screen now waits for your phone to be picked up. If it does not ring or is not answered, you see why at once."
+  }
+}

@@ -28,9 +28,9 @@ use jt_app::ports::connectors::{
 };
 use jt_app::ports::connectors::{
     AccountMetrics, AdAccountContext, AdBudgetWriter, AdInsights, AdSet, AdSetInsights, AdStatus,
-    AppSync, Asset, Connector, ConnectorRegistry, ConsentRow, ConsentSync, DeliveryReports,
-    DeliveryStatus, GoogleApp, InboundEventDraft, InsightsReader, InstagramApp, IysAnswer,
-    LeadGenFetcher, LeadGenRecord, LinkedinApp, MailMessage, MailOriginal, MailSender,
+    AppSync, Asset, CallReceipt, Connector, ConnectorRegistry, ConsentRow, ConsentSync,
+    DeliveryReports, DeliveryStatus, GoogleApp, InboundEventDraft, InsightsReader, InstagramApp,
+    IysAnswer, LeadGenFetcher, LeadGenRecord, LinkedinApp, MailMessage, MailOriginal, MailSender,
     MailboxCursor, MailboxPoller, Media, MessagingSender, MetaApp, ModerationAction, OAuthApp,
     OAuthFlow, OAuthProvider, OwnPostsPage, OwnPostsQuery, PlatformAppConfig, PlatformScheduled,
     PolledMail, PostMetrics, PrivateReceipt, PublicPoller, PublicSurface, PublicTarget,
@@ -672,7 +672,7 @@ pub struct ScriptedConnector {
     leadgen: Script<Result<LeadGenRecord, ConnectorError>>,
     report_sale: Script<Result<(), ConnectorError>>,
     page_speaks_for: Script<Result<bool, ConnectorError>>,
-    click_to_call: Script<Result<SendReceipt, ConnectorError>>,
+    click_to_call: Script<Result<CallReceipt, ConnectorError>>,
     hangup: Script<Result<(), ConnectorError>>,
     transfer: Script<Result<(), ConnectorError>>,
     call_records: Script<Result<Vec<InboundEventDraft>, ConnectorError>>,
@@ -1225,7 +1225,12 @@ impl ScriptedConnector {
     }
 
     pub fn push_click_to_call(&self, result: Result<SendReceipt, ConnectorError>) {
-        self.click_to_call.push(result);
+        self.click_to_call.push(result.map(Into::into));
+    }
+
+    /// A placed call as the PBX answers it, its own id included.
+    pub fn push_call_placed(&self, receipt: CallReceipt) {
+        self.click_to_call.push(Ok(receipt));
     }
 
     pub fn push_call_records(&self, result: Result<Vec<InboundEventDraft>, ConnectorError>) {
@@ -1930,7 +1935,7 @@ impl Telephony for ScriptedConnector {
         public: &Value,
         from_ext: &str,
         to: &str,
-    ) -> Result<SendReceipt, ConnectorError> {
+    ) -> Result<CallReceipt, ConnectorError> {
         self.record(ConnectorCall::ClickToCall {
             credential: cred.clone(),
             public: public.clone(),
