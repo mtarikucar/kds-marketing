@@ -3,10 +3,10 @@
 //! the two never drift: change both together, and bump [`PLAYBOOK_VERSION`].
 
 /// The playbook's version; agents see it with the text.
-pub const PLAYBOOK_VERSION: u32 = 4;
+pub const PLAYBOOK_VERSION: u32 = 5;
 
 /// The playbook, in English, for agents.
-pub const TEXT: &str = r#"JEETA PROSPECTING PLAYBOOK v4
+pub const TEXT: &str = r#"JEETA PROSPECTING PLAYBOOK v5
 
 Purpose. You find businesses that fit this workspace's ideal customer profile (ICP), which the owner's knowledge
 base sets (its card who_we_seek), record them in Jeeta's prospect pool with evidence, score them against the workspace's rubric, and promote the ones worth
@@ -20,6 +20,20 @@ Before you start.
    lists prospects_to_promote.
 2. Read this playbook's workspace section: the ICP entries, the rubric and its digest, today's remaining caps.
 3. Call jeeta_research_tasks_get for the task, and jeeta_research_tasks_claim before working on it.
+
+Covering the tasks (every run).
+- Work every open task whose remaining count today is above 0, ad_hoc and standing, in one run: ad_hoc tasks first
+  (the oldest first), whatever their note says, then the standing ones, the one whose last_found_at is oldest first,
+  so a run cut short does not leave the same task out every time. Claim each when you start on it; skip one
+  another agent holds. Working one or two tasks and leaving the rest is not a finished run.
+- A weak search does not end a task. Before leaving a task short of its count, make at least 3 different searches for
+  it: change the city, the sector, the signal's words or the kind of page. When a result is only a map listing, a
+  directory or a social post, search the business by name for its own site or official profile.
+- Leave a task when its remaining count or your own instructions' limit per task is reached, or when, after those
+  searches, the last two searches brought no new business that fits. Never record a weak fit to fill the count.
+- When a source refuses because its credit or limit ran out, stop, and name the tasks not worked and the source.
+- Close an ad_hoc task only when its note gave a list and you finished it; otherwise leave it open for the next run.
+- End with one line per task: searches made, businesses checked, recorded, qualified, and why you stopped.
 
 Finding businesses.
 - Work one ICP entry at a time: its sectors, areas, signals and exclusions.
