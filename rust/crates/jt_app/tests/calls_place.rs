@@ -846,7 +846,7 @@ async fn a_call_follows_its_scenario_and_ends_by_the_workspaces_own_outcomes() {
 
 #[tokio::test]
 async fn a_queue_hands_its_items_to_fitting_workers_and_a_calls_outcome_settles_them() {
-    use jt_app::usecases::calls::queue;
+    use jt_app::usecases::calls::{board, queue};
     use jt_calls::{ItemState, WorkerState};
 
     let r = rig().await;
@@ -962,11 +962,48 @@ async fn a_queue_hands_its_items_to_fitting_workers_and_a_calls_outcome_settles_
     let workers = queue::workers_list(deps, ctx).await.unwrap();
     assert_eq!(workers[0].worker.state, WorkerState::OnCall);
     assert!(workers[0].own);
+    // The board shows the call with who holds it, the number masked.
+    let board = board::board(deps, ctx).await.unwrap();
+    assert_eq!((board.queues.len(), board.queues[0].count.taken), (1, 1));
+    assert_eq!(board.live.len(), 1);
+    let live = &board.live[0];
+    assert_eq!(live.id, id);
+    assert_eq!(live.worker.as_ref(), Some(&workers[0].worker.key));
+    assert_eq!(live.person_name.as_deref(), Some("Ada"));
+    assert!(!live.counterpart.contains("1234567"));
 
     // Nobody answered: the item waits the queue's retry time, and the worker is free again.
     calls::end(deps, ctx, id, end_input(json!({ "outcome": "no_answer" })))
         .await
         .unwrap();
+    assert!(board::board(deps, ctx).await.unwrap().live.is_empty());
+    // Today's measures count it, and name its worker and its line.
+    let today = |days| board::MeasuresQuery { days: Some(days) };
+    let later = at(ctx, now + time::Duration::minutes(1));
+    let m = board::measures(deps, &later, today(1)).await.unwrap();
+    assert!(m.complete);
+    assert_eq!(
+        (m.measures.placed.placed, m.measures.placed.reached),
+        (1, 0)
+    );
+    assert_eq!(m.measures.outcomes[0].key, "no_answer");
+    assert_eq!(m.measures.workers[0].calls, 1);
+    assert!(
+        m.names
+            .contains_key(&m.measures.lines[0].capability_id.to_string())
+    );
+    for days in [0, 91] {
+        let refused = board::measures(deps, &later, today(days))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Validation);
+    }
+    // A rep without calls.manage sees the board, not the measures.
+    let mut rep = later.clone();
+    rep.permissions = [jt_tenancy::Permission::CallsWork].into_iter().collect();
+    assert!(board::board(deps, &rep).await.is_ok());
+    let refused = board::measures(deps, &rep, today(1)).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
     let listed = queue::queue_items(deps, ctx, Default::default())
         .await
         .unwrap();

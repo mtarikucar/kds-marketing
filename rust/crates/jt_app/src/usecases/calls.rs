@@ -21,6 +21,7 @@
 //! payloads; only `calls.get` shows a human holding `calls.manage` the number itself, and the
 //! voice bridge ([`bridge`]) is handed the number it dials.
 
+pub mod board;
 pub mod bridge;
 pub mod inbound;
 pub mod incall;
@@ -1192,6 +1193,7 @@ pub async fn place(deps: &Deps, ctx: &Ctx, mut input: PlaceInput) -> Result<Call
         started_at: ctx.now,
         answered_at: None,
         ended_at: None,
+        wrapped_at: None,
         end_cause: None,
         outcome: None,
         summary: None,
@@ -1448,6 +1450,7 @@ async fn place_agent(deps: &Deps, ctx: &Ctx, input: PlaceInput) -> Result<CallOu
         started_at: ctx.now,
         answered_at: None,
         ended_at: None,
+        wrapped_at: None,
         end_cause: None,
         outcome: None,
         summary: None,
@@ -1825,6 +1828,7 @@ pub async fn end(deps: &Deps, ctx: &Ctx, id: CallId, input: EndInput) -> Result<
     }
     let queued = pending.store(deps, r.as_mut(), id, ctx.now).await?;
     session.outcome = Some(outcome);
+    session.wrapped_at = Some(ctx.now);
     session.result = wrap.result;
     session.topic = wrap.topic;
     session.fields = wrap.fields;

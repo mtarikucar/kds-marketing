@@ -34,6 +34,9 @@ pub struct QueueCount {
     pub queue: String,
     /// Waiting and due now (a taken item left past its hold counts here).
     pub due: u32,
+    /// Since when the longest waiting of those is due.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub due_since: Option<OffsetDateTime>,
     /// Waiting for a later time.
     pub later: u32,
     pub taken: u32,
@@ -92,6 +95,14 @@ pub trait CallRepo: Send + Sync {
     /// Writes the session as it now stands. An unknown id is `NOT_FOUND`.
     async fn update(&mut self, session: CallSession, at: OffsetDateTime) -> Result<(), AppError>;
     async fn list(&mut self, filter: CallFilter) -> Result<Vec<CallSession>, AppError>;
+    /// What the measures read of the sessions started in `[from, to)`, the newest first, at most
+    /// `limit`.
+    async fn facts(
+        &mut self,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<CallFact>, AppError>;
     /// How many outbound sessions of `capability` started in `[from, to)`, refused ones and
     /// `except` excluded (a refusal never dialed).
     async fn count_started(
@@ -223,6 +234,13 @@ pub trait CallRepo: Send + Sync {
     /// The calls that came in, the newest first (then by id), at most `limit` (clamped to
     /// `1..=MAX_CALL_PAGE`).
     async fn inbound_list(&mut self, limit: u32) -> Result<Vec<InboundCall>, AppError>;
+    /// The calls that came in during `[from, to)`, the newest first, at most `limit`.
+    async fn inbound_between(
+        &mut self,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<InboundCall>, AppError>;
 
     /// Records call `recording.call`'s stored recording. A call that already has one, or a file
     /// another call's recording names, is `CONFLICT`.

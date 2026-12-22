@@ -2140,6 +2140,7 @@ async fn call(
     }
     let mut sender = text(&event.payload, "customer_num").map(str::to_owned);
     let mut answered = false;
+    let mut answered_at: Option<OffsetDateTime> = None;
     // A call that came in says so itself, or began with the PBX's inbound event.
     let mut came_in = text(&event.payload, "direction") == Some("inbound");
     for sibling in r
@@ -2147,7 +2148,11 @@ async fn call(
         .call_events(id, event.received_at)
         .await?
     {
-        answered |= text(&sibling.payload, "scenario") == Some("answer");
+        if text(&sibling.payload, "scenario") == Some("answer") {
+            answered = true;
+            let at = activity_at(&sibling);
+            answered_at = Some(answered_at.map_or(at, |first| first.min(at)));
+        }
         came_in |= text(&sibling.payload, "scenario") == Some("inbound_call")
             || text(&sibling.payload, "direction") == Some("inbound");
         if sender.is_none() {
@@ -2210,7 +2215,16 @@ async fn call(
         if came_in && session.is_none() {
             // The inbound rules' record hears how the call ended; nobody answering leaves the
             // caller on the missed-call queue.
-            crate::usecases::calls::inbound::ended(deps, ctx, r, person.id, id, answered).await?;
+            crate::usecases::calls::inbound::ended(
+                deps,
+                ctx,
+                r,
+                person.id,
+                id,
+                answered,
+                answered_at,
+            )
+            .await?;
         }
     } else {
         r.consumption()

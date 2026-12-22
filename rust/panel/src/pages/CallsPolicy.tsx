@@ -126,6 +126,7 @@ function PolicyForm({ stored }: { stored: CallPolicy }) {
     }
     if (dirty && !save.isPending && !conflict && !needsReload) save.mutate();
   };
+  const targets = policy.targets ?? { answer_within_s: 20, service_percent: 80, abandoned_percent: 5, csat: 4 };
   const machine = policy.machine ?? { detect: false, words: 7, then: 'hang_up' as const, message: '' };
   const textField = (key: TextKey, hint?: string) => (
     <Field label={t(`calls.policy.fields.${key}`)} hint={hint}>
@@ -556,6 +557,25 @@ function PolicyForm({ stored }: { stored: CallPolicy }) {
                   {numberField('callee_from', 23)}
                   {numberField('callee_to', 24)}
                 </div>
+                <fieldset>
+                  <legend className="mb-2 text-sm font-medium">{t('calls.policy.fields.targets')}</legend>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {([['answer_within_s', 1, 600], ['service_percent', 1, 100], ['abandoned_percent', 0, 100], ['csat', 1, 5]] as const).map(([k, min, max]) => (
+                      <Field key={k} label={t(`calls.policy.targets.${k}`)}>
+                        {(ids) => (
+                          <Input
+                            id={ids.id}
+                            type="number"
+                            min={min}
+                            max={max}
+                            value={targets[k]}
+                            onChange={(e) => setPolicy({ ...policy, targets: { ...targets, [k]: Math.min(max, Math.max(min, Number.parseInt(e.target.value, 10) || min)) } })}
+                          />
+                        )}
+                      </Field>
+                    ))}
+                  </div>
+                </fieldset>
                 <Field label={t('calls.policy.fields.languages')}>
                   {(ids) => (
                     <Input

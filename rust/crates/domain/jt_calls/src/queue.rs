@@ -7,6 +7,8 @@
 
 use jt_inbox::PersonId;
 use jt_tenancy::WorkspaceId;
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -319,9 +321,56 @@ pub struct Worker {
     /// Since when the worker is in this state.
     #[serde(with = "time::serde::rfc3339")]
     pub since: OffsetDateTime,
+    /// How the worker's time went by UTC day (`YYYY-MM-DD`), up to `since`; the last
+    /// `KEPT_DAYS` days. What the occupancy is read from.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub days: BTreeMap<String, DayTime>,
+}
+
+/// The days of a worker's time that are kept.
+const KEPT_DAYS: i64 = 200;
+
+/// Seconds a worker spent in each state on one day (offline time is not kept).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DayTime {
+    pub available_s: u32,
+    pub on_call_s: u32,
+    pub break_s: u32,
+}
+
+/// The UTC day `at` falls on, as [`Worker::days`] names it.
+pub(crate) fn day_key(at: OffsetDateTime) -> String {
+    let d = at.to_offset(time::UtcOffset::UTC).date();
+    format!("{:04}-{:02}-{:02}", d.year(), u8::from(d.month()), d.day())
 }
 
 impl Worker {
+    /// The worker's time by day up to `now`, the state it is in included.
+    pub fn times(&self, now: OffsetDateTime) -> BTreeMap<String, DayTime> {
+        let mut days = self.days.clone();
+        let mut from = self
+            .since
+            .max(now - Duration::days(KEPT_DAYS))
+            .to_offset(time::UtcOffset::UTC);
+        while self.state != WorkerState::Offline && from < now {
+            let midnight = from.replace_time(time::Time::MIDNIGHT) + Duration::days(1);
+            let until = midnight.min(now);
+            let seconds = u32::try_from((until - from).whole_seconds()).unwrap_or(0);
+            let day = days.entry(day_key(from)).or_default();
+            match self.state {
+                WorkerState::Available => day.available_s += seconds,
+                WorkerState::OnCall => day.on_call_s += seconds,
+                WorkerState::Break => day.break_s += seconds,
+                WorkerState::Offline => {}
+            }
+            from = until.to_offset(time::UtcOffset::UTC);
+        }
+        let oldest = day_key(now - Duration::days(KEPT_DAYS));
+        days.retain(|day, _| *day >= oldest);
+        days
+    }
+
     /// Whether the worker may be handed an item of `queue`.
     pub fn fits(&self, queue: &Queue) -> bool {
         queue
@@ -332,6 +381,7 @@ impl Worker {
 
     pub fn set_state(&mut self, state: WorkerState, now: OffsetDateTime) {
         if self.state != state {
+            self.days = self.times(now);
             self.state = state;
             self.since = now;
         }
@@ -468,6 +518,7 @@ mod tests {
             skills: vec![],
             extension: None,
             since: now,
+            days: BTreeMap::new(),
         };
         assert!(!worker.fits(&queue()));
         worker.skills.push("sales".into());

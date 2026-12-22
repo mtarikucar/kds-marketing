@@ -3037,7 +3037,8 @@
         "csat_question": "Satisfaction question (keys 1–5)",
         "machine_detect": "Tell answering machines apart",
         "machine_then": "When a machine answers",
-        "machine_message": "Message to leave"
+        "machine_message": "Message to leave",
+        "targets": "Targets"
       },
       "scriptsTitle": "Greetings and notices",
       "phrasesTitle": "Holding and fallback phrases",
@@ -3139,6 +3140,12 @@
       "machine": {
         "hang_up": "Hang up",
         "leave_message": "Leave a message"
+      },
+      "targets": {
+        "answer_within_s": "Answer within (s)",
+        "service_percent": "Service level (%)",
+        "abandoned_percent": "Abandoned at most (%)",
+        "csat": "Satisfaction (1-5)"
       }
     },
     "filterEmpty": "No calls in this direction",
@@ -3331,6 +3338,45 @@
         "otherwise": "No key",
         "overflow": "Nobody available"
       }
+    },
+    "board": {
+      "tab": "Board",
+      "waiting": "waiting",
+      "waitingLongest": "waiting · longest {{time}}",
+      "finished": "{{n}} of {{total}} people done",
+      "live": "Live calls",
+      "noLive": "No call right now",
+      "held": "On hold",
+      "consult": "Consulting a rep",
+      "measures": "Measures",
+      "period": "Period",
+      "today": "Today",
+      "days": "{{n}} days",
+      "service": "Service level",
+      "serviceTarget": "target {{percent}}% · within {{seconds}} s",
+      "abandoned": "Abandoned",
+      "abandonedTarget": "target at most {{percent}}%",
+      "answer": "Average answer",
+      "handle": "Handling time",
+      "handleParts": "talk {{talk}} · wrap-up {{wrap}}",
+      "firstContact": "First contact resolution",
+      "csat": "Satisfaction",
+      "csatTarget": "target {{target}} · {{n}} ratings",
+      "offered": "Calls in",
+      "answered": "Answered",
+      "turnedAway": "Out of hours or blocked",
+      "placed": "Calls out",
+      "reached": "Reached",
+      "reachedShare": "Reach rate",
+      "heat": "Calls by hour",
+      "topics": "Topics",
+      "calls": "Calls",
+      "occupancy": "Occupancy",
+      "lines": "Lines",
+      "answerRate": "Answer rate",
+      "before": "Period before",
+      "short": "Under 10 s",
+      "falling": "Answer rate falling"
     }
   },
   "materials": {
