@@ -483,6 +483,28 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
+### Release note: call recordings 0085 (going back to the release before it)
+
+`0085_call_recordings` adds one table: `call_recordings` (which stored file is a call's
+recording, and until when it is kept). It moves no row. The release before refuses a database
+holding 0085 (`VersionMissing`).
+
+To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
+release, in one transaction (before 0084's, when going back further):
+
+```sql
+begin;
+\i rust/migrations/0085_call_recordings.down.sql
+delete from _sqlx_migrations where version = 85;
+commit;
+```
+
+Then switch `current` to the release before and start it once; its migrator sees 84 applied.
+
+What is lost: the record of which file is which call's recording. The files themselves are then
+no row's, and the file clean-up of either release deletes them a day later: recordings cannot be
+listened to after going back. The call policy's `recording_days` stays, unread.
+
 ### Release note: call inbound 0084 (going back to the release before it)
 
 `0084_call_inbound` adds one table: `call_inbound` (the calls that came in, as the workspace's

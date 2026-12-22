@@ -1302,11 +1302,20 @@ pub async fn cleanup_files(d: &Deps, ws: WorkspaceId) -> Result<u32, AppError> {
     // one's bytes go here when their own delete did not.
     let design: std::collections::HashSet<FileId> =
         r.designs().kept(&candidates).await?.into_iter().collect();
+    // A call's recording too (`ports::calls::CallRecording`): kept while its row names it; an
+    // erased person's, whose row went with them, goes here.
+    let calls: std::collections::HashSet<FileId> = r
+        .calls()
+        .recordings_kept(&candidates)
+        .await?
+        .into_iter()
+        .collect();
     for id in candidates {
         if !device.contains(&id.0)
             && !mail.contains(&id)
             && !chat.contains(&id)
             && !design.contains(&id)
+            && !calls.contains(&id)
         {
             d.files.delete(ws, id).await?;
         }

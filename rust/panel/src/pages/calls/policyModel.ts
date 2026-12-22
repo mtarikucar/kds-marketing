@@ -15,6 +15,7 @@ export const NUMBERS = [
   'attempt_gap_minutes',
   'callee_from',
   'callee_to',
+  'recording_days',
 ] as const;
 /** The numbers that may be zero. */
 export const ZERO_OK: readonly string[] = [
@@ -83,6 +84,7 @@ export const FIELD_SECTION: Record<
   attempt_gap_minutes: 'limits',
   callee_from: 'limits',
   callee_to: 'limits',
+  recording_days: 'limits',
   languages: 'limits',
   business_lines: 'limits',
 };
@@ -129,6 +131,7 @@ export function validate(p: CallPolicy, n: Record<NumberKey, string>): PolicyIss
   if (
     Number(n.attempt_cap) > 50 ||
     Number(n.attempt_days) > 90 ||
+    Number(n.recording_days) > 730 ||
     Number(n.attempt_gap_minutes) > 10080 ||
     !(Number(n.callee_from) < Number(n.callee_to) && Number(n.callee_to) <= 24)
   )

@@ -1509,8 +1509,9 @@ pub async fn run_outreach_dispatch(deps: &Deps, now: OffsetDateTime) -> JobRepor
 
 /// Deletes, in every workspace, the voice bridge's commands queued more than
 /// `calls::session::COMMAND_RETENTION` (7 days) before `now`, acknowledged or not; the calls and
-/// their turns stay. `touched` and `changed` count the commands deleted, `failed` the workspaces
-/// that could not be purged.
+/// their turns stay; and every call recording kept past the call policy's `recording_days`
+/// (`calls::recording::purge`). `touched` and `changed` count the commands and recordings
+/// deleted, `failed` the workspaces that could not be purged.
 pub async fn run_purge_call_commands(deps: &Deps, now: OffsetDateTime) -> JobReport {
     use super::calls::session;
     let job = Job::PurgeCallCommands;
@@ -1519,6 +1520,9 @@ pub async fn run_purge_call_commands(deps: &Deps, now: OffsetDateTime) -> JobRep
         let ctx = system_ctx(job, ws, now);
         let purged = session::purge_commands(deps, &ctx, now).await;
         count_purged(job, ws, purged, &mut report);
+        // The recordings whose retention ended go in the same pass.
+        let recordings = super::calls::recording::purge(deps, &ctx, now).await;
+        count_purged(job, ws, recordings, &mut report);
     }
     finish(job, report)
 }

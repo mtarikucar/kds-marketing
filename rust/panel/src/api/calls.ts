@@ -75,6 +75,8 @@ export interface CallView {
   summary: string | null;
   duration_s: number | null;
   cost_minor: number | null;
+  /** Whether its recording can be listened to. */
+  recording_stored?: boolean;
   recording: { state: 'off' | 'pending' | 'recording'; file_ref?: string | null };
   /** The call's turn timings, summed up; absent from a server before it measured them. */
   latency?: LatencySummary;
@@ -382,6 +384,8 @@ export interface CallPolicy {
   desk: Desk;
   /** Asks the caller to rate the call with a key from 1 to 5; empty: nobody is asked by key. */
   csat_question?: string;
+  /** How many days a call's stored recording is kept. */
+  recording_days: number;
   /** What a dialled agent call does when an answering machine picks up. */
   machine?: MachineRule;
 }
@@ -429,6 +433,27 @@ export function listCalls(query: { person_id?: string; state?: CallState; limit?
 /** `GET /api/calls/{call_id}`. */
 export function getCall(id: string): Promise<CallOut> {
   return request('GET', `/api/calls/${seg(id)}`);
+}
+
+/** Where to listen to a call's stored recording; the address is good for 15 minutes. */
+export interface CallRecording {
+  call_id: string;
+  url: string;
+  url_expires_at: string;
+  mime: string;
+  size_bytes: number;
+  recorded_at: string;
+  kept_until: string;
+}
+
+/** `GET /api/calls/{call_id}/recording` (calls.manage; each one is ledgered); 404: none stored. */
+export function getCallRecording(id: string): Promise<CallRecording> {
+  return request('GET', `/api/calls/${seg(id)}/recording`);
+}
+
+/** `DELETE /api/calls/{call_id}/recording`: it cannot be brought back. */
+export function deleteCallRecording(id: string): Promise<{ deleted: boolean }> {
+  return request('DELETE', `/api/calls/${seg(id)}/recording`);
 }
 
 /** `POST /api/calls`: a refusal is `409` with `details.reason` (a {@link RefusalReason}). */

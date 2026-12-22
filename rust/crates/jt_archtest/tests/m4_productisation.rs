@@ -25,7 +25,7 @@ const ADDED: [&str; 11] = [
 /// pool, leads L1-T6; the playbook and the research tasks, leads L2; promotion, distribution and
 /// the recipient kind, leads L3; the materials library's twins; olay-driven publishing's; the
 /// pool's report, leads L4-T6; outreach, leads L4-T7).
-const POST_M4_ADDED: [(&str, &str); 223] = [
+const POST_M4_ADDED: [(&str, &str); 225] = [
     ("modules.list", "jeeta_modules_list"),
     ("modules.install", "jeeta_modules_install"),
     ("modules.update", "jeeta_modules_update"),
@@ -74,6 +74,8 @@ const POST_M4_ADDED: [(&str, &str); 223] = [
     ("calls.record", "jeeta_calls_record"),
     ("calls.csat", "jeeta_calls_csat"),
     ("calls.transcript_set", "jeeta_calls_transcript_set"),
+    ("calls.recording", "jeeta_calls_recording"),
+    ("calls.recording_delete", "jeeta_calls_recording_delete"),
     ("devices.list", "jeeta_devices_list"),
     ("devices.observe", "jeeta_devices_observe"),
     ("devices.act", "jeeta_devices_act"),
@@ -372,7 +374,7 @@ const POST_M4_REMOVED: [(&str, &str); 12] = [
     ("strategy.archive", "jeeta_strategy_archive"),
 ];
 
-const POST_M4_PANEL_ONLY: [&str; 80] = [
+const POST_M4_PANEL_ONLY: [&str; 81] = [
     // Saying yes or no to a call that waits for a person: the approval is a human's, never an agent's.
     "calls.approve",
     // The map's own layout, kept per workspace (owner 2026-12-11).
@@ -402,6 +404,7 @@ const POST_M4_PANEL_ONLY: [&str; 80] = [
     "calls.bridge.register",
     "calls.bridge.commands",
     "calls.bridge.events",
+    "calls.bridge.recording",
     "devices.bridge.register",
     "devices.bridge.commands",
     "devices.bridge.results",

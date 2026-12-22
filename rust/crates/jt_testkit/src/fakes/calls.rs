@@ -6,9 +6,9 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::calls::{
-    CallCommandId, CallDirection, CallFilter, CallId, CallMode, CallPolicy, CallRepo, CallSession,
-    CallState, Command, EndCause, InboundCall, ItemState, MAX_CALL_PAGE, QueueCount, QueueItem,
-    QueueItemId, QueuedCommand, Turn, Worker,
+    CallCommandId, CallDirection, CallFilter, CallId, CallMode, CallPolicy, CallRecording,
+    CallRepo, CallSession, CallState, Command, EndCause, InboundCall, ItemState, MAX_CALL_PAGE,
+    QueueCount, QueueItem, QueueItemId, QueuedCommand, Turn, Worker,
 };
 use jt_capability::CapabilityId;
 use jt_inbox::PersonId;
@@ -34,6 +34,7 @@ pub struct MemCalls {
     pub queue_items: Vec<QueueItem>,
     pub workers: Vec<(WorkspaceId, Worker)>,
     pub inbound: Vec<InboundCall>,
+    pub recordings: Vec<(WorkspaceId, CallRecording)>,
 }
 
 /// A command queued for the voice bridge, as the fake stores it.
@@ -704,5 +705,94 @@ impl CallRepo for MemTenant {
         calls.sort_by(|a, b| b.at.cmp(&a.at).then(a.id.cmp(&b.id)));
         calls.truncate(limit.clamp(1, MAX_CALL_PAGE) as usize);
         Ok(calls)
+    }
+
+    async fn recording_put(&mut self, recording: CallRecording) -> Result<(), AppError> {
+        let ws = self.ws;
+        let taken = self
+            .state()
+            .calls
+            .recordings
+            .iter()
+            .any(|(w, r)| *w == ws && (r.call == recording.call || r.file == recording.file));
+        if taken {
+            return Err(AppError::conflict("the call already has a recording"));
+        }
+        self.tx
+            .write(move |s| s.calls.recordings.push((ws, recording.clone())));
+        Ok(())
+    }
+
+    async fn recording(&mut self, call: CallId) -> Result<Option<CallRecording>, AppError> {
+        let ws = self.ws;
+        Ok(self
+            .state()
+            .calls
+            .recordings
+            .iter()
+            .find(|(w, r)| *w == ws && r.call == call)
+            .map(|(_, r)| r.clone()))
+    }
+
+    async fn recorded(&mut self, calls: &[CallId]) -> Result<Vec<CallId>, AppError> {
+        let ws = self.ws;
+        Ok(self
+            .state()
+            .calls
+            .recordings
+            .iter()
+            .filter(|(w, r)| *w == ws && calls.contains(&r.call))
+            .map(|(_, r)| r.call)
+            .collect())
+    }
+
+    async fn recordings_kept(
+        &mut self,
+        files: &[jt_app::ports::studio::FileId],
+    ) -> Result<Vec<jt_app::ports::studio::FileId>, AppError> {
+        let ws = self.ws;
+        Ok(self
+            .state()
+            .calls
+            .recordings
+            .iter()
+            .filter(|(w, r)| *w == ws && files.contains(&r.file))
+            .map(|(_, r)| r.file)
+            .collect())
+    }
+
+    async fn recordings_due(
+        &mut self,
+        now: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<CallRecording>, AppError> {
+        let ws = self.ws;
+        let mut due: Vec<CallRecording> = self
+            .state()
+            .calls
+            .recordings
+            .iter()
+            .filter(|(w, r)| *w == ws && r.expires_at <= now)
+            .map(|(_, r)| r.clone())
+            .collect();
+        due.sort_by(|a, b| a.expires_at.cmp(&b.expires_at).then(a.call.cmp(&b.call)));
+        due.truncate(limit.clamp(1, MAX_CALL_PAGE) as usize);
+        Ok(due)
+    }
+
+    async fn recording_delete(&mut self, call: CallId) -> Result<bool, AppError> {
+        let ws = self.ws;
+        let had = self
+            .state()
+            .calls
+            .recordings
+            .iter()
+            .any(|(w, r)| *w == ws && r.call == call);
+        self.tx.write(move |s| {
+            s.calls
+                .recordings
+                .retain(|(w, r)| *w != ws || r.call != call)
+        });
+        Ok(had)
     }
 }

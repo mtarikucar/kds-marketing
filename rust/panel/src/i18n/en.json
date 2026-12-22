@@ -2986,7 +2986,12 @@
         "content_p95_over_3s": "Reply p95 above 3 seconds",
         "barge_in_p95_over_300ms": "Stopping on barge-in p95 above 300 ms"
       },
-      "csat": "Satisfaction"
+      "csat": "Satisfaction",
+      "recording": "Recording",
+      "listen": "Listen",
+      "deleteRecording": "Delete recording",
+      "deleteRecordingAsk": "Delete the recording for good?",
+      "keptUntil": "Kept until {{date}}"
     },
     "policy": {
       "title": "Call policy",
@@ -3019,6 +3024,7 @@
         "estimated_minor_per_minute": "Estimated tariff per minute (minor units)",
         "attempt_cap": "Most calls per person",
         "attempt_days": "Within days",
+        "recording_days": "Days a recording is kept",
         "attempt_gap_minutes": "Least minutes between two calls",
         "callee_from": "Start hour where the person is",
         "callee_to": "End hour where the person is",
@@ -3088,7 +3094,7 @@
         "savedReadFailed": "Settings were saved, but could not be read again. Load the latest settings before continuing.",
         "fixBeforeSave": "Fix these fields before saving:",
         "wholeNumber": "Use whole numbers, not blanks. Durations must be at least 1; cost must be at least 0.",
-        "rulesRange": "The attempt and hour values are out of range.",
+        "rulesRange": "The attempt, hour or recording values are out of range.",
         "languagesFormat": "Languages look like tr, en, pt-BR.",
         "durationRange": "Maximum duration must be 1–900 seconds.",
         "waitingOrder": "First wait < second wait < fallback; all durations must be 1–60 seconds.",

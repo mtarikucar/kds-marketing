@@ -83,6 +83,8 @@ pub struct CallPolicy {
     pub csat_question: String,
     /// What a dialled call does when an answering machine picks up.
     pub machine: MachineRule,
+    /// How many days a call's stored recording is kept before it is deleted (1 to 730).
+    pub recording_days: u16,
 }
 
 /// What an agent's dialled call does with an answering machine: told by the first thing the line
@@ -149,6 +151,7 @@ impl Default for CallPolicy {
             desk: crate::desk::Desk::default(),
             csat_question: String::new(),
             machine: MachineRule::default(),
+            recording_days: 90,
         }
     }
 }
@@ -340,6 +343,9 @@ impl CallPolicy {
         }
         if self.attempt_cap > 50 {
             return Err(refuse("attempt_cap", "is 0 to 50"));
+        }
+        if self.recording_days == 0 || self.recording_days > 730 {
+            return Err(refuse("recording_days", "is 1 to 730"));
         }
         if self.attempt_days == 0 || self.attempt_days > 90 {
             return Err(refuse("attempt_days", "is 1 to 90"));
