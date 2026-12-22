@@ -1401,16 +1401,7 @@
       "saved": "Santral politikası kaydedildi.",
       "recording": "Görüşmeleri santralde kaydet",
       "recordingHint": "Yalnızca KVKK kayıt duyurusu yerindeyse açın: kayıt, arayan duyuruyu duyduktan sonra başlamalıdır.",
-      "announced": "Santral kayıt anonsunu çalıyor",
-      "mode": "Arama yöntemi",
-      "modes": {
-        "originate": "Dahiliden ara",
-        "linkup": "Temsilcinin telefonundan ara"
-      },
-      "modeHints": {
-        "originate": "Önce temsilcinin dahilisi çalar; açınca müşteri aranır.",
-        "linkup": "Önce temsilcinin kendi telefon numarası çalar; açınca müşteri aranır."
-      }
+      "announced": "Santral kayıt anonsunu çalıyor"
     },
     "connector": {
       "label": "Bağlantı",
@@ -2955,14 +2946,14 @@
       "machine": "Telesekreter açtı"
     },
     "modes": {
-      "human": "Temsilci (dahili {{ext}})",
+      "human": "Temsilci ({{ext}})",
       "agent": "Ajan"
     },
     "refusals": {
       "workspace_inactive": "çalışma alanı etkin değil",
       "strategy_required": "Bilgi bankası boş",
       "bridge_offline": "santral bağlı ve doğrulanmış değil",
-      "bridge_busy": "bu dahili şu an başka bir görüşmede",
+      "bridge_busy": "bu hat şu an başka bir görüşmede",
       "person_erased": "kişi silinmiş",
       "person_merged": "kişi başka bir kişiyle birleştirilmiş",
       "no_phone_identity": "kişinin telefon numarası yok",
@@ -2983,11 +2974,11 @@
     "place": {
       "open": "Arama yap",
       "title": "Arama yap",
-      "description": "Önce sizin dahiliniz çalar; açınca kişi aranır.",
+      "description": "Önce sizin telefonunuz çalar; açınca kişi aranır.",
       "target": "Kişi ya da telefon",
       "targetHint": "Kişinin kimliği ya da kişilerden birinin telefon numarası.",
-      "extension": "Dahiliniz",
-      "extensionHint": "Santraldeki dahili numaranız, ör. 101.",
+      "extension": "Dahiliniz ya da telefonunuz",
+      "extensionHint": "101 gibi bir dahili ya da 05xx ile cep numaranız.",
       "purpose": "Aramanın amacı",
       "submit": "Ara",
       "placed": "Santral aramayı aldı: önce sizin telefonunuz çalacak.",

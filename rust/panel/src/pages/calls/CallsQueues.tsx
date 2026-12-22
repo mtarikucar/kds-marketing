@@ -49,6 +49,7 @@ import {
 import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { callFailure } from './callFailure';
+import { repLine } from './repLine';
 import { selectClass } from '../InboxShared';
 import { POLICY_KEY, keyFrom } from './CallsDesk';
 import { WeekHours, hoursOf, weekOf, type Week } from './CallsInbound';
@@ -264,7 +265,7 @@ function TakenItem({ taken, extension, onDone }: { taken: NextItem; extension: s
   const item = taken.item;
   const refresh = () => client.invalidateQueries({ queryKey: QUEUE_ITEMS_KEY });
   const call = useMutation({
-    mutationFn: () => placeCall({ queue_item: item?.id, purpose: taken.queue?.purpose ?? 'service', mode: 'human', rep_extension: ext.trim() }),
+    mutationFn: () => placeCall({ queue_item: item?.id, purpose: taken.queue?.purpose ?? 'service', mode: 'human', rep_extension: repLine(ext) }),
     onSuccess: async (out) => {
       await refresh();
       const failure = callFailure(t, out.call);
@@ -310,11 +311,11 @@ function TakenItem({ taken, extension, onDone }: { taken: NextItem; extension: s
           className="flex flex-wrap items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!busy && ext.trim()) call.mutate();
+            if (!busy && repLine(ext)) call.mutate();
           }}
         >
-          <Input className="h-9 w-28" aria-label={t('calls.place.extension')} placeholder={t('calls.place.extension')} inputMode="numeric" value={ext} onChange={(e) => setExt(e.target.value)} />
-          <Button type="submit" loading={call.isPending} disabled={busy || !ext.trim()}>
+          <Input className="h-9 w-40" aria-label={t('calls.place.extension')} placeholder={t('calls.place.extension')} inputMode="numeric" value={ext} onChange={(e) => setExt(e.target.value)} />
+          <Button type="submit" loading={call.isPending} disabled={busy || !repLine(ext)}>
             <Phone className="h-4 w-4" aria-hidden="true" />
             {t('calls.queues.call')}
           </Button>

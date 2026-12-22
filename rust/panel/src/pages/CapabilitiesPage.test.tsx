@@ -227,7 +227,7 @@ describe('CapabilitiesPage', () => {
     expect(panel.queryByRole('button', { name: tr.connections.rename })).not.toBeInTheDocument();
   });
 
-  it('pbx_policy_toggle: saves recording and call mode on the PBX', async () => {
+  it('pbx_policy_toggle: saves recording on the PBX', async () => {
     const user = userEvent.setup();
     const { panel: sheet, calls } = await opened(pbx, {
       [`PUT /api/connectors/${pbx.capability.id}/pbx-policy`]: { capability_id: pbx.capability.id, call_mode: 'originate', recording_allowed: true },
@@ -235,10 +235,8 @@ describe('CapabilitiesPage', () => {
     const panel = within(sheet.getByRole('group', { name: tr.capabilities.pbx.title }));
     const recording = panel.getByRole('switch', { name: tr.capabilities.pbx.recording });
     expect(recording).toHaveAttribute('aria-checked', 'false');
-    expect(panel.getByRole('radio', { name: tr.capabilities.pbx.modes.originate })).toBeChecked();
     await user.click(recording);
-    await user.click(panel.getByRole('radio', { name: tr.capabilities.pbx.modes.linkup }));
-    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([{ recording_allowed: true }, { call_mode: 'linkup' }]));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([{ recording_allowed: true }]));
   });
 
   it('offers a verified PBX\'s "Place a call" only to whoever holds calls.work', async () => {

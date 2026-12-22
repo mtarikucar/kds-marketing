@@ -288,6 +288,12 @@ fn view(session: &CallSession, reveal: bool) -> Value {
             "counterpart".into(),
             json!(mask_e164(&session.counterpart_e164)),
         );
+        // A rep who gave their own phone in place of an extension keeps the number to themselves.
+        if let CallMode::Human { rep_extension } = &session.mode
+            && rep_extension.len() >= 10
+        {
+            fields["mode"]["rep_extension"] = json!(mask_e164(rep_extension));
+        }
         fields.insert(
             "latency".into(),
             json!(jt_calls::summarize(

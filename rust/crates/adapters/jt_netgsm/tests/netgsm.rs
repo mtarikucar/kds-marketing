@@ -1356,6 +1356,51 @@ async fn call_records_send_the_credentials_in_the_body() {
 }
 
 #[tokio::test]
+async fn call_records_come_with_their_legs_under_values() {
+    // The shape NetGSM answers in production.
+    let r = rig().await;
+    r.mock.on(
+        "POST",
+        CDR,
+        ok(json!([
+            { "uniqueid": "sip5-1700000000.7", "values": [
+                { "date": "23.10.2026 10:00:00", "source": "102", "destination": "05000000021",
+                  "duration": "25", "direction": 0, "line": "8500000003",
+                  "recording": "https://dosya.example.invalid/download?SECRET=1" },
+            ]},
+            { "uniqueid": "sip5-1700000000.8", "values": [
+                { "date": "23.10.2026 10:05:00", "source": "102", "destination": "05000000022",
+                  "duration": "0", "direction": 3 },
+            ]},
+        ])),
+    );
+    let window = (
+        datetime!(2026-10-23 06:00 UTC),
+        datetime!(2026-10-23 08:00 UTC),
+    );
+    let drafts = r
+        .netgsm
+        .call_records(&pbx_cred(), window.0, window.1)
+        .await
+        .unwrap();
+    let talked = &drafts[0].payload;
+    assert_eq!(talked["unique_id"], "1700000000.7");
+    assert_eq!(talked["destination"], "05000000021");
+    assert_eq!(talked["duration_sec"], 25);
+    assert_eq!(talked["direction"], "outbound");
+    assert_eq!(talked["status"], Value::Null);
+    assert_eq!(
+        talked["recording"],
+        "https://dosya.example.invalid/download"
+    );
+    assert_eq!(drafts[0].occurred_at, Some(datetime!(2026-10-23 07:00 UTC)));
+    let missed = &drafts[1].payload;
+    assert_eq!(missed["duration_sec"], 0);
+    assert_eq!(missed["direction"], "outbound");
+    assert_eq!(missed["status"], "no_answer");
+}
+
+#[tokio::test]
 async fn call_records_with_no_record_in_the_window_are_none() {
     let r = rig().await;
     let window = (
