@@ -112,8 +112,7 @@ async fn handed_over(core: &[u16], not_yet: usize, calls: &[&str]) -> Vec<String
     tokio::time::timeout(Duration::from_secs(5), hand_over(ari, client, rx, WAITS))
         .await
         .expect("the hand-over ends once its calls are done");
-    let seen = fake.seen.lock().unwrap().clone();
-    seen
+    fake.seen.lock().unwrap().clone()
 }
 
 #[tokio::test]

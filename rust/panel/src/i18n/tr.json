@@ -2986,7 +2986,12 @@
         "content_p95_over_3s": "Cevap p95 3 saniyenin üstünde",
         "barge_in_p95_over_300ms": "Söz kesmede susma p95 300 ms'nin üstünde"
       },
-      "csat": "Memnuniyet"
+      "csat": "Memnuniyet",
+      "recording": "Ses kaydı",
+      "listen": "Kaydı dinle",
+      "deleteRecording": "Kaydı sil",
+      "deleteRecordingAsk": "Ses kaydı kalıcı olarak silinsin mi?",
+      "keptUntil": "{{date}} tarihine kadar saklanır"
     },
     "policy": {
       "title": "Arama politikası",
@@ -3019,6 +3024,7 @@
         "estimated_minor_per_minute": "Dakika başı tahmini ücret (kuruş)",
         "attempt_cap": "Kişi başı en çok arama",
         "attempt_days": "Kaç gün içinde",
+        "recording_days": "Ses kaydı kaç gün saklansın",
         "attempt_gap_minutes": "İki arama arası en az (dk)",
         "callee_from": "Aranan yerde başlangıç saati",
         "callee_to": "Aranan yerde bitiş saati",
@@ -3088,7 +3094,7 @@
         "savedReadFailed": "Ayarlar kaydedildi, ancak güncel değerler okunamadı. Devam etmeden önce güncel ayarları yükleyin.",
         "fixBeforeSave": "Kaydetmeden önce şu alanları düzeltin:",
         "wholeNumber": "Boş değer veya kesir kullanmayın. Süreler en az 1, ücret en az 0 olmalı.",
-        "rulesRange": "Deneme ve saat değerleri sınır dışında.",
+        "rulesRange": "Deneme, saat ya da saklama süresi sınır dışında.",
         "languagesFormat": "Diller tr, en, pt-BR biçiminde olmalı.",
         "durationRange": "Azami süre 1–900 saniye olmalı.",
         "waitingOrder": "İlk bekleme < ikinci bekleme < yedek yanıt olmalı; tüm süreler 1–60 saniye arasında olmalı.",

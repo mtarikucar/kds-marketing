@@ -1717,10 +1717,10 @@ pub async fn get(deps: &Deps, ctx: &Ctx, id: CallId) -> Result<CallOut, AppError
         .await?
         .ok_or_else(|| AppError::not_found("no such call"))?;
     let turns = r.calls().turns(id, None, MAX_CALL_PAGE).await?;
-    Ok(CallOut {
-        call: view(&session, reveals(ctx)),
-        turns,
-    })
+    let mut call = view(&session, reveals(ctx));
+    // Whether there is a recording to listen to (`calls.recording`).
+    call["recording_stored"] = r.calls().recording(id).await?.is_some().into();
+    Ok(CallOut { call, turns })
 }
 
 /// The workspace's calls, newest first, numbers masked. Needs `calls.work`.
@@ -1738,7 +1738,16 @@ pub async fn list(deps: &Deps, ctx: &Ctx, query: ListQuery) -> Result<Vec<Value>
             limit: query.limit.unwrap_or(50).clamp(1, MAX_CALL_PAGE),
         })
         .await?;
-    Ok(calls.iter().map(listed).collect())
+    let ids: Vec<CallId> = calls.iter().map(|c| c.id).collect();
+    let recorded = r.calls().recorded(&ids).await?;
+    Ok(calls
+        .iter()
+        .map(|c| {
+            let mut call = listed(c);
+            call["recording_stored"] = recorded.contains(&c.id).into();
+            call
+        })
+        .collect())
 }
 
 // ---------------------------------------------------------------------------------------------

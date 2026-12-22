@@ -1,6 +1,6 @@
 //! A call's stored recording. The line that recorded a call hands the file over once the call is
 //! done ([`store`], the voice bridge's key only); it is kept for the call policy's
-//! `recording_days` and then deleted ([`purge`], run with the calls' hourly clean-up). A person
+//! `recording_days` and then deleted (`purge`, run with the calls' hourly clean-up). A person
 //! who manages calls listens to it through a short-lived address ([`get`], `calls.recording`) or
 //! deletes it early ([`delete`], `calls.recording_delete`); every listen and every delete is
 //! written to the ledger. An erased person's recordings go with them (`ports::erasure`), and a

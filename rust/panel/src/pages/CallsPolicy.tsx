@@ -551,6 +551,7 @@ function PolicyForm({ stored }: { stored: CallPolicy }) {
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                   {numberField('attempt_cap', 50)}
                   {numberField('attempt_days', 90)}
+                  {numberField('recording_days', 730)}
                   {numberField('attempt_gap_minutes', 10080)}
                   {numberField('callee_from', 23)}
                   {numberField('callee_to', 24)}

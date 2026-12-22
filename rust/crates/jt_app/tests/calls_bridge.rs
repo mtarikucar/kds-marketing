@@ -1227,6 +1227,9 @@ async fn a_recorded_calls_file_is_kept_listened_to_deleted_and_purged_after_its_
     let err = hand(later(5), "audio/wav", wav(), None).await.unwrap_err();
     assert_eq!(err.details["reason"], "already_stored");
 
+    let shown = calls::get(&w.deps, owner, id).await.unwrap();
+    assert_eq!(shown.call["recording_stored"], true);
+
     // Who manages calls listens; the address is short-lived and the file kept 90 days.
     let agent = w.agent(&["calls.work"]).await;
     let err = recording::get(&w.deps, &agent, id).await.unwrap_err();
