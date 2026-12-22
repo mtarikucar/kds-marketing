@@ -4,8 +4,9 @@ import { join } from 'node:path';
 
 /** What a release tells the customer, in the panel's two languages. */
 export interface ReleaseText { title: string; body: string }
-export interface ReleaseNote { version: number; date: string; tr: ReleaseText; en: ReleaseText }
-export interface Release { version: number; date: string; notes: ReleaseNote[] }
+/** `step` orders releases (steps on the release branch); `version` is what people read, `v3.2.1`. */
+export interface ReleaseNote { step: number; version: string; date: string; tr: ReleaseText; en: ReleaseText }
+export interface Release { step: number; version: string; date: string; notes: ReleaseNote[] }
 
 /** The newest notes the panel carries; older ones stay in the repository. */
 const KEPT = 30;
@@ -19,17 +20,20 @@ function text(file: string, language: string, value: unknown): ReleaseText {
 /**
  * The release this checkout is, read from Git alone (README, "Sürüm ve yenilikler").
  *
- * - The version is the number of steps on the release branch (`--first-parent`): a merged pull
- *   request is one step however many commits it holds, so each release is one above the last.
- * - A note in `release-notes/` belongs to the version that added its file; its author names no
- *   number. `"version"` in the file overrides that, for notes written after the fact.
+ * - The history is counted in steps on the release branch (`--first-parent`): a merged pull
+ *   request is one step however many commits it holds, and each step is one release.
+ * - `release-base.json` names the step a major version starts at (`v3.0.0`). After it, a step that
+ *   brings a release note raises the middle number, any other step the last one. Only what a step
+ *   added counts, so a version once shipped never changes its name.
+ * - A note in `release-notes/` belongs to the step that added its file; its author names no
+ *   number. `"version"` in the file (a step) overrides that, for notes written after the fact.
  *
  * Null where the history is missing (no Git, or a shallow clone, whose count would be wrong). A
- * release build names the number it expects in `JEETA_RELEASE_NUMBER` and fails on any other.
+ * release build names the version it expects in `JEETA_RELEASE_VERSION` and fails on any other.
  */
-export function readRelease(panelDir: string, expected = process.env.JEETA_RELEASE_NUMBER): Release | null {
+export function readRelease(panelDir: string, expected = process.env.JEETA_RELEASE_VERSION): Release | null {
   const release = fromGit(panelDir);
-  if (expected && String(release?.version) !== expected) {
+  if (expected && release?.version !== expected) {
     throw new Error(`release ${expected} expected, Git says ${release?.version ?? 'nothing'}`);
   }
   return release;
@@ -45,29 +49,38 @@ function fromGit(panelDir: string): Release | null {
   } catch {
     return null;
   }
-  const version = steps.length;
+  const step = steps.length;
   const dateOf = (at: number) => steps[at - 1][1];
-  const versionOf = new Map(steps.map(([sha], i) => [sha, i + 1]));
+  const stepOf = new Map(steps.map(([sha], i) => [sha, i + 1]));
 
-  // Oldest first, so a file keeps the version that first added it.
+  // Oldest first, so a file keeps the step that first added it.
   const addedIn = new Map<string, number>();
-  let at = version;
+  const withNotes = new Set<number>();
+  let at = step;
   for (const line of git('log', '--first-parent', '--diff-merges=first-parent', '--no-renames', '--reverse', '--diff-filter=A', '--name-only', '--format=%H', '--', 'release-notes').split('\n')) {
-    if (versionOf.has(line)) at = versionOf.get(line)!;
+    if (stepOf.has(line)) at = stepOf.get(line)!;
     else if (line) {
+      withNotes.add(at);
       const name = line.slice(line.lastIndexOf('/') + 1);
       if (!addedIn.has(name)) addedIn.set(name, at);
     }
   }
 
+  const base = JSON.parse(readFileSync(join(panelDir, 'release-base.json'), 'utf8')) as { major: number; step: number };
+  const versionOf = (of: number) => {
+    if (of < base.step) throw new Error(`release-base.json: step ${of} is before v${base.major}.0.0`);
+    const minors = [...withNotes].filter((n) => n > base.step && n <= of);
+    return `v${base.major}.${minors.length}.${of - Math.max(base.step, ...minors)}`;
+  };
+
   const dir = join(panelDir, 'release-notes');
   const notes = readdirSync(dir).filter((name) => name.endsWith('.json')).map((name): ReleaseNote => {
     const raw = JSON.parse(readFileSync(join(dir, name), 'utf8')) as Record<string, unknown>;
     // A note not committed yet belongs to the release being worked on.
-    const of = (raw.version as number | undefined) ?? addedIn.get(name) ?? version;
-    if (!Number.isInteger(of) || of < 1 || of > version) throw new Error(`${name}: no release ${of}`);
-    return { version: of, date: dateOf(of), tr: text(name, 'tr', raw.tr), en: text(name, 'en', raw.en) };
+    const of = (raw.version as number | undefined) ?? addedIn.get(name) ?? step;
+    if (!Number.isInteger(of) || of < 1 || of > step) throw new Error(`${name}: no step ${of}`);
+    return { step: of, version: versionOf(of), date: dateOf(of), tr: text(name, 'tr', raw.tr), en: text(name, 'en', raw.en) };
   });
-  notes.sort((a, b) => b.version - a.version);
-  return { version, date: dateOf(version), notes: notes.slice(0, KEPT) };
+  notes.sort((a, b) => b.step - a.step);
+  return { step, version: versionOf(step), date: dateOf(step), notes: notes.slice(0, KEPT) };
 }

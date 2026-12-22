@@ -615,7 +615,7 @@
   "release": {
     "version": "Sürüm {{version}}",
     "versionNew": "Sürüm {{version}}, yeni",
-    "arrived": "Jeeta yenilendi: sürüm {{version}}",
+    "arrived": "Jeeta yenilendi: {{version}}",
     "news": "Yenilikler",
     "new": "Yeni",
     "small": "Küçük iyileştirmeler ve düzeltmeler"
