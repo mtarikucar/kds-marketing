@@ -46,6 +46,7 @@ import { errorMessage } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { can } from '@/lib/roles';
 import { CallsPolicy } from './CallsPolicy';
+import { callFailure } from './calls/callFailure';
 import { CallsBoardView } from './calls/CallsBoard';
 import { CallsDesk, POLICY_KEY } from './calls/CallsDesk';
 import { CallsInbound } from './calls/CallsInbound';
@@ -104,9 +105,12 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
         ...(chosen ? { scenario: chosen } : {}),
       });
     },
-    onSuccess: async () => {
-      toast.success(t('calls.place.placed'));
-      onOpenChange(false);
+    onSuccess: async (out) => {
+      // A call the line refused comes back already over: the dialog stays, saying why.
+      if (!callFailure(t, out.call)) {
+        toast.success(t('calls.place.placed'));
+        onOpenChange(false);
+      }
       await queryClient.invalidateQueries({ queryKey: CALLS_KEY });
     },
     onError: async () => {
@@ -114,6 +118,7 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
     },
   });
   const refusal = refusalOf(place.error);
+  const failure = place.data ? callFailure(t, place.data.call) : null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!place.isPending) place.mutate();
@@ -180,6 +185,7 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
               )}
             </Field>
           )}
+          {failure && <Callout tone="warning">{t('calls.place.failed', { reason: failure })}</Callout>}
           {place.error && (
             <Callout tone="warning">
               {refusal

@@ -2930,6 +2930,15 @@
       "callback_requested": "Asked for a callback",
       "other": "Other"
     },
+    "failures": {
+      "noNumber": "the PBX has no number to call from",
+      "notRegistered": "your extension or line is not connected to the PBX",
+      "auth": "the PBX refused the user name or password",
+      "permission": "the PBX does not allow this call",
+      "throttle": "the PBX is too busy, try again shortly",
+      "transient": "the PBX could not be reached, try again",
+      "unknown": "the PBX did not answer, your phone may still ring"
+    },
     "causes": {
       "caller_hangup": "The other side hung up",
       "agent_ended": "Ended",
@@ -2981,7 +2990,8 @@
       "extensionHint": "Your extension at the PBX, e.g. 101.",
       "purpose": "Purpose of the call",
       "submit": "Call",
-      "placed": "Call started: your extension is ringing.",
+      "placed": "The PBX took the call: your phone rings first.",
+      "failed": "The call did not go out: {{reason}}.",
       "refused": "The call could not be placed: {{reason}}."
     },
     "detail": {

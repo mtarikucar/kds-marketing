@@ -2930,6 +2930,15 @@
       "callback_requested": "Geri arama istedi",
       "other": "Diğer"
     },
+    "failures": {
+      "noNumber": "santralin arama numarası girilmemiş",
+      "notRegistered": "dahiliniz ya da hattınız santrale bağlı değil",
+      "auth": "santral kullanıcı adını ya da şifreyi kabul etmedi",
+      "permission": "santral bu aramaya izin vermedi",
+      "throttle": "santral şu an çok yoğun, biraz sonra yeniden deneyin",
+      "transient": "santrale ulaşılamadı, yeniden deneyin",
+      "unknown": "santral yanıt vermedi, telefonunuz yine de çalabilir"
+    },
     "causes": {
       "caller_hangup": "Karşı taraf kapattı",
       "agent_ended": "Sonlandırıldı",
@@ -2981,7 +2990,8 @@
       "extensionHint": "Santraldeki dahili numaranız, ör. 101.",
       "purpose": "Aramanın amacı",
       "submit": "Ara",
-      "placed": "Arama başlatıldı: dahiliniz çalıyor.",
+      "placed": "Santral aramayı aldı: önce sizin telefonunuz çalacak.",
+      "failed": "Arama çıkmadı: {{reason}}.",
       "refused": "Arama yapılamadı: {{reason}}."
     },
     "detail": {

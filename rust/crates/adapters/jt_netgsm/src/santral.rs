@@ -11,7 +11,8 @@
 //! | absent or `"originate"` | `originate` | the extension `from_ext` | `customer_num`, `internal_num`, `pbxnum` |
 //! | `"linkup"` | `linkup` | the rep's own phone `from_ext` (no extension or softphone needed) | `caller`, `called` |
 //!
-//! both with `trunk` (the credential's; required), `ring_timeout=30`, `wait_response=0`,
+//! both with `trunk` (the number the person sees: the credential's, else the PBX's own number
+//! `pbxnum`; one of them is required), `ring_timeout=30`, `wait_response=0`,
 //! `originate_order=if` and a fresh `crm_id`, which is the receipt's provider id: with
 //! `wait_response=0` NetGSM answers no call id, and its call events carry the `crm_id`. The
 //! `caller_record=1` and `called_record=1` flags are passed only when `public["recording_allowed"]`
@@ -110,6 +111,18 @@ pub(crate) fn bare_unique_id(id: &str) -> &str {
     id
 }
 
+/// The number a call goes out from: the credential's trunk, else the PBX's own number (NetGSM asks
+/// for "your PBX number" here, and `pbxnum` may also be the PBX's name, which is no number).
+fn outgoing_number(pbx: &PbxCred<'_>) -> Result<String, ConnectorError> {
+    match pbx.trunk {
+        Some(trunk) => phone_digits(trunk, "trunk"),
+        None => pbx
+            .pbxnum
+            .and_then(|p| phone_digits(p, "PBX number").ok())
+            .ok_or_else(|| ConnectorError::permanent("the PBX trunk is not set")),
+    }
+}
+
 /// Places a call (see the module docs); the receipt's provider id is the call's `crm_id`.
 pub(crate) async fn click_to_call(
     connector: &NetgsmConnector,
@@ -120,11 +133,7 @@ pub(crate) async fn click_to_call(
 ) -> Result<SendReceipt, ConnectorError> {
     let pbx = PbxCred::of(cred, "place calls")?;
     let mode = CallMode::of(public)?;
-    let trunk = pbx
-        .trunk
-        .map(|t| phone_digits(t, "trunk"))
-        .transpose()?
-        .ok_or_else(|| ConnectorError::permanent("the PBX trunk is not set"))?;
+    let trunk = outgoing_number(&pbx)?;
     let called = phone_digits(to, "number to call")?;
     let crm_id = Uuid::now_v7().simple().to_string();
     let mut query: Vec<(&str, String)> = vec![

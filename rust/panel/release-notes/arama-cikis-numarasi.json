@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Aramalar: arama çıkmazsa sebebini görürsün",
+    "body": "NetGSM santralinde arama numarası ayrıca girilmemişse santral numaran kullanılır. Arama çıkamazsa ekranda sebebi yazar."
+  },
+  "en": {
+    "title": "Calls: see why a call did not go out",
+    "body": "When your NetGSM PBX has no separate number to call from, your PBX number is used. If a call cannot go out, the screen says why."
+  }
+}
