@@ -131,6 +131,9 @@ describe('CallsPage', () => {
     expect(failureText(i18n.t, 'permanent: pbx: the call was not started')).toBe(
       tr.calls.failures.notStarted,
     );
+    expect(
+      failureText(i18n.t, 'permanent: netgsm: Netsantral refused the linkup: No registration Or Busy'),
+    ).toBe(tr.calls.failures.notStarted);
     expect(failureText(i18n.t, undefined)).toBe(tr.calls.causes.failed);
   });
 

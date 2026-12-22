@@ -4,7 +4,7 @@
 //! | Kind | Credential | Calls | `account_id` | Other facts |
 //! |---|---|---|---|---|
 //! | `sms_line` | SMS | `POST /balance {stip: 3}`, then `GET /sms/rest/v2/msgheader` | the credential's sender name (`msgheader`, trimmed), once NetGSM lists it among the account's approved names | `balance {credit, packages}` (or `null` with `balance_note: "no_package"` when the balance answers code `60`: valid credentials, no package), `headers_approved: true` |
-//! | `netgsm_pbx` | PBX | `GET {pbx}/{username}/queuestats` | the PBX user name the PBX accepted | none |
+//! | `netgsm_pbx` | PBX | `GET {pbx}/{username}/queuestats` | the PBX user name the PBX accepted | the account's `balance`, as for `sms_line`, or a `balance_note` of why it could not be read (an account may keep it from the PBX user; the PBX is connected all the same): `POST /balance` |
 //!
 //! A sender name NetGSM does not list (compared exactly) fails `Permission`
 //! ("msgheader not approved"); refused credentials fail before the sender names are asked for.
@@ -65,7 +65,13 @@ async fn facts(
         ("netgsm_pbx", Credential::NetgsmPbx { .. }) => {
             let pbx = PbxCred::of(cred, "be probed")?;
             santral::queuestats(connector, &pbx).await?;
-            Ok(json!({ "account_id": pbx.username }))
+            let mut facts = json!({ "account_id": pbx.username });
+            match connector.balance_of(pbx.username, pbx.password).await {
+                Ok(Some(balance)) => facts["balance"] = balance.facts(),
+                Ok(None) => facts["balance_note"] = json!("no_package"),
+                Err(e) => facts["balance_note"] = json!(e.to_string()),
+            }
+            Ok(facts)
         }
         (kind, other) => Err(wrong_credential(other, &format!("be probed as {kind}"))),
     }
