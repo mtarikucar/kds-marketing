@@ -3,7 +3,7 @@
 //! (a scanned contract has no text to read).
 //!
 //! The files come from strangers. Pure Rust, no unsafe of our own, nothing in a file is run or
-//! fetched; what a compressed file may unpack to is bounded ([`office`]); reading runs on tokio's
+//! fetched; what a compressed file may unpack to is bounded (`office`); reading runs on tokio's
 //! blocking pool, at most [`CONCURRENCY`] at once, and is given up after [`TIMEOUT`] (its place is
 //! given back only when it really ends); a reader that panics answers `Damaged`. No log line holds
 //! a file's name or content.
