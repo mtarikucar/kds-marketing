@@ -995,10 +995,20 @@ async fn the_sender_name_is_trimmed_once_for_send_check_and_account() {
 async fn probe_pbx_names_the_username() {
     let r = rig().await;
     r.mock.on("GET", &pbx("queuestats"), rest("queuestats"));
+    r.mock.on("POST", BALANCE, rest("balance"));
     let probe = r.netgsm.probe(&pbx_cred(), &public("netgsm_pbx")).await;
     assert!(probe.ok, "{probe:?}");
     assert_eq!(probe.facts["account_id"], PBX_USER);
-    let call = r.mock.request("GET", &pbx("queuestats"));
+    assert!(probe.facts["balance"].is_object(), "{:?}", probe.facts);
+    // An account that keeps its balance from the PBX user is connected all the same.
+    r.mock
+        .set("POST", BALANCE, status(401, json!({ "code": "30" })));
+    let kept = r.netgsm.probe(&pbx_cred(), &public("netgsm_pbx")).await;
+    assert!(kept.ok, "{kept:?}");
+    assert!(kept.facts["balance"].is_null());
+    assert!(kept.facts["balance_note"].is_string());
+    let calls = r.mock.requests("GET", &pbx("queuestats"));
+    let call = &calls[0];
     assert_eq!(call.param("username"), Some(PBX_USER));
     assert_eq!(call.param("password"), Some(PBX_PASSWORD));
     // An unknown user is an authentication failure.

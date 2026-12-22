@@ -4,6 +4,8 @@ import type { CallView } from '@/api/calls';
 /** The failures a person can act on, by what the line said; the rest by the kind of error. */
 const SAID = [
   { pattern: /trunk is not set/i, key: 'noNumber' },
+  // Both legs of a linkup go outside, so it is never the rep's own extension that is missing.
+  { pattern: /linkup: no registration/i, key: 'notStarted' },
   { pattern: /no registration/i, key: 'notRegistered' },
   { pattern: /was not started/i, key: 'notStarted' },
 ] as const;

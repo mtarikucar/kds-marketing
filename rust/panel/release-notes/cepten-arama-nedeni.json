@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Cebinden arayınca çıkmayan aramanın nedeni",
+    "body": "Kendi telefonunla arama yaparken santral dış hattı açamazsa, artık dahilini değil bakiyeni ve boş dış hattını kontrol etmen gerektiğini görüyorsun."
+  },
+  "en": {
+    "title": "Why a call through your own phone did not go out",
+    "body": "When you call through your own phone and the phone system cannot open an outside line, you now see that your balance and free line need checking, not your extension."
+  }
+}
