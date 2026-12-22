@@ -731,6 +731,7 @@ mod tests {
             extension: None,
             since: T,
             days: BTreeMap::new(),
+            hours: vec![],
         };
         worker.set_state(WorkerState::OnCall, T + Duration::hours(3));
         worker.set_state(WorkerState::Break, T + Duration::hours(4));

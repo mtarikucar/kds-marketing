@@ -144,6 +144,11 @@ fn calls_tools_have_their_permissions_risks_and_strict_schemas() {
             Risk::Write,
         ),
         (
+            "jeeta_calls_keys",
+            &[Permission::CallsWork][..],
+            Risk::Write,
+        ),
+        (
             "jeeta_calls_monitor",
             &[Permission::CallsManage][..],
             Risk::Write,

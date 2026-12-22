@@ -3,7 +3,7 @@
 //! or records the caller's rating, and `calls.transcript_set` writes the transcript of a rep's
 //! call; `calls.consult` brings a rep onto the call while the caller waits and `calls.join` makes
 //! it a three-way call. The line says what it can do: a voice bridge that did not register a
-//! feature (`hold`, `record`, `consult`, `monitor`) is not asked for it, and the tool is refused
+//! feature (`hold`, `record`, `consult`, `monitor`, `keys`) is not asked for it, and the tool is refused
 //! (`line_cannot`). A supervisor works on a live call here too: `calls.monitor` lets them listen
 //! in on their own phone and `calls.whisper` hands the agent a note the caller never hears;
 //! taking the call over is `calls.transfer` to their extension.
@@ -77,6 +77,7 @@ fn refused(e: CallError) -> AppError {
         CallError::NoConsult => "no_consult",
         CallError::RepNotAnswered => "rep_not_answered",
         CallError::Monitored => "already_monitored",
+        CallError::BadKeys => return invalid("keys", &e.to_string()),
         CallError::EmptyText | CallError::TextTooLong => return invalid("text", &e.to_string()),
     };
     conflict(reason, e.to_string())
@@ -240,6 +241,31 @@ pub struct MonitorInput {
 #[serde(deny_unknown_fields)]
 pub struct WhisperInput {
     pub text: String,
+}
+
+/// `calls.keys`: what to press.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeysInput {
+    pub keys: String,
+}
+
+/// Presses `input.keys` on live agent call `id` (`jt_calls::keys`), as on a phone's keypad: for a
+/// menu that answered the call. Refused while the call is not live (`not_live`), on a rep's call
+/// (`not_agent_call`) and on a line that cannot (`line_cannot`); keys that are none are
+/// `VALIDATION` naming `keys`. The log says keys were pressed, never which. Needs `calls.work`.
+pub async fn keys(
+    deps: &Deps,
+    ctx: &Ctx,
+    id: CallId,
+    input: KeysInput,
+) -> Result<CallOut, AppError> {
+    ctx.require(Permission::CallsWork)?;
+    let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    let mut session = locked(r.as_mut(), id).await?;
+    line_can(r.as_mut(), &session, "keys").await?;
+    let step = jt_calls::keys(&mut session, &input.keys, ctx.now).map_err(refused)?;
+    stored(deps, ctx, r, session, step).await
 }
 
 /// Lets a supervisor hear live agent call `id` on their own phone (`jt_calls::monitor`): the

@@ -82,12 +82,14 @@ pub fn register_input(config: &Config) -> RegisterInput {
         // The languages these two engines speak and hear: the core refuses a call in any other.
         languages: vec!["tr".into()],
         // What this line can do when the core asks: hold with the bridge's music, record, pause
-        // and resume the call in Asterisk, bring a rep onto the call, and let a supervisor hear it.
+        // and resume the call in Asterisk, bring a rep onto the call, let a supervisor hear it, and
+        // press keys.
         features: vec![
             "hold".into(),
             "record".into(),
             "consult".into(),
             "monitor".into(),
+            "keys".into(),
         ],
         version: env!("CARGO_PKG_VERSION").into(),
     }

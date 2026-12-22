@@ -635,6 +635,7 @@ pub static CATALOG: &[UseCase] = &[
     twin("calls.transfer", Exempt, "jeeta_calls_transfer", ("POST", "/api/calls/{call_id}/transfer"), Write),
     twin("calls.consult", GateMode::Gated, "jeeta_calls_consult", ("POST", "/api/calls/{call_id}/consult"), Write),
     twin("calls.join", GateMode::Gated, "jeeta_calls_join", ("POST", "/api/calls/{call_id}/join"), Write),
+    twin("calls.keys", GateMode::Gated, "jeeta_calls_keys", ("POST", "/api/calls/{call_id}/keys"), Write),
     twin("calls.monitor", GateMode::Gated, "jeeta_calls_monitor", ("POST", "/api/calls/{call_id}/monitor"), Write),
     twin("calls.whisper", GateMode::Gated, "jeeta_calls_whisper", ("POST", "/api/calls/{call_id}/whisper"), Write),
     twin("calls.hold", GateMode::Gated, "jeeta_calls_hold", ("POST", "/api/calls/{call_id}/hold"), Write),

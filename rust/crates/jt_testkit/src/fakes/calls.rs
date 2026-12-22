@@ -669,6 +669,7 @@ impl CallRepo for MemTenant {
     async fn queue_next(
         &mut self,
         queues: &[String],
+        worker: &str,
         now: OffsetDateTime,
     ) -> Result<Option<QueueItem>, AppError> {
         let ws = self.ws;
@@ -678,6 +679,7 @@ impl CallRepo for MemTenant {
             .queue_items
             .iter()
             .filter(|i| i.workspace_id == ws && queues.contains(&i.queue) && i.is_due(now))
+            .filter(|i| i.is_for(worker))
             .cloned()
             .collect();
         due.sort_by_key(|i| (std::cmp::Reverse(i.priority), i.due_at, i.id));

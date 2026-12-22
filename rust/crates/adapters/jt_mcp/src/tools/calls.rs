@@ -132,7 +132,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           holding it is handed its items), priority (0 to 9, the higher queue \
                           is served first), max_attempts (1 to 20, 3: unanswered calls before \
                           an item closes), retry_minutes (240: when an unanswered item is due \
-                          again) and active (false pauses it). Jeeta keeps the list and its \
+                          again), active (false pauses it) and line (the capability id \
+                          of the phone line its calls go over when a call names none). Jeeta keeps the list and its \
                           rules and never dials. VALIDATION names details.field and \
                           details.reason. Returns the queue. [risk: WRITE]",
             permissions: &[Permission::CallsManage],
@@ -188,8 +189,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "calls.item_release",
             description: "Put a queue item back or close it without a call: item_id, action \
-                          requeue (due at due_at, now when left out), drop (no call is owed) \
-                          or done (dealt with), and an optional reason. For the worker holding \
+                          requeue (due at due_at, now when left out), drop (no call is \
+                          owed), done (dealt with) or assign (only worker is handed it from \
+                          now on; needs calls.manage), and an optional reason. For the worker holding \
                           the item; an item another worker holds needs calls.manage. A closed \
                           item is CONFLICT item_closed. Returns the item. [risk: WRITE]",
             permissions: &[Permission::CallsWork],
@@ -199,8 +201,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         ToolDef {
             use_case: "calls.worker_set",
             description: "Set a call worker's state (available, break or offline; on_call is \
-                          set by the calls), PBX extension or skills. Your own record when \
-                          worker is left out; skills and another worker's record (worker: its \
+                          set by the calls), PBX extension, skills or shift (hours: outside them \
+                          the worker is handed nothing, CONFLICT outside_shift). Your own \
+                          record when worker is left out; skills, hours and another worker's record (worker: its \
                           key, user:<id> or agent:<connection id>) need calls.manage, since \
                           skills decide which queues a worker is handed. A worker on a break \
                           or offline is handed no item. Returns the worker. [risk: WRITE]",
@@ -437,6 +440,16 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: join,
         },
         ToolDef {
+            use_case: "calls.keys",
+            description: "Press keys on your live call as on a phone's keypad: keys, 1 to 32 of \
+                          0 to 9, * and #. For a menu that answered instead of a person. The \
+                          log says that keys were pressed (keys_pressed), never which. \
+                          CONFLICT not_live, line_cannot. Returns {call, turns}. [risk: WRITE]",
+            permissions: &[Permission::CallsWork],
+            schema: keys_schema,
+            run: keys,
+        },
+        ToolDef {
             use_case: "calls.monitor",
             description: "Let a supervisor hear an agent's live call on their own phone: \
                           to_extension (their PBX extension; the one on your own worker record \
@@ -617,6 +630,7 @@ fn queue_schema() -> Schema {
             "max_attempts": { "type": "integer", "minimum": 1, "maximum": 20 },
             "retry_minutes": { "type": "integer", "minimum": 1, "maximum": 43200 },
             "active": { "type": "boolean" },
+            "line": { "type": ["string", "null"], "format": "uuid" },
         },
         "required": ["key", "name", "purpose"],
         "additionalProperties": false,
@@ -680,14 +694,16 @@ struct ReleaseArgs {
     item_id: Uuid,
     #[schemars(schema_with = "release_action_schema")]
     action: String,
-    /// RFC 3339: when a requeued item is due; now when left out.
+    /// With assign: the worker's key, from jeeta_calls_workers_list.
+    worker: Option<String>,
+    /// RFC 3339: when a requeued or assigned item is due; now when left out.
     due_at: Option<String>,
     /// Why (at most 300 characters).
     reason: Option<String>,
 }
 
 fn release_action_schema(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": "string", "enum": ["requeue", "drop", "done"] })
+    json_schema!({ "type": "string", "enum": ["requeue", "drop", "done", "assign"] })
 }
 
 /// The schema of `jeeta_calls_measures`; read as [`MeasuresQuery`].
@@ -715,6 +731,9 @@ struct WorkerArgs {
     /// The PBX extension: 1 to 16 digits.
     #[schemars(pattern(r"^[0-9]{1,16}$"))]
     extension: Option<String>,
+    /// The shift in the desk's time zone; an empty list is always on duty.
+    #[schemars(schema_with = "shift_schema")]
+    hours: Option<Value>,
 }
 
 fn worker_state_schema(_: &mut SchemaGenerator) -> Schema {
@@ -929,20 +948,7 @@ fn inbound_schema() -> Schema {
         "properties": {
             "active": { "type": "boolean" },
             "tz": { "type": "string", "description": "IANA time zone, e.g. Europe/Berlin." },
-            "hours": {
-                "type": "array",
-                "maxItems": 14,
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "days": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 1, "maximum": 7 } },
-                        "from": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
-                        "to": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
-                    },
-                    "required": ["days", "from", "to"],
-                    "additionalProperties": false,
-                },
-            },
+            "hours": hours_schema(),
             "holidays": {
                 "type": "array",
                 "maxItems": 60,
@@ -1032,6 +1038,40 @@ fn consult_schema() -> Schema {
             "end": { "type": "boolean" },
         },
         "required": ["call_id"],
+        "additionalProperties": false,
+    })
+}
+
+/// Hours on days of the week (`jt_calls::OpenHours`).
+fn hours_schema() -> Schema {
+    json_schema!({
+        "type": "array",
+        "maxItems": 14,
+        "items": {
+            "type": "object",
+            "properties": {
+                "days": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 1, "maximum": 7 } },
+                "from": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
+                "to": { "type": "string", "pattern": "^[0-9]{2}:[0-9]{2}$" },
+            },
+            "required": ["days", "from", "to"],
+            "additionalProperties": false,
+        },
+    })
+}
+
+fn shift_schema(_: &mut SchemaGenerator) -> Schema {
+    hours_schema()
+}
+
+fn keys_schema() -> Schema {
+    json_schema!({
+        "type": "object",
+        "properties": {
+            "call_id": { "type": "string", "format": "uuid" },
+            "keys": { "type": "string", "pattern": "^[0-9*#]{1,32}$" },
+        },
+        "required": ["call_id", "keys"],
         "additionalProperties": false,
     })
 }
@@ -1430,6 +1470,14 @@ fn consult<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
         let (id, rest) = split_call(raw)?;
         let input: incall::ConsultInput = args(rest)?;
         to_json(&incall::consult(deps, ctx, id, input).await?)
+    })
+}
+
+fn keys<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let (id, rest) = split_call(raw)?;
+        let input: incall::KeysInput = args(rest)?;
+        to_json(&incall::keys(deps, ctx, id, input).await?)
     })
 }
 

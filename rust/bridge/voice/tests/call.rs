@@ -1031,6 +1031,8 @@ async fn a_supervisor_listens_in_on_their_own_bridge_and_goes_with_the_call() {
     let mut r = taken("monitor").await;
     let _listener = r.listener().await;
     let line = |state| BridgeEvent::Monitor { state };
+    r.send(ToCall::Command(Command::Keys { keys: "1#".into() }))
+        .await;
     r.send(ToCall::Command(Command::Monitor {
         to: Some("103".into()),
     }))
@@ -1038,6 +1040,7 @@ async fn a_supervisor_listens_in_on_their_own_bridge_and_goes_with_the_call() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     let log = r.ari();
     assert!(log.contains("PJSIP/103@netgsm"), "{log}");
+    assert!(log.contains(r#"POST dtmf c-1 [("dtmf", "1#")]"#), "{log}");
     // The caller is not touched while the phone rings, and nobody listens yet.
     assert!(!log.contains("removeChannel"), "{log}");
     assert!(!log.contains("POST snoop"), "{log}");

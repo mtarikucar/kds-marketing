@@ -272,6 +272,7 @@ async fn route_as(
                 taken_until: None,
                 last_call: None,
                 closed_reason: None,
+                assigned_to: None,
                 created_at: ctx.now,
             };
             queue_item = Some(item.id);
@@ -609,6 +610,7 @@ pub(crate) async fn ended(
             taken_until: None,
             last_call: None,
             closed_reason: None,
+            assigned_to: None,
             created_at: ctx.now,
         };
         queue_item = Some(item.id);

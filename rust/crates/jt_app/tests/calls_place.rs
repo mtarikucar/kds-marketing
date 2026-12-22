@@ -888,6 +888,84 @@ async fn a_call_follows_its_scenario_and_ends_by_the_workspaces_own_outcomes() {
 }
 
 #[tokio::test]
+async fn a_manager_gives_an_item_to_a_worker_who_works_a_shift() {
+    use jt_app::usecases::calls::queue;
+    let r = rig().await;
+    let (deps, ctx) = (&r.w.deps, &r.w.owner_ctx);
+    let queue_with = |line: uuid::Uuid| -> jt_calls::Queue {
+        serde_json::from_value(json!({
+            "key": "renewals", "name": "Renewals", "purpose": "commercial", "line": line,
+        }))
+        .unwrap()
+    };
+    // The queue's line is one of the workspace's phone lines.
+    assert_eq!(
+        desk_reason(queue::queue_set(deps, ctx, queue_with(uuid::Uuid::nil())).await),
+        "unknown_line"
+    );
+    queue::queue_set(deps, ctx, queue_with(r.pbx.as_uuid()))
+        .await
+        .unwrap();
+    let add = serde_json::from_value(json!({ "queue": "renewals", "person_ids": [r.person] }));
+    let item = queue::queue_add(deps, ctx, add.unwrap())
+        .await
+        .unwrap()
+        .added[0]
+        .id;
+    let next = || queue::NextInput::default();
+    let release = |body: Value| serde_json::from_value::<queue::ReleaseInput>(body).unwrap();
+    let worker = |body: Value| serde_json::from_value::<queue::WorkerInput>(body).unwrap();
+
+    // An agent asks for work, and so is a worker; the item is given to it alone.
+    let agent = r.w.agent(&["calls.work"]).await;
+    queue::worker_set(deps, &agent, worker(json!({ "state": "break" })))
+        .await
+        .unwrap();
+    let key = queue::workers_list(deps, ctx).await.unwrap()[0]
+        .worker
+        .key
+        .clone();
+    let give = || release(json!({ "action": "assign", "worker": key }));
+    let e = err(queue::item_release(deps, &agent, item, give()).await);
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    let given = queue::item_release(deps, ctx, item, give()).await.unwrap();
+    assert_eq!(given.assigned_to.as_deref(), Some(key.as_str()));
+    assert!(queue::next(deps, ctx, next()).await.unwrap().item.is_none());
+
+    // Outside its shift the agent is handed nothing; the shift is a manager's to write.
+    let shift = |to: &str| json!({ "worker": key, "hours": [{ "days": [1, 2, 3, 4, 5, 6, 7], "from": "00:00", "to": to }] });
+    let mut own = shift("24:00");
+    own.as_object_mut().unwrap().remove("worker");
+    let e = err(queue::worker_set(deps, &agent, worker(own)).await);
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert_eq!(
+        desk_reason(queue::worker_set(deps, ctx, worker(shift("25:00"))).await),
+        "bad_hours"
+    );
+    queue::worker_set(deps, &agent, worker(json!({ "state": "available" })))
+        .await
+        .unwrap();
+    queue::worker_set(deps, ctx, worker(shift("00:01")))
+        .await
+        .unwrap();
+    assert_eq!(
+        reason(queue::next(deps, &agent, next()).await),
+        "outside_shift"
+    );
+    queue::worker_set(deps, ctx, worker(shift("24:00")))
+        .await
+        .unwrap();
+    let handed = queue::next(deps, &agent, next()).await.unwrap();
+    assert_eq!(handed.item.unwrap().id, item);
+
+    // Put back, it is anybody's again.
+    let back = queue::item_release(deps, ctx, item, release(json!({ "action": "requeue" })));
+    assert_eq!(back.await.unwrap().assigned_to, None);
+    let handed = queue::next(deps, ctx, next()).await.unwrap();
+    assert_eq!(handed.item.unwrap().id, item);
+}
+
+#[tokio::test]
 async fn a_queue_hands_its_items_to_fitting_workers_and_a_calls_outcome_settles_them() {
     use jt_app::usecases::calls::{board, queue};
     use jt_calls::{ItemState, WorkerState};

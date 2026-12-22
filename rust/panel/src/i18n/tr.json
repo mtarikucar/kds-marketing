@@ -3268,8 +3268,14 @@
         "queue_paused": "Bu sıra duraklatılmış",
         "skill_missing": "Bu sıra için gereken beceri sizde yok",
         "item_not_taken": "Bu kişi artık sizde değil",
-        "item_closed": "Bu kayıt kapanmış"
-      }
+        "item_closed": "Bu kayıt kapanmış",
+        "outside_shift": "Şu an vardiya saatlerinin dışındasın"
+      },
+      "line": "Hat",
+      "anyLine": "Fark etmez",
+      "anyone": "Herkes",
+      "assignOf": "{{name}} kime verilsin",
+      "shiftOf": "{{name}} vardiyası"
     },
     "inbound": {
       "tab": "Gelen arama",

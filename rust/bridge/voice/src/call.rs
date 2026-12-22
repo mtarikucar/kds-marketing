@@ -1974,6 +1974,14 @@ impl Live {
                     self.rep_gone().await;
                 }
             }
+            Command::Keys { keys } => {
+                let (ari, id) = (self.deps.ari.clone(), self.id.clone());
+                tokio::spawn(async move {
+                    if ari.send_dtmf(&id, &keys).await.is_err() {
+                        warn!(call = %id, "Asterisk refused the keys");
+                    }
+                });
+            }
             Command::Monitor { to: Some(to) } => self.monitor(&to).await,
             Command::Monitor { to: None } => self.stop_monitor(),
             Command::Join => {

@@ -1135,6 +1135,7 @@ async fn a_live_call_is_held_rated_and_its_line_asked_only_for_what_it_can_do() 
 
 #[tokio::test]
 async fn a_supervisor_listens_in_whispers_and_takes_the_call_over() {
+    use jt_app::usecases::calls::incall;
     let (w, key, bridge_id) = rig().await;
     let owner = &w.owner_ctx;
     let id = dialing(&w, bridge_id, "out-1").await;
@@ -1160,7 +1161,7 @@ async fn a_supervisor_listens_in_whispers_and_takes_the_call_over() {
         .unwrap_err();
     assert_eq!(err.details["reason"], "line_cannot");
     let mut told = facts_json("101");
-    told["features"] = json!(["monitor"]);
+    told["features"] = json!(["monitor", "keys"]);
     bridge::register(
         &w.deps,
         &bridge_at(&key, later(2)),
@@ -1225,6 +1226,17 @@ async fn a_supervisor_listens_in_whispers_and_takes_the_call_over() {
             .contains("İndirimi")
     );
 
+    // Keys go to the line; the log says that, never which.
+    let press = |keys: &str| incall::KeysInput { keys: keys.into() };
+    let err = incall::keys(&w.deps, owner, id, press("12a"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.details["field"], "keys");
+    let out = incall::keys(&w.deps, owner, id, press("12#"))
+        .await
+        .unwrap();
+    assert!(!serde_json::to_string(&out.turns).unwrap().contains("12#"));
+
     // Taking over: their phone is let go, then the caller goes to it.
     let out = calls::say::transfer(
         &w.deps,
@@ -1237,7 +1249,7 @@ async fn a_supervisor_listens_in_whispers_and_takes_the_call_over() {
     assert_eq!(out.call["state"], "ended");
     let commands = poll(&w, &key, later(30)).await.commands;
     let kinds: Vec<&str> = commands.iter().map(|c| c.kind.as_str()).collect();
-    assert_eq!(kinds[kinds.len() - 3..], ["monitor", "monitor", "transfer"]);
+    assert_eq!(kinds[kinds.len() - 3..], ["keys", "monitor", "transfer"]);
     assert_eq!(commands.last().unwrap().payload["to"], "103");
 }
 

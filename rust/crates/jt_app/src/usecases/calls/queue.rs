@@ -5,10 +5,11 @@
 //! (`calls.end`), which settles the item by the queue's retry rule.
 
 use jt_calls::{
-    CallDirection, CallId, CallOutcome, CallSession, ItemState, MAX_ADD, Queue, QueueItem,
-    QueueItemId, REFUSED_RETRY_MINUTES, RefusalReason, Scenario, Worker, WorkerKind, WorkerState,
-    check_skills, item_note, mask_e164,
+    CallDirection, CallId, CallOutcome, CallSession, ItemState, MAX_ADD, OpenHours, Queue,
+    QueueItem, QueueItemId, REFUSED_RETRY_MINUTES, RefusalReason, Scenario, Worker, WorkerKind,
+    WorkerState, check_hours, check_skills, item_note, mask_e164,
 };
+use jt_capability::StoredStatus;
 use jt_inbox::{IdentityChannel, PersonId};
 use jt_ledger::Actor;
 use jt_tenancy::Permission;
@@ -76,6 +77,7 @@ async fn own_worker(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Worker, AppErr
             extension: None,
             since: ctx.now,
             days: Default::default(),
+            hours: vec![],
         },
     })
 }
@@ -86,10 +88,18 @@ async fn own_worker(r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Worker, AppErr
 
 /// Writes one queue by its key (a new key is added, a known one replaced; `active: false` pauses
 /// it: it hands out no item). Its scenario must be one of the desk's that may be used for the
-/// queue's purpose. Writes `calls.queue_set`. Returns the queue. Needs `calls.manage`.
+/// queue's purpose, and its line one of the workspace's phone lines. Writes `calls.queue_set`. Returns the queue. Needs `calls.manage`.
 pub async fn queue_set(deps: &Deps, ctx: &Ctx, input: Queue) -> Result<Queue, AppError> {
     ctx.require(Permission::CallsManage)?;
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
+    if let Some(line) = input.line {
+        let known = r.capabilities().find(line).await?.is_some_and(|c| {
+            [super::PBX_KIND, super::VOICE_BRIDGE_KIND].contains(&c.kind_key.as_str())
+        });
+        if !known {
+            return Err(desk_invalid("line", "unknown_line"));
+        }
+    }
     let mut policy = r.calls().policy().await?;
     policy.desk.put_queue(input.clone()).map_err(|e| {
         let field = e
@@ -199,6 +209,7 @@ pub async fn queue_add(deps: &Deps, ctx: &Ctx, input: AddInput) -> Result<AddOut
             taken_until: None,
             last_call: None,
             closed_reason: None,
+            assigned_to: None,
             created_at: ctx.now,
         };
         r.calls().queue_put(item.clone(), ctx.now).await?;
@@ -369,6 +380,12 @@ async fn next_now(deps: &Deps, ctx: &Ctx, input: &NextInput) -> Result<NextOut, 
     if matches!(worker.state, WorkerState::Break | WorkerState::Offline) {
         return Err(conflict("worker_not_available"));
     }
+    if !worker.hours.is_empty() {
+        let zone = super::inbound::zone(&desk.inbound.tz)?;
+        if !worker.on_shift(&super::inbound::local(zone, ctx.now)?) {
+            return Err(conflict("outside_shift"));
+        }
+    }
     // Asking for work is being on duty: the worker is kept from its first ask, so a call that
     // comes in finds it.
     if r.calls().worker(&worker.key).await?.is_none() {
@@ -409,7 +426,7 @@ async fn next_now(deps: &Deps, ctx: &Ctx, input: &NextInput) -> Result<NextOut, 
     }
     // A person gone since they were queued closes the item and the next one is looked at.
     for _ in 0..20 {
-        let Some(mut item) = r.calls().queue_next(&keys, ctx.now).await? else {
+        let Some(mut item) = r.calls().queue_next(&keys, &worker.key, ctx.now).await? else {
             r.commit().await?;
             return Ok(nothing);
         };
@@ -495,6 +512,8 @@ pub enum ReleaseAction {
     Drop,
     /// Closed as dealt with.
     Done,
+    /// Back to the queue for `worker` alone, due at `due_at` (now when left out).
+    Assign,
 }
 
 /// `calls.item_release`: what to do with an item without calling.
@@ -502,6 +521,9 @@ pub enum ReleaseAction {
 #[serde(deny_unknown_fields)]
 pub struct ReleaseInput {
     pub action: ReleaseAction,
+    /// With `assign`: the worker's key.
+    #[serde(default)]
+    pub worker: Option<String>,
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub due_at: Option<OffsetDateTime>,
     /// Why (kept as the item's `closed_reason`; `released` when left out).
@@ -511,7 +533,9 @@ pub struct ReleaseInput {
 
 /// Puts an open item back, or closes it, without a call: the worker holding it, or anyone holding
 /// `calls.manage` (an item another worker holds is `FORBIDDEN` otherwise). A closed item is
-/// `CONFLICT` `item_closed`. Writes `calls.item_released`. Needs `calls.work`.
+/// `CONFLICT` `item_closed`. `assign` hands it to one worker, who alone is handed it from then on:
+/// `calls.manage` only (`FORBIDDEN`), `skill_missing` when the queue asks a skill they lack; a
+/// requeue makes it anybody's again. Writes `calls.item_released`. Needs `calls.work`.
 pub async fn item_release(
     deps: &Deps,
     ctx: &Ctx,
@@ -540,7 +564,30 @@ pub async fn item_release(
         return Err(AppError::forbidden("another worker holds this item"));
     }
     match input.action {
-        ReleaseAction::Requeue => item.requeue(input.due_at.unwrap_or(ctx.now)),
+        ReleaseAction::Requeue => {
+            item.requeue(input.due_at.unwrap_or(ctx.now));
+            item.assigned_to = None;
+        }
+        ReleaseAction::Assign => {
+            ctx.require(Permission::CallsManage)?;
+            let key = input
+                .worker
+                .as_deref()
+                .ok_or_else(|| desk_invalid("worker", "required"))?;
+            let worker = r
+                .calls()
+                .worker(key)
+                .await?
+                .ok_or_else(|| AppError::not_found("no such worker"))?;
+            let desk = r.calls().policy().await?.desk;
+            let queue = desk
+                .queue(&item.queue)
+                .ok_or_else(|| conflict("queue_removed"))?;
+            if !worker.fits(queue) {
+                return Err(conflict("skill_missing"));
+            }
+            item.assign(key, input.due_at.unwrap_or(ctx.now));
+        }
         ReleaseAction::Drop => item.close(ItemState::Dropped, &reason),
         ReleaseAction::Done => item.close(ItemState::Done, &reason),
     }
@@ -575,10 +622,13 @@ pub struct WorkerInput {
     pub skills: Option<Vec<String>>,
     #[serde(default)]
     pub extension: Option<String>,
+    /// The shift; an empty list is always on duty.
+    #[serde(default)]
+    pub hours: Option<Vec<OpenHours>>,
 }
 
-/// Sets a worker's state (available, on a break, offline), PBX extension or skills. A worker sets
-/// their own state and extension; skills, and another worker's record, are for `calls.manage`
+/// Sets a worker's state (available, on a break, offline), PBX extension, skills or shift. A
+/// worker sets their own state and extension; skills, shifts, and another worker's record, are for `calls.manage`
 /// (`FORBIDDEN` otherwise): skills decide which queues a worker is handed. Writes
 /// `calls.worker_set`. Returns the worker. Needs `calls.work`.
 pub async fn worker_set(deps: &Deps, ctx: &Ctx, input: WorkerInput) -> Result<Worker, AppError> {
@@ -586,9 +636,9 @@ pub async fn worker_set(deps: &Deps, ctx: &Ctx, input: WorkerInput) -> Result<Wo
     let manages = ctx.permissions.contains(&Permission::CallsManage);
     let own = worker_key(&ctx.actor).map(|(key, _)| key);
     let other = input.worker.is_some() && input.worker != own;
-    if (other || input.skills.is_some()) && !manages {
+    if (other || input.skills.is_some() || input.hours.is_some()) && !manages {
         return Err(AppError::forbidden(
-            "skills and other workers are set with calls.manage",
+            "skills, shifts and other workers are set with calls.manage",
         ));
     }
     if input.state == Some(WorkerState::OnCall) {
@@ -596,6 +646,9 @@ pub async fn worker_set(deps: &Deps, ctx: &Ctx, input: WorkerInput) -> Result<Wo
     }
     if let Some(skills) = &input.skills {
         check_skills(skills).map_err(desk_refused)?;
+    }
+    if let Some(hours) = &input.hours {
+        check_hours(hours, "hours").map_err(desk_refused)?;
     }
     if input
         .extension
@@ -621,6 +674,9 @@ pub async fn worker_set(deps: &Deps, ctx: &Ctx, input: WorkerInput) -> Result<Wo
     }
     if let Some(extension) = input.extension {
         worker.extension = Some(extension);
+    }
+    if let Some(hours) = input.hours {
+        worker.hours = hours;
     }
     r.calls().worker_put(worker.clone(), ctx.now).await?;
     ledger(
@@ -727,6 +783,20 @@ pub(super) async fn claim(
     input.person_id = Some(item.person_id);
     if input.scenario.is_none() {
         input.scenario = queue.scenario.clone();
+    }
+    if let (None, Some(line)) = (input.capability_id, queue.line) {
+        let kind = match input.mode {
+            super::PlaceMode::Agent => super::VOICE_BRIDGE_KIND,
+            super::PlaceMode::Human => super::PBX_KIND,
+        };
+        let fits = r
+            .capabilities()
+            .find(line)
+            .await?
+            .is_some_and(|c| c.kind_key == kind && c.status != StoredStatus::Retired);
+        if fits {
+            input.capability_id = Some(line);
+        }
     }
     Ok(())
 }

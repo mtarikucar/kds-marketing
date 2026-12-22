@@ -848,6 +848,7 @@ async fn queue_items_are_handed_out_by_priority_then_time_and_leave_with_their_p
         taken_until: None,
         last_call: None,
         closed_reason: None,
+        assigned_to: None,
         created_at: T0,
     };
     let low = item("renewals", persons[0], 1, T0 - Duration::hours(2));
@@ -869,23 +870,44 @@ async fn queue_items_are_handed_out_by_priority_then_time_and_leave_with_their_p
     );
     let both = ["renewals".to_owned(), "vip".to_owned()];
     // The higher queue first, though the other's item waited longer; only what is due.
-    let first = t.calls().queue_next(&both, T0).await.unwrap().unwrap();
+    let first = t
+        .calls()
+        .queue_next(&both, "user:a", T0)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(first, high);
     let mut taken = first;
     taken.take("user:a", T0);
     t.calls().queue_put(taken.clone(), T0).await.unwrap();
     assert_eq!(
-        t.calls().queue_next(&both, T0).await.unwrap(),
+        t.calls().queue_next(&both, "user:a", T0).await.unwrap(),
         Some(low.clone())
     );
     assert_eq!(
-        t.calls().queue_next(&["vip".to_owned()], T0).await.unwrap(),
+        t.calls()
+            .queue_next(&["vip".to_owned()], "user:a", T0)
+            .await
+            .unwrap(),
         None
     );
+    // An item given to another worker is only theirs.
+    let mut given = low.clone();
+    given.assign("user:b", T0);
+    t.calls().queue_put(given.clone(), T0).await.unwrap();
+    assert_eq!(
+        t.calls().queue_next(&both, "user:a", T0).await.unwrap(),
+        None
+    );
+    assert_eq!(
+        t.calls().queue_next(&both, "user:b", T0).await.unwrap(),
+        Some(given)
+    );
+    t.calls().queue_put(low.clone(), T0).await.unwrap();
     // A taken item left past its hold is handed out again.
     assert_eq!(
         t.calls()
-            .queue_next(&["vip".to_owned()], T0 + Duration::minutes(16))
+            .queue_next(&["vip".to_owned()], "user:a", T0 + Duration::minutes(16))
             .await
             .unwrap(),
         Some(taken.clone())
@@ -909,6 +931,7 @@ async fn queue_items_are_handed_out_by_priority_then_time_and_leave_with_their_p
         extension: Some("101".into()),
         since: T0,
         days: Default::default(),
+        hours: vec![],
     };
     t.calls().worker_put(worker.clone(), T0).await.unwrap();
     assert_eq!(
@@ -920,7 +943,10 @@ async fn queue_items_are_handed_out_by_priority_then_time_and_leave_with_their_p
 
     // Another workspace sees none of it.
     let mut t = uow.tenant(other).await.unwrap();
-    assert_eq!(t.calls().queue_next(&both, T0).await.unwrap(), None);
+    assert_eq!(
+        t.calls().queue_next(&both, "user:a", T0).await.unwrap(),
+        None
+    );
     assert!(t.calls().queue_counts(T0).await.unwrap().is_empty());
     assert!(t.calls().workers().await.unwrap().is_empty());
     drop(t);

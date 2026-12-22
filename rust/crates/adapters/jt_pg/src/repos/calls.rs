@@ -724,16 +724,19 @@ impl CallRepo for PgTenantRepos {
     async fn queue_next(
         &mut self,
         queues: &[String],
+        worker: &str,
         now: OffsetDateTime,
     ) -> Result<Option<QueueItem>, AppError> {
         let row: Option<Value> = sqlx::query_scalar(
             "select data from call_queue_items where workspace_id = $1 and queue = any($2) \
              and ((state = 'waiting' and due_at <= $3) or (state = 'taken' and taken_until <= $3)) \
+             and coalesce(data->>'assigned_to', $4) = $4 \
              order by priority desc, due_at, id limit 1 for update skip locked",
         )
         .bind(self.workspace_id().as_uuid())
         .bind(queues)
         .bind(now)
+        .bind(worker)
         .fetch_optional(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "take call queue item"))?;

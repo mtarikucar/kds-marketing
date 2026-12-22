@@ -766,6 +766,10 @@ pub enum Command {
     Consult {
         to: Option<String>,
     },
+    /// Presses `keys` towards the person called (a menu on their side).
+    Keys {
+        keys: String,
+    },
     /// Rings the supervisor's extension `to` and lets them hear the call, unheard; `None` ends it.
     Monitor {
         to: Option<String>,
@@ -830,6 +834,8 @@ pub enum CallError {
     NoConsult,
     #[error("the rep has not answered")]
     RepNotAnswered,
+    #[error("1 to 32 keys: 0 to 9, * and #")]
+    BadKeys,
     #[error("somebody already listens in on the call")]
     Monitored,
 }
@@ -1443,6 +1449,26 @@ pub fn join(session: &mut CallSession, now: OffsetDateTime) -> Result<Step, Call
         commands: vec![Command::Join],
         turns: vec![turn],
         interrupted: None,
+    })
+}
+
+/// Presses `keys` (1 to 32 of `0` to `9`, `*` and `#`) towards the person on a live agent's call: a
+/// menu that answered it. The log says that keys were pressed, never which.
+pub fn keys(session: &mut CallSession, keys: &str, now: OffsetDateTime) -> Result<Step, CallError> {
+    live_agent(session)?;
+    let fits = (1..=32).contains(&keys.len())
+        && keys
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'*' | b'#'));
+    if !fits {
+        return Err(CallError::BadKeys);
+    }
+    Ok(Step {
+        commands: vec![Command::Keys {
+            keys: keys.to_owned(),
+        }],
+        turns: vec![event_turn(session, "keys_pressed", now)],
+        ..Step::default()
     })
 }
 

@@ -373,6 +373,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/calls/{call_id}/transfer"),
     ("POST", "/api/calls/{call_id}/consult"),
     ("POST", "/api/calls/{call_id}/join"),
+    ("POST", "/api/calls/{call_id}/keys"),
     ("POST", "/api/calls/{call_id}/monitor"),
     ("POST", "/api/calls/{call_id}/whisper"),
     ("POST", "/api/calls/{call_id}/hold"),
@@ -2029,6 +2030,7 @@ pub fn api_routes() -> Vec<ApiRoute> {
             calls::consult,
         ),
         api_route("POST", "/calls/{call_id}/join", "calls.join", calls::join),
+        api_route("POST", "/calls/{call_id}/keys", "calls.keys", calls::keys),
         api_route(
             "POST",
             "/calls/{call_id}/monitor",

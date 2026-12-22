@@ -63,4 +63,30 @@ describe('the call queues', () => {
       ]),
     );
   });
+
+  it('lets a manager give a waiting person to a worker and write a shift', async () => {
+    const user = userEvent.setup();
+    const manager = { ...worker, memberships: [{ ...worker.memberships[0], permissions: [...worker.memberships[0].permissions, 'calls.manage'] }] } as MeOut;
+    const requests = mockFetch({
+      'GET /api/auth/me': manager,
+      'GET /api/calls': [],
+      'GET /api/calls/policy': { desk: { outcomes: [], topics: [], scenarios: [], queues: [queue] }, languages: ['tr'] },
+      'GET /api/calls/queue-items': { counts: [], items: [item] },
+      'GET /api/calls/workers': [own],
+      [`POST /api/calls/queue-items/${item.id}/release`]: { ...item, assigned_to: own.key },
+      'PUT /api/calls/worker': own,
+    });
+    renderAt('/calls');
+    await user.click(await screen.findByRole('tab', { name: tr.calls.queues.tab }));
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Ada Yılmaz kime verilsin' }), 'Tarık');
+    await waitFor(() => expect(requests.find((r) => r.path.endsWith('/release'))?.body).toEqual({ action: 'assign', worker: 'user:1' }));
+
+    await user.click(screen.getByRole('button', { name: 'Tarık vardiyası' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getAllByRole('button', { name: /aralığı ekle|saat ekle|ekle/i })[0]);
+    await user.click(within(dialog).getByRole('button', { name: tr.common.save }));
+    await waitFor(() =>
+      expect(requests.find((r) => r.method === 'PUT' && r.path === '/api/calls/worker')?.body).toEqual({ worker: 'user:1', hours: [{ days: [1], from: '09:00', to: '18:00' }] }),
+    );
+  });
 });

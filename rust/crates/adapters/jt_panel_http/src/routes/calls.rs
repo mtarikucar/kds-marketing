@@ -278,6 +278,16 @@ pub async fn monitor(
     Ok(Json(incall::monitor(&state.deps, &ctx, id, body).await?))
 }
 
+/// `200` with the call. The body is `{keys}`.
+pub async fn keys(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiPath(id): ApiPath<CallId>,
+    ApiJson(body): ApiJson<incall::KeysInput>,
+) -> Result<Json<CallOut>, ApiError> {
+    Ok(Json(incall::keys(&state.deps, &ctx, id, body).await?))
+}
+
 /// `200` with the call. The body is `{text}`.
 pub async fn whisper(
     State(state): State<AppState>,

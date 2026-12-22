@@ -31,7 +31,7 @@ const MENU_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '*', '#'] a
 const MAX_RANGES = 2;
 
 type Range = { from: string; to: string };
-type Week = Record<number, Range[]>;
+export type Week = Record<number, Range[]>;
 
 /** The stored hours as a week: each day with its own ranges (`24:00` shown as midnight). */
 export function weekOf(hours: Inbound['hours']): Week {
@@ -122,9 +122,47 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
+/** A week's hours: each day with its ranges. */
+export function WeekHours({ week, onChange, disabled = false }: { week: Week; onChange: (week: Week) => void; disabled?: boolean }) {
+  const { t, i18n } = useTranslation();
+  const setRange = (day: number, index: number, patch: Partial<Range>) =>
+    onChange({ ...week, [day]: (week[day] ?? []).map((r, i) => (i === index ? { ...r, ...patch } : r)) });
+  return (
+    <ul className="divide-y divide-border">
+      {DAYS.map((day) => {
+        const ranges = week[day] ?? [];
+        const name = dayName(day, i18n.language);
+        return (
+          <li key={day} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+            <span className="w-12 shrink-0 font-medium">{name}</span>
+            {ranges.length === 0 && <Badge size="sm" tone="neutral">{t('calls.inbound.dayClosed')}</Badge>}
+            {ranges.map((r, i) => (
+              <span key={i} className="flex items-center gap-1">
+                <Input className="h-8 w-28" type="time" required disabled={disabled} aria-label={t('calls.inbound.fromOf', { day: name })} value={r.from} onChange={(e) => setRange(day, i, { from: e.target.value })} />
+                <span aria-hidden="true">–</span>
+                <Input className="h-8 w-28" type="time" required disabled={disabled} aria-label={t('calls.inbound.toOf', { day: name })} value={r.to} onChange={(e) => setRange(day, i, { to: e.target.value })} />
+                {!disabled && (
+                  <IconButton variant="ghost" aria-label={t('calls.inbound.removeRangeOf', { day: name })} onClick={() => onChange({ ...week, [day]: ranges.filter((_, j) => j !== i) })}>
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </IconButton>
+                )}
+              </span>
+            ))}
+            {!disabled && ranges.length < MAX_RANGES && (
+              <IconButton variant="ghost" aria-label={t('calls.inbound.addRangeOf', { day: name })} onClick={() => onChange({ ...week, [day]: [...ranges, ranges.length ? { from: '13:00', to: '18:00' } : { from: '09:00', to: '18:00' }] })}>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </IconButton>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** The rules' editor: hours, closed days, menu, fallbacks, blocked numbers. One save for all. */
 function Rules({ rules, queues, scenarios, canManage }: { rules: Inbound; queues: CallQueue[]; scenarios: { key: string; name: string }[]; canManage: boolean }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const client = useQueryClient();
   const fresh = !rules.active && rules.tz === 'UTC' && rules.hours.length === 0 && rules.menu.length === 0;
   const [d, setD] = useState<Inbound>(fresh ? { ...rules, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } : rules);
@@ -157,8 +195,6 @@ function Rules({ rules, queues, scenarios, canManage }: { rules: Inbound; queues
     e.preventDefault();
     if (!save.isPending) save.mutate();
   };
-  const setRange = (day: number, index: number, patch: Partial<Range>) =>
-    setWeek({ ...week, [day]: (week[day] ?? []).map((r, i) => (i === index ? { ...r, ...patch } : r)) });
   const addBlocked = () => {
     const value = block.replace(/[^+0-9*]/g, '');
     if (!value || d.blocked.includes(value)) return;
@@ -183,35 +219,7 @@ function Rules({ rules, queues, scenarios, canManage }: { rules: Inbound; queues
             ))}
           </select></span>
         </div>
-        <ul className="divide-y divide-border">
-          {DAYS.map((day) => {
-            const ranges = week[day] ?? [];
-            const name = dayName(day, i18n.language);
-            return (
-              <li key={day} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-                <span className="w-12 shrink-0 font-medium">{name}</span>
-                {ranges.length === 0 && <Badge size="sm" tone="neutral">{t('calls.inbound.dayClosed')}</Badge>}
-                {ranges.map((r, i) => (
-                  <span key={i} className="flex items-center gap-1">
-                    <Input className="h-8 w-28" type="time" required disabled={off} aria-label={t('calls.inbound.fromOf', { day: name })} value={r.from} onChange={(e) => setRange(day, i, { from: e.target.value })} />
-                    <span aria-hidden="true">–</span>
-                    <Input className="h-8 w-28" type="time" required disabled={off} aria-label={t('calls.inbound.toOf', { day: name })} value={r.to} onChange={(e) => setRange(day, i, { to: e.target.value })} />
-                    {canManage && (
-                      <IconButton variant="ghost" aria-label={t('calls.inbound.removeRangeOf', { day: name })} onClick={() => setWeek({ ...week, [day]: ranges.filter((_, j) => j !== i) })}>
-                        <X className="h-4 w-4" aria-hidden="true" />
-                      </IconButton>
-                    )}
-                  </span>
-                ))}
-                {canManage && ranges.length < MAX_RANGES && (
-                  <IconButton variant="ghost" aria-label={t('calls.inbound.addRangeOf', { day: name })} onClick={() => setWeek({ ...week, [day]: [...ranges, ranges.length ? { from: '13:00', to: '18:00' } : { from: '09:00', to: '18:00' }] })}>
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                  </IconButton>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <WeekHours week={week} onChange={setWeek} disabled={off} />
         <div className="mt-3 flex flex-col gap-2" role="group" aria-label={t('calls.inbound.holidays')}>
           <div className="flex items-center gap-3">
             <h3 className="flex-1 text-sm font-medium">{t('calls.inbound.holidays')}</h3>

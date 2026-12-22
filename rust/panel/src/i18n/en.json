@@ -3268,8 +3268,14 @@
         "queue_paused": "This queue is paused",
         "skill_missing": "You do not have the skill this queue needs",
         "item_not_taken": "This person is no longer yours",
-        "item_closed": "This item is closed"
-      }
+        "item_closed": "This item is closed",
+        "outside_shift": "You are outside your shift"
+      },
+      "line": "Line",
+      "anyLine": "Any",
+      "anyone": "Anyone",
+      "assignOf": "Give {{name}} to",
+      "shiftOf": "{{name}}'s shift"
     },
     "inbound": {
       "tab": "Inbound",

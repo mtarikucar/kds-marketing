@@ -33,8 +33,8 @@ pub use fence::{FenceInput, RelationshipEvidence, fence_call};
 pub use ids::{CallCommandId, CallId};
 pub use inbound::{
     Arrival, Decision, Holiday, Inbound, InboundCall, LocalMoment, MenuKey, OpenHours, Openness,
-    Reason, Step as InboundStep, Target, decide as decide_inbound, is_e164, local_moment,
-    pick_worker,
+    Reason, Step as InboundStep, Target, check_hours, decide as decide_inbound, is_e164,
+    local_moment, pick_worker,
 };
 pub use mask::mask_e164;
 pub use measures::{
@@ -63,8 +63,8 @@ pub use session::{
     CallSession, CallState, Command, Consult, ConsultLine, ConsultState, Csat, CsatBy, DialScript,
     EndCause, InCall, MAX_CSAT_COMMENT_CHARS, MAX_TRANSCRIPT_LINES, Monitor, PlayKind,
     RecordingState, RefusalReason, Speaker, SpokenLine, Step, Turn, TurnClock, TurnKind, TurnMeta,
-    Who, ask_csat, close, consult, consult_end, end, hold, join, monitor, rate, record, reduce,
-    say, transcribe, transfer, whisper,
+    Who, ask_csat, close, consult, consult_end, end, hold, join, keys, monitor, rate, record,
+    reduce, say, transcribe, transfer, whisper,
 };
 pub use timers::{CLOSING_GRACE_S, MAX_RING_S, TimerAction, apply_timer, next_timer};
 pub use trace::{

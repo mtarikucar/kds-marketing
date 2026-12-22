@@ -224,6 +224,7 @@ pub trait CallRepo: Send + Sync {
     async fn queue_next(
         &mut self,
         queues: &[String],
+        worker: &str,
         now: OffsetDateTime,
     ) -> Result<Option<QueueItem>, AppError>;
     /// Worker `key`, locked until the bundle ends.

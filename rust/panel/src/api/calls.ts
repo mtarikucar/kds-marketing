@@ -152,6 +152,8 @@ export interface CallQueue {
   max_attempts: number;
   retry_minutes: number;
   active: boolean;
+  /** The capability id of the phone line its calls go over. */
+  line?: string | null;
 }
 
 /** `jt_calls::ItemState`. */
@@ -171,6 +173,8 @@ export interface QueueItem {
   taken_until?: string;
   last_call?: string;
   closed_reason?: string;
+  /** The only worker it is handed to. */
+  assigned_to?: string;
   created_at: string;
   person_name?: string | null;
 }
@@ -195,6 +199,8 @@ export interface CallWorker {
   state: WorkerState;
   skills: string[];
   extension?: string;
+  /** The shift; always on duty when left out. */
+  hours?: Inbound['hours'];
   since: string;
   name?: string | null;
   own?: boolean;
@@ -573,12 +579,12 @@ export function nextCallItem(queue?: string): Promise<NextItem> {
 }
 
 /** `POST /api/calls/queue-items/{item_id}/release`. */
-export function releaseCallItem(id: string, input: { action: 'requeue' | 'drop' | 'done'; due_at?: string }): Promise<QueueItem> {
+export function releaseCallItem(id: string, input: { action: 'requeue' | 'drop' | 'done' | 'assign'; worker?: string; due_at?: string }): Promise<QueueItem> {
   return request('POST', `/api/calls/queue-items/${seg(id)}/release`, { body: input });
 }
 
 /** `PUT /api/calls/worker`: the caller's own record when `worker` is left out. */
-export function setCallWorker(input: { worker?: string; state?: 'available' | 'break' | 'offline'; skills?: string[]; extension?: string }): Promise<CallWorker> {
+export function setCallWorker(input: { worker?: string; state?: 'available' | 'break' | 'offline'; skills?: string[]; extension?: string; hours?: Inbound['hours'] }): Promise<CallWorker> {
   return request('PUT', '/api/calls/worker', { body: input });
 }
 
