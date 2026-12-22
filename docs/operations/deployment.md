@@ -483,29 +483,6 @@ shows as text with no file; their kept bytes go with the file store's daily swee
 keeps, a day later at most. The other images and the documents of WhatsApp customers stay as they
 were.
 
-### Release note: trial workspace 0087 (going back to the release before it)
-
-`0087_open_trial_workspace` is a data fix, not a schema change: it activates one workspace,
-registered on 2026-12-22 between 16:57 and 17:03 UTC to try every module on the live system, with a
-`grandfathered` entitlement (no payment was made, none is recorded) and adds a second owner to it.
-It changes nothing unless exactly one workspace matches. The release before reads the same tables,
-but its migrator refuses a database holding 0087 (`VersionMissing`).
-
-To go back, after step 5's fence and recovery set, as the schema owner from a checkout of this
-release, in one transaction (before 0086's, when going back further):
-
-```sql
-begin;
-\i rust/migrations/0087_open_trial_workspace.down.sql
-delete from _sqlx_migrations where version = 87;
-commit;
-```
-
-Then switch `current` to the release before and start it once; its migrator sees 86 applied.
-
-What is lost: nothing. The workspace stays open; to close it, revoke its access on
-/platform/payments.
-
 ### Release note: Telegram events 0086 (going back to the release before it)
 
 `0086_telegram_events` widens one check, `inbound_events_provider_check`, by `telegram`: until it,
