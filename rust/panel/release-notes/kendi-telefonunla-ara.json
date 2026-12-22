@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Aramalarda kendi cep telefonunu kullan",
+    "body": "Arama yaparken dahili yerine cep numaranı yazabilirsin: önce senin telefonun çalar, açınca karşı taraf aranır. Biten aramaların süresi ve sonucu da artık kendiliğinden kayda geçer."
+  },
+  "en": {
+    "title": "Use your own mobile for calls",
+    "body": "When you place a call you can type your mobile number in place of an extension: your phone rings first, and once you answer the other side is called. The length and result of finished calls are now recorded on their own too."
+  }
+}

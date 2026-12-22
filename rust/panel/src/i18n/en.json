@@ -1401,16 +1401,7 @@
       "saved": "PBX policy saved.",
       "recording": "Record calls at the PBX",
       "recordingHint": "Turn on only with the KVKK recording announcement in place: recording must start after the caller has heard it.",
-      "announced": "The PBX plays the recording announcement",
-      "mode": "How calls are placed",
-      "modes": {
-        "originate": "From the extension",
-        "linkup": "From the rep's phone"
-      },
-      "modeHints": {
-        "originate": "The rep's extension rings first; once answered, the customer is called.",
-        "linkup": "The rep's own phone number rings first; once answered, the customer is called."
-      }
+      "announced": "The PBX plays the recording announcement"
     },
     "connector": {
       "label": "Connection",
@@ -2955,14 +2946,14 @@
       "machine": "Answering machine"
     },
     "modes": {
-      "human": "Rep (extension {{ext}})",
+      "human": "Rep ({{ext}})",
       "agent": "Agent"
     },
     "refusals": {
       "workspace_inactive": "the workspace is not active",
       "strategy_required": "the knowledge base is empty",
       "bridge_offline": "the PBX is not connected and verified",
-      "bridge_busy": "this extension is in another call",
+      "bridge_busy": "this line is in another call",
       "person_erased": "the person was erased",
       "person_merged": "the person was merged into another",
       "no_phone_identity": "the person has no phone number",
@@ -2983,11 +2974,11 @@
     "place": {
       "open": "Place a call",
       "title": "Place a call",
-      "description": "Your extension rings first; once you answer, the person is called.",
+      "description": "Your phone rings first; once you answer, the person is called.",
       "target": "Person or phone",
       "targetHint": "The person's id, or a phone number one of your people holds.",
-      "extension": "Your extension",
-      "extensionHint": "Your extension at the PBX, e.g. 101.",
+      "extension": "Your extension or phone",
+      "extensionHint": "An extension such as 101, or your own phone number.",
       "purpose": "Purpose of the call",
       "submit": "Call",
       "placed": "The PBX took the call: your phone rings first.",

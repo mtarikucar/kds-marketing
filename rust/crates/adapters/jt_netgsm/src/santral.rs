@@ -6,10 +6,13 @@
 //! provider serves them no other way, see `jt_outbound`), so their URL holds the password and is
 //! never logged or quoted. Placing a call:
 //!
-//! | `public["call_mode"]` | Verb | Rings first | Parameters |
+//! | `from_ext` | Verb | Rings first | Parameters |
 //! |---|---|---|---|
-//! | absent or `"originate"` | `originate` | the extension `from_ext` | `customer_num`, `internal_num`, `pbxnum` |
-//! | `"linkup"` | `linkup` | the rep's own phone `from_ext` (no extension or softphone needed) | `caller`, `called` |
+//! | an extension (up to 6 digits) | `originate` | the extension | `customer_num`, `internal_num`, `pbxnum` |
+//! | a phone number (10 digits or more) | `linkup` | the rep's own phone (no extension or softphone needed) | `caller`, `called` |
+//!
+//! What the rep gave decides; `public["call_mode"]` (`"originate"`, the default, or `"linkup"`)
+//! only settles 7 to 9 digits, which may be either.
 //!
 //! both with `trunk` (the number the person sees: the credential's, else the PBX's own number
 //! `pbxnum`; one of them is required), `ring_timeout=30`, `wait_response=0`,
@@ -74,6 +77,16 @@ impl CallMode {
             )),
         }
     }
+
+    /// How a call from `from` is placed: an extension rings through the PBX, a phone number is
+    /// rung itself, and `set` decides for a length that may be either.
+    fn from_rep(from: &str, set: CallMode) -> CallMode {
+        match from.bytes().filter(u8::is_ascii_digit).count() {
+            0..=6 => CallMode::Originate,
+            7..=9 => set,
+            _ => CallMode::Linkup,
+        }
+    }
 }
 
 /// Whether the workspace's policy lets calls be recorded: `public["recording_allowed"]` is the
@@ -132,7 +145,7 @@ pub(crate) async fn click_to_call(
     to: &str,
 ) -> Result<SendReceipt, ConnectorError> {
     let pbx = PbxCred::of(cred, "place calls")?;
-    let mode = CallMode::of(public)?;
+    let mode = CallMode::from_rep(from, CallMode::of(public)?);
     let trunk = outgoing_number(&pbx)?;
     let called = phone_digits(to, "number to call")?;
     let crm_id = Uuid::now_v7().simple().to_string();
@@ -467,16 +480,44 @@ fn report_code(
     Some(answered)
 }
 
+/// The fields of a call record. NetGSM answers `{uniqueid, values: [{date, source, destination,
+/// duration, direction, …}]}`, one item per leg: the longest talked one tells how the call went. An
+/// object under `values`, or a flat record, is read as it is.
+fn legs(record: &Value) -> &Value {
+    match &record["values"] {
+        Value::Array(items) => items
+            .iter()
+            .filter(|leg| leg.is_object())
+            .rev()
+            .max_by_key(|leg| pick_number(leg, &DURATION_KEYS).unwrap_or(0))
+            .unwrap_or(record),
+        object @ Value::Object(_) => object,
+        _ => record,
+    }
+}
+
+/// The keys a call record's talked seconds come under.
+const DURATION_KEYS: [&str; 4] = ["duration", "billsec", "sure", "talktime"];
+
+/// NetGSM's direction codes ("Yön Açıklamaları") as (direction, whether the call was missed).
+fn direction_of(code: &str) -> (String, bool) {
+    match code.trim() {
+        "0" => ("outbound".into(), false),
+        "1" => ("inbound".into(), false),
+        "2" => ("inbound".into(), true),
+        "3" => ("outbound".into(), true),
+        "4" => ("internal".into(), false),
+        "5" => ("internal".into(), true),
+        other => (other.to_lowercase(), false),
+    }
+}
+
 /// One call record as a `cdr` call event, its recording links without their query strings;
 /// `None` for an item with neither a call id nor a destination.
 fn call_record(mut record: Value) -> Option<InboundEventDraft> {
     webhook::scrub_recordings(&mut record);
     let record = &record;
-    let fields = if record["values"].is_object() {
-        &record["values"]
-    } else {
-        record
-    };
+    let fields = legs(record);
     let id_keys = ["uniqueid", "unique_id", "id"];
     let unique_id = pick(record, &id_keys)
         .or_else(|| pick(fields, &id_keys))
@@ -491,7 +532,8 @@ fn call_record(mut record: Value) -> Option<InboundEventDraft> {
     let id_part = unique_id
         .clone()
         .unwrap_or_else(|| format!("digest-{}", webhook::digest(record)));
-    let duration = pick_number(fields, &["duration", "billsec", "sure", "talktime"]);
+    let duration = pick_number(fields, &DURATION_KEYS);
+    let direction = pick(fields, &["direction", "yon", "type"]).map(|d| direction_of(&d));
     let date = pick(fields, &["date", "tarih", "datetime", "calldate", "start"]);
     Some(InboundEventDraft {
         external_id: format!("netgsm-call:{id_part}:cdr"),
@@ -501,7 +543,10 @@ fn call_record(mut record: Value) -> Option<InboundEventDraft> {
             "unique_id": unique_id,
             "source": pick(fields, &["source", "caller", "src", "arayan", "from"]),
             "destination": destination,
-            "direction": pick(fields, &["direction", "yon", "type"]).map(|d| d.to_lowercase()),
+            "direction": direction.as_ref().map(|(name, _)| name),
+            "status": direction
+                .as_ref()
+                .and_then(|(_, missed)| missed.then_some("no_answer")),
             "duration_sec": duration,
             "recording": pick(fields, &["recording", "kayit", "record", "recordingurl"]),
             "raw": record,
@@ -542,6 +587,17 @@ mod tests {
         assert!(looks_like_crm_id(&Uuid::now_v7().simple().to_string()));
         assert!(!looks_like_crm_id("1700000000.9"));
         assert!(!looks_like_crm_id(&"z".repeat(32)));
+    }
+
+    #[test]
+    fn what_the_rep_gave_decides_what_rings() {
+        use CallMode::{Linkup, Originate};
+        for set in [Originate, Linkup] {
+            assert_eq!(CallMode::from_rep("101", set), Originate);
+            assert_eq!(CallMode::from_rep("05000000022", set), Linkup);
+            assert_eq!(CallMode::from_rep("5000000022", set), Linkup);
+            assert_eq!(CallMode::from_rep("2120000", set), set);
+        }
     }
 
     #[test]

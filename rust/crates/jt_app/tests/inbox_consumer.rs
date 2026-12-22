@@ -1792,6 +1792,113 @@ async fn cdr_event_backfills_session_duration_and_recording() {
     assert_eq!(made, 1);
 }
 
+/// A polled call record of `unique_id`, begun `begun` seconds after the world's now.
+fn polled_record(
+    w: &World,
+    unique_id: &str,
+    begun: i64,
+    extra: serde_json::Value,
+) -> InboundEventDraft {
+    let mut draft = call_event("cdr", json!({ "customer_num": null, "internal_num": null }));
+    draft.external_id = format!("netgsm-call:{unique_id}:cdr");
+    draft.payload["unique_id"] = json!(unique_id);
+    for (k, v) in extra.as_object().unwrap() {
+        draft.payload[k] = v.clone();
+    }
+    // As the webhook store writes a draft's own time.
+    let at = w.owner_ctx.now + Duration::seconds(begun);
+    draft.payload["occurred_at"] = json!(
+        at.format(&time::format_description::well_known::Rfc3339)
+            .unwrap()
+    );
+    draft
+}
+
+#[tokio::test]
+async fn a_call_nobody_pushed_an_event_for_ends_by_its_record() {
+    let w = world().await;
+    let c = cap(&w, "netgsm_pbx").await;
+    let call = placed_call(&w, c, "crm-303", false).await;
+    // Neither an incoming call from the same number, nor one to another number, nor one long
+    // before is this call.
+    for (id, begun, extra) in [
+        (
+            "9.1",
+            5,
+            json!({ "source": "05000000051", "direction": "inbound", "duration_sec": 9 }),
+        ),
+        (
+            "9.2",
+            5,
+            json!({ "destination": "05000000052", "direction": "outbound" }),
+        ),
+        (
+            "9.3",
+            -600,
+            json!({ "destination": "05000000051", "direction": "outbound" }),
+        ),
+    ] {
+        let record = polled_record(&w, id, begun, extra);
+        put(&w, Some(c), Provider::Netgsm, record, 60).await;
+    }
+    assert_eq!(
+        run_at(&w, w.owner_ctx.now + Duration::minutes(2))
+            .await
+            .failed,
+        0
+    );
+    assert_eq!(session_of(&w, call).pbx_unique_id, None);
+    assert!(session_of(&w, call).state.is_live());
+
+    let record = polled_record(
+        &w,
+        "9.4",
+        5,
+        json!({ "destination": "05000000051", "direction": "outbound", "duration_sec": 25 }),
+    );
+    put(&w, Some(c), Provider::Netgsm, record, 90).await;
+    assert_eq!(
+        run_at(&w, w.owner_ctx.now + Duration::minutes(3))
+            .await
+            .failed,
+        0
+    );
+    let session = session_of(&w, call);
+    assert_eq!(session.state, jt_app::ports::calls::CallState::Ended);
+    assert_eq!(session.pbx_unique_id.as_deref(), Some("9.4"));
+    assert_eq!(session.duration_s, Some(25));
+    // The record's time is when the call began.
+    let began = w.owner_ctx.now + Duration::seconds(5);
+    assert_eq!(session.answered_at, Some(began));
+    assert_eq!(session.ended_at, Some(began + Duration::seconds(25)));
+}
+
+#[tokio::test]
+async fn a_missed_calls_record_ends_it_unanswered() {
+    let w = world().await;
+    let c = cap(&w, "netgsm_pbx").await;
+    let call = placed_call(&w, c, "crm-304", false).await;
+    let record = polled_record(
+        &w,
+        "9.5",
+        2,
+        json!({ "destination": "05000000051", "direction": "outbound", "duration_sec": 0, "status": "no_answer" }),
+    );
+    put(&w, Some(c), Provider::Netgsm, record, 60).await;
+    assert_eq!(
+        run_at(&w, w.owner_ctx.now + Duration::minutes(2))
+            .await
+            .failed,
+        0
+    );
+    let session = session_of(&w, call);
+    assert_eq!(
+        session.end_cause,
+        Some(jt_app::ports::calls::EndCause::NoAnswer)
+    );
+    assert_eq!(session.answered_at, None);
+}
+
 // ---------------------------------------------------------------------------------------------
 // A number onboarded beside the WhatsApp Business app
 // ---------------------------------------------------------------------------------------------

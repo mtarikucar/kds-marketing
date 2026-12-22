@@ -275,6 +275,7 @@ fn every_job_has_a_lock_named_after_it() {
             "netgsm_dlr_poll",
             "netgsm_inbox_poll",
             "netgsm_cdr_poll",
+            "rep_calls_follow",
             "mail_inbox_poll",
             "iys_sync",
             "purge_raw_bodies",
@@ -1988,6 +1989,83 @@ async fn cdr_poll_dedups_against_push() {
         jobs::run_netgsm_cdr_poll(&r.w.deps, NOW).await,
         report(1, 0, 0, 1)
     );
+}
+
+#[tokio::test]
+async fn a_reps_open_call_is_followed_and_never_stays_on_the_line() {
+    let r = rig().await;
+    let creds = Credential::NetgsmPbx {
+        username: "8508850000".into(),
+        password: "netgsm-pass".into(),
+        trunk: None,
+        pbxnum: None,
+    };
+    let pbx = r
+        .connected(
+            "netgsm_pbx",
+            "8508850000",
+            StoredStatus::Verified,
+            &creds,
+            json!({}),
+        )
+        .await;
+    // No call on the line: the PBX is not asked.
+    assert_eq!(
+        jobs::run_rep_calls_follow(&r.w.deps, NOW).await,
+        report(0, 0, 0, 0)
+    );
+    assert!(r.netgsm.calls().is_empty());
+
+    let call: jt_app::ports::calls::CallSession = serde_json::from_value(json!({
+        "id": uuid::Uuid::now_v7(),
+        "workspace_id": r.ws(),
+        "capability_id": pbx,
+        "direction": "outbound",
+        "purpose": "service",
+        "person_id": null,
+        "journey_id": null,
+        "mode": { "kind": "human", "rep_extension": "101" },
+        "state": "dialing",
+        "plan": null,
+        "counterpart_e164": "+905000000051",
+        "bridge_call_id": null,
+        "pbx_unique_id": null,
+        "crm_id": "crm-1",
+        "agent_connection_id": null,
+        "placed_by": r.w.owner_ctx.actor,
+        "started_at": rfc3339(NOW),
+        "answered_at": null,
+        "ended_at": null,
+        "end_cause": null,
+        "outcome": null,
+        "summary": null,
+        "duration_s": null,
+        "cost_minor": null,
+        "recording": { "state": "off" },
+        "metrics": jt_app::ports::calls::CallMetrics::default(),
+        "clock": jt_app::ports::calls::TurnClock::default(),
+    }))
+    .unwrap();
+    let id = call.id;
+    let mut repos = r.w.uow.tenant(r.ws()).await.unwrap();
+    repos.calls().insert(call, NOW).await.unwrap();
+    repos.commit().await.unwrap();
+    r.netgsm.push_call_records(Ok(vec![]));
+    assert_eq!(
+        jobs::run_rep_calls_follow(&r.w.deps, NOW + Duration::minutes(1)).await,
+        report(1, 0, 0, 0)
+    );
+    assert_eq!(r.netgsm.calls().len(), 1);
+    // Two hours on, the PBX still has no record: the call is closed.
+    r.netgsm.push_call_records(Ok(vec![]));
+    let later = NOW + Duration::hours(2) + Duration::minutes(1);
+    assert_eq!(
+        jobs::run_rep_calls_follow(&r.w.deps, later).await,
+        report(1, 1, 0, 0)
+    );
+    let mut repos = r.w.uow.tenant(r.ws()).await.unwrap();
+    let ended = repos.calls().get(id).await.unwrap().unwrap();
+    assert_eq!(ended.state, jt_app::ports::calls::CallState::Ended);
 }
 
 // ---------------------------------------------------------------------------------------------

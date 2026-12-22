@@ -178,7 +178,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             use_case: "connector.set_pbx_policy",
             description: "Set the call policy of the NetGSM PBX capability (kind netgsm_pbx): \
                           call_mode originate (ring the rep's extension, then the customer) or \
-                          linkup (ring the rep's own phone number first), and recording_allowed \
+                          linkup (ring the rep's own phone number first), which decides only when \
+                          what the caller gave could be either (7 to 9 digits), and recording_allowed \
                           (whether calls are recorded at the PBX; enable it only when the owner \
                           has a recording announcement in place), and recording_announced (the \
                           PBX itself plays that announcement before a recorded call: a rep's \

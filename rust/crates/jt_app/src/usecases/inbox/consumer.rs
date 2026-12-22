@@ -2258,9 +2258,13 @@ async fn follow_session(
         Some(crm) => r.calls().lock_by_crm_id(crm).await?,
         None => None,
     };
-    let Some(mut session) = (match by_crm {
+    let known = match by_crm {
         Some(s) => Some(s),
         None => r.calls().lock_by_pbx_id(unique_id).await?,
+    };
+    let Some(mut session) = (match known {
+        Some(s) => Some(s),
+        None => session_by_number(r, event, scenario).await?,
     }) else {
         return Ok(None);
     };
@@ -2277,6 +2281,10 @@ async fn follow_session(
     let recording = text(&event.payload, "recording")
         .filter(|r| !r.is_empty())
         .map(str::to_owned);
+    // A record that carries the call's own time carries when it began; one without came at its end.
+    let began = (scenario == "cdr" && text(&event.payload, "occurred_at").is_some()).then_some(at);
+    let talked = time::Duration::seconds(i64::from(duration.unwrap_or(0)));
+    let at = began.map_or(at, |began| began + talked);
     let step = match scenario {
         "answer" => jt_calls::reduce(&mut session, &jt_calls::BridgeEvent::Answered, at, &policy),
         "hangup" | "cdr" => {
@@ -2286,7 +2294,6 @@ async fn follow_session(
             if scenario == "cdr" && session.answered_at.is_none() && duration.is_some_and(|d| d > 0)
             {
                 // The call record says it was talked through: answered that long before its end.
-                let talked = time::Duration::seconds(i64::from(duration.unwrap_or(0)));
                 jt_calls::reduce(
                     &mut session,
                     &jt_calls::BridgeEvent::Answered,
@@ -2319,6 +2326,63 @@ async fn follow_session(
     }
     r.calls().update(session.clone(), ctx.now).await?;
     Ok(Some(session))
+}
+
+/// How far a PBX event's time may lie from the start of the call it is matched to by number.
+const NUMBER_MATCH_WINDOW: Duration = Duration::minutes(3);
+
+/// The rep's call an event with no id Jeeta knows belongs to. NetGSM's own records carry its call
+/// id and never the `crm_id`, so the first thing heard of a call may only name its number: the
+/// call placed to that number through the same PBX nearest that time, within
+/// [`NUMBER_MATCH_WINDOW`], whose PBX id is not known yet. Locked; `None` when there is none, and
+/// for a call that came in.
+async fn session_by_number(
+    r: &mut dyn TenantRepos,
+    event: &InboundEvent,
+    scenario: &str,
+) -> Result<Option<jt_calls::CallSession>, AppError> {
+    if !matches!(scenario, "outbound_call" | "cdr")
+        || text(&event.payload, "direction") == Some("inbound")
+    {
+        return Ok(None);
+    }
+    let last_ten = |number: &str| {
+        let digits: Vec<char> = number.chars().filter(char::is_ascii_digit).collect();
+        (digits.len() >= 10).then(|| digits[digits.len() - 10..].iter().collect::<String>())
+    };
+    let numbers: Vec<String> = ["customer_num", "destination", "source"]
+        .iter()
+        .filter_map(|key| text(&event.payload, key).and_then(last_ten))
+        .collect();
+    let at = activity_at(event);
+    let nearest = r
+        .calls()
+        .list(crate::ports::calls::CallFilter {
+            direction: Some(jt_calls::CallDirection::Outbound),
+            since: Some(at - NUMBER_MATCH_WINDOW),
+            limit: crate::ports::calls::MAX_CALL_PAGE,
+            ..Default::default()
+        })
+        .await?
+        .into_iter()
+        .filter(|s| {
+            matches!(s.mode, jt_calls::CallMode::Human { .. })
+                && s.crm_id.is_some()
+                && s.pbx_unique_id.is_none()
+                && event.capability_id == Some(s.capability_id)
+                && s.started_at <= at + NUMBER_MATCH_WINDOW
+                && last_ten(&s.counterpart_e164).is_some_and(|n| numbers.contains(&n))
+        })
+        .min_by_key(|s| (s.started_at - at).abs());
+    match nearest {
+        // Another event may have taught the call its id meanwhile.
+        Some(s) => Ok(r
+            .calls()
+            .lock(s.id)
+            .await?
+            .filter(|s| s.pbx_unique_id.is_none())),
+        None => Ok(None),
+    }
 }
 
 /// Correlation requires the exact persisted Message-ID and capability. Never match text, an

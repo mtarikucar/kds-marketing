@@ -10,7 +10,7 @@
 //! | Purpose | Items | Kind | `external_id` | `payload` |
 //! |---|---|---|---|---|
 //! | `mo` (incoming SMS) | an object, an array, or `{messages: [...]}` / `{data: [...]}`; the first [`MAX_MO_ROWS`] | `Message` | `netgsm-mo:<gorevid>`, else `netgsm-mo-digest:<sha256>` | `{from, text, row}` |
-//! | `events` (Netsantral) | an object or an array; scenario `Inbound_call`, `Answer`, `Hangup`, `cdr` (or `end`) | `CallEvent` | `netgsm-call:<unique_id>:<scenario>` | `{scenario, unique_id, crm_id, customer_num, internal_num, direction, status, duration_sec, recording, raw}` |
+//! | `events` (Netsantral) | an object or an array; scenario `Inbound_call`, `Outbound_call`, `Answer`, `Hangup`, `cdr` (or `end`) | `CallEvent` | `netgsm-call:<unique_id>:<scenario>` | `{scenario, unique_id, crm_id, customer_num, internal_num, direction, status, duration_sec, recording, raw}` |
 //! | `iys` | an array (or a lone object); status exactly `ONAY`/`RET`, type exactly `MESAJ`/`ARAMA`/`EPOSTA` | `Consent` | `netgsm-iys:<transactionid or submitid>`, else `netgsm-iys:digest-<sha256>` | `{recipient, channel, status, granted, source, transaction_id, raw}` |
 //! | `voice-report` | an object or an array, with a `relationid` | `Status` | `netgsm-voice:<relationid>:<state>` | `{relation_id, state, duration_sec, push_button, record_link, raw}` |
 //! | `ivr` | one object or form: a menu function's question (`arayan_no`, `tus_bilgisi`, `arama_id`) | none: answered in the response ([`ivr_ask`], [`ivr_answer`]) | | |
@@ -259,6 +259,7 @@ fn scenario(item: &Value) -> Option<&'static str> {
     let raw = pick(item, &["scenario", "durum", "event"])?;
     match raw.to_lowercase().as_str() {
         "inbound_call" => Some("inbound_call"),
+        "outbound_call" => Some("outbound_call"),
         "answer" => Some("answer"),
         "hangup" => Some("hangup"),
         "cdr" | "end" => Some("cdr"),
@@ -270,9 +271,13 @@ fn scenario(item: &Value) -> Option<&'static str> {
 fn call_event(mut item: Value) -> Option<InboundEventDraft> {
     scrub_recordings(&mut item);
     let scenario = scenario(&item)?;
-    let unique_id = pick(&item, &["unique_id", "uniqueid", "uniqueId", "callid"])
-        .map(|id| bare_unique_id(&id).to_owned())
-        .filter(|id| !id.is_empty());
+    // A pushed call record names its fields in Turkish (`asteriskId`, `bas`, `sure`).
+    let unique_id = pick(
+        &item,
+        &["unique_id", "uniqueid", "uniqueId", "callid", "asteriskId"],
+    )
+    .map(|id| bare_unique_id(&id).to_owned())
+    .filter(|id| !id.is_empty());
     let id_part = unique_id
         .clone()
         .unwrap_or_else(|| format!("digest-{}", digest(&item)));
@@ -286,7 +291,7 @@ fn call_event(mut item: Value) -> Option<InboundEventDraft> {
             None
         }
     });
-    let occurred_at = pick(&item, &["tarih", "date", "datetime"])
+    let occurred_at = pick(&item, &["tarih", "date", "datetime", "bas"])
         .as_deref()
         .and_then(parse_tr);
     Some(InboundEventDraft {
@@ -301,7 +306,11 @@ fn call_event(mut item: Value) -> Option<InboundEventDraft> {
             "internal_num": pick(&item, &["internal_num", "aranan", "dahili"]),
             "direction": direction,
             "status": pick(&item, &["sondurum", "status"]),
-            "duration_sec": pick_number(&item, &["bilsec", "billsec", "duration"]),
+            "source": (scenario == "cdr").then(|| pick(&item, &["source", "arayan"])).flatten(),
+            "destination": (scenario == "cdr")
+                .then(|| pick(&item, &["destination", "aranan"]))
+                .flatten(),
+            "duration_sec": pick_number(&item, &["bilsec", "billsec", "duration", "sure"]),
             "recording": pick(&item, &["seskaydi", "recording"]),
             "raw": item,
         }),

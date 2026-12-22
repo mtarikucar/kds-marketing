@@ -8,6 +8,7 @@ import {
   CALL_PURPOSES,
   REFUSAL_REASONS,
   getCallPolicy,
+  listCallWorkers,
   listCalls,
   placeCall,
   type CallPurpose,
@@ -50,7 +51,8 @@ import { callFailure } from './calls/callFailure';
 import { CallsBoardView } from './calls/CallsBoard';
 import { CallsDesk, POLICY_KEY } from './calls/CallsDesk';
 import { CallsInbound } from './calls/CallsInbound';
-import { CallsQueues } from './calls/CallsQueues';
+import { CallsQueues, WORKERS_KEY } from './calls/CallsQueues';
+import { repLine } from './calls/repLine';
 import { selectClass } from './InboxShared';
 import { TourHere, pageShown } from '@/tour/TourProvider';
 
@@ -82,15 +84,18 @@ function refusalOf(err: unknown): RefusalReason | null {
     : null;
 }
 
-/** "Place a call": a rep's call through the PBX (the rep's extension rings first). */
+/** "Place a call": a rep's call through the PBX (the rep's extension or own phone rings first). */
 function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [target, setTarget] = useState('');
-  const [extension, setExtension] = useState('');
+  const [typed, setTyped] = useState<string | null>(null);
   const [purpose, setPurpose] = useState<CallPurpose>('service');
   const [scenario, setScenario] = useState('');
   const policy = useQuery({ queryKey: POLICY_KEY, queryFn: getCallPolicy, enabled: open });
+  const workers = useQuery({ queryKey: WORKERS_KEY, queryFn: listCallWorkers, enabled: open });
+  // The caller's own line is already there; what they type replaces it.
+  const extension = typed ?? workers.data?.find((w) => w.own)?.extension ?? '';
   const scenarios = (policy.data?.desk.scenarios ?? []).filter((s) => s.active && (!s.purpose || s.purpose === purpose));
   const chosen = scenarios.some((s) => s.key === scenario) ? scenario : '';
   const place = useMutation({
@@ -101,7 +106,7 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
         ...(byId ? { person_id: value } : { phone: value }),
         purpose,
         mode: 'human',
-        rep_extension: extension.trim(),
+        rep_extension: repLine(extension),
         ...(chosen ? { scenario: chosen } : {}),
       });
     },
@@ -149,7 +154,7 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
                 aria-describedby={ids.describedBy}
                 inputMode="numeric"
                 value={extension}
-                onChange={(e) => setExtension(e.target.value)}
+                onChange={(e) => setTyped(e.target.value)}
                 required
               />
             )}
@@ -197,7 +202,7 @@ function PlaceCallDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
             <Button type="button" variant="outline" disabled={place.isPending} onClick={() => onOpenChange(false)}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" loading={place.isPending} disabled={!target.trim() || !extension.trim()}>
+            <Button type="submit" loading={place.isPending} disabled={!target.trim() || !repLine(extension)}>
               {t('calls.place.submit')}
             </Button>
           </DialogFooter>

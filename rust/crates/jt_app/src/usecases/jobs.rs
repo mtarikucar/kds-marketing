@@ -124,6 +124,7 @@ pub enum Job {
     NetgsmDlrPoll,
     NetgsmInboxPoll,
     NetgsmCdrPoll,
+    RepCallsFollow,
     MailInboxPoll,
     IysSync,
     PurgeRawBodies,
@@ -165,13 +166,14 @@ pub enum Job {
 
 impl Job {
     /// Every job.
-    pub const ALL: [Job; 43] = [
+    pub const ALL: [Job; 44] = [
         Job::RefreshTokens,
         Job::RefreshTenantHosts,
         Job::ProbeAll,
         Job::NetgsmDlrPoll,
         Job::NetgsmInboxPoll,
         Job::NetgsmCdrPoll,
+        Job::RepCallsFollow,
         Job::MailInboxPoll,
         Job::IysSync,
         Job::PurgeRawBodies,
@@ -233,6 +235,7 @@ impl Job {
             | Job::NetgsmDlrPoll
             | Job::NetgsmInboxPoll
             | Job::NetgsmCdrPoll
+            | Job::RepCallsFollow
             | Job::MailInboxPoll
             | Job::IysSync
             | Job::PurgeRawBodies
@@ -277,6 +280,7 @@ impl Job {
             Job::NetgsmDlrPoll => "netgsm_dlr_poll",
             Job::NetgsmInboxPoll => "netgsm_inbox_poll",
             Job::NetgsmCdrPoll => "netgsm_cdr_poll",
+            Job::RepCallsFollow => "rep_calls_follow",
             Job::MailInboxPoll => "mail_inbox_poll",
             Job::IysSync => "iys_sync",
             Job::PurgeRawBodies => "purge_raw_bodies",
@@ -331,6 +335,7 @@ impl Job {
             Job::NetgsmDlrPoll => run_netgsm_dlr_poll(deps, now).await,
             Job::NetgsmInboxPoll => run_netgsm_inbox_poll(deps, now).await,
             Job::NetgsmCdrPoll => run_netgsm_cdr_poll(deps, now).await,
+            Job::RepCallsFollow => run_rep_calls_follow(deps, now).await,
             Job::MailInboxPoll => run_mail_inbox_poll(deps, now).await,
             Job::IysSync => run_iys_sync(deps, now).await,
             Job::PurgeRawBodies => run_purge_raw_bodies(deps, now).await,
@@ -1149,6 +1154,90 @@ pub async fn run_netgsm_cdr_poll(deps: &Deps, now: OffsetDateTime) -> JobReport 
 
 /// The kind of the PBX capability.
 const PBX: &str = "netgsm_pbx";
+
+/// Follows the reps' calls that are on the line, every minute: a workspace whose PBX pushes no
+/// events would otherwise hear of a call's end at the next hourly poll. Each PBX carrying such a
+/// call has its call records read once, stored as [`run_netgsm_cdr_poll`] stores them (the inbox
+/// consumer ends the call); a PBX with none is not asked, as NetGSM answers two queries a minute.
+/// A call the PBX has no record of [`CDR_WINDOW`] after it was placed ends `failed`, so that no
+/// call stays on the line for good.
+///
+/// `touched` counts the calls followed, `changed` those ended for want of a record.
+pub async fn run_rep_calls_follow(deps: &Deps, now: OffsetDateTime) -> JobReport {
+    let job = Job::RepCallsFollow;
+    let mut report = JobReport::default();
+    let Some(telephony) = deps.connectors.telephony(Provider::Netgsm) else {
+        return finish(job, report);
+    };
+    for ws in netgsm_workspaces(deps, job, RECEIVING, PBX, &mut report).await {
+        let open = match open_rep_calls(deps, ws).await {
+            Ok(open) => open,
+            Err(e) => {
+                report.failed += 1;
+                step_failed(job, ws, None, &Failure::App(e));
+                continue;
+            }
+        };
+        report.touched += open.len() as u64;
+        let lines: BTreeSet<CapabilityId> = open.iter().map(|(_, line, _)| *line).collect();
+        for line in lines {
+            if let Err(e) = poll_call_records(deps, telephony.as_ref(), ws, line, now).await {
+                report.failed += 1;
+                step_failed(job, ws, Some(line), &e);
+            }
+        }
+        for (id, line, _) in open.iter().filter(|(_, _, at)| *at + CDR_WINDOW < now) {
+            match end_unrecorded(deps, ws, *id, now).await {
+                Ok(ended) => report.changed += u64::from(ended),
+                Err(e) => {
+                    report.failed += 1;
+                    step_failed(job, ws, Some(*line), &Failure::App(e));
+                }
+            }
+        }
+    }
+    finish(job, report)
+}
+
+/// The reps' calls on the line in `ws` that the PBX took: each call, its PBX and when it began.
+async fn open_rep_calls(
+    deps: &Deps,
+    ws: WorkspaceId,
+) -> Result<Vec<(jt_calls::CallId, CapabilityId, OffsetDateTime)>, AppError> {
+    let mut r = deps.uow.tenant(ws).await?;
+    Ok(r.calls()
+        .live()
+        .await?
+        .into_iter()
+        .filter(|s| matches!(s.mode, jt_calls::CallMode::Human { .. }))
+        .map(|s| (s.id, s.capability_id, s.started_at))
+        .collect())
+}
+
+/// Ends the rep's call `id` that the PBX has no record of; `false` when it ended meanwhile.
+async fn end_unrecorded(
+    deps: &Deps,
+    ws: WorkspaceId,
+    id: jt_calls::CallId,
+    now: OffsetDateTime,
+) -> Result<bool, AppError> {
+    let mut r = deps.uow.tenant(ws).await?;
+    let Some(mut session) = r.calls().lock(id).await?.filter(|s| s.state.is_live()) else {
+        return Ok(false);
+    };
+    // Heard to be answered: a very long call, not a lost one.
+    if session.answered_at.is_some() {
+        return Ok(false);
+    }
+    jt_calls::end(
+        &mut session,
+        jt_calls::EndCause::Failed("unknown: netgsm: the PBX has no record of this call".into()),
+        now,
+    );
+    r.calls().update(session, now).await?;
+    r.commit().await?;
+    Ok(true)
+}
 
 /// Reads PBX `pbx`'s call records for the window ending at `now` and stores them.
 async fn poll_call_records(

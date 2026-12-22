@@ -315,8 +315,8 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           refusing), service (needs an existing \
                           relationship: a won journey, or an appointment or quote in the last \
                           180 days, or an open appointment) or callback (needs an inbound call \
-                          in the last 7 days). mode human rings the rep's PBX extension \
-                          (rep_extension) first, then the person, through the workspace's \
+                          in the last 7 days). mode human rings the rep first, on their \
+                          PBX extension or their own phone number (rep_extension, digits), then the person, through the workspace's \
                           verified NetGSM PBX. mode agent: you talk to the person yourself \
                           through the workspace's voice bridge, with a plan written before you \
                           dial: opening (played right after the workspace's own opening and the \
@@ -864,7 +864,7 @@ fn place_schema() -> Schema {
             "journey_id": { "type": "string", "format": "uuid" },
             "purpose": { "type": "string", "enum": ["service", "commercial", "callback"] },
             "mode": { "type": "string", "enum": ["human", "agent"] },
-            "rep_extension": { "type": "string", "pattern": "^[0-9]{1,16}$" },
+            "rep_extension": { "type": "string", "pattern": "^[0-9]{1,16}$", "description": "Mode human: what rings first, the rep's extension (such as 101) or their own phone number (10 digits or more)." },
             "capability_id": { "type": "string", "format": "uuid", "description": "The netgsm_pbx (mode human) or voice_bridge (mode agent) capability; the only live one when left out." },
             "scenario": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$", "description": "The key of the workspace's scenario the call follows." },
             "queue_item": { "type": "string", "format": "uuid", "description": "The queue item this call is for, from jeeta_calls_next: the call takes the item's person (leave person_id and phone out) and its queue's scenario." },
