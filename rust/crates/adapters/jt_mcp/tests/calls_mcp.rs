@@ -145,6 +145,8 @@ fn calls_tools_have_their_permissions_risks_and_strict_schemas() {
         ),
         (
             "jeeta_calls_transcript_set",
+            "jeeta_calls_recording",
+            "jeeta_calls_recording_delete",
             &[Permission::CallsWork][..],
             Risk::Write,
         ),

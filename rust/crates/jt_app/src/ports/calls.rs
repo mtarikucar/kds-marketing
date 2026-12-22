@@ -51,6 +51,19 @@ pub struct QueuedCommand {
     pub command: Command,
 }
 
+/// A call's stored recording (`0085_call_recordings`): the file the line that recorded the call
+/// handed over, kept until `expires_at`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallRecording {
+    pub call: CallId,
+    pub file: crate::ports::studio::FileId,
+    pub mime: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub created_at: OffsetDateTime,
+    pub expires_at: OffsetDateTime,
+}
+
 /// The workspace's calls. A session is stored whole (the domain's encoding) beside the columns
 /// its reads filter on; a turn is appended once and changed only when the caller is reported to
 /// have cut it ([`CallRepo::mark_interrupted`]; the person-erasure flow empties its text). The
@@ -210,4 +223,26 @@ pub trait CallRepo: Send + Sync {
     /// The calls that came in, the newest first (then by id), at most `limit` (clamped to
     /// `1..=MAX_CALL_PAGE`).
     async fn inbound_list(&mut self, limit: u32) -> Result<Vec<InboundCall>, AppError>;
+
+    /// Records call `recording.call`'s stored recording. A call that already has one, or a file
+    /// another call's recording names, is `CONFLICT`.
+    async fn recording_put(&mut self, recording: CallRecording) -> Result<(), AppError>;
+    /// The stored recording of call `call`, if it has one.
+    async fn recording(&mut self, call: CallId) -> Result<Option<CallRecording>, AppError>;
+    /// Which of `calls` have a stored recording.
+    async fn recorded(&mut self, calls: &[CallId]) -> Result<Vec<CallId>, AppError>;
+    /// Which of `files` a recording's row names: the file clean-up keeps them.
+    async fn recordings_kept(
+        &mut self,
+        files: &[crate::ports::studio::FileId],
+    ) -> Result<Vec<crate::ports::studio::FileId>, AppError>;
+    /// At most `limit` recordings whose retention ended at or before `now`, the earliest first.
+    async fn recordings_due(
+        &mut self,
+        now: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<CallRecording>, AppError>;
+    /// Forgets call `call`'s recording; whether there was one. Its bytes are the caller's to
+    /// delete.
+    async fn recording_delete(&mut self, call: CallId) -> Result<bool, AppError>;
 }

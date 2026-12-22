@@ -162,6 +162,7 @@ pub async fn main(args: &[String]) -> ExitCode {
         timing: config.timing,
         traces: Some(TraceFile::new(config.trace_file.clone())),
         waits: LineWaits::default(),
+        recordings: None,
     });
     let (to_call, rx) = mpsc::channel(64);
     let (reports_tx, mut reports) = mpsc::unbounded_channel();

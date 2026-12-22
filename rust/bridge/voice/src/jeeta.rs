@@ -16,6 +16,8 @@ pub const REQUESTED_WITH: &str = "jeeta-panel";
 /// A register or an events post, which the core answers at once: a wedged core is noticed within
 /// seconds, so the live calls hear of its loss in time (review of D, M3).
 const QUICK: Duration = Duration::from_secs(3);
+/// A recording's upload: a file of megabytes over the host's own line.
+const UPLOAD: Duration = Duration::from_secs(120);
 /// The command long-poll: its 25 s, and room for the core's answer.
 const LONG_POLL: Duration = Duration::from_secs(40);
 
@@ -98,6 +100,23 @@ impl JeetaClient {
         let url = format!("{}/api/voice/bridge/commands", self.base);
         self.send(self.http.get(url).timeout(LONG_POLL).query(query))
             .await
+    }
+
+    /// `POST /api/voice/bridge/recordings?call=`: hands the core the WAV recording of the call
+    /// the bridge knows as `call`.
+    pub async fn recording(&self, call: &str, wav: Vec<u8>) -> Result<(), ClientError> {
+        let url = format!("{}/api/voice/bridge/recordings", self.base);
+        self.send::<serde_json::Value>(
+            self.http
+                .post(url)
+                .timeout(UPLOAD)
+                .query(&[("call", call)])
+                .header("X-Requested-With", REQUESTED_WITH)
+                .header("Content-Type", "audio/wav")
+                .body(wav),
+        )
+        .await
+        .map(drop)
     }
 
     /// `POST /api/voice/bridge/events`: what the line's calls reported.

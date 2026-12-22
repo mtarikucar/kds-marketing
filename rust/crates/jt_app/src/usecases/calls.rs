@@ -26,6 +26,7 @@ pub mod inbound;
 pub mod incall;
 pub mod listen;
 pub mod queue;
+pub mod recording;
 pub mod say;
 pub mod session;
 

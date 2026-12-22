@@ -69,7 +69,8 @@ async fn studio_schema_exact_table_delta() {
     // journeys' touches (0077_journey_touches) and the sales module's three (0078_sales) and the
     // ideas (0079_ideas) and the past-results module's goal (0080_results) and the
     // ad-sharing decisions (0082_ad_sharing) and the call queues' two (0083_call_queues) and the calls
-    // that came in (0084_call_inbound), less the
+    // that came in (0084_call_inbound) and the stored call recordings (0085_call_recordings),
+    // less the
     // three commission tables of 0008 that
     // 0033_drop_commissions drops.
     assert_eq!(
@@ -113,6 +114,7 @@ async fn studio_schema_exact_table_delta() {
             + 1
             + 1
             + 2
+            + 1
             + 1
             - 3
     );

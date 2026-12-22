@@ -38,7 +38,7 @@ use crate::call::{
     run_ringing, task_cap,
 };
 use crate::config::Config;
-use crate::jeeta::JeetaClient;
+use crate::jeeta::{ClientError, JeetaClient};
 use crate::netgsm;
 use crate::trace::TraceFile;
 
@@ -206,6 +206,13 @@ pub async fn run(config: Config, mut stop: watch::Receiver<bool>) -> Result<(), 
     let (reports_tx, reports_rx) = mpsc::unbounded_channel::<Report>();
     let poster = tokio::spawn(post_reports(jeeta.clone(), reports_rx, calls.clone()));
     sweep(&ari, &reports_tx).await;
+    let (recordings_tx, recordings_rx) = mpsc::unbounded_channel::<String>();
+    let recordings = tokio::spawn(hand_over(
+        ari.clone(),
+        jeeta.clone(),
+        recordings_rx,
+        HAND_OVER_WAITS,
+    ));
     let deps = Arc::new(CallDeps {
         ari: ari.clone(),
         listen: config.listen.clone(),
@@ -214,6 +221,7 @@ pub async fn run(config: Config, mut stop: watch::Receiver<bool>) -> Result<(), 
         timing: config.timing,
         traces: Some(TraceFile::new(config.trace_file.clone())),
         waits: LineWaits::default(),
+        recordings: Some(recordings_tx),
     });
     let beat = tokio::spawn(heartbeat(jeeta.clone(), register_input(&config)));
     let (arrivals_tx, mut arrivals) = mpsc::unbounded_channel::<Ringing>();
@@ -280,7 +288,63 @@ pub async fn run(config: Config, mut stop: watch::Receiver<bool>) -> Result<(), 
     events.abort();
     drop(reports_tx);
     let _ = tokio::time::timeout(POST_WAIT, poster).await;
+    // The calls are done: once the last holder of their channel goes, the recordings still to
+    // hand over get the same wait, and what is left stays with Asterisk.
+    drop(deps);
+    let _ = tokio::time::timeout(POST_WAIT, recordings).await;
     Ok(())
+}
+
+/// The waits between the tries of one recording's hand-over.
+pub const HAND_OVER_WAITS: &[Duration] = &[
+    Duration::from_secs(2),
+    Duration::from_secs(15),
+    Duration::from_secs(60),
+    Duration::from_secs(300),
+];
+
+/// Hands the core the recording of every call `calls` names, one after another: its file is read
+/// from Asterisk, posted, and deleted there once the core has it (or says it takes none: the call
+/// is unknown, not recorded, or already has its recording). A try that fails for now (Asterisk or
+/// the core does not answer, the file is not written yet) is made again after each of `waits`;
+/// after the last, and when the core refuses the file itself, the file stays with Asterisk.
+pub async fn hand_over(
+    ari: Arc<Ari>,
+    jeeta: Arc<JeetaClient>,
+    mut calls: mpsc::UnboundedReceiver<String>,
+    waits: &'static [Duration],
+) {
+    while let Some(call) = calls.recv().await {
+        let name = format!("jeeta-{call}");
+        let mut tries = waits.iter();
+        loop {
+            let Some(wait) = tries.next() else {
+                warn!(call = %call, "the recording stays with Asterisk");
+                break;
+            };
+            tokio::time::sleep(*wait).await;
+            let Ok(wav) = ari.stored_recording(&name).await else {
+                continue;
+            };
+            match jeeta.recording(&call, wav).await {
+                Ok(()) => {
+                    info!(call = %call, "the recording was handed over");
+                    let _ = ari.delete_recording(&name).await;
+                    break;
+                }
+                // The core takes none for this call: nothing is owed, and the file goes.
+                Err(ClientError::Status(404 | 409)) => {
+                    let _ = ari.delete_recording(&name).await;
+                    break;
+                }
+                Err(e) if e.retryable() => {}
+                Err(e) => {
+                    warn!(call = %call, error = %e, "the core refused the recording");
+                    break;
+                }
+            }
+        }
+    }
 }
 
 /// Hangs up what Asterisk still carries from an earlier run (a crash, a restart): each call's own

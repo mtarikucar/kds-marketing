@@ -117,7 +117,7 @@ pub fn ctx_for_bridge(p: &AgentPrincipal, now: OffsetDateTime) -> Ctx {
 
 /// `Ok` for the bridge's own context: `calls.bridge` (else `FORBIDDEN` naming it), held alone by
 /// the bridge's component (else `FORBIDDEN` with `details.reason = "bridge_key_only"`).
-fn authorize(ctx: &Ctx) -> Result<(), AppError> {
+pub(super) fn authorize(ctx: &Ctx) -> Result<(), AppError> {
     kernel::require_bridge(&VOICE_BRIDGE, ctx)
 }
 
