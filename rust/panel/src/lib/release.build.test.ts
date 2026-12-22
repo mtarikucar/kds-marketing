@@ -19,33 +19,38 @@ beforeEach(() => {
   panel = join(repo, 'rust/panel');
   mkdirSync(join(panel, 'release-notes'), { recursive: true });
   git('init', '-q', '-b', 'trunk');
+  writeFileSync(join(panel, 'release-base.json'), JSON.stringify({ major: 3, step: 1 }));
   note('first');
   commit('one');
 });
 afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
 describe('the release read from Git', () => {
-  it('goes up by one for each merged change and dates notes by the version that added them', () => {
+  it('raises the last number for each merged change, the middle one when it brings a note', () => {
     commit('two');
+    expect(readRelease(panel, '')!.version).toBe('v3.0.1');
     git('checkout', '-q', '-b', 'change');
     note('merged');
     commit('a');
     commit('b');
     git('checkout', '-q', 'trunk');
     git('merge', '-q', '--no-ff', '-m', 'three', 'change');
+    expect(readRelease(panel, '')!.version).toBe('v3.1.0');
     note('first', { tr: { title: 'Düzeltildi', body: 'Gövde' } });
     commit('four: rewording a note keeps its version');
     const release = readRelease(panel, '')!;
-    expect(release.version).toBe(4);
-    expect(release.notes.map((n) => [n.version, n.tr.title])).toEqual([[3, 'Başlık'], [1, 'Düzeltildi']]);
+    expect([release.step, release.version]).toEqual([4, 'v3.1.1']);
+    expect(release.notes.map((n) => [n.version, n.tr.title])).toEqual([['v3.1.0', 'Başlık'], ['v3.0.0', 'Düzeltildi']]);
     expect(release.notes[0].date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
-  it('takes a version written into a note, and refuses one that does not exist', () => {
+  it('takes a step written into a note without renaming that release, and refuses one that does not exist', () => {
     commit('two');
-    note('late', { version: 1 });
+    note('late', { version: 2 });
     commit('three');
-    expect(readRelease(panel, '')!.notes.map((n) => n.version)).toEqual([1, 1]);
+    const release = readRelease(panel, '')!;
+    expect(release.version).toBe('v3.1.0');
+    expect(release.notes.map((n) => n.version)).toEqual(['v3.0.1', 'v3.0.0']);
     note('late', { version: 9 });
     expect(() => readRelease(panel, '')).toThrow('late.json');
   });
@@ -58,6 +63,6 @@ describe('the release read from Git', () => {
   it('names no version without the whole history, and then fails a release build', () => {
     writeFileSync(join(repo, '.git/shallow'), `${git('rev-parse', 'HEAD')}\n`);
     expect(readRelease(panel, '')).toBeNull();
-    expect(() => readRelease(panel, '1')).toThrow('release 1 expected');
+    expect(() => readRelease(panel, 'v3.0.0')).toThrow('release v3.0.0 expected');
   });
 });
