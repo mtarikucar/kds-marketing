@@ -895,10 +895,9 @@ async fn probe_sms_line_binds_msgheader_as_account_id() {
     assert_eq!(probe.facts["balance"]["credit"], "125,50");
     assert_eq!(probe.facts["balance"]["packages"][1]["name"], "Adet SMS");
     let balance = r.mock.request("POST", BALANCE);
-    assert_eq!(balance.json(), json!({ "stip": 3 }));
     assert_eq!(
-        balance.header("authorization"),
-        Some(basic(USERCODE, PASSWORD).as_str())
+        balance.json(),
+        json!({ "usercode": USERCODE, "password": PASSWORD, "stip": 3 })
     );
     assert_eq!(
         r.mock.request("GET", HEADERS).header("authorization"),

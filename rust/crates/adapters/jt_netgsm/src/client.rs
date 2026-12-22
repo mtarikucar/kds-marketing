@@ -45,10 +45,10 @@ pub(crate) enum Retry {
 /// How a call authenticates. `Debug` masks the password.
 #[derive(Clone, Copy)]
 pub(crate) enum Auth<'a> {
-    /// HTTP basic authentication as `user:password` (the SMS API, the balance, İYS).
+    /// HTTP basic authentication as `user:password` (the SMS API, İYS).
     Basic { user: &'a str, password: &'a str },
     /// None in the request's headers: the credentials travel in the query string (Netsantral)
-    /// or in the body (the call records).
+    /// or in the body (the balance, the call records).
     InRequest,
 }
 
