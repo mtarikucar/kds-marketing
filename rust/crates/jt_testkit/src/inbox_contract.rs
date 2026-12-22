@@ -1560,6 +1560,22 @@ pub async fn mail_subject_is_the_newest_received_mail_of_the_capability(uow: Arc
             .as_deref(),
         Some("Elsewhere")
     );
+    // The emails themselves: by Message-ID or by the event's own id, newest first, only this
+    // capability's received mail.
+    let asked: Vec<String> = [
+        "<a@example.com>",
+        "<b@example.com>",
+        "<c@example.com>",
+        "imap:account:INBOX:1:4",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    let found = events.mail_events(mailbox, &asked).await.unwrap();
+    let ids: Vec<&str> = found.iter().map(|e| e.external_id.as_str()).collect();
+    assert_eq!(ids.first(), Some(&"imap:account:INBOX:1:1"));
+    assert_eq!(ids.len(), 3);
+    assert!(ids.contains(&"imap:account:INBOX:1:0") && ids.contains(&"imap:account:INBOX:1:4"));
+    assert!(events.mail_events(mailbox, &[]).await.unwrap().is_empty());
     let mut o = uow.tenant(f.other).await.unwrap();
     assert_eq!(
         o.inbound_events()

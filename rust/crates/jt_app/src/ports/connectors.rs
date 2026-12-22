@@ -2260,6 +2260,49 @@ pub trait MailboxPoller: Send + Sync {
         public: &Value,
         cursor: &MailboxCursor,
     ) -> Result<(Vec<PolledMail>, MailboxCursor), ConnectorError>;
+
+    /// The email a poll filed as the event `external_id`, read again from the mailbox without
+    /// marking it read; `None` when the mailbox no longer has it (deleted, moved, or another
+    /// account since).
+    async fn original(
+        &self,
+        _ws: WorkspaceId,
+        _cred: &Credential,
+        _public: &Value,
+        _external_id: &str,
+    ) -> Result<Option<MailOriginal>, ConnectorError> {
+        Err(ConnectorError::permanent(
+            "reading an original email is unsupported",
+        ))
+    }
+}
+
+/// An email as its mailbox holds it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MailOriginal {
+    /// The message as sent (RFC 5322); only its start when `truncated`.
+    pub raw: Vec<u8>,
+    /// Its size in the mailbox.
+    pub size: u64,
+    /// It is too large to be read whole.
+    pub truncated: bool,
+    /// Every header of the message itself, decoded, in order.
+    pub headers: Vec<(String, String)>,
+    /// Its plain-text and its HTML body, decoded; empty when it has none.
+    pub text: String,
+    pub html: String,
+    /// Its files, by name, declared type and size.
+    pub files: Vec<(String, String, u64)>,
+}
+
+impl std::fmt::Debug for MailOriginal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MailOriginal")
+            .field("size", &self.size)
+            .field("truncated", &self.truncated)
+            .field("files", &self.files.len())
+            .finish_non_exhaustive()
+    }
 }
 
 /// Reads and changes ad budgets.

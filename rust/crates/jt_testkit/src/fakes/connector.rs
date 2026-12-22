@@ -102,6 +102,31 @@ impl InboundEventRepo for MemTenant {
             .and_then(|e| e.payload["subject"].as_str().map(str::to_owned)))
     }
 
+    async fn mail_events(
+        &mut self,
+        capability: CapabilityId,
+        external_ids: &[String],
+    ) -> Result<Vec<InboundEvent>, AppError> {
+        let mut found: Vec<InboundEvent> = self
+            .state()
+            .inbound_events
+            .iter()
+            .map(|s| &s.event)
+            .filter(|e| {
+                e.workspace_id == self.ws
+                    && e.capability_id == Some(capability)
+                    && e.provider == Provider::Mail
+                    && e.kind == EventKind::Message
+                    && external_ids.iter().any(|id| {
+                        *id == e.external_id || e.payload["message_id"].as_str() == Some(id)
+                    })
+            })
+            .cloned()
+            .collect();
+        found.sort_by_key(|e| std::cmp::Reverse((e.received_at, e.id)));
+        Ok(found)
+    }
+
     async fn whatsapp_number(
         &mut self,
         capability: CapabilityId,

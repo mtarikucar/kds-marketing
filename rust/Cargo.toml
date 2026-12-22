@@ -34,6 +34,7 @@ members = [
     "crates/adapters/jt_mcp_client",
     "crates/adapters/jt_webhook",
     "crates/adapters/jt_render",
+    "crates/adapters/jt_documents",
     "crates/jt_testkit",
     "crates/jt_archtest",
     "bin/jeeta",
@@ -82,6 +83,7 @@ jt_claude = { path = "crates/adapters/jt_claude" }
 jt_mcp_client = { path = "crates/adapters/jt_mcp_client" }
 jt_webhook = { path = "crates/adapters/jt_webhook" }
 jt_render = { path = "crates/adapters/jt_render" }
+jt_documents = { path = "crates/adapters/jt_documents" }
 jt_testkit = { path = "crates/jt_testkit" }
 jt_archtest = { path = "crates/jt_archtest" }
 
@@ -152,6 +154,14 @@ tiny-skia = { version = "0.12", default-features = false, features = ["std", "si
 # HarfBuzz ported to Rust (shaping) over read-fonts (outlines, variations, metrics).
 harfrust = "0.16"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+
+# The document reader (`jt_documents` only, archtest): a PDF's text and pages drawn as images
+# (pure Rust, no unsafe), spreadsheets, and the XML inside Word and PowerPoint files.
+hayro = "0.10"
+calamine = "0.40"
+quick-xml = "0.42"
+zip = { version = "9.1", default-features = false, features = ["deflate"] }
+encoding_rs = "0.8"
 
 # Mail protocol libraries are private to jt_mail (architecture tests enforce this).
 lettre = { version = "0.11.22", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "ring", "webpki-roots"] }

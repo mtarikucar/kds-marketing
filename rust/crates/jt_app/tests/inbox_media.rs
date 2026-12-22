@@ -486,7 +486,10 @@ async fn opening_needs_the_conversations_permission_and_is_recorded() {
         &t.w.deps,
         &agent,
         message,
-        MediaInput { index: Some(0) },
+        MediaInput {
+            index: Some(0),
+            ..Default::default()
+        },
         Hand::Content,
     )
     .await
@@ -514,7 +517,10 @@ async fn opening_needs_the_conversations_permission_and_is_recorded() {
         &t.w.deps,
         &t.w.owner_ctx,
         message,
-        MediaInput { index: Some(1) },
+        MediaInput {
+            index: Some(1),
+            ..Default::default()
+        },
         Hand::Address,
     )
     .await

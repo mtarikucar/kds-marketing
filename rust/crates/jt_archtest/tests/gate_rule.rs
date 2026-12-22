@@ -55,6 +55,7 @@ const EXEMPT_INBOX: &[&str] = &[
     "inbox.conversations.get",
     "inbox.messages.list",
     "inbox.message_media",
+    "inbox.message_original",
     "inbox.message_story",
     "inbox.take_over",
     "inbox.hand_to_agent",
@@ -450,7 +451,7 @@ fn the_inbox_answers_customers_without_a_strategy_but_outreach_stays_gated() {
         .iter()
         .filter(|uc| uc.id.starts_with("inbox."))
         .collect();
-    assert_eq!(rows.len(), 57);
+    assert_eq!(rows.len(), 58);
     for row in rows {
         // Exempt exactly when listed; a row nobody listed is gated.
         assert_eq!(

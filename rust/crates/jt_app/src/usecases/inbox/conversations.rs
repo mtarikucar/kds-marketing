@@ -84,6 +84,9 @@ pub struct MessageView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub item: Option<MessageItem>,
     pub attachments: Vec<super::attachments::AttachmentView>,
+    /// An email's own fields: subject, to, cc and the rest; left out for any other message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mail: Option<super::original::MailFields>,
     /// An outbound message the automatic replies wrote (`auto_reply` in its outbox intent),
     /// whoever approved it; left out otherwise.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -504,6 +507,7 @@ pub async fn messages(
         .map(|m| m.id)
         .collect();
     let rows = r.outbox().for_messages(&outbound).await?;
+    let mut mail = super::original::mail_fields(r.as_mut(), &conversation, &items, &rows).await?;
     let mut views = Vec::with_capacity(items.len());
     for message in items {
         let item = if public {
@@ -529,6 +533,10 @@ pub async fn messages(
                 .map(|(_, reason)| reason.clone()),
             item,
             attachments: super::media::views(message.id, &files, &media),
+            mail: mail
+                .iter()
+                .position(|(id, _)| *id == message.id)
+                .map(|at| mail.swap_remove(at).1),
             message,
         });
     }

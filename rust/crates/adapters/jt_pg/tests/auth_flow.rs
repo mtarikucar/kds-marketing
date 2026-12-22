@@ -88,6 +88,7 @@ async fn register_login_resolve_and_switch_through_postgres() {
         },
         job_lock: Arc::new(jt_testkit::fakes::FakeJobLock::new()),
         compositor: Arc::new(jt_app::ports::compose::UnavailableCompositor),
+        documents: Arc::new(jt_app::ports::documents::UnavailableDocumentReader),
     };
 
     // Registration.
@@ -267,6 +268,7 @@ fn scripted(uow: Arc<dyn UnitOfWork>) -> Deps {
         },
         job_lock: Arc::new(jt_testkit::fakes::FakeJobLock::new()),
         compositor: Arc::new(jt_app::ports::compose::UnavailableCompositor),
+        documents: Arc::new(jt_app::ports::documents::UnavailableDocumentReader),
     }
 }
 

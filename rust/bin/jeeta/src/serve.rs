@@ -318,6 +318,7 @@ pub(crate) fn ports(pool: PgPool, config: &Config) -> (Deps, Arc<Egress>) {
         ),
         job_lock,
         compositor: Arc::new(jt_render::Renderer::new(jt_render::Limits::default())),
+        documents: Arc::new(jt_documents::Documents::default()),
         apps,
     };
     (deps, egress)
@@ -629,6 +630,7 @@ mod tests {
             },
             job_lock: Arc::new(FakeJobLock::new()),
             compositor: Arc::new(jt_app::ports::compose::UnavailableCompositor),
+            documents: Arc::new(jt_app::ports::documents::UnavailableDocumentReader),
         }
     }
 
