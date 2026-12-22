@@ -3037,7 +3037,8 @@
         "csat_question": "Memnuniyet sorusu (1–5 tuşu)",
         "machine_detect": "Telesekreteri ayırt et",
         "machine_then": "Telesekreter açarsa",
-        "machine_message": "Bırakılacak mesaj"
+        "machine_message": "Bırakılacak mesaj",
+        "targets": "Hedefler"
       },
       "scriptsTitle": "Karşılama ve bildirimler",
       "phrasesTitle": "Bekletme ve yedek ifadeler",
@@ -3139,6 +3140,12 @@
       "machine": {
         "hang_up": "Kapat",
         "leave_message": "Mesaj bırak"
+      },
+      "targets": {
+        "answer_within_s": "Cevap süresi (sn)",
+        "service_percent": "Hizmet seviyesi (%)",
+        "abandoned_percent": "En çok terk (%)",
+        "csat": "Memnuniyet (1-5)"
       }
     },
     "filterEmpty": "Bu yönde arama yok",
@@ -3331,6 +3338,45 @@
         "otherwise": "Tuşsuz",
         "overflow": "Kimse yok"
       }
+    },
+    "board": {
+      "tab": "Pano",
+      "waiting": "bekliyor",
+      "waitingLongest": "bekliyor · en uzun {{time}}",
+      "finished": "{{total}} kişinin {{n}} tanesi bitti",
+      "live": "Canlı görüşmeler",
+      "noLive": "Şu an görüşme yok",
+      "held": "Beklemede",
+      "consult": "Temsilciye danışılıyor",
+      "measures": "Ölçüler",
+      "period": "Dönem",
+      "today": "Bugün",
+      "days": "{{n}} gün",
+      "service": "Hizmet seviyesi",
+      "serviceTarget": "hedef %{{percent}} · {{seconds}} sn içinde",
+      "abandoned": "Terk",
+      "abandonedTarget": "hedef en çok %{{percent}}",
+      "answer": "Ortalama cevaplama",
+      "handle": "İşlem süresi",
+      "handleParts": "konuşma {{talk}} · kapanış {{wrap}}",
+      "firstContact": "İlk aramada çözüm",
+      "csat": "Memnuniyet",
+      "csatTarget": "hedef {{target}} · {{n}} puan",
+      "offered": "Gelen arama",
+      "answered": "Cevaplanan",
+      "turnedAway": "Mesai dışı ya da engelli",
+      "placed": "Yapılan arama",
+      "reached": "Ulaşılan",
+      "reachedShare": "Ulaşma oranı",
+      "heat": "Saatlik yoğunluk",
+      "topics": "Konular",
+      "calls": "Görüşme",
+      "occupancy": "Doluluk",
+      "lines": "Hatlar",
+      "answerRate": "Açılma oranı",
+      "before": "Önceki dönem",
+      "short": "10 sn altı kapanan",
+      "falling": "Açılma düşüyor"
     }
   },
   "materials": {

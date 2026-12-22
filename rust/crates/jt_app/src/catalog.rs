@@ -616,6 +616,9 @@ pub static CATALOG: &[UseCase] = &[
     twin("calls.item_release", GateMode::Gated, "jeeta_calls_item_release", ("POST", "/api/calls/queue-items/{item_id}/release"), Write),
     twin("calls.worker_set", GateMode::Gated, "jeeta_calls_worker_set", ("PUT", "/api/calls/worker"), Write),
     twin("calls.workers_list", GateMode::Gated, "jeeta_calls_workers_list", ("GET", "/api/calls/workers"), Read),
+    // What a supervisor reads: the calls right now, and how a period went against the targets.
+    twin("calls.board", GateMode::Gated, "jeeta_calls_board", ("GET", "/api/calls/board"), Read),
+    twin("calls.measures", GateMode::Gated, "jeeta_calls_measures", ("GET", "/api/calls/measures"), Read),
     // The calls that come in (`usecases::calls::inbound`): the rules, the one question a line
     // asks about a call it holds, and the record of what was answered. Nothing here answers a call.
     twin("calls.inbound_set", GateMode::Gated, "jeeta_calls_inbound_set", ("PUT", "/api/calls/inbound"), Write),

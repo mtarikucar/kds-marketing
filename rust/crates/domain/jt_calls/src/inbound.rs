@@ -523,6 +523,13 @@ pub struct InboundCall {
     /// Whether somebody answered, once the line has said how the call ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered: Option<bool>,
+    /// When somebody answered.
+    #[serde(
+        default,
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub answered_at: Option<OffsetDateTime>,
 }
 
 /// The available worker a call for `skill` goes to, holding the skill when one is asked, the one
@@ -676,6 +683,7 @@ mod tests {
             skills: skills.iter().map(|s| (*s).to_owned()).collect(),
             extension: Some(format!("10{minute}")),
             since: datetime!(2026-12-21 08:00 UTC) + time::Duration::minutes(minute.into()),
+            days: Default::default(),
         }
     }
 

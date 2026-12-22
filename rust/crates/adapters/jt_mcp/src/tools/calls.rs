@@ -8,6 +8,7 @@ use jt_app::ctx::Ctx;
 use jt_app::ports::calls::CallId;
 use jt_app::ports::calls::{Inbound, Queue, QueueItemId, Scenario};
 use jt_app::usecases::Deps;
+use jt_app::usecases::calls::board::{self as boards, MeasuresQuery};
 use jt_app::usecases::calls::inbound::{self as inbound_calls, ListInput, RouteInput};
 use jt_app::usecases::calls::incall;
 use jt_app::usecases::calls::listen::{self, ListenQuery};
@@ -200,6 +201,37 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::CallsWork],
             schema: schema_for::<NoArgs>,
             run: workers_list,
+        },
+        ToolDef {
+            use_case: "calls.board",
+            description: "The calls as they stand right now: every queue with what is due, \
+                          since when the longest waits (due_since), what waits for later and \
+                          what is taken; the workers, people and agents, with their states \
+                          and since when; and the calls on the line, the longest first, with \
+                          the number masked, who holds them (worker: a worker's key), whether \
+                          the caller is on hold and a rep consulted. Returns {at, queues, \
+                          workers, live}. [risk: READ]",
+            permissions: &[Permission::CallsWork],
+            schema: schema_for::<NoArgs>,
+            run: board,
+        },
+        ToolDef {
+            use_case: "calls.measures",
+            description: "How the last days went (days: 1 is today, 1 to 90, 7 when left \
+                          out). placed: calls placed and the share that reached the person; \
+                          came_in: offered, answered, abandoned, seconds to answer, service \
+                          level; talk, wrap-up and handling seconds; first contact (the \
+                          caller did not call again inside 7 days); csat; cost and cost per \
+                          person reached, in minor units; outcomes, topics; workers with \
+                          their occupancy; lines with their answer rate beside the period \
+                          before (falling: the number may be marked as spam); heat: calls by \
+                          weekday (Monday first) and hour. A measure with nothing to measure \
+                          is null. missed names the targets missed (the call policy's \
+                          targets: service, abandoned, csat). names gives the names of the \
+                          workers and lines. [risk: READ]",
+            permissions: &[Permission::CallsManage],
+            schema: schema_for::<MeasuresArgs>,
+            run: measures,
         },
         ToolDef {
             use_case: "calls.inbound_set",
@@ -597,6 +629,16 @@ fn release_action_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": "string", "enum": ["requeue", "drop", "done"] })
 }
 
+/// The schema of `jeeta_calls_measures`; read as [`MeasuresQuery`].
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct MeasuresArgs {
+    /// The period in local days ending now: 1 is today; 7 when left out.
+    #[schemars(range(min = 1, max = 90))]
+    days: Option<u16>,
+}
+
 /// The schema of `jeeta_calls_worker_set`; read as [`WorkerInput`].
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -661,6 +703,17 @@ fn phrase_list() -> Value {
 
 fn policy_schema() -> Schema {
     // Built apart: the schema has more fields than one macro call expands.
+    let targets = serde_json::json!({
+        "type": "object",
+        "description": "What jeeta_calls_measures holds a period against.",
+        "properties": {
+            "answer_within_s": { "type": "integer", "minimum": 1, "maximum": 600, "description": "A call that came in is answered in time inside this many seconds." },
+            "service_percent": { "type": "integer", "minimum": 1, "maximum": 100, "description": "The least share answered in time." },
+            "abandoned_percent": { "type": "integer", "minimum": 0, "maximum": 100, "description": "The most given up before an answer." },
+            "csat": { "type": "integer", "minimum": 1, "maximum": 5, "description": "The least mean rating." },
+        },
+        "additionalProperties": false,
+    });
     let machine = serde_json::json!({
         "type": "object",
         "description": "What a dialled agent call does when an answering machine picks up: told when the first thing heard after the answer has `words` words or more.",
@@ -715,6 +768,7 @@ fn policy_schema() -> Schema {
             "recording_days": { "type": "integer", "minimum": 1, "maximum": 730, "description": "How many days a call's stored recording is kept before it is deleted." },
             "csat_question": text("Played by jeeta_calls_csat ask: asks the person to rate the call with a key from 1 to 5 (empty: nobody is asked by key)."),
             "machine": machine,
+            "targets": targets,
         },
         "additionalProperties": false,
     })
@@ -1164,6 +1218,20 @@ fn workers_list<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> 
     Box::pin(async move {
         let NoArgs {} = args(raw)?;
         listed("workers", &queues::workers_list(deps, ctx).await?)
+    })
+}
+
+fn board<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let NoArgs {} = args(raw)?;
+        to_json(&boards::board(deps, ctx).await?)
+    })
+}
+
+fn measures<'a>(deps: &'a Deps, ctx: &'a Ctx, raw: Value) -> ToolFuture<'a> {
+    Box::pin(async move {
+        let query: MeasuresQuery = args(raw)?;
+        to_json(&boards::measures(deps, ctx, query).await?)
     })
 }
 

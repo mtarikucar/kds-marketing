@@ -1669,6 +1669,7 @@ async fn placed_call(
         started_at: w.owner_ctx.now,
         answered_at: None,
         ended_at: None,
+        wrapped_at: None,
         end_cause: None,
         outcome: None,
         summary: None,

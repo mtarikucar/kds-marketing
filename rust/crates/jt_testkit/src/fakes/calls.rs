@@ -6,9 +6,9 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::calls::{
-    CallCommandId, CallDirection, CallFilter, CallId, CallMode, CallPolicy, CallRecording,
-    CallRepo, CallSession, CallState, Command, EndCause, InboundCall, ItemState, MAX_CALL_PAGE,
-    QueueCount, QueueItem, QueueItemId, QueuedCommand, Turn, Worker,
+    CallCommandId, CallDirection, CallFact, CallFilter, CallId, CallMode, CallPolicy,
+    CallRecording, CallRepo, CallSession, CallState, Command, EndCause, InboundCall, ItemState,
+    MAX_CALL_PAGE, QueueCount, QueueItem, QueueItemId, QueuedCommand, Turn, Worker,
 };
 use jt_capability::CapabilityId;
 use jt_inbox::PersonId;
@@ -199,6 +199,26 @@ impl CallRepo for MemTenant {
             .collect();
         rows.sort_by_key(|s| std::cmp::Reverse((s.started_at, s.id)));
         rows.truncate(filter.limit.clamp(1, MAX_CALL_PAGE) as usize);
+        Ok(rows)
+    }
+
+    async fn facts(
+        &mut self,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<CallFact>, AppError> {
+        let ws = self.ws;
+        let mut rows: Vec<CallFact> = self
+            .state()
+            .calls
+            .sessions
+            .iter()
+            .filter(|s| s.workspace_id == ws && s.started_at >= from && s.started_at < to)
+            .map(CallFact::from)
+            .collect();
+        rows.sort_by_key(|s| std::cmp::Reverse((s.started_at, s.id)));
+        rows.truncate(limit as usize);
         Ok(rows)
     }
 
@@ -604,7 +624,18 @@ impl CallRepo for MemTenant {
             };
             let count = &mut counts[at];
             match item.state {
-                _ if item.is_due(now) => count.due += 1,
+                _ if item.is_due(now) => {
+                    count.due += 1;
+                    let since = if item.state == ItemState::Waiting {
+                        Some(item.due_at)
+                    } else {
+                        item.taken_until
+                    };
+                    count.due_since = match (count.due_since, since) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    };
+                }
                 ItemState::Waiting => count.later += 1,
                 ItemState::Taken => count.taken += 1,
                 ItemState::Done => count.done += 1,
@@ -704,6 +735,26 @@ impl CallRepo for MemTenant {
             .collect();
         calls.sort_by(|a, b| b.at.cmp(&a.at).then(a.id.cmp(&b.id)));
         calls.truncate(limit.clamp(1, MAX_CALL_PAGE) as usize);
+        Ok(calls)
+    }
+
+    async fn inbound_between(
+        &mut self,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<InboundCall>, AppError> {
+        let ws = self.ws;
+        let mut calls: Vec<InboundCall> = self
+            .state()
+            .calls
+            .inbound
+            .iter()
+            .filter(|c| c.workspace_id == ws && c.at >= from && c.at < to)
+            .cloned()
+            .collect();
+        calls.sort_by(|a, b| b.at.cmp(&a.at).then(a.id.cmp(&b.id)));
+        calls.truncate(limit as usize);
         Ok(calls)
     }
 

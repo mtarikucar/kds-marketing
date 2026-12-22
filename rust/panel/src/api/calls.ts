@@ -388,6 +388,16 @@ export interface CallPolicy {
   recording_days: number;
   /** What a dialled agent call does when an answering machine picks up. */
   machine?: MachineRule;
+  /** What a period's measures are held against. */
+  targets?: CallTargets;
+}
+
+/** `jt_calls::Targets`. */
+export interface CallTargets {
+  answer_within_s: number;
+  service_percent: number;
+  abandoned_percent: number;
+  csat: number;
 }
 
 export interface MachineRule {
@@ -537,6 +547,79 @@ export function setCallWorker(input: { worker?: string; state?: 'available' | 'b
 /** `GET /api/calls/workers`. */
 export function listCallWorkers(): Promise<CallWorker[]> {
   return request('GET', '/api/calls/workers');
+}
+
+/** `jt_app::usecases::calls::board::Board`: the calls as they stand right now. */
+export interface CallBoard {
+  at: string;
+  queues: (QueueCount & { name: string; active: boolean; due_since: string | null })[];
+  workers: CallWorker[];
+  live: {
+    id: string;
+    direction: 'inbound' | 'outbound';
+    purpose: CallPurpose;
+    state: CallState;
+    counterpart: string;
+    person_id: string | null;
+    person_name: string | null;
+    /** The key of the worker who holds it. */
+    worker: string | null;
+    started_at: string;
+    answered_at: string | null;
+    held: boolean;
+    consult: { to_extension: string; state: string } | null;
+  }[];
+}
+
+export interface MeasureSlice {
+  key: string;
+  count: number;
+}
+
+/** `jt_app::usecases::calls::board::MeasuresOut`; `null` where there was nothing to measure. */
+export interface CallMeasures {
+  from: string;
+  to: string;
+  targets: CallTargets;
+  /** The targets missed: `service`, `abandoned`, `csat`. */
+  missed: string[];
+  placed: { placed: number; reached: number; reached_percent: number | null };
+  came_in: {
+    offered: number;
+    answered: number;
+    abandoned: number;
+    abandoned_percent: number | null;
+    answer_s: number | null;
+    service_percent: number | null;
+    turned_away: number;
+  };
+  talk_s: number | null;
+  wrap_s: number | null;
+  handle_s: number | null;
+  first_contact_percent: number | null;
+  csat: number | null;
+  csat_answers: number;
+  cost_minor: number;
+  cost_per_reached_minor: number | null;
+  outcomes: MeasureSlice[];
+  topics: MeasureSlice[];
+  workers: { worker: string; calls: number; reached: number; handle_s: number | null; csat: number | null; occupancy_percent: number | null }[];
+  lines: { capability_id: string; placed: number; answered_percent: number | null; before_percent: number | null; short_percent: number | null; falling: boolean }[];
+  /** By local weekday (Monday first) and hour. */
+  heat: number[][];
+  complete: boolean;
+  tz: string;
+  names: Record<string, string>;
+}
+
+/** `GET /api/calls/board`. */
+export function getCallBoard(): Promise<CallBoard> {
+  return request('GET', '/api/calls/board');
+}
+
+/** `GET /api/calls/measures?days=`: the last local days (1 is today). Needs `calls.manage`. */
+export function getCallMeasures(days: number): Promise<CallMeasures> {
+  return request('GET', `/api/calls/measures?days=${days}`);
 }
 
 /** `PUT /api/calls/inbound`: the whole rules. */

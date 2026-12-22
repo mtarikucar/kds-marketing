@@ -70,6 +70,7 @@ pub fn session(mode: CallMode, plan: Option<CallPlan>) -> CallSession {
         started_at: T0,
         answered_at: None,
         ended_at: None,
+        wrapped_at: None,
         end_cause: None,
         outcome: None,
         summary: None,

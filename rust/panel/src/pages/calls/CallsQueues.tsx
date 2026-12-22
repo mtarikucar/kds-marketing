@@ -54,7 +54,7 @@ export const QUEUE_ITEMS_KEY = ['calls', 'queue-items'] as const;
 export const WORKERS_KEY = ['calls', 'workers'] as const;
 
 const QUEUE_REASONS = ['worker_not_available', 'queue_paused', 'skill_missing', 'item_not_taken', 'item_closed'] as const;
-const STATE_TONE: Record<WorkerState, 'success' | 'primary' | 'warning' | 'neutral'> = {
+export const STATE_TONE: Record<WorkerState, 'success' | 'primary' | 'warning' | 'neutral'> = {
   available: 'success',
   on_call: 'primary',
   break: 'warning',

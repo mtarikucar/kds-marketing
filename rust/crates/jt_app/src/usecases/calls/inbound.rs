@@ -26,13 +26,16 @@ use crate::usecases::inbox::people;
 use crate::usecases::{Deps, invalid};
 
 /// The zone the rules name, as the clock knows it.
-fn zone(name: &str) -> Result<chrono_tz::Tz, AppError> {
+pub(super) fn zone(name: &str) -> Result<chrono_tz::Tz, AppError> {
     name.parse()
         .map_err(|_| desk_invalid("inbound.tz", "unknown_tz"))
 }
 
 /// `now` as the rules' zone reads it.
-fn local(tz: chrono_tz::Tz, now: OffsetDateTime) -> Result<jt_calls::LocalMoment, AppError> {
+pub(super) fn local(
+    tz: chrono_tz::Tz,
+    now: OffsetDateTime,
+) -> Result<jt_calls::LocalMoment, AppError> {
     use chrono::Offset;
     let utc = chrono::DateTime::from_timestamp(now.unix_timestamp(), 0)
         .ok_or_else(|| AppError::internal("a time outside the calendar"))?;
@@ -287,7 +290,8 @@ async fn route_as(
         to: decision.to.clone(),
         worker: decision.worker.clone(),
         queue_item,
-        answered: earlier.and_then(|e| e.answered),
+        answered: earlier.as_ref().and_then(|e| e.answered),
+        answered_at: earlier.and_then(|e| e.answered_at),
     };
     ledger(
         r,
@@ -436,6 +440,7 @@ pub(crate) async fn rang(
         started_at: ctx.now,
         answered_at: None,
         ended_at: None,
+        wrapped_at: None,
         end_cause: None,
         outcome: None,
         summary: None,
@@ -517,11 +522,13 @@ pub(crate) async fn agent_call_ended(
                     | EndCause::Announced
             )
         );
+    let answered_at = session.answered_at.filter(|_| served);
     match session.person_id {
-        Some(person) => ended(deps, ctx, r, person, call_ref, served).await,
+        Some(person) => ended(deps, ctx, r, person, call_ref, served, answered_at).await,
         None => {
             if let Some(mut call) = r.calls().inbound_by_ref(call_ref).await? {
                 call.answered = Some(served);
+                call.answered_at = answered_at;
                 r.calls().inbound_put(call).await?;
             }
             Ok(())
@@ -561,7 +568,7 @@ async fn new_caller(
 }
 
 /// The line said how a call that came in ended: its record, when the line's id names one, keeps
-/// whether somebody answered; and an unanswered caller is put on the missed-call queue when the
+/// whether somebody answered, and when; and an unanswered caller is put on the missed-call queue when the
 /// rules name one and they are not on it already.
 pub(crate) async fn ended(
     deps: &Deps,
@@ -570,6 +577,7 @@ pub(crate) async fn ended(
     person: PersonId,
     call_ref: &str,
     answered: bool,
+    answered_at: Option<OffsetDateTime>,
 ) -> Result<(), AppError> {
     let policy = r.calls().policy().await?;
     let rules = &policy.desk.inbound;
@@ -607,6 +615,7 @@ pub(crate) async fn ended(
     }
     if let Some(call) = record.as_mut() {
         call.answered = Some(answered);
+        call.answered_at = answered_at.filter(|_| answered);
         call.queue_item = queue_item;
         call.person_id.get_or_insert(person);
         r.calls().inbound_put(call.clone()).await?;

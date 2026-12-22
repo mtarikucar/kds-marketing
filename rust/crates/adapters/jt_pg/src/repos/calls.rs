@@ -9,9 +9,9 @@
 use async_trait::async_trait;
 use jt_app::error::AppError;
 use jt_app::ports::calls::{
-    CallCommandId, CallFilter, CallId, CallPolicy, CallRecording, CallRepo, CallSession, Command,
-    InboundCall, ItemState, MAX_CALL_PAGE, QueueCount, QueueItem, QueueItemId, QueuedCommand,
-    Speaker, Turn, TurnKind, Worker,
+    CallCommandId, CallFact, CallFilter, CallId, CallPolicy, CallRecording, CallRepo, CallSession,
+    Command, InboundCall, ItemState, MAX_CALL_PAGE, QueueCount, QueueItem, QueueItemId,
+    QueuedCommand, Speaker, Turn, TurnKind, Worker,
 };
 use jt_app::ports::studio::FileId;
 use jt_capability::CapabilityId;
@@ -222,6 +222,28 @@ impl CallRepo for PgTenantRepos {
         .fetch_all(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "list call sessions"))?;
+        rows.into_iter().map(decode).collect()
+    }
+
+    async fn facts(
+        &mut self,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<CallFact>, AppError> {
+        // The heavy parts (up to 200 turn traces a call) stay in the database.
+        let rows: Vec<Value> = sqlx::query_scalar(
+            "select data - '{metrics,plan,clock,phrases,fields,summary}'::text[] \
+             from call_sessions where workspace_id = $1 and started_at >= $2 and started_at < $3 \
+             order by started_at desc, id desc limit $4",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(from)
+        .bind(to)
+        .bind(i64::from(limit))
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read call facts"))?;
         rows.into_iter().map(decode).collect()
     }
 
@@ -645,14 +667,17 @@ impl CallRepo for PgTenantRepos {
     }
 
     async fn queue_counts(&mut self, now: OffsetDateTime) -> Result<Vec<QueueCount>, AppError> {
-        let rows: Vec<(String, i64, i64, i64, i64, i64)> = sqlx::query_as(
+        let rows: Vec<(String, i64, i64, i64, i64, i64, Option<OffsetDateTime>)> = sqlx::query_as(
             "select queue, \
              count(*) filter (where (state = 'waiting' and due_at <= $2) \
                               or (state = 'taken' and taken_until <= $2)), \
              count(*) filter (where state = 'waiting' and due_at > $2), \
              count(*) filter (where state = 'taken' and (taken_until is null or taken_until > $2)), \
              count(*) filter (where state = 'done'), \
-             count(*) filter (where state = 'dropped') \
+             count(*) filter (where state = 'dropped'), \
+             min(case when state = 'waiting' then due_at else taken_until end) \
+                 filter (where (state = 'waiting' and due_at <= $2) \
+                         or (state = 'taken' and taken_until <= $2)) \
              from call_queue_items where workspace_id = $1 group by queue order by queue",
         )
         .bind(self.workspace_id().as_uuid())
@@ -663,14 +688,17 @@ impl CallRepo for PgTenantRepos {
         let n = |v: i64| u32::try_from(v).unwrap_or(u32::MAX);
         Ok(rows
             .into_iter()
-            .map(|(queue, due, later, taken, done, dropped)| QueueCount {
-                queue,
-                due: n(due),
-                later: n(later),
-                taken: n(taken),
-                done: n(done),
-                dropped: n(dropped),
-            })
+            .map(
+                |(queue, due, later, taken, done, dropped, due_since)| QueueCount {
+                    queue,
+                    due: n(due),
+                    due_since,
+                    later: n(later),
+                    taken: n(taken),
+                    done: n(done),
+                    dropped: n(dropped),
+                },
+            )
             .collect())
     }
 
@@ -778,6 +806,26 @@ impl CallRepo for PgTenantRepos {
         .fetch_all(self.tx.conn())
         .await
         .map_err(|e| map_sqlx(e, "list inbound calls"))?;
+        rows.into_iter().map(decode).collect()
+    }
+
+    async fn inbound_between(
+        &mut self,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+        limit: u32,
+    ) -> Result<Vec<InboundCall>, AppError> {
+        let rows: Vec<Value> = sqlx::query_scalar(
+            "select data from call_inbound where workspace_id = $1 and at >= $2 and at < $3 \
+             order by at desc, id limit $4",
+        )
+        .bind(self.workspace_id().as_uuid())
+        .bind(from)
+        .bind(to)
+        .bind(i64::from(limit))
+        .fetch_all(self.tx.conn())
+        .await
+        .map_err(|e| map_sqlx(e, "read inbound calls"))?;
         rows.into_iter().map(decode).collect()
     }
 
