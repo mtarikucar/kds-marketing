@@ -53,6 +53,8 @@ export function useMaterialsMutation<T, R>(
       await Promise.all([
         client.invalidateQueries({ queryKey: key }),
         client.invalidateQueries({ queryKey: ['work'] }),
+        // The posts page and the ideas show the days, the files and their permissions too.
+        client.invalidateQueries({ queryKey: ['posts'] }),
       ]);
     },
   });
