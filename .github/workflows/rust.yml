@@ -487,7 +487,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          # The version customers see is counted from the history (package-release.py release_number).
+          # The version customers see is counted from the history (package-release.py release_version).
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@1.96.0
       - name: Keep only the pinned toolchain
@@ -783,14 +783,14 @@ jobs:
           set -euo pipefail
           tar_path=release-candidate/jeeta-release.tar
           sum=$(sha256sum "$tar_path" | cut -d' ' -f1)
-          read -r rev schema clean number < <(tar -xOf "$tar_path" jeeta-release/manifest.json |
-            python3 -c 'import json,sys; m=json.load(sys.stdin); print(m["source_revision"], m["schema_version"], m.get("source_clean"), m["release_number"])')
+          read -r rev schema clean version < <(tar -xOf "$tar_path" jeeta-release/manifest.json |
+            python3 -c 'import json,sys; m=json.load(sys.stdin); print(m["source_revision"], m["schema_version"], m.get("source_clean"), m["release_version"])')
           [ "$rev" = "$SHA" ] || { echo "::error::artifact is for $rev, not $SHA"; exit 1; }
           [ "$clean" = "True" ] || { echo "::error::artifact was not built from a clean tree"; exit 1; }
           echo "sum=$sum" >> "$GITHUB_OUTPUT"
           echo "schema=$schema" >> "$GITHUB_OUTPUT"
-          echo "number=$number" >> "$GITHUB_OUTPUT"
-          echo "Candidate version $number, $SHA, schema $schema, sha256 $sum"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Candidate version $version, $SHA, schema $schema, sha256 $sum"
 
       - name: Never older over newer
         if: steps.tip.outputs.deploy == 'true'
@@ -825,7 +825,7 @@ jobs:
           [ "$installed" = "$SHA" ] || { echo "::error::host reports $installed after deploy"; exit 1; }
           curl -fsS --max-time 20 -o /dev/null -w 'https://jeetagrowth.com/ -> %{http_code}\n' https://jeetagrowth.com/
           {
-            echo "### Version ${{ steps.candidate.outputs.number }} is live on jeetagrowth.com"
+            echo "### ${{ steps.candidate.outputs.version }} is live on jeetagrowth.com"
             echo "\`$SHA\` (schema ${{ steps.candidate.outputs.schema }})"
           } >> "$GITHUB_STEP_SUMMARY"
 

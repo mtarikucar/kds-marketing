@@ -36,6 +36,7 @@ class PackageReleaseTests(unittest.TestCase):
             "rust/migrations/1_fixture.down.sql": "SELECT 1;\n",
             "rust/deploy/jeeta.service": "[Service]\nExecStart=/opt/jeeta/current/jeeta serve\n",
             "rust/panel/package.json": '{}\n',
+            "rust/panel/release-base.json": '{"major": 3, "step": 1}\n',
             "rust/panel/public/logo.svg": '<svg/>\n',
             "docs/operations/deployment.md": "Synthetic fixture\n",
             ".gitignore": "rust/target/\nrust/panel/dist/\n.env*\n",
@@ -156,15 +157,15 @@ class PackageReleaseTests(unittest.TestCase):
         ])
         manifest = json.loads((self.output / "manifest.json").read_text())
         self.assertEqual(manifest["source_revision"], self.revision)
-        self.assertEqual(manifest["release_number"], 1)
-        self.assertEqual(self.build_envs[-1][1]["JEETA_RELEASE_NUMBER"], "1")
+        self.assertEqual(manifest["release_version"], "v3.0.0")
+        self.assertEqual(self.build_envs[-1][1]["JEETA_RELEASE_VERSION"], "v3.0.0")
         self.assertEqual((self.output / "REVISION").read_text(), self.revision + "\n")
         self.assertEqual(manifest["binary_checksum"]["value"], hashlib.sha256((self.output / "jeeta").read_bytes()).hexdigest())
         self.assertEqual(manifest["panel_checksum"]["value"], hashlib.sha256((self.output / "panel.sha256").read_bytes()).hexdigest())
         self.assertEqual(manifest["migrations"][0]["up_sha384"], hashlib.sha384((self.output / "migrations/1_fixture.up.sql").read_bytes()).hexdigest())
         self.assertEqual(manifest["migration_versions"], [1])
 
-    def test_release_number_counts_a_merged_branch_once(self):
+    def test_release_version_counts_a_merged_branch_once_and_a_note_as_a_feature(self):
         trunk = self.git("branch", "--show-current")
         self.git("checkout", "-qb", "change")
         for step in ("one", "two"):
@@ -172,7 +173,19 @@ class PackageReleaseTests(unittest.TestCase):
         self.git("checkout", "-q", trunk)
         self.git("merge", "-q", "--no-ff", "-m", "merge", "change")
         self.package()
-        self.assertEqual(json.loads((self.output / "manifest.json").read_text())["release_number"], 2)
+        version = lambda: json.loads((self.output / "manifest.json").read_text())["release_version"]
+        self.assertEqual(version(), "v3.0.1")
+        note = self.root / "panel/release-notes/new.json"
+        note.parent.mkdir()
+        note.write_text("{}")
+        self.git("checkout", "-qb", "noted")
+        self.git("add", str(note))
+        self.git("commit", "-qm", "note")
+        self.git("checkout", "-q", trunk)
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "noted")
+        shutil.rmtree(self.output)
+        self.package()
+        self.assertEqual(version(), "v3.1.0")
 
     def test_refuses_a_shallow_history(self):
         (self.repo / ".git/shallow").write_text(self.revision + "\n")

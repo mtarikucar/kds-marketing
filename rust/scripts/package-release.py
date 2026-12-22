@@ -106,11 +106,20 @@ def clean_build_inputs(root):
             raise SystemExit("untracked or ignored Cargo configuration")
 
 
-def release_number():
-    """The version customers see: steps on the release branch, one per merged pull request."""
+def release_version(root):
+    """The version customers see, by the rule of panel/README.md; panel/release.ts must agree."""
     if run("git", "rev-parse", "--is-shallow-repository") != "false":
-        raise SystemExit("the release number needs the full Git history (fetch-depth: 0)")
-    return int(run("git", "rev-list", "--count", "--first-parent", "HEAD"))
+        raise SystemExit("the release version needs the full Git history (fetch-depth: 0)")
+    base = json.loads((root / "panel/release-base.json").read_text(encoding="utf-8"))
+    steps = run("git", "log", "--first-parent", "--reverse", "--format=%H").split()
+    with_notes = set(run("git", "log", "--first-parent", "--diff-merges=first-parent", "--no-renames",
+                         "--diff-filter=A", "--format=%H", "--", "panel/release-notes").split())
+    if len(steps) < base["step"]:
+        raise SystemExit("panel/release-base.json starts after this revision")
+    minor = patch = 0
+    for sha in steps[base["step"]:]:
+        minor, patch = (minor + 1, 0) if sha in with_notes else (minor, patch + 1)
+    return f"v{base['major']}.{minor}.{patch}"
 
 
 def build_candidate(root, release):
@@ -148,8 +157,8 @@ def build_candidate(root, release):
     except (ValueError, KeyError, TypeError):
         raise SystemExit("production Cargo artifact evidence missing or test-loopback enabled") from None
     subprocess.run(["pnpm", "--dir", "panel", "install", "--frozen-lockfile"], check=True, env=build_env)
-    # panel/release.ts reads the same number from Git and fails the build on any other.
-    panel_env = dict(build_env, NODE_ENV="production", JEETA_RELEASE_NUMBER=str(release))
+    # panel/release.ts reads the same version from Git and fails the build on any other.
+    panel_env = dict(build_env, NODE_ENV="production", JEETA_RELEASE_VERSION=release)
     subprocess.run(["pnpm", "--dir", "panel", "build"], check=True, env=panel_env)
 
 
@@ -172,7 +181,7 @@ def main():
     revision = run("git", "rev-parse", "HEAD")
     clean_revision(revision)
     clean_build_inputs(root)
-    release = release_number()
+    release = release_version(root)
     build_candidate(root, release)
     clean_revision(revision)
     clean_build_inputs(root)
@@ -222,7 +231,7 @@ def main():
     if len(list((output / "migrations").glob("*.down.sql"))) != len(migrations):
         raise SystemExit("unpaired rollback migration")
     manifest = {
-        "format": 1, "release_number": release, "source_revision": revision, "source_clean": True,
+        "format": 1, "release_version": release, "source_revision": revision, "source_clean": True,
         "binary_checksum": {"algorithm": "sha256", "value": digest(output / "jeeta")},
         "panel_checksum": {"algorithm": "sha256", "manifest": "panel.sha256", "value": digest(panel_manifest)},
         "migration_versions": [m["version"] for m in migrations], "migrations": migrations,
