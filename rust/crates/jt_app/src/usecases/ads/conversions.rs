@@ -9,9 +9,14 @@
 //! `no_click_id`, …, or the platform's refusal). A sale stays unmarked, and is tried again on the
 //! next run, while the connection's grant lacks the reporting permission or the platform is busy:
 //! nothing is lost while the owner reconnects. An answer that may have been taken is never sent
-//! again (`unknown_outcome`). The platform is never called with a transaction open.
+//! again (`unknown_outcome`).
+//!
+//! Messenger and Instagram sales may go out with the workspace's Facebook Page connection when
+//! the channel's own grant lacks the reporting permission: Messenger's with the same page's, an
+//! Instagram account's (one connected by Instagram Login never holds it) with that of the page
+//! the platform says it is linked to. The platform is never called with a transaction open.
 
-use jt_capability::{Capability, CapabilityId};
+use jt_capability::{Capability, CapabilityId, StoredStatus};
 use jt_connector::{ConnectorError, Credential, provider_for_kind};
 use jt_inbox::{ConversationId, JourneyId};
 use jt_tenancy::WorkspaceId;
@@ -20,9 +25,9 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::error::AppError;
-use crate::ports::TenantRepos;
 use crate::ports::connectors::{ConversionReporter, SaleReport};
 use crate::ports::flow::{FromProducers, ReceiptOutcome};
+use crate::ports::{CapabilityFilter, TenantRepos};
 use crate::usecases::connector::{adapter_public, open_credential};
 use crate::usecases::flow::{self, kind};
 use crate::usecases::modules::{self, ADS};
@@ -55,6 +60,8 @@ struct Ready {
     record_id: Uuid,
     capability: Capability,
     credential: Credential,
+    /// Page credentials that hold the permission the channel's own grant lacks.
+    pages: Vec<Credential>,
     sale: SaleReport,
     reporter: std::sync::Arc<dyn ConversionReporter>,
 }
@@ -113,10 +120,9 @@ pub async fn run_workspace(
     }
     for x in ready {
         out.sent += 1;
-        let result = x
-            .reporter
-            .report_sale(&x.credential, &adapter_public(&x.capability), &x.sale)
-            .await;
+        let public = adapter_public(&x.capability);
+        let credential = through(&x, &public).await;
+        let result = x.reporter.report_sale(credential, &public, &x.sale).await;
         let settled = match &result {
             Ok(()) => Some((ReceiptOutcome::Used, "reported".to_owned())),
             Err(ConnectorError::Permission { .. } | ConnectorError::Auth { .. }) => None,
@@ -238,6 +244,7 @@ async fn prepare(
         return Ok(Step::Skip("no_connection"));
     };
     let credential = open_credential(deps, capability.workspace_id, &sealed)?;
+    let pages = pages(deps, r, &capability).await?;
     Ok(Step::Ready(Box::new(Ready {
         record_id: id,
         sale: SaleReport {
@@ -251,8 +258,71 @@ async fn prepare(
         },
         capability,
         credential,
+        pages,
         reporter,
     })))
+}
+
+/// The permission a page's grant needs to report `kind`'s sales.
+fn page_scope(kind: &str) -> Option<&'static str> {
+    match kind {
+        "messenger" => Some("page_events"),
+        "instagram_dm" => Some("instagram_manage_events"),
+        _ => None,
+    }
+}
+
+fn granted(capability: &Capability, scope: &str) -> bool {
+    capability.connector_public["access"]["scopes"]
+        .as_array()
+        .is_some_and(|s| s.iter().any(|s| s == scope))
+}
+
+/// The workspace's Facebook Page credentials that may report `capability`'s sales in its place:
+/// none when its own grant holds the permission.
+async fn pages(
+    deps: &Deps,
+    r: &mut dyn TenantRepos,
+    capability: &Capability,
+) -> Result<Vec<Credential>, AppError> {
+    let Some(scope) = page_scope(&capability.kind_key).filter(|s| !granted(capability, s)) else {
+        return Ok(Vec::new());
+    };
+    let found = r
+        .capabilities()
+        .list(CapabilityFilter {
+            kind: Some("facebook_page"),
+            status: Some(StoredStatus::Verified),
+            ..Default::default()
+        })
+        .await?;
+    let mut out = Vec::new();
+    for page in found.iter().filter(|p| granted(p, scope)) {
+        if capability.kind_key == "messenger"
+            && (page.external_id.is_none() || page.external_id != capability.external_id)
+        {
+            continue;
+        }
+        if let Some(sealed) = r.capabilities().read_sealed(page.id).await? {
+            out.push(open_credential(deps, page.workspace_id, &sealed)?);
+        }
+    }
+    Ok(out)
+}
+
+/// The credential the sale goes out with: a page's that stands for the channel's account, else
+/// the channel's own (whose missing permission then holds the sale).
+async fn through<'a>(x: &'a Ready, public: &Value) -> &'a Credential {
+    for page in &x.pages {
+        // A Messenger page was matched by its id already; an Instagram account's link is the
+        // platform's to say.
+        if x.capability.kind_key == "messenger"
+            || matches!(x.reporter.page_speaks_for(page, public).await, Ok(true))
+        {
+            return page;
+        }
+    }
+    &x.credential
 }
 
 /// The customer's id on `capability` in conversation `c`.

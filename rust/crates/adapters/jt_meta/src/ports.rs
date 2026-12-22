@@ -418,6 +418,14 @@ impl ConversionReporter for MetaConnector {
     ) -> Result<(), ConnectorError> {
         conversions::report_sale(self, cred, public, sale).await
     }
+
+    async fn page_speaks_for(
+        &self,
+        cred: &Credential,
+        public: &Value,
+    ) -> Result<bool, ConnectorError> {
+        conversions::page_speaks_for(self, cred, public).await
+    }
 }
 
 #[async_trait]

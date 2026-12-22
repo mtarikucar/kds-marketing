@@ -12,7 +12,10 @@ use jt_app::{
 };
 use jt_capability::{Capability, CapabilityId, NewCapability, StoredStatus};
 use jt_connector::{ConnectorError, Credential, Provider};
-use jt_inbox::JourneyId;
+use jt_inbox::{
+    ConvState, Conversation, ConversationId, Executor, Identity, IdentityChannel, IdentityId,
+    JourneyId,
+};
 use jt_testkit::fakes::{ConnectorCall, ScriptedConnector, ScriptedRegistry};
 use serde_json::json;
 use std::sync::Arc;
@@ -262,4 +265,253 @@ async fn the_line_cut_leaves_the_sales_where_they_are() {
     assert_eq!(out, conversions::RunOut::default());
     assert_eq!(s.mark(id).await, None);
     assert!(s.reports().is_empty());
+}
+
+const PAGE: &str = "4444444444";
+const IG: &str = "17841400000000001";
+
+fn page_token(page: &str) -> Credential {
+    Credential::PageToken {
+        page_id: page.into(),
+        token: format!("secret-page-{page}"),
+    }
+}
+
+impl Setup {
+    async fn connect(
+        &self,
+        kind: &str,
+        account: &str,
+        cred: &Credential,
+        scopes: &[&str],
+    ) -> CapabilityId {
+        let mut cap = Capability::new(
+            CapabilityId::new_v7(),
+            self.w.ws,
+            NewCapability {
+                kind_key: kind.into(),
+                name: format!("{kind} {account}"),
+                ..Default::default()
+            },
+            self.w.owner_ctx.now,
+        )
+        .unwrap();
+        cap.status = StoredStatus::Verified;
+        cap.external_id = Some(account.into());
+        cap.connector_public = json!({"access": {"scopes": scopes}});
+        let sealed = self
+            .w
+            .deps
+            .seal
+            .seal(self.w.ws, &serde_json::to_vec(cred).unwrap())
+            .unwrap();
+        let id = cap.id;
+        let mut r = self.w.uow.tenant(self.w.ws).await.unwrap();
+        r.capabilities().insert(cap, Some(sealed)).await.unwrap();
+        r.commit().await.unwrap();
+        id
+    }
+
+    /// The customer writes from an ad on `cap`, where the platform calls them `user`.
+    async fn writes_from_an_ad(&self, cap: CapabilityId, kind: &str, account: &str, user: &str) {
+        let now = self.w.owner_ctx.now;
+        let mut r = self.w.uow.tenant(self.w.ws).await.unwrap();
+        let person = r
+            .journeys()
+            .get(self.journey)
+            .await
+            .unwrap()
+            .unwrap()
+            .person_id;
+        r.identities()
+            .insert(Identity {
+                id: IdentityId::new_v7(),
+                workspace_id: self.w.ws,
+                person_id: person,
+                channel: if kind == "messenger" {
+                    IdentityChannel::Messenger
+                } else {
+                    IdentityChannel::InstagramDm
+                },
+                value_normalized: format!("{account}:{user}"),
+                value_display: user.into(),
+                active: true,
+                first_seen_at: now,
+            })
+            .await
+            .unwrap();
+        let conversation = ConversationId::new_v7();
+        r.conversations()
+            .upsert_on_inbound(Conversation {
+                id: conversation,
+                workspace_id: self.w.ws,
+                person_id: person,
+                capability_id: cap,
+                kind_key: kind.into(),
+                state: ConvState::Ours,
+                executor: Executor::Agent,
+                executor_generation: 0,
+                last_inbound_at: Some(now),
+                last_outbound_at: None,
+                created_at: now,
+                updated_at: now,
+            })
+            .await
+            .unwrap();
+        r.touches()
+            .insert_if_new(&TouchRow {
+                id: Uuid::new_v4(),
+                workspace_id: self.w.ws,
+                journey_id: self.journey,
+                conversation_id: Some(conversation),
+                capability_id: Some(cap),
+                channel: kind.into(),
+                kind: "ad".into(),
+                ad_id: Some("3333333333".into()),
+                post_id: None,
+                source_url: None,
+                headline: None,
+                click_id: None,
+                reference: None,
+                event_key: "mid.1".into(),
+                at: now,
+            })
+            .await
+            .unwrap();
+        r.commit().await.unwrap();
+    }
+
+    fn sent_with(&self) -> Vec<Credential> {
+        self.reports()
+            .into_iter()
+            .map(|c| match c {
+                ConnectorCall::ReportSale { credential, .. } => credential,
+                _ => unreachable!(),
+            })
+            .collect()
+    }
+}
+
+fn instagram_login() -> Credential {
+    Credential::OAuth {
+        access_token: "IGAA-secret".into(),
+        refresh_token: None,
+        expires_at: None,
+        scopes: vec!["instagram_business_basic".into()],
+    }
+}
+
+#[tokio::test]
+async fn an_instagram_sale_goes_out_with_the_page_the_account_is_linked_to() {
+    let s = setup().await;
+    let ig = s
+        .connect(
+            "instagram_dm",
+            IG,
+            &instagram_login(),
+            &["instagram_business_basic"],
+        )
+        .await;
+    for page in ["5555555555", PAGE] {
+        s.connect(
+            "facebook_page",
+            page,
+            &page_token(page),
+            &["instagram_manage_events"],
+        )
+        .await;
+    }
+    s.writes_from_an_ad(ig, "instagram_dm", IG, "IGSID-1").await;
+    let id = s.sale(s.w.owner_ctx.now).await;
+    // The first page asked is linked to another account, the second to this one.
+    s.meta.push_page_speaks_for(Ok(false));
+    s.meta.push_page_speaks_for(Ok(true));
+    s.meta.push_report_sale(Ok(()));
+    assert_eq!(s.run().await.reported, 1);
+    let calls = s.reports();
+    let [
+        ConnectorCall::ReportSale {
+            credential,
+            public,
+            sale,
+        },
+    ] = calls.as_slice()
+    else {
+        panic!("one report: {calls:?}")
+    };
+    assert!(matches!(credential, Credential::PageToken { .. }));
+    assert_eq!(public["external_id"], IG);
+    assert_eq!(sale.recipient.as_deref(), Some("IGSID-1"));
+    assert_eq!(
+        s.mark(id).await,
+        Some((ReceiptOutcome::Used, "reported".into()))
+    );
+}
+
+#[tokio::test]
+async fn an_instagram_sale_no_page_speaks_for_is_held() {
+    let s = setup().await;
+    let ig = s.connect("instagram_dm", IG, &instagram_login(), &[]).await;
+    // Not asked at all: its grant lacks the permission.
+    s.connect(
+        "facebook_page",
+        "5555555555",
+        &page_token("5555555555"),
+        &["pages_show_list"],
+    )
+    .await;
+    s.connect(
+        "facebook_page",
+        PAGE,
+        &page_token(PAGE),
+        &["instagram_manage_events"],
+    )
+    .await;
+    s.writes_from_an_ad(ig, "instagram_dm", IG, "IGSID-1").await;
+    let id = s.sale(s.w.owner_ctx.now).await;
+    s.meta.push_page_speaks_for(Ok(false));
+    s.meta
+        .push_report_sale(Err(ConnectorError::permission("through its page")));
+    let out = s.run().await;
+    assert_eq!((out.reported, out.skipped, out.held), (0, 0, 1));
+    assert_eq!(s.sent_with(), vec![instagram_login()]);
+    assert_eq!(s.mark(id).await, None);
+}
+
+#[tokio::test]
+async fn a_messenger_sale_borrows_only_its_own_pages_permission() {
+    let s = setup().await;
+    let own = Credential::PageToken {
+        page_id: PAGE.into(),
+        token: "secret-old-grant".into(),
+    };
+    let chat = s
+        .connect("messenger", PAGE, &own, &["pages_messaging"])
+        .await;
+    for page in ["5555555555", PAGE] {
+        s.connect("facebook_page", page, &page_token(page), &["page_events"])
+            .await;
+    }
+    s.writes_from_an_ad(chat, "messenger", PAGE, "PSID-1").await;
+    s.sale(s.w.owner_ctx.now).await;
+    s.meta.push_report_sale(Ok(()));
+    assert_eq!(s.run().await.reported, 1);
+    assert_eq!(s.sent_with(), vec![page_token(PAGE)]);
+}
+
+#[tokio::test]
+async fn a_channel_with_the_permission_reports_with_its_own_grant() {
+    let s = setup().await;
+    let own = Credential::PageToken {
+        page_id: PAGE.into(),
+        token: "secret-own".into(),
+    };
+    let chat = s.connect("messenger", PAGE, &own, &["page_events"]).await;
+    s.connect("facebook_page", PAGE, &page_token(PAGE), &["page_events"])
+        .await;
+    s.writes_from_an_ad(chat, "messenger", PAGE, "PSID-1").await;
+    s.sale(s.w.owner_ctx.now).await;
+    s.meta.push_report_sale(Ok(()));
+    assert_eq!(s.run().await.reported, 1);
+    assert_eq!(s.sent_with(), vec![own]);
 }
