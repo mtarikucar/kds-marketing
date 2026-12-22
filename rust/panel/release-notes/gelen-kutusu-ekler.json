@@ -1,0 +1,11 @@
+{
+  "version": 1459,
+  "tr": {
+    "title": "Gelen kutusu: ajanın ekleri de okur",
+    "body": "Bağladığın ajan gelen PDF, Word, Excel ve diğer dosyaları açar; e-postanın aslını, bilgi (CC) ve yanıt adreslerini görür."
+  },
+  "en": {
+    "title": "Inbox: your agent reads attachments too",
+    "body": "A connected agent opens the PDF, Word, Excel and other files you receive, and sees the original email with its CC and reply addresses."
+  }
+}
