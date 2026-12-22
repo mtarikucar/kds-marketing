@@ -814,7 +814,7 @@ pub(crate) async fn save(
     Ok(())
 }
 /// Installs module `id`, alone: nothing else comes with it, and it works at once
-/// ([`super::knowledge::settle::ready`]), whatever else is installed, linked or filled in.
+/// (`knowledge::settle::ready`), whatever else is installed, linked or filled in.
 pub async fn install(
     deps: &Deps,
     ctx: &Ctx,

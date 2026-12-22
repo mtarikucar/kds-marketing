@@ -20,8 +20,8 @@
 //!
 //! A module needs no other module to have an input (owner 2026-12-22): a person, an agent or any
 //! source puts a record straight into its inbox (`flow.give`), under the module's own giver
-//! ([`given_to`]) instead of a producing module. It waits there and is read, marked and arrives
-//! ([`arrived`]) like any other, and reaches no other module.
+//! (`given_to`) instead of a producing module. It waits there and is read, marked and arrives
+//! (`arrived`) like any other, and reaches no other module.
 //!
 //! The records belong to no module: a module removed leaves its records, and its inbox is
 //! waiting again when it is installed again.
