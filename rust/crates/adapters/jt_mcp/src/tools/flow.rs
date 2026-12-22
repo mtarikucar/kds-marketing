@@ -42,7 +42,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             description: "List a module's records: view inbox (records of the kinds it consumes \
                           that other modules put down and it has not marked yet, the oldest \
                           first; a builtin module's inbox holds the workspace's own modules' \
-                          records only), produced (what it put down, the newest first), \
+                          records and what was given to it directly, producer given-<module>), produced (what it put down, the newest first), \
                           received (what it marked, with its receipt) or arrived (what came in \
                           along its connections in the last 14 days, marked or not, the newest \
                           first). limit 1 to 200, 50 when \
@@ -70,6 +70,20 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             permissions: &[Permission::FlowWork],
             schema: emit_schema,
             run: emit,
+        },
+        ToolDef {
+            use_case: "flow.give",
+            description: "Give module_id an input directly, with no other module producing it: a \
+                          record of a kind the module consumes (its blueprint's consumes) that \
+                          you or the person have in hand, such as a result, a sale, a lead, an \
+                          idea or a brief. Only that module gets it: it waits in its inbox and \
+                          is read and marked like any other. Fields as in jeeta_flow_emit: \
+                          title, summary, link, data (the kind's own fields), inputs and \
+                          request_key. Works whether or not anything is linked to the module. \
+                          Answers {record, created, consumers}. [risk: WRITE]",
+            permissions: &[Permission::FlowWork],
+            schema: emit_schema,
+            run: give,
         },
         ToolDef {
             use_case: "flow.ack",
@@ -300,6 +314,9 @@ fn records<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 }
 fn emit<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&flow::emit(d, c, args(v)?).await?) })
+}
+fn give<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&flow::give(d, c, args(v)?).await?) })
 }
 fn runner_set<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&jt_app::usecases::flow_run::runner_set(d, c, args(v)?).await?) })

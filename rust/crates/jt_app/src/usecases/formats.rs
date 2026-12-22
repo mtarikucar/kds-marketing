@@ -170,7 +170,7 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
                 "metrics",
                 Object,
                 r,
-                "what was measured: reach, clicks, spend…",
+                "what was measured: spent_minor and currency, impressions or reach, clicks, results",
             ),
             f("scope", Any, o, "what the numbers cover"),
             f("window", Any, o, "over which time"),
@@ -181,6 +181,12 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
             f("ad_id", Text, o, "the platform's ad measured"),
             f("hypothesis_id", Text, o, "the hypothesis the ad tests"),
             f("counts", Text, o, "what counts as the campaign's result"),
+            f(
+                "channel",
+                Text,
+                o,
+                "the channel measured, when it is no single ad or post",
+            ),
             f("measured_at", Any, o, "when"),
         ],
         kind::ENGAGEMENT => vec![
@@ -227,6 +233,13 @@ pub fn builtin(key: &str) -> Option<Vec<Field>> {
                 Object,
                 o,
                 "what brought the customer: channel, kind, ad_id, post_id, headline",
+            ),
+            f(
+                "channel",
+                Text,
+                o,
+                "where the customer came from, when there is no first_touch: instagram, a \
+                 fair, a referral",
             ),
         ],
         kind::ORDER => vec![

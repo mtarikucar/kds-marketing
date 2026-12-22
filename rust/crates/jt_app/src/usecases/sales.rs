@@ -22,7 +22,7 @@
 //!
 //! The work needs `inbox.work`; the stage list and a cancellation need `inbox.manage`.
 
-use jt_inbox::{JourneyId, JourneyStatus};
+use jt_inbox::{IdentityChannel, JourneyId, JourneyStatus, PersonId, Source};
 use jt_ledger::Actor;
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
@@ -37,6 +37,7 @@ use crate::ports::sales::{
     ApprovalAnswer, ApprovalRow, Approver, MAX_HISTORY, MAX_ORDER_PAGE, MAX_STAGES, OrderRow,
     OrderStep, StageRow,
 };
+use crate::usecases::inbox::people;
 use crate::usecases::modules::SALES;
 
 /// The inbox's stages up to the sale, in their order: every list starts with them.
@@ -317,7 +318,15 @@ pub async fn stages_set(
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrderOpenInput {
-    pub journey_id: JourneyId,
+    /// Who buys: exactly one of the three. The journey of a conversation, a known person (their
+    /// open journey, or a new one), or a customer written here (matched to a known person by the
+    /// phone or email, else kept as a new one): a sale needs no conversation behind it.
+    #[serde(default)]
+    pub journey_id: Option<JourneyId>,
+    #[serde(default)]
+    pub person_id: Option<PersonId>,
+    #[serde(default)]
+    pub customer: Option<CustomerInput>,
     /// What was sold: 1 to 200 characters.
     pub product: String,
     /// How much, in the currency's smallest unit: more than 0.
@@ -332,6 +341,17 @@ pub struct OrderOpenInput {
     pub request_key: String,
     #[serde(default)]
     pub note: String,
+}
+
+/// A customer as whoever opens the order knows them: a name and a phone or an email.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomerInput {
+    pub name: String,
+    #[serde(default)]
+    pub phone: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -477,11 +497,81 @@ async fn put_record(
     .await
 }
 
+/// The journey the order opens on, whichever way the buyer was named ([`OrderOpenInput`]).
+async fn buyer(
+    deps: &Deps,
+    ctx: &Ctx,
+    journey: Option<JourneyId>,
+    person: Option<PersonId>,
+    customer: Option<CustomerInput>,
+) -> Result<JourneyId, AppError> {
+    let person = match (journey, person, customer) {
+        (Some(id), None, None) => return Ok(id),
+        (None, Some(id), None) => id,
+        (None, None, Some(c)) => {
+            let identities: Vec<people::IdentityInput> = [
+                (IdentityChannel::Phone, c.phone),
+                (IdentityChannel::Email, c.email),
+            ]
+            .into_iter()
+            .filter_map(|(channel, value)| {
+                let value = value.filter(|v| !v.trim().is_empty())?;
+                Some(people::IdentityInput {
+                    channel,
+                    value,
+                    capability_id: None,
+                })
+            })
+            .collect();
+            if identities.is_empty() {
+                return Err(invalid(
+                    "customer",
+                    "a customer needs a phone number or an email address",
+                ));
+            }
+            people::create(
+                deps,
+                ctx,
+                people::CreateInput {
+                    display_name: c.name,
+                    identities,
+                    source: Source::Form,
+                },
+            )
+            .await?
+            .person
+            .id
+        }
+        _ => {
+            return Err(invalid(
+                "journey_id",
+                "name exactly one of journey_id, person_id or customer",
+            ));
+        }
+    };
+    let latest = {
+        let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
+        let person = people::resolve(repos.as_mut(), person).await?;
+        match repos.journeys().open_for(person.id).await? {
+            Some(open) => return Ok(open.id),
+            None => repos.journeys().latest_for(person.id).await?,
+        }
+    };
+    match latest {
+        // Opening the order answers `journey_lost`: a person decides whether it goes on.
+        Some(j) if j.status == JourneyStatus::Lost => Ok(j.id),
+        _ => Ok(crate::usecases::inbox::journeys::open(deps, ctx, person)
+            .await?
+            .id),
+    }
+}
+
 /// Opens an order on journey `journey_id` at the first stage after the sale. A journey not won
 /// yet is reported won first, through the inbox's own path (its sale record, with where the
 /// customer came from, is the one sale). `CONFLICT no_stages` before the workspace set its
-/// stages; `out_of_range` for an amount outside the price range; `line_off` when the inbox's
-/// line to this module is taken off the map. The same request key answers the same order.
+/// stages; `out_of_range` for an amount outside the price range. The same request key answers the
+/// same order. Whether the inbox is installed or linked does not matter: an order is this
+/// module's own work.
 pub async fn order_open(
     deps: &Deps,
     ctx: &Ctx,
@@ -508,7 +598,6 @@ pub async fn order_open(
         if let Some(o) = repos.sales().order_by_request(&input.request_key).await? {
             return order_out(repos.as_mut(), o).await;
         }
-        crate::usecases::flow::refuse_if_cut(repos.as_mut(), "inbox", SALES).await?;
         if after_sale(repos.as_mut()).await?.is_none() {
             return Err(refused(
                 "no_stages",
@@ -517,9 +606,13 @@ pub async fn order_open(
             ));
         }
         price_ok(repos.as_mut(), input.amount_minor, &currency).await?;
+    }
+    let journey_id = buyer(deps, ctx, input.journey_id, input.person_id, input.customer).await?;
+    {
+        let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
         let journey = repos
             .journeys()
-            .get(input.journey_id)
+            .get(journey_id)
             .await?
             .ok_or_else(|| AppError::not_found("no such journey"))?;
         if journey.status == JourneyStatus::Lost {
@@ -530,7 +623,7 @@ pub async fn order_open(
             crate::usecases::inbox::journeys::report(
                 deps,
                 ctx,
-                input.journey_id,
+                journey_id,
                 crate::usecases::inbox::journeys::ReportInput {
                     kind: "won".into(),
                     idempotency_key: Some(format!("order:{}", input.request_key)),
@@ -549,7 +642,7 @@ pub async fn order_open(
     let mut order = OrderRow {
         id: deps.ids.uuid(),
         workspace_id: ctx.workspace_id,
-        journey_id: input.journey_id,
+        journey_id,
         request_key: input.request_key.clone(),
         product,
         amount_minor: input.amount_minor,

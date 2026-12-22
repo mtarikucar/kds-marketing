@@ -17,6 +17,13 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             run: version_schedule,
         },
         ToolDef {
+            use_case: "social.post_plan",
+            description: "Plan a post straight from ready files and a text, with no content package behind it: capability_id (jeeta_social_accounts_list), publish_at, format (story, feed_post, carousel, reel or tiktok_video), material_ids (files of the library, in order: upload with jeeta_studio_file_upload_link and add with jeeta_studio_material_add first), text, tags (written as hashtags), link and request_key (the same key answers the same post). It is planned under the account's posting limits and goes out at its time, or waits for the person the account waits for. A refusal names the limit; choose another time or account. The planned post is answered with its slot. [risk: WRITE]",
+            permissions: &[Permission::SocialWork],
+            schema: || Schema::try_from(social::schema("post_plan")).expect("social schema"),
+            run: post_plan,
+        },
+        ToolDef {
             use_case: "social.versions_waiting",
             description: "The platform versions of finished content packages that have no time yet, each with the accounts it could go out on (accounts) and, per account (choices), human_gate (approval: the owner approves every post there, by the rules of the knowledge base; posting_screen: the owner fills the platform's posting screen for every post, TikTok; absent: it goes out by itself) and attribution (the topic it goes out under: version, segment, channel or owner_request). Every listed account may be scheduled; you need no other rule. A version no account can take carries blocked with the reason, read from the facts now, so it goes when its cause does: braked (the owner stopped all posting), material_removed (a material it shows was deleted; only a revision helps), knowledge_empty (the knowledge base has no card yet), no_connected_account, account_paused, its_account_unavailable, format_not_supported, media_not_accepted (its materials are not what the platform takes, say an image for TikTok), or hypothesis_does_not_post (no topic posts there yet; the system fixes it by itself). Nothing is yours to do about a blocked version. [risk: READ]",
             permissions: &[Permission::SocialWork],
@@ -75,6 +82,9 @@ fn account_get<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
 }
 fn version_schedule<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&social::version_schedule(d, c, args(v)?).await?) })
+}
+fn post_plan<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
+    Box::pin(async move { to_json(&social::post_plan(d, c, args(v)?).await?) })
 }
 fn versions_waiting<'a>(d: &'a Deps, c: &'a Ctx, v: Value) -> ToolFuture<'a> {
     Box::pin(async move { to_json(&social::versions_waiting(d, c, args(v)?).await?) })

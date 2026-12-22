@@ -32,7 +32,7 @@ pub async fn get(
     Ok(Json(research::tasks_get(&state.deps, &ctx, id).await?))
 }
 
-/// `200` with the ad-hoc task created; `409 prospecting_off` while the strategy has no ICP.
+/// `200` with the ad-hoc task created.
 pub async fn create(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

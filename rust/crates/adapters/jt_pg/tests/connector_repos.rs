@@ -137,6 +137,24 @@ async fn wait_for_a_lock_waiter(db: &TestDb) {
 // Inbound events
 // ---------------------------------------------------------------------------------------------
 
+/// Every provider Jeeta takes events from has its events stored. Telegram's were refused by the
+/// table's own check until 0086, so no customer's message to a bot reached the inbox: a provider
+/// added later is stored here, or named among those that send nothing.
+#[tokio::test]
+async fn every_provider_that_sends_events_has_them_stored() {
+    const SEND_NOTHING: [Provider; 3] = [Provider::Linkedin, Provider::Google, Provider::Mcp];
+    let db = TestDb::new().await;
+    let uow = uow(&db);
+    let (a, _) = db.seed_workspace("a").await;
+    for provider in Provider::all().iter().filter(|p| !SEND_NOTHING.contains(p)) {
+        let e = event(a, *provider, "event-1", None, T0);
+        let mut t = uow.tenant(a).await.unwrap();
+        let stored = t.inbound_events().insert_if_new(e.clone(), None).await;
+        assert_eq!(stored.unwrap(), Some(e.id), "{}", provider.key());
+        t.commit().await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn duplicate_inbound_event_is_ignored() {
     let db = TestDb::new().await;

@@ -1021,8 +1021,8 @@ pub(crate) async fn reply_fence(
     except: Option<uuid::Uuid>,
 ) -> Result<Fenced, AppError> {
     // The answerer drafts replies to the comments along the calendar's line; taken off the map,
-    // no new reply is queued (the comments stay kept).
-    if count_cap {
+    // no new reply of an agent is queued (the comments stay kept). A person's own reply goes.
+    if count_cap && by_agent {
         crate::usecases::flow::refuse_if_cut(
             r,
             crate::usecases::modules::SOCIAL,

@@ -290,7 +290,8 @@ async fn reply_makes_conversation_ours_and_reply_due() {
         .unwrap();
     assert!(pending.items.iter().any(|i| i.kind
         == WorkKind::ReplyDue {
-            conversation_id: conv.id
+            conversation_id: conv.id,
+            comment: false
         }));
 }
 

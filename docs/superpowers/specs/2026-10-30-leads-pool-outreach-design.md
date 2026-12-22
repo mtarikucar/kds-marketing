@@ -1430,7 +1430,7 @@ Not legal advice; each item blocks what is named until answered.
 ## Appendix A. Agent playbook (served by `jeeta_prospects_playbook`, `PLAYBOOK_VERSION = 5`: v4's text with the coverage of a run)
 
 ```text
-JEETA PROSPECTING PLAYBOOK v5
+JEETA PROSPECTING PLAYBOOK v6
 
 Purpose. You find businesses that fit this workspace's ideal customer profile (ICP), which the owner's knowledge
 base sets (its card who_we_seek), record them in Jeeta's prospect pool with evidence, score them against the workspace's rubric, and promote the ones worth
@@ -1443,6 +1443,8 @@ Before you start.
    Learning). Research when it lists research_due; score when it lists prospects_to_score; promote when it
    lists prospects_to_promote.
 2. Read this playbook's workspace section: the ICP entries, the rubric and its digest, today's remaining caps.
+   With no ICP entries (the knowledge base says nothing yet) the pool still works: an ad_hoc task's brief, or what
+   the person asks you for, says whom to look for, and the rubric given scores them.
 3. Call jeeta_research_tasks_get for the task, and jeeta_research_tasks_claim before working on it.
 
 Covering the tasks (every run).

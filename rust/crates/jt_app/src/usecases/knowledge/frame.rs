@@ -197,7 +197,7 @@ pub(crate) async fn apply_locked(
                 ));
             }
         }
-        if previous.is_none() {
+        if previous.is_none() || is_empty(&r.knowledge().cards().await?) {
             return Err(conflict(
                 "knowledge_empty",
                 "the knowledge base has no card text yet: nothing to derive; propose a card \
@@ -614,7 +614,9 @@ pub(crate) async fn retained(r: &mut dyn TenantRepos) -> Result<Retained, AppErr
 /// The bootstrap (design §4.10.5, D4): when the workspace has no frame and its knowledge base
 /// now has a live card with text, the bootstrap frame, in the caller's bundle (which holds the
 /// draft, frame and settings locks: a write that may bootstrap takes them first). `approver` is
-/// the person whose write it is; `waking` whom it wakes. Answers the frame written, if any.
+/// the person whose write it is; `waking` whom it wakes. Answers the frame written, if any. An
+/// installed module does not wait for this: [`super::settle::ready`] puts the same frame in force
+/// over an empty knowledge base.
 pub(crate) async fn bootstrap_if_due(
     deps: &Deps,
     ctx: &Ctx,

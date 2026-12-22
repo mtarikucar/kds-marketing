@@ -33,6 +33,17 @@ pub fn rubric_digest(rubric: &Rubric) -> String {
     out
 }
 
+/// The rubric scores are given under `version`: the one the knowledge base derived, else the
+/// basic one, so the pool scores what it holds before the knowledge base says anything.
+pub fn rubric_in_force(version: &jt_strategy::StrategyVersion) -> Rubric {
+    let p = &version.sections.prospecting;
+    if p.icp.is_empty() || p.rubric.criteria.is_empty() {
+        Rubric::basic()
+    } else {
+        p.rubric.clone()
+    }
+}
+
 /// What `prospects.score` answers: the score as stored and the prospect's status after it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ScoreOut {
@@ -66,21 +77,12 @@ pub async fn score(
     let recorder = recorder(ctx)?;
     let mut r = deps.uow.tenant(ctx.workspace_id).await?;
     r.prospects().lock_pool().await?;
-    let approved = r.strategy().current_approved().await?;
-    // Prospecting is on exactly while the approved strategy has ICP entries (an empty ICP is
-    // the off switch, and its rubric is then never checked: `jt_strategy::validate_sections`).
-    let Some(version) = approved.filter(|v| {
-        let p = &v.sections.prospecting;
-        !p.icp.is_empty() && !p.rubric.criteria.is_empty()
-    }) else {
-        return Err(refused(
-            ErrorCode::Conflict,
-            "prospecting_off",
-            "the knowledge base has no ICP yet: derive it (knowledge_derive, part prospecting)",
-            json!({}),
-        ));
-    };
-    let rubric = &version.sections.prospecting.rubric;
+    let version = r
+        .strategy()
+        .current_approved()
+        .await?
+        .ok_or_else(crate::usecases::research::no_frame)?;
+    let rubric = &rubric_in_force(&version);
     let current = rubric_digest(rubric);
     if input.rubric_digest != current {
         return Err(refused(

@@ -5345,6 +5345,16 @@ async fn a_locked_module_refuses_over_both_transports_and_opens_when_connected()
         )
     };
 
+    // The inbox alone: the campaigns and the comments answer the same conversations.
+    for module in ["replies", "outreach"] {
+        let gone = panel(
+            Method::DELETE,
+            &format!("/api/workspace/modules/{module}"),
+            Some(&cookie),
+            Some(json!({})),
+        );
+        assert_eq!(send(&app, gone).await.status(), StatusCode::OK, "{module}");
+    }
     let resp = send(&app, list()).await;
     assert_eq!(resp.status(), StatusCode::CONFLICT);
     let human = json_body(resp).await;
@@ -5486,31 +5496,28 @@ async fn a_removed_module_refuses_over_both_transports_and_opens_when_installed(
     .await;
     assert_ne!(agent["isError"], json!(true));
 
-    // A module that needs the library brings it and keeps it.
-    let social = |method: Method| {
+    // Another module that works with the files keeps them open without the library.
+    let content = |method: Method| {
         panel(
             method,
-            "/api/workspace/modules/social",
+            "/api/workspace/modules/content",
             Some(&cookie),
             Some(json!({})),
         )
     };
     assert_eq!(
-        send(&app, social(Method::PUT)).await.status(),
+        send(&app, content(Method::PUT)).await.status(),
         StatusCode::OK
     );
-    let resp = send(&app, module(Method::DELETE)).await;
-    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(json_body(resp).await["details"]["field"], "module");
-    assert_eq!(send(&app, list()).await.status(), StatusCode::OK);
-    assert_eq!(
-        send(&app, social(Method::DELETE)).await.status(),
-        StatusCode::OK
-    );
-
-    // Removing it closes it again, on both.
     assert_eq!(
         send(&app, module(Method::DELETE)).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(send(&app, list()).await.status(), StatusCode::OK);
+
+    // Removing the last of them closes it again, on both.
+    assert_eq!(
+        send(&app, content(Method::DELETE)).await.status(),
         StatusCode::OK
     );
     let resp = send(&app, list()).await;

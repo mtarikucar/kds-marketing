@@ -158,7 +158,11 @@ async fn traces(
     let mut out = Vec::with_capacity(ideas.len());
     for idea in ideas {
         let mut t = Trace {
-            stage: "idea",
+            stage: if idea.status == IdeaStatus::InProduction {
+                "production"
+            } else {
+                "idea"
+            },
             ..Trace::default()
         };
         if let Some(area_id) = idea.area_id {
@@ -563,6 +567,35 @@ pub async fn start(d: &Deps, ctx: &Ctx, i: StartInput) -> Result<IdeaOut, AppErr
     };
     if !matches!(idea.status, IdeaStatus::New | IdeaStatus::Accepted) {
         return Err(refused(IdeaRefusal::NotAllowed));
+    }
+    // Without the content module there is no production to open here: the idea is made elsewhere,
+    // and its record tells whoever makes it that it began.
+    {
+        let mut r = d.uow.tenant(ctx.workspace_id).await?;
+        if !crate::usecases::modules::installed(r.as_mut(), crate::usecases::modules::CONTENT)
+            .await?
+        {
+            let mut idea = r
+                .ideas()
+                .get_idea(i.idea_id)
+                .await?
+                .ok_or_else(|| AppError::not_found("no such idea"))?;
+            hook_gate(r.as_mut(), &idea).await?;
+            idea.started_elsewhere(ctx.now).map_err(refused)?;
+            r.ideas().update_idea(&idea).await?;
+            put_record(r.as_mut(), ctx, &idea).await?;
+            r.ledger()
+                .append(ledger_entry(
+                    ctx,
+                    "ideas.started_elsewhere",
+                    "idea",
+                    idea.id,
+                    json!({}),
+                )?)
+                .await?;
+            r.commit().await?;
+            return get(d, ctx, idea.id.0).await;
+        }
     }
     let brief = if idea.angle.is_empty() {
         idea.title.clone()

@@ -58,6 +58,15 @@ pub async fn emit(
     Ok(Json(flow::emit(&state.deps, &ctx, body).await?))
 }
 
+/// `200` with the record given straight to a module (or the one its request key gave before).
+pub async fn give(
+    State(state): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<EmitInput>,
+) -> Result<Json<EmitOut>, ApiError> {
+    Ok(Json(flow::give(&state.deps, &ctx, body).await?))
+}
+
 /// `200` with the runner as set (a person only).
 pub async fn runner_set(
     State(state): State<AppState>,

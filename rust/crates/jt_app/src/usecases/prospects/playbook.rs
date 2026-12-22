@@ -59,11 +59,12 @@ pub struct BlocklistRules {
 /// The playbook's workspace section.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PlaybookWorkspace {
-    /// Whether the approved strategy has ICP entries (an empty ICP is the off switch).
+    /// Whether the knowledge base says whom to seek (ICP entries): standing tasks come from it.
+    /// Without it an ad-hoc task's brief says whom, and the basic rubric scores.
     pub prospecting_on: bool,
     pub icp: Vec<IcpEntry>,
     pub rubric: Rubric,
-    /// The digest scores are sent with; `None` while prospecting is off.
+    /// The digest scores are sent with.
     pub rubric_digest: Option<String>,
     pub caps: Caps,
     pub remaining_today: Vec<TaskRemaining>,
@@ -103,6 +104,9 @@ pub async fn playbook(deps: &Deps, ctx: &Ctx) -> Result<PlaybookOut, AppError> {
             remaining: left,
         });
     }
+    let rubric = version
+        .as_ref()
+        .map_or_else(Rubric::basic, super::rubric_in_force);
     let prospecting = version.map(|v| v.sections.prospecting).unwrap_or_default();
     let p = &policy.prospects;
     drop(r);
@@ -122,9 +126,9 @@ pub async fn playbook(deps: &Deps, ctx: &Ctx) -> Result<PlaybookOut, AppError> {
         text: jt_prospects::playbook::TEXT,
         workspace: PlaybookWorkspace {
             prospecting_on: on,
-            rubric_digest: on.then(|| rubric_digest(&prospecting.rubric)),
+            rubric_digest: Some(rubric_digest(&rubric)),
             icp: prospecting.icp,
-            rubric: prospecting.rubric,
+            rubric,
             caps: Caps {
                 timezone: policy.timezone.clone(),
                 daily_prospects: jt_prospects::MAX_DAILY_PROSPECTS,
@@ -148,7 +152,7 @@ pub async fn playbook(deps: &Deps, ctx: &Ctx) -> Result<PlaybookOut, AppError> {
 }
 
 /// The pool's pending work for a caller holding `prospects.work`, under the approved `version`
-/// with prospecting on (nothing else): each open task that may still record today, and how many
+/// (its rubric, or the basic one): each open task that may still record today, and how many
 /// `new` prospects have no score under the current rubric, and how many qualified ones wait for
 /// promotion.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -158,15 +162,12 @@ pub struct PoolPending {
     pub to_promote: u32,
 }
 
-/// [`PoolPending`] in the caller's bundle; empty while prospecting is off.
+/// [`PoolPending`] in the caller's bundle.
 pub async fn pending_in(
     r: &mut dyn TenantRepos,
     ctx: &Ctx,
     version: &StrategyVersion,
 ) -> Result<PoolPending, AppError> {
-    if !prospecting_on(version) {
-        return Ok(PoolPending::default());
-    }
     let policy = leads_policy(r).await?;
     let mut research_due = Vec::new();
     for t in open_tasks(r).await? {
@@ -175,7 +176,7 @@ pub async fn pending_in(
             research_due.push((t.id, left));
         }
     }
-    let digest = rubric_digest(&version.sections.prospecting.rubric);
+    let digest = rubric_digest(&super::rubric_in_force(version));
     Ok(PoolPending {
         research_due,
         to_score: r.prospects().count_unscored(&digest).await?,

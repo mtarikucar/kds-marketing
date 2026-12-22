@@ -108,7 +108,14 @@ async fn kinds_matching_by_name_draw_no_path_the_code_never_takes() {
 #[tokio::test]
 async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends() {
     let w = world().await;
-    for id in ["materials", "content", "social"] {
+    for id in [
+        "materials",
+        "content",
+        "social",
+        "ideas",
+        "results",
+        "replies",
+    ] {
         install(&w, id, None).await;
     }
     let g = flow::graph(&w.deps, &w.owner).await.unwrap();
@@ -164,12 +171,9 @@ async fn builtin_declarations_give_the_edges_their_code_takes_and_the_loose_ends
     // Every module of the registry is a node, the installed ones first.
     let inbox = g.nodes.iter().find(|n| n.id == "inbox").unwrap();
     assert!(!inbox.installed);
-    // The chain's links come with the content side, as the materials module does, and the
-    // answerer with the calendar.
-    for id in ["ideas", "results", "replies"] {
-        assert!(g.nodes.iter().any(|n| n.id == id && n.installed), "{id}");
-    }
-    assert!(g.nodes.iter().take_while(|n| n.installed).count() >= 4);
+    // The six installed and the knowledge base, which every workspace has; nothing came along.
+    assert_eq!(g.nodes.iter().take_while(|n| n.installed).count(), 7);
+    assert_eq!(g.nodes.iter().filter(|n| n.installed).count(), 7);
     assert!(!g.edges.iter().any(|e| e.from == "inbox" || e.to == "inbox"));
 }
 
@@ -231,6 +235,7 @@ async fn a_custom_module_names_any_well_formed_kind_and_it_flows_between_own_mod
 async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
     let w = world().await;
     install(&w, "content", None).await;
+    install(&w, "ideas", None).await;
     install(
         &w,
         "trends",
@@ -392,10 +397,7 @@ async fn a_custom_module_plugs_in_by_kind_and_its_records_flow_until_marked() {
     idea.link = Some("/posts".into());
     let idea = flow::emit(&w.deps, &w.owner, idea).await.unwrap();
     assert_eq!(idea.record.inputs, vec![out.record.id]);
-    assert_eq!(
-        idea.consumers,
-        vec!["content".to_owned(), "materials".to_owned()]
-    );
+    assert_eq!(idea.consumers, vec!["content".to_owned()]);
 
     assert!(
         flow::records(&w.deps, &w.owner, inbox("idea-lab"))
@@ -576,9 +578,10 @@ async fn an_own_module_rewires_in_place_but_nothing_else_changes_in_place() {
 async fn a_person_takes_a_link_off_the_map_and_nothing_flows_along_it_until_it_is_back() {
     use flow::WireInput;
     let w = world().await;
-    install(&w, "content", None).await;
-    install(&w, "social", None).await;
-    install(&w, "materials", None).await;
+    for id in ["content", "social", "materials", "ideas", "results"] {
+        install(&w, id, None).await;
+    }
+    install(&w, "replies", None).await;
     install(&w, "prospects", None).await;
     install(&w, "calls", None).await;
     install(&w, "notes", Some(custom("notes", &[], &["brief"]))).await;
@@ -740,6 +743,7 @@ async fn a_person_links_a_source_to_any_module_and_takes_it_off() {
     use jt_app::usecases::capabilities::{self, DeclareInput};
     let w = world().await;
     install(&w, "content", None).await;
+    install(&w, "ideas", None).await;
     let tool = capabilities::declare(
         &w.deps,
         &w.owner,
@@ -1057,4 +1061,45 @@ async fn the_builtin_paths_that_check_their_line_can_be_taken_off() {
             .any(|e| (e.from == "ideas" && e.to == "content")
                 || (e.from == "strategy" && e.to == "inbox"))
     );
+}
+
+/// What a module takes may come by hand (owner 2026-12-22): a person or an agent gives it the
+/// record no module beside it makes, in the kind's own format, and it waits in its work.
+#[tokio::test]
+async fn a_record_given_by_hand_waits_for_the_module_that_takes_it() {
+    let w = world().await;
+    install(&w, "ideas", None).await;
+    let e = flow::give(&w.deps, &w.owner, emit_input("ideas", "lead", "g-0"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Validation);
+    assert_eq!(e.details["field"], "kind");
+    let given = flow::give(&w.deps, &w.owner, emit_input("ideas", "trend", "g-1"))
+        .await
+        .unwrap();
+    assert!(given.created);
+    assert_eq!(given.consumers, vec!["ideas".to_owned()]);
+    let again = flow::give(&w.deps, &w.owner, emit_input("ideas", "trend", "g-1"))
+        .await
+        .unwrap();
+    assert!(!again.created);
+    let waiting = flow::records(
+        &w.deps,
+        &w.owner,
+        RecordsInput {
+            module_id: "ideas".into(),
+            view: RecordsView::Inbox,
+            limit: None,
+        },
+    )
+    .await
+    .unwrap()
+    .records;
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].id, given.record.id);
+    // Not to a module that is not there.
+    let e = flow::give(&w.deps, &w.owner, emit_input("content", "idea", "g-2"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::ModuleNotInstalled);
 }

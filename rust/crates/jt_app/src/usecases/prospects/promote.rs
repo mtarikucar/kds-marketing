@@ -102,10 +102,6 @@ pub async fn promote(deps: &Deps, ctx: &Ctx, input: PromoteInput) -> Result<Prom
         }
         other => other.map(str::to_owned),
     };
-    {
-        let mut r = deps.uow.tenant(ctx.workspace_id).await?;
-        crate::usecases::flow::refuse_if_cut(r.as_mut(), "prospects", "inbox").await?;
-    }
     let mut items = Vec::with_capacity(n);
     let mut seen = std::collections::BTreeSet::new();
     for id in input.prospect_ids {
@@ -322,8 +318,12 @@ async fn promote_in(
         }
     }
     // Distribution runs inline: the journey has an owner (or a recorded reason it has none) when
-    // this commits.
-    crate::usecases::distribution::assign_in(deps, ctx, r, journey.id, false).await?;
+    // this commits. With the pool's line to the inbox taken off the map the prospect is promoted
+    // all the same (the person and the lead are the pool's own output), and nobody in the inbox
+    // is handed it.
+    if !crate::usecases::flow::line_off(r, "prospects", "inbox").await? {
+        crate::usecases::distribution::assign_in(deps, ctx, r, journey.id, false).await?;
+    }
     record(
         r,
         ctx,

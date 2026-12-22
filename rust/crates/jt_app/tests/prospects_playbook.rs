@@ -53,11 +53,23 @@ fn entry(backlog_target: u16) -> IcpEntry {
 async fn approve(w: &World, icp: Vec<IcpEntry>) -> StrategyVersionId {
     let id = StrategyVersionId::new_v7();
     let mut t = w.uow.tenant(w.ws).await.unwrap();
+    let number = t.strategy().next_number().await.unwrap();
+    if let Some(previous) = t.strategy().current_approved().await.unwrap() {
+        t.strategy()
+            .set_status(
+                previous.id,
+                VersionStatus::Archived,
+                FIXED_NOW,
+                Some(w.owner),
+            )
+            .await
+            .unwrap();
+    }
     t.strategy()
         .insert(StrategyVersion {
             id,
             workspace_id: w.ws,
-            number: 1,
+            number,
             status: VersionStatus::Approved,
             sections: Sections {
                 audience: vec![Segment {
@@ -215,7 +227,11 @@ async fn the_playbook_says_when_prospecting_is_off() {
     let out = prospects::playbook(&w.deps, &w.owner_ctx).await.unwrap();
     assert!(!out.workspace.prospecting_on);
     assert!(out.workspace.icp.is_empty());
-    assert_eq!(out.workspace.rubric_digest, None);
+    // The pool still scores what it holds, by the basic rubric.
+    assert_eq!(
+        out.workspace.rubric_digest,
+        Some(prospects::rubric_digest(&Rubric::basic()))
+    );
     assert!(out.workspace.remaining_today.is_empty());
 }
 
@@ -344,7 +360,7 @@ async fn pool_items_follow_the_workspace_status() {
 }
 
 #[tokio::test]
-async fn no_pool_items_while_prospecting_is_off() {
+async fn without_icp_entries_only_what_the_pool_holds_is_work() {
     let w = active_world().await;
     approve(&w, vec![]).await;
     prospects::create(
@@ -355,7 +371,10 @@ async fn no_pool_items_while_prospecting_is_off() {
     .await
     .unwrap();
     let out = work::pending(&w.deps, &w.owner_ctx).await.unwrap();
-    assert!(pool_items(&out).is_empty(), "{:?}", out.items);
+    assert_eq!(
+        pool_items(&out),
+        [(WorkKind::ProspectsToScore { count: 1 }, 3)]
+    );
 }
 
 #[tokio::test]

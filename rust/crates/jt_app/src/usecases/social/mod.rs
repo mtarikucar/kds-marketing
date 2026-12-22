@@ -4,10 +4,12 @@
 pub mod accounts;
 pub mod approval;
 pub mod own_posts;
+pub mod plan;
 pub mod ready;
 pub mod schedule;
 pub use accounts::{account_get, account_pause, accounts_list};
 pub use own_posts::{audience, own_post, own_post_image, own_posts};
+pub use plan::post_plan;
 pub use schedule::{version_schedule, versions_waiting};
 
 use serde_json::{Value, json};
@@ -25,6 +27,26 @@ pub fn schema(name: &str) -> Value {
                 "version_id",
                 "capability_id",
                 "publish_at",
+                "request_key",
+            ],
+        ),
+        "post_plan" => (
+            json!({"capability_id":uuid,
+                   "publish_at":{"type":"string","format":"date-time"},
+                   "format":{"type":"string",
+                       "enum":["story","feed_post","carousel","reel","tiktok_video"]},
+                   "material_ids":{"type":"array","items":uuid,"minItems":1,"maxItems":20,
+                       "description":"Files of the library, in the order shown."},
+                   "text":{"type":"string","maxLength":20000},
+                   "tags":{"type":"array","items":{"type":"string","maxLength":100},"maxItems":60},
+                   "link":{"type":["string","null"],"maxLength":2000,
+                       "description":"An https address, where the platform takes one."},
+                   "request_key":{"type":"string","minLength":1,"maxLength":200}}),
+            vec![
+                "capability_id",
+                "publish_at",
+                "format",
+                "material_ids",
                 "request_key",
             ],
         ),

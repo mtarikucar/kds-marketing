@@ -41,7 +41,7 @@ pub use pool::{
 pub use promote::{
     MAX_PROMOTE_BATCH, PromoteInput, PromoteOut, PromoteOutcome, ProspectSummary, promote,
 };
-pub use score::{DecideInput, DecideKind, ScoreOut, decide, rubric_digest, score};
+pub use score::{DecideInput, DecideKind, ScoreOut, decide, rubric_digest, rubric_in_force, score};
 pub use settings::{SettingsInput, SettingsOut, settings_get, settings_set};
 
 use hmac::{Hmac, KeyInit, Mac};

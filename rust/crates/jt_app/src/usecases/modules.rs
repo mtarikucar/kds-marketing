@@ -19,16 +19,16 @@ pub const STRATEGY: &str = "strategy";
 pub const CONTENT: &str = "content";
 pub const SOCIAL: &str = "social";
 pub const ADS: &str = "ads";
-/// The library `content`, `social` and `ads` share: installed with any of them (B3).
+/// The library `content`, `social` and `ads` share; each of them works without it.
 pub const MATERIALS: &str = "materials";
 /// Ideas and campaigns (design `module-graph`, 2026-12-11): the Studio planner's weekly slots, put
-/// down as idea records the content studio works from. Installed with the materials library.
+/// down as idea records the content studio works from.
 pub const IDEAS: &str = "ideas";
 /// Past results (design `module-graph`, 2026-12-11): the measurements of posts and campaigns and
-/// what each taught the planner, put down as learning records. Installed with the materials library.
+/// what each taught the planner, put down as learning records.
 pub const RESULTS: &str = "results";
 /// The comment and message answerer: the inbox's assistant that answers what the posts, campaigns
-/// and channels draw. Installed with the inbox or the calendar.
+/// and channels draw.
 pub const REPLIES: &str = "replies";
 /// The builtin entries retired from the catalog (owner 2026-12-18): Kişiler is the inbox's own
 /// contact list, and the daily content agent's note (`brief`) is an input of the ideas any
@@ -42,8 +42,10 @@ pub const DESIGN: &str = "design";
 /// The sales and order module (`usecases::sales`): what happens after a sale, through the
 /// workspace's own stages. A workspace installs it itself, like the design module.
 pub const SALES: &str = "sales";
-/// The modules that bring the materials library with them.
-pub const NEEDS_MATERIALS: &[&str] = &[CONTENT, SOCIAL, ADS];
+/// The modules a registry older than the materials library had it with: such a registry gets it
+/// (and what came later beside it) when it is read. An installation brings nothing with it: every
+/// module works alone (owner 2026-12-22).
+const HAD_MATERIALS: &[&str] = &[CONTENT, SOCIAL, ADS];
 /// Whether removing `module` stops it (owner 2026-12-18, one rule for every module): while it is
 /// removed the gate refuses its use cases (`MODULE_NOT_INSTALLED`), the scheduled jobs that do
 /// its work skip the workspace (`jobs::Job::module`) and its lines are off the map. What comes in
@@ -512,6 +514,7 @@ pub(crate) fn validate_blueprint(b: &Blueprint, id: &str) -> Result<(), AppError
             .id
             .bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-')
+        || b.id.starts_with(super::flow::GIVEN)
     {
         return Err(invalid("blueprint.id", "invalid custom blueprint identity"));
     }
@@ -592,9 +595,9 @@ fn format_conflict(r: &Registry) -> Result<(), AppError> {
     Ok(())
 }
 /// A stored registry (`None`: the workspace has no row) with the builtin catalog applied: every
-/// builtin blueprint is present and current, a builtin the catalog no longer has is dropped, only
-/// the strategy is required, and the materials library is installed whenever a module that needs
-/// it is (B3).
+/// builtin blueprint is present and current, a builtin the catalog no longer has is dropped, and
+/// only the strategy is required. A builtin newer than the registry comes with what it was split
+/// from or serves, the first time the registry meets it; no module needs another installed.
 pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppError> {
     let mut r: Registry = data
         .map(serde_json::from_value)
@@ -640,12 +643,7 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
     let needed = r
         .modules
         .iter()
-        .any(|m| m.installed && NEEDS_MATERIALS.contains(&m.blueprint.id.as_str()));
-    if needed {
-        for m in r.modules.iter_mut().filter(|m| m.blueprint.id == MATERIALS) {
-            m.installed = true;
-        }
-    }
+        .any(|m| m.installed && HAD_MATERIALS.contains(&m.blueprint.id.as_str()));
     // The chain's newer links come with what they serve the first time a registry meets them;
     // after that they are installed and removed like any module.
     let answered = r
@@ -658,7 +656,7 @@ pub(crate) fn resolve(data: Option<serde_json::Value>) -> Result<Registry, AppEr
         .filter(|m| fresh.contains(&m.blueprint.id))
     {
         let id = m.blueprint.id.as_str();
-        if (needed && [IDEAS, RESULTS].contains(&id)) || (answered && id == REPLIES) {
+        if (needed && [MATERIALS, IDEAS, RESULTS].contains(&id)) || (answered && id == REPLIES) {
             m.installed = true;
         }
     }
@@ -680,7 +678,7 @@ pub(crate) async fn load(repos: &mut dyn TenantRepos) -> Result<Registry, AppErr
     resolve(repos.workspace().module_registry().await?)
 }
 /// Whether module `id` is installed in a stored registry (`None`: the workspace has no row). Pure:
-/// the catalog, the legacy flag and the materials dependency decide, as they do for [`list`].
+/// the catalog and the legacy flag decide, as they do for [`list`].
 pub fn installed_in(data: Option<&serde_json::Value>, id: &str) -> Result<bool, AppError> {
     Ok(resolve(data.cloned())?
         .modules
@@ -815,6 +813,8 @@ pub(crate) async fn save(
         .await?;
     Ok(())
 }
+/// Installs module `id`, alone: nothing else comes with it, and it works at once
+/// ([`super::knowledge::settle::ready`]), whatever else is installed, linked or filled in.
 pub async fn install(
     deps: &Deps,
     ctx: &Ctx,
@@ -822,6 +822,7 @@ pub async fn install(
     input: InstallInput,
 ) -> Result<ModulesOut, AppError> {
     ctx.require(Permission::CapabilitiesManage)?;
+    super::knowledge::settle::ready(deps, ctx).await?;
     let mut repos = deps.uow.tenant(ctx.workspace_id).await?;
     repos.workspace().lock().await?;
     let mut r = load(repos.as_mut()).await?;
@@ -877,23 +878,6 @@ pub async fn install(
             config: ModuleConfig::default(),
             revision: 1,
         });
-    }
-    // What comes with it: the library and the chain's links with the content side, the
-    // answerer with the inbox and the calendar.
-    let mut with: Vec<&str> = Vec::new();
-    if NEEDS_MATERIALS.contains(&id) {
-        with.extend([MATERIALS, IDEAS, RESULTS]);
-    }
-    if id == "inbox" || id == SOCIAL {
-        with.push(REPLIES);
-    }
-    for m in r
-        .modules
-        .iter_mut()
-        .filter(|m| with.contains(&m.blueprint.id.as_str()) && !m.installed)
-    {
-        m.installed = true;
-        m.revision += 1;
     }
     format_conflict(&r)?;
     save(repos.as_mut(), ctx, &r, "modules.installed", id).await?;
@@ -1098,10 +1082,6 @@ pub async fn remove(deps: &Deps, ctx: &Ctx, id: &str) -> Result<ModulesOut, AppE
     repos.workspace().lock().await?;
     let mut r = load(repos.as_mut()).await?;
     let caps = capability_states(repos.as_mut()).await?;
-    let needed = id == MATERIALS
-        && r.modules
-            .iter()
-            .any(|m| m.installed && NEEDS_MATERIALS.contains(&m.blueprint.id.as_str()));
     let m = r
         .modules
         .iter_mut()
@@ -1112,12 +1092,6 @@ pub async fn remove(deps: &Deps, ctx: &Ctx, id: &str) -> Result<ModulesOut, AppE
     }
     if !m.installed {
         return Ok(out(r, &caps));
-    }
-    if needed {
-        return Err(invalid(
-            "module",
-            "the materials library is needed by an installed module",
-        ));
     }
     m.installed = false;
     m.revision += 1;

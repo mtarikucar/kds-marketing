@@ -10,9 +10,10 @@ use jt_app::{
         social::{
             self,
             accounts::{AccountDetail, SocialAccount},
+            plan::PostPlanInput,
             schedule::{VersionScheduleInput, VersionScheduleOut, WaitingPackage},
         },
-        studio::work::EmptyInput,
+        studio::{posts::PostOut, work::EmptyInput},
     },
 };
 use serde_json::{Value, json};
@@ -50,6 +51,13 @@ pub async fn version_schedule(
     ApiJson(body): ApiJson<VersionScheduleInput>,
 ) -> Result<Json<VersionScheduleOut>, ApiError> {
     Ok(Json(social::version_schedule(&s.deps, &ctx, body).await?))
+}
+pub async fn post_plan(
+    State(s): State<AppState>,
+    WorkspaceCtx(ctx): WorkspaceCtx,
+    ApiJson(body): ApiJson<PostPlanInput>,
+) -> Result<Json<PostOut>, ApiError> {
+    Ok(Json(social::post_plan(&s.deps, &ctx, body).await?))
 }
 pub async fn versions_waiting(
     State(s): State<AppState>,

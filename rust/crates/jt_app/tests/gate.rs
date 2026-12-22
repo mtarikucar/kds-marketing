@@ -415,7 +415,7 @@ fn a_locked_module_refuses_its_use_cases_on_both_transports_but_never_legal_or_s
 }
 
 /// Approved strategy, every capability connected; one module is removed from the workspace.
-struct Removed(&'static str);
+struct Removed(Vec<&'static str>);
 
 #[async_trait]
 impl StrategyGate for Removed {
@@ -423,7 +423,7 @@ impl StrategyGate for Removed {
         Ok(true)
     }
     async fn module_installed(&self, _ws: WorkspaceId, module: &str) -> Result<bool, AppError> {
-        Ok(module != self.0)
+        Ok(!self.0.contains(&module))
     }
 }
 
@@ -479,10 +479,10 @@ fn every_studio_use_case_has_a_module_or_is_listed_cross_module() {
 }
 
 #[test]
-fn a_removed_module_refuses_its_use_cases_and_nothing_else() {
+fn a_use_case_stays_while_any_module_that_does_it_is_installed() {
     use jt_app::catalog::find;
     let ws = WorkspaceId::new_v7();
-    let gate = |id: &str, removed: &'static str| {
+    let gate_without = |id: &str, removed: Vec<&'static str>| {
         let uc = find(id).unwrap_or_else(|| panic!("{id} is a catalog row"));
         ready(check_gate(
             uc,
@@ -490,6 +490,18 @@ fn a_removed_module_refuses_its_use_cases_and_nothing_else() {
             &Removed(removed),
             ws,
         ))
+    };
+    let gate = |id: &str, removed: &'static str| gate_without(id, vec![removed]);
+    // Without every module that does `id`: refused, and the refusal names the one that owns it.
+    // With any of them left, it runs (owner 2026-12-22: every module works without another).
+    let refused = |id: &str, owner: &str| {
+        let doing = jt_app::gate::gating_modules(id);
+        assert_eq!(doing.first(), Some(&owner), "{id}");
+        for kept in &doing[1..] {
+            let others = doing.iter().copied().filter(|m| m != kept).collect();
+            assert!(gate_without(id, others).is_ok(), "{id} with {kept} alone");
+        }
+        gate_without(id, doing).expect_err("without any module of its own it refuses")
     };
     for (id, module) in [
         ("studio.adset_bind", "ads"),
@@ -501,7 +513,7 @@ fn a_removed_module_refuses_its_use_cases_and_nothing_else() {
         ("studio.file_stream_abort", "materials"),
         ("studio.piece_submit", "materials"),
     ] {
-        let err = gate(id, module).expect_err("a removed module refuses");
+        let err = refused(id, module);
         assert_eq!(err.code, ErrorCode::ModuleNotInstalled, "{id}");
         assert_eq!(err.details["module"], module, "{id}");
         let v = serde_json::to_value(&err).unwrap();
@@ -534,7 +546,7 @@ fn a_removed_module_refuses_its_use_cases_and_nothing_else() {
         ("research.tasks_claim", "prospects"),
     ] {
         assert_eq!(jt_app::gate::gating_module(id), Some(removed), "{id}");
-        let err = gate(id, removed).expect_err("a removed module refuses");
+        let err = refused(id, removed);
         assert_eq!(err.code, ErrorCode::ModuleNotInstalled, "{id}");
     }
     // A person's record, a prospect's erasure and objection, the shared email settings and
@@ -556,7 +568,7 @@ fn a_removed_module_refuses_its_use_cases_and_nothing_else() {
         code(ready(check_gate(
             uc,
             WorkspaceStatus::Suspended,
-            &Removed("ads"),
+            &Removed(vec!["ads"]),
             ws
         ))),
         ErrorCode::WorkspaceInactive
@@ -592,7 +604,7 @@ fn the_design_module_refuses_its_use_cases_until_it_is_installed() {
         assert_eq!(uc.gate, GateMode::Exempt, "{}", uc.id);
         // Not installed: refused, with or without a strategy.
         for gate in [
-            &Removed("design") as &dyn StrategyGate,
+            &Removed(vec!["design"]) as &dyn StrategyGate,
             &NoStrategyWithout("design"),
         ] {
             let err = ready(check_gate(uc, WorkspaceStatus::Active, gate, ws))
@@ -602,7 +614,7 @@ fn the_design_module_refuses_its_use_cases_until_it_is_installed() {
         }
         // Installed: open, whatever the strategy and whatever else is removed.
         for gate in [
-            &Removed("ads") as &dyn StrategyGate,
+            &Removed(vec!["ads"]) as &dyn StrategyGate,
             &NoStrategyWithout("content"),
         ] {
             assert!(
@@ -616,7 +628,7 @@ fn the_design_module_refuses_its_use_cases_until_it_is_installed() {
             code(ready(check_gate(
                 uc,
                 WorkspaceStatus::Suspended,
-                &Removed("ads"),
+                &Removed(vec!["ads"]),
                 ws
             ))),
             ErrorCode::WorkspaceInactive,
@@ -631,7 +643,7 @@ fn the_design_module_refuses_its_use_cases_until_it_is_installed() {
             ready(check_gate(
                 uc,
                 WorkspaceStatus::Active,
-                &Removed("design"),
+                &Removed(vec!["design"]),
                 ws
             ))
             .is_ok(),
@@ -734,7 +746,7 @@ fn a_one_to_one_email_never_waits_for_the_campaigns_module() {
         "inbox.email_settings_get",
         "inbox.email_settings_set",
     ] {
-        assert!(check(id, &Removed("outreach")).is_ok(), "{id}");
+        assert!(check(id, &Removed(vec!["outreach"])).is_ok(), "{id}");
     }
     // The email facts are the inbox's, never the campaigns' module.
     for id in ["inbox.email_settings_get", "inbox.email_settings_set"] {
@@ -755,5 +767,36 @@ fn a_one_to_one_email_never_waits_for_the_campaigns_module() {
         assert_eq!(gating_module(id), Some("outreach"), "{id}");
         let err = check(id, &NothingConnected).expect_err("a locked campaign refuses");
         assert_eq!(err.code, ErrorCode::CapabilityRequired, "{id}");
+    }
+}
+
+/// Every module works without another (owner 2026-12-22): installed alone beside the knowledge
+/// base every workspace has, none of its own tools is refused for a module that is not there.
+#[test]
+fn every_module_alone_passes_the_gate_for_its_own_tools() {
+    use jt_app::{catalog::CATALOG, usecases::modules, usecases::seats};
+    let ws = WorkspaceId::new_v7();
+    let ids: Vec<String> = modules::catalog().into_iter().map(|b| b.id).collect();
+    for id in &ids {
+        let others: Vec<&'static str> = jt_app::usecases::seats::MODULE_TOOLS
+            .iter()
+            .map(|(m, _)| *m)
+            .filter(|m| m != id && *m != modules::STRATEGY)
+            .collect();
+        let tools = seats::tools_of_module(id);
+        assert!(!tools.is_empty(), "{id} has tools");
+        for tool in tools {
+            let uc = CATALOG
+                .iter()
+                .find(|uc| uc.mcp_tool == Some(tool))
+                .unwrap_or_else(|| panic!("{tool} is a catalog row"));
+            let out = ready(check_gate(
+                uc,
+                WorkspaceStatus::Active,
+                &Removed(others.clone()),
+                ws,
+            ));
+            assert!(out.is_ok(), "{tool} with {id} alone: {out:?}");
+        }
     }
 }

@@ -115,12 +115,6 @@ pub async fn enroll(
     }
     let campaign = {
         let mut r = deps.uow.tenant(ctx.workspace_id).await?;
-        let from = if input.prospect_ids.is_empty() {
-            "inbox"
-        } else {
-            "prospects"
-        };
-        crate::usecases::flow::refuse_if_cut(r.as_mut(), from, "outreach").await?;
         r.outreach_campaigns()
             .get(id)
             .await?

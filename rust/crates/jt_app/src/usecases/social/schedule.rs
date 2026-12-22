@@ -69,17 +69,21 @@ fn invalid(field: &str, reason: &str) -> AppError {
 /// The text that goes out for a version: its text, then its tags as hashtags on a line of their
 /// own. A version's title is not part of a post's text.
 pub(crate) fn caption(v: &PackageVersion) -> String {
-    let tags: Vec<String> = v
-        .tags
+    caption_of(&v.text, &v.tags)
+}
+
+/// [`caption`] of `text` and `tags`.
+pub(crate) fn caption_of(text: &str, tags: &[String]) -> String {
+    let tags: Vec<String> = tags
         .iter()
         .map(|t| t.trim().trim_start_matches('#'))
         .filter(|t| !t.is_empty())
         .map(|t| format!("#{t}"))
         .collect();
-    match (v.text.is_empty(), tags.is_empty()) {
-        (_, true) => v.text.clone(),
+    match (text.is_empty(), tags.is_empty()) {
+        (_, true) => text.to_owned(),
         (true, false) => tags.join(" "),
-        (false, false) => format!("{}\n\n{}", v.text, tags.join(" ")),
+        (false, false) => format!("{text}\n\n{}", tags.join(" ")),
     }
 }
 

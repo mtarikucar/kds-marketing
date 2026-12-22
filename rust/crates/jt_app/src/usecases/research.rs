@@ -34,7 +34,9 @@ use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
 use super::prospects::pool::NextPage;
-use super::prospects::{invalid_from, leads_policy, recorder, refused, rubric_digest};
+use super::prospects::{
+    invalid_from, leads_policy, recorder, refused, rubric_digest, rubric_in_force,
+};
 use super::{Deps, hours, invalid, keyset_cursor};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
@@ -62,29 +64,21 @@ pub struct TaskOut {
     pub remaining_today: u32,
 }
 
-/// The approved strategy version in force, with prospecting on (ICP entries and a rubric), if
-/// any.
-pub(crate) async fn prospecting_version(
-    r: &mut dyn TenantRepos,
-) -> Result<Option<StrategyVersion>, AppError> {
-    Ok(r.strategy()
-        .current_approved()
-        .await?
-        .filter(prospecting_on))
-}
-
-/// Whether `v` has prospecting on: ICP entries (an empty ICP is the off switch) and a rubric.
+/// Whether `v` keeps standing research tasks: ICP entries (an empty ICP has none) and a rubric.
+/// What a person or an agent asks for by hand (an ad-hoc task, a business recorded, a score)
+/// needs neither.
 pub(crate) fn prospecting_on(v: &StrategyVersion) -> bool {
     let p = &v.sections.prospecting;
     !p.icp.is_empty() && !p.rubric.criteria.is_empty()
 }
 
-/// `CONFLICT {reason: prospecting_off}`.
-pub(crate) fn prospecting_off() -> AppError {
+/// A workspace whose first frame is not written yet (it is, the moment a module is installed or
+/// the knowledge base is read).
+pub(crate) fn no_frame() -> AppError {
     refused(
         ErrorCode::Conflict,
-        "prospecting_off",
-        "the knowledge base has no ICP yet: derive it (knowledge_derive, part prospecting)",
+        "no_frame",
+        "the knowledge base is not ready yet: read it once (jeeta_strategy_knowledge_get)",
         json!({}),
     )
 }
@@ -245,7 +239,7 @@ pub async fn plan_in(
             TaskKind::AdHoc { .. } => None,
         })
         .collect();
-    let digest = rubric_digest(&version.sections.prospecting.rubric);
+    let digest = rubric_digest(&rubric_in_force(version));
     for t in tasks {
         if let TaskKind::Standing { icp_key } = &t.kind
             && t.strategy_version_id != version.id
@@ -530,8 +524,8 @@ pub struct CreateInput {
 /// The longest request key, in characters.
 const MAX_REQUEST_KEY_CHARS: usize = 128;
 
-/// `jeeta_research_tasks_create`: an ad-hoc task under the approved strategy's rubric, while
-/// prospecting is on (`CONFLICT prospecting_off` else); a brief's segment must be one of the
+/// `jeeta_research_tasks_create`: an ad-hoc task under the rubric in force; its brief says whom
+/// to look for, so it needs no ICP in the knowledge base. A brief's segment must be one of the
 /// strategy's audience, and an `icp_key` one of its ICP entries (whose segment the brief keeps).
 /// A request key replays the task it created, read again, for 24 hours.
 pub async fn tasks_create(deps: &Deps, ctx: &Ctx, input: CreateInput) -> Result<TaskOut, AppError> {
@@ -558,9 +552,11 @@ pub async fn tasks_create(deps: &Deps, ctx: &Ctx, input: CreateInput) -> Result<
     {
         return Ok(out);
     }
-    let version = prospecting_version(r.as_mut())
+    let version = r
+        .strategy()
+        .current_approved()
         .await?
-        .ok_or_else(prospecting_off)?;
+        .ok_or_else(no_frame)?;
     // The ICP entry the task serves: one of the approved version's, whose segment the brief
     // keeps (or takes, when it names none).
     let icp_key = match input.icp_key.as_deref().map(str::trim) {
@@ -611,7 +607,7 @@ pub async fn tasks_create(deps: &Deps, ctx: &Ctx, input: CreateInput) -> Result<
         },
         strategy_version_id: version.id,
         brief,
-        rubric_digest: rubric_digest(&version.sections.prospecting.rubric),
+        rubric_digest: rubric_digest(&rubric_in_force(&version)),
         daily_cap: input.daily_cap,
         status: TaskStatus::Open,
         claim: None,

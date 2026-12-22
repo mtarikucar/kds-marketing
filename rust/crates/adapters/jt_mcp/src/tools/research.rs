@@ -59,10 +59,9 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           the prospects recorded for it take it as their purpose, and a brief \
                           without a segment takes the entry's; VALIDATION icp_key \
                           unknown_icp_entry, or segment_key not_the_entrys_segment). It closes \
-                          itself once target_count prospects are recorded for it. CONFLICT \
-                          prospecting_off while the \
-                          knowledge base has no ICP yet: derive it (knowledge_derive, part \
-                          prospecting). A request_key replays the task it \
+                          itself once target_count prospects are recorded for it. The brief says \
+                          whom to look for, so it needs no ICP in the knowledge base. A \
+                          request_key replays the task it \
                           created for 24 hours. Answers {task, remaining_today}. [risk: WRITE]",
             permissions: &[Permission::ProspectsWork],
             schema: create_schema,

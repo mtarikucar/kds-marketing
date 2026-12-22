@@ -175,11 +175,24 @@ impl World {
     pub async fn approve_strategy(&self) -> StrategyVersionId {
         let id = StrategyVersionId::new_v7();
         let mut t = self.uow.tenant(self.ws).await.unwrap();
+        // An installed module put the empty knowledge base's version in force already.
+        let number = t.strategy().next_number().await.unwrap();
+        if let Some(previous) = t.strategy().current_approved().await.unwrap() {
+            t.strategy()
+                .set_status(
+                    previous.id,
+                    VersionStatus::Archived,
+                    FIXED_NOW,
+                    Some(self.owner),
+                )
+                .await
+                .unwrap();
+        }
         t.strategy()
             .insert(StrategyVersion {
                 id,
                 workspace_id: self.ws,
-                number: 1,
+                number,
                 status: VersionStatus::Approved,
                 sections: Sections::default(),
                 created_at: FIXED_NOW,

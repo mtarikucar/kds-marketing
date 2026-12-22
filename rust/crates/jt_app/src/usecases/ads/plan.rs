@@ -15,7 +15,6 @@ use crate::{
         Deps,
         connector::{adapter_public, open_credential},
         content::delivery::subject_of,
-        modules,
         studio::{chain, files, materials},
     },
 };
@@ -1215,15 +1214,9 @@ async fn findings(
         );
     }
     if let Destination::LeadForm { page, .. } = &p.destination {
-        if !modules::installed(r, "inbox").await? {
-            out.push(json!({"field": "result", "reason": "lead_form_needs_the_inbox"}));
-        }
         live(r, *page, "facebook_page", "destination.page", &mut out).await?;
     }
     if let Destination::Messages { page, .. } = &p.destination {
-        if !modules::installed(r, "inbox").await? {
-            out.push(json!({"field": "result", "reason": "messages_need_the_inbox"}));
-        }
         live(r, *page, "facebook_page", "destination.page", &mut out).await?;
     }
     let version = r

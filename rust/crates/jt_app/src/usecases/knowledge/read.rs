@@ -536,10 +536,12 @@ async fn frame_out(
         });
     }
     let mut derive_due = Vec::new();
-    if settings.posting_due() {
+    // Nothing to derive while no card has text.
+    let empty = jt_knowledge::is_empty(&r.knowledge().cards().await?);
+    if !empty && settings.posting_due() {
         derive_due.push(DerivePart::Posting);
     }
-    if settings.prospecting_due() {
+    if !empty && settings.prospecting_due() {
         derive_due.push(DerivePart::Prospecting);
     }
     Ok(FrameOut {

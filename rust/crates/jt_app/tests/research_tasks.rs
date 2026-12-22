@@ -54,10 +54,11 @@ fn rubric() -> Rubric {
     }
 }
 
-/// Puts version `number` with `icp` in force (the previous approved one archived).
-async fn approve(w: &World, number: i32, icp: Vec<IcpEntry>) -> StrategyVersionId {
+/// Puts the next version, with `icp`, in force (the previous approved one archived).
+async fn approve(w: &World, icp: Vec<IcpEntry>) -> StrategyVersionId {
     let id = StrategyVersionId::new_v7();
     let mut t = w.uow.tenant(w.ws).await.unwrap();
+    let number = t.strategy().next_number().await.unwrap();
     if let Some(previous) = t.strategy().current_approved().await.unwrap() {
         t.strategy()
             .set_status(
@@ -199,7 +200,7 @@ async fn set_status(w: &World, status: WorkspaceStatus) {
 #[tokio::test]
 async fn approval_creates_one_standing_task_per_icp_entry_and_planning_is_idempotent() {
     let w = active_world().await;
-    let version = approve(&w, 1, vec![entry("kafeler", 20, 0), entry("merkez", 5, 0)]).await;
+    let version = approve(&w, vec![entry("kafeler", 20, 0), entry("merkez", 5, 0)]).await;
     plan(&w, FIXED_NOW).await;
     let all = tasks(&w);
     assert_eq!(all.len(), 2);
@@ -236,7 +237,7 @@ async fn approval_creates_one_standing_task_per_icp_entry_and_planning_is_idempo
 #[tokio::test]
 async fn a_newer_version_carries_an_unchanged_entry_and_supersedes_the_rest_but_not_ad_hoc_ones() {
     let w = active_world().await;
-    approve(&w, 1, vec![entry("kafeler", 20, 0), entry("merkez", 5, 0)]).await;
+    approve(&w, vec![entry("kafeler", 20, 0), entry("merkez", 5, 0)]).await;
     plan(&w, FIXED_NOW).await;
     let kafeler = tasks(&w)
         .into_iter()
@@ -247,7 +248,7 @@ async fn a_newer_version_carries_an_unchanged_entry_and_supersedes_the_rest_but_
         .unwrap();
     // Version 2 keeps the café entry with the same brief (only its daily cap moves) and drops
     // the other: the café task is carried (design 2026-11-19 K5), the other superseded.
-    let v2 = approve(&w, 2, vec![entry("kafeler", 30, 0)]).await;
+    let v2 = approve(&w, vec![entry("kafeler", 30, 0)]).await;
     plan(&w, FIXED_NOW + Duration::hours(1)).await;
     let all = tasks(&w);
     let open: Vec<&ResearchTask> = all
@@ -280,7 +281,7 @@ async fn a_newer_version_carries_an_unchanged_entry_and_supersedes_the_rest_but_
     // A brief that changed is a new task.
     let mut changed = entry("kafeler", 30, 0);
     changed.sectors = vec!["kafe ve pastane".into()];
-    let v3 = approve(&w, 3, vec![changed]).await;
+    let v3 = approve(&w, vec![changed]).await;
     plan(&w, FIXED_NOW + Duration::hours(1)).await;
     let standing: Vec<ResearchTask> = tasks(&w)
         .into_iter()
@@ -298,7 +299,7 @@ async fn a_newer_version_carries_an_unchanged_entry_and_supersedes_the_rest_but_
         TaskStatus::Superseded
     );
     // Turning prospecting off supersedes the last standing task and creates none.
-    approve(&w, 4, vec![]).await;
+    approve(&w, vec![]).await;
     plan(&w, FIXED_NOW + Duration::hours(2)).await;
     let open: Vec<ResearchTask> = tasks(&w)
         .into_iter()
@@ -309,23 +310,31 @@ async fn a_newer_version_carries_an_unchanged_entry_and_supersedes_the_rest_but_
 }
 
 #[tokio::test]
-async fn the_planner_runs_only_in_active_workspaces_with_an_approved_strategy() {
+async fn the_planner_plans_nothing_without_icp_entries_nor_in_a_stopped_workspace() {
     let w = active_world().await;
     let report = run_research_plan(&w.deps, FIXED_NOW).await;
-    assert_eq!((report.touched, report.skipped), (0, 1), "no strategy yet");
-    approve(&w, 1, vec![entry("kafeler", 20, 0)]).await;
+    assert_eq!(
+        (report.touched, report.changed),
+        (1, 0),
+        "nobody to look for"
+    );
+    assert!(tasks(&w).is_empty());
+    approve(&w, vec![entry("kafeler", 20, 0)]).await;
     set_status(&w, WorkspaceStatus::Suspended).await;
     plan(&w, FIXED_NOW).await;
     assert!(tasks(&w).is_empty(), "a suspended workspace is not planned");
 }
 
 #[tokio::test]
-async fn ad_hoc_tasks_need_prospecting_and_a_valid_brief() {
+async fn ad_hoc_tasks_need_a_valid_brief_and_no_icp() {
     let w = active_world().await;
     w.approve_strategy().await;
-    let e = err(research::tasks_create(&w.deps, &w.owner_ctx, ad_hoc(10, 5)).await);
-    assert_refused(&e, ErrorCode::Conflict, "prospecting_off");
-    approve(&w, 2, vec![entry("kafeler", 20, 0)]).await;
+    let mut by_hand = ad_hoc(10, 5);
+    by_hand.brief.segment_key = None;
+    research::tasks_create(&w.deps, &w.owner_ctx, by_hand)
+        .await
+        .unwrap();
+    approve(&w, vec![entry("kafeler", 20, 0)]).await;
     let mut no_sector = ad_hoc(10, 5);
     no_sector.brief.sectors.clear();
     assert_invalid(
@@ -375,7 +384,7 @@ async fn ad_hoc_tasks_need_prospecting_and_a_valid_brief() {
 #[tokio::test]
 async fn a_request_key_replays_the_task_it_created() {
     let w = active_world().await;
-    approve(&w, 1, vec![entry("kafeler", 20, 0)]).await;
+    approve(&w, vec![entry("kafeler", 20, 0)]).await;
     let mut input = ad_hoc(10, 5);
     input.request_key = Some("t-1".into());
     let first = research::tasks_create(&w.deps, &w.owner_ctx, input.clone())
@@ -400,7 +409,7 @@ async fn a_request_key_replays_the_task_it_created() {
 #[tokio::test]
 async fn an_ad_hoc_task_completes_at_its_target() {
     let w = active_world().await;
-    approve(&w, 1, vec![entry("kafeler", 20, 0)]).await;
+    approve(&w, vec![entry("kafeler", 20, 0)]).await;
     let task = research::tasks_create(&w.deps, &w.owner_ctx, ad_hoc(2, 5))
         .await
         .unwrap()
@@ -460,7 +469,7 @@ async fn remaining_today_counts_the_local_day() {
             .await
             .unwrap();
         r.commit().await.unwrap();
-        approve(&w, 1, vec![entry("kafeler", 20, 0)]).await;
+        approve(&w, vec![entry("kafeler", 20, 0)]).await;
         let task = research::tasks_create(&w.deps, &w.owner_ctx, ad_hoc(100, 3))
             .await
             .unwrap()
@@ -487,7 +496,7 @@ async fn remaining_today_counts_the_local_day() {
 #[tokio::test]
 async fn a_full_backlog_zeroes_a_standing_tasks_remaining() {
     let w = active_world().await;
-    approve(&w, 1, vec![entry("kafeler", 20, 2)]).await;
+    approve(&w, vec![entry("kafeler", 20, 2)]).await;
     plan(&w, FIXED_NOW).await;
     let task = tasks(&w).remove(0);
     let left = || async {
@@ -529,7 +538,7 @@ async fn a_full_backlog_zeroes_a_standing_tasks_remaining() {
 #[tokio::test]
 async fn a_claim_is_a_two_hour_lease_and_another_recorder_is_told() {
     let w = active_world().await;
-    approve(&w, 1, vec![entry("kafeler", 20, 0)]).await;
+    approve(&w, vec![entry("kafeler", 20, 0)]).await;
     let task = research::tasks_create(&w.deps, &w.owner_ctx, ad_hoc(10, 5))
         .await
         .unwrap()
@@ -569,7 +578,7 @@ async fn a_claim_is_a_two_hour_lease_and_another_recorder_is_told() {
 #[tokio::test]
 async fn closing_needs_prospects_work_and_an_open_ad_hoc_task() {
     let w = active_world().await;
-    approve(&w, 1, vec![entry("kafeler", 20, 0)]).await;
+    approve(&w, vec![entry("kafeler", 20, 0)]).await;
     plan(&w, FIXED_NOW).await;
     let standing = tasks(&w).remove(0);
     let task = research::tasks_create(&w.deps, &w.owner_ctx, ad_hoc(10, 5))
@@ -623,7 +632,7 @@ async fn closing_needs_prospects_work_and_an_open_ad_hoc_task() {
 #[tokio::test]
 async fn the_list_and_one_task_carry_remaining_and_found() {
     let w = active_world().await;
-    approve(&w, 1, vec![entry("kafeler", 20, 0)]).await;
+    approve(&w, vec![entry("kafeler", 20, 0)]).await;
     plan(&w, FIXED_NOW).await;
     let task = research::tasks_create(&w.deps, &w.owner_ctx, ad_hoc(10, 5))
         .await
@@ -694,7 +703,7 @@ async fn the_list_and_one_task_carry_remaining_and_found() {
 #[tokio::test]
 async fn the_list_counts_what_each_task_found_and_qualified() {
     let w = active_world().await;
-    approve(&w, 1, vec![entry("kafeler", 20, 0)]).await;
+    approve(&w, vec![entry("kafeler", 20, 0)]).await;
     plan(&w, FIXED_NOW).await;
     let task = research::tasks_create(&w.deps, &w.owner_ctx, ad_hoc(10, 5))
         .await
@@ -756,7 +765,7 @@ async fn the_list_counts_what_each_task_found_and_qualified() {
 #[tokio::test]
 async fn found_today_counts_the_workspaces_local_day_only() {
     let w = active_world().await;
-    approve(&w, 1, vec![entry("kafeler", 20, 0)]).await;
+    approve(&w, vec![entry("kafeler", 20, 0)]).await;
     plan(&w, FIXED_NOW).await;
     let task = research::tasks_create(&w.deps, &w.owner_ctx, ad_hoc(10, 5))
         .await
@@ -785,7 +794,7 @@ async fn found_today_counts_the_workspaces_local_day_only() {
 #[tokio::test]
 async fn an_ad_hoc_task_may_serve_an_icp_entry_and_its_prospects_take_it_as_their_purpose() {
     let w = active_world().await;
-    approve(&w, 1, vec![entry("kafeler", 20, 0)]).await;
+    approve(&w, vec![entry("kafeler", 20, 0)]).await;
     let agent = w.agent(&["prospects.work"]).await;
     // An entry the approved strategy does not hold is refused.
     let mut unknown = ad_hoc(10, 5);

@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Her modül tek başına çalışıyor",
+    "body": "Artık istediğin modülü tek başına ekleyip hemen kullanabilirsin; başka bir modül kurman gerekmez. Modülleri bağlamak işi birinden diğerine otomatik geçirir, bağlamak zorunda değilsin. Bağlı Telegram botuna yazılan mesajlar da artık gelen kutuna düşüyor."
+  },
+  "en": {
+    "title": "Every module works on its own",
+    "body": "Add any module by itself and use it right away; no other module is needed. Connecting modules passes work from one to the next automatically, but you never have to. Messages written to your connected Telegram bot now reach your inbox too."
+  }
+}

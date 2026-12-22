@@ -1309,7 +1309,7 @@ async fn configure_module_work(
         .unwrap()
         .modules;
     for m in &mut modules {
-        if ["content", "social", "ads", "materials"].contains(&m.blueprint.id.as_str()) {
+        if ["content", "social", "ads", "materials", "ideas"].contains(&m.blueprint.id.as_str()) {
             m.installed = installed;
             m.config.agent_ids = assigned.into_iter().collect();
         }

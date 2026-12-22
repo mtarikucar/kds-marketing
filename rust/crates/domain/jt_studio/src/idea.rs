@@ -344,6 +344,20 @@ impl Idea {
         self.hook.as_ref()?.score.as_ref().map(|s| s.total)
     }
 
+    /// Its making began outside the workspace's own production: a new or accepted idea only,
+    /// once.
+    pub fn started_elsewhere(&mut self, now: OffsetDateTime) -> Result<(), IdeaRefusal> {
+        if !matches!(self.status, IdeaStatus::New | IdeaStatus::Accepted) || self.area_id.is_some()
+        {
+            return Err(IdeaRefusal::NotAllowed);
+        }
+        self.status = IdeaStatus::InProduction;
+        self.reason = None;
+        self.updated_at = now;
+        self.revision += 1;
+        Ok(())
+    }
+
     /// A production was opened from it (`area_id`): a new or accepted idea only, once.
     pub fn started(&mut self, area_id: Uuid, now: OffsetDateTime) -> Result<(), IdeaRefusal> {
         if !matches!(self.status, IdeaStatus::New | IdeaStatus::Accepted) || self.area_id.is_some()

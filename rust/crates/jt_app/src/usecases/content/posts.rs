@@ -677,6 +677,7 @@ struct Facts {
     knowledge: Option<jt_knowledge::KnowledgeSettings>,
     post_approval: bool,
     braked: bool,
+    brake_engaged: bool,
     control_revision: u64,
     settings: PostingSettings,
     areas: Vec<ProductionProject>,
@@ -725,13 +726,15 @@ impl Facts {
     ) -> Result<Self, AppError> {
         let settings_k = r.knowledge().settings().await?;
         let frame = r.strategy().current_approved().await?;
-        let knowledge_empty = match &settings_k {
-            Some(_) => jt_knowledge::is_empty(&r.knowledge().cards().await?),
-            None => frame.is_none(),
-        };
+        // An empty knowledge base does not hold a post back (owner 2026-12-22): only a workspace
+        // whose frame is not in force yet waits.
+        let knowledge_empty = frame.is_none();
         let post_approval = settings_k.as_ref().is_some_and(|k| k.post_approval);
         let control = r.studio_control().read_control().await?;
         let braked = control.is_braked(LaneKind::Organic);
+        // Without the calendar module nothing goes out, but no person stopped anything either:
+        // the page says "stopped", and the composer names a stop, only for a person's brake.
+        let brake_engaged = control.brake_engaged_for(LaneKind::Organic);
         let settings = r.studio_posts().posting_settings().await?;
         let areas = match only {
             Some((p, _)) => vec![p.clone()],
@@ -902,6 +905,7 @@ impl Facts {
             knowledge: settings_k,
             post_approval,
             braked,
+            brake_engaged,
             control_revision: control.revision,
             settings,
             areas,
@@ -2037,7 +2041,7 @@ fn composer(f: &Facts, v: &Viewer) -> ComposerState {
     if f.knowledge_empty {
         stops.push(stop("knowledge_empty"));
     }
-    if f.braked {
+    if f.brake_engaged {
         stops.push(stop("braked"));
     }
     if f.postable.is_empty() {
@@ -2248,7 +2252,7 @@ async fn page(d: &Deps, r: &mut dyn TenantRepos, ctx: &Ctx) -> Result<Page, AppE
     let mut rows = every_row(&f, &v, &season_keys);
     let now = ctx.now;
     rows.sort_by(|a, b| (order(a, now), &a.row.id).cmp(&(order(b, now), &b.row.id)));
-    let brake = f.braked.then(|| BrakeState {
+    let brake = f.brake_engaged.then(|| BrakeState {
         revision: f.control_revision,
         can_resume: v.has(Permission::SocialManage),
     });

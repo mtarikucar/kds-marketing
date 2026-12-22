@@ -969,7 +969,8 @@ async fn work_pending_is_derived_and_preserves_status_gating() {
     assert!(matches!(first.items[0].kind, WorkKind::KnowledgeEmpty));
     assert!(first.items.iter().any(|i| i.kind
         == WorkKind::ReplyDue {
-            conversation_id: id
+            conversation_id: id,
+            comment: false,
         }
         && i.priority == 2));
     assert!(

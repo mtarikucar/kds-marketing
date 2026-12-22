@@ -293,3 +293,59 @@ async fn the_price_range_of_the_knowledge_base_bounds_an_order() {
         .await
         .unwrap();
 }
+
+/// An order needs no conversation behind it (owner 2026-12-22): the buyer is written with the
+/// order, or named as the person they are, and the same buyer is one person.
+#[tokio::test]
+async fn an_order_is_opened_for_a_customer_who_never_wrote() {
+    let (w, _) = setup().await;
+    custom_product(&w).await;
+    let order = |key: &str, who: Value| -> sales::OrderOpenInput {
+        let mut v = json!({"product": "Kupa", "amount_minor": 300_000, "request_key": key});
+        v.as_object_mut()
+            .unwrap()
+            .extend(who.as_object().unwrap().clone());
+        input(v)
+    };
+    let walk_in = json!({"customer": {"name": "Berk", "phone": "0532 765 43 21"}});
+    let first = sales::order_open(&w.deps, &w.owner_ctx, order("k-1", walk_in.clone()))
+        .await
+        .unwrap();
+    assert_eq!(first.order.stage, "deposit");
+    let people_now = |w: &World| w.uow.snapshot().inbox.people.len();
+    assert_eq!(people_now(&w), 2, "Ada, and Berk kept with the order");
+    // The next order of the same number is the same person's; so is one that names them.
+    let second = sales::order_open(&w.deps, &w.owner_ctx, order("k-2", walk_in))
+        .await
+        .unwrap();
+    assert_ne!(second.order.id, first.order.id);
+    assert_eq!(people_now(&w), 2);
+    let berk = w
+        .uow
+        .snapshot()
+        .inbox
+        .people
+        .iter()
+        .find(|p| p.display_name == "Berk")
+        .unwrap()
+        .id;
+    sales::order_open(
+        &w.deps,
+        &w.owner_ctx,
+        order("k-3", json!({"person_id": berk})),
+    )
+    .await
+    .unwrap();
+    // Nobody, two ways at once, or no way to reach them: refused, and nothing is kept.
+    for who in [
+        json!({}),
+        json!({"person_id": berk, "customer": {"name": "Berk", "phone": "05327654321"}}),
+        json!({"customer": {"name": "Cem"}}),
+    ] {
+        let e = sales::order_open(&w.deps, &w.owner_ctx, order("k-4", who))
+            .await
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Validation, "{e:?}");
+    }
+    assert_eq!(people_now(&w), 2);
+}
