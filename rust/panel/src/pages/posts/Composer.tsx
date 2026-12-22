@@ -13,6 +13,7 @@ import { RunNowButton } from '@/components/AgentWakeLine';
 import { Button, cn, IconButton, toast } from '@/components/ui';
 import { errorMessage } from '@/lib/errors';
 import { useNeedWake, useNow, wakeTime } from '@/lib/wake';
+import { useInstalled } from '@/lib/modules';
 import { ACCEPT, fileAccepted, streamFile } from '../content/uploads';
 import { abandonUpload, UploadCancelled } from '@/api/fileStream';
 import { uploadErrorText } from './studio/words';
@@ -246,7 +247,11 @@ export function Composer({
     if (!canSend) return;
     send.mutate({ text: trimmed, files });
   };
-  const missing = known ? unconnectedPlatforms(text, state.connected) : [];
+  // Accounts are the calendar's: where it is not installed, a content is made and handed over, and
+  // a missing account is no one's concern here.
+  const posts = useInstalled('social') !== false;
+  const stops = posts ? state.stops : state.stops.filter((stop) => stop.code !== 'no_account');
+  const missing = known && posts ? unconnectedPlatforms(text, state.connected) : [];
   const advice = (focused || text.length > 0) && state.advice.length > 0 ? adviceLine(t, state) : '';
 
   // The input grows with the text up to eight lines, then scrolls inside itself.
@@ -258,9 +263,9 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, line * 8 + 16)}px`;
   }, [text]);
 
-  const notices = (state.stops.length > 0 || missing.length > 0 || tooMany || tooLong || (send.error && !failedUpload)) ? (
+  const notices = (stops.length > 0 || missing.length > 0 || tooMany || tooLong || (send.error && !failedUpload)) ? (
     <ul role="status" className="space-y-1.5 px-1 text-sm">
-      {state.stops.map((stop) => <StopLine key={stop.code} stop={stop} canResume={canResume} onResume={onResume} onAccounts={onAccounts} />)}
+      {stops.map((stop) => <StopLine key={stop.code} stop={stop} canResume={canResume} onResume={onResume} onAccounts={onAccounts} />)}
       {missing.map((name) => (
         <li key={name} className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-warning" />

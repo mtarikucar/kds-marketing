@@ -616,9 +616,9 @@ describe('states', () => {
 
   it.each([
     ['empty', postsOut({ rows: [], counts: { all: 0, you: 0, stages: {} } }), P.empty.plain],
-    ['empty knowledge base', postsOut({ rows: [], knowledge_empty: true, counts: { all: 0, you: 0, stages: {} } }), P.empty.knowledge],
+    ['empty knowledge base', postsOut({ rows: [], knowledge_empty: true, counts: { all: 0, you: 0, stages: {} } }), P.empty.plain],
   ] as const)('says the page is %s', async (_, data, text) => {
-    open('/content', data, { 'GET /api/knowledge': emptyKnowledge });
+    open('/social', data, { 'GET /api/knowledge': emptyKnowledge });
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
 

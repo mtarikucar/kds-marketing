@@ -301,6 +301,7 @@ describe('a module screen’s records', () => {
     const calls = mockFetch({
       'GET /api/auth/me': allMe, 'GET /api/workspace/modules': registry,
       'GET /api/flow/modules/trend-radar/records': { module_id: 'trend-radar', view: 'inbox', records: [waiting] },
+      'GET /api/flow': graph,
       'POST /api/flow/receipts': { marked: 1, already: 0 },
       'POST /api/flow/records': { record: { ...waiting, id: 'r2', kind: 'trend', producer: 'trend-radar' }, created: true, consumers: ['content'] },
     });
@@ -309,10 +310,11 @@ describe('a module screen’s records', () => {
     expect(await screen.findByText('Fiyat aralığı')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Kullanıldı' }));
     expect(calls.find(c => c.method === 'POST' && c.path === '/api/flow/receipts')?.body).toEqual({ module_id: 'trend-radar', record_ids: ['r1'], outcome: 'used', note: '' });
+    await userEvent.click(screen.getByRole('button', { name: 'Sonraki modüle gönder' }));
     await userEvent.type(screen.getByLabelText('Başlık'), 'Figür videoları yükselişte');
     await userEvent.click(screen.getByRole('button', { name: 'Gönder' }));
     const sent = calls.find(c => c.method === 'POST' && c.path === '/api/flow/records')?.body as Record<string, unknown>;
-    expect(sent).toMatchObject({ module_id: 'trend-radar', kind: 'trend', title: 'Figür videoları yükselişte', link: null });
+    expect(sent).toMatchObject({ module_id: 'trend-radar', kind: 'trend', title: 'Figür videoları yükselişte', data: {} });
     expect(typeof sent.request_key).toBe('string');
   });
 

@@ -104,8 +104,10 @@ export const routes: RouteObject[] = [
           { path: 'activity', element: <LegacyRedirect to="/" /> },
           { path: 'billing', element: <BillingPage /> },
           { path: 'onboarding', element: <OnboardingPage /> },
-          { path: 'inbox', element: <ModuleGate moduleId="inbox"><InboxPage /></ModuleGate> },
-          { path: 'inbox/:conversationId', element: <ModuleGate moduleId="inbox"><InboxPage /></ModuleGate> },
+          // Whoever writes to customers reads and answers what they write back (`gate::ANSWERING`),
+          // so the conversations open with any of the three.
+          { path: 'inbox', element: <ModuleGate moduleId={['inbox', 'replies', 'outreach']}><InboxPage /></ModuleGate> },
+          { path: 'inbox/:conversationId', element: <ModuleGate moduleId={['inbox', 'replies', 'outreach']}><InboxPage /></ModuleGate> },
           { path: 'inbox/merges', element: <InboxMerges /> },
           // The Kişiler page is gone: people are found with the inbox's search. An old link lands there.
           { path: 'people', element: <Navigate to="/inbox" replace /> },

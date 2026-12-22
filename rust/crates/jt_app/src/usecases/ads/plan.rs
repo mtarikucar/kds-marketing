@@ -1492,7 +1492,8 @@ pub(crate) fn ad_schema() -> Value {
                 "description":"Google demand_gen and performance_max: the advertiser's name shown on the ad."},
             "logo":{"type":["string","null"],"format":"uuid",
                 "description":"Google demand_gen and performance_max: a square (1:1) logo image material."},
-            "hypothesis_id":uuid}})
+            "hypothesis_id":{"type":"string","format":"uuid",
+                "description":"The topic the ad is about: an id of frame.topics in jeeta_strategy_knowledge_get, which every workspace has at least one of."}}})
 }
 
 /// The JSON Schema of a plan.

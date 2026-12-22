@@ -1,0 +1,188 @@
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import tr from '@/i18n/tr.json';
+import type { ModulesOut } from '@/api/modules';
+import { me } from '@/test/fixtures';
+import { agentsList, LOADED, leadsMe, mailbox, outreachSettings, team, template } from '@/test/leads';
+import { material } from '@/test/materials';
+import { inboxAnswers, person } from '@/test/inbox';
+import { legacyModules } from '@/test/modules';
+import { postsAnswers, postsOut, setViewport } from '@/test/postsPage';
+import { mockFetch, renderAt, type FetchCall } from '@/test/render';
+import { socialAccount } from '@/test/social';
+import { valueOf } from './flow/RecordForm';
+import { formatsFor } from './posts/PlanPost';
+
+// Every module does its job in the panel with no other module installed (owner 2026-12-22).
+
+/** A workspace with the knowledge base and `ids` alone. */
+const only = (...ids: string[]): ModulesOut => {
+  const base = legacyModules.modules[0];
+  const extra = ids.filter((id) => !legacyModules.modules.some((m) => m.blueprint.id === id))
+    .map((id) => ({ ...base, blueprint: { ...base.blueprint, id, name: id } }));
+  return { ...legacyModules, modules: [...legacyModules.modules, ...extra].map((m) => ({ ...m, installed: m.required || ids.includes(m.blueprint.id) })) };
+};
+const sent = (calls: FetchCall[], method: string, path: string) => calls.find((c) => c.method === method && c.path === path)?.body as Record<string, unknown> | undefined;
+
+describe('Takvim alone', () => {
+  it('plans a post from a file at hand, a text and an account', async () => {
+    setViewport('desk');
+    const calls = mockFetch({
+      ...postsAnswers(postsOut({ rows: [], counts: { all: 0, you: 0, stages: {} } })),
+      'GET /api/workspace/modules': only('social'),
+      'GET /api/social/accounts': [socialAccount],
+      'GET /api/studio/materials': [material('m1', { title: 'Mavi kase' }), material('m2', { title: 'Taslak', binding: { kind: 'unfiled' } })],
+      'POST /api/social/posts': { slot: { id: 's1', state: 'ready' } },
+    });
+    renderAt('/social');
+    await userEvent.click(await screen.findByRole('button', { name: tr.postsPage.plan.open }, LOADED));
+    const sheet = await screen.findByRole('dialog', { name: tr.postsPage.plan.open });
+    // A file that may not be posted as it stands is not offered.
+    await userEvent.click(await within(sheet).findByRole('button', { name: /Mavi kase/ }));
+    expect(within(sheet).queryByRole('button', { name: /Taslak/ })).not.toBeInTheDocument();
+    await userEvent.type(within(sheet).getByRole('textbox', { name: tr.postsPage.plan.text }), 'Yeni sezon');
+    await userEvent.click(within(sheet).getByRole('radio', { name: 'Hikâye' }));
+    await userEvent.click(within(sheet).getByRole('button', { name: tr.postsPage.plan.submitNow }));
+    await waitFor(() => expect(sent(calls, 'POST', '/api/social/posts')).toMatchObject({ capability_id: 'ig1', format: 'story', material_ids: ['m1'], text: 'Yeni sezon' }));
+  });
+
+  it('offers the formats an account takes the files in', () => {
+    const photo = { mime: 'image/jpeg' };
+    const video = { mime: 'video/mp4' };
+    expect(formatsFor('instagram', [])).toEqual([]);
+    expect(formatsFor('instagram', [photo])).toEqual(['feed_post', 'story']);
+    expect(formatsFor('instagram', [video])).toEqual(['reel', 'story']);
+    expect(formatsFor('instagram', [photo, photo])).toEqual(['carousel']);
+    expect(formatsFor('tiktok', [photo])).toEqual([]);
+    expect(formatsFor('x', [photo, photo])).toEqual([]);
+  });
+});
+
+describe('Stüdyo alone', () => {
+  it('takes a new idea itself where no ideas module is installed', async () => {
+    setViewport('desk');
+    mockFetch({ ...postsAnswers(postsOut({ rows: [], counts: { all: 0, you: 0, stages: {} } })), 'GET /api/workspace/modules': only('content') });
+    renderAt('/content');
+    expect(await screen.findByRole('textbox', { name: tr.postsPage.composer.label }, LOADED)).toBeInTheDocument();
+    // Nothing on the screen speaks of the module that is not there.
+    expect(screen.queryByText('Fikir ve kampanyadan gelenler')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Takvime hazır/)).not.toBeInTheDocument();
+  });
+});
+
+describe('Satış alone', () => {
+  it('opens an order for a customer written by hand', async () => {
+    const stage = { key: 'deposit', label: 'Kapora', inbox: false, needs_approval: false, needs_payment: true, needs_full_payment: false };
+    const calls = mockFetch({
+      'GET /api/auth/me': me,
+      'GET /api/workspace/modules': only('sales'),
+      'GET /api/sales/orders': { items: [], stages: { set: true, stages: [stage], templates: [] } },
+      'POST /api/sales/orders': { order: { id: 'o1' }, stage_label: 'Kapora', next: null, blocked_by: null, approvals: [] },
+    });
+    renderAt('/sales');
+    await userEvent.click(await screen.findByRole('button', { name: tr.sales.new.open }, LOADED));
+    const save = await screen.findByRole('button', { name: tr.sales.new.save });
+    await userEvent.type(screen.getByLabelText(tr.sales.new.name), 'Ada Yılmaz');
+    await userEvent.type(screen.getByLabelText(tr.sales.new.phone), '05550000000');
+    await userEvent.type(screen.getByLabelText(tr.sales.new.product), 'Figür');
+    expect(save).toBeDisabled();
+    await userEvent.type(screen.getByLabelText(tr.sales.new.amount), '3.000');
+    await userEvent.type(screen.getByLabelText(tr.sales.new.paid), '500');
+    await userEvent.click(save);
+    await waitFor(() => expect(sent(calls, 'POST', '/api/sales/orders')).toMatchObject({
+      customer: { name: 'Ada Yılmaz', phone: '05550000000' }, product: 'Figür', amount_minor: 300_000, paid_minor: 50_000, currency: 'TRY',
+    }));
+  });
+});
+
+describe('Erişim alone', () => {
+  const answers = {
+    'GET /api/auth/me': leadsMe, 'GET /api/agents': agentsList, 'GET /api/team': team,
+    'GET /api/workspace/modules': only('outreach'),
+    'GET /api/outreach/settings': outreachSettings, 'GET /api/outreach/templates': { items: [template(1)], next: null },
+    'GET /api/capabilities': [mailbox], 'GET /api/outreach/campaigns': { items: [], next: null },
+  };
+
+  it('takes a person written by hand into the audience, with their permission', async () => {
+    const calls = mockFetch({
+      ...answers,
+      'GET /api/inbox/people': [],
+      'POST /api/inbox/people': { person: { id: 'p1', display_name: 'Ada Yılmaz', company: '', erased_at: null, merged_into: null }, created: true },
+      'POST /api/inbox/people/p1/consents': {},
+    });
+    renderAt('/outreach/new');
+    await userEvent.click(await screen.findByRole('button', { name: tr.peoplePicker.new.title }, LOADED));
+    const form = screen.getByRole('group', { name: tr.peoplePicker.new.title });
+    await userEvent.type(within(form).getByLabelText(tr.peoplePicker.new.name), 'Ada Yılmaz');
+    await userEvent.type(within(form).getByLabelText(tr.peoplePicker.new.email), 'ada@example.com');
+    await userEvent.click(within(form).getByRole('checkbox'));
+    await userEvent.click(within(form).getByRole('button', { name: tr.peoplePicker.new.save }));
+    expect(await screen.findByText('Ada Yılmaz')).toBeInTheDocument();
+    expect(sent(calls, 'POST', '/api/inbox/people')).toEqual({ display_name: 'Ada Yılmaz', identities: [{ channel: 'email', value: 'ada@example.com' }], source: 'import' });
+    expect(sent(calls, 'POST', '/api/inbox/people/p1/consents')).toMatchObject({ channel: 'email', kind: 'explicit' });
+  });
+
+  it('opens the conversations its people write back in', async () => {
+    mockFetch({ ...answers, 'GET /api/inbox/conversations': { items: [], next_cursor: null } });
+    renderAt('/outreach');
+    expect(await screen.findByRole('link', { name: tr.leads.outreach.repliesLink }, LOADED)).toHaveAttribute('href', '/inbox');
+    renderAt('/inbox');
+    expect(await screen.findByRole('heading', { name: tr.inbox.title }, LOADED)).toBeInTheDocument();
+  });
+});
+
+describe('Gelen kutusu alone', () => {
+  it('takes a person written by hand and opens them, ready to be written to', async () => {
+    const calls = mockFetch({
+      ...inboxAnswers,
+      'GET /api/workspace/modules': only('inbox'),
+      'POST /api/inbox/people': { person, created: true },
+      [`POST /api/inbox/people/${person.id}/consents`]: {},
+    });
+    const { router } = renderAt('/inbox');
+    await userEvent.click(await screen.findByRole('button', { name: tr.peoplePicker.new.title }, LOADED));
+    const group = await screen.findByRole('group', { name: tr.peoplePicker.new.title });
+    await userEvent.type(within(group).getByLabelText(tr.peoplePicker.new.name), 'Ada Yılmaz');
+    await userEvent.type(within(group).getByLabelText(tr.peoplePicker.new.email), 'ada@example.com');
+    await userEvent.click(within(group).getByRole('button', { name: tr.peoplePicker.new.save }));
+    await waitFor(() => expect(router.state.location.search).toBe(`?person=${person.id}`));
+    // Nothing said about permission: none is recorded.
+    expect(sent(calls, 'POST', '/api/inbox/people')).toMatchObject({ display_name: 'Ada Yılmaz', identities: [{ channel: 'email', value: 'ada@example.com' }] });
+    expect(sent(calls, 'POST', `/api/inbox/people/${person.id}/consents`)).toBeUndefined();
+  });
+});
+
+describe('a record given by hand', () => {
+  const field = (type: 'text' | 'number' | 'boolean' | 'date' | 'list' | 'object') => ({ name: 'x', type });
+
+  it('reads each field as its type', () => {
+    expect(valueOf(field('number'), '1.250,5')).toBe(1250.5);
+    expect(valueOf(field('number'), 'çok')).toBeUndefined();
+    expect(valueOf(field('list'), 'bir\n\n iki ')).toEqual(['bir', 'iki']);
+    expect(valueOf(field('object'), 'tıklama: 120\nkanal: instagram')).toEqual({ tıklama: 120, kanal: 'instagram' });
+    expect(valueOf(field('object'), 'tıklama')).toBeUndefined();
+    expect(valueOf(field('text'), '  ')).toBeUndefined();
+  });
+
+  it('waits in the module it was given to', async () => {
+    const results = only('results');
+    const mod = results.modules.find((m) => m.blueprint.id === 'results')!;
+    mod.blueprint = { ...mod.blueprint, consumes: ['result'], produces: [] };
+    const calls = mockFetch({
+      'GET /api/auth/me': { ...me, memberships: [{ ...me.memberships[0], workspace_status: 'active' as const, permissions: [...me.memberships[0].permissions, 'flow.work'] }] },
+      'GET /api/workspace/modules': results,
+      'GET /api/flow': { kinds: [{ key: 'result', description: '', fields: [{ name: 'metrics', type: 'object', required: true }, { name: 'channel', type: 'text' }] }], nodes: [], edges: [], loose: [] },
+      'GET /api/flow/modules/results/records': { module_id: 'results', view: 'inbox', records: [{ id: 'r1', kind: 'result', producer: 'given-results', title: 'Fuar', summary: '', link: null, data: {}, inputs: [], created_by: null, created_at: '2026-12-22T09:00:00Z' }] },
+      'POST /api/flow/inbox': { record: {}, created: true, consumers: ['results'] },
+    });
+    renderAt('/modules/results');
+    await userEvent.click(await screen.findByRole('button', { name: 'Elle ver' }, LOADED));
+    const form = screen.getByRole('form', { name: 'Elle ver' });
+    await userEvent.type(within(form).getByLabelText('Başlık'), 'Kasım fuarı');
+    await userEvent.type(within(form).getByLabelText('Sayılar'), 'görüşme: 40');
+    await userEvent.click(within(form).getAllByRole('button', { name: 'Elle ver' }).find((b) => b.getAttribute('type') === 'submit')!);
+    await waitFor(() => expect(sent(calls, 'POST', '/api/flow/inbox')).toMatchObject({ module_id: 'results', kind: 'result', title: 'Kasım fuarı', data: { metrics: { görüşme: 40 } } }));
+    expect(await screen.findByText(/elle verildi/)).toBeInTheDocument();
+  });
+});

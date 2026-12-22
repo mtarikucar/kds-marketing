@@ -189,6 +189,11 @@ pub fn gating_module(id: &str) -> Option<&'static str> {
     }
 }
 
+/// The panel's own half of a tool every module shares: a person's file reaches Jeeta in parts
+/// (`studio.file_stream`) where an agent's comes whole (`studio.file_upload`), and like that one
+/// it belongs to no module.
+pub const SHARED_PANEL: &[&str] = &["studio.file_stream", "studio.file_stream_abort"];
+
 /// Page use cases a module's own screen or work needs besides its tools ([`seats::MODULE_TOOLS`]),
 /// when another module owns them. The posts page and the files behind it serve the studio, the
 /// calendar, the ideas and the ads alike; the comment screen reads conversations.
@@ -288,7 +293,7 @@ pub fn gating_modules(id: &str) -> Vec<&'static str> {
         return Vec::new();
     };
     let tool = crate::catalog::find(id).and_then(|uc| uc.mcp_tool);
-    if tool.is_some_and(|t| seats::SHARED_TOOLS.contains(&t)) {
+    if tool.is_some_and(|t| seats::SHARED_TOOLS.contains(&t)) || SHARED_PANEL.contains(&id) {
         return Vec::new();
     }
     let mut modules = vec![owner];

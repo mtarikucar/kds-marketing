@@ -247,7 +247,7 @@ pub fn catalog() -> Vec<Blueprint> {
         (
             REPLIES,
             "Yorum yanıtlayıcı",
-            "Paylaşımlara gelen yorumları ve mesajları yanıtlar; satışa dönen görüşmeyi gelen kutusunda sürdürür.",
+            "Paylaşımlara gelen yorumları ve mesajları yanıtlar; satışa dönen görüşmeyi sonuna kadar sürdürür.",
             vec![],
             // The worker's guide: which tool does each step (owner 2026-12-20, every module's
             // steps name their tools).
@@ -256,7 +256,7 @@ pub fn catalog() -> Vec<Blueprint> {
                 "Yorumu ya da mesajı oku: jeeta_inbox_context ile konuşmayı, kişiyi ve bilgi bankasını oku.",
                 "Yanıtla: jeeta_inbox_reply ile yanıtla; tutulan yanıtı kişi onaylar, vazgeçtiğin taslağı jeeta_inbox_public_discard ile kaldır.",
                 "Yanıt gerekmeyeni kapat: jeeta_inbox_public_mark_handled ile işaretle (yanıt gerekmez, spam, yinelenen, başka yerde yanıtlandı); uygunsuz yorumu jeeta_inbox_public_hide ile gizle. Silmek kişinindir.",
-                "Satışa dönen görüşme gelen kutusunda sürer: orada Gelen kutusu modülünün adımları geçerlidir.",
+                "Satışa dönen görüşmeyi sürdür: aynı konuşmadan jeeta_inbox_reply ile devam et; Gelen kutusu kuruluysa görüşme orada da görünür.",
             ],
         ),
         (
@@ -279,9 +279,9 @@ pub fn catalog() -> Vec<Blueprint> {
             vec![],
             vec![
                 "Hedefi bil: jeeta_results_goal_get işletmenin neyle ölçtüğünü (ciro, satış, form, konuşma), en az örneği ve kaç günü karşılaştırdığını verir; hedef yoksa jeeta_results_goal_set ile koy.",
-                "Ne geldiğini gör: jeeta_results_pending bekleyen sonuç ve satış kayıtlarını sayar.",
+                "Ne geldiğini gör: jeeta_results_pending bekleyen sonuç ve satış kayıtlarını sayar; bağlı modül yoksa elindeki sayıları jeeta_flow_give ile sonuç ya da satış kaydı olarak ver.",
                 "Karşılaştır: jeeta_results_compare her reklamı, paylaşımı ve kanalı harcama, sonuç, satış ve ciroyla yan yana koyar; lider yalnızca örneği yeten kaynaklar arasından çıkar.",
-                "Öğren: jeeta_results_insight_write ile öğrenileni yaz (learning kaydı olarak Fikir ve kampanyaya gider); örneği az bir kaynak için reddedilir (small_sample), bekle. Biçim ve saat öğrenmeleri için jeeta_studio_judgment_record da var.",
+                "Öğren: jeeta_results_insight_write ile öğrenileni yaz (learning kaydı olur; bağlı modüller alır); örneği az bir kaynak için reddedilir (small_sample), bekle. Biçim ve saat öğrenmeleri için jeeta_studio_judgment_record da var.",
                 "Bitir: okuduğun kayıtları jeeta_flow_ack ile işaretle.",
             ],
         ),
@@ -293,7 +293,7 @@ pub fn catalog() -> Vec<Blueprint> {
             vec![
                 "Oku: bilgi bankasını (jeeta_strategy_knowledge_get), öğrenilenleri (jeeta_studio_learned) ve gelen kayıtları (jeeta_flow_records: günlük notlar, trendler, sonuçlar) oku.",
                 "Haftanın fikirlerini planla: her fikir bir cümlelik amaç, kanal ve biçimle; aynı fikri tekrar etme.",
-                "Fikirleri ver: fikri jeeta_flow_emit ile idea kaydı olarak bırak (Stüdyo ve Materyal alır), paylaşım isteğini jeeta_studio_posts_propose ile yanıtla, gerçek çekim gerekiyorsa jeeta_studio_shoot_request ile iste; kullandığın kayıtları jeeta_flow_ack ile işaretle.",
+                "Fikirleri ver: fikri jeeta_flow_emit ile idea kaydı olarak bırak (bağlı modüller alır, bağlı modül yoksa fikir burada durur), paylaşım isteğini jeeta_studio_posts_propose ile yanıtla, gerçek çekim gerekiyorsa jeeta_studio_shoot_request ile iste; kullandığın kayıtları jeeta_flow_ack ile işaretle.",
             ],
         ),
         (
@@ -306,7 +306,7 @@ pub fn catalog() -> Vec<Blueprint> {
             vec![
                 "Amacı belirle: hedef cümlesinden ve bilgi bankasından bu içeriğin tek amacını çıkar.",
                 "Hedef kitleyi tanımla: bilgi bankasındaki müşterilerden bu içeriğin seslendiğini seç, içerik için daralt.",
-                "Platformu ve biçimi seç: alan açılırken seçildiyse ona uy; seçilmediyse bağlı hesapların hepsi arasından, kişinin isteğine göre seç (“sadece TikTok” gibi).",
+                "Platformu ve biçimi seç: alan açılırken seçildiyse ona uy; seçilmediyse bağlı hesapların hepsi arasından, kişinin isteğine göre seç (“sadece TikTok” gibi); bağlı hesap yoksa isteğe ve kitleye uyan platformu seç.",
                 "Konu araştırması: konuyu araştır, dayandığın kaynakları kısa bir liste olarak not et.",
                 "Fikir ve yaklaşım: içeriğin fikrini ve anlatım biçimini bir cümleyle yaz.",
                 "Ana mesaj: izleyenin aklında kalacak tek mesajı bir cümleyle yaz.",
@@ -326,10 +326,10 @@ pub fn catalog() -> Vec<Blueprint> {
             "Hazır içerikleri planla ve paylaş; hesapların performansını izle.",
             vec!["social_account"],
             vec![
-                "Paketi al: zamanı olmayan hazır sürümleri jeeta_social_versions_waiting ile oku.",
+                "Paketi al: zamanı olmayan hazır sürümleri jeeta_social_versions_waiting ile oku; elindeki dosya ve metni paketsiz de jeeta_social_post_plan ile planla.",
                 "Zamanı seç: her sürüme jeeta_social_version_schedule ile hesabın en iyi saatini ver; takvimi jeeta_studio_calendar_list ile gör.",
                 "Paylaş: zamanı gelen yuvayı jeeta_studio_piece_submit ile hazırla; kişinin onayladığını değiştirme.",
-                "Sonucu ölç: paylaşımların sonuçlarını jeeta_social_own_posts ile oku, öne çıkanı ve geride kalanı jeeta_social_own_post ile derinlemesine incele (izlenme süresi, elde tutma, getirdiği takip), kitleyi jeeta_social_audience ile oku; sonuçlar Geçmiş sonuçlar modülüne kayıt olarak gider.",
+                "Sonucu ölç: paylaşımların sonuçlarını jeeta_social_own_posts ile oku, öne çıkanı ve geride kalanı jeeta_social_own_post ile derinlemesine incele (izlenme süresi, elde tutma, getirdiği takip), kitleyi jeeta_social_audience ile oku; sonuçlar bağlı modüllere kayıt olarak gider.",
             ],
         ),
         (
@@ -368,7 +368,7 @@ pub fn catalog() -> Vec<Blueprint> {
                 "Kuralı oku: jeeta_prospects_playbook kimin arandığını, puanlama ölçütünü ve bu modüle bağlı kaynakları verir.",
                 "Araştır: açık araştırma görevini jeeta_research_tasks_claim ile al, işletmeleri bağlı kaynaklarla bul, her birini jeeta_prospects_create ile kaydet; görevi jeeta_research_tasks_close ile kapat.",
                 "Puanla: yeni adayları jeeta_prospects_score ile ölçüte göre puanla.",
-                "Nitelikli adayı ilet: nitelikli olanları jeeta_prospects_promote ile gelen kutusuna kişi olarak geçir; iletişim izni olmayanı jeeta_prospects_do_not_contact ile işaretle.",
+                "Nitelikli adayı ilet: nitelikli olanları jeeta_prospects_promote ile kişi olarak kaydet (bağlı modüller onu alır); iletişim izni olmayanı jeeta_prospects_do_not_contact ile işaretle.",
             ],
         ),
         (
@@ -377,7 +377,7 @@ pub fn catalog() -> Vec<Blueprint> {
             "İzinli erişim ve takip akışları.",
             vec!["mailbox|sms_line|whatsapp_cloud"],
             vec![
-                "Kitleyi seç: iletilmiş ama yazılmamış kişileri ve kampanyaları jeeta_outreach_campaigns_list ile oku, kitleyi jeeta_outreach_audience_preview ile gör.",
+                "Kitleyi seç: iletilmiş ama yazılmamış kişileri ve kampanyaları jeeta_outreach_campaigns_list ile oku, kitleyi jeeta_outreach_audience_preview ile gör; listede olmayan kişiyi jeeta_inbox_people_create ile, izniyle birlikte ekle.",
                 "İçeriği hazırla: şablonu jeeta_outreach_templates_save ile yaz, kişiye özel alanları jeeta_outreach_personalize ile doldur, kişileri jeeta_outreach_enroll ile ekle.",
                 "Sonuçları izle: jeeta_outreach_report ile izle; kampanyayı başlatmak kişinin onayıyladır.",
             ],
@@ -422,8 +422,8 @@ pub fn catalog() -> Vec<Blueprint> {
             "Kazanılan satıştan teslime: aşamalar, kapora, onay ve ödeme.",
             vec![],
             vec![
-                "Aşamaları bil: jeeta_sales_stages_get gelen kutusunun aşamalarını ve satıştan sonraki aşamaları verir; liste yoksa kişi jeeta_sales_stages_set ile hazır listelerden birini seçer.",
-                "Siparişi aç: müşteri satın alınca jeeta_sales_order_open ile görüşmenin yolculuğuna sipariş aç; yolculuk kazanıldı olur, fiyat bilgi bankasının aralığı dışındaysa reddedilir.",
+                "Aşamaları bil: jeeta_sales_stages_get satışa kadarki ve satıştan sonraki aşamaları verir; liste yoksa kişi jeeta_sales_stages_set ile hazır listelerden birini seçer.",
+                "Siparişi aç: müşteri satın alınca jeeta_sales_order_open ile sipariş aç: görüşmesi varsa yolculuğuna (yolculuk kazanıldı olur), yoksa adı ve telefonu ya da e-postasıyla; fiyat bilgi bankasının aralığı dışındaysa reddedilir.",
                 "Ödemeyi yaz: alınan her ödemeyi jeeta_sales_order_pay ile kaydet; tutardan fazlası reddedilir.",
                 "Onay iste: önizleme, sözleşme ya da dosya gösterince jeeta_approvals_ask ile kaydet; müşterinin cevabını jeeta_approvals_answer ile yaz.",
                 "İlerlet: jeeta_sales_order_move ile yalnızca bir sonraki aşamaya geçir; aşamanın kuralı (onay, kapora, tam ödeme) tutmuyorsa reddedilir, zorlama, nedeni söyle.",

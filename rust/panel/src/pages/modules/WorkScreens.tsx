@@ -14,7 +14,7 @@ import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
 import { Button, cn, Input, PageHeader, Skeleton, Textarea } from '@/components/ui';
 import { flowKey, useKindWords } from '@/lib/flow';
-import { moduleSettingsPath, useModules } from '@/lib/modules';
+import { moduleSettingsPath, useInstalled, useModules } from '@/lib/modules';
 import { SpecialDays } from '@/pages/posts/SpecialDays';
 import { usePosts } from '@/pages/posts/queries';
 import { placeSearch, usePostsPlace } from '@/pages/posts/location';
@@ -172,6 +172,7 @@ function TraceStrip({ idea }: { idea: Idea }) {
   const copy = useCopy();
   const { t } = useTranslation();
   const reached = STEPS.indexOf(idea.trace.stage);
+  const studio = useInstalled('content');
   const post = idea.trace.posts[0];
   const result = idea.trace.results[0];
   const firstMetric = result ? Object.entries(result.metrics).find(([, v]) => typeof v === 'number') : undefined;
@@ -196,7 +197,7 @@ function TraceStrip({ idea }: { idea: Idea }) {
           <li key={step} className="flex items-center gap-1">
             {i > 0 && <ArrowRight aria-hidden="true" className="h-3 w-3 text-muted-foreground" />}
             {step === 'posted' && on && post?.url ? <a href={post.url} target="_blank" rel="noreferrer">{body}</a>
-              : step === 'production' && on ? <Link to="/content">{body}</Link> : body}
+              : step === 'production' && on && studio ? <Link to="/content">{body}</Link> : body}
           </li>
         );
       })}

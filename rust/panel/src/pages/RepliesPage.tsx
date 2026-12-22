@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, MessageCircle, Settings } from 'lucide-react';
+import { ChevronLeft, MessageCircle, MessagesSquare, Settings } from 'lucide-react';
 import * as api from '@/api/inbox';
 import { useSession } from '@/auth/useSession';
 import { QueryState } from '@/components/QueryState';
@@ -15,12 +15,12 @@ const COPY = {
   tr: {
     title: 'Yorum yanıtlayıcı', subtitle: 'Paylaşımlarına gelen yorumlar ve yanıtları.',
     owed: '{{n}} yanıt bekliyor', held: '{{n}} yanıt onayını bekliyor', answered: 'Yanıtlandı', none: 'Henüz yorum yok.', pick: 'Soldan bir yoruma dokun.',
-    forbidden: 'Yorumları görme iznin yok.', back: 'Yorumlar', settings: 'Ayarlar', more: 'Daha fazla',
+    forbidden: 'Yorumları görme iznin yok.', back: 'Yorumlar', settings: 'Ayarlar', more: 'Daha fazla', messages: 'Mesajlar',
   },
   en: {
     title: 'Comment replies', subtitle: 'Comments on your posts and the replies.',
     owed: '{{n}} need a reply', held: '{{n}} replies wait for your approval', answered: 'Answered', none: 'No comments yet.', pick: 'Tap a comment on the left.',
-    forbidden: 'You may not see comments.', back: 'Comments', settings: 'Settings', more: 'More',
+    forbidden: 'You may not see comments.', back: 'Comments', settings: 'Settings', more: 'More', messages: 'Messages',
   },
 };
 
@@ -52,7 +52,11 @@ export function RepliesPage() {
     // A reply held for approval first, then the comments owing one (the inbox leaves both here).
     .sort((a, b) => (b.held_replies ?? 0) - (a.held_replies ?? 0) || (b.owed_items ?? 0) - (a.owed_items ?? 0));
   const actions = (
+    <div className="flex items-center gap-2">
+    {/* This module answers private messages too; they are read where every conversation is. */}
+    <Button variant="outline" asChild><Link to="/inbox"><MessagesSquare className="h-4 w-4" aria-hidden="true" /><span className="max-sm:sr-only">{copy.messages}</span></Link></Button>
     <Button variant="outline" asChild><Link to={moduleSettingsPath('replies')}><Settings className="h-4 w-4" aria-hidden="true" /><span className="max-sm:sr-only">{copy.settings}</span></Link></Button>
+    </div>
   );
   return (
     <>

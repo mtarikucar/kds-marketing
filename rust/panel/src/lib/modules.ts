@@ -8,6 +8,10 @@ export function useModules() {
   const workspaceId = useSession().data?.current_workspace;
   return useQuery({ queryKey: modulesKey(workspaceId), queryFn: getModules, enabled: !!workspaceId });
 }
+/** Whether `id` is installed here; undefined until the modules are read. */
+export function useInstalled(id: string): boolean | undefined {
+  return useModules().data?.modules.some((m) => m.installed && m.blueprint.id === id);
+}
 const BUILTIN_PATHS: Record<string, string> = {
   inbox: '/inbox', strategy: '/knowledge', content: '/content', social: '/social', ads: '/ads', materials: '/materials', people: '/inbox',
   replies: '/replies', ideas: '/ideas', results: '/results',

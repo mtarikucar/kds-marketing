@@ -534,7 +534,7 @@
     "budget": "Bütçe’de reklam bütçesi yok; kampanyalar bekler.",
     "budgetZero": "Bütçe’deki genel reklam bütçesi 0; kampanyalar harcama yapamaz. Kurallar'daki sınıra kadar açabilirsin.",
     "adScope": "Bağlı reklam hesabının reklam oluşturma izni yok (ads_management); kampanyalar kurulamaz. Hesabı yeniden bağlayın ve izin ekranında bu izni verin.",
-    "knowledge": "Bilgi bankası boş: ajanlar paylaşım hazırlayamaz."
+    "knowledge": "Bilgi bankası boş: ajanlar işini ve dilini bilmeden, genel yazar."
   },
   "modulePages": {
     "social": "Sosyal medya yönetimi",
@@ -3282,8 +3282,6 @@
       "waiting": "Bekleyenler",
       "workers": "Arayanlar",
       "addPeopleTo": "{{queue}} sırasına kişi ekle",
-      "searchPeople": "Kişi ara",
-      "people": "Kişiler",
       "dueAt": "Aranacağı zaman",
       "note": "Not",
       "addCount": "{{count}} kişi ekle",
@@ -3889,6 +3887,7 @@
     "outreach": {
       "title": "Kampanyalar",
       "description": "Kendi posta kutunuzdan giden düz metin e-posta kampanyaları ve adımları.",
+      "repliesLink": "Gelen yanıtlar",
       "templatesLink": "Şablonlar",
       "newCampaign": "Yeni kampanya",
       "statusFilter": "Durum",
@@ -4306,8 +4305,8 @@
       "removeStep": "Adımı kaldır",
       "addStep": "Adım ekle",
       "audience": "Kitle",
-      "fromPool": "Aday havuzundaki nitelikli adaylar (gönderimden önce gelen kutusuna aktarılır)",
-      "fromInbox": "Gelen kutusundaki kişiler",
+      "fromPool": "Aday havuzundaki nitelikli adaylar",
+      "fromInbox": "Görüştüğün kişiler",
       "segments": "Segmentler (virgülle)",
       "cities": "Şehirler (virgülle)",
       "sectors": "Sektörler (virgülle)",
@@ -5681,8 +5680,7 @@
       "back": "Vazgeç"
     },
     "empty": {
-      "knowledge": "Henüz paylaşım yok. Ajanların seni tanıması için önce Bilgi bankasını doldur.",
-      "plain": "Henüz paylaşım yok. Ne paylaşmak istediğini aşağıya yaz; gerisini ajan hazırlar.",
+      "plain": "Henüz paylaşım yok.",
       "you": "Seni bekleyen bir şey yok.",
       "showAll": "Tümünü göster",
       "stage": "Bu aşamada paylaşım yok."
@@ -5745,6 +5743,20 @@
       "cancelled": "Yükleme durduruldu.",
       "too_slow": "Bağlantı bu dosya için çok yavaş; daha hızlı bir bağlantıyla tekrar dene.",
       "busy": "Şu an çok yükleme var; birazdan tekrar dene."
+    },
+    "plan": {
+      "open": "Paylaşım planla",
+      "files": "Dosyalar",
+      "upload": "Yükle",
+      "format": "Biçim",
+      "text": "Paylaşım metni",
+      "now": "Şimdi",
+      "later": "Tarih seç",
+      "submitNow": "Paylaş",
+      "submitLater": "Planla",
+      "sentNow": "Birazdan yayında",
+      "sentLater": "Takvime eklendi",
+      "noAccount": "Paylaşım yapılacak hesap henüz bağlı değil."
     }
   },
   "postsStudio": {
@@ -6476,7 +6488,30 @@
       "overpaid": "Tutardan fazla ödenemez",
       "closed": "Sipariş kapandı",
       "stage_in_use": "Açık siparişler bu aşamalarda duruyor",
-      "already_answered": "Bu onay cevaplandı"
+      "already_answered": "Bu onay cevaplandı",
+      "out_of_range": "Tutar Bilgi bankasındaki fiyat aralığının dışında"
+    },
+    "new": {
+      "open": "Yeni sipariş",
+      "name": "Müşteri",
+      "phone": "Telefon",
+      "email": "E-posta",
+      "product": "Ürün",
+      "amount": "Tutar (₺)",
+      "paid": "Alınan kapora (₺)",
+      "save": "Siparişi aç"
+    }
+  },
+  "peoplePicker": {
+    "search": "Kişi ara",
+    "list": "Kişiler",
+    "new": {
+      "title": "Yeni kişi",
+      "name": "Ad",
+      "phone": "Telefon",
+      "email": "E-posta",
+      "consent": "Ticari ileti izni verdi",
+      "save": "Ekle"
     }
   }
 }

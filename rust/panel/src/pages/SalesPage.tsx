@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, BadgeCheck, CheckCircle2, ShieldCheck, Wallet, XCircle } from 'lucide-react';
+import { ArrowRight, BadgeCheck, CheckCircle2, Plus, ShieldCheck, Wallet, XCircle } from 'lucide-react';
 import {
-  answerApproval, cancelOrder, listOrders, moveOrder, payOrder, setStages,
+  answerApproval, cancelOrder, listOrders, moveOrder, openOrder, payOrder, setStages,
   type ApprovalAnswer, type Blocker, type ListedStage, type OrderOut, type StageRow, type StagesOut,
 } from '@/api/sales';
 import { isApiError } from '@/api/client';
@@ -23,7 +23,7 @@ const BLOCKER_ICON: Record<Blocker, typeof Wallet> = {
 };
 
 const REFUSALS = [
-  'skipped_stage', 'needs_approval', 'needs_payment', 'needs_full_payment', 'overpaid', 'closed', 'stage_in_use', 'already_answered',
+  'skipped_stage', 'needs_approval', 'needs_payment', 'needs_full_payment', 'overpaid', 'closed', 'stage_in_use', 'already_answered', 'out_of_range',
 ] as const;
 
 /** The rules a stage holds, as small marks. */
@@ -229,6 +229,71 @@ function OrderSheet({ item, stages, onClose }: { item: OrderOut | null; stages: 
   );
 }
 
+const NEW_ORDER = { name: '', phone: '', email: '', product: '', amount: '', paid: '' };
+/** The currency an order opened by hand is in: the server's own default (`OrderOpenInput::currency`). */
+const CURRENCY = 'TRY';
+
+/**
+ * An order by hand (owner 2026-12-22: every module works without another): the customer is written
+ * here, with no conversation behind the sale.
+ */
+function NewOrder({ onOpened }: { onOpened: (id: string) => void }) {
+  const { t, i18n } = useTranslation();
+  const client = useQueryClient();
+  const refused = useRefusal();
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState(NEW_ORDER);
+  // One key per form: a second press answers the same order.
+  const key = useRef(crypto.randomUUID());
+  const digits = minorDigits(CURRENCY);
+  const amount = parseMinor(form.amount, digits, i18n.language);
+  const paid = form.paid.trim() ? parseMinor(form.paid, digits, i18n.language) : 0;
+  const ready = !!form.name.trim() && !!form.product.trim() && !!amount && amount > 0 && paid !== null && paid <= amount;
+  const save = useMutation({
+    mutationFn: () => openOrder({
+      customer: { name: form.name.trim(), phone: form.phone.trim() || undefined, email: form.email.trim() || undefined },
+      product: form.product.trim(), amount_minor: amount!, currency: CURRENCY, paid_minor: paid || undefined, request_key: key.current,
+    }),
+    onSuccess: async (out) => {
+      key.current = crypto.randomUUID();
+      setForm(NEW_ORDER);
+      setOpen(false);
+      await client.invalidateQueries({ queryKey: ['sales-orders'] });
+      onOpened(out.order.id);
+    },
+    onError: refused,
+  });
+  const field = (name: keyof typeof NEW_ORDER, extra: React.ComponentProps<typeof Input> = {}) => (
+    <label className="block space-y-1 text-sm">
+      <span className="font-medium">{t(`sales.new.${name}`)}</span>
+      <Input value={form[name]} onChange={(e) => setForm({ ...form, [name]: e.target.value })} {...extra} />
+    </label>
+  );
+  return (
+    <>
+      <Button size="sm" onClick={() => setOpen(true)}><Plus aria-hidden="true" className="me-1 h-4 w-4" />{t('sales.new.open')}</Button>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
+          <SheetHeader><SheetTitle>{t('sales.new.open')}</SheetTitle></SheetHeader>
+          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (ready && !save.isPending) save.mutate(); }}>
+            {field('name', { required: true, maxLength: 200, autoComplete: 'off' })}
+            <div className="grid gap-4 sm:grid-cols-2">
+              {field('phone', { type: 'tel', autoComplete: 'off' })}
+              {field('email', { type: 'email', autoComplete: 'off' })}
+            </div>
+            {field('product', { required: true, maxLength: 200 })}
+            <div className="grid gap-4 sm:grid-cols-2">
+              {field('amount', { required: true, inputMode: 'decimal' })}
+              {field('paid', { inputMode: 'decimal' })}
+            </div>
+            <Button type="submit" className="w-full" loading={save.isPending} disabled={!ready}>{t('sales.new.save')}</Button>
+          </form>
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}
+
 export function SalesPage() {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
@@ -242,9 +307,12 @@ export function SalesPage() {
       <PageHeader
         title={t('sales.title')}
         actions={data?.stages.set && (
+          <div className="flex items-center gap-2">
           <div className="flex gap-1" role="group">
             <Button size="sm" variant={all ? 'ghost' : 'secondary'} aria-pressed={!all} onClick={() => setAll(false)}>{t('sales.open')}</Button>
             <Button size="sm" variant={all ? 'secondary' : 'ghost'} aria-pressed={all} onClick={() => setAll(true)}>{t('sales.closed')}</Button>
+          </div>
+          <NewOrder onOpened={setOpenId} />
           </div>
         )}
       />
