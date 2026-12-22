@@ -57,7 +57,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::capabilities::{append, version_in_force};
 use super::connector::{adapter_public, open_credential, pbx_policy_of};
-use super::failure::failure_reason;
+use super::failure::{failure_kind, failure_reason};
 use super::{Deps, invalid};
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
@@ -908,8 +908,8 @@ async fn facts(
             policy.speaks(language) && bridge_speaks(&capability, language)
         }
     };
-    // The calls already placed to the person inside the policy's window (a refused one was never
-    // placed, one waiting for approval not yet), newest first.
+    // The calls already placed to the person inside the policy's window (one that never left was
+    // never placed, one waiting for approval not yet), newest first.
     let window = now - Duration::days(i64::from(policy.attempt_days.max(1)));
     let earlier: Vec<CallSession> = r
         .calls()
@@ -924,7 +924,7 @@ async fn facts(
         .await?
         .into_iter()
         .filter(|s| Some(s.id) != own && s.state != CallState::Planned)
-        .filter(|s| !matches!(s.end_cause, Some(EndCause::Refused(_))))
+        .filter(|s| !never_left(s))
         .collect();
     let gap = Duration::minutes(i64::from(policy.attempt_gap_minutes));
     let gap_ok = earlier.iter().all(|s| s.started_at + gap <= now);
@@ -964,6 +964,26 @@ async fn facts(
         e164,
         verdict,
     }))
+}
+
+/// Whether `session` ended before anyone was dialled, so the person was not called: the fence
+/// refused it, a person declined it, or the PBX turned the rep's call down outright. A failure
+/// that leaves it open (no answer from the PBX, a broken connection) counts as a call: the phone
+/// may have rung. So does any failure of an agent's call, which can come mid-call.
+fn never_left(session: &CallSession) -> bool {
+    match &session.end_cause {
+        Some(EndCause::Refused(_)) => true,
+        Some(EndCause::Failed(line)) => {
+            line.starts_with("approval: ")
+                || (matches!(session.mode, CallMode::Human { .. })
+                    && session.crm_id.is_none()
+                    && matches!(
+                        failure_kind(line),
+                        "auth" | "permission" | "throttle" | "permanent"
+                    ))
+        }
+        _ => false,
+    }
 }
 
 /// Whether the voice bridge `bridge` speaks `language`: one that reported its languages

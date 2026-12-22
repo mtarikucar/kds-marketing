@@ -587,6 +587,28 @@ async fn a_person_is_called_no_sooner_and_no_more_often_than_the_policy_allows()
 }
 
 #[tokio::test]
+async fn a_call_the_pbx_turned_down_is_no_attempt_but_an_uncertain_one_is() {
+    let r = rig().await;
+    let t0 = r.w.owner_ctx.now;
+    let try_at = async |minutes: i64| {
+        let ctx = at(&r.w.owner_ctx, t0 + time::Duration::minutes(minutes));
+        calls::place(&r.w.deps, &ctx, commercial(&r)).await
+    };
+    // Turned down as often as the cap: nobody was called, so the next call may go at once.
+    for minute in 0..3 {
+        r.netgsm
+            .push_click_to_call(Err(ConnectorError::permanent("the PBX trunk is not set")));
+        let out = try_at(minute).await.unwrap();
+        assert_eq!(out.call["end_cause"]["cause"], "failed");
+    }
+    // No answer from the PBX: the phone may have rung, so the gap holds.
+    r.netgsm
+        .push_click_to_call(Err(ConnectorError::transient("HTTP 502")));
+    try_at(3).await.unwrap();
+    assert_eq!(reason(try_at(4).await), "attempt_gap");
+}
+
+#[tokio::test]
 async fn a_call_outside_the_hours_where_the_person_is_is_refused() {
     let r = rig().await;
     // 03:00 in Istanbul, where the number called (+90) is.
