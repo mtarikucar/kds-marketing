@@ -15,6 +15,7 @@ import { InboxCompliance } from './InboxCompliance';
 import { InboxErasure } from './InboxErasure';
 import { InboxJourneyPanel } from './InboxJourneyPanel';
 import { InboxPublic } from './InboxPublic';
+import { MailCopyFields, MailCopyLine, NO_COPIES, addressesIn, othersOn, type CopyText } from './inbox/MailCopies';
 import { MessageFiles, MessageText } from './inbox/MessageFiles';
 import { ReplyAttach, fileMime, type ReplyFile } from './inbox/ReplyAttach';
 import { channelFiles, takesCaption } from './inbox/sendFiles';
@@ -72,9 +73,10 @@ export function InboxConversation({ id }: { id: string }) {
     if (el.scrollHeight) el.style.height = `${el.scrollHeight + 2}px`;
   }, [text]);
   const [subject, setSubject] = useState('');
+  const [copies, setCopies] = useState(NO_COPIES);
   const [until, setUntil] = useState('');
   const [files, setFiles] = useState<ReplyFile[]>([]);
-  const request = useRef<{ text: string; subject?: string; files: ReplyFile[]; key: string }>();
+  const request = useRef<{ text: string; subject?: string; copies: CopyText; files: ReplyFile[]; key: string }>();
   // A file from the computer is stored once (`studio.file_upload`), then the reply names it.
   const uploaded = useRef(new Map<File, string>());
   const send = useInboxMutation(
@@ -85,9 +87,10 @@ export function InboxConversation({ id }: { id: string }) {
         !request.current ||
         request.current.text !== text.trim() ||
         request.current.subject !== emailSubject ||
+        request.current.copies !== copies ||
         request.current.files !== files
       )
-        request.current = { text: text.trim(), subject: emailSubject, files, key: crypto.randomUUID() };
+        request.current = { text: text.trim(), subject: emailSubject, copies, files, key: crypto.randomUUID() };
       const refs: api.ReplyFileRef[] = [];
       for (const [n, f] of files.entries()) {
         if (f.kind === 'material') {
@@ -101,11 +104,16 @@ export function InboxConversation({ id }: { id: string }) {
         }
         refs.push({ file_id: stored });
       }
-      return api.reply(id, request.current.text, request.current.key, request.current.subject, refs);
+      const mail = conversation.data?.kind_key === 'mailbox';
+      return api.reply(id, request.current.text, request.current.key, request.current.subject, refs, {
+        cc: mail ? addressesIn(copies.cc) : [],
+        bcc: mail ? addressesIn(copies.bcc) : [],
+      });
     },
     () => {
       setText('');
       setSubject('');
+      setCopies(NO_COPIES);
       setFiles([]);
       request.current = undefined;
       uploaded.current = new Map();
@@ -119,6 +127,7 @@ export function InboxConversation({ id }: { id: string }) {
     () => setUntil(''),
   );
   const row = conversation.data;
+  const everyone = othersOn(messages.data?.pages[0]?.items.find((m) => m.direction === 'inbound')?.mail);
   const ctx = context.data;
   // Context's human-held prohibition applies to agents only, never to this human composer.
   const reason =
@@ -250,7 +259,7 @@ export function InboxConversation({ id }: { id: string }) {
                           >
                             <div className="flex flex-wrap justify-between gap-2">
                               <span className="flex flex-wrap items-center gap-1.5">
-                                <InboxActorLabel actor={message.author} />
+                                <InboxActorLabel actor={message.author} channel={row.kind_key} />
                                 {message.automatic && (
                                   <span className="rounded bg-muted px-1.5 text-caption text-muted-foreground">
                                     {t('inbox.automatic')}
@@ -259,6 +268,7 @@ export function InboxConversation({ id }: { id: string }) {
                               </span>
                               <InboxTime at={message.at} />
                             </div>
+                            <MailCopyLine mail={message.mail} />
                             <MessageText message={message} />
                             <MessageFiles message={message} />
                             {message.held ? (
@@ -288,7 +298,12 @@ export function InboxConversation({ id }: { id: string }) {
                 >
                   <QueryState query={context} />
                   {reason && <Callout tone="warning">{t(`inbox.fence.${reason}`)}</Callout>}
-                  {row.kind_key === 'mailbox' && <Input aria-label={t('inbox.emailSubject')} placeholder={t('inbox.emailSubject')} value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={998} />}
+                  {row.kind_key === 'mailbox' && (
+                    <>
+                      <Input aria-label={t('inbox.emailSubject')} placeholder={t('inbox.emailSubject')} value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={998} />
+                      <MailCopyFields value={copies} onChange={setCopies} everyone={everyone} />
+                    </>
+                  )}
                   {textAfter && (
                     <p className="text-xs text-muted-foreground">
                       {t(

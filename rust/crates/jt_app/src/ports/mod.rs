@@ -1566,7 +1566,8 @@ pub trait InboundEventRepo: Send + Sync {
         message_id: &str,
     ) -> Result<Option<String>, AppError>;
 
-    /// The emails `capability` received that are filed as messages of the provider ids
+    /// The emails `capability` received, and the sent folder's copies of those the business sent
+    /// (`EventKind::Status`, `status: "sent"`), that are filed as messages of the provider ids
     /// `external_ids`: each by its Message-ID, or, for an email without one, by its event's own
     /// id. Of several with one Message-ID, all, newest first.
     async fn mail_events(

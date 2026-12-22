@@ -1,5 +1,5 @@
 use crate::search_read::SearchRead;
-use crate::{IO_TIMEOUT, MAX_MESSAGE_BYTES, MailConnector, MailCred, parse, socket};
+use crate::{IO_TIMEOUT, MAX_INBOUND_BYTES, MailConnector, MailCred, parse, socket};
 use async_imap::{Client, Session};
 use futures_util::TryStreamExt;
 use jt_app::ports::connectors::{MailOriginal, MailboxCursor, MailboxPosition, PolledMail};
@@ -10,7 +10,15 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio_rustls::client::TlsStream;
 
+/// What a poll reads at most, unless its first email alone is larger.
 const POLL_BYTES: usize = 20 * 1024 * 1024;
+/// What a session reads at most: one email of the largest size and what surrounds it.
+const SESSION_BYTES: usize = MAX_INBOUND_BYTES + POLL_BYTES + 1024 * 1024;
+/// An email is read in pieces of this many bytes, each an operation of its own ([`bounded`]), so
+/// a large one needs no more speed of its server than a small one.
+const PIECE_BYTES: usize = 1024 * 1024;
+/// How long one email may take to read in all; one that takes longer is filed by its start.
+const MAIL_TIME: std::time::Duration = std::time::Duration::from_secs(60);
 const UID_WINDOW: u32 = 5_000;
 const POLL_WINDOWS: usize = 20;
 type MailSession = Session<socket::LimitedRead<SearchRead<TlsStream<TcpStream>>>>;
@@ -33,8 +41,8 @@ pub(crate) async fn login(
         MailTls::Implicit => {
             let stream = socket::encrypt(connector, cred.imap_host, socket).await?;
             let mut client = Client::new(socket::LimitedRead::new(
-                SearchRead::new(stream, POLL_BYTES + 1024 * 1024),
-                POLL_BYTES + 1024 * 1024,
+                SearchRead::new(stream, SESSION_BYTES),
+                SESSION_BYTES,
             ));
             client
                 .read_response()
@@ -58,8 +66,8 @@ pub(crate) async fn login(
                 socket::encrypt(connector, cred.imap_host, client.into_inner().into_inner())
                     .await?;
             Client::new(socket::LimitedRead::new(
-                SearchRead::new(stream, POLL_BYTES + 1024 * 1024),
-                POLL_BYTES + 1024 * 1024,
+                SearchRead::new(stream, SESSION_BYTES),
+                SESSION_BYTES,
             ))
         }
     };
@@ -114,7 +122,7 @@ fn place<'a>(external_id: &'a str, account: &str, binding: &str) -> Option<(&'a 
 
 /// The email a poll filed as `external_id`, read again (`BODY.PEEK` on a mailbox opened read-only:
 /// nothing of it changes); its first [`parse::TOO_LARGE_PREFIX`] bytes when it is over
-/// [`POLL_BYTES`]. `None` when it is no longer there.
+/// [`MAX_INBOUND_BYTES`]. `None` when it is no longer there.
 pub(crate) async fn original(
     connector: &MailConnector,
     ws: WorkspaceId,
@@ -174,27 +182,82 @@ async fn read_original(
     let Some(size) = size.map(|s| s as usize) else {
         return Ok(None);
     };
-    let truncated = size > POLL_BYTES;
-    let take = if truncated {
-        parse::TOO_LARGE_PREFIX
-    } else {
-        size.saturating_add(1)
+    let raw = match read_whole(session, uid, size).await? {
+        Whole::Read(raw) => (raw, false),
+        Whole::Start(raw) => (raw, true),
+        Whole::Gone => return Ok(None),
     };
-    let raw = bounded(async {
+    Ok(Some(parse::original(raw.0, size as u64, raw.1)))
+}
+
+/// An email's bytes as [`read_whole`] found them.
+enum Whole {
+    /// All of them.
+    Read(Vec<u8>),
+    /// Its first [`parse::TOO_LARGE_PREFIX`] at most: it is over [`MAX_INBOUND_BYTES`], or took
+    /// longer than [`MAIL_TIME`].
+    Start(Vec<u8>),
+    /// It is no longer there.
+    Gone,
+}
+
+/// Bytes `from..from + take` of email `uid` of the opened mailbox (fewer at its end), without
+/// marking it read; `None` when it is not there.
+async fn piece(
+    session: &mut MailSession,
+    uid: u32,
+    from: usize,
+    take: usize,
+) -> Result<Option<Vec<u8>>, ConnectorError> {
+    bounded(async {
         let mut stream = session
-            .uid_fetch(uid.to_string(), format!("(UID BODY.PEEK[]<0.{take}>)"))
+            .uid_fetch(uid.to_string(), format!("(UID BODY.PEEK[]<{from}.{take}>)"))
             .await
             .map_err(error)?;
         let mut raw = None;
         while let Some(fetch) = stream.try_next().await.map_err(error)? {
             if fetch.uid == Some(uid) && raw.is_none() {
-                raw = fetch.body().map(<[u8]>::to_vec);
+                raw = Some(fetch.body().unwrap_or_default().to_vec());
             }
         }
         Ok(raw)
     })
-    .await?;
-    Ok(raw.map(|raw| parse::original(raw, size as u64, truncated)))
+    .await
+}
+
+/// Email `uid` of the opened mailbox, about `size` bytes as its server says (Exchange answers an
+/// estimate): read piece by piece to where it ends.
+async fn read_whole(
+    session: &mut MailSession,
+    uid: u32,
+    size: usize,
+) -> Result<Whole, ConnectorError> {
+    if size > MAX_INBOUND_BYTES {
+        return Ok(
+            match piece(session, uid, 0, parse::TOO_LARGE_PREFIX).await? {
+                Some(raw) => Whole::Start(raw),
+                None => Whole::Gone,
+            },
+        );
+    }
+    let started = tokio::time::Instant::now();
+    let mut raw: Vec<u8> = Vec::with_capacity(size);
+    loop {
+        if raw.len() > MAX_INBOUND_BYTES || started.elapsed() > MAIL_TIME {
+            raw.truncate(parse::TOO_LARGE_PREFIX);
+            return Ok(Whole::Start(raw));
+        }
+        // One byte past the size its server said, to see that it ends there.
+        let take = PIECE_BYTES.min(size.saturating_sub(raw.len()).saturating_add(1));
+        let take = if raw.len() > size { PIECE_BYTES } else { take };
+        let Some(read) = piece(session, uid, raw.len(), take).await? else {
+            return Ok(Whole::Gone);
+        };
+        raw.extend_from_slice(&read);
+        if read.is_empty() || (read.len() < take && raw.len() >= size) {
+            return Ok(Whole::Read(raw));
+        }
+    }
 }
 
 pub(crate) async fn poll(
@@ -414,70 +477,35 @@ pub(crate) async fn poll(
                     break;
                 }
                 processed = true;
-                if size > MAX_MESSAGE_BYTES {
-                    // Never downloaded whole: its first bytes only, filed with its headers and
-                    // what of its text they hold, marked too large, with no file
-                    // (`parse::too_large`); when they name no sender, its rejection as before.
-                    let take = parse::TOO_LARGE_PREFIX;
-                    if take > budget {
-                        break;
-                    }
-                    budget = budget.saturating_sub(take);
-                    let query = format!("(UID BODY.PEEK[]<0.{take}>)");
-                    let draft =
-                        bounded(async {
-                            let mut stream = session
-                                .uid_fetch(uid.to_string(), query)
-                                .await
-                                .map_err(error)?;
-                            let mut draft = None;
-                            while let Some(fetch) = stream.try_next().await.map_err(error)? {
-                                if fetch.uid != Some(uid) || draft.is_some() {
-                                    continue;
-                                }
-                                draft = fetch.body().filter(|body| body.len() <= take).and_then(
-                                    |body| {
-                                        parse::too_large(
-                                            account, mailbox, validity, uid, body, is_sent,
-                                        )
-                                    },
-                                );
-                            }
-                            Ok(draft)
-                        })
-                        .await?;
-                    let draft = draft.unwrap_or_else(|| rejected(uid, "message_too_large"));
-                    events.push(bind(draft, uid));
-                    remaining -= 1;
-                    position.last_uid = uid;
-                    continue;
-                }
-                if size > budget {
+                // Over the bound, only its first bytes are read. Within it, an email larger than
+                // what is left waits for the next poll, which it starts: the first one is read
+                // whatever its size.
+                let cost = if size > MAX_INBOUND_BYTES {
+                    parse::TOO_LARGE_PREFIX
+                } else {
+                    size
+                };
+                if cost > budget && !events.is_empty() {
                     break;
                 }
-                budget = budget.saturating_sub(size);
-                let query = format!("(UID BODY.PEEK[]<0.{}>)", size.saturating_add(1));
-                let draft = bounded(async {
-                    let mut stream = session
-                        .uid_fetch(uid.to_string(), query)
-                        .await
-                        .map_err(error)?;
-                    let mut draft = None;
-                    while let Some(fetch) = stream.try_next().await.map_err(error)? {
-                        if fetch.uid != Some(uid) || draft.is_some() {
-                            continue;
-                        }
-                        draft = Some(match fetch.body() {
-                            Some(body) if body.len() == size => {
-                                parse::polled(account, mailbox, validity, uid, body, is_sent)
-                                    .unwrap_or_else(|_| rejected(uid, "invalid_mime"))
-                            }
-                            _ => rejected(uid, "invalid_body_size"),
-                        });
+                budget = budget.saturating_sub(cost);
+                let draft = match read_whole(&mut session, uid, size).await? {
+                    Whole::Gone => None,
+                    Whole::Read(body) if body.is_empty() => {
+                        Some(rejected(uid, "invalid_body_size"))
                     }
-                    Ok(draft)
-                })
-                .await?;
+                    Whole::Read(body) => Some(
+                        parse::polled(account, mailbox, validity, uid, &body, is_sent)
+                            .unwrap_or_else(|_| rejected(uid, "invalid_mime")),
+                    ),
+                    // Filed with its headers and what of its text its start holds, marked too
+                    // large, with no file (`parse::too_large`); when they name no sender, its
+                    // rejection.
+                    Whole::Start(body) => Some(
+                        parse::too_large(account, mailbox, validity, uid, &body, is_sent)
+                            .unwrap_or_else(|| rejected(uid, "message_too_large")),
+                    ),
+                };
                 if let Some(draft) = draft {
                     events.push(bind(draft, uid));
                 }

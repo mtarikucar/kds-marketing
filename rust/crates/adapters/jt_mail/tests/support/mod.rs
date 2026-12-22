@@ -47,6 +47,10 @@ async fn reply(stream: &mut Stream, text: &str) {
 }
 #[derive(Clone, Copy, Default)]
 pub struct SmtpMode {
+    /// The recipients after the first, in order.
+    pub copies: &'static [&'static str],
+    /// The last of `copies` is refused.
+    pub refuse_last_copy: bool,
     pub starttls: bool,
     pub no_tls: bool,
     pub lost: bool,
@@ -164,6 +168,14 @@ pub async fn smtp(mode: SmtpMode) -> (u16, tokio::task::JoinHandle<Vec<u8>>) {
         };
         assert_eq!(next, format!("RCPT TO:<{to}>\r\n"));
         reply(&mut stream, "250 recipient accepted\r\n").await;
+        for (n, copy) in mode.copies.iter().enumerate() {
+            assert_eq!(line(&mut stream).await, format!("RCPT TO:<{copy}>\r\n"));
+            if mode.refuse_last_copy && n + 1 == mode.copies.len() {
+                reply(&mut stream, "550 no such person\r\n").await;
+                return vec![];
+            }
+            reply(&mut stream, "250 recipient accepted\r\n").await;
+        }
         assert_eq!(line(&mut stream).await, "DATA\r\n");
         reply(&mut stream, "354 send message\r\n").await;
         let mut message = Vec::new();
@@ -414,26 +426,25 @@ pub async fn imap_with_mode(
                         let (size, body) = &messages[&uid];
                         if is_body {
                             tokio::time::sleep(mode.body_delay).await;
-                            assert!(
-                                command.contains("BODY.PEEK[]<0."),
-                                "body retrieval must be bounded"
-                            );
-                            // The partial fetch's length: `<0.N>`.
-                            let asked: usize = command
-                                .split("<0.")
+                            // The partial fetch, always bounded: `<from.length>`.
+                            let (from, asked): (usize, usize) = command
+                                .split("BODY.PEEK[]<")
                                 .nth(1)
                                 .and_then(|rest| rest.split('>').next())
-                                .and_then(|n| n.parse().ok())
-                                .unwrap();
+                                .and_then(|part| part.split_once('.'))
+                                .map(|(from, n)| (from.parse().unwrap(), n.parse().unwrap()))
+                                .expect("body retrieval must be bounded");
+                            assert!(asked <= 1024 * 1024, "a piece is at most 1 MiB");
                             assert!(
-                                *size <= 10 * 1024 * 1024 || asked <= 256 * 1024,
+                                *size <= 50 * 1024 * 1024 || (from == 0 && asked <= 256 * 1024),
                                 "oversized body must not be downloaded"
                             );
-                            let body = &body[..body.len().min(asked)];
+                            let from = from.min(body.len());
+                            let body = &body[from..body.len().min(from + asked)];
                             reply(
                                 &mut stream,
                                 &format!(
-                                    "* 1 FETCH (UID {uid} RFC822.SIZE {size} BODY[]<0> {{{}}}\r\n",
+                                    "* 1 FETCH (UID {uid} RFC822.SIZE {size} BODY[]<{from}> {{{}}}\r\n",
                                     body.len()
                                 ),
                             )
@@ -481,6 +492,8 @@ pub fn credential(smtp_port: u16, imap_port: u16, tls: MailTls) -> Credential {
 pub fn message() -> MailMessage {
     MailMessage {
         to: "person@example.com".into(),
+        cc: vec![],
+        bcc: vec![],
         subject: "Meeting".into(),
         text: "See you".into(),
         message_id: "<stable@example.com>".into(),

@@ -1948,6 +1948,11 @@
       "phrase": "ERASE"
     },
     "emailSubject": "Email subject",
+    "copies": {
+      "cc": "CC",
+      "bcc": "BCC",
+      "everyone": "Reply to all"
+    },
     "title": "Inbox",
     "description": "Reply to conversations and manage journeys and follow-ups",
     "platforms": "Platforms",
@@ -2163,7 +2168,8 @@
       "agent": "Agent",
       "system": "System",
       "customer": "Customer",
-      "business_app": "Business · WhatsApp Business app"
+      "business_app": "Business · WhatsApp Business app",
+      "mail_program": "Business · Email program"
     },
     "delivery": {
       "received": "Received",

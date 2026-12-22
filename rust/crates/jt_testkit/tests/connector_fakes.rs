@@ -1560,6 +1560,8 @@ fn mail_message() -> jt_app::ports::connectors::MailMessage {
     use jt_app::ports::connectors::{Attachment, MailMessage};
     MailMessage {
         to: "guest@example.com".into(),
+        cc: Vec::new(),
+        bcc: Vec::new(),
         subject: "Appointment".into(),
         text: "See you soon".into(),
         message_id: "<stable@example.com>".into(),

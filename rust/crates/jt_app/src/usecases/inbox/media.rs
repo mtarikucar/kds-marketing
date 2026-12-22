@@ -110,7 +110,7 @@ pub const MAX_AUDIO_BYTES: u64 = 16 * 1024 * 1024;
 /// (`usecases::files::CHAT_LIMIT`).
 pub const MAX_VIDEO_BYTES: u64 = crate::usecases::files::CHAT_LIMIT;
 /// The most bytes a chat document may hold here: an email attachment's limit.
-pub const MAX_DOCUMENT_BYTES: u64 = super::attachments::MAX_INBOUND_FILE_BYTES;
+pub const MAX_DOCUMENT_BYTES: u64 = 10 * 1024 * 1024;
 /// The longest side an image may have, in pixels.
 pub const MAX_SIDE: u32 = 12_000;
 /// The most pixels an image may have in all (width times height).

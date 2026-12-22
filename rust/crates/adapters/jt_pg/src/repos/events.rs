@@ -100,7 +100,8 @@ impl InboundEventRepo for PgTenantRepos {
         }
         let records: Vec<EventRecord> = sqlx::query_as(&format!(
             "select {COLUMNS} from inbound_events where workspace_id=$1 and capability_id=$2 \
-             and provider='mail' and kind='message' \
+             and provider='mail' \
+             and (kind='message' or (kind='status' and payload->>'status'='sent')) \
              and (payload->>'message_id' = any($3) or external_id = any($3)) \
              order by received_at desc, id desc"
         ))

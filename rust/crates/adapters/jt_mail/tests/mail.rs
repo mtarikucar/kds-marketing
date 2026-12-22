@@ -98,7 +98,7 @@ use serde_json::json;
 use support::*;
 
 /// A poll's drafts alone: what most of these tests read (the attachments' bytes are
-/// `poll_returns_attachment_bytes_for_inbox_mail_only`'s).
+/// `poll_returns_attachment_bytes_for_received_and_sent_mail`'s).
 trait PollDrafts {
     async fn poll_drafts(
         &self,
@@ -193,6 +193,40 @@ async fn mail_sender_preserves_thread_headers_and_ics_attachment() {
         "meeting.ics"
     );
     assert_eq!(parsed.subparts[1].ctype.mimetype, "text/calendar");
+}
+
+/// Everyone copied is given to the server; the email names those on its `Cc` and nobody on `Bcc`.
+/// One the server refuses ends the send before its content goes.
+#[tokio::test]
+async fn copies_go_to_everyone_and_blind_ones_are_never_named() {
+    for refused in [false, true] {
+        let (port, task) = smtp(SmtpMode {
+            copies: &["ada@example.com", "can@example.com", "gizli@example.com"],
+            refuse_last_copy: refused,
+            ..Default::default()
+        })
+        .await;
+        let mut msg = message();
+        msg.cc = vec!["ada@example.com".into(), "can@example.com".into()];
+        msg.bcc = vec!["gizli@example.com".into()];
+        let sent = connector()
+            .send(workspace(), &credential(port, 993, MailTls::Implicit), msg)
+            .await;
+        let wire = task.await.unwrap();
+        if refused {
+            assert!(matches!(sent, Err(ConnectorError::Permanent { .. })));
+            assert!(wire.is_empty());
+            continue;
+        }
+        sent.unwrap();
+        use mailparse::MailHeaderMap;
+        let parsed = mailparse::parse_mail(&wire).unwrap();
+        assert_eq!(
+            parsed.headers.get_first_value("Cc").unwrap(),
+            "ada@example.com, can@example.com"
+        );
+        assert!(!String::from_utf8_lossy(&wire).contains("gizli"));
+    }
 }
 
 #[tokio::test]
@@ -557,7 +591,7 @@ async fn poison_mail_is_rejected_without_blocking_the_next_uid() {
     }
     let messages = vec![
         (1, BODY.len() as u32, BODY.to_vec()),
-        (2, 11 * 1024 * 1024, vec![]),
+        (2, 51 * 1024 * 1024, vec![]),
         (3, nested.len() as u32, nested.into_bytes()),
         (4, BODY.len() as u32, BODY.to_vec()),
     ];
@@ -603,7 +637,7 @@ async fn a_too_large_email_is_filed_with_its_text_and_no_file() {
     let mut big = b"From: Ada <ada@example.com>\r\nTo: support@example.com\r\nSubject: Photos\r\nMessage-ID: <big@example.com>\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHere are the photos of the order.\r\n--b\r\nContent-Type: image/jpeg; name=a.jpg\r\nContent-Transfer-Encoding: base64\r\n\r\n".to_vec();
     big.extend(std::iter::repeat_n(b'Q', 400 * 1024));
     let messages = vec![
-        (1, 11 * 1024 * 1024, big),
+        (1, 51 * 1024 * 1024, big),
         (2, BODY.len() as u32, BODY.to_vec()),
     ];
     let (port, task) = imap_messages(false, 77, messages, 1).await;
@@ -633,6 +667,66 @@ async fn a_too_large_email_is_filed_with_its_text_and_no_file() {
     task.await.unwrap();
 }
 
+/// An email larger than what a poll reads together is read whole, piece by piece, with its file:
+/// by the poll it starts, when emails before it already used the poll's share.
+#[tokio::test]
+async fn a_large_email_arrives_whole_with_its_file() {
+    let mut big = b"From: Ada <ada@example.com>\r\nTo: support@example.com\r\nSubject: Contract\r\nMessage-ID: <big@example.com>\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThe contract.\r\n--b\r\nContent-Type: application/pdf; name=contract.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\n".to_vec();
+    let line = [&[b'Q'; 76][..], b"\r\n"].concat();
+    let lines = 22 * 1024 * 1024 / line.len();
+    big.extend(line.repeat(lines));
+    big.extend_from_slice(b"--b--\r\n");
+    let messages = vec![
+        (1, BODY.len() as u32, BODY.to_vec()),
+        (2, big.len() as u32, big),
+    ];
+    let (port, task) = imap_messages(false, 77, messages, 2).await;
+    let cred = credential(465, port, MailTls::Implicit);
+    let public = json!({"external_id":"account"});
+    let (first, cursor) = MailboxPoller::poll(
+        &connector(),
+        workspace(),
+        &cred,
+        &public,
+        &MailboxCursor::reading_history(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(cursor.mailboxes["INBOX"].last_uid, 1);
+    assert!(first.iter().all(|m| m.draft.external_id.ends_with(":1")));
+    let (next, cursor) = MailboxPoller::poll(&connector(), workspace(), &cred, &public, &cursor)
+        .await
+        .unwrap();
+    assert_eq!(cursor.mailboxes["INBOX"].last_uid, 2);
+    let large = &next[0];
+    assert!(large.draft.payload.get("too_large").is_none());
+    assert_eq!(large.draft.payload["text"], "The contract.");
+    assert_eq!(large.attachments[0].filename, "contract.pdf");
+    assert_eq!(large.attachments[0].bytes.len(), lines * 57);
+    task.await.unwrap();
+}
+
+/// A server that answers an estimate of an email's size (Exchange) loses no email.
+#[tokio::test]
+async fn an_email_whose_size_was_estimated_is_read_to_its_end() {
+    for size in [BODY.len() - 40, BODY.len() + 40] {
+        let messages = vec![(1, size as u32, BODY.to_vec())];
+        let (port, task) = imap_messages(false, 77, messages, 1).await;
+        let (events, _) = MailboxPoller::poll(
+            &connector(),
+            workspace(),
+            &credential(465, port, MailTls::Implicit),
+            &json!({"external_id":"account"}),
+            &MailboxCursor::reading_history(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(events[0].draft.kind, EventKind::Message);
+        assert_eq!(events[0].draft.payload["text"], "hello\r\n");
+        task.await.unwrap();
+    }
+}
+
 /// An email over the size limit whose first bytes do not fit what is left of the poll's budget
 /// is not lost: the poll stops before it, the cursor stays before it, and the next poll files it.
 #[tokio::test]
@@ -641,7 +735,7 @@ async fn a_too_large_email_past_the_polls_budget_is_filed_on_the_next_poll() {
     let messages = vec![
         (1, 10 * 1024 * 1024, BODY.to_vec()),
         (2, 10 * 1024 * 1024 - 100 * 1024, BODY.to_vec()),
-        (3, 11 * 1024 * 1024, big),
+        (3, 51 * 1024 * 1024, big),
     ];
     let (port, task) = imap_messages(false, 77, messages, 2).await;
     let cred = credential(465, port, MailTls::Implicit);
@@ -1247,7 +1341,7 @@ async fn smtp_starttls_setup_preserves_transient_failures() {
 async fn imap_server_change_does_not_collide_with_stored_events() {
     let messages = vec![
         (1, BODY.len() as u32, BODY.to_vec()),
-        (2, 11 * 1024 * 1024, vec![]),
+        (2, 51 * 1024 * 1024, vec![]),
     ];
     let (port_a, task_a) = imap_messages(false, 42, messages.clone(), 1).await;
     let (port_b, task_b) = imap_messages(false, 42, messages, 1).await;
@@ -2104,10 +2198,10 @@ async fn old_intents_without_new_fields_still_send() {
 }
 
 /// An inbox email with a PDF and a CSV attached: each listed in the draft's payload (name,
-/// declared type, size) and given beside it with its bytes, in that order. The same email in the
-/// sent folder gives no bytes, nor does a bounce; the payload never holds them.
+/// declared type, size) and given beside it with its bytes, in that order, and so is the same
+/// email in the sent folder. A bounce gives no bytes; the payload never holds them.
 #[tokio::test]
-async fn poll_returns_attachment_bytes_for_inbox_mail_only() {
+async fn poll_returns_attachment_bytes_for_received_and_sent_mail() {
     let body = b"From: Person <person@example.com>\r\nTo: sender@example.com\r\nSubject: Teklif\r\nMessage-ID: <files@example.com>\r\nDate: Fri, 23 Oct 2026 12:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nEkte teklif var\r\n--b\r\nContent-Type: application/pdf; name=\"teklif.pdf\"\r\nContent-Disposition: attachment; filename=\"teklif.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjcgUFJJVkFURS1CWVRFUw==\r\n--b\r\nContent-Type: text/csv\r\nContent-Disposition: attachment; filename=\"liste.csv\"\r\nContent-Transfer-Encoding: base64\r\n\r\nYSxiCg==\r\n--b--\r\n";
     let (port, task) = imap(false, 42, body.to_vec(), 1).await;
     let (polled, _) = MailboxPoller::poll(
@@ -2154,16 +2248,16 @@ async fn poll_returns_attachment_bytes_for_inbox_mail_only() {
     );
     assert!(!inbox.draft.payload.to_string().contains("PRIVATE-BYTES"));
     assert!(!format!("{inbox:?}").contains("PRIVATE-BYTES"));
-    // The sent folder's copy is our own mail: its files are not kept again.
+    // The sent folder's copy: whether its files are kept is the inbox's to say.
     assert_eq!(sent.draft.kind, EventKind::Status);
-    assert!(sent.attachments.is_empty());
+    assert_eq!(sent.attachments, inbox.attachments);
     assert_eq!(
         sent.draft.payload["attachments"].as_array().map(Vec::len),
         Some(2)
     );
     task.await.unwrap();
 
-    // A bounce carries the original's parts: no bytes.
+    // A bounce received carries the original's parts: no bytes.
     let bounce = include_bytes!("fixtures/bounce.eml");
     let (port, task) = imap(false, 42, bounce.to_vec(), 1).await;
     let (polled, _) = MailboxPoller::poll(
@@ -2175,7 +2269,8 @@ async fn poll_returns_attachment_bytes_for_inbox_mail_only() {
     )
     .await
     .unwrap();
-    assert!(polled.iter().all(|m| m.attachments.is_empty()));
+    assert_eq!(polled[0].draft.payload["status"], "failed");
+    assert!(polled[0].attachments.is_empty());
     task.await.unwrap();
 }
 

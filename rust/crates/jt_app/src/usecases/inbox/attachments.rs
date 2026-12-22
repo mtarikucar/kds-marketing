@@ -27,8 +27,8 @@ use crate::usecases::Deps;
 use crate::usecases::files::OCTET_STREAM;
 use crate::usecases::webhook::Delivery;
 
-/// The most bytes one inbound file may hold: the mail adapter's bound on a whole message.
-pub const MAX_INBOUND_FILE_BYTES: u64 = 10 * 1024 * 1024;
+/// The most bytes one inbound file may hold: the mail adapter's bound on a whole email it reads.
+pub const MAX_INBOUND_FILE_BYTES: u64 = 50 * 1024 * 1024;
 /// The most files one inbound email keeps; the rest are recorded `skipped`.
 pub const MAX_INBOUND_FILES: usize = 20;
 /// The most bytes of inbound files a workspace keeps in a day ([`INBOUND_DAY`]).
@@ -211,8 +211,15 @@ pub(crate) struct PolledFiles {
     commit_started: bool,
 }
 
+/// Whether polled `mail` carries files to keep: an inbox email, or one in the sent folder.
+fn has_files(mail: &PolledMail) -> bool {
+    matches!(mail.draft.kind, EventKind::Message | EventKind::Status)
+        && !mail.attachments.is_empty()
+}
+
 impl PolledFiles {
-    /// Stores, within the caps, the files of the inbox emails among `polled` (polled on
+    /// Stores, within the caps, the files of the emails among `polled`, the inbox's and those the
+    /// business sent from another mail program (polled on
     /// `capability` of workspace `ws` at `now`), and answers the drafts, their payloads'
     /// `attachments` entries naming each file's id (`file_id`) or why it was not kept
     /// (`skipped`). An email's files past the [`MAX_INBOUND_FILES`] first, a file over
@@ -227,24 +234,34 @@ impl PolledFiles {
         polled: Vec<PolledMail>,
         now: OffsetDateTime,
     ) -> Result<Vec<InboundEventDraft>, AppError> {
-        let with_files = polled
-            .iter()
-            .any(|m| m.draft.kind == EventKind::Message && !m.attachments.is_empty());
-        let mut used = if with_files {
+        let mut used = 0;
+        // The copies of Jeeta's own emails in the sent folder, whose files are already kept with
+        // the message that carried them.
+        let mut own = BTreeSet::new();
+        if polled.iter().any(has_files) {
             let mut r = deps.uow.tenant(ws).await?;
-            r.mail_files()
+            used = r
+                .mail_files()
                 .inbound_bytes_since(now - INBOUND_DAY)
-                .await?
-        } else {
-            0
-        };
+                .await?;
+            for (index, mail) in polled.iter().enumerate() {
+                if mail.draft.kind == EventKind::Status
+                    && has_files(mail)
+                    && super::consumer::own_send(r.as_mut(), &mail.draft.payload)
+                        .await?
+                        .is_some()
+                {
+                    own.insert(index);
+                }
+            }
+        }
         let mut drafts = Vec::with_capacity(polled.len());
         for (index, mail) in polled.into_iter().enumerate() {
             let PolledMail {
                 mut draft,
                 attachments,
             } = mail;
-            if draft.kind != EventKind::Message || attachments.is_empty() {
+            if attachments.is_empty() || own.contains(&index) {
                 drafts.push(draft);
                 continue;
             }

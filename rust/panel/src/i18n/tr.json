@@ -1948,6 +1948,11 @@
       "phrase": "SİL"
     },
     "emailSubject": "E-posta konusu",
+    "copies": {
+      "cc": "CC",
+      "bcc": "BCC",
+      "everyone": "Herkesi yanıtla"
+    },
     "title": "Gelen kutusu",
     "description": "Konuşmaları yanıtlayın, yolculukları ve takip işlerini yönetin",
     "platforms": "Platformlar",
@@ -2163,7 +2168,8 @@
       "agent": "Ajan",
       "system": "Sistem",
       "customer": "Müşteri",
-      "business_app": "İşletme · WhatsApp Business uygulaması"
+      "business_app": "İşletme · WhatsApp Business uygulaması",
+      "mail_program": "İşletme · E-posta programı"
     },
     "delivery": {
       "received": "Alındı",

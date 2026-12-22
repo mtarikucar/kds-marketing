@@ -188,6 +188,8 @@ async fn enqueue_mail(
             request_key: None,
             subject: Some("Appointment confirmation".into()),
             in_reply_to: None,
+            cc: Vec::new(),
+            bcc: Vec::new(),
             references: vec![],
             item_id: None,
             visibility: None,

@@ -253,6 +253,8 @@ pub async fn test_send(
             request_key: None,
             subject: Some(rendered.subject),
             in_reply_to: None,
+            cc: Vec::new(),
+            bcc: Vec::new(),
             references: Vec::new(),
             item_id: None,
             visibility: None,

@@ -108,6 +108,8 @@ pub async fn enqueue(
             request_key: None,
             subject: None,
             in_reply_to: None,
+            cc: Vec::new(),
+            bcc: Vec::new(),
             references: vec![],
             item_id: None,
             visibility: None,
