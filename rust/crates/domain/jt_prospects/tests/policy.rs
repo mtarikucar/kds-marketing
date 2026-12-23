@@ -235,13 +235,14 @@ fn task_kind_is_tagged_by_type() {
 
 #[test]
 fn the_playbook_is_versioned_english_text() {
-    assert_eq!(playbook::PLAYBOOK_VERSION, 6);
-    assert!(playbook::TEXT.starts_with("JEETA PROSPECTING PLAYBOOK v6\n"));
+    assert_eq!(playbook::PLAYBOOK_VERSION, 7);
+    assert!(playbook::TEXT.starts_with("JEETA PROSPECTING PLAYBOOK v7\n"));
     assert!(playbook::TEXT.contains("jeeta_prospects_check"));
     // The purpose a prospect is recorded for: its task's ICP entry, else the agent's icp_key.
     assert!(playbook::TEXT.contains("icp_key"));
     // A run covers every task with room, and a weak search is tried again.
     assert!(playbook::TEXT.contains("Work every open task"));
     assert!(playbook::TEXT.contains("A weak search does not end a task"));
+    assert!(playbook::TEXT.contains("call jeeta_research_tasks_list again"));
     assert!(!playbook::TEXT.ends_with('\n'));
 }

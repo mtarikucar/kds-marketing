@@ -471,6 +471,24 @@ async fn request_key_replays() {
     assert_eq!(replayed.notes, "updated");
 }
 
+/// A key reused for another business never answers with the first one: the caller would go on to
+/// score the wrong prospect.
+#[tokio::test]
+async fn a_request_key_is_refused_for_another_business() {
+    let w = world().await;
+    let mut i = input("Örnek Kafe", PHONE);
+    i.request_key = Some("k-1".into());
+    create(&w, &w.owner_ctx, i).await.unwrap();
+    let mut other = input("Başka Kafe", "0500 999 99 99");
+    other.request_key = Some("k-1".into());
+    let e = err(create(&w, &w.owner_ctx, other.clone()).await);
+    assert_eq!(e.code, ErrorCode::Conflict, "{e:?}");
+    assert_eq!(w.entries("prospects.created").len(), 1);
+    other.request_key = Some("k-2".into());
+    create(&w, &w.owner_ctx, other).await.unwrap();
+    assert_eq!(w.entries("prospects.created").len(), 2);
+}
+
 #[tokio::test]
 async fn check_writes_nothing() {
     let w = world().await;
