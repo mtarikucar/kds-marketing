@@ -1430,7 +1430,7 @@ Not legal advice; each item blocks what is named until answered.
 ## Appendix A. Agent playbook (served by `jeeta_prospects_playbook`, `PLAYBOOK_VERSION = 5`: v4's text with the coverage of a run)
 
 ```text
-JEETA PROSPECTING PLAYBOOK v7
+JEETA PROSPECTING PLAYBOOK v8
 
 Purpose. You find businesses that fit this workspace's ideal customer profile (ICP), which the owner's knowledge
 base sets (its card who_we_seek), record them in Jeeta's prospect pool with evidence, score them against the workspace's rubric, and promote the ones worth
@@ -1457,9 +1457,10 @@ Covering the tasks (every run).
   directory or a social post, search the business by name for its own site or official profile.
 - Leave a task when its remaining count or your own instructions' limit per task is reached, or when, after those
   searches, the last two searches brought no new business that fits. Never record a weak fit to fill the count.
-- When a source refuses because its credit or limit ran out, stop, and name the tasks not worked and the source.
+- When a source refuses because its credit or limit ran out, go on with the other attached sources that can search;
+  when none can, stop, and name the tasks not worked and the source.
 - Close an ad_hoc task only when its note gave a list and you finished it; otherwise leave it open for the next run.
-- Before you end (unless a source ran out), call jeeta_research_tasks_list again: any open task with remaining_today
+- Before you end (unless no source is left), call jeeta_research_tasks_list again: any open task with remaining_today
   above 0 that you did not claim, or left after fewer than 3 searches, is still to be worked. Go back to it; a site
   that did not open is a reason to search for another business, not to leave the task.
 - End with one line per task: searches made, businesses checked, recorded, qualified, and why you stopped.
