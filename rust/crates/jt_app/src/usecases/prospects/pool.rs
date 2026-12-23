@@ -55,10 +55,12 @@ pub struct DuplicateCandidate {
 }
 
 /// The answer a create request key recorded: the prospect it made, read again now (a request
-/// key stores only `{prospect_id}`). `None` when the key is not live.
+/// key stores only `{prospect_id}`). `None` when the key is not live. A key that recorded another
+/// business is refused: answering with that one would let the caller score the wrong prospect.
 async fn replay(
     r: &mut dyn TenantRepos,
     key: &str,
+    business_name: &str,
     now: OffsetDateTime,
 ) -> Result<Option<ProspectOut>, AppError> {
     let Some(stored) = r.request_keys().get(key, now).await? else {
@@ -73,6 +75,11 @@ async fn replay(
         .get(id)
         .await?
         .ok_or_else(|| AppError::not_found("the prospect this request recorded is gone"))?;
+    if p.business_name.trim().to_lowercase() != business_name.trim().to_lowercase() {
+        return Err(AppError::conflict(
+            "request key already recorded another business: give each its own",
+        ));
+    }
     let policy = leads_policy(r).await?;
     let soft: Vec<Key> = derive_keys(&p)
         .into_iter()
@@ -183,14 +190,14 @@ pub async fn create(
         .as_deref()
         .map(|k| format!("{REQUEST_KEY_PREFIX}{}", k.trim()));
     if let Some(key) = &key
-        && let Some(out) = replay(r.as_mut(), key, ctx.now).await?
+        && let Some(out) = replay(r.as_mut(), key, &input.business_name, ctx.now).await?
     {
         return Ok(out);
     }
     r.prospects().lock_pool().await?;
     // Again under the lock: a create with the same key may have committed while this one waited.
     if let Some(key) = &key
-        && let Some(out) = replay(r.as_mut(), key, ctx.now).await?
+        && let Some(out) = replay(r.as_mut(), key, &input.business_name, ctx.now).await?
     {
         return Ok(out);
     }

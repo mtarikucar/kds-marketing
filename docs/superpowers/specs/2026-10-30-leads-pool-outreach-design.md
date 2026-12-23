@@ -1430,7 +1430,7 @@ Not legal advice; each item blocks what is named until answered.
 ## Appendix A. Agent playbook (served by `jeeta_prospects_playbook`, `PLAYBOOK_VERSION = 5`: v4's text with the coverage of a run)
 
 ```text
-JEETA PROSPECTING PLAYBOOK v6
+JEETA PROSPECTING PLAYBOOK v7
 
 Purpose. You find businesses that fit this workspace's ideal customer profile (ICP), which the owner's knowledge
 base sets (its card who_we_seek), record them in Jeeta's prospect pool with evidence, score them against the workspace's rubric, and promote the ones worth
@@ -1459,6 +1459,9 @@ Covering the tasks (every run).
   searches, the last two searches brought no new business that fits. Never record a weak fit to fill the count.
 - When a source refuses because its credit or limit ran out, stop, and name the tasks not worked and the source.
 - Close an ad_hoc task only when its note gave a list and you finished it; otherwise leave it open for the next run.
+- Before you end (unless a source ran out), call jeeta_research_tasks_list again: any open task with remaining_today
+  above 0 that you did not claim, or left after fewer than 3 searches, is still to be worked. Go back to it; a site
+  that did not open is a reason to search for another business, not to leave the task.
 - End with one line per task: searches made, businesses checked, recorded, qualified, and why you stopped.
 
 Finding businesses.
@@ -1477,6 +1480,9 @@ What to record (jeeta_prospects_create).
 - business_name, entity_kind (legal_entity for a company such as A.Ş. or Ltd. Şti., sole_trader for a
   sole proprietorship or esnaf, unknown_business if you cannot tell), sector, city, district, language,
   segment_key (from the ICP entry), size (branches, employee band), signals (why it fits, each with its source).
+- request_key: one of its own for every business, made of the whole task id and the business's name. Task ids can
+  share their first characters, so a shortened id repeats a key; Jeeta refuses a key already used for another
+  business.
 - research_task_id: the task you work on. The task's ICP entry becomes the prospect's purpose (icp_key), which the
   owner sorts and reads the pool by; outside a task, give icp_key yourself (an entry key of the workspace section).
   Record as signals what matches the entry's signals, so the owner sees what the business was found on.
