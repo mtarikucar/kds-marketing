@@ -452,69 +452,74 @@ async fn media_server() -> (url::Url, tokio::task::JoinHandle<()>) {
             "/redirect",
             get(|| async { Redirect::temporary("http://169.254.169.254/private") }),
         )
-        .route(
-            "/large",
-            get(|| async { ([("content-length", "25000001")], "too large") }),
-        );
+        .route("/large", get(|| async { vec![0u8; 25_000_001] }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     (format!("http://{addr}/").parse().unwrap(), task)
 }
 #[tokio::test]
-async fn media_url_fetch_obeys_tenant_egress_and_redirects() {
+async fn media_url_fetch_takes_any_public_address_and_names_what_it_refuses() {
     use jt_app::ports::files::MediaFetcher;
     let (base, task) = media_server().await;
-    let e = Arc::new(jt_outbound::Egress::new(&[]));
+    // No workspace declared the host: a public address needs none. (The loopback server stands
+    // for a public one here: test builds let it through, `test-loopback`.)
+    let fetch = jt_files::CheckedMediaFetcher(Arc::new(jt_outbound::Egress::new(&[])));
     let ws = WorkspaceId::new_v7();
-    let fetch = jt_files::CheckedMediaFetcher(e.clone());
-    assert!(
-        fetch
-            .fetch(ws, &base.join("asset").unwrap(), "image/png", "x.png")
-            .await
-            .is_err()
-    );
-    e.allow_tenant_host(ws, &format!("127.0.0.1:{}", base.port().unwrap()));
-    assert!(
-        fetch
-            .fetch(ws, &base.join("asset").unwrap(), "image/png", "x.png")
-            .await
-            .is_ok()
-    );
-    assert!(
-        fetch
-            .fetch(
-                WorkspaceId::new_v7(),
-                &base.join("asset").unwrap(),
-                "image/png",
-                "x.png"
-            )
-            .await
-            .is_err()
-    );
-    assert!(
-        fetch
-            .fetch(ws, &base.join("redirect").unwrap(), "image/png", "x.png")
-            .await
-            .is_err()
-    );
-    assert!(
-        fetch
-            .fetch(ws, &base.join("large").unwrap(), "image/png", "x.png")
-            .await
-            .is_err()
-    );
-    assert!(
-        fetch
-            .fetch(
-                ws,
-                &"https://127.0.0.2/x".parse().unwrap(),
-                "image/png",
-                "x.png"
-            )
-            .await
-            .is_err()
-    );
+    let asset = base.join("asset").unwrap();
+    assert!(fetch.fetch(ws, &asset, "image/png", "x.png").await.is_ok());
+    let mut credentials = asset.clone();
+    credentials.set_username("someone").unwrap();
+    for (url, mime, reason) in [
+        (
+            base.join("redirect").unwrap(),
+            "image/png",
+            "address_redirects",
+        ),
+        (
+            base.join("nothing-here").unwrap(),
+            "image/png",
+            "address_gives_no_file",
+        ),
+        (base.join("large").unwrap(), "image/png", "file_too_large"),
+        (asset, "image/jpeg", "file_does_not_match_mime"),
+        (credentials, "image/png", "address_not_public_https"),
+        // Never a private address, an IP literal, plain http or a port of its own.
+        (
+            "https://127.0.0.2/x".parse().unwrap(),
+            "image/png",
+            "address_not_public_https",
+        ),
+        (
+            "https://10.0.0.5/x".parse().unwrap(),
+            "image/png",
+            "address_not_public_https",
+        ),
+        (
+            "https://8.8.8.8/x".parse().unwrap(),
+            "image/png",
+            "address_not_public_https",
+        ),
+        (
+            "https://db.internal/x".parse().unwrap(),
+            "image/png",
+            "address_not_public_https",
+        ),
+        (
+            "http://example.com/x".parse().unwrap(),
+            "image/png",
+            "address_not_public_https",
+        ),
+        (
+            "https://example.com:8443/x".parse().unwrap(),
+            "image/png",
+            "address_not_public_https",
+        ),
+    ] {
+        let error = fetch.fetch(ws, &url, mime, "x.png").await.unwrap_err();
+        assert_eq!(error.code, jt_app::error::ErrorCode::Validation, "{url}");
+        assert_eq!(error.details["reason"], reason, "{url}");
+    }
     task.abort();
 }
 #[tokio::test]

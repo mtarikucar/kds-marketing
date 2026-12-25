@@ -1,0 +1,10 @@
+{
+  "tr": {
+    "title": "Görseli adresinden getir",
+    "body": "Ajanların artık bir görseli ya da videoyu internet adresini vererek kütüphanene ekleyebiliyor. Adres uygun değilse Jeeta nedenini söylüyor."
+  },
+  "en": {
+    "title": "Bring a picture by its address",
+    "body": "Your agents can now add a picture or video to your library by giving its web address. If the address will not do, Jeeta says why."
+  }
+}

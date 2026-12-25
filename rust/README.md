@@ -3642,7 +3642,8 @@ Piece media is `file` (id), `hosted_url` (url, mime, size_bytes), or `bytes`
 (data in base64, mime, filename). Account adaptations are keyed by the slot
 capability's external account ID. Raw bytes normalize to tenant file IDs before
 persistence; HostedUrl references remain direct. X transport reloads file bytes or
-uses the same bounded, tenant-authorized fetch. No content generation or provider
+uses the same bounded fetch: `https` from any public host name (or a host the workspace
+declared), never a private address, an IP literal or a redirect; a refusal's `details.reason` says which. No content generation or provider
 publication occurs during submission.
 
 File startup requires **JEETA_FILES_DIR**, an existing absolute directory on a Linux
