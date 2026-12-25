@@ -253,7 +253,7 @@ async fn a_modules_first_steps_follow_its_records_and_stay_closed_once_a_person_
 
     let close = guide::CloseInput { closed: true };
     let read = guide::close(&d, &ctx, "ideas", close).await.unwrap();
-    assert_eq!(next(read, "ideas"), Some((Some("start"), true)));
+    assert_eq!(next(read, "ideas"), Some((None, true)));
     assert_eq!(
         next(guide::guide(&d, &ctx).await.unwrap(), "results"),
         Some((Some("goal"), false))
