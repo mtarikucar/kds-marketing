@@ -75,13 +75,13 @@ const MAX_EXTENSION_DIGITS: usize = 16;
 
 /// How a call is placed (see the module docs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CallMode {
+pub(crate) enum CallMode {
     Originate,
     Linkup,
 }
 
 impl CallMode {
-    fn of(public: &Value) -> Result<CallMode, ConnectorError> {
+    pub(crate) fn of(public: &Value) -> Result<CallMode, ConnectorError> {
         match &public["call_mode"] {
             Value::Null => Ok(CallMode::Originate),
             Value::String(mode) if mode == "originate" => Ok(CallMode::Originate),
@@ -94,7 +94,7 @@ impl CallMode {
 
     /// How a call from `from` is placed: an extension rings through the PBX, a phone number is
     /// rung itself, and `set` decides for a length that may be either.
-    fn from_rep(from: &str, set: CallMode) -> CallMode {
+    pub(crate) fn from_rep(from: &str, set: CallMode) -> CallMode {
         match from.bytes().filter(u8::is_ascii_digit).count() {
             0..=6 => CallMode::Originate,
             7..=9 => set,
@@ -110,7 +110,7 @@ fn recording_allowed(public: &Value) -> bool {
 }
 
 /// `ext` when it is an extension: 1 to 16 ASCII digits.
-fn extension(ext: &str) -> Result<&str, ConnectorError> {
+pub(crate) fn extension(ext: &str) -> Result<&str, ConnectorError> {
     let ext = ext.trim();
     let valid = !ext.is_empty()
         && ext.len() <= MAX_EXTENSION_DIGITS
@@ -140,7 +140,7 @@ pub(crate) fn bare_unique_id(id: &str) -> &str {
 
 /// `number` as the PBX dials it: a Turkish number with its leading zero, another country's after
 /// `00`, a short one (such as 444 numbers) as it is.
-fn dialled(number: &str, what: &str) -> Result<String, ConnectorError> {
+pub(crate) fn dialled(number: &str, what: &str) -> Result<String, ConnectorError> {
     let digits = phone_digits(number, what)?;
     if let Some(national) = turkish(&digits) {
         return Ok(format!("0{national}"));
@@ -219,7 +219,16 @@ pub(crate) async fn click_to_call(
     }
     let pairs: Vec<(&str, &str)> = query.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let url = connector.pbx_url(&[pbx.username, verb], &pairs);
-    let answer = match connector.place(url, connector.place_timeout).await? {
+    let answer = match connector
+        .place(
+            Method::GET,
+            url,
+            Auth::InRequest,
+            &Body::Empty,
+            connector.place_timeout,
+        )
+        .await?
+    {
         Some(answer) => answer,
         None => {
             tracing::warn!(
@@ -296,7 +305,7 @@ pub(crate) async fn transfer(
 }
 
 /// The PBX's own id of a live call, for `verb`: never empty, never the receipt's `crm_id`.
-fn live_call<'a>(call_id: &'a str, verb: &str) -> Result<&'a str, ConnectorError> {
+pub(crate) fn live_call<'a>(call_id: &'a str, verb: &str) -> Result<&'a str, ConnectorError> {
     let unique_id = bare_unique_id(call_id);
     if unique_id.is_empty() {
         return Err(ConnectorError::permanent(format!("no call id for {verb}")));
@@ -463,7 +472,8 @@ fn accepted(object: &Value, verb: &str) -> bool {
 }
 
 impl NetgsmConnector {
-    /// The call records of the PBX account behind `cred` from `from` to `to`
+    /// The call records of the PBX account behind `cred` from `from` to `to`, a Netsipp account's
+    /// from Netsipp, a Netsantral account's from NetGSM's API
     /// (`POST /netsantral/report {usercode, password, startdate, stopdate}`, the dates in
     /// Turkish time), as call events with the ids the callback gives a call's `cdr` event
     /// (`netgsm-call:<unique id>:cdr`), so a poll never duplicates a push. The credentials travel
@@ -475,6 +485,9 @@ impl NetgsmConnector {
         from: OffsetDateTime,
         to: OffsetDateTime,
     ) -> Result<Vec<InboundEventDraft>, ConnectorError> {
+        if matches!(cred, Credential::NetsippPbx { .. }) {
+            return crate::netsipp::call_records(self, cred, from, to).await;
+        }
         let pbx = PbxCred::of(cred, "read call records")?;
         if to < from {
             return Err(ConnectorError::permanent(

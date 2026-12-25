@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { Progress } from '@/components/ui';
 import { isApiError } from '@/api/client';
 import type { Campaign, CampaignDetail, Platform } from '@/api/ads';
 import { useSession } from '@/auth/useSession';
@@ -187,12 +188,7 @@ export function CampaignNumbers({ campaign: c }: { campaign: Campaign }) {
         <dd className="text-sm tabular-nums">
           {formatMoney(c.totals.spent_minor, c.currency, i18n.language)} /{' '}
           {formatMoney(c.budget_minor, c.currency, i18n.language)}
-          <progress
-            aria-label={t('adCampaigns.spentBudget')}
-            className="mt-1 block h-1.5 w-full accent-primary"
-            value={Math.min(c.totals.spent_minor, c.budget_minor)}
-            max={Math.max(1, c.budget_minor)}
-          />
+          <Progress aria-label={t("adCampaigns.spentBudget")} className="mt-1.5 h-1.5" value={Math.round((Math.min(c.totals.spent_minor, c.budget_minor) / Math.max(1, c.budget_minor)) * 100)} />
         </dd>
       </div>
       <div>

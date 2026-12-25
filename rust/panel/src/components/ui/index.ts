@@ -41,6 +41,7 @@ export { ThemeToggle } from './ThemeToggle';
 export { Skeleton } from './Skeleton';
 export { Spinner } from './Spinner';
 export { cn } from './cn';
+export { filterChip, lineTab } from './tabs-look';
 export { Label } from './Label';
 export { Field, type FieldProps } from './Field';
 export { Input } from './Input';

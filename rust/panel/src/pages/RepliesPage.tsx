@@ -65,7 +65,7 @@ export function RepliesPage() {
     <>
       <PageHeader title={title} description={blueprint?.description ?? copy.subtitle} actions={actions} />
       <div className="grid min-w-0 gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
-        <section aria-label={title} className={cn('min-w-0 rounded-2xl border border-border bg-surface', conversationId && 'max-lg:hidden')}>
+        <section aria-label={title} className={cn('min-w-0 rounded-lg border border-border bg-surface', conversationId && 'max-lg:hidden')}>
           <QueryState query={list}>
             {rows.length === 0 ? (unconnected ? (
               <div className="space-y-3 p-4 text-sm">
@@ -96,7 +96,7 @@ export function RepliesPage() {
             {list.hasNextPage && <div className="p-3"><Button size="sm" variant="outline" className="w-full" loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{copy.more}</Button></div>}
           </QueryState>
         </section>
-        <section className={cn('min-w-0 rounded-2xl border border-border bg-surface', !conversationId && 'max-lg:hidden')}>
+        <section className={cn('min-w-0 rounded-lg border border-border bg-surface', !conversationId && 'max-lg:hidden')}>
           {conversationId ? (
             <div className="flex h-[calc(100dvh-14rem)] min-h-[28rem] flex-col">
               <button type="button" className="inline-flex min-h-11 items-center gap-1 px-4 text-sm text-muted-foreground lg:hidden" onClick={() => navigate('/replies')}>

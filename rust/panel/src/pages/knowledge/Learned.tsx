@@ -56,7 +56,7 @@ export function Learned() {
   const lines = learnedLines(overview.data);
   if (!lines.length) return null;
   return (
-    <section aria-labelledby="knowledge-learned" className="flex flex-col gap-2 rounded-xl border border-border bg-surface px-4 py-4 sm:px-5">
+    <section aria-labelledby="knowledge-learned" className="flex flex-col gap-2 rounded-lg border border-border bg-surface px-4 py-4 sm:px-5">
       <h2 id="knowledge-learned" className="text-sm font-semibold">{t('knowledge.learned.title')}</h2>
       <ul className="flex flex-col gap-1.5 text-sm">
         {lines.map((line) => (

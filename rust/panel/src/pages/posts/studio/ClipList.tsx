@@ -198,7 +198,7 @@ export function ClipList({ edit, media, choices, kind, canEdit, send, onFrame, s
               data-item={item.id}
               data-removed={item.removed || undefined}
               className={cn(
-                'flex min-w-0 flex-wrap items-center gap-2 rounded-xl border bg-surface p-2',
+                'flex min-w-0 flex-wrap items-center gap-2 rounded-lg border bg-surface p-2',
                 isSelected ? 'border-primary' : 'border-border',
                 drag?.over === index && drag.from !== index && 'ring-2 ring-primary/40',
                 item.removed && 'bg-surface-muted',

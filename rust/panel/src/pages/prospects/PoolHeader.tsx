@@ -1,20 +1,14 @@
 import { useMemo, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { ArrowUpRight } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { poolReport } from '@/api/prospects';
-import { cn } from '@/components/ui';
+import { cn, lineTab } from '@/components/ui';
+import { PlaceMark, PlaceSummary, PlaceTrail } from '@/layout/place';
 import { useLeadsKey } from '../LeadsShared';
 import { useTaskCopy } from '../research/copy';
 import { usePoolCopy, type PoolCopyKey } from './copy';
-
-/** A filter tab of the pool's module: the pool's status tabs and the tasks' chips look alike. */
-export function tabClass(pressed: boolean): string {
-  return cn(
-    'shrink-0 rounded-md px-2.5 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-    pressed ? 'bg-primary-50 font-semibold text-foreground dark:bg-primary-950/60' : 'text-muted-foreground hover:text-foreground',
-  );
-}
 
 /** This month's funnel in one line, from the pool's report; nothing while it cannot be read. */
 function Funnel() {
@@ -39,7 +33,7 @@ function Funnel() {
     [sum('won'), 'won'],
   ];
   return (
-    <p className="hidden min-w-0 flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground md:flex" aria-label={copy('funnel')}>
+    <p className="hidden h-9 shrink-0 items-center gap-x-1.5 text-caption text-muted-foreground lg:flex" aria-label={copy('funnel')}>
       <span>{copy('thisMonth')}:</span>
       {parts.map(([n, label], i) => (
         <span key={label}>
@@ -61,23 +55,30 @@ export function PoolHeader({ actions, className, framed = false }: { actions?: R
   const { pathname } = useLocation();
   const onTasks = pathname === '/prospects/tasks';
   return (
-    <header
-      data-page-header=""
-      className={cn('flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2.5', framed && '-mx-4', className)}
-    >
-      <h1 className="font-display text-xl font-medium">{t('leads.prospects.title')}</h1>
-      <nav aria-label={copy('navLabel')} className="flex gap-0.5">
-        <Link to="/prospects" aria-current={onTasks ? undefined : 'page'} className={tabClass(!onTasks)}>
-          {copy('navProspects')}
-        </Link>
-        <Link to="/prospects/tasks" aria-current={onTasks ? 'page' : undefined} className={tabClass(onTasks)}>
-          {copy('navTasks')}
-        </Link>
-        {/* What a prospect answered is read here too, with or without the inbox module. */}
-        <Link to="/inbox" className={tabClass(false)}>{copy('navMessages')}</Link>
-      </nav>
-      <Funnel />
-      {actions && <div className="ms-auto flex items-center gap-1">{actions}</div>}
+    <header data-page-header="" className={cn('min-w-0 shrink-0 bg-surface', framed && '-mx-4 md:-mx-6', className)}>
+      <div className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 py-2.5 pl-14 pr-4 md:px-6">
+        <PlaceMark />
+        <div className="min-w-[8.5rem] flex-1">
+          <h1 className="truncate font-display text-lg font-semibold leading-6">{t('leads.prospects.title')}</h1>
+          <PlaceSummary />
+        </div>
+        <PlaceTrail />
+        {actions && <div className="flex items-center gap-2">{actions}</div>}
+      </div>
+      <div className="flex min-w-0 items-end gap-x-5 overflow-x-auto border-b border-border px-4 md:px-6">
+        <nav aria-label={copy('navLabel')} className="flex gap-5">
+          <Link to="/prospects" aria-current={onTasks ? undefined : 'page'} className={lineTab(!onTasks)}>
+            {copy('navProspects')}
+          </Link>
+          <Link to="/prospects/tasks" aria-current={onTasks ? 'page' : undefined} className={lineTab(onTasks)}>
+            {copy('navTasks')}
+          </Link>
+          {/* What a prospect answered is read here too, with or without the inbox module. */}
+          <Link to="/inbox" className={lineTab(false)}>{copy('navMessages')}<ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" /></Link>
+        </nav>
+        <span className="flex-1" />
+        <Funnel />
+      </div>
     </header>
   );
 }

@@ -180,7 +180,7 @@ fn channel_for_every_messaging_kind() {
             "sms_line" => Channel::Sms,
             "mailbox" => Channel::Email,
             "webchat" => Channel::Webchat,
-            "netgsm_pbx" | "verimor_pbx" => Channel::Phone,
+            "netgsm_pbx" | "netsipp_pbx" | "verimor_pbx" => Channel::Phone,
             other => panic!("add an expected contact channel for {other}"),
         };
         assert_eq!(channel_for_kind(kind.key), Some(expected));

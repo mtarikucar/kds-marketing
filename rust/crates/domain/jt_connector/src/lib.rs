@@ -30,7 +30,7 @@ mod webhook;
 pub use comments::{
     CommentGrant, FACEBOOK_COMMENT_SCOPES, INSTAGRAM_COMMENT_SCOPES, comment_grant,
 };
-pub use credential::{Credential, MailOAuth, MailOAuthProvider, MailTls};
+pub use credential::{Credential, MailOAuth, MailOAuthProvider, MailTls, netsipp_account};
 pub use error::{Cause, ConnectorError};
 pub use event::{EventKind, InboundEvent, InboundEventId, dedupe_key};
 pub use health::{ProbeResult, status_after_probe};
@@ -38,7 +38,8 @@ pub use oauth::{
     OAuthError, OAuthState, STATE_CLOCK_SKEW, STATE_TTL, pkce_challenge_s256, pkce_pair,
 };
 pub use provider::{
-    CALL_SCENARIOS, PBX_KINDS, Provider, UNSUPPORTED_CONNECTOR_KINDS, provider_for_kind,
+    CALL_SCENARIOS, NETGSM_PBX_KINDS, PBX_KINDS, Provider, UNSUPPORTED_CONNECTOR_KINDS,
+    provider_for_kind,
 };
 pub use redact::redact_reason;
 pub use webhook::{

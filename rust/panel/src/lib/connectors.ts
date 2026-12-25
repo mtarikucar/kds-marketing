@@ -6,7 +6,7 @@ import type { ConnectorHealth, CredentialKind, KindKey, Provider } from '@/api/t
 /** The capability kinds each provider serves, in the order the connect page lists them. */
 export const PROVIDER_KINDS: Record<Provider, readonly KindKey[]> = {
   meta: ['facebook_page', 'instagram', 'instagram_dm', 'messenger', 'whatsapp_cloud', 'meta_ads', 'review_facebook'],
-  netgsm: ['sms_line', 'netgsm_pbx'],
+  netgsm: ['sms_line', 'netgsm_pbx', 'netsipp_pbx'],
   x: ['x', 'x_ads'],
   mail: ['mailbox'],
   tiktok: ['tiktok', 'tiktok_dm', 'tiktok_ads'],
@@ -61,7 +61,7 @@ export function connectsByOAuth(kind: string): boolean {
 }
 
 /** The cloud PBX kinds a rep's calls go over (`jt_connector::PBX_KINDS`). */
-export const PBX_KINDS = ['netgsm_pbx', 'verimor_pbx'] as const satisfies readonly KindKey[];
+export const PBX_KINDS = ['netgsm_pbx', 'netsipp_pbx', 'verimor_pbx'] as const satisfies readonly KindKey[];
 
 export function isPbx(kind: string): boolean {
   return (PBX_KINDS as readonly string[]).includes(kind);

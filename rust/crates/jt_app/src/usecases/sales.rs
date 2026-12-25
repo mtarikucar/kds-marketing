@@ -383,6 +383,30 @@ fn blocker(order: &OrderRow, here: &StageRow, approvals: &[ApprovalRow]) -> Opti
     }
 }
 
+/// How many open orders something keeps from their next stage: an approval, a payment.
+pub(crate) async fn held_orders(repos: &mut dyn TenantRepos) -> Result<u64, AppError> {
+    let Some(stages) = after_sale(repos).await? else {
+        return Ok(0);
+    };
+    let mut held = 0;
+    for order in repos.sales().orders(true, MAX_ORDER_PAGE).await? {
+        let Some(here) = stages.iter().find(|s| s.key == order.stage) else {
+            continue;
+        };
+        // Its approvals are read only where the stage asks for one.
+        let approvals = if here.needs_approval {
+            repos
+                .sales()
+                .approvals_for("order", &order.id.to_string())
+                .await?
+        } else {
+            Vec::new()
+        };
+        held += u64::from(blocker(&order, here, &approvals).is_some());
+    }
+    Ok(held)
+}
+
 async fn order_out(repos: &mut dyn TenantRepos, order: OrderRow) -> Result<OrderOut, AppError> {
     let stages = after_sale(repos).await?.unwrap_or_default();
     let approvals = repos

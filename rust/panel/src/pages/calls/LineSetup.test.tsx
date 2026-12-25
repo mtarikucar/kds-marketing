@@ -123,6 +123,33 @@ describe('phone line setup', () => {
     });
   });
 
+  it('takes a Netsipp account by its service number and key, and offers its lines by name', async () => {
+    const user = userEvent.setup();
+    const recipe: LineOut['recipes'][number] = {
+      kind: 'netsipp_pbx', brand: 'NetGSM Netsipp', gives: ['outbound', 'inbound', 'business_number'],
+      price: { monthly_minor: 48_300, paid_yearly: false, as_of: '2026-12-25' },
+      apply_url: 'https://apply.example.test', papers: ['e_devlet'], lines: 1,
+    };
+    const calls = mockFetch({
+      'GET /api/auth/me': caller,
+      'GET /api/calls/line': { ...none, recipes: [...none.recipes, recipe], setup: { kind: recipe.kind, stage: 'chosen', at: '2026-12-25T09:00:00Z' } },
+      'POST /api/connectors/credentials': withStatus(400, { code: 'VALIDATION', message: 'several', details: { field: 'credential.trunk', reason: 'number_needed', numbers: ['Ana hat', 'Satış'] } }),
+    });
+    renderAt('/calls');
+    expect(await screen.findByText(text.apply.twoLines)).toBeInTheDocument();
+    const save = screen.getByRole('button', { name: tr.connect.verimor.submit });
+    await user.type(screen.getByLabelText(tr.connect.verimor.key), 'K-1');
+    expect(save).toBeDisabled();
+    await user.type(screen.getByLabelText(tr.connect.netsipp.service), '850 000 00 09');
+    await user.click(save);
+    await user.click(await screen.findByRole('radio', { name: 'Satış' }));
+    await user.click(screen.getByRole('button', { name: tr.connect.netsipp.useLine }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
+      { kind_key: 'netsipp_pbx', name: recipe.brand, credential: { kind: 'netsipp_pbx', service: '8500000009', key: 'K-1' } },
+      { kind_key: 'netsipp_pbx', name: recipe.brand, credential: { kind: 'netsipp_pbx', service: '8500000009', key: 'K-1', trunk: 'Satış' } },
+    ]));
+  });
+
   it('never says ready while the balance is empty, and leads to where it is loaded', async () => {
     mockFetch({ 'GET /api/auth/me': caller, 'GET /api/calls': [], 'GET /api/calls/line': pbx(empty) });
     renderAt('/calls');

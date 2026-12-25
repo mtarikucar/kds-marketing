@@ -6,7 +6,7 @@ import { giveFlowRecord } from '@/api/flow';
 import type { SourceRow } from '@/api/results';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
-import { Button, cn, Input, Sheet, SheetContent, SheetHeader, SheetTitle, toast } from '@/components/ui';
+import { Button, filterChip, Input, Sheet, SheetContent, SheetHeader, SheetTitle, toast } from '@/components/ui';
 import { flowKey } from '@/lib/flow';
 import { minorDigits, parseMinor } from '@/lib/format';
 import { platformName } from '@/pages/posts/words';
@@ -80,7 +80,7 @@ export function AddResult({ sources }: { sources: readonly SourceRow[] }) {
   );
   return (
     <>
-      <Button size="sm" onClick={() => setOpen(true)}><Plus aria-hidden="true" className="h-4 w-4" />{copy.open}</Button>
+      <Button onClick={() => setOpen(true)}><Plus aria-hidden="true" className="h-4 w-4" />{copy.open}</Button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
           <SheetHeader><SheetTitle>{copy.open}</SheetTitle></SheetHeader>
@@ -88,8 +88,7 @@ export function AddResult({ sources }: { sources: readonly SourceRow[] }) {
             <div role="radiogroup" aria-label={copy.what} className="flex gap-1">
               {(['sale', 'spend'] as const).map((k) => (
                 <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
-                  className={cn('rounded-full px-4 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    kind === k ? 'bg-primary text-primary-foreground' : 'bg-surface-muted text-muted-foreground hover:text-foreground')}>
+                  className={filterChip(kind === k)}>
                   {copy[k]}
                 </button>
               ))}

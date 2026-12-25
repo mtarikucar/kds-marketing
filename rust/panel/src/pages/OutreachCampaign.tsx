@@ -702,11 +702,6 @@ export function OutreachCampaign() {
     <>
       <PageHeader
         title={isNew ? t('leads.campaign.newTitle') : (c?.name ?? t('leads.campaign.title'))}
-        actions={
-          <Button asChild variant="outline">
-            <Link to="/outreach">{t('leads.outreach.title')}</Link>
-          </Button>
-        }
       />
       <LockNotice settings={settings.data} />
       <Callout tone="info" title={t('leads.campaign.deliverability.title')}>

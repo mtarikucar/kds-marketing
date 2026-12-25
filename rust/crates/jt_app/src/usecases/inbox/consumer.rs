@@ -15,7 +15,7 @@ use crate::{
     },
 };
 use jt_capability::{Capability, StoredStatus};
-use jt_connector::{EventKind, InboundEvent, InboundEventId, Provider};
+use jt_connector::{EventKind, InboundEvent, InboundEventId, NETGSM_PBX_KINDS, Provider};
 use jt_inbox::*;
 use jt_ledger::Actor;
 use jt_tenancy::{WorkspaceId, WorkspaceStatus};
@@ -479,8 +479,8 @@ async fn route(
         _ => Ok("deferred"),
     }
 }
-/// The single live capability of the kind a NetGSM event belongs to (`sms_line` for an SMS,
-/// `netgsm_pbx` for a call event or a voice report), if exactly one is live.
+/// The single live capability of the kinds a NetGSM event belongs to (`sms_line` for an SMS, a PBX
+/// for a call event or a voice report), or, of several, the one line the event names.
 async fn netgsm_capability_now(
     r: &mut dyn TenantRepos,
     event: &InboundEvent,
@@ -488,25 +488,16 @@ async fn netgsm_capability_now(
     if event.provider != Provider::Netgsm {
         return Ok(None);
     }
-    let kind = match event.kind {
-        EventKind::Message | EventKind::Consent => "sms_line",
-        EventKind::CallEvent | EventKind::Status => "netgsm_pbx",
+    let kinds: &[&'static str] = match event.kind {
+        EventKind::Message | EventKind::Consent => &["sms_line"],
+        EventKind::CallEvent | EventKind::Status => NETGSM_PBX_KINDS,
         _ => return Ok(None),
     };
-    let live: Vec<_> = r
-        .capabilities()
-        .list(CapabilityFilter {
-            kind: Some(kind),
-            ..Default::default()
-        })
-        .await?
-        .into_iter()
-        .filter(|c| c.status != StoredStatus::Retired)
-        .collect();
-    Ok(match live[..] {
-        [ref only] => Some(only.id),
-        _ => None,
-    })
+    let live = crate::usecases::webhook::live_of(r, kinds).await?;
+    Ok(crate::usecases::calls::line::line_told(
+        &live,
+        &event.payload,
+    ))
 }
 /// A NetGSM voice-message or auto-call report: consumed with a ledger line naming its kind and
 /// state, never a number.
@@ -2708,7 +2699,12 @@ async fn consent_event(
 ) -> Result<&'static str, AppError> {
     let p = &event.payload;
     let (channel, recipient, kind, source) = match event.provider {
-        Provider::Netgsm if matches!(cap.kind_key.as_str(), "sms_line" | "netgsm_pbx") => {
+        Provider::Netgsm
+            if matches!(
+                cap.kind_key.as_str(),
+                "sms_line" | "netgsm_pbx" | "netsipp_pbx"
+            ) =>
+        {
             let channel = match text(p, "channel") {
                 Some("MESAJ") => Channel::Sms,
                 Some("ARAMA") => Channel::Phone,

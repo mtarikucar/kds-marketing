@@ -7,7 +7,7 @@ import { analysisQueue, contentTree, GENEL, olayView, type QueueItem, type Queue
 import * as m from '@/api/materials';
 import { AgentWakeLine } from '@/components/AgentWakeLine';
 import { QueryState } from '@/components/QueryState';
-import { Button, cn, ConfirmDialog, IconButton, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui';
+import { Button, cn, ConfirmDialog, filterChip, PageHeader, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui';
 import { ConfirmOlay, OlayDialog } from '../content/OlayForms';
 import { UploadProvider, useUploads } from '../content/uploads';
 import { MaterialEditor } from '../materials/MaterialEditor';
@@ -126,7 +126,7 @@ function UploadButton() {
   const uploads = useUploads();
   if (!uploads) return null;
   return (
-    <Button size="sm" onClick={uploads.pick}>
+    <Button onClick={uploads.pick}>
       <Upload aria-hidden="true" className="h-4 w-4" />
       {t('postsPage.files.upload')}
     </Button>
@@ -151,16 +151,8 @@ function Frame({ inline, onClose, children }: { inline: boolean; onClose: () => 
     </Sheet>
   );
 }
-function FrameTitle({ inline, children }: { inline: boolean; children: React.ReactNode }) {
-  return inline ? <h1 className="text-2xl font-semibold tracking-tight">{children}</h1> : <SheetTitle>{children}</SheetTitle>;
-}
 function FrameNote({ inline, children }: { inline: boolean; children: React.ReactNode }) {
   return inline ? <p className="sr-only">{children}</p> : <SheetDescription className="sr-only">{children}</SheetDescription>;
-}
-function FrameHeader({ inline, children }: { inline: boolean; children: React.ReactNode }) {
-  return inline
-    ? <div className="flex flex-row flex-wrap items-center gap-3">{children}</div>
-    : <SheetHeader className="flex flex-row flex-wrap items-center gap-3 pe-8">{children}</SheetHeader>;
 }
 
 export function FilesDrawer({ place, go, inline = false, title, onSettings }: { place: PostsPlace; go: (next: PostsPlace, options?: { replace?: boolean }) => void; inline?: boolean; title?: string; onSettings?: () => void }) {
@@ -198,7 +190,7 @@ export function FilesDrawer({ place, go, inline = false, title, onSettings }: { 
           if (value === 'queue') { setUnshared(false); go({ ...place, queue: true }, { replace: true }); }
           else { setUnshared(value === 'unshared'); go({ ...place, queue: undefined }, { replace: true }); }
         }}
-        className={cn('inline-flex min-h-9 items-center gap-2 rounded-lg border px-3 text-sm', on ? 'border-primary bg-primary/10 font-semibold text-primary' : 'border-border bg-surface')}
+        className={filterChip(on)}
       >
         {label}
         {count !== undefined && <span className="text-xs tabular-nums text-muted-foreground">{count}</span>}
@@ -226,17 +218,23 @@ export function FilesDrawer({ place, go, inline = false, title, onSettings }: { 
             </div>
           ) : (
             <div className="space-y-4">
-              <FrameHeader inline={inline}>
-                <FrameTitle inline={inline}>{title ?? t('postsPage.files.title')}</FrameTitle>
-                <FrameNote inline={inline}>{t('postsPage.files.help')}</FrameNote>
-                <span className="flex-1" />
-                {onSettings && (
-                  <IconButton variant="outline" aria-label={t('postsPage.settings.files')} title={t('postsPage.settings.files')} onClick={onSettings}>
-                    <Settings aria-hidden="true" className="h-4 w-4" />
-                  </IconButton>
-                )}
-                <UploadButton />
-              </FrameHeader>
+              {inline ? (
+                <PageHeader title={title ?? t('postsPage.files.title')} description={t('postsPage.files.help')} actions={<>
+                  {onSettings && (
+                    <Button variant="outline" onClick={onSettings}>
+                      <Settings aria-hidden="true" className="h-4 w-4" /><span className="max-sm:sr-only">{t('postsPage.header.settings')}</span>
+                    </Button>
+                  )}
+                  <UploadButton />
+                </>} />
+              ) : (
+                <SheetHeader className="flex flex-row flex-wrap items-center gap-3 pe-8">
+                  <SheetTitle>{title ?? t('postsPage.files.title')}</SheetTitle>
+                  <SheetDescription className="sr-only">{t('postsPage.files.help')}</SheetDescription>
+                  <span className="flex-1" />
+                  <UploadButton />
+                </SheetHeader>
+              )}
               <AgentWakeLine need="materials" waiting={waiting} />
               <div className="flex flex-wrap items-center gap-2">
                 <div role="group" aria-label={t('postsPage.chips.label')} className="flex flex-wrap gap-2">

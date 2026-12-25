@@ -221,7 +221,7 @@ function PlaceCallDialog({ open, onOpenChange, out }: { open: boolean; onOpenCha
           )}
           {failure && <Callout tone="warning">{t('calls.place.failed', { reason: failure })}</Callout>}
           {stranger && (
-            <div className="flex flex-col gap-3 rounded-xl border border-border p-4">
+            <div className="flex flex-col gap-3 rounded-lg border border-border p-4">
               <p className="text-sm font-medium">{t('calls.place.stranger')}</p>
               <NewPerson bare asksConsent phone={target.trim()} onAdded={(p) => { setPerson({ id: p.id, name: p.display_name }); setTarget(p.display_name); place.mutate(p.id); }} />
             </div>

@@ -60,7 +60,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           is approved for organizations) or google_ads (the Google Ads accounts \
                           the signed-in user reaches directly) (review_facebook cannot be connected \
                           yet: no sign-in finds Facebook comments); NetGSM kinds (sms_line, \
-                          netgsm_pbx), a Verimor PBX (verimor_pbx) and a Telegram bot (telegram) take \
+                          netgsm_pbx), a Netsipp PBX (netsipp_pbx), a Verimor PBX (verimor_pbx) and a Telegram bot (telegram) take \
                           credentials instead \
                           (jeeta_connector_set_credentials). \
                           instagram_dm signs in through Instagram Login (no Facebook Page needed) \
@@ -109,7 +109,10 @@ pub(super) fn definitions() -> Vec<ToolDef> {
                           capability (capability_id) or a new one (kind_key and name): a NetGSM \
                           SMS line (kind_key sms_line, credential {kind: netgsm_sms, usercode, \
                           password, msgheader}), the NetGSM PBX (netgsm_pbx, {kind: netgsm_pbx, \
-                          username, password, trunk?, pbxnum?}), a Verimor cloud PBX (verimor_pbx, \
+                          username, password, trunk?, pbxnum?}), the Netsipp PBX NetGSM sells to new \
+                          customers (netsipp_pbx, {kind: netsipp_pbx, service (the Hizmet No), key, \
+                          trunk?}: without trunk the only outside line is taken, and several are \
+                          VALIDATION number_needed with details.numbers), a Verimor cloud PBX (verimor_pbx, \
                           {kind: verimor_pbx, key, number?}: without number the account's only one \
                           is taken, and several are VALIDATION number_needed with \
                           details.numbers to let the owner choose from; Jeeta writes the address of \
@@ -181,7 +184,7 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "connector.set_pbx_policy",
-            description: "Set the call policy of a PBX capability (kind netgsm_pbx or verimor_pbx): \
+            description: "Set the call policy of a PBX capability (kind netgsm_pbx, netsipp_pbx or verimor_pbx): \
                           call_mode originate (ring the rep's extension, then the customer) or \
                           linkup (ring the rep's own phone number first), which decides only when \
                           what the caller gave could be either (7 to 9 digits), and recording_allowed \
@@ -246,7 +249,7 @@ fn shop_order_schema(_: &mut SchemaGenerator) -> Schema {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PbxPolicyArgs {
-    /// The PBX capability (netgsm_pbx or verimor_pbx).
+    /// The PBX capability (netgsm_pbx, netsipp_pbx or verimor_pbx).
     capability_id: Uuid,
     /// originate or linkup.
     #[serde(default)]
@@ -304,7 +307,7 @@ struct ConfirmArgs {
 struct SetCredentialsArgs {
     /// An existing connector capability; or give kind_key and name for a new one.
     capability_id: Option<Uuid>,
-    /// The kind of a new capability: sms_line, netgsm_pbx, verimor_pbx, mailbox, telegram, shop_mcp or a Meta
+    /// The kind of a new capability: sms_line, netgsm_pbx, netsipp_pbx, verimor_pbx, mailbox, telegram, shop_mcp or a Meta
     /// kind.
     kind_key: Option<String>,
     /// The name of a new capability.
@@ -409,6 +412,18 @@ fn credential_schema(_: &mut SchemaGenerator) -> Schema {
                     "pbxnum": field("The PBX number, when the account has several."),
                 },
                 "required": ["kind", "username", "password"],
+                "additionalProperties": false,
+            },
+            {
+                "type": "object",
+                "properties": {
+                    "kind": { "const": "netsipp_pbx" },
+                    "service": field("The account's service number (Hizmet No), digits only."),
+                    "key": field("The key of an API user with the permissions CRM Erisimi and \
+                                  Telefon Hatti Goruntuleme."),
+                    "trunk": field("The name of the outside line to call through."),
+                },
+                "required": ["kind", "service", "key"],
                 "additionalProperties": false,
             },
             {

@@ -194,11 +194,6 @@ export function InboxMerges() {
     <>
       <PageHeader
         title={t('inbox.merges.title')}
-        actions={
-          <Button asChild variant="outline">
-            <Link to="/inbox">{t('inbox.title')}</Link>
-          </Button>
-        }
       />
       <QueryState query={merges}>
         <div className="grid min-w-0 gap-4 lg:grid-cols-2">

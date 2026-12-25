@@ -30,7 +30,7 @@ function usePrice() {
   return ({ price }: LineRecipe): string | undefined => {
     if (!price) return undefined;
     if (price.monthly_minor === 0) return t('calls.line.free');
-    const month = t(price.vat_included ? 'calls.line.monthly' : 'calls.line.monthlyNoVat', { price: formatMoney(price.monthly_minor, 'TRY', i18n.language) });
+    const month = t(price.vat_included === false ? 'calls.line.monthlyNoVat' : 'calls.line.monthly', { price: formatMoney(price.monthly_minor, 'TRY', i18n.language) });
     return price.paid_yearly ? t('calls.line.paidYearly', { price: month }) : month;
   };
 }
@@ -70,7 +70,7 @@ export function LineSetup({ out, onDone }: { out: LineOut; /** The setup is over
               <WayCard
                 key={way.kind}
                 primary={own}
-                mark={own ? <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-accent text-brand-accent-foreground"><Smartphone className="h-5 w-5" /></span> : <KindMark kind={way.kind} />}
+                mark={own ? <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-accent text-brand-accent-foreground"><Smartphone className="h-5 w-5" /></span> : <KindMark kind={way.kind} />}
                 title={own ? t('calls.line.ownPhone') : way.brand}
                 price={price(way) ?? (own ? undefined : t('calls.line.haveOne'))}
                 badge={own ? t('calls.line.instant') : undefined}

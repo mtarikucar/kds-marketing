@@ -25,7 +25,7 @@ export function SegmentedControl<T extends string = string>({
       role="group"
       aria-label={ariaLabel}
       className={cn(
-        'inline-flex items-center gap-0.5 rounded-lg border border-border bg-surface-muted p-0.5',
+        'inline-flex items-center gap-0.5 rounded-lg bg-surface-muted p-0.5',
         className,
       )}
     >
@@ -38,7 +38,7 @@ export function SegmentedControl<T extends string = string>({
             aria-pressed={isSelected}
             onClick={() => onChange(option.value)}
             className={cn(
-              'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+              'rounded-md px-3 py-1 text-sm font-medium transition-colors',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               isSelected
                 ? 'bg-surface text-foreground shadow-sm'

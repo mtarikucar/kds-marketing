@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useTranslation } from 'react-i18next';
+import { ArrowUpRight, FileText, Plus, Settings } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { listCampaigns } from '@/api/outreach';
 import { CAMPAIGN_STATUSES, type CampaignListItem, type CampaignStatus } from '@/api/types';
@@ -79,24 +80,22 @@ export function OutreachPage() {
         description={t('leads.outreach.description')}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button asChild variant="outline">
-              <Link to="/inbox">{t('leads.outreach.repliesLink')}</Link>
-            </Button>
             <Button data-tour="outreach-templates" asChild variant="outline">
-              <Link to="/outreach/templates">{t('leads.outreach.templatesLink')}</Link>
+              <Link to="/outreach/templates"><FileText aria-hidden="true" className="h-4 w-4" /><span className="max-sm:sr-only">{t('leads.outreach.templatesLink')}</span></Link>
             </Button>
             <Button asChild variant="outline">
-              <Link to="/outreach/settings">{t('leads.settings.campaignTitle')}</Link>
+              <Link to="/outreach/settings"><Settings aria-hidden="true" className="h-4 w-4" /><span className="max-sm:sr-only">{t('postsPage.header.settings')}</span></Link>
             </Button>
             <Button data-tour="outreach-new" asChild>
-              <Link to="/outreach/new">{t('leads.outreach.newCampaign')}</Link>
+              <Link to="/outreach/new"><Plus aria-hidden="true" className="h-4 w-4" />{t('leads.outreach.newCampaign')}</Link>
             </Button>
           </div>
         }
       />
       <LockNotice settings={settings.data} />
       <section className="min-w-0" aria-label={t('leads.outreach.title')}>
-      <label className="flex max-w-xs flex-col gap-1 pb-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+      <label className="flex items-center gap-2 text-caption text-muted-foreground">
         {t('leads.outreach.statusFilter')}
         <select className={selectClass} value={status} onChange={(e) => setStatus(e.target.value as CampaignStatus | '')}>
           <option value="">{t('leads.prospects.filters.all')}</option>
@@ -107,6 +106,8 @@ export function OutreachPage() {
           ))}
         </select>
       </label>
+      <Link to="/inbox" className="inline-flex items-center gap-1 text-caption font-medium text-primary hover:underline">{t('leads.outreach.repliesLink')}<ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" /></Link>
+      </div>
       <div data-tour="outreach-list" className="mt-4"><QueryState query={campaigns}>
         <DataTable
           columns={columns}

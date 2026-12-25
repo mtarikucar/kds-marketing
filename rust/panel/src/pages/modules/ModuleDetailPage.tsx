@@ -9,7 +9,7 @@ import { installModule, removeModule, updateModule, type ModuleConfig, type Modu
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Button, Callout, ConfirmDialog, Input, PageHeader, Textarea, cn, toast } from '@/components/ui';
+import { Button, lineTab, Callout, ConfirmDialog, Input, PageHeader, Textarea, cn, toast } from '@/components/ui';
 import { moduleMissing, modulePath, modulesKey, portableBlueprint, useModules } from '@/lib/modules';
 import { requirementLabel, requirementTerms } from '@/lib/requirements';
 import { can, currentMembership } from '@/lib/roles';
@@ -166,10 +166,10 @@ function InstalledModule({ module }: { module: WorkspaceModule }) {
   return <>
     {/* A module the workspace added for itself: its page is its whole work area. */}
     {!module.blueprint.builtin && <TourHere module={module} />}
-    <PageHeader tour="module-head" breadcrumbs={[{ label: copy('map'), href: '/' }]} renderBreadcrumbLink={(item, children) => <Link to={item.href!}>{children}</Link>} title={module.blueprint.name} description={module.blueprint.description} actions={native && <Button asChild size="sm"><Link to={nativePath}>{copy('builtInOpen')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button>} />
+    <PageHeader tour="module-head" up={{ name: copy('map'), to: '/' }} title={module.blueprint.name} description={module.blueprint.description} actions={native && <Button asChild><Link to={nativePath}>{copy('builtInOpen')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></Button>} />
     {!workspaceActive && <ActivationNotice />}
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground"><span>{module.required ? copy('required') : copy('optional')}</span><span>{module.config.agent_ids.length} {copy('agentCount')}</span><span>{module.config.capability_ids.length} {copy('capabilityCount')}</span><span>v{module.blueprint.version}</span></div>
-    <div role="group" aria-label={copy('chooseTab')} className="flex gap-5 border-b border-border">{(['summary', 'flow', 'setup'] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)} className={cn('min-h-12 border-b-2 px-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', tab === value ? 'border-primary font-medium' : 'border-transparent text-muted-foreground')}>{value === 'flow' ? flowCopy('tab') : copy(value)}</button>)}</div>
+    <div role="group" aria-label={copy('chooseTab')} className="flex gap-5 border-b border-border">{(['summary', 'flow', 'setup'] as const).map(value => <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)} className={lineTab(tab === value)}>{value === 'flow' ? flowCopy('tab') : copy(value)}</button>)}</div>
     {tab === 'summary' ? <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
       <div className="flex min-w-0 flex-col gap-6 [overflow-wrap:anywhere]">
         <ModuleIdentity config={module.config} />

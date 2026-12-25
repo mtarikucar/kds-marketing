@@ -122,11 +122,6 @@ export function OutreachSettings() {
       <PageHeader
         title={t('leads.settings.campaignTitle')}
         description={t('leads.settings.description')}
-        actions={
-          <Button asChild variant="outline">
-            <Link to="/outreach">{t('leads.outreach.title')}</Link>
-          </Button>
-        }
       />
       <LockNotice settings={s} />
       <QueryState query={settings}>

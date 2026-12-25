@@ -39,7 +39,7 @@ export function LineTest({ out, line, onRang }: { out: LineOut; line: LineView; 
   const reason = isApiError(test.error) ? REASONS.find((r) => r === (test.error as { details?: { reason?: unknown } }).details?.reason) : undefined;
   if (asks) {
     return (
-      <div className="flex flex-col items-center gap-6 rounded-2xl border border-border bg-surface px-6 py-10 text-center">
+      <div className="flex flex-col items-center gap-6 rounded-lg border border-border bg-surface px-6 py-10 text-center">
         <span aria-hidden="true" className="flex h-16 w-16 items-center justify-center rounded-full bg-brand-accent-subtle text-brand-accent"><BellRing className="h-8 w-8" /></span>
         <p className="text-h2">{t('calls.line.test.asks')}</p>
         <div className="flex flex-wrap justify-center gap-3">
@@ -56,7 +56,7 @@ export function LineTest({ out, line, onRang }: { out: LineOut; line: LineView; 
   }
   return (
     <form
-      className="flex flex-col gap-5 rounded-2xl border border-border bg-surface p-6"
+      className="flex flex-col gap-5 rounded-lg border border-border bg-surface p-6"
       onSubmit={(e) => {
         e.preventDefault();
         if (repLine(phone) && !test.isPending) test.mutate();

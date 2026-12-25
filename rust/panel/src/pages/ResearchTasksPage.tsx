@@ -5,9 +5,9 @@ import { useSession } from '@/auth/useSession';
 import { AgentWakeLine, useWakeSpeaks } from '@/components/AgentWakeLine';
 import { agentIdle, useModuleAgents } from '@/components/ModuleStatusLine';
 import { QueryState } from '@/components/QueryState';
-import { Button, EmptyState } from '@/components/ui';
+import { Button, EmptyState, filterChip } from '@/components/ui';
 import { formatDateTime } from '@/lib/format';
-import { PoolHeader, tabClass } from './prospects/PoolHeader';
+import { PoolHeader } from './prospects/PoolHeader';
 import { Composer } from './research/Composer';
 import { useTaskCopy } from './research/copy';
 import { useAllTasks, useOpenTasks, useSegmentNames } from './research/data';
@@ -79,7 +79,7 @@ export function ResearchTasksPage() {
       <PoolHeader
         framed
         actions={
-          <Button size="sm" aria-expanded={composing} aria-controls="research-composer" onClick={() => setComposing((v) => !v)}>
+          <Button aria-expanded={composing} aria-controls="research-composer" onClick={() => setComposing((v) => !v)}>
             <Plus className="h-4 w-4" aria-hidden="true" />
             {copy('newTask')}
           </Button>
@@ -105,9 +105,9 @@ export function ResearchTasksPage() {
         <EmptyState title={copy('emptyTitle')} description={copy('emptyBody')} />
       ) : (
         <section aria-label={copy('listLabel')} className="min-w-0 space-y-3">
-          <div role="group" aria-label={copy('filterLabel')} className="flex flex-wrap gap-0.5">
+          <div role="group" aria-label={copy('filterLabel')} className="flex flex-wrap gap-1.5">
             {chips.map((chip) => (
-              <button key={chip.key} type="button" aria-pressed={filter === chip.key} onClick={() => setFilter(chip.key)} className={tabClass(filter === chip.key)}>
+              <button key={chip.key} type="button" aria-pressed={filter === chip.key} onClick={() => setFilter(chip.key)} className={filterChip(filter === chip.key)}>
                 {chip.label}
                 {chip.count && <> <span className="ms-0.5 font-mono text-xs tabular-nums">{chip.count}</span></>}
               </button>

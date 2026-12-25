@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Lightbulb, PenLine } from 'lucide-react';
 import { getFlowRecords } from '@/api/flow';
 import { stageOf, type PostRow } from '@/api/postsPage';
 import type { StageKey } from '@/api/content';
@@ -33,7 +33,10 @@ const COPY = {
     },
     readyAlone: { title: 'Hazır', hint: 'Bitti, onayını bekliyor' },
     empty: 'Burada içerik yok.',
+    board: 'Üretim panosu',
     waits: 'Seni bekliyor',
+    needs: { approval: 'Onayını bekliyor', need_photo: 'Fotoğraf bekliyor' } as Record<string, string>,
+    making: 'Ajan hazırlıyor',
     open: 'Üretimi aç',
     versions: '{{n}} platform',
     incoming: 'Fikir ve kampanyadan gelenler',
@@ -52,9 +55,12 @@ const COPY = {
     },
     readyAlone: { title: 'Ready', hint: 'Done, waiting for your approval' },
     empty: 'Nothing here.',
+    board: 'Production board',
     waits: 'Waiting for you',
+    needs: { approval: 'Waiting for your approval', need_photo: 'Waiting for a photo' } as Record<string, string>,
+    making: 'Agent is preparing it',
     open: 'Open production',
-    versions: '{{n}} platforms',
+    versions: 'Platforms: {{n}}',
     incoming: 'From Ideas and campaigns',
     incomingHint: 'Latest ideas. Each planned idea lands in the Idea column and the agent starts making it.',
     noIncoming: 'No idea yet.',
@@ -78,20 +84,19 @@ function IncomingIdeas() {
   const inbox = useQuery({ queryKey: ['flow-records', 'board', 'ideas', 'produced'], queryFn: () => getFlowRecords('ideas', 'produced', 8) });
   const ideas = (inbox.data?.records ?? []).filter((r) => r.kind === 'idea');
   return (
-    <section aria-labelledby="incoming-ideas" className="rounded-2xl border border-border bg-surface p-4">
+    <section aria-labelledby="incoming-ideas" className="rounded-lg border border-border bg-surface p-4 shadow-xs">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="incoming-ideas" className="flex items-center gap-2 text-sm font-semibold"><Lightbulb aria-hidden="true" className="h-4 w-4 text-warning" />{copy.incoming}{ideas.length > 0 && <span className="rounded-full bg-warning-subtle px-2 text-xs text-warning">{ideas.length}</span>}</h2>
-        <Link to="/ideas" className="text-xs text-muted-foreground underline">{copy.allIdeas}</Link>
+        <h2 id="incoming-ideas" className="flex items-center gap-2 text-sm font-semibold">{copy.incoming}{ideas.length > 0 && <span className="text-sm font-normal text-muted-foreground">{ideas.length}</span>}</h2>
+        <Link to="/ideas" className="text-sm font-medium text-primary hover:underline">{copy.allIdeas}</Link>
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">{copy.incomingHint}</p>
       {inbox.isLoading ? <Skeleton className="mt-3 h-16 w-full" /> : ideas.length === 0 ? (
         <p className="mt-3 text-sm text-muted-foreground">{copy.noIncoming}</p>
       ) : (
-        <ul className="mt-3 flex gap-3 overflow-x-auto pb-1">
+        <ul className="-mx-4 mt-2 flex overflow-x-auto px-4 [&>li+li]:border-s [&>li+li]:ps-4">
           {ideas.map((idea) => (
-            <li key={idea.id} className="w-64 shrink-0 rounded-xl border border-border bg-background p-3 text-sm">
+            <li key={idea.id} className="min-w-[13rem] flex-1 border-border py-1 pe-4 text-sm">
               <p className="font-medium [overflow-wrap:anywhere]">{idea.title}</p>
-              {idea.summary && <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{idea.summary}</p>}
+              {idea.summary && <p className="mt-1 line-clamp-2 text-caption text-muted-foreground">{idea.summary}</p>}
             </li>
           ))}
         </ul>
@@ -103,7 +108,8 @@ function IncomingIdeas() {
 function Card({ group, onOpen, selected }: { group: PostGroup; onOpen: (row: PostRow) => void; selected: boolean }) {
   const copy = useBoardCopy();
   const cover = groupCover(group);
-  const waits = group.members.some((m) => m.waits.length > 0);
+  const need = group.members.flatMap((m) => m.waits)[0]?.code;
+  const waits = !!need;
   const channels = new Set(group.members.map((m) => m.channel?.capability_id).filter(Boolean)).size;
   return (
     <li>
@@ -112,18 +118,19 @@ function Card({ group, onOpen, selected }: { group: PostGroup; onOpen: (row: Pos
         onClick={() => onOpen(group.lead)}
         aria-label={`${group.lead.title}, ${copy.open}`}
         className={cn(
-          'flex w-full items-start gap-3 rounded-xl border bg-background p-3 text-left text-sm shadow-xs transition hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'block w-full overflow-hidden rounded-lg border bg-surface text-left text-sm shadow-xs transition hover:border-border-strong hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           selected ? 'border-primary' : 'border-border',
         )}
       >
-        <Thumb cover={cover.cover} format={cover.format} seconds={cover.media?.video_seconds ?? null} size="h-11 w-11" />
-        <span className="min-w-0 flex-1">
+        <Thumb cover={cover.cover} format={cover.format} seconds={cover.media?.video_seconds ?? null} size="aspect-[4/3] w-full !rounded-none !border-0 !border-b" />
+        <span className="block p-3">
           <span className="block font-medium leading-5 [overflow-wrap:anywhere]">{group.lead.title}</span>
-          <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-            {waits && <span className="rounded-full bg-warning-subtle px-2 py-0.5 font-semibold text-warning">{copy.waits}</span>}
-            {channels > 0 && <span>{copy.versions.replace('{{n}}', String(channels))}</span>}
-            <PenLine aria-hidden="true" className="ml-auto h-3.5 w-3.5" />
-          </span>
+          {channels > 0 && <span className="mt-1 block text-xs text-muted-foreground">{copy.versions.replace('{{n}}', String(channels))}</span>}
+        </span>
+        <span className={cn('flex items-center gap-1.5 border-t px-3 py-2 text-xs font-medium', waits ? 'border-warning/20 bg-warning-subtle text-warning' : 'border-border text-muted-foreground')}>
+          <span aria-hidden="true" className={cn('h-2 w-2 rounded-full', waits ? 'bg-warning' : 'border-2 border-primary')} />
+          <span className="flex-1">{need ? copy.needs[need] ?? copy.waits : copy.making}</span>
+          {need && <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />}
         </span>
       </button>
     </li>
@@ -159,22 +166,22 @@ export function ProductionBoard({ ideas, rows, loading, onOpen, selectedKey, mor
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {ideas && <IncomingIdeas />}
-      <div data-tour="posts-list" className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2" role="list" aria-label="Üretim panosu">
+      <div data-tour="posts-list" className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2" role="list" aria-label={copy.board}>
         {BOARD_COLUMNS.map((column) => {
           const items = byColumn.get(column.key) ?? [];
           const key = column.key as keyof Copy['columns'];
           const words = key === 'ready' && !calendar ? copy.readyAlone : { title: copy.columns[key], hint: copy.hints[key] };
           return (
-            <section key={column.key} role="listitem" aria-labelledby={`col-${column.key}`} className="flex w-[17rem] shrink-0 snap-start flex-col rounded-2xl border border-border bg-surface-muted/60 p-3 lg:w-auto lg:min-w-[13rem] lg:flex-1">
-              <h2 id={`col-${column.key}`} className="flex items-center justify-between text-sm font-semibold">
+            <section key={column.key} role="listitem" aria-labelledby={`col-${column.key}`} className="flex w-[17rem] shrink-0 snap-start flex-col rounded-lg bg-surface-muted p-2.5 lg:w-auto lg:min-w-[11rem] lg:flex-1">
+              <h2 id={`col-${column.key}`} className="flex items-center justify-between gap-2 px-1 text-sm font-semibold">
                 {words.title}
-                <span className="rounded-full bg-background px-2 text-xs text-muted-foreground">{loading ? '…' : items.length}</span>
+                <span className="rounded-full bg-surface px-2 text-xs font-medium leading-5 text-muted-foreground">{loading ? '…' : items.length}</span>
               </h2>
-              <p className="mb-3 text-xs text-muted-foreground">{words.hint}</p>
+              <p className="mb-3 truncate px-1 text-xs leading-5 text-muted-foreground" title={words.hint}>{words.hint}</p>
               {loading ? <Skeleton className="h-20 w-full" /> : items.length === 0 ? (
                 <p className="text-xs text-muted-foreground">{copy.empty}</p>
               ) : (
-                <ul className="flex flex-col gap-2">
+                <ul className="flex flex-col gap-3">
                   {items.map((g) => <Card key={g.key} group={g} onOpen={onOpen} selected={g.key === selectedKey} />)}
                 </ul>
               )}
