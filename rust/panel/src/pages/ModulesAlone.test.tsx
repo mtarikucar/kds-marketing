@@ -186,12 +186,12 @@ describe('a module whose neighbour is not installed', () => {
     const mod = locked.modules.find((m) => m.blueprint.id === 'ads')!;
     mod.blueprint = { ...mod.blueprint, requirements: ['ads'] };
     mockFetch({
-      'GET /api/auth/me': { ...me, memberships: [{ ...me.memberships[0], workspace_status: 'active' as const, permissions: [...me.memberships[0].permissions, 'capability.manage'] }] },
+      'GET /api/auth/me': { ...me, memberships: [{ ...me.memberships[0], workspace_status: 'active' as const, permissions: [...me.memberships[0].permissions, 'capabilities.manage'] }] },
       'GET /api/workspace/modules': { ...locked, availability: { ads: { ready: false, missing: ['ads'] } } },
       'GET /api/capabilities': [], 'GET /api/capability-groups': [], 'GET /api/flow': { kinds: [], nodes: [], edges: [], loose: [], sources: [] },
     });
     renderAt('/ads');
-    await userEvent.click(await screen.findByRole('link', { name: 'Hesap bağla' }, LOADED));
+    // Right on the module's own page: nobody is sent to another one to connect.
     expect(await screen.findByRole('button', { name: /Meta/ }, LOADED)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /WhatsApp/ })).not.toBeInTheDocument();
   });

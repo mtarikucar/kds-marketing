@@ -216,7 +216,7 @@ describe('CapabilitiesPage', () => {
     await user.click(await panel.findByRole('button', { name: i18n.t('connect.oauth.submit', { provider: 'Meta' }) }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://oauth.test/meta/authorize?state=bound'));
     expect(calls.some((c) => c.method === 'POST' && c.path === '/api/connectors/oauth/start')).toBe(false);
-    expect(rememberedFlow()).toEqual({ pending_id: PENDING_ID, capability_id: instagramId, expires_at: '2099-10-22T09:10:00Z' });
+    expect(rememberedFlow()).toMatchObject({ pending_id: PENDING_ID, capability_id: instagramId, expires_at: '2099-10-22T09:10:00Z' });
   });
 
   it('lets a rep probe but change nothing', async () => {

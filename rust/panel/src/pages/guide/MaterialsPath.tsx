@@ -96,7 +96,7 @@ function Drop({ onAdded }: { onAdded: () => Promise<unknown> }) {
         type="button" disabled={upload.isPending} onClick={() => input.current?.click()}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); take(e.dataTransfer.files); }}
-        className={cn('flex min-h-64 w-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed bg-surface p-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', over ? 'border-primary bg-primary/5' : 'border-border-strong hover:border-primary')}
+        className={cn('flex min-h-64 w-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed bg-surface p-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', over ? 'border-primary bg-primary-50 dark:bg-primary-950' : 'border-border-strong hover:border-primary')}
       >
         {upload.isPending ? <Spinner className="h-8 w-8" /> : <ImagePlus aria-hidden="true" className="h-10 w-10 text-primary" />}
         <span className="text-h3">{copy.materials.pick}</span>
@@ -141,7 +141,7 @@ export function FilePicker({ picked, onPick }: { picked: m.Material[]; onPick: (
           const on = picked.some((p) => p.id === file.id);
           return (
             <li key={file.id}>
-              <button type="button" aria-pressed={on} aria-label={materialLabel(t, file)} onClick={() => toggle(file)} className={cn('block aspect-square w-full overflow-hidden rounded-xl border-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_img]:h-full [&_img]:w-full [&_img]:object-cover', on ? 'border-primary ring-2 ring-primary/30' : 'border-transparent')}>
+              <button type="button" aria-pressed={on} aria-label={materialLabel(t, file)} onClick={() => toggle(file)} className={cn('block aspect-square w-full overflow-hidden rounded-xl border-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_img]:h-full [&_img]:w-full [&_img]:object-cover', on ? 'border-primary ring-2 ring-primary-200 dark:ring-primary-800' : 'border-transparent')}>
                 <MaterialPreview material={file} />
               </button>
             </li>

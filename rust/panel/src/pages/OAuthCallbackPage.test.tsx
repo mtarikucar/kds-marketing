@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import i18n from '@/i18n/config';
 import tr from '@/i18n/tr.json';
 import { PAGE_ID, PENDING_ID, budgetItems, capabilities, groups, me, pendingAssets, smsLine } from '@/test/fixtures';
-import { rememberFlow } from '@/lib/oauthFlow';
+import { rememberFlow, rememberStart } from '@/lib/oauthFlow';
 import { delayed, mockFetch, renderAt, withStatus } from '@/test/render';
 
 const CALLBACK = '/api/connectors/oauth/callback/meta';
@@ -61,6 +61,21 @@ describe('OAuthCallbackPage', () => {
     expect(screen.getByRole('link', { name: tr.stops.act.open_knowledge })).toHaveAttribute('href', '/knowledge');
     await user.click(screen.getByRole('button', { name: tr.stops.continue }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/capabilities'));
+  });
+
+  it('goes back to where the person was when they left to sign in', async () => {
+    window.history.replaceState(null, '', '/ads');
+    rememberStart({ authorize_url: 'x', pending_id: PENDING_ID, expires_at: '2099-10-22T09:10:00Z' }, null);
+    window.history.replaceState(null, '', '/');
+    const connected = { ...smsLine, capability: { ...smsLine.capability, kind_key: 'facebook_page', name: 'Kahve Evi', external_id: 'page-1' } };
+    mockFetch({
+      'GET /api/auth/me': me, [`GET ${CALLBACK}`]: pendingAssets, [`POST /api/connectors/oauth/${PENDING_ID}/confirm`]: [connected],
+      'GET /api/capabilities': capabilities, 'GET /api/capability-groups': groups, 'GET /api/social/accounts': [],
+    });
+    const { router } = renderAt('/oauth/callback/meta?state=signed-state&code=one-time-code');
+    await userEvent.click(await screen.findByRole('checkbox', { name: /Kahve Evi/ }));
+    await userEvent.click(screen.getByRole('button', { name: tr.oauthCallback.confirm }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/ads'));
   });
 
   it('connects a signed-in mailbox straight away and opens it', async () => {

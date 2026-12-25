@@ -259,3 +259,46 @@ async fn a_modules_first_steps_follow_its_records_and_stay_closed_once_a_person_
         Some((Some("goal"), false))
     );
 }
+
+#[tokio::test]
+async fn a_module_that_works_through_an_account_asks_for_it_until_one_of_its_own_is_connected() {
+    let db = TestDb::new().await;
+    let (ws, user) = db.seed_new_workspace("guide-account").await;
+    let uow = Arc::new(PgUnitOfWork::new(db.pool.clone()));
+    let d = fakes::deps(uow.clone());
+    let ctx = Ctx {
+        workspace_id: ws,
+        actor: Actor::Human { user_id: user },
+        permissions: SystemRole::Owner.permissions(),
+        role_key: Some("owner".into()),
+        now: fakes::FIXED_NOW,
+        agent_connection_id: None,
+    };
+    let input = serde_json::from_value::<InstallInput>(json!({})).unwrap();
+    modules::install(&d, &ctx, "social", input).await.unwrap();
+    let next = |out: guide::GuideOut| {
+        let m = out
+            .modules
+            .into_iter()
+            .find(|m| m.module == "social")
+            .unwrap();
+        (m.account, m.next)
+    };
+    let read = guide::guide(&d, &ctx).await.unwrap();
+    assert_eq!(next(read), (Some("social_account"), Some("connect")));
+
+    // An account that takes no posts is not the one it asks for.
+    for (kind, step) in [("telegram", "connect"), ("instagram", "compose")] {
+        let mut tx = TenantTx::begin(&db.pool, ws).await.unwrap();
+        sqlx::query("insert into capabilities(id,workspace_id,kind_key,name,reach,status,created_at,updated_at) values($1,$2,$3,$3,'connector','verified',now(),now())")
+            .bind(uuid::Uuid::now_v7())
+            .bind(ws.as_uuid())
+            .bind(kind)
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let read = guide::guide(&d, &ctx).await.unwrap();
+        assert_eq!(next(read), (Some("social_account"), Some(step)), "{kind}");
+    }
+}

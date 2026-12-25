@@ -147,7 +147,7 @@ function ProspectLines({ id, row }: { id: string; row: ProspectRow }) {
   const facts = [row.sector, row.city, contact?.phone?.value, contact?.email?.value].filter(Boolean);
   return (
     <div className="flex min-w-0 items-start gap-4">
-      <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Building2 className="h-5 w-5" /></span>
+      <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary-50 dark:bg-primary-950 text-primary"><Building2 className="h-5 w-5" /></span>
       <div className="min-w-0">
         <p className="text-h3 [overflow-wrap:anywhere]">{row.business_name}</p>
         <p className="mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{facts.join(' · ')}</p>

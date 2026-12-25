@@ -184,7 +184,7 @@ function OwnSourceTile({ onClick }: { onClick: () => void }) {
  * capability (`onDone`). `kinds` narrows the platforms (a module's); `modules` lets a source of
  * the workspace's own be attached to a module as it is saved (`module` preselects one).
  */
-export function NewConnection({ kinds, compact = false, onDone, onOpen, initialKind = null, modules, module }: {
+export function NewConnection({ kinds, compact = false, onDone, onOpen, initialKind = null, modules, module, own = true }: {
   kinds?: readonly string[];
   compact?: boolean;
   onDone: (out: CapabilityOut) => void;
@@ -192,6 +192,8 @@ export function NewConnection({ kinds, compact = false, onDone, onOpen, initialK
   initialKind?: string | null;
   modules?: readonly { id: string; name: string }[];
   module?: string | null;
+  /** Whether a source of the workspace's own is offered beside the platforms. */
+  own?: boolean;
 }) {
   const { t } = useTranslation();
   const offered = (kinds ?? sections().flatMap((g) => g.kinds)).filter(isConnectable);
@@ -214,5 +216,5 @@ export function NewConnection({ kinds, compact = false, onDone, onOpen, initialK
     <ConnectKind key={kind} kind={kind} capability={null} onDone={onDone} />
   </section>;
   return <KindPicker connected={connected.data ?? []} kinds={kinds} compact={compact} onChoose={setKind} onOpen={onOpen}
-    own={() => setKind('own')} />;
+    own={own ? () => setKind('own') : undefined} />;
 }

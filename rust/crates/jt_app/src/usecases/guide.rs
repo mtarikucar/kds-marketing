@@ -7,9 +7,10 @@
 //! One answer ([`guide`]) is read by the module's screen, the side menu and the agents. A module
 //! already in use, or one whose steps a person closed ([`close`]), has no first steps left.
 
-use super::modules::{self, CONTENT, IDEAS, MATERIALS, RESULTS, SALES, STRATEGY};
+use super::modules::{self, CONTENT, IDEAS, MATERIALS, RESULTS, SALES, SOCIAL, STRATEGY};
 use super::{Deps, ledger_entry, results};
 use crate::{ctx::Ctx, error::AppError, ports::GuideFacts};
+use jt_capability::missing_requirements;
 use jt_tenancy::Permission;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -17,6 +18,9 @@ use serde_json::json;
 /// The module rule ([`modules::ModuleConfig::rules`]) that keeps a person's choice to open the
 /// module without its first steps.
 const CLOSED: &str = "guide_closed";
+
+/// The step that connects an account, in every module that works through one.
+const CONNECT: &str = "connect";
 
 /// One step: its key (the panel's words and form go by it) and the records that prove it.
 struct Step {
@@ -31,6 +35,8 @@ const fn step(key: &'static str, done: fn(&GuideFacts) -> bool) -> Step {
 /// A module's way to its first result.
 struct Path {
     module: &'static str,
+    /// The account the module works through, as a requirement line. None for a module that works without one.
+    account: Option<&'static str>,
     /// Who can take the steps: a member without all of them is not sent through them.
     needs: &'static [Permission],
     /// At most four.
@@ -47,6 +53,7 @@ fn enough(n: u32) -> bool {
 const PATHS: &[Path] = &[
     Path {
         module: STRATEGY,
+        account: None,
         needs: &[Permission::TeamManage],
         steps: &[
             step("about", |f| f.card_about > 0),
@@ -56,6 +63,7 @@ const PATHS: &[Path] = &[
     },
     Path {
         module: IDEAS,
+        account: None,
         needs: &[Permission::ContentManage],
         steps: &[
             step("write", |f| f.ideas > 0),
@@ -65,6 +73,7 @@ const PATHS: &[Path] = &[
     },
     Path {
         module: MATERIALS,
+        account: None,
         needs: &[Permission::MaterialsWork],
         steps: &[
             step("upload", |f| f.materials > 0),
@@ -74,6 +83,7 @@ const PATHS: &[Path] = &[
     },
     Path {
         module: CONTENT,
+        account: None,
         needs: &[Permission::ContentManage, Permission::MaterialsWork],
         steps: &[
             step("tell", |f| f.contents > 0),
@@ -83,6 +93,7 @@ const PATHS: &[Path] = &[
     },
     Path {
         module: "prospects",
+        account: None,
         needs: &[Permission::ProspectsWork],
         steps: &[
             step("seek", |f| f.prospects > 0 || f.research_tasks > 0),
@@ -93,6 +104,7 @@ const PATHS: &[Path] = &[
     },
     Path {
         module: SALES,
+        account: None,
         needs: &[Permission::InboxManage, Permission::InboxWork],
         steps: &[
             step("stages", |f| f.sales_stages > 0),
@@ -103,12 +115,28 @@ const PATHS: &[Path] = &[
     },
     Path {
         module: RESULTS,
+        account: None,
         needs: &[Permission::FlowWork],
         steps: &[
             step("goal", |f| f.results_goal > 0),
             step("add", |f| f.results > 0),
         ],
         in_use: |f| enough(f.results),
+    },
+    Path {
+        module: SOCIAL,
+        account: Some("social_account"),
+        needs: &[
+            Permission::CapabilitiesManage,
+            Permission::SocialWork,
+            Permission::MaterialsWork,
+        ],
+        steps: &[
+            step(CONNECT, |f| f.account > 0),
+            step("compose", |f| f.posts_planned > 0 || f.posts_published > 0),
+            step("day", |f| f.posts_published > 0),
+        ],
+        in_use: |f| enough(f.posts_planned),
     },
 ];
 
@@ -122,6 +150,9 @@ pub struct StepOut {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ModuleGuide {
     pub module: &'static str,
+    /// What its account may be, as a requirement line (kinds and groups joined by `|`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<&'static str>,
     pub steps: Vec<StepOut>,
     /// The step to take now; none once the first steps are over.
     pub next: Option<&'static str>,
@@ -153,6 +184,7 @@ fn walk(path: &Path, facts: &GuideFacts, closed: bool, yours: bool) -> ModuleGui
     };
     ModuleGuide {
         module: path.module,
+        account: path.account,
         steps,
         next,
         closed,
@@ -167,6 +199,8 @@ pub async fn guide(deps: &Deps, ctx: &Ctx) -> Result<GuideOut, AppError> {
     let registry = modules::load(repos.as_mut()).await?;
     let mut facts = repos.workspace().guide_facts().await?;
     facts.results = results::named_sources(repos.as_mut(), ctx.now).await?;
+    let caps = modules::capability_states(repos.as_mut()).await?;
+    let caps: Vec<_> = caps.iter().map(|(k, s)| (k.as_str(), *s)).collect();
     Ok(GuideOut {
         modules: PATHS
             .iter()
@@ -177,6 +211,11 @@ pub async fn guide(deps: &Deps, ctx: &Ctx) -> Result<GuideOut, AppError> {
                     .find(|m| m.installed && m.blueprint.id == path.module)?;
                 let closed = m.config.rules.contains_key(CLOSED);
                 let yours = path.needs.iter().all(|p| ctx.require(*p).is_ok());
+                let mut facts = facts.clone();
+                facts.account = path
+                    .account
+                    .is_some_and(|line| missing_requirements([line], &caps).is_empty())
+                    .into();
                 Some(walk(path, &facts, closed, yours))
             })
             .collect(),
