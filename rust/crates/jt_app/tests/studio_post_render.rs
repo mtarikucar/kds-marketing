@@ -57,6 +57,35 @@ async fn upload(w: &World, key: &str, seed: u8) -> FileId {
     .id
 }
 
+/// Instagram takes JPEG only: a PNG goes to it as a JPEG copy of the same size, and to a platform
+/// that takes PNG as it is.
+#[tokio::test]
+async fn a_png_goes_to_instagram_as_a_jpeg_copy() {
+    let w = world().await;
+    let id = upload(&w, "png-post", 7).await;
+    let media = [jt_studio::MediaAsset::File { id }];
+    let (urls, mimes, _) = files::resolve_typed_media(&w.d, w.f.ws, &media, "instagram")
+        .await
+        .unwrap();
+    assert_eq!(mimes, vec!["image/jpeg".to_owned()]);
+    assert!(!urls[0].as_str().contains(&id.0.to_string()));
+    let copy = urls[0]
+        .path_segments()
+        .and_then(|mut s| s.next_back())
+        .and_then(|s| s.parse().ok())
+        .map(FileId)
+        .expect("the address names the copy");
+    let stored = w.d.files.read(w.f.ws, copy).await.unwrap();
+    let img = image::load_from_memory_with_format(&stored.bytes, image::ImageFormat::Jpeg).unwrap();
+    assert_eq!((img.width(), img.height()), (320, 240));
+
+    let (urls, mimes, _) = files::resolve_typed_media(&w.d, w.f.ws, &media, "facebook_page")
+        .await
+        .unwrap();
+    assert_eq!(mimes, vec!["image/png".to_owned()]);
+    assert!(urls[0].as_str().contains(&id.0.to_string()));
+}
+
 /// Marks `id`'s analysis complete, as an agent's completion would.
 async fn analysed(w: &World, id: MaterialId) {
     use jt_app::ports::{
