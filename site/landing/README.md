@@ -1,12 +1,12 @@
 # Jeeta public home page
 
-What a visitor who is not signed in sees at `/` (Turkish) and `/en/` (English). All words are in static HTML. One script draws a 3D mug behind the first six sections: it takes shape, the visitor picks its glaze, and scrolling takes it through photo, post, message, order and parcel. No analytics, no request to another host.
+What a visitor who is not signed in sees at `/` (Turkish) and `/en/` (English). All words are in static HTML. One script draws the idea behind Jeeta in 3D: an agent plugs into a module, the visitor swaps it, modules join into a line of work, a gate waits for approval, and the field opens to what a module may run one day. No analytics, no request to another host.
 
 ## Files
 
 - `content.tr.mjs`, `content.en.mjs`: every word of the two pages. Edit here.
 - `build.mjs`: the one template. `node site/landing/build.mjs` writes `index.html` and `en/index.html`; commit them with the source. The deploy rebuilds them and refuses if they differ.
-- `story/`: the 3D part. `mug.mjs` is the mug and its glaze, `scene.mjs` the light, the box and the camera for each section, `main.mjs` reads the scroll and runs the cards. After a change run `node site/landing/bundle.mjs` (three.js and esbuild come from `rust/panel`), then `build.mjs`, and commit `assets/story.js`. The deploy does not bundle; it only sends what is committed.
+- `story/`: the 3D part. `parts.mjs` makes the modules, agents, belts and outlines, `scene.mjs` the light, the line and the camera for each section, `main.mjs` reads the scroll and the visitor's choice. After a change run `node site/landing/bundle.mjs` (three.js and esbuild come from `rust/panel`), then `build.mjs`, and commit `assets/story.js`. The deploy does not bundle; it only sends what is committed.
 - Without JavaScript or WebGL, with reduced motion, or on a phone lying on its side, the page is still: the same words and cards with `poster.webp`. A content security policy that blocks the script has the same effect.
 - `assets/landing.css`: the look. Same type and blue as the panel, amber only for work that waits. The address of the CSS and of the script carries a hash of its content, because Cloudflare keeps it.
 - `preview.mjs`: `node site/landing/preview.mjs`, then http://127.0.0.1:4173/ and http://127.0.0.1:4173/en/. Links to `/login`, `/register` and the legal pages are 404 there; the application serves them.
@@ -18,7 +18,7 @@ The `Landing pages` step of `.github/workflows/rust.yml` sends `index.html`, `en
 
 ## Pictures
 
-`{inbox,studio,social,sales,results}-{tr,en}[-phone].webp` are the real panel, rendered on 25 December 2026 with the sample data of an invented pottery workshop. Nothing in them is a customer or a measured result, and the page says so above them. The cards in the story use the same invented workshop, and the page labels them as an example. `poster.webp`, `photo.webp` and `parcel.webp` are renders of `story/scene.mjs`. `share-{tr,en}.png` is what a shared link shows. `mark-*.png` come from `rust/panel/public/brand/jeeta-mark.png`; the fonts from `rust/panel/public/fonts/` (SIL OFL, license beside them). The line icons are Lucide's (ISC), as in the panel.
+`{inbox,studio,social,sales,results}-{tr,en}[-phone].webp` are the real panel, rendered on 25 December 2026 with the sample data of an invented pottery workshop. Nothing in them is a customer or a measured result, and the page says so above them. The work and the numbers on the story's cards are invented and the page says so. `poster.webp` and `plugged.webp` are renders of `story/scene.mjs`. `share-{tr,en}.png` is what a shared link shows. `mark-*.png` come from `rust/panel/public/brand/jeeta-mark.png`; the fonts from `rust/panel/public/fonts/` (SIL OFL, license beside them). The line icons are Lucide's (ISC), as in the panel.
 
 ## What the page may say
 
@@ -33,7 +33,13 @@ Only what the running product does. Where the claims come from:
 | A campaign ends when its budget is spent, and is bound by the general ad budget | `usecases/ads/watch.rs`, `usecases/ads/mod.rs` |
 | The WhatsApp Business app keeps working beside Jeeta | `usecases/whatsapp_app.rs` |
 | Claude, Codex and Gemini connected and did work | tried by hand in December 2026 |
+| An agent learns the job from its module (job, what it takes and gives, tools), and is swapped by seating another | `usecases/seats.rs`, `jeeta_agent_seat`, `jeeta_flow_module_context` |
+| A tool of the workspace's own works a module over MCP, one waiting record at a time | `usecases/flow_run.rs` |
+| A workspace can add a module of its own | `usecases/modules.rs`, `Blueprint` |
+| The links drawn between modules | `builtin_flow` in `usecases/modules.rs` |
 | Paid once by transfer, opened with a code; no amount on the page | registration and payment pages |
+
+Design tools, machines, robots, ports, transport and brokers are the owner's direction (25 December 2026). They are drawn as outlines and the card says they are not here yet; keep it that way until one works.
 
 Left out on purpose, until each has worked once with a real account: Telegram, live phone calls, LinkedIn, Google and X ads, reporting sales back to Meta. Also no customer names, quotes, ratings or results.
 

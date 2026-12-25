@@ -17,6 +17,7 @@ const ICONS = {
   social: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/>',
   inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
   sales: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4ZM3 6h18M16 10a4 4 0 0 1-8 0"/>',
+  flow: '<rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/>',
   results: '<path d="M18 20V10M12 20V4M6 20v-6"/>',
 };
 const icon = k => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
@@ -31,16 +32,15 @@ const nb = s => s.replace(/e-posta\S*/g, w => `<span class="nb">${w}</span>`);
 
 const list = (title, items) => `<h3>${title}</h3><dl>${items.map(([n, d]) => `<div><dt>${n}</dt><dd>${d}</dd></div>`).join('')}</dl>`;
 
-// {g} and {G} are the glaze the visitor picks; the first one stands until then.
-const glazed = (t, c) => { const g = c.glaze.colors[0][0]; const up = g[0].toLocaleUpperCase(c.lang) + g.slice(1); return t.replace(/\{g\}/g, `<span data-g>${g}</span>`).replace(/\{G\}/g, `<span data-g="up">${up}</span>`); };
-const photo = '<img class="photo" data-photo src="' + A + 'photo.webp" width="480" height="480" alt="" decoding="async">';
+const agentName = c => `<b class="agent-name" data-agent style="--dot:${c.agents[0].color}">${c.agents[0].name}</b>`;
+const picker = (c, name, legend) => `<fieldset class="pick"><legend>${legend}</legend>${c.agents.map((a, i) => `<label><input type="radio" name="${name}" value="${i}"${i ? '' : ' checked'}><i style="background:${a.color}"></i><span>${a.name}</span></label>`).join('')}</fieldset>`;
 // The cards beside the stage. data-at is how far into the chapter a part appears; without the stage all of it is there.
 const cards = {
-  studio: (k, c) => `${photo}<div class="body"><h3>${glazed(k.head, c)}</h3><p class="by" data-at=".34">${k.by}</p><p data-at=".34">${glazed(k.body, c)}</p></div><div class="foot" data-at=".5"><span class="wait">${k.wait}</span><button type="button" class="ok">${k.button}</button><span class="done">${k.done}</span></div>`,
-  social: (k, c) => `<ol class="week">${k.days.map((d, i) => `<li${i === 5 ? ' class="on"' : ''}><span>${d}</span><b>${k.from + i}</b>${i === 5 ? `<span class="drop" data-at=".22">${photo}</span>` : i === 1 || i === 3 ? '<i></i>' : ''}</li>`).join('')}</ol><div class="line" data-at=".36"><div><h3>${glazed(k.head, c)}</h3><p>${k.when}</p></div><span class="state swap"><span class="wait">${k.wait}</span><span class="done" data-at=".62">${k.done}</span></span></div>`,
-  inbox: (k, c) => `<p class="who"><strong>${k.who}</strong> ${k.via}</p><ol class="chat">${k.items.map(([side, t, at], i) => `<li class="${side}" data-at="${[0.12, 0.36, 0.62][i]}"><p>${glazed(t, c)}</p><small>${at}</small></li>`).join('')}</ol>`,
-  sales: (k, c) => `<div class="body"><h3>${glazed(k.head, c)}</h3><p class="sum"><strong>${k.sum}</strong><span class="paid">${k.paid.map((p, i) => `<span${i ? ` data-at="${i === 1 ? 0.16 : 0.5}"` : ''}>${p}</span>`).join('')}</span></p><p class="bar"><i></i></p></div><ol class="stages">${k.stages.map((x, i) => `<li data-at="${[0.05, 0.22, 0.55, 0.88][i]}">${x}</li>`).join('')}</ol>`,
-  results: (k, c) => `<ol class="trail">${k.trail.map(([a, b], i) => `<li data-at="${0.12 + i * 0.14}"><strong>${glazed(a, c)}</strong><span>${b}</span></li>`).join('')}</ol><p class="line" data-at=".54"><span class="state count">${k.count}</span><span>${k.note}</span></p>`,
+  reads: k => `<div class="body"><h3>${k.head}</h3></div><dl class="facts">${k.rows.map(([a, b], i) => `<div data-at="${(0.06 + i * 0.13).toFixed(2)}"><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`,
+  swap: (k, c) => `<p class="body sum"><span>${k.now}</span>${agentName(c)}</p><dl class="facts same">${k.rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd><dd class="done">${k.same}</dd></div>`).join('')}</dl>${picker(c, 'agent-2', c.pickAgain)}`,
+  flow: k => `<ol class="links">${k.rows.map(([a, b, what], i) => `<li data-at="${(0.06 + i * 0.13).toFixed(2)}"><b>${a}</b><span>${what}</span><b>${b}</b></li>`).join('')}</ol>`,
+  gate: (k, c) => `<div class="body"><h3>${k.head}</h3><p>${k.when}</p><p class="by">${k.by} ${agentName(c)}</p></div><div class="foot"><span class="wait">${k.wait}</span><button type="button" class="ok">${k.button}</button><span class="done">${k.done}</span></div>`,
+  far: (k, c) => `<div class="body"><h3>${k.now}</h3></div><dl class="facts now">${k.today.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl><div class="then"><h3>${k.then}</h3><ul>${c.words.far.map(x => `<li>${x}</li>`).join('')}</ul></div>`,
 };
 
 const page = c => {
@@ -93,19 +93,19 @@ const page = c => {
   <nav class="account" aria-label="${c.accountLabel}"><a href="${c.other.path}" lang="${c.other.lang}" hreflang="${c.other.lang}">${c.other.label}</a><a href="/login">${c.login}</a><a class="button light small" href="/register">${c.register}</a></nav>
 </header>
 <main id="main">
-  <div class="story" data-label="${c.label.join('|')}">
-    <div class="ground" aria-hidden="true"><div class="stage"><img class="poster" src="${A}poster.webp" width="1000" height="777" alt=""><canvas></canvas><div class="finder"></div><div class="flash"></div></div></div>
+  <div class="story" data-agents='${JSON.stringify(c.agents)}' data-words='${JSON.stringify(c.words)}'>
+    <div class="ground" aria-hidden="true"><div class="stage"><img class="poster" src="${A}poster.webp" width="1200" height="1043" alt=""><canvas></canvas></div></div>
     <section class="chapter hero"><div class="pin wrap">
       <div class="say">
         <h1>${c.h1}</h1>
         <p class="lead">${c.lead}</p>
         <p class="actions"><a class="button light" href="/register">${c.registerLong}</a><a href="#${c.nav[0][0]}">${c.see}</a></p>
       </div>
-      <fieldset class="glaze"><legend>${c.glaze.ask}</legend>${c.glaze.colors.map(([n, hex], i) => `<label><input type="radio" name="glaze" value="${n}" data-hex="${hex}"${i ? '' : ' checked'}><i style="background:${hex}"></i><span>${n}</span></label>`).join('')}</fieldset>
+      ${picker(c, 'agent-1', c.pick)}
     </div></section>
-${c.story.map(s => `    <section class="chapter" id="${s.id}"><div class="pin wrap">
+${c.story.map(s => `    <section class="chapter${['flow', 'gate', 'far'].includes(s.kind) ? ' wide' : ''}" id="${s.id}"><div class="pin wrap">
       <div class="say"><h2>${nb(s.title)}</h2><p>${s.text}</p></div>
-      <div class="card c-${s.kind}"><p class="module">${icon(s.kind)}${s.card.name}</p>${cards[s.kind](s.card, c)}</div>
+      <div class="card c-${s.kind}">${s.card.icon ? `<p class="module">${icon(s.card.icon)}${s.card.name}</p>` : ''}${cards[s.kind](s.card, c)}</div>
     </div></section>`).join('\n')}
     <p class="sample wrap">${c.sample}</p>
   </div>
@@ -156,7 +156,7 @@ ${c.faq.map(([q, a]) => `      <article><h3>${q}</h3><p>${a}</p></article>`).joi
   </section>
 
   <section class="start">
-    <img src="${A}parcel.webp" width="1101" height="860" alt="" loading="lazy" decoding="async">
+    <img src="${A}plugged.webp" width="1200" height="711" alt="" loading="lazy" decoding="async">
     <div class="wrap">
       <h2>${c.startTitle}</h2>
       <ol>${c.start.map(([b, t]) => `<li><strong>${b}</strong> ${t}</li>`).join('')}</ol>
