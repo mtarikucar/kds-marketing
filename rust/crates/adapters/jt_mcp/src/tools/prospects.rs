@@ -100,15 +100,20 @@ pub(super) fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             use_case: "prospects.list",
-            description: "List the pool, newest first: filters status (new, qualified, \
-                          rejected, promoted, do_not_contact), research_task_id, city, \
-                          segment_key, icp_key (the purpose: the ICP entry it was sought \
-                          for), bucket (0-24, 25-49, 50-74, 75-100: the latest score), q \
-                          (part of the business name); limit 1 to 200 (50). Rows carry the business facts, which fields are \
-                          recorded (fields), the latest score and the purge time, never \
-                          contact values. Answers {items, next}: pass next.before_at and \
-                          next.before_id back for the following page. With counts: true also \
-                          {counts: {total, status, segment_key, icp_key, bucket, city, \
+            description: "List the pool, newest first unless sort says otherwise. Filters: \
+                          status (new, qualified, rejected, promoted, do_not_contact), \
+                          segment_key, icp_key (the purpose: the ICP entry it was sought for), \
+                          bucket (0-24, 25-49, 50-74, 75-100: the latest score), city, sector, \
+                          research_task_id: each takes one value or several joined by | (any of \
+                          them passes), - for those without one; q (part of the business name), \
+                          created_from. sort: created, score, name, sector, city, status, \
+                          segment_key, icp_key, with order asc or desc; those without a value \
+                          come last. limit 1 to 200 (50). Rows carry the business facts, which \
+                          fields are recorded (fields), the latest score and the purge time, \
+                          never contact values. Answers {items, next}: pass next.before_at and \
+                          next.before_id back for the following page; with sort or offset, pass \
+                          next_offset back as offset instead. With counts: true also \
+                          {counts: {total, status, segment_key, icp_key, bucket, city, sector, \
                           research_task_id}}, each a list of {key, count} (key null: without \
                           one) counted under the other filters. [risk: READ]",
             permissions: &[Permission::ProspectsWork],
@@ -429,13 +434,18 @@ fn list_schema() -> Schema {
     json_schema!({
         "type": "object",
         "properties": {
-            "status": { "type": "string", "enum": ["new", "qualified", "rejected", "promoted", "do_not_contact"] },
-            "research_task_id": uuid("Only this task's prospects."),
-            "city": text(80, "The city, as recorded."),
-            "segment_key": text(32, "The segment."),
-            "icp_key": text(32, "The purpose: the ICP entry the prospects were sought for."),
-            "bucket": { "type": "string", "enum": ["0-24", "25-49", "50-74", "75-100"] },
+            "status": text(80, "new, qualified, rejected, promoted, do_not_contact; several joined by |."),
+            "segment_key": text(2000, "The segment; several joined by |, - for none."),
+            "icp_key": text(2000, "The purpose: the ICP entry the prospects were sought for; several joined by |, - for none."),
+            "bucket": text(80, "0-24, 25-49, 50-74, 75-100; several joined by |, - for unscored."),
+            "city": text(4000, "The city, as recorded; several joined by |, - for none."),
+            "sector": text(4000, "The sector, as recorded; several joined by |, - for none."),
+            "research_task_id": text(4000, "Only this task's prospects; several joined by |, - for those of none."),
             "q": text(120, "Part of the business name, letter case and Turkish letters aside."),
+            "created_from": { "type": "string", "format": "date-time", "description": "Recorded at or after this time." },
+            "sort": { "type": "string", "enum": ["created", "score", "name", "sector", "city", "status", "segment_key", "icp_key"] },
+            "order": { "type": "string", "enum": ["asc", "desc"], "description": "desc for created and score unless given, else asc." },
+            "offset": { "type": "integer", "minimum": 0, "maximum": 1000000, "description": "next_offset of the previous page." },
             "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
             "counts": { "type": "boolean", "description": "Also answer how many prospects each value of every filter holds." },
             "before_at": { "type": "string", "format": "date-time", "description": "next.before_at of the previous page." },

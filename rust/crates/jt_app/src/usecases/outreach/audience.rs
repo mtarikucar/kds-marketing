@@ -37,7 +37,7 @@ use super::campaigns::mailbox;
 use crate::ctx::Ctx;
 use crate::error::AppError;
 use crate::ports::TenantRepos;
-use crate::ports::prospects::{MAX_PROSPECT_PAGE, ProspectQuery};
+use crate::ports::prospects::{CountBy, MAX_PROSPECT_PAGE, ProspectQuery};
 use crate::usecases::Deps;
 
 /// How many open journeys one read of the people filter takes.
@@ -213,10 +213,9 @@ async fn qualified(
         let page = r
             .prospects()
             .list(&ProspectQuery {
-                status: Some(ProspectStatus::Qualified),
                 limit: MAX_PROSPECT_PAGE,
                 after,
-                ..ProspectQuery::default()
+                ..ProspectQuery::default().only(CountBy::Status, ProspectStatus::Qualified.key())
             })
             .await?;
         for p in &page.items {

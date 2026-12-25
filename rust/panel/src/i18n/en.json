@@ -6418,8 +6418,8 @@
         "body": "Click a prospect to see why it fits and how to reach it."
       },
       "status": {
-        "title": "Filter by status",
-        "body": "See new, qualified or rejected prospects separately."
+        "title": "Filter and sort",
+        "body": "Order the list by score, status or city, and pick the values you want to see."
       },
       "add": {
         "title": "Add a prospect",

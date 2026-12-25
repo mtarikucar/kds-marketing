@@ -1,12 +1,9 @@
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import type { ProspectRow, ProspectStatus, ScoreBucket } from '@/api/types';
 import { cn } from '@/components/ui';
 import { formatRelative } from '@/lib/format';
 import { usePoolCopy } from './copy';
-
-/** The columns of the list while it has the page to itself; beside an open prospect a row stacks. */
-const COLUMNS = 'xl:grid xl:grid-cols-[minmax(0,2.2fr)_minmax(0,1.8fr)_minmax(0,1.3fr)_minmax(0,1.5fr)_7rem_6.5rem] xl:items-center xl:gap-x-4';
 
 /** The latest score, the same mark in the list and on the prospect: green from the top band only. */
 export function ScoreMark({ score, bucket, className }: { score: number | undefined; bucket: ScoreBucket | null; className?: string }) {
@@ -45,30 +42,14 @@ function StatusWord({ status }: { status: ProspectStatus }) {
   );
 }
 
-/** The names of the columns, drawn only while the list has the page to itself. */
-export function PoolColumns({ selecting }: { selecting: boolean }) {
-  const { t } = useTranslation();
-  const copy = usePoolCopy();
-  return (
-    <div aria-hidden="true" className="hidden items-center gap-3 border-b border-border bg-surface-muted/60 px-4 py-1.5 text-xs font-medium text-muted-foreground md:px-6 xl:flex">
-      {selecting && <span className="w-4 shrink-0" />}
-      <span className="w-9 shrink-0 text-center">{t('leads.prospects.columns.score')}</span>
-      <div className={cn('min-w-0 flex-1', COLUMNS)}>
-        <span>{t('leads.prospects.columns.business')}</span>
-        <span>{t('leads.prospects.columns.sector')}</span>
-        <span>{t('leads.prospects.columns.city')}</span>
-        <span>{copy('fltSegment')}</span>
-        <span>{t('leads.prospects.columns.status')}</span>
-        <span className="text-end">{t('leads.prospects.columns.created')}</span>
-      </div>
-    </div>
-  );
-}
-
-/** One prospect: the name opens it (the link covers the row); while selecting, the box picks it. */
+/**
+ * One prospect as a card: the name opens it (the link covers the card); while selecting, the box
+ * picks it. While the list has a wide page to itself the same facts of every card stand under one
+ * another, so a column can be read down without lines or headings.
+ */
 export function PoolRow({
   row,
-  audience,
+  group,
   current,
   wide,
   selecting,
@@ -76,61 +57,56 @@ export function PoolRow({
   onToggle,
 }: {
   row: ProspectRow;
-  /** Whom it belongs to: its audience's name, else its purpose, when it has one. */
-  audience?: string;
+  /** Whom it belongs to: its audience's or its purpose's name, when it has one. */
+  group?: string;
   current: boolean;
-  /** The list has the page to itself: facts stand in columns on a wide screen. */
+  /** The list has the page to itself. */
   wide: boolean;
   selecting: boolean;
   checked: boolean;
   onToggle: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  const { search } = useLocation();
   const place = [row.district, row.city].filter(Boolean).join(', ');
-  // In columns each fact is a cell of its own; stacked, the facts share a line.
-  const line = cn('flex min-w-0 items-center gap-x-1.5 text-caption text-muted-foreground', wide && 'xl:contents');
-  const cell = cn('truncate', wide && 'xl:text-sm');
-  const dot = <span aria-hidden="true" className={cn('shrink-0', wide && 'xl:hidden')}>·</span>;
+  const about = [row.sector, place].filter(Boolean).join(' · ');
   return (
     <li
       className={cn(
-        'relative flex items-center gap-3 border-b border-border/60 px-4 py-2.5',
-        wide && 'md:px-6 xl:py-2',
-        current ? 'bg-primary/10 shadow-[inset_3px_0_0_var(--primary)]' : 'hover:bg-surface-muted',
+        'relative flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors',
+        wide && 'xl:gap-4 xl:px-4',
+        current ? 'border-primary bg-primary/10' : checked ? 'border-primary bg-surface' : 'border-border bg-surface hover:border-border-strong',
       )}
       data-testid="prospect-row"
     >
       {selecting && (
         <input
           type="checkbox"
-          // Its hit area is the whole row, over the link, so a thumb need not find the box.
+          // Its hit area is the whole card, over the link, so a thumb need not find the box.
           className="z-10 h-4 w-4 shrink-0 before:absolute before:inset-0 before:content-['']"
           aria-label={t('leads.prospects.selectRow', { name: row.business_name })}
           checked={checked}
           onChange={onToggle}
         />
       )}
-      <ScoreMark score={row.latest_score?.score} bucket={row.bucket} />
-      <div className={cn('flex min-w-0 flex-1 flex-col gap-0.5', wide && COLUMNS)}>
-        <Link
-          to={`/prospects/${encodeURIComponent(row.id)}`}
-          aria-current={current ? 'page' : undefined}
-          className="truncate text-sm font-medium text-foreground after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
-        >
-          {row.business_name}
-        </Link>
-        <div className={line}>
-          <span className={cell}>{row.sector ?? (wide || !place ? '—' : '')}</span>
-          {row.sector && place && dot}
-          <span className={cn(cell, 'max-xl:shrink-0', !wide && 'shrink-0', 'max-w-[60%] xl:max-w-none')}>{place}</span>
+      <ScoreMark score={row.latest_score?.score} bucket={row.bucket} className="h-10 w-10" />
+      <div className={cn('flex min-w-0 flex-1 flex-col gap-1', wide && 'xl:flex-row xl:items-center xl:gap-4')}>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <Link
+            to={{ pathname: `/prospects/${encodeURIComponent(row.id)}`, search }}
+            aria-current={current ? 'page' : undefined}
+            className="truncate text-sm font-semibold text-foreground after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+          >
+            {row.business_name}
+          </Link>
+          {about && <span className="truncate text-caption text-muted-foreground">{about}</span>}
         </div>
-        <div className={line}>
-          <span className={cn(cell, 'order-3', wide && 'xl:order-none')}>{audience}</span>
-          {audience && <span aria-hidden="true" className={cn('order-2 shrink-0', wide && 'xl:hidden')}>·</span>}
-          <span className={cn('order-1 shrink-0', wide && 'xl:order-none xl:text-sm')}>
+        <div className={cn('flex min-w-0 items-center gap-x-2 text-caption text-muted-foreground', wide && 'xl:shrink-0 xl:gap-x-4')}>
+          <span className={cn('order-2 min-w-0 truncate', wide && 'xl:order-none xl:w-52')}>{group}</span>
+          <span className={cn('shrink-0', wide && 'xl:w-32')}>
             <StatusWord status={row.status} />
           </span>
-          <span className={cn('order-4 ms-auto shrink-0 whitespace-nowrap ps-2 text-xs', wide && 'xl:order-none xl:text-end')}>{formatRelative(row.created_at, i18n.language)}</span>
+          <span className={cn('order-3 ms-auto shrink-0 whitespace-nowrap text-xs', wide && 'xl:order-none xl:ms-0 xl:w-24 xl:text-end')}>{formatRelative(row.created_at, i18n.language)}</span>
         </div>
       </div>
     </li>

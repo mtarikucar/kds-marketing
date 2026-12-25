@@ -1,4 +1,5 @@
 import type { PoolCountRow, Rubric, ScoreRow } from '@/api/types';
+import { NO_VALUE } from './view';
 
 // What a candidate is for and what it advanced on, as the pool's pages say it. Pure: the business
 // words (segment names, ICP entry keys, rubric criteria) are the workspace's data, never this
@@ -40,29 +41,21 @@ export interface FilterChoice {
 
 /**
  * The choices of one filter: the `known` values first, in their order, then every other value the
- * counts carry (in the counts' order: largest first), then `current` when it is neither (a link,
- * or a value no prospect holds now). "Without one" (`key: null`) is never a choice. Once counted, a
- * value no prospect holds counts 0.
+ * counts carry (in the counts' order: largest first), then those of `current` that are neither (a
+ * link, or a value no prospect holds now), and "without one" (`key: null`, `NO_VALUE`) last, when
+ * a prospect is or it is chosen. Once counted, a value no prospect holds counts 0.
  */
 export function filterChoices(
   known: readonly string[],
   counted: readonly PoolCountRow[] | undefined,
-  current: string,
+  current: readonly string[],
   label: (value: string) => string,
 ): FilterChoice[] {
   const counts = new Map<string, number>();
-  for (const row of counted ?? []) if (row.key !== null) counts.set(row.key, row.count);
-  const values: string[] = [];
-  for (const value of [...known, ...counts.keys(), current]) {
-    if (value && !values.includes(value)) values.push(value);
-  }
+  for (const row of counted ?? []) counts.set(row.key ?? NO_VALUE, row.count);
+  const values = [...new Set([...known, ...counts.keys(), ...current])].filter((v) => v !== NO_VALUE);
+  if (counts.has(NO_VALUE) || current.includes(NO_VALUE)) values.push(NO_VALUE);
   return values.map((value) => ({ value, label: label(value), count: counted ? (counts.get(value) ?? 0) : null }));
-}
-
-/** How many prospects hold `key` among `counted`, `null` when nothing was counted. */
-export function countOf(counted: readonly PoolCountRow[] | undefined, key: string | null): number | null {
-  if (!counted) return null;
-  return counted.find((row) => row.key === key)?.count ?? 0;
 }
 
 /** A criterion that gave fewer than its points. */

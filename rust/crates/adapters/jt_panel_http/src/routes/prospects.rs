@@ -52,7 +52,7 @@ pub async fn update(
     Ok(Json(prospects::update(&state.deps, &ctx, id, body).await?))
 }
 
-/// `200` with a page of the pool: `?status&research_task_id&city&segment_key&icp_key&bucket&q&limit&before_at&before_id`.
+/// `200` with a page of the pool: the query string is [`ListInput`].
 pub async fn list(
     State(state): State<AppState>,
     WorkspaceCtx(ctx): WorkspaceCtx,

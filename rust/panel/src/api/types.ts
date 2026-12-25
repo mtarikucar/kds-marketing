@@ -1928,19 +1928,30 @@ export interface NextPage {
   before_id: Uuid;
 }
 
+/** `jt_app::ports::prospects::SortBy`. */
+export type ProspectSort = 'created' | 'score' | 'name' | 'sector' | 'city' | 'status' | 'segment_key' | 'icp_key';
+
 /** `jt_app::usecases::prospects::ListInput` (query string). */
 export interface ProspectListQuery {
-  status?: ProspectStatus;
-  research_task_id?: Uuid;
-  city?: string;
+  /** Each class, to `research_task_id`: one value, or several joined by `|`; `-` is "without one". */
+  status?: string;
+  bucket?: string;
   segment_key?: string;
-  bucket?: ScoreBucket;
   /** The purpose: an ICP entry key. */
   icp_key?: string;
+  city?: string;
+  sector?: string;
+  research_task_id?: string;
+  /** Recorded at or after this time. */
+  created_from?: Rfc3339;
   /** Part of the business name. */
   q?: string;
   /** `1..=200`, 50 unless given. */
   limit?: number;
+  sort?: ProspectSort;
+  order?: 'asc' | 'desc';
+  /** The previous page's `next_offset`, with `sort`. */
+  offset?: number;
   before_at?: string;
   before_id?: Uuid;
   /** Also answer `counts`. */
@@ -1964,6 +1975,7 @@ export interface PoolCounts {
   icp_key: PoolCountRow[];
   bucket: PoolCountRow[];
   city: PoolCountRow[];
+  sector: PoolCountRow[];
   research_task_id: PoolCountRow[];
 }
 
@@ -1971,6 +1983,8 @@ export interface PoolCounts {
 export interface ProspectListOut {
   items: ProspectRow[];
   next: NextPage | null;
+  /** With `sort` or `offset`, while more follow. */
+  next_offset?: number;
   /** With `counts: true` only. */
   counts?: PoolCounts;
 }

@@ -6418,8 +6418,8 @@
         "body": "Bir adaya tıkla; neden uygun olduğunu ve iletişim bilgisini gör."
       },
       "status": {
-        "title": "Duruma göre süz",
-        "body": "Yeni, nitelikli ya da reddedilen adayları ayrı ayrı görürsün."
+        "title": "Süz ve sırala",
+        "body": "Puana, duruma, şehre göre sırala; istediğin değerleri seçip listeyi daralt."
       },
       "add": {
         "title": "Aday ekle",

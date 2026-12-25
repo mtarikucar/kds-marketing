@@ -4,7 +4,8 @@
 use jt_prospects::{
     Bucket, CreateInput, Key, KeyKind, Prospect, ProspectError, ProspectId, ProspectStatus,
     ResearchTask, ResearchTaskId, TaskStatus, UpdateInput, derive_keys, name_city,
-    normalise_handle, normalise_key, purge_after, search_fold, website_domain, website_handle,
+    normalise_handle, normalise_key, purge_after, search_fold, sort_fold, website_domain,
+    website_handle,
 };
 use jt_strategy::Rubric;
 use jt_tenancy::Permission;
@@ -22,7 +23,8 @@ use super::{
 use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::prospects::{
-    CountBy, Inserted, ListCursor, MAX_PROSPECT_PAGE, ProspectQuery, ProspectRow, ScoreRow, Updated,
+    CountBy, Inserted, ListCursor, MAX_PROSPECT_PAGE, NO_VALUE, ProspectQuery, ProspectRow,
+    ProspectSort, ScoreRow, SortBy, Updated,
 };
 use crate::ports::{LedgerFilter, LedgerRow, TenantRepos};
 use crate::usecases::{Deps, hours, invalid, keyset_cursor};
@@ -503,29 +505,53 @@ pub(crate) fn stale(current: u32) -> AppError {
 /// The longest name search.
 const MAX_SEARCH_CHARS: usize = 120;
 
-/// `jeeta_prospects_list`'s input: filters, a page size and the previous page's `next`.
+/// The furthest a page may start.
+const MAX_OFFSET: u32 = 1_000_000;
+
+/// What separates the values of one class in [`ListInput`]: a query string and a tool's text say
+/// them the same way, and no key, city or sector holds it.
+const VALUE_SEPARATOR: char = '|';
+
+/// `jeeta_prospects_list`'s input: conditions, an order and a page. Each class (`status` to
+/// `research_task_id`) takes one value or several joined by `|`, any of which passes;
+/// [`NO_VALUE`] is "without one".
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ListInput {
     #[serde(default)]
-    pub status: Option<ProspectStatus>,
-    #[serde(default)]
-    pub research_task_id: Option<ResearchTaskId>,
-    #[serde(default)]
-    pub city: Option<String>,
+    pub status: Option<String>,
     #[serde(default)]
     pub segment_key: Option<String>,
-    #[serde(default)]
-    pub bucket: Option<Bucket>,
     /// The ICP entry the prospects were sought for (their purpose).
     #[serde(default)]
     pub icp_key: Option<String>,
+    /// The latest score's bucket.
+    #[serde(default)]
+    pub bucket: Option<String>,
+    #[serde(default)]
+    pub city: Option<String>,
+    #[serde(default)]
+    pub sector: Option<String>,
+    #[serde(default)]
+    pub research_task_id: Option<String>,
     /// Part of the business name, letter case and Turkish letters aside; blank is no filter.
     #[serde(default)]
     pub q: Option<String>,
+    /// Recorded at or after this RFC 3339 time.
+    #[serde(default)]
+    pub created_from: Option<String>,
+    #[serde(default)]
+    pub sort: Option<SortBy>,
+    /// Unless given, the newest and the best score first, everything else from the start.
+    #[serde(default)]
+    pub order: Option<Order>,
     /// `1..=200`, 50 unless given.
     #[serde(default)]
     pub limit: Option<u32>,
+    /// The previous page's `next_offset`, in any order.
+    #[serde(default)]
+    pub offset: Option<u32>,
+    /// The previous page's `next`, in the newest-first order.
     #[serde(default)]
     pub before_at: Option<String>,
     #[serde(default)]
@@ -535,6 +561,72 @@ pub struct ListInput {
     pub counts: bool,
 }
 
+/// A direction of [`ListInput::sort`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Order {
+    Asc,
+    Desc,
+}
+
+/// The values `text` names of the class `field`, each checked: `VALIDATION {field}` for one the
+/// class cannot hold.
+fn values_of(
+    field: &'static str,
+    text: Option<&str>,
+    valid: impl Fn(&str) -> bool,
+) -> Result<Vec<String>, AppError> {
+    let mut out: Vec<String> = Vec::new();
+    for value in text.unwrap_or_default().split(VALUE_SEPARATOR) {
+        let value = value.trim();
+        if value.is_empty() || out.iter().any(|v| v == value) {
+            continue;
+        }
+        if value != NO_VALUE && !valid(value) {
+            return Err(invalid(field, "a value this filter does not know"));
+        }
+        out.push(value.to_owned());
+    }
+    Ok(out)
+}
+
+/// The keys of `by` in the order a person reads them: a status as a prospect moves through them,
+/// a segment or a purpose by the name the approved strategy gives it.
+async fn ranks(r: &mut dyn TenantRepos, by: SortBy) -> Result<Vec<String>, AppError> {
+    if by == SortBy::Status {
+        return Ok([
+            ProspectStatus::New,
+            ProspectStatus::Qualified,
+            ProspectStatus::Promoted,
+            ProspectStatus::Rejected,
+            ProspectStatus::DoNotContact,
+        ]
+        .map(|s| s.key().to_owned())
+        .into());
+    }
+    if !matches!(by, SortBy::Segment | SortBy::Purpose) {
+        return Ok(Vec::new());
+    }
+    let Some(version) = r.strategy().current_approved().await? else {
+        return Ok(Vec::new());
+    };
+    let sections = version.sections;
+    let mut named: Vec<(String, String)> = if by == SortBy::Segment {
+        let named = sections.audience.into_iter();
+        named.map(|s| (sort_fold(&s.name), s.key)).collect()
+    } else {
+        let named = sections.prospecting.icp.into_iter();
+        named
+            .map(|e| {
+                let name = if e.name.is_empty() { &e.key } else { &e.name };
+                (sort_fold(name), e.key)
+            })
+            .collect()
+    };
+    named.sort();
+    Ok(named.into_iter().map(|(_, key)| key).collect())
+}
+
 /// Where the next page starts: pass both back as `before_at` and `before_id`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct NextPage {
@@ -542,11 +634,15 @@ pub struct NextPage {
     pub before_id: Uuid,
 }
 
-/// A page of the pool, newest first; rows carry no contact values and no evidence.
+/// A page of the pool; rows carry no contact values and no evidence.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ListOut {
     pub items: Vec<ProspectRow>,
+    /// In the newest-first order asked for without `sort` and `offset`.
     pub next: Option<NextPage>,
+    /// With `sort` or `offset`, while more follow: the next page's `offset`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_offset: Option<u32>,
     /// With `counts`: the pool's classes and how full each is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub counts: Option<PoolCounts>,
@@ -555,7 +651,7 @@ pub struct ListOut {
 /// One value of a filter and how many prospects hold it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CountOut {
-    /// The status key, segment, ICP entry, bucket key, city or task id; `None`: the prospects
+    /// The status key, segment, ICP entry, bucket key, city, sector or task id; `None`: the prospects
     /// without one.
     pub key: Option<String>,
     pub count: u32,
@@ -573,6 +669,7 @@ pub struct PoolCounts {
     pub icp_key: Vec<CountOut>,
     pub bucket: Vec<CountOut>,
     pub city: Vec<CountOut>,
+    pub sector: Vec<CountOut>,
     pub research_task_id: Vec<CountOut>,
 }
 
@@ -592,9 +689,12 @@ async fn counts_of(r: &mut dyn TenantRepos, q: &ProspectQuery) -> Result<PoolCou
             .collect();
         match by {
             CountBy::Status => {
+                let chosen = q.among.get(&by).filter(|v| !v.is_empty());
                 out.total = rows
                     .iter()
-                    .filter(|c| q.status.is_none_or(|s| c.key.as_deref() == Some(s.key())))
+                    .filter(|c| {
+                        chosen.is_none_or(|v| c.key.as_ref().is_some_and(|k| v.contains(k)))
+                    })
                     .map(|c| c.count)
                     .sum();
                 out.status = rows;
@@ -603,6 +703,7 @@ async fn counts_of(r: &mut dyn TenantRepos, q: &ProspectQuery) -> Result<PoolCou
             CountBy::Purpose => out.icp_key = rows,
             CountBy::Bucket => out.bucket = rows,
             CountBy::City => out.city = rows,
+            CountBy::Sector => out.sector = rows,
             CountBy::Task => out.research_task_id = rows,
         }
     }
@@ -626,19 +727,76 @@ pub async fn list(deps: &Deps, ctx: &Ctx, input: ListInput) -> Result<ListOut, A
     {
         return Err(invalid("q", "q is at most 120 characters"));
     }
+    let field = |f, text: &Option<String>, valid: &dyn Fn(&str) -> bool| {
+        values_of(f, text.as_deref(), valid)
+    };
+    let among = [
+        (
+            CountBy::Status,
+            field("status", &input.status, &|v| {
+                ProspectStatus::parse(v).is_some()
+            })?,
+        ),
+        (
+            CountBy::Segment,
+            field("segment_key", &input.segment_key, &|_| true)?,
+        ),
+        (
+            CountBy::Purpose,
+            field("icp_key", &input.icp_key, &|_| true)?,
+        ),
+        (
+            CountBy::Bucket,
+            field("bucket", &input.bucket, &|v| Bucket::parse(v).is_some())?,
+        ),
+        (CountBy::City, field("city", &input.city, &|_| true)?),
+        (CountBy::Sector, field("sector", &input.sector, &|_| true)?),
+        (
+            CountBy::Task,
+            field("research_task_id", &input.research_task_id, &|v| {
+                Uuid::parse_str(v).is_ok_and(|id| id.to_string() == v)
+            })?,
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, values)| !values.is_empty())
+    .collect();
+    let created_from = input
+        .created_from
+        .as_deref()
+        .map(|t| OffsetDateTime::parse(t, &Rfc3339))
+        .transpose()
+        .map_err(|_| invalid("created_from", "created_from must be an RFC 3339 time"))?;
+    let by_offset = input.sort.is_some() || input.order.is_some() || input.offset.is_some();
+    if by_offset && (input.before_at.is_some() || input.before_id.is_some()) {
+        return Err(invalid(
+            "before_at",
+            "with sort, order or offset the next page is next_offset",
+        ));
+    }
+    let offset = input.offset.unwrap_or(0);
+    if offset > MAX_OFFSET {
+        return Err(invalid("offset", "offset is at most 1000000"));
+    }
     let after = keyset_cursor(input.before_at.as_deref(), input.before_id)?
         .map(|(created_at, id)| ListCursor { created_at, id });
     let mut r = bundle(deps, ctx).await?;
     let policy = leads_policy(r.as_mut()).await?;
+    let by = input.sort.unwrap_or_default();
     let query = ProspectQuery {
-        status: input.status,
-        research_task_id: input.research_task_id,
-        city: input.city.map(|c| c.trim().to_owned()),
-        segment_key: input.segment_key,
-        bucket: input.bucket,
-        icp_key: input.icp_key.map(|k| k.trim().to_owned()),
+        among,
         name,
+        created_from,
+        sort: ProspectSort {
+            by,
+            descending: match input.order {
+                Some(order) => order == Order::Desc,
+                None => matches!(by, SortBy::Created | SortBy::Score),
+            },
+            ranks: ranks(r.as_mut(), by).await?,
+        },
         limit,
+        offset,
         after,
     };
     let mut page = r.prospects().list(&query).await?;
@@ -657,7 +815,11 @@ pub async fn list(deps: &Deps, ctx: &Ctx, input: ListInput) -> Result<ListOut, A
     };
     Ok(ListOut {
         items: page.items,
-        next: page.next.map(|c| NextPage {
+        next_offset: page
+            .next
+            .filter(|_| by_offset)
+            .map(|_| offset.saturating_add(limit)),
+        next: page.next.filter(|_| !by_offset).map(|c| NextPage {
             before_at: c.created_at.format(&Rfc3339).unwrap_or_default(),
             before_id: c.id,
         }),

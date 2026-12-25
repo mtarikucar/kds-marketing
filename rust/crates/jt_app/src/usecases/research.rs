@@ -42,7 +42,7 @@ use crate::ctx::Ctx;
 use crate::error::{AppError, ErrorCode};
 use crate::ports::TenantRepos;
 use crate::ports::prospects::{
-    ListCursor, MAX_PROSPECT_PAGE, ProspectQuery, ProspectRow, ResearchTaskQuery,
+    CountBy, ListCursor, MAX_PROSPECT_PAGE, ProspectQuery, ProspectRow, ResearchTaskQuery,
 };
 
 /// The prefix that keeps a task creation's request keys apart from every other operation's.
@@ -482,9 +482,8 @@ async fn get_in(
     let mut prospects = r
         .prospects()
         .list(&ProspectQuery {
-            research_task_id: Some(id),
             limit: TASK_PROSPECTS,
-            ..ProspectQuery::default()
+            ..ProspectQuery::default().only(CountBy::Task, id)
         })
         .await?
         .items;

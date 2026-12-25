@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Rubric, ScoreRow } from '@/api/types';
 import { prospectOut } from '@/test/leads';
-import { countOf, filterChoices, keyWords, nameOf, shortfalls, verdictOf } from './purpose';
+import { filterChoices, keyWords, nameOf, shortfalls, verdictOf } from './purpose';
 
 const rubric: Rubric = {
   criteria: [
@@ -42,18 +42,16 @@ describe('purpose words', () => {
     ];
     const label = (v: string) => v.toUpperCase();
     // Known first (one the pool does not hold counts 0), then the counted others, then the
-    // current value; "without one" is never a choice.
-    expect(filterChoices(['okul_isbirligi', 'fuar'], counted, 'eski_kapi', label)).toEqual([
+    // chosen value, and "without one" last.
+    expect(filterChoices(['okul_isbirligi', 'fuar'], counted, ['eski_kapi'], label)).toEqual([
       { value: 'okul_isbirligi', label: 'OKUL_ISBIRLIGI', count: 2 },
       { value: 'fuar', label: 'FUAR', count: 0 },
       { value: 'bayi_adayi', label: 'BAYI_ADAYI', count: 4 },
       { value: 'eski_kapi', label: 'ESKI_KAPI', count: 0 },
+      { value: '-', label: '-', count: 7 },
     ]);
     // Not counted (the counts could not be read): no numbers at all.
-    expect(filterChoices(['fuar'], undefined, '', label)).toEqual([{ value: 'fuar', label: 'FUAR', count: null }]);
-    expect(countOf(counted, null)).toBe(7);
-    expect(countOf(counted, 'yok')).toBe(0);
-    expect(countOf(undefined, 'okul_isbirligi')).toBeNull();
+    expect(filterChoices(['fuar'], undefined, [], label)).toEqual([{ value: 'fuar', label: 'FUAR', count: null }]);
   });
 });
 

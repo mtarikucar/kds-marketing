@@ -106,7 +106,7 @@ export function ProspectFormDialog({
   const [tried, setTried] = useState(false);
   const [requestKey] = useState(newRequestKey);
   // The purposes offered are the workspace's own ICP entries (and the one it holds now).
-  const purposes = usePoolPurposes([prospect?.icp_key ?? null], draft.icp_key);
+  const purposes = usePoolPurposes([prospect?.icp_key ?? null, draft.icp_key]);
 
   const save = useMutation({
     mutationFn: async () => {

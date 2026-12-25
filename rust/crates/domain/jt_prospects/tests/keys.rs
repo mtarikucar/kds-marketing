@@ -497,3 +497,30 @@ fn normalise_key_accepts_raw_values_of_every_kind() {
     assert!(normalise_key(KeyKind::Domain, "https://instagram.com/x").is_err());
     assert!(normalise_key(KeyKind::NameCity, "Örnek Kafe").is_err());
 }
+
+#[test]
+fn names_sort_by_the_turkish_alphabet_in_plain_byte_order() {
+    let (from, to) = jt_prospects::SORT_LETTERS;
+    assert_eq!(from.chars().count(), to.chars().count());
+    let sorted = [
+        "3D Atölye",
+        "ahenk",
+        "Cumba",
+        "Çınar",
+        "dağ",
+        "Işık",
+        "İnci",
+        "kafe",
+        "Oya",
+        "Ömer",
+        "su",
+        "Şule",
+        "uzay",
+        "ÜLKÜ",
+        "zil",
+    ];
+    let mut names = sorted;
+    names.reverse();
+    names.sort_by_key(|n| jt_prospects::sort_fold(n));
+    assert_eq!(names, sorted);
+}

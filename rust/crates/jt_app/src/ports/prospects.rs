@@ -18,6 +18,9 @@
 //! - A prospect's keys and scores go with it when it is deleted.
 //! - Rows hold contact values: log ids and counts, never a row.
 
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
+
 use async_trait::async_trait;
 use jt_inbox::PersonId;
 use jt_prospects::{
@@ -25,7 +28,7 @@ use jt_prospects::{
     PurgeCutoffs, Reason, Recorder, ResearchTask, ResearchTaskId, ScoreSummary, TaskStatus,
 };
 use jt_strategy::StrategyVersionId;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -107,34 +110,130 @@ pub struct Page<T> {
     pub next: Option<ListCursor>,
 }
 
-/// Which prospects [`ProspectRepo::list`] reads: every filter given must hold. Ordered by
-/// `(created_at desc, id desc)`; `after` continues from a page's `next`.
+/// What stands for "without a value" among the values a class is narrowed to: no key, city or
+/// sector is a lone dash.
+pub const NO_VALUE: &str = "-";
+
+/// Which prospects [`ProspectRepo::list`] reads: every condition given must hold. Ordered by
+/// `sort`, then `(created_at desc, id desc)`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProspectQuery {
-    pub status: Option<ProspectStatus>,
-    pub research_task_id: Option<ResearchTaskId>,
-    /// The stored city, exactly.
-    pub city: Option<String>,
-    pub segment_key: Option<String>,
-    /// The latest score's bucket; unscored prospects are in none.
-    pub bucket: Option<Bucket>,
-    /// The ICP entry the prospects were sought for (their purpose).
-    pub icp_key: Option<String>,
+    /// The values each class is narrowed to, as [`count_key`] says them ([`NO_VALUE`]: without
+    /// one): a prospect passes with any of them. A class not named, or with no values, narrows
+    /// nothing.
+    pub among: BTreeMap<CountBy, Vec<String>>,
     /// Part of the business name, folded by `jt_prospects::search_fold`.
     pub name: Option<String>,
+    /// Recorded at or after this time.
+    pub created_from: Option<OffsetDateTime>,
+    pub sort: ProspectSort,
     /// `1..=MAX_PROSPECT_PAGE`.
     pub limit: u32,
+    /// Prospects passed over first.
+    pub offset: u32,
+    /// Continues from a page's `next`; for the newest-first order only.
     pub after: Option<ListCursor>,
 }
 
-/// What [`ProspectRepo::count_by`] counts the pool by: each of the list's filters.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+impl ProspectQuery {
+    /// This query narrowed to the prospects whose `by` is `value`.
+    pub fn only(mut self, by: CountBy, value: impl ToString) -> ProspectQuery {
+        self.among.insert(by, vec![value.to_string()]);
+        self
+    }
+}
+
+/// What the pool is put in order by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SortBy {
+    #[default]
+    Created,
+    /// The latest score.
+    Score,
+    /// The business name.
+    Name,
+    Sector,
+    City,
+    Status,
+    #[serde(rename = "segment_key")]
+    Segment,
+    #[serde(rename = "icp_key")]
+    Purpose,
+}
+
+/// An order of the pool. Whatever the direction, prospects without a value come last.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProspectSort {
+    pub by: SortBy,
+    pub descending: bool,
+    /// For a status, a segment or a purpose, whose keys say nothing about their order: the keys
+    /// in the order they are read in. A key not among them comes after them.
+    pub ranks: Vec<String>,
+}
+
+impl Default for ProspectSort {
+    /// Newest first.
+    fn default() -> Self {
+        ProspectSort {
+            by: SortBy::Created,
+            descending: true,
+            ranks: Vec::new(),
+        }
+    }
+}
+
+/// What [`prospect_order`] compares.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum SortValue {
+    At(OffsetDateTime),
+    Number(usize),
+    Text(String),
+}
+
+/// How the list puts `a` and `b`: the one order both adapters list by.
+pub fn prospect_order(a: &Prospect, b: &Prospect, sort: &ProspectSort) -> Ordering {
+    let rank = |key: &str| {
+        let at = sort.ranks.iter().position(|r| r == key);
+        SortValue::Number(at.unwrap_or(sort.ranks.len()))
+    };
+    let text = |s: &String| SortValue::Text(jt_prospects::sort_fold(s));
+    let value = |p: &Prospect| match sort.by {
+        SortBy::Created => Some(SortValue::At(p.created_at)),
+        SortBy::Score => p
+            .latest_score
+            .as_ref()
+            .map(|s| SortValue::Number(s.score.into())),
+        SortBy::Name => Some(text(&p.business_name)),
+        SortBy::Sector => p.sector.as_ref().map(text),
+        SortBy::City => p.city.as_ref().map(text),
+        SortBy::Status => Some(rank(p.status.key())),
+        SortBy::Segment => p.segment_key.as_deref().map(rank),
+        SortBy::Purpose => p.icp_key.as_deref().map(rank),
+    };
+    let (x, y) = (value(a), value(b));
+    x.is_none()
+        .cmp(&y.is_none())
+        .then_with(|| {
+            if sort.descending {
+                y.cmp(&x)
+            } else {
+                x.cmp(&y)
+            }
+        })
+        .then_with(|| (b.created_at, b.id).cmp(&(a.created_at, a.id)))
+}
+
+/// What [`ProspectRepo::count_by`] counts the pool by: each class the list can be narrowed to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CountBy {
     Status,
     Segment,
     Purpose,
+    /// The latest score's bucket.
     Bucket,
     City,
+    Sector,
     Task,
 }
 
@@ -146,29 +245,24 @@ impl CountBy {
         CountBy::Purpose,
         CountBy::Bucket,
         CountBy::City,
+        CountBy::Sector,
         CountBy::Task,
     ];
 
-    /// `q` without this dimension's own filter (and without a cursor): what its counts are taken
-    /// under, so choosing one value never hides the others.
+    /// `q` without this dimension's own values (and from the first prospect): what its counts are
+    /// taken under, so choosing one value never hides the others.
     pub fn others(self, q: &ProspectQuery) -> ProspectQuery {
         let mut q = q.clone();
-        match self {
-            CountBy::Status => q.status = None,
-            CountBy::Segment => q.segment_key = None,
-            CountBy::Purpose => q.icp_key = None,
-            CountBy::Bucket => q.bucket = None,
-            CountBy::City => q.city = None,
-            CountBy::Task => q.research_task_id = None,
-        }
+        q.among.remove(&self);
+        q.offset = 0;
         q.after = None;
         q
     }
 }
 
 /// The value prospect `p` is counted under for `by`: its status key, segment, ICP entry, latest
-/// score's bucket key, city or research task id (hyphenated); `None` when it has none. The one
-/// rule both adapters count by.
+/// score's bucket key, city, sector or research task id (hyphenated); `None` when it has none.
+/// The one rule both adapters count and narrow by.
 pub fn count_key(p: &Prospect, by: CountBy) -> Option<String> {
     match by {
         CountBy::Status => Some(p.status.key().to_owned()),
@@ -179,6 +273,7 @@ pub fn count_key(p: &Prospect, by: CountBy) -> Option<String> {
             .as_ref()
             .map(|s| jt_prospects::bucket(s.score).key().to_owned()),
         CountBy::City => p.city.clone(),
+        CountBy::Sector => p.sector.clone(),
         CountBy::Task => p.research_task_id.map(|t| t.to_string()),
     }
 }
@@ -306,27 +401,20 @@ impl TaskTally {
     }
 }
 
-/// Whether `p` passes every filter of `q` but the cursor and the limit: the one predicate both
-/// adapters list by.
+/// Whether `p` passes every condition of `q` (its order and its page aside): the one predicate
+/// both adapters list by.
 pub fn prospect_matches(p: &Prospect, q: &ProspectQuery) -> bool {
-    q.status.is_none_or(|s| p.status == s)
-        && q.research_task_id
-            .is_none_or(|t| p.research_task_id == Some(t))
-        && q.city.as_ref().is_none_or(|c| p.city.as_ref() == Some(c))
-        && q.segment_key
-            .as_ref()
-            .is_none_or(|s| p.segment_key.as_ref() == Some(s))
-        && q.bucket.is_none_or(|b| {
-            p.latest_score
-                .as_ref()
-                .is_some_and(|s| jt_prospects::bucket(s.score) == b)
-        })
-        && q.icp_key
-            .as_ref()
-            .is_none_or(|k| p.icp_key.as_ref() == Some(k))
-        && q.name
-            .as_ref()
-            .is_none_or(|n| jt_prospects::search_fold(&p.business_name).contains(n.as_str()))
+    q.among.iter().all(|(by, values)| {
+        let key = count_key(p, *by);
+        values.is_empty()
+            || values
+                .iter()
+                .any(|v| v == key.as_deref().unwrap_or(NO_VALUE))
+    }) && q
+        .name
+        .as_ref()
+        .is_none_or(|n| jt_prospects::search_fold(&p.business_name).contains(n.as_str()))
+        && q.created_from.is_none_or(|t| p.created_at >= t)
 }
 
 /// The pool's prospects.

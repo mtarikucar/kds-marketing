@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use jt_app::ports::prospects::{
-    BlockReason, CountBy, Inserted, ListCursor, Promoted, ProspectQuery, ResearchTaskQuery,
-    ScoreRow, TaskTally, Updated,
+    BlockReason, CountBy, Inserted, ListCursor, NO_VALUE, Promoted, ProspectQuery, ProspectSort,
+    ResearchTaskQuery, ScoreRow, SortBy, TaskTally, Updated,
 };
 use jt_app::ports::{UnitOfWork, WorkspacePolicy};
 use jt_ledger::Actor;
@@ -581,44 +581,25 @@ pub async fn list_filters_and_cursor(uow: Arc<dyn UnitOfWork>) {
         }
     };
     assert_eq!(
-        by(ProspectQuery {
-            status: Some(ProspectStatus::Qualified),
-            ..Default::default()
-        })
-        .await,
+        by(ProspectQuery::default().only(CountBy::Status, ProspectStatus::Qualified.key())).await,
         [ids[2]]
     );
     assert_eq!(
-        by(ProspectQuery {
-            research_task_id: Some(t.id),
-            ..Default::default()
-        })
-        .await,
+        by(ProspectQuery::default().only(CountBy::Task, t.id)).await,
         [ids[4], ids[2], ids[0]]
     );
     assert_eq!(
-        by(ProspectQuery {
-            city: Some("Ankara".into()),
-            ..Default::default()
-        })
-        .await,
+        by(ProspectQuery::default().only(CountBy::City, "Ankara")).await,
         [ids[4]]
     );
     assert_eq!(
-        by(ProspectQuery {
-            bucket: Some(Bucket::B50To74),
-            ..Default::default()
-        })
-        .await,
+        by(ProspectQuery::default().only(CountBy::Bucket, Bucket::B50To74.key())).await,
         [ids[2]]
     );
     assert!(
-        by(ProspectQuery {
-            bucket: Some(Bucket::B75To100),
-            ..Default::default()
-        })
-        .await
-        .is_empty()
+        by(ProspectQuery::default().only(CountBy::Bucket, Bucket::B75To100.key()))
+            .await
+            .is_empty()
     );
     // A task's prospects, counted whatever their status.
     let mut tx = uow.tenant(f.ws).await.unwrap();
@@ -757,10 +738,7 @@ pub async fn the_purpose_filters_and_every_filter_counts(uow: Arc<dyn UnitOfWork
     let mut tx = uow.tenant(f.ws).await.unwrap();
     let page = tx
         .prospects()
-        .list(&ProspectQuery {
-            icp_key: s("kafeler_merkez"),
-            ..all.clone()
-        })
+        .list(&all.clone().only(CountBy::Purpose, "kafeler_merkez"))
         .await
         .unwrap();
     assert_eq!(
@@ -795,34 +773,22 @@ pub async fn the_purpose_filters_and_every_filter_counts(uow: Arc<dyn UnitOfWork
         [(None, 2), (Some(t.id.to_string()), 2)]
     );
     // Under a filter: only what it selects is counted.
-    let in_istanbul = ProspectQuery {
-        city: s("İstanbul"),
-        ..all.clone()
-    };
+    let in_istanbul = all.clone().only(CountBy::City, "İstanbul");
     assert_eq!(
         sorted(p.count_by(&in_istanbul, CountBy::Purpose).await.unwrap()),
         [(None, 1), (s("kafeler_merkez"), 1), (s("kafeler_sahil"), 1)]
     );
-    let new = ProspectQuery {
-        status: Some(ProspectStatus::New),
-        ..all.clone()
-    };
+    let new = all.clone().only(CountBy::Status, ProspectStatus::New.key());
     assert_eq!(
         sorted(p.count_by(&new, CountBy::City).await.unwrap()),
         [(s("Ankara"), 1), (s("İstanbul"), 2)]
     );
-    let top = ProspectQuery {
-        bucket: Some(Bucket::B75To100),
-        ..all.clone()
-    };
+    let top = all.clone().only(CountBy::Bucket, Bucket::B75To100.key());
     assert_eq!(
         sorted(p.count_by(&top, CountBy::Purpose).await.unwrap()),
         [(s("kafeler_merkez"), 1)]
     );
-    let central = ProspectQuery {
-        icp_key: s("kafeler_merkez"),
-        ..all.clone()
-    };
+    let central = all.clone().only(CountBy::Purpose, "kafeler_merkez");
     assert_eq!(
         sorted(p.count_by(&central, CountBy::Task).await.unwrap()),
         [(Some(t.id.to_string()), 2)]
@@ -847,6 +813,62 @@ pub async fn the_purpose_filters_and_every_filter_counts(uow: Arc<dyn UnitOfWork
         let by_status = tx.prospects().count_by(&named, CountBy::Status).await;
         let counted: u32 = by_status.unwrap().iter().map(|(_, n)| n).sum();
         assert_eq!(counted as usize, found, "{name}");
+    }
+    // Several values of one class: any of them passes, "without one" among them.
+    let both = ProspectQuery {
+        among: [(
+            CountBy::Purpose,
+            vec!["kafeler_sahil".to_owned(), NO_VALUE.to_owned()],
+        )]
+        .into(),
+        ..all.clone()
+    };
+    let found = tx.prospects().list(&both).await.unwrap().items;
+    assert_eq!(
+        found.iter().map(|r| r.id).collect::<Vec<_>>(),
+        [ids[3], ids[2]]
+    );
+    let recent = ProspectQuery {
+        created_from: Some(at(2)),
+        ..all.clone()
+    };
+    assert_eq!(tx.prospects().list(&recent).await.unwrap().items.len(), 2);
+    // Every order, those without a value last in both directions; equals newest first.
+    let ranks: Vec<String> = vec!["kafeler_sahil".into(), "kafeler_merkez".into()];
+    for (by, descending, expected) in [
+        (SortBy::Created, false, [0, 1, 2, 3]),
+        (SortBy::Score, true, [0, 3, 2, 1]),
+        (SortBy::Score, false, [0, 3, 2, 1]),
+        (SortBy::Name, false, [3, 0, 1, 2]),
+        (SortBy::Name, true, [2, 1, 0, 3]),
+        (SortBy::City, false, [1, 3, 2, 0]),
+        (SortBy::City, true, [3, 2, 0, 1]),
+        (SortBy::Purpose, false, [2, 1, 0, 3]),
+        (SortBy::Purpose, true, [1, 0, 2, 3]),
+        (SortBy::Status, true, [3, 2, 1, 0]),
+    ] {
+        let sorted = ProspectQuery {
+            sort: ProspectSort {
+                by,
+                descending,
+                ranks: ranks.clone(),
+            },
+            ..all.clone()
+        };
+        let expected = expected.map(|i: usize| ids[i]);
+        let page = tx.prospects().list(&sorted).await.unwrap();
+        let got: Vec<_> = page.items.iter().map(|r| r.id).collect();
+        assert_eq!(got, expected, "{by:?} descending {descending}");
+        // The same order page by page.
+        let second = ProspectQuery {
+            limit: 2,
+            offset: 2,
+            ..sorted
+        };
+        let page = tx.prospects().list(&second).await.unwrap();
+        let got: Vec<_> = page.items.iter().map(|r| r.id).collect();
+        assert_eq!(got, expected[2..], "{by:?} from the third");
+        assert_eq!(page.next, None);
     }
     drop(tx);
     // Another workspace counts none of them.
