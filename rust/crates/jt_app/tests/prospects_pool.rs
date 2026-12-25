@@ -13,7 +13,7 @@ use jt_app::usecases::prospects::{self, CheckInput, Flag, ListInput};
 use jt_inbox::{IdentityChannel, Source};
 use jt_ledger::Actor;
 use jt_prospects::{
-    Bucket, CreateInput, EntityKind, FieldInput, FieldName, ProspectId, ProspectStatus, Recorder,
+    CreateInput, EntityKind, FieldInput, FieldName, ProspectId, ProspectStatus, Recorder,
     SetFields, SourceRefInput, TaskKind, UpdateInput,
 };
 use jt_testkit::fakes::FIXED_NOW;
