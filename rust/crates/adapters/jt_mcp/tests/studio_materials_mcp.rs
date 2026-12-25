@@ -415,6 +415,14 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
     .await
     .unwrap();
     assert_eq!(public["intelligence"]["status"], "pending");
+    // An image is seen in the answer itself, beside the address: an agent whose network cannot
+    // open the address still looks at it.
+    let seen = run("jeeta_studio_material_preview", json!({"material_id":id}))
+        .await
+        .unwrap();
+    assert!(seen["url"].as_str().unwrap().contains("files.example.com"));
+    assert_eq!(seen["$image"]["mime_type"], material["mime"]);
+    assert!(!seen["$image"]["data"].as_str().unwrap().is_empty());
     let batch = run("jeeta_studio_material_intelligence_list", json!({}))
         .await
         .unwrap();
@@ -461,7 +469,7 @@ async fn an_agent_builds_the_library_through_the_tools_without_a_strategy() {
     )
     .await
     .unwrap();
-    let result=run("jeeta_studio_material_analysis_complete",json!({"material_id":id,"expected_revision":2,"claim_token":claim["claim_token"],"description":"A poster for the workshop","labels":["workshop"],"group_name":"Workshop posters","date_source":"unknown"})).await.unwrap();
+    let result=run("jeeta_studio_material_analysis_complete",json!({"material_id":id,"expected_revision":2,"claim_token":claim["claim_token"],"description":"A poster for the workshop","labels":["workshop"],"group_name":"Workshop posters","date_source":"unknown","quality":"publishable"})).await.unwrap();
     assert_eq!(result["intelligence"]["status"], "completed");
     assert_eq!(result["material"]["tags"]["labels"], json!(["workshop"]));
     assert_eq!(result["material"]["revision"], 3);

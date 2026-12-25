@@ -3,6 +3,7 @@ mod acceptance;
 use acceptance::publishing_world;
 use jt_app::usecases::studio::projects;
 use serde_json::json;
+
 #[tokio::test]
 async fn area_create_defaults_title_and_exposes_queued_state() {
     let (w, _) = publishing_world().await;
@@ -48,6 +49,31 @@ use uuid::Uuid;
 fn input<T: serde::de::DeserializeOwned>(v: Value) -> T {
     serde_json::from_value(v).unwrap()
 }
+/// The agent opens the visual it made and gives its verdict: a maker's own grade does not count.
+async fn looked_at(w: &World, a: &Ctx, m: Material) -> Material {
+    use jt_app::usecases::studio::library;
+    assert_eq!(m.tags.quality, None, "nobody looked at it yet");
+    let c = library::material_analysis_claim(
+        &w.d,
+        a,
+        input(json!({"material_id":m.id,"expected_revision":m.revision})),
+    )
+    .await
+    .unwrap();
+    library::material_analysis_complete(
+        &w.d,
+        a,
+        input(
+            json!({"material_id":m.id,"expected_revision":c.expected_revision,
+                     "claim_token":c.claim_token,"description":"A sharp visual","labels":[],
+                     "date_source":"unknown","quality":"publishable"}),
+        ),
+    )
+    .await
+    .unwrap()
+    .material
+}
+
 fn agent(w: &World) -> Ctx {
     let Actor::Human { user_id } = w.ctx.actor else {
         panic!()
@@ -640,6 +666,7 @@ async fn an_agent_with_working_permissions_alone_carries_an_area_to_its_package(
     .await
     .unwrap()
     .material;
+    let made = looked_at(&w, &a, made).await;
     let area = get(&w, p.id).await;
     let area = projects::project_materials(
         &w.d,
@@ -831,6 +858,7 @@ async fn an_agents_visual_alone_is_refused_where_the_workspace_turned_the_settin
     .await
     .unwrap()
     .material;
+    let card = looked_at(&w, &a, card).await;
     let p = projects::project_materials(
         &w.d,
         &a,

@@ -617,6 +617,15 @@ fn decide(ctx: &Ctx, i: &MaterialAddInput) -> Result<Decided, AppError> {
     })
 }
 
+/// The quality a new material starts with. Whoever makes a visual does not grade it in the same
+/// breath: an agent's `publishable` for an AI visual is left out, so nothing publishes it until its
+/// analysis looked at the file and gave its verdict.
+fn first_quality(ctx: &Ctx, i: &MaterialAddInput) -> Option<jt_studio::Quality> {
+    i.quality.filter(|q| {
+        person(ctx).is_some() || *q != jt_studio::Quality::Publishable || i.origin == Origin::Real
+    })
+}
+
 /// Adds a stored file to the library as a material (spec §5.3). Its capture time is read from its
 /// bytes (outside any transaction, a JPEG's first part or a video's boxes up to `mvhd`, never the
 /// whole file, D41), else taken from the input; the answer names the olays whose dates contain its
@@ -678,7 +687,7 @@ pub async fn material_add(
             product_groups: i.product_groups.clone(),
             doors: i.doors.clone(),
             content_types: i.content_types.clone(),
-            quality: i.quality,
+            quality: first_quality(ctx, &i),
             depicts,
         },
         tags_reviewed_by: person(ctx),
@@ -885,6 +894,15 @@ pub async fn material_tag(d: &Deps, ctx: &Ctx, i: MaterialTagInput) -> Result<Ma
         .filter(|(field, changed)| *changed && metadata.intelligence.manual_fields.contains(*field))
         .map(|(field, _)| field)
         .collect();
+        // Only a look at the file grades an AI visual publishable (`first_quality`).
+        if current.is_ai()
+            && current.composition.is_none()
+            && current.tags.quality.is_none()
+            && m.tags.quality == Some(jt_studio::Quality::Publishable)
+            && metadata.intelligence.status != crate::ports::materials::AnalysisStatus::Completed
+        {
+            return Err(conflict("analysis_required"));
+        }
         if !changed.is_empty() {
             return Err(AppError {
                 details: json!({"reason":"material_manual_field_locked","fields":changed}),

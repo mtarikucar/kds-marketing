@@ -321,9 +321,38 @@ pub(crate) fn season_olay<'a>(
     })
 }
 
+/// `m` and every material showing what it shows: what it was composed from (a slide, a frame, a
+/// studio cut) and whatever else was composed from the same sources. The brand logo is no source
+/// here.
+fn same_picture(m: &Material, materials: &[Material]) -> BTreeSet<MaterialId> {
+    let sources = |m: &Material| -> BTreeSet<MaterialId> {
+        let drawn: BTreeSet<MaterialId> = m
+            .composition
+            .iter()
+            .flat_map(|c| c.sources.iter().filter(|id| Some(**id) != c.logo))
+            .copied()
+            .collect();
+        if drawn.is_empty() {
+            BTreeSet::from([m.id])
+        } else {
+            drawn
+        }
+    };
+    let shown = sources(m);
+    let mut out: BTreeSet<MaterialId> = materials
+        .iter()
+        .filter(|o| !shown.is_disjoint(&sources(o)))
+        .map(|o| o.id)
+        .collect();
+    out.extend(shown);
+    out.insert(m.id);
+    out
+}
+
 /// The generic material a floor post is built on at `at` (spec D26): one that may anchor a
 /// generic post, those carrying `need`'s tags first, then the least recently used (never used
-/// first), then the freshest, then by id.
+/// first), then the freshest, then by id. A material counts as used when anything drawn or cut
+/// from it, or from what it was itself made of, was: viewers saw the same picture.
 pub(crate) async fn generic_anchor(
     r: &mut dyn TenantRepos,
     lib: &Library,
@@ -335,25 +364,30 @@ pub(crate) async fn generic_anchor(
 ) -> Result<Option<MaterialId>, AppError> {
     let cx = lib.context(at);
     let blocked = super::library::blocked_derivatives(r).await?;
+    // `materials` leaves out what was drawn or cut from others; what those showed counts too.
+    let all = r.studio_materials().list_materials().await?;
     let state: BTreeMap<SlotId, &Slot> = slots.iter().map(|s| (s.id, s)).collect();
     let mut best: Option<(_, MaterialId)> = None;
     for m in materials.iter().filter(|m| {
         !blocked.contains(&m.id) && check_use(m, UseRole::Anchor, &Subject::Generic, &cx).is_ok()
     }) {
+        let family = same_picture(m, &all);
         let planned = posts
             .iter()
             .filter(|p| {
-                p.material_ids.contains(&m.id)
+                p.material_ids.iter().any(|id| family.contains(id))
                     && p.retired
                         .is_none_or(|x| x.reason != RetirementReason::MissedGrace)
             })
             .map(|p| p.publish_at);
         let mut published = Vec::new();
-        for u in r.studio_materials().uses_of(m.id).await? {
-            if let Some(s) = state.get(&u.slot_id)
-                && matches!(s.state, SlotState::Published | SlotState::Measured)
-            {
-                published.push(s.scheduled_at);
+        for id in &family {
+            for u in r.studio_materials().uses_of(*id).await? {
+                if let Some(s) = state.get(&u.slot_id)
+                    && matches!(s.state, SlotState::Published | SlotState::Measured)
+                {
+                    published.push(s.scheduled_at);
+                }
             }
         }
         let last = planned.chain(published).max();

@@ -5708,6 +5708,26 @@ async fn a_production_area_is_opened_by_a_person_and_worked_by_an_agent_on_both_
     )
     .await;
     let material_id = material["material"]["id"].clone();
+    // Its maker's own grade does not count: it opens the finished file and gives a verdict.
+    assert_eq!(material["material"]["tags"]["quality"], Value::Null);
+    let look = call_tool(
+        &app,
+        &key,
+        &session,
+        "jeeta_studio_material_analysis_claim",
+        json!({"material_id":material_id,"expected_revision":material["material"]["revision"]}),
+    )
+    .await;
+    call_tool(
+        &app,
+        &key,
+        &session,
+        "jeeta_studio_material_analysis_complete",
+        json!({"material_id":material_id,"expected_revision":look["expected_revision"],
+               "claim_token":look["claim_token"],"description":"A sharp visual","labels":[],
+               "date_source":"unknown","quality":"publishable"}),
+    )
+    .await;
     let attached = call_tool(
         &app,
         &key,

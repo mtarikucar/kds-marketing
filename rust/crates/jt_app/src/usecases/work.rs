@@ -806,7 +806,7 @@ async fn pending_as_seen(
                 analyses.push(WorkItem {
                     kind: WorkKind::StudioMaterialAnalysis { material_id: material.id, expected_revision: material.revision, unfiled },
                     priority: 2,
-                    hint: if unfiled { UNFILED_ANALYSIS_HINT.into() } else { "Claim this material with jeeta_studio_material_analysis_claim at expected_revision and inspect the actual short-lived preview with your own tools. Read jeeta_strategy_knowledge_get (products_prices, who_we_are) and jeeta_studio_material_intelligence_list to reuse existing groups and labels. Look for every face, name, child, client logo and corporate reference and mark each in depicts, then send sensitive_checked true: a file a person attached to a post becomes shareable by itself only when you checked and found none. Never infer capture or event dates from upload time; leave uncertain facts unknown. Complete or fail with your claim_token; never infer share permission or overwrite manual edits. A person's upload may wake you; otherwise poll jeeta_work_checkin on your own schedule.".into() },
+                    hint: if unfiled { UNFILED_ANALYSIS_HINT.into() } else { "Claim this material with jeeta_studio_material_analysis_claim at expected_revision and inspect the actual short-lived preview with your own tools. Read jeeta_strategy_knowledge_get (products_prices, who_we_are) and jeeta_studio_material_intelligence_list to reuse existing groups and labels. Look for every face, name, child, client logo and corporate reference and mark each in depicts, then send sensitive_checked true: a file a person attached to a post becomes shareable by itself only when you checked and found none. Judge the quality of what you see, not of what was intended: publishable only for a sharp, natural file the owner would be proud to show, unusable for deformed or melted shapes, garbled text, a blurry or stuttering picture or an artificial look, needs_crop for empty or blurred bars around the picture. Never infer capture or event dates from upload time; leave uncertain facts unknown. Complete or fail with your claim_token; never infer share permission or overwrite manual edits. A person's upload may wake you; otherwise poll jeeta_work_checkin on your own schedule.".into() },
                 });
             }
         }
@@ -1904,11 +1904,14 @@ const CONTENT_AREA_HINT: &str = "Carry this production area to a content package
     workflow (jeeta_modules_list) and report where you are with jeeta_content_area_progress. (4) \
     Use the area's materials, or make a visual with your own tools: upload it with \
     jeeta_studio_file_upload, add it with jeeta_studio_material_add (genel true, origin \
-    ai_generated with the name of the tool that made it, quality publishable, depicts [] and \
+    ai_generated with the name of the tool that made it, depicts [] and \
     share shareable; a visual showing a person, a name or a logo takes a person's permission \
     instead) and attach it with jeeta_studio_project_materials. A material you add may appear \
-    in your check-in as a studio_material_analysis item; it does not hold your delivery. A \
-    visual you made may be a version's only material when the version speaks about nothing \
+    in your check-in as a studio_material_analysis item. A visual you made cannot be delivered \
+    before that look: claim it with jeeta_studio_material_analysis_claim, open the finished file \
+    as a stranger scrolling past would, and complete it with its quality; when it is not \
+    publishable, make a better one or use a real photo, and never deliver a poor one to fill \
+    the day. A visual you made may be a version's only material when the version speaks about nothing \
     specific: beside it, name no recorded event (jeeta_studio_olays_list), nor its place, date \
     or client. When the work needs a real photo or video, ask with \
     jeeta_studio_project_request and give the area back with jeeta_content_area_release; it \
