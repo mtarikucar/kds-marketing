@@ -4,6 +4,8 @@ import { request, seg } from './client';
 /** One field of a record kind's format: what a record of the kind carries. */
 export interface FormatField { name: string; type: 'text' | 'number' | 'boolean' | 'date' | 'list' | 'object' | 'any'; required?: boolean; about?: string }
 export interface RecordKindOut { key: string; description: string; /** Named by the workspace's own modules. */ own?: boolean; /** Its format; empty: free. */ fields?: FormatField[] }
+/** How many of one kind of thing wait in a module (`jt_app::usecases::flow::Waits`). */
+export interface FlowWaits { unit: string; count: number }
 export interface FlowInput { kind: string; waiting: number; from: string[] }
 export interface FlowNode {
   id: string;
@@ -20,6 +22,8 @@ export interface FlowNode {
   ready: boolean;
   /** Its own pending work items. */
   work: number;
+  /** Everything that waits in it, by what it is; absent on a server older than the panel. */
+  waits?: FlowWaits[];
   inputs: FlowInput[];
   /** The connection kinds its requirements admit: what may be connected for it. */
   accepts?: string[];

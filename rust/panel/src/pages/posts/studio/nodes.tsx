@@ -96,7 +96,7 @@ function StageNodeView({ id, data }: NodeProps<FlowNode>) {
         aria-label={`${data.name}: ${data.pill}`}
         aria-current={data.selected || undefined}
         onClick={() => data.onOpen(id)}
-        className={cn(button, 'rounded-xl border bg-surface shadow-sm', frame(data.node), data.selected && 'outline outline-2 outline-offset-2 outline-primary')}
+        className={cn(button, 'rounded-lg border bg-surface shadow-sm', frame(data.node), data.selected && 'outline outline-2 outline-offset-2 outline-primary')}
       >
         <span className="truncate text-[15px] font-semibold leading-5">{data.name}</span>
         <Pill data={data} />

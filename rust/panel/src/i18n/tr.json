@@ -623,11 +623,12 @@
   "shell": {
     "workspace": "Çalışma alanı",
     "switchWorkspace": "Çalışma alanını değiştir",
+    "account": "Hesap menüsü",
     "switched": "Çalışma alanı değiştirildi.",
     "noWorkspace": "Çalışma alanı yok",
     "noWorkspaceBody": "Henüz bir çalışma alanının etkin üyesi değilsiniz. Bir davet bağlantısıyla katılabilirsiniz.",
     "chooseWorkspace": "Bir çalışma alanı seçin",
-    "chooseWorkspaceBody": "Üstteki listeden çalışmak istediğiniz çalışma alanını seçin.",
+    "chooseWorkspaceBody": "Çalışmak istediğiniz çalışma alanını seçin.",
     "logout": "Çıkış yap",
     "signedInAs": "{{name}} olarak oturum açık"
   },
@@ -2453,7 +2454,6 @@
     "noNotes": "Henüz not yok. Ekibiniz için yararlı bilgileri ekleyin.",
     "ux": {
       "chooseHint": "Listeden bir konuşma seç. Kişi aramasıyla geçmiş görüşmelere de ulaşabilirsin.",
-      "browsePlatforms": "Konuşma listesi ve kişi araması",
       "emptyAllHint": "Bağladığın kanallardan gelen mesajlar burada görünür; en son gelen en üstte."
     },
     "story": {
@@ -2473,7 +2473,10 @@
         "link": "Bağlantı",
         "shortlink": "Bağlantı"
       }
-    }
+    },
+    "queueAll": "Tümü",
+    "addPerson": "Kişi ekle",
+    "mergePeople": "Aynı kişileri birleştir"
   },
   "studio": {
     "title": "Büyüme stüdyosu",
@@ -5449,7 +5452,8 @@
     "header": {
       "files": "Dosyalar",
       "accounts": "Hesaplar",
-      "settings": "Ayarlar"
+      "settings": "Ayarlar",
+      "newIdea": "Yeni fikir"
     },
     "agent": {
       "ran": "Ajan {{ago}} çalıştı."
@@ -5840,7 +5844,9 @@
       "sentNow": "Birazdan yayında",
       "sentLater": "Takvime eklendi",
       "noAccount": "Paylaşım yapılacak hesap henüz bağlı değil."
-    }
+    },
+    "making_one": "{{count}} içerik hazırlanıyor",
+    "making_other": "{{count}} içerik hazırlanıyor"
   },
   "postsStudio": {
     "title": "Stüdyo",
@@ -6585,7 +6591,13 @@
       "amount": "Tutar (₺)",
       "paid": "Alınan kapora (₺)",
       "save": "Siparişi aç"
-    }
+    },
+    "summary_one": "{{count}} sipariş",
+    "summary_other": "{{count}} sipariş",
+    "paidShare": "%{{share}} ödendi",
+    "enterPayment": "Ödeme gir",
+    "enterAnswer": "Yanıtı gir",
+    "toStage": "{{stage}} aşamasına al"
   },
   "peoplePicker": {
     "search": "Kişi ara",
@@ -6601,5 +6613,52 @@
   },
   "setup": {
     "back": "Geri"
+  },
+  "place": {
+    "nothing": "Bekleyen iş yok",
+    "waits": "{{what}} bekliyor",
+    "trail": "Akıştaki yeri",
+    "from": "Buraya gelir",
+    "next": "Buradan gider",
+    "modules": "Modüller",
+    "addModule": "Modül ekle",
+    "available": "Eklenebilir",
+    "manage": "Yönetim",
+    "units": {
+      "message_one": "{{shown}} mesaj",
+      "message_other": "{{shown}} mesaj",
+      "comment_one": "{{shown}} yorum",
+      "comment_other": "{{shown}} yorum",
+      "approval_one": "{{shown}} onay",
+      "approval_other": "{{shown}} onay",
+      "task_one": "{{shown}} görev",
+      "task_other": "{{shown}} görev",
+      "person_one": "{{shown}} kişi",
+      "person_other": "{{shown}} kişi",
+      "lead_one": "{{shown}} aday",
+      "lead_other": "{{shown}} aday",
+      "research_one": "{{shown}} araştırma",
+      "research_other": "{{shown}} araştırma",
+      "content_one": "{{shown}} içerik",
+      "content_other": "{{shown}} içerik",
+      "file_one": "{{shown}} dosya",
+      "file_other": "{{shown}} dosya",
+      "post_one": "{{shown}} gönderi",
+      "post_other": "{{shown}} gönderi",
+      "campaign_one": "{{shown}} kampanya",
+      "campaign_other": "{{shown}} kampanya",
+      "note_one": "{{shown}} not",
+      "note_other": "{{shown}} not",
+      "proposal_one": "{{shown}} öneri",
+      "proposal_other": "{{shown}} öneri",
+      "order_one": "{{shown}} sipariş",
+      "order_other": "{{shown}} sipariş",
+      "idea_one": "{{shown}} fikir",
+      "idea_other": "{{shown}} fikir",
+      "record_one": "{{shown}} kayıt",
+      "record_other": "{{shown}} kayıt",
+      "job_one": "{{shown}} iş",
+      "job_other": "{{shown}} iş"
+    }
   }
 }

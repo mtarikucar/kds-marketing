@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Clock, Lightbulb, Minus, BookText, Send, Settings, Trophy, Workflow } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Clock, Minus, BookText, Send, Plus, Settings, Trophy } from 'lucide-react';
 import { getCompare, getGoal, setGoal, type Goal, type SourceRow } from '@/api/results';
 import { getFlowRecords, type FlowRecord } from '@/api/flow';
 import { decideIdea, IDEA_STATUSES, listIdeas, proposeIdea, startIdea, type Idea, type IdeaStatus, type TraceStage } from '@/api/ideas';
@@ -12,7 +12,7 @@ import { Composer } from '@/pages/posts/Composer';
 import { useSession } from '@/auth/useSession';
 import { ErrorCallout } from '@/components/ErrorCallout';
 import { QueryState } from '@/components/QueryState';
-import { Button, cn, Input, PageHeader, Skeleton, Textarea } from '@/components/ui';
+import { Button, cn, filterChip, Input, PageHeader, SegmentedControl, Skeleton, Textarea } from '@/components/ui';
 import { fieldLabel, flowKey, useKindWords } from '@/lib/flow';
 import { moduleSettingsPath, useInstalled, useModules } from '@/lib/modules';
 import { AddResult } from './AddResult';
@@ -24,13 +24,13 @@ import { Learned } from '@/pages/knowledge/Learned';
 import { can, currentMembership } from '@/lib/roles';
 
 const TR = {
-  settings: 'Ayarlar', onMap: 'Haritada gör', more: 'Daha fazla göster',
+  settings: 'Ayarlar', more: 'Daha fazla göster',
   ideas: {
     title: 'Fikir ve kampanya', subtitle: 'Haftanın içerik ve reklam fikirleri; Stüdyo bunlardan üretir.',
     list: 'Fikirler', empty: 'Henüz fikir yok. Planlayıcı her hafta yenilerini yazar, ya da sağdan kendin ekle.',
     organic: 'Organik', paid: 'Reklam', planned: 'Planlanan gün', fed: 'Neyle besleniyor', fedHint: 'Bilgi bankasından ve geçmiş sonuçlardan gelenler.',
     noFeed: 'Henüz bir şey gelmedi.', add: 'Fikir ekle', addTitle: 'Fikir', addBody: 'Ne anlatsın, kime, hangi açıdan', send: 'Fikri ekle', sent: 'Fikir eklendi.',
-    toStudio: 'Stüdyo\'da aç',
+    toStudio: 'Stüdyo\'da aç', decide: 'Kararını bekliyor',
     status: { new: 'Yeni', accepted: 'Kabul', in_production: 'Üretimde', parked: 'Bekletilen', rejected: 'Reddedilen' },
     all: 'Hepsi', accept: 'Kabul et', park: 'Beklet', reject: 'Reddet', back: 'Geri al', start: 'Üretime al',
     steps: { idea: 'Fikir', production: 'Üretim', posted: 'Paylaşım', measured: 'Sonuç' },
@@ -48,13 +48,13 @@ const TR = {
   },
 };
 const EN: typeof TR = {
-  settings: 'Settings', onMap: 'See on the map', more: 'Show more',
+  settings: 'Settings', more: 'Show more',
   ideas: {
     title: 'Ideas and campaigns', subtitle: 'The week\'s content and ad ideas; the Studio makes them.',
     list: 'Ideas', empty: 'No idea yet. The planner writes new ones each week, or add your own on the right.',
     organic: 'Organic', paid: 'Ad', planned: 'Planned day', fed: 'What feeds it', fedHint: 'From the knowledge base and past results.',
     noFeed: 'Nothing came yet.', add: 'Add an idea', addTitle: 'Idea', addBody: 'What it says, to whom, from which angle', send: 'Add the idea', sent: 'The idea was added.',
-    toStudio: 'Open in the Studio',
+    toStudio: 'Open in the Studio', decide: 'Waits for your decision',
     status: { new: 'New', accepted: 'Accepted', in_production: 'In production', parked: 'Parked', rejected: 'Rejected' },
     all: 'All', accept: 'Accept', park: 'Park', reject: 'Reject', back: 'Bring back', start: 'Start production',
     steps: { idea: 'Idea', production: 'Production', posted: 'Post', measured: 'Result' },
@@ -91,19 +91,19 @@ function useCanWork() {
   return currentMembership(session.data)?.workspace_status === 'active' && can(session.data, 'flow.work');
 }
 
-function Frame({ id, fallback, children }: { id: string; fallback: { title: string; subtitle: string }; children: ReactNode }) {
+function Frame({ id, fallback, main, summary, children }: { id: string; fallback: { title: string; subtitle: string }; main?: ReactNode; summary?: ReactNode; children: ReactNode }) {
   const copy = useCopy();
   const modules = useModules();
   const blueprint = modules.data?.modules.find((m) => m.blueprint.id === id)?.blueprint;
   const actions = (
     <div className="flex items-center gap-2">
-      <Button variant="ghost" asChild><Link to="/"><Workflow className="h-4 w-4" aria-hidden="true" /><span className="max-sm:sr-only">{copy.onMap}</span></Link></Button>
       <Button variant="outline" asChild><Link to={moduleSettingsPath(id)}><Settings className="h-4 w-4" aria-hidden="true" /><span className="max-sm:sr-only">{copy.settings}</span></Link></Button>
+      {main}
     </div>
   );
   return (
     <>
-      <PageHeader title={blueprint?.name ?? fallback.title} description={blueprint?.description ?? fallback.subtitle} actions={actions} />
+      <PageHeader title={blueprint?.name ?? fallback.title} description={blueprint?.description ?? fallback.subtitle} summary={summary} actions={actions} />
       {children}
     </>
   );
@@ -144,7 +144,7 @@ function IdeaForm() {
   });
   const submit = (e: FormEvent) => { e.preventDefault(); setDone(false); if (head.trim()) write.mutate(); };
   return (
-    <form onSubmit={submit} className="flex flex-col gap-2 rounded-2xl border border-border bg-surface p-4">
+    <form onSubmit={submit} className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-4 shadow-xs">
       <h2 className="text-sm font-semibold">{copy.ideas.add}</h2>
       <label className="text-xs text-muted-foreground" htmlFor="ideas-head">{copy.ideas.addTitle}</label>
       <Input id="ideas-head" value={head} onChange={(e) => setHead(e.target.value)} maxLength={160} />
@@ -159,12 +159,12 @@ function IdeaForm() {
 
 // --- Fikir ve kampanya ------------------------------------------------------------------------
 
-const STATUS_TONE: Record<IdeaStatus, string> = {
-  new: 'bg-warning-subtle text-warning',
-  accepted: 'bg-primary/10 text-primary',
-  in_production: 'bg-success-subtle text-success',
-  parked: 'bg-surface-muted text-muted-foreground',
-  rejected: 'bg-surface-muted text-muted-foreground line-through',
+const STATUS_TONE: Record<IdeaStatus, { text: string; dot: string }> = {
+  new: { text: 'text-warning', dot: 'bg-warning' },
+  accepted: { text: 'text-primary', dot: 'border-2 border-primary' },
+  in_production: { text: 'text-success', dot: 'bg-success' },
+  parked: { text: 'text-muted-foreground', dot: 'bg-border-strong' },
+  rejected: { text: 'text-muted-foreground', dot: 'bg-border-strong' },
 };
 const STEPS: TraceStage[] = ['idea', 'production', 'posted', 'measured'];
 
@@ -184,19 +184,18 @@ function TraceStrip({ idea }: { idea: Idea }) {
     measured: firstMetric ? `${firstMetric[0]} ${firstMetric[1]}` : '',
   };
   return (
-    <ol className="flex flex-wrap items-center gap-1 text-xs" aria-label={STEPS.slice(0, reached + 1).map((s) => copy.ideas.steps[s]).join(' › ')}>
+    <ol className="grid grid-cols-4 gap-1 text-xs" aria-label={STEPS.slice(0, reached + 1).map((s) => copy.ideas.steps[s]).join(' › ')}>
       {STEPS.map((step, i) => {
         const on = i <= reached;
         const body = (
-          <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5', on ? 'bg-success-subtle text-success' : 'bg-surface-muted text-muted-foreground')}>
-            <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', on ? 'bg-success' : 'bg-border')} />
-            {copy.ideas.steps[step]}
-            {on && detail[step] && <span className="max-w-32 truncate font-medium" title={detail[step]}>{detail[step]}</span>}
+          <span className="block min-w-0">
+            <span aria-hidden="true" className={cn('block h-1 rounded-full', on ? 'bg-primary' : 'bg-border')} />
+            <span className={cn('mt-1 block truncate', i === reached ? 'font-medium text-foreground' : 'text-muted-foreground')}>{copy.ideas.steps[step]}</span>
+            {on && detail[step] && <span className="block truncate text-muted-foreground" title={detail[step]}>{detail[step]}</span>}
           </span>
         );
         return (
-          <li key={step} className="flex items-center gap-1">
-            {i > 0 && <ArrowRight aria-hidden="true" className="h-3 w-3 text-muted-foreground" />}
+          <li key={step} className="min-w-0">
             {step === 'posted' && on && post?.url ? <a href={post.url} target="_blank" rel="noreferrer">{body}</a>
               : step === 'production' && on && studio ? <Link to="/content">{body}</Link> : body}
           </li>
@@ -222,9 +221,9 @@ function IdeaCard({ idea, canWork }: { idea: Idea; canWork: boolean }) {
   if (idea.status !== 'rejected' && idea.status !== 'in_production') actions.push({ key: 'reject', label: copy.ideas.reject, run: () => decide.mutate('rejected') });
   const busy = decide.isPending || start.isPending;
   return (
-    <li className={cn('flex flex-col gap-2 rounded-xl border border-border bg-surface p-4', idea.status === 'rejected' && 'opacity-60')}>
+    <li className={cn('flex flex-col rounded-lg border border-border bg-surface shadow-xs', idea.status === 'rejected' && 'opacity-60')}>
+      <div className="flex flex-1 flex-col gap-2 p-4">
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className={cn('rounded-full px-2 py-0.5 font-semibold', STATUS_TONE[idea.status])}>{copy.ideas.status[idea.status]}</span>
         {idea.format && <span className="rounded bg-surface-muted px-1.5 py-0.5 font-medium">{formatName(t, idea.format)}</span>}
         {idea.channel && <span className="rounded bg-surface-muted px-1.5 py-0.5 font-medium">{platformName(idea.channel)}</span>}
         <span className="ml-auto text-muted-foreground">{copy.ideas.by[idea.created_by.kind]} · {dateWords(idea.created_at, i18n.language)}</span>
@@ -232,12 +231,16 @@ function IdeaCard({ idea, canWork }: { idea: Idea; canWork: boolean }) {
       <p className="font-medium [overflow-wrap:anywhere]">{idea.title}</p>
       {idea.angle && <p className="line-clamp-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">{idea.angle}</p>}
       <TraceStrip idea={idea} />
-      {canWork && actions.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {actions.map((a) => <Button key={a.key} size="sm" variant={a.main ? 'primary' : 'ghost'} disabled={busy} loading={a.main ? start.isPending : undefined} onClick={a.run}>{a.label}</Button>)}
-        </div>
-      )}
       <ErrorCallout error={decide.error ?? start.error} />
+      </div>
+      <div className={cn('flex min-h-12 flex-wrap items-center gap-x-1 gap-y-1 rounded-b-lg border-t px-4 py-2', idea.status === 'new' ? 'border-warning/20 bg-warning-subtle' : 'border-border')}>
+        <span className={cn('me-auto inline-flex items-center gap-1.5 text-xs font-medium', STATUS_TONE[idea.status].text)}><span aria-hidden="true" className={cn('h-2 w-2 rounded-full', STATUS_TONE[idea.status].dot)} />{idea.status === 'new' ? copy.ideas.decide : copy.ideas.status[idea.status]}</span>
+        {canWork && actions.length > 0 && (
+        <div className="flex flex-wrap justify-end gap-1">
+          {actions.map((a) => <Button key={a.key} size="sm" variant={a.main ? 'outline' : 'ghost'} disabled={busy} loading={a.main ? start.isPending : undefined} onClick={a.run}>{a.label}</Button>)}
+        </div>
+        )}
+      </div>
     </li>
   );
 }
@@ -273,24 +276,26 @@ export function IdeasScreen() {
   const list = shown ? all.filter((i) => i.status === shown) : all.filter((i) => i.status !== 'rejected');
   const counts = ideas.data?.counts ?? {};
   return (
-    <Frame id="ideas" fallback={copy.ideas}>
+    <Frame id="ideas" fallback={copy.ideas} main={canWork && (
+      <Button onClick={() => (document.getElementById('posts-composer') ?? document.getElementById('ideas-head'))?.focus()}><Plus className="h-4 w-4" aria-hidden="true" />{copy.ideas.add}</Button>
+    )}>
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <section aria-labelledby="ideas-list" className="min-w-0">
-          {first && <div className="mb-5"><SpecialDays days={first.days} more={first.days_more} onMore={() => go(daysPlace)} /></div>}
-          <h2 id="ideas-list" className="mb-3 flex items-center gap-2 text-sm font-semibold"><Lightbulb aria-hidden="true" className="h-4 w-4 text-warning" />{copy.ideas.list}</h2>
+        {first && first.days.length > 0 && <div className="lg:col-span-2"><SpecialDays days={first.days} more={first.days_more} onMore={() => go(daysPlace)} /></div>}
+        <section aria-labelledby="ideas-list" className="min-w-0 self-start rounded-lg bg-surface-muted p-3">
+          <h2 id="ideas-list" className="mb-3 flex items-center gap-2 text-sm font-semibold">{copy.ideas.list}{list.length > 0 && <span className="rounded-full bg-surface px-2 text-xs font-medium leading-5 text-muted-foreground">{list.length}</span>}</h2>
           {all.length > 0 && (
-            <div role="group" aria-label={copy.ideas.list} className="mb-3 flex flex-wrap gap-1">
-              <Button size="sm" variant={shown === null ? 'secondary' : 'ghost'} aria-pressed={shown === null} onClick={() => setShown(null)}>{copy.ideas.all}</Button>
+            <div role="group" aria-label={copy.ideas.list} className="mb-3 flex flex-wrap gap-1.5">
+              <button type="button" className={filterChip(shown === null)} aria-pressed={shown === null} onClick={() => setShown(null)}>{copy.ideas.all}</button>
               {IDEA_STATUSES.filter((s) => (counts[s] ?? 0) > 0).map((s) => (
-                <Button key={s} size="sm" variant={shown === s ? 'secondary' : 'ghost'} aria-pressed={shown === s} onClick={() => setShown(s)}>
+                <button key={s} type="button" className={filterChip(shown === s)} aria-pressed={shown === s} onClick={() => setShown(s)}>
                   {copy.ideas.status[s]} <span className="tabular-nums text-muted-foreground">{counts[s]}</span>
-                </Button>
+                </button>
               ))}
             </div>
           )}
           <QueryState query={ideas}>
             {list.length === 0 ? <p className="text-sm text-muted-foreground">{copy.ideas.empty}</p> : (
-              <ul className="grid gap-3 sm:grid-cols-2">{list.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} />)}</ul>
+              <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">{list.map((i) => <IdeaCard key={i.id} idea={i} canWork={canWork} />)}</ul>
             )}
           </QueryState>
         </section>
@@ -304,7 +309,7 @@ export function IdeasScreen() {
               onCreated={() => void client.invalidateQueries({ queryKey: ['ideas', workspaceId] })}
             />
           ) : canWork && <IdeaForm />}
-          <section className="rounded-2xl border border-border bg-surface p-4">
+          <section className="rounded-lg border border-border bg-surface p-4 shadow-xs">
             <h2 className="text-sm font-semibold">{copy.ideas.fed}</h2>
             <p className="mb-3 text-xs text-muted-foreground">{copy.ideas.fedHint}</p>
             {feed.isLoading || waiting.isLoading ? <Skeleton className="h-16 w-full" /> : fed.length === 0 ? <p className="text-sm text-muted-foreground">{copy.ideas.noFeed}</p> : (
@@ -339,9 +344,9 @@ function LearningCard({ record }: { record: FlowRecord }) {
   const dir = Math.abs(move) < 0.005 ? 'same' : move > 0 ? 'up' : 'down';
   const Icon = dir === 'up' ? ArrowUpRight : dir === 'down' ? ArrowDownRight : Minus;
   const metrics = record.data.metrics && typeof record.data.metrics === 'object' ? Object.entries(record.data.metrics as Record<string, unknown>).filter(([k, v]) => typeof v === 'number' && k !== 'window_days').slice(0, 4) : [];
-  const pct = (v: number | null) => (v == null ? '—' : `%${Math.round(v * 100)}`);
+  const pct = (v: number | null) => (v == null ? '—' : (copy === EN ? `${Math.round(v * 100)}%` : `%${Math.round(v * 100)}`));
   return (
-    <li className="flex gap-3 rounded-xl border border-border bg-surface p-4">
+    <li className="flex gap-3 rounded-lg border border-border bg-surface p-4 shadow-xs">
       <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-full', dir === 'up' ? 'bg-success-subtle text-success' : dir === 'down' ? 'bg-danger-subtle text-danger' : 'bg-surface-muted text-muted-foreground')}>
         <Icon aria-hidden="true" className="h-5 w-5" />
       </span>
@@ -419,27 +424,20 @@ function SourcesCompare() {
     );
   };
   return (
-    <section aria-labelledby="results-sources" className="mb-6 min-w-0 rounded-2xl border border-border bg-surface p-4">
+    <section aria-labelledby="results-sources" className="min-w-0 rounded-lg border border-border bg-surface p-4 shadow-xs">
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <h2 id="results-sources" className="text-sm font-semibold">{copy.results.sources}</h2>
-        <div role="radiogroup" aria-label={copy.results.sources} className="flex flex-wrap gap-1">
+        <div role="radiogroup" aria-label={copy.results.sources} className="flex flex-wrap gap-1.5">
           {(goal.data?.goals ?? (['revenue', 'sales', 'leads', 'conversations'] as Goal[])).map((g) => (
             <button key={g} type="button" role="radio" aria-checked={current === g} disabled={!canWork || change.isPending}
               onClick={() => current !== g && change.mutate(g)}
-              className={cn('rounded-full px-3 py-1 text-xs font-medium', current === g ? 'bg-primary text-primary-foreground' : 'bg-surface-muted text-muted-foreground hover:text-foreground')}>
+              className={filterChip(current === g)}>
               {copy.results.goals[g]}
             </button>
           ))}
         </div>
-        <div className="ml-auto flex gap-1">
-          {WINDOWS.map((d) => (
-            <button key={d} type="button" aria-pressed={window === d} onClick={() => setDays(d)}
-              className={cn('rounded px-2 py-0.5 text-xs', window === d ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground')}>
-              {d} {copy.results.days}
-            </button>
-          ))}
-        </div>
-        {canWork && <AddResult sources={c?.sources ?? []} />}
+        <SegmentedControl className="ms-auto" aria-label={copy.results.days} value={String(window)} onChange={(d) => setDays(Number(d))}
+          options={WINDOWS.map((d) => ({ value: String(d), label: `${d} ${copy.results.days}` }))} />
       </div>
       <ErrorCallout error={change.error} />
       <QueryState query={compare}>
@@ -471,6 +469,10 @@ function SourcesCompare() {
 export function ResultsScreen() {
   const copy = useCopy();
   const { i18n } = useTranslation();
+  const workspaceId = useSession().data?.current_workspace;
+  const canWork = useCanWork();
+  // The same read the comparison opens with: the sources a new result can name.
+  const compare = useQuery({ queryKey: ['results-compare', workspaceId, undefined], queryFn: () => getCompare(undefined), enabled: !!workspaceId });
   const learned = useRecords('results', 'produced');
   const ideas = useInstalled('ideas');
   const measured = useRecords('results', 'arrived', 20);
@@ -482,12 +484,12 @@ export function ResultsScreen() {
     return acc;
   }, { up: 0, down: 0, same: 0 });
   return (
-    <Frame id="results" fallback={copy.results}>
+    <Frame id="results" fallback={copy.results} main={canWork && <AddResult sources={compare.data?.sources ?? []} />}>
       <SourcesCompare />
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <section aria-labelledby="results-learned" className="min-w-0">
+        <section aria-labelledby="results-learned" className="min-w-0 self-start rounded-lg bg-surface-muted p-3">
           <div className="mb-3 flex flex-wrap items-center gap-3">
-            <h2 id="results-learned" className="text-sm font-semibold">{copy.results.learned}</h2>
+            <h2 id="results-learned" className="flex items-center gap-2 text-sm font-semibold">{copy.results.learned}{records.length > 0 && <span className="rounded-full bg-surface px-2 text-xs font-medium leading-5 text-muted-foreground">{records.length}</span>}</h2>
             {records.length > 0 && <span className="flex gap-2 text-xs">
               <span className="rounded-full bg-success-subtle px-2 py-0.5 text-success">{tally.up} {copy.results.up}</span>
               <span className="rounded-full bg-danger-subtle px-2 py-0.5 text-danger">{tally.down} {copy.results.down}</span>
@@ -503,7 +505,7 @@ export function ResultsScreen() {
           {/* What each topic drew: the results' own reading (owner 2026-12-11), no longer on Bilgi bankası. */}
           <div className="mt-5"><Learned /></div>
         </section>
-        <aside className="min-w-0 rounded-2xl border border-border bg-surface p-4">
+        <aside className="min-w-0 self-start rounded-lg border border-border bg-surface p-4 shadow-xs">
           <h2 className="mb-3 text-sm font-semibold">{copy.results.measured}</h2>
           {measured.isLoading ? <Skeleton className="h-16 w-full" /> : (measured.data?.records.length ?? 0) === 0 ? <p className="text-sm text-muted-foreground">{copy.results.noMeasured}</p> : (
             <ul className="flex flex-col gap-2 text-sm">

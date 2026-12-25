@@ -29,7 +29,7 @@ export function CheckInbox({ email, sentNow = true }: { email: string; sentNow?:
   });
 
   return (
-    <div className="flex flex-col items-center gap-4 rounded-xl border border-border bg-surface-muted px-6 py-8 text-center">
+    <div className="flex flex-col items-center gap-4 rounded-lg border border-border bg-surface-muted px-6 py-8 text-center">
       <MailCheck aria-hidden className="h-10 w-10 text-primary" />
       <div className="flex flex-col gap-1">
         <h2 className="text-lg font-semibold">{t('verifyEmail.checkTitle')}</h2>

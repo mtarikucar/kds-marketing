@@ -25,7 +25,7 @@ export function PersonSearch({ label, hint, value, picked, onType, onPick }: {
         {(ids) => <Input id={ids.id} aria-describedby={ids.describedBy} value={value} autoComplete="off" onChange={(e) => onType(e.target.value)} required />}
       </Field>
       {people.length > 0 && (
-        <ul className="flex flex-col overflow-hidden rounded-xl border border-border">
+        <ul className="flex flex-col overflow-hidden rounded-lg border border-border">
           {people.map((p) => (
             <li key={p.id}>
               <button type="button" className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" onClick={() => onPick({ id: p.id, name: p.display_name })}>

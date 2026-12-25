@@ -31,7 +31,7 @@ export function FormLeads() {
   return (
     <section aria-labelledby="ad-form-leads" className="space-y-2">
       <h2 id="ad-form-leads" className="text-sm font-semibold">{t('adCampaigns.formLeads')}</h2>
-      <ul className="divide-y divide-border rounded-xl border border-border bg-surface">
+      <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
         {leads.map((lead, i) => {
           const out = people[i].data;
           const reach = (channel: string) => out?.identities.find((x) => x.active && x.channel === channel)?.value_display;

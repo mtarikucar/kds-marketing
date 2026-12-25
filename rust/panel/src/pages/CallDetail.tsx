@@ -305,7 +305,7 @@ export function CallDetail() {
   const scenarioName = policy.data?.desk.scenarios.find((s) => s.key === c?.scenario?.key)?.name;
   return (
     <>
-      <PageHeader title={t('calls.detail.title')} actions={<Button asChild variant="outline"><Link to="/calls"><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('calls.title')}</Link></Button>} />
+      <PageHeader title={t('calls.detail.title')} />
       <QueryState query={call}>
         {c && call.data && (
           <div className="grid min-w-0 items-start border-y border-border bg-surface-muted lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.5fr)]">

@@ -510,6 +510,49 @@ pub(crate) fn graph_place(kind: &WorkKind) -> Option<GraphPlace> {
     }
 }
 
+/// What an item counts, so a person reads "7 messages" and not "7": one word per kind of thing,
+/// which the panel words in its own language (`flow::Waits`).
+pub(crate) fn waiting_unit(kind: &WorkKind) -> &'static str {
+    match kind {
+        WorkKind::ReplyDue { comment: true, .. } | WorkKind::AnswerDeadline { .. } => "comment",
+        WorkKind::ReplyDue { .. }
+        | WorkKind::UnprocessedMessages { .. }
+        | WorkKind::PersonalizationDue { .. } => "message",
+        WorkKind::ApproveReply { .. } | WorkKind::ContentStepApproval { .. } => "approval",
+        WorkKind::TaskDue { .. } => "task",
+        WorkKind::OwnerlessJourneys { .. }
+        | WorkKind::AssignmentStalled { .. }
+        | WorkKind::ReopenQuestion { .. }
+        | WorkKind::MergeSuggested { .. } => "person",
+        WorkKind::ProspectsToScore { .. }
+        | WorkKind::ProspectsToPromote { .. }
+        | WorkKind::PromotedNotContacted { .. } => "lead",
+        WorkKind::ResearchDue { .. } => "research",
+        WorkKind::ContentArea { .. }
+        | WorkKind::ContentAreaHeld { .. }
+        | WorkKind::ContentEditConflict { .. } => "content",
+        WorkKind::ContentMaterialRequest { .. }
+        | WorkKind::StudioShootRequest { .. }
+        | WorkKind::StudioMaterialAnalysis { .. }
+        | WorkKind::StudioMaterialProduction { .. } => "file",
+        WorkKind::SocialSchedule { .. }
+        | WorkKind::StudioSlot { .. }
+        | WorkKind::StudioPostRequest { .. }
+        | WorkKind::StudioApproval {
+            target: crate::ports::studio::ApprovalTarget::Slot(_),
+        } => "post",
+        WorkKind::CampaignBlocked { .. }
+        | WorkKind::CampaignApproval { .. }
+        | WorkKind::AdsCampaignPlan { .. }
+        | WorkKind::AdsCampaignReview { .. }
+        | WorkKind::AdsCampaignProposal { .. }
+        | WorkKind::AdsCampaignHeld { .. } => "campaign",
+        WorkKind::KnowledgeNote { .. } => "note",
+        WorkKind::KnowledgeProposal { .. } => "proposal",
+        _ => "job",
+    }
+}
+
 impl WorkKind {
     /// The use case that clears the item (the first step of it, for a consultation or a
     /// connection): an item is listed only while the workspace's status lets it run.

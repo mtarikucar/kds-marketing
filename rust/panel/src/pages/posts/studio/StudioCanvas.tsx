@@ -303,7 +303,7 @@ export function StudioCanvas({ nodes, kind, selected, onSelect, orientation, row
               'node.a11yDescription.keyboardDisabled': t('postsStudio.canvas.help'),
               'edge.a11yDescription.default': t('postsStudio.canvas.help'),
             }}
-            className="rounded-2xl border border-border bg-background"
+            className="rounded-lg border border-border bg-background"
           >
             {!phone && <ZoomButtons />}
             {!phone && <DeskView ready={ready} placed={placed} box={box} width={width} height={height} selected={selected} />}

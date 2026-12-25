@@ -27,7 +27,7 @@ export function WayCard({ mark, title, price, badge, gives, action, onChoose, lo
   primary?: boolean;
 }) {
   return (
-    <article aria-label={title} className={cn('flex min-w-0 flex-col gap-5 rounded-2xl border bg-surface p-5', primary ? 'border-brand-accent shadow-md' : 'border-border shadow-sm')}>
+    <article aria-label={title} className={cn('flex min-w-0 flex-col gap-5 rounded-lg border bg-surface p-5', primary ? 'border-brand-accent shadow-md' : 'border-border shadow-sm')}>
       <header className="flex items-start gap-3">
         {mark}
         <div className="min-w-0 flex-1">

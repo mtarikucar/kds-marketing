@@ -65,7 +65,8 @@ describe('SalesPage', () => {
     const deposit = await screen.findByRole('region', { name: 'Kapora' }, LOADED);
     expect(within(deposit).getByText('Figür a')).toBeInTheDocument();
     expect(within(deposit).getByText('Kapora bekliyor')).toBeInTheDocument();
-    expect(within(deposit).getByRole('button', { name: 'Önizleme onayı aşamasına geçir' })).toBeDisabled();
+    // Held: the way on is what frees it, not a button that refuses.
+    expect(within(deposit).queryByRole('button', { name: 'Önizleme onayı aşamasına geçir' })).not.toBeInTheDocument();
     const proof = screen.getByRole('region', { name: 'Önizleme onayı' });
     await userEvent.click(within(proof).getByRole('button', { name: 'Üretim aşamasına geçir' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/sales/orders/b/move')).toBe(true));

@@ -1,30 +1,24 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  MoreHorizontal,
   BookOpen,
   Bot,
   Plus,
-  DraftingCompass,
   Layers,
   Lock,
   ChevronDown,
   LogOut,
-  Megaphone,
-  Inbox,
-  Target,
-  UserSearch,
-  Send,
-  Phone,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Plug,
   Users,
-  ShoppingBag,
   Wallet,
   Workflow,
   type LucideIcon,
 } from 'lucide-react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { logout, switchWorkspace } from '@/api/auth';
@@ -46,6 +40,10 @@ import {
   SheetTitle,
   SheetTrigger,
   ThemeToggle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   cn,
   PageFrameContext,
   toast,
@@ -54,21 +52,19 @@ import { errorMessage } from '@/lib/errors';
 import { currentMembership } from '@/lib/roles';
 import { TourButton, TourProvider } from '@/tour/TourProvider';
 import { Brand } from './Brand';
+import { MODULE_ICONS, PlaceContext, pageIcon, waitingWords, type Place } from './place';
 import { ReleaseLine, ReleaseNews, useReleaseNews } from './ReleaseLine';
-import { POSTS_PAGE_MODULES, useModules, modulePath, moduleReady, moduleVisibleTo } from '@/lib/modules';
+import { useModules, modulePath, moduleReady, moduleVisibleTo } from '@/lib/modules';
 import { useFlowGraph } from '@/lib/flow';
 import { installModule } from '@/api/modules';
-import { moduleGroups, islandTone } from '@/pages/flow/flowLayout';
+import { moduleGroups } from '@/pages/flow/flowLayout';
 
 const SIDEBAR_KEY = 'jeeta.sidebar';
 function readSidebarCollapsed(): boolean {
   try { return window.localStorage.getItem(SIDEBAR_KEY) === 'collapsed'; } catch { return false; }
 }
 
-/** The marks of the built-in modules, so the narrowed menu tells them apart; others get Layers. */
-const MODULE_ICONS: Record<string, LucideIcon> = { inbox: Inbox, ads: Target, prospects: UserSearch, outreach: Send, calls: Phone, design: DraftingCompass, sales: ShoppingBag };
-
-type NavItem = { to: string; label: string; Icon: LucideIcon; locked?: boolean; ids?: string[] };
+type NavItem = { to: string; label: string; Icon: LucideIcon; locked?: boolean; ids?: string[]; waiting?: string };
 
 /** Pages with no menu entry of their own, and the entry each belongs to. */
 const PAGE_OWNERS: [string, string][] = [
@@ -118,17 +114,18 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   ];
   const lockedLabel = tr ? 'Kilitli: gerekli yetenek bağlı değil' : 'Locked: its capability is not connected';
   const linkClass = (isActive: boolean) => cn(
-    'relative flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors md:min-h-9',
+    'relative flex min-h-11 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors md:min-h-8',
     collapsed && 'justify-center px-0',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
     isActive
-      ? 'bg-surface font-medium text-foreground shadow-xs before:absolute before:inset-y-3 before:start-0 before:w-0.5 before:bg-brand-accent'
-      : 'text-muted-foreground hover:bg-surface/70 hover:text-foreground',
+      ? 'bg-primary text-primary-foreground [&_span]:text-primary-foreground'
+      : 'text-foreground hover:bg-surface-muted [&_svg]:text-muted-foreground',
   );
-  const link = ({ to, label, Icon, locked, ids }: NavItem) => {
+  const link = ({ to, label, Icon, locked, ids, waiting }: NavItem) => {
     const body = <>
       <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span className={collapsed ? 'sr-only' : 'min-w-0 break-words [overflow-wrap:anywhere]'}>{label}</span>
+      {!!waiting && !locked && !collapsed && <span className="ms-auto shrink-0 whitespace-nowrap text-xs font-medium tabular-nums text-warning">{waiting}</span>}
       {locked && !collapsed && <Lock className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label={lockedLabel} />}
     </>;
     // A page with no entry of its own lights the entry it belongs to.
@@ -145,13 +142,14 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   const items = (modules.data?.modules ?? []).filter(m => m.installed && !m.required && moduleVisibleTo(m, me)).map(m => ({
     to: modulePath(m),
     label: m.blueprint.name,
-    Icon: POSTS_PAGE_MODULES.includes(m.blueprint.id) ? Megaphone : (m.blueprint.builtin && MODULE_ICONS[m.blueprint.id]) || Layers,
+    Icon: (m.blueprint.builtin && MODULE_ICONS[m.blueprint.id]) || Layers,
     locked: !moduleReady(modules.data, m.blueprint.id),
     ids: [m.blueprint.id],
+    waiting: waitingWords(t, (graph.data?.nodes ?? []).filter(n => n.id === m.blueprint.id)),
   // Two modules on one screen are one entry: listed once, locked only when none opens.
   })).reduce<NavItem[]>((acc, item) => {
     const same = acc.find(i => i.to === item.to);
-    if (same) { same.locked = same.locked && item.locked; same.ids = [...(same.ids ?? []), ...(item.ids ?? [])]; }
+    if (same) { same.locked = same.locked && item.locked; same.ids = [...(same.ids ?? []), ...(item.ids ?? [])]; const ids = same.ids; same.waiting = waitingWords(t, (graph.data?.nodes ?? []).filter(n => ids.includes(n.id))); }
     else acc.push(item);
     return acc;
   }, []);
@@ -169,26 +167,25 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
   // What can still be added: each with its + to add it here.
   const addable = (modules.data?.modules ?? []).filter(m => !m.installed && !m.required);
   return <>
-    <div className="space-y-1 pt-4">{core.map(link)}</div>
-    <div className="space-y-1">
-      {collapsed ? <div className="mx-2 border-t border-border pt-3" /> : <p className="px-3 pb-2 pt-4 text-xs text-muted-foreground">{tr ? 'Eklenen modüller' : 'Installed modules'}</p>}
+    <div className="space-y-0.5">{core.map(link)}</div>
+    <div className="space-y-0.5">
+      {collapsed ? <div className="mx-2 border-t border-border pt-3" /> : <div className="flex items-center justify-between pb-1 pl-2.5 pr-1"><p className="text-xs font-medium text-muted-foreground">{t('place.modules')}</p><Link to="/?add=module" onClick={onNavigate} aria-label={t('place.addModule')} title={t('place.addModule')} className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-muted hover:text-foreground"><Plus className="h-4 w-4" aria-hidden="true" /></Link></div>}
       {modules.isPending && <p className="px-3 py-2 text-xs text-muted-foreground" role="status">{t('common.loading')}</p>}
       {modules.isError && <button className="px-3 py-2 text-left text-xs text-destructive underline" onClick={() => void modules.refetch()}>{tr ? 'Modüller yüklenemedi. Yeniden dene' : 'Modules unavailable. Retry'}</button>}
-      {groups.map((g, gi) => <div key={gi} className={cn('space-y-1', g.island !== null && 'border-s-2 ps-1', g.island !== null && islandTone(g.island).bar, gi > 0 && 'mt-2')}>{g.items.map(link)}</div>)}
-      {link({ to: '/?add=module', label: tr ? 'Modül ekle' : 'Add module', Icon: Plus })}
+      {groups.map((g, gi) => <div key={gi} className={cn('space-y-0.5', gi > 0 && '!mt-2 border-t border-border pt-2')}>{g.items.map(link)}</div>)}
     </div>
-    {!collapsed && addable.length > 0 && <div className="space-y-1">
-      <p className="px-3 pb-1 text-xs text-muted-foreground">{tr ? 'Ekleyebileceğin modüller' : 'Modules you can add'}</p>
+    {!collapsed && addable.length > 0 && <div className="space-y-0.5">
+      <p className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{t('place.available')}</p>
       {addable.map(m => <button key={m.blueprint.id} type="button" disabled={add.isPending} onClick={() => add.mutate(m.blueprint.id)}
         title={m.blueprint.description}
-        className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 py-2 text-start text-sm text-muted-foreground hover:bg-surface/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:min-h-9">
+        className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-start text-sm text-muted-foreground hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:min-h-8">
         <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="min-w-0 break-words">{m.blueprint.name}</span>
       </button>)}
     </div>}
     {collapsed ? <div className="space-y-1 border-t border-border pt-3">{management.map(link)}</div> : <details className="group border-t border-border pt-3" open={management.some(item => location.pathname.startsWith(item.to) || ownsPage(item.to, item.ids, location.pathname))}>
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-md px-3 text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-        {tr ? 'Yönetim' : 'Manage'}<ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open:rotate-180" />
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-md px-2.5 text-xs font-medium text-muted-foreground md:min-h-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        {t('place.manage')}<ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open:rotate-180" />
       </summary>
       <div className="space-y-1">{management.map(link)}</div>
     </details>}
@@ -227,7 +224,7 @@ function WorkspaceSwitcher({ me }: { me: MeOut }) {
       onValueChange={(id) => switching.mutate(id)}
       disabled={switching.isPending}
     >
-      <SelectTrigger aria-label={t('shell.switchWorkspace')} className="h-8 w-48 sm:w-56">
+      <SelectTrigger aria-label={t('shell.switchWorkspace')} className="h-9 w-full">
         <SelectValue placeholder={t('shell.noWorkspace')} />
       </SelectTrigger>
       <SelectContent>
@@ -247,17 +244,34 @@ function WorkspaceSwitcher({ me }: { me: MeOut }) {
  * first PageHeader, drawn edge to edge with a bottom rule), the content using the full width with
  * a 16px gutter so text never touches the sidebar's rule.
  */
-const PAGE_FRAME = 'gap-5 px-4 pb-5 [&:not(:has([data-page-header]))]:pt-4';
+const PAGE_FRAME = 'gap-5 px-4 pb-6 md:px-6 [&:not(:has([data-page-header]))]:pt-4';
 
 /** Workspace screens that fill the whole content area edge to edge, under the 61px header. */
 function isFullBleed(pathname: string): boolean {
-  if (pathname === '/' || pathname === '/inbox' || pathname.startsWith('/inbox/')) return true;
+  if (pathname === '/' || pathname === '/inbox' || (pathname.startsWith('/inbox/') && pathname !== '/inbox/merges')) return true;
   // The prospect pool and a prospect in it; its research tasks are an ordinary page.
   return pathname === '/prospects' || (pathname.startsWith('/prospects/') && pathname !== '/prospects/tasks');
 }
 
+/** The page's mark, what waits in it and its neighbours on the map. */
+function placeOf(pathname: string, t: TFunction, g: ReturnType<typeof useFlowGraph>['data'], mods: ReturnType<typeof useModules>['data']): Place {
+  const all = (mods?.modules ?? []).filter(m => m.installed);
+  const here = all.find(m => { const p = modulePath(m); return pathname === p || pathname.startsWith(`${p}/`) || pathname === `/modules/${m.blueprint.id}`; });
+  const id = here?.blueprint.id;
+  const nodes = (g?.nodes ?? []).filter(n => (pathname === '/' ? n.installed : n.id === id));
+  const near = (ids: string[]) => [...new Set(ids)].flatMap(n => { const m = all.find(x => x.blueprint.id === n); return m ? [{ id: n, name: m.blueprint.name, to: modulePath(m) }] : []; });
+  const edges = (g?.edges ?? []);
+  return {
+    up: here && pathname.startsWith(`${modulePath(here)}/`) ? { id: here.blueprint.id, name: here.blueprint.name, to: modulePath(here) } : null,
+    Icon: (id && MODULE_ICONS[id]) || pageIcon(pathname), waiting: g && (id || pathname === '/') ? waitingWords(t, nodes) : null,
+    from: near(id ? edges.filter(e => e.to === id).map(e => e.from) : []), next: near(id ? edges.filter(e => e.from === id).map(e => e.to) : []),
+  };
+}
+
 export function Shell() {
   const { t } = useTranslation();
+  const graph = useFlowGraph();
+  const modules = useModules();
   const session = useSession();
   const news = useReleaseNews(!!session.data);
   const { pathname } = useLocation();
@@ -288,75 +302,68 @@ export function Shell() {
 
   const me = session.data;
   const current = currentMembership(me);
+  const place = placeOf(pathname, t, graph.data, modules.data);
 
   return (
     <TourProvider person={me.user_id}>
       <div className="flex min-h-screen bg-background">
-        <aside data-testid="sidebar" data-collapsed={collapsed ? 'true' : 'false'} className={cn('sticky top-0 hidden h-screen shrink-0 flex-col border-e border-border bg-surface-muted/60 transition-[width] duration-base md:flex', collapsed ? 'w-16' : 'w-60')}>
-          <Brand className={collapsed ? 'justify-center px-0 pb-3 pt-6 [&>span]:sr-only' : 'px-6 pb-3 pt-6'} />
-          <nav aria-label={t('nav.label')} className={cn('flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-6 pt-0', collapsed ? 'px-2' : 'px-3')}>
+        <aside data-testid="sidebar" data-collapsed={collapsed ? 'true' : 'false'} className={cn('sticky top-0 hidden h-screen shrink-0 flex-col border-e border-border bg-surface transition-[width] duration-base md:flex', collapsed ? 'w-16' : 'w-60')}>
+          <Brand className={collapsed ? 'h-14 justify-center px-0 [&>span]:sr-only' : 'h-14 px-5'} />
+          <nav aria-label={t('nav.label')} className={cn('flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-4 pt-2', collapsed ? 'px-2' : 'px-2.5')}>
             <NavItems collapsed={collapsed} />
           </nav>
-          <div className={cn('flex items-center gap-3 border-t border-border py-4', collapsed ? 'justify-center px-0' : 'px-6')} title={collapsed ? `${me.display_name} · ${me.email}` : undefined}>
-            <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-sm font-medium">{me.display_name.trim().slice(0, 1).toLocaleUpperCase()}</span>
-            <div className={collapsed ? 'sr-only' : 'min-w-0'}>
-              <p className="truncate text-sm">{me.display_name}</p>
-              <p className="truncate text-xs text-muted-foreground" title={me.email}>{me.email}</p>
+          <div className={cn('flex items-center gap-2.5 border-t border-border py-2.5', collapsed ? 'flex-col px-0' : 'pl-4 pr-2')}>
+            <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-muted text-sm font-semibold">{me.display_name.trim().slice(0, 1).toLocaleUpperCase()}</span>
+            <div className={collapsed ? 'sr-only' : 'min-w-0 flex-1'}>
+              <p className="truncate text-sm font-medium leading-5">{me.display_name}</p>
+              <p className="truncate text-xs text-muted-foreground" title={me.email}>{current?.workspace_name ?? me.email}</p>
             </div>
+            <TourButton className="h-8 w-8 min-h-0 min-w-0" />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="h-8 w-8 px-0" aria-label={t('shell.account')}><MoreHorizontal className="h-4 w-4" aria-hidden="true" /></Button></DropdownMenuTrigger>
+              <DropdownMenuContent align="end" side="top" className="min-w-[14rem]">
+                {current && <div className="flex items-center justify-between px-2 py-1.5"><span className="text-sm">{t('shell.workspace')}</span><WorkspaceStatusBadge status={current.workspace_status} /></div>}
+                {me.memberships.length > 1 && <div className="px-1 pb-1"><WorkspaceSwitcher me={me} /></div>}
+                <div className="flex items-center justify-between px-1 py-1"><ThemeToggle /><LanguageSwitcher /></div>
+                <DropdownMenuItem onSelect={toggleSidebar}>{collapsed ? <PanelLeftOpen className="h-4 w-4" aria-hidden="true" /> : <PanelLeftClose className="h-4 w-4" aria-hidden="true" />}{t(collapsed ? 'nav.expand' : 'nav.collapse')}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => signOut.mutate()}><LogOut className="h-4 w-4" aria-hidden="true" />{t('shell.logout')}</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
           <ReleaseLine news={news} collapsed={collapsed} />
         </aside>
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex flex-wrap items-center gap-3 border-b border-border bg-background px-4 py-3">
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          {/* On a phone the menu button sits in the page's own title bar, so there is one bar, not two. */}
+          <div className="absolute left-2 top-2.5 z-20 md:hidden">
             <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
               <SheetTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-10 w-10 px-0 md:hidden" aria-label={t('nav.label')}><Menu className="h-5 w-5" aria-hidden="true" /></Button>
+                <Button variant="ghost" size="sm" className="h-11 w-11 px-0" aria-label={t('nav.label')}><Menu className="h-5 w-5" aria-hidden="true" /></Button>
               </SheetTrigger>
-              <SheetContent side="left" className="max-w-[288px] bg-background" aria-describedby={undefined}>
+              <SheetContent side="left" className="max-w-[288px] bg-surface" aria-describedby={undefined}>
                 <SheetTitle><Brand /></SheetTitle>
                 <nav aria-label={t('nav.label')} className="flex flex-col gap-4"><NavItems onNavigate={() => setMenuOpen(false)} /></nav>
+                {me.memberships.length > 1 && <WorkspaceSwitcher me={me} />}
+                <div className="flex items-center justify-between border-t border-border pt-3"><ThemeToggle /><LanguageSwitcher /><TourButton onOpen={() => setMenuOpen(false)} /><Button variant="ghost" size="sm" onClick={() => signOut.mutate()}>{t('shell.logout')}</Button></div>
                 <div className="-mx-4 mt-auto sm:-mx-6"><ReleaseLine news={news} onOpen={() => setMenuOpen(false)} /></div>
               </SheetContent>
             </Sheet>
-            <Button variant="ghost" size="sm" className="hidden h-9 w-9 px-0 md:inline-flex" aria-pressed={collapsed} aria-label={t(collapsed ? 'nav.expand' : 'nav.collapse')} title={t(collapsed ? 'nav.expand' : 'nav.collapse')} onClick={toggleSidebar}>
-              {collapsed ? <PanelLeftOpen className="h-5 w-5" aria-hidden="true" /> : <PanelLeftClose className="h-5 w-5" aria-hidden="true" />}
-            </Button>
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="hidden text-caption text-muted-foreground sm:inline">{t('shell.workspace')}</span>
-              <WorkspaceSwitcher me={me} />
-              {current && <WorkspaceStatusBadge status={current.workspace_status} />}
-            </div>
-            <div className="ms-auto flex items-center gap-2">
-              <TourButton />
-              <LanguageSwitcher />
-              <ThemeToggle />
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => signOut.mutate()}
-                loading={signOut.isPending}
-              >
-                <LogOut className="h-4 w-4" aria-hidden="true" />
-                <span className="hidden sm:inline">{t('shell.logout')}</span>
-                <span className="sr-only sm:hidden">{t('shell.logout')}</span>
-              </Button>
-            </div>
-          </header>
+          </div>
 
           <main id="main-content" tabIndex={-1} className="min-w-0 flex-1">
             <div className={cn('flex w-full min-w-0 flex-col', !isFullBleed(pathname) && PAGE_FRAME)}>
               {current ? (
                 // Keyed by workspace: a switch mounts every page afresh, so no local state (an open
                 // editor, a half-typed form) carries over and is saved into the other workspace.
-                <PageFrameContext.Provider value={!isFullBleed(pathname)}>
+                <PlaceContext.Provider value={place}><PageFrameContext.Provider value={!isFullBleed(pathname)}>
                   <Outlet key={me.current_workspace ?? 'none'} />
-                </PageFrameContext.Provider>
+                </PageFrameContext.Provider></PlaceContext.Provider>
               ) : me.memberships.length > 0 ? (
                 <EmptyState
                   headingLevel="h1"
                   title={t('shell.chooseWorkspace')}
                   description={t('shell.chooseWorkspaceBody')}
+                  action={<div className="w-64 max-w-full"><WorkspaceSwitcher me={me} /></div>}
                 />
               ) : (
                 <EmptyState headingLevel="h1" title={t('shell.noWorkspace')} description={t('shell.noWorkspaceBody')} />
