@@ -73,7 +73,7 @@ function ConnectFirst({ name, missing }: { name: string; missing: string[] }) {
       description={<span data-testid="module-missing">{missing.map((line) => requirementLabel(t, line, i18n.language.startsWith('tr') ? 'veya' : 'or')).join(' · ')}</span>} />;
   }
   return (
-    <section aria-label={title} className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4" data-testid="module-missing">
+    <section aria-label={title} className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 max-md:pt-14" data-testid="module-missing">
       <h1 className="text-h2">{title}</h1>
       <ConnectStep account={missing.length === 1 ? missing[0] : missing.join('|')} done={() => client.invalidateQueries()} />
     </section>

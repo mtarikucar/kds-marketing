@@ -52,7 +52,7 @@ const TR = {
     },
     social: {
       steps: { connect: 'Hesap bağla', compose: 'Dosya ve metin', day: 'Gün seç' },
-      titles: { connect: 'Nerede paylaşacaksın?', compose: 'Ne paylaşacaksın?', day: 'Ne zaman paylaşılsın?' },
+      titles: { connect: 'Nerede paylaşacaksın?', compose: 'Ne paylaşacaksın?', day: 'Paylaşım zamanı' },
       result: 'Paylaşımın yayında',
     },
   } as Record<string, PathWords>,
@@ -140,7 +140,7 @@ const EN: typeof TR = {
     },
     social: {
       steps: { connect: 'Connect an account', compose: 'File and text', day: 'Pick a day' },
-      titles: { connect: 'Where will you post?', compose: 'What will you post?', day: 'When should it go out?' },
+      titles: { connect: 'Where will you post?', compose: 'What will you post?', day: 'When it goes out' },
       result: 'Your post is out',
     },
   },

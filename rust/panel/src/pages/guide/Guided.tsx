@@ -68,7 +68,8 @@ export function Guided({ moduleId, skip = false, children }: { moduleId: string;
   if (!mine || !asked || !(walking ?? starts)) return <>{children}</>;
   const walk = <Walk key={moduleId} guide={mine} name={module!.blueprint.name} onOpen={() => setDecided({ module: moduleId, walking: false })} />;
   // A module whose own page fills the area edge to edge has no margins to stand in.
-  return framed ? walk : <div className="p-4">{walk}</div>;
+  // On a phone the menu button floats over the top corner.
+  return <div className={framed ? 'max-md:pt-10' : 'p-4 max-md:pt-14'}>{walk}</div>;
 }
 
 function Walk({ guide, name, onOpen }: { guide: ModuleGuide; name: string; onOpen: () => void }) {

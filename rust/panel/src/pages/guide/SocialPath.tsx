@@ -136,6 +136,7 @@ function Waiting({ id, onAgain }: { id: string; onAgain: () => void }) {
       {row && (
         <div role="status" className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-6 shadow-sm">
           <div className="flex flex-wrap items-center gap-3"><StatusPill row={row} />{row.publish_at && <span className="text-sm">{whenWords(t, row.publish_at, i18n.language)}</span>}</div>
+          <div className="max-w-56"><PostMedia row={row} materials={detail.data?.materials} loading={false} /></div>
           <p className="line-clamp-3 text-sm [overflow-wrap:anywhere]">{row.title}</p>
           {row.waits.map((w) => <p key={w.code} className="text-sm text-muted-foreground">{waitSentence(t, w, row.channel, row.publish_at, i18n.language)}</p>)}
           {row.status === 'failed' && <Button className="self-start" variant="outline" onClick={onAgain}>{copy.again}</Button>}
